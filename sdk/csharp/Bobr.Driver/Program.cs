@@ -42,7 +42,7 @@ while (await Console.In.ReadLineAsync() is { } line)
     Console.Out.Write(answer.ToJsonString() + "\n");
     Console.Out.Flush();
 }
-client?.Dispose();
+await Close(client);
 return 0;
 
 async Task<JsonObject> Handle(JsonObject m)
@@ -50,7 +50,7 @@ async Task<JsonObject> Handle(JsonObject m)
     var op = (string?)m["op"];
     if (op == "config")
     {
-        client?.Dispose();
+        await Close(client);
         client = new BobrClient(new BobrOptions
         {
             Url = (string?)m["url"],
@@ -190,7 +190,7 @@ static PromptQuery Query(JsonObject m) => new()
 static JsonObject PromptAnswer(Prompt p) => new()
 {
     ["ok"] = true, ["name"] = p.Name, ["version"] = p.Version, ["label"] = p.Label, ["type"] = p.Type, ["text"] = p.Text,
-    ["messages"] = JsonSerializer.SerializeToNode(p.Messages, Snake.Options), ["variables"] = JsonSerializer.SerializeToNode(p.Variables, Snake.Options),
+    ["messages"] = JsonSerializer.SerializeToNode(p.Messages, Bobr.Wire.Options), ["variables"] = JsonSerializer.SerializeToNode(p.Variables, Bobr.Wire.Options),
     ["hash"] = p.Hash, ["is_fallback"] = p.IsFallback,
 };
 
@@ -262,18 +262,18 @@ static async Task<JsonObject> InSpan(JsonObject m, Func<Task<JsonObject>> run)
     }
 }
 
+// Close waits for the prompt refreshes in flight (P2), so none writes to a case's folder after the case, then disposes.
+static async Task Close(BobrClient? c)
+{
+    if (c is not null)
+    {
+        await c.Prompts.IdleAsync();
+        c.Dispose();
+    }
+}
+
 static JsonObject Ok(JsonObject o)
 {
     o["ok"] = true;
     return o;
-}
-
-// Snake writes bobr's snake_case JSON, leaving out what is null.
-static class Snake
-{
-    internal static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-    };
 }

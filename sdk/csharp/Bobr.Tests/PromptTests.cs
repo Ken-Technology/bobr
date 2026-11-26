@@ -200,6 +200,14 @@ public class PromptTests
         var e = Assert.Throws<BobrException>(() => prompt.RenderMessages());
         Assert.Equal("missing variables: product", e.Message);
         Assert.Throws<InvalidOperationException>(() => new Prompt(Parse(TextPrompt(Name, 1, "Hi.")), "production").RenderMessages());
+
+        // A type that is neither is invalid, as the gateway refuses it, from either method.
+        var unknown = new Prompt(Parse("""{"name":"a/b","version":1,"type":"voice","hash":"h1","text":"Hi."}"""), "production");
+        foreach (var render in new Action[] { () => unknown.RenderText(), () => unknown.RenderMessages() })
+        {
+            e = Assert.Throws<BobrException>(render);
+            Assert.Equal(("invalid", 0, "prompt a/b has unknown type \"voice\""), (e.Code, e.Status, e.Message));
+        }
     }
 
     // The memory cache, the refresh and the fallback
@@ -258,6 +266,41 @@ public class PromptTests
         Assert.Equal((2L, "Hello {{customer_name}}.", "h2"), (p.Version, p.Text, p.Hash));
         await client.FlushAsync(Ct);
         Assert.Equal("\"h2\"", IfNoneMatch(bobr.Sent("http://bobr.test/v1/prompts/")[^1])); // the new copy's ETag
+    }
+
+    [Fact]
+    public async Task A304ForACopyReplacedMeanwhileLeavesItsAgeAlone()
+    {
+        // A 304 answers the ETag the refresh sent. When a preload replaced the copy while the refresh waited, the 304
+        // says nothing about the new copy, so it must not restart that copy's time-to-live.
+        var ttl = TimeSpan.FromMilliseconds(200);
+        var bobr = new FakeBobr();
+        using var client = bobr.Client(ttl: ttl);
+        await client.Prompts.GetAsync(Name, cancellationToken: Ct); // ETag "h1"
+        await Task.Delay(ttl + TimeSpan.FromMilliseconds(100), Ct);
+
+        var (started, release) = (new TaskCompletionSource(), new TaskCompletionSource());
+        bobr.Answer = async (request, ct) =>
+        {
+            bobr.Answer = null; // the preload below gets bobr's own answer
+            started.SetResult();
+            await release.Task.WaitAsync(ct);
+            return FakeHandler.Answer(HttpStatusCode.NotModified, "", "application/json");
+        };
+        Assert.Equal(1, (await client.Prompts.GetAsync(Name, cancellationToken: Ct)).Version); // stale: the refresh starts
+        await started.Task.WaitAsync(Ct);
+        bobr.Prompts[$"{Name}@production"] = TextPrompt(Name, 2, "Hello {{customer_name}}.");
+        Assert.Equal(1, await client.Prompts.PreloadAsync(cancellationToken: Ct)); // the copy is now v2, ETag "h2"
+        await Task.Delay(ttl + TimeSpan.FromMilliseconds(100), Ct); // the preload's copy is stale by its own age
+        release.SetResult(); // the refresh's 304 for "h1"
+        await client.FlushAsync(Ct);
+
+        var p = await client.Prompts.GetAsync(Name, cancellationToken: Ct);
+        Assert.Equal((2L, "h2"), (p.Version, p.Hash)); // the 304 did not bring back the old copy
+        await client.FlushAsync(Ct);
+        var prompts = bobr.Sent("http://bobr.test/v1/prompts/");
+        Assert.Equal(3, prompts.Count); // the get, the held refresh, and a new refresh: the copy stayed stale
+        Assert.Equal(["\"h1\"", "\"h2\""], prompts.Skip(1).Select(IfNoneMatch));
     }
 
     [Fact]
@@ -510,6 +553,24 @@ public class PromptTests
         stream = bobr.Handler.Seen.Last(s => s.Url == "http://bobr.test/v1/chat/completions");
         Assert.Equal("support/reply-system@1", stream.Request.Headers.GetValues("X-Bobr-Prompt").Single());
         Assert.False(stream.Body!.AsObject().ContainsKey("bobr_variables"));
+
+        // A value that is not a string, number or boolean is refused before anything is sent: the direct call could not
+        // render it, so it must not work only while the gateway is up.
+        var sends = bobr.Handler.Seen.Count(s => s.Url == "http://bobr.test/v1/chat/completions");
+        foreach (var (name, value) in new (string, object)[] { ("order_id", Guid.NewGuid()), ("day", DayOfWeek.Monday) })
+        {
+            var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask with { Variables = Values(("customer_name", "Ana"), (name, value)) }, Ct));
+            Assert.Equal(("invalid", 0, $"variables {name} must be strings, numbers or booleans"), (e.Code, e.Status, e.Message));
+            e = await Assert.ThrowsAsync<BobrException>(async () =>
+            {
+                await foreach (var _ in client.StreamAsync(Ask with { Variables = Values((name, value)) }, Ct))
+                {
+                }
+            });
+            Assert.Equal(("invalid", $"variables {name} must be strings, numbers or booleans"), (e.Code, e.Message));
+        }
+        Assert.Equal(sends, bobr.Handler.Seen.Count(s => s.Url == "http://bobr.test/v1/chat/completions"));
+        Assert.Equal(0, bobr.VendorCalls);
         await client.FlushAsync(Ct);
     }
 

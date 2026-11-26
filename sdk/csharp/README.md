@@ -182,7 +182,7 @@ await bobr.CallAsync(new CallRequest
 });
 ```
 
-`Variables` travel to the gateway as `bobr_variables` and never to a vendor. A fetched `Prompt` is sent as `X-Bobr-Prompt: <name>@<version>`; a fallback sends nothing. While the gateway is down, the direct call renders the bound prompt of the last config it resolved with the call's `Variables`, as the gateway would: a text prompt becomes the first system message, and a chat prompt's messages surround the caller's at its `messages` placeholder. A missing variable then fails the call with `invalid` before anything is sent.
+`Variables` travel to the gateway as `bobr_variables` and never to a vendor; a value that is not a string, number or boolean is refused with `invalid` before anything is sent. A fetched `Prompt` is sent as `X-Bobr-Prompt: <name>@<version>`; a fallback sends nothing. While the gateway is down, the direct call renders the bound prompt of the last config it resolved with the call's `Variables`, as the gateway would: a text prompt becomes the first system message, and a chat prompt's messages surround the caller's at its `messages` placeholder. A missing variable then fails the call with `invalid` before anything is sent.
 
 Prompt text is configuration: it is cached in memory and on disk and sent to vendors. Keep secrets out of prompts and their defaults.
 

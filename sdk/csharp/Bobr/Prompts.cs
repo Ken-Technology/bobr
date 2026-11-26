@@ -71,18 +71,20 @@ public sealed class Prompt
     public ResolvedPrompt? Raw => IsFallback ? null : _source;
 
     /// <summary>Renders a text prompt. Values are strings, numbers or booleans, inserted as they are and never scanned again.</summary>
-    /// <exception cref="BobrException">invalid: a required variable is missing, or a value is not a string, number or boolean.</exception>
-    /// <exception cref="InvalidOperationException">The prompt is not a text prompt.</exception>
-    public string RenderText(IReadOnlyDictionary<string, object?>? variables = null) => Type == "text"
+    /// <exception cref="BobrException">invalid: a required variable is missing, a value is not a string, number or boolean,
+    /// or the prompt's type is neither text nor chat.</exception>
+    /// <exception cref="InvalidOperationException">The prompt is a chat prompt.</exception>
+    public string RenderText(IReadOnlyDictionary<string, object?>? variables = null) => Type != "chat"
         ? (string)PromptTemplate.RenderPrompt(_source, variables ?? PromptTemplate.Empty)
-        : throw new InvalidOperationException($"prompt {Name} is a {Type} prompt: render it with RenderMessages");
+        : throw new InvalidOperationException($"prompt {Name} is a chat prompt: render it with RenderMessages");
 
     /// <summary>Renders a chat prompt's messages, its placeholders left out.</summary>
-    /// <exception cref="BobrException">invalid: a required variable is missing, or a value is not a string, number or boolean.</exception>
-    /// <exception cref="InvalidOperationException">The prompt is not a chat prompt.</exception>
-    public IReadOnlyList<Message> RenderMessages(IReadOnlyDictionary<string, object?>? variables = null) => Type == "chat"
+    /// <exception cref="BobrException">invalid: a required variable is missing, a value is not a string, number or boolean,
+    /// or the prompt's type is neither text nor chat.</exception>
+    /// <exception cref="InvalidOperationException">The prompt is a text prompt.</exception>
+    public IReadOnlyList<Message> RenderMessages(IReadOnlyDictionary<string, object?>? variables = null) => Type != "text"
         ? (IReadOnlyList<Message>)PromptTemplate.RenderPrompt(_source, variables ?? PromptTemplate.Empty)
-        : throw new InvalidOperationException($"prompt {Name} is a {Type} prompt: render it with RenderText");
+        : throw new InvalidOperationException($"prompt {Name} is a text prompt: render it with RenderText");
 }
 
 /// <summary>
@@ -116,6 +118,7 @@ public sealed class Prompts
     /// </summary>
     /// <exception cref="BobrException">invalid (both a label and a version), gateway_unreachable (bobr down, nothing
     /// cached, no fallback), timeout, or bobr's own error, such as not_found for an unknown prompt or label.</exception>
+    /// <exception cref="ArgumentException">The name is null or empty.</exception>
     public async Task<Prompt> GetAsync(string name, PromptQuery? query = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
@@ -442,21 +445,20 @@ static partial class PromptTemplate
     // JsonValue is a value as the template inserts it: a string as it is, a number or boolean as JSON writes it.
     internal static string JsonValue(string name, object? value) => Text(value) ?? throw BadValues([name]);
 
-    // VariablesJson is a call's variables as bobr_variables (P7), each value as JSON writes it. A value JSON cannot hold
-    // (NaN, an infinity) is refused before anything is sent; any other goes as it is, for the gateway to judge.
+    // VariablesJson is a call's variables as bobr_variables (P7), each value as JSON writes it. A value that is not a
+    // string, number or boolean is refused before anything is sent, by the rule the direct call renders with (P6), so a
+    // value the gateway takes never fails the direct call while the gateway is down.
     internal static JsonObject VariablesJson(IReadOnlyDictionary<string, object?> values)
     {
+        var bad = values.Where(v => Text(v.Value) is null).Select(v => v.Key).ToList();
+        if (bad.Count > 0)
+        {
+            throw BadValues(bad);
+        }
         var json = new JsonObject();
         foreach (var (name, value) in values)
         {
-            try
-            {
-                json[name] = JsonSerializer.SerializeToNode(value);
-            }
-            catch (Exception e) when (e is ArgumentException or InvalidOperationException or NotSupportedException or JsonException)
-            {
-                throw BadValues([name]);
-            }
+            json[name] = JsonSerializer.SerializeToNode(value);
         }
         return json;
     }
