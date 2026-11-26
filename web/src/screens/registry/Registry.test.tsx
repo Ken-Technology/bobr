@@ -158,6 +158,22 @@ describe('registry: screens', () => {
     expect(screen.queryByRole('button', { name: 'New vendor' })).toBeNull();
   });
 
+  it('vendors: a read user sees no edit control', async () => {
+    const mapped: Objects = {
+      ...vendors,
+      vendor: [...vendors.vendor, obj('vendor', 'fake-j', {
+        adapter: 'mapped', base_url: 'http://127.0.0.1:9923', mapping: { evaluation: { path: '/score', request: '{}', response: '{}' } },
+        samples: [{ type: 'evaluation', request: {}, response: {} }],
+      })],
+    };
+    renderWithApp({ routes: [signedInAs('read'), ...routes([], mapped)], hash: '#/vendors' });
+    expect(await screen.findByText('fake-j')).toBeTruthy();
+    expect(rowOf('fake-j').textContent).toContain('mapped');
+    for (const name of ['Add from preset', 'New vendor', /Edit/, /Mapping/, /Privacy/]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+  });
+
   it('shows the project settings: the 30-day default, the webhook and the members', async () => {
     const settings: Objects = {
       ...OBJECTS,

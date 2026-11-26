@@ -6,6 +6,8 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { Batch } from "./batch.js";
 import { callDirect, planDirect } from "./direct.js";
 import { BobrError, FINAL_CODES, NoAnswer, sendable } from "./errors.js";
+import { evalBody, readEvaluation } from "./evaluate.js";
+import { ocrBody, readOcr } from "./ocr.js";
 import { cacheControl, chatBody, errorFrom, headerResult, isObject, readJson, readResult, readUsage, sse } from "./openai.js";
 import { Picks, privacyHeader, TenantKeys, type AdminSend, type AuditOptions } from "./tenancy.js";
 import { withTrace } from "./trace.js";
@@ -13,6 +15,7 @@ import type {
   BobrOptions, BudgetCheck, BudgetCheckQuery, CallRequest, CallResult, LedgerRow, OutcomeInput, OutcomeResult, ReportResult, ResolveQuery, Resolved,
   StreamEvent,
 } from "./types.js";
+import type { CallScope, EvalRequest, EvalResult, OcrRequest, OcrResult } from "./types.js";
 import { uuidv7 } from "./uuid.js";
 
 const maxQueue = 1000; // R11: past this, the oldest row is dropped
@@ -111,7 +114,7 @@ export class Bobr {
   private saving: Promise<void> = Promise.resolve(); // the last write of the config file
   private savingQueue: Promise<void> = Promise.resolve(); // the last write of the queue file
   private queueWriteWaits = false; // savingQueue has not started yet, so it will hold every row queued now
-  readonly batch: Batch; // batch jobs (R18): submit, open, plan and get
+  readonly batch: Batch; // batch jobs (R19): submit, open, plan and get
 
   // tenantKeys sets, lists and revokes tenants' own vendor keys; picks stores, lists and deletes picks. Each sends one
   // request to bobr's admin API with the client's key: never retried, never sent to a vendor.
@@ -185,6 +188,41 @@ export class Bobr {
     const result: CallResult = { ...headerResult(res.headers, "gateway"), text, finishReason, usage: readUsage(usage), costUsd: null };
     this.afterCall(req);
     yield { result };
+  }
+
+  // evaluate sends one evaluation call through the gateway (R18). It never falls back: with the
+  // gateway down it throws gateway_unreachable, and it queues no row.
+  async evaluate(req: EvalRequest): Promise<EvalResult> {
+    const { json, headers } = await this.postType("/v1/evaluations", evalBody(req), req, "an evaluation");
+    return readEvaluation(json, headers);
+  }
+
+  // ocr sends one OCR call through the gateway (R18), with the same rules as evaluate.
+  async ocr(req: OcrRequest): Promise<OcrResult> {
+    const { json, headers } = await this.postType("/v1/ocr", ocrBody(req), req, "an OCR answer");
+    return readOcr(json, headers);
+  }
+
+  // postType is R18's request: one POST to a type's route with R2's headers, read as JSON. It starts no
+  // refresh of R7 and no post of R11.
+  private async postType(path: string, body: Record<string, unknown>, req: CallScope, what: string): Promise<{ json: Record<string, unknown>; headers: Headers }> {
+    const headers = this.headers(true);
+    headers["X-Bobr-Operation"] = req.operation;
+    const scope = {
+      "X-Bobr-Tenant": req.tenant, "X-Bobr-Entity": req.entity, "X-Bobr-Unit": req.unit, "X-Bobr-Session": req.session,
+      "X-Bobr-Run": req.run, traceparent: req.traceparent, "X-Bobr-Variant": req.variant,
+    };
+    for (const [h, v] of Object.entries(scope)) if (v) headers[h] = v;
+    if (req.model) body.model = req.model;
+    const res = await this.send(`${this.url}${path}`, { method: "POST", headers, body: JSON.stringify(body) }, req.signal);
+    if (res instanceof NoAnswer) throw this.unreachable(res);
+    if (await proxyDown(res)) {
+      throw new BobrError("gateway_unreachable", `bobr at ${this.url} answered ${res.status} with no X-Bobr-Call-Id, and ${what} never falls back to a vendor`, 0);
+    }
+    if (res.status !== 200) throw await errorFrom(res);
+    const json = await readJson(res);
+    if (!isObject(json)) throw new BobrError("bad_response", `bobr's answer is not ${what}`, 200, { callId: res.headers.get("x-bobr-call-id") ?? "" });
+    return { json, headers: res.headers };
   }
 
   // resolve returns the config the fallback runs, as bobr sends it, and caches it for the fallback
@@ -331,7 +369,7 @@ export class Bobr {
     }
   }
 
-  // request sends one request to a bobr route (R18's job routes) and returns the JSON object it answered. There is
+  // request sends one request to a bobr route (R19's job routes) and returns the JSON object it answered. There is
   // no fallback: when bobr is down (R5) it throws gateway_unreachable with status 0. Any status but 200 and 201 is
   // R4's error.
   private async request(method: string, path: string, body?: unknown, query?: Record<string, string>): Promise<Record<string, unknown>> {

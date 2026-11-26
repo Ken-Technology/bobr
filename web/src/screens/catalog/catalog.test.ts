@@ -19,11 +19,19 @@ describe('changeText', () => {
   });
 
   it('writes a changed field from before to after', () => {
-    expect(changeText({ subject: 'offer:demo-a/swift-3', field: 'price.input', before: 3, after: 2.4 })).toBe('demo-a/swift-3 price.input: 3 to 2.4');
     expect(changeText({ subject: 'model:acme/swift-3', field: 'status', before: 'preview', after: 'ga' })).toBe('acme/swift-3 status: preview to ga');
     expect(changeText({ subject: 'model:acme/swift-3', field: 'family', before: null, after: 'acme/swift' })).toBe('acme/swift-3 family: null to acme/swift');
     expect(changeText({ subject: 'offer:demo-a/swift-3', field: 'capabilities', before: { tools: false }, after: ['low', 'high'] }))
       .toBe('demo-a/swift-3 capabilities: {"tools":false} to ["low","high"]');
+  });
+
+  it('writes a field in words and a price in dollars', () => {
+    expect(changeText({ subject: 'offer:demo-a/swift-3', field: 'price.input', before: 3, after: 2.4 })).toBe('demo-a/swift-3 input price: $3.00 to $2.40');
+    expect(changeText({ subject: 'offer:demo-a/swift-3', field: 'price.cache_read', before: null, after: 0.24 }))
+      .toBe('demo-a/swift-3 cache read price: null to $0.2400');
+    expect(changeText({ subject: 'offer:demo-a/swift-3', field: 'price.source_url', before: 'a', after: 'b' })).toBe('demo-a/swift-3 price source url: a to b');
+    expect(changeText({ subject: 'model:acme/swift-3', field: 'context_window', before: 128000, after: 200000 }))
+      .toBe('acme/swift-3 context window: 128000 to 200000');
   });
 
   it('cuts a long value to 60 characters', () => {

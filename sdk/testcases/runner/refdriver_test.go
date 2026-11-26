@@ -35,7 +35,7 @@ import (
 	"github.com/Ken-Technology/bobr/sdk/testcases/runner"
 )
 
-// The reference driver: an in-process SDK that implements the rules R1 to R18 and P1 to P8 of sdk/testcases/README.md
+// The reference driver: an in-process SDK that implements the rules R1 to R19 and P1 to P8 of sdk/testcases/README.md
 // and the driver protocol, with net/http and nothing else of bobr but core.NewID for UUIDv7 ids. It must
 // not call bobr's packages for behavior, so it stays an honest model of an SDK in another language.
 
@@ -99,7 +99,7 @@ type msg struct {
 	Fallback       json.RawMessage `json:"fallback"`  // a text, or [{"role", "content"}]
 	Prompt         json.RawMessage `json:"prompt"`    // a prompt for prompt_render, a ref {name, label | version} for call and stream
 	Variables      map[string]any  `json:"variables"` // P6 and P7
-	// The batch ops (R18). The job spec's fields keep their wire names; a pointer or a zero value is left out.
+	// The batch ops (R19). The job spec's fields keep their wire names; a pointer or a zero value is left out.
 	Within         string   `json:"within"`
 	Deadline       string   `json:"deadline"`
 	Lanes          []string `json:"lanes"`
@@ -112,6 +112,16 @@ type msg struct {
 	JobID          string   `json:"job_id"`
 	State          string   `json:"state"`
 	Limit          int      `json:"limit"`
+
+	// evaluate and ocr (R18): the evaluation's items and questions as bobr's JSON, and the OCR document.
+	Items              json.RawMessage `json:"items"`
+	Questions          json.RawMessage `json:"questions"`
+	Context            string          `json:"context"`
+	AllowAbstain       bool            `json:"allow_abstain"`
+	Extra              json.RawMessage `json:"extra"`
+	Document           *ocrDocument    `json:"document"`
+	Pages              []int           `json:"pages"`
+	IncludeImageBase64 bool            `json:"include_image_base64"`
 }
 
 // privacyMsg is a call's privacy requirement in the driver protocol.
@@ -217,6 +227,13 @@ func (d *refDriver) dispatch(m msg) any {
 	case "flush":
 		d.c.prompts.wg.Wait() // P2: flush waits for every prompt refresh in flight
 		return map[string]any{"ok": true, "pending": d.c.flush()}
+	case "evaluate", "ocr":
+		res, err := d.c.typeCall(m)
+		if err != nil {
+			return fail(err)
+		}
+		res["ok"] = true
+		return res
 	case "budget_check":
 		raw, err := d.c.checkBudgets(m)
 		if err != nil {
@@ -1327,6 +1344,140 @@ func (c *refClient) report(rows []map[string]any) (map[string]any, *sdkError) {
 	return map[string]any{"inserted": out.Inserted, "skipped": out.Skipped}, nil
 }
 
+// ocrDocument is the document of an ocr message, in bobr's JSON.
+type ocrDocument struct {
+	Type         string `json:"type"`
+	DocumentURL  string `json:"document_url"`
+	ImageURL     string `json:"image_url"`
+	DocumentName string `json:"document_name"`
+}
+
+// typeCall is R18: an evaluate or ocr message sent once to its route through the gateway, with R2's headers.
+// It never falls back: with the gateway down (R5) it is gateway_unreachable, and it resolves nothing and
+// queues no row.
+func (c *refClient) typeCall(m msg) (map[string]any, *sdkError) {
+	path, body := "/v1/evaluations", map[string]any{"items": m.Items, "questions": m.Questions}
+	if m.Op == "ocr" {
+		path, body = "/v1/ocr", map[string]any{}
+		doc := map[string]any{}
+		if d := m.Document; d != nil {
+			doc["type"] = d.Type
+			if d.DocumentURL != "" {
+				doc["document_url"] = d.DocumentURL
+			}
+			if d.ImageURL != "" {
+				doc["image_url"] = d.ImageURL
+			}
+			if d.DocumentName != "" {
+				doc["document_name"] = d.DocumentName
+			}
+		}
+		body["document"] = doc
+		if len(m.Pages) > 0 {
+			body["pages"] = m.Pages
+		}
+		if m.IncludeImageBase64 {
+			body["include_image_base64"] = true
+		}
+	} else {
+		if m.Context != "" {
+			body["context"] = m.Context
+		}
+		if m.AllowAbstain {
+			body["allow_abstain"] = true
+		}
+		if len(m.Extra) > 0 && string(m.Extra) != "null" {
+			body["extra"] = m.Extra
+		}
+	}
+	if m.Model != "" {
+		body["model"] = m.Model
+	}
+	req, err := c.newRequest("POST", path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set(core.HeaderOperation, m.Operation)
+	for h, v := range map[string]string{
+		core.HeaderTenant: m.Tenant, core.HeaderEntity: m.Entity, core.HeaderUnit: m.Unit, core.HeaderSession: m.Session,
+		core.HeaderVariant: m.Variant, core.HeaderRun: m.Run, core.HeaderTraceParent: m.TraceParent,
+	} {
+		if v != "" {
+			req.Header.Set(h, v)
+		}
+	}
+	resp, down, err := c.do(req)
+	if down {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		return nil, &sdkError{Code: "gateway_unreachable", Message: "bobr did not answer, and evaluation and OCR never fall back to a vendor"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, readError(resp)
+	}
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out == nil {
+		return nil, &sdkError{Code: "bad_response", Message: "bobr's answer is not a JSON object", Status: 200, CallID: resp.Header.Get(core.HeaderCallID)}
+	}
+	res := result(resp.Header)
+	for _, k := range []string{"text", "finish_reason", "usage", "trace_id", "payer", "privacy", "cache", "budget"} {
+		delete(res, k)
+	}
+	if cost, err := strconv.ParseFloat(resp.Header.Get(core.HeaderCost), 64); err == nil {
+		res["cost_usd"] = cost
+	}
+	if m.Op == "ocr" {
+		pages := []any{}
+		list, _ := out["pages"].([]any)
+		for _, p := range list {
+			p, ok := p.(map[string]any)
+			if !ok {
+				continue // as the TypeScript SDK reads it: an entry that is not an object is skipped
+			}
+			index, _ := p["index"].(float64)
+			markdown, _ := p["markdown"].(string)
+			pages = append(pages, map[string]any{"index": index, "markdown": markdown})
+		}
+		info, _ := out["usage_info"].(map[string]any)
+		processed, _ := info["pages_processed"].(float64)
+		res["pages"], res["pages_processed"] = pages, processed
+		return res, nil
+	}
+	verdicts := []any{} // each verdict and answer that is an object, as the TypeScript SDK reads them
+	list, _ := out["verdicts"].([]any)
+	for _, v := range list {
+		v, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		answers := []any{}
+		all, _ := v["answers"].([]any)
+		for _, a := range all {
+			if a, ok := a.(map[string]any); ok {
+				if a["abstained"] == nil { // bobr leaves it out when false
+					a["abstained"] = false
+				}
+				answers = append(answers, a)
+			}
+		}
+		v["answers"] = answers
+		verdicts = append(verdicts, v)
+	}
+	usage, _ := out["usage"].(map[string]any)
+	units, _ := usage["units"].(float64)
+	unitKind, _ := usage["unit_kind"].(string)
+	counted, _ := usage["units_counted"].(bool)
+	id, _ := out["id"].(string)
+	res["id"], res["verdicts"] = id, verdicts
+	res["usage"] = map[string]any{"units": units, "unit_kind": unitKind, "units_counted": counted}
+	return res, nil
+}
+
 // outcome is R16: one outcome posted to POST /v1/outcomes, its empty fields left out, sent once (R13).
 func (c *refClient) outcome(m msg) (map[string]any, *sdkError) {
 	o := map[string]any{}
@@ -1891,7 +2042,7 @@ func TestRefPromptFileFromTheFuture(t *testing.T) {
 	}
 }
 
-// The batch limits of R18: rows and JSON body bytes per add request, and results per page.
+// The batch limits of R19: rows and JSON body bytes per add request, and results per page.
 const (
 	batchPageRows  = 10_000
 	batchPageBytes = 32 << 20
@@ -1907,7 +2058,7 @@ func jobPath(id, action string) string {
 	return p
 }
 
-// batch sends one request to a job route (R18) and reads the JSON object bobr answered. A job has no fallback: a
+// batch sends one request to a job route (R19) and reads the JSON object bobr answered. A job has no fallback: a
 // gateway that is down (R5) is gateway_unreachable with status 0, and nothing goes to a vendor. Any status but
 // 200 and 201 is R4's error.
 func (c *refClient) batch(method, path string, body any, query url.Values) (map[string]any, *sdkError) {
@@ -1982,7 +2133,7 @@ func batchPages(rows []map[string]any, pageRows int) [][]map[string]any {
 	return pages
 }
 
-// batchSubmit is R18's submit: create the job with no rows, add the rows in pages, start it, and with m.Wait
+// batchSubmit is R19's submit: create the job with no rows, add the rows in pages, start it, and with m.Wait
 // wait for its end. When an add or the start fails, it cancels the job once, ignores how that ends, and returns
 // the first error.
 func (c *refClient) batchSubmit(m msg) (map[string]any, *sdkError) {
@@ -2023,7 +2174,7 @@ func (c *refClient) batchSubmit(m msg) (map[string]any, *sdkError) {
 // driver does at the runner's 30-second answer timeout, instead of hanging the test binary until go test's own.
 const batchWaitLimit = 25 * time.Second
 
-// batchWait is R18's wait: it reads the job after 1 second, then after each wait doubled up to 30 seconds, until
+// batchWait is R19's wait: it reads the job after 1 second, then after each wait doubled up to 30 seconds, until
 // the job is completed or canceled. A failed read is returned, never retried (R13). A job still running after
 // c.waitLimit is the driver's own error.
 func (c *refClient) batchWait(id string) (map[string]any, *sdkError) {
@@ -2065,7 +2216,7 @@ func TestRefBatchWaitEnds(t *testing.T) {
 	}
 }
 
-// batchResults is R18's results: every page, by next_cursor, in the order bobr sent them.
+// batchResults is R19's results: every page, by next_cursor, in the order bobr sent them.
 func (c *refClient) batchResults(id, state string, limit int) ([]map[string]any, *sdkError) {
 	if limit <= 0 || limit > batchPageLimit {
 		limit = batchPageLimit
@@ -2129,6 +2280,63 @@ func TestRefDriverRequestNotSent(t *testing.T) {
 		}
 		if e, _ := ans["error"].(map[string]any); ans["ok"] != false || e["code"] != "driver" {
 			t.Errorf("%s: call = %v, want the error code driver", c.name, ans)
+		}
+	}
+}
+
+// TestRefTypeCallAnswers pins the reference driver's evaluate and ocr answers (R18) to the fields of the driver
+// table: none of the other call fields bobr's headers carry (trace_id, payer, privacy, cache, budget). In a malformed
+// answer, a verdict, answer or page that is not an object is skipped, as the TypeScript SDK skips it.
+func TestRefTypeCallAnswers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for k, v := range map[string]string{
+			core.HeaderCallID: "c1", core.HeaderVendor: "v", core.HeaderModel: "m", core.HeaderVariant: "default", core.HeaderCost: "0.5",
+			core.HeaderTraceID: "t1", core.HeaderPayer: "operator", core.HeaderPrivacy: "zdr", core.HeaderCache: "miss",
+			core.HeaderBudget: `name="b1", used=1.0, remaining=0.0, action=over`,
+		} {
+			w.Header().Set(k, v)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/ocr" {
+			_, _ = io.WriteString(w, `{"pages": [{"index": 0, "markdown": "# Page 1"}, 7, null], "usage_info": {"pages_processed": 1}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id": "c1", "verdicts": [{"item": "a", "answers": [{"question": "q", "kind": "boolean", "boolean": true}, "x"]}, 3],`+
+			`"usage": {"units": 1, "unit_kind": "vendor_unit"}}`)
+	}))
+	defer srv.Close()
+	d := newRefDriver(t)
+	if ans, err := d.Send(map[string]any{"op": "config", "url": srv.URL, "key": "k", "timeout_ms": 2000, "resolve_ttl_ms": 300000}); err != nil || ans["ok"] != true {
+		t.Fatalf("config = %v, %v", ans, err)
+	}
+	info := []string{"ok", "call_id", "vendor", "model", "variant", "cost_usd", "fell_back", "via"}
+	for _, c := range []struct {
+		msg        map[string]any
+		keys       []string
+		field, out string // one field of the answer, as JSON
+	}{
+		{map[string]any{"op": "evaluate", "operation": "lead.fit", "items": []any{}, "questions": []any{}},
+			append([]string{"id", "verdicts", "usage"}, info...),
+			"verdicts", `[{"answers":[{"abstained":false,"boolean":true,"kind":"boolean","question":"q"}],"item":"a"}]`},
+		{map[string]any{"op": "ocr", "operation": "doc.read", "document": map[string]any{"type": "document_url", "document_url": "https://example.com/a.pdf"}},
+			append([]string{"pages", "pages_processed"}, info...),
+			"pages", `[{"index":0,"markdown":"# Page 1"}]`},
+	} {
+		ans, err := d.Send(c.msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys []string
+		for k := range ans {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		slices.Sort(c.keys)
+		if !slices.Equal(keys, c.keys) {
+			t.Errorf("%s answers the fields %v, want %v: %v", c.msg["op"], keys, c.keys, ans)
+		}
+		if b, _ := json.Marshal(ans[c.field]); string(b) != c.out {
+			t.Errorf("%s: %s = %s, want %s", c.msg["op"], c.field, b, c.out)
 		}
 	}
 }
