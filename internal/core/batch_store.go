@@ -21,6 +21,7 @@ type BatchStore interface {
 	BatchRecoveryStore
 	BatchSweepStore
 	BatchLateStore
+	BatchExplainStore
 }
 
 // BatchJobStore holds jobs, their rows and their events. Every method pins project in its predicate:
