@@ -208,7 +208,7 @@ func JudgesCount(ctx context.Context, st core.Store, run *core.EvalRun) (count b
 		case errors.Is(err, core.ErrNotFound):
 		case err != nil:
 			return false, nil, err
-		case c != nil && c.JudgeModelVersion == rj.ModelVersions[rj.Spec.Model] && c.RubricVersion == rj.RubricVersion:
+		case c != nil && c.JudgeModelVersion == judgeModelVersion(rj) && c.RubricVersion == rj.RubricVersion:
 			status, why = c.Status, c.Reason
 		}
 		switch status {
@@ -225,6 +225,19 @@ func JudgesCount(ctx context.Context, st core.Store, run *core.EvalRun) (count b
 		count = false
 	}
 	return count, reasons, nil
+}
+
+// judgeModelVersion is the model version a judge's scores carry, as the judge scorer writes it: its
+// model's version, or the sum of its panel models' versions.
+func judgeModelVersion(rj core.RunJudge) int64 {
+	if len(rj.Spec.Panel) == 0 {
+		return rj.ModelVersions[rj.Spec.Model]
+	}
+	var v int64
+	for _, m := range rj.Spec.Panel {
+		v += rj.ModelVersions[m]
+	}
+	return v
 }
 
 // gateOf fills the gate's defaults: split holdout, min_n 20, max_grader_errors and max_errors 0.1. A

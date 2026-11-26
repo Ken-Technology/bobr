@@ -293,6 +293,21 @@ func TestJudgesCount(t *testing.T) {
 	if err != nil || !count || len(reasons) != 0 {
 		t.Errorf("no judge scorer: %v %q %v", count, reasons, err)
 	}
+
+	// A panel judge's model version is the sum of its models' versions, as its scores carry it.
+	panel := judgeRun()
+	rj := panel.Specs.Judges["helpful"]
+	rj.Spec.Model, rj.Spec.Panel, rj.ModelVersions = "", []string{"judge-1", "judge-2"}, map[string]int64{"judge-1": 1, "judge-2": 3}
+	panel.Specs.Judges["helpful"] = rj
+	count, reasons, err = evalgate.JudgesCount(ctx, &fakeStore{cals: gateCal(core.JudgeGate, "")}, panel)
+	if err != nil || !count || len(reasons) != 0 {
+		t.Errorf("a panel at gate: %v %q %v", count, reasons, err)
+	}
+	rj.ModelVersions["judge-2"] = 4
+	count, _, err = evalgate.JudgesCount(ctx, &fakeStore{cals: gateCal(core.JudgeGate, "")}, panel)
+	if err != nil || count {
+		t.Errorf("a panel whose model changed: %v %v, want uncalibrated", count, err)
+	}
 }
 
 func TestDecideStoreError(t *testing.T) {
