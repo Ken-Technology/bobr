@@ -1,0 +1,212 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Feedback is a span panel's scores and comments, each list read once per open panel.
+//
+// A score shows on its span, on the span of its call when it has no span, and on the root span when
+// it has neither (a score on the trace). Scores are added through POST /v1/scores, a gateway route
+// that takes an API key only: the sign-in cookie never authenticates it, so a cookie sign-in gets
+// the CLI command instead of the form. No route deletes a score.
+//
+// A comment shows on its span, or on the root span when it has none. The author, or an admin,
+// deletes one; a sensitive trace keeps none. Score and comment text comes from people and apps: it
+// is only ever React text, never markup.
+import { type FormEvent, useState } from 'react';
+import { api, ApiError } from '../../api/client';
+import type { components } from '../../api/schema';
+import { ago, count } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
+import { Button, Field, IconButton, Pill } from '../../ui/kit';
+import type { TraceDetail, TraceSpan } from './traces';
+
+type S = components['schemas'];
+// TraceScore is an evals score with the target task 50 gives it; the generated Score and
+// TraceScoreList do not carry the target yet.
+export type TraceScore = S['Score'] & { trace_id?: string; span_id?: string; session_id?: string };
+type Comment = S['TraceComment'];
+
+// COMMENT_MAX is the longest comment, in characters.
+export const COMMENT_MAX = 4000;
+
+interface Target { trace: TraceDetail['trace']; span: TraceSpan; root: boolean }
+
+const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'bobr did not answer. Try again.');
+const valueText = (v: number) => String(+v.toFixed(4));
+
+function Unread({ what, onRetry }: { what: string; onRetry(): void }) {
+  return <p className="tv-note">{`${what} could not be read.`} <button type="button" className="tv-fb-link" onClick={onRetry}>Try again</button></p>;
+}
+
+export function Feedback({ trace, span }: { trace: TraceDetail['trace']; span: TraceSpan }) {
+  const t = { trace, span, root: span.span_id === trace.root_span_id };
+  return <><Scores {...t} /><Comments {...t} /></>;
+}
+
+function Scores(t: Target) {
+  const { trace, span, root } = t;
+  const session = useSession();
+  const list = useApi<{ scores: TraceScore[] }>(`/admin/v1/traces/${encodeURIComponent(trace.trace_id)}/scores`);
+  const mine = (list.data?.scores ?? []).filter((s) => (s.span_id ? s.span_id === span.span_id : s.call_id ? s.call_id === span.call_id : root));
+  const cmd = `bobr score add --trace ${trace.trace_id}${root ? '' : ` --span ${span.span_id}`} --name <name> --value <value>`;
+  return (
+    <section className="tv-fb" aria-label="Scores">
+      <h3>Scores</h3>
+      {list.error ? <Unread what="Scores" onRetry={list.reload} /> : list.data && !mine.length && <p className="tv-note">No scores on this step.</p>}
+      {mine.map((s) => (
+        <div key={s.id} className="tv-fb-item">
+          <div className="tv-fb-h">
+            <b>{s.name}</b>
+            {typeof s.value === 'number' && <span className="mono">{valueText(s.value)}</span>}
+            {s.choice && <span>{s.choice}</span>}
+            <Pill tone="neutral">{s.source}</Pill>
+            <span className="muted">{ago(s.created_at)}</span>
+          </div>
+          {s.comment && <p className="tv-fb-text">{s.comment}</p>}
+        </div>
+      ))}
+      {session.mode === 'key' ? <ScoreForm {...t} onDone={list.reload} /> : (
+        <>
+          <p className="tv-note">Scoring from the app needs an API key sign-in. From a terminal:</p>
+          <code className="tv-fb-cmd mono">{cmd}</code>
+        </>
+      )}
+    </section>
+  );
+}
+
+const EMPTY = { name: '', value: '', choice: '', comment: '' };
+
+// ScoreForm sends one score with the app's own key, as the API client sends every request. Value
+// wins over Choice. The comment is left out where bobr would drop it: on a sensitive span, and on
+// the root, whose score is on the trace, when the trace is sensitive.
+function ScoreForm({ trace, span, root, onDone }: Target & { onDone(): void }) {
+  const [f, setF] = useState(EMPTY);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const comment = !span.sensitive && !(root && trace.sensitive);
+  const ready = f.name.trim() !== '' && (f.value !== '' || f.choice.trim() !== '');
+  const set = (k: keyof typeof EMPTY) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready || busy) return;
+    const score: Record<string, unknown> = { trace_id: trace.trace_id, name: f.name.trim() };
+    if (!root) score.span_id = span.span_id;
+    if (f.value !== '') score.value = Number(f.value);
+    else score.choice = f.choice.trim();
+    if (comment && f.comment.trim()) score.comment = f.comment.trim();
+    setBusy(true);
+    setError('');
+    try {
+      await api.send('POST', '/v1/scores', { scores: [score] });
+      setF(EMPTY);
+      onDone();
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="tv-fb-form" aria-label="Add a score" onSubmit={submit}>
+      <div className="tv-fb-fields">
+        <Field label="Name"><input className="input" value={f.name} onChange={set('name')} required /></Field>
+        <Field label="Value"><input className="input" type="number" step="any" value={f.value} onChange={set('value')} /></Field>
+        <Field label="Choice"><input className="input" value={f.choice} onChange={set('choice')} disabled={f.value !== ''} /></Field>
+      </div>
+      {comment && <Field label="Comment"><input className="input" value={f.comment} onChange={set('comment')} /></Field>}
+      {error && <p className="tv-fb-err" role="alert">{error}</p>}
+      <Button type="submit" size="sm" variant="primary" disabled={!ready || busy}>Add</Button>
+    </form>
+  );
+}
+
+function Comments(t: Target) {
+  const { trace, span, root } = t;
+  const session = useSession();
+  const list = useApi<S['CommentList']>('/admin/v1/comments', { trace: trace.trace_id });
+  const mine = (list.data?.comments ?? []).filter((c) => (c.span_id ? c.span_id === span.span_id : root));
+  const mayDelete = (c: Comment) => can(session, 'change') && (can(session, 'admin') || c.author === session.principal?.name);
+  return (
+    <section className="tv-fb" aria-label="Comments">
+      <h3>Comments</h3>
+      {list.error ? <Unread what="Comments" onRetry={list.reload} /> : list.data && !mine.length && <p className="tv-note">No comments on this step.</p>}
+      {mine.map((c) => <CommentRow key={c.id} c={c} deletable={mayDelete(c)} onDone={list.reload} />)}
+      {trace.sensitive
+        ? <p className="tv-note">Comments are not kept on a sensitive trace</p>
+        : can(session, 'change') && <CommentForm {...t} onDone={list.reload} />}
+    </section>
+  );
+}
+
+// CommentRow asks inside the panel before it deletes; a refusal shows its message and keeps the comment.
+function CommentRow({ c, deletable, onDone }: { c: Comment; deletable: boolean; onDone(): void }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const remove = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await api.send('DELETE', `/admin/v1/comments/${encodeURIComponent(c.id)}`);
+      onDone();
+    } catch (err) {
+      setError(messageOf(err));
+      setAsking(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="tv-fb-item">
+      <div className="tv-fb-h">
+        <b>{c.author}</b>
+        <span className="muted">{ago(c.created_at)}</span>
+        {deletable && !asking && <IconButton icon="trash" label="Delete comment" className="tv-fb-del" onClick={() => setAsking(true)} />}
+      </div>
+      <p className="tv-fb-text">{c.text}</p>
+      {asking && (
+        <div className="tv-fb-ask">
+          <span>Delete this comment?</span>
+          <Button size="sm" variant="primary" disabled={busy} onClick={remove}>Delete</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(false)}>Cancel</Button>
+        </div>
+      )}
+      {error && <p className="tv-fb-err" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+// CommentForm takes 1 to COMMENT_MAX characters, counted as a person sees them, not as UTF-16 units.
+function CommentForm({ trace, span, root, onDone }: Target & { onDone(): void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const n = [...text].length;
+  const ok = text.trim() !== '' && n <= COMMENT_MAX;
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!ok || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.send('POST', '/admin/v1/comments', root ? { trace_id: trace.trace_id, text } : { trace_id: trace.trace_id, span_id: span.span_id, text });
+      setText('');
+      onDone();
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="tv-fb-form" aria-label="Add a comment" onSubmit={submit}>
+      <textarea className="input" aria-label="New comment" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
+      {error && <p className="tv-fb-err" role="alert">{error}</p>}
+      <div className="tv-fb-foot">
+        <span className={n > COMMENT_MAX ? 'tv-fb-count over' : 'tv-fb-count'}>{`${count(n)} / ${count(COMMENT_MAX)}`}</span>
+        <Button type="submit" size="sm" variant="primary" disabled={!ok || busy}>Comment</Button>
+      </div>
+    </form>
+  );
+}

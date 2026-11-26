@@ -337,3 +337,32 @@ describe('trace view: side panel', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 });
+
+describe('trace view: tabs', () => {
+  it('the tabs switch views and keep the selection', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    const list = await tree();
+    expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('href')).toBe(HASH);
+    await user.click(pick(row(list, 2)));
+    expect(await screen.findByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+
+    await user.click(screen.getByRole('link', { name: 'Timeline' }));
+    expect(location.hash).toBe(`${HASH}?tab=timeline`);
+    const bars = await screen.findByRole('list', { name: 'Timeline' });
+    expect(screen.queryByRole('list', { name: 'Spans' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Timeline' }).getAttribute('aria-current')).toBe('page');
+    expect(within(bars).getAllByRole('listitem')[2].querySelector('button')!.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+
+    await user.click(screen.getByRole('link', { name: 'Steps' }));
+    expect(location.hash).toBe(`${HASH}?tab=steps`);
+    expect(await screen.findByRole('table', { name: 'Steps' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+
+    await user.click(screen.getByRole('link', { name: 'Tree' }));
+    expect(location.hash).toBe(HASH);
+    expect(pick(row(await tree(), 2)).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+  });
+});
