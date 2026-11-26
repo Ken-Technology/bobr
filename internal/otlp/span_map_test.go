@@ -597,6 +597,8 @@ func TestMapAgentRun(t *testing.T) {
 // Acceptance step 7 (mapping): the Langfuse SDK's agent run, posted to the route.
 func TestMapLangfuseAgent(t *testing.T) {
 	srv := slice(t)
+	// The server's clock is the real one and the fixture starts on 2026-01-01: keep its spans 3650 days.
+	patchSettings(t, srv, `{"observability":{"traces":{"keep_days":3650}}}`)
 	body, err := os.ReadFile("../../examples/traces/langfuse-agent.json")
 	if err != nil {
 		t.Fatal(err)
