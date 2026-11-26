@@ -8,6 +8,7 @@ from __future__ import annotations
 from bobr._async_client import AsyncClient, AsyncOperation, AsyncStream
 from bobr._client import Client, Operation, Stream
 from bobr._core.call import scope_headers as _scope_headers
+from bobr._core.trace import active_context as _active_context
 from bobr._errors import (
     FINAL_CODES,
     PICK_NOT_ALLOWED,
@@ -41,6 +42,7 @@ from bobr._types import (
     ModelSpec,
     OcrPage,
     OcrResult,
+    OutcomeResult,
     Pick,
     Price,
     PrivacyNeed,
@@ -48,6 +50,8 @@ from bobr._types import (
     Resolved,
     Result,
     RouteVendor,
+    Score,
+    ScoreResult,
     Settings,
     TenantKey,
     Tier,
@@ -107,6 +111,9 @@ __all__ = [
     "EvalResult",
     "OcrPage",
     "OcrResult",
+    "OutcomeResult",
+    "ScoreResult",
+    "Score",
 ]
 
 
@@ -120,6 +127,7 @@ def headers(
     variant: str | None = None,
     run: str | None = None,
     traceparent: str | None = None,
+    tracestate: str | None = None,
     cache: CacheOptions | None = None,
     pick: str | None = None,
     privacy: PrivacyNeed | None = None,
@@ -130,7 +138,12 @@ def headers(
     X-Bobr-Cache-Control when cache sets a directive. The native client sends the same headers: both come from
     the core's scope_headers. Raises ValueError for a cache max_age_seconds that is not a whole number from 0
     to 31536000, and for a bad privacy region (a bobr.Error with code invalid).
+
+    With no traceparent, traceparent and tracestate come from the active OpenTelemetry span, as a call takes them
+    (R15); a tracestate never goes without a traceparent.
     """
+    if not traceparent:
+        traceparent, tracestate = _active_context()
     return _scope_headers(
         operation,
         tenant=tenant,
@@ -140,6 +153,7 @@ def headers(
         variant=variant,
         run=run,
         traceparent=traceparent,
+        tracestate=tracestate,
         cache=cache,
         pick=pick,
         privacy=privacy,

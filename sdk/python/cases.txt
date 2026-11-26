@@ -39,3 +39,6 @@ cache_off_in_fallback
 budget_blocked_is_final
 budget_header
 budget_check
+score_upsert
+outcome_once
+trace_propagation

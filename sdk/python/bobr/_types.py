@@ -13,6 +13,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
+from bobr._errors import Error
+
 
 class Message(TypedDict, total=False):
     """One message of a call (R2): role system, user or assistant, and its text."""
@@ -288,6 +290,7 @@ class Result:
     privacy: str = ""  # the requirement met, as X-Bobr-Privacy wrote it; "" for none
     cache: CacheResult = CacheResult()  # "off" on a direct call
     budget: BudgetMark | None = None  # None when no budget acted on the call, and on a direct call
+    trace_id: str = ""  # X-Bobr-Trace-Id, or on a direct call the trace id of its row (R15)
 
 
 @dataclass(frozen=True)
@@ -341,6 +344,39 @@ class ReportResult:
 
     inserted: int
     skipped: int
+
+
+@dataclass(frozen=True)
+class OutcomeResult:
+    """What outcome() returns (R16): what bobr stored, or the error that kept the outcome from being stored."""
+
+    inserted: int
+    duplicates: int
+    error: Error | None = None  # set, and both counts 0, when the outcome was not stored
+
+
+class Score(TypedDict, total=False):
+    """One score as bobr stored it, passed through as bobr sent it (R14)."""
+
+    id: str
+    call_id: str
+    name: str
+    value: float
+    choice: str
+    state: str  # scored, unscored, grader_error or a value added later
+    source: str  # feedback for an app's score; code, judge, human, imported or a value added later
+    comment: str  # absent when bobr dropped it: the call may be sensitive, or had no rows yet
+    external_id: str
+    created_at: str  # RFC 3339
+
+
+@dataclass(frozen=True)
+class ScoreResult:
+    """What score() returns (R20): ok with the score as bobr stored it, or the error that kept it from being stored."""
+
+    ok: bool
+    score: Score | None = None  # None when the score was not stored
+    error: Error | None = None  # set when the score was not stored
 
 
 # Evaluation and OCR (R18). Each answer kind has its own typed fields, so no type here is a union of kinds. A kind,

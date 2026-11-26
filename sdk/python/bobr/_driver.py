@@ -13,9 +13,12 @@ report and flush through the client itself.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import re
+import secrets
 import sys
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Generator, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import httpx
@@ -42,6 +45,7 @@ CALL_OPTIONS = (
     "run",
     "variant",
     "traceparent",
+    "tracestate",
     "pick",
 )
 """The optional fields of a call or stream message, passed to the SDK when present. privacy is converted."""
@@ -60,6 +64,15 @@ OCR_OPTIONS = ("pages", "include_image_base64", *SCOPE_OPTIONS)
 
 FEATURES = ["adapters"]
 """What the config answer lists: adapters runs the evaluate and ocr cases (R18)."""
+
+OUTCOME_OPTIONS = ("unit", "tenant", "entity", "call_id", "value", "at", "external_id")
+"""The optional fields of an outcome message (R16)."""
+
+SCORE_OPTIONS = ("value", "choice", "comment", "external_id")
+"""The optional fields of a score message (R20)."""
+
+TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})")
+"""A version 00 traceparent: its trace id, span id and flags."""
 
 
 def parse(line: str) -> tuple[str, Msg]:
@@ -152,6 +165,7 @@ def result_json(r: bobr.Result) -> Msg:
         "cost_usd": r.cost_usd,
         "fell_back": r.fell_back,
         "via": r.via,
+        "trace_id": r.trace_id,
         "payer": r.payer,
         "privacy": r.privacy,
         "cache": {
@@ -218,6 +232,48 @@ def ocr_json(r: bobr.OcrResult) -> Msg:
     """An ocr answer: each page's index and markdown, pages_processed and the call fields."""
     pages = [{"index": p.index, "markdown": p.markdown} for p in r.pages]
     return {"ok": True, "pages": pages, "pages_processed": r.pages_processed, **info_json(r)}
+
+
+def outcome_json(r: bobr.OutcomeResult) -> Msg:
+    """An outcome answer; a result that holds an error is raised, so it is answered as a failed method."""
+    if r.error is not None:
+        raise r.error
+    return {"ok": True, "inserted": r.inserted, "duplicates": r.duplicates}
+
+
+def score_json(r: bobr.ScoreResult) -> Msg:
+    """A score answer: the score as bobr sent it; a result that holds an error is raised, as for an outcome."""
+    if r.error is not None:
+        raise r.error
+    return {"ok": True, "score": r.score}
+
+
+@contextlib.contextmanager
+def in_span(m: Msg) -> Generator[Msg, None, None]:
+    """With active_span, run the block inside a new span that is a child of active_span.traceparent: its trace id
+    and flags, active_span.tracestate as its trace state, and a new random span id, which it yields as
+    {"active_span_id": ...} for the answer. With no active_span it yields {}."""
+    active: object = m.get("active_span")
+    if not isinstance(active, dict):
+        yield {}
+        return
+    from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, TraceState, use_span
+
+    a = cast(Msg, active)
+    p = TRACEPARENT.fullmatch(str(a.get("traceparent") or ""))
+    if p is None:
+        raise ValueError("active_span.traceparent is not a valid version 00 traceparent")
+    span_id = secrets.randbits(64) or 1  # never the invalid all-zero id
+    state = TraceState.from_header([a["tracestate"]]) if a.get("tracestate") else TraceState()
+    ctx = SpanContext(
+        trace_id=int(p[1], 16),
+        span_id=span_id,
+        is_remote=True,
+        trace_flags=TraceFlags(int(p[3], 16)),
+        trace_state=state,
+    )
+    with use_span(NonRecordingSpan(ctx), end_on_exit=False):
+        yield {"active_span_id": f"{span_id:016x}"}
 
 
 def driver_error(message: str) -> Msg:
@@ -303,6 +359,16 @@ def op_budget_check(client: bobr.Client, m: Msg) -> Msg:
     return {"ok": True, "check": check}
 
 
+def op_outcome(client: bobr.Client, m: Msg) -> Msg:
+    """outcome: one Client.outcome."""
+    return outcome_json(client.outcome(m["name"], **media_options(m, OUTCOME_OPTIONS)))
+
+
+def op_score(client: bobr.Client, m: Msg) -> Msg:
+    """score: one Client.score."""
+    return score_json(client.score(m["call_id"], name=m["name"], **media_options(m, SCORE_OPTIONS)))
+
+
 OPS: dict[str, Callable[[bobr.Client, Msg], Msg]] = {
     "call": op_call,
     "stream": op_stream,
@@ -312,6 +378,8 @@ OPS: dict[str, Callable[[bobr.Client, Msg], Msg]] = {
     "evaluate": op_evaluate,
     "ocr": op_ocr,
     "budget_check": op_budget_check,
+    "outcome": op_outcome,
+    "score": op_score,
 }
 """The sync handler of each op but config."""
 
@@ -370,6 +438,16 @@ async def async_op_budget_check(client: bobr.AsyncClient, m: Msg) -> Msg:
     return {"ok": True, "check": check}
 
 
+async def async_op_outcome(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """outcome: one AsyncClient.outcome."""
+    return outcome_json(await client.outcome(m["name"], **media_options(m, OUTCOME_OPTIONS)))
+
+
+async def async_op_score(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """score: one AsyncClient.score."""
+    return score_json(await client.score(m["call_id"], name=m["name"], **media_options(m, SCORE_OPTIONS)))
+
+
 ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
     "call": async_op_call,
     "stream": async_op_stream,
@@ -379,13 +457,15 @@ ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
     "evaluate": async_op_evaluate,
     "ocr": async_op_ocr,
     "budget_check": async_op_budget_check,
+    "outcome": async_op_outcome,
+    "score": async_op_score,
 }
 """The async handler of each op but config; the same keys as OPS."""
 
 
 # ---- --via openai: call and stream through the official OpenAI client ----
 
-SCOPE = ("tenant", "entity", "unit", "session", "variant", "run", "traceparent", "pick", "privacy")
+SCOPE = ("tenant", "entity", "unit", "session", "variant", "run", "traceparent", "tracestate", "pick", "privacy")
 """The call options that travel as R2's headers, through bobr.headers()."""
 
 
@@ -625,9 +705,11 @@ def run_sync(via_openai: bool = False) -> None:
                 elif client is None:
                     answer = no_client(op)
                 elif oa is not None and op in VIA_OPENAI_OPS:
-                    answer = VIA_OPENAI_OPS[op](client, oa, m)
+                    with in_span(m) as span:  # active_span: the whole op runs inside the span
+                        answer = {**VIA_OPENAI_OPS[op](client, oa, m), **span}
                 else:
-                    answer = OPS[op](client, m)
+                    with in_span(m) as span:
+                        answer = {**OPS[op](client, m), **span}
             except Exception as e:
                 answer = openai_error_answer(op, e) if via_openai else error_answer(op, e)
             write(answer)
@@ -675,9 +757,11 @@ async def run_async(via_openai: bool = False) -> None:
                 elif client is None:
                     answer = no_client(op)
                 elif oa is not None and op in ASYNC_VIA_OPENAI_OPS:
-                    answer = await ASYNC_VIA_OPENAI_OPS[op](client, oa, m)
+                    with in_span(m) as span:  # active_span: the whole op runs inside the span
+                        answer = {**(await ASYNC_VIA_OPENAI_OPS[op](client, oa, m)), **span}
                 else:
-                    answer = await ASYNC_OPS[op](client, m)
+                    with in_span(m) as span:
+                        answer = {**(await ASYNC_OPS[op](client, m)), **span}
             except Exception as e:
                 answer = openai_error_answer(op, e) if via_openai else error_answer(op, e)
             write(answer)
