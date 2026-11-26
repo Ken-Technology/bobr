@@ -4,19 +4,171 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 // Spans: storing and reading the spans apps send. Observability task 41 fills them.
 
-// PutSpans stores spans, skipping one already stored, and answers how many it stored.
-func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord) (int, error) {
-	return 0, ErrNotBuilt
+const (
+	putSpansChunk  = 1000    // spans per INSERT statement of PutSpans
+	maxTraceSpans  = 100_000 // spans TraceSpans answers at most
+	spanColumnList = `project, trace_id, span_id, id, parent_span_id, name, type, kind, started_at, ended_at,
+  latency_ms, status, error_type, level, service, operation, tool, agent, model, call_id, via_gateway,
+  trace_name, user_id, session_id, tenant, environment, release, version, tags, trace_metadata,
+  attributes, events, has_text, sensitive, caller, received_at`
+)
+
+const insertSpans = `INSERT INTO spans (` + spanColumnList + `)
+SELECT r.project, r.trace_id, r.span_id, r.id, r.parent_span_id, r.name, r.type, r.kind, r.started_at, r.ended_at,
+  r.latency_ms, r.status, r.error_type, r.level, r.service, r.operation, r.tool, r.agent, r.model, r.call_id, r.via_gateway,
+  r.trace_name, r.user_id, r.session_id, r.tenant, r.environment, r.release, r.version,
+  ARRAY(SELECT jsonb_array_elements_text(r.tags)), r.trace_metadata, r.attributes, r.events,
+  r.has_text, r.sensitive, r.caller, r.received_at
+FROM jsonb_to_recordset($1::jsonb) AS r(project text, trace_id text, span_id text, id uuid, parent_span_id text,
+  name text, type text, kind text, started_at timestamptz, ended_at timestamptz, latency_ms bigint, status text,
+  error_type text, level text, service text, operation text, tool text, agent text, model text, call_id uuid,
+  via_gateway boolean, trace_name text, user_id text, session_id text, tenant text, environment text,
+  release text, version text, tags jsonb, trace_metadata jsonb, attributes jsonb, events jsonb,
+  has_text boolean, sensitive boolean, caller text, received_at timestamptz)
+ON CONFLICT DO NOTHING`
+
+// spanRow is one span as insertSpans reads it: core.SpanRecord field for field (so a field added there fails
+// to compile here), with every key written: nil lists and maps become [] and {}, so no NOT NULL column gets a
+// null, and an empty call id is left out, which reads as null. Times are RFC 3339 with nanoseconds.
+type spanRow struct {
+	ID            string            `json:"id"`
+	Project       string            `json:"project"`
+	TraceID       string            `json:"trace_id"`
+	SpanID        string            `json:"span_id"`
+	ParentSpanID  string            `json:"parent_span_id"`
+	Name          string            `json:"name"`
+	Type          string            `json:"type"`
+	Kind          string            `json:"kind"`
+	StartedAt     time.Time         `json:"started_at"`
+	EndedAt       time.Time         `json:"ended_at"`
+	LatencyMS     int64             `json:"latency_ms"`
+	Status        string            `json:"status"`
+	ErrorType     string            `json:"error_type"`
+	Level         string            `json:"level"`
+	Service       string            `json:"service"`
+	Operation     string            `json:"operation"`
+	Tool          string            `json:"tool"`
+	Agent         string            `json:"agent"`
+	Model         string            `json:"model"`
+	CallID        string            `json:"call_id,omitempty"`
+	ViaGateway    bool              `json:"via_gateway"`
+	TraceName     string            `json:"trace_name"`
+	UserID        string            `json:"user_id"`
+	SessionID     string            `json:"session_id"`
+	Tenant        string            `json:"tenant"`
+	Environment   string            `json:"environment"`
+	Release       string            `json:"release"`
+	Version       string            `json:"version"`
+	Tags          []string          `json:"tags"`
+	TraceMetadata map[string]string `json:"trace_metadata"`
+	Attributes    map[string]string `json:"attributes"`
+	Events        []core.SpanEvent  `json:"events"`
+	HasText       bool              `json:"has_text"`
+	Sensitive     bool              `json:"sensitive"`
+	Caller        string            `json:"caller"`
+	ReceivedAt    time.Time         `json:"received_at"`
 }
 
-// TraceSpans answers the stored spans of one trace.
+func toSpanRow(r core.SpanRecord) spanRow {
+	row := spanRow(r)
+	// Postgres rounds a time to the microsecond; cut it, as pgx does for calls, so a span starts when its row does.
+	us := func(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
+	row.StartedAt, row.EndedAt, row.ReceivedAt = us(r.StartedAt), us(r.EndedAt), us(r.ReceivedAt)
+	if row.Tags == nil {
+		row.Tags = []string{}
+	}
+	if row.TraceMetadata == nil {
+		row.TraceMetadata = map[string]string{}
+	}
+	if row.Attributes == nil {
+		row.Attributes = map[string]string{}
+	}
+	if row.Events == nil {
+		row.Events = []core.SpanEvent{}
+	}
+	return row
+}
+
+// PutSpans stores spans, skipping one already stored, and answers how many it stored. It writes them in one
+// transaction, in statements of at most 1,000 spans, in key order, so two posts of the same spans never wait
+// on each other in a cycle.
+func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord) (int, error) {
+	if len(spans) == 0 {
+		return 0, nil
+	}
+	sorted := slices.Clone(spans)
+	slices.SortStableFunc(sorted, func(a, b core.SpanRecord) int {
+		return cmp.Or(strings.Compare(a.Project, b.Project), strings.Compare(a.TraceID, b.TraceID), strings.Compare(a.SpanID, b.SpanID))
+	})
+	inserted := 0
+	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		for chunk := range slices.Chunk(sorted, putSpansChunk) {
+			rows := make([]spanRow, len(chunk))
+			for i, r := range chunk {
+				rows[i] = toSpanRow(r)
+			}
+			body, err := json.Marshal(rows)
+			if err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx, insertSpans, string(body))
+			if err != nil {
+				return err
+			}
+			inserted += int(tag.RowsAffected())
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return inserted, nil
+}
+
+// TraceSpans answers the stored spans of one trace by start time, at most 100,000.
 func (s *PG) TraceSpans(ctx context.Context, project, traceID string) ([]core.SpanRecord, error) {
-	return nil, ErrNotBuilt
+	rows, err := s.pool.Query(ctx, `SELECT `+strings.Replace(spanColumnList, "call_id", "coalesce(call_id::text, '')", 1)+`
+		FROM spans WHERE project = $1 AND trace_id = $2 ORDER BY started_at, span_id LIMIT `+strconv.Itoa(maxTraceSpans), project, traceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []core.SpanRecord{}
+	for rows.Next() {
+		var r core.SpanRecord
+		var meta, attrs, events []byte
+		if err := rows.Scan(&r.Project, &r.TraceID, &r.SpanID, &r.ID, &r.ParentSpanID, &r.Name, &r.Type, &r.Kind,
+			&r.StartedAt, &r.EndedAt, &r.LatencyMS, &r.Status, &r.ErrorType, &r.Level, &r.Service, &r.Operation,
+			&r.Tool, &r.Agent, &r.Model, &r.CallID, &r.ViaGateway, &r.TraceName, &r.UserID, &r.SessionID, &r.Tenant,
+			&r.Environment, &r.Release, &r.Version, &r.Tags, &meta, &attrs, &events, &r.HasText, &r.Sensitive,
+			&r.Caller, &r.ReceivedAt); err != nil {
+			return nil, err
+		}
+		for _, j := range []struct {
+			raw []byte
+			to  any
+		}{{meta, &r.TraceMetadata}, {attrs, &r.Attributes}, {events, &r.Events}} {
+			if err := json.Unmarshal(j.raw, j.to); err != nil {
+				return nil, err
+			}
+		}
+		r.StartedAt, r.EndedAt, r.ReceivedAt = r.StartedAt.UTC(), r.EndedAt.UTC(), r.ReceivedAt.UTC()
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }

@@ -1,0 +1,18 @@
+--bobr-golden-boundary
+Content-Disposition: form-data; name="model_id"
+
+scribe_v1
+--bobr-golden-boundary
+Content-Disposition: form-data; name="file"; filename="a.wav"
+Content-Type: audio/wav
+
+RIFF
+--bobr-golden-boundary
+Content-Disposition: form-data; name="language_code"
+
+en
+--bobr-golden-boundary
+Content-Disposition: form-data; name="diarize"
+
+true
+--bobr-golden-boundary--

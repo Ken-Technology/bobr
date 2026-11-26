@@ -1,0 +1,30 @@
+{
+  "name": "prompt_get_version",
+  "description": "A get by version, by the label latest, by an unknown label, and with both a label and a version.",
+  "steps": [
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You answer for {{product}}. The customer is {{customer_name}}.",
+                                 "variables": [{"name": "customer_name"}, {"name": "product"},
+                                               {"name": "plan", "required": false, "default": "free"}]}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Freply-system",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You reply for {{product}}."}}}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system", "version": 2},
+     "expect": {"ok": true, "name": "support/reply-system", "version": 2, "label": "", "type": "text",
+                "text": "You reply for {{product}}.", "is_fallback": false}},
+    {"expect_gateway": {"route": "GET /v1/prompts/support/reply-system", "count": 1,
+                        "last_query": {"version": "2", "label": ""}, "last_status": 200}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system", "version": 1},
+     "expect": {"ok": true, "version": 1, "label": "", "text": "You answer for {{product}}. The customer is {{customer_name}}."}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system", "label": "latest"},
+     "expect": {"ok": true, "version": 2, "label": "latest", "text": "You reply for {{product}}."}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system", "label": "staging"},
+     "expect": {"ok": false, "error": {"code": "not_found", "status": 404}}},
+    {"expect_gateway": {"route": "GET /v1/prompts/support/reply-system", "count": 4,
+                        "last_query": {"label": "staging"}, "last_status": 404}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system", "label": "production", "version": 1},
+     "expect": {"ok": false, "error": {"code": "invalid", "status": 0}}},
+    {"expect_gateway": {"route": "GET /v1/prompts/support/reply-system", "count": 4}}
+  ]
+}

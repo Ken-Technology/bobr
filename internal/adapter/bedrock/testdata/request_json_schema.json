@@ -1,0 +1,83 @@
+{
+  "request": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Extract: Ana is 31."
+          }
+        ]
+      }
+    ],
+    "response_format": {
+      "type": "json_schema",
+      "name": "person",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "age"
+        ]
+      },
+      "strict": true
+    }
+  },
+  "target": {
+    "vendor_model": "anthropic.claude-x-v1:0"
+  },
+  "body": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "text": "Extract: Ana is 31."
+          }
+        ]
+      }
+    ],
+    "toolConfig": {
+      "tools": [
+        {
+          "toolSpec": {
+            "name": "bobr_json",
+            "description": "Write the answer as JSON.",
+            "inputSchema": {
+              "json": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "age": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name",
+                  "age"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "toolChoice": {
+        "tool": {
+          "name": "bobr_json"
+        }
+      }
+    }
+  },
+  "schema_mode": "tool"
+}

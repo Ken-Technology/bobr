@@ -1,0 +1,54 @@
+{
+  "request": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is in this image?"
+          },
+          {
+            "type": "image",
+            "image_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+          },
+          {
+            "type": "image",
+            "image_url": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ=="
+          }
+        ]
+      }
+    ]
+  },
+  "target": {
+    "vendor_model": "anthropic.claude-x-v1:0"
+  },
+  "body": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "text": "What is in this image?"
+          },
+          {
+            "image": {
+              "format": "png",
+              "source": {
+                "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+              }
+            }
+          },
+          {
+            "image": {
+              "format": "jpeg",
+              "source": {
+                "bytes": "/9j/4AAQSkZJRgABAQ=="
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
