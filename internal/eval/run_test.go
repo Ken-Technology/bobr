@@ -463,9 +463,10 @@ func TestPairScorer(t *testing.T) {
 			t.Errorf("result %s %s: scores %+v; want cmp only on the candidate's results", r.CaseID, r.Candidate, r.Scores)
 		}
 	}
-	// The pair costs count on the candidate's cost and in the run's spend.
+	// The pair costs count on the candidate's cost. The run's spend is its ledger rows' (the test spend
+	// end hook), and the fake pair scorer's 3 costs of 0.001 made no call.
 	base, cand := run.Summary.Candidates[0], run.Summary.Candidates[1]
-	if base.Candidate != "variant:default" || cand.CostUSD < 0.003 || math.Abs(run.SpentUSD-base.CostUSD-cand.CostUSD) > 1e-8 {
+	if base.Candidate != "variant:default" || cand.CostUSD < 0.003 || math.Abs(run.SpentUSD-(base.CostUSD+cand.CostUSD-0.003)) > 1e-8 {
 		t.Fatalf("summary %+v spent %v, want the 3 pair costs on the candidate", run.Summary.Candidates, run.SpentUSD)
 	}
 }
