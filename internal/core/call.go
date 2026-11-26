@@ -44,12 +44,13 @@ const (
 )
 
 // The budget actions on a row (CallRow.BudgetAction). When several apply, blocked wins over over,
-// which wins over switched, which wins over rerouted.
+// which wins over switched, which wins over rerouted, which wins over exempt.
 const (
 	BudgetRerouted = "rerouted" // a spent budget moved the call off a vendor
 	BudgetSwitched = "switched" // a spent budget moved the call to a cheaper model
 	BudgetOver     = "over"     // every vendor was spent; the call went ahead
 	BudgetBlocked  = "blocked"  // a hard budget refused the call
+	BudgetExempt   = "exempt"   // a budget let the call through without counting it: its model is exempt until a date
 )
 
 // CallRow is one ledger row: one vendor attempt, or one refused call with no attempt.
@@ -104,7 +105,7 @@ type CallRow struct {
 	CacheHitOf    string  `json:"cache_hit_of,omitempty"`   // on a cache hit: the call_id whose answer was served
 	SavedUSD      float64 `json:"saved_usd,omitempty"`      // on a cache hit: what that call cost
 	CachePlanID   int64   `json:"cache_plan_id,omitempty"`  // the vendor prompt-cache plan in force; 0 for none
-	BudgetAction  string  `json:"budget_action,omitempty"`  // "" | "rerouted" | "switched" | "over" | "blocked"
+	BudgetAction  string  `json:"budget_action,omitempty"`  // "" | "rerouted" | "switched" | "over" | "blocked" | "exempt"
 	BudgetName    string  `json:"budget_name,omitempty"`    // the budget behind BudgetAction
 	Lane          string  `json:"lane,omitempty"`           // "sync" | "flex" | "batch"; the store writes "sync" for ""
 	JobID         string  `json:"job_id,omitempty"`         // the batch job the row belongs to

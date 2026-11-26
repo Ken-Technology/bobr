@@ -5,7 +5,7 @@
 // model Bedrock hosts. The base URL is https://bedrock-runtime.<region>.amazonaws.com.
 //
 // A vendor signs with an AWS access key (auth aws_sigv4) or sends a Bedrock API key (header mode,
-// "Authorization: Bearer <key>"). Streaming is not built yet: ChatStream answers core.ErrUnsupported.
+// "Authorization: Bearer <key>"). ChatStream posts to /model/{id}/converse-stream (stream.go).
 package bedrock
 
 import (
@@ -91,7 +91,7 @@ func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*
 	if err != nil {
 		return nil, err
 	}
-	hr, err := a.newRequest(ctx, t, body)
+	hr, err := a.newRequest(ctx, t, "converse", "application/json", body)
 	if err != nil {
 		return nil, err
 	}
@@ -120,11 +120,12 @@ func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*
 	return out, err
 }
 
-// newRequest builds the POST of body to the Converse URL of t, with the vendor's static query sorted by name.
-// The headers go in this order: Content-Type, Accept, the key, then t.Headers; in a mode other than header,
-// auth.Apply signs last, so the signature covers every other header. Its error is a *core.VendorError.
-func (a *Adapter) newRequest(ctx context.Context, t core.Target, body []byte) (*http.Request, error) {
-	u := strings.TrimRight(t.BaseURL, "/") + "/model/" + escapeModelID(t.VendorModel) + "/converse"
+// newRequest builds the POST of body to /model/{id}/<verb> of t ("converse" or "converse-stream"), with the
+// vendor's static query sorted by name. The headers go in this order: Content-Type, Accept, the key, then
+// t.Headers; in a mode other than header, auth.Apply signs last, so the signature covers every other header.
+// Its error is a *core.VendorError.
+func (a *Adapter) newRequest(ctx context.Context, t core.Target, verb, accept string, body []byte) (*http.Request, error) {
+	u := strings.TrimRight(t.BaseURL, "/") + "/model/" + escapeModelID(t.VendorModel) + "/" + verb
 	if len(t.VendorSpec.Query) > 0 {
 		q := url.Values{}
 		for k, v := range t.VendorSpec.Query {
@@ -139,7 +140,7 @@ func (a *Adapter) newRequest(ctx context.Context, t core.Target, body []byte) (*
 		return nil, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the vendor's base URL is not valid"}
 	}
 	hr.Header.Set("Content-Type", "application/json")
-	hr.Header.Set("Accept", "application/json")
+	hr.Header.Set("Accept", accept)
 	header := t.VendorSpec.Auth == "" || t.VendorSpec.Auth == core.AuthHeader
 	if header && t.APIKey != "" {
 		if t.KeyHeader != "" {

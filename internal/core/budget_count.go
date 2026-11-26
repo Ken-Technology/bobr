@@ -4,6 +4,7 @@
 package core
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -30,10 +31,24 @@ type countDef struct {
 	StartsAt *time.Time
 }
 
+// countDefExempt is countDef with the spec's exempt entries, which marshal after its fields. A spec with
+// no entry hashes countDef alone, the bytes it hashed before exempt, so its hash and every budget_defs
+// row stay valid.
+type countDefExempt struct {
+	countDef
+	Exempt []countExemption
+}
+
+// countExemption is one exempt entry as CountHash hashes it: its models sorted, its until in UTC.
+type countExemption struct {
+	Models []string
+	Until  time.Time
+}
+
 // CountHash is the hex SHA-256 of the count definition: match, exclude, split_by, metric,
-// window, timezone and starts_at of s.Defaults(), as JSON with every list sorted. Two specs that
-// count the same rows the same way have the same hash; limit, alert_at, notify, hard, mode, fail
-// and note do not change it.
+// window, timezone, starts_at and exempt of s.Defaults(), as JSON with every list sorted (the exempt
+// entries by until, then by their sorted models). Two specs that count the same rows the same way have
+// the same hash; limit, alert_at, notify, hard, mode, fail and note do not change it.
 func (s BudgetSpec) CountHash() string {
 	d := countDef{
 		Match:    s.Match.sorted(),
@@ -47,7 +62,18 @@ func (s BudgetSpec) CountHash() string {
 		at := s.StartsAt.UTC().Truncate(time.Microsecond) // as Postgres keeps it
 		d.StartsAt = &at
 	}
-	b, _ := json.Marshal(d) // plain strings and a time: never fails
+	var v any = d
+	if len(s.Exempt) > 0 {
+		ex := countDefExempt{countDef: d}
+		for _, e := range s.Exempt {
+			ex.Exempt = append(ex.Exempt, countExemption{Models: slices.Sorted(slices.Values(e.Models)), Until: e.until()})
+		}
+		slices.SortFunc(ex.Exempt, func(a, b countExemption) int {
+			return cmp.Or(a.Until.Compare(b.Until), slices.Compare(a.Models, b.Models))
+		})
+		v = ex
+	}
+	b, _ := json.Marshal(v) // plain strings and times: never fails
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -93,11 +119,12 @@ func (s BudgetSpec) InWindow(t time.Time) bool {
 }
 
 // MatchesRow reports whether a ledger row counts toward the budget, ignoring the window: it is
-// trusted, it matches match and not exclude, and it passes the payer rule. Payer rule: a row
-// with Payer "tenant" counts only when match.payer names tenant; a budget with no payer in
-// match counts only operator rows ("" counts as operator).
+// trusted, it matches match and not exclude, it passes the payer rule, and its model is not exempt
+// at its start. Payer rule: a row with Payer "tenant" counts only when match.payer names tenant; a
+// budget with no payer in match counts only operator rows ("" counts as operator).
 func (s BudgetSpec) MatchesRow(r CallRow) bool {
-	return r.Trusted && s.matches(budgetValues{r.Vendor, r.Model, r.Group, r.Operation, r.Tenant}, r.Payer)
+	return r.Trusted && s.matches(budgetValues{r.Vendor, r.Model, r.Group, r.Operation, r.Tenant}, r.Payer) &&
+		!s.ExemptAt(r.Model, r.StartedAt)
 }
 
 // MatchesCall reports whether an attempt of a call with scope c on route entry vendor, paid by

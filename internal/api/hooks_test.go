@@ -471,6 +471,10 @@ func TestRouteHintsCarryTheCall(t *testing.T) {
 
 func TestInProcessCallFields(t *testing.T) {
 	srv, _ := slice(t)
+	// batch: a call on lane flex runs on the model's flex entry (the lane resolver), so small-1 gets one.
+	srv.MustCLI(t, "set", "model", "small-1", "--patch", `{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"},`+
+		`{"vendor":"fake-a","vendor_model":"small-1","lane":"flex","service_tier":"flex"}]},{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`,
+		"--reason", "r")
 	a := api.New(srv.Parts)
 	id := core.NewID()
 	in := api.CallInput{Principal: core.Principal{Project: "demo", Name: "eval-runner", Kind: "key", Role: core.RoleAdmin},

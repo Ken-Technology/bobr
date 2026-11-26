@@ -87,7 +87,8 @@ func usageFlags(usage string) map[string]bool {
 			continue
 		}
 		name := strings.TrimPrefix(t.text, "--")
-		value := i+1 < len(toks) && toks[i+1].group == t.group && toks[i+1].text != "|" && !strings.HasPrefix(toks[i+1].text, "-")
+		value := i+1 < len(toks) && toks[i+1].group == t.group && toks[i+1].text != "|" &&
+			(!strings.HasPrefix(toks[i+1].text, "-") || toks[i+1].text == "-")
 		flags[name] = value
 	}
 	return flags
@@ -111,8 +112,9 @@ func (cs commands) find(bare []string) (command, bool) {
 // placeholder matches a word that stands for a value: <name>, <file|->.
 var placeholder = regexp.MustCompile(`^<[A-Za-z0-9][^<>\s]*>`)
 
-// isFlag reports whether a word is a flag: it starts with "-" and is more than "-".
-func isFlag(w string) bool { return len(w) > 1 && w[0] == '-' }
+// isFlag reports whether a word is a flag: it starts with "-" and is more than "-". "-]" is the value "-"
+// (standard input) closing a usage group, as in "[--key -]".
+func isFlag(w string) bool { return len(w) > 1 && w[0] == '-' && w != "-]" }
 
 // check checks one command line, the words after "bobr", and returns its problems.
 func (cs commands) check(args []string) []string {
