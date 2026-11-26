@@ -550,9 +550,10 @@ type RunSummary struct {
 	Funnel     *Funnel            `json:"funnel,omitempty"`      // backfill and online runs
 }
 
-// CandidateSummary is one candidate's numbers. Score is the mean over scored items, with a 95%
-// interval [Low, High]; Interval names the method ("wilson" or "bootstrap"). CodeScore is the same
-// over the items' code scores. Generated counts the items generated in this run (status ok, not
+// CandidateSummary is one candidate's numbers. Score is the mean of its case scores, a case's score
+// being the mean of its scored repeats, with a 95% interval [Low, High]: Wilson when every case score
+// is 0 or 1, else a bootstrap that resamples the cases; Interval names the method ("wilson" or
+// "bootstrap"). CodeScore is the same over the items' code scores. Generated counts the items generated in this run (status ok, not
 // reused, not recorded); GenCostPerItemUSD and the latencies are over those items.
 type CandidateSummary struct {
 	Candidate         string   `json:"candidate"`
