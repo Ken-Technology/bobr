@@ -23,7 +23,7 @@ import httpx
 
 from bobr._client import _UNSENDABLE, _messages, _no_answer, _response
 from bobr._core import call as core
-from bobr._core import fallback
+from bobr._core import fallback, tenancy
 from bobr._core.call import CallRequest
 from bobr._core.sse import SSEDecoder
 from bobr._errors import Error, GatewayUnreachable, VendorError
@@ -53,9 +53,14 @@ def _is_chat(request: httpx.Request, chat: httpx.URL) -> bool:
 
 
 def _down(answer: httpx.Response | Exception) -> bool:
-    """R5 by the core's own test: no answer that is not a timeout, or a 502, 503 or 504 with no X-Bobr-Call-Id."""
+    """R5 by the core's own test: no answer that is not a timeout, or a 502, 503 or 504 with no X-Bobr-Call-Id
+    whose body, once read, holds no final code."""
     if isinstance(answer, httpx.Response):
-        return core.gateway_down(_response(answer, b""))
+        try:
+            body = answer.content
+        except httpx.ResponseNotRead:
+            body = b""
+        return core.gateway_down(_response(answer, body))
     if isinstance(answer, _UNSENDABLE):  # it never went out: never a gateway that is down, as in the client
         return False
     return isinstance(answer, httpx.TransportError) and core.gateway_down(_no_answer(answer))
@@ -104,6 +109,10 @@ def _call_from(request: httpx.Request, url: str) -> CallRequest:
         temperature = None
     thinking = _str(body.get("reasoning_effort"))
     max_tokens = _int(body.get("max_tokens"))
+    try:  # the direct call looks up the config resolved for exactly this pick and privacy (R7)
+        privacy = tenancy.privacy_from_header(h.get("x-bobr-privacy", ""))
+    except Error:
+        raise _refused(url, "the request's X-Bobr-Privacy cannot be read, so no direct call could meet it") from None
     return CallRequest(
         operation,
         _messages(cast(list[Message], body["messages"])),
@@ -118,6 +127,8 @@ def _call_from(request: httpx.Request, url: str) -> CallRequest:
         variant=h.get("x-bobr-variant") or None,
         run=h.get("x-bobr-run") or None,
         traceparent=h.get("traceparent") or None,
+        pick=h.get("x-bobr-pick") or None,
+        privacy=privacy,
     )
 
 
@@ -387,6 +398,8 @@ class BobrTransport(httpx.BaseTransport):
             if _down(response):
                 with contextlib.suppress(Exception):
                     response.read()
+                if not _down(response):  # its body holds a final code: bobr's own error, never a fallback (R5)
+                    return _via_gateway(response, request, None)
                 response.close()
                 return self._direct(request)
             if response.status_code != 200:
@@ -445,6 +458,8 @@ class AsyncBobrTransport(httpx.AsyncBaseTransport):
             if _down(response):
                 with contextlib.suppress(Exception):
                     await response.aread()
+                if not _down(response):
+                    return _via_gateway(response, request, None)
                 await response.aclose()
                 return await self._direct(request)
             if response.status_code != 200:

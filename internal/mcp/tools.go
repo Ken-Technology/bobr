@@ -73,6 +73,8 @@ func newTool(c catalog.Command) Tool {
 		}
 		help := a.Help
 		switch {
+		case c.Write && a.Name == "reason" && c.ReasonHelp != "":
+			help = c.ReasonHelp
 		case c.Write && a.Name == "reason":
 			help = reasonHelp
 		case a.File:
