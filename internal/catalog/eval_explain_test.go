@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -138,6 +139,30 @@ func TestEvalExplainAndDiffPrint(t *testing.T) {
 		"next: bobr eval diff r1\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("explain printed:\n%s\nwant it to hold %q", out.String(), want)
+		}
+	}
+
+	// Model and judge text reaches the terminal with its control and format characters replaced: no escape
+	// code, carriage return or bidi override gets through, and the output keeps its line breaks.
+	body = `{"case":{"id":"c04","split":"dev","input":{"messages":[]}},"results":[
+		{"id":"x3","run_id":"r1","case_id":"c04","candidate":"stable","repeat":0,"split":"dev","status":"ok","score":0,"code_score":null,
+		 "state":"scored","decided_by":"tone","cost_usd":0,"gen_cost_usd":0,"latency_ms":3,"created_at":"2026-11-01T10:00:00Z",
+		 "output":{"content":[{"type":"text","text":"GOOD \u001b]0;title-set\u0007 \u001b[2Jreply\r\nsecond\u202eline\u009b"}]},
+		 "scores":[{"id":"s2","name":"tone","source":"judge","state":"scored","choice":"pol\u001b[2Jite",
+		            "reason":"no\r\u001b]52;c;aGk=\u0007 match","created_at":"2026-11-01T10:00:00Z"}]}]}`
+	out.Reset()
+	if err := explain.Print(&out, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"  tone  scored  pol\uFFFD[2Jite  no \uFFFD]52;c;aGk=\uFFFD match\n",
+		"  output: GOOD \uFFFD]0;title-set\uFFFD \uFFFD[2Jreply\uFFFD\n    second\uFFFDline\uFFFD\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("explain printed:\n%q\nwant it to hold %q", out.String(), want)
+		}
+	}
+	for i, r := range out.String() {
+		if r != '\n' && (unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)) {
+			t.Fatalf("explain printed %U at byte %d:\n%q", r, i, out.String())
 		}
 	}
 

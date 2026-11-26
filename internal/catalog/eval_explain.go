@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -58,11 +59,11 @@ func printEvalExplain(w io.Writer, body []byte) error {
 		}
 		fmt.Fprintf(&b, "%s repeat %d  status %s  score %s  decided_by %s\n", r.Candidate, r.Repeat, status, scoreText(r.Score), dash(r.DecidedBy))
 		for _, s := range r.Scores {
-			verdict := s.Choice
+			verdict := printable(oneLine(s.Choice))
 			if verdict == "" {
 				verdict = scoreText(s.Value)
 			}
-			fmt.Fprintf(&b, "  %s  %s  %s  %s\n", s.Name, s.State, verdict, dash(oneLine(s.Reason)))
+			fmt.Fprintf(&b, "  %s  %s  %s  %s\n", s.Name, s.State, verdict, dash(printable(oneLine(s.Reason))))
 		}
 		fmt.Fprintf(&b, "  output: %s\n\n", outputText(r.Output))
 	}
@@ -135,11 +136,22 @@ func outputText(out *core.Response) string {
 	var parts []string
 	for _, p := range out.Content {
 		if p.Text != "" {
-			parts = append(parts, p.Text)
+			parts = append(parts, printable(p.Text))
 		}
 	}
 	if len(parts) == 0 {
 		return "no text"
 	}
 	return strings.ReplaceAll(strings.Join(parts, "\n"), "\n", "\n    ")
+}
+
+// printable is model or judge text with its control and format characters (escape codes, carriage returns,
+// bidi overrides, line separators) replaced by U+FFFD, so printing it cannot drive the terminal. It keeps \n.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && (unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s)
 }

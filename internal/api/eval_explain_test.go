@@ -108,6 +108,32 @@ func TestExplainResult(t *testing.T) {
 	}
 }
 
+// An output past its expiry is gone before the hourly expire loop clears it: explain answers the result's
+// score without the output or its scores' reasons, the fields ExpireOutputs clears.
+func TestExplainExpiredOutput(t *testing.T) {
+	e, _ := exEnv(t)
+	run := e.Run(t, core.StartRun{Suite: "support-quality", Candidates: []string{"variant:default"}, Split: core.SplitDev})
+	if _, err := e.Srv.Store.Pool().Exec(context.Background(), `UPDATE eval_results SET output_expires_at = now() - interval '5 minutes'
+		WHERE run_id = $1 AND case_id = 'c12'`, run.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, body := e.Srv.Do(t, "GET", exPath(run.ID, "results", "c12"), "")
+	dsWant(t, "explain an expired c12", resp, body, http.StatusOK)
+	ex := dsDecode[exExplain](t, body)
+	if len(ex.Results) != 1 || ex.Results[0].Output != nil || ex.Results[0].Score == nil || *ex.Results[0].Score != 0 ||
+		len(ex.Results[0].Scores) != 1 || ex.Results[0].Scores[0].Reason != "" || strings.Contains(string(body), "BAD reply") {
+		t.Fatalf("expired c12: %s, want its score 0 with no output and no reason", body)
+	}
+
+	resp, body = e.Srv.Do(t, "GET", exPath(run.ID, "results", "c01"), "")
+	dsWant(t, "explain c01, not expired", resp, body, http.StatusOK)
+	if ex := dsDecode[exExplain](t, body); len(ex.Results) != 1 || exText(ex.Results[0]) != "GOOD reply" ||
+		len(ex.Results[0].Scores) != 1 || ex.Results[0].Scores[0].Reason != "matches" {
+		t.Fatalf("c01: %s, want GOOD reply and the reason matches", body)
+	}
+}
+
 func TestExplainHeldOutForbidden(t *testing.T) {
 	e, change := exEnv(t)
 	run := e.Run(t, core.StartRun{Suite: "support-quality", Candidates: []string{"variant:default"}, Split: core.SplitHoldout})

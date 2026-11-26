@@ -55,13 +55,21 @@ func (a *API) explainResult(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, core.Errorf(core.ErrForbidden, "held-out case"))
 		return
 	}
-	// GetResult opens the output and the scores' reasons; an output never stored or expired stays absent.
+	// GetResult opens the output and the scores' reasons; an output never stored stays absent. One past its
+	// expiry is gone before the expire loop clears it: it and the reasons, the fields ExpireOutputs clears.
+	now := a.p.Clock.Now()
 	results := make([]core.EvalResult, 0, len(list))
 	for _, res := range list {
 		full, err := a.p.Store.GetResult(ctx, a.p.EvalKeys, p.Project, res.ID)
 		if err != nil {
 			a.writeEvalError(w, err)
 			return
+		}
+		if full.OutputExpiresAt != nil && !full.OutputExpiresAt.After(now) {
+			full.Output = nil
+			for i := range full.Scores {
+				full.Scores[i].Reason = ""
+			}
 		}
 		results = append(results, *full)
 	}

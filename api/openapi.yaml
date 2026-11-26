@@ -20005,8 +20005,10 @@ components:
     CandidateSummary:
       type: object
       description: |
-        One candidate's numbers. `score` is the mean over scored items, with a
-        95% interval [`low`, `high`]; `interval` names the method.
+        One candidate's numbers. `score` is the mean of its case scores, a case's
+        score being the mean of its scored repeats, with a 95% interval [`low`,
+        `high`]: Wilson when every case score is 0 or 1, else a bootstrap that
+        resamples the cases; `interval` names the method.
       required: [candidate, n, scored, passed, grader_errors, unscored, errors, skipped, reused, score, low, high, code_scored, code_score, code_low, code_high, cost_usd, generated, gen_cost_per_item_usd, latency_p50_ms, latency_p95_ms]
       properties:
         candidate:
