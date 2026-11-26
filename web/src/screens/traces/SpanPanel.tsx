@@ -79,15 +79,16 @@ function Json({ label, value }: { label: string; value: unknown }) {
 
 type Item = { url: string; type: string } | { error: string };
 
-// Media fetches each item with the signed-in credential and shows it from a blob URL, revoked when
-// the panel closes.
+// Media fetches each item with the signed-in credential and shows it from a blob URL. Closing the
+// panel stops the downloads still running and revokes the URLs.
 function Media({ ids }: { ids: string[] }) {
   const [items, setItems] = useState<Record<string, Item>>({});
   useEffect(() => {
     let live = true;
     const urls: string[] = [];
+    const stop = new AbortController();
     for (const id of ids) {
-      fetchMedia(id).then(
+      fetchMedia(id, stop.signal).then(
         (blob) => {
           if (!live) return;
           const type = blob.type.split(';')[0].trim().toLowerCase();
@@ -102,6 +103,7 @@ function Media({ ids }: { ids: string[] }) {
     }
     return () => {
       live = false;
+      stop.abort();
       urls.forEach((u) => URL.revokeObjectURL(u));
     };
   }, [ids]);

@@ -468,8 +468,7 @@ describe('call panel: trace', () => {
     expect(line().textContent).toBe(`Trace${TRACE}CopyOpen trace`);
   });
 
-  it('only a trace id of 32 lowercase hex opens bobr\'s view', async () => {
-    const odd = 'not-a-trace-id';
+  it.each([['not-a-trace-id'], ['4BF92F3577B34DA6A3CE929D0E0E4736']])('only a trace id of 32 lowercase hex opens bobr\'s view: %s', async (odd) => {
     renderWithApp({
       routes: [{ method: 'GET', path: `/admin/v1/calls/${A}`, reply: () => ({ body: { call_id: A, attempts: [A1, A2].map((r) => ({ ...r, trace_id: odd })) } }) },
         ...traceRoutes(settings(200, {}, 0))],

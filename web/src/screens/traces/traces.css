@@ -12,7 +12,7 @@
 .traces-page .tv-notes{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:6px 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 
 /* the tree: one row per span or call node, indented by its depth up to --cap levels */
-.traces-page .tv-body{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
+.traces-page .tv-body{display:flex;flex-direction:column;flex:1;min-height:0}
 .traces-page .tv-tree{list-style:none;margin:0;padding:0;overflow-y:auto;overflow-x:hidden}
 .traces-page .tv-row{--step:18px;--cap:10;padding-left:calc(20px + min(var(--depth),var(--cap)) * var(--step));border-bottom:1px solid var(--line);font-size:13.5px}
 .traces-page .tv-row:hover{background:var(--hover)}

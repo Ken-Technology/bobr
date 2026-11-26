@@ -4,17 +4,21 @@
 // TraceView draws one trace: its totals, its spans and gateway call nodes as a tree, and the panel
 // of the selected row: a span's own, or the calls screen's for a call node.
 import { useEffect, useMemo, useState } from 'react';
+import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count, duration, money, tokens } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
 import { CallPanel } from '../calls/CallPanel';
 import '../calls/calls.css';
+import { traceTokens } from './list';
 import { SpanPanel } from './SpanPanel';
 import { buildTree, getTrace, type TraceDetail, type TreeItem } from './traces';
 import { TreeRow } from './TreeRow';
 import './traces.css';
 
 const CRUMBS = [{ label: 'Traces', href: '#/traces' }];
+const SETTINGS = '/admin/v1/objects/settings/project';
 
 type Selection = { kind: 'span'; spanId: string } | { kind: 'call'; callId: string } | null;
 
@@ -27,7 +31,6 @@ function selectionOf(item: TreeItem): Selection {
 const keyOf = (s: Selection) => s && (s.kind === 'call' ? `c:${s.callId}` : `s:${s.spanId}`);
 
 function Meta({ t }: { t: TraceDetail['trace'] }) {
-  const toks = t.input_tokens + t.cache_read_tokens + t.cache_write_tokens + t.reasoning_tokens + t.output_tokens;
   return (
     <>
       <div className="tv-meta">
@@ -35,7 +38,7 @@ function Meta({ t }: { t: TraceDetail['trace'] }) {
         <span>{duration(t.duration_ms)}</span>
         <span>{count(t.spans)} {t.spans === 1 ? 'span' : 'spans'}</span>
         <span>{money(t.cost_usd)}</span>
-        <span>{`${tokens(toks)} tokens`}</span>
+        <span>{`${tokens(traceTokens(t))} tokens`}</span>
         {t.user_id && <span>User <a href={href('traces', 'users', t.user_id)}>{t.user_id}</a></span>}
         {t.session_id && <span>Session <a href={href('traces', 'sessions', t.session_id)}>{t.session_id}</a></span>}
         {t.tags?.map((tag) => <Pill key={tag}>{tag}</Pill>)}
@@ -56,6 +59,10 @@ function Tree({ traceId, detail }: { traceId: string; detail: TraceDetail }) {
   const [sel, setSel] = useState<Selection>(null);
   const rows = useMemo(() => buildTree(detail, open), [detail, open]);
   const span = sel?.kind === 'span' ? detail.spans.find((s) => s.span_id === sel.spanId) : undefined;
+  // The call panel's trace line reads the project's trace_url, as the calls screen does; a failed
+  // read only leaves the external link out.
+  const settings = useApi<ApiObject>(sel?.kind === 'call' ? SETTINGS : null);
+  const traceUrl = (settings.data?.spec as SettingsSpec | undefined)?.observability?.trace_url;
   const close = () => setSel(null);
   return (
     <div className="tv-body">
@@ -72,7 +79,7 @@ function Tree({ traceId, detail }: { traceId: string; detail: TraceDetail }) {
       </ul>
       {span && <SpanPanel key={span.span_id} traceId={traceId} span={span} onClose={close} />}
       {/* The calls screen's styles sit under .calls-page; tv-cp is display: contents. */}
-      {sel?.kind === 'call' && <div className="calls-page tv-cp"><CallPanel key={sel.callId} id={sel.callId} onClose={close} /></div>}
+      {sel?.kind === 'call' && <div className="calls-page tv-cp"><CallPanel key={sel.callId} id={sel.callId} traceUrl={traceUrl} onClose={close} /></div>}
     </div>
   );
 }

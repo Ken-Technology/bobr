@@ -107,6 +107,32 @@ describe('buildTree', () => {
     expect(opened.some((r) => r.startsWith('more'))).toBe(false);
   });
 
+  it('buildTree walks a 10,000-deep chain', () => {
+    const t0 = Date.parse(S1.started_at);
+    const chain = Array.from({ length: 10_000 }, (_, i) => ({
+      ...S3, span_id: `a${i.toString(16).padStart(15, '0')}`, parent_span_id: i ? `a${(i - 1).toString(16).padStart(15, '0')}` : '',
+      started_at: new Date(t0 + i).toISOString(),
+    }));
+    const rows = buildTree({ spans: chain, calls: [] }, new Set());
+    expect(rows).toHaveLength(10_000);
+    expect(rows.map((r) => r.depth)).toEqual(chain.map((_, i) => i));
+  });
+
+  it('buildTree hangs spans in a parent cycle under the root', () => {
+    const a = { ...S3, span_id: '00f067aa0ba902a1', parent_span_id: '00f067aa0ba902b1' };
+    const b = { ...S4, span_id: '00f067aa0ba902b1', parent_span_id: a.span_id };
+    expect(tree([S1, S2, b, a], [])).toEqual([`${S1.span_id} at 0`, `${S2.span_id} at 1`, `${a.span_id} at 1`, `${b.span_id} at 2`]);
+    // With nothing but the cycle, the earliest span is the root.
+    expect(tree([b, a], [])).toEqual([`${a.span_id} at 0`, `${b.span_id} at 1`]);
+  });
+
+  it('buildTree picks a span whose parent is not stored as the root, not an earlier child', () => {
+    // The parent's own parent was not sent, and its child's clock runs early.
+    const parent = { ...S1, parent_span_id: 'ffffffffffffffff' };
+    const child = { ...S2, started_at: '2025-12-31T23:59:59.000Z' };
+    expect(tree([parent, child], [])).toEqual([`${S1.span_id} at 0`, `${S2.span_id} at 1`]);
+  });
+
   it('splitPrompt splits at the last @', () => {
     expect(splitPrompt('support/reply@3')).toEqual({ name: 'support/reply', version: '3' });
     expect(splitPrompt('team@x/reply@12')).toEqual({ name: 'team@x/reply', version: '12' });

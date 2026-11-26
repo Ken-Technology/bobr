@@ -201,7 +201,7 @@ describe('trace view: side panel', () => {
 
   it('media shows inline only for safe types', async () => {
     const types: Record<string, string> = { m1: 'image/png', m2: 'image/svg+xml', m3: 'text/html' };
-    const fetch = vi.fn(async (url: string) => {
+    const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
       const type = types[url.split('/').pop()!];
       return type ? { ok: true, status: 200, blob: async () => new Blob(['x'], { type }) } : { ok: false, status: 404, blob: async () => new Blob() };
     });
@@ -234,10 +234,74 @@ describe('trace view: side panel', () => {
       expect(created[Number(a.getAttribute('href')!.split('-').pop())].type).toBe('application/octet-stream');
     }
     expect(s1.querySelectorAll('audio, video, iframe, object, embed')).toHaveLength(0);
-    expect(fetch).toHaveBeenCalledWith('/admin/v1/media/m1', { headers: { Authorization: 'Bearer bk_test_key' }, credentials: 'same-origin' });
+    expect(fetch).toHaveBeenCalledWith('/admin/v1/media/m1', {
+      headers: { Authorization: 'Bearer bk_test_key' }, credentials: 'same-origin', signal: expect.any(AbortSignal),
+    });
+    const signals = fetch.mock.calls.map((c) => c[1]!.signal!);
+    expect(signals.some((sig) => sig.aborted)).toBe(false);
 
     await user.click(within(s1).getByRole('button', { name: 'Close' }));
     expect(revoke.mock.calls.map((c) => c[0]).sort()).toEqual(['blob:media-0', 'blob:media-1', 'blob:media-2']);
+    expect(signals.every((sig) => sig.aborted)).toBe(true); // a download still running stops
+  });
+
+  it('audio and video play inline', async () => {
+    const types: Record<string, string> = { a1: 'audio/mpeg', v1: 'video/mp4' };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, status: 200, blob: async () => new Blob(['x'], { type: types[url.split('/').pop()!] }) })));
+    Object.assign(URL, { createObjectURL: vi.fn((b: Blob) => `blob:${b.type}`), revokeObjectURL: vi.fn() });
+    const { user } = renderWithApp({
+      routes: [spanRoute(S1.span_id, { span: S1, text_format: 'none', input: null, output: null, truncated: false, media: ['a1', 'v1'] }), ...fixtures],
+      hash: HASH,
+    });
+    await user.click(pick(row(await tree(), 0)));
+    const s1 = await panel('invoke_agent support-bot');
+    await waitFor(() => expect(s1.querySelector('video')).toBeTruthy());
+    expect(s1.querySelector('audio')?.getAttribute('src')).toBe('blob:audio/mpeg');
+    expect(s1.querySelector('audio')?.hasAttribute('controls')).toBe(true);
+    expect(s1.querySelector('video')?.getAttribute('src')).toBe('blob:video/mp4');
+    expect(s1.querySelector('video')?.hasAttribute('controls')).toBe(true);
+    expect(within(s1).queryByRole('link', { name: /Download/ })).toBeNull();
+  });
+
+  it('a call that the parser cannot read shows its raw text, cut', async () => {
+    const long = 'x'.repeat(20_010);
+    const { user } = renderWithApp({
+      routes: [spanRoute(S2.span_id, { span: S2, text_format: 'call', input: long, output: 'plain answer', truncated: true, media: [] }), ...fixtures],
+      hash: HASH,
+    });
+    await user.click(pick(row(await tree(), 1)));
+    const s2 = await panel('chat');
+    const raw = await within(s2).findByText('x'.repeat(20_000));
+    expect(raw.tagName).toBe('PRE');
+    expect(within(s2).getByText('plain answer').tagName).toBe('PRE');
+    expect(within(s2).getAllByText('Cut at 20,000 characters.')).toHaveLength(1); // the answer is short
+    expect(within(s2).getByText('Cut to fit 1 MiB')).toBeTruthy();
+  });
+
+  it('a span with no text says so, and its attributes come sorted by key', async () => {
+    const record = { ...S4, attributes: { 'z.last': '3', 'a.first': '1', 'm.middle': '2' } };
+    const { user } = renderWithApp({
+      routes: [spanRoute(S4.span_id, { span: record, text_format: 'none', input: null, output: null, truncated: false, media: [] }), ...fixtures],
+      hash: HASH,
+    });
+    await user.click(pick(row(await tree(), 3)));
+    const s4 = await panel('retrieval');
+    expect(await within(s4).findByText('No text is stored for this step')).toBeTruthy();
+    expect(s4.querySelector('.tv-none svg')).toBeNull(); // no lock: the span is not sensitive
+    expect(within(s4).queryByText('Cut to fit 1 MiB')).toBeNull();
+    expect([...s4.querySelectorAll('.tv-attrs dt')].map((dt) => dt.textContent)).toEqual(['a.first', 'm.middle', 'z.last']);
+  });
+
+  it('a span that is not stored shows its message and no retry', async () => {
+    const gone: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}/spans/${S4.span_id}`,
+      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: `span ${S4.span_id} is not stored` } } }),
+    };
+    const { user } = renderWithApp({ routes: [gone, ...fixtures], hash: HASH });
+    await user.click(pick(row(await tree(), 3)));
+    const s4 = await panel('retrieval');
+    expect(await within(s4).findByText(`span ${S4.span_id} is not stored`)).toBeTruthy();
+    expect(within(s4).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('a call node opens the call panel', async () => {
@@ -253,5 +317,23 @@ describe('trace view: side panel', () => {
     expect(title).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: 'chat' })).toBeNull(); // no span panel for S6
     expect(await screen.findByText('Attempts')).toBeTruthy();
+  });
+
+  it("the call panel keeps the project's external trace link", async () => {
+    const settings: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/settings/project',
+      reply: () => ({ body: { kind: 'settings', name: 'project', version: 3, spec: { observability: { trace_url: 'https://traces.example.com/t/{trace_id}' } } } }),
+    };
+    const { user, calls } = renderWithApp({ routes: [settings, ...fixtures, ...callFixtures], hash: HASH });
+    const list = await tree();
+    expect(calls.some((c) => c.path === settings.path)).toBe(false); // read only once a call opens
+    await user.click(pick(row(list, 5)));
+    const link = await waitFor(() => {
+      const a = document.querySelector<HTMLAnchorElement>('.cpanel .ptrace a');
+      expect(a?.getAttribute('target')).toBe('_blank');
+      return a!;
+    });
+    expect(link.getAttribute('href')).toMatch(/^https:\/\/traces\.example\.com\/t\/[0-9a-f]{32}$/);
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 });

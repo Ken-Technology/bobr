@@ -60,14 +60,20 @@ const byStart = (a: Node, b: Node) => startOf(a) - startOf(b) || (idOf(a) < idOf
 // buildTree is the tree's rows, depth first. A node's children are the spans and call nodes whose
 // parent_span_id is its span_id, by start time, ties by id. A span or call node whose parent is
 // not a span of the trace hangs under the first root, at depth 1; with no span, call nodes are the
-// roots. A via_gateway span whose only child is one call node is one row carrying the node. A node
-// with more than FOLD children shows the first FOLD and a "more" row, unless open holds its id.
+// roots. Spans a parent cycle hides from every root follow the tree, each cycle under the first
+// root, as the server orders them. A via_gateway span whose only child is one call node is one row
+// carrying the node. A node with more than FOLD children shows the first FOLD and a "more" row,
+// unless open holds its id. The walk keeps its own stack, so a deep trace cannot overflow the call stack.
 export function buildTree(detail: Pick<TraceDetail, 'spans' | 'calls'>, open: Set<string>): TreeItem[] {
   const ids = new Set(detail.spans.map((s) => s.span_id));
   const spans: SpanNode[] = detail.spans.map((span) => ({ kind: 'span', span }));
-  // With no root span, the earliest span stands in for one.
+  // With no root span, the earliest span whose parent is not stored stands in for one; in a parent
+  // cycle, the earliest span.
   let roots = spans.filter((n) => !n.span.parent_span_id).sort(byStart);
-  if (!roots.length) roots = [...spans].sort(byStart).slice(0, 1);
+  if (!roots.length) {
+    const orphans = spans.filter((n) => !ids.has(n.span.parent_span_id));
+    roots = (orphans.length ? orphans : [...spans]).sort(byStart).slice(0, 1);
+  }
   const first = roots.length ? roots[0].span.span_id : '';
   const isRoot = new Set<Node>(roots);
   const kids = new Map<string, Node[]>();
@@ -82,9 +88,24 @@ export function buildTree(detail: Pick<TraceDetail, 'spans' | 'calls'>, open: Se
   for (const list of kids.values()) list.sort(byStart);
 
   const out: TreeItem[] = [];
-  const walk = (list: Node[], parent: string, depth: number) => {
-    const shown = list.length > FOLD && !open.has(parent) ? list.slice(0, FOLD) : list;
-    for (const n of shown) {
+  const placed = new Set<Node>();
+  const stack: (Extract<TreeItem, { kind: 'more' }> | { kind: 'node'; n: Node; depth: number })[] = [];
+  // place puts a list of siblings on the stack, last first so the first comes off first, under
+  // its "more" row when folded. A node is placed once, so a parent cycle cannot loop.
+  const place = (all: Node[], parent: string, depth: number) => {
+    const list = all.filter((n) => !placed.has(n));
+    list.forEach((n) => placed.add(n));
+    const shown = list.length > FOLD && !open.has(parent) ? FOLD : list.length;
+    if (shown < list.length) stack.push({ kind: 'more', parent, hidden: list.length - shown, depth });
+    for (let i = shown - 1; i >= 0; i--) stack.push({ kind: 'node', n: list[i], depth });
+  };
+  const walk = () => {
+    for (let w = stack.pop(); w; w = stack.pop()) {
+      if (w.kind === 'more') {
+        out.push(w);
+        continue;
+      }
+      const { n, depth } = w;
       if (n.kind === 'call') {
         out.push({ kind: 'call', node: n.node, depth });
         continue;
@@ -95,11 +116,16 @@ export function buildTree(detail: Pick<TraceDetail, 'spans' | 'calls'>, open: Se
         continue;
       }
       out.push({ kind: 'span', span: n.span, depth });
-      walk(children, n.span.span_id, depth + 1);
+      place(children, n.span.span_id, depth + 1);
     }
-    if (shown.length < list.length) out.push({ kind: 'more', parent, hidden: list.length - shown.length, depth });
   };
-  walk(roots.length ? roots : kids.get('') ?? [], '', 0);
+  place(roots.length ? roots : kids.get('') ?? [], '', 0);
+  walk();
+  for (const n of spans.filter((s) => !placed.has(s)).sort(byStart)) {
+    if (placed.has(n)) continue;
+    place([n], first, 1);
+    walk();
+  }
   return out;
 }
 
@@ -112,10 +138,11 @@ export function splitPrompt(prompt?: string): { name: string; version: string } 
 
 // fetchMedia reads one media item's bytes from bobr's own API with the credential the API client
 // sends: the stored key in key sign-in, the same-origin cookie otherwise. The client reads JSON only.
-export async function fetchMedia(id: string): Promise<Blob> {
+// signal stops the download when the panel closes.
+export async function fetchMedia(id: string, signal?: AbortSignal): Promise<Blob> {
   const key = storedKey();
   const res = await fetch(`/admin/v1/media/${encodeURIComponent(id)}`, {
-    headers: key ? { Authorization: `Bearer ${key}` } : {}, credentials: 'same-origin',
+    headers: key ? { Authorization: `Bearer ${key}` } : {}, credentials: 'same-origin', signal,
   });
   if (!res.ok) throw new ApiError(res.status, res.status === 404 ? 'not_found' : 'internal', `HTTP ${res.status}`);
   return res.blob();
