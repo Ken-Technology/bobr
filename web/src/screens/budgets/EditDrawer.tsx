@@ -160,6 +160,7 @@ function Form({ object, onClose, onSaved }: { object?: ApiObject; onClose(): voi
       <Field label="Spec" error={errors.spec} hint={object ? `Version ${object.version}` : NEW_HINT}>
         <textarea className="input mono bud-spec" rows={16} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
       </Field>
+      <ExemptTable text={text} />
       <Field label="Reason" error={errors.reason}>
         <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
       </Field>
@@ -182,6 +183,45 @@ function Form({ object, onClose, onSaved }: { object?: ApiObject; onClose(): voi
       {answer && 'error' in answer && <p className="bud-answer bud-err" role="alert">{answer.error}</p>}
       {preview && <PreviewView answer={preview.answer} stale={preview.text !== text} />}
     </form>
+  );
+}
+
+// ExemptTable lists the spec's exempt entries, read from the text: the models, until when, and whether
+// the entry is live or has expired. It shows nothing while the text does not parse or has no entry. It is
+// read-only: the JSON text sets the list.
+function ExemptTable({ text }: { text: string }) {
+  let exempt: unknown;
+  try {
+    exempt = (JSON.parse(text) as { exempt?: unknown } | null)?.exempt;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(exempt) || exempt.length === 0) return null;
+  const now = Date.now();
+  return (
+    <section className="bud-exempt">
+      <h3>Exempt models</h3>
+      <table className="bud-exempt-table" aria-label="Exempt models">
+        <thead>
+          <tr><th>Models</th><th>Until</th><th>State</th></tr>
+        </thead>
+        <tbody>
+          {exempt.map((e: unknown, i) => {
+            const entry = (e ?? {}) as { models?: unknown; until?: unknown };
+            const models = Array.isArray(entry.models) ? entry.models.map(String).join(', ') : '';
+            const until = typeof entry.until === 'string' ? entry.until : '';
+            const at = Date.parse(until);
+            return (
+              <tr key={i}>
+                <td className="mono">{models}</td>
+                <td>{Number.isNaN(at) ? until : dateTime(until)}</td>
+                <td>{Number.isNaN(at) ? '' : at < now ? 'expired' : 'live'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
   );
 }
 

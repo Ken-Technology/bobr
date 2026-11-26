@@ -35,7 +35,7 @@ type attempt struct {
 	Ended    time.Time
 	Prepared *prepared        // nil when the row was never prepared
 	Budget   *core.BudgetMark // from the admission
-	Move     core.RowMove     // the row's move; recordAttempt sets its Attempt and SyncEquivUSD
+	Move     core.RowMove     // the row's move; recordAttempt sets its Attempt, SyncEquivUSD and UnpricedLane
 	Settle   func(float64)    // nil for none
 }
 
@@ -63,12 +63,9 @@ func recordAttempts(ctx context.Context, tk *Tick, as []attempt) (map[int64]bool
 		rows[i] = callRow(tk, a)
 		at := core.BatchAttemptOf(rows[i])
 		m := a.Move
-		m.Seq, m.Attempt, m.SyncEquivUSD = a.Row.Seq, &at, 0
-		if a.Res != nil {
-			if usd, ok := tk.Env.Steps.Accountant.SyncEquivalent(tk, a.Res, a.Chunk.Vendor, a.Usage); ok {
-				m.SyncEquivUSD = usd
-			}
-		}
+		m.Seq, m.Attempt = a.Row.Seq, &at
+		// A superseded attempt (a late answer, task 11) adds its cost to superseded_usd and no sync equivalent.
+		m.SyncEquivUSD, m.UnpricedLane = attemptSyncUSD(tk, a, rows[i])
 		moves[i] = m
 	}
 	seqs, err := tk.store().AppendAttempts(ctx, as[0].Job.ID, moves)

@@ -1,0 +1,10 @@
+{
+  "frames": [
+    {"headers": {":message-type": "event", ":event-type": "messageStart", ":content-type": "application/json"},
+     "payload": {"p": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRS", "role": "assistant"}},
+    {"headers": {":message-type": "event", ":event-type": "contentBlockDelta", ":content-type": "application/json"},
+     "payload": {"contentBlockIndex": 0, "delta": {"text": "Hel"}, "p": "abcdefghijklmnopqrstuvwxyzABCD"}},
+    {"headers": {":message-type": "exception", ":exception-type": "throttlingException", ":content-type": "application/json"},
+     "payload": {"message": "Too many requests, please wait before trying again."}}
+  ]
+}

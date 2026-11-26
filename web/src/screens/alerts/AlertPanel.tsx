@@ -13,8 +13,8 @@ import { Button, EmptyState, Field, Panel, Pill, Status } from '../../ui/kit';
 import { headerProblem } from '../registry/registry';
 import { SpecEditor } from '../registry/SpecEditor';
 import {
-  type AlertEvent, type AlertEventList, type AlertSpec, type AlertStatus, buckets, chartQuery, EVENTS_PAGE, iso, isMuted, type Line,
-  MAX_ALERTS, measureWords, MIN_CALLS, MUTE_HOURS, niceMax, type QueryResult, ruleText, seriesFrom, unitOf, valueText, windowWords,
+  type AlertEvent, type AlertEventList, type AlertSpec, type AlertStatus, buckets, chartQuery, EVENTS_PAGE, iso, isMuted, lastHourOpen,
+  type Line, MAX_ALERTS, measureWords, MIN_CALLS, MUTE_HOURS, niceMax, type QueryResult, ruleText, seriesFrom, unitOf, valueText, windowWords,
   stateOf, writeAlert, writeError,
 } from './alerts';
 
@@ -193,7 +193,7 @@ function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit
   );
 }
 
-interface ChartAnswer { hours: string[]; lines?: Line[]; error?: unknown }
+interface ChartAnswer { hours: string[]; open: boolean; lines?: Line[]; error?: unknown }
 
 // Chart sends one query when the panel opens, and again only when the measure, filter or by change.
 function Chart({ name, spec }: { name: string; spec: AlertSpec }) {
@@ -204,10 +204,11 @@ function Chart({ name, spec }: { name: string; spec: AlertSpec }) {
     let live = true;
     const q = chartQuery(spec, new Date());
     const hours = buckets(q.since!, q.until!);
+    const open = lastHourOpen(hours, q.until!);
     setAnswer(null);
     api.send<QueryResult>('POST', '/admin/v1/query', q).then(
-      (res) => live && setAnswer({ hours, lines: seriesFrom(res, hours) }),
-      (error: unknown) => live && setAnswer({ hours, error }),
+      (res) => live && setAnswer({ hours, open, lines: seriesFrom(res, hours) }),
+      (error: unknown) => live && setAnswer({ hours, open, error }),
     );
     return () => {
       live = false;
@@ -219,7 +220,7 @@ function Chart({ name, spec }: { name: string; spec: AlertSpec }) {
   if (answer.error) return <p className="al-chart al-msg">{answer.error instanceof ApiError ? answer.error.message : 'The chart could not load.'}</p>;
   const lines = answer.lines ?? [];
   if (!lines.length) return <p className="al-chart al-msg">No calls in the last 24 hours.</p>;
-  return <Plot spec={spec} hours={answer.hours} lines={lines} />;
+  return <Plot spec={spec} hours={answer.hours} open={answer.open} lines={lines} />;
 }
 
 const W = 400;
@@ -260,8 +261,9 @@ function path(values: (number | null)[], x: (i: number) => number, y: (v: number
 }
 
 // Plot is the hand-drawn chart: a line per series and the threshold dashed across. With compare
-// the threshold is a percent change, so there is no line to draw.
-function Plot({ spec, hours, lines }: { spec: AlertSpec; hours: string[]; lines: Line[] }) {
+// the threshold is a percent change, so there is no line to draw. While the last hour still runs
+// (open), each line's step into it is drawn dashed: that hour holds only part of its calls.
+function Plot({ spec, hours, open, lines }: { spec: AlertSpec; hours: string[]; open: boolean; lines: Line[] }) {
   const threshold = spec.compare ? undefined : spec.condition.value;
   const values = lines.flatMap((l) => l.values).filter((v): v is number => v !== null);
   const { top, step } = niceMax(Math.max(0, ...values, threshold ?? 0));
@@ -288,7 +290,16 @@ function Plot({ spec, hours, lines }: { spec: AlertSpec; hours: string[]; lines:
             <text x={W - R} y={y(threshold) - 4} textAnchor="end">{label}</text>
           </g>
         )}
-        {lines.map((l, i) => <path key={l.key} className={`al-line al-s${i + 1}`} data-series={l.key} d={path(l.values, x, y)} />)}
+        {lines.map((l, i) => {
+          const cls = `al-line al-s${i + 1}`;
+          if (!open || l.values[n - 1] === null) return <path key={l.key} className={cls} data-series={l.key} d={path(l.values, x, y)} />;
+          return (
+            <g key={l.key}>
+              <path className={cls} data-series={l.key} d={path(l.values.map((v, j) => (j < n - 1 ? v : null)), x, y)} />
+              <path className={`${cls} al-open`} d={path(l.values.map((v, j) => (j >= n - 2 ? v : null)), x, y)}><title>This hour so far</title></path>
+            </g>
+          );
+        })}
       </svg>
       {spec.compare && (
         <p className="al-note">
