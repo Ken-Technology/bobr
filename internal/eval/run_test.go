@@ -254,7 +254,7 @@ func TestStartRefuses(t *testing.T) {
 		{core.StartRun{Suite: "no-dataset", Candidates: []string{"variant:default"}}, "dataset missing does not exist"},
 		{core.StartRun{Suite: "no-judge", Candidates: []string{"variant:default"}}, "judge nojudge does not exist"},
 		{core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Repeats: 11}, "repeats must be 1 to 10"},
-		{core.StartRun{Suite: "smoke", Candidates: []string{"runner:claude/haiku"}}, "candidate runner:claude/haiku: kind runner does not run on the server"},
+		{core.StartRun{Suite: "smoke", Candidates: []string{"runner:claude/haiku"}}, "candidate runner:claude/haiku runs on a subscription runner: run it with bobr eval run, which starts it on your machine"},
 		{core.StartRun{Suite: "smoke"}, "at least one candidate is required"},
 		{core.StartRun{Candidates: []string{"variant:default"}}, "suite is required"},
 		{core.StartRun{Suite: "smoke", Candidates: []string{"stable", "stable"}}, "candidate stable appears twice"},

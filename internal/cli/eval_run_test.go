@@ -5,7 +5,9 @@ package cli_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -127,5 +129,39 @@ func TestEvalRunSendsSettingsFile(t *testing.T) {
 	_, _, code = e.Srv.CLI(t, "eval", "run", "--candidate", "stable")
 	if code != 2 {
 		t.Fatalf("no --suite: exit %d, want 2", code)
+	}
+}
+
+// TestEvalRunClient: a runner: candidate runs on this machine as a client run; a failed runner proof exits
+// 1 naming it, with the runner check as help; --resume of a server run exits 2. It sets an environment
+// variable the fake runner reads, so it does not run in parallel.
+func TestEvalRunClient(t *testing.T) {
+	fake := filepath.Join(t.TempDir(), "fake-runner")
+	if out, err := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", fake, "../eval/subscription/cmd/fake-runner").CombinedOutput(); err != nil {
+		t.Fatalf("build the fake runner: %v\n%s", err, out)
+	}
+	e := evaltest.Start(t)
+	e.Rules(fakevendor.Rule{Model: "small-1", Reply: fakevendor.Reply{Text: "GOOD reply"}})
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(4)...)
+	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "good", Type: core.ScorerRegex, Pattern: "GOOD"})
+	e.Srv.Env["BOBR_RUNNER_CLAUDE_BIN"] = fake
+
+	out := e.Srv.MustCLI(t, "eval", "run", "--suite", "smoke", "--candidate", "runner:claude/haiku", "--json")
+	var run core.EvalRun
+	mustJSON(t, out, &run)
+	if !strings.Contains(out, `"executor": "client"`) || run.Status != core.RunDone || run.Summary == nil || run.Summary.Candidates[0].N != 4 {
+		t.Fatalf("eval run printed %s, want a done client run of 4 results", out)
+	}
+
+	server := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	_, errOut, code := e.Srv.CLI(t, "eval", "run", "--resume", server.ID)
+	if code != 2 || !strings.Contains(errOut, "run "+server.ID+" is not a client run") {
+		t.Fatalf("--resume of a server run: exit %d, stderr %q; want 2", code, errOut)
+	}
+
+	t.Setenv("FAKE_RUNNER_API_KEY_SOURCE", "ANTHROPIC_API_KEY")
+	_, errOut, code = e.Srv.CLI(t, "eval", "run", "--suite", "smoke", "--candidate", "runner:claude/haiku")
+	if code != 1 || !strings.Contains(errOut, "apiKeySource") || !strings.Contains(errOut, "help: bobr runner check claude") {
+		t.Fatalf("a failed proof: exit %d, stderr %q; want 1 naming apiKeySource and the runner check", code, errOut)
 	}
 }
