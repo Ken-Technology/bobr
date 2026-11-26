@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CallRow } from '../../api/types';
 import { parseFilter } from '../../ui/filter';
-import { CALL_FACETS, callQuery, errorWords, finishNote, groupCalls, outcomeOf, span } from './calls';
+import { CALL_FACETS, errorWords, finishNote, groupCalls, outcomeOf, queryFromText, readText, span, terms, textFromUrl, traceLink } from './calls';
 
 const A = '0193a1b2-0000-7000-8000-00000000000a';
 const B = '0193a1b2-0000-7000-8000-00000000000b';
@@ -31,6 +31,13 @@ describe('groupCalls', () => {
   it('is empty for no rows', () => {
     expect(groupCalls([])).toEqual([]);
   });
+
+  it('keeps every loaded row of a call, in attempt order', () => {
+    const A3 = row({ id: '0193a1b2-0000-7000-8000-0000000000a3', call_id: A, attempt: 3, tier: 2 });
+    const groups = groupCalls([A3, A2, B1, A1]);
+    expect(groups.map((g) => g.rows)).toEqual([[A1, A2, A3], [B1]]);
+    expect(groups[0].latest).toBe(A3);
+  });
 });
 
 describe('span', () => {
@@ -54,23 +61,76 @@ describe('outcomeOf', () => {
   });
 });
 
-describe('callQuery', () => {
-  it('counts tiers from 0 and sends a date as its UTC midnight', () => {
-    expect(callQuery({ tier: '2', since: '2026-11-20', until: '2026-11-21T08:00:00Z', model: 'm' }))
-      .toEqual({ tier: 1, since: '2026-11-20T00:00:00Z', until: '2026-11-21T08:00:00Z', model: 'm' });
+describe('queryFromText', () => {
+  it('sends since and until as their own parameters and every other term as q, as typed', () => {
+    expect(queryFromText('vendor:fake-a -status:ok since:2026-11-20')).toEqual({ q: 'vendor:fake-a -status:ok', since: '2026-11-20T00:00:00Z' });
+    expect(queryFromText(' cost:>0.01   tenant:"acme  corp" cost:<1 until:2026-11-21T08:00:00Z '))
+      .toEqual({ q: 'cost:>0.01 tenant:"acme  corp" cost:<1', until: '2026-11-21T08:00:00Z' });
   });
 
-  it('leaves out outcome, which the list reads from the rows', () => {
-    expect(callQuery({ outcome: 'failed', model: 'm' })).toEqual({ model: 'm' });
+  it('sends no q for a text with only since, and nothing for no text', () => {
+    expect(queryFromText('since:2026-11-20')).toEqual({ since: '2026-11-20T00:00:00Z' });
+    expect(queryFromText('  ')).toEqual({});
   });
 
-  it('sends every facet and leaves out empty values', () => {
-    expect(callQuery({ operation: 'support.reply', group: 'support', vendor: 'fake-a', status: 'error', tenant: 't1', model: '' }))
-      .toEqual({ operation: 'support.reply', group: 'support', vendor: 'fake-a', status: 'error', tenant: 't1' });
+  it('sends a bare word in q for the server to refuse', () => {
+    expect(queryFromText('support.reply')).toEqual({ q: 'support.reply' });
   });
 
-  it('job_id is a call filter', () => {
-    expect(callQuery({ job_id: 'j1' })).toEqual({ job_id: 'j1' });
+  it('sends a batch job as job_id, and keeps outcome, which the list reads from the rows, out of the request', () => {
+    expect(queryFromText('op:support.* job_id:j1 outcome:failed')).toEqual({ q: 'op:support.*', job_id: 'j1' });
+  });
+});
+
+describe('readText', () => {
+  it('checks the keys the screen reads itself', () => {
+    expect(readText('vendor:fake-a since:yesterday').errors).toEqual(['since takes a date (2026-11-20) or a time.']);
+    expect(readText('outcome:lost').errors).toEqual(['"lost" is not a outcome. Try: ok, failed, refused.']);
+    expect(readText('tier:0 colour:red').errors).toEqual([]); // the server checks the grammar
+  });
+});
+
+describe('terms', () => {
+  it('splits on spaces outside quotes, as the server does', () => {
+    expect(terms(' a:1  b:"x y" c:"say \\"hi\\" there" ')).toEqual(['a:1', 'b:"x y"', 'c:"say \\"hi\\" there"']);
+  });
+});
+
+describe('textFromUrl', () => {
+  it('is q as it is, then since and until', () => {
+    const query = new URLSearchParams({ q: 'vendor:fake-a -status:ok', since: '2026-11-24T10:00:00Z', until: '2026-11-24T11:00:00Z' });
+    expect(textFromUrl(query)).toBe('vendor:fake-a -status:ok since:2026-11-24T10:00:00Z until:2026-11-24T11:00:00Z');
+    expect(textFromUrl(new URLSearchParams())).toBe('');
+  });
+
+  it("turns an older link's facets into terms, its tier counted from 0", () => {
+    expect(textFromUrl(new URLSearchParams('operation=support.reply&tier=2'))).toBe('operation:support.reply tier:1');
+    expect(textFromUrl(new URLSearchParams('group=support&status=error&since=2026-10-01&until=2026-11-01')))
+      .toBe('group:support status:error since:2026-10-01 until:2026-11-01');
+    expect(textFromUrl(new URLSearchParams('tenant=acme corp&model=a,b'))).toBe('model:"a,b" tenant:"acme corp"');
+    expect(textFromUrl(new URLSearchParams('job_id=j1&outcome=failed'))).toBe('outcome:failed job_id:j1');
+  });
+
+  it('reads back as the same request', () => {
+    const query = new URLSearchParams('operation=support.reply&tier=2&since=2026-11-20');
+    expect(queryFromText(textFromUrl(query))).toEqual({ q: 'operation:support.reply tier:1', since: '2026-11-20T00:00:00Z' });
+  });
+});
+
+describe('traceLink', () => {
+  const id = '4bf92f3577b34da6a3ce929d0e0e4736';
+
+  it('fills every {trace_id} of an http or https template', () => {
+    expect(traceLink('http://localhost:16686/trace/{trace_id}', id)).toBe(`http://localhost:16686/trace/${id}`);
+    expect(traceLink('https://t.example.com/{trace_id}?q={trace_id}', id)).toBe(`https://t.example.com/${id}?q=${id}`);
+  });
+
+  it('is no link without a template, without {trace_id}, or for another scheme', () => {
+    expect(traceLink(undefined, id)).toBeUndefined();
+    expect(traceLink('', id)).toBeUndefined();
+    expect(traceLink('https://t.example.com/trace/', id)).toBeUndefined();
+    expect(traceLink('javascript:alert(1)/{trace_id}', id)).toBeUndefined();
+    expect(traceLink(' https://t.example.com/{trace_id}', id)).toBeUndefined();
   });
 });
 

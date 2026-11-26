@@ -457,6 +457,37 @@ func TestMoveRowsDropText(t *testing.T) {
 	}
 }
 
+// A move with FromChunk applies only while the row is in that chunk: a row failed over from c1 and now running in
+// c2 is not moved by a late move from c1, and is by one from c2.
+func TestMoveRowsFromChunk(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	job := runningJob(t, st, 2, time.Now())
+	c1 := mustChunk(t, st, newChunk(job, "fake-a", core.LaneBatch), []int64{0, 1})
+	if n, err := st.MoveRows(ctx, job.ID, []core.RowMove{{Seq: 0, From: core.RowRunning, To: core.RowQueued, Exclude: "fake-a@batch"}}); err != nil || n != 1 {
+		t.Fatalf("fail over: %d, %v", n, err)
+	}
+	c2 := mustChunk(t, st, newChunk(job, "fake-b", core.LaneBatch), []int64{0})
+
+	n, err := st.MoveRows(ctx, job.ID, []core.RowMove{
+		{Seq: 0, From: core.RowRunning, To: core.RowQueued, FromChunk: c1.ID},
+		{Seq: 1, From: core.RowRunning, To: core.RowQueued, FromChunk: c1.ID},
+	})
+	if err != nil || n != 1 {
+		t.Fatalf("moves from c1: %d, %v", n, err)
+	}
+	if state, _, chunk, _, _ := rowState(t, st, job.ID, 0); state != string(core.RowRunning) || chunk != c2.ID {
+		t.Fatalf("row 0 %s in %s, want running in c2", state, chunk)
+	}
+	if state, _, _, _, _ := rowState(t, st, job.ID, 1); state != string(core.RowQueued) {
+		t.Fatalf("row 1 %s, want queued", state)
+	}
+	moved, err := st.AppendAttempts(ctx, job.ID, []core.RowMove{{Seq: 0, From: core.RowRunning, To: core.RowQueued, FromChunk: c2.ID}})
+	if err != nil || !slices.Equal(moved, []int64{0}) {
+		t.Fatalf("a move from c2: %v, %v", moved, err)
+	}
+}
+
 // AddJobTotals adds money to the job's totals and to its lane, with no row move.
 func TestAddJobTotals(t *testing.T) {
 	ctx := context.Background()

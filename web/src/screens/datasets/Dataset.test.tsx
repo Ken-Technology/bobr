@@ -1,0 +1,340 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
+import type { CallRow, CaptureText } from '../../api/types';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderWithApp } from '../../test/render';
+import { fixtures as callFixtures, SCORED } from '../calls/fixtures';
+import { headerProblem } from '../registry/registry';
+import { fixtures } from './fixtures';
+
+type Role = 'read' | 'change' | 'admin';
+
+// asPerson and asKey answer /admin/v1/me with a signed-in person or an API key of role.
+const asPerson = (role: Role): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+const asKey = (role: Role): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ci', kind: 'key', role } }),
+});
+
+const GOLD = '/admin/v1/eval/datasets/support-gold';
+const rowOf = (text: string) => screen.getByText(text).closest('.ds-cr') as HTMLElement;
+const caseRows = () => document.querySelectorAll('.ds-cr:not(.th)');
+const caseReads = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === `${GOLD}/cases`);
+const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST');
+const answer = (body: unknown, status = 200): FixtureRoute => ({ method: 'POST', path: `${GOLD}/cases`, reply: () => ({ status, body }) });
+
+const TWO = [
+  '{"id":"c41","input":{"messages":[{"role":"user","content":[{"type":"text","text":"[q41] Do you ship abroad?"}]}]}}',
+  '{"id":"c42","input":{"messages":[{"role":"user","content":[{"type":"text","text":"[q42] Can I pay later?"}]}]}}',
+  '',
+].join('\n');
+const fileOf = (text: string) => new File([text], 'cases.jsonl', { type: 'application/x-ndjson' });
+
+// openAddForm opens the page's form to add cases from a file.
+async function openAddForm(user: ReturnType<typeof renderWithApp>['user']) {
+  await user.click(await screen.findByRole('button', { name: 'Add from a file' }));
+  return screen.getByRole('form', { name: 'Add cases from a file' });
+}
+
+describe('dataset page', () => {
+  it('links each dataset to its page', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/datasets' });
+    const link = await screen.findByRole('link', { name: 'support-gold' });
+    expect(link.getAttribute('href')).toBe('#/datasets/support-gold');
+  });
+
+  it("shows a dataset's counts and its cases with held-out marked", async () => {
+    const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/datasets/support-gold' });
+    expect(await screen.findByText('40 cases, 34 dev, 6 held out')).toBeTruthy();
+    await screen.findByText('c01');
+    expect(caseReads(calls)[0].query.get('include_holdout')).toBe('true');
+    expect(within(rowOf('c09')).getByText('held out')).toBeTruthy();
+    expect(within(rowOf('c01')).getByText('dev')).toBeTruthy();
+    expect(rowOf('c01').textContent).toContain('[q01]');
+    expect(caseRows()).toHaveLength(25);
+    expect(screen.queryByText(/held-out cases are hidden/)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(caseRows()).toHaveLength(40));
+    expect(caseReads(calls).at(-1)!.query.get('cursor')).toBe('c25');
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('filters by side', async () => {
+    const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/datasets/support-gold' });
+    await screen.findByText('c01');
+    expect(caseReads(calls)[0].query.has('split')).toBe(false); // All sends no split
+    await user.click(screen.getByRole('button', { name: 'Held out' }));
+    await waitFor(() => expect(caseRows()).toHaveLength(6));
+    expect(caseReads(calls).at(-1)!.query.get('split')).toBe('holdout');
+    expect(screen.queryByText('c01')).toBeNull();
+  });
+
+  it('hides held-out cases from a key below admin', async () => {
+    const { calls } = renderWithApp({ routes: [asKey('change'), ...fixtures], hash: '#/datasets/support-gold' });
+    expect(await screen.findByText('6 held-out cases are hidden from this key. People signed in and admin keys see them.')).toBeTruthy();
+    await screen.findByText('c01');
+    expect(calls.some((c) => c.query.has('include_holdout'))).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Held out' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Dev' })).toBeTruthy();
+    expect(screen.queryByText('c09')).toBeNull();
+  });
+
+  it('shows held-out cases to a person', async () => {
+    const { calls } = renderWithApp({ routes: [asPerson('read'), ...fixtures], hash: '#/datasets/support-gold' });
+    await screen.findByText('c09');
+    expect(caseReads(calls)[0].query.get('include_holdout')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Add from a file' })).toBeNull();
+  });
+
+  it('adds cases from a file', async () => {
+    const { calls, user } = renderWithApp({ routes: [asKey('change'), answer({ added: 2, changed: 0, unchanged: 0 }), ...fixtures], hash: '#/datasets/support-gold' });
+    const form = await openAddForm(user);
+    await user.upload(within(form).getByLabelText('File'), fileOf(TWO));
+    await user.type(within(form).getByLabelText('Reason'), 'seed');
+    await user.click(within(form).getByRole('button', { name: 'Check' }));
+    expect(await within(form).findByText('2 to add, 0 to change, 0 unchanged')).toBeTruthy();
+
+    const check = posts(calls)[0];
+    expect(check.path).toBe(`${GOLD}/cases`);
+    expect(check.query.get('dry_run')).toBe('true');
+    expect(check.headers['Content-Type']).toBe('application/x-ndjson');
+    expect(check.headers['X-Bobr-Reason']).toBe('seed');
+    expect(check.body).toBe(TWO);
+
+    const reads = calls.filter((c) => c.path === GOLD).length;
+    await user.click(within(form).getByRole('button', { name: 'Add' }));
+    expect(await within(form).findByText('Added 2, changed 0, 0 unchanged')).toBeTruthy();
+    const add = posts(calls)[1];
+    expect(add.path).toBe(`${GOLD}/cases`);
+    expect(add.query.has('dry_run')).toBe(false);
+    expect(add.headers['Content-Type']).toBe('application/x-ndjson');
+    expect(add.headers['X-Bobr-Reason']).toBe('seed');
+    expect(add.body).toBe(TWO);
+    await waitFor(() => expect(calls.filter((c) => c.path === GOLD).length).toBeGreaterThan(reads));
+  });
+
+  it('asks for a file and a reason first', async () => {
+    const { calls, user } = renderWithApp({ routes: [asKey('change'), ...fixtures], hash: '#/datasets/support-gold' });
+    const form = await openAddForm(user);
+    const check = within(form).getByRole('button', { name: 'Check' });
+    await user.click(check);
+    expect(within(form).getByText('Pick a file.')).toBeTruthy();
+
+    await user.upload(within(form).getByLabelText('File'), fileOf(TWO));
+    await user.click(check);
+    expect(within(form).queryByText('Pick a file.')).toBeNull();
+    expect(within(form).getByText('Say why you add these cases.')).toBeTruthy();
+
+    fireEvent.change(within(form).getByLabelText('Reason'), { target: { value: 'seed\u0001' } });
+    await user.click(check);
+    expect(within(form).getByText(headerProblem('seed\u0001')!)).toBeTruthy();
+
+    await user.clear(within(form).getByLabelText('Reason'));
+    await user.type(within(form).getByLabelText('Reason'), 'seed');
+    const big = fileOf(TWO);
+    Object.defineProperty(big, 'size', { value: 10 * 1024 * 1024 + 1 });
+    await user.upload(within(form).getByLabelText('File'), big);
+    await user.click(check);
+    expect(within(form).getByText('This file is over 10 MiB. Use bobr dataset add --file.')).toBeTruthy();
+    expect(posts(calls)).toHaveLength(0);
+  });
+
+  it("shows the server's refusal", async () => {
+    const refusal = { error: { code: 'invalid', message: 'line 2: case c42 needs an input with messages' } };
+    const { user } = renderWithApp({ routes: [asKey('change'), answer(refusal, 400), ...fixtures], hash: '#/datasets/support-gold' });
+    const form = await openAddForm(user);
+    await user.upload(within(form).getByLabelText('File'), fileOf(TWO));
+    await user.type(within(form).getByLabelText('Reason'), 'seed');
+    await user.click(within(form).getByRole('button', { name: 'Check' }));
+    expect((await within(form).findByRole('alert')).textContent).toBe('line 2: case c42 needs an input with messages');
+  });
+
+  it('has no add form for labels', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/datasets/labels.helpful' });
+    const rubric = await screen.findByText('Rubric');
+    expect(rubric.nextElementSibling?.textContent).toBe('helpful');
+    expect(screen.getByText('34 cases, 15 dev, 19 held out')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add from a file' })).toBeNull();
+  });
+
+  it('says when there is no such dataset', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/datasets/nope' });
+    expect(await screen.findByText('No dataset named nope')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All datasets' }).getAttribute('href')).toBe('#/datasets');
+  });
+});
+
+// ---- the call viewer ----
+
+const CALL = '0194b000-0000-7000-8000-0000000000c1';
+const ATTEMPT_2 = '0194b000-0000-7000-8000-0000000000c2';
+const NO_TOKENS = { input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 0 };
+const REQUEST = {
+  system: [{ type: 'text', text: 'Answer in one short paragraph.' }],
+  messages: [{ role: 'user', content: [{ type: 'text', text: 'Where is my order 1042?' }] }],
+  max_tokens: 300,
+};
+const RESPONSE = { id: 'r1', vendor_model: 'fake-a/large-1', content: [{ type: 'text', text: 'Order 1042 left today.' }], finish_reason: 'stop', usage: NO_TOKENS };
+const CAPTURE: CaptureText & { truncated: boolean } = { request: JSON.stringify(REQUEST), response: JSON.stringify(RESPONSE), truncated: false };
+
+function callRow(over: Partial<CallRow> = {}): CallRow {
+  return {
+    id: CALL, call_id: CALL, attempt: 1, project: 'demo', started_at: '2026-11-23T11:58:00Z', operation: 'support.reply', group: 'support',
+    type: 'chat', model: 'large-1', vendor: 'fake-a', vendor_model: 'fake-a/large-1', status: 'ok', finish_reason: 'stop', tier: 0,
+    usage: NO_TOKENS, cost_usd: 0.01, latency_ms: 900, source: 'gateway', trusted: true, has_capture: true,
+    tenant: 'tenant-a', entity: 'ticket-7', unit_key: 'seat-3',
+    ...over,
+  };
+}
+
+// callRoutes answers the calls list, the call and its capture at the panel's id.
+function callRoutes(attempts: CallRow[], capture = CAPTURE, id = CALL): FixtureRoute[] {
+  return [
+    { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: attempts, next_cursor: '' } }) },
+    { method: 'GET', path: `/admin/v1/calls/${id}`, reply: () => ({ body: { call_id: CALL, attempts } }) },
+    { method: 'GET', path: `/admin/v1/calls/${id}/capture`, reply: () => ({ body: capture }) },
+  ];
+}
+
+// addToDataset opens "Add to dataset", picks support-gold, gives the reason and presses Add.
+async function addToDataset(user: ReturnType<typeof renderWithApp>['user'], reason = 'from prod') {
+  await user.click(await screen.findByRole('button', { name: 'Add to dataset' }));
+  const form = await screen.findByRole('form', { name: 'Add to dataset' });
+  const select = (await within(form).findByLabelText('Dataset')) as HTMLSelectElement;
+  await user.selectOptions(select, 'support-gold');
+  await user.type(within(form).getByLabelText('Reason'), reason);
+  await user.click(within(form).getByRole('button', { name: 'Add' }));
+  return { form, select };
+}
+
+describe('call viewer: scores and Add to dataset', () => {
+  it("shows a call's scores", async () => {
+    renderWithApp({ routes: [...callFixtures, ...fixtures], hash: `#/calls/${SCORED}` });
+    expect(await screen.findByRole('heading', { name: 'Scores' })).toBeTruthy();
+    const helpful = (await screen.findByText('helpful')).closest('.ds-sc') as HTMLElement;
+    expect(within(helpful).getByText('yes')).toBeTruthy();
+    expect(within(helpful).getByText('judge helpful v2')).toBeTruthy();
+    const rating = screen.getByText('user_rating').closest('.ds-sc') as HTMLElement;
+    expect(within(rating).getByText('0.00')).toBeTruthy();
+    expect(within(rating).getByText('feedback')).toBeTruthy();
+    expect(within(rating).getByText('Too short')).toBeTruthy();
+  });
+
+  it('says when a call has no scores', async () => {
+    const other = '0194a3c0-5e1d-7a00-8000-000000000021'; // a support.classify call that kept its text
+    renderWithApp({ routes: [...callFixtures, ...fixtures], hash: `#/calls/${other}` });
+    expect(await screen.findByText('No scores on this call.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Attempts' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Tokens' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Captured text' })).toBeTruthy();
+    expect(await screen.findByText('Request')).toBeTruthy();
+  });
+
+  it('says when the scores cannot be read, and keeps the rest of the panel', async () => {
+    const failing: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/calls/${CALL}/scores`,
+      reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'internal error' } } }),
+    };
+    const { calls, user } = renderWithApp({ routes: [failing, ...callRoutes([callRow()]), ...fixtures], hash: `#/calls/${CALL}` });
+    expect(await screen.findByText(/Scores could not be read\./)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Attempts' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Captured text' })).toBeTruthy();
+    const before = calls.filter((c) => c.path.endsWith('/scores')).length;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/scores')).length).toBe(before + 1));
+  });
+
+  it('adds a captured call to a dataset', async () => {
+    const { calls, user } = renderWithApp({
+      routes: [asKey('change'), answer({ added: 1, changed: 0, unchanged: 0 }), ...callRoutes([callRow()]), ...fixtures],
+      hash: `#/calls/${CALL}`,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Add to dataset' }));
+    const form = await screen.findByRole('form', { name: 'Add to dataset' });
+    const select = (await within(form).findByLabelText('Dataset')) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['support-gold', 'from-prod']);
+
+    const captureReads = () => calls.filter((c) => c.path === `/admin/v1/calls/${CALL}/capture`).length;
+    const before = captureReads();
+    await user.selectOptions(select, 'support-gold');
+    await user.type(within(form).getByLabelText('Reason'), 'from prod');
+    await user.click(within(form).getByRole('button', { name: 'Add' }));
+    expect(await within(form).findByText('Added to support-gold.')).toBeTruthy();
+    expect(within(form).getByRole('link', { name: 'Open support-gold' }).getAttribute('href')).toBe('#/datasets/support-gold');
+    expect(captureReads()).toBe(before + 1);
+
+    const sent = posts(calls);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].path).toBe(`${GOLD}/cases`);
+    expect(sent[0].query.has('dry_run')).toBe(false);
+    expect(sent[0].headers['Content-Type']).toBe('application/x-ndjson');
+    expect(sent[0].headers['X-Bobr-Reason']).toBe('from prod');
+    const lines = sent[0].body!.split('\n').filter(Boolean);
+    expect(lines).toHaveLength(1);
+    const line = JSON.parse(lines[0]) as Record<string, unknown>;
+    expect(line.id).toBe(CALL);
+    expect(line.meta).toEqual({ call_id: CALL, tenant: 'tenant-a', entity: 'ticket-7', unit: 'seat-3' });
+    expect(line.input).toEqual(REQUEST);
+    expect(line.recorded).toEqual(RESPONSE);
+    expect('expected' in line).toBe(false);
+  });
+
+  it('says when the call is already there', async () => {
+    // The panel is open at the second attempt's id: the case is the call's, the capture is read at the panel's id.
+    const failed = callRow({ status: 'error', error_kind: 'rate_limit', has_capture: false, finish_reason: undefined, entity: undefined, unit_key: undefined });
+    const ok = callRow({ id: ATTEMPT_2, attempt: 2, fell_back: true, vendor: 'fake-b', entity: undefined, unit_key: undefined });
+    const { calls, user } = renderWithApp({
+      routes: [asKey('change'), answer({ added: 0, changed: 0, unchanged: 1 }), ...callRoutes([failed, ok], CAPTURE, ATTEMPT_2), ...fixtures],
+      hash: `#/calls/${ATTEMPT_2}`,
+    });
+    const { form } = await addToDataset(user);
+    expect(await within(form).findByText('Already in support-gold.')).toBeTruthy();
+    const line = JSON.parse(posts(calls)[0].body!.trim()) as { id: string; meta: unknown };
+    expect(line.id).toBe(CALL);
+    expect(line.meta).toEqual({ call_id: CALL, tenant: 'tenant-a' });
+  });
+
+  it('does not offer calls that cannot become cases', async () => {
+    const variants: [string, FixtureRoute[]][] = [
+      ['sensitive', [asKey('change'), ...callRoutes([callRow({ sensitive: true })])]],
+      ['a run', [asKey('change'), ...callRoutes([callRow({ run: 'run-7' })])]],
+      ['from eval', [asKey('change'), ...callRoutes([callRow({ source: 'eval' })])]],
+      ['privacy', [asKey('change'), ...callRoutes([callRow({ privacy: 'zdr', privacy_met: true })])]],
+      ['no capture', [asKey('change'), ...callRoutes([callRow({ has_capture: false })])]],
+      ['read role', [asPerson('read'), ...callRoutes([callRow()])]],
+    ];
+    for (const [label, routes] of variants) {
+      renderWithApp({ routes: [...routes, ...fixtures], hash: `#/calls/${CALL}` });
+      expect(await screen.findByText('No scores on this call.')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Add to dataset' }), label).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('says when no dataset takes the operation', async () => {
+    const { calls, user } = renderWithApp({
+      routes: [asKey('change'), ...callRoutes([callRow({ operation: 'support.classify' })]), ...fixtures],
+      hash: `#/calls/${CALL}`,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Add to dataset' }));
+    expect(await screen.findByText('No dataset for support.classify. Create one: bobr dataset create <name> --op support.classify')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
+    expect(posts(calls)).toHaveLength(0);
+  });
+
+  it('refuses a cut capture', async () => {
+    const { calls, user } = renderWithApp({
+      routes: [asKey('change'), ...callRoutes([callRow()], { ...CAPTURE, truncated: true }), ...fixtures],
+      hash: `#/calls/${CALL}`,
+    });
+    const { form } = await addToDataset(user);
+    expect(await within(form).findByText('The captured text was cut, so this call cannot become a case.')).toBeTruthy();
+    expect(posts(calls)).toHaveLength(0);
+  });
+});

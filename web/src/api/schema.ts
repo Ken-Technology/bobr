@@ -1260,8 +1260,18 @@ export interface paths {
         put?: never;
         /**
          * Add cases from recorded calls
-         * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
-         *     written and the answer holds the counts the write would make.
+         * @description Reads the operation's production calls (source `gateway`, no run tag)
+         *     that kept a capture, never a sensitive or zero-retention one, and makes
+         *     each a case: its id the call id, its input the captured request, its
+         *     recorded output the captured response. With `sample`, it takes the
+         *     calls with the smallest sha256 of `bobr:from-calls:v1` and the call id,
+         *     so the same calls give the same sample on every run. Writes a change of
+         *     kind `dataset` unless nothing changed. More than 5000 cases are written
+         *     in several writes, each its own transaction with its own change: when a
+         *     later write fails, the earlier ones stay. Running the same request again
+         *     is safe, since a case whose id exists is replaced only when it differs.
+         *     With `dry_run=true`, nothing is written and the answer holds the counts
+         *     the write would make.
          */
         post: operations["addCasesFromCalls"];
         delete?: never;
@@ -1284,8 +1294,12 @@ export interface paths {
         put?: never;
         /**
          * Put a dataset's cases back as they were at a time
-         * @description Writes a change of kind `dataset`. With `dry_run=true`, nothing is
-         *     written and the answer holds the counts the revert would make.
+         * @description Makes the live cases equal to the dataset as it was at `to`. Without
+         *     `to`, it undoes the newest write. A revert never reaches back past the
+         *     dataset's creation, so a `to` before it is refused and the cases of a
+         *     deleted dataset of the same name stay closed. Writes a change of kind `dataset`
+         *     unless nothing changed. With `dry_run=true`, nothing is written and
+         *     the answer holds the counts the revert would make.
          */
         post: operations["revertDataset"];
         delete?: never;
@@ -4922,8 +4936,10 @@ export interface paths {
          *     to 200 MiB, streamed and checked line by line into a draft job. Each
          *     line is `{"custom_id", "method": "POST", "url", "body"}`, at most 1
          *     MiB, with `url` `/v1/chat/completions` or `/v1/embeddings`. The job's
-         *     operation is `X-Bobr-Operation`, else the chat route's rule. An
-         *     operation that says `no_batch` answers 400 `batch_refused`.
+         *     operation is `X-Bobr-Operation`, required here: a job runs one
+         *     registered operation. An operation that says `no_batch` answers 400
+         *     `batch_refused`. A refused line answers 400 naming its line, and
+         *     nothing is kept. A file over 200 MiB answers 413.
          */
         post: operations["uploadFile"];
         delete?: never;
@@ -4951,7 +4967,10 @@ export interface paths {
         post?: never;
         /**
          * Delete a file
-         * @description Deletes the file object; another key's file answers 404 to a `call` key.
+         * @description Deletes an input file, and its job while that job is still a draft; a
+         *     started job runs on. An output or error file answers 400: it goes
+         *     with the job's results. Another key's file answers 404 to a `call`
+         *     key; deleting another key's file needs `change`.
          */
         delete: operations["deleteFile"];
         options?: never;
@@ -4971,8 +4990,9 @@ export interface paths {
         };
         /**
          * A file's lines
-         * @description An input file's lines, or an output or error file built from the
-         *     job's rows in OpenAI's batch output shape, one JSON object per line.
+         * @description An output or error file's lines, built from the job's rows in
+         *     OpenAI's batch output shape, one JSON object per line. An input file
+         *     answers 400, as at OpenAI.
          */
         get: operations["getFileContent"];
         put?: never;
@@ -10474,6 +10494,8 @@ export interface components {
             added: number;
             changed: number;
             unchanged: number;
+            /** @description The cases a dataset revert closed; absent on other writes. */
+            removed?: number;
         };
         /** @description One way to produce an output, parsed from its string. Results name it by `raw`. */
         Candidate: {
@@ -10869,15 +10891,17 @@ export interface components {
         };
         /** @description Picks the recorded calls whose inputs become cases. */
         FromCallsRequest: {
+            /** @description Defaults to the dataset's operation. */
             operation?: string;
             variant?: string;
             tenant?: string;
             status?: string;
             experiment?: string;
             /** Format: date-time */
-            since?: string;
+            since: string;
             /** Format: date-time */
             until?: string;
+            /** @description How many calls to take, 1 to 10000; 0 or absent takes every call found, up to 10000. */
             sample?: number;
             /**
              * @description "recorded" makes each call's output the case's expected answer.
@@ -10885,9 +10909,28 @@ export interface components {
              */
             expected?: "" | "recorded";
         };
+        /** @description What adding cases from calls did, and how the calls read became cases. */
+        FromCallsResult: {
+            added: number;
+            changed: number;
+            unchanged: number;
+            /** @description The distinct calls read. */
+            calls: number;
+            /** @description Calls with no usable capture - none kept, sensitive, expired, truncated or not decodable. */
+            skipped_no_capture: number;
+            /** @description Calls with privacy zdr. */
+            skipped_zero_retention: number;
+            /** @description The cases made. */
+            sampled: number;
+            /** @description True when the read stopped at 100000 rows. */
+            capped: boolean;
+        };
         RevertDatasetRequest: {
-            /** Format: date-time */
-            to: string;
+            /**
+             * Format: date-time
+             * @description The time to put the cases back to; absent undoes the newest write.
+             */
+            to?: string;
         };
         RunList: {
             runs: components["schemas"]["EvalRun"][];
@@ -10909,6 +10952,8 @@ export interface components {
         };
         RescoreRequest: {
             cap_usd?: number;
+            /** @description Ask every judge again, reusing no earlier verdict. */
+            fresh?: boolean;
         };
         PostResultsRequest: {
             results: components["schemas"]["EvalResult"][];
@@ -10975,6 +11020,10 @@ export interface components {
         };
         EnqueueLabelsResult: {
             added: number;
+            /** @description Outputs already in the rubric's queue. */
+            duplicates: number;
+            /** @description Outputs that cannot be labelled - no stored output or capture, a sensitive operation or zero retention. */
+            skipped: number;
         };
         NextLabelRequest: {
             rubric: string;
@@ -11004,7 +11053,7 @@ export interface components {
         PostScoresRequest: {
             scores: components["schemas"]["ScoreInput"][];
         };
-        /** @description One score on a call. Set `value`, `choice` or both. */
+        /** @description One score on a call. Set `value` or `choice`, not both. */
         ScoreInput: {
             call_id: string;
             name: string;
@@ -15192,13 +15241,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description How many cases were added, changed and left unchanged. */
+            /** @description How many cases were added, changed and left unchanged, and how the calls read became cases. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CaseCounts"];
+                    "application/json": components["schemas"]["FromCallsResult"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -15231,7 +15280,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description How many cases the revert added, changed and left unchanged. */
+            /** @description How many cases the revert added, changed, removed and left unchanged. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15931,6 +15980,7 @@ export interface operations {
                     "application/json": components["schemas"]["ScoreList"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -20681,9 +20731,9 @@ export interface operations {
     uploadFile: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+            header: {
+                /** @description The registry operation the draft job runs. Required on an upload. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation": string;
             };
             path?: never;
             cookie?: never;

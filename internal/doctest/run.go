@@ -22,6 +22,7 @@ import (
 type RunOptions struct {
 	Dir      string            // the repo root: every block runs here
 	Env      map[string]string // the environment the first block starts with
+	Pin      map[string]string // set again before every block, in place of what an earlier block exported
 	RunSetup bool              // run "sh test setup" blocks too (COMPOSE=1)
 	Timeout  time.Duration     // per block; 0 means 2 minutes
 }
@@ -79,11 +80,30 @@ func Run(ctx context.Context, p *Page, o RunOptions) (blocks int, failed *Failur
 			continue
 		}
 		blocks++
+		if err := appendFile(envFile, envScript(o.Pin)); err != nil {
+			return blocks, &Failure{Path: p.Path, Line: b.Line, Message: fmt.Sprintf("write the environment: %v", err)}
+		}
 		if msg := runBlock(ctx, b, o.Dir, tmp, envFile, i, timeout); msg != "" {
 			return blocks, &Failure{Path: p.Path, Line: b.Line, Message: msg}
 		}
 	}
 	return blocks, nil
+}
+
+// appendFile adds s at the end of the file at path; an empty s leaves the file as it is.
+func appendFile(path, s string) error {
+	if s == "" {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(s); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // runBlock runs one block and returns why it failed, or "".

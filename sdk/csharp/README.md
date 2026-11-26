@@ -1,6 +1,6 @@
 # bobr for C#
 
-A thin C# client for a bobr gateway. It has the seven methods every bobr SDK has: call, stream, resolve, report, flush, outcome and check budgets. When the gateway is down, it calls the operation's first vendor directly with the last config it resolved. It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework.
+A thin C# client for a bobr gateway. It has the seven methods every bobr SDK has: call, stream, resolve, report, flush, outcome and check budgets, plus evaluate and OCR. When the gateway is down, a call or stream goes to the operation's first vendor directly with the last config it resolved; evaluate and OCR never do. It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework.
 
 It is not on NuGet yet. Reference the project from your app:
 
@@ -212,6 +212,50 @@ var result = await client.OutcomeAsync(new Outcome("reply") { Unit = "u0042", Ex
 ```
 
 Set exactly one subject: `Unit`, `Tenant`, `Entity` or `CallId` (a call's `X-Bobr-Call-Id`: bobr copies that call's unit, tenant and entity). `Value` defaults to 1, and `At` to when bobr receives the outcome. `OutcomeAsync` never throws: a failure, no answer from bobr included, comes back in `Error` with `Inserted` and `Duplicates` at 0, and as one `Trace` warning line that names the error code and status and nothing of the outcome. A failure of the client itself, such as a `Value` that is not a finite number, has the code `client_error`. The one exception is `OperationCanceledException` when your own `CancellationToken` asked for it. It is sent once. To retry, send it again with the same `ExternalId`: bobr stores it once. A unit key must never be an email address or a name: hash it in your app if you need to.
+
+## Scores
+
+`ScoreAsync` attaches a score to one of your calls, such as a thumbs up, a thumbs down or "sent unedited":
+
+```csharp
+var result = await client.ScoreAsync(callId, new ScoreInput("user_rating", Value: 1, ExternalId: "fb-1"));
+if (result.Ok) Console.WriteLine(result.Score!["id"]);
+```
+
+`callId` is the call's `X-Bobr-Call-Id`. Set `Value` or `Choice`, not both. bobr stores the score with source `feedback`, and `Score` is the score as bobr stored it, its JSON as bobr sent it. A `Comment` is sealed at rest, and bobr drops it when the call may be sensitive: its operation is sensitive, it was a zero-retention call, or bobr holds no row for it yet. `ScoreAsync` never throws: a failure, no answer from bobr included, comes back with `Ok` false and its `Error`, and as one `Trace` warning line that names the error code and status and never the comment. A failure of the client itself has the code `local`. The one exception is `OperationCanceledException` when your own `CancellationToken` asked for it. It is sent once. A repeat with the same `ExternalId` replaces the score, so a retry is safe.
+
+## Evaluation and OCR
+
+`EvaluateAsync` judges every item on every question in one call to `POST /v1/evaluations`. Each answer has the typed fields of its kind: `Boolean` and `Probability`; `Choice`, `Probabilities` and `Confidence`; or `Score`, `Level` and `Probabilities`. An item has exactly one of `Text`, `Json` and `Parts`.
+
+```csharp
+var result = await bobr.EvaluateAsync(new EvaluateRequest
+{
+    Operation = "lead.fit",
+    Items = [new EvalItem { Id = "c1", Text = "A payroll tool for mid-size firms." }],
+    Questions =
+    [
+        new EvalQuestion { Id = "b2b", Kind = "boolean", Instructions = "Does it sell to businesses?" },
+        new EvalQuestion { Id = "size", Kind = "choice", Instructions = "Company size", Options = ["small", "mid", "large"] },
+    ],
+    Tenant = "acme",
+});
+foreach (var answer in result.Verdicts[0].Answers)
+{
+    Console.WriteLine($"{answer.Question}: {answer.Boolean?.ToString() ?? answer.Choice} ({result.CostUsd} USD)");
+}
+```
+
+`OcrAsync` reads a document or an image as Markdown pages through `POST /v1/ocr`, in Mistral's request shape:
+
+```csharp
+var read = await bobr.OcrAsync(new OcrRequest { Operation = "doc.read", Document = OcrDocument.FromDocumentUrl("https://example.com/deck.pdf", "deck.pdf") });
+Console.WriteLine($"{read.Usage.PagesProcessed} pages: {read.Pages[0].Markdown}");
+```
+
+Both take the scope fields of a `CallRequest` (`Tenant`, `Entity`, `Unit`, `Session`, `Run`, `Variant`, `TraceParent`) and a `Model`, and their results carry `CallId`, `Vendor`, `Model`, `Variant`, `CostUsd` and `FellBack` from bobr's headers. Neither has a direct fallback: when the gateway is down, they throw `gateway_unreachable` and call no vendor. A success starts no config refresh and posts no queued rows. A `Kind` or `UnitKind` bobr adds later is read as a plain string.
+
+Audio and images have no method here: call them with the official OpenAI client pointed at bobr's URL, with bobr's key.
 
 ## Options
 

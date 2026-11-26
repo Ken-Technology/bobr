@@ -48,21 +48,20 @@ describe('calls: tenancy', () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  // payer is a key of the filter grammar: the text sends it in q, and the server checks its value.
   it('filters by payer', async () => {
     const one = row({ id: A, call_id: A, payer: 'tenant', tenant: 'acme', tenant_key_id: KEY });
     const { calls, user } = renderWithApp({ routes: [list([one])], hash: '#/calls?payer=tenant' });
     await screen.findByRole('link', { name: /support\.reply/ });
-    expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('payer')).toBe('tenant');
+    expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('q')).toBe('payer:tenant');
 
     const filter = screen.getByLabelText('Filter or call id');
+    expect((filter as HTMLInputElement).value).toBe('payer:tenant');
     await user.clear(filter);
     await user.type(filter, 'payer:operator{Enter}');
-    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('payer')).toBe('operator'));
-    expect(window.location.hash).toBe('#/calls?payer=operator');
-
-    await user.clear(filter);
-    await user.type(filter, 'payer:someone{Enter}');
-    expect(await screen.findByText(/"someone" is not a payer/)).toBeTruthy();
+    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('q')).toBe('payer:operator'));
+    expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('payer')).toBeNull();
+    expect(window.location.hash).toBe('#/calls?q=payer%3Aoperator');
   });
 
   it('marks a tenant-paid row and a stale pick', async () => {
