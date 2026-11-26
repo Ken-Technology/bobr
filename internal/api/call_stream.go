@@ -265,8 +265,9 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 // mergeUsage folds one chunk's usage into a stream's: each count keeps the higher of the two, so a vendor that
 // reports the input early (Anthropic at message_start) and the totals at the end counts each token once, and a
 // stream that ends early keeps what was reported. The vendor's cost, its usage object and the unit kind are the
-// last ones sent.
+// last ones sent. A usage bobr counted (UnitsCounted) marks the stream's as counted.
 func mergeUsage(u *core.Usage, c core.Usage) {
+	u.UnitsCounted = u.UnitsCounted || c.UnitsCounted
 	u.InputTokens = max(u.InputTokens, c.InputTokens)
 	u.CacheReadTokens = max(u.CacheReadTokens, c.CacheReadTokens)
 	u.CacheWriteTokens = max(u.CacheWriteTokens, c.CacheWriteTokens)
@@ -274,6 +275,10 @@ func mergeUsage(u *core.Usage, c core.Usage) {
 	u.ReasoningTokens = max(u.ReasoningTokens, c.ReasoningTokens)
 	u.OutputTokens = max(u.OutputTokens, c.OutputTokens)
 	u.Units = max(u.Units, c.Units)
+	u.AudioInputTokens = max(u.AudioInputTokens, c.AudioInputTokens)
+	u.ImageInputTokens = max(u.ImageInputTokens, c.ImageInputTokens)
+	u.AudioOutputTokens = max(u.AudioOutputTokens, c.AudioOutputTokens)
+	u.ImageOutputTokens = max(u.ImageOutputTokens, c.ImageOutputTokens)
 	if c.VendorCostUSD != nil {
 		cost := *c.VendorCostUSD
 		u.VendorCostUSD = &cost

@@ -13,13 +13,13 @@ from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any, cast
 
-from bobr._core import budgets, fallback, ledger, resolve
+from bobr._core import budgets, fallback, ledger, resolve, tenancy
 from bobr._core import cache as response_cache
 from bobr._core.effects import Effect, HTTPRequest, HTTPResponse, NoAnswer, WaitBackground
 from bobr._core.state import State
 from bobr._core.usage import from_openai
-from bobr._errors import BadResponse, Error, GatewayUnreachable, Timeout, api_error
-from bobr._types import CacheOptions, Message, Result, Usage
+from bobr._errors import FINAL_CODES, BadResponse, Error, GatewayUnreachable, Timeout, api_error
+from bobr._types import CacheOptions, Message, PrivacyNeed, Result, Usage
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,8 @@ class CallRequest:
     run: str | None = None
     traceparent: str | None = None
     cache: CacheOptions | None = None  # sent as X-Bobr-Cache-Control; a direct call sends it nowhere
+    pick: str | None = None  # X-Bobr-Pick: a model from the operation's allow-list
+    privacy: PrivacyNeed | None = None  # X-Bobr-Privacy: what the vendor that serves the call must offer
 
 
 def scope_headers(
@@ -53,10 +55,13 @@ def scope_headers(
     run: str | None = None,
     traceparent: str | None = None,
     cache: CacheOptions | None = None,
+    pick: str | None = None,
+    privacy: PrivacyNeed | None = None,
 ) -> dict[str, str]:
     """R2's X-Bobr-* and traceparent headers for one call.
 
-    Raises ValueError for a cache option whose max_age_seconds is not a whole number from 0 to 31536000.
+    Raises ValueError for a cache option whose max_age_seconds is not a whole number from 0 to 31536000, and for
+    a bad privacy region (a bobr.Error with code invalid).
     """
     cache_control = response_cache.cache_control(cache)  # first: a bad option fails before anything is built
     headers = {"X-Bobr-Operation": operation}
@@ -68,6 +73,8 @@ def scope_headers(
         ("X-Bobr-Variant", variant),
         ("X-Bobr-Run", run),
         ("traceparent", traceparent),
+        ("X-Bobr-Pick", pick),
+        ("X-Bobr-Privacy", tenancy.privacy_header(privacy)),
         ("X-Bobr-Cache-Control", cache_control),
     ):
         if value:
@@ -91,6 +98,8 @@ def call_headers(state: State, req: CallRequest, *, stream: bool = False) -> dic
             run=req.run,
             traceparent=req.traceparent,
             cache=req.cache,
+            pick=req.pick,
+            privacy=req.privacy,
         ),
     }
 
@@ -119,7 +128,19 @@ def gateway_down(answer: HTTPResponse | NoAnswer) -> bool:
     if isinstance(answer, NoAnswer):
         return not answer.timeout  # a timeout is never down: the gateway may still be calling the vendor
     # A proxy in front of bobr answered, or bobr could not check the key: bobr's own errors carry a call id.
-    return answer.status in (502, 503, 504) and not answer.headers.get("x-bobr-call-id")
+    # A final code is bobr's own error even without one: a fallback would send the prompt to a vendor that does
+    # not meet the call's requirement, or on the app's key in place of the tenant's.
+    return (
+        answer.status in (502, 503, 504)
+        and not answer.headers.get("x-bobr-call-id")
+        and error_code(answer.body) not in FINAL_CODES
+    )
+
+
+def error_code(body: bytes) -> str:
+    """The error.code of an error answer's body; "" when it has none."""
+    code: object = _obj(_obj(_json(body)).get("error")).get("code")
+    return code if isinstance(code, str) else ""
 
 
 def _obj(value: object) -> dict[str, Any]:
@@ -191,6 +212,8 @@ def read_result(resp: HTTPResponse, *, via: str = "gateway") -> Result:
         cost_usd=_cost(h.get("x-bobr-cost")),
         fell_back=h.get("x-bobr-fell-back", "").strip() == "true",
         via=via,
+        payer=h.get("x-bobr-payer", ""),
+        privacy=h.get("x-bobr-privacy", ""),
         cache=response_cache.read_cache(h),
         budget=budgets.parse_budget_header(h.get("x-bobr-budget")),
     )
@@ -225,13 +248,14 @@ def read_error(answer: HTTPResponse | NoAnswer) -> Error:
     err = _obj(_obj(_json(answer.body)).get("error"))
     code: object = err.get("code")
     message: object = err.get("message")
+    code = code if isinstance(code, str) and code else f"http_{answer.status}"
     return api_error(
-        code if isinstance(code, str) and code else f"http_{answer.status}",
+        code,
         message if isinstance(message, str) and message else _status_line(answer.status),
         status=answer.status,
         retry_after_ms=_retry_after_ms(h.get("retry-after", "")),
         call_id=h.get("x-bobr-call-id", ""),
-        retryable=h.get("x-should-retry", "").strip() == "true",
+        retryable=code not in FINAL_CODES and h.get("x-should-retry", "").strip() == "true",  # a final code: never
     )
 
 

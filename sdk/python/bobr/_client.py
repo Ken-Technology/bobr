@@ -31,7 +31,8 @@ from bobr._core.effects import (
     WriteFile,
 )
 from bobr._core.state import State, new_state
-from bobr._types import BudgetCheck, CacheOptions, CallRow, Message, ReportResult, Resolved, Result
+from bobr._tenancy import Picks, TenantKeys
+from bobr._types import BudgetCheck, CacheOptions, CallRow, Message, PrivacyNeed, ReportResult, Resolved, Result
 
 T = TypeVar("T")
 
@@ -111,6 +112,8 @@ class Client:
 
     url: str  # no trailing slash
     key: str
+    tenant_keys: TenantKeys  # a tenant's own vendor keys: set, list, revoke
+    picks: Picks  # stored picks: set, list, delete
     _state: State
     _http: httpx.Client
 
@@ -130,6 +133,8 @@ class Client:
         self.url = self._state.url
         self.key = self._state.key
         _load_files(self._state)
+        self.tenant_keys = TenantKeys(self)
+        self.picks = Picks(self)
         # One timeout bounds connect, write, pool and each read, so it bounds the wait for the headers (R6).
         self._http = httpx.Client(transport=transport, timeout=httpx.Timeout(self._state.timeout))
 
@@ -150,6 +155,8 @@ class Client:
         run: str | None = None,
         traceparent: str | None = None,
         cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Result:
         """Call an operation through the gateway (R2), or directly while it is down (R8)."""
         req = CallRequest(
@@ -167,6 +174,8 @@ class Client:
             run=run,
             traceparent=traceparent,
             cache=cache,
+            pick=pick,
+            privacy=privacy,
         )
         return self._run(core.call(self._state, req))
 
@@ -187,6 +196,8 @@ class Client:
         run: str | None = None,
         traceparent: str | None = None,
         cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Stream:
         """Stream a call (R3): iterate the Stream for its text."""
         req = CallRequest(
@@ -204,6 +215,8 @@ class Client:
             run=run,
             traceparent=traceparent,
             cache=cache,
+            pick=pick,
+            privacy=privacy,
         )
         return Stream(self, req)
 
@@ -215,9 +228,20 @@ class Client:
         tenant: str | None = None,
         entity: str | None = None,
         variant: str | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Resolved:
         """The config a call of operation runs with while the gateway is down (R7)."""
-        gen = resolve.resolve(self._state, operation, model=model, tenant=tenant, entity=entity, variant=variant)
+        gen = resolve.resolve(
+            self._state,
+            operation,
+            model=model,
+            tenant=tenant,
+            entity=entity,
+            variant=variant,
+            pick=pick,
+            privacy=privacy,
+        )
         return self._run(gen)
 
     def report(self, rows: list[CallRow]) -> ReportResult:
@@ -251,6 +275,8 @@ class Client:
         run: str | None = None,
         traceparent: str | None = None,
         cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Operation:
         """An operation with these options bound."""
         return Operation(
@@ -268,6 +294,8 @@ class Client:
             run=run,
             traceparent=traceparent,
             cache=cache,
+            pick=pick,
+            privacy=privacy,
         )
 
     def http_client(self) -> httpx.Client:
@@ -497,6 +525,8 @@ class Operation:
         run: str | None = None,
         traceparent: str | None = None,
         cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> None:
         self._client = client
         self._operation = operation
@@ -513,6 +543,8 @@ class Operation:
             "run": run,
             "traceparent": traceparent,
             "cache": cache,
+            "pick": pick,
+            "privacy": privacy,
         }
 
     def call(
@@ -531,6 +563,8 @@ class Operation:
         run: str | None = None,
         traceparent: str | None = None,
         cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Result:
         """Call the operation with the bound options."""
         return self._client.call(
@@ -551,6 +585,8 @@ class Operation:
                     "run": run,
                     "traceparent": traceparent,
                     "cache": cache,
+                    "pick": pick,
+                    "privacy": privacy,
                 },
             ),
         )
@@ -571,6 +607,8 @@ class Operation:
         run: str | None = None,
         traceparent: str | None = None,
         cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Stream:
         """Stream the operation with the bound options."""
         return self._client.stream(
@@ -591,6 +629,8 @@ class Operation:
                     "run": run,
                     "traceparent": traceparent,
                     "cache": cache,
+                    "pick": pick,
+                    "privacy": privacy,
                 },
             ),
         )

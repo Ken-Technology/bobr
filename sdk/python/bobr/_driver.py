@@ -42,11 +42,12 @@ CALL_OPTIONS = (
     "run",
     "variant",
     "traceparent",
+    "pick",
 )
-"""The optional fields of a call or stream message, passed to the SDK when present."""
+"""The optional fields of a call or stream message, passed to the SDK when present. privacy is converted."""
 
-RESOLVE_OPTIONS = ("model", "tenant", "entity", "variant")
-"""The optional fields of a resolve message."""
+RESOLVE_OPTIONS = ("model", "tenant", "entity", "variant", "pick")
+"""The optional fields of a resolve message. privacy is converted."""
 
 
 def parse(line: str) -> tuple[str, Msg]:
@@ -70,9 +71,21 @@ def client_args(m: Msg) -> Msg:
     return args
 
 
+def privacy_of(m: Msg) -> Msg:
+    """The privacy field of a message ({"zdr", "no_training", "regions"}) as the SDK's PrivacyNeed, when present."""
+    p: object = m.get("privacy")
+    if not isinstance(p, dict):
+        return {}
+    d = cast(Msg, p)
+    regions = tuple(d.get("regions") or ())
+    return {
+        "privacy": bobr.PrivacyNeed(zdr=bool(d.get("zdr")), no_training=bool(d.get("no_training")), regions=regions)
+    }
+
+
 def call_args(m: Msg) -> tuple[str, list[bobr.Message], Msg]:
     """The operation, the messages and the options present in a call or stream message."""
-    options = {k: m[k] for k in CALL_OPTIONS if k in m}
+    options = {**{k: m[k] for k in CALL_OPTIONS if k in m}, **privacy_of(m)}
     if isinstance(m.get("cache"), dict):
         options["cache"] = cache_options(m["cache"])
     return m["operation"], m.get("messages") or [], options
@@ -103,7 +116,7 @@ def budget_json(b: bobr.BudgetMark | None) -> Msg | None:
 
 def resolve_options(m: Msg) -> Msg:
     """The options present in a resolve message."""
-    return {k: m[k] for k in RESOLVE_OPTIONS if k in m}
+    return {**{k: m[k] for k in RESOLVE_OPTIONS if k in m}, **privacy_of(m)}
 
 
 def result_json(r: bobr.Result) -> Msg:
@@ -127,6 +140,8 @@ def result_json(r: bobr.Result) -> Msg:
         "cost_usd": r.cost_usd,
         "fell_back": r.fell_back,
         "via": r.via,
+        "payer": r.payer,
+        "privacy": r.privacy,
         "cache": {
             "status": r.cache.status,
             "reason": r.cache.reason,
@@ -279,7 +294,7 @@ ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
 
 # ---- --via openai: call and stream through the official OpenAI client ----
 
-SCOPE = ("tenant", "entity", "unit", "session", "variant", "run", "traceparent")
+SCOPE = ("tenant", "entity", "unit", "session", "variant", "run", "traceparent", "pick", "privacy")
 """The call options that travel as R2's headers, through bobr.headers()."""
 
 

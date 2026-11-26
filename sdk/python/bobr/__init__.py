@@ -9,6 +9,11 @@ from bobr._async_client import AsyncClient, AsyncOperation, AsyncStream
 from bobr._client import Client, Operation, Stream
 from bobr._core.call import scope_headers as _scope_headers
 from bobr._errors import (
+    FINAL_CODES,
+    PICK_NOT_ALLOWED,
+    PRIVACY_UNMET,
+    TENANT_KEY_REJECTED,
+    TENANT_KEY_REQUIRED,
     APIError,
     AuthError,
     BadResponse,
@@ -31,12 +36,15 @@ from bobr._types import (
     LedgerWriteResult,
     Message,
     ModelSpec,
+    Pick,
     Price,
+    PrivacyNeed,
     ReportResult,
     Resolved,
     Result,
     RouteVendor,
     Settings,
+    TenantKey,
     Tier,
     Usage,
     VendorEndpoint,
@@ -81,6 +89,14 @@ __all__ = [
     "InvalidRequest",
     "UpstreamError",
     "headers",
+    "PrivacyNeed",
+    "TenantKey",
+    "Pick",
+    "PRIVACY_UNMET",
+    "PICK_NOT_ALLOWED",
+    "TENANT_KEY_REQUIRED",
+    "TENANT_KEY_REJECTED",
+    "FINAL_CODES",
 ]
 
 
@@ -95,13 +111,15 @@ def headers(
     run: str | None = None,
     traceparent: str | None = None,
     cache: CacheOptions | None = None,
+    pick: str | None = None,
+    privacy: PrivacyNeed | None = None,
 ) -> dict[str, str]:
     """R2's X-Bobr-* and traceparent headers as a dict, for a request sent another way.
 
     X-Bobr-Operation first, then each of the others that is set (None and "" are not), and
     X-Bobr-Cache-Control when cache sets a directive. The native client sends the same headers: both come from
     the core's scope_headers. Raises ValueError for a cache max_age_seconds that is not a whole number from 0
-    to 31536000.
+    to 31536000, and for a bad privacy region (a bobr.Error with code invalid).
     """
     return _scope_headers(
         operation,
@@ -113,4 +131,6 @@ def headers(
         run=run,
         traceparent=traceparent,
         cache=cache,
+        pick=pick,
+        privacy=privacy,
     )

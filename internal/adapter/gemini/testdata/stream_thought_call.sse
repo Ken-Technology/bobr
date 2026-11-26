@@ -1,0 +1,4 @@
+data: {"candidates": [{"content": {"parts": [{"text": "**Checking the forecast**\n\nThe user asks for the weather, so I call the tool.", "thought": true, "thoughtSignature": "CiQBsig-thought"}], "role": "model"}, "index": 0}], "usageMetadata": {"promptTokenCount": 25, "totalTokenCount": 25}, "modelVersion": "gemini-2.5-flash", "responseId": "stream-call-1"}
+
+data: {"candidates": [{"content": {"parts": [{"functionCall": {"name": "get_weather", "args": {"city": "Lisbon", "unit": "celsius"}}, "thoughtSignature": "CiQBsig-call"}], "role": "model"}, "finishReason": "STOP", "index": 0}], "usageMetadata": {"promptTokenCount": 25, "candidatesTokenCount": 9, "thoughtsTokenCount": 31, "totalTokenCount": 65}, "modelVersion": "gemini-2.5-flash", "responseId": "stream-call-1"}
+

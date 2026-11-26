@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -21,13 +22,20 @@ var maxBudgets = core.MaxBudgetsPerProject // a var so a test can lower it
 
 // checkBudgetCap refuses a write that leaves a project with more than maxBudgets live budgets.
 // It reads the live budget names of each project in puts, applies the puts in memory, and
-// refuses only when the count rises above the cap.
+// refuses only when the count rises above the cap. First it refuses an exempt entry that has
+// passed (checkExemptUntil).
 func (s *PG) checkBudgetCap(ctx context.Context, tx pgx.Tx, puts []core.PutObject) error {
 	var projects []string
 	for _, p := range puts {
 		if p.Kind == core.KindBudget && !slices.Contains(projects, p.Project) {
 			projects = append(projects, p.Project)
 		}
+	}
+	if len(projects) == 0 {
+		return nil
+	}
+	if err := s.checkExemptUntil(ctx, tx, puts, time.Now()); err != nil {
+		return err
 	}
 	for _, project := range projects {
 		rows, _ := tx.Query(ctx, `SELECT name FROM registry_objects WHERE project = $1 AND kind = $2 AND NOT deleted`,
@@ -59,8 +67,9 @@ func (s *PG) checkBudgetCap(ctx context.Context, tx pgx.Tx, puts []core.PutObjec
 }
 
 // budgetRefsRule: a budget names vendors, models, groups and operations that exist, and its
-// switch_to and every operation's budget_model name models that exist. Group unsorted always
-// exists. Tenant, payer and notify values are not objects and are not checked.
+// switch_to, the models of each exempt entry (live or expired) and every operation's budget_model
+// name models that exist. Group unsorted always exists. Tenant, payer and notify values are not
+// objects and are not checked.
 func budgetRefsRule(objs map[objKey]json.RawMessage) []refProblem {
 	// The budgets that decode, decoded once with the other kinds; one that does not decode is left out, since the
 	// object's own check refuses it.
@@ -114,6 +123,11 @@ func budgetRefsRule(objs map[objKey]json.RawMessage) []refProblem {
 		}
 		if spec.SwitchTo != "" {
 			model(from, spec.SwitchTo, missing(core.KindModel, spec.SwitchTo))
+		}
+		for _, e := range spec.Exempt {
+			for _, v := range sortedValues(e.Models) {
+				model(from, v, missing(core.KindModel, v))
+			}
 		}
 	}
 	for _, name := range ops {
