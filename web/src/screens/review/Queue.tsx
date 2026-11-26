@@ -34,7 +34,7 @@ function refusal(e: unknown): string {
 
 const Mono = ({ text }: { text: string }) => <span className="mono">{text}</span>;
 
-// AcceptNote says what accepting item does, from its details. A clause whose detail is missing is left out.
+// AcceptNote says what accepting an item does, from its details. A clause whose detail is missing is left out.
 function AcceptNote({ item }: { item: ReviewItem }) {
   const d = detailsOf(item);
   const raw = (k: string) => (typeof d[k] === 'string' && d[k] ? (d[k] as string) : undefined);
