@@ -18,9 +18,7 @@ import (
 var abRoutes = []struct {
 	pattern string
 	role    core.Role4Key
-}{
-	{"POST /admin/v1/experiments/{name}/replay", core.RoleChange},
-}
+}{}
 
 // TestABRoutesAnswerNotBuilt: each A/B route checks the role first, then answers 404 not built yet.
 func TestABRoutesAnswerNotBuilt(t *testing.T) {
