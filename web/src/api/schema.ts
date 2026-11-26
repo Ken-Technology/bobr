@@ -10702,8 +10702,10 @@ export interface components {
             funnel?: components["schemas"]["Funnel"] | null;
         };
         /**
-         * @description One candidate's numbers. `score` is the mean over scored items, with a
-         *     95% interval [`low`, `high`]; `interval` names the method.
+         * @description One candidate's numbers. `score` is the mean of its case scores, a case's
+         *     score being the mean of its scored repeats, with a 95% interval [`low`,
+         *     `high`]: Wilson when every case score is 0 or 1, else a bootstrap that
+         *     resamples the cases; `interval` names the method.
          */
         CandidateSummary: {
             candidate: string;
@@ -10966,6 +10968,8 @@ export interface components {
             results: components["schemas"]["EvalResult"][];
         };
         RunDiff: {
+            /** @description The run's id, so a client can name the run in its next step. Always set. */
+            run_id?: string;
             diffs: components["schemas"]["PairedDiff"][];
             pairwise: components["schemas"]["PairwiseSummary"][];
         };
