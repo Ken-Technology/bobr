@@ -7,8 +7,11 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 import * as otel from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import { SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import {
-  Bobr, BobrError, Prompt, type CallInfo, type CallRequest, type CallResult, type CallScope, type EvalItem, type PrivacyNeed, type ResolvedPrompt,
+  Bobr, BobrError, Prompt, otlpConfig, tool, trace, type CallInfo, type CallRequest, type CallResult, type CallScope, type EvalItem, type PrivacyNeed,
+  type ResolvedPrompt,
 } from "../src/index.js";
 
 // A context manager makes the active span real, as an app's OpenTelemetry SDK does (R15).
@@ -16,6 +19,7 @@ otel.context.setGlobalContextManager(new AsyncLocalStorageContextManager().enabl
 
 type Msg = Record<string, any>;
 let client: Bobr | undefined;
+let provider: TracerProvider | undefined; // the app's OpenTelemetry SDK: each span goes at once to bobr through the gateway (R21)
 
 function request(m: Msg): CallRequest {
   return {
@@ -104,6 +108,9 @@ async function handle(m: Msg): Promise<Msg> {
       url: m.url, key: m.key, vendorKeys: m.vendor_keys ?? {}, timeoutMs: m.timeout_ms, resolveTtlMs: m.resolve_ttl_ms, configPath: m.config_path,
       promptTtlMs: m.prompt_ttl_ms, cacheDir: m.prompt_cache_dir,
     });
+    provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter: new OTLPTraceExporter(otlpConfig(client)) })] });
+    otel.trace.disable(); // a second config replaces the provider
+    otel.trace.setGlobalTracerProvider(provider);
     return { ok: true, features: ["adapters", "prompts", "batch"] };
   }
   if (!client) throw new Error("the first message must be config");
@@ -166,8 +173,27 @@ async function handle(m: Msg): Promise<Msg> {
       if (r.error) throw r.error; // answered as a failed method
       return { ok: true, inserted: r.inserted, duplicates: r.duplicates };
     }
+    case "trace": { // R21: the steps run inside the trace, then every span is exported before the answer
+      const c = client;
+      const steps: Msg[] = [];
+      try {
+        const ids = await trace(m.name, { session: m.session, user: m.user, input: m.input, sensitive: m.sensitive }, async (t) => {
+          for (const s of m.steps ?? []) {
+            if (s.op === "tool") steps.push({ ok: true, result: await tool(s.name, s.args, () => s.result) });
+            else if (s.op === "call") steps.push({ ok: true, ...wire(await c.call(request(s))) });
+            else throw new Error(`a trace step is a tool or a call, not ${s.op}`);
+          }
+          if (m.output !== undefined) t.output(m.output);
+          return { trace_id: t.traceId, span_id: t.spanId };
+        });
+        return { ok: true, ...ids, steps };
+      } finally {
+        await provider?.forceFlush();
+      }
+    }
     case "score": {
-      const r = await client.score(m.call_id, { name: m.name, value: m.value, choice: m.choice, comment: m.comment, externalId: m.external_id });
+      const target = m.call_id !== undefined ? m.call_id : { traceId: m.trace_id, spanId: m.span_id, sessionId: m.session_id };
+      const r = await client.score(target, { name: m.name, value: m.value, choice: m.choice, comment: m.comment, externalId: m.external_id });
       if (!r.ok) throw r.error; // answered as a failed method
       return { ok: true, score: r.score };
     }
