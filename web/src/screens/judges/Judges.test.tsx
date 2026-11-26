@@ -1,0 +1,316 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import { dateShort } from '../../lib/format';
+import { renderWithApp } from '../../test/render';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { calibrations, fixtures, judgeObjects } from './fixtures';
+import type { CalibrationAnswer, JudgeObject } from './judges';
+
+const calRoute = (name: string, reply: { status?: number; body?: unknown }): FixtureRoute => ({
+  method: 'GET', path: `/admin/v1/eval/judges/${name}/calibration`, reply: () => reply,
+});
+
+// gateHelpful is helpful's answer at gate, with 34 held-out labels.
+const gateHelpful: CalibrationAnswer = {
+  ...calibrations.helpful,
+  status: 'gate',
+  reason: '',
+  calibration: {
+    ...calibrations.helpful.calibration,
+    status: 'gate',
+    reason: '',
+    metrics: {
+      ...calibrations.helpful.calibration.metrics,
+      criteria: [{ ...calibrations.helpful.calibration.metrics.criteria[0], held_out: 34, confusion: [[30, 0], [0, 4]] }],
+    },
+  },
+};
+
+const runner: JudgeObject = {
+  project: 'demo', kind: 'judge', name: 'helpful-runner', version: 1, updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com',
+  spec: { rubric: 'helpful', kind: 'classify', runner: 'claude/sonnet' },
+};
+const runnerRoutes: FixtureRoute[] = [
+  { method: 'GET', path: '/admin/v1/objects/judge', reply: () => ({ body: [...judgeObjects, runner] }) },
+  { method: 'GET', path: '/admin/v1/objects/judge/helpful-runner', reply: () => ({ body: runner }) },
+  calRoute('helpful-runner', { body: { judge: 'helpful-runner', version: 1, status: 'uncalibrated', calibration: null, history: [] } }),
+];
+
+// row is the list row of a judge, found by its name's link.
+async function row(name: string): Promise<HTMLElement> {
+  const link = await screen.findByRole('link', { name });
+  return link.closest('.jg-tr') as HTMLElement;
+}
+
+// card is the card under a section's heading.
+async function card(title: string): Promise<HTMLElement> {
+  return (await screen.findByRole('heading', { name: title })).closest('.card') as HTMLElement;
+}
+
+// criterionRow is one criterion's row in Agreement by criterion.
+async function criterionRow(name: string): Promise<HTMLElement> {
+  const agreement = await card('Agreement by criterion');
+  return within(agreement).getByText(name).closest('.jg-crit') as HTMLElement;
+}
+
+const rowNames = () => [...document.querySelectorAll('.jg-tr a.jg-name')].map((a) => a.textContent);
+
+describe('judges list', () => {
+  it('lists each judge with its status and distance from the bar', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges' });
+    const helpful = await row('helpful');
+    expect(rowNames()).toEqual(['helpful', 'helpful-pair', 'tone']);
+    expect(within(helpful).getByText('v2')).toBeTruthy();
+    expect(within(helpful).getByText('classify')).toBeTruthy();
+    expect(within(helpful).getByText('judge-1')).toBeTruthy();
+    expect(await within(helpful).findByText('advisory')).toBeTruthy();
+    expect(within(helpful).getByText('too few held-out labels')).toBeTruthy();
+    expect(within(helpful).getByText('19 of 30 held-out labels')).toBeTruthy();
+    expect(within(helpful).getByText('kappa 1.00 or more')).toBeTruthy();
+    const tone = await row('tone');
+    expect(within(tone).getByText('advisory')).toBeTruthy();
+    expect(within(tone).getByText('12 of 30 held-out labels')).toBeTruthy();
+    expect(within(tone).getByText('kappa 0.42 or more')).toBeTruthy();
+    const pair = await row('helpful-pair');
+    expect(within(pair).getByText('pairwise')).toBeTruthy();
+    expect(within(pair).getByText('uncalibrated').className).toContain('ol');
+    expect(within(pair).queryByText(/held-out labels/)).toBeNull();
+  });
+
+  it('links each judge to its page', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges' });
+    expect((await screen.findByRole('link', { name: 'tone' })).getAttribute('href')).toBe('#/judges/tone');
+  });
+
+  it('keeps the list when one calibration read fails', async () => {
+    renderWithApp({ routes: [calRoute('tone', { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }), ...fixtures], hash: '#/judges' });
+    await within(await row('helpful')).findByText('advisory');
+    expect(rowNames()).toEqual(['helpful', 'helpful-pair', 'tone']);
+    const tone = await row('tone');
+    expect(within(tone).getByText('-')).toBeTruthy();
+    expect(within(tone).queryByText('advisory')).toBeNull();
+    expect(screen.queryByText('the store is down')).toBeNull();
+  });
+
+  it('reads at most 50 calibrations, and a row past 50 shows "-"', async () => {
+    const many = Array.from({ length: 52 }, (_, i) => ({ ...judgeObjects[1], name: `j-${String(i).padStart(2, '0')}` }));
+    const { calls } = renderWithApp({
+      routes: [
+        { method: 'GET', path: '/admin/v1/objects/judge', reply: () => ({ body: many }) },
+        { method: 'GET', path: /^\/admin\/v1\/eval\/judges\/([^/]+)\/calibration$/, reply: () => ({ body: calibrations.tone }) },
+        ...fixtures,
+      ],
+      hash: '#/judges',
+    });
+    await within(await row('j-49')).findByText('advisory');
+    expect(within(await row('j-50')).getByText('-')).toBeTruthy();
+    expect(within(await row('j-51')).queryByText('advisory')).toBeNull();
+    expect(calls.filter((c) => c.path.endsWith('/calibration'))).toHaveLength(50);
+    expect(calls.filter((c) => c.path === '/admin/v1/objects/rubric/tone')).toHaveLength(1);
+  });
+
+  it('shows the empty state', async () => {
+    renderWithApp({ routes: [{ method: 'GET', path: '/admin/v1/objects/judge', reply: () => ({ body: [] }) }, ...fixtures], hash: '#/judges' });
+    expect(await screen.findByText('No judges yet')).toBeTruthy();
+    expect(screen.getByText('bobr apply <file>')).toBeTruthy();
+    expect(screen.getByText('kind: judge, spec: {rubric, kind: classify, model}')).toBeTruthy();
+  });
+
+  it('shows a runner judge as not run', async () => {
+    renderWithApp({ routes: [...runnerRoutes, ...fixtures], hash: '#/judges' });
+    const r = await row('helpful-runner');
+    expect(within(r).getByText('runner claude/sonnet')).toBeTruthy();
+    expect(within(r).getByText('not run')).toBeTruthy();
+    window.location.hash = '#/judges/helpful-runner';
+    expect(await screen.findByText(/This version runs no runner judge/)).toBeTruthy();
+    expect(screen.queryByText(/bobr judge calibrate/)).toBeNull();
+    expect(screen.queryByText('Not calibrated yet')).toBeNull();
+    expect(within(await card('Versions')).getByText('uncalibrated')).toBeTruthy();
+  });
+});
+
+describe('judge page', () => {
+  it('shows the status of every version', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const versions = await card('Versions');
+    const v2 = within(versions).getByText('v2').closest('.jg-ver') as HTMLElement;
+    expect(within(v2).getByText('advisory')).toBeTruthy();
+    expect(within(v2).getByText(`Calibrated ${dateShort(calibrations.helpful.calibration.created_at)}`)).toBeTruthy();
+    const v1 = within(versions).getByText('v1').closest('.jg-ver') as HTMLElement;
+    expect(within(v1).getByText('uncalibrated')).toBeTruthy();
+    expect(within(v1).getByText('Never calibrated')).toBeTruthy();
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect(within(header).getByRole('link', { name: 'Judges' }).getAttribute('href')).toBe('#/judges');
+    expect(within(header).getByText('advisory')).toBeTruthy();
+    expect(within(header).getByText('too few held-out labels')).toBeTruthy();
+  });
+
+  it('shows kappa with its interval and the bar per criterion', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    const warmth = await criterionRow('warmth');
+    expect(within(warmth).getByText('How warm is the reply?')).toBeTruthy();
+    for (const text of ['weighted', '0.71', '[0.42, 0.88]', '75%', '12 of 30 held-out labels', 'below the bar', 'too few labels', 'kappa lower bound under 0.6']) {
+      expect(within(warmth).getByText(text)).toBeTruthy();
+    }
+    window.location.hash = '#/judges/helpful';
+    await screen.findByText('Does the reply answer what the customer asked?');
+    const helpful = await criterionRow('helpful');
+    for (const text of ['1.00', '[1.00, 1.00]', '19 of 30 held-out labels', 'below the bar', 'too few labels']) {
+      expect(within(helpful).getByText(text)).toBeTruthy();
+    }
+    expect(within(helpful).queryByText('weighted')).toBeNull();
+    expect(within(helpful).queryByText(/kappa lower bound under/)).toBeNull();
+  });
+
+  it('shows a judge at gate', async () => {
+    renderWithApp({ routes: [calRoute('helpful', { body: gateHelpful }), ...fixtures], hash: '#/judges' });
+    const helpful = await row('helpful');
+    const pill = await within(helpful).findByText('gate');
+    expect(pill.className).toContain('gr');
+    expect(within(helpful).getByText('34 of 30 held-out labels')).toBeTruthy();
+    window.location.hash = '#/judges/helpful';
+    await screen.findByText('Does the reply answer what the customer asked?');
+    const c = await criterionRow('helpful');
+    expect(within(c).getByText('34 of 30 held-out labels')).toBeTruthy();
+    expect(within(c).queryByText('below the bar')).toBeNull();
+    expect(within(c).getByText('meets the bar')).toBeTruthy();
+  });
+
+  it('shows the confusion matrix with people as rows', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const table = await screen.findByRole('table', { name: 'Confusion matrix of helpful' });
+    expect(within(table).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['People: yes', 'People: no']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Judge: yes', 'Judge: no']);
+    expect([...table.querySelectorAll('tbody td')].map((td) => td.textContent)).toEqual(['17', '0', '0', '2']);
+    expect([...table.querySelectorAll('td.jg-agree')].map((td) => td.textContent)).toEqual(['17', '2']);
+    const matrix = table.closest('.card') as HTMLElement;
+    expect(within(matrix).getAllByText('100%')).toHaveLength(4);
+  });
+
+  it('orders the matrix by the rubric and shows agreement on codes', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    const table = await screen.findByRole('table', { name: 'Confusion matrix of warmth' });
+    expect(within(table).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['People: cold', 'People: neutral', 'People: warm']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Judge: cold', 'Judge: neutral', 'Judge: warm']);
+    // Rows are the people's choice: 1 cold by people was neutral by the judge, 1 neutral was warm, 1 warm was neutral.
+    expect([...table.querySelectorAll('tbody td')].map((td) => td.textContent)).toEqual(['3', '1', '0', '0', '4', '1', '0', '1', '2']);
+    expect([...table.querySelectorAll('td.jg-agree')].map((td) => td.textContent)).toEqual(['3', '4', '2']);
+    const matrix = table.closest('.card') as HTMLElement;
+    expect(within(matrix).getByText('too_formal')).toBeTruthy();
+    expect(within(matrix).getByText('83%')).toBeTruthy();
+  });
+
+  it('flags the bias checks', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    let bias = await card('Bias checks');
+    const check = (label: string) => within(bias).getByText(label).closest('.jg-check') as HTMLElement;
+    expect(within(check('Length bias')).getByText('0.27')).toBeTruthy();
+    expect(within(check('Length bias')).getByText('flagged').className).toContain('warn');
+    expect(within(check('Same model family as the candidate')).getByText('yes').className).toContain('warn');
+    expect(within(bias).queryByText('Position flips')).toBeNull();
+    window.location.hash = '#/judges/helpful';
+    await screen.findByText('Does the reply answer what the customer asked?');
+    bias = await card('Bias checks');
+    expect(within(check('Length bias')).getByText('0.05')).toBeTruthy();
+    expect(within(bias).queryByText('flagged')).toBeNull();
+    expect(within(check('Same model family as the candidate')).getByText('no').className).toContain('ok');
+  });
+
+  it('shows position flips for a pairwise judge, and a check not computed', async () => {
+    const pair: CalibrationAnswer = {
+      ...calibrations['helpful-pair'],
+      status: 'advisory',
+      calibration: {
+        ...calibrations.helpful.calibration, judge: 'helpful-pair', judge_version: 1,
+        metrics: { ...calibrations.helpful.calibration.metrics, bias: { length_corr_diff: null, same_family: false, flip_rate: 0.125 } },
+      },
+    };
+    renderWithApp({ routes: [calRoute('helpful-pair', { body: pair }), ...fixtures], hash: '#/judges/helpful-pair' });
+    const bias = await card('Bias checks');
+    const check = (label: string) => within(bias).getByText(label).closest('.jg-check') as HTMLElement;
+    expect(within(check('Position flips')).getByText('13%')).toBeTruthy();
+    const length = within(check('Length bias')).getByText('not computed');
+    expect(length.className).toBe('st');
+  });
+
+  it('shows the people\'s agreement or why it is missing', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    let people = await card('People\'s agreement');
+    expect(people.textContent).toContain('Krippendorff\'s alpha 0.64 on 8 items two people labelled');
+    window.location.hash = '#/judges/helpful';
+    await screen.findByText('Does the reply answer what the customer asked?');
+    people = await card('People\'s agreement');
+    expect(people.textContent).toContain('Not computed: no item has two labels yet.');
+    expect(within(people).getByText('double_label_share')).toBeTruthy();
+  });
+
+  it('shows the dev labels', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    expect((await card('Dev labels')).textContent).toContain('15 pairs, 1 disagreements, 1 grader errors');
+  });
+
+  it('draws the drift line with the bar', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    let drift = await card('Drift');
+    const points = drift.querySelectorAll('svg circle');
+    expect(points).toHaveLength(4);
+    expect(drift.querySelectorAll('svg line[stroke-dasharray]')).toHaveLength(1);
+    expect(points[0].querySelector('title')?.textContent).toContain(dateShort(calibrations.tone.history[2].created_at));
+    expect(points[3].querySelector('title')?.textContent).toContain('0.42');
+    expect(within(drift).queryByText('One calibration so far')).toBeNull();
+  });
+
+  it('draws one point with one calibration so far', async () => {
+    renderWithApp({ routes: [calRoute('helpful', { body: { ...calibrations.helpful, history: [] } }), ...fixtures], hash: '#/judges/helpful' });
+    const drift = await card('Drift');
+    expect(drift.querySelectorAll('svg circle')).toHaveLength(1);
+    expect(within(drift).getByText('One calibration so far')).toBeTruthy();
+  });
+
+  it('explains an uncalibrated judge', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful-pair' });
+    const empty = (await screen.findByText('Not calibrated yet')).closest('.empty') as HTMLElement;
+    expect(within(empty).getByRole('link', { name: 'Labels' }).getAttribute('href')).toBe('#/labels');
+    expect(within(empty).getByText('bobr judge calibrate helpful-pair')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Drift' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Bias checks' })).toBeNull();
+    expect(within(await card('Versions')).getByText('Never calibrated')).toBeTruthy();
+  });
+
+  it('says when the judge does not exist', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/missing' });
+    expect(await screen.findByText('No judge named missing')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All judges' }).getAttribute('href')).toBe('#/judges');
+  });
+
+  it('shows a failed read with a retry', async () => {
+    let fail = true;
+    const { user } = renderWithApp({
+      routes: [
+        {
+          method: 'GET', path: '/admin/v1/eval/judges/tone/calibration',
+          reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } } : { body: calibrations.tone }),
+        },
+        ...fixtures,
+      ],
+      hash: '#/judges/tone',
+    });
+    expect(await screen.findByText('the store is down')).toBeTruthy();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('How warm is the reply?')).toBeTruthy();
+  });
+
+  it('keeps the sidebar entry', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges' });
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    expect(within(nav).getByRole('link', { name: 'Judges' }).getAttribute('aria-current')).toBe('page');
+    window.location.hash = '#/judges/tone';
+    await screen.findByText('How warm is the reply?');
+    await waitFor(() => expect(within(nav).getByRole('link', { name: 'Judges' }).getAttribute('aria-current')).toBe('page'));
+  });
+});
