@@ -5,6 +5,8 @@ package subscription_test
 
 import (
 	"os/exec"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,12 +18,19 @@ const subscriptionPkg = "github.com/Ken-Technology/bobr/internal/eval/subscripti
 func TestServerNeverImportsRunners(t *testing.T) {
 	isRunners := func(p string) bool { return p == subscriptionPkg || strings.HasPrefix(p, subscriptionPkg+"/") }
 
-	out := goList(t, "list", "-deps", "./internal/server/...", "./internal/api/...")
-	deps := strings.Fields(out)
-	if !strings.Contains(out, "github.com/Ken-Technology/bobr/internal/server") {
-		t.Fatalf("go list -deps listed no server package:\n%s", out)
+	// The roots are the server's and the API's packages, less their test support: servertest boots the
+	// server for tests and drives it through the CLI, so it imports the CLI, as any client may.
+	var roots []string
+	for _, p := range strings.Fields(goList(t, "list", "./internal/server/...", "./internal/api/...")) {
+		if !strings.HasSuffix(path.Base(p), "test") {
+			roots = append(roots, p)
+		}
 	}
-	for _, p := range deps {
+	if !slices.Contains(roots, "github.com/Ken-Technology/bobr/internal/server") || !slices.Contains(roots, "github.com/Ken-Technology/bobr/internal/api") {
+		t.Fatalf("go list found no server or API package: %v", roots)
+	}
+	out := goList(t, append([]string{"list", "-deps"}, roots...)...)
+	for _, p := range strings.Fields(out) {
 		if isRunners(p) {
 			t.Errorf("the server or the API depends on %s", p)
 		}
