@@ -6,11 +6,16 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/ab"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -312,5 +317,243 @@ func TestGateAdvisoryCLIWarns(t *testing.T) {
 		if strings.HasPrefix(line, "warn:") {
 			t.Fatalf("variant set --json printed %q", line)
 		}
+	}
+}
+
+// gateSpec is a spec of an operation in group support with default and concise at the weights.
+func gateSpec(def, concise int) string {
+	return `{"group":"support","type":"chat","settings":{"model":"small-1"},` +
+		`"variants":[{"name":"default","weight":` + strconv.Itoa(def) + `},{"name":"concise","weight":` + strconv.Itoa(concise) + `}]}`
+}
+
+// gatePut is a change key's write of support.draft with spec, for tests that call the guard directly.
+func gatePut(spec string) core.PutObject {
+	return core.PutObject{Project: "demo", Kind: core.KindOperation, Name: "support.draft", Spec: json.RawMessage(spec),
+		Reason: "test", Actor: "agent", ActorKind: "key", ActorRole: core.RoleChange}
+}
+
+// gateChecks answers the messages of the failed checks err carries, nil when it carries none.
+func gateChecks(err error) []string {
+	var ce *core.CheckError
+	if !errors.As(err, &ce) {
+		return nil
+	}
+	var out []string
+	for _, c := range ce.Checks {
+		out = append(out, c.Message)
+	}
+	return out
+}
+
+func TestGateDeleteAndRecreate(t *testing.T) {
+	srv, change := gateSlice(t)
+	gateSet(t, srv, "group", "support", "required")
+	if status, raw := gateDo(t, srv, change, "DELETE", gateOp, ""); status != http.StatusOK {
+		t.Fatalf("delete support.draft: %d %s, want 200", status, raw)
+	}
+	n := len(gateChanges(t, srv))
+	status, raw := gateDo(t, srv, change, "PUT", gateOp, `{"spec":`+gateSpec(0, 100)+`}`)
+	gateRefused(t, "create it again with concise at 100", status, raw, gateNoRunMsg)
+	if got := len(gateChanges(t, srv)); got != n {
+		t.Fatalf("the refused create left %d change rows of support.draft, want %d", got, n)
+	}
+	// Created again at the weights it had before the delete, it raises nothing.
+	if status, raw := gateDo(t, srv, change, "PUT", gateOp, `{"spec":`+gateSpec(100, 0)+`}`); status != http.StatusOK {
+		t.Fatalf("create it again as it was: %d %s, want 200", status, raw)
+	}
+}
+
+// gateOddSpec is a store whose operations read as a spec this server cannot decode, as one a newer version wrote
+// would: its variants are not a list.
+type gateOddSpec struct{ core.Store }
+
+func (s gateOddSpec) GetObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
+	obj, err := s.Store.GetObject(ctx, project, kind, name)
+	if err == nil && kind == core.KindOperation {
+		obj.Spec = json.RawMessage(`{"group":"support","type":"chat","variants":{"from":"a newer version"}}`)
+	}
+	return obj, err
+}
+
+func TestGateUnreadableStoredSpec(t *testing.T) {
+	srv, _ := gateSlice(t)
+	guarded := ab.Guard(gateOddSpec{srv.Store})
+	if _, _, err := guarded.Put(context.Background(), gatePut(gateSpec(100, 10))); err != nil {
+		t.Fatalf("with no gate: %v, want the write through", err)
+	}
+	gateSet(t, srv, "group", "support", "required")
+	if _, _, err := guarded.Put(context.Background(), gatePut(gateSpec(100, 20))); !errors.Is(err, core.ErrUnreadable) {
+		t.Fatalf("under required: %v, want an unreadable refusal", err)
+	}
+}
+
+// gateRacer is a store whose first read of an operation lets a write that lowers default to 90 land right after it,
+// as a write between the guard's read and its own would.
+type gateRacer struct {
+	core.Store
+	t    *testing.T
+	done bool
+}
+
+func (r *gateRacer) GetObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
+	obj, err := r.Store.GetObject(ctx, project, kind, name)
+	if err != nil || kind != core.KindOperation || r.done {
+		return obj, err
+	}
+	r.done = true
+	in := gatePut(gateSpec(90, 0))
+	in.ExpectedVersion, in.ActorRole = &obj.Version, core.RoleAdmin
+	if _, _, err := r.Store.Put(ctx, in); err != nil {
+		r.t.Fatalf("the racing write: %v", err)
+	}
+	return obj, nil
+}
+
+func TestGatePinsTheVersion(t *testing.T) {
+	srv, _ := gateSlice(t)
+	gateSet(t, srv, "group", "support", "required")
+	gatePassingRun(t, srv)
+	_, _, err := ab.Guard(&gateRacer{Store: srv.Store, t: t}).Put(context.Background(), gatePut(gateSpec(100, 10)))
+	if !errors.Is(err, core.ErrVersionConflict) {
+		t.Fatalf("a raise that raced a write: %v, want a version conflict", err)
+	}
+	if w := gateWeights(t, srv); w["default"] != 90 || w["concise"] != 0 {
+		t.Fatalf("weights %v, want the racing write's: default 90, concise 0", w)
+	}
+}
+
+// gateFails is a store where one read the gate makes fails: the group, the suites, the change rows or the runs.
+type gateFails struct {
+	core.Store
+	read string
+}
+
+var errGateRead = errors.New("the read failed")
+
+func (s gateFails) GetObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
+	if s.read == "group" && kind == core.KindGroup {
+		return nil, errGateRead
+	}
+	return s.Store.GetObject(ctx, project, kind, name)
+}
+
+func (s gateFails) ListObjects(ctx context.Context, project string, kind core.Kind) ([]core.Object, error) {
+	if s.read == "suites" && kind == core.KindSuite {
+		return nil, errGateRead
+	}
+	return s.Store.ListObjects(ctx, project, kind)
+}
+
+func (s gateFails) ListChanges(ctx context.Context, project string, kind core.Kind, name string, beforeID int64, limit int) ([]core.Change, error) {
+	if s.read == "changes" {
+		return nil, errGateRead
+	}
+	return s.Store.ListChanges(ctx, project, kind, name, beforeID, limit)
+}
+
+func (s gateFails) ListEvalRuns(ctx context.Context, project string, f core.RunFilter) ([]core.EvalRun, string, error) {
+	if s.read == "runs" {
+		return nil, "", errGateRead
+	}
+	return s.Store.ListEvalRuns(ctx, project, f)
+}
+
+func TestGateFailsClosed(t *testing.T) {
+	srv, _ := gateSlice(t)
+	gateSet(t, srv, "group", "support", "required")
+	gatePassingRun(t, srv)
+	const v = "variant concise of support.draft: "
+	for _, c := range []struct{ read, msg string }{
+		{"group", v + "cannot read its eval gate: group support: the read failed"},
+		{"suites", v + "cannot read the suites: the read failed"},
+		{"changes", v + "cannot read the changes of operation support.draft: the read failed"},
+		{"runs", v + "cannot read the runs of suite draft-quality: the read failed"},
+	} {
+		_, _, err := ab.Guard(gateFails{srv.Store, c.read}).Put(context.Background(), gatePut(gateSpec(100, 10)))
+		if got := gateChecks(err); len(got) != 1 || got[0] != c.msg {
+			t.Errorf("the %s read failing: %v, want the one check %q", c.read, err, c.msg)
+		}
+	}
+	// With every read working, the passing run lets the raise through.
+	if _, _, err := ab.Guard(gateFails{srv.Store, ""}).Put(context.Background(), gatePut(gateSpec(100, 10))); err != nil {
+		t.Fatalf("with every read working: %v, want the write through", err)
+	}
+}
+
+func TestGateBatchOrder(t *testing.T) {
+	srv, _ := gateSlice(t)
+	put(t, srv, "operation", "support.brief", gateSpec(100, 0))
+	gateSet(t, srv, "group", "support", "required")
+	three := `{"group":"support","type":"chat","settings":{"model":"small-1"},` +
+		`"variants":[{"name":"default","weight":80},{"name":"wordy","weight":10},{"name":"concise","weight":10}]}`
+	draft, brief := gatePut(three), gatePut(three)
+	brief.Name = "support.brief"
+	_, _, err := ab.Guard(srv.Store).PutMany(context.Background(), []core.PutObject{draft, brief})
+	want := []string{
+		"variant concise of support.brief: operation support.brief has no default suite",
+		"variant wordy of support.brief: operation support.brief has no default suite",
+		gateNoRunMsg,
+		"variant wordy of support.draft: suite draft-quality has no finished server run of variant:wordy since its settings changed",
+	}
+	if got := gateChecks(err); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the batch: %v, want the checks in operation then variant order %q", err, want)
+	}
+	if w := gateWeights(t, srv); w["concise"] != 0 {
+		t.Fatalf("weights %v, want concise at 0: the refused batch writes nothing", w)
+	}
+}
+
+func TestGateApplyRefuses(t *testing.T) {
+	srv, change := gateSlice(t)
+	gateSet(t, srv, "group", "support", "required")
+	n := len(gateChanges(t, srv))
+	path := filepath.Join(t.TempDir(), "draft.yaml")
+	if err := os.WriteFile(path, []byte("kind: operation\nname: support.draft\nspec:\n  group: support\n  type: chat\n"+
+		"  settings:\n    model: small-1\n  variants:\n    - name: default\n      weight: 100\n    - name: concise\n      weight: 10\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, code := cliAs(t, srv, change, "apply", path, "--reason", "raise", "--json")
+	if code != 5 {
+		t.Fatalf("apply: exit %d, stdout %q, stderr %q, want exit 5", code, out, stderr)
+	}
+	gateRefused(t, "apply", http.StatusConflict, []byte(out), gateNoRunMsg)
+	if got := len(gateChanges(t, srv)); got != n {
+		t.Fatalf("the refused apply left %d change rows of support.draft, want %d", got, n)
+	}
+}
+
+// gateReads is a store that counts the reads the gate makes for its checks: the suites, the change rows and the runs.
+type gateReads struct {
+	core.Store
+	n int
+}
+
+func (s *gateReads) ListObjects(ctx context.Context, project string, kind core.Kind) ([]core.Object, error) {
+	s.n++
+	return s.Store.ListObjects(ctx, project, kind)
+}
+
+func (s *gateReads) ListChanges(ctx context.Context, project string, kind core.Kind, name string, beforeID int64, limit int) ([]core.Change, error) {
+	s.n++
+	return s.Store.ListChanges(ctx, project, kind, name, beforeID, limit)
+}
+
+func (s *gateReads) ListEvalRuns(ctx context.Context, project string, f core.RunFilter) ([]core.EvalRun, string, error) {
+	s.n++
+	return s.Store.ListEvalRuns(ctx, project, f)
+}
+
+func TestGateAdvisoryWithoutCollector(t *testing.T) {
+	srv, _ := gateSlice(t)
+	gateSet(t, srv, "group", "support", "advisory")
+	reads := &gateReads{Store: srv.Store}
+	guarded := ab.Guard(reads)
+	if _, _, err := guarded.Put(context.Background(), gatePut(gateSpec(100, 10))); err != nil || reads.n != 0 {
+		t.Fatalf("advisory with no collector: %v after %d reads, want the write through with none", err, reads.n)
+	}
+	var warnings []core.CheckResult
+	ctx := ab.CollectWarnings(context.Background(), &warnings)
+	if _, _, err := guarded.Put(ctx, gatePut(gateSpec(100, 20))); err != nil || reads.n == 0 || len(warnings) != 1 {
+		t.Fatalf("advisory with a collector: %v after %d reads, warnings %+v; want the write through with one warning", err, reads.n, warnings)
 	}
 }

@@ -123,7 +123,7 @@ The operation's own value wins, then its group's, then the project defaults'. Th
 **What counts as a raise.** A variant is raised when its weight after the write is above its weight before. A variant the operation did not have counts as 0 before. These are never checked:
 
 - the stable variant: `default` while its weight is above 0, else the variant with the highest weight. Shipping the control of a test raises it.
-- a new operation: nothing runs on it yet.
+- a new operation, a name never written before: nothing runs on it yet. An operation deleted and created again is checked against its spec before the delete.
 - a revert, such as `bobr audit revert`: it goes back to a state that was valid before.
 - a lowered weight.
 - a settings change at the same weight.

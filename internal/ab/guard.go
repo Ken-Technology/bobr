@@ -4,6 +4,7 @@
 package ab
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,8 +145,8 @@ func flatten(list []opChecks, advisory bool) []core.CheckResult {
 // checkRaise runs the eval gate on a write of operation in.Name. It answers the operation's stored gate, the failed
 // checks of the variants the write raises, and the version it read when it checked them under required (0
 // otherwise). It answers no gate for a write it skips: an admin's, a delete, a revert, a spec that does not decode
-// (the store refuses it with its own message), an operation not stored yet, and a write that raises nothing.
-// Under advisory it checks only when ctx collects warnings. A read that fails refuses the write.
+// (the store refuses it with its own message), a new operation (a name never written), and a write that raises
+// nothing. Under advisory it checks only when ctx collects warnings. A read that fails refuses the write.
 func (g *guard) checkRaise(ctx context.Context, in core.PutObject) (level string, failed []core.CheckResult, version int64, err error) {
 	if in.ActorRole == core.RoleAdmin || in.Delete || in.RevertOf != nil {
 		return "", nil, 0, nil
@@ -155,18 +156,13 @@ func (g *guard) checkRaise(ctx context.Context, in core.PutObject) (level string
 		return "", nil, 0, nil
 	}
 	after := *v.(*core.OperationSpec)
-	stored, err := g.Store.GetObject(ctx, in.Project, core.KindOperation, in.Name)
-	switch {
-	case errors.Is(err, core.ErrNotFound):
-		return "", nil, 0, nil
-	case err != nil:
+	spec, version, err := g.storedOperation(ctx, in.Project, in.Name)
+	if err != nil || spec == nil {
 		return "", nil, 0, err
-	case stored.Deleted:
-		return "", nil, 0, nil
 	}
 	var before core.OperationSpec
-	if err := json.Unmarshal(stored.Spec, &before); err != nil {
-		return "", nil, 0, core.Errorf(core.ErrUnreadable, "operation %s is stored in a form this server cannot read", in.Name)
+	if err := json.Unmarshal(spec, &before); err != nil {
+		return g.unreadable(ctx, in, spec)
 	}
 	raised := gate.Raised(&before, after)
 	if len(raised) == 0 {
@@ -181,11 +177,56 @@ func (g *guard) checkRaise(ctx context.Context, in core.PutObject) (level string
 	}
 	switch {
 	case level == core.EvalGateRequired:
-		return level, gate.Check(ctx, g.Store, in.Project, in.Name, &before, after, raised), stored.Version, nil
+		return level, gate.Check(ctx, g.Store, in.Project, in.Name, &before, after, raised), version, nil
 	case level == core.EvalGateAdvisory && warningsOf(ctx) != nil:
 		return level, gate.Check(ctx, g.Store, in.Project, in.Name, &before, after, raised), 0, nil
 	}
 	return level, nil, 0, nil
+}
+
+// storedOperation answers the spec a write of operation name is checked against, and the version to pin: the live
+// object's. For a name deleted since it was written, it answers the last live spec at version 0, so a delete and a
+// create cannot get past the gate: the newest change row is the delete, whose Before holds that spec (a row written
+// since the read holds it in After). It answers nil for a name never written: a new operation, with nothing run on it.
+func (g *guard) storedOperation(ctx context.Context, project, name string) (json.RawMessage, int64, error) {
+	obj, err := g.Store.GetObject(ctx, project, core.KindOperation, name)
+	switch {
+	case err == nil && obj.Deleted:
+		return obj.Spec, 0, nil // a deleted object keeps its last spec
+	case err == nil:
+		return obj.Spec, obj.Version, nil
+	case !errors.Is(err, core.ErrNotFound):
+		return nil, 0, err
+	}
+	last, err := g.Store.ListChanges(ctx, project, core.KindOperation, name, 0, 1)
+	if err != nil || len(last) == 0 {
+		return nil, 0, err
+	}
+	if after := bytes.TrimSpace(last[0].After); len(after) > 0 && !bytes.Equal(after, []byte("null")) {
+		return last[0].After, 0, nil
+	}
+	return last[0].Before, 0, nil
+}
+
+// unreadable answers a write of an operation whose stored spec this server cannot decode, such as one a newer
+// version wrote. Only its gate is read, leniently: under required, or when the gate cannot be read, the write is
+// refused; otherwise it passes, as it did before the gate.
+func (g *guard) unreadable(ctx context.Context, in core.PutObject, spec json.RawMessage) (string, []core.CheckResult, int64, error) {
+	refuse := core.Errorf(core.ErrUnreadable, "operation %s is stored in a form this server cannot read", in.Name)
+	var lenient struct {
+		Group    string `json:"group"`
+		Settings struct {
+			EvalGate string `json:"eval_gate"`
+		} `json:"settings"`
+	}
+	if json.Unmarshal(spec, &lenient) != nil {
+		return "", nil, 0, refuse
+	}
+	level, err := gate.Of(ctx, g.Store, in.Project, core.OperationSpec{Group: lenient.Group, Settings: core.Settings{EvalGate: lenient.Settings.EvalGate}})
+	if err != nil || level == core.EvalGateRequired {
+		return "", nil, 0, refuse
+	}
+	return "", nil, 0, nil
 }
 
 // checkExperiment refuses a write of experiment in.Name that would change its state. It returns the version
