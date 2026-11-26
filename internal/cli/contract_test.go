@@ -146,6 +146,11 @@ func init() {
 	contractNotAudited["label enqueue"] = "adds label queue items; changes no config"
 }
 
+// evals 22: score add posts a score on a call without being a Write command.
+func init() {
+	contractNotAudited["score add"] = "posts a score on a call, which is data like an outcome: it changes no config"
+}
+
 type contractRequest struct {
 	Method string
 	Path   string

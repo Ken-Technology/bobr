@@ -14,7 +14,7 @@ import { fillMessages, Prompts, type PromptHost } from "./prompts.js";
 import { withTrace } from "./trace.js";
 import type {
   BobrOptions, BudgetCheck, BudgetCheckQuery, CallRequest, CallResult, LedgerRow, OutcomeInput, OutcomeResult, ReportResult, ResolveQuery, Resolved,
-  StreamEvent,
+  Score, ScoreInput, ScoreResult, StreamEvent,
 } from "./types.js";
 import type { CallScope, EvalRequest, EvalResult, OcrRequest, OcrResult } from "./types.js";
 import { uuidv7 } from "./uuid.js";
@@ -97,7 +97,7 @@ async function replaceFile(path: string, data: string): Promise<void> {
   }
 }
 
-// Bobr is a thin client for one bobr gateway: call, stream, resolve, report, flush, outcome and checkBudgets, with
+// Bobr is a thin client for one bobr gateway: call, stream, resolve, report, flush, outcome, score and checkBudgets, with
 // the fallback to the operation's first vendor when the gateway is down. See sdk/testcases/README.md.
 export class Bobr {
   private readonly url: string;
@@ -299,6 +299,30 @@ export class Bobr {
       const error = e instanceof BobrError ? e : new BobrError("client_error", e instanceof Error ? e.message : String(e), 0);
       console.warn(`bobr: outcome not stored: ${error.code} (status ${error.status})`);
       return { inserted: 0, duplicates: 0, error };
+    }
+  }
+
+  // score posts one score on a call to POST /v1/scores (R20), once (R13): a thumbs up, a thumbs down or "sent
+  // unedited". It never throws: a failure is returned as { ok: false, error } and logged as one warning line that
+  // names the error code and status and never the comment. A repeat with the same externalId replaces the score.
+  async score(callId: string, s: ScoreInput): Promise<ScoreResult> {
+    try {
+      const fields: Record<string, unknown> = {
+        call_id: callId, name: s.name, value: typeof s.value === "number" ? s.value : undefined, choice: s.choice,
+        comment: s.comment, external_id: s.externalId,
+      };
+      const score = Object.fromEntries(Object.entries(fields).filter(([k, v]) => k === "call_id" || k === "name" || (v !== undefined && v !== "")));
+      const res = await this.send(`${this.url}/v1/scores`, { method: "POST", headers: this.headers(true), body: JSON.stringify({ scores: [score] }) });
+      if (res instanceof NoAnswer) throw this.unreachable(res);
+      if (res.status !== 200) throw await errorFrom(res);
+      const out = await readJson(res);
+      const first = isObject(out) && Array.isArray(out.scores) ? out.scores[0] : undefined;
+      if (!isObject(first)) throw new BobrError("bad_response", "bobr's scores answer holds no score", 200);
+      return { ok: true, score: first as unknown as Score };
+    } catch (e) {
+      const error = e instanceof BobrError ? e : new BobrError("local", e instanceof Error ? e.message : String(e), 0);
+      console.warn(`bobr: score failed: ${error.code} (${error.status})`);
+      return { ok: false, error };
     }
   }
 
