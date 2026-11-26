@@ -85,19 +85,22 @@ create() {
 	return 1
 }
 
-# start_new creates the container. With port 0 it tries a few times: the daemon
-# picks a port that is free inside its own network namespace, and with several
-# rootless daemons on one host that port can still be taken on the host.
+# start_new creates the container. It tries a few times, waiting longer after
+# each failure: right after docker rm the daemon can still hold the name for a
+# moment, and with port 0 the daemon picks a port that is free inside its own
+# network namespace, which with several rootless daemons on one host can still
+# be taken on the host.
 start_new() {
 	if [ -n "$sockdir" ]; then
 		prepare_sockdir
 	fi
-	tries=1
+	tries=3
 	[ "$port" = 0 ] && tries=5
 	i=0
 	while [ "$i" -lt "$tries" ]; do
 		create && return
 		i=$((i + 1))
+		[ "$i" -lt "$tries" ] && sleep "$i"
 	done
 	echo "could not start $name on 127.0.0.1:$port; when the port is taken, run make test-db BOBR_TEST_PG_PORT=0 to let Docker pick a free one" >&2
 	exit 1
