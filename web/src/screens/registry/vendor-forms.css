@@ -1,0 +1,29 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The vendor panels: add from a preset and the mapping editor. Under .rg like registry.css. */
+.rg .panel.vf-wide{width:640px}
+.rg .vf-types{align-self:flex-start}
+.rg .vf-group{display:flex;flex-direction:column;gap:6px}
+.rg .vf-about,.rg .vf-note,.rg .vf-hint{margin:0;font-size:12.5px;color:var(--muted)}
+.rg .vf-about a{color:var(--violet);overflow-wrap:anywhere}
+.rg .vf-about a:hover{text-decoration:underline;text-underline-offset:3px}
+.rg .vf-note{padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);overflow-wrap:anywhere}
+.rg .vf-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rg .vf-route{grid-template-columns:96px minmax(0,1fr)}
+.rg textarea.vf-code{resize:vertical;font-size:12.5px;line-height:1.55;white-space:pre;tab-size:2}
+.rg .vf-h{margin:6px 0 0;font-size:13px;font-weight:600}
+.rg .vf-sample,.rg .vf-result{display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
+.rg .vf-sample-h{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500}
+.rg .vf-sample-h > :first-child{flex:1}
+.rg .vf-test{display:flex;flex-direction:column;gap:10px;padding-top:14px;border-top:1px solid var(--line)}
+.rg .vf-results{display:flex;flex-direction:column;gap:10px}
+.rg .vf-results.stale{opacity:.6}
+.rg .vf-problem{margin:0;overflow-wrap:anywhere}
+.rg .vf-json pre{margin:0;padding:8px 10px;border-radius:8px;background:var(--well);font-size:12px;line-height:1.5;overflow:auto;max-height:240px}
+.rg .vf-save{padding-top:14px;border-top:1px solid var(--line)}
+.rg .vf-sub{display:block;font-size:12px;overflow-wrap:anywhere}
+.rg .rg-vendor .rg-flags{flex-wrap:wrap;padding:4px 0}
+@media (max-width:767px){
+  .rg .vf-row{grid-template-columns:1fr}
+}
