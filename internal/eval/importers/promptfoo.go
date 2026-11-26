@@ -102,7 +102,7 @@ func (promptfoo) Read(_ context.Context, in Input) (*Batch, error) {
 	if run.Name == "" {
 		run.Name = "promptfoo"
 	}
-	seen := map[string]bool{}
+	cands, cases := map[string]bool{}, map[string]bool{}
 	repeats := map[[2]string]int{}
 	for i, r := range rs {
 		if r.TestIdx == nil {
@@ -116,12 +116,12 @@ func (promptfoo) Read(_ context.Context, in Input) (*Batch, error) {
 			cand += "#" + strconv.Itoa(r.PromptIdx)
 		}
 		caseID := "test-" + strconv.Itoa(*r.TestIdx)
-		if !seen["c\x00"+cand] {
-			seen["c\x00"+cand] = true
+		if !cands[cand] {
+			cands[cand] = true
 			run.Candidates = append(run.Candidates, cand)
 		}
-		if !seen["t\x00"+caseID] {
-			seen["t\x00"+caseID] = true
+		if !cases[caseID] {
+			cases[caseID] = true
 			run.Cases = append(run.Cases, core.Case{ID: caseID})
 		}
 		key := [2]string{caseID, cand}
