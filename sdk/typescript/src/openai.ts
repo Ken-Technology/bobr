@@ -66,7 +66,7 @@ function contentText(c: unknown): string {
   return c.map((p) => (isObject(p) && typeof p.text === "string" ? p.text : "")).join("");
 }
 
-function str(v: unknown): string {
+export function str(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
 

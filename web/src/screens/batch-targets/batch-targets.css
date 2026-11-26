@@ -1,0 +1,39 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The Batch targets screen. Every rule sits under .bt, the screen's root, so nothing reaches another screen. */
+.bt{display:flex;flex:1;min-height:0;flex-direction:column}
+.bt .content{max-width:1240px}
+.bt .bt-filter{margin-bottom:16px}
+.bt .bt-hint{margin:6px 2px 0;font-size:12.5px;color:var(--muted)}
+
+/* lane pills, coloured as the jobs screen colours its lanes */
+.bt .pill.lane-sync{box-shadow:none;background:var(--sel);color:var(--text-2)}
+.bt .pill.lane-flex{box-shadow:none;background:var(--amber-bg);color:var(--amber)}
+.bt .pill.lane-batch{box-shadow:none;background:var(--violet-tint);color:var(--violet)}
+
+/* the table, edge to edge; it scrolls sideways on a narrow screen */
+.bt .bt-wrap{overflow-x:auto}
+.bt .bt-table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+.bt .bt-table th{height:34px;padding:0 12px;font-size:12px;font-weight:400;text-align:left;color:var(--muted);border-bottom:1px solid var(--line);white-space:nowrap}
+.bt .bt-table th[title]{cursor:help}
+.bt .bt-table td{height:48px;padding:6px 12px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+.bt .bt-table th:first-child,.bt .bt-table td:first-child{padding-left:16px}
+.bt .bt-table th:last-child,.bt .bt-table td:last-child{padding-right:16px}
+.bt .bt-table .r{text-align:right}
+.bt .bt-table tbody tr{transition:background-color 150ms var(--ease)}
+.bt .bt-table tbody tr:hover{background:var(--hover)}
+.bt .bt-table b{font-weight:500}
+.bt .bt-sub{display:block;margin-top:2px;font-size:11.5px;color:var(--muted)}
+.bt .bt-foot{margin:0;padding:10px 16px 12px;font-size:12.5px;color:var(--muted)}
+
+/* batches in flight against max_active, with a small bar under the count */
+.bt .bt-fl{display:inline-flex;flex-direction:column;gap:4px;min-width:64px}
+.bt .bt-bar{display:block;height:4px;border-radius:4px;background:var(--track);overflow:hidden}
+.bt .bt-bar i{display:block;height:100%;border-radius:4px;background:var(--violet)}
+
+@media (max-width:767px){
+  .bt .bt-table th:first-child,.bt .bt-table td:first-child{padding-left:14px}
+  .bt .bt-table th:last-child,.bt .bt-table td:last-child{padding-right:14px}
+  .bt .bt-foot{padding:10px 14px 12px}
+}
