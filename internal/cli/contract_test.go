@@ -119,6 +119,7 @@ var contractNotAudited = map[string]string{
 	// adapters task 07
 	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
 
+	"cache refresh":  "computes prediction rows, which are derived state: no change row and no dry run",
 	"cache simulate": "simulates plans on recorded calls and changes nothing",
 }
 
