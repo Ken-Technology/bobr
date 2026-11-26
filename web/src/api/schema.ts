@@ -10193,9 +10193,26 @@ export interface components {
             run: string;
             columns: components["schemas"]["PlaygroundColumnResult"][];
         };
+        /**
+         * @description One column's call: its answer, or its error. A column that failed
+         *     before its call (an unknown prompt) has no call_id.
+         */
         PlaygroundColumnResult: {
             /** Format: uuid */
             call_id?: string;
+            /** @description The operation of the call's last attempt; absent for none. */
+            operation?: string;
+            variant?: string;
+            /** @description bobr's model name of the call's last attempt. */
+            model?: string;
+            /** @description The vendor of the call's last attempt. */
+            vendor?: string;
+            /** @description The prompt version filled; version 0 for a draft. */
+            prompt?: components["schemas"]["PromptVersionRef"];
+            /**
+             * @description The request as the vendor got it: the system and messages after
+             *     the prompt fill, without the variables.
+             */
             request?: components["schemas"]["Request"];
             response?: components["schemas"]["Response"];
             usage?: components["schemas"]["Usage"];
@@ -10203,6 +10220,8 @@ export interface components {
             /** Format: int64 */
             latency_ms?: number;
             error?: {
+                /** @description The HTTP status the same call answers on its own, such as 429 for a test spend cap. */
+                status?: number;
                 code: string;
                 message: string;
                 kind?: components["schemas"]["ErrorKind"];
