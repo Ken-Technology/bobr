@@ -320,6 +320,7 @@ type refClient struct {
 	cache                map[string]cached
 	queue                []map[string]any
 	prompts              *promptCache
+	waitLimit            time.Duration // how long batchWait waits for a job to end
 }
 
 type cached struct {
@@ -337,7 +338,8 @@ func newRefClient(m msg) *refClient {
 		http: &http.Client{Transport: &http.Transport{
 			DialContext: (&net.Dialer{Timeout: timeout}).DialContext, ResponseHeaderTimeout: timeout, DisableKeepAlives: true,
 		}},
-		prompts: newPromptCache(m),
+		prompts:   newPromptCache(m),
+		waitLimit: batchWaitLimit,
 	}
 	if c.configPath != "" { // R12: a file that is missing or invalid is ignored
 		if b, err := os.ReadFile(c.configPath); err == nil {
@@ -2017,11 +2019,17 @@ func (c *refClient) batchSubmit(m msg) (map[string]any, *sdkError) {
 	return map[string]any{"job_id": id, "job": job, "added": added, "skipped": skipped}, nil
 }
 
+// batchWaitLimit bounds the reference driver's wait, so a job that never ends fails its case cleanly, as an SDK
+// driver does at the runner's 30-second answer timeout, instead of hanging the test binary until go test's own.
+const batchWaitLimit = 25 * time.Second
+
 // batchWait is R18's wait: it reads the job after 1 second, then after each wait doubled up to 30 seconds, until
-// the job is completed or canceled. A failed read is returned, never retried (R13).
+// the job is completed or canceled. A failed read is returned, never retried (R13). A job still running after
+// c.waitLimit is the driver's own error.
 func (c *refClient) batchWait(id string) (map[string]any, *sdkError) {
+	deadline := time.Now().Add(c.waitLimit)
 	for delay := time.Second; ; delay = min(2*delay, 30*time.Second) {
-		time.Sleep(delay)
+		time.Sleep(max(0, min(delay, time.Until(deadline))))
 		job, err := c.batch("GET", jobPath(id, ""), nil, nil)
 		if err != nil {
 			return nil, err
@@ -2029,6 +2037,31 @@ func (c *refClient) batchWait(id string) (map[string]any, *sdkError) {
 		if s, _ := job["state"].(string); s == "completed" || s == "canceled" {
 			return job, nil
 		}
+		if !time.Now().Before(deadline) {
+			return nil, &sdkError{Code: "driver", Message: fmt.Sprintf("the job did not end within %s", c.waitLimit)}
+		}
+	}
+}
+
+// TestRefBatchWaitEnds proves the reference driver's wait gives up on a job that never ends with its own error,
+// after its limit, instead of polling until go test times out.
+func TestRefBatchWaitEnds(t *testing.T) {
+	reads := make(chan struct{}, 100)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads <- struct{}{}
+		w.Header().Set(core.HeaderCallID, "c1")
+		_, _ = io.WriteString(w, `{"id": "j1", "state": "running"}`)
+	}))
+	defer srv.Close()
+	c := newRefClient(msg{URL: srv.URL, Key: "k", TimeoutMS: 5000})
+	c.waitLimit = 50 * time.Millisecond
+	start := time.Now()
+	job, err := c.batchWait("j1")
+	if err == nil || err.Code != "driver" || err.Message != "the job did not end within 50ms" {
+		t.Fatalf("batchWait = %v, %+v, want the driver's own error", job, err)
+	}
+	if took := time.Since(start); took > 5*time.Second || len(reads) != 1 {
+		t.Fatalf("batchWait took %s and read the job %d times, want about 50ms and 1 read", took, len(reads))
 	}
 }
 

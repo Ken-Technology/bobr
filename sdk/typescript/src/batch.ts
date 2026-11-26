@@ -108,6 +108,11 @@ async function addPages(request: Requester, id: string, list: BatchRow[][]): Pro
   return sum;
 }
 
+// delayMs is a wait's delay: ms when it is a finite number of at least 1, else the default.
+function delayMs(ms: number | undefined, fallback: number): number {
+  return typeof ms === "number" && Number.isFinite(ms) && ms >= 1 ? ms : fallback;
+}
+
 // sleep waits ms, or rejects with the signal's reason when it aborts first.
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -145,11 +150,19 @@ export class Batch {
     return new BatchJobHandle(this.request, job, sum.added, sum.skipped);
   }
 
-  // open creates an open job and starts it: rows go in with add() until close().
+  // open creates an open job and starts it: rows go in with add() until close(). When the start fails, it cancels
+  // the draft once with the reason "open failed", ignores how that ends, and throws the start's error.
   async open(o: BatchOpen): Promise<BatchJobHandle> {
     const spec = wireSpec(o, { open: true, min_chunk_rows: o.minChunkRows, max_wait_s: o.maxWaitS });
     const draft = asJob(await this.request("POST", "/v1/batch/jobs", { spec }));
-    return new BatchJobHandle(this.request, asJob(await this.request("POST", jobPath(draft.id, "start"))));
+    let job: BatchJob;
+    try {
+      job = asJob(await this.request("POST", jobPath(draft.id, "start")));
+    } catch (e) {
+      await this.request("POST", jobPath(draft.id, "cancel"), { reason: "open failed" }).catch(() => {});
+      throw e;
+    }
+    return new BatchJobHandle(this.request, job);
   }
 
   // plan answers which lane and vendor would run each row, at what estimated cost, as bobr sent it. It stores nothing.
@@ -198,11 +211,12 @@ export class BatchJobHandle {
   }
 
   // wait reads the job after firstDelayMs (1 second), then after each wait doubled up to maxDelayMs (30 seconds),
-  // until it is completed or canceled, and returns it. A failed read throws and is not retried (R13). The signal
-  // ends the wait between reads.
+  // until it is completed or canceled, and returns it. A delay that is not a finite number of at least 1 ms is its
+  // default, so a wait always backs off. A failed read throws and is not retried (R13). The signal ends the wait
+  // between reads.
   async wait(opts: { signal?: AbortSignal; firstDelayMs?: number; maxDelayMs?: number } = {}): Promise<BatchJob> {
-    const max = opts.maxDelayMs ?? 30_000;
-    for (let delay = Math.min(opts.firstDelayMs ?? 1_000, max); ; delay = Math.min(delay * 2, max)) {
+    const max = delayMs(opts.maxDelayMs, 30_000);
+    for (let delay = Math.min(delayMs(opts.firstDelayMs, 1_000), max); ; delay = Math.min(delay * 2, max)) {
       await sleep(delay, opts.signal);
       const job = await this.refresh();
       if (job.state === "completed" || job.state === "canceled") return job;

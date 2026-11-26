@@ -155,6 +155,27 @@ test("wait caps the delay at maxDelayMs, and stops when its signal aborts", asyn
   await assert.rejects(waiting, /stopped/);
 });
 
+test("wait treats a delay below 1 ms, or not a number, as its default", async (t) => {
+  const seen: Seen[] = [];
+  const states = ["running", "running", "running", "completed"];
+  const c = client(seen, (s) => (s.method === "GET" ? Response.json(job(states.shift()!)) : jobs(s)));
+  const h = await c.batch.submit({ operation: "support.summarize", rows: rows(1) });
+  const delays: number[] = [];
+  const real = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", ((fn: () => void, ms: number) => {
+    if (ms === 5000) return real(fn, ms); // the client's request timeout
+    delays.push(ms);
+    return real(fn, 0); // record the wait's delay, but do not spend it
+  }) as typeof setTimeout);
+  assert.equal((await h.wait({ firstDelayMs: 0, maxDelayMs: 0 })).state, "completed");
+  assert.deepEqual(delays, [1_000, 2_000, 4_000, 8_000]);
+
+  delays.length = 0;
+  states.push("completed");
+  assert.equal((await h.wait({ firstDelayMs: Number.NaN, maxDelayMs: -5 })).state, "completed");
+  assert.deepEqual(delays, [1_000]);
+});
+
 test("a failed read in wait throws and is not retried", async () => {
   const seen: Seen[] = [];
   const c = client(seen, (s) => (s.method === "GET" ? Response.json({ error: { code: "server_error", message: "boom" } }, { status: 500 }) : jobs(s)));
@@ -254,6 +275,18 @@ test("open creates an open job and starts it", async () => {
   assert.deepEqual(await h.add(rows(3)), { added: 3, skipped: 0 });
   assert.equal((await h.close()).state, "running");
   assert.deepEqual(routes(seen).slice(2), ["POST /v1/batch/jobs/j1/rows", "POST /v1/batch/jobs/j1/close"]);
+});
+
+test("open cancels the draft when the start fails", async () => {
+  const seen: Seen[] = [];
+  const c = client(seen, (s) =>
+    s.path.endsWith("/start") ? Response.json({ error: { code: "conflict", message: "too many running jobs" } }, { status: 409 }) : jobs(s));
+  const err = await c.batch.open({ operation: "support.summarize", within: "1h" }).catch((e) => e);
+  assert.ok(err instanceof BobrError);
+  assert.equal(err.code, "conflict");
+  assert.equal(err.status, 409);
+  assert.deepEqual(routes(seen), ["POST /v1/batch/jobs", "POST /v1/batch/jobs/j1/start", "POST /v1/batch/jobs/j1/cancel"]);
+  assert.deepEqual(seen[2].body, { reason: "open failed" });
 });
 
 test("cancel sends the reason", async () => {
