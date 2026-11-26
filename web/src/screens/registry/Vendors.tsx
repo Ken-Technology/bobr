@@ -10,6 +10,11 @@ import { can, useSession } from '../../session/session';
 import { Button, Card, EmptyState, ErrorState, Field, PageHeader, Panel, Pill } from '../../ui/kit';
 import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from './registry';
 import { type EditTarget, SpecEditor } from './SpecEditor';
+import { VendorMappingPanel } from './VendorMapping';
+import { VendorPresetPanel } from './VendorPreset';
+
+// whereOf is a vendor's platform, auth and region, the ones set: "vertex · us-central1", "aws_sigv4 · us-east-1".
+const whereOf = (v: VendorSpec) => [v.platform, v.auth === 'header' ? '' : v.auth, v.region].filter(Boolean).join(' · ');
 
 const headersText = (n: number) => (n === 0 ? 'No extra headers' : n === 1 ? '1 extra header' : `${count(n)} extra headers`);
 
@@ -17,6 +22,8 @@ export function VendorList({ r }: { r: Registry }) {
   const admin = can(useSession(), editRole('vendor'));
   const [edit, setEdit] = useState<EditTarget | null>(null);
   const [privacyOf, setPrivacyOf] = useState<ApiObject | null>(null);
+  const [fromPreset, setFromPreset] = useState(false);
+  const [mappingOf, setMappingOf] = useState<ApiObject | null>(null);
   let body;
   if (r.error) body = <ErrorState error={r.error} onRetry={r.reload} />;
   else if (r.loading) body = null;
@@ -40,7 +47,7 @@ export function VendorList({ r }: { r: Registry }) {
               return (
                 <div key={o.name} className={admin ? 'rg-tr rg-vendor ed' : 'rg-tr rg-vendor'}>
                   <span className="mono rg-name">{o.name}</span>
-                  <span className="muted">{v.adapter}</span>
+                  <span className="muted">{v.adapter}{whereOf(v) && <span className="vf-sub">{whereOf(v)}</span>}</span>
                   <span className="mono rg-ell">{v.base_url}</span>
                   <span className="rg-ell">{v.key_ref ? <>Key from secret <span className="mono">{v.key_ref}</span></> : <span className="muted">No key</span>}</span>
                   <span className="muted">{headersText(Object.keys(v.headers ?? {}).length)}</span>
@@ -49,6 +56,7 @@ export function VendorList({ r }: { r: Registry }) {
                     <span className="rg-flags">
                       <Button size="xs" aria-label={`Edit privacy of vendor ${o.name}`} onClick={() => setPrivacyOf(o)}>Privacy</Button>
                       <Button size="xs" aria-label={`Edit vendor ${o.name}`} onClick={() => setEdit({ kind: 'vendor', object: o })}>Edit</Button>
+                      {v.adapter === 'mapped' && <Button size="xs" aria-label={`Mapping of vendor ${o.name}`} onClick={() => setMappingOf(o)}>Mapping</Button>}
                     </span>
                   )}
                 </div>
@@ -64,11 +72,18 @@ export function VendorList({ r }: { r: Registry }) {
       <PageHeader
         icon="vendor"
         title="Vendors"
-        actions={admin && <Button size="sm" onClick={() => setEdit({ kind: 'vendor' })}>New vendor</Button>}
+        actions={admin && (
+          <>
+            <Button size="sm" onClick={() => setFromPreset(true)}>Add from preset</Button>
+            <Button size="sm" onClick={() => setEdit({ kind: 'vendor' })}>New vendor</Button>
+          </>
+        )}
       />
       {body}
       {privacyOf && <VendorPrivacyForm object={privacyOf} onClose={() => setPrivacyOf(null)} onNext={setEdit} />}
       {edit && <SpecEditor {...edit} onClose={() => setEdit(null)} onSaved={r.reload} />}
+      {fromPreset && <VendorPresetPanel onClose={() => setFromPreset(false)} onSaved={r.reload} />}
+      {mappingOf && <VendorMappingPanel key={mappingOf.name} object={mappingOf} onClose={() => setMappingOf(null)} onSaved={r.reload} />}
     </>
   );
 }

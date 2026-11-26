@@ -159,9 +159,7 @@ func TestVendorCatalogBinding(t *testing.T) {
 // Every catalog route answers 404 not_found "<pattern> is not built yet" until its task merges.
 func TestCatalogRoutesNotBuilt(t *testing.T) {
 	srv := refsSlice(t)
-	patterns := []string{
-		"GET /admin/v1/catalog/status",
-	}
+	patterns := []string{}
 	fill := strings.NewReplacer("{lab}", "acme", "{model}", "swift-3", "{line}", "swift", "{name}", "swift", "{id}", "1")
 	for _, pattern := range patterns {
 		method, path, _ := strings.Cut(pattern, " ")

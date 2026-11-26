@@ -565,7 +565,7 @@ def test_resolve_and_report_pass_their_arguments(kind: str, monkeypatch: pytest.
         return client._state
 
     state = run(body())
-    options = {"model": "m", "tenant": "t", "entity": "e", "variant": "v"}
+    options = {"model": "m", "tenant": "t", "entity": "e", "variant": "v", "pick": None, "privacy": None}
     assert seen == [("resolve", state, ("support.reply", options)), ("report", state, rows)]
 
 
