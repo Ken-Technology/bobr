@@ -1,0 +1,12 @@
+{
+  "status": 403,
+  "headers": {
+    "Content-Type": "application/json",
+    "x-amzn-RequestId": "b2c3d4e5-0000-4000-8000-000000000001",
+    "X-Amzn-ErrorType": "UnrecognizedClientException:http://internal.amazon.com/coral/com.amazon.bedrock/"
+  },
+  "body": {
+    "message": "The security token included in the request is invalid."
+  },
+  "kind": "auth"
+}

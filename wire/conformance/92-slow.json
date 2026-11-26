@@ -1,0 +1,8 @@
+{
+  "name": "slow",
+  "description": "X-Bobr-Wire-Test: slow waits 1 second, then answers as usual.",
+  "method": "GET",
+  "path": "/types",
+  "headers": {"X-Bobr-Wire-Test": "slow"},
+  "expect": {"status": 200, "answer": "types", "min_ms": 1000}
+}

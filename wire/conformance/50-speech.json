@@ -1,0 +1,9 @@
+{
+  "name": "speech_ok",
+  "description": "POST /speak answers audio bytes, with its usage in the X-Bobr-Wire-Usage header when it sends one.",
+  "type": "speech",
+  "method": "POST",
+  "path": "/speak",
+  "body": {"model": "wire-check", "input": "Hello.", "voice": "default", "response_format": "mp3"},
+  "expect": {"status": 200, "answer": "speech"}
+}

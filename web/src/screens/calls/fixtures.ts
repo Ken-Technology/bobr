@@ -4,8 +4,9 @@
 // Invented calls for `pnpm demo`: about 40 calls over the last two hours, on the routes and prices
 // of the registry's demo data (src/screens/registry/fixtures.ts). Every seventh call fell back after
 // a failed first attempt, and one of them failed for good, its model having no other vendor; two
-// more calls failed on every vendor of their route, and one answer hit the token limit. The support
-// calls kept their text; one capture was cut to the size limit. Only fixtures mode loads this file.
+// more calls failed on every vendor of their route, and one answer hit the token limit. support.reply
+// requires zero retention, so its calls are sensitive and kept no text; the support.classify calls
+// kept theirs, and one capture was cut to the size limit. Only fixtures mode loads this file.
 import type { ApiRequest } from '../../api/client';
 import type { CallRow, CaptureText, Usage } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -50,13 +51,12 @@ const FALLBACKS = [RATE_LIMIT, SERVER_ERROR, EMPTY];
 // Two calls failed on every vendor of their route.
 const FAILED: Record<number, Failure[]> = { 12: [TIMEOUT, RATE_LIMIT], 28: [SERVER_ERROR, TIMEOUT] };
 
-// Tenancy: three support.reply calls required zero retention (so their text was never kept), one ran
-// on its tenant's own key, and one ran large-1 though its stored pick was small-2 (a stale pick).
-const ZERO_RETENTION = new Set([11, 17, 23]);
+// Tenancy: one support.reply call ran on its tenant's own key, and one ran large-1 though its stored
+// pick was small-1, which the operation's picks no longer allow (a stale pick).
 const TENANT_PAID = 5;
 const STALE_PICK = 18;
 const CUT_OFF = 6;
-const TRUNCATED = 30;
+const TRUNCATED = 26;
 const COUNT = 40;
 const NOW = Date.now();
 
@@ -122,17 +122,22 @@ function failuresOf(i: number): Failure[] {
 function makeCall(i: number): CallRow[] {
   const o = OPS[i % OPS.length];
   const id = uuid(i * 16 + 1);
-  const u = usage(o.op, i);
   const reply = o.op === 'support.reply';
+  // support.reply runs the experiment reply-thinking: about one call in five on low-thinking, which thinks less.
+  const low = reply && i % 4 === 1;
+  const u = low ? { ...usage(o.op, i), reasoning_tokens: 120 + ((i * 41) % 200) } : usage(o.op, i);
   const base: CallRow = {
     call_id: id, project: 'demo', operation: o.op, group: o.group, type: o.type, model: o.model, model_version: 3,
-    variant: reply ? (i % 2 ? 'b' : 'a') : 'default', cache_status: 'off', trusted: true, source: 'gateway',
-    ...(reply && { prompt_name: 'reply', prompt_version: i % 2 ? 8 : 7, tenant: i % 3 ? 'tenant-a' : 'tenant-b', entity: `ticket-${5200 + i}` }),
+    variant: low ? 'low-thinking' : 'default', cache_status: 'off', trusted: true, source: 'gateway',
+    // Its prompt's production version, and its zero retention requirement, which makes the call sensitive.
+    ...(reply && {
+      prompt_name: 'support/reply-system', prompt_version: 1, tenant: i % 3 ? 'tenant-a' : 'tenant-b', entity: `ticket-${5200 + i}`,
+      privacy: 'zdr', privacy_met: true, sensitive: true,
+    }),
     ...(o.sensitive && { sensitive: true }),
     payer: i === TENANT_PAID ? 'tenant' : 'operator',
     ...(i === TENANT_PAID && { tenant_key_id: 'tk_demo00000000000000000000000' }),
-    ...(ZERO_RETENTION.has(i) && { privacy: 'zdr', privacy_met: true, sensitive: true }),
-    ...(i === STALE_PICK && { picked: 'small-2' }),
+    ...(i === STALE_PICK && { picked: 'small-1' }),
   };
   let t = NOW - (i * 180 + ((i * 37) % 120) + 20) * 1000;
   const rows: CallRow[] = [];
@@ -160,51 +165,26 @@ function makeCall(i: number): CallRow[] {
     rows.push({
       ...attempt, status: 'ok', usage: withRaw(vendor, done), ...priced(o.model, done), latency_ms: o.ms + ((i * 97) % Math.ceil(o.ms * 0.6)),
       ...(o.type === 'chat' && { finish_reason: i === CUT_OFF ? 'length' : 'stop' }),
-      ...(o.group === 'support' && !ZERO_RETENTION.has(i) && { has_capture: true }),
+      ...(o.group === 'support' && !base.sensitive && { has_capture: true }),
     });
   }
   return rows;
 }
 
-// captureOf is the text a support call kept: bobr's canonical request and response as JSON.
+// captureOf is the text a support.classify call kept: bobr's canonical request and response as JSON.
 function captureOf(i: number, rows: CallRow[]): (CaptureText & { truncated: boolean }) | undefined {
   const last = rows[rows.length - 1];
   if (!last.has_capture) return undefined;
-  const order = orderOf(i);
-  const question = `Hi, where is my order ${order}? It was due yesterday.`;
-  const answer = (text: string) => JSON.stringify({
-    id: `resp-${i}`, vendor_model: last.vendor_model, content: [{ type: 'text', text }], finish_reason: last.finish_reason, usage: last.usage,
-  });
-  if (last.operation === 'support.classify') {
-    return {
-      request: JSON.stringify({
-        system: [{ type: 'text', text: 'Label the message: billing, shipping or other. Answer with the label only.' }],
-        messages: [{ role: 'user', content: [{ type: 'text', text: question }] }],
-        max_tokens: 8,
-      }),
-      response: answer('shipping'),
-      truncated: false,
-    };
-  }
-  const tool = `call-${i}`;
   const request = JSON.stringify({
-    system: [{ type: 'text', text: 'You answer questions about orders. Be brief and specific, and look an order up before you answer.' }],
-    messages: [
-      { role: 'user', content: [{ type: 'text', text: question }] },
-      {
-        role: 'assistant',
-        content: [{ type: 'thinking', text: `The customer asks about order ${order}. Look it up first, then say when it arrives.` }],
-        tool_calls: [{ id: tool, name: 'lookup_order', arguments: { id: order } }],
-      },
-      { role: 'tool', tool_call_id: tool, content: [{ type: 'tool_result', tool_call_id: tool, text: JSON.stringify({ id: order, status: 'shipped', shipped: 'yesterday', arrives: 'Thursday' }) }] },
-    ],
-    max_tokens: 512,
+    system: [{ type: 'text', text: 'Label the message: billing, shipping or other. Answer with the label only.' }],
+    messages: [{ role: 'user', content: [{ type: 'text', text: `Hi, where is my order ${orderOf(i)}? It was due yesterday.` }] }],
+    max_tokens: 8,
   });
-  const reply = i === CUT_OFF
-    ? `Order ${order} shipped yesterday and arrives on Thursday. You will get a tracking link by email, and if the parcel is not`
-    : `Order ${order} shipped yesterday and arrives on Thursday. You will get a tracking link by email today.`;
-  if (i === TRUNCATED) return { request: request.slice(0, 360), response: answer(reply), truncated: true };
-  return { request, response: answer(reply), truncated: false };
+  const response = JSON.stringify({
+    id: `resp-${i}`, vendor_model: last.vendor_model, content: [{ type: 'text', text: 'shipping' }], finish_reason: last.finish_reason, usage: last.usage,
+  });
+  if (i === TRUNCATED) return { request: request.slice(0, 150), response, truncated: true };
+  return { request, response, truncated: false };
 }
 
 const CALLS: CallRow[][] = Array.from({ length: COUNT }, (_, i) => makeCall(i));

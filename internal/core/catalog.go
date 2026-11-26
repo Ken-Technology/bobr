@@ -306,6 +306,7 @@ type UsageSum struct {
 	OutputTokens         int64
 	Units                float64
 	VendorCostUSD        float64   // the vendor-reported cost, where rows have one
+	CostUSD              float64   // the summed cost_usd of the rows
 	First                time.Time // the oldest row in the sum
 }
 
@@ -425,6 +426,7 @@ type CatalogStore interface {
 	OffersFor(ctx context.Context, provider, modelID string) ([]Offer, error) // "" means any; not both ""
 	AddHistory(ctx context.Context, runID int64, changes []CatalogChange) error
 	History(ctx context.Context, q HistoryQuery) ([]CatalogChange, error) // newest first
+	CatalogCounts(ctx context.Context) (models, offers int64, err error)  // the shared catalog's identities and offers
 
 	// Per project.
 	PutListings(ctx context.Context, project, vendor string, listed []Listing, at time.Time) (gone []Listing, err error)

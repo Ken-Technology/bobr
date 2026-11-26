@@ -49,9 +49,15 @@ export function storedBudgets(now = new Date()): Record<string, { version: numbe
   return {
     'fake-a-monthly': {
       version: 3,
-      spec: { match: { vendor: ['fake-a'] }, limit: 5, alert_at: [0.8], notify: ['ops-hook'], note: 'Caps the fake-a account' },
+      spec: {
+        match: { vendor: ['fake-a'] }, limit: 5, alert_at: [0.8], notify: ['ops-hook'], note: 'Caps the fake-a account',
+        exempt: [
+          { models: ['promo-1'], until: '2020-01-01T00:00:00Z' },
+          { models: ['promo-2', 'promo-3'], until: '2099-01-01T00:00:00Z' },
+        ],
+      },
     },
-    'metered-op': { version: 1, spec: { match: { operation: ['support.metered'] }, metric: 'calls', limit: 7, alert_at: [0.5, 0.8] } },
+    'metered-op': { version: 1, spec: { match: { operation: ['support.classify'] }, metric: 'calls', limit: 7, alert_at: [0.5, 0.8] } },
     'tenant-cap': {
       version: 2,
       spec: { match: { operation: ['support.reply'] }, split_by: ['tenant'], limit: 3, hard: true, notify: ['ops-hook'], note: 'Per-customer cap' },
@@ -61,19 +67,20 @@ export function storedBudgets(now = new Date()): Record<string, { version: numbe
       version: 1,
       spec: {
         match: { group: ['agents'] }, limit: 500, window: 'total', timezone: 'Europe/Berlin',
-        starts_at: new Date(Math.floor(now.getTime() / DAY - 10) * DAY).toISOString(), alert_at: [0.5, 0.9],
+        starts_at: new Date(Math.floor(now.getTime() / DAY - 10) * DAY).toISOString(), alert_at: [0.7, 0.9],
       },
     },
     'new-one': { version: 1, spec: { match: { model: ['large-1'] }, exclude: { vendor: ['fake-c'] }, limit: 100, window: 'week' } },
   };
 }
 
-// status is one row of the list.
-function status(name: string, spec: BudgetSpec, now: Date, s: { state: BudgetLevel; spent: number; used: number; counts: Record<string, number> }): BudgetStatus {
+// status is one row of the list. Its state follows from what it used, as the server reads it, unless the
+// row is still counting.
+function status(name: string, spec: BudgetSpec, now: Date, s: { counting?: boolean; spent: number; used: number; counts: Record<string, number> }): BudgetStatus {
   const full = withDefaults(spec);
   const w = windowOf(full, now);
   return {
-    name, spec: full, def_hash: `h-${name}`, state: s.state, window_start: w.start.toISOString(),
+    name, spec: full, def_hash: `h-${name}`, state: s.counting ? 'counting' : levelOf(full, s.used), window_start: w.start.toISOString(),
     ...(w.end ? { resets_at: w.end.toISOString() } : {}),
     spent: s.spent, limit: spec.limit, used: s.used, bucket_counts: s.counts,
   };
@@ -82,17 +89,17 @@ function status(name: string, spec: BudgetSpec, now: Date, s: { state: BudgetLev
 // budgetList is the list the screen reads, by name. A test changes one budget and keeps the rest.
 export function budgetList(now = new Date()): BudgetStatus[] {
   const st = storedBudgets(now);
-  const fc = status('fc', st.fc.spec, now, { state: 'ok', spent: 300, used: 0.6, counts: { ok: 1 } });
+  const fc = status('fc', st.fc.spec, now, { spent: 300, used: 0.6, counts: { ok: 1 } });
   fc.forecast = {
     bucket: '', spent: 300, remaining: 200, rate_per_day: 200 / 3, since: at(now, -3), runs_out_at: at(now, 3), runs_out_in_window: true,
   };
   return [
-    status('fake-a-monthly', st['fake-a-monthly'].spec, now, { state: 'alert', spent: 4.1, used: 0.82, counts: { alert: 1 } }),
+    status('fake-a-monthly', st['fake-a-monthly'].spec, now, { spent: 4.1, used: 0.82, counts: { alert: 1 } }),
     fc,
-    status('metered-op', st['metered-op'].spec, now, { state: 'over', spent: 9, used: 9 / 7, counts: { over: 1 } }),
-    status('new-one', st['new-one'].spec, now, { state: 'counting', spent: 12, used: 0.12, counts: { counting: 1 } }),
-    status('tenant-cap', st['tenant-cap'].spec, now, { state: 'exhausted', spent: 4.6, used: 1, counts: { ok: 2, exhausted: 1 } }),
-    status('watch', st.watch.spec, now, { state: 'exhausted', spent: 2_000_000, used: 1, counts: { exhausted: 1 } }),
+    status('metered-op', st['metered-op'].spec, now, { spent: 9, used: 9 / 7, counts: { over: 1 } }),
+    status('new-one', st['new-one'].spec, now, { counting: true, spent: 12, used: 0.12, counts: { counting: 1 } }),
+    status('tenant-cap', st['tenant-cap'].spec, now, { spent: 4.6, used: 1, counts: { ok: 2, exhausted: 1 } }),
+    status('watch', st.watch.spec, now, { spent: 2_000_000, used: 1, counts: { exhausted: 1 } }),
   ];
 }
 
@@ -152,7 +159,7 @@ function invalid(message: string) {
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-// levelOf is the state a budget reads after a write, from what it spent.
+// levelOf is the state a budget reads from the share of its limit it used, as the server's bucketLevel reads it.
 function levelOf(spec: BudgetSpec, used: number): BudgetLevel {
   if (used >= 1) return spec.hard || used === 1 ? 'exhausted' : 'over';
   return used >= Math.min(...ticks(spec)) ? 'alert' : 'ok';

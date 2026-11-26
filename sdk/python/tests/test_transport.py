@@ -26,7 +26,7 @@ from openai.types.chat import ChatCompletionMessageParam
 
 import bobr
 from bobr._client import _response
-from bobr._core import cost
+from bobr._core import cost, resolve
 from bobr._core.call import read_error
 from bobr._core.usage import from_openai
 from bobr._types import Price, Usage
@@ -179,7 +179,7 @@ def caught(e: BaseException) -> BaseException:
     return e
 
 
-def create(oa: openai.OpenAI, **headers: str | None) -> Any:
+def create(oa: openai.OpenAI, **headers: Any) -> Any:
     """One chat completion of OP through oa, with the raw response."""
     return oa.chat.completions.with_raw_response.create(
         model="small-1",
@@ -312,11 +312,14 @@ def test_gateway_answer_then_bookkeeping() -> None:
     client.close()
 
 
-def test_bookkeeping_never_fails_the_call() -> None:
+def test_bookkeeping_never_fails_the_call(monkeypatch: pytest.MonkeyPatch) -> None:
     world = World()
     client = world.client(resolve_ttl=0.001)
     oa = world.openai(client)
     resolved(client)
+    # The cached config is old by the second call however fast the machine runs, so that call starts a refresh.
+    later = resolve._now_ms() + 1000
+    monkeypatch.setattr(resolve, "_now_ms", lambda: later)
     world.gateway = refused
     create(oa)  # a direct call: one row queued
     world.gateway = gateway_ok

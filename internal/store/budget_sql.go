@@ -83,6 +83,12 @@ func newBudgetQuery(project string, spec core.BudgetSpec, start, end time.Time, 
 		}
 		q.where = append(q.where, "NOT ("+strings.Join(parts, " AND ")+")")
 	}
+	// An exempt entry drops the rows on its models that started before its until, as MatchesRow reads it
+	// (ExemptAt): the until to the microsecond, as Postgres keeps a row's start.
+	for _, e := range spec.Exempt {
+		q.args = append(q.args, sortedCopy(e.Models), e.Until.UTC().Truncate(time.Microsecond))
+		q.where = append(q.where, fmt.Sprintf("NOT (model = ANY($%d) AND started_at < $%d)", len(q.args)-1, len(q.args)))
+	}
 
 	switch spec.Metric {
 	case core.BudgetTokens:

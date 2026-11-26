@@ -20,6 +20,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/adapter/presets"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/verdict"
 )
 
 // routes is the route table of the foundation: method, path and the lowest role allowed.
@@ -318,6 +319,7 @@ var coreSchemas = map[string]any{
 	// budgets:
 	"BudgetScope":         core.BudgetScope{},
 	"BudgetSpec":          core.BudgetSpec{},
+	"BudgetExemption":     core.BudgetExemption{},
 	"BudgetSwitch":        core.BudgetSwitch{},
 	"BudgetBucket":        core.BudgetBucket{},
 	"BudgetStatus":        core.BudgetStatus{},
@@ -416,6 +418,7 @@ var coreSchemas = map[string]any{
 	// adapters:
 	"Dialect": core.Dialect{}, "UnitRule": core.UnitRule{}, "Mapping": core.Mapping{}, "Sample": core.Sample{},
 	"VerdictRow": core.VerdictRow{},
+	"DriftRow":   verdict.DriftRow{},
 	"EvalItem":   core.EvalItem{}, "EvalQuestion": core.EvalQuestion{}, "EvalRequest": core.EvalRequest{},
 	"EvalAnswer": core.EvalAnswer{}, "EvalVerdict": core.EvalVerdict{},
 	"Preset": presets.Preset{},

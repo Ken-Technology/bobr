@@ -158,7 +158,9 @@ func (s *PG) forecastGroups(ctx context.Context, project string, since, now time
 	defer rows.Close()
 	var out []forecastGroup
 	for rows.Next() {
-		g := forecastGroup{row: core.CallRow{Trusted: true}}
+		// A group spans days: its row starts now, so a live exempt entry keeps its models out of the rate and
+		// an expired one puts them back.
+		g := forecastGroup{row: core.CallRow{Trusted: true, StartedAt: now}}
 		r := &g.row
 		var errorKind string
 		if err := rows.Scan(&r.Vendor, &r.Model, &r.Group, &r.Operation, &r.Tenant, &r.Payer, &r.Status, &errorKind,

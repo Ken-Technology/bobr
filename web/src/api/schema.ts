@@ -1074,7 +1074,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How a question's verdicts moved from day to day */
+        /**
+         * How a question's verdicts moved from day to day
+         * @description Needs the `read` role. Reads the key's project's daily verdict sums of
+         *     one operation and, per question, kind and vendor, compares each day's
+         *     value with the 14 days before it, pooled (their answers summed, so a
+         *     day with more answers weighs more), and with the other vendors of the
+         *     same question on the same day. A vendor's models add up. A day's
+         *     value is the share of true for a boolean question (0 to 1), the mean
+         *     level index for a score question, and the total variation distance
+         *     from the baseline's distribution for a choice question (0 to 1, with
+         *     a baseline of 0).
+         *
+         *     A score question's value and baseline are its mean level index, from
+         *     0 to levels - 1, not scaled to 0 to 1: the stored sums keep no level
+         *     count. `threshold` applies to that number as is.
+         *
+         *     Flags, each when both sides have at least `min` answers: `shift`
+         *     when the value moved `threshold` or more from its baseline;
+         *     `abstain` when the abstain rate rose by 0.1 or more; `disagree` when
+         *     two vendors' values on the same day differ by `threshold` or more
+         *     (for a choice question, the total variation distance between their
+         *     two distributions). `shift` and `disagree` count answered verdicts;
+         *     `abstain` counts every answer.
+         */
         get: operations["getVerdictDrift"];
         put?: never;
         post?: never;
@@ -4791,9 +4814,11 @@ export interface paths {
         };
         /**
          * Why a job ran as it did
-         * @description The job, its chunks and its events, and with `custom_id` that row's
-         *     result and its ledger rows. Never row text beyond what the results
-         *     route would show.
+         * @description The job, its chunks and its events (oldest first, at most 5,000), the
+         *     plan decisions and the escalations among them, and with `custom_id`
+         *     that row's state and its ledger rows (at most 500). Never row text.
+         *     A row whose job's results expired answers 404; the job and its events
+         *     stay 90 days after it ended.
          */
         get: operations["explainBatchJob"];
         put?: never;
@@ -4839,11 +4864,16 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Poll an abandoned vendor batch again
-         * @description Polls the abandoned chunk's vendor batch again and takes the answers
-         *     the vendor billed, so no billed answer is lost. A chunk that is not
-         *     abandoned answers 409 `conflict`. With `dry_run=true`, it answers the
-         *     chunk and polls nothing.
+         * Poll an abandoned or cancelled vendor batch again
+         * @description Moves an abandoned or canceling chunk of the project that has a vendor
+         *     batch to `canceling`, due for a poll now (its poll lease and its end
+         *     cleared), so bobr reads the vendor batch again and takes the answers
+         *     the vendor billed: no billed answer is lost. When its job is running
+         *     or canceling, the job is due now too. The job gets the event `repoll`
+         *     with the actor, the reason and on whose behalf. Another state, or a
+         *     chunk with no vendor batch, answers 409 `conflict`. With
+         *     `dry_run=true`, it makes the same checks, changes nothing and answers
+         *     the chunk as it is, with `dry_run` true.
          */
         post: operations["repollBatchChunk"];
         delete?: never;
@@ -5744,6 +5774,71 @@ export interface components {
             call_id: string;
             verdicts: components["schemas"]["VerdictRow"][];
         };
+        /**
+         * @description One vendor's answers to one question on one day, against the 14 days
+         *     before it and against the other vendors of the same question. It
+         *     holds names, days, counts and values, never item text.
+         */
+        DriftRow: {
+            operation: string;
+            /** @description The question id. */
+            question: string;
+            /**
+             * @description `boolean`, `choice` or `score`. A question id seen with two kinds
+             *     has a row for each. A client must accept a value it does not know.
+             */
+            kind: string;
+            vendor: string;
+            /**
+             * Format: date
+             * @description The UTC day.
+             */
+            day: string;
+            /**
+             * Format: int64
+             * @description The answers that day, abstained ones included.
+             */
+            n: number;
+            /**
+             * Format: int64
+             * @description The abstained answers that day.
+             */
+            abstained: number;
+            /**
+             * @description The share of true (boolean), the mean level index from 0 to
+             *     levels - 1 (score), or the total variation distance from the
+             *     baseline's distribution (choice). Null when every answer
+             *     abstained, and for a choice question when the baseline has no
+             *     answered verdict. Rounded to 6 decimals.
+             */
+            value: number | null;
+            /**
+             * Format: int64
+             * @description The answers in the 14 days before, abstained ones included.
+             */
+            baseline_n: number;
+            /**
+             * @description The value of the 14 days before, pooled; 0 for a choice question.
+             *     Null when those days hold no answered verdict.
+             */
+            baseline: number | null;
+            /** @description abstained / n. */
+            abstain_rate: number;
+            /** @description The abstain rate of the 14 days before. Null when baseline_n is 0. */
+            baseline_abstain_rate: number | null;
+            /** @description Choice only. Each option's share of the day's answered verdicts. */
+            distribution?: {
+                [key: string]: number;
+            };
+            /** @description Choice only. Each option's share of the baseline's answered verdicts. */
+            baseline_distribution?: {
+                [key: string]: number;
+            };
+            /** @description Empty when no flag applies, never null. */
+            flags: ("shift" | "abstain" | "disagree")[];
+            /** @description The vendors it disagrees with on that day, sorted. */
+            disagree_with?: string[];
+        };
         /** @description One item to judge. It has exactly one of `text`, `json` and `parts`. */
         EvalItem: {
             /** @description Unique among the call's items. */
@@ -6018,10 +6113,14 @@ export interface components {
              */
             attempts: number;
             cost_usd: number;
-            /** @description The same usage at the sync price. */
+            /** @description The same usage at the sync price. Superseded answers add none. */
             sync_equivalent_usd: number;
+            /** @description `sync_equivalent_usd` minus `cost_usd`: negative when the lane cost more than sync would have. */
+            savings_usd: number;
             /** @description Billed answers that came after their row was answered. */
             superseded_usd: number;
+            /** @description True when an attempt ran on an entry of this lane with no price of its own. It was billed at the model's price, so it saved nothing. */
+            unpriced_lane?: boolean;
         };
         BatchTotals: {
             cost_usd: number;
@@ -6072,7 +6171,7 @@ export interface components {
             cost_usd: number;
             /** @description The same usage at the sync price. */
             sync_equivalent_usd: number;
-            /** @description `sync_equivalent_usd` minus `cost_usd` when `sync_equivalent_usd` is above 0, else 0. */
+            /** @description `sync_equivalent_usd` minus `cost_usd`: negative when the job cost more than sync would have. */
             savings_usd: number;
             /** @description Billed answers that came after their row was answered. */
             superseded_usd: number;
@@ -6186,6 +6285,11 @@ export interface components {
             /** @description The vendor's message when the chunk failed. Never request text. */
             error?: string;
         };
+        /** @description The answer of a chunk repoll - the chunk, and `dry_run` on a dry run. */
+        BatchChunkRepoll: components["schemas"]["BatchChunk"] & {
+            /** @description True on a dry run, which changed nothing. */
+            dry_run?: boolean;
+        };
         /** @description One step in a job's history. */
         BatchEvent: {
             /** Format: int64 */
@@ -6203,14 +6307,32 @@ export interface components {
             node?: string;
         };
         /**
-         * @description Why a job ran as it did. With `custom_id`, also that row's result and
-         *     its ledger rows.
+         * @description Why a job ran as it did. With `custom_id`, also that row's state and
+         *     its ledger rows. It holds no row text.
          */
         BatchExplain: {
             job: components["schemas"]["BatchJob"];
             chunks: components["schemas"]["BatchChunk"][];
+            /** @description The job's events, oldest first, at most 5,000. */
             events: components["schemas"]["BatchEvent"][];
+            /**
+             * @description The `planned` events: each plan decision, with its detail as the
+             *     planner wrote it.
+             */
+            plans: components["schemas"]["BatchEvent"][];
+            /** @description The `cancel_ahead`, `escalated` and `budget_exceeded` events. */
+            escalations: components["schemas"]["BatchEvent"][];
+            /**
+             * Format: uuid
+             * @description With `custom_id`, the row's id, the call id of every attempt.
+             */
+            call_id?: string;
+            /**
+             * @description With `custom_id`, that row: its state, and its attempts from the
+             *     ledger. Never its text.
+             */
             row?: components["schemas"]["BatchRowResult"];
+            /** @description With `custom_id`, the row's ledger rows in attempt order, at most 500. */
             calls?: components["schemas"]["CallRow"][];
         };
         /** @description A target's measured numbers, or its priors until enough are measured. */
@@ -7231,12 +7353,14 @@ export interface components {
             /**
              * @description `rerouted` (a spent budget moved the call off a vendor), `switched`
              *     (a spent budget moved the call to a cheaper model), `over` (every
-             *     vendor was spent; the call went ahead) or `blocked` (a hard budget
-             *     refused the call); absent for none. When several apply, blocked
-             *     wins over over, which wins over switched, which wins over rerouted.
+             *     vendor was spent; the call went ahead), `blocked` (a hard budget
+             *     refused the call) or `exempt` (a budget let the call through
+             *     without counting it: its model is exempt until a date); absent for
+             *     none. When several apply, blocked wins over over, which wins over
+             *     switched, which wins over rerouted, which wins over exempt.
              * @enum {string}
              */
-            budget_action?: "rerouted" | "switched" | "over" | "blocked";
+            budget_action?: "rerouted" | "switched" | "over" | "blocked" | "exempt";
             /** @description The budget behind `budget_action`. */
             budget_name?: string;
             /**
@@ -9291,6 +9415,13 @@ export interface components {
                 named_by: {
                     kind: string;
                     name: string;
+                    /**
+                     * Format: int64
+                     * @description Operations only - the operation's calls in the last 30 days.
+                     */
+                    calls?: number;
+                    /** @description Operations only - the operation's spend in the last 30 days. */
+                    spend_usd?: number;
                 }[];
                 /** Format: int64 */
                 calls: number;
@@ -9298,8 +9429,16 @@ export interface components {
                 successor: {
                     identity: string;
                     delta_monthly_usd: number | null;
+                    /** @description The project's model that is the identity; "" when none. */
+                    model?: string;
+                    /** @description Why the monthly change is unknown. */
+                    unknown?: string;
                 } | null;
+                /** @description Where the retire date was read - "offer <provider>/<provider_model>" or "identity <id>". */
+                source?: string;
             }[];
+            /** @description The window asked for, in days. */
+            within_days?: number;
         };
         DriftList: {
             rows: {
@@ -9407,9 +9546,10 @@ export interface components {
         /**
          * @description A budget object: a cap on what one slice of traffic spends, per
          *     bucket and per window. The vendors, models, groups and operations it
-         *     names, and its `switch_to`, must exist (`invalid`), so one a budget
-         *     names cannot be deleted (`conflict`). A project holds at most 1,000
-         *     budgets. Writing a budget needs `admin`.
+         *     names, its `switch_to` and the models of its `exempt` entries must
+         *     exist (`invalid`), so one a budget names cannot be deleted
+         *     (`conflict`). A project holds at most 1,000 budgets. Writing a budget
+         *     needs `admin`.
          */
         BudgetSpec: {
             match?: components["schemas"]["BudgetScope"];
@@ -9451,7 +9591,25 @@ export interface components {
              *     vendor.
              */
             switch_to?: string;
+            /**
+             * @description Models that do not count toward this budget for calls that start
+             *     before `until`. Such a call is admitted by this budget without
+             *     counting: nothing is added to its spend and none of its actions
+             *     fire. Every other budget counts and acts on the call as usual.
+             *     Each model must exist (`invalid`). An entry must end in the
+             *     future when it is written (`invalid`), unless the stored budget
+             *     holds the same entry. Writing, changing or clearing it recounts
+             *     the current window.
+             */
+            exempt?: components["schemas"]["BudgetExemption"][];
             note?: string;
+        };
+        /** @description Calls on these models do not count toward the budget while they start before `until`. */
+        BudgetExemption: {
+            /** @description Model names, none twice. */
+            models: string[];
+            /** Format: date-time */
+            until: string;
         };
         /** @description The resolver moved the call to a cheaper model because the budgets named were spent with no vendor left. */
         BudgetSwitch: {
@@ -12252,7 +12410,10 @@ export interface components {
         /**
          * @description An RFC 8941 dictionary for the budget closest to its limit: `name`,
          *     `bucket`, `used`, `remaining`, `resets`, `action`; absent when no
-         *     budget applies.
+         *     budget applies. `action` is `blocked`, `over`, `switched`,
+         *     `rerouted` or `exempt` (a budget let the call through without
+         *     counting it, and no budget acted on it), as the call row's
+         *     `budget_action`.
          */
         Budget: string;
         /** @description The call's trace id - the caller's W3C trace id, else the call id without dashes. */
@@ -14676,20 +14837,43 @@ export interface operations {
     };
     getVerdictDrift: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The operation. */
+                operation: string;
+                /** @description One question id. Empty is every question. */
+                question?: string;
+                /** @description How many days the report shows, ending today (UTC). */
+                days?: number;
+                /** @description The answers both sides need for a flag. */
+                min?: number;
+                /**
+                 * @description How far a value must move from its baseline, or from another
+                 *     vendor's, to be flagged. A score question's value is its mean
+                 *     level index, not 0 to 1.
+                 */
+                threshold?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The daily verdict sums. Adapters task 21 fills this in. */
+            /**
+             * @description One row per question, kind, vendor and day shown that has
+             *     answers, sorted by question, kind, vendor and day.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        rows: components["schemas"]["DriftRow"][];
+                    };
+                };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -20351,7 +20535,7 @@ export interface operations {
     explainBatchJob: {
         parameters: {
             query?: {
-                /** @description One row of the job, by the caller's own id. */
+                /** @description One row of the job, by the caller's own id; at most 256 bytes of plain text. */
                 custom_id?: string;
             };
             header?: never;
@@ -20426,13 +20610,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The chunk. */
+            /** @description The chunk, as it is after the repoll. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BatchChunk"];
+                    "application/json": components["schemas"]["BatchChunkRepoll"];
                 };
             };
             400: components["responses"]["Invalid"];
