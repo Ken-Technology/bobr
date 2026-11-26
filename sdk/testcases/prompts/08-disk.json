@@ -1,0 +1,19 @@
+{
+  "name": "prompt_disk_after_restart",
+  "description": "With a prompt cache folder, a client restarted while bobr is down still has the prompt it fetched before.",
+  "prompt_cache_dir": "{{temp_dir}}/prompts",
+  "steps": [
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You answer for {{product}}. The customer is {{customer_name}}.",
+                                 "variables": [{"name": "customer_name"}, {"name": "product"},
+                                               {"name": "plan", "required": false, "default": "free"}]}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Freply-system",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system"}, "expect": {"ok": true, "version": 1}},
+    {"sdk_restart": true},
+    {"gateway": "stop"},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system"},
+     "expect": {"ok": true, "name": "support/reply-system", "version": 1, "label": "production", "is_fallback": false,
+                "text": "You answer for {{product}}. The customer is {{customer_name}}."}}
+  ]
+}

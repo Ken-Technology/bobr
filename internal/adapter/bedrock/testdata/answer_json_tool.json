@@ -1,0 +1,60 @@
+{
+  "status": 200,
+  "headers": {
+    "x-amzn-RequestId": "7a1d2c3e-1111-4a5b-9c0d-5e6f7a8b9c0d",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "output": {
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "toolUse": {
+              "toolUseId": "tooluse_j",
+              "name": "bobr_json",
+              "input": {
+                "name": "Ana",
+                "age": 31
+              }
+            }
+          }
+        ]
+      }
+    },
+    "stopReason": "tool_use",
+    "usage": {
+      "inputTokens": 420,
+      "outputTokens": 30,
+      "totalTokens": 450
+    },
+    "metrics": {
+      "latencyMs": 345
+    }
+  },
+  "answer": {
+    "id": "7a1d2c3e-1111-4a5b-9c0d-5e6f7a8b9c0d",
+    "vendor_model": "anthropic.claude-x-v1:0",
+    "finish_reason": "stop",
+    "format": "bedrock",
+    "usage": {
+      "input_tokens": 420,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "output_tokens": 30,
+      "raw": {
+        "inputTokens": 420,
+        "outputTokens": 30,
+        "totalTokens": 450
+      }
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"name\":\"Ana\",\"age\":31}"
+      }
+    ]
+  },
+  "schema_mode": "tool",
+  "error_kind": ""
+}
