@@ -1,16 +1,81 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// TraceView draws one trace's spans as a tree; TraceOpen opens a trace by its id.
-import { type CSSProperties, type FormEvent, useEffect, useState } from 'react';
-import { count, duration } from '../../lib/format';
-import { href, navigate } from '../../shell/route';
-import { Button, EmptyState, ErrorState, Field, PageHeader, Pill, Status } from '../../ui/kit';
-import { getTrace, type TraceDetail, TRACE_ID, treeRows } from './traces';
+// TraceView draws one trace: its totals, its spans and gateway call nodes as a tree, and the panel
+// of the selected row: a span's own, or the calls screen's for a call node.
+import { useEffect, useMemo, useState } from 'react';
+import { count, duration, money, tokens } from '../../lib/format';
+import { href } from '../../shell/route';
+import { EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import { CallPanel } from '../calls/CallPanel';
+import '../calls/calls.css';
+import { SpanPanel } from './SpanPanel';
+import { buildTree, getTrace, type TraceDetail, type TreeItem } from './traces';
+import { TreeRow } from './TreeRow';
 import './traces.css';
 
-const TONE = { ok: 'ok', error: 'fail', unset: 'none' } as const;
 const CRUMBS = [{ label: 'Traces', href: '#/traces' }];
+
+type Selection = { kind: 'span'; spanId: string } | { kind: 'call'; callId: string } | null;
+
+// selectionOf is what pressing a row selects: a call node, and a span merged with one, open the call.
+function selectionOf(item: TreeItem): Selection {
+  if (item.kind === 'more') return null;
+  if (item.kind === 'call') return { kind: 'call', callId: item.node.call_id };
+  return item.call ? { kind: 'call', callId: item.call.call_id } : { kind: 'span', spanId: item.span.span_id };
+}
+const keyOf = (s: Selection) => s && (s.kind === 'call' ? `c:${s.callId}` : `s:${s.spanId}`);
+
+function Meta({ t }: { t: TraceDetail['trace'] }) {
+  const toks = t.input_tokens + t.cache_read_tokens + t.cache_write_tokens + t.reasoning_tokens + t.output_tokens;
+  return (
+    <>
+      <div className="tv-meta">
+        <Status tone={t.status === 'error' ? 'fail' : 'ok'}>{t.status}</Status>
+        <span>{duration(t.duration_ms)}</span>
+        <span>{count(t.spans)} {t.spans === 1 ? 'span' : 'spans'}</span>
+        <span>{money(t.cost_usd)}</span>
+        <span>{`${tokens(toks)} tokens`}</span>
+        {t.user_id && <span>User <a href={href('traces', 'users', t.user_id)}>{t.user_id}</a></span>}
+        {t.session_id && <span>Session <a href={href('traces', 'sessions', t.session_id)}>{t.session_id}</a></span>}
+        {t.tags?.map((tag) => <Pill key={tag}>{tag}</Pill>)}
+      </div>
+      {(t.stale || t.truncated) && (
+        <p className="tv-notes">
+          {t.stale && <span>Summary not built yet; numbers may still change</span>}
+          {t.truncated && <span>{`Only the first ${count(t.spans)} spans are kept`}</span>}
+        </p>
+      )}
+    </>
+  );
+}
+
+// Tree holds the open folds and the selection of one trace.
+function Tree({ traceId, detail }: { traceId: string; detail: TraceDetail }) {
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [sel, setSel] = useState<Selection>(null);
+  const rows = useMemo(() => buildTree(detail, open), [detail, open]);
+  const span = sel?.kind === 'span' ? detail.spans.find((s) => s.span_id === sel.spanId) : undefined;
+  const close = () => setSel(null);
+  return (
+    <div className="tv-body">
+      <ul className="tv-tree" aria-label="Spans">
+        {rows.map((item) => (
+          <TreeRow
+            key={item.kind === 'more' ? `more:${item.parent}` : item.kind === 'call' ? item.node.node_id : item.span.span_id}
+            item={item}
+            selected={!!sel && keyOf(selectionOf(item)) === keyOf(sel)}
+            onSelect={() => setSel(selectionOf(item))}
+            onMore={(parent) => setOpen((o) => new Set(o).add(parent))}
+          />
+        ))}
+      </ul>
+      {span && <SpanPanel key={span.span_id} traceId={traceId} span={span} onClose={close} />}
+      {/* The calls screen's styles sit under .calls-page; tv-cp is display: contents. */}
+      {sel?.kind === 'call' && <div className="calls-page tv-cp"><CallPanel key={sel.callId} id={sel.callId} onClose={close} /></div>}
+    </div>
+  );
+}
 
 export function TraceView({ traceId }: { traceId: string }) {
   const [answer, setAnswer] = useState<{ id: string; tick: number; data?: TraceDetail; error?: unknown }>();
@@ -33,59 +98,16 @@ export function TraceView({ traceId }: { traceId: string }) {
     body = <ErrorState error={current.error} onRetry={() => setTick((t) => t + 1)} />;
   } else if (!current?.data) {
     body = <div className="tv-wait" aria-busy="true" aria-label="Loading" />;
-  } else if (!current.data.spans.length) {
+  } else if (!current.data.spans.length && !current.data.calls.length) {
     body = <EmptyState title="This trace has no spans." />;
   } else {
-    body = (
-      <ul className="tv-tree" aria-label="Spans">
-        {treeRows(current.data.spans).map(({ span, depth }) => (
-          <li
-            key={span.span_id}
-            className={span.status === 'error' ? 'tv-row failed' : 'tv-row'}
-            style={{ '--depth': depth } as CSSProperties}
-          >
-            <Pill tone={span.type === 'generation' ? 'violet' : 'outline'}>{span.type}</Pill>
-            <span className="tv-name">{span.name}</span>
-            <Status tone={TONE[span.status]}>{span.status}</Status>
-            <span className="tv-ms">{duration(span.latency_ms)}</span>
-          </li>
-        ))}
-      </ul>
-    );
+    body = <Tree key={traceId} traceId={traceId} detail={current.data} />;
   }
-
-  const meta = trace && (
-    <span className="tv-meta">
-      <Status tone={TONE[trace.status]}>{trace.status}</Status>
-      <span>{duration(trace.duration_ms)}</span>
-      <span>{count(trace.spans)} {trace.spans === 1 ? 'span' : 'spans'}</span>
-    </span>
-  );
   return (
     <div className="traces-page">
-      <PageHeader icon="hist" title={trace?.name || traceId} crumbs={CRUMBS} actions={meta} />
+      <PageHeader icon="hist" title={trace?.name || traceId} crumbs={CRUMBS} />
+      {trace && <Meta t={trace} />}
       {body}
-    </div>
-  );
-}
-
-export function TraceOpen() {
-  const [id, setId] = useState('');
-  const clean = id.trim().toLowerCase();
-  const valid = TRACE_ID.test(clean);
-  const open = (e: FormEvent) => {
-    e.preventDefault();
-    if (valid) navigate(href('traces', 't', clean));
-  };
-  return (
-    <div className="traces-page">
-      <PageHeader icon="hist" title="Traces" />
-      <form className="tv-open" onSubmit={open}>
-        <Field label="Trace id" hint="32 hex characters, as your app's spans carry it." error={id && !valid ? 'A trace id is 32 hex characters, not all zeros.' : undefined}>
-          <input className="input mono" value={id} autoComplete="off" spellCheck={false} onChange={(e) => setId(e.target.value)} />
-        </Field>
-        <Button type="submit" variant="primary" disabled={!valid}>Open</Button>
-      </form>
     </div>
   );
 }

@@ -458,12 +458,25 @@ describe('call panel: trace', () => {
     expect(calls.filter((c) => c.path === '/admin/v1/objects/settings/project')).toHaveLength(1);
   });
 
-  it('no trace link without a template', async () => {
+  it("Open trace opens bobr's view without a template", async () => {
     renderWithApp({ routes: traceRoutes(settings(200, {}, 0)), hash: `#/calls/${A}` });
     expect(await screen.findByText(TRACE)).toBeTruthy();
     expect(within(line()).getByRole('button', { name: 'Copy trace id' })).toBeTruthy();
+    const link = within(line()).getByRole('link', { name: 'Open trace' });
+    expect(link.getAttribute('href')).toBe(`#/traces/t/${TRACE}`);
+    expect(link.hasAttribute('target')).toBe(false);
+    expect(line().textContent).toBe(`Trace${TRACE}CopyOpen trace`);
+  });
+
+  it('only a trace id of 32 lowercase hex opens bobr\'s view', async () => {
+    const odd = 'not-a-trace-id';
+    renderWithApp({
+      routes: [{ method: 'GET', path: `/admin/v1/calls/${A}`, reply: () => ({ body: { call_id: A, attempts: [A1, A2].map((r) => ({ ...r, trace_id: odd })) } }) },
+        ...traceRoutes(settings(200, {}, 0))],
+      hash: `#/calls/${A}`,
+    });
+    expect(await screen.findByText(odd)).toBeTruthy();
     expect(line().querySelector('a')).toBeNull();
-    expect(line().textContent).toBe(`Trace${TRACE}Copy`);
   });
 
   it('copies the trace id', async () => {
@@ -473,12 +486,14 @@ describe('call panel: trace', () => {
     expect(within(line()).getByText('Copied')).toBeTruthy();
   });
 
-  it('a template that is not http or https gets no link', async () => {
+  it("a template that is not http or https opens bobr's view", async () => {
     renderWithApp({ routes: traceRoutes(settings(200, { observability: { trace_url: 'javascript:alert(1)/{trace_id}' } })), hash: `#/calls/${A}` });
     expect(await screen.findByText(TRACE)).toBeTruthy();
     await screen.findByText('Where is my order 1042?');
-    expect(line().querySelector('a')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Open trace' })).toBeNull();
+    expect(line().querySelectorAll('a')).toHaveLength(1);
+    const link = screen.getByRole('link', { name: 'Open trace' });
+    expect(link.getAttribute('href')).toBe(`#/traces/t/${TRACE}`);
+    expect(link.hasAttribute('target')).toBe(false);
   });
 
   it('a failed settings read still shows the panel', async () => {
@@ -486,7 +501,7 @@ describe('call panel: trace', () => {
     expect(await screen.findByText('Where is my order 1042?')).toBeTruthy();
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/objects/settings/project')).toBe(true));
     expect(within(line()).getByText(TRACE)).toBeTruthy();
-    expect(line().querySelector('a')).toBeNull();
+    expect(within(line()).getByRole('link', { name: 'Open trace' }).getAttribute('href')).toBe(`#/traces/t/${TRACE}`);
     expect(screen.queryByText('The settings store is not reachable.')).toBeNull();
     expect(screen.getAllByRole('link', { name: /support\.reply|agents\.plan/ })).toHaveLength(2); // the list still works
   });

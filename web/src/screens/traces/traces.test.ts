@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { AGENT_SPANS } from './fixtures';
-import { TRACE_ID, treeRows } from './traces';
+import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS } from './fixtures';
+import { buildTree, type CallNode, FOLD, splitPrompt, TRACE_ID, type TraceDetail, type TraceSpan, type TreeItem, treeRows } from './traces';
 
 describe('treeRows', () => {
   it('puts the root at depth 0 and its children at 1', () => {
@@ -30,5 +30,88 @@ describe('treeRows', () => {
     expect(TRACE_ID.test('0AF7651916CD43DD8448EB211C80319C')).toBe(false);
     expect(TRACE_ID.test('0'.repeat(32))).toBe(false);
     expect(TRACE_ID.test('0af7651916cd43dd')).toBe(false);
+  });
+});
+
+// label is a tree row in short: its kind, name and depth, and the call merged into it.
+function label(item: TreeItem): string {
+  if (item.kind === 'more') return `more ${item.hidden} under ${item.parent} at ${item.depth}`;
+  if (item.kind === 'call') return `call ${item.node.node_id} at ${item.depth}`;
+  return `${item.span.span_id} at ${item.depth}${item.call ? ` with ${item.call.node_id}` : ''}`;
+}
+
+const tree = (spans: TraceSpan[], calls: CallNode[], open = new Set<string>()) =>
+  buildTree({ ...AGENT_DETAIL, spans, calls } satisfies TraceDetail, open).map(label);
+
+const [S1, S2, S3, S4, S5, S6] = AGENT_SPANS;
+const node = (id: string, parent: string, startedAt = AGENT_CALL.started_at as string): CallNode =>
+  ({ ...AGENT_CALL, node_id: id, parent_span_id: parent, started_at: startedAt });
+
+describe('buildTree', () => {
+  it('buildTree merges a gateway span with its one call node', () => {
+    const rows = buildTree(AGENT_DETAIL, new Set());
+    expect(rows.map(label)).toEqual([
+      `${S1.span_id} at 0`, `${S2.span_id} at 1`, `${S3.span_id} at 1`, `${S4.span_id} at 1`, `${S5.span_id} at 1`,
+      `${S6.span_id} at 1 with ${AGENT_CALL.node_id}`,
+    ]);
+    expect(rows.filter((r) => r.kind === 'call')).toEqual([]);
+  });
+
+  it('buildTree keeps a gateway span with two call nodes apart', () => {
+    const second = node('9e1d4c2b7a6f0007', S6.span_id, '2026-01-01T00:00:01.700Z');
+    expect(tree(AGENT_SPANS, [second, AGENT_CALL]).slice(5)).toEqual([
+      `${S6.span_id} at 1`, `call ${AGENT_CALL.node_id} at 2`, `call ${second.node_id} at 2`,
+    ]);
+    // A gateway span with no call node is drawn as any span.
+    expect(tree(AGENT_SPANS, []).slice(5)).toEqual([`${S6.span_id} at 1`]);
+    // So is one whose one call node has a span beside it.
+    const child = { ...S3, span_id: '00f067aa0ba90299', parent_span_id: S6.span_id };
+    expect(tree([...AGENT_SPANS, child], [AGENT_CALL]).slice(5)).toEqual([
+      `${S6.span_id} at 1`, `${child.span_id} at 2`, `call ${AGENT_CALL.node_id} at 2`,
+    ]);
+  });
+
+  it('buildTree puts an orphan call node under the root', () => {
+    const orphan = node('9e1d4c2b7a6f0008', 'ffffffffffffffff', '2026-01-01T00:00:00.050Z');
+    expect(tree([S1, S2], [orphan])).toEqual([`${S1.span_id} at 0`, `call ${orphan.node_id} at 1`, `${S2.span_id} at 1`]);
+    // An orphan span goes there too, and several roots are each at depth 0.
+    const lost = { ...S3, parent_span_id: 'ffffffffffffffff' };
+    const root2 = { ...S4, parent_span_id: '' };
+    expect(tree([S1, root2, lost], [])).toEqual([`${S1.span_id} at 0`, `${lost.span_id} at 1`, `${root2.span_id} at 0`]);
+    // With no spans, a call node is a root.
+    expect(tree([], [orphan])).toEqual([`call ${orphan.node_id} at 0`]);
+    expect(tree([], [])).toEqual([]);
+  });
+
+  it('buildTree orders children by start time', () => {
+    const late = { ...S2, started_at: '2026-01-01T00:00:01.990Z' };
+    const tie = { ...S4, span_id: '00f067aa0ba90200', started_at: S3.started_at };
+    const early = node('9e1d4c2b7a6f0009', S1.span_id, '2026-01-01T00:00:00.010Z');
+    expect(tree([S1, late, S5, S3, tie], [early])).toEqual([
+      `${S1.span_id} at 0`, `call ${early.node_id} at 1`, `${tie.span_id} at 1`, `${S3.span_id} at 1`, `${S5.span_id} at 1`,
+      `${late.span_id} at 1`,
+    ]);
+  });
+
+  it('buildTree folds past 200 children', () => {
+    expect(FOLD).toBe(200);
+    const kids = Array.from({ length: 205 }, (_, i) => ({
+      ...S3, span_id: `00f067aa0b${i.toString(16).padStart(6, '0')}`, started_at: new Date(Date.parse(S3.started_at) + i).toISOString(),
+    }));
+    const folded = tree([S1, ...kids], []);
+    expect(folded).toHaveLength(1 + 200 + 1);
+    expect(folded[200]).toBe(`${kids[199].span_id} at 1`);
+    expect(folded[201]).toBe(`more 5 under ${S1.span_id} at 1`);
+    const opened = tree([S1, ...kids], [], new Set([S1.span_id]));
+    expect(opened).toHaveLength(1 + 205);
+    expect(opened.some((r) => r.startsWith('more'))).toBe(false);
+  });
+
+  it('splitPrompt splits at the last @', () => {
+    expect(splitPrompt('support/reply@3')).toEqual({ name: 'support/reply', version: '3' });
+    expect(splitPrompt('team@x/reply@12')).toEqual({ name: 'team@x/reply', version: '12' });
+    expect(splitPrompt('')).toBeUndefined();
+    expect(splitPrompt(undefined)).toBeUndefined();
+    expect(splitPrompt('no-version')).toBeUndefined();
   });
 });
