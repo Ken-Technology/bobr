@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -220,15 +221,14 @@ func observe(ctx context.Context, st core.Store, project string, spec core.Alert
 	return r, nil
 }
 
-// alertQuery is the analytics query of an alert over [since, until): its measure and calls, by its by, filtered by its
+// alertQuery is the analytics query of an alert over [since, until), at the measure's grain (analytics.AlertGrain):
+// its measure and the measure that counts the grain's rows (calls, traces or spans), by its by, filtered by its
 // where (Store.Query parses it), the top MaxSeries keys.
 func alertQuery(spec core.AlertSpec, since, until time.Time) core.QuerySpec {
-	q := core.QuerySpec{Grain: core.GrainAttempts, Measures: []string{spec.Measure}, Where: spec.Where, Since: since, Until: until, Limit: MaxSeries}
-	if def, _ := core.MeasureByName(spec.Measure); def.Grain == core.GrainCalls {
-		q.Grain = core.GrainCalls
-	}
-	if spec.Measure != "calls" {
-		q.Measures = append(q.Measures, "calls")
+	grain, count, _ := analytics.AlertGrain(spec.Measure)
+	q := core.QuerySpec{Grain: grain, Measures: []string{spec.Measure}, Where: spec.Where, Since: since, Until: until, Limit: MaxSeries}
+	if spec.Measure != count {
+		q.Measures = append(q.Measures, count)
 	}
 	if spec.By != "" {
 		q.By = []string{spec.By}
@@ -243,7 +243,7 @@ func read(ctx context.Context, st core.Store, project string, spec core.AlertSpe
 	if err != nil {
 		return nil, err
 	}
-	callsAt := len(q.Measures) - 1 // calls is last, or the measure itself
+	callsAt := len(q.Measures) - 1 // the count measure is last, or the measure itself
 	out := map[string]Observation{}
 	for _, row := range res.Rows {
 		key := ""

@@ -174,15 +174,23 @@ func checkViewInput(in viewInput) error {
 		return errors.New("query.measures needs at least one measure")
 	}
 	for _, m := range q.Measures {
-		if _, ok := core.MeasureByName(m); !ok {
+		_, ledger := core.MeasureByName(m)
+		if _, trace := core.TraceMeasureByName(m); !ledger && !trace {
 			return errors.New("unknown measure " + m)
 		}
 	}
 	if len(q.By) > 2 {
 		return errors.New("query.by takes at most two dimensions")
 	}
+	// A by is a dimension of the first measure's grain. A view that mixes grains saves; its query answers why when
+	// it runs.
+	first, trace := core.TraceMeasureByName(q.Measures[0])
 	for _, by := range q.By {
-		if d, ok := core.DimensionByName(by); !ok || d.FilterOnly {
+		d, ok := core.DimensionByName(by)
+		if trace {
+			d, ok = core.TraceDimensionByName(first.Grain, by)
+		}
+		if !ok || d.FilterOnly {
 			return errors.New("unknown dimension " + by)
 		}
 	}
