@@ -13,7 +13,8 @@ import { type CrRow, type CrWindowName, crBytes, crHours, crRows, crTotals, crWi
 import { Drawer } from './Drawer';
 import type { CacheStats } from './types';
 
-const TABS = [
+// The two halves of Cache: this screen and the prompt cache's, which heads its page with the same tabs.
+export const CACHE_TABS = [
   { value: 'responses', label: 'Responses', href: '#/cache' },
   { value: 'prompt', label: 'Prompt cache', href: '#/prompt-cache' },
 ];
@@ -50,10 +51,10 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
       <PageHeader
         icon="layers"
         title="Cache"
-        tabs={<Tabs className="hide-phone" value="responses" tabs={TABS} />}
+        tabs={<Tabs className="hide-phone" value="responses" tabs={CACHE_TABS} />}
         actions={<Segmented<CrWindowName> label="Window" value={win} options={WINDOWS} onChange={(w) => navigate(link(w, open))} />}
       />
-      <Tabs className="cr-subtabs" value="responses" tabs={TABS} />
+      <Tabs className="cr-subtabs" value="responses" tabs={CACHE_TABS} />
       <div className="scroll">
         <div className="content">{body}</div>
       </div>

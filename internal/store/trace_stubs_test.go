@@ -21,11 +21,6 @@ func TestTraceStubs(t *testing.T) {
 	a := core.Audit{Reason: "test", Actor: "ana", ActorKind: "key"}
 	const trace = "0af7651916cd43dd8448eb211c80319c"
 	calls := map[string]func() error{
-		"SpanCounts": func() error { _, err := st.SpanCounts(ctx, "demo", []string{trace}); return err },
-		"SensitiveSpans": func() error {
-			_, err := st.SensitiveSpans(ctx, "demo", [][2]string{{trace, "b7ad6b7169203331"}})
-			return err
-		},
 		"PutMedia":           func() error { _, _, err := st.PutMedia(ctx, core.TraceMedia{}, nil); return err },
 		"GetMedia":           func() error { _, _, err := st.GetMedia(ctx, "demo", "m1"); return err },
 		"MarkMediaUploaded":  func() error { return st.MarkMediaUploaded(ctx, "demo", "m1", nil, now) },
@@ -45,8 +40,8 @@ func TestTraceStubs(t *testing.T) {
 		"DeleteTrace":        func() error { _, err := st.DeleteTrace(ctx, "demo", trace, true, a); return err },
 		"DeleteTraces":       func() error { _, err := st.DeleteTraces(ctx, "demo", core.TraceFilter{}, true, a); return err },
 	}
-	if len(calls) != 20 { // PutSpans and TraceSpans: task 41
-		t.Fatalf("%d methods checked, want the 20 of core.TraceStore not built yet", len(calls))
+	if len(calls) != 18 { // PutSpans and TraceSpans: task 41; SpanCounts and SensitiveSpans: task 43
+		t.Fatalf("%d methods checked, want the 18 of core.TraceStore not built yet", len(calls))
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, store.ErrNotBuilt) || !errors.Is(err, core.ErrNotFound) {
