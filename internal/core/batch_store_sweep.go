@@ -15,8 +15,9 @@ type BatchSweepStore interface {
 	// and have no results_expire_at yet, and returns how many it set.
 	SetBatchResultsExpiry(ctx context.Context, project string, days int) (int64, error)
 	// DeleteExpiredBatchRows deletes up to limit rows of jobs whose results_expire_at is at or before now,
-	// and returns how many it deleted. In the same statement it sets bytes to 0 on the jobs it deleted rows
-	// of, so the project's stored bytes (BatchUsage) drop with them.
+	// and returns how many it deleted. An ended job with no results_expire_at counts as expiring 30 days
+	// after it ended, the most results_days allows. In the same statement it sets bytes to 0 on the jobs it
+	// deleted rows of, so the project's stored bytes (BatchUsage) drop with them.
 	DeleteExpiredBatchRows(ctx context.Context, now time.Time, limit int) (int64, error)
 	// DeleteOldBatchJobs deletes up to limit jobs that ended before cutoff, with their events, chunks and
 	// any rows left, in one transaction, and returns how many jobs it deleted.

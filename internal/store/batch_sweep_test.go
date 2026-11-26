@@ -151,6 +151,32 @@ func TestDeleteExpiredBatchRows(t *testing.T) {
 	}
 }
 
+// An ended job that never got an expiry (its project's snapshot kept failing) loses its rows 30 days after it
+// ended, the most results_days allows; one that ended 29 days ago and a running job keep theirs. A security rule:
+// row text never outlives the longest results window.
+func TestDeleteExpiredBatchRowsWithoutExpiry(t *testing.T) {
+	st := batchStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	old, young := now.AddDate(0, 0, -31), now.AddDate(0, 0, -29)
+	a := sweepJob(t, st, "p1", "completed", &old, nil, 2)
+	b := sweepJob(t, st, "p1", "completed", &young, nil, 1)
+	c := sweepJob(t, st, "p1", "running", nil, nil, 1)
+
+	n, err := st.DeleteExpiredBatchRows(ctx, now, 10)
+	if err != nil || n != 2 {
+		t.Fatalf("DeleteExpiredBatchRows = %d, %v; want 2", n, err)
+	}
+	for job, want := range map[string]int{a: 0, b: 1, c: 1} {
+		if n := sweepCount(t, st, `SELECT count(*) FROM batch_rows WHERE job_id = $1`, job); n != want {
+			t.Errorf("job %s has %d rows, want %d", job, n, want)
+		}
+	}
+	if at := expireOf(t, st, a); at != nil {
+		t.Errorf("the sweep set an expiry on job A: %v", at)
+	}
+}
+
 // A job that ended before the cutoff goes with its events, chunks and rows; a younger job and a running one stay.
 func TestDeleteOldBatchJobs(t *testing.T) {
 	st := batchStore(t)

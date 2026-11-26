@@ -4,8 +4,11 @@
 package batch_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,9 +24,9 @@ import (
 )
 
 // sweepServer is a server whose scheduler rounds the test runs itself: the slice registered, fake-a with the batch
-// block {"api":"openai"}, small-1 with a batch entry for fake-a (batchRoute), the openai batch adapter in place, so
-// the fake vendor holds real files, and a clock the test moves. Its Cleaner is the registered one, wrapped to
-// record what each Clean answered.
+// block {"api":"openai","expected_minutes":1}, small-1 with a batch entry for fake-a (batchRoute), the openai
+// batch adapter in place, so the fake vendor holds real files, and a clock the test moves. Its Cleaner is the
+// registered one, wrapped to record what each Clean answered, and its log lines are kept.
 type sweepServer struct {
 	srv     *servertest.Server
 	clock   *shiftClock
@@ -31,6 +34,44 @@ type sweepServer struct {
 	api     *api.API
 	a       *fakevendor.Vendor
 	cleaner *recCleaner
+	logs    *sweepLogs
+}
+
+// sweepLogs is what a JSON slog handler wrote, one record per line; the rounds write it from their goroutines.
+type sweepLogs struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *sweepLogs) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *sweepLogs) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// records answers the records whose msg is msg, each as its JSON fields.
+func (l *sweepLogs) records(t *testing.T, msg string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(l.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("log line %q: %v", line, err)
+		}
+		if rec["msg"] == msg {
+			out = append(out, rec)
+		}
+	}
+	return out
 }
 
 // recCleaner is the registered Cleaner, with what each of its Clean calls answered.
@@ -50,13 +91,14 @@ func (c *recCleaner) Clean(ctx context.Context, t *batch.Tick) error {
 
 func newSweepServer(t *testing.T) *sweepServer {
 	t.Helper()
-	h := &sweepServer{clock: &shiftClock{}, cleaner: &recCleaner{}}
+	h := &sweepServer{clock: &shiftClock{}, cleaner: &recCleaner{}, logs: &sweepLogs{}}
 	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) {
 		h.cleaner.inner = s.Cleaner
 		s.Cleaner = h.cleaner
 	})
 	h.srv = servertest.Start(t, func(p *api.Parts) {
 		p.Clock = h.clock
+		p.Log = slog.New(slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		p.Bind = append(p.Bind, func(a *api.API) { h.api = a })
 		p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool {
 			if j.Name == batch.JobName {
@@ -71,7 +113,9 @@ func newSweepServer(t *testing.T) *sweepServer {
 	}
 	h.a = fakevendor.Start(t)
 	h.srv.RegisterSlice(t, h.a, nil)
-	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"api":"openai"}}`, "--reason", "r")
+	// A one-minute expected turnaround lets the planner send rows to the vendor batch within the default
+	// 24-hour deadline; the completion window the sweep reads stays 24 hours.
+	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"api":"openai","expected_minutes":1}}`, "--reason", "r")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", batchRoute, "--reason", "r")
 	return h
 }
@@ -145,6 +189,26 @@ func (h *sweepServer) sentChunks(t *testing.T, submitted ...time.Duration) []cor
 	}
 	h.clock.add(11 * time.Minute)
 	return out
+}
+
+// addVendor registers name: an openai-shaped vendor on the same fake as fake-a, with its key and the batch block
+// {"api":"openai"}. It sorts after fake-a, so a pass sweeps it after fake-a.
+func (h *sweepServer) addVendor(t *testing.T, name string) {
+	t.Helper()
+	h.srv.MustCLI(t, "vendor", "add", name, "--adapter", "openai", "--base-url", h.a.URL+"/v1")
+	h.srv.MustCLI(t, "vendor", "key", "set", name, "--value", h.a.Key)
+	h.srv.MustCLI(t, "set", "vendor", name, "--patch", `{"batch":{"api":"openai"}}`, "--reason", "r")
+}
+
+// getsOf counts the GET requests the fake got for the vendor batch id.
+func (h *sweepServer) getsOf(id string) int {
+	n := 0
+	for _, r := range h.a.Requests() {
+		if r.Method == http.MethodGet && r.Path == "/v1/batches/"+id {
+			n++
+		}
+	}
+	return n
 }
 
 // filesOf is the chunk's vendor_files now.
@@ -276,6 +340,15 @@ func TestCleanerKeepsFilesWhenDeleteFails(t *testing.T) {
 	if files := h.filesOf(t, cleared.ID); len(files) != 0 {
 		t.Errorf("the second chunk still lists %v", files)
 	}
+	// One Warn line names the chunk, the vendor and the error kind, and nothing else; no line holds the key.
+	warns := h.logs.records(t, "batch: a vendor batch's files were not deleted; the next pass tries again")
+	if len(warns) != 1 || warns[0]["level"] != "WARN" || warns[0]["chunk"] != failing.ID || warns[0]["vendor"] != "fake-a" ||
+		warns[0]["kind"] != string(core.ErrServer) || len(warns[0]) != 6 {
+		t.Errorf("the Warn lines of the failed delete: %v", warns)
+	}
+	if logs := h.logs.String(); strings.Contains(logs, h.a.Key) {
+		t.Errorf("a log line holds the vendor key: %s", logs)
+	}
 
 	// The next pass tries again, and the delete now goes through.
 	h.clock.add(11 * time.Minute)
@@ -322,5 +395,106 @@ func TestCleanerSkipsWhenLocked(t *testing.T) {
 	h.mustClean(t)
 	if n := h.rows(t, job); n != 0 {
 		t.Fatalf("the pass after the lock was let go left %d rows", n)
+	}
+}
+
+// Files the vendor no longer has (deleted at the vendor while the chunk still lists them) count as deleted: the
+// vendor's 404s still empty the chunk's vendor_files, and the chunk keeps its state.
+func TestCleanerClearsFilesAlreadyGone(t *testing.T) {
+	h := newSweepServer(t)
+	c := h.sentChunks(t, 31*time.Hour)[0]
+	for _, f := range c.VendorFiles {
+		req, err := http.NewRequest(http.MethodDelete, h.a.URL+"/v1/files/"+f, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+h.a.Key)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("delete %s at the fake: %v, %v", f, resp, err)
+		}
+		_ = resp.Body.Close()
+	}
+
+	h.mustClean(t)
+	if files := h.filesOf(t, c.ID); len(files) != 0 {
+		t.Errorf("the chunk whose files are gone still lists %v", files)
+	}
+	if h.deletesOf(c.VendorFiles) != 2*len(c.VendorFiles) {
+		t.Errorf("the sweep sent no delete for the files already gone")
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_chunks WHERE id = $1 AND state = 'abandoned'`, c.ID); n != 1 {
+		t.Errorf("chunk %s moved from abandoned", c.ID)
+	}
+}
+
+// A vendor that does not answer a delete holds a pass for at most the delete wait, and only once: its other chunks
+// are skipped this pass and keep their files, the next vendor's chunk is still cleared, and Clean answers nil well
+// inside its budget. One Warn line names the chunk, the vendor and the kind timeout.
+func TestCleanerSkipsSlowVendor(t *testing.T) {
+	const wait, budget = time.Second, 2500 * time.Millisecond // three waits do not fit the budget
+	batch.SetSweepTimes(t, 10*time.Minute, budget, wait)
+	h := newSweepServer(t)
+	h.addVendor(t, "fake-c")
+	cs := h.sentChunks(t, 34*time.Hour, 33*time.Hour, 32*time.Hour, 31*time.Hour)
+	slow, other := cs[:3], cs[3]
+	sqlExec(t, h.srv, `UPDATE batch_chunks SET vendor = 'fake-c' WHERE id = $1`, other.ID)
+	gets := make([]int, len(slow))
+	for i, c := range slow {
+		h.a.Script(fakevendor.Reply{Path: "/v1/batches/" + c.VendorBatchID, Delay: 10 * time.Second})
+		gets[i] = h.getsOf(c.VendorBatchID)
+	}
+
+	start := time.Now()
+	h.mustClean(t)
+	if took := time.Since(start); took >= budget {
+		t.Errorf("the round took %v, the whole budget of %v", took, budget)
+	}
+	if files := h.filesOf(t, other.ID); len(files) != 0 {
+		t.Errorf("the next vendor's chunk still lists %v", files)
+	}
+	for i, c := range slow {
+		if files := h.filesOf(t, c.ID); !slices.Equal(files, c.VendorFiles) {
+			t.Errorf("slow chunk %d lists %v, want %v", i, files, c.VendorFiles)
+		}
+	}
+	for i, c := range slow[1:] {
+		if n := h.getsOf(c.VendorBatchID); n != gets[i+1] {
+			t.Errorf("the pass asked the slow vendor about chunk %d after it timed out", i+1)
+		}
+	}
+	warns := h.logs.records(t, "batch: a vendor did not answer a batch file delete in time; retention skips its other chunks this pass")
+	if len(warns) != 1 || warns[0]["chunk"] != slow[0].ID || warns[0]["vendor"] != "fake-a" ||
+		warns[0]["kind"] != string(core.ErrTimeout) {
+		t.Errorf("the Warn lines of the slow vendor: %v", warns)
+	}
+}
+
+// A pass that runs out of its budget stops, fails nothing and logs one Warn line, and the next tick goes on at
+// once instead of waiting the interval.
+func TestCleanerGoesOnAfterBudget(t *testing.T) {
+	batch.SetSweepTimes(t, 10*time.Minute, 500*time.Millisecond, time.Minute)
+	const outOfBudget = "batch: a retention pass ran out of its budget; the next tick goes on"
+	h := newSweepServer(t)
+	c := h.sentChunks(t, 31*time.Hour)[0]
+	h.a.Script(fakevendor.Reply{Path: "/v1/batches/" + c.VendorBatchID, Delay: 10 * time.Second})
+	before := len(h.logs.records(t, outOfBudget))
+
+	h.mustClean(t)
+	if files := h.filesOf(t, c.ID); !slices.Equal(files, c.VendorFiles) {
+		t.Errorf("the chunk lists %v after a pass out of budget, want %v", files, c.VendorFiles)
+	}
+	if n := len(h.logs.records(t, outOfBudget)) - before; n != 1 {
+		t.Errorf("%d Warn lines for the pass out of budget, want 1", n)
+	}
+
+	// The clock does not move: the next round runs a pass at once and finishes it.
+	job := h.endedJob(t, h.clock.Now().AddDate(0, 0, -8), "a", "b")
+	h.mustClean(t)
+	if n := h.rows(t, job); n != 0 {
+		t.Errorf("the round after a pass out of budget left %d expired rows", n)
+	}
+	if files := h.filesOf(t, c.ID); len(files) != 0 {
+		t.Errorf("the round after a pass out of budget left the chunk's files %v", files)
 	}
 }

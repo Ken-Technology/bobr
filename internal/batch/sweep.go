@@ -24,8 +24,9 @@ import (
 
 // Package-level so tests can shorten them.
 var (
-	sweepEvery  = 10 * time.Minute // the wait between two passes in one process
-	sweepBudget = 15 * time.Second // the most one pass runs
+	sweepEvery      = 10 * time.Minute // the wait between two passes in one process
+	sweepBudget     = 15 * time.Second // the most one pass runs
+	sweepDeleteWait = 5 * time.Second  // the most one chunk's delete at the vendor waits
 )
 
 const (
@@ -73,7 +74,8 @@ func (s *sweeper) Clean(ctx context.Context, t *Tick) error {
 	case ctx.Err() != nil:
 		return nil // the server stops
 	case pctx.Err() != nil:
-		s.next = time.Time{} // out of budget: the next tick goes on
+		t.log().Warn("batch: a retention pass ran out of its budget; the next tick goes on", "budget", sweepBudget.String())
+		s.next = time.Time{}
 	default:
 		s.next = now.Add(sweepEvery)
 	}
@@ -176,8 +178,9 @@ func sweepVendorFiles(ctx context.Context, t *Tick, snap *core.Snapshot, vendor 
 }
 
 // sweepChunkFiles deletes one chunk's files at the vendor and empties its vendor_files. A delete that fails keeps
-// the files for the next pass. It answers false when the vendor's key cannot be had, so the vendor's other chunks
-// are skipped this pass.
+// the files for the next pass. A delete waits at most sweepDeleteWait, so a vendor that does not answer never holds
+// the pass. It answers false when the vendor's key cannot be had or its delete timed out, so the vendor's other
+// chunks are skipped this pass and the other vendors still get theirs.
 func sweepChunkFiles(ctx context.Context, t *Tick, snap *core.Snapshot, a core.BatchAdapter, ch core.BatchChunk,
 	keep func(err error, msg string, args ...any)) (goOn bool) {
 	defer func() {
@@ -193,11 +196,21 @@ func sweepChunkFiles(ctx context.Context, t *Tick, snap *core.Snapshot, a core.B
 			"project", snap.Project, "vendor", ch.Vendor, "kind", kindOf(err))
 		return false
 	}
-	if err := a.Delete(ctx, tg, core.VendorBatchRef{ID: ch.VendorBatchID, Files: ch.VendorFiles}); err != nil && !vendorGone(err) {
-		if ctx.Err() == nil {
-			t.log().Warn("batch: a vendor batch's files were not deleted; the next pass tries again",
-				"chunk", ch.ID, "vendor", ch.Vendor, "kind", kindOf(err))
+	dctx, cancel := context.WithTimeout(ctx, sweepDeleteWait)
+	err = a.Delete(dctx, tg, core.VendorBatchRef{ID: ch.VendorBatchID, Files: ch.VendorFiles})
+	cancel()
+	if err != nil && !vendorGone(err) {
+		if ctx.Err() != nil {
+			return true // the pass's budget ran out: Clean says so
 		}
+		kind := kindOf(err)
+		if kind == core.ErrTimeout {
+			t.log().Warn("batch: a vendor did not answer a batch file delete in time; retention skips its other chunks this pass",
+				"chunk", ch.ID, "vendor", ch.Vendor, "kind", kind)
+			return false
+		}
+		t.log().Warn("batch: a vendor batch's files were not deleted; the next pass tries again",
+			"chunk", ch.ID, "vendor", ch.Vendor, "kind", kind)
 		return true
 	}
 	_, err = t.store().ClearBatchChunkFiles(ctx, ch.ID, ch.VendorFiles)

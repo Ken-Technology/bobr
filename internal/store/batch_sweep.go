@@ -25,13 +25,15 @@ func (s *PG) SetBatchResultsExpiry(ctx context.Context, project string, days int
 }
 
 // DeleteExpiredBatchRows also sets bytes to 0 on the jobs it deleted rows of: their stored text is going, and
-// BatchUsage sums that counter.
+// BatchUsage sums that counter. An ended job with no results_expire_at (its project had no snapshot when the
+// sweep set expiries) expires 30 days after it ended, the most results_days allows.
 func (s *PG) DeleteExpiredBatchRows(ctx context.Context, now time.Time, limit int) (int64, error) {
 	var n int64
 	err := s.pool.QueryRow(ctx, `WITH gone AS (
 			DELETE FROM batch_rows WHERE (job_id, seq) IN (
 				SELECT r.job_id, r.seq FROM batch_rows r JOIN batch_jobs j ON j.id = r.job_id
-				WHERE j.results_expire_at IS NOT NULL AND j.results_expire_at <= $1 LIMIT $2)
+				WHERE j.ended_at IS NOT NULL AND coalesce(j.results_expire_at, j.ended_at + interval '30 days') <= $1
+				LIMIT $2)
 			RETURNING job_id),
 		emptied AS (
 			UPDATE batch_jobs SET bytes = 0 WHERE id IN (SELECT job_id FROM gone) AND bytes <> 0)
