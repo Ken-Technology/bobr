@@ -56,6 +56,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/tenancy"
 	"github.com/Ken-Technology/bobr/internal/thinking"
+	"github.com/Ken-Technology/bobr/internal/traces"
 	"github.com/Ken-Technology/bobr/internal/verdict"
 	"github.com/Ken-Technology/bobr/web"
 )
@@ -186,8 +187,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Record:      cacheRecorder,
 	}
 	p.CachePredictor = promptcache.NewLanes(p.Store, p.Registry, cachePlanner, p.Clock, log)
-	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
-	var cacheAlerter promptcache.Alerter = promptcache.NoAlerter{}
+	// The alerter (cache task 22): claims each event once and sends it to the cache_notify channels. Cache tasks 16 and 21 raise through cacheAlerter.
+	cacheAlerts := promptcache.NewAlerts(p.Store, p.Registry, p.Clock, log)
+	var cacheAlerter promptcache.Alerter = cacheAlerts
+	p.CacheAlerts = cacheAlerts
 	// Cache task 16: prediction rows, tiers, the report and the job cache.predict.
 	cacheReporter := promptcache.NewReporter(p.Store, p.Registry, cacheAlerter, p.Clock, p.Log)
 	p.CacheReporter = cacheReporter
@@ -376,6 +379,15 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// observability: the hourly rollups (task 13), recomputed in one process at a time (the job lock).
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.rollups", Every: time.Minute,
 		Run: func(ctx context.Context, a *api.API) error { return analytics.RefreshRound(ctx, a.Parts().Store) }})
+
+	// observability task 45: trace summaries every 5 seconds, trace retention every hour (both locked).
+	p.Jobs = append(p.Jobs,
+		api.Job{Name: "observability.traces", Every: 5 * time.Second,
+			Run: func(ctx context.Context, a *api.API) error { return traces.RefreshRound(ctx, a.Parts().Store) }},
+		api.Job{Name: "observability.traces_retention", Every: time.Hour,
+			Run: func(ctx context.Context, a *api.API) error {
+				return traces.RetentionRound(ctx, a.Parts().Store, a.Parts().Clock.Now(), a.Parts().Log)
+			}})
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)

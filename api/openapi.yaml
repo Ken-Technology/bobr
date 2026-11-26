@@ -2880,8 +2880,18 @@ paths:
       tags: [admin]
       summary: Add cases from recorded calls
       description: |
-        Writes a change of kind `dataset`. With `dry_run=true`, nothing is
-        written and the answer holds the counts the write would make.
+        Reads the operation's production calls (source `gateway`, no run tag)
+        that kept a capture, never a sensitive or zero-retention one, and makes
+        each a case: its id the call id, its input the captured request, its
+        recorded output the captured response. With `sample`, it takes the
+        calls with the smallest sha256 of `bobr:from-calls:v1` and the call id,
+        so the same calls give the same sample on every run. Writes a change of
+        kind `dataset` unless nothing changed. More than 5000 cases are written
+        in several writes, each its own transaction with its own change: when a
+        later write fails, the earlier ones stay. Running the same request again
+        is safe, since a case whose id exists is replaced only when it differs.
+        With `dry_run=true`, nothing is written and the answer holds the counts
+        the write would make.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -2895,11 +2905,11 @@ paths:
               $ref: "#/components/schemas/FromCallsRequest"
       responses:
         "200":
-          description: How many cases were added, changed and left unchanged.
+          description: How many cases were added, changed and left unchanged, and how the calls read became cases.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CaseCounts"
+                $ref: "#/components/schemas/FromCallsResult"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -2922,8 +2932,12 @@ paths:
       tags: [admin]
       summary: Put a dataset's cases back as they were at a time
       description: |
-        Writes a change of kind `dataset`. With `dry_run=true`, nothing is
-        written and the answer holds the counts the revert would make.
+        Makes the live cases equal to the dataset as it was at `to`. Without
+        `to`, it undoes the newest write. A revert never reaches back past the
+        dataset's creation, so a `to` before it is refused and the cases of a
+        deleted dataset of the same name stay closed. Writes a change of kind `dataset`
+        unless nothing changed. With `dry_run=true`, nothing is written and
+        the answer holds the counts the revert would make.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -2937,7 +2951,7 @@ paths:
               $ref: "#/components/schemas/RevertDatasetRequest"
       responses:
         "200":
-          description: How many cases the revert added, changed and left unchanged.
+          description: How many cases the revert added, changed, removed and left unchanged.
           content:
             application/json:
               schema:
@@ -3710,6 +3724,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ScoreList"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -19632,6 +19648,9 @@ components:
           type: integer
         unchanged:
           type: integer
+        removed:
+          type: integer
+          description: The cases a dataset revert closed; absent on other writes.
     Candidate:
       type: object
       description: One way to produce an output, parsed from its string. Results name it by `raw`.
@@ -20381,9 +20400,11 @@ components:
       type: object
       description: Picks the recorded calls whose inputs become cases.
       additionalProperties: false
+      required: [since]
       properties:
         operation:
           type: string
+          description: Defaults to the dataset's operation.
         variant:
           type: string
         tenant:
@@ -20400,20 +20421,47 @@ components:
           format: date-time
         sample:
           type: integer
+          description: How many calls to take, 1 to 10000; 0 or absent takes every call found, up to 10000.
         expected:
           type: string
           description: '"recorded" makes each call''s output the case''s expected answer.'
           enum:
             - ""
             - recorded
+    FromCallsResult:
+      type: object
+      description: What adding cases from calls did, and how the calls read became cases.
+      required: [added, changed, unchanged, calls, skipped_no_capture, skipped_zero_retention, sampled, capped]
+      properties:
+        added:
+          type: integer
+        changed:
+          type: integer
+        unchanged:
+          type: integer
+        calls:
+          type: integer
+          description: The distinct calls read.
+        skipped_no_capture:
+          type: integer
+          description: Calls with no usable capture - none kept, sensitive, expired, truncated or not decodable.
+        skipped_zero_retention:
+          type: integer
+          description: Calls with privacy zdr.
+        sampled:
+          type: integer
+          description: The cases made.
+        capped:
+          type: boolean
+          description: True when the read stopped at 100000 rows.
     RevertDatasetRequest:
       type: object
       additionalProperties: false
-      required: [to]
       properties:
         to:
           type: string
           format: date-time
+          description: The time to put the cases back to; absent undoes the newest write.
     RunList:
       type: object
       required: [runs]
@@ -20531,6 +20579,9 @@ components:
           type: integer
         labels:
           type: integer
+        examples:
+          type: integer
+          description: The labelled examples a label import added or changed.
     LangfuseImportRequest:
       type: object
       additionalProperties: false
@@ -20682,7 +20733,7 @@ components:
             $ref: "#/components/schemas/ScoreInput"
     ScoreInput:
       type: object
-      description: One score on a call. Set `value`, `choice` or both.
+      description: One score on a call. Set `value` or `choice`, not both.
       additionalProperties: false
       required: [call_id, name]
       properties:

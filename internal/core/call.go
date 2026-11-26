@@ -164,6 +164,7 @@ type CallFilter struct {
 	Lane       string // only rows of this lane, a Lane* constant
 	JobID      string // only rows of this batch job
 	TraceID    string // only rows of this trace
+	ExternalID string // only the row with this external_id
 	Tagged     *bool  // nil does not filter; true: only rows with a run tag; false: only rows without one
 
 	Payer string // tenancy: only rows of this payer, PayerOperator or PayerTenant

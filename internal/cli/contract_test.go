@@ -74,6 +74,8 @@ var contractArgs = map[string][]string{
 	"vendor add": {"sample-1", "--preset", "groq"},
 	// cache purge needs exactly one of --op, --tenant and --all.
 	"cache purge": {"--all", "--reason", "test"},
+	// traces settings needs at least one setting to change.
+	"traces settings": {"--sample", "0.5", "--reason", "test"},
 
 	"cache simulate": {"--op", "support.reply", "--lever", "ttl=long"},
 }
@@ -144,6 +146,11 @@ func init() {
 func init() {
 	contractArgs["label enqueue"] = []string{"--rubric", "helpful", "--from-run", "sample-1"}
 	contractNotAudited["label enqueue"] = "adds label queue items; changes no config"
+}
+
+// evals 22: score add posts a score on a call without being a Write command.
+func init() {
+	contractNotAudited["score add"] = "posts a score on a call, which is data like an outcome: it changes no config"
 }
 
 type contractRequest struct {

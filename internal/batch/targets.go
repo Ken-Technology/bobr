@@ -237,6 +237,7 @@ func planInput(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snap
 				Bytes: r.Bytes, Excluded: r.Excluded, Attempts: r.Attempts})
 		}
 		g.Targets, g.Notes = b.targets(ctx, res, in.Lanes, len(g.Rows))
+		g.Targets = cacheLanes.apply(ctx, t, job, res.Variant, g.Targets)
 		in.Groups = append(in.Groups, g)
 	}
 	return in, groups, failed, sensitive
