@@ -11023,6 +11023,10 @@ export interface components {
             version: number;
             status: components["schemas"]["JudgeStatus"];
             reason?: string;
+            /** @description The held-out labels each criterion needs for status `gate`, from the rubric's calibration bar (default 30). */
+            min_labels?: number;
+            /** @description The kappa lower bound each criterion needs for status `gate`, from the rubric's calibration bar (default 0.6). */
+            min_kappa?: number;
             calibration: components["schemas"]["Calibration"] | null;
             history: components["schemas"]["Calibration"][];
         };
