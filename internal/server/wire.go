@@ -189,6 +189,9 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	cacheCalibrator := promptcache.NewCalibrator(p.Store, p.Registry, p.Clock, p.Log)
 	p.CacheCalibrator = cacheCalibrator
 	p.Jobs = append(p.Jobs, cacheCalibrator.Job())
+	// Cache task 18: the levers engine behind simulate; cache task 21 calls cacheLevers.Choose.
+	cacheLevers := promptcache.NewLevers(p.Store, p.Registry, p.Clock, p.Log)
+	p.CacheSimulator = cacheLevers
 
 	// budgets: the budget tracker and its jobs.
 	node := budget.NewNodeID()
