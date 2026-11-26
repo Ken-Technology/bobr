@@ -240,6 +240,29 @@ describe('alert panel', () => {
     expect(p.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
+  it('draws the step into the current hour dashed', async () => {
+    vi.setSystemTime(new Date('2026-11-25T12:20:00Z'));
+    const res = { ...QUERY, rows: [...QUERY.rows, { keys: ['fake-a', '2026-11-25T12:00:00Z'], values: [0.4] }] };
+    const query: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ body: res }) };
+    const { calls } = renderWithApp({ routes: [query, ...routes()], hash: '#/alerts/support-errors' });
+    const p = await panel();
+
+    expect(await p.findByLabelText('Threshold 50%')).toBeTruthy();
+    const q = JSON.parse(calls.find((c) => c.path === '/admin/v1/query')!.body!);
+    expect([q.since, q.until]).toEqual(['2026-11-24T12:00:00Z', '2026-11-25T12:20:00Z']);
+
+    const svg = screen.getByRole('complementary', { name: 'support-errors' }).querySelector('.al-chart svg')!;
+    // fake-a has a value in the current hour: its line stops at 11:00 and a dashed step goes on to 12:00, the right edge.
+    const a = svg.querySelector('path.al-line[data-series="fake-a"]')!;
+    expect(a.getAttribute('d')).not.toContain('392.0,');
+    const open = svg.querySelectorAll('path.al-open');
+    expect(open).toHaveLength(1);
+    expect(open[0].getAttribute('d')).toMatch(/^M[\d.]+,[\d.]+L392\.0,/);
+    expect(open[0].getAttribute('class')).toContain('al-s1');
+    // fake-b has no row this hour, so it has no step to dash.
+    expect(svg.querySelectorAll('path.al-line:not(.al-open)')).toHaveLength(2);
+  });
+
   it('a query error shows its message in place of the chart', async () => {
     const failing: FixtureRoute = {
       method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'measure error_rate is not built yet' } } }),
