@@ -36,10 +36,12 @@ func laneSnap() *core.Snapshot {
 }
 
 // syncNext resolves as the registry does: the model's sync route, its vendors' endpoints and the hash. privacy,
-// when set, is the requirement tenancy would put on the result; vendors, the operation's Settings.Vendors.
+// when set, is the requirement tenancy would put on the result; vendors, the operation's Settings.Vendors;
+// credential, the tenant key id tenancy would put on the route's first entry.
 type syncNext struct {
-	privacy *core.PrivacyNeed
-	vendors []string
+	privacy    *core.PrivacyNeed
+	vendors    []string
+	credential string
 }
 
 func (n syncNext) Resolve(_ context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
@@ -47,6 +49,9 @@ func (n syncNext) Resolve(_ context.Context, snap *core.Snapshot, in core.Resolv
 	route, err := core.EffectiveRoute("small-1", spec.Route, nil)
 	if err != nil {
 		return nil, err
+	}
+	if n.credential != "" {
+		route[0].Vendors[0].Credential = n.credential
 	}
 	spec.Route = route
 	res := &core.Resolved{Operation: in.Operation, ModelName: "small-1", Model: spec, Privacy: n.privacy,
@@ -128,6 +133,22 @@ func TestLaneResolverPrivacy(t *testing.T) {
 		}
 	}
 	if res, err := l.Resolve(context.Background(), laneSnap(), core.ResolveInput{Lane: core.LaneSync}); err != nil || res.Lane != "" {
+		t.Fatalf("sync: %v %+v", err, res)
+	}
+}
+
+// A config with an entry on a tenant's own key is refused on flex with kind privacy, since the flex entries run
+// on the operator's key, and passes on sync with the key kept.
+func TestLaneResolverTenantKey(t *testing.T) {
+	l := LaneResolver{Next: syncNext{credential: "tk_1"}}
+	_, err := l.Resolve(context.Background(), laneSnap(), core.ResolveInput{Lane: core.LaneFlex})
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy ||
+		ve.Message != "lane flex runs on the operator's key: a call on a tenant's own key runs on sync only" {
+		t.Fatalf("flex: %v", err)
+	}
+	res, err := l.Resolve(context.Background(), laneSnap(), core.ResolveInput{Lane: core.LaneSync})
+	if err != nil || res.Model.Route[0].Vendors[0].Credential != "tk_1" {
 		t.Fatalf("sync: %v %+v", err, res)
 	}
 }
