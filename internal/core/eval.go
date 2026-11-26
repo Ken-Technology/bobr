@@ -846,6 +846,7 @@ type TestSpendStore interface {
 	Settle(ctx context.Context, project, run string, day time.Time, estUSD, costUSD float64) error
 	CloseTestRun(ctx context.Context, project, run string) error
 	DaySpent(ctx context.Context, project string, day time.Time) (spentUSD, reservedUSD float64, err error)
+	ClearStale(ctx context.Context, now time.Time, staleAfter time.Duration) (cleared int64, err error)
 }
 
 // LabelStore holds the label queue. NextLabel answers nil and no error when no item is free.
