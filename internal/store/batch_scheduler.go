@@ -324,10 +324,11 @@ func (s *PG) TakePollableChunks(ctx context.Context, jobID string, now time.Time
 				SELECT id AS due_id FROM batch_chunks
 				WHERE job_id = $1 AND lane = 'batch' AND state IN ('running', 'canceling') AND next_poll_at <= $2
 					AND (poll_lease_until IS NULL OR poll_lease_until < $2)
+					AND NOT (state = 'canceling' AND error IN ($5, $6))
 				ORDER BY next_poll_at, id LIMIT $4
 				FOR UPDATE SKIP LOCKED)
 			UPDATE batch_chunks SET poll_lease_until = $3 FROM due WHERE id = due.due_id
-			RETURNING `+chunkColumns, jobID, now, now.Add(lease), limit)
+			RETURNING `+chunkColumns, jobID, now, now.Add(lease), limit, core.ChunkCanceledAhead, core.ChunkHeld)
 		if err != nil {
 			return err
 		}

@@ -30,6 +30,8 @@ type BatchLateStore interface {
 	LateHoldChunk(ctx context.Context, chunkID string) (bool, error)
 	// LateRows answers the job's rows with the given seqs, in seq order, without Request and Result.
 	LateRows(ctx context.Context, jobID string, seqs []int64) ([]BatchRow, error)
+	// LateChunkRows answers the job's rows still running in the chunk, in seq order, without Request and Result.
+	LateChunkRows(ctx context.Context, jobID, chunkID string) ([]BatchRow, error)
 	// LateAddAttempts appends each attempt to its row's attempt_log with no state move and no change to
 	// attempts, unless the row already holds an ok attempt of that number on that lane (so a repeated read
 	// appends nothing), and adds its cost to the row's cost_usd. In the same transaction it adds what it

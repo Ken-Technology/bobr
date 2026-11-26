@@ -6,6 +6,7 @@ package batch_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -42,6 +44,12 @@ func (idleExecutor) Wait(context.Context) {}
 // left to exec (idleExecutor when nil). steps are registered before the server is built.
 func newEsc(t *testing.T, exec batch.Executor, steps ...func(s *batch.Steps, d batch.Deps)) *sched {
 	t.Helper()
+	return newEscWith(t, exec, nil, steps...)
+}
+
+// newEscWith is newEsc on a server built with tweaks.
+func newEscWith(t *testing.T, exec batch.Executor, tweaks []func(*api.Parts), steps ...func(s *batch.Steps, d batch.Deps)) *sched {
+	t.Helper()
 	if exec == nil {
 		exec = idleExecutor{}
 	}
@@ -49,7 +57,7 @@ func newEsc(t *testing.T, exec batch.Executor, steps ...func(s *batch.Steps, d b
 	for _, set := range steps {
 		batch.SetStep(t, set)
 	}
-	h := newSched(t, `{"expected_minutes":1,"cancel_minutes":1}`)
+	h := newSched(t, `{"expected_minutes":1,"cancel_minutes":1}`, tweaks...)
 	h.srv.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"batch":{"api":"openai","expected_minutes":1,"cancel_minutes":1}}`, "--reason", "r")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", escRoute, "--reason", "r")
 	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 50}})
@@ -553,5 +561,103 @@ func TestEscalationExplain(t *testing.T) {
 			r.Attempts[0].Lane != core.LaneBatch || r.Attempts[1].Lane != core.LaneSync || r.Attempts[1].Status != "ok" {
 			t.Fatalf("result %+v", r)
 		}
+	}
+}
+
+// skewCleaner is a Cleaner that, in a round it is armed for, moves the clock on by skew after the round read its
+// time: the round's jobs then read a later time than its Late step, as in a round with many jobs, or a slow one.
+type skewCleaner struct {
+	clock *shiftClock
+	skew  atomic.Int64
+}
+
+func (c *skewCleaner) Clean(context.Context, *batch.Tick) error {
+	if d := c.skew.Swap(0); d != 0 {
+		c.clock.add(time.Duration(d))
+	}
+	return nil
+}
+
+// A vendor batch cancelled ahead is escalation's alone: when its next poll falls due between the round's Late
+// step and the job's own poll, the job's poll leaves it, and the next Late round moves its unanswered rows to a
+// fast lane. The job's ingest never fails them. A money rule: the rows of a job that opted into escalate auto
+// reach a fast lane.
+func TestJobPollLeavesCancelAheadToLate(t *testing.T) {
+	cleaner := &skewCleaner{}
+	h := newEsc(t, nil, func(s *batch.Steps, _ batch.Deps) { s.Cleaner = cleaner })
+	cleaner.clock = h.clock
+	h.mem.afterCancel = []memStatus{{st: core.VendorBatchStatus{State: "canceled", Total: 50}}}
+	h.mem.setResults(func(memBatch) ([]core.BatchResult, error) { return nil, nil })
+	job, c := h.startEsc(t, escSpec)
+	h.tickAt(t, job, 219*time.Second) // cancelled ahead: its next poll is at 249 s
+	reads := h.mem.reads()
+
+	// The round's Late step reads 240 s, when the chunk is not due; the job reads 260 s, when it is.
+	cleaner.skew.Store(int64(20 * time.Second))
+	h.tickAt(t, job, 240*time.Second)
+	if got := h.mem.reads(); got != reads {
+		t.Fatalf("the job's poll read the vendor batch cancelled ahead %d times", got-reads)
+	}
+	if got := h.chunkOf(t, job.ID, c.ID); got.State != core.ChunkCanceling || got.EndedAt != nil || got.PollEveryS != 30 {
+		t.Fatalf("chunk after the job's poll %+v", got)
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE chunk_id = $1 AND state = 'running'`, c.ID); n != 50 {
+		t.Fatalf("%d rows still in the vendor batch, want 50", n)
+	}
+
+	h.tickAt(t, job, 265*time.Second)
+	if got := h.chunkOf(t, job.ID, c.ID); got.State != core.ChunkEnded {
+		t.Fatalf("chunk after the Late round %+v", got)
+	}
+	if n := h.rowsIn(t, job.ID, core.RowFailed); n != 0 {
+		t.Fatalf("%d rows failed", n)
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'running' AND lane = 'sync'`, job.ID); n != 50 {
+		t.Fatalf("%d rows escalated to sync, want 50", n)
+	}
+	if es := h.eventsOf(t, job.ID, "escalated"); len(es) != 1 || es[0].Rows != 50 {
+		t.Fatalf("escalated events %+v", es)
+	}
+	h.canceledLedger(t, job, c, core.ErrCanceled, 50)
+}
+
+// flakyCapper cannot answer the first time it is asked (an error that is not a refusal), then allows.
+type flakyCapper struct{ asked atomic.Int32 }
+
+func (*flakyCapper) AtStart(context.Context, *batch.Tick, *core.BatchJob) error { return nil }
+
+func (c *flakyCapper) BeforeEscalation(context.Context, *batch.Tick, *core.BatchJob, float64) error {
+	if c.asked.Add(1) == 1 {
+		return errors.New("the job's cost so far was not read")
+	}
+	return nil
+}
+
+// A Capper error that is not a refusal (a *core.VendorError of kind budget) holds nothing: that round the vendor
+// batch is not cancelled and no budget_exceeded event is written, and the next round asks again and cancels.
+func TestCapperErrorAsksAgain(t *testing.T) {
+	capper := &flakyCapper{}
+	h := newEsc(t, nil, func(s *batch.Steps, _ batch.Deps) { s.Capper = capper })
+	job, c := h.startEsc(t, escSpec)
+	h.tickAt(t, job, 219*time.Second)
+	if calls, _, _ := h.mem.counts(); calls != 0 {
+		t.Fatalf("%d cancel calls after a Capper error", calls)
+	}
+	if got := h.chunkOf(t, job.ID, c.ID); got.State != core.ChunkRunning || got.Error != "" {
+		t.Fatalf("chunk after a Capper error %+v", got)
+	}
+	if es := h.eventsOf(t, job.ID, "budget_exceeded"); len(es) != 0 {
+		t.Fatalf("budget_exceeded events %+v", es)
+	}
+
+	h.tickAt(t, job, 229*time.Second)
+	if calls, cancels, _ := h.mem.counts(); calls != 1 || cancels != 1 {
+		t.Fatalf("the next round: %d cancel calls, %d taken", calls, cancels)
+	}
+	if got := h.chunkOf(t, job.ID, c.ID); got.State != core.ChunkCanceling || got.Error != core.ChunkCanceledAhead {
+		t.Fatalf("chunk after the next round %+v", got)
+	}
+	if n := capper.asked.Load(); n != 2 {
+		t.Fatalf("the Capper was asked %d times", n)
 	}
 }

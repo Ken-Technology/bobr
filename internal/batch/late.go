@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -164,8 +165,9 @@ func lateResults(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Sn
 // late records one page of a late chunk's results. A row still running in the chunk takes its result as ingest
 // takes any; in a chunk cancelled ahead of a running job, one the cancel did not answer is left for escalation.
 // A billed answer for a row that left the chunk (answered elsewhere, or moved on) is a late answer, recorded
-// through the ledger's no-move form. A row answered by this vendor batch, or a result that billed nothing, is
-// left as it is. It answers the late answers appended and their cost.
+// through the ledger's no-move form, when the row's attempts hold the attempt it names in this vendor batch. A
+// row answered by this vendor batch, a result that billed nothing, or one naming an attempt bobr never sent here
+// is left as it is. It answers the late answers appended and their cost.
 func (rc *recorder) late(ctx context.Context, results []core.BatchResult, ahead bool) (int, float64, error) {
 	seqs := make([]int64, 0, len(results))
 	for _, r := range results {
@@ -202,7 +204,7 @@ func (rc *recorder) late(ctx context.Context, results []core.BatchResult, ahead 
 			rc.seen[seq] = true // its answer came from this vendor batch
 		default:
 			rc.seen[seq] = true
-			if u := resultUsage(r); r.Status == "succeeded" && hasUsage(u) {
+			if u := resultUsage(r); r.Status == "succeeded" && hasUsage(u) && rc.sentHere(row, att) {
 				a := rc.attempt(ctx, row)
 				a.Attempt, a.Status, a.HTTP, a.Usage = att, "ok", 200, u
 				late = append(late, a)
@@ -214,7 +216,17 @@ func (rc *recorder) late(ctx context.Context, results []core.BatchResult, ahead 
 			return 0, 0, err
 		}
 	}
-	return recordLate(ctx, rc.tk, late)
+	appended, usd, err := recordLate(ctx, rc.tk, late)
+	return len(appended), usd, err
+}
+
+// sentHere reports whether the row's attempt att went out in this vendor batch: its attempts hold attempt att on
+// the chunk's target.
+func (rc *recorder) sentHere(row core.BatchRow, att int) bool {
+	return slices.ContainsFunc(row.AttemptLog, func(a core.BatchAttempt) bool {
+		return a.Attempt == att && a.Lane == rc.c.Lane && a.Vendor == rc.c.Vendor && a.VendorModel == rc.c.VendorModel &&
+			a.Tier == rc.c.Tier
+	})
 }
 
 // unanswered reports whether a result is one a cancel leaves: no answer, and no error of the row's own.

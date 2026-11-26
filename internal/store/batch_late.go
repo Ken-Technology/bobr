@@ -26,7 +26,7 @@ func (s *PG) LateChunks(ctx context.Context, now, oldest time.Time, limit int) (
 		rows, err := tx.Query(ctx, `WITH due AS (
 				SELECT id AS due_id FROM batch_chunks
 				WHERE lane = 'batch' AND vendor_batch_id <> '' AND ended_at IS NULL
-					AND (state = 'abandoned' OR state = 'canceling' AND error IN ($5, $6))
+					AND state IN ('abandoned', 'canceling') AND (state = 'abandoned' OR error IN ($5, $6))
 					AND next_poll_at <= $1 AND (poll_lease_until IS NULL OR poll_lease_until < $1) AND submitted_at > $2
 				ORDER BY next_poll_at, id LIMIT $4
 				FOR UPDATE SKIP LOCKED)
@@ -151,4 +151,19 @@ func (s *PG) LateAddAttempts(ctx context.Context, jobID string, late []core.Late
 	}
 	slices.Sort(appended)
 	return appended, usd, nil
+}
+
+func (s *PG) LateChunkRows(ctx context.Context, jobID, chunkID string) ([]core.BatchRow, error) {
+	if !isUUID(jobID) {
+		return nil, jobNotFound(jobID)
+	}
+	if !isUUID(chunkID) {
+		return []core.BatchRow{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+rowColumnsNoText+` FROM batch_rows WHERE job_id = $1 AND chunk_id = $2
+		AND state = 'running' ORDER BY seq`, jobID, chunkID)
+	if err != nil {
+		return nil, err
+	}
+	return collectRows(rows)
 }

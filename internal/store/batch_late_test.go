@@ -171,3 +171,66 @@ func TestLateAddSuperseded(t *testing.T) {
 		t.Fatalf("row 2: %+v", r)
 	}
 }
+
+// The job's own poll leaves a vendor batch cancelled ahead of the deadline, or held by the cost cap and then
+// cancelling, to LateChunks: only escalation reads it, so its unanswered rows reach a fast lane and are never
+// failed by the job's ingest. A running chunk the cost cap holds, and one the job's cancel cancels, are still
+// the job's.
+func TestTakePollableChunksLeavesLateChunks(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	job := runningJob(t, st, 4, time.Now())
+	past := time.Now().UTC().Add(-time.Hour)
+	ahead := lateChunk(t, st, job, 0, past, `state = 'canceling', error = 'cancel_ahead'`)
+	held := lateChunk(t, st, job, 1, past, `state = 'canceling', error = 'budget'`)
+	running := lateChunk(t, st, job, 2, past, `state = 'running', error = 'budget'`)
+	canceled := lateChunk(t, st, job, 3, past, `state = 'canceling'`)
+	now := time.Now().UTC()
+	got, err := st.TakePollableChunks(ctx, job.ID, now, 5*time.Minute, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, c := range got {
+		ids = append(ids, c.ID)
+	}
+	if want := []string{running, canceled}; !slices.Equal(slices.Sorted(slices.Values(ids)), slices.Sorted(slices.Values(want))) {
+		t.Fatalf("the job's poll took %v, want %v", ids, want)
+	}
+	late, err := st.LateChunks(ctx, now, now.Add(-174*time.Hour), 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids = ids[:0]
+	for _, c := range late {
+		ids = append(ids, c.ID)
+	}
+	if want := []string{ahead, held}; !slices.Equal(slices.Sorted(slices.Values(ids)), slices.Sorted(slices.Values(want))) {
+		t.Fatalf("LateChunks took %v, want %v", ids, want)
+	}
+}
+
+// LateChunkRows answers the rows still running in a chunk, without their text.
+func TestLateChunkRows(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	job := runningJob(t, st, 3, time.Now())
+	c := lateChunk(t, st, job, 0, time.Now(), `state = 'running'`)
+	// Row 1 running in the chunk too; row 2 failed there.
+	if _, err := st.Pool().Exec(ctx, `UPDATE batch_rows SET chunk_id = $2, state = CASE seq WHEN 1 THEN 'running' ELSE 'failed' END
+		WHERE job_id = $1 AND seq IN (1, 2)`, job.ID, c); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := st.LateChunkRows(ctx, job.ID, c)
+	if err != nil || len(rows) != 2 || rows[0].Seq != 0 || rows[1].Seq != 1 {
+		t.Fatalf("rows %+v, %v", rows, err)
+	}
+	for _, r := range rows {
+		if r.State != core.RowRunning || r.ChunkID != c || r.Request != nil || r.Result != nil || r.ID == "" {
+			t.Fatalf("row %+v", r)
+		}
+	}
+	if rows, err := st.LateChunkRows(ctx, job.ID, core.NewID()); err != nil || len(rows) != 0 {
+		t.Fatalf("another chunk's rows %+v, %v", rows, err)
+	}
+}

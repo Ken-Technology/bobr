@@ -7,9 +7,11 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -227,5 +229,127 @@ func TestLatePollCadence(t *testing.T) {
 	}
 	if c = h.chunkOf(t, job.ID, c.ID); c.State != core.ChunkAbandoned || c.EndedAt != nil {
 		t.Fatalf("chunk past the window %+v", c)
+	}
+}
+
+// A billed result naming an attempt of the row that never went out in this vendor batch is not hedge tax: only an
+// attempt the row's attempt list holds on the chunk's target is recorded late. A money rule.
+func TestLateAnswerOfAnotherAttempt(t *testing.T) {
+	h := newEsc(t, answerExecutor{})
+	job, c := abandonedAt279(t, h)
+	tenLate(h)
+	h.mem.setResults(func(b memBatch) ([]core.BatchResult, error) {
+		var out []core.BatchResult
+		for i, it := range b.Items {
+			switch {
+			case i < 10:
+				out = append(out, memAnswer(it))
+			case i < 15: // attempt 2 of the row ran on sync, not in this vendor batch
+				it.CustomID = strings.TrimSuffix(it.CustomID, "-1") + "-2"
+				out = append(out, memAnswer(it))
+			default:
+				out = append(out, core.BatchResult{CustomID: it.CustomID, Status: "canceled"})
+			}
+		}
+		return out, nil
+	})
+	h.clock.at(c.NextPollAt.Add(time.Second))
+	h.round(t)
+
+	h.srv.Settle(t)
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM calls WHERE job_id = $1 AND external_id LIKE '%:late'`, job.ID); n != 10 {
+		t.Fatalf("%d late ledger rows, want 10", n)
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND jsonb_array_length(attempt_log) = 3`, job.ID); n != 10 {
+		t.Fatalf("%d rows with a late attempt, want 10", n)
+	}
+	if j := h.getJob(t, job.ID); !near(j.SupersededUSD, 10*batchCost) {
+		t.Fatalf("job %+v", j)
+	}
+	if got := h.chunkOf(t, job.ID, c.ID); got.State != core.ChunkEnded {
+		t.Fatalf("chunk %+v", got)
+	}
+}
+
+// racingStore is the store of a process that loses a race to another: before its first write that answers rows
+// from a vendor batch, the other process escalates those rows (each moved to queued with its batch attempt
+// recorded as canceled), as escalation at the last moment does.
+type racingStore struct {
+	core.Store
+	armed atomic.Bool
+}
+
+func (s *racingStore) AppendAttempts(ctx context.Context, jobID string, moves []core.RowMove) ([]int64, error) {
+	var first []core.RowMove
+	for _, m := range moves {
+		if m.To == core.RowSucceeded && m.Attempt != nil && m.Attempt.Lane == core.LaneBatch {
+			at := core.BatchAttempt{Attempt: m.Attempt.Attempt, Lane: m.Attempt.Lane, Vendor: m.Attempt.Vendor,
+				VendorModel: m.Attempt.VendorModel, Tier: m.Attempt.Tier, Status: "error", ErrorKind: core.ErrCanceled}
+			first = append(first, core.RowMove{Seq: m.Seq, From: core.RowRunning, To: core.RowQueued, Exclude: "fake-a@batch", Attempt: &at})
+		}
+	}
+	if len(first) > 0 && s.armed.CompareAndSwap(true, false) {
+		if _, err := s.Store.AppendAttempts(ctx, jobID, first); err != nil {
+			return nil, err
+		}
+	}
+	return s.Store.AppendAttempts(ctx, jobID, moves)
+}
+
+// A billed answer whose row another process moved on between the read and the write is not dropped: it is a late
+// answer, with a ledger row of its own (external id ending :late), its attempt appended, its cost in
+// superseded_usd, and one superseded event. A money rule: a billed answer is never dropped from the ledger.
+func TestLateAnswerRowMovedFirst(t *testing.T) {
+	racing := &racingStore{}
+	h := newEscWith(t, nil, []func(*api.Parts){func(p *api.Parts) {
+		racing.Store = p.Store
+		p.Store = racing
+	}})
+	tenLate(h)
+	job, c := h.startEsc(t, escSpec)
+	h.tickAt(t, job, 219*time.Second)
+	racing.armed.Store(true)
+	h.tickAt(t, job, 250*time.Second) // the first poll after the cancel reads the 10 answers
+	if racing.armed.Load() {
+		t.Fatal("no write answered rows from the vendor batch")
+	}
+
+	h.srv.Settle(t)
+	late, answered := 0, 0
+	for _, rows := range h.ledger(t, job.ID) {
+		for _, r := range rows {
+			switch {
+			case strings.HasSuffix(r.ExternalID, ":late"):
+				late++
+				if r.Lane != core.LaneBatch || r.Attempt != 1 || r.Status != "ok" || !near(r.CostUSD, batchCost) || r.ID == r.CallID ||
+					r.ExternalID != fmt.Sprintf("batch:%s:%d:late", c.ID, sqlInt(t, h.srv, `SELECT seq FROM batch_rows WHERE id = $1`, r.CallID)) {
+					t.Errorf("late ledger row %+v", r)
+				}
+			case r.Status == "ok":
+				answered++
+			}
+		}
+	}
+	if late != 10 || answered != 0 {
+		t.Fatalf("%d late ledger rows and %d answers, want 10 and 0", late, answered)
+	}
+	for _, r := range h.rowsOf(t, job.ID, 10) {
+		if r.State == core.RowSucceeded || len(r.AttemptLog) != 2 || r.AttemptLog[0].ErrorKind != core.ErrCanceled ||
+			r.AttemptLog[1].Status != "ok" || r.AttemptLog[1].Attempt != 1 || r.Attempts != 1 {
+			t.Fatalf("row %d: %+v", r.Seq, r)
+		}
+	}
+	if j := h.getJob(t, job.ID); !near(j.SupersededUSD, 10*batchCost) || !near(j.ByLane[core.LaneBatch].SupersededUSD, 10*batchCost) {
+		t.Fatalf("job %+v", j)
+	}
+	es := h.eventsOf(t, job.ID, "superseded")
+	if len(es) != 1 || es[0].Rows != 10 || es[0].ChunkID != c.ID {
+		t.Fatalf("superseded events %+v", es)
+	}
+	if d := detail(t, es[0]); d["target"] != "fake-a@batch" || !near(d["usd"].(float64), 10*batchCost) {
+		t.Fatalf("superseded detail %v", d)
+	}
+	if es := h.eventsOf(t, job.ID, "escalated"); len(es) != 1 || es[0].Rows != 40 {
+		t.Fatalf("escalated events %+v", es)
 	}
 }

@@ -208,7 +208,8 @@ func (x *escalation) moveUSD(ctx context.Context, c core.BatchChunk, rows []core
 }
 
 // cancelAhead cancels a running vendor batch at its cancel point, when the Capper allows the move; when it
-// refuses, the chunk is held (once, with one budget_exceeded event) and its rows wait in it. The cancel point is
+// refuses (a *core.VendorError of kind budget), the chunk is held (once, with one budget_exceeded event) and its
+// rows wait in it. Any other Capper error holds nothing: the Capper is asked again next round. The cancel point is
 // read first with every row of the chunk (the earliest it can be), so the rows are read only once it is near. A
 // cancel the vendor does not take is tried again next round.
 func (x *escalation) cancelAhead(ctx context.Context, c core.BatchChunk) error {
@@ -224,6 +225,15 @@ func (x *escalation) cancelAhead(ctx context.Context, c core.BatchChunk) error {
 	}
 	usd := x.moveUSD(ctx, c, rows)
 	if err := x.t.Env.Steps.Capper.BeforeEscalation(ctx, x.t, x.job, usd); err != nil {
+		if ve, ok := errors.AsType[*core.VendorError](err); !ok || ve.Kind != core.ErrBudget {
+			// Not a refusal: the Capper could not answer. The rows stay in their vendor batch, and it is asked
+			// again next round.
+			if ctx.Err() == nil {
+				x.t.log().Warn("batch: the cost cap did not answer before an escalation; it is asked again next round",
+					"job", x.job.ID, "chunk", c.ID, "err", err)
+			}
+			return nil
+		}
 		held, herr := x.t.store().LateHoldChunk(ctx, c.ID)
 		if held {
 			x.t.event(ctx, x.job.ID, eventBudgetExceeded, len(rows), map[string]any{"chunk": c.ID, "rows": len(rows),
@@ -406,20 +416,9 @@ func abandonHeld(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Sn
 	return ignoreConflict(err)
 }
 
-// runningRows are the rows still running in a chunk, without their text.
+// runningRows are the rows still running in a chunk, read without their text.
 func runningRows(ctx context.Context, t *Tick, c core.BatchChunk) ([]core.BatchRow, error) {
-	all, err := t.store().ChunkRows(ctx, c.ID)
-	if err != nil {
-		return nil, err
-	}
-	var out []core.BatchRow
-	for _, r := range all {
-		if r.State == core.RowRunning && r.ChunkID == c.ID {
-			r.Request = nil
-			out = append(out, r)
-		}
-	}
-	return out, nil
+	return t.store().LateChunkRows(ctx, c.JobID, c.ID)
 }
 
 // batchKeys are the batch targets of a route, as BatchRow.Excluded holds them, in route order.
