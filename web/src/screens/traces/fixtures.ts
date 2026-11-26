@@ -5,6 +5,7 @@
 // support-bot that called a model, looked up an order, searched the knowledge base, failed a
 // refund, and called a model through the gateway. Only fixtures mode and tests load this file.
 import type { FixtureRoute } from '../../fixtures/transport';
+import { listFixtures } from './fixtures_list';
 import type { TraceDetail, TraceSpan } from './traces';
 
 export const AGENT_TRACE = '0af7651916cd43dd8448eb211c80319c';
@@ -48,6 +49,7 @@ export const AGENT_DETAIL: TraceDetail = {
 };
 
 export const fixtures: FixtureRoute[] = [
+  ...listFixtures,
   {
     method: 'GET',
     path: /^\/admin\/v1\/traces\/([0-9a-f]{32})$/,

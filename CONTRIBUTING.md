@@ -7,7 +7,7 @@ You need `make`, `curl` (or `wget`), a C compiler (the race detector needs cgo) 
 | Command | What it does |
 | -- | -- |
 | `make build` | Builds `bin/bobr` and `bin/fakevendor`. Set `VERSION=...` to stamp a version on `bin/bobr`; the default is `dev`. |
-| `make test` | Runs every package's tests with `-race`, at most 4 packages at a time (`-p 4`). |
+| `make test` | Runs every package's tests with `-race`, at most 4 packages at a time (`-p 4`). `scripts/go-test.sh` splits the slowest, `internal/api` and `internal/store`, across several processes; `SPLIT=` turns that off. |
 | `make test PKG=./internal/core/...` | Runs the tests of one package. |
 | `make lint` | Fails when `gofmt -l` prints a file, when `go vet ./...` fails, when a file lacks the license header, or when a workflow job's `runs-on` lacks the fork guard. |
 | `make test-db` | Starts the shared test Postgres and waits until it is ready. |
@@ -25,10 +25,10 @@ Tests that need Postgres use one shared container, `bobr-test-pg` (Postgres 17).
 
 ```sh
 docker start bobr-test-pg  # or, when it does not exist:
-docker run -d --name bobr-test-pg -e POSTGRES_PASSWORD=bobr -p 127.0.0.1:54329:5432 postgres:17
+docker run -d --name bobr-test-pg -e POSTGRES_PASSWORD=bobr -p 127.0.0.1:54329:5432 postgres:17 -c max_connections=500
 ```
 
-When the container exists but does not start, for example because something else took its port, or runs without publishing 5432 on the host, `make test-db` removes it and creates it again.
+When the container exists but does not start, for example because something else took its port, runs without publishing 5432 on the host, or allows fewer than 500 connections (`make test` runs up to ten test processes at once), `make test-db` removes it and creates it again.
 
 It exports nothing. Tests read `BOBR_TEST_DATABASE_URL`, defaulting to:
 
@@ -40,7 +40,7 @@ postgres://postgres:bobr@127.0.0.1:54329/postgres?sslmode=disable
 
 `BOBR_TEST_PG_SOCKET=1` reaches the database over a Unix socket instead of the port, on Linux. The container then mounts a host directory at `/var/run/postgresql`, where Postgres creates its socket: `make test-db` gives a new container `BOBR_TEST_PG_SOCKET_DIR` (default `/tmp/<container name>-<your uid>`), and recreates one that keeps its socket only inside the container. `make test` reads the directory the container mounts with `docker container inspect` and sets `BOBR_TEST_DATABASE_URL` to `postgres://postgres:bobr@/postgres?host=<that directory>&sslmode=disable`. The container still publishes its port. CI turns this on: a published port goes through the Docker daemon's port forwarding, and with several self-hosted runners on one host, each with its own rootless Docker daemon, that forwarding drops connections when several test jobs run at once. It stays off by default because Docker Desktop cannot share a Unix socket with the host. Under rootful Docker the container's postgres user takes the directory over, so you may need `sudo` to remove it.
 
-Each test run creates its own throwaway database on that server and drops it at the end, so parallel runs do not collide. Do not remove the container on a machine others share.
+Each test run creates its own throwaway database on that server and drops it at the end, so parallel runs do not collide. A test process migrates one template database (`bobr_tmpl_*`) the first time a test asks for a database, and copies it for each test after that; the next test process drops a template whose process is gone. Do not remove the container on a machine others share.
 
 For local development outside tests, `deploy/compose.yaml` runs a Postgres 17 for `bobr serve`.
 
@@ -89,9 +89,11 @@ The folder names are a contract: later work adds files inside them.
 | `scripts/check-license-headers.sh` | Lists source files without the license header. |
 | `scripts/check-workflow-runners.sh` | Lists workflow jobs a pull request from a fork could run on a self-hosted runner. |
 | `scripts/test-db.sh` | Starts the shared test Postgres for `make test-db`. |
+| `scripts/go-test.sh` | Runs `make test`'s `go test`, with the slowest packages split across processes. |
 | `scripts/third-party-notices.sh`, `THIRD_PARTY_NOTICES` | Write and hold the licenses of the code the binary bundles, shipped in the image and the archives. |
 | `Makefile` | Build, test and lint targets. |
-| `.github/workflows/ci.yml` | CI: lint, build, test database, tests, and the web app's build. |
+| `scripts/ci-changes.sh` | Decides from a change's files which CI jobs it needs: a job runs unless every changed file is one it never reads. |
+| `.github/workflows/ci.yml` | CI: lint, build, test database, tests, the SDKs and their shared cases, the docs and the web app's build. Its first job, changes, lints the whole repo and runs `scripts/ci-changes.sh`; a job the change cannot affect is skipped, which counts as passed. A Go change runs the web job for its third-party notices only. |
 | `.github/workflows/release.yml` | Releases: images, archives, checksums and the GitHub release. |
 
 ## Releasing
