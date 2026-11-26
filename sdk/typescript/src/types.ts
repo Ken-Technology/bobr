@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { BobrError } from "./errors.js";
+import type { Prompt } from "./prompts.js";
 
 // The thinking level a call asks for. "max" is sent as reasoning_effort "xhigh".
 export type Thinking = "none" | "minimal" | "low" | "medium" | "high" | "max";
@@ -14,6 +15,8 @@ export interface BobrOptions {
   resolveTtlMs?: number; // default 300000
   configPath?: string; // default none: the config cache lives in memory only (R12)
   fetch?: typeof fetch; // default globalThis.fetch; tests pass a fake
+  cacheDir?: string; // default none: prompts are cached in memory only (P4)
+  promptTtlMs?: number; // default 60000: how long a fetched prompt is served with no request (P2)
 }
 
 export interface Message {
@@ -40,6 +43,8 @@ export interface CallRequest {
   signal?: AbortSignal; // aborting rejects with the signal's reason, never falls back
   pick?: string; // sent as X-Bobr-Pick: a model from the operation's allow-list
   privacy?: PrivacyNeed; // sent as X-Bobr-Privacy
+  variables?: Variables; // sent as bobr_variables: the values of the operation's bound prompt (P7)
+  prompt?: Prompt; // a fetched prompt the app rendered itself, sent as X-Bobr-Prompt: <name>@<version> (P7)
 }
 
 // What a call requires of the vendor that serves it. No vendor that meets it is a refusal (privacy_unmet), never a
@@ -175,6 +180,7 @@ export interface Resolved {
   vendors?: Record<string, VendorEndpoint>;
   experiment?: string;
   no_direct_fallback?: boolean; // true: never call a vendor directly for this config, even while the gateway is down
+  prompt?: ResolvedPrompt; // the bound prompt, expanded: a direct call renders it (P8)
 }
 
 // USD per million tokens, and per unit for work not billed by token (core.Price).
@@ -344,3 +350,25 @@ export interface OutcomeResult {
   duplicates: number;
   error?: BobrError;
 }
+
+// A variable's value: a string, or a number or boolean written as JSON writes it.
+export type VariableValue = string | number | boolean;
+export type Variables = Record<string, VariableValue>;
+
+// One message of a chat prompt, or a placeholder for the caller's messages.
+export interface PromptMessage { role?: string; content?: string; placeholder?: string; [k: string]: unknown }
+
+// One variable a prompt declares. With no required key it is required.
+export interface PromptVariable { name: string; required?: boolean; default?: string; description?: string; [k: string]: unknown }
+
+// One prompt version with its includes expanded, as GET /v1/prompts/{name} sends it (core.ResolvedPrompt).
+export interface ResolvedPrompt {
+  name: string; version: number; label?: string; type: string; text?: string; messages?: PromptMessage[];
+  variables: PromptVariable[]; includes?: { name: string; version: number }[]; hash: string; [k: string]: unknown;
+}
+
+// What bobr.prompts.get asks for: a label (default production) or a version, never both, and the text or messages
+// to use while bobr is down and nothing is cached.
+export interface GetPromptOptions { label?: string; version?: number; fallback?: string | Message[] }
+
+export interface PreloadOptions { label?: string } // default "production"
