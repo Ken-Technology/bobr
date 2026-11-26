@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -14,6 +15,9 @@ import (
 // bobr eval import langfuse: datasets, dataset runs and scores from a Langfuse project, read by the server
 // through Langfuse's public API with keys stored as bobr secrets. Not a Write: an import has no dry run, and
 // the server audits each dataset it writes.
+
+// langfuseImportTimeout is how long the CLI and the MCP server wait for an import to answer.
+const langfuseImportTimeout = 30 * time.Minute
 
 // langfuseAnswer is LangfuseImportResult.
 type langfuseAnswer struct {
@@ -54,7 +58,8 @@ func init() {
 				}
 				body["since"] = since
 			}
-			return Request{Method: "POST", Path: "/admin/v1/eval/import/langfuse", Body: body}, nil
+			// The server reads the whole Langfuse project, page by page, before it answers.
+			return Request{Method: "POST", Path: "/admin/v1/eval/import/langfuse", Body: body, Timeout: langfuseImportTimeout}, nil
 		},
 		Print: func(w io.Writer, body []byte) error {
 			var ans langfuseAnswer

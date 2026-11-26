@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -70,6 +72,7 @@ var (
 	langfuseMaxRuns     = 100    // in all
 	langfuseMaxRunItems = 10_000 // per run
 	langfuseMaxScores   = 50_000
+	langfuseMaxPages    = 1_000       // per list: a server that keeps reporting more pages is refused
 	langfusePageSize    = 100         // the most Langfuse answers per page
 	langfuseRetryUnit   = time.Second // a retry waits Retry-After, or 1, 2 and 4, of these
 )
@@ -80,6 +83,8 @@ const (
 	langfuseMaxRetryAfter = 10       // in units
 	langfuseTimeout       = time.Minute
 	langfuseMaxChoice     = 64 // in characters: a longer categorical value is no choice
+	langfuseItemScores    = 50 // the most scores Langfuse gives with one run item
+	langfuseScoreTypes    = "NUMERIC,BOOLEAN,CATEGORICAL"
 )
 
 // langfuseEpoch is the lower time bound sent when Since is zero: the experiment lists require one.
@@ -127,8 +132,8 @@ func langfuseCaseID(itemID string) string {
 }
 
 // ReadLangfuse reads the datasets o names (all when none), their active items as cases, their runs that
-// were active at or after o.Since with every item of each, and the scores made at or after o.Since. A
-// refused key and a dataset o names that Langfuse lacks are errors that wrap core.ErrInvalid.
+// were active at or after o.Since with every item of each and its scores, and the scores made at or after
+// o.Since. A refused key and a dataset o names that Langfuse lacks are errors that wrap core.ErrInvalid.
 func ReadLangfuse(ctx context.Context, o LangfuseOptions) (*LangfuseBatch, error) {
 	c := &langfuseClient{base: strings.TrimRight(o.URL, "/"), user: o.PublicKey, pass: o.SecretKey, http: cmp.Or(o.HTTP, http.DefaultClient)}
 	b := &LangfuseBatch{Datasets: []LangfuseDataset{}, Runs: []LangfuseRun{}, Scores: []LangfuseScore{}, Capped: []string{}}
@@ -147,7 +152,7 @@ func ReadLangfuse(ctx context.Context, o LangfuseOptions) (*LangfuseBatch, error
 		items   []langfuseRunItem
 	}
 	var runs []readRun
-	noInput := 0
+	noInput, noRuns := 0, false
 	for _, ds := range datasets {
 		cases, caseOf, skipped, err := c.cases(ctx, ds.Name, b)
 		if err != nil {
@@ -155,7 +160,18 @@ func ReadLangfuse(ctx context.Context, o LangfuseOptions) (*LangfuseBatch, error
 		}
 		noInput += skipped
 		b.Datasets = append(b.Datasets, LangfuseDataset{Name: ds.Name, Cases: cases})
+		if noRuns {
+			continue
+		}
 		exps, err := c.experiments(ctx, ds.ID, from, langfuseMaxRuns-len(runs), b)
+		var status langfuseStatus
+		if errors.As(err, &status) && status.status == http.StatusNotFound {
+			// A Langfuse without the experiments API, such as a v3 server that has not turned it on: its
+			// datasets and scores still import.
+			noRuns = true
+			b.Capped = append(b.Capped, "runs: none read, this Langfuse does not serve /api/public/experiments (404)")
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -173,12 +189,10 @@ func ReadLangfuse(ctx context.Context, o LangfuseOptions) (*LangfuseBatch, error
 	if b.Scores, err = c.scores(ctx, o.Since, b); err != nil {
 		return nil, err
 	}
-	byTrace := map[string][]core.Score{}
+	byTrace := map[string][]LangfuseScore{}
 	for _, s := range b.Scores {
 		if s.TraceID != "" {
-			sc := s.Score
-			sc.ExternalID = "" // the external id is the call score's: a result's score has none
-			byTrace[s.TraceID] = append(byTrace[s.TraceID], sc)
+			byTrace[s.TraceID] = append(byTrace[s.TraceID], s)
 		}
 	}
 	for _, r := range runs {
@@ -190,8 +204,10 @@ func ReadLangfuse(ctx context.Context, o LangfuseOptions) (*LangfuseBatch, error
 
 // langfuseRun is one run: a result per run item whose dataset item is a case, its repeat counting the run
 // items of the same case in start order, its scores those on the run item's trace and its score their mean,
-// each value clamped to [0, 1].
-func langfuseRun(ds LangfuseDataset, caseOf map[string]string, exp langfuseExperiment, items []langfuseRunItem, byTrace map[string][]core.Score) Run {
+// each value clamped to [0, 1]. A run item's scores are those the scores list holds for its trace, then those
+// Langfuse gave with the run item that the list does not hold (past its limit), each score once: the list's
+// copy holds the comment, the run item's does not.
+func langfuseRun(ds LangfuseDataset, caseOf map[string]string, exp langfuseExperiment, items []langfuseRunItem, byTrace map[string][]LangfuseScore) Run {
 	candidate := langfuseCandidate(exp.Name)
 	run := Run{Name: ds.Name + "/" + exp.Name, Candidates: []string{candidate}, Cases: ds.Cases}
 	slices.SortStableFunc(items, func(a, b langfuseRunItem) int { return a.StartTime.Compare(b.StartTime) })
@@ -205,13 +221,28 @@ func langfuseRun(ds LangfuseDataset, caseOf map[string]string, exp langfuseExper
 		repeats[caseID]++
 		var total float64
 		n := 0
+		seen := map[string]bool{}
+		add := func(s LangfuseScore) {
+			sc := s.Score
+			if seen[sc.ExternalID] {
+				return
+			}
+			seen[sc.ExternalID] = true
+			sc.ExternalID = "" // the external id is the call score's: a result's score has none
+			res.Scores = append(res.Scores, sc)
+			if sc.Value != nil {
+				total += min(max(*sc.Value, 0), 1)
+				n++
+			}
+		}
 		if it.TraceID != "" {
-			for _, sc := range byTrace[it.TraceID] {
-				res.Scores = append(res.Scores, sc)
-				if sc.Value != nil {
-					total += min(max(*sc.Value, 0), 1)
-					n++
-				}
+			for _, s := range byTrace[it.TraceID] {
+				add(s)
+			}
+		}
+		for _, s := range it.Scores {
+			if slices.Contains(strings.Split(langfuseScoreTypes, ","), strings.ToUpper(s.DataType)) {
+				add(langfuseScore(s))
 			}
 		}
 		if n > 0 {
@@ -223,9 +254,15 @@ func langfuseRun(ds LangfuseDataset, caseOf map[string]string, exp langfuseExper
 	return run
 }
 
-// langfuseCandidate is a run's candidate, langfuse:<run>, cut to 128 bytes on a character boundary.
+// langfuseCandidate is a run's candidate, langfuse:<run> without control characters, cut to 128 bytes on a
+// character boundary.
 func langfuseCandidate(run string) string {
-	c := "langfuse:" + run
+	c := "langfuse:" + strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, run)
 	for len(c) > 128 {
 		_, size := utf8.DecodeLastRuneInString(c)
 		c = c[:len(c)-size]
@@ -351,9 +388,10 @@ type (
 		Name string `json:"name"`
 	}
 	langfuseRunItem struct {
-		TraceID   string    `json:"traceId"`
-		StartTime time.Time `json:"startTime"`
-		ItemID    string    `json:"experimentItemId"` // the dataset item
+		TraceID   string              `json:"traceId"`
+		StartTime time.Time           `json:"startTime"`
+		ItemID    string              `json:"experimentItemId"` // the dataset item
+		Scores    []langfuseScoreJSON `json:"scores"`           // the item's and its trace's, with no comment
 	}
 	langfuseScoreJSON struct {
 		ID        string          `json:"id"`
@@ -418,7 +456,7 @@ func (c *langfuseClient) cases(ctx context.Context, dataset string, b *LangfuseB
 			return true
 		}
 		if len(cases) == langfuseMaxItems {
-			b.Capped = append(b.Capped, fmt.Sprintf("items in %s: %d", LangfuseDatasetName(dataset), langfuseMaxItems))
+			b.Capped = append(b.Capped, fmt.Sprintf("items in %s: %d", dataset, langfuseMaxItems))
 			return false
 		}
 		id := langfuseCaseID(it.ID)
@@ -456,7 +494,8 @@ func (c *langfuseClient) experiments(ctx context.Context, datasetID string, from
 // runItems reads every item of a run, up to the limit.
 func (c *langfuseClient) runItems(ctx context.Context, dataset string, exp langfuseExperiment, b *LangfuseBatch) ([]langfuseRunItem, error) {
 	var out []langfuseRunItem
-	q := url.Values{"fromStartTime": {langfuseEpoch.Format(time.RFC3339)}, "experimentId": {exp.ID}, "fields": {"core"}}
+	q := url.Values{"fromStartTime": {langfuseEpoch.Format(time.RFC3339)}, "experimentId": {exp.ID}, "fields": {"core,scores"},
+		"scoreLimit": {strconv.Itoa(langfuseItemScores)}}
 	err := langfuseList(ctx, c, "/api/public/experiment-items", q, true, func(it langfuseRunItem) bool {
 		if len(out) == langfuseMaxRunItems {
 			b.Capped = append(b.Capped, fmt.Sprintf("run items in %s/%s: %d", dataset, exp.Name, langfuseMaxRunItems))
@@ -471,7 +510,7 @@ func (c *langfuseClient) runItems(ctx context.Context, dataset string, exp langf
 // scores reads the numeric, boolean and categorical scores made at or after since, up to the limit.
 func (c *langfuseClient) scores(ctx context.Context, since time.Time, b *LangfuseBatch) ([]LangfuseScore, error) {
 	out := []LangfuseScore{}
-	q := url.Values{"fields": {"details,subject"}, "dataType": {"NUMERIC,BOOLEAN,CATEGORICAL"}}
+	q := url.Values{"fields": {"details,subject"}, "dataType": {langfuseScoreTypes}}
 	if !since.IsZero() {
 		q.Set("fromTimestamp", since.UTC().Format(time.RFC3339Nano))
 	}
@@ -500,6 +539,9 @@ func langfuseList[T any](ctx context.Context, c *langfuseClient, path string, q 
 	q.Set("limit", strconv.Itoa(langfusePageSize))
 	seen := map[string]bool{}
 	for page := 1; ; page++ {
+		if page > langfuseMaxPages {
+			return fmt.Errorf("langfuse: GET %s: more than %d pages", path, langfuseMaxPages)
+		}
 		if !cursor {
 			q.Set("page", strconv.Itoa(page))
 		}
@@ -545,11 +587,7 @@ func (c *langfuseClient) get(ctx context.Context, path string, q url.Values, v a
 		}
 		switch {
 		case (status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable) && attempt < langfuseRetries:
-			wait := time.Duration(1<<attempt) * langfuseRetryUnit
-			if n, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && n >= 0 {
-				wait = time.Duration(min(n, langfuseMaxRetryAfter)) * langfuseRetryUnit
-			}
-			t := time.NewTimer(wait)
+			t := time.NewTimer(langfuseWait(attempt, retryAfter))
 			select {
 			case <-ctx.Done():
 				t.Stop()
@@ -560,7 +598,7 @@ func (c *langfuseClient) get(ctx context.Context, path string, q url.Values, v a
 		case status == http.StatusUnauthorized || status == http.StatusForbidden:
 			return status, core.Errorf(core.ErrInvalid, "langfuse refused the keys (%d)", status)
 		case status < 200 || status > 299:
-			return status, fmt.Errorf("langfuse: GET %s: %d", path, status)
+			return status, langfuseStatus{path: path, status: status}
 		}
 		if json.Unmarshal(body, v) != nil {
 			return status, langfuseNotJSON(path, status)
@@ -568,6 +606,23 @@ func (c *langfuseClient) get(ctx context.Context, path string, q url.Values, v a
 		return status, nil
 	}
 }
+
+// langfuseWait is how long a retry waits: Retry-After seconds (at most 10) when the answer gives a number,
+// else 1, 2 and 4 seconds for the attempts 0, 1 and 2.
+func langfuseWait(attempt int, retryAfter string) time.Duration {
+	if n, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && n >= 0 {
+		return time.Duration(min(n, langfuseMaxRetryAfter)) * langfuseRetryUnit
+	}
+	return time.Duration(1<<attempt) * langfuseRetryUnit
+}
+
+// langfuseStatus is the error of an answer outside 2xx that is not a refused key.
+type langfuseStatus struct {
+	path   string
+	status int
+}
+
+func (e langfuseStatus) Error() string { return fmt.Sprintf("langfuse: GET %s: %d", e.path, e.status) }
 
 // once sends one GET and reads at most langfuseMaxBody bytes of its answer.
 func (c *langfuseClient) once(ctx context.Context, path string, q url.Values) (status int, retryAfter string, body []byte, err error) {

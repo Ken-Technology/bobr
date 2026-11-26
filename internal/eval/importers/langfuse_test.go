@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/importers/langfusetest"
@@ -270,8 +271,7 @@ func TestReadLangfuseCaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gold := LangfuseDatasetName("Support Gold")
-	want := []string{"datasets: 1", "items in " + gold + ": 2", "runs: 1", "run items in Support Gold/baseline: 2", "items without input: 1", "scores: 3"}
+	want := []string{"datasets: 1", "items in Support Gold: 2", "runs: 1", "run items in Support Gold/baseline: 2", "items without input: 1", "scores: 3"}
 	if !slices.Equal(b.Capped, want) {
 		t.Fatalf("capped %q, want %q", b.Capped, want)
 	}
@@ -281,6 +281,138 @@ func TestReadLangfuseCaps(t *testing.T) {
 	// Two run items were read, newest first: it-3's, whose item is past the items limit, and it-2's.
 	if r := b.Runs[0].Run.Results; len(r) != 1 || r[0].CaseID != "lf-it-2" {
 		t.Fatalf("results %+v, want lf-it-2's only", r)
+	}
+}
+
+// Run items of the same dataset item are repeats 0, 1 and 2 in start order, whatever order Langfuse lists them in.
+func TestReadLangfuseRepeats(t *testing.T) {
+	lfPaging(t)
+	lf := langfusetest.Start(t)
+	at := func(m int) time.Time { return time.Date(2026, 2, 1, 10, m, 0, 0, time.UTC) }
+	lf.RunItems = append(lf.RunItems,
+		langfusetest.ExperimentItem{ID: "obs-1c", TraceID: "tr-1c", StartTime: at(10), ExperimentID: "exp-1", ExperimentName: "baseline", ExperimentItemID: "it-1"},
+		langfusetest.ExperimentItem{ID: "obs-1b", TraceID: "tr-1b", StartTime: at(5), ExperimentID: "exp-1", ExperimentName: "baseline", ExperimentItemID: "it-1"})
+	for trace, v := range map[string]float64{"tr-1b": 0.25, "tr-1c": 0.75} {
+		lf.Scores = append(lf.Scores, langfusetest.Score{ID: "sc-" + trace, Name: "helpful", DataType: "NUMERIC", Value: v, Source: "EVAL",
+			Subject: &langfusetest.Subject{Kind: "trace", ID: trace}, Timestamp: at(30)})
+	}
+	b, err := ReadLangfuse(context.Background(), lfOptions(lf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []float64
+	for _, r := range b.Runs[0].Run.Results {
+		if r.CaseID == "lf-it-1" {
+			if r.Repeat != len(got) || r.Score == nil {
+				t.Fatalf("lf-it-1's result %d: %+v", len(got), r)
+			}
+			got = append(got, *r.Score)
+		}
+	}
+	if !slices.Equal(got, []float64{1, 0.25, 0.75}) {
+		t.Fatalf("lf-it-1's repeats 0, 1 and 2 score %v, want tr-1's 1, tr-1b's 0.25 and tr-1c's 0.75", got)
+	}
+}
+
+// A result's scores come with its run item too, so a run past the scores limit is still scored. The scores
+// list's copy wins, since only it holds the comment; a text score is no score.
+func TestReadLangfuseRunScoresPastTheScoresLimit(t *testing.T) {
+	lfPaging(t)
+	saved := langfuseMaxScores
+	langfuseMaxScores = 1
+	t.Cleanup(func() { langfuseMaxScores = saved })
+	lf := langfusetest.Start(t)
+	lf.Scores = append(lf.Scores, langfusetest.Score{ID: "sc-text", Name: "note", DataType: "TEXT", Value: "Fine.", Source: "ANNOTATION",
+		Subject: &langfusetest.Subject{Kind: "trace", ID: "tr-2"}, Timestamp: time.Date(2026, 2, 1, 11, 9, 0, 0, time.UTC)})
+	b, err := ReadLangfuse(context.Background(), lfOptions(lf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Scores) != 1 || !slices.Contains(b.Capped, "scores: 1") {
+		t.Fatalf("%d scores, capped %v", len(b.Scores), b.Capped)
+	}
+	results := b.Runs[0].Run.Results
+	for i, w := range []struct{ name, choice, reason, state string }{
+		{"helpful", "", "Clear and correct.", core.StateScored},
+		{"correct", "false", "", core.StateScored},
+		{"tone", "formal", "", core.StateUnscored},
+	} {
+		r := results[i]
+		if r.State != w.state || len(r.Scores) != 1 {
+			t.Fatalf("result %d: %+v", i, r)
+		}
+		if sc := r.Scores[0]; sc.Name != w.name || sc.Choice != w.choice || sc.Reason != w.reason || sc.ExternalID != "" || sc.CreatedAt.IsZero() {
+			t.Fatalf("result %d's score: %+v", i, sc)
+		}
+	}
+	for _, p := range lf.Paths() {
+		if strings.HasPrefix(p, "/api/public/experiment-items?") && !strings.Contains(p, "fields=core%2Cscores") {
+			t.Fatalf("run items read without their scores: %s", p)
+		}
+	}
+}
+
+// A Langfuse that does not serve the experiments API still gives its datasets and scores; the cut is noted.
+func TestReadLangfuseNoExperimentsAPI(t *testing.T) {
+	lf := langfusetest.Start(t)
+	lf.NoExperiments = true
+	b, err := ReadLangfuse(context.Background(), lfOptions(lf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"runs: none read, this Langfuse does not serve /api/public/experiments (404)"}
+	if len(b.Datasets) != 2 || len(b.Runs) != 0 || len(b.Scores) != 4 || !slices.Equal(b.Capped, want) {
+		t.Fatalf("%d datasets, %d runs, %d scores, capped %q", len(b.Datasets), len(b.Runs), len(b.Scores), b.Capped)
+	}
+	asked := 0
+	for _, p := range lf.Paths() {
+		asked += strings.Count(p, "/api/public/experiments?")
+	}
+	if asked != 1 {
+		t.Fatalf("asked for experiments %d times, want once", asked)
+	}
+}
+
+// A server that keeps reporting more pages is read up to the page limit, then refused.
+func TestReadLangfusePageLimit(t *testing.T) {
+	lfPaging(t)
+	saved := langfuseMaxPages
+	langfuseMaxPages = 3
+	t.Cleanup(func() { langfuseMaxPages = saved })
+	pages := 0
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		pages++
+		_, _ = w.Write([]byte(`{"data":[{"id":"d","name":"same"},{"id":"d","name":"same"}],"meta":{"totalPages":1000000}}`))
+	}))
+	t.Cleanup(hs.Close)
+	_, err := ReadLangfuse(context.Background(), LangfuseOptions{URL: hs.URL, HTTP: http.DefaultClient})
+	if err == nil || err.Error() != "langfuse: GET /api/public/v2/datasets: more than 3 pages" || pages != 3 {
+		t.Fatalf("after %d pages: %v", pages, err)
+	}
+}
+
+func TestLangfuseRetryWait(t *testing.T) {
+	for _, c := range []struct {
+		attempt    int
+		retryAfter string
+		want       time.Duration
+	}{
+		{0, "", time.Second}, {1, "", 2 * time.Second}, {2, "", 4 * time.Second},
+		{0, "3", 3 * time.Second}, {0, "0", 0}, {2, "1000", 10 * time.Second},
+		{1, "-1", 2 * time.Second}, {0, "Wed, 21 Oct 2026 07:28:00 GMT", time.Second},
+	} {
+		if got := langfuseWait(c.attempt, c.retryAfter); got != c.want {
+			t.Errorf("attempt %d with Retry-After %q waits %v, want %v", c.attempt, c.retryAfter, got, c.want)
+		}
+	}
+}
+
+func TestLangfuseCandidate(t *testing.T) {
+	if got := langfuseCandidate("night\tly\n run\x7f"); got != "langfuse:nightly run" {
+		t.Fatalf("a run name with control characters is candidate %q", got)
+	}
+	if got := langfuseCandidate(strings.Repeat("é", 100)); len(got) > 128 || !utf8.ValidString(got) {
+		t.Fatalf("a long run name is candidate %q (%d bytes)", got, len(got))
 	}
 }
 
@@ -372,8 +504,11 @@ func TestLangfuseScoreValues(t *testing.T) {
 		}
 	}
 	// A value outside [0, 1] is kept on the score, and clamped in the result's mean.
+	numeric := func(id, value string) LangfuseScore {
+		return langfuseScore(langfuseScoreJSON{ID: id, Name: "n", DataType: "NUMERIC", Value: json.RawMessage(value), Source: "EVAL"})
+	}
 	run := langfuseRun(LangfuseDataset{Name: "d"}, map[string]string{"it": "lf-it"}, langfuseExperiment{Name: "r"},
-		[]langfuseRunItem{{TraceID: "t", ItemID: "it"}}, map[string][]core.Score{"t": {score("NUMERIC", "2"), score("NUMERIC", "0")}})
+		[]langfuseRunItem{{TraceID: "t", ItemID: "it"}}, map[string][]LangfuseScore{"t": {numeric("a", "2"), numeric("b", "0")}})
 	if r := run.Results[0]; *r.Scores[0].Value != 2 || *r.Score != 0.5 {
 		t.Fatalf("a value of 2 and one of 0: %+v", r)
 	}

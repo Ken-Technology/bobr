@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -248,6 +249,76 @@ func TestImportLangfuseScoreWithNoIDs(t *testing.T) {
 	}
 	if s := eiCallScores(t, e.Env, blank); len(s) != 0 {
 		t.Fatalf("the call with no external id holds %+v", s)
+	}
+}
+
+// A score that landed on a call by its observation id, before a call with its trace id came in, is already
+// imported: the next import skips it instead of failing on the project's unique score external id, and still
+// writes the new scores in the same batch.
+func TestImportLangfuseScoreOnANewerCall(t *testing.T) {
+	e := startLangfuse(t)
+	at := time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
+	e.lf.AddScore(langfusetest.Score{ID: "sc-7", Name: "helpful", DataType: "NUMERIC", Value: 1.0, Source: "API", Timestamp: at,
+		Subject: &langfusetest.Subject{Kind: "observation", ID: "obs-7", TraceID: "tr-7"}})
+	byObservation := eiInsertCall(t, e.Env, "obs-7", nil)
+	if ans := lfImport(t, e, nil); ans.Scores != 6 || ans.SkippedNoCall != 2 {
+		t.Fatalf("the first import answered %+v", ans)
+	}
+
+	byTrace := eiInsertCall(t, e.Env, "tr-7", nil) // now tr-7's call matches sc-7 first
+	tr8 := eiInsertCall(t, e.Env, "tr-8", nil)
+	e.lf.AddScore(langfusetest.Score{ID: "sc-8", Name: "helpful", DataType: "NUMERIC", Value: 0.0, Source: "API", Timestamp: at,
+		Subject: &langfusetest.Subject{Kind: "trace", ID: "tr-8"}})
+	for i := range 2 {
+		ans := lfImport(t, e, nil)
+		if want := 3 + 1 - i; ans.Scores != want || len(ans.Runs) != 1 { // the run's 3, and sc-8 the first time
+			t.Fatalf("import %d after tr-7's call came in answered %+v, want %d scores", i+2, ans, want)
+		}
+	}
+	if s := eiCallScores(t, e.Env, byObservation); len(s) != 1 || s[0].ExternalID != "langfuse:sc-7" {
+		t.Fatalf("obs-7's call holds %+v", s)
+	}
+	if s := eiCallScores(t, e.Env, byTrace); len(s) != 0 {
+		t.Fatalf("tr-7's call holds %+v", s)
+	}
+	if s := eiCallScores(t, e.Env, tr8); len(s) != 1 || s[0].ExternalID != "langfuse:sc-8" {
+		t.Fatalf("tr-8's call holds %+v", s)
+	}
+}
+
+// A call with a zero-retention row, or whose operation is sensitive now, keeps no reason on its score; a plain
+// call keeps it.
+func TestImportLangfuseNoTextCalls(t *testing.T) {
+	e := startLangfuse(t)
+	e.Srv.MustCLI(t, "op", "add", "support.secret", "--group", "support", "--model", "small-1", "--sensitive")
+	at := time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
+	for _, trace := range []string{"tr-zdr", "tr-secret", "tr-plain"} {
+		e.lf.AddScore(langfusetest.Score{ID: "sc-" + trace, Name: "helpful", DataType: "NUMERIC", Value: 1.0, Source: "ANNOTATION",
+			Comment: "A reason.", Timestamp: at, Subject: &langfusetest.Subject{Kind: "trace", ID: trace}})
+	}
+	calls := map[string]struct{ id, reason string }{
+		"zero-retention": {eiInsertCall(t, e.Env, "tr-zdr", func(r *core.CallRow) { r.Privacy = "zdr" }), ""},
+		"sensitive now":  {eiInsertCall(t, e.Env, "tr-secret", func(r *core.CallRow) { r.Operation = "support.secret" }), ""},
+		"plain":          {eiInsertCall(t, e.Env, "tr-plain", nil), "A reason."},
+	}
+	lfImport(t, e, nil)
+	for name, c := range calls {
+		if s := eiCallScores(t, e.Env, c.id); len(s) != 1 || s[0].Reason != c.reason || s[0].Comment != "" {
+			t.Errorf("the %s call holds %+v, want one score with reason %q", name, s, c.reason)
+		}
+	}
+}
+
+// A run none of whose items is a case writes no run.
+func TestImportLangfuseRunWithNoResults(t *testing.T) {
+	e := startLangfuse(t)
+	at := time.Date(2026, 2, 2, 10, 0, 0, 0, time.UTC)
+	e.lf.Experiments = append(e.lf.Experiments, langfusetest.Experiment{ID: "exp-2", Name: "empty", DatasetID: "ds-2", StartTime: at, EndTime: at})
+	e.lf.RunItems = append(e.lf.RunItems, langfusetest.ExperimentItem{ID: "obs-x", TraceID: "tr-x", StartTime: at, ExperimentID: "exp-2",
+		ExperimentName: "empty", ExperimentItemID: "not-an-item"})
+	ans := lfImport(t, e, nil)
+	if len(ans.Runs) != 1 || ans.Results != 3 || !strings.Contains(string(ans.Runs[0].Context), "Support Gold/baseline") {
+		t.Fatalf("import answered %+v", ans)
 	}
 }
 

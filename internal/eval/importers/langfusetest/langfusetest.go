@@ -53,7 +53,9 @@ type Experiment struct {
 	EndTime   time.Time `json:"endTime"`
 }
 
-// ExperimentItem is one item of an experiment: the trace that ran one dataset item.
+// ExperimentItem is one item of an experiment: the trace that ran one dataset item. Scores is sent with
+// fields=scores: the scores on the item's observation and on its trace, every type, with no comment and no
+// subject (the endpoint takes neither details nor subject).
 type ExperimentItem struct {
 	ID               string    `json:"id"` // the item's observation
 	TraceID          string    `json:"traceId"`
@@ -61,6 +63,7 @@ type ExperimentItem struct {
 	ExperimentID     string    `json:"experimentId"`
 	ExperimentName   string    `json:"experimentName"`
 	ExperimentItemID string    `json:"experimentItemId"` // the dataset item
+	Scores           []Score   `json:"scores,omitempty"`
 }
 
 // Subject is what a score is on: kind trace, observation, session or experiment.
@@ -91,6 +94,8 @@ type Server struct {
 	Experiments []Experiment
 	RunItems    []ExperimentItem
 	Scores      []Score
+	// NoExperiments answers 404 on the experiment lists, as a Langfuse that does not serve that API does.
+	NoExperiments bool
 
 	hs    *httptest.Server
 	mu    sync.Mutex
@@ -209,6 +214,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"method not allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
+	if s.NoExperiments && strings.HasPrefix(r.URL.Path, "/api/public/experiment") {
+		http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
+		return
+	}
 	switch r.URL.Path {
 	case "/api/public/v2/datasets":
 		paged(w, q, limit, s.Datasets)
@@ -236,9 +245,22 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		scoreLimit := 50
+		if v := q.Get("scoreLimit"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > 50 {
+				http.Error(w, `{"message":"scoreLimit must be 1 to 50"}`, http.StatusBadRequest)
+				return
+			}
+			scoreLimit = n
+		}
+		withScores := slices.Contains(strings.Split(q.Get("fields"), ","), "scores")
 		var out []ExperimentItem
 		for _, it := range s.RunItems {
 			if !it.StartTime.Before(from) && (!q.Has("experimentId") || slices.Contains(strings.Split(q.Get("experimentId"), ","), it.ExperimentID)) {
+				if withScores {
+					it.Scores = s.itemScores(it, scoreLimit)
+				}
 				out = append(out, it)
 			}
 		}
@@ -270,6 +292,24 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
 	}
+}
+
+// itemScores are the scores on an experiment item's observation or on its trace, at most limit of them,
+// without comment or subject.
+func (s *Server) itemScores(it ExperimentItem, limit int) []Score {
+	out := []Score{}
+	for _, sc := range s.Scores {
+		sub := sc.Subject
+		if sub == nil || !((sub.Kind == "trace" && sub.ID == it.TraceID) || (sub.Kind == "observation" && sub.ID == it.ID)) {
+			continue
+		}
+		if len(out) == limit {
+			break
+		}
+		sc.Comment, sc.Subject = "", nil
+		out = append(out, sc)
+	}
+	return out
 }
 
 // fromTime parses a lower time bound, answering 400 when it does not parse.

@@ -258,12 +258,39 @@ func (a *API) writeLangfuseCallScores(ctx context.Context, project string, score
 		add = append(add, sc)
 	}
 	for batch := range slices.Chunk(add, langfuseScoreBatch) {
-		if err := a.p.Store.PutScores(ctx, a.p.EvalKeys, batch); err != nil {
+		n, err := a.putLangfuseScores(ctx, batch)
+		written += n
+		if err != nil {
 			return written, skipped, err
 		}
-		written += len(batch)
 	}
 	return written, skipped, nil
+}
+
+// putLangfuseScores writes a batch of call scores in one transaction and answers how many it wrote. A score
+// external id is unique in the project, and another call may already hold one: an earlier import put it on
+// the call of its observation id before a call with its trace id came in, or another import wrote it
+// meanwhile. Then the batch is written one score at a time, and each score already held is skipped as
+// imported. Score ids are new, so ErrExists can only come from the external id.
+func (a *API) putLangfuseScores(ctx context.Context, batch []core.Score) (int, error) {
+	err := a.p.Store.PutScores(ctx, a.p.EvalKeys, batch)
+	switch {
+	case err == nil:
+		return len(batch), nil
+	case !errors.Is(err, core.ErrExists):
+		return 0, err
+	}
+	written := 0
+	for _, sc := range batch {
+		switch err := a.p.Store.PutScores(ctx, a.p.EvalKeys, []core.Score{sc}); {
+		case errors.Is(err, core.ErrExists): // already imported, on another call
+		case err != nil:
+			return written, err
+		default:
+			written++
+		}
+	}
+	return written, nil
 }
 
 // langfuseCall answers the call whose row carries the external id, nil when none does. noText is set when a
