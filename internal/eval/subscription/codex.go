@@ -15,10 +15,12 @@ import (
 
 // codex runs the Codex CLI's exec with its JSON events, reading the prompt from standard input, in a
 // read-only sandbox. --ignore-user-config keeps config.toml out, so no model provider with a key of its
-// own can come back; --ephemeral keeps the prompt out of its session files. Disabling shell_tool (and
-// unified_exec, its PTY form) takes its shell away, so case text cannot make it read files on this machine
-// into its answer, and the eval measures the model rather than its tool use. Its proof is codex login
-// status reporting a ChatGPT sign-in: Check runs it, and a Runner runs it again before its first call.
+// own can come back; --ephemeral keeps the prompt out of its session files. Disabling shell_tool takes its
+// shell away, so case text cannot make it read files on this machine into its answer, and the eval
+// measures the model rather than its tool use. On 0.171.0, shell_tool alone does that: --disable
+// unified_exec (the shell's PTY form) leaves the feature on there, and is kept since it does no harm. Its
+// proof is codex login status reporting a ChatGPT sign-in: Check runs it, and a Runner runs it again before
+// its first call.
 type codex struct {
 	mu     sync.Mutex
 	proven bool // an earlier call's proof passed
@@ -39,9 +41,13 @@ func (*codex) strip(name string) bool {
 const codexChatGPT = "Logged in using ChatGPT"
 
 // proof runs codex login status, which prints on standard error. It never repeats the status line,
-// which for an API key holds part of the key.
+// which for an API key holds part of the key. A status its caller cancels answers the context's error,
+// not a proof failure.
 func (*codex) proof(ctx context.Context, r *Runner) (string, error) {
 	out, err := r.exec(ctx, []string{"login", "status"}, "", true, nil)
+	if err != nil && ctx.Err() != nil {
+		return "login status not read", fmt.Errorf("codex: %w", ctx.Err())
+	}
 	var chatGPT, apiKey, none, other bool
 	for line := range strings.SplitSeq(string(out), "\n") {
 		line = strings.TrimSpace(line)
@@ -72,20 +78,18 @@ func (*codex) proof(ctx context.Context, r *Runner) (string, error) {
 }
 
 // proveCall proves the sign-in before a Runner's first call, so a Run fails closed even when its caller
-// never called Check. A pass is kept for the Runner's later calls; a failure is not.
+// never called Check. A pass is kept for the Runner's later calls; a failure is not. The lock is held for
+// the whole proof, so concurrent first calls start one login status between them, not one each.
 func (c *codex) proveCall(ctx context.Context, r *Runner, _ Prompt) error {
 	c.mu.Lock()
-	done := c.proven
-	c.mu.Unlock()
-	if done {
+	defer c.mu.Unlock()
+	if c.proven {
 		return nil
 	}
 	if _, err := c.proof(ctx, r); err != nil {
 		return err
 	}
-	c.mu.Lock()
 	c.proven = true
-	c.mu.Unlock()
 	return nil
 }
 

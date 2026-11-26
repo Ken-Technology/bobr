@@ -146,14 +146,15 @@ func New(name string, getenv func(string) string) (*Runner, error) {
 		getenv = os.Getenv
 	}
 	envName := "BOBR_RUNNER_" + strings.ToUpper(name) + "_BIN"
-	bin := getenv(envName)
+	set := getenv(envName)
+	bin := set
 	if bin == "" {
 		bin = name
 	}
 	// LookPath takes a path as it is and looks a bare name up on PATH, so BOBR_RUNNER_<NAME>_BIN may be either.
 	found, err := exec.LookPath(bin)
 	if err != nil {
-		if bin == name {
+		if set == "" {
 			return nil, notInstalled(fmt.Sprintf("%s is not installed: no %s on PATH, and %s is not set", name, name, envName))
 		}
 		return nil, notInstalled(fmt.Sprintf("%s is not installed: %s (%s) is not an executable file on PATH or at that path", name, bin, envName))

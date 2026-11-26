@@ -280,6 +280,136 @@ func TestCodexRunProvesWithoutCheck(t *testing.T) {
 	}
 }
 
+// Concurrent first calls on a new Runner start one proof between them, not one each. A wrapper around the
+// fake runner logs each start's first word and makes a proof slow, so every call asks for the proof before
+// the first one ends.
+func TestProofOnceForConcurrentCalls(t *testing.T) {
+	fakeEnv(t)
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "starts")
+	wrapper := filepath.Join(dir, "runner")
+	script := "#!/bin/sh\necho \"$1\" >> '" + logPath + "'\ncase \"$1\" in login|debug) sleep 0.2 ;; esac\nexec '" + fakeBin + "' \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ runner, model, proof string }{
+		{subscription.Codex, "small-1", "login"},
+		{subscription.OpenCode, "acme/model-1", "debug"},
+	} {
+		if err := os.Remove(logPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		env := "BOBR_RUNNER_" + strings.ToUpper(c.runner) + "_BIN"
+		r, err := subscription.New(c.runner, func(k string) string {
+			if k == env {
+				return wrapper
+			}
+			return ""
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		subscription.SetLimits(r, 30*time.Second, 10*time.Millisecond)
+		var wg sync.WaitGroup
+		errs := make(chan error, 6)
+		for range 6 {
+			wg.Go(func() {
+				_, err := r.Run(context.Background(), subscription.Prompt{Model: c.model, User: "Hi"})
+				errs <- err
+			})
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatalf("%s Run: %v", c.runner, err)
+			}
+		}
+		raw, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(raw), c.proof+"\n"); n != 1 {
+			t.Errorf("%s: 6 concurrent first calls started %d proofs; want 1", c.runner, n)
+		}
+	}
+}
+
+// A proof its caller cancels (Ctrl-C) answers the context's error, not ErrProof: the run stops either way,
+// but it found no API key, so it must not say it did.
+func TestCancelledProofIsNotAProofFailure(t *testing.T) {
+	fakeEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, name := range subscription.Names() {
+		if _, err := subscription.ProofOf(ctx, newRunner(t, name)); !errors.Is(err, context.Canceled) || errors.Is(err, subscription.ErrProof) {
+			t.Errorf("%s proof with a cancelled context: %v; want context.Canceled, not ErrProof", name, err)
+		}
+	}
+	for _, c := range []struct{ runner, model string }{{subscription.Codex, "small-1"}, {subscription.OpenCode, "acme/model-1"}} {
+		_, err := newRunner(t, c.runner).Run(ctx, subscription.Prompt{Model: c.model, User: "Hi"})
+		if !errors.Is(err, context.Canceled) || errors.Is(err, subscription.ErrProof) {
+			t.Errorf("%s Run with a cancelled context: %v; want context.Canceled, not ErrProof", c.runner, err)
+		}
+	}
+}
+
+// Only claude reads the system text from a file; codex and opencode take it on standard input, so no
+// system file is written for their calls. The temporary folder is watched during each call.
+func TestSystemFileOnlyForClaude(t *testing.T) {
+	fakeEnv(t)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("FAKE_RUNNER_SLEEP", "300ms")
+	for _, c := range []struct {
+		runner, model string
+		want          bool
+	}{
+		{subscription.Claude, "haiku", true},
+		{subscription.Codex, "small-1", false},
+		{subscription.OpenCode, "acme/model-1", false},
+	} {
+		r := newRunner(t, c.runner)
+		done := make(chan error, 1)
+		go func() {
+			_, err := r.Run(context.Background(), subscription.Prompt{Model: c.model, System: "Be brief.", User: "Hi"})
+			done <- err
+		}()
+		var system, work bool
+		for running := true; running; {
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("%s Run: %v", c.runner, err)
+				}
+				running = false
+			case <-time.After(time.Millisecond):
+			}
+			entries, err := os.ReadDir(tmp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				switch {
+				case strings.HasPrefix(e.Name(), "bobr-runner-system-"):
+					system = true
+				case strings.HasPrefix(e.Name(), "bobr-runner-"):
+					work = true
+				}
+				if !running {
+					t.Errorf("%s: %s is still in the temporary folder after the call", c.runner, e.Name())
+				}
+			}
+		}
+		if !work {
+			t.Fatalf("%s: no working folder seen in %s during the call", c.runner, tmp)
+		}
+		if system != c.want {
+			t.Errorf("%s: a system file folder during the call is %v, want %v", c.runner, system, c.want)
+		}
+	}
+}
+
 // opencode allows every tool by default, so each call runs as an agent of bobr's own that denies them
 // all, through OPENCODE_CONFIG_CONTENT; the person's own config variables never reach it.
 func TestOpenCodeDeniesEveryTool(t *testing.T) {
@@ -287,8 +417,9 @@ func TestOpenCodeDeniesEveryTool(t *testing.T) {
 	t.Setenv("OPENCODE_CONFIG", filepath.Join(t.TempDir(), "opencode.json"))
 	t.Setenv("OPENCODE_CONFIG_DIR", t.TempDir())
 	t.Setenv("OPENCODE_PERMISSION", `{"bash": "allow"}`)
+	t.Setenv("OPENCODE_DISABLE_PROJECT_CONFIG", "0")
 	r := newRunner(t, subscription.OpenCode)
-	var contents []string
+	var contents, noProject []string
 	for _, kv := range subscription.EnvOf(r, t.TempDir()) {
 		k, v, _ := strings.Cut(kv, "=")
 		switch k {
@@ -296,10 +427,18 @@ func TestOpenCodeDeniesEveryTool(t *testing.T) {
 			t.Errorf("the child's environment has %s", k)
 		case "OPENCODE_CONFIG_CONTENT":
 			contents = append(contents, v)
+		case "OPENCODE_DISABLE_PROJECT_CONFIG":
+			noProject = append(noProject, v)
 		}
 	}
 	if len(contents) != 1 {
 		t.Fatalf("the child's environment has %d OPENCODE_CONFIG_CONTENT, want 1", len(contents))
+	}
+	// opencode loads an opencode.json and a .opencode folder (plugins among them) from the working folder and
+	// every folder above it, and anyone on the machine can write those under the temporary folder: this
+	// variable turns that off, and the parent's own value never reaches the child.
+	if !slices.Equal(noProject, []string{"1"}) {
+		t.Errorf("the child's environment has OPENCODE_DISABLE_PROJECT_CONFIG %q, want exactly one \"1\"", noProject)
 	}
 	var cfg struct {
 		Permission map[string]string `json:"permission"`
@@ -542,6 +681,21 @@ func TestNotInstalled(t *testing.T) {
 	}
 	if p, err := r.Check(context.Background()); err != nil || p.Version != "fake-runner 1.0.0" {
 		t.Errorf("Check of a binary found on PATH = %+v, %v", p, err)
+	}
+	// A bare name that is not on PATH: the error names the variable it came from, which is set.
+	_, err = subscription.New(subscription.Claude, func(k string) string {
+		if k == "BOBR_RUNNER_CLAUDE_BIN" {
+			return "claude"
+		}
+		return ""
+	})
+	if !errors.Is(err, subscription.ErrNotInstalled) || !strings.Contains(err.Error(), "claude (BOBR_RUNNER_CLAUDE_BIN)") ||
+		strings.Contains(err.Error(), "is not set") {
+		t.Errorf("New with BOBR_RUNNER_CLAUDE_BIN=claude not on PATH: %v; want claude is not installed, naming the variable as set", err)
+	}
+	_, err = subscription.New(subscription.Claude, func(string) string { return "" })
+	if !errors.Is(err, subscription.ErrNotInstalled) || !strings.Contains(err.Error(), "no claude on PATH, and BOBR_RUNNER_CLAUDE_BIN is not set") {
+		t.Errorf("New with no claude on PATH and no variable: %v; want claude is not installed, the variable not set", err)
 	}
 	if _, err := subscription.New("gemini", func(string) string { return "" }); err == nil || errors.Is(err, subscription.ErrNotInstalled) {
 		t.Errorf("New(gemini): %v; want an unknown runner error", err)

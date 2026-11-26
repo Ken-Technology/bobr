@@ -3,7 +3,10 @@
 
 package subscription
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // SetLimits sets a runner's time limit per call and its wait between two attempts, so a test waits
 // milliseconds, not minutes.
@@ -17,3 +20,6 @@ func ArgsOf(r *Runner, p Prompt, systemFile string) []string { return r.tool.arg
 
 // EnvOf answers the environment a runner starts the tool with, in the working folder dir.
 func EnvOf(r *Runner, dir string) []string { return r.env(dir) }
+
+// ProofOf runs a runner's proof alone, without the --version that Check reads first.
+func ProofOf(ctx context.Context, r *Runner) (string, error) { return r.tool.proof(ctx, r) }

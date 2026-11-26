@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,8 +37,11 @@ const opencodeAgent = "bobr-eval"
 // agent's "*": "deny" is the last rule, so it denies every tool (built-in, plugin or MCP) whatever the
 // person's config allows, and a tool denied for every pattern is not offered to the model at all. The
 // top-level rules deny "*" and each built-in tool by name too, so a run that fell back to the default
-// agent would still have none. Its own config variables are stripped from the child (see strip), so this
-// one is the only one opencode reads.
+// agent would still have none. Its own config variables are stripped from the child (see strip), so the
+// config files it reads are the person's global one and this one. Project config is turned off (see
+// addEnv): opencode would otherwise load an opencode.json and a .opencode folder, plugins among them, from
+// the working folder and every folder above it, and anyone on the machine can write those under the
+// temporary folder. A plugin runs as opencode starts, before any permission rule is checked.
 const opencodeConfig = `{"permission": {"*": "deny", "bash": "deny", "edit": "deny", "write": "deny", "read": "deny", ` +
 	`"glob": "deny", "grep": "deny", "list": "deny", "lsp": "deny", "webfetch": "deny", "websearch": "deny", "task": "deny", ` +
 	`"skill": "deny", "todowrite": "deny", "question": "deny", "external_directory": "deny"}, ` +
@@ -52,13 +56,17 @@ func (*opencode) stdin(p Prompt) string { return textPrompt(p) }
 
 // strip removes every key variable and opencode's own config variables (OPENCODE_CONFIG,
 // OPENCODE_CONFIG_DIR, OPENCODE_CONFIG_CONTENT and OPENCODE_PERMISSION): a config named there could
-// allow a tool or give a provider an API key.
+// allow a tool or give a provider an API key. OPENCODE_DISABLE_PROJECT_CONFIG goes too, so the child
+// gets only addEnv's.
 func (*opencode) strip(name string) bool {
 	return strings.HasSuffix(name, "_API_KEY") || strings.HasSuffix(name, "_BASE_URL") ||
-		strings.HasPrefix(name, "OPENCODE_CONFIG") || name == "OPENCODE_PERMISSION"
+		strings.HasPrefix(name, "OPENCODE_CONFIG") || name == "OPENCODE_PERMISSION" || name == "OPENCODE_DISABLE_PROJECT_CONFIG"
 }
 
-func (*opencode) addEnv() []string { return []string{"OPENCODE_CONFIG_CONTENT=" + opencodeConfig} }
+// addEnv gives the child bobr's config and turns project config off (see opencodeConfig).
+func (*opencode) addEnv() []string {
+	return []string{"OPENCODE_CONFIG_CONTENT=" + opencodeConfig, "OPENCODE_DISABLE_PROJECT_CONFIG=1"}
+}
 
 // authKind says what an auth store entry's type is, as a proof prints it.
 func authKind(typ string) string {
@@ -73,7 +81,8 @@ func authKind(typ string) string {
 	return "of type " + `"` + shown(typ) + `"`
 }
 
-// store answers each provider in opencode's auth store with its entry's type. It never keeps a key.
+// store answers each provider in opencode's auth store with its entry's type. It never keeps a key. A
+// read its caller cancels answers the context's error, not a proof failure.
 func (o *opencode) store(ctx context.Context, r *Runner) (map[string]string, error) {
 	var raw []byte
 	for _, kv := range r.env("") { // what the child would see
@@ -83,6 +92,9 @@ func (o *opencode) store(ctx context.Context, r *Runner) (map[string]string, err
 	}
 	if raw == nil {
 		out, err := r.exec(ctx, []string{"debug", "paths"}, "", false, nil)
+		if err != nil && ctx.Err() != nil {
+			return nil, fmt.Errorf("opencode: %w", ctx.Err())
+		}
 		if err != nil {
 			return nil, proofFail("opencode: cannot read its data folder: %v", err)
 		}
@@ -146,16 +158,16 @@ func (o *opencode) proof(ctx context.Context, r *Runner) (string, error) {
 	return "auth for " + strings.Join(oauth, ", ") + " are OAuth sign-ins", nil
 }
 
-// proveCall proves the sign-in of the prompt's provider, once per Runner.
+// proveCall proves the sign-in of the prompt's provider, once per Runner. The lock is held for the whole
+// proof, so concurrent first calls read the store once between them, not once each.
 func (o *opencode) proveCall(ctx context.Context, r *Runner, p Prompt) error {
 	provider, _, ok := strings.Cut(p.Model, "/")
 	if !ok || provider == "" {
 		return errors.New("opencode: the model must be written provider/model")
 	}
 	o.mu.Lock()
-	done := o.proven[provider]
-	o.mu.Unlock()
-	if done {
+	defer o.mu.Unlock()
+	if o.proven[provider] {
 		return nil
 	}
 	types, err := o.store(ctx, r)
@@ -168,9 +180,7 @@ func (o *opencode) proveCall(ctx context.Context, r *Runner, p Prompt) error {
 	case typ != "oauth":
 		return proofFail("opencode: auth for %s is %s", shown(provider), authKind(typ))
 	}
-	o.mu.Lock()
 	o.proven[provider] = true
-	o.mu.Unlock()
 	return nil
 }
 

@@ -87,6 +87,7 @@ func (claude) watch(line []byte) error {
 }
 
 // proof sends one short prompt and stops the process as soon as the init event is read, before an answer.
+// A check its caller cancels before the init event answers the context's error, not a proof failure.
 func (c claude) proof(ctx context.Context, r *Runner) (string, error) {
 	dir, err := os.MkdirTemp("", "bobr-runner-system-*")
 	if err != nil {
@@ -107,6 +108,9 @@ func (c claude) proof(ctx context.Context, r *Runner) (string, error) {
 	}
 	_, err = r.exec(ctx, c.args(Prompt{Model: "haiku"}, systemFile), "OK", false, watch)
 	if init == nil {
+		if err != nil && ctx.Err() != nil {
+			return "no init event", fmt.Errorf("claude: %w", ctx.Err())
+		}
 		if err != nil {
 			return "no init event", proofFail("claude: no init event in the stream: %v", err)
 		}
