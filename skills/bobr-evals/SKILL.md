@@ -241,7 +241,7 @@ Save the report as `bobr-receipts/report.md` and give it as your answer. In plai
 - every change you made, with its id and revert command;
 - what is left for the person to decide.
 
-Copy each number as the JSON gives it (rounded to 2 or 3 decimals at most), and give the receipt file next to it. Cite runs by their full id and cases by id. Never quote a case's text or an answer.
+Copy each number as the JSON gives it (rounded to 2 or 3 decimals at most), and give the receipt file next to it. Cite runs by their full id and cases by id. Never quote a case's text or an answer, not even a short one such as a label: give the case id and its scores instead.
 
 ## The eval gate
 
