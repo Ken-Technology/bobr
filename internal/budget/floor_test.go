@@ -146,6 +146,44 @@ func TestFloorRoundCap(t *testing.T) {
 	}
 }
 
+// Past the cap, each round starts where the last one stopped, so every pair is asked within a few rounds.
+func TestFloorRoundCapRotates(t *testing.T) {
+	old := maxFloorPairs
+	maxFloorPairs = 3
+	t.Cleanup(func() { maxFloorPairs = old })
+	e := floorEnv(t)
+	floor := &fakeFloor{}
+	for range 3 {
+		_ = e.s.floorRound(context.Background(), floor)
+	}
+	asked := map[floorKey]bool{}
+	for _, k := range floor.asked {
+		asked[k] = true
+	}
+	if pairs := e.s.floorPairs(context.Background()); len(asked) != len(pairs) {
+		t.Errorf("3 rounds of 3 asked %d of the %d pairs: %v", len(asked), len(pairs), floor.asked)
+	}
+	if !e.s.floorClears("demo", "g2.op", "m6") {
+		t.Error("the last pair, asked in the third round, does not clear")
+	}
+}
+
+// The floor's first round runs with the state's first refresh: before the state cache has listed the
+// projects, the round lists them itself, so a switch need not wait a minute after every start.
+func TestFloorFirstRoundListsProjects(t *testing.T) {
+	e := newSwEnv(t, map[string]string{"credits": creditsSpec("m4")}, "")
+	floor := &fakeFloor{}
+	if err := e.s.floorRound(context.Background(), floor); err != nil {
+		t.Fatal(err)
+	}
+	if want := []floorKey{{"demo", "g1.op", "m4"}}; !slices.Equal(floor.asked, want) {
+		t.Errorf("the first round asked %v, want %v", floor.asked, want)
+	}
+	if !e.s.floorClears("demo", "g1.op", "m4") {
+		t.Error("(g1.op, m4) does not clear after the first round")
+	}
+}
+
 func TestFloorRoundStops(t *testing.T) {
 	e := floorEnv(t)
 	e.s.setFloor(true, false, map[floorKey]bool{{"demo", "g1.op", "m4"}: true})

@@ -28,8 +28,9 @@ var testSwitchHook func()
 // It plans the call's route as the router wrapper does, for the call's tenant. Only a plan marked over
 // or blocked switches, and only when its cover (the spent budgets that match every entry of the route)
 // is not empty, every budget in it gives the same model (its switch_to, else the operation's
-// budget_model), that model is not the call's own, and the quality floor cache clears it. A call that
-// asked for its settings (in.Override set), or that a resolver already switched, never switches.
+// budget_model), the model it runs (a family's current model) is not the call's own, and the quality
+// floor cache clears that model. A call that asked for its settings (in.Override set), or that a
+// resolver already switched, never switches.
 func (s *Service) switchFor(snap *core.Snapshot, res *core.Resolved, in core.ResolveInput, now time.Time) (model string, budgets []string, ok bool) {
 	if in.Override != nil || res.BudgetSwitch != nil || !hasEnforced(snap) {
 		return "", nil, false
@@ -52,17 +53,31 @@ func (s *Service) switchFor(snap *core.Snapshot, res *core.Resolved, in core.Res
 		}
 		model = m
 	}
-	if model == res.ModelName || !s.floorClears(snap.Project, res.Operation, model) {
+	if runs := runsOn(snap, model); runs == res.ModelName || !s.floorClears(snap.Project, res.Operation, runs) {
 		return "", nil, false
 	}
 	return model, slices.Clone(plan.Cover), true
+}
+
+// runsOn answers the model a switch model runs: the current model of the family it names, else itself.
+// A model of the same name wins over a family, as in the family resolver.
+func runsOn(snap *core.Snapshot, name string) string {
+	if _, isModel := snap.Models[name]; isModel {
+		return name
+	}
+	if fam, isFamily := snap.Families[name]; isFamily && fam.Current != "" {
+		return fam.Current
+	}
+	return name
 }
 
 // switchCall is the switch step of the resolver wrapper, after its no_direct_fallback step: first is
 // that step's answer. When switchFor answers a model, it resolves the call again through inner on that
 // model, with the call's variant, and answers a copy of that answer with BudgetSwitch set and
 // no_direct_fallback by the same rule. Otherwise, after an error from the second resolve (logged at
-// Warn once a minute per operation) and after a panic (logged at Warn), it answers first.
+// Warn once a minute per registered operation), after a panic (logged at Warn), when the second
+// answer runs the call's own model, and when another budget blocks the second answer's route, it
+// answers first.
 func (r *resolver) switchCall(ctx context.Context, snap *core.Snapshot, in core.ResolveInput, first *core.Resolved) (out *core.Resolved) {
 	s := r.s
 	defer func() {
@@ -88,15 +103,31 @@ func (r *resolver) switchCall(ctx context.Context, snap *core.Snapshot, in core.
 	}
 	res, err := r.inner.Resolve(registry.WithoutRegistering(ctx), snap, again)
 	if err != nil || res == nil {
-		if s.logs.ok("switch "+snap.Project+" "+first.Operation, now) {
+		// One log key per registered operation, and one for all the rest: a caller names those, so
+		// they must not grow the key map.
+		key := "switch " + snap.Project + " "
+		if _, known := snap.Operations[first.Operation]; known {
+			key += first.Operation
+		}
+		if s.logs.ok(key, now) {
 			s.log.Warn(fmt.Sprintf("budget switch for %s to %s failed: %s", first.Operation, model, resolveErrClass(err)),
 				"project", snap.Project, "operation", first.Operation, "model", model)
 		}
 		return first
 	}
+	// The switch model resolved to the call's own model (a family on it, say): switching would only
+	// leave the budgets switched for out, and so lift a hard budget's cap.
+	if res.ModelName == first.ModelName {
+		return first
+	}
 	cp := *res
 	cp.BudgetSwitch = &core.BudgetSwitch{From: first.ModelName, To: res.ModelName, Budgets: budgets}
 	cp.NoDirectFallback = res.NoDirectFallback || hardBudgetCanMatch(snap, &cp)
+	// A switch never turns a call into a block: when another budget blocks the cheaper model's route,
+	// the call keeps its model, and goes over a soft budget or is blocked by a hard one as before.
+	if after, err := s.planRoute(snap, &cp, in.Tenant, now); err != nil || after.Block != nil {
+		return first
+	}
 	return &cp
 }
 

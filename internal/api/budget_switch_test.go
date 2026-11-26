@@ -145,6 +145,17 @@ func TestBudgetSwitchOperationModel(t *testing.T) {
 	wantSwitched(t, srv, "call 3", resp, body)
 }
 
+// A switch_to naming a family whose current model is the call's own model never switches: switching
+// would only lift the hard budget's cap, so call 3 is blocked.
+func TestBudgetSwitchFamilyOnOwnModel(t *testing.T) {
+	srv := switchSlice(t)
+	srv.MustCLI(t, "set", "family", "cheap", "--spec", `{"catalog_family": "acme/cheap", "current": "metered-1"}`, "--reason", "test")
+	putBudget(t, srv, "chat-credits", creditsSpec("cheap"))
+	spendTwo(t, srv)
+	resp, body := chatCall(t, srv, "t-sw")
+	wantExceeded(t, "call 3, with switch_to on a family whose current model is metered-1", resp, body)
+}
+
 // switchFloor is a quality floor that clears small-1 for support.chat only while clears is set, and every
 // other pair always. It records the pairs asked.
 type switchFloor struct {

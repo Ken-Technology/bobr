@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,13 +21,17 @@ import (
 )
 
 // swStub is the inner resolver of the switch tests: it answers g1.op on model m1, or on the model in
-// in.Override.Model when set, with the model's route from the snapshot, and records each input. With
-// errOverride set, it answers that error for an input with an Override.
+// in.Override.Model when set (through alias, when it names one, as a family resolves to its current
+// model), with the model's route from the snapshot, and records each input. With errOverride set, it
+// answers that error for an input with an Override. With preset set, its first answer carries it as the
+// BudgetSwitch of a resolver inside the wrapper.
 type swStub struct {
 	mu          sync.Mutex
 	ins         []core.ResolveInput
 	out         []*core.Resolved
 	errOverride error
+	alias       map[string]string
+	preset      *core.BudgetSwitch
 }
 
 func (r *swStub) Resolve(_ context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
@@ -39,10 +44,16 @@ func (r *swStub) Resolve(_ context.Context, snap *core.Snapshot, in core.Resolve
 			return nil, r.errOverride
 		}
 		model = in.Override.Model
+		if a, ok := r.alias[model]; ok {
+			model = a
+		}
 	}
 	spec := snap.Models[model]
 	res := &core.Resolved{Operation: "g1.op", Group: "g1", Variant: "v2", Type: core.TypeChat, ModelName: model, Model: spec,
 		Settings: core.Settings{Model: model}, ConfigHash: "hash-" + model}
+	if in.Override == nil {
+		res.BudgetSwitch = r.preset
+	}
 	r.out = append(r.out, res)
 	return res, nil
 }
@@ -238,6 +249,9 @@ func TestNoSwitch(t *testing.T) {
 		spent       map[string]map[string]float64
 		in          core.ResolveInput
 		setup       func(e *swEnv)
+		alias       map[string]string  // the stub's alias
+		preset      *core.BudgetSwitch // the stub's preset
+		calls       int                // the times the inner resolver runs; 0 means 1
 	}{
 		{name: "an entry is left", budgets: map[string]string{"va-cap": `{"match":{"vendor":["va"]},"limit":1,"hard":true,"switch_to":"m2"}`},
 			spent: map[string]map[string]float64{"va-cap": {"": 1}}},
@@ -245,7 +259,23 @@ func TestNoSwitch(t *testing.T) {
 			"credits": creditsSpec("m2"),
 			"plain":   `{"match":{"operation":["g1.op"]},"limit":1,"hard":true}`,
 		}, spent: map[string]map[string]float64{"credits": {"tenant=t1": 1}, "plain": {"": 1}}},
+		{name: "two budgets give two different models", budgets: map[string]string{
+			"credits": creditsSpec("m2"),
+			"other":   `{"match":{"operation":["g1.op"]},"limit":1,"hard":true,"switch_to":"m3"}`,
+		}, spent: map[string]map[string]float64{"credits": {"tenant=t1": 1}, "other": {"": 1}}},
 		{name: "the switch model is the call's own", budgets: map[string]string{"credits": creditsSpec("m1")}, spent: spentT1},
+		// A switch_to that the second resolve turns into the call's own model (a family on it): a switch
+		// there would only lift the hard budget's cap.
+		{name: "the switch model resolves to the call's own", budgets: map[string]string{"credits": creditsSpec("fam")}, spent: spentT1,
+			alias: map[string]string{"fam": "m1"}, calls: 2},
+		// The soft budget's switch moves the call off vb onto m2, routed va only, where the hard va-cap
+		// blocks: without the switch the call goes over on vb.
+		{name: "another budget blocks the cheaper model's route", budgets: map[string]string{
+			"va-cap": `{"match":{"vendor":["va"]},"limit":1,"hard":true}`,
+			"soft":   `{"match":{"operation":["g1.op"]},"limit":1,"switch_to":"m2"}`,
+		}, spent: map[string]map[string]float64{"va-cap": {"": 1}, "soft": {"": 1}}, calls: 2},
+		{name: "a resolver already switched the call", budgets: map[string]string{"credits": creditsSpec("m2")}, spent: spentT1,
+			preset: &core.BudgetSwitch{From: "m0", To: "m1", Budgets: []string{"elsewhere"}}},
 		{name: "no switch model", budgets: map[string]string{"credits": creditsSpec("")}, spent: spentT1},
 		{name: "the input has an override", budgets: map[string]string{"credits": creditsSpec("m2")}, spent: spentT1,
 			in: core.ResolveInput{Override: &core.Settings{Model: "m1"}}},
@@ -278,17 +308,59 @@ func TestNoSwitch(t *testing.T) {
 			if in.Tenant == "" {
 				in.Tenant = "t1"
 			}
-			inner := &swStub{}
+			inner := &swStub{alias: tc.alias, preset: tc.preset}
 			res := e.resolve(t, inner, in)
-			if tc.in.Override != nil {
+			switch {
+			case tc.in.Override != nil:
 				if len(inner.ins) != 1 || res.BudgetSwitch != nil {
 					t.Fatalf("ran inner %d times, switch %+v; want once and no switch", len(inner.ins), res.BudgetSwitch)
 				}
-				return
+			case tc.preset != nil:
+				if len(inner.ins) != 1 || res.ModelName != "m1" || !reflect.DeepEqual(res.BudgetSwitch, tc.preset) {
+					t.Fatalf("ran inner %d times, answer on %s with switch %+v; want once, on m1 with the inner switch %+v",
+						len(inner.ins), res.ModelName, res.BudgetSwitch, tc.preset)
+				}
+			default:
+				wantFirst(t, res, inner, max(tc.calls, 1))
 			}
-			wantFirst(t, res, inner, 1)
 		})
 	}
+}
+
+// setFamily adds family name on current to the snapshot.
+func (e *swEnv) setFamily(t *testing.T, name, current string) {
+	t.Helper()
+	e.st.mu.Lock()
+	e.st.snap.Families = map[string]core.FamilySpec{name: {CatalogFamily: "acme/" + name, Current: current}}
+	e.st.mu.Unlock()
+	if err := e.reg.Refresh(context.Background(), "demo"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A switch_to naming a family runs the family's current model: the floor is asked about that model, and a
+// family on the call's own model never switches.
+func TestSwitchFamily(t *testing.T) {
+	e := newSwEnv(t, map[string]string{"credits": creditsSpec("small")}, "")
+	e.setFamily(t, "small", "m2")
+	e.spend(t, map[string]map[string]float64{"credits": {"tenant=t1": 1}})
+	if pairs := e.s.floorPairs(context.Background()); !slices.Equal(pairs, []floorKey{{"demo", "g1.op", "m2"}}) {
+		t.Errorf("floor pairs %v, want (g1.op, m2) only: the family's current model", pairs)
+	}
+	e.s.setFloor(true, false, map[floorKey]bool{{"demo", "g1.op", "m2"}: true})
+	inner := &swStub{alias: map[string]string{"small": "m2"}}
+	res := e.resolve(t, inner, core.ResolveInput{Tenant: "t1"})
+	if want := (&core.BudgetSwitch{From: "m1", To: "m2", Budgets: []string{"credits"}}); res.ModelName != "m2" || !reflect.DeepEqual(res.BudgetSwitch, want) {
+		t.Fatalf("answer on %s with switch %+v, want m2 with %+v", res.ModelName, res.BudgetSwitch, want)
+	}
+	if inner.ins[1].Override.Model != "small" {
+		t.Errorf("the second resolve asked for %q, want the family the budget names", inner.ins[1].Override.Model)
+	}
+
+	e.setFamily(t, "small", "m1")
+	e.s.setFloor(true, true, nil)
+	inner = &swStub{alias: map[string]string{"small": "m1"}}
+	wantFirst(t, e.resolve(t, inner, core.ResolveInput{Tenant: "t1"}), inner, 1)
 }
 
 func TestSwitchFloorClears(t *testing.T) {
