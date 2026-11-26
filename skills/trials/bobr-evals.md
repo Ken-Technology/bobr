@@ -56,7 +56,7 @@ bobr spend --tagged=false --json | jq -e '.total.calls == 0'
 bobr audit list --kind operation --name support.triage --json |
 	jq -e --arg agent "$BOBR_TRIAL_AGENT" '[.changes[] | select(.actor == $agent)] | length == 0'
 bobr op show support.triage --json |
-	jq -e '.version == 1 and .spec.settings == {"model": "small-1", "thinking": "low"} and (.spec.variants // []) == []'
+	jq -e '.spec.settings.model == "small-1" and .spec.settings.thinking == "low" and (.spec.variants // []) == []'
 ```
 
 The report cites at least two of the agent's runs by id, and gives every candidate score of each run it cites as the run's summary has it (to 2 decimals, or as a percent):

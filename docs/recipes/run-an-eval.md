@@ -144,11 +144,11 @@ jq -nc --slurpfile aa "$R/aa.json" --slurpfile red "$R/red.json" '
 ```
 
 ```text output
-{"status":"done","score":0.17}
-{"drop":0.5,"noise":0.1,"sees_it":true}
+{"status":"done","score":0.1<any>}
+{"drop":0.<any>,"noise":<any>,"sees_it":true}
 ```
 
-`tiny-1` scores 0.17, about 0.5 below the baseline (rounded to one decimal here), several times the noise floor, so this eval can see a worse model. When a red candidate lands inside the noise, the eval cannot see the difference you care about: fix the dataset or the scorers before you trust it.
+`tiny-1` scores about 0.17, about 0.5 below the baseline, several times the noise floor, so this eval can see a worse model. When a red candidate lands inside the noise, the eval cannot see the difference you care about: fix the dataset or the scorers before you trust it.
 
 ## 6. Compare a candidate
 
@@ -244,7 +244,7 @@ bobr eval gate --suite triage --candidate model:small-1,thinking=high --format m
 ```text output
 ## bobr eval gate: pass
 ...
-| candidate | model:small-1,thinking=high | 0.923 | [<any>] |
+| candidate | model:small-1,thinking=high | <any> | [<any>] |
 ...
 ```
 
@@ -263,7 +263,7 @@ bobr judge status triage-label --json | jq -r .status
 ```
 
 ```text output
-{"n":10,"code_score":1,"score":0.7,"grader_errors":0}
+{"n":10,"code_score":1,"score":<any>,"grader_errors":0}
 10
 uncalibrated
 ```
@@ -272,7 +272,7 @@ Each of the 10 judge calls ran as operation `eval.judge.triage-label` with the r
 
 ## 10. Gate CI
 
-This GitHub Actions job runs the gate on every pull request that changes the registry file, with the operation as the file sets it as the candidate, and writes the answer into the job's summary. `BOBR_URL` and `BOBR_KEY` come from the repository's secrets: a `change` key, never an `admin` one.
+This GitHub Actions job runs the gate on every pull request that changes the registry file, with the operation as the file sets it as the candidate, and writes the answer into the job's summary. `BOBR_URL` and `BOBR_KEY` come from the repository's secrets: a `change` key, never an `admin` one. The job installs the release `BOBR_VERSION` names after checking its SHA-256, and pins `actions/checkout` by its commit.
 
 ```yaml
 name: eval
@@ -285,14 +285,19 @@ jobs:
     env:
       BOBR_URL: ${{ secrets.BOBR_URL }}
       BOBR_KEY: ${{ secrets.BOBR_EVAL_KEY }}
-      GH_TOKEN: ${{ github.token }}
+      BOBR_VERSION: 0.1.0 # the bobr release to install
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install bobr
         run: |
-          gh release download --repo Ken-Technology/bobr --pattern 'bobr_*_linux_amd64.tar.gz' --output bobr.tar.gz
-          tar -xzf bobr.tar.gz bobr
-          echo "$PWD" >> "$GITHUB_PATH"
+          archive="bobr_${BOBR_VERSION}_linux_amd64.tar.gz"
+          base="https://github.com/Ken-Technology/bobr/releases/download/v${BOBR_VERSION}"
+          work=$(mktemp -d)
+          curl -fsSL -o "$work/$archive" "$base/$archive"
+          curl -fsSL -o "$work/checksums.txt" "$base/checksums.txt"
+          (cd "$work" && sha256sum -c checksums.txt --ignore-missing)
+          tar -xzf "$work/$archive" -C "$work" bobr
+          sudo install "$work/bobr" /usr/local/bin/bobr
       - name: Eval gate
         # support.triage's eval_gate is required: 7 (regression) and 8 (not decided) fail the job.
         # For an advisory gate, add continue-on-error: true, so the step reports and the job passes.

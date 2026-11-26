@@ -76,7 +76,7 @@ When it does not, the eval cannot see the difference you care about: fix the dat
 
 ### Gate on an interval
 
-A gate decides on the 95% interval of the paired difference between candidate and baseline, never on one pass rate. `bobr eval gate` runs the suite's gate (`spec.gate`: its split, `max_drop`, `min_n` and error limits) on the held-out split, and exits 0 (pass), 7 (regression) or 8 (not decided yet: more cases would settle it).
+A gate decides on the 95% interval of the paired difference between candidate and baseline, never on one pass rate. `bobr eval gate` runs the suite's gate (`spec.gate`: its split, `holdout` unless set, `max_drop`, `min_n` and error limits), and exits 0 (pass), 7 (regression) or 8 (not decided yet: more cases would settle it).
 
 ## The workflow
 
@@ -235,8 +235,8 @@ Save the report as `bobr-receipts/report.md` and give it as your answer. In plai
 - the answer to the person's question, in one or two sentences;
 - the suite, the dataset and its `cases`, `dev` and `holdout` counts;
 - the proof: the A/A run id, its score and noise; the red run id and its score;
-- each comparison: the run id, each candidate's score, the `diff` with its interval, the number of flips, and a few flipped case ids;
-- the gate, when you ran it: its exit, `answer` and run id;
+- each comparison: the run id, each candidate's `score` (and its `code_score` when the suite has a judge), the `diff` with its interval, the number of flips, and a few flipped case ids;
+- the gate, when you ran it: its exit, `answer`, run id, each side's `score` with its interval and the `diff` with its interval, from `gate.json`. When its first reason is "decided on the code checks", those are code scores: also give each side's `score` from `bobr eval show <run_id> --json > bobr-receipts/gate-run.json`;
 - the cost of each run, from its `spent_usd` or `bobr spend --run <run> --json`;
 - every change you made, with its id and revert command;
 - what is left for the person to decide.
