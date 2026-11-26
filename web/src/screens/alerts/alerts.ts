@@ -149,11 +149,14 @@ export function iso(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-// chartQuery is the panel's one query: the alert's measure, filter and by over the last 24 hours, by hour.
+// chartQuery is the panel's one query: the alert's measure, filter and by, by hour, from the start of
+// the hour 24 hours ago until now. Starting on the hour keeps the first hour whole, so only the last,
+// the current one, is cut short.
 export function chartQuery(spec: AlertSpec, now: Date): QuerySpec {
   const until = Math.floor(now.getTime() / 1000) * 1000;
+  const since = Math.floor(until / HOUR) * HOUR - 24 * HOUR;
   const q: QuerySpec = {
-    measures: [spec.measure], where: spec.where, by: spec.by ? [spec.by] : [], since: iso(until - 24 * HOUR), until: iso(until), interval: 'hour',
+    measures: [spec.measure], where: spec.where, by: spec.by ? [spec.by] : [], since: iso(since), until: iso(until), interval: 'hour',
   };
   if (CALLS_GRAIN.has(spec.measure)) q.grain = 'calls';
   return q;
@@ -170,6 +173,13 @@ export function buckets(since: string, until: string): string[] {
   const end = Date.parse(until);
   for (let t = Math.floor(Date.parse(since) / HOUR) * HOUR; t < end; t += HOUR) out.push(iso(t));
   return out;
+}
+
+// lastHourOpen is whether the last hour still runs at until: it holds only part of an hour, so a sum
+// there reads as a drop, and the chart draws its end of the line dashed.
+export function lastHourOpen(hours: string[], until: string): boolean {
+  const last = hours.at(-1);
+  return last !== undefined && Date.parse(last) + HOUR > Date.parse(until);
 }
 
 // Line is one series of the chart: its key ("" without by) and one value per bucket, null for none.

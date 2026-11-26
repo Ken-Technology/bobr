@@ -50,25 +50,13 @@ func geminiGenerate(w http.ResponseWriter, _ Request, r Reply, model string) {
 	if text == "" {
 		text = "hello"
 	}
-	finish := "STOP"
-	switch r.FinishReason {
-	case "length":
-		finish = "MAX_TOKENS"
-	case "content_filter":
-		finish = "SAFETY"
-	}
-	usage := map[string]any{"promptTokenCount": 12, "candidatesTokenCount": 5, "thoughtsTokenCount": 7, "totalTokenCount": 24}
-	if u := r.Usage; u != nil {
-		usage = map[string]any{"promptTokenCount": u.Prompt, "cachedContentTokenCount": u.Cached, "thoughtsTokenCount": u.Reasoning,
-			"candidatesTokenCount": u.Completion - u.Reasoning, "totalTokenCount": u.Prompt + u.Completion}
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"candidates": []any{map[string]any{
 			"content":      map[string]any{"role": "model", "parts": []any{map[string]any{"text": text}}},
-			"finishReason": finish,
+			"finishReason": geminiFinish(r.FinishReason),
 			"index":        0,
 		}},
-		"usageMetadata": usage,
+		"usageMetadata": geminiUsage(r.Usage),
 		"modelVersion":  model,
 		"responseId":    fmt.Sprintf("fake-%d", geminiSeq.Add(1)),
 	})

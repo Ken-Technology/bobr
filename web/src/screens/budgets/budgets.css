@@ -50,6 +50,10 @@
 .bud .bud-pw h3{margin:0 0 6px;font-size:13px;font-weight:500}
 .bud .bud-pw ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
 .bud .bud-pw p{margin:6px 0 0}
+.bud .bud-exempt h3{margin:0 0 6px;font-size:13px;font-weight:500}
+.bud .bud-exempt-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.bud .bud-exempt-table th{text-align:left;font-weight:500;color:var(--muted)}
+.bud .bud-exempt-table th,.bud .bud-exempt-table td{padding:4px 8px 4px 0;border-bottom:1px solid var(--line)}
 .bud .bud-pl{display:flex;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
 
 /* a phone: one card per budget, with its name, state, scope, window, bar, badge and run-out date */

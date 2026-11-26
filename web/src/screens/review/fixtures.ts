@@ -10,7 +10,8 @@ import type { ReviewItem, RetiringRow } from './types';
 const open = (id: number, kind: ReviewItem['kind'], subject: string, details: object, opened_at: string): ReviewItem =>
   ({ id, project: 'demo', kind, subject, details: details as ReviewItem['details'], status: 'open', opened_at });
 
-// reviewItems are the queue: six open items and one rejected.
+// reviewItems are the queue: nine open items, at least one of each kind, and one rejected. The demo's swift
+// family is on swift-3: acme/swift-4 is held, and ties with acme/swift-4b (both released 2026-11-22).
 export function reviewItems(): ReviewItem[] {
   return [
     {
@@ -26,6 +27,19 @@ export function reviewItems(): ReviewItem[] {
       { vendor: 'fake-a', id: 'swift-2-0611', reason: 'no rule matched', suggestions: ['acme/swift-2', 'acme/swift-1'] }, '2026-11-24T08:00:02Z'),
     open(21, 'hold', 'family:swift:acme/swift-4',
       { family: 'swift', current: 'swift-3', model: 'acme/swift-4', reason: 'acme/swift-4 lacks tools, which swift-3 has' }, '2026-11-24T08:05:00Z'),
+    open(22, 'tie', 'family:swift:acme/swift-4b', {
+      family: 'swift', current: 'swift-3', model: 'acme/swift-4b', release_date: '2026-11-22',
+      reason: 'acme/swift-4 and acme/swift-4b have the same release date, 2026-11-22',
+    }, '2026-11-24T08:05:01Z'),
+    {
+      ...open(41, 'conflict', 'offer:demo-a/swift-3',
+        { kept: 'acme/swift-3', kept_by: 'file', refused: 'acme/swift-3-mini', refused_by: 'modelsdev' }, '2026-11-24T06:00:02Z'),
+      project: '',
+    },
+    open(51, 'probe', 'family:cirrus:nimbus/cirrus-1', {
+      family: 'cirrus', model: 'cirrus-1', identity: 'nimbus/cirrus-1', vendor: 'fake-b',
+      reason: 'three probes in a row failed on fake-b: unavailable, HTTP 500',
+    }, '2026-11-24T08:10:00Z'),
     open(31, 'guard', 'demo:offer:demo-a/swift-3 price.input', {
       run_id: 7, source: 'demo', guard: 'price',
       text: 'offer demo-a/swift-3 price.input would change from 2.4 to 2400: more than 3x, and outside 0.001 to 1000 USD per million tokens',
@@ -54,13 +68,24 @@ export function retiringRows(): RetiringRow[] {
 
 const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
 
+const STATUSES = ['open', 'accepted', 'rejected', 'closed', 'all'];
+
 // reviewRoutes answers the review and retiring routes from items and rows, and records each accept and
-// reject in writes. Accepting or rejecting answers the item resolved and leaves the list as it is.
+// reject in writes. The list answers its status like the server (all when none is given). Accepting or
+// rejecting answers the item resolved and leaves the list as it is.
 export function reviewRoutes(opts: { items?: ReviewItem[]; rows?: RetiringRow[]; writes?: ApiRequest[] } = {}): FixtureRoute[] {
   const items = opts.items ?? reviewItems();
   const rows = opts.rows ?? retiringRows();
   return [
-    { method: 'GET', path: /^\/admin\/v1\/catalog\/review$/, reply: () => ({ body: { items } }) },
+    {
+      method: 'GET',
+      path: /^\/admin\/v1\/catalog\/review$/,
+      reply: (req) => {
+        const status = req.query.get('status') || 'all';
+        if (!STATUSES.includes(status)) return err(400, 'invalid', 'status must be open, accepted, rejected, closed or all');
+        return { body: { items: items.filter((i) => status === 'all' || i.status === status) } };
+      },
+    },
     {
       method: 'POST',
       path: /^\/admin\/v1\/catalog\/review\/(\d+)\/(accept|reject)$/,
