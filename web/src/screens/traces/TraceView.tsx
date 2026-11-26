@@ -1,18 +1,21 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// TraceView draws one trace: its totals, its spans and gateway call nodes as a tree, and the panel
-// of the selected row: a span's own, or the calls screen's for a call node.
+// TraceView draws one trace: its totals, three tabs over its spans and gateway call nodes (the
+// tree, the timeline and the steps table), and the panel of the selected row: a span's own, or the
+// calls screen's for a call node. The tab is ?tab= in the hash; switching keeps the selection.
 import { useEffect, useMemo, useState } from 'react';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count, duration, money, tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { href } from '../../shell/route';
-import { EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import { href, useRoute } from '../../shell/route';
+import { EmptyState, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
 import { CallPanel } from '../calls/CallPanel';
 import '../calls/calls.css';
 import { traceTokens } from './list';
 import { SpanPanel } from './SpanPanel';
+import { Steps } from './Steps';
+import { Timeline } from './Timeline';
 import { buildTree, getTrace, type TraceDetail, type TreeItem } from './traces';
 import { TreeRow } from './TreeRow';
 import './traces.css';
@@ -21,6 +24,17 @@ const CRUMBS = [{ label: 'Traces', href: '#/traces' }];
 const SETTINGS = '/admin/v1/objects/settings/project';
 
 type Selection = { kind: 'span'; spanId: string } | { kind: 'call'; callId: string } | null;
+type Tab = 'tree' | 'timeline' | 'steps';
+
+const tabOf = (q: URLSearchParams): Tab => (q.get('tab') === 'timeline' ? 'timeline' : q.get('tab') === 'steps' ? 'steps' : 'tree');
+const tabsOf = (id: string) => {
+  const base = href('traces', 't', id);
+  return [
+    { value: 'tree' as const, label: 'Tree', href: base },
+    { value: 'timeline' as const, label: 'Timeline', href: `${base}?tab=timeline` },
+    { value: 'steps' as const, label: 'Steps', href: `${base}?tab=steps` },
+  ];
+};
 
 // selectionOf is what pressing a row selects: a call node, and a span merged with one, open the call.
 function selectionOf(item: TreeItem): Selection {
@@ -53,8 +67,8 @@ function Meta({ t }: { t: TraceDetail['trace'] }) {
   );
 }
 
-// Tree holds the open folds and the selection of one trace.
-function Tree({ traceId, detail }: { traceId: string; detail: TraceDetail }) {
+// Tree holds the open folds and the selection of one trace, which every tab shares, and draws the tab.
+function Tree({ traceId, detail, tab }: { traceId: string; detail: TraceDetail; tab: Tab }) {
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [sel, setSel] = useState<Selection>(null);
   const rows = useMemo(() => buildTree(detail, open), [detail, open]);
@@ -64,20 +78,23 @@ function Tree({ traceId, detail }: { traceId: string; detail: TraceDetail }) {
   const settings = useApi<ApiObject>(sel?.kind === 'call' ? SETTINGS : null);
   const traceUrl = (settings.data?.spec as SettingsSpec | undefined)?.observability?.trace_url;
   const close = () => setSel(null);
+  const isSel = (item: TreeItem) => !!sel && keyOf(selectionOf(item)) === keyOf(sel);
   return (
     <div className="tv-body">
-      <ul className="tv-tree" aria-label="Spans">
+      {tab === 'timeline' && <Timeline detail={detail} selected={isSel} onSelect={(item) => setSel(selectionOf(item))} />}
+      {tab === 'steps' && <Steps steps={detail.steps} />}
+      {tab === 'tree' && <ul className="tv-tree" aria-label="Spans">
         {rows.map((item) => (
           <TreeRow
             key={item.kind === 'more' ? `more:${item.parent}` : item.kind === 'call' ? item.node.node_id : item.span.span_id}
             item={item}
-            selected={!!sel && keyOf(selectionOf(item)) === keyOf(sel)}
+            selected={isSel(item)}
             onSelect={() => setSel(selectionOf(item))}
             onMore={(parent) => setOpen((o) => new Set(o).add(parent))}
           />
         ))}
-      </ul>
-      {span && <SpanPanel key={span.span_id} traceId={traceId} span={span} onClose={close} />}
+      </ul>}
+      {span && <SpanPanel key={span.span_id} traceId={traceId} trace={detail.trace} span={span} onClose={close} />}
       {/* The calls screen's styles sit under .calls-page; tv-cp is display: contents. */}
       {sel?.kind === 'call' && <div className="calls-page tv-cp"><CallPanel key={sel.callId} id={sel.callId} traceUrl={traceUrl} onClose={close} /></div>}
     </div>
@@ -99,6 +116,7 @@ export function TraceView({ traceId }: { traceId: string }) {
   }, [traceId, tick]);
   const current = answer?.id === traceId && answer.tick === tick ? answer : undefined;
   const trace = current?.data?.trace;
+  const tab = tabOf(useRoute().query);
 
   let body;
   if (current?.error) {
@@ -108,7 +126,12 @@ export function TraceView({ traceId }: { traceId: string }) {
   } else if (!current.data.spans.length && !current.data.calls.length) {
     body = <EmptyState title="This trace has no spans." />;
   } else {
-    body = <Tree key={traceId} traceId={traceId} detail={current.data} />;
+    body = (
+      <>
+        <Tabs className="tv-tabs" value={tab} tabs={tabsOf(traceId)} />
+        <Tree key={traceId} traceId={traceId} detail={current.data} tab={tab} />
+      </>
+    );
   }
   return (
     <div className="traces-page">
