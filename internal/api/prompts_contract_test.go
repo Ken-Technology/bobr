@@ -80,21 +80,6 @@ func TestPromptObjectWrite(t *testing.T) {
 		`segments of a-z, 0-9, '.', '_' and '-', each starting with a letter or digit, joined by '/', with no '..'`)
 }
 
-// TestPromptRoutesNotBuilt checks that every prompt route is served, on a stub that answers 404 not built yet.
-func TestPromptRoutesNotBuilt(t *testing.T) {
-	srv := servertest.Start(t)
-	for _, c := range []struct{ pattern, path, body string }{
-		{"POST /admin/v1/playground/runs", "/admin/v1/playground/runs", `{"columns":[{"operation":"support.reply"}]}`},
-	} {
-		method, _, _ := strings.Cut(c.pattern, " ")
-		resp, body := srv.Do(t, method, c.path, c.body, core.HeaderReason, "test")
-		if resp.StatusCode != http.StatusNotFound || at(decode(t, body), "error", "code") != "not_found" ||
-			at(decode(t, body), "error", "message") != c.pattern+" is not built yet" {
-			t.Errorf("%s %s: %d %s", method, c.path, resp.StatusCode, body)
-		}
-	}
-}
-
 // promptPutRecorder is a store that records every PutObject that reaches Put and PutMany.
 type promptPutRecorder struct {
 	core.Store

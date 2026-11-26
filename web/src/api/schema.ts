@@ -1569,7 +1569,13 @@ export interface paths {
         /**
          * Import datasets, runs and scores from Langfuse
          * @description Reads from the Langfuse server at `url` with the keys in the two named
-         *     secrets.
+         *     secrets, through Langfuse's public API, and writes each Langfuse
+         *     dataset as the dataset `LangfuseDatasetName` names (its items as
+         *     cases), each dataset run as a run of kind `import`, and each score as
+         *     a score on the call whose `external_id` is the score's trace id, else
+         *     its observation id. Every check runs before the first call to
+         *     Langfuse. Running the same import again adds no case and no call score;
+         *     it makes new runs.
          */
         post: operations["importLangfuse"];
         delete?: never;
@@ -10193,16 +10199,35 @@ export interface components {
             run: string;
             columns: components["schemas"]["PlaygroundColumnResult"][];
         };
+        /**
+         * @description One column's call: its answer, or its error. A column that failed
+         *     before its call (an unknown prompt) has no call_id.
+         */
         PlaygroundColumnResult: {
             /** Format: uuid */
             call_id?: string;
+            /** @description The operation of the call's last attempt; absent for none. */
+            operation?: string;
+            variant?: string;
+            /** @description bobr's model name of the call's last attempt. */
+            model?: string;
+            /** @description The vendor of the call's last attempt. */
+            vendor?: string;
+            /** @description The prompt version filled; version 0 for a draft. */
+            prompt?: components["schemas"]["PromptVersionRef"];
+            /**
+             * @description The request as the vendor got it: the system and messages after
+             *     the prompt fill, without the variables.
+             */
             request?: components["schemas"]["Request"];
             response?: components["schemas"]["Response"];
             usage?: components["schemas"]["Usage"];
-            cost_usd?: number;
+            cost_usd: number;
             /** Format: int64 */
-            latency_ms?: number;
+            latency_ms: number;
             error?: {
+                /** @description The HTTP status the same call answers on its own, such as 429 for a test spend cap. */
+                status: number;
                 code: string;
                 message: string;
                 kind?: components["schemas"]["ErrorKind"];
@@ -10683,8 +10708,10 @@ export interface components {
             funnel?: components["schemas"]["Funnel"] | null;
         };
         /**
-         * @description One candidate's numbers. `score` is the mean over scored items, with a
-         *     95% interval [`low`, `high`]; `interval` names the method.
+         * @description One candidate's numbers. `score` is the mean of its case scores, a case's
+         *     score being the mean of its scored repeats, with a 95% interval [`low`,
+         *     `high`]: Wilson when every case score is 0 or 1, else a bootstrap that
+         *     resamples the cases; `interval` names the method.
          */
         CandidateSummary: {
             candidate: string;
@@ -10947,6 +10974,8 @@ export interface components {
             results: components["schemas"]["EvalResult"][];
         };
         RunDiff: {
+            /** @description The run's id, so a client can name the run in its next step. Always set. */
+            run_id?: string;
             diffs: components["schemas"]["PairedDiff"][];
             pairwise: components["schemas"]["PairwiseSummary"][];
         };
@@ -10984,7 +11013,10 @@ export interface components {
             examples?: number;
         };
         LangfuseImportRequest: {
-            /** Format: uri */
+            /**
+             * Format: uri
+             * @description The Langfuse base URL, like https://langfuse.example.com; a path under it is kept.
+             */
             url: string;
             /** @description The name of the secret that holds the Langfuse public key. */
             public_key_secret: string;
@@ -10993,6 +11025,22 @@ export interface components {
             datasets?: string[];
             /** Format: date-time */
             since?: string;
+            /** @description The operation the imported datasets belong to. */
+            operation: string;
+        };
+        LangfuseImportResult: {
+            /** @description The runs this import wrote, each of kind `import`. */
+            runs: components["schemas"]["EvalRun"][];
+            results: number;
+            /** @description The scores written on results and on calls. */
+            scores: number;
+            datasets: number;
+            /** @description The cases added or changed. */
+            cases: number;
+            /** @description The scores whose trace id and observation id no call carries as its `external_id`. */
+            skipped_no_call: number;
+            /** @description What a limit cut short, like `scores: 50000`, and the items skipped for having no input. */
+            capped: string[];
         };
         CalibrationAnswer: {
             judge: string;
@@ -11000,6 +11048,10 @@ export interface components {
             version: number;
             status: components["schemas"]["JudgeStatus"];
             reason?: string;
+            /** @description The held-out labels each criterion needs for status `gate`, from the rubric's calibration bar (default 30). */
+            min_labels?: number;
+            /** @description The kappa lower bound each criterion needs for status `gate`, from the rubric's calibration bar (default 0.6). */
+            min_kappa?: number;
             calibration: components["schemas"]["Calibration"] | null;
             history: components["schemas"]["Calibration"][];
         };
@@ -15720,19 +15772,32 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The runs made and how many results, scores and labels were read. */
+            /** @description The runs made and how many datasets, cases, results and scores were written. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportResult"];
+                    "application/json": components["schemas"]["LangfuseImportResult"];
                 };
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /**
+             * @description `unavailable`: Langfuse could not be read, such as an answer
+             *     outside 2xx or a network error. Nothing was written.
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getCalibration: {

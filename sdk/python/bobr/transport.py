@@ -187,6 +187,7 @@ def _answer(result: Result, stream: bool) -> httpx.Response:
         "X-Bobr-Vendor": result.vendor,
         "X-Bobr-Model": result.model,
         "X-Bobr-Variant": result.variant,
+        "X-Bobr-Trace-Id": result.trace_id,  # the direct row's trace id (R15)
     }
     if result.cost_usd is not None:
         headers["X-Bobr-Cost"] = _cost_text(result.cost_usd)

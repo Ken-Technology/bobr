@@ -3456,7 +3456,13 @@ paths:
       summary: Import datasets, runs and scores from Langfuse
       description: |
         Reads from the Langfuse server at `url` with the keys in the two named
-        secrets.
+        secrets, through Langfuse's public API, and writes each Langfuse
+        dataset as the dataset `LangfuseDatasetName` names (its items as
+        cases), each dataset run as a run of kind `import`, and each score as
+        a score on the call whose `external_id` is the score's trace id, else
+        its observation id. Every check runs before the first call to
+        Langfuse. Running the same import again adds no case and no call score;
+        it makes new runs.
       x-bobr-role: admin
       requestBody:
         required: true
@@ -3466,11 +3472,11 @@ paths:
               $ref: "#/components/schemas/LangfuseImportRequest"
       responses:
         "200":
-          description: The runs made and how many results, scores and labels were read.
+          description: The runs made and how many datasets, cases, results and scores were written.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ImportResult"
+                $ref: "#/components/schemas/LangfuseImportResult"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -3479,6 +3485,16 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          description: |
+            `unavailable`: Langfuse could not be read, such as an answer
+            outside 2xx or a network error. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /admin/v1/eval/judges/{name}/calibration:
     parameters:
@@ -19056,12 +19072,33 @@ components:
             $ref: "#/components/schemas/PlaygroundColumnResult"
     PlaygroundColumnResult:
       type: object
+      description: |
+        One column's call: its answer, or its error. A column that failed
+        before its call (an unknown prompt) has no call_id.
+      required: [cost_usd, latency_ms]
       properties:
         call_id:
           type: string
           format: uuid
+        operation:
+          type: string
+          description: The operation of the call's last attempt; absent for none.
+        variant:
+          type: string
+        model:
+          type: string
+          description: bobr's model name of the call's last attempt.
+        vendor:
+          type: string
+          description: The vendor of the call's last attempt.
+        prompt:
+          $ref: "#/components/schemas/PromptVersionRef"
+          description: The prompt version filled; version 0 for a draft.
         request:
           $ref: "#/components/schemas/Request"
+          description: |
+            The request as the vendor got it: the system and messages after
+            the prompt fill, without the variables.
         response:
           $ref: "#/components/schemas/Response"
         usage:
@@ -19073,8 +19110,11 @@ components:
           format: int64
         error:
           type: object
-          required: [code, message]
+          required: [status, code, message]
           properties:
+            status:
+              type: integer
+              description: The HTTP status the same call answers on its own, such as 429 for a test spend cap.
             code:
               type: string
             message:
@@ -20005,8 +20045,10 @@ components:
     CandidateSummary:
       type: object
       description: |
-        One candidate's numbers. `score` is the mean over scored items, with a
-        95% interval [`low`, `high`]; `interval` names the method.
+        One candidate's numbers. `score` is the mean of its case scores, a case's
+        score being the mean of its scored repeats, with a 95% interval [`low`,
+        `high`]: Wilson when every case score is 0 or 1, else a bootstrap that
+        resamples the cases; `interval` names the method.
       required: [candidate, n, scored, passed, grader_errors, unscored, errors, skipped, reused, score, low, high, code_scored, code_score, code_low, code_high, cost_usd, generated, gen_cost_per_item_usd, latency_p50_ms, latency_p95_ms]
       properties:
         candidate:
@@ -20498,6 +20540,9 @@ components:
       type: object
       required: [diffs, pairwise]
       properties:
+        run_id:
+          type: string
+          description: The run's id, so a client can name the run in its next step. Always set.
         diffs:
           type: array
           items:
@@ -20582,11 +20627,12 @@ components:
     LangfuseImportRequest:
       type: object
       additionalProperties: false
-      required: [url, public_key_secret, secret_key_secret]
+      required: [url, public_key_secret, secret_key_secret, operation]
       properties:
         url:
           type: string
           format: uri
+          description: The Langfuse base URL, like https://langfuse.example.com; a path under it is kept.
         public_key_secret:
           type: string
           description: The name of the secret that holds the Langfuse public key.
@@ -20600,6 +20646,36 @@ components:
         since:
           type: string
           format: date-time
+        operation:
+          type: string
+          description: The operation the imported datasets belong to.
+    LangfuseImportResult:
+      type: object
+      required: [runs, results, scores, datasets, cases, skipped_no_call, capped]
+      properties:
+        runs:
+          type: array
+          description: The runs this import wrote, each of kind `import`.
+          items:
+            $ref: "#/components/schemas/EvalRun"
+        results:
+          type: integer
+        scores:
+          type: integer
+          description: The scores written on results and on calls.
+        datasets:
+          type: integer
+        cases:
+          type: integer
+          description: The cases added or changed.
+        skipped_no_call:
+          type: integer
+          description: The scores whose trace id and observation id no call carries as its `external_id`.
+        capped:
+          type: array
+          description: "What a limit cut short, like `scores: 50000`, and the items skipped for having no input."
+          items:
+            type: string
     CalibrationAnswer:
       type: object
       required: [judge, version, status, calibration, history]
@@ -20613,6 +20689,12 @@ components:
           $ref: "#/components/schemas/JudgeStatus"
         reason:
           type: string
+        min_labels:
+          type: integer
+          description: The held-out labels each criterion needs for status `gate`, from the rubric's calibration bar (default 30).
+        min_kappa:
+          type: number
+          description: The kappa lower bound each criterion needs for status `gate`, from the rubric's calibration bar (default 0.6).
         calibration:
           anyOf:
             - $ref: "#/components/schemas/Calibration"

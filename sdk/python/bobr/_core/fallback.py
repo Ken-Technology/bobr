@@ -239,6 +239,7 @@ def direct_call(state: State, req: call.CallRequest) -> Generator[Effect, Any, R
                     cost_usd=usd,
                     fell_back=False,
                     via="direct",
+                    trace_id=ledger.trace_id(req.traceparent, call_id),  # the row's (R15)
                 )
             else:
                 err = _obj(_obj(parsed).get("error"))

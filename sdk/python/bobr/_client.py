@@ -9,13 +9,14 @@ import contextlib
 import os
 import threading
 from collections.abc import Generator, Iterator, Mapping, Sequence
+from datetime import datetime
 from typing import Any, TypeVar, cast
 
 import httpx
 
 from bobr import _configfile, _prompts
 from bobr._batch import Batch
-from bobr._core import budgets, ledger, media, resolve
+from bobr._core import budgets, feedback, ledger, media, resolve, trace
 from bobr._core import call as core
 from bobr._core import stream as core_stream
 from bobr._core.call import CallRequest
@@ -42,10 +43,12 @@ from bobr._types import (
     EvalResult,
     Message,
     OcrResult,
+    OutcomeResult,
     PrivacyNeed,
     ReportResult,
     Resolved,
     Result,
+    ScoreResult,
 )
 
 T = TypeVar("T")
@@ -175,6 +178,7 @@ class Client:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
@@ -196,13 +200,14 @@ class Client:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            tracestate=tracestate,
             cache=cache,
             pick=pick,
             privacy=privacy,
             variables=variables,
             prompt=prompt,
         )
-        return self._run(core.call(self._state, req))
+        return self._run(core.call(self._state, trace.with_trace(req)))  # R15: the active span, read here
 
     def stream(
         self,
@@ -220,6 +225,7 @@ class Client:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
@@ -241,13 +247,14 @@ class Client:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            tracestate=tracestate,
             cache=cache,
             pick=pick,
             privacy=privacy,
             variables=variables,
             prompt=prompt,
         )
-        return Stream(self, req)
+        return Stream(self, trace.with_trace(req))  # R15: the span active when the stream is made
 
     def resolve(
         self,
@@ -280,6 +287,63 @@ class Client:
     def flush(self) -> int:
         """Wait for background work, post the queued rows, and return how many are still queued (R11)."""
         return self._run(core.flush(self._state))
+
+    def outcome(
+        self,
+        name: str,
+        *,
+        unit: str | None = None,
+        tenant: str | None = None,
+        entity: str | None = None,
+        call_id: str | None = None,
+        value: float | None = None,
+        at: str | datetime | None = None,
+        external_id: str | None = None,
+    ) -> OutcomeResult:
+        """Post one business result for a unit, a tenant, an entity or a call (R16), once.
+
+        Never raises: a failure is the result's error, with both counts 0, and one warning on the logger bobr.
+        Retry with the same external_id: bobr stores it once.
+        """
+        try:
+            return self._run(
+                feedback.outcome(
+                    self._state,
+                    name,
+                    unit=unit,
+                    tenant=tenant,
+                    entity=entity,
+                    call_id=call_id,
+                    value=value,
+                    at=at,
+                    external_id=external_id,
+                )
+            )
+        except Exception as e:
+            return OutcomeResult(0, 0, feedback.not_stored("outcome", e))
+
+    def score(
+        self,
+        call_id: str,
+        *,
+        name: str,
+        value: float | None = None,
+        choice: str | None = None,
+        comment: str | None = None,
+        external_id: str | None = None,
+    ) -> ScoreResult:
+        """Post one score on a call (R20), once: a value or a choice, and a comment the SDK never logs.
+
+        Never raises: a failure is the result's error, and one warning on the logger bobr. A repeat with the same
+        external_id replaces the score.
+        """
+        try:
+            gen = feedback.score(
+                self._state, call_id, name=name, value=value, choice=choice, comment=comment, external_id=external_id
+            )
+            return self._run(gen)
+        except Exception as e:
+            return ScoreResult(ok=False, error=feedback.not_stored("score", e))
 
     def evaluate(
         self,
@@ -373,6 +437,7 @@ class Client:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
@@ -394,6 +459,7 @@ class Client:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            tracestate=tracestate,
             cache=cache,
             pick=pick,
             privacy=privacy,
@@ -627,6 +693,7 @@ class Operation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
@@ -647,6 +714,7 @@ class Operation:
             "variant": variant,
             "run": run,
             "traceparent": traceparent,
+            "tracestate": tracestate,
             "cache": cache,
             "pick": pick,
             "privacy": privacy,
@@ -669,6 +737,7 @@ class Operation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
@@ -693,6 +762,7 @@ class Operation:
                     "variant": variant,
                     "run": run,
                     "traceparent": traceparent,
+                    "tracestate": tracestate,
                     "cache": cache,
                     "pick": pick,
                     "privacy": privacy,
@@ -717,6 +787,7 @@ class Operation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        tracestate: str | None = None,
         cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
@@ -741,6 +812,7 @@ class Operation:
                     "variant": variant,
                     "run": run,
                     "traceparent": traceparent,
+                    "tracestate": tracestate,
                     "cache": cache,
                     "pick": pick,
                     "privacy": privacy,
