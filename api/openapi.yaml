@@ -19056,12 +19056,33 @@ components:
             $ref: "#/components/schemas/PlaygroundColumnResult"
     PlaygroundColumnResult:
       type: object
+      description: |
+        One column's call: its answer, or its error. A column that failed
+        before its call (an unknown prompt) has no call_id.
+      required: [cost_usd, latency_ms]
       properties:
         call_id:
           type: string
           format: uuid
+        operation:
+          type: string
+          description: The operation of the call's last attempt; absent for none.
+        variant:
+          type: string
+        model:
+          type: string
+          description: bobr's model name of the call's last attempt.
+        vendor:
+          type: string
+          description: The vendor of the call's last attempt.
+        prompt:
+          $ref: "#/components/schemas/PromptVersionRef"
+          description: The prompt version filled; version 0 for a draft.
         request:
           $ref: "#/components/schemas/Request"
+          description: |
+            The request as the vendor got it: the system and messages after
+            the prompt fill, without the variables.
         response:
           $ref: "#/components/schemas/Response"
         usage:
@@ -19073,8 +19094,11 @@ components:
           format: int64
         error:
           type: object
-          required: [code, message]
+          required: [status, code, message]
           properties:
+            status:
+              type: integer
+              description: The HTTP status the same call answers on its own, such as 429 for a test spend cap.
             code:
               type: string
             message:

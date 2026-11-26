@@ -153,6 +153,13 @@ func init() {
 	contractNotAudited["score add"] = "posts a score on a call, which is data like an outcome: it changes no config"
 }
 
+// prompts 14: prompt run needs --op or --model, and it posts without being a Write command. The name has no /
+// so the --curl check finds the path.
+func init() {
+	contractArgs["prompt run"] = []string{"support-a", "--op", "support.reply"}
+	contractNotAudited["prompt run"] = "makes calls through the gateway as test spend and writes no registry object"
+}
+
 type contractRequest struct {
 	Method string
 	Path   string

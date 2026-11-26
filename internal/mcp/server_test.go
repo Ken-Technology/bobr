@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -783,6 +784,62 @@ func TestToolCallEdges(t *testing.T) {
 		if isErr, text := call(d, c.args); !isErr || !strings.Contains(text, `"usage"`) || !strings.Contains(text, c.want) || len(d.got) != 0 {
 			t.Errorf("%s: isError %v, text %q, %d requests; want a usage error naming %q and no request", c.name, isErr, text, len(d.got), c.want)
 		}
+	}
+}
+
+// TestToolCallFailedInside checks a 200 answer whose Exit says a call inside it failed (5 and 6, as prompt run
+// gives for a refused column): a tool error with the answer as it came. A check's 7 and 8 are not.
+func TestToolCallFailedInside(t *testing.T) {
+	cmd := catalog.Command{
+		Path: []string{"thing", "try"}, Summary: "Try a thing",
+		Build: func(catalog.Values) (catalog.Request, error) {
+			return catalog.Request{Method: "POST", Path: "/admin/v1/things/try"}, nil
+		},
+		Exit: func(body []byte) int {
+			var b struct{ Exit int }
+			_ = json.Unmarshal(body, &b)
+			return b.Exit
+		},
+	}
+	var run catalog.Command
+	for _, c := range catalog.All() {
+		if catalog.ToolName(c) == "prompt_run" {
+			run = c
+		}
+	}
+	if run.Exit == nil {
+		t.Fatal("the catalog has no prompt_run with an Exit")
+	}
+	s := mcp.New([]catalog.Command{cmd, run}, "test")
+	call := func(name, body string, args map[string]any) (bool, string) {
+		t.Helper()
+		d := &mcpFakeDoer{status: 200, body: body}
+		params := map[string]any{"name": name, "arguments": args}
+		_, rpcErr, res := mcpReply(t, s.Handle(context.Background(), d, mcpMessage(1, "tools/call", params), nil))
+		if rpcErr != nil || len(d.got) != 1 {
+			t.Fatalf("tools/call %s: %v, %d requests", name, rpcErr, len(d.got))
+		}
+		content, _ := res["content"].([]any)
+		block, _ := content[0].(map[string]any)
+		text, _ := block["text"].(string)
+		return res["isError"] == true, text
+	}
+	for exit, want := range map[int]bool{0: false, 5: true, 6: true, 7: false, 8: false} {
+		body := fmt.Sprintf(`{"exit":%d}`, exit)
+		if isErr, text := call("thing_try", body, nil); isErr != want || !strings.Contains(text, fmt.Sprintf(`"exit": %d`, exit)) {
+			t.Errorf("exit %d: isError %v, text %q; want %v and the answer", exit, isErr, text, want)
+		}
+	}
+
+	args := map[string]any{"name": "support/reply-system", "model": "small-1"}
+	refused := `{"run":"playground-x","columns":[{"call_id":"c","cost_usd":0,"latency_ms":1,` +
+		`"error":{"status":429,"code":"budget_exceeded","message":"test spend cap reached","kind":"budget"}}]}`
+	if isErr, text := call("prompt_run", refused, args); !isErr || !strings.Contains(text, "budget_exceeded") {
+		t.Errorf("prompt_run with a refused column: isError %v, text %q; want a tool error with the answer", isErr, text)
+	}
+	answered := `{"run":"playground-x","columns":[{"call_id":"c","cost_usd":0.1,"latency_ms":1,"response":{"content":[]}}]}`
+	if isErr, text := call("prompt_run", answered, args); isErr {
+		t.Errorf("prompt_run with an answer: isError %v, text %q; want a result", isErr, text)
 	}
 }
 
