@@ -1,0 +1,63 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The trace list, sessions and users pages. Every rule sits under .tl, the pages' root, so nothing reaches
+   another screen. Each list draws a table and cards; on a phone the cards show instead of the table. */
+.tl{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
+.tl a{color:inherit;text-decoration:none}
+.tl td a:hover,.tl .tl-card-m a:hover,.tl .tl-head a:hover{text-decoration:underline}
+.tl .tl-bar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 12px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line)}
+.tl .tl-filter{flex:1 1 320px;min-width:0;max-width:520px}
+.tl .tl-filter .input{width:100%;height:30px;font-size:12.5px}
+.tl .tl-err{margin:6px 2px 0;font-size:12.5px;color:var(--red);overflow-wrap:anywhere}
+.tl .tl-switches{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:2px}
+.tl .tl-dates button{display:inline-flex;margin-right:-4px;padding:0;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.tl .tl-wait{min-height:120px}
+.tl > .empty{padding-bottom:64px}
+.tl .tl-wrap,.tl .tl-section{overflow-x:auto}
+.tl .tl-section{margin:0 -28px 8px}
+.tl .tl-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.tl .tl-table th{position:sticky;top:0;z-index:2;height:34px;padding:0 10px;font-size:12px;font-weight:400;text-align:left;white-space:nowrap;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line)}
+.tl .tl-table td{height:40px;padding:4px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tl .tl-table :is(th,td):first-child{padding-left:20px}
+.tl .tl-table :is(th,td):last-child{padding-right:20px}
+.tl .tl-table .r{text-align:right}
+.tl .tl-table tbody tr{cursor:pointer;transition:background-color 150ms var(--ease)}
+.tl .tl-table tbody tr:hover{background:var(--hover)}
+.tl .tl-muted{color:var(--muted)}
+.tl .tl-tags .pill + .pill{margin-left:4px}
+.tl .tl-more{display:flex;justify-content:center;padding:12px 20px}
+.tl .tl-cards{display:none;margin:0;padding:0;list-style:none}
+.tl .tl-cards li{display:flex;flex-direction:column;gap:4px;padding:10px 16px;border-bottom:1px solid var(--line)}
+.tl .tl-card{display:flex;flex-direction:column;gap:4px;min-width:0}
+.tl .tl-card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.tl .tl-card-h > :first-child{min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl .tl-card-m{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12.5px;color:var(--muted)}
+.tl .tl-card-m:empty{display:none}
+
+/* a session's or a user's page: the totals, a session's traces with their text, a table under its title */
+.tl .tl-totals{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:0 0 20px}
+.tl .tl-totals div{min-width:0;padding:8px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.tl .tl-totals dt{font-size:12px;color:var(--muted)}
+.tl .tl-totals dd{margin:0;font-weight:500;overflow-wrap:anywhere}
+.tl .tl-traces{display:flex;flex-direction:column;gap:12px;margin:0 0 20px;padding:0;list-style:none}
+.tl .tl-trace{display:flex;flex-direction:column;gap:6px;padding:12px 16px}
+.tl .tl-text small{font-size:12px;color:var(--muted)}
+.tl .tl-text pre{margin:4px 0 0;padding:8px 10px;border-radius:8px;background:var(--well);font-size:12.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
+.tl .tl-text p{margin:4px 0 0;font-size:12.5px;color:var(--faint)}
+.tl .tl-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;font-size:13px;font-weight:600}
+
+@media (max-width:767px){
+  .tl .tl-bar{padding:10px 16px}
+  .tl .tl-filter,.tl .tl-switches{flex:1 1 100%;max-width:none}
+  .tl .tl-filter .input{height:36px;font-size:14px}
+  .tl .tl-switches{flex-direction:column;align-items:stretch}
+  .tl .tl-switches .seg{display:flex}
+  .tl .tl-switches .seg button{flex:1;height:30px}
+  .tl .tl-dates{align-self:flex-start}
+  /* the tabs name the page, so the title steps aside for them and the actions; screen readers keep it */
+  .tl .hdr:has(.tabs) .title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .tl .tl-wrap{display:none}
+  .tl .tl-cards{display:block}
+  .tl .tl-section{margin:0 -16px 8px}
+}

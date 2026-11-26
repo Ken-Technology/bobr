@@ -26,6 +26,12 @@ public sealed class BobrOptions
 
     /// <summary>A file that keeps the config cache across restarts (R12). Default none: memory only.</summary>
     public string? ConfigPath { get; init; }
+
+    /// <summary>A folder that keeps the last good copy of each prompt across restarts (P4). Default none: memory only.</summary>
+    public string? CacheDir { get; init; }
+
+    /// <summary>How long a fetched prompt counts as fresh (P2); an older copy is served while one refresh runs.</summary>
+    public TimeSpan PromptTtl { get; init; } = TimeSpan.FromSeconds(60);
 }
 
 /// <summary>One text message. Role is "system", "user" or "assistant".</summary>
@@ -68,6 +74,15 @@ public sealed record CallRequest
 
     /// <summary>Sent as X-Bobr-Cache-Control: steers the gateway's response cache for this call.</summary>
     public CacheOptions? Cache { get; init; }
+
+    /// <summary>
+    /// Values for the prompt the operation binds: strings, numbers or booleans. Sent as bobr_variables, and rendered
+    /// by the client itself on a direct call while the gateway is down (P7, P8). Never sent to a vendor.
+    /// </summary>
+    public IReadOnlyDictionary<string, object?>? Variables { get; init; }
+
+    /// <summary>A prompt the app fetched and rendered into Messages itself. Sent as X-Bobr-Prompt, unless it is a fallback.</summary>
+    public Prompt? Prompt { get; init; }
 }
 
 /// <summary>
@@ -242,6 +257,9 @@ public sealed class Resolved
 
     [JsonIgnore] public JsonElement Raw { get; init; }
 
+    /// <summary>The prompt the operation binds, expanded; null when it binds none.</summary>
+    [JsonIgnore] public ResolvedPrompt? Prompt { get; init; }
+
     // Parse reads bobr's Resolved JSON: the typed fields, and the JSON itself as Raw.
     internal static Resolved Parse(JsonElement root)
     {
@@ -259,8 +277,76 @@ public sealed class Resolved
             Vendors = r.Vendors ?? new Dictionary<string, VendorEndpoint>(),
             NoDirectFallback = r.NoDirectFallback,
             Raw = root.Clone(),
+            Prompt = OpenAi.Get(root, "prompt") is { ValueKind: JsonValueKind.Object } prompt ? ResolvedPrompt.Parse(prompt) : null,
         };
     }
+}
+
+/// <summary>Which version of a prompt to get, and what to use when bobr is down and no copy is cached.</summary>
+public sealed class PromptQuery
+{
+    /// <summary>The label to get; "production" when neither Label nor Version is set. Never both.</summary>
+    public string? Label { get; init; }
+
+    /// <summary>The version to get, instead of a label.</summary>
+    public long? Version { get; init; }
+
+    /// <summary>A text prompt to use while bobr is down and no copy is cached.</summary>
+    public string? Fallback { get; init; }
+
+    /// <summary>A chat prompt to use while bobr is down and no copy is cached, when Fallback is not set.</summary>
+    public IReadOnlyList<Message>? FallbackMessages { get; init; }
+}
+
+/// <summary>One prompt version as bobr serves it, its includes expanded: the fields, and Raw, bobr's JSON as it was sent.</summary>
+public sealed class ResolvedPrompt
+{
+    public string Name { get; init; } = "";
+    public long Version { get; init; }
+
+    /// <summary>The label asked; null when a version was asked.</summary>
+    public string? Label { get; init; }
+
+    /// <summary>"text" or "chat", read as a plain string (R14).</summary>
+    public string Type { get; init; } = "";
+
+    public string? Text { get; init; }
+    public IReadOnlyList<PromptMessage> Messages { get; init; } = [];
+
+    /// <summary>The variables of the whole expanded template.</summary>
+    public IReadOnlyList<PromptVariable> Variables { get; init; } = [];
+
+    public string Hash { get; init; } = "";
+
+    [JsonIgnore] public JsonElement Raw { get; init; }
+
+    // Parse reads bobr's ResolvedPrompt JSON: the typed fields, and the JSON itself as Raw.
+    internal static ResolvedPrompt Parse(JsonElement root)
+    {
+        var p = root.Deserialize<ResolvedPrompt>(Wire.Options) ?? throw new JsonException("the prompt is null");
+        return new ResolvedPrompt
+        {
+            Name = p.Name ?? "", Version = p.Version, Label = p.Label, Type = p.Type ?? "", Text = p.Text,
+            Messages = p.Messages ?? [], Variables = p.Variables ?? [], Hash = p.Hash ?? "", Raw = root.Clone(),
+        };
+    }
+}
+
+/// <summary>One message of a chat prompt, or a placeholder (Placeholder set, no Role or Content) for the caller's messages.</summary>
+public sealed class PromptMessage
+{
+    public string? Role { get; init; }
+    public string? Content { get; init; }
+    public string? Placeholder { get; init; }
+}
+
+/// <summary>One variable of a prompt. Required null means true; a missing optional variable takes its Default, else "".</summary>
+public sealed class PromptVariable
+{
+    public string Name { get; init; } = "";
+    public bool? Required { get; init; }
+    public string? Default { get; init; }
+    public string? Description { get; init; }
 }
 
 public sealed class ResolvedSettings
