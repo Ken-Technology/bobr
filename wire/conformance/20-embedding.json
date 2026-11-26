@@ -1,0 +1,9 @@
+{
+  "name": "embedding_ok",
+  "description": "POST /embed answers one vector per input, all of one length above 0.",
+  "type": "embedding",
+  "method": "POST",
+  "path": "/embed",
+  "body": {"model": "wire-check", "input": ["a", "b"]},
+  "expect": {"status": 200, "answer": "embedding"}
+}

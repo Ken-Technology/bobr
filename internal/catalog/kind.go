@@ -173,7 +173,10 @@ func printGot(w io.Writer, body []byte) error {
 		return err
 	}
 	if o.Version != 0 {
-		return printObject(w, body)
+		if err := printObject(w, body); err != nil {
+			return err
+		}
+		return printExemptions(w, o, time.Now())
 	}
 	var spec bytes.Buffer
 	if err := json.Indent(&spec, o.Spec, "", "  "); err != nil {

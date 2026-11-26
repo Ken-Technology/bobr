@@ -4802,6 +4802,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/batch/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One batch job of the project, with its counts and cost
+         * @description The same job as `GET /v1/batch/jobs/{id}` answers a `read`
+         *     principal: any job of the project. The web app reads it with its
+         *     session, which only admin routes take.
+         */
+        get: operations["getBatchJobAdmin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/batch/jobs/{id}/explain": {
         parameters: {
             query?: never;
@@ -4864,11 +4889,16 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Poll an abandoned vendor batch again
-         * @description Polls the abandoned chunk's vendor batch again and takes the answers
-         *     the vendor billed, so no billed answer is lost. A chunk that is not
-         *     abandoned answers 409 `conflict`. With `dry_run=true`, it answers the
-         *     chunk and polls nothing.
+         * Poll an abandoned or cancelled vendor batch again
+         * @description Moves an abandoned or canceling chunk of the project that has a vendor
+         *     batch to `canceling`, due for a poll now (its poll lease and its end
+         *     cleared), so bobr reads the vendor batch again and takes the answers
+         *     the vendor billed: no billed answer is lost. When its job is running
+         *     or canceling, the job is due now too. The job gets the event `repoll`
+         *     with the actor, the reason and on whose behalf. Another state, or a
+         *     chunk with no vendor batch, answers 409 `conflict`. With
+         *     `dry_run=true`, it makes the same checks, changes nothing and answers
+         *     the chunk as it is, with `dry_run` true.
          */
         post: operations["repollBatchChunk"];
         delete?: never;
@@ -6108,10 +6138,14 @@ export interface components {
              */
             attempts: number;
             cost_usd: number;
-            /** @description The same usage at the sync price. */
+            /** @description The same usage at the sync price. Superseded answers add none. */
             sync_equivalent_usd: number;
+            /** @description `sync_equivalent_usd` minus `cost_usd`: negative when the lane cost more than sync would have. */
+            savings_usd: number;
             /** @description Billed answers that came after their row was answered. */
             superseded_usd: number;
+            /** @description True when an attempt ran on an entry of this lane with no price of its own. It was billed at the model's price, so it saved nothing. */
+            unpriced_lane?: boolean;
         };
         BatchTotals: {
             cost_usd: number;
@@ -6162,7 +6196,7 @@ export interface components {
             cost_usd: number;
             /** @description The same usage at the sync price. */
             sync_equivalent_usd: number;
-            /** @description `sync_equivalent_usd` minus `cost_usd` when `sync_equivalent_usd` is above 0, else 0. */
+            /** @description `sync_equivalent_usd` minus `cost_usd`: negative when the job cost more than sync would have. */
             savings_usd: number;
             /** @description Billed answers that came after their row was answered. */
             superseded_usd: number;
@@ -6275,6 +6309,11 @@ export interface components {
             poll_every_s: number;
             /** @description The vendor's message when the chunk failed. Never request text. */
             error?: string;
+        };
+        /** @description The answer of a chunk repoll - the chunk, and `dry_run` on a dry run. */
+        BatchChunkRepoll: components["schemas"]["BatchChunk"] & {
+            /** @description True on a dry run, which changed nothing. */
+            dry_run?: boolean;
         };
         /** @description One step in a job's history. */
         BatchEvent: {
@@ -7339,12 +7378,14 @@ export interface components {
             /**
              * @description `rerouted` (a spent budget moved the call off a vendor), `switched`
              *     (a spent budget moved the call to a cheaper model), `over` (every
-             *     vendor was spent; the call went ahead) or `blocked` (a hard budget
-             *     refused the call); absent for none. When several apply, blocked
-             *     wins over over, which wins over switched, which wins over rerouted.
+             *     vendor was spent; the call went ahead), `blocked` (a hard budget
+             *     refused the call) or `exempt` (a budget let the call through
+             *     without counting it: its model is exempt until a date); absent for
+             *     none. When several apply, blocked wins over over, which wins over
+             *     switched, which wins over rerouted, which wins over exempt.
              * @enum {string}
              */
-            budget_action?: "rerouted" | "switched" | "over" | "blocked";
+            budget_action?: "rerouted" | "switched" | "over" | "blocked" | "exempt";
             /** @description The budget behind `budget_action`. */
             budget_name?: string;
             /**
@@ -9530,9 +9571,10 @@ export interface components {
         /**
          * @description A budget object: a cap on what one slice of traffic spends, per
          *     bucket and per window. The vendors, models, groups and operations it
-         *     names, and its `switch_to`, must exist (`invalid`), so one a budget
-         *     names cannot be deleted (`conflict`). A project holds at most 1,000
-         *     budgets. Writing a budget needs `admin`.
+         *     names, its `switch_to` and the models of its `exempt` entries must
+         *     exist (`invalid`), so one a budget names cannot be deleted
+         *     (`conflict`). A project holds at most 1,000 budgets. Writing a budget
+         *     needs `admin`.
          */
         BudgetSpec: {
             match?: components["schemas"]["BudgetScope"];
@@ -9574,7 +9616,25 @@ export interface components {
              *     vendor.
              */
             switch_to?: string;
+            /**
+             * @description Models that do not count toward this budget for calls that start
+             *     before `until`. Such a call is admitted by this budget without
+             *     counting: nothing is added to its spend and none of its actions
+             *     fire. Every other budget counts and acts on the call as usual.
+             *     Each model must exist (`invalid`). An entry must end in the
+             *     future when it is written (`invalid`), unless the stored budget
+             *     holds the same entry. Writing, changing or clearing it recounts
+             *     the current window.
+             */
+            exempt?: components["schemas"]["BudgetExemption"][];
             note?: string;
+        };
+        /** @description Calls on these models do not count toward the budget while they start before `until`. */
+        BudgetExemption: {
+            /** @description Model names, none twice. */
+            models: string[];
+            /** Format: date-time */
+            until: string;
         };
         /** @description The resolver moved the call to a cheaper model because the budgets named were spent with no vendor left. */
         BudgetSwitch: {
@@ -12375,7 +12435,10 @@ export interface components {
         /**
          * @description An RFC 8941 dictionary for the budget closest to its limit: `name`,
          *     `bucket`, `used`, `remaining`, `resets`, `action`; absent when no
-         *     budget applies.
+         *     budget applies. `action` is `blocked`, `over`, `switched`,
+         *     `rerouted` or `exempt` (a budget let the call through without
+         *     counting it, and no budget acted on it), as the call row's
+         *     `budget_action`.
          */
         Budget: string;
         /** @description The call's trace id - the caller's W3C trace id, else the call id without dashes. */
@@ -20494,6 +20557,33 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    getBatchJobAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     explainBatchJob: {
         parameters: {
             query?: {
@@ -20572,13 +20662,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The chunk. */
+            /** @description The chunk, as it is after the repoll. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BatchChunk"];
+                    "application/json": components["schemas"]["BatchChunkRepoll"];
                 };
             };
             400: components["responses"]["Invalid"];

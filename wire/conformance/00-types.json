@@ -1,0 +1,7 @@
+{
+  "name": "types",
+  "description": "GET /types answers the list of the types the server serves, each one the protocol defines.",
+  "method": "GET",
+  "path": "/types",
+  "expect": {"status": 200, "answer": "types"}
+}

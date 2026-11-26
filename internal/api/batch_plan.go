@@ -3,8 +3,30 @@
 
 package api
 
-import "net/http"
+import (
+	"net/http"
 
-// POST /v1/batch/plan. The batch plan route task fills it.
+	"github.com/Ken-Technology/bobr/internal/core"
+)
 
-func (a *API) planBatch(w http.ResponseWriter, r *http.Request) { a.notBuilt(w, r) }
+// planBatch is POST /v1/batch/plan: the plan of a job create's rows, which are not stored. The body is read as a
+// create's is (at most 32 MiB, no unknown field), Parts.Batch.Planner checks and plans it, and an error answers
+// as the job routes answer one. A nil planner answers not built.
+func (a *API) planBatch(w http.ResponseWriter, r *http.Request) {
+	planner := a.Parts().Batch.Planner
+	if planner == nil {
+		a.notBuilt(w, r)
+		return
+	}
+	var in core.BatchJobCreate
+	if err := readBatchBody(w, r, core.BatchMaxAddBytes, false, &in); err != nil {
+		a.writeBatchError(w, FormatAdmin, err)
+		return
+	}
+	plan, err := planner.Plan(r.Context(), principal(r), in)
+	if err != nil {
+		a.writeBatchError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
+}

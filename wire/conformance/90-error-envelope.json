@@ -1,0 +1,8 @@
+{
+  "name": "error_envelope",
+  "description": "A malformed JSON body on the first type's path answers 400 with the error envelope, kind bad_request.",
+  "method": "POST",
+  "path": "{type}",
+  "raw_body": "{",
+  "expect": {"status": 400, "answer": "error", "error_kind": "bad_request"}
+}
