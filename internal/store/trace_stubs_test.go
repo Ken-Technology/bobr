@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
@@ -17,28 +16,22 @@ import (
 func TestTraceStubs(t *testing.T) {
 	ctx := context.Background()
 	var st *store.PG // the stubs touch nothing
-	now := time.Now()
 	a := core.Audit{Reason: "test", Actor: "ana", ActorKind: "key"}
 	const trace = "0af7651916cd43dd8448eb211c80319c"
 	calls := map[string]func() error{
-		"RefreshTraces":      func() error { _, err := st.RefreshTraces(ctx, 10); return err },
-		"GetTrace":           func() error { _, err := st.GetTrace(ctx, "demo", trace); return err },
-		"DeleteTracesBefore": func() error { _, err := st.DeleteTracesBefore(ctx, "demo", now, 100); return err },
-		"DeleteCaptures":     func() error { _, err := st.DeleteCaptures(ctx, "demo", []string{"c1"}); return err },
-		"DeleteExpiredMedia": func() error { _, err := st.DeleteExpiredMedia(ctx, now); return err },
-		"ListTraces":         func() error { _, _, err := st.ListTraces(ctx, "demo", core.TraceFilter{}); return err },
-		"ListSessions":       func() error { _, _, err := st.ListSessions(ctx, "demo", core.ListFilter{}); return err },
-		"GetSession":         func() error { _, _, err := st.GetSession(ctx, "demo", "sess-42"); return err },
-		"ListUsers":          func() error { _, _, err := st.ListUsers(ctx, "demo", core.ListFilter{}); return err },
-		"GetUser":            func() error { _, err := st.GetUser(ctx, "demo", "user-7"); return err },
-		"PutComment":         func() error { return st.PutComment(ctx, core.TraceComment{}, nil) },
-		"ListComments":       func() error { _, err := st.ListComments(ctx, "demo", trace, "", ""); return err },
-		"DeleteComment":      func() error { return st.DeleteComment(ctx, "demo", "c1", "ana", false) },
-		"DeleteTrace":        func() error { _, err := st.DeleteTrace(ctx, "demo", trace, true, a); return err },
-		"DeleteTraces":       func() error { _, err := st.DeleteTraces(ctx, "demo", core.TraceFilter{}, true, a); return err },
+		"ListTraces":    func() error { _, _, err := st.ListTraces(ctx, "demo", core.TraceFilter{}); return err },
+		"ListSessions":  func() error { _, _, err := st.ListSessions(ctx, "demo", core.ListFilter{}); return err },
+		"GetSession":    func() error { _, _, err := st.GetSession(ctx, "demo", "sess-42"); return err },
+		"ListUsers":     func() error { _, _, err := st.ListUsers(ctx, "demo", core.ListFilter{}); return err },
+		"GetUser":       func() error { _, err := st.GetUser(ctx, "demo", "user-7"); return err },
+		"PutComment":    func() error { return st.PutComment(ctx, core.TraceComment{}, nil) },
+		"ListComments":  func() error { _, err := st.ListComments(ctx, "demo", trace, "", ""); return err },
+		"DeleteComment": func() error { return st.DeleteComment(ctx, "demo", "c1", "ana", false) },
+		"DeleteTrace":   func() error { _, err := st.DeleteTrace(ctx, "demo", trace, true, a); return err },
+		"DeleteTraces":  func() error { _, err := st.DeleteTraces(ctx, "demo", core.TraceFilter{}, true, a); return err },
 	}
-	if len(calls) != 15 { // PutSpans and TraceSpans: task 41; SpanCounts and SensitiveSpans: task 43; the media: task 44
-		t.Fatalf("%d methods checked, want the 15 of core.TraceStore not built yet", len(calls))
+	if len(calls) != 10 { // PutSpans and TraceSpans: task 41; SpanCounts and SensitiveSpans: task 43; the media: task 44; the summaries and retention: task 45
+		t.Fatalf("%d methods checked, want the 10 of core.TraceStore not built yet", len(calls))
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, store.ErrNotBuilt) || !errors.Is(err, core.ErrNotFound) {

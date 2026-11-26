@@ -76,6 +76,7 @@ pages:
   - {path: web.md, section: Contribute, title: Web app screens, owner: foundation}
 
   # Pages of other workstreams: one line each, in the section they belong to.
+  - {path: catalog.md, section: Concepts, title: The model catalog, owner: catalog 28}
   - {path: catalog-file.md, section: Reference, title: The catalog file format, owner: catalog}
   - {path: prompts.md, section: Concepts, title: Prompts, owner: prompts 04}
   - {path: prompts-git.md, section: Concepts, title: Prompts in git, owner: prompts 12}

@@ -22,7 +22,7 @@ func mediaItem(project, sum string, exp time.Time) core.TraceMedia {
 		SHA256: strings.Repeat(sum, 64), Source: core.MediaSourceDataURI, ExpiresAt: exp}
 }
 
-func putMedia(t *testing.T, st *store.PG, m core.TraceMedia, sealed []byte) (string, bool) {
+func putMediaItem(t *testing.T, st *store.PG, m core.TraceMedia, sealed []byte) (string, bool) {
 	t.Helper()
 	id, existed, err := st.PutMedia(context.Background(), m, sealed)
 	if err != nil {
@@ -46,7 +46,7 @@ func TestPutMedia(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	early, late := now.Add(24*time.Hour), now.Add(30*24*time.Hour)
 
-	id, existed := putMedia(t, st, mediaItem("demo", "a", late), nil)
+	id, existed := putMediaItem(t, st, mediaItem("demo", "a", late), nil)
 	if !core.ValidID(id) || existed {
 		t.Fatalf("first put: %q, existed %v", id, existed)
 	}
@@ -64,7 +64,7 @@ func TestPutMedia(t *testing.T) {
 	// The same item again, with bytes and an earlier expiry: the same id, the bytes filled, the later expiry kept.
 	again := mediaItem("demo", "a", early)
 	again.ID = core.NewID() // a caller's id does not replace the stored one
-	if id2, existed := putMedia(t, st, again, []byte("one")); id2 != id || !existed {
+	if id2, existed := putMediaItem(t, st, again, []byte("one")); id2 != id || !existed {
 		t.Fatalf("second put: %q existed %v, want %q existed", id2, existed, id)
 	}
 	if m, sealed = getMedia(t, st, "demo", id); !m.ExpiresAt.Equal(late) || string(sealed) != "one" {
@@ -72,7 +72,7 @@ func TestPutMedia(t *testing.T) {
 	}
 	// A later expiry moves it; bytes already stored stay.
 	later := late.Add(48 * time.Hour)
-	if id3, existed := putMedia(t, st, mediaItem("demo", "a", later), []byte("two")); id3 != id || !existed {
+	if id3, existed := putMediaItem(t, st, mediaItem("demo", "a", later), []byte("two")); id3 != id || !existed {
 		t.Fatalf("third put: %q existed %v", id3, existed)
 	}
 	if m, sealed = getMedia(t, st, "demo", id); !m.ExpiresAt.Equal(later) || string(sealed) != "one" {
@@ -80,12 +80,12 @@ func TestPutMedia(t *testing.T) {
 	}
 
 	// Another project keeps its own copy.
-	other, existed := putMedia(t, st, mediaItem("other", "a", late), []byte("x"))
+	other, existed := putMediaItem(t, st, mediaItem("other", "a", late), []byte("x"))
 	if other == id || existed {
 		t.Fatalf("other project: %q existed %v", other, existed)
 	}
 	// Another SHA-256 in the same project is a new item.
-	if id4, existed := putMedia(t, st, mediaItem("demo", "b", late), nil); id4 == id || existed {
+	if id4, existed := putMediaItem(t, st, mediaItem("demo", "b", late), nil); id4 == id || existed {
 		t.Fatalf("another sha256: %q existed %v", id4, existed)
 	}
 	var n int
@@ -99,8 +99,8 @@ func TestGetMedia(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	id, _ := putMedia(t, st, mediaItem("demo", "a", now.Add(time.Hour)), []byte("sealed"))
-	expired, _ := putMedia(t, st, mediaItem("demo", "b", now.Add(-time.Second)), []byte("sealed"))
+	id, _ := putMediaItem(t, st, mediaItem("demo", "a", now.Add(time.Hour)), []byte("sealed"))
+	expired, _ := putMediaItem(t, st, mediaItem("demo", "b", now.Add(-time.Second)), []byte("sealed"))
 	for _, c := range []struct{ project, id string }{{"other", id}, {"demo", expired}, {"demo", "m1"}, {"demo", core.NewID()}} {
 		_, _, err := st.GetMedia(ctx, c.project, c.id)
 		if !errors.Is(err, core.ErrNotFound) || err.Error() != "media "+c.id+" does not exist" {
@@ -123,7 +123,7 @@ func TestMarkMediaUploaded(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	m := mediaItem("demo", "a", now.Add(time.Hour))
 	m.Source = core.MediaSourceUpload
-	id, _ := putMedia(t, st, m, nil)
+	id, _ := putMediaItem(t, st, m, nil)
 	if err := st.MarkMediaUploaded(ctx, "demo", id, []byte("first"), now); err != nil {
 		t.Fatal(err)
 	}
