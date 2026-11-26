@@ -115,7 +115,11 @@ func send(ctx context.Context, c conn, req catalog.Request) (int, []byte, error)
 	for k, v := range req.Header {
 		hr.Header.Set(k, v)
 	}
-	resp, err := client.Do(hr)
+	hc := client
+	if req.Timeout > 0 {
+		hc = &http.Client{Timeout: req.Timeout}
+	}
+	resp, err := hc.Do(hr)
 	if err != nil {
 		return 0, nil, err
 	}

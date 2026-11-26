@@ -17,6 +17,9 @@ var Presets = []core.View{
 	preset("ttft-by-operation", "ttft_p95_ms", "operation"),
 	preset("unpriced-calls-by-model", "unpriced_calls", "model"),
 	preset("price-drift-by-model", "price_drift", "model"),
+	preset("cost-per-trace-by-name", "cost_per_trace_usd", "trace_name"),
+	preset("tool-errors-by-tool", "failed_tool_calls", "tool"),
+	preset("slowest-steps-by-name", "step_latency_p95_ms", "span_name"),
 }
 
 // Preset looks one preset up by name.
