@@ -460,13 +460,16 @@ type BatchEvent struct {
 	Node    string          `json:"node,omitempty"` // the process that wrote it
 }
 
-// BatchExplain is GET /admin/v1/batch/jobs/{id}/explain.
+// BatchExplain is GET /admin/v1/batch/jobs/{id}/explain. It holds no row text.
 type BatchExplain struct {
-	Job    BatchJob        `json:"job"`
-	Chunks []BatchChunk    `json:"chunks"`
-	Events []BatchEvent    `json:"events"`
-	Row    *BatchRowResult `json:"row,omitempty"`   // with custom_id: that row
-	Calls  []CallRow       `json:"calls,omitempty"` // with custom_id: that row's ledger rows, by call_id
+	Job         BatchJob        `json:"job"`
+	Chunks      []BatchChunk    `json:"chunks"`
+	Events      []BatchEvent    `json:"events"`            // oldest first, at most 5000
+	Plans       []BatchEvent    `json:"plans"`             // the planned events of Events: each plan decision as the planner wrote it
+	Escalations []BatchEvent    `json:"escalations"`       // the cancel_ahead, escalated and budget_exceeded events of Events
+	CallID      string          `json:"call_id,omitempty"` // with custom_id: the row's id, the call id of every attempt
+	Row         *BatchRowResult `json:"row,omitempty"`     // with custom_id: that row, its attempts from the ledger
+	Calls       []CallRow       `json:"calls,omitempty"`   // with custom_id: that row's ledger rows, by call_id, in attempt order
 }
 
 // TargetStats are a target's measured numbers, or its priors until it has 10 samples.
