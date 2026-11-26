@@ -167,16 +167,15 @@ func read(attrs Attrs, attr string) string {
 	if json.Unmarshal([]byte(v), &obj) != nil {
 		return ""
 	}
-	return jsonText(obj[key])
-}
-
-// jsonText is a JSON value as text: a string as is, null or no value as "", any other value as its JSON.
-func jsonText(raw json.RawMessage) string {
+	raw, ok := obj[key]
+	if !ok {
+		return ""
+	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s
 	}
-	if raw == nil || string(raw) == "null" {
+	if string(raw) == "null" {
 		return ""
 	}
 	return string(raw)

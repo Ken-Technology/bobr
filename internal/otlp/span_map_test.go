@@ -193,7 +193,8 @@ func TestTagsRule(t *testing.T) {
 	}
 	arr, _ := json.Marshal(many)
 	long := strings.Repeat("a", 100)
-	huge := `[` + strings.Repeat(`"x",`, 20000) + `"x"]` // 80 KiB: too long to parse
+	huge := `[` + strings.Repeat(`"x",`, 2100) + `"x"]` // over 8 KiB: too long to parse
+	past := `[` + strings.Repeat(`"a",`, 256) + `"b"]`  // only the first 256 elements are read
 	for _, c := range []struct {
 		name string
 		own  otlp.Attrs
@@ -205,7 +206,8 @@ func TestTagsRule(t *testing.T) {
 		{"a long tag", otlp.Attrs{"bobr.tags": long}, []string{long[:64]}},
 		{"repeats and empty ones", otlp.Attrs{"bobr.tags": `["x"," ","x","y",""," y "]`}, []string{"x", "y"}},
 		{"bobr over langfuse", otlp.Attrs{"bobr.tags": `["b"]`, "langfuse.trace.tags": `["l"]`}, []string{"b"}},
-		{"a JSON array over 64 KiB is one tag", otlp.Attrs{"bobr.tags": huge}, []string{huge[:64]}},
+		{"a JSON array over 8 KiB is one tag", otlp.Attrs{"bobr.tags": huge}, []string{huge[:64]}},
+		{"the 257th element is not read", otlp.Attrs{"bobr.tags": past}, []string{"a"}},
 		{"none", otlp.Attrs{}, nil},
 	} {
 		rec := mapOwn("w", c.own)
@@ -239,15 +241,16 @@ func TestMetadataLimits(t *testing.T) {
 		t.Errorf("a 2 KiB value is %d bytes", len(v))
 	}
 	own = otlp.Attrs{}
-	for i := range 10 {
+	for i := range 9 {
 		own[fmt.Sprintf("langfuse.trace.metadata.k%d", i)] = strings.Repeat("x", 1000)
 	}
+	own["langfuse.trace.metadata.k9"] = "v" // fits, but k8 already ended the metadata
 	rec = mapOwn("w", own)
 	total := 0
 	for k, v := range rec.TraceMetadata {
 		total += len(k) + len(v)
 	}
-	if len(rec.TraceMetadata) != 8 || total > 8192 || rec.TraceMetadata["k8"] != "" {
+	if len(rec.TraceMetadata) != 8 || total > 8192 || rec.TraceMetadata["k8"] != "" || rec.TraceMetadata["k9"] != "" {
 		t.Errorf("8 KiB: %d keys, %d bytes", len(rec.TraceMetadata), total)
 	}
 	rec = mapOwn("w", otlp.Attrs{
@@ -264,44 +267,95 @@ func TestMetadataLimits(t *testing.T) {
 	if rec = mapOwn("w", otlp.Attrs{"metadata": "not json"}); rec.TraceMetadata != nil || rec.Attributes["metadata"] != "not json" {
 		t.Errorf("metadata that is not an object: %v, %v", rec.TraceMetadata, rec.Attributes)
 	}
-	huge := `{"a":"` + strings.Repeat("x", 64<<10) + `"}`
+	huge := `{"a":"` + strings.Repeat("x", 8<<10) + `"}`
 	if rec = mapOwn("w", otlp.Attrs{"metadata": huge}); rec.TraceMetadata != nil || len(rec.Attributes["metadata"]) != 4096 {
-		t.Errorf("a metadata object over 64 KiB: metadata %d keys, attribute %d bytes", len(rec.TraceMetadata),
+		t.Errorf("a metadata object over 8 KiB: metadata %d keys, attribute %d bytes", len(rec.TraceMetadata),
 			len(rec.Attributes["metadata"]))
+	}
+}
+
+// Attribute values are cut to 4 KiB, the attributes stop before 16 KiB, the resource's are resource.<name>.
+func TestAttributesLimits(t *testing.T) {
+	rec := mapOwn("w", otlp.Attrs{"app.big": strings.Repeat("y", 10<<10), "langfuse.observation.metadata.step": "2"})
+	if len(rec.Attributes["app.big"]) != 4096 || rec.Attributes["langfuse.observation.metadata.step"] != "2" {
+		t.Errorf("attributes: big %d bytes, step %q", len(rec.Attributes["app.big"]), rec.Attributes["langfuse.observation.metadata.step"])
+	}
+	own := otlp.Attrs{}
+	for i := range 5 {
+		own[fmt.Sprintf("a%d", i)] = strings.Repeat("z", 4096)
+	}
+	rec = mapOwn("w", own)
+	total := 0
+	for k, v := range rec.Attributes {
+		total += len(k) + len(v)
+	}
+	if len(rec.Attributes) != 3 || total > 16384 || rec.Attributes["a3"] != "" || rec.Attributes["a4"] != "" {
+		t.Errorf("16 KiB: %d attributes, %d bytes", len(rec.Attributes), total)
+	}
+	rec = otlp.MapSpanForTest(rawSpan("w"), otlp.Attrs{"service.name": "shop-agent", "host.name": "box-1", "bobr.call_id": "x"},
+		otlp.Attrs{"app.step": "1", "bobr.sensitive": "false", "bobr.call_id": "y"})
+	if want := map[string]string{"app.step": "1", "resource.host.name": "box-1"}; !maps.Equal(rec.Attributes, want) {
+		t.Errorf("attributes %v, want %v", rec.Attributes, want)
+	}
+	if rec = mapOwn("w", otlp.Attrs{}); rec.Attributes != nil || rec.TraceMetadata != nil || rec.Tags != nil || rec.Events != nil {
+		t.Errorf("an empty span: %+v", rec)
 	}
 }
 
 // Every span of a resource shares its values, so a long one is read only up to its cuts and the redactor's
 // margin past them, never whole once per span: spans under 8 MiB values map about as fast as spans under
-// values just past every cut. Redacting each whole value took about 2 s a span. The bound is relative, as the
-// race detector slows the redactor about 20 times.
+// values just past every cut. Redacting each whole value took about 2 s a span. So do many values each under
+// its cut: the metadata ends at its first key that does not fit, so no value after it passes the redactor.
+// Redacting all 511 took about 190 ms a span. The bound is relative, as the race detector slows the redactor
+// about 20 times.
 func TestLongResourceValues(t *testing.T) {
+	const spans = 20
+	// costs fails when spans under the long resource map much slower than spans under the short one.
+	costs := func(name string, short, long otlp.Attrs, check func(core.SpanRecord)) {
+		start := time.Now()
+		for range spans {
+			otlp.MapSpanForTest(rawSpan("w"), short, otlp.Attrs{})
+		}
+		took := time.Since(start)
+		limit := 4*took + 200*time.Millisecond
+		start = time.Now()
+		for i := range spans {
+			rec := otlp.MapSpanForTest(rawSpan("w"), long, otlp.Attrs{})
+			if d := time.Since(start); d > limit {
+				t.Fatalf("%s: %d spans took %v; %d under the short resource took %v", name, i+1, d, spans, took)
+			}
+			if i == 0 {
+				check(rec)
+			}
+		}
+	}
 	resource := func(n int) otlp.Attrs {
 		v := strings.Repeat("a", n)
 		return otlp.Attrs{"service.name": v, "process.command_line": v, "bobr.user": v, "bobr.level": v,
 			"bobr.metadata.k": v, "openinference.span.kind": v, "metadata": `{"k":"` + v + `"}`,
 			"bobr.tags": `[` + strings.Repeat(`"a",`, n/4) + `"a"]`}
 	}
-	const spans = 20
-	short, long := resource(8<<10), resource(8<<20) // 8 KiB is past every cut and its margin
-	start := time.Now()
-	for range spans {
-		otlp.MapSpanForTest(rawSpan("w"), short, otlp.Attrs{})
-	}
-	took := time.Since(start)
-	limit := 4*took + 200*time.Millisecond
-	start = time.Now()
-	for i := range spans {
-		rec := otlp.MapSpanForTest(rawSpan("w"), long, otlp.Attrs{})
-		if d := time.Since(start); d > limit {
-			t.Fatalf("%d spans under 8 MiB values took %v; %d under 8 KiB values took %v", i+1, d, spans, took)
-		}
-		if i == 0 && (len(rec.Service) != 256 || len(rec.UserID) != 256 || rec.Level != "default" || rec.Type != "span" ||
-			len(rec.TraceMetadata["k"]) != 1024 || len(rec.Tags) != 1 || len(rec.Tags[0]) != 64) {
+	// 8 KiB is past every cut and its margin.
+	costs("8 MiB values", resource(8<<10), resource(8<<20), func(rec core.SpanRecord) {
+		if len(rec.Service) != 256 || len(rec.UserID) != 256 || rec.Level != "default" || rec.Type != "span" ||
+			len(rec.TraceMetadata["k"]) != 1024 || len(rec.Tags) != 1 || len(rec.Tags[0]) != 64 {
 			t.Errorf("service %d bytes, user %d bytes, level %q, type %q, metadata %d bytes, tags %d", len(rec.Service),
 				len(rec.UserID), rec.Level, rec.Type, len(rec.TraceMetadata["k"]), len(rec.Tags))
 		}
+	})
+	values := func(n int) otlp.Attrs { // n metadata values of 1.5 KiB: each is read whole, its cut and margin
+		a := otlp.Attrs{"service.name": "shop-agent"}
+		for i := range n {
+			a[fmt.Sprintf("bobr.metadata.k%03d", i)] = strings.Repeat("a", 1536)
+		}
+		return a
 	}
+	// 7 keys of 1 KiB fit in 8 KiB; the 8th ends the metadata. A resource holds at most 512 attributes.
+	costs("511 metadata values", values(8), values(511), func(rec core.SpanRecord) {
+		if len(rec.TraceMetadata) != 7 || rec.TraceMetadata["k006"] == "" || rec.Attributes != nil {
+			t.Errorf("metadata %d keys, attributes %d", len(rec.TraceMetadata), len(rec.Attributes))
+		}
+	})
 }
 
 // Security and money rule: no text attribute reaches a field, a tag, the metadata, the attributes or an
@@ -325,6 +379,8 @@ func TestTextNeverInColumns(t *testing.T) {
 		"retrieval.documents.0.document.content", "mlflow.spanInputs", "mlflow.spanOutputs",
 		"ai.value", "ai.values", "ai.response.reasoning", "llm.prompt_template.variables",
 		"embedding.embeddings.0.embedding.text", "reranker.query", "exception.message", "exception.stacktrace",
+		"ai.result.text", "ai.result.object", "ai.result.toolCalls", "llm.prompts", "llm.prompts.0.prompt.text",
+		"reranker.input_documents.0.document.content", "reranker.output_documents.0.document.content",
 	} {
 		own[name] = secret
 	}

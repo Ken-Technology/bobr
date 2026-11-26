@@ -36,10 +36,13 @@ const (
 	// masked. Nothing past it is read: all spans of a resource share its values, so the redactor never runs
 	// over a whole long value once per span.
 	keepRoom = 512
-	// maxParse is the longest tags or metadata value parsed as JSON; a longer one is not parsed.
-	maxParse = 64 << 10
+	// maxParse is the longest tags or metadata value parsed as JSON; a longer one is not parsed. The trace
+	// metadata holds at most 8 KiB.
+	maxParse = 8 << 10
 	// maxWord is the most of a type, level or kind value that is lowercased: no valid one is that long.
 	maxWord = 64
+	// maxTagsRead is the most elements of a tags array read: the 20 tags come from the first of them.
+	maxTagsRead = 256
 )
 
 // eventAttrs are the only event attributes kept. exception.message and exception.stacktrace are text.
@@ -61,8 +64,10 @@ var (
 		// Beyond task 44's list: user text these instrumentations also write.
 		"ai.value", "ai.values", "ai.response.reasoning", "llm.prompt_template.variables", "reranker.query",
 		"exception.message", "exception.stacktrace",
+		"ai.result.text", "ai.result.object", "ai.result.toolCalls", "llm.prompts",
 	}
-	textPrefixes = []string{"gen_ai.prompt.", "gen_ai.completion.", "llm.input_messages.", "llm.output_messages.", "retrieval.documents."}
+	textPrefixes = []string{"gen_ai.prompt.", "gen_ai.completion.", "llm.input_messages.", "llm.output_messages.", "retrieval.documents.",
+		"llm.prompts.", "reranker.input_documents.", "reranker.output_documents."}
 )
 
 // OpenInference writes each embedded text as embedding.embeddings.<i>.embedding.text.
@@ -210,7 +215,7 @@ func readTags(s *spanIn) (tags []string, from string) {
 		list = []string{v}
 	}
 	seen := map[string]bool{}
-	for _, t := range list {
+	for _, t := range list[:min(len(list), maxTagsRead)] {
 		t = strings.TrimSpace(keep(strings.TrimSpace(t), maxTag))
 		if t == "" || seen[t] {
 			continue
@@ -227,9 +232,25 @@ func readTags(s *spanIn) (tags []string, from string) {
 func readMetadata(s *spanIn) (meta map[string]string, took map[string]bool) {
 	meta, took = map[string]string{}, map[string]bool{}
 	total := 0
+	full := false // the first key that does not fit ends the metadata: no value after it passes the redactor
 	add := func(key, value string) {
-		k, v := keepKey(key, maxMetaTotal), keep(value, maxMetaValue)
-		if _, dup := meta[k]; dup || k == "" || v == "" || len(meta) == maxMetaKeys || total+len(k)+len(v) > maxMetaTotal {
+		if full {
+			return
+		}
+		k := keepKey(key, maxMetaTotal)
+		if _, dup := meta[k]; dup || k == "" || value == "" {
+			return
+		}
+		if len(meta) == maxMetaKeys {
+			full = true
+			return
+		}
+		v := keep(value, maxMetaValue)
+		if v == "" {
+			return
+		}
+		if total+len(k)+len(v) > maxMetaTotal {
+			full = true
 			return
 		}
 		meta[k], total = v, total+len(k)+len(v)
@@ -269,6 +290,18 @@ func readMetadata(s *spanIn) (meta map[string]string, took map[string]bool) {
 		meta = nil
 	}
 	return meta, took
+}
+
+// jsonText is a JSON value as text: a string as is, null as "", any other value as its JSON.
+func jsonText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	if string(raw) == "null" {
+		return ""
+	}
+	return string(raw)
 }
 
 // readAttributes answers every attribute not in used, not text, not a cost, not bobr.call_id or
