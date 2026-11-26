@@ -13,6 +13,7 @@ from typing import Any, TypeVar, cast
 import httpx
 
 from bobr import _configfile
+from bobr._batch import Batch
 from bobr._core import budgets, ledger, resolve
 from bobr._core import call as core
 from bobr._core import stream as core_stream
@@ -114,6 +115,7 @@ class Client:
     key: str
     tenant_keys: TenantKeys  # a tenant's own vendor keys: set, list, revoke
     picks: Picks  # stored picks: set, list, delete
+    batch: Batch  # batch jobs (R19): submit, open, plan and get
     _state: State
     _http: httpx.Client
 
@@ -135,6 +137,7 @@ class Client:
         _load_files(self._state)
         self.tenant_keys = TenantKeys(self)
         self.picks = Picks(self)
+        self.batch = Batch(self)
         # One timeout bounds connect, write, pool and each read, so it bounds the wait for the headers (R6).
         self._http = httpx.Client(transport=transport, timeout=httpx.Timeout(self._state.timeout))
 

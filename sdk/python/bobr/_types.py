@@ -340,3 +340,67 @@ class ReportResult:
 
     inserted: int
     skipped: int
+
+
+class BatchRow(TypedDict, total=False):
+    """One row of a batch job, as bobr's BatchRowIn takes it, sent as given: custom_id (1 to 256 bytes, unique in
+    the job), and request (a chat row, the native call's request) or embed (an embedding row)."""
+
+    custom_id: str
+    request: dict[str, Any]
+    embed: dict[str, Any]
+    tenant: str
+    entity: str
+    unit: str
+
+
+class BatchJob(TypedDict, total=False):
+    """A batch job, bobr's BatchJob JSON as sent. state is draft, running, canceling, completed, canceled, or a
+    value added later, kept as a plain string (R14)."""
+
+    id: str
+    project: str
+    operation: str
+    state: str
+    source: str
+    spec: dict[str, Any]
+    open: bool
+    sensitive: bool
+    created_by: str
+    created_by_kind: str
+    deadline_at: str
+    counts: dict[str, Any]
+    bytes: int
+    by_lane: dict[str, Any]
+    cost_usd: float
+    sync_equivalent_usd: float
+    savings_usd: float
+    superseded_usd: float
+    cancel_reason: str
+    created_at: str
+    started_at: str
+    ended_at: str
+    results_expire_at: str
+
+
+class BatchRowResult(TypedDict, total=False):
+    """One row's result, bobr's BatchRowResult JSON as sent. state is queued, running, succeeded, failed, canceled,
+    or a value added later, kept as a plain string (R14), and so is lane."""
+
+    custom_id: str
+    state: str
+    lane: str
+    response: dict[str, Any]  # a chat row's answer, the native call's response
+    embedding: dict[str, Any]  # an embedding row's answer: vectors and usage
+    error: dict[str, Any]  # kind and message
+    cost_usd: float
+    text_deleted: bool  # a sensitive row's text, deleted by the first read of its result
+    attempts: list[dict[str, Any]]  # every attempt of the row, in order
+
+
+@dataclass(frozen=True)
+class BatchAdded:
+    """What adding rows to a batch job answered, summed over the pages."""
+
+    added: int
+    skipped: int  # rows whose custom_id was already in the job, or repeated in the rows: not an error

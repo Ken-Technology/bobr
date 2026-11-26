@@ -49,6 +49,16 @@ CALL_OPTIONS = (
 RESOLVE_OPTIONS = ("model", "tenant", "entity", "variant", "pick")
 """The optional fields of a resolve message. privacy is converted."""
 
+FEATURES = ["batch"]
+"""What the driver has beyond the methods, answered to config: the batch ops."""
+
+BATCH_SPEC = ("within", "deadline", "lanes", "escalate", "max_cost_usd", "confidence", "max_concurrency", "page_rows")
+"""The optional fields of a batch_submit message, passed to submit when present."""
+
+WAIT_MAX_DELAY = 2.0
+"""The longest wait between a batch_submit's reads of its job, in seconds: with the SDK's 30, a job that ends after
+15 seconds would be read at 31, past the runner's 30-second answer timeout."""
+
 
 def parse(line: str) -> tuple[str, Msg]:
     """The op and the message of one stdin line."""
@@ -228,6 +238,41 @@ def op_budget_check(client: bobr.Client, m: Msg) -> Msg:
     return {"ok": True, "check": check}
 
 
+def batch_options(m: Msg) -> Msg:
+    """The options present in a batch_submit message."""
+    return {k: m[k] for k in BATCH_SPEC if m.get(k) is not None}
+
+
+def results_options(m: Msg) -> Msg:
+    """The options present in a batch_results message."""
+    return {k: m[k] for k in ("state", "limit") if m.get(k) is not None}
+
+
+def by_custom_id(results: list[bobr.BatchRowResult]) -> list[bobr.BatchRowResult]:
+    """Results sorted by custom_id, as batch_results answers them."""
+    return sorted(results, key=lambda r: r.get("custom_id", ""))
+
+
+def op_batch_submit(client: bobr.Client, m: Msg) -> Msg:
+    """batch_submit: one Batch.submit, then a wait when the message asks for one."""
+    job = client.batch.submit(m["operation"], m.get("rows") or [], **batch_options(m))
+    if m.get("wait"):
+        job.wait(max_delay=WAIT_MAX_DELAY)
+    return {"ok": True, "job_id": job.id, "job": job.job, "added": job.added, "skipped": job.skipped}
+
+
+def op_batch_show(client: bobr.Client, m: Msg) -> Msg:
+    """batch_show: one Batch.get."""
+    job = client.batch.get(m["job_id"])
+    return {"ok": True, "job_id": job.id, "job": job.job}
+
+
+def op_batch_results(client: bobr.Client, m: Msg) -> Msg:
+    """batch_results: Batch.get, then every page of results."""
+    job = client.batch.get(m["job_id"])
+    return {"ok": True, "results": by_custom_id(list(job.results(**results_options(m))))}
+
+
 OPS: dict[str, Callable[[bobr.Client, Msg], Msg]] = {
     "call": op_call,
     "stream": op_stream,
@@ -235,6 +280,9 @@ OPS: dict[str, Callable[[bobr.Client, Msg], Msg]] = {
     "report": op_report,
     "flush": op_flush,
     "budget_check": op_budget_check,
+    "batch_submit": op_batch_submit,
+    "batch_show": op_batch_show,
+    "batch_results": op_batch_results,
 }
 """The sync handler of each op but config."""
 
@@ -281,6 +329,26 @@ async def async_op_budget_check(client: bobr.AsyncClient, m: Msg) -> Msg:
     return {"ok": True, "check": check}
 
 
+async def async_op_batch_submit(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """batch_submit: one AsyncBatch.submit, then a wait when the message asks for one."""
+    job = await client.batch.submit(m["operation"], m.get("rows") or [], **batch_options(m))
+    if m.get("wait"):
+        await job.wait(max_delay=WAIT_MAX_DELAY)
+    return {"ok": True, "job_id": job.id, "job": job.job, "added": job.added, "skipped": job.skipped}
+
+
+async def async_op_batch_show(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """batch_show: one AsyncBatch.get."""
+    job = await client.batch.get(m["job_id"])
+    return {"ok": True, "job_id": job.id, "job": job.job}
+
+
+async def async_op_batch_results(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """batch_results: AsyncBatch.get, then every page of results."""
+    job = await client.batch.get(m["job_id"])
+    return {"ok": True, "results": by_custom_id([r async for r in job.results(**results_options(m))])}
+
+
 ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
     "call": async_op_call,
     "stream": async_op_stream,
@@ -288,6 +356,9 @@ ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
     "report": async_op_report,
     "flush": async_op_flush,
     "budget_check": async_op_budget_check,
+    "batch_submit": async_op_batch_submit,
+    "batch_show": async_op_batch_show,
+    "batch_results": async_op_batch_results,
 }
 """The async handler of each op but config; the same keys as OPS."""
 
@@ -528,7 +599,7 @@ def run_sync(via_openai: bool = False) -> None:
                     client = bobr.Client(**client_args(m))
                     if via_openai:
                         oa = openai_client(client, m)
-                    answer: Msg = {"ok": True}
+                    answer: Msg = {"ok": True, "features": FEATURES}
                 elif op not in OPS:
                     answer = driver_error(f"unknown op {op}")
                 elif client is None:
@@ -578,7 +649,7 @@ async def run_async(via_openai: bool = False) -> None:
                     client = bobr.AsyncClient(**client_args(m))
                     if via_openai:
                         oa = async_openai_client(client, m)
-                    answer: Msg = {"ok": True}
+                    answer: Msg = {"ok": True, "features": FEATURES}
                 elif op not in ASYNC_OPS:
                     answer = driver_error(f"unknown op {op}")
                 elif client is None:
