@@ -6,6 +6,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -67,13 +68,7 @@ func TestEvalGateLowerNeedsAdmin(t *testing.T) {
 		return json.RawMessage(`{"group":"support","type":"chat","settings":{"eval_gate":"` + gate + `"}}`)
 	}
 	group := func(gate string) json.RawMessage {
-		if gate == "" {
-			return json.RawMessage(`{}`)
-		}
 		return json.RawMessage(`{"settings":{"eval_gate":"` + gate + `"}}`)
-	}
-	moved := func(gate string) json.RawMessage { // op(gate) in the group billing
-		return json.RawMessage(strings.Replace(string(op(gate)), `"support"`, `"billing"`, 1))
 	}
 	for _, tc := range []struct {
 		name          string
@@ -92,18 +87,6 @@ func TestEvalGateLowerNeedsAdmin(t *testing.T) {
 		{"create at required", KindOperation, nil, op("required"), false},
 		{"required to required", KindOperation, op("required"), op("required"), false},
 		{"delete at off", KindOperation, op("off"), nil, false},
-		// An unset gate reads the group's or the project defaults', which may be required.
-		{"unset to off", KindOperation, op(""), op("off"), true},
-		{"unset to advisory", KindOperation, op(""), op("advisory"), true},
-		{"a group's unset to off", KindGroup, group(""), group("off"), true},
-		{"a group's unset to advisory", KindGroup, group(""), group("advisory"), true},
-		{"moved to another group with no gate of its own", KindOperation, op(""), moved(""), true},
-		{"moved to another group at required", KindOperation, op("required"), moved("required"), false},
-		{"create at off", KindOperation, nil, op("off"), true},
-		{"create a group at advisory", KindGroup, nil, group("advisory"), true},
-		{"create with no gate", KindOperation, nil, op(""), false},
-		{"off to unset", KindOperation, op("off"), op(""), false},
-		{"delete with no gate", KindOperation, op(""), nil, false},
 	} {
 		if got := NeedsAdmin(tc.kind, tc.before, tc.after); got != tc.want {
 			t.Errorf("%s: NeedsAdmin = %v, want %v", tc.name, got, tc.want)
@@ -157,5 +140,51 @@ func TestEvalGateNotMerged(t *testing.T) {
 	got := MergeSettings(Settings{Model: "m1"}, Settings{EvalGate: EvalGateRequired})
 	if got.EvalGate != "" {
 		t.Errorf("MergeSettings carried eval_gate %q", got.EvalGate)
+	}
+}
+
+// The half of the lowering rule NeedsAdmin cannot see: a gate an operation inherits.
+func TestEvalGateLoweredOperations(t *testing.T) {
+	op := func(group, gate string) OperationSpec {
+		return OperationSpec{Group: group, Type: TypeChat, Settings: Settings{EvalGate: gate}}
+	}
+	group := func(gate string) GroupSpec { return GroupSpec{Settings: Settings{EvalGate: gate}} }
+	snap := func(defaults string, groups map[string]GroupSpec, ops map[string]OperationSpec) *Snapshot {
+		return &Snapshot{Settings: SettingsSpec{Defaults: Settings{EvalGate: defaults}}, Groups: groups, Operations: ops}
+	}
+	gated := map[string]GroupSpec{"support": group(EvalGateRequired), "misc": group(""), "billing": group(EvalGateRequired)}
+	was := snap("", gated, map[string]OperationSpec{"support.reply": op("support", ""), "misc.other": op("misc", "")})
+	for _, tc := range []struct {
+		name string
+		was  *Snapshot
+		is   *Snapshot
+		want []string
+	}{
+		{"off over a group's required", was,
+			snap("", gated, map[string]OperationSpec{"support.reply": op("support", EvalGateOff), "misc.other": op("misc", "")}), []string{"support.reply"}},
+		{"advisory over a group's required", was,
+			snap("", gated, map[string]OperationSpec{"support.reply": op("support", EvalGateAdvisory), "misc.other": op("misc", "")}), []string{"support.reply"}},
+		{"moved to a group with no gate", was,
+			snap("", gated, map[string]OperationSpec{"support.reply": op("misc", ""), "misc.other": op("misc", "")}), []string{"support.reply"}},
+		{"moved to a group that requires it too", was,
+			snap("", gated, map[string]OperationSpec{"support.reply": op("billing", ""), "misc.other": op("misc", "")}), nil},
+		{"a group's gate unset under no defaults", was,
+			snap("", map[string]GroupSpec{"support": group(""), "misc": group(""), "billing": group(EvalGateRequired)}, was.Operations), []string{"support.reply"}},
+		{"off over the project defaults' required", snap(EvalGateRequired, gated, was.Operations),
+			snap(EvalGateRequired, gated, map[string]OperationSpec{"support.reply": op("support", ""), "misc.other": op("misc", EvalGateOff)}), []string{"misc.other"}},
+		{"advisory where nothing is gated: a raise", was,
+			snap("", gated, map[string]OperationSpec{"support.reply": op("support", ""), "misc.other": op("misc", EvalGateAdvisory)}), nil},
+		{"a new operation set off in a gated group", was,
+			snap("", gated, map[string]OperationSpec{"support.reply": op("support", ""), "misc.other": op("misc", ""), "support.new": op("support", EvalGateOff)}), []string{"support.new"}},
+		{"a new operation with no gate of its own", was,
+			snap("", gated, map[string]OperationSpec{"support.reply": op("support", ""), "misc.other": op("misc", ""), "support.new": op("support", "")}), nil},
+		{"a new operation set off in a group with no gate", was,
+			snap("", gated, map[string]OperationSpec{"support.reply": op("support", ""), "misc.other": op("misc", ""), "misc.new": op("misc", EvalGateOff)}), nil},
+		{"a deleted operation is NeedsAdmin's", was,
+			snap("", gated, map[string]OperationSpec{"misc.other": op("misc", "")}), nil},
+	} {
+		if got := EvalGateLoweredOperations(tc.was, tc.is); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

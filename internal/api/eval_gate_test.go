@@ -14,6 +14,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
 // caseID matches a case id of evaltest.Cases.
@@ -76,4 +77,55 @@ func TestGateRunOtherProject(t *testing.T) {
 	dsWant(t, "another project's run", resp, body, http.StatusNotFound, `"code":"not_found"`)
 	resp, body = e.Srv.Do(t, "GET", gtPath(core.NewID()), "")
 	dsWant(t, "a missing run", resp, body, http.StatusNotFound, `"code":"not_found"`)
+}
+
+// A change key cannot lower the gate an operation inherits from its group: not by setting off over it, not by
+// moving it to a group with no gate, and not by deleting it and creating it again set off. Raising it, and a
+// move between two groups that require it, stay a change key's to do; an admin may lower it.
+func TestEvalGateInheritedNeedsAdmin(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	srv.MustCLI(t, "set", "group", "support", "--patch", `{"settings":{"eval_gate":"required"}}`, "--reason", "test")
+	srv.MustCLI(t, "group", "add", "misc", "--reason", "test")
+	change := tenancyKey(t, srv, "agent-1", core.RoleChange)
+
+	refused := "this change to operation support.reply needs the admin role"
+	for _, patch := range []string{`{"settings":{"eval_gate":"off"}}`, `{"settings":{"eval_gate":"advisory"}}`, `{"group":"misc"}`} {
+		_, stderr, code := cliAs(t, srv, change, "set", "operation", "support.reply", "--patch", patch, "--reason", "test")
+		if code != 5 || !strings.Contains(stderr, "error: forbidden") || !strings.Contains(stderr, refused) {
+			t.Errorf("a change key patches support.reply with %s: exit %d, stderr %q", patch, code, stderr)
+		}
+	}
+	apply := `[{"kind":"operation","name":"support.new","spec":{"group":"support","type":"chat","settings":{"model":"small-1","eval_gate":"off"}}}]`
+	resp, body := srv.Do(t, "POST", "/admin/v1/apply", apply, "Authorization", "Bearer "+change, core.HeaderReason, "test",
+		"Content-Type", "application/json")
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "this change to operation support.new needs the admin role")
+
+	gate := func() string {
+		t.Helper()
+		if err := srv.Parts.Registry.Refresh(context.Background(), srv.Project); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := srv.Parts.Registry.Snapshot(srv.Project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return core.EvalGateOf(snap, "support.reply")
+	}
+	if got := gate(); got != core.EvalGateRequired {
+		t.Fatalf("support.reply reads %q after the refusals, want required", got)
+	}
+
+	srv.MustCLI(t, "set", "group", "misc", "--patch", `{"settings":{"eval_gate":"required"}}`, "--reason", "test")
+	for _, patch := range []string{`{"settings":{"eval_gate":"required"}}`, `{"group":"misc"}`} {
+		if _, stderr, code := cliAs(t, srv, change, "set", "operation", "support.reply", "--patch", patch, "--reason", "test"); code != 0 {
+			t.Errorf("a change key patches support.reply with %s: exit %d, stderr %q", patch, code, stderr)
+		}
+	}
+	if _, stderr, code := srv.CLI(t, "set", "operation", "support.reply", "--patch", `{"settings":{"eval_gate":"off"}}`, "--reason", "test"); code != 0 {
+		t.Fatalf("the admin sets support.reply off: exit %d, stderr %q", code, stderr)
+	}
+	if got := gate(); got != core.EvalGateOff {
+		t.Errorf("support.reply reads %q after the admin's write, want off", got)
+	}
 }

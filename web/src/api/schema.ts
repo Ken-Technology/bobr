@@ -5852,10 +5852,10 @@ export interface components {
              *     reads its own, else its group's, else the project defaults'. It is
              *     never merged into a call's settings and never changes a config hash.
              *     Lowering it on an operation or a group, or deleting one that sets
-             *     `required` or `advisory`, needs the admin role. So does setting
-             *     `off` or `advisory` where none was set (a new object included), and
-             *     moving an operation with no gate of its own to another group,
-             *     because an unset gate reads the group's or the project defaults'.
+             *     `required` or `advisory`, needs the admin role. So does any write
+             *     that leaves an operation reading a less strict gate than before,
+             *     such as `off` over its group's `required` or a move to a group with
+             *     no gate, and creating an operation set below the gate it inherits.
              * @enum {string}
              */
             eval_gate?: "required" | "advisory" | "off";
