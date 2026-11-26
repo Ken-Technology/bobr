@@ -1,0 +1,14 @@
+{
+  "kit": "reply-check",
+  "model": "small-1",
+  "items": [
+    {"id": "k01", "answer": {"text": "GOOD reply"}, "grade": {"score": 1, "pass": true}, "cost": 0.0005, "ms": 340},
+    {"id": "k02", "answer": {"text": "GOOD reply"}, "grade": {"score": 1, "pass": true}, "cost": 0.0006, "ms": 380},
+    {"id": "k03", "answer": {"text": "GOOD reply"}, "grade": {"score": 1, "pass": true}, "cost": 0.0004, "ms": 420},
+    {"id": "k04", "answer": {"text": "BAD reply"}, "grade": {"score": 0, "pass": false}, "cost": 0.0005, "ms": 460},
+    {"id": "k05", "answer": {"text": "GOOD reply"}, "grade": {"score": 1, "pass": true}, "cost": 0.0006, "ms": 500},
+    {"id": "k06", "answer": {"text": "GOOD reply"}, "grade": {"score": 1, "pass": true}, "cost": 0.0004, "ms": 540},
+    {"id": "k07", "answer": {"text": "BAD reply"}, "grade": {"score": 0, "pass": false}, "cost": 0.0005, "ms": 580},
+    {"id": "k08", "answer": {"text": "GOOD reply"}, "grade": {"score": 1, "pass": true}, "cost": 0.0006, "ms": 620}
+  ]
+}
