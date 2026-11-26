@@ -229,6 +229,10 @@ Each archive holds `LICENSE` and `THIRD_PARTY_NOTICES`, the licenses of the code
 
 Each archive also holds `fakevendor`, the fake vendor of [First call](#first-call), and the image holds it in `/usr/local/bin/fakevendor`, which the compose profile `fake` runs.
 
+## Docs
+
+- [Observability](docs/observability.md): spans to your trace backend, spans in from apps that skip the gateway, analytics, alerts, channels and `/metrics`.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE). [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) lists the licenses of the code bobr bundles.

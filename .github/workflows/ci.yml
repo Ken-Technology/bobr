@@ -186,8 +186,11 @@ jobs:
     timeout-minutes: 20
     env:
       BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
-      # Moved from their own workflows, which reached the test database on its port: unchanged here.
-      BOBR_TEST_PG_SOCKET: ''
+      # The cases reach bobr-test-pg over its Unix socket, as the workflow sets.
+      # On the published port the four passes at once went through the
+      # user-space port forwarder the workflow's env comment describes, and
+      # bobr's store reads failed: cache_hit missed with store_error and
+      # budget_check found no budget state.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -200,6 +203,11 @@ jobs:
       - name: Shared SDK cases, sync and async, direct and through the OpenAI client
         # The four passes run at once, each a go test process with its own
         # databases, and their logs print in order when the last one ends.
+        # Each pass runs one case at a time (-parallel=1), so the runner runs
+        # four cases at once, as the other SDK jobs do. Four each, sixteen at
+        # once, took 252-263 s a pass on a self-hosted runner against 55-130 s.
+        env:
+          GOFLAGS: -trimpath -parallel=1
         run: |
           out=$(mktemp -d)
           set -- '' '--async' '--via openai' '--async --via openai'
