@@ -88,7 +88,7 @@ done
 
 ## 3. Measure
 
-`bobr cache refresh` recomputes the report's rows of a window now, as the hourly job would. The report then gives, per variant and vendor, the calls, the read shares bobr predicted, modeled and achieved, and the tier:
+`bobr cache refresh` recomputes the report's rows of a window now, as bobr's background job does every 10 minutes. The report then gives, per variant and vendor, the calls, the read shares bobr predicted, modeled and achieved, and the tier:
 
 ```sh test
 bobr cache refresh --op support.answer --since "$T0" --json > "$R/refresh-before.json"

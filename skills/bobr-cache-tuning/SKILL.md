@@ -7,7 +7,7 @@ description: Raise a bobr operation's prompt cache hit rate. It measures how muc
 
 bobr is a self-hosted control plane for the AI calls an app makes. Every call names an **operation** (like `support.answer`). A vendor with a **prompt cache** charges less for the start of a prompt it saw recently, and reports those tokens as cache reads. This skill measures how much of an operation's prompts the vendor reads from its cache, finds where and why calls miss, proposes the change that makes them hit, and measures again.
 
-You work through the `bobr` CLI, or the same commands as MCP tools. Every command takes `--json`: read its answer from the JSON, never from the text form. Below, `<op>` is the operation, `<call-id>` one call, `<D>` a window start: a duration back from now (`10m`, `7d`) or a UTC time (`2026-11-01T09:00:00Z`).
+You work through the `bobr` CLI, or the same commands as MCP tools. Every command takes `--json`: read its answer from the JSON, never from the text form. Below, `<op>` is the operation, `<call-id>` one call, `<D>` a window start: a duration back from now (`10m`, `7d`), a date (`2026-11-01`, midnight UTC) or a UTC time (`2026-11-01T09:00:00Z`). `bobr spend` takes no duration: give it a date or a UTC time, `<time>` below.
 
 ## Rules
 
@@ -62,7 +62,7 @@ bobr cache report --op <op> --since 7d --json > bobr-receipts/report-before.json
 
 In `op.json`, read `spec.settings.model`, `spec.settings.cache` (`plan`, `hold_ms`, `predict`; `predict` false means bobr records no fingerprints for the operation, so there is nothing to explain) and `spec.sensitive`.
 
-Each of `rows` in the report is one variant and vendor: `calls`, `predicted_read`, `modeled_read`, `achieved_read`, `tier`, `error_30d` (how far predictions missed over 30 days) and `plan_id` (0 for none). Rows are by UTC day. When the window's rows are missing or stale, recompute them, then read the report again:
+Each of `rows` in the report is one variant and vendor: `calls`, `predicted_read`, `modeled_read`, `achieved_read`, `tier`, `error_30d` (how far predictions missed over 30 days) and `plan_id` (0 for none). Rows are by UTC day and written by a background job every 10 minutes, so an empty `rows` or an old `computed_at` means the window is not computed yet. Recompute it, then read the report again:
 
 ```sh
 bobr cache refresh --op <op> --since <D> --json > bobr-receipts/refresh.json
@@ -71,7 +71,7 @@ bobr cache refresh --op <op> --since <D> --json > bobr-receipts/refresh.json
 The ledger gives the achieved share for any window, as cache read tokens over input plus cache read plus both cache write counts:
 
 ```sh
-bobr spend --op <op> --since <D> --json > bobr-receipts/spend-before.json
+bobr spend --op <op> --since <time> --json > bobr-receipts/spend-before.json
 ```
 
 Read `total`: `input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_long_tokens`, `calls` and `cost_usd`.
@@ -144,7 +144,7 @@ bobr cache plan show --op <op> --json > bobr-receipts/plan-show.json
 bobr cache plan history --op <op> --json > bobr-receipts/plan-history.json
 ```
 
-Each of `plans` has `variant`, `plan` (its levers), `expected_read_share`, `saving_usd_day`, `levers` (each lever tried), `reason`, `active`, `created_at`, and on an ended plan `ended_at` and `end_reason` (`replaced`, `reverted` or `off`). An empty list means no lever saves enough. To have the planner choose now rather than within the hour:
+Each of `plans` has `variant`, `plan` (its levers), `expected_read_share`, `saving_usd_day`, `levers` (each lever tried), `reason`, `active`, `created_at`, and on an ended plan `ended_at` and `end_reason` (`replaced`, `reverted` or `off`). An empty list means no lever saves enough. bobr reverts a plan on its own when, after a day, the achieved share falls more than 0.05 below the plan before it (`end_reason` `reverted`); for 7 days after, only `bobr cache plan compute` chooses a new one. To have the planner choose now rather than within the hour:
 
 ```sh
 bobr cache plan compute --op <op> --json > bobr-receipts/plan-compute.json
@@ -209,4 +209,4 @@ When bobr refuses a change with a 409 and `error.code` `check_failed` or `eval_g
 
 ## The same steps on the demo
 
-The recipe `docs/recipes/raise-the-prompt-cache-hit-rate.md` in the bobr repo runs these steps on the demo's fake vendor, which keeps a real prompt cache: `support.answer` reads 0 of its prompts from the cache while the app starts its system prompt with a request number, and 0.96 once the app moves that number into the user message.
+The recipe `docs/recipes/raise-the-prompt-cache-hit-rate.md` in the bobr repo runs these steps on the demo's fake vendor, which keeps a real prompt cache, and measures the share before and after the app's change.
