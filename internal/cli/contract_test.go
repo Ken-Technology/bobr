@@ -161,6 +161,13 @@ func init() {
 	contractNotAudited["comment delete"] = "a comment is a note on a trace, not config: it has no change row and no dry run"
 }
 
+// prompts 14: prompt run needs --op or --model, and it posts without being a Write command. The name has no /
+// so the --curl check finds the path.
+func init() {
+	contractArgs["prompt run"] = []string{"support-a", "--op", "support.reply"}
+	contractNotAudited["prompt run"] = "makes calls through the gateway as test spend and writes no registry object"
+}
+
 type contractRequest struct {
 	Method string
 	Path   string

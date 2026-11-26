@@ -468,6 +468,7 @@ The result holds one text block, the admin API's answer as indented JSON (shorte
 A call that fails is still a result, with `isError: true` and the error in the text, in the admin API's format `{"error": {"code", "message"}}`:
 
 - an error answer of the admin API (`not_found`, `conflict`, `forbidden`, ...) as it came;
+- a 200 answer that holds a failed call, such as a `prompt_run` whose column a test spend cap refused (`budget_exceeded` in `columns[0].error`), as it came: the answers for which the CLI exits 5 or 6;
 - `usage`: the arguments are wrong (a missing `reason`, a string for a number, an unknown argument, a line break in `reason`), and nothing was sent;
 - `unreachable`: `bobr mcp` could not reach the bobr server.
 
