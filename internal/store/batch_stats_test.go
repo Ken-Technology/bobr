@@ -45,13 +45,6 @@ func statCall(vendor, model, lane, status string, kind core.ErrorKind, at time.T
 		Source: "gateway", Lane: lane}
 }
 
-func insertCalls(t *testing.T, st *store.PG, rows []core.CallRow) {
-	t.Helper()
-	if n, err := st.InsertCalls(context.Background(), rows); err != nil || n != int64(len(rows)) {
-		t.Fatalf("InsertCalls: %d, %v", n, err)
-	}
-}
-
 // A batch target's samples are its vendor batches that ended in the window, cancelled or not: the turnaround from
 // the uncancelled ones (p50, p95 and at the confidence), the cancel time from the cancelled ones. A batch ended
 // before the window, of another project, still running or failed is no sample.
@@ -119,7 +112,7 @@ func TestBatchRowFailureRate(t *testing.T) {
 	rows = append(rows,
 		statCall("fake-a", "s1", core.LaneSync, "error", core.ErrServer, at, 0),                           // another lane
 		statCall("fake-a", "s1", core.LaneBatch, "error", core.ErrServer, time.Now().Add(-31*statDay), 0)) // before the window
-	insertCalls(t, st, rows)
+	insertCalls(t, st, rows...)
 
 	got, err := st.BatchChunkStats(context.Background(), "p1", time.Now().Add(-30*statDay), 0.95)
 	if err != nil || len(got) != 1 {
@@ -152,7 +145,7 @@ func TestLaneStats(t *testing.T) {
 	rows = append(rows, statCall("fake-a", "s1", core.LaneFlex, "error", core.ErrRateLimit, now.Add(-31*statDay), 0)) // before the busy window
 	other := statCall("fake-a", "s1", core.LaneSync, "ok", "", now.Add(-statDay), 66_666)
 	other.Project = "p2"
-	insertCalls(t, st, append(rows, other))
+	insertCalls(t, st, append(rows, other)...)
 
 	got, err := st.LaneStats(context.Background(), "p1", now.Add(-7*statDay), now.Add(-30*statDay))
 	if err != nil || len(got) != 2 {
@@ -188,7 +181,7 @@ func TestOutputTokensMedian(t *testing.T) {
 		row("support.reply", "error", now.Add(-statDay), 5000), // not ok
 		row("support.reply", "ok", now.Add(-8*statDay), 9000),  // before the window
 		row("support.other", "ok", now.Add(-statDay), 7000),    // another operation
-	})
+	}...)
 	if n, err := st.OutputTokensMedian(ctx, "p1", "support.reply", now.Add(-7*statDay)); err != nil || n != 26 {
 		t.Errorf("median = %d, %v, want 26 (25.5 rounded)", n, err)
 	}
