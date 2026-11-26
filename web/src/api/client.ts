@@ -102,4 +102,14 @@ export const api = {
     if (opts.dryRun) query.set('dry_run', 'true');
     return request<T>(method, path, query, headers, text);
   },
+  // sendText sends text as the body with its own content type, as send does for JSON: the same key,
+  // reason and on-behalf-of headers, the same dry run query, the same errors.
+  sendText<T>(method: 'POST' | 'PUT', path: string, text: string, contentType: string, opts: WriteOptions = {}): Promise<T> {
+    const headers: Record<string, string> = { 'Content-Type': contentType };
+    const query = new URLSearchParams();
+    if (opts.reason) headers['X-Bobr-Reason'] = utf8(opts.reason);
+    if (opts.onBehalfOf) headers['X-Bobr-On-Behalf-Of'] = utf8(opts.onBehalfOf);
+    if (opts.dryRun) query.set('dry_run', 'true');
+    return request<T>(method, path, query, headers, text);
+  },
 };

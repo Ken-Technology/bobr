@@ -198,6 +198,17 @@ describe('prompt editor', () => {
     expect(input('Variable 2 description').placeholder).toBe('Description');
   });
 
+  // A phone has no room for a column per variable: the examples table wraps each example (.pe-etable)
+  // and hides the variable headers, so each value cell carries its variable's name (data-name) to show.
+  it('wraps examples, and names each value cell by its variable', async () => {
+    const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    await editorOf('Template');
+    await user.click(button('Add example'));
+    expect(screen.getByRole('table', { name: 'Examples' }).classList.contains('pe-etable')).toBe(true);
+    expect(input('Example 1 product').closest('td')?.dataset.name).toBe('product');
+    expect(input('Example 1 customer_name').closest('td')?.dataset.name).toBe('customer_name');
+  });
+
   it('declares the inferred variables, and removes a declared one', async () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit/support%2Ftriage' });
     await editorOf('Message 1');

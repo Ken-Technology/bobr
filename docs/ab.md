@@ -1,0 +1,258 @@
+---
+test: none
+---
+# A/B tests
+
+An A/B test runs two or more variants of one operation side by side on live calls, and tells you which one is better: on cost, errors and latency, which bobr measures itself, and on the business results your app reports, such as a reply or a booking. This page explains how to set one up, how to read its report, and what bobr does on its own while it runs. Every name here is invented: the operation `support.draft`, the experiment `draft-concise`, the unit `u0042`.
+
+## When to run an experiment
+
+Run an experiment when the question needs real traffic: does a cheaper model keep the reply rate, does a shorter prompt cut cost without more errors, is the new vendor as fast under real load. An experiment takes days, because it waits for enough units and for their outcomes.
+
+Something lighter is often enough:
+
+- **An eval run** answers "is the text still good" on cases you already have, in minutes, with no user seeing the change. Start there when quality is the question.
+- **A replay** (below) runs both arms of an experiment's phase on the same captured inputs, and compares them case by case. Use it to check quality next to a running test.
+- **A plain switch** with `bobr op set` and `bobr audit revert` is enough when nothing needs measuring, like a vendor's new model version you trust.
+
+## How it fits together
+
+An experiment is a registry object of kind `experiment`. It points at one operation, and that operation's variants are its arms. The weights stay on the variants, so one place sets the split: `bobr variant list support.draft` shows each weight and the live share it gives.
+
+- **Assignment is sticky.** The same unit always gets the same arm. bobr picks the arm by weighted rendezvous hashing, salted with the experiment's name. Raising one arm's weight only moves units into that arm, and a new experiment never inherits the last one's split. Assignment never touches the database and never fails a call.
+- **Some calls never count.** A call that names its variant (the `X-Bobr-Variant` header) or carries a run tag (`X-Bobr-Run`) runs that variant, but is left out of every report.
+- **Reports read trusted rows only:** the rows the gateway wrote for this experiment and this phase. Rows an app posts to the ledger never count.
+
+## Create an experiment
+
+Add the treatment as a variant at weight 0 first, so it takes no traffic yet:
+
+```sh
+bobr variant add support.draft concise --model ab-small --max-tokens 256 --reason "shorter drafts on a smaller model"
+```
+
+Then write the experiment as a draft with the generic `bobr set`:
+
+```sh
+bobr set experiment draft-concise --reason "test shorter drafts" --spec '{
+  "operation": "support.draft",
+  "control": "default",
+  "unit": "unit",
+  "primary": {"metric": "cost_per_call"},
+  "guardrails": [{"metric": "error_rate", "max_worse": 0.02}],
+  "metrics": ["outcome:reply"],
+  "outcome_window_seconds": 86400,
+  "mde": 0.05,
+  "planned_units": 2000,
+  "alpha": 0.05,
+  "mode": "sequential",
+  "auto_stop": true
+}'
+```
+
+| Field | Default | What it means |
+| -- | -- | -- |
+| `operation` | required | the operation under test |
+| `control` | `default` | the variant the others are compared with |
+| `unit` | `unit` | what is randomized: see [Pick the unit](#pick-the-unit) |
+| `primary` | required | the metric that decides, such as `{"metric": "cost_per_call"}`; `better` (`lower` or `higher`) overrides the metric's own direction |
+| `guardrails` | none | limits a treatment must not break: `{metric, max_worse, relative}`. `max_worse` is absolute, or a share of the control's value with `relative: true` (0.25 is 25% worse) |
+| `metrics` | none | more metrics to watch, such as `outcome:reply`; every call metric is always shown |
+| `outcome_window_seconds` | 604800 (7 days) | how long after a unit's first call its outcomes count; at least 60 |
+| `mde` | none | the smallest relative change worth finding, such as 0.05 for 5%; it makes the verdict `equivalent` possible |
+| `planned_units` | none | units per arm the test plans for; `fixed` mode needs it |
+| `alpha` | 0.05 | the false positive rate, above 0 and at most 0.2 |
+| `mode` | `sequential` | `sequential` or `fixed`: see [Read an interval](#read-an-interval) |
+| `auto_stop` | true | whether a broken guardrail drains the arm and stops the test |
+
+The call metrics are `cost_per_call`, `cost_per_ok_call`, `error_rate`, `fallback_rate`, `latency_ms`, `ttft_ms`, `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_share`, `response_cache_hit_rate` and `calls_per_unit`, and the descriptive `latency_p50`, `latency_p95` and `ttft_p95`. Your app brings `outcome:<name>` (the share of units that had the outcome), `outcome_value:<name>` (the sum of its values per unit) and `score:<name>`. A descriptive metric is shown, but is never a primary metric or a guardrail.
+
+The experiment's `state` is `draft`, `running`, `stopped` or `concluded`. It changes only through `bobr ab start`, `bobr ab stop`, `bobr ab conclude` and auto-stop. Any other write that tries, like `bobr set experiment draft-concise --patch '{"state": "running"}'`, answers `409 conflict`.
+
+A project runs at most 50 experiments at once, or the project setting `ab.max_running`.
+
+## Pick the unit
+
+The unit is what gets one arm for the whole test. Pick the thing whose outcome you measure:
+
+- `unit` (the default): the `X-Bobr-Unit` header. Use it for a conversation, a ticket or a lead: the thing an outcome like a reply belongs to.
+- `tenant`: the `X-Bobr-Tenant` header. Use it when a whole customer must see one behavior.
+- `entity`: the `X-Bobr-Entity` header.
+- `call`: each call is drawn on its own. Only call metrics make sense then, and there are no outcomes per unit.
+
+A call with no unit key is drawn on its own, as with `call`, and the split check counts it under `no_unit_calls`: send the key on every call.
+
+Unit keys are opaque ids. Never use an email address, a name or any other personal data as a unit key: hash it in your app first, and send the same hash with the outcome.
+
+## Start, ramp and phases
+
+Start with a small canary:
+
+```sh
+bobr ab start draft-concise --weights default=90,concise=10 --reason "canary"
+```
+
+`bobr ab start` sets the weights it names and the state `running` in one audited change. Then watch the first report. When nothing looks wrong, ramp up:
+
+```sh
+bobr ab ramp draft-concise --weights default=50,concise=50 --reason "ramp"
+```
+
+Every change to the arms' weights or settings starts a new **phase**: a ramp, or `bobr variant set` on a live arm's model. A change outside the operation that touches what an arm runs, such as a new version of its model or a prompt label it follows, does not: it shows as an event on the timeline. A report reads one phase and never pools phases, because units before and after the change saw different things. So ramp for safety, and measure in the last phase. `bobr ab show draft-concise` lists every phase with its weights and start, and the events between them.
+
+Because assignment is sticky, a ramp from 10% to 50% moves only units of `default` into `concise`. A unit that was in `concise` stays there.
+
+`bobr ab stop draft-concise` stops the test and leaves the weights as they are.
+
+## Read the report
+
+```sh
+bobr ab report draft-concise
+bobr ab report draft-concise --phase 1
+bobr ab report draft-concise --fresh
+```
+
+bobr stores a report of each running experiment every `ab.report_every_seconds` (300 by default). A plain read answers the newest stored report of the phase, the current one unless `--phase` says otherwise. `--fresh` computes it now. `bobr ab history draft-concise --metric cost_per_call` shows one metric's hourly values over a phase.
+
+Each metric is computed per unit, then per arm. Clustering by unit keeps the intervals honest: one busy unit's hundred calls are not a hundred independent samples. The report shows, per metric, each arm's value with its interval, and each treatment's change against the control with its interval and its verdict.
+
+p50 and p95 latencies are descriptive: they are shown and never decide.
+
+### Read an interval
+
+An interval is the range the true change lies in, at the experiment's `alpha`. When the whole interval is on the good side of 0, the treatment is `better`; on the bad side, `worse`. When it crosses 0, the test cannot tell yet: `undecided`, with the units per arm it would need.
+
+- **`sequential`** (the default) intervals stay valid however often anyone looks. You can read the report every hour and stop as soon as it decides, without raising the false positive rate. The price is a wider interval at a given size: the planner shows how many more units that takes.
+- **`fixed`** intervals are narrower, so a test needs fewer units, but they are valid only when read once, at the planned size. A `fixed` experiment needs `planned_units`, and shows no verdict before each arm reaches it. Looking early and stopping on a good number is exactly what `fixed` cannot survive.
+
+### Verdicts
+
+Each treatment gets `better`, `worse`, `equivalent` (with `mde` set, its whole relative interval is inside plus or minus `mde`) or `undecided`, on each metric. The experiment's verdict comes from the primary metric:
+
+- `better`: a treatment is better, and it is the winner.
+- `equivalent`: the winner is equivalent on the primary metric and cheaper, or every treatment is equivalent.
+- `worse`: every treatment is worse.
+- `undecided`: not yet.
+- `untrustworthy`: the split check failed, so no number on the report can be trusted.
+- `guardrail`: a treatment broke a guardrail.
+
+A script or a CI step reads it with `bobr ab verdict draft-concise`, which prints the verdict as JSON and exits 0 when a treatment is the winner, 7 when the verdict is decided with no winner, and 8 when it is not decided yet. See [the CLI](cli.md#ab-tests).
+
+## The split check
+
+The split check compares the units in each arm with the shares the weights promise. Its test stays valid however often it runs, like the intervals. Its status:
+
+- `ok`: the split matches.
+- `too_few`: under 100 units, too early to tell.
+- `mismatch`: the counts are too far from the weights (evidence of at least 1,000 against a fair split).
+- `leak`: units in an arm at weight 0, or more than 1% of units seen in two arms (crossovers).
+
+On `mismatch` or `leak` the experiment's verdict is `untrustworthy`. Do not ship on it. Look for what makes one arm get more units than its weight: a client that retries only on one arm with a new unit key, a cache in front of bobr that answers some calls itself, unit keys that change between calls, or traffic one arm draws that the other does not. Fix the cause, then ramp (a new phase) to measure again. bobr never changes a weight on a split mismatch or a leak.
+
+## Outcomes and maturity
+
+An outcome is a business result your app reports for a unit: a reply, a booking, a purchase. Post it from the app with the SDK:
+
+```ts
+await client.outcome({ name: "reply", unit: "u0042", externalId: "reply-8812" });
+```
+
+```cs
+await client.OutcomeAsync(new Outcome("reply") { Unit = "u0042", ExternalId = "reply-8812" });
+```
+
+or with `POST /v1/outcomes`, or by hand with `bobr outcome add --name reply --unit u0042 --external-id reply-8812`. Name one subject: a unit, a tenant, an entity, or a call (`--call`, the call's `X-Bobr-Call-Id`, from which bobr fills the unit). `--external-id` makes a retry safe: the same id is stored once. An outcome carries a name, a number and ids only, never text.
+
+An outcome counts only inside the unit's window: from the unit's first call in the phase until `outcome_window_seconds` later. And a unit counts only once its whole window has passed: it has **matured**. So right after a ramp, `outcome:reply` reads few units, and its note says how many have matured, such as `matured units concise 412 of 990, default 405 of 1010`. This keeps an arm that started later from looking worse just because its units had less time.
+
+Pick a window that covers most outcomes: a reply that usually comes within a day needs a window of a day or two.
+
+## Scores
+
+`score:<name>` compares arms on scores from bobr's evals features. Who gave the score decides whether it may decide the verdict:
+
+- a person's or an app's own scores always decide;
+- an LLM judge's scores decide only when the judge's calibration status is `gate`;
+- imported scores never decide: they are shown, not trusted.
+
+## Guardrails and auto-stop
+
+A guardrail is a limit on how much worse a treatment may be on one metric, like `{"metric": "error_rate", "max_worse": 0.02}`: at most 2 points more errors than the control. It is broken when the change's interval is beyond the limit with confidence, not when one reading looks bad.
+
+When a treatment breaks a guardrail and `auto_stop` is on, bobr:
+
+1. lowers that arm's weight to 0 (the drain),
+2. stops the experiment, with the end reason `guardrail <metric>`,
+3. writes both as audited changes with the actor `ab` of kind `system`, and a reason that names the metric, its change and its interval,
+4. sends the `ab.guardrail` alert.
+
+It never raises a weight, never touches the control, and never acts on a split mismatch or a leak.
+
+To undo a drain, find its change and revert it:
+
+```sh
+bobr audit list --kind operation --limit 5
+bobr audit revert 24 --reason "the vendor fixed its errors"
+```
+
+A drained test is stopped. To measure again, fix the arm and create a new experiment.
+
+## Alerts
+
+bobr sends three alerts:
+
+- `ab.srm`: the split check found a mismatch or a leak.
+- `ab.decided`: the verdict is decided.
+- `ab.guardrail`: a guardrail broke.
+
+Each goes to every channel the project setting `ab.notify` names, at most once per experiment, phase and type. The stored report lists each alert it sent, with each channel's delivery state. Channels are an admin's settings write:
+
+```sh
+bobr channel set ops --type webhook --url https://hooks.example.com/bobr --reason "A/B alerts"
+bobr set settings project --patch '{"ab": {"notify": ["ops"]}}' --reason "A/B alerts to ops"
+```
+
+## Plan a test
+
+The planner reads the operation's own ledger and says how many units per arm and how many days a 50/50 test needs to find a given relative change:
+
+```sh
+bobr ab plan --op support.draft --metric cost_per_call --mde 0.05
+```
+
+It answers for both modes: `units_per_arm.sequential` and `units_per_arm.fixed`, and the days at the operation's current traffic. `--share 0.2` plans for a test that gets 20% of the traffic; `--since 30d` reads more history.
+
+## Replay
+
+A replay runs both arms of a phase on the same captured inputs, as an eval run on a suite, and shows the paired diff, case by case, on the phase's report under `replay`. It also says which arms changed since that phase. It needs bobr's eval runs: until a server has them, its replay route, `POST /admin/v1/experiments/{name}/replay`, answers `not_found`.
+
+A replay calls vendors, so it has a spend cap: the project setting `ab.replay_cap_usd`, 2 USD in a new project, and never above the project's `tests.run_cap_usd`. The evals features' test caps enforce it, together with the project's daily test cap. Each project sets its own; changing it is an admin's settings write:
+
+```sh
+bobr set settings project --patch '{"ab": {"replay_cap_usd": 5}}' --reason "a larger replay sample"
+```
+
+A sensitive operation cannot be replayed: bobr never stores its inputs.
+
+## Conclude
+
+When the test has decided, ship one arm:
+
+```sh
+bobr ab conclude draft-concise --ship default --reason "concise model unreliable"
+```
+
+`bobr ab conclude` sets the shipped variant to 100 and every other to 0, and the state `concluded`, in one audited change. A concluded experiment cannot start again: to test again, create a new one, which gets a fresh split.
+
+Raising production traffic to a new arm is a decision for a person. An agent with a `change` key can ramp and conclude, but its skills tell it to ask a person first.
+
+## Roles
+
+| Command | Role |
+| -- | -- |
+| `bobr ab list`, `bobr ab show`, `bobr ab report`, `bobr ab verdict`, `bobr ab history`, `bobr ab plan`, `bobr variant list`, `bobr outcome list` | `read` |
+| `bobr set experiment`, `bobr ab start`, `bobr ab ramp`, `bobr ab stop`, `bobr ab conclude`, `bobr variant add`, `bobr variant set`, `bobr variant rm`, a replay | `change` |
+| `bobr outcome add`, `POST /v1/outcomes` | `call` |
+| `ab.notify`, `ab.replay_cap_usd` and the other project settings, channels | `admin` |
+
+Every write that changes traffic or config is audited: it takes `--reason`, `--on-behalf-of` and `--dry-run`, and `bobr audit revert` undoes it. [The CLI](cli.md#ab-tests) lists every A/B command.
