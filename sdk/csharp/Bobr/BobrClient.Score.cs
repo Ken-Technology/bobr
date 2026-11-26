@@ -17,14 +17,18 @@ public sealed partial class BobrClient
     /// </summary>
     /// <exception cref="OperationCanceledException">Only when <paramref name="cancellationToken"/> asked for it.</exception>
     public Task<ScoreResult> ScoreAsync(string callId, ScoreInput input, CancellationToken cancellationToken = default) =>
-        ScoreAsync(new ScoreTarget(CallId: callId ?? ""), input, cancellationToken);
+        PostScoreAsync(new ScoreTarget(CallId: callId ?? ""), true, input, cancellationToken);
 
     /// <summary>
     /// Posts one score to POST /v1/scores, once (R20), on its target: a call, a trace (or one of its spans with SpanId),
     /// or a session. It never throws into the app, as the call id overload.
     /// </summary>
     /// <exception cref="OperationCanceledException">Only when <paramref name="cancellationToken"/> asked for it.</exception>
-    public async Task<ScoreResult> ScoreAsync(ScoreTarget target, ScoreInput input, CancellationToken cancellationToken = default)
+    public Task<ScoreResult> ScoreAsync(ScoreTarget target, ScoreInput input, CancellationToken cancellationToken = default) =>
+        PostScoreAsync(target, false, input, cancellationToken);
+
+    // PostScoreAsync is both overloads: callIdAlways sends the call id even when it is "" (a call id given as a string).
+    async Task<ScoreResult> PostScoreAsync(ScoreTarget target, bool callIdAlways, ScoreInput input, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested(); // nothing is sent once the app has cancelled
         BobrException error;
@@ -32,7 +36,7 @@ public sealed partial class BobrClient
         {
             ArgumentNullException.ThrowIfNull(target);
             ArgumentNullException.ThrowIfNull(input);
-            var (response, failure) = await SendAsync(ToBobr(HttpMethod.Post, "/v1/scores", ScoresBody(target, input)), cancellationToken);
+            var (response, failure) = await SendAsync(ToBobr(HttpMethod.Post, "/v1/scores", ScoresBody(target, callIdAlways, input)), cancellationToken);
             if (response is null)
             {
                 throw Unreachable(failure);
@@ -74,10 +78,10 @@ public sealed partial class BobrClient
 
     // ScoresBody is {"scores": [<the score>]} in bobr's snake_case, with only the fields that are set (a call id given
     // as a string is always sent).
-    static string ScoresBody(ScoreTarget target, ScoreInput input)
+    static string ScoresBody(ScoreTarget target, bool callIdAlways, ScoreInput input)
     {
         var s = new JsonObject();
-        if (target.CallId is not null)
+        if (callIdAlways ? target.CallId is not null : !string.IsNullOrEmpty(target.CallId))
         {
             s["call_id"] = target.CallId;
         }

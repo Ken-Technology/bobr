@@ -24,7 +24,8 @@ function finished(): ReadableSpan[] {
 
 type Seen = { url: string; headers: Headers; body: any };
 
-// fakeBobr is a client whose fetch answers a chat completion on the chat route and {} anywhere else.
+// fakeBobr is a client whose fetch answers a chat completion on the chat route (a stream of one event when the body asks
+// for a stream) and {} anywhere else.
 function fakeBobr(seen: Seen[], answer: () => Response = () => Response.json({})): Bobr {
   const completion = { choices: [{ message: { role: "assistant", content: "hi" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } };
   return new Bobr({
@@ -32,6 +33,10 @@ function fakeBobr(seen: Seen[], answer: () => Response = () => Response.json({})
     fetch: (async (input: string | URL | Request, init: RequestInit = {}) => {
       const url = String(input);
       seen.push({ url, headers: new Headers(init.headers), body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith("/v1/chat/completions") && seen.at(-1)?.body?.stream === true) {
+        const sse = `data: ${JSON.stringify({ choices: [{ delta: { content: "hi" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`;
+        return new Response(sse, { headers: { "Content-Type": "text/event-stream", "X-Bobr-Call-Id": "c1" } });
+      }
       return url.endsWith("/v1/chat/completions") ? Response.json(completion, { headers: { "X-Bobr-Call-Id": "c1" } }) : answer();
     }) as typeof fetch,
   });
@@ -105,6 +110,17 @@ test("an error is recorded and thrown again", async () => {
   assert.match(String(s.events[0].attributes?.["exception.stacktrace"]), /lookup failed/);
 });
 
+test("a tag that is not a string is left out and the function runs", async () => {
+  finished();
+  const tags = ["beta", null, 7, "eu"] as unknown as string[]; // runtime data, whatever the static type says
+  assert.equal(await trace("support-bot", { tags }, () => "ran"), "ran");
+  assert.equal(await trace("support-bot", { tags: "a,b" as unknown as string[] }, () => "ran too"), "ran too");
+  const [listed, notList] = finished();
+  assert.deepEqual(listed.attributes["bobr.tags"], ["beta", "eu"]);
+  assert.equal(notList.attributes["bobr.tags"], undefined);
+  assert.equal(otel.trace.getActiveSpan(), undefined); // both spans ended
+});
+
 // Security rule: a sensitive trace sends no text, on its own span and on every span under it.
 test("sensitive records no text", async () => {
   finished();
@@ -141,6 +157,15 @@ test("values are cut at 1 MiB", async () => {
   assert.equal(new TextDecoder("utf-8", { fatal: true }).decode(bytes), v);
 });
 
+test("a lone surrogate is written as U+FFFD", async () => {
+  finished();
+  const half = "\u{1F600}".slice(0, 1); // a string cut through an emoji
+  await trace("support-bot", { input: `ok ${half}`, tags: [half] }, () => undefined);
+  const [s] = finished();
+  assert.equal(s.attributes["bobr.input"], "ok \uFFFD");
+  assert.deepEqual(s.attributes["bobr.tags"], ["\uFFFD"]);
+});
+
 test("a call inside a trace sends its session", async () => {
   finished();
   const seen: Seen[] = [];
@@ -151,16 +176,20 @@ test("a call inside a trace sends its session", async () => {
     root = { traceId: t.traceId, spanId: t.spanId };
     await span("inner", {}, () => client.call(ask)); // the nearest trace with a session, through a span
     await client.call({ ...ask, session: "mine" });
+    for await (const _ of client.stream(ask)); // a stream takes the session too
   });
   await client.call(ask);
   const chats = seen.filter((s) => s.url.endsWith("/v1/chat/completions"));
-  assert.equal(chats.length, 3);
+  assert.equal(chats.length, 4);
   assert.equal(chats[0].headers.get("x-bobr-session"), "sess-42");
   assert.match(chats[0].headers.get("traceparent") ?? "", new RegExp(`^00-${root.traceId}-[0-9a-f]{16}-01$`));
   assert.equal(chats[1].headers.get("x-bobr-session"), "mine");
   assert.equal(chats[1].headers.get("traceparent"), `00-${root.traceId}-${root.spanId}-01`);
-  assert.equal(chats[2].headers.has("x-bobr-session"), false);
-  assert.equal(chats[2].headers.has("traceparent"), false);
+  assert.equal(chats[2].body.stream, true);
+  assert.equal(chats[2].headers.get("x-bobr-session"), "sess-42");
+  assert.equal(chats[2].headers.get("traceparent"), `00-${root.traceId}-${root.spanId}-01`);
+  assert.equal(chats[3].headers.has("x-bobr-session"), false);
+  assert.equal(chats[3].headers.has("traceparent"), false);
 });
 
 test("no OpenTelemetry API runs the function", async () => {

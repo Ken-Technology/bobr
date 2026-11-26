@@ -143,6 +143,70 @@ public class TracingTests
         }
     }
 
+    [Fact]
+    public async Task NullTagIsLeftOutAndNothingLeaks()
+    {
+        var (listener, stopped) = Listen();
+        try
+        {
+            string?[] tags = ["beta", null, "eu"]; // runtime data, whatever the static type says
+            var ran = false;
+            using (BobrTracing.Trace("bad-tags", session: "sess-leak", tags: tags!, sensitive: true))
+            {
+                ran = true;
+            }
+            Assert.True(ran);
+            Assert.Null(Activity.Current); // the trace ended and restored the scope it replaced
+            Assert.Null(BobrTracing.CurrentSession);
+            await BobrTracing.Tool("lookup_order", new { order_id = "1" }, () => Task.FromResult(1));
+            Assert.Equal(2, stopped.Count);
+            var (root, tool) = (stopped[0], stopped[1]);
+            Assert.Equal(new[] { "beta", "eu" }, (string[])Tags(root)["bobr.tags"]!);
+            Assert.Equal(default, tool.ParentSpanId); // a root of its own, not a child of the trace
+            Assert.Null(tool.GetTagItem("bobr.sensitive"));
+            Assert.Equal("""{"order_id":"1"}""", tool.GetTagItem("gen_ai.tool.call.arguments"));
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task LazyResultsAreLeftOut()
+    {
+        var (listener, stopped) = Listen();
+        try
+        {
+            var runs = 0;
+            IEnumerable<object> Docs()
+            {
+                runs++; // once per enumeration: an EF query would run its SQL again
+                yield return new { id = "doc-1", score = 0.82 };
+            }
+            var found = await BobrTracing.Tool("search", null, () => Task.FromResult(Docs()));
+            var docs = await BobrTracing.Retrieval("q", () => Task.FromResult(Docs()));
+            var other = await BobrTracing.Retrieval("q", () => Task.FromResult(Docs().Select(d => "x")));
+            Assert.Single(found);
+            Assert.Single(docs);
+            Assert.Single(other);
+            Assert.Equal(3, runs); // the app's own enumerations only
+            Assert.Equal(3, stopped.Count);
+            Assert.All(stopped, a =>
+            {
+                Assert.Null(a.GetTagItem("gen_ai.tool.call.result"));
+                Assert.Null(a.GetTagItem("gen_ai.retrieval.documents"));
+                Assert.Null(a.GetTagItem("bobr.output"));
+            });
+            await BobrTracing.Tool("search", null, () => Task.FromResult(new HashSet<string> { "kept" })); // held in memory
+            Assert.Equal("""["kept"]""", stopped[3].GetTagItem("gen_ai.tool.call.result"));
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+
     // Security rule: a sensitive trace sends no text, on its own span and on every span under it.
     [Fact]
     public async Task SensitiveRecordsNoText()
@@ -285,6 +349,8 @@ public class TracingTests
         await client.ScoreAsync(new ScoreTarget(SessionId: "sess-1"), new ScoreInput("n", 1), Ct);
         await client.ScoreAsync(new ScoreTarget(CallId: "c1"), new ScoreInput("n", 1), Ct);
         await client.ScoreAsync("c2", new ScoreInput("n", 1), Ct);
+        await client.ScoreAsync(new ScoreTarget(CallId: "", SessionId: "sess-2"), new ScoreInput("n", 1), Ct); // "" is not set
+        await client.ScoreAsync("", new ScoreInput("n", 1), Ct); // a call id given as a string is always sent
         Assert.All(handler.Seen, s => Assert.Equal("http://bobr.test/v1/scores", s.Url));
         string[] want =
         [
@@ -292,6 +358,8 @@ public class TracingTests
             """{"scores":[{"session_id":"sess-1","name":"n","value":1}]}""",
             """{"scores":[{"call_id":"c1","name":"n","value":1}]}""",
             """{"scores":[{"call_id":"c2","name":"n","value":1}]}""",
+            """{"scores":[{"session_id":"sess-2","name":"n","value":1}]}""",
+            """{"scores":[{"call_id":"","name":"n","value":1}]}""",
         ];
         Assert.Equal(want.Length, handler.Seen.Count);
         for (var i = 0; i < want.Length; i++)

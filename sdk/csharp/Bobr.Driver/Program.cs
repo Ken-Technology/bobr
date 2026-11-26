@@ -156,11 +156,10 @@ async Task<JsonObject> Handle(JsonObject m)
                 tracing?.ForceFlush();
             }
         case "score":
-            var target = m["call_id"] is { } callId
-                ? new ScoreTarget(CallId: (string)callId!)
-                : new ScoreTarget(TraceId: (string?)m["trace_id"], SpanId: (string?)m["span_id"], SessionId: (string?)m["session_id"]);
-            var score = await client.ScoreAsync(target, new ScoreInput((string)m["name"]!, (double?)m["value"], (string?)m["choice"],
-                (string?)m["comment"], (string?)m["external_id"]));
+            var input = new ScoreInput((string)m["name"]!, (double?)m["value"], (string?)m["choice"], (string?)m["comment"], (string?)m["external_id"]);
+            var score = m["call_id"] is { } callId
+                ? await client.ScoreAsync((string)callId!, input) // a call id given as a string is always sent, as in TypeScript
+                : await client.ScoreAsync(new ScoreTarget(TraceId: (string?)m["trace_id"], SpanId: (string?)m["span_id"], SessionId: (string?)m["session_id"]), input);
             if (!score.Ok)
             {
                 throw score.Error!; // answered as a failed method

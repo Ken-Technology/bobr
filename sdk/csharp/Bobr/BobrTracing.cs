@@ -1,6 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -29,7 +30,7 @@ public static class BobrTracing
 
     internal const int MaxValue = 1_048_576; // bytes: every value is cut at 1 MiB on a UTF-8 boundary
 
-    static readonly ActivitySource Source = new(SourceName);
+    internal static readonly ActivitySource Source = new(SourceName);
 
     // The scope of the helpers' activities: the session of the nearest trace that set one, and whether a helper
     // above was sensitive.
@@ -52,20 +53,27 @@ public static class BobrTracing
         string? environment = null, string? release = null, object? input = null, bool sensitive = false)
     {
         var t = BobrTrace.Open(name, type, string.IsNullOrEmpty(session) ? null : session, sensitive);
-        t.Set("bobr.trace.name", name);
-        t.Set("bobr.session", session);
-        t.Set("bobr.user", user);
-        t.Set("bobr.environment", environment);
-        t.Set("bobr.release", release);
-        if (tags is not null)
+        try
         {
-            t.SetRaw("bobr.tags", tags.Select(Cut).ToArray());
+            t.Set("bobr.trace.name", name);
+            t.Set("bobr.session", session);
+            t.Set("bobr.user", user);
+            t.Set("bobr.environment", environment);
+            t.Set("bobr.release", release);
+            if (tags is not null)
+            {
+                t.SetRaw("bobr.tags", tags.Where(x => x is not null).Select(Cut).ToArray()); // a null tag is left out
+            }
+            foreach (var (k, v) in metadata ?? new Dictionary<string, string>())
+            {
+                t.Set("bobr.metadata." + k, v);
+            }
+            t.SetText("bobr.input", input);
         }
-        foreach (var (k, v) in metadata ?? new Dictionary<string, string>())
+        catch
         {
-            t.Set("bobr.metadata." + k, v);
+            // tracing never throws into the app: the caller still gets the trace, and its Dispose restores the scope
         }
-        t.SetText("bobr.input", input);
         return t;
     }
 
@@ -120,10 +128,8 @@ public static class BobrTracing
         return client.Otlp();
     }
 
-    internal static ActivitySource ActivitySource => Source;
-
     // Encode is a value as written: a string as it is, any other value as its compact JSON, cut at 1 MiB. Null when it
-    // cannot be encoded.
+    // cannot be encoded, or when it is a lazy sequence.
     internal static string? Encode(object? value)
     {
         try
@@ -132,6 +138,7 @@ public static class BobrTracing
             {
                 null => null,
                 string s => Cut(s),
+                _ when Lazy(value) => null,
                 _ => Cut(JsonSerializer.Serialize(value, value.GetType(), Json)),
             };
         }
@@ -147,7 +154,7 @@ public static class BobrTracing
     {
         try
         {
-            if (value is null or string || JsonSerializer.SerializeToElement(value, value.GetType(), Json) is not { ValueKind: JsonValueKind.Array } list)
+            if (value is null or string || Lazy(value) || JsonSerializer.SerializeToElement(value, value.GetType(), Json) is not { ValueKind: JsonValueKind.Array } list)
             {
                 return null;
             }
@@ -174,6 +181,13 @@ public static class BobrTracing
             return null;
         }
     }
+
+    // Lazy is true for a sequence that is not held in memory, such as an iterator or a LINQ or EF query: writing it would
+    // run it again, and a one-shot iterator would give the app nothing back, so it is left out.
+    static bool Lazy(object value) =>
+        value is IEnumerable and not (string or ICollection) &&
+        !value.GetType().GetInterfaces().Any(i => i.IsGenericType &&
+            (i.GetGenericTypeDefinition() == typeof(ICollection<>) || i.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)));
 
     // Cut is s cut to at most 1 MiB of UTF-8, at a character boundary.
     internal static string Cut(string s)
@@ -230,7 +244,7 @@ public sealed class BobrTrace : IDisposable
         Activity? activity = null;
         try
         {
-            activity = BobrTracing.ActivitySource.StartActivity(name, ActivityKind.Internal);
+            activity = BobrTracing.Source.StartActivity(name, ActivityKind.Internal);
         }
         catch
         {

@@ -1550,6 +1550,9 @@ func (c *refClient) score(m msg) (json.RawMessage, *sdkError) {
 			s[k] = v
 		}
 	}
+	if m.TraceID == "" && m.SessionID == "" {
+		s["call_id"] = m.CallID // a call id given as a string is always sent, "" included
+	}
 	if m.Value != nil {
 		s["value"] = *m.Value
 	}

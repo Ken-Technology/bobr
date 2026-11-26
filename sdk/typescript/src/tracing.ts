@@ -107,7 +107,7 @@ async function run<T>(p: Plan, fn: (h: TraceHandle) => T | Promise<T>, tags?: st
     return await tracer.startActiveSpan(p.name, { kind: api.SpanKind.INTERNAL }, active.setValue(scopeKey, scope), async (s: Span) => {
       started = true;
       for (const [k, v] of Object.entries(p.attrs)) setValue(s, k, v);
-      if (tags) setValue(s, "bobr.tags", tags.map(cut), true);
+      if (Array.isArray(tags)) setValue(s, "bobr.tags", tags.filter((x) => typeof x === "string").map(cut), true); // other items are left out
       if (sensitive) setValue(s, "bobr.sensitive", true, true);
       else for (const [k, v] of Object.entries(p.text)) setValue(s, k, v);
       let ids = { traceId: "", spanId: "" };
@@ -171,8 +171,10 @@ function setValue(s: Span, key: string, value: unknown, raw = false): void {
   }
 }
 
-// cut is s cut to at most 1 MiB of UTF-8, at a character boundary.
+// cut is s cut to at most 1 MiB of UTF-8, at a character boundary. A lone surrogate becomes U+FFFD first: bobr refuses
+// a whole JSON export that holds one.
 function cut(s: string): string {
+  s = (s as string & { toWellFormed(): string }).toWellFormed(); // Node 20+; not in the es2023 lib
   if (s.length * 3 <= maxValue) return s; // fits whatever its characters
   const b = new TextEncoder().encode(s);
   if (b.length <= maxValue) return s;

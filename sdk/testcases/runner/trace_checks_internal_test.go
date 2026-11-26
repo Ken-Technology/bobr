@@ -150,6 +150,9 @@ func TestGatewayKeepsOTLPBodiesUpTo8MiB(t *testing.T) {
 // TestExpectTracePolls proves expect_trace waits for spans that reach bobr after the check starts, and that a
 // pattern no stored span matches is a problem once the wait is over.
 func TestExpectTracePolls(t *testing.T) {
+	if traceWait != 10*time.Second {
+		t.Fatalf("traceWait = %v, want 10s: the limit expect_trace and expect_otlp poll for", traceWait)
+	}
 	srv := servertest.Start(t)
 	r := &caseRun{t: t, srv: srv}
 	now := time.Now().UnixNano()
