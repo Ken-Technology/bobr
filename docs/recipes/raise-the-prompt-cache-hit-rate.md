@@ -24,7 +24,7 @@ The fake vendor keeps a prompt cache only when it starts with the flags in this 
 
 ## 1. Keys, a model and an operation
 
-The demo's admin key makes two keys and does nothing else on this page: a `call` key for the app that sends calls, and a `change` key for the agent that tunes the cache. The `change` key then applies [`examples/demo/cache-tuning.yaml`](https://github.com/Ken-Technology/bobr/blob/main/examples/demo/cache-tuning.yaml): a model `cache-1` whose route vendor's `prompt_cache_rules` describe the fake vendor's cache, and an operation `support.answer` on it.
+The demo's admin key makes two keys and does nothing else on this page: a `call` key for the app that sends calls, and a `change` key for the agent that tunes the cache. The `change` key then applies `examples/demo/cache-tuning.yaml`: a model `cache-1` whose route vendor's `prompt_cache_rules` describe the fake vendor's cache, and an operation `support.answer` on it.
 
 ```sh test
 export APP_KEY=$(bobr key create answer-app --role call --reason "cache recipe" --json | jq -r .key)
