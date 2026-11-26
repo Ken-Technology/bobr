@@ -15,3 +15,11 @@ func SetSettleWait(t testing.TB, d time.Duration) {
 	settleWait = d
 	t.Cleanup(func() { settleWait = old })
 }
+
+// SetSettleHook makes RefreshTraces call f each time it finds writes still in flight, before it waits for them,
+// until t ends. The test must not run in parallel.
+func SetSettleHook(t testing.TB, f func()) {
+	old := settleHook
+	settleHook = f
+	t.Cleanup(func() { settleHook = old })
+}
