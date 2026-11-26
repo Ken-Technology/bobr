@@ -1,0 +1,165 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The batch jobs screen's pure parts: rows done, rows per lane, a projected finish, the timeline of a
+// job's chunks, and an event's detail in plain words.
+import type { components } from '../../api/schema';
+import { count, money } from '../../lib/format';
+
+type S = components['schemas'];
+export type Job = S['BatchJob'];
+export type Explain = S['BatchExplain'];
+export type Chunk = S['BatchChunk'];
+export type JobEvent = S['BatchEvent'];
+export type JobPage = S['BatchJobPage'];
+
+// LANES is the order lanes show in: the normal call, the cheaper slower tier, the vendor's batch API.
+export const LANES = ['sync', 'flex', 'batch'];
+
+// shortId is an id's last 8 characters. A job id is a UUIDv7, whose first characters are its creation
+// time, so jobs made in the same minute share them; the last ones are random.
+export function shortId(id: string): string {
+  return id.replace(/-/g, '').slice(-8);
+}
+
+// doneOf is the rows in a terminal state (succeeded, failed, canceled) over all rows: the counts' own
+// total when it is set, else the sum of every state.
+export function doneOf(job: Job): { done: number; total: number } {
+  const c = job.counts;
+  const done = (c.succeeded ?? 0) + (c.failed ?? 0) + (c.canceled ?? 0);
+  const total = c.total || (c.queued ?? 0) + (c.running ?? 0) + done;
+  return { done, total };
+}
+
+const laneRank = (lane: string) => {
+  const i = LANES.indexOf(lane);
+  return i < 0 ? LANES.length : i;
+};
+
+// lanesOf is the rows each lane ran, sync, flex and batch first and any other lane after them by name;
+// a lane with no rows is left out.
+export function lanesOf(job: Job): { lane: string; rows: number }[] {
+  return Object.entries(job.by_lane ?? {})
+    .filter(([, t]) => t.rows > 0)
+    .sort(([a], [b]) => laneRank(a) - laneRank(b) || (a < b ? -1 : a > b ? 1 : 0))
+    .map(([lane, t]) => ({ lane, rows: t.rows }));
+}
+
+// about is a time still to go in rough words: "about 30 min", "about 9 h", "about 3 days".
+function about(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return `about ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `about ${hours} h`;
+  return `about ${Math.round(hours / 24)} days`;
+}
+
+// etaOf projects a running job's finish from the rows done so far, started_at + elapsed x total / done,
+// and says how long is left. It is undefined for a job that is not running, has not started, has no row
+// done yet, or has every row done.
+export function etaOf(job: Job, now: Date): string | undefined {
+  if (job.state !== 'running' || !job.started_at) return undefined;
+  const { done, total } = doneOf(job);
+  if (done <= 0 || done >= total) return undefined;
+  const start = Date.parse(job.started_at);
+  const elapsed = now.getTime() - start;
+  if (!(elapsed > 0)) return undefined;
+  const finish = start + (elapsed * total) / done;
+  return about(finish - now.getTime());
+}
+
+// Bar is one chunk on the timeline, in milliseconds since the epoch; open is a chunk with no end yet,
+// drawn to now.
+export interface Bar { id: string; lane: string; label: string; rows: number; start: number; end: number; open: boolean }
+// Mark is a cancel point or a last moment, on the row of its chunk (bar) when it names one.
+export interface Mark { kind: 'cancel_point' | 'last_moment'; at: number; bar?: string }
+export interface Timeline { from: number; to: number; deadline?: number; bars: Bar[]; marks: Mark[] }
+
+const time = (iso: string | undefined): number | undefined => {
+  if (!iso) return undefined;
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? undefined : t;
+};
+
+// timelineOf lays a job's chunks on a time axis. A bar runs from the chunk's submit (else its creation)
+// to its end; an abandoned chunk with a cancel request ends there, since its rows left it then; a chunk
+// with no end yet ends at now and is open. Cancel points are each chunk's cancel request and each
+// cancel_ahead event, once per chunk; last moments are the escalated events. The axis runs from the
+// job's start (else its creation) to the latest of its deadline, its end and the bars' ends, and to
+// now while the job runs.
+export function timelineOf(job: Job, explain: Explain, now: Date): Timeline {
+  const nowMs = now.getTime();
+  const bars: Bar[] = (explain.chunks ?? []).map((c) => {
+    const start = time(c.submitted_at) ?? time(c.created_at) ?? nowMs;
+    const cut = c.state === 'abandoned' ? time(c.cancel_requested_at) : undefined;
+    const ended = cut ?? time(c.ended_at);
+    const end = ended ?? nowMs;
+    return {
+      id: c.id,
+      lane: c.lane,
+      label: `${c.vendor}, ${count(c.rows)} ${c.rows === 1 ? 'row' : 'rows'}`,
+      rows: c.rows,
+      start,
+      end: Math.max(start, end),
+      open: ended === undefined,
+    };
+  });
+
+  const marks: Mark[] = [];
+  const cancelled = new Set<string>();
+  for (const c of explain.chunks ?? []) {
+    const at = time(c.cancel_requested_at);
+    if (at === undefined) continue;
+    marks.push({ kind: 'cancel_point', at, bar: c.id });
+    cancelled.add(c.id);
+  }
+  const events = [...(explain.events ?? [])].sort((a, b) => (time(a.at) ?? 0) - (time(b.at) ?? 0));
+  for (const e of events) {
+    const at = time(e.at);
+    if (at === undefined) continue;
+    if (e.kind === 'cancel_ahead') {
+      const key = e.chunk_id ?? `event-${e.id}`;
+      if (cancelled.has(key)) continue;
+      cancelled.add(key);
+      marks.push(e.chunk_id ? { kind: 'cancel_point', at, bar: e.chunk_id } : { kind: 'cancel_point', at });
+    } else if (e.kind === 'escalated') {
+      marks.push(e.chunk_id ? { kind: 'last_moment', at, bar: e.chunk_id } : { kind: 'last_moment', at });
+    }
+  }
+  marks.sort((a, b) => a.at - b.at);
+
+  const from = time(job.started_at) ?? time(job.created_at) ?? nowMs;
+  const deadline = time(job.deadline_at);
+  const ends = [deadline, time(job.ended_at), ...bars.map((b) => b.end)].filter((t): t is number => t !== undefined);
+  const running = !job.ended_at && (job.state === 'running' || job.state === 'canceling');
+  if (running || !ends.length) ends.push(nowMs);
+  let to = Math.max(...ends);
+  if (to <= from) to = from + 60_000;
+  return { from, to, deadline, bars, marks };
+}
+
+// HIDDEN are fields an event's detail never holds; the guard keeps a row's text out even if one did.
+const HIDDEN = new Set(['text', 'request', 'response']);
+const MAX_VALUE = 200;
+
+function value(key: string, v: unknown): string {
+  if (typeof v === 'number') {
+    if (key.endsWith('_usd')) return money(v);
+    return Number.isInteger(v) ? count(v) : String(v);
+  }
+  if (typeof v === 'string') return v.length > MAX_VALUE ? v.slice(0, MAX_VALUE) + '...' : v;
+  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  const json = JSON.stringify(v) ?? '';
+  return json.length > MAX_VALUE ? json.slice(0, MAX_VALUE) + '...' : json;
+}
+
+// eventWords is an event's detail as "key: value" pairs joined by ", ": whole numbers with count, money
+// (a key ending in _usd) with money, and a nested value as its JSON, cut at 200 characters.
+export function eventWords(e: JobEvent): string {
+  const detail = e.detail as Record<string, unknown> | undefined;
+  if (!detail || typeof detail !== 'object') return '';
+  return Object.entries(detail)
+    .filter(([k, v]) => !HIDDEN.has(k) && v !== null && v !== undefined)
+    .map(([k, v]) => `${k}: ${value(k, v)}`)
+    .join(', ');
+}

@@ -1,0 +1,79 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The batch jobs list and job page. Every rule sits under .bj, the screen's root, so nothing reaches another screen. */
+.bj{display:flex;flex-direction:column;flex:1;min-height:0}
+
+/* the lane colours, from the app's tokens: sync the accent, flex amber, batch green */
+.bj .lane-sync{--lane:var(--violet)}
+.bj .lane-flex{--lane:var(--amber-dot)}
+.bj .lane-batch{--lane:var(--green-dot)}
+
+.bj .bj-content{max-width:1200px}
+.bj .bj-bar{display:flex;align-items:center;gap:12px;margin:0 0 16px}
+.bj .bj-card{margin:0 0 16px}
+.bj .bj-cb{padding:4px 16px 14px}
+.bj .bj-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
+.bj .bj-unbuilt{padding:12px 0 16px}
+.bj .bj-more{display:flex;justify-content:center;margin:0 0 16px}
+
+/* the tables, edge to edge */
+.bj .bj-wrap{overflow-x:auto}
+.bj .bj-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.bj .bj-table th{height:34px;padding:0 12px;font-size:12px;font-weight:400;color:var(--muted);text-align:left;white-space:nowrap}
+.bj .bj-table td{padding:8px 12px;border-top:1px solid var(--line);vertical-align:middle;text-align:left;white-space:nowrap}
+.bj .bj-table .r{text-align:right;font-variant-numeric:tabular-nums}
+.bj .bj-table tbody tr:hover{background:var(--hover)}
+.bj .bj-table tbody tr:last-child > :first-child{border-radius:0 0 0 10px}
+.bj .bj-table tbody tr:last-child > :last-child{border-radius:0 0 10px 0}
+.bj .bj-table a.mono{color:var(--violet);font-weight:500}
+.bj .bj-table a.mono:hover{text-decoration:underline;text-underline-offset:3px}
+.bj .bj-op{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.bj .bj-events td{vertical-align:top}
+.bj .bj-events .bj-detail{white-space:normal;overflow-wrap:anywhere;color:var(--text-2);min-width:240px}
+.bj .bj-nowrap{white-space:nowrap}
+
+/* the done bar */
+.bj .bj-done{display:flex;align-items:center;gap:8px;min-width:150px}
+.bj .bj-track{flex:1;min-width:60px;height:6px;border-radius:6px;background:var(--track);overflow:hidden}
+.bj .bj-fill{height:100%;border-radius:6px;background:var(--violet)}
+.bj .bj-done-t{font-size:12.5px;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* rows per lane */
+.bj .bj-lanes{display:inline-flex;gap:10px}
+.bj .bj-lane{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.bj .bj-lane::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--lane,var(--faint))}
+
+/* the job page */
+.bj .bj-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:0 0 16px;font-size:13px;color:var(--muted)}
+.bj .bj-strong{color:var(--text);font-weight:500}
+.bj .bj-money{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;padding:16px}
+.bj .bj-fig-l{font-size:13px;color:var(--muted)}
+.bj .bj-fig-v{font-size:22px;font-weight:600;letter-spacing:-.01em;line-height:1.3;margin-top:2px;font-variant-numeric:tabular-nums}
+.bj .bj-counts{padding:4px 16px 16px}
+.bj .bj-counts-h{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:13px}
+.bj .bj-counts-h .bj-done{flex:1;max-width:420px}
+.bj .bj-states{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:12px;font-size:13px;color:var(--muted)}
+.bj .bj-state b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.bj .bj-s-failed b{color:var(--red)}
+
+/* the timeline */
+.bj .bj-tl svg{display:block;width:100%;height:auto;overflow:visible}
+.bj .bj-tl text{font-family:var(--sans);font-size:11px;fill:var(--faint)}
+.bj .bj-tl .bj-label{fill:var(--text-2);font-size:11.5px}
+.bj .bj-grid{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
+.bj .bj-bar-r{fill:var(--lane,var(--faint))}
+.bj .bj-bar-r.bj-open{opacity:.55}
+.bj .deadline{stroke:var(--text);stroke-width:1.5;stroke-dasharray:4 3}
+.bj .mark-cancel_point{fill:var(--red-dot)}
+.bj .mark-last_moment{fill:var(--amber)}
+.bj .bj-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:12px;color:var(--muted)}
+.bj .bj-legend span{display:inline-flex;align-items:center;gap:6px}
+.bj .bj-legend i{display:inline-block;width:12px;height:8px;border-radius:2px;background:var(--lane,var(--faint))}
+.bj .bj-legend i.bj-k-cancel,.bj .bj-legend i.bj-k-last{width:0;height:0;border-radius:0;background:none;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:7px solid var(--red-dot)}
+.bj .bj-legend i.bj-k-last{border-bottom-color:var(--amber)}
+.bj .bj-legend i.bj-k-deadline{width:0;height:12px;border-radius:0;background:none;border-left:1.5px dashed var(--text)}
+
+@media (max-width:700px){
+  .bj .bj-money{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
