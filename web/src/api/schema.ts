@@ -6108,10 +6108,14 @@ export interface components {
              */
             attempts: number;
             cost_usd: number;
-            /** @description The same usage at the sync price. */
+            /** @description The same usage at the sync price. Superseded answers add none. */
             sync_equivalent_usd: number;
+            /** @description `sync_equivalent_usd` minus `cost_usd`: negative when the lane cost more than sync would have. */
+            savings_usd: number;
             /** @description Billed answers that came after their row was answered. */
             superseded_usd: number;
+            /** @description True when an attempt ran on an entry of this lane with no price of its own. It was billed at the model's price, so it saved nothing. */
+            unpriced_lane?: boolean;
         };
         BatchTotals: {
             cost_usd: number;
@@ -6162,7 +6166,7 @@ export interface components {
             cost_usd: number;
             /** @description The same usage at the sync price. */
             sync_equivalent_usd: number;
-            /** @description `sync_equivalent_usd` minus `cost_usd` when `sync_equivalent_usd` is above 0, else 0. */
+            /** @description `sync_equivalent_usd` minus `cost_usd`: negative when the job cost more than sync would have. */
             savings_usd: number;
             /** @description Billed answers that came after their row was answered. */
             superseded_usd: number;
