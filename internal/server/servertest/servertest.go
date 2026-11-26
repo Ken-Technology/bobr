@@ -32,6 +32,8 @@ type Server struct {
 	Env      map[string]string // what a CLI run sees: BOBR_URL, HOME, and BOBR_KEY after Start. Set BOBR_KEY to act as another key
 	Store    *store.PG
 	Parts    api.Parts // the parts the handler runs with, after the tweaks
+
+	masterKey []byte // the master key StartEmpty built with, for Second (second.go)
 }
 
 // StartEmpty boots bobr in-process on testdb.Store(t) with a random master key, the registry poll running,
@@ -64,6 +66,8 @@ func StartEmpty(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 		Env:   map[string]string{"BOBR_URL": hs.URL, "HOME": home},
 		Store: st,
 		Parts: srv.Parts,
+
+		masterKey: key,
 	}
 }
 
