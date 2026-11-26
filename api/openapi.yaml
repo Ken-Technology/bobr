@@ -17624,6 +17624,13 @@ components:
                       type: string
                     name:
                       type: string
+                    calls:
+                      type: integer
+                      format: int64
+                      description: Operations only - the operation's calls in the last 30 days.
+                    spend_usd:
+                      type: number
+                      description: Operations only - the operation's spend in the last 30 days.
               calls:
                 type: integer
                 format: int64
@@ -17638,7 +17645,19 @@ components:
                         type: string
                       delta_monthly_usd:
                         type: [number, "null"]
+                      model:
+                        type: string
+                        description: The project's model that is the identity; "" when none.
+                      unknown:
+                        type: string
+                        description: Why the monthly change is unknown.
                   - type: "null"
+              source:
+                type: string
+                description: Where the retire date was read - "offer <provider>/<provider_model>" or "identity <id>".
+        within_days:
+          type: integer
+          description: The window asked for, in days.
     DriftList:
       type: object
       required: [rows]
