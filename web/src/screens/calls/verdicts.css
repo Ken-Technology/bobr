@@ -1,0 +1,26 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The call panel's verdict table and its units and facts. Every rule sits under .calls-page. */
+
+/* verdicts: items by questions; the table scrolls sideways so ten questions fit on a phone */
+.calls-page .vd-wrap{overflow-x:auto;margin-bottom:22px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}
+.calls-page .vd{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.calls-page .vd th,.calls-page .vd td{padding:8px 12px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+.calls-page .vd tr:last-child th,.calls-page .vd tr:last-child td{border-bottom:0}
+.calls-page .vd thead th{font-size:12px;font-weight:500;color:var(--muted);background:var(--well)}
+.calls-page .vd tbody th{font-weight:500;color:var(--text)}
+.calls-page .vd td{color:var(--text-2)}
+.calls-page .vd td.vd-abs{color:var(--muted);font-style:italic}
+.calls-page .vd td.vd-no{color:var(--faint)}
+.calls-page .vd-wrap + .vd-note{margin:-14px 0 22px}
+.calls-page .vd-note,.calls-page .vd-none{font-size:12.5px;margin:0 0 22px}
+
+/* units and facts */
+.calls-page .mf{display:flex;flex-direction:column;gap:6px;margin-bottom:22px}
+.calls-page .mf-n{font-size:15px;font-weight:500}
+.calls-page .mf-est{margin:0;font-size:12.5px}
+.calls-page .mf-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:4px 0 0;font-size:13px}
+.calls-page .mf-facts > div{display:contents}
+.calls-page .mf-facts dt{color:var(--muted)}
+.calls-page .mf-facts dd{margin:0;color:var(--text-2);overflow-wrap:anywhere}

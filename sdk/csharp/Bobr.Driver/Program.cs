@@ -109,6 +109,12 @@ async Task<JsonObject> Handle(JsonObject m)
             return new JsonObject { ["ok"] = true, ["inserted"] = report.Inserted, ["skipped"] = report.Skipped };
         case "flush":
             return new JsonObject { ["ok"] = true, ["pending"] = await client.FlushAsync() };
+        case "budget_check":
+            var check = await client.CheckBudgetsAsync(new BudgetCheckQuery
+            {
+                Operation = (string)m["operation"]!, Tenant = (string?)m["tenant"], Entity = (string?)m["entity"],
+            });
+            return new JsonObject { ["ok"] = true, ["check"] = JsonNode.Parse(check.Raw.GetRawText()) };
         case "outcome":
             var outcome = await client.OutcomeAsync(new Outcome((string)m["name"]!)
             {
@@ -218,6 +224,10 @@ static JsonObject Wire(CallResult r) => new()
     ["payer"] = r.Payer,
     ["privacy"] = r.Privacy,
     ["cache"] = new JsonObject { ["status"] = r.Cache.Status, ["reason"] = r.Cache.Reason, ["age_seconds"] = r.Cache.AgeSeconds },
+    ["budget"] = r.Budget is not { } b ? null : new JsonObject
+    {
+        ["name"] = b.Name, ["bucket"] = b.Bucket, ["used"] = b.Used, ["remaining"] = b.Remaining, ["resets"] = b.Resets, ["action"] = b.Action,
+    },
 };
 
 // InSpan runs run inside a new activity that is a child of m["active_span"] (R15): the same trace id and flags, its

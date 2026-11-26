@@ -155,6 +155,64 @@ public sealed record CallResult
 
     /// <summary>What the response cache did: X-Bobr-Cache, its reason and its age; off on a direct call.</summary>
     public CacheResult Cache { get; init; } = CacheResult.Off;
+
+    /// <summary>How a budget acted on the call, from X-Bobr-Budget (R17); null when no budget did, and on a direct call.</summary>
+    public BudgetMark? Budget { get; init; }
+}
+
+/// <summary>
+/// How a budget acted on a call: X-Bobr-Budget, parsed (R17). Bucket is "" when the header has none. Used is the share
+/// of the limit used, Remaining is in the budget's metric, Resets is in Unix seconds (null for a total window), and
+/// Action is "rerouted", "switched", "over" or "blocked", read as a plain string (R14).
+/// </summary>
+public sealed record BudgetMark(string Name, string Bucket, double Used, double Remaining, long? Resets, string Action);
+
+/// <summary>What to check: one call of the operation, with the tenant and entity it would carry (R17).</summary>
+public sealed record BudgetCheckQuery
+{
+    public required string Operation { get; init; }
+    public string? Tenant { get; init; }
+    public string? Entity { get; init; }
+}
+
+/// <summary>One bucket a checked call would add to: its budget, what it has spent and has left, and whether it is hard.</summary>
+public sealed record BudgetCheckBucket(string Budget, string Bucket, string Metric, double Limit, double Spent, double Remaining, bool Hard);
+
+/// <summary>How the budgets would treat one call now: the typed fields, and Raw, bobr's JSON as it was sent.</summary>
+public sealed class BudgetCheck
+{
+    /// <summary>False when a hard budget would refuse the call now.</summary>
+    public bool WouldAdmit { get; init; }
+
+    /// <summary>The cheaper model the call would run on, when a switch applies.</summary>
+    public string? SwitchTo { get; init; }
+
+    public IReadOnlyList<BudgetCheckBucket> Budgets { get; init; } = [];
+
+    [JsonIgnore] public JsonElement Raw { get; init; }
+
+    // Parse reads bobr's BudgetCheck JSON: the typed fields, and the JSON itself as Raw. A root that is not a JSON
+    // object throws JsonException.
+    internal static BudgetCheck Parse(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new JsonException("the budget check answer is not a JSON object");
+        }
+        var budgets = OpenAi.Get(root, "budgets");
+        return new BudgetCheck
+        {
+            WouldAdmit = OpenAi.Get(root, "would_admit").ValueKind == JsonValueKind.True,
+            SwitchTo = OpenAi.Str(OpenAi.Get(root, "switch_to")) is { Length: > 0 } to ? to : null,
+            Budgets = budgets.ValueKind != JsonValueKind.Array ? [] : [.. budgets.EnumerateArray().Select(b => new BudgetCheckBucket(
+                OpenAi.Str(OpenAi.Get(b, "budget")), OpenAi.Str(OpenAi.Get(b, "bucket")), OpenAi.Str(OpenAi.Get(b, "metric")),
+                Number(OpenAi.Get(b, "limit")), Number(OpenAi.Get(b, "spent")), Number(OpenAi.Get(b, "remaining")),
+                OpenAi.Get(b, "hard").ValueKind == JsonValueKind.True))],
+            Raw = root.Clone(),
+        };
+    }
+
+    static double Number(JsonElement e) => e.ValueKind == JsonValueKind.Number ? e.GetDouble() : 0;
 }
 
 /// <summary>A stream yields text events as they arrive, then exactly one event with Result and no Text.</summary>
