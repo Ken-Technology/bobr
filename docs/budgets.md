@@ -188,6 +188,7 @@ bobr budget show support-tenants
 
 ```text
 ...
+{"inserted":1,"skipped":0}
 budget support-tenants: ok
 spent 0.066, limit 400 usd per bucket (fullest bucket at 0%)
 window month from 2026-11-01T00:00:00Z, resets 2026-12-01T00:00:00Z
@@ -196,9 +197,11 @@ BUCKET     SPENT  LIMIT  USED  STATE
 tenant=t1  0.044  400    0%    ok
 tenant=t2  0.022  400    0%    ok
 
-forecast: bucket tenant=t1 runs out 2126-11-02T13:34:03Z, at 0.006286 usd a day
-untrusted spend: 0 usd from rows apps posted, which never count
+forecast: bucket tenant=t1 runs out 2126-11-02T13:36:52Z, at 0.006286 usd a day
+untrusted spend: 1.8 usd from rows apps posted, which never count
 ```
+
+The posted row is priced from bobr's own price table ($1.80 for 1,200 input and 300 output tokens on `chat-1`), and none of it reaches the buckets.
 
 **Who paid.** A call paid with a tenant's own vendor key ([Tenancy](tenancy.md#tenant-keys)) has the payer `tenant`. It counts only toward a budget whose `match.payer` names `tenant`. A budget with no `payer` counts only the rows the operator paid for (`operator`). To watch what tenants spend on their own keys:
 
@@ -250,7 +253,7 @@ bobr budget list
 
 ```text
 NAME             STATE     SPENT  LIMIT  METRIC  WINDOW  MODE     BUCKETS
-ai-allowance     ok        0.066  50     usd     month   enforce  2
+ai-allowance     ok        0.088  50     usd     month   enforce  3
 support-all      counting  0      2000   usd     month   enforce  1
 support-tenants  ok        0.066  400    usd     month   enforce  2
 tenant-paid      counting  0      100    usd     month   observe  0
@@ -277,7 +280,7 @@ HTTP/1.1 200 OK
 X-Bobr-Model: chat-1
 X-Bobr-Vendor: fake-a
 HTTP/1.1 429 Too Many Requests
-Retry-After: 37553
+Retry-After: 37385
 X-Bobr-Budget: name="trial-calls", bucket="tenant=trial-1", used=1.0, remaining=0.0, resets=1795737600, action=blocked
 X-Bobr-Model: chat-1
 X-Bobr-Vendor: fake-a
@@ -417,13 +420,13 @@ bobr budget alerts
 
 ```text
 ID  FIRED                 BUDGET           BUCKET          KIND       FRACTION  DELIVERED
-10  2026-11-26T13:34:13Z  support-credits  tenant=acme     switched             2026-11-26T13:34:15Z
-9   2026-11-26T13:34:15Z  support-credits  tenant=acme     exhausted            2026-11-26T13:34:15Z
-8   2026-11-26T13:34:15Z  support-credits  tenant=acme     threshold  0.8       2026-11-26T13:34:15Z
-7   2026-11-26T13:34:07Z  trial-calls      tenant=trial-1  blocked              2026-11-26T13:34:10Z
-6   2026-11-26T13:34:10Z  trial-calls      tenant=trial-1  exhausted            2026-11-26T13:34:10Z
-5   2026-11-26T13:34:10Z  trial-calls      tenant=trial-1  threshold  0.8       2026-11-26T13:34:10Z
+10  2026-11-26T13:37:02Z  support-credits  tenant=acme     switched             2026-11-26T13:37:02Z
 ...
+5   2026-11-26T13:37:02Z  support-credits  tenant=acme     exhausted            2026-11-26T13:37:02Z
+4   2026-11-26T13:37:02Z  support-credits  tenant=acme     threshold  0.8       2026-11-26T13:37:02Z
+3   2026-11-26T13:36:55Z  trial-calls      tenant=trial-1  blocked              2026-11-26T13:36:57Z
+2   2026-11-26T13:36:57Z  trial-calls      tenant=trial-1  exhausted            2026-11-26T13:36:57Z
+1   2026-11-26T13:36:57Z  trial-calls      tenant=trial-1  threshold  0.8       2026-11-26T13:36:57Z
 ```
 
 `bobr budget alerts --budget <budget> --kind <kind>` narrows the list. **The payload.** A channel gets a notification with `kind` `budget`, a one-line `title`, a plain `text`, `severity`, `at`, `link` (`#/budget/<name>`, or `#/capacity` for `vendor_billing`) and `data`, the alert as JSON. This is the `blocked` alert the hooks fake vendor got:
@@ -438,10 +441,10 @@ curl -s "$HOOKS/_fake/requests?path=/hook/ops-hook" | jq '.requests[].body | sel
   "title": "Budget trial-calls: tenant=trial-1 blocked a call",
   "text": "Budget trial-calls has spent 2 calls of 2 calls for tenant=trial-1, in the day starting 2026-11-26 00:00 UTC. This hard budget refuses calls until the window resets.",
   "severity": "critical",
-  "at": "2026-11-26T13:34:07.071947255Z",
+  "at": "2026-11-26T13:36:55.967788175Z",
   "link": "#/budget/trial-calls",
   "data": {
-    "id": 7,
+    "id": 3,
     "project": "demo",
     "budget": "trial-calls",
     "def_hash": "880368cbd40128d37c99eb03fd97167c1ebbce5c9ed63669f52756753110c44d",
@@ -453,7 +456,7 @@ curl -s "$HOOKS/_fake/requests?path=/hook/ops-hook" | jq '.requests[].body | sel
     "limit": 2,
     "metric": "calls",
     "mode": "enforce",
-    "fired_at": "2026-11-26T13:34:07.071947255Z"
+    "fired_at": "2026-11-26T13:36:55.967788175Z"
   }
 }
 ```
@@ -474,8 +477,8 @@ bobr budget show support-tenants --json | jq '.forecast'
   "spent": 0.04422,
   "remaining": 399.95578,
   "rate_per_day": 0.006317142857142856,
-  "since": "2026-11-19T13:34:18.562898831Z",
-  "runs_out_at": "2126-11-02T13:34:18.562898831Z",
+  "since": "2026-11-19T13:37:07.340219049Z",
+  "runs_out_at": "2126-11-02T13:37:07.340219049Z",
   "runs_out_in_window": false
 }
 ```
@@ -513,7 +516,7 @@ bobr budget recount support-tenants --reason "check after a ledger import"
 ```
 
 ```text
-recounted budget support-tenants, definition <its definition hash>
+recounted budget support-tenants, definition aa98d5099d0b994e79bdb0a2af12329fdba612506f1c718623854130138c0c8e
 ```
 
 ## Preview
@@ -526,17 +529,17 @@ bobr budget preview --spec '{"match": {"group": ["support"]}, "split_by": ["tena
 
 ```text
 current window from 2026-11-01T00:00:00Z to 2026-12-01T00:00:00Z
-  tenant=acme  spent 0.04422 of 0.05  0.5 at 2026-11-26T13:34:10Z  calls after the limit 0
-  tenant=t1  spent 0.044 of 0.05  0.5 at 2026-11-26T13:34:00Z  calls after the limit 0
-  tenant=t2  spent 0.022 of 0.05  calls after the limit 0
-  tenant=t8  spent 0.022 of 0.05  calls after the limit 0
-  tenant=trial-1  spent 0.044 of 0.05  0.5 at 2026-11-26T13:34:07Z  calls after the limit 0
+  tenant=acme  spent 0.04422 of 0.03  0.5 at 2026-11-26T13:36:59Z  exhausted at 2026-11-26T13:36:59Z  calls after the limit 1
+  tenant=t1  spent 0.044 of 0.03  0.5 at 2026-11-26T13:36:49Z  exhausted at 2026-11-26T13:36:49Z  calls after the limit 0
+  tenant=t2  spent 0.022 of 0.03  0.5 at 2026-11-26T13:36:49Z  calls after the limit 0
+  tenant=t8  spent 0.022 of 0.03  0.5 at 2026-11-26T13:36:52Z  calls after the limit 0
+  tenant=trial-1  spent 0.044 of 0.03  0.5 at 2026-11-26T13:36:55Z  exhausted at 2026-11-26T13:36:55Z  calls after the limit 0
 previous window from 2026-10-01T00:00:00Z to 2026-11-01T00:00:00Z
   no spend
 A hard budget would have blocked the calls after the limit; a soft one rerouted them or marked them over.
 ```
 
-`--json` adds each bucket's burn: the spend at the end of each day.
+`acme`'s third call, the one on `tiny-1`, came after the limit. `--json` adds each bucket's burn: the spend at the end of each day.
 
 ## Spend by tenant and variant
 
@@ -548,6 +551,19 @@ bobr spend --by variant
 bobr spend --by payer
 bobr spend --by operation --tenant t1
 ```
+
+```text
+KEY      CALLS  COST_USD  WASTED_USD  UNPRICED  IN    CACHE_READ  CACHE_WRITE  CACHE_WRITE_LONG  REASONING  OUT  ERRORS
+acme     3      0.044220  0.000000    0         36    0           0            0                 0          15   0
+t1       3      1.844000  0.000000    0         1224  0           0            0                 0          310  0
+t2       1      0.022000  0.000000    0         12    0           0            0                 0          5    0
+t8       1      0.022000  0.000000    0         12    0           0            0                 0          5    0
+trial-1  3      0.044000  0.000000    0         24    0           0            0                 0          10   1
+TOTAL    11     1.976220  0.000000    0         1308  0           0            0                 0          345  1
+...
+```
+
+`bobr spend` sums every row, trusted or not: `t1` holds the row the other app posted. `--trusted true` keeps only the rows bobr wrote or an admin imported.
 
 ## Vendor bills
 
@@ -565,13 +581,13 @@ bobr bills reconcile
 
 ```text
 imported 2 bills (change 28)
-VENDOR  DAY         LEDGER (TRUSTED)  LEDGER    BILLED    DIFF      DIFF %   FLAG
-fake-a  2026-11-26  0.176220          0.176220  0.400000  0.223780  55.95%   !
-fake-b  2026-11-26  0.000000          0.000000  0.050000  0.050000  100.00%  !
+VENDOR  DAY         LEDGER (TRUSTED)  LEDGER    BILLED    DIFF       DIFF %   FLAG
+fake-a  2026-11-26  0.176220          1.976220  0.400000  -1.576220  -79.76%  !
+fake-b  2026-11-26  0.000000          0.000000  0.050000  0.050000   100.00%  !
 2 of 2 days differ by more than 5%
 ```
 
-`bobr bills reconcile` compares, per vendor and UTC day, the ledger's trusted cost, all of its cost and the billed amount, and flags a day whose difference is over the tolerance. The difference is the bill less the cost of every ledger row, trusted or not: the vendor bills every call made with its key, including the direct calls an SDK made while bobr was down, whose rows arrive untrusted. The share is the difference over the larger of the two. A day with ledger rows and no bill is not flagged. By default it covers the 31 days up to today; `--since` and `--until` (UTC days, `YYYY-MM-DD`) change that, `--vendor` keeps one vendor, and `--tolerance` sets the share a difference may reach before it is flagged (default `0.05`).
+Here the row the other app posted is in `LEDGER` but not in `LEDGER (TRUSTED)`. `bobr bills reconcile` compares, per vendor and UTC day, the ledger's trusted cost, all of its cost and the billed amount, and flags a day whose difference is over the tolerance. The difference is the bill less the cost of every ledger row, trusted or not: the vendor bills every call made with its key, including the direct calls an SDK made while bobr was down, whose rows arrive untrusted. The share is the difference over the larger of the two. A day with ledger rows and no bill is not flagged. By default it covers the 31 days up to today; `--since` and `--until` (UTC days, `YYYY-MM-DD`) change that, `--vendor` keeps one vendor, and `--tolerance` sets the share a difference may reach before it is flagged (default `0.05`).
 
 ## In the app
 

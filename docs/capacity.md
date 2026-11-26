@@ -105,7 +105,7 @@ bobr set model chat-1 --reason "spread chat-1 over fake-a and fake-b" --patch '{
 
 ```text
 [{"vendors":[{"vendor":"fake-a","vendor_model":"m-1"},{"vendor":"fake-b","vendor_model":"m-1"}]},{"vendors":[{"vendor":"fake-c","vendor_model":"m-1"}]}]
-model chat-1 is now version 2 (change 10)
+model chat-1 is now version 2 (change 12)
 ```
 
 ## Spread, spill, wait
@@ -128,11 +128,19 @@ for round in 1 2 3; do load 120 30; done
 
 ```text
     120 HTTP/1.1 200 OK
-     40 X-Bobr-Vendor: fake-a
-     79 X-Bobr-Vendor: fake-b
+      7 X-Bobr-Vendor: fake-a
+     36 X-Bobr-Vendor: fake-b
+     77 X-Bobr-Vendor: fake-c
+    120 HTTP/1.1 200 OK
+     24 X-Bobr-Vendor: fake-a
+     95 X-Bobr-Vendor: fake-b
       1 X-Bobr-Vendor: fake-c
-...
+    120 HTTP/1.1 200 OK
+     32 X-Bobr-Vendor: fake-a
+     88 X-Bobr-Vendor: fake-b
 ```
+
+Every call succeeds. The first round starts cold: each member starts at its `initial` of 2, so most of the burst goes on to `fake-c` while the limits grow. By the third round the pool takes it all, with `fake-b` taking more for its weight and its higher limit.
 
 ## Learned limits and where they come from
 
@@ -172,9 +180,9 @@ bobr capacity list --vendor fake-a --json
 ```
 
 ```text
-MODEL   VENDOR  VENDOR_MODEL  LIMIT              CEILING  IN_FLIGHT  RPM  TPM     SOURCE         429S_1H  SHARE  SAVED
-chat-1  fake-a  m-1           5.005620764583276  16       0          0    0       learned        3        0.31   2026-11-26T13:25:41Z
-chat-1  fake-b  m-1           8                  8        0          600  100000  vendor_header  0        0.69   2026-11-26T13:25:41Z
+MODEL   VENDOR  VENDOR_MODEL  LIMIT             CEILING  IN_FLIGHT  RPM  TPM     SOURCE         429S_1H  SHARE  SAVED
+chat-1  fake-a  m-1           3.86405236044169  16       0          0    0       learned        2        0.23   2026-11-26T13:38:28Z
+chat-1  fake-b  m-1           8                 8        0          600  100000  vendor_header  0        0.77   2026-11-26T13:38:28Z
 ```
 
 ```json
@@ -184,16 +192,16 @@ chat-1  fake-b  m-1           8                  8        0          600  100000
       "model": "chat-1",
       "vendor": "fake-a",
       "vendor_model": "m-1",
-      "concurrency": 5.005620764583276,
+      "concurrency": 3.86405236044169,
       "ceiling": 16,
       "in_flight": 0,
       "rpm": 0,
       "tpm": 0,
       "limits_source": "learned",
-      "last_rate_limit_at": "2026-11-26T13:25:27.21638Z",
-      "share_last_hour": 0.3081664098613251,
-      "rate_limits_last_hour": 3,
-      "saved_at": "2026-11-26T13:25:41.142556Z"
+      "last_rate_limit_at": "2026-11-26T13:37:59.575093Z",
+      "share_last_hour": 0.22887323943661972,
+      "rate_limits_last_hour": 2,
+      "saved_at": "2026-11-26T13:38:28.018187Z"
     }
   ],
   "holds": []
@@ -208,11 +216,39 @@ When a vendor raises your limits, forget what bobr learned so it learns again fr
 bobr capacity reset --vendor fake-a --vendor-model m-1 --reason "fake-a raised our limits"
 ```
 
-Leave out `--vendor-model` to forget every vendor model of the vendor.
+```json
+{
+  "change": {
+    "id": 13,
+    "project": "demo",
+    "kind": "capacity",
+    "name": "fake-a",
+    "version": 1,
+    "before": [
+      {
+        "credential": "58c735c5cc6875b7",
+        "vendor_model": "m-1",
+        "node": "e8928fce6daa7cd0",
+        "concurrency": 3.86405236044169,
+        "rpm": 0,
+        "tpm": 0,
+        "in_flight": 0,
+        "limits_source": "learned"
+      }
+    ],
+    "reason": "fake-a raised our limits",
+    "actor": "admin",
+    "actor_kind": "key",
+    "created_at": "2026-11-26T13:38:38.577447Z"
+  }
+}
+```
+
+The change keeps what was forgotten in `before`: one row per process and vendor model, named by its credential hash, never by the key. Leave out `--vendor-model` to forget every vendor model of the vendor.
 
 ## Holds
 
-A vendor key that answers "out of money" is held for its project. That answer is error kind `billing`: a 402, or a 429 whose code is `insufficient_quota`. While a key is held:
+A vendor key that answers "out of money" is held for its project. That answer is error kind `billing`: for example a 402, an OpenAI 429 whose code is `insufficient_quota`, or an Anthropic 400 that says the credit balance is too low. Each vendor adapter decides which of its answers are billing answers. While a key is held:
 
 - every model's tries to that vendor with that key are skipped for 10 minutes, so the call goes to the next vendor of its route;
 - one `vendor_billing` alert goes out per hour ([Budgets](budgets.md#alerts)), to every channel any budget of the project names;
@@ -225,7 +261,7 @@ Make `fake-c` answer once as an empty account would. A model that tries `fake-c`
 ```sh
 bobr model add solo-1 --tier fake-c=s-1 --tier fake-a=s-1 --price-input 1 --price-output 2
 bobr op add drafts.solo --group drafts --model solo-1
-curl -s -X POST "$FAKE_C/_fake/script" -d '[{"status": 429, "body": "{\"error\": {\"message\": \"You exceeded your current quota.\", \"type\": \"insufficient_quota\", \"code\": \"insufficient_quota\"}}"}]'
+curl -s -X POST "$FAKE_C/_fake/script" -d '[{"status": 429, "body": "{\"error\": {\"message\": \"You exceeded your current quota.\", \"type\": \"insufficient_quota\", \"code\": \"insufficient_quota\"}}"}]'; echo
 for i in 1 2; do
   curl -sS -o /dev/null -D - "$BOBR_URL/v1/chat/completions" -H "Authorization: Bearer $CALL_KEY" \
     -H 'X-Bobr-Operation: drafts.solo' -H 'Content-Type: application/json' \
@@ -240,7 +276,8 @@ HTTP/1.1 200 OK
 X-Bobr-Vendor: fake-a
 HTTP/1.1 200 OK
 X-Bobr-Vendor: fake-a
-vendor fake-c held until 2026-11-26T13:36:22Z: billing
+no pool members
+vendor fake-c held until 2026-11-26T13:48:38Z: billing
 ```
 
 Once the account is paid, end the hold early. It needs the `admin` role and is audited as kind `hold`; add `--key-id <id>` for a tenant's key:
@@ -250,5 +287,5 @@ bobr capacity release --vendor fake-c --reason "topped up"
 ```
 
 ```text
-released the hold on vendor fake-c (change 15)
+released the hold on vendor fake-c (change 16)
 ```
