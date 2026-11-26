@@ -7,6 +7,8 @@ export { Batch, BatchJobHandle } from "./batch.js";
 export type { BatchAdded, BatchJob, BatchOpen, BatchRow, BatchRowResult, BatchSpec, BatchSubmit } from "./batch.js";
 export { BobrError } from "./errors.js";
 export { Prompt, Prompts } from "./prompts.js";
+export { otlpConfig, retrieval, span, tool, trace } from "./tracing.js";
+export type { SpanOptions, SpanType, TraceHandle, TraceOptions } from "./tracing.js";
 export type { AuditOptions, Picks, PickList, StoredPick, TenantKey, TenantKeyList, TenantKeyMode, TenantKeys, TenantKeyWrite } from "./tenancy.js";
 export type {
   BobrOptions,
@@ -43,6 +45,7 @@ export type {
   Score,
   ScoreInput,
   ScoreResult,
+  ScoreTarget,
   StreamEvent,
   Thinking,
   UnitUsage,

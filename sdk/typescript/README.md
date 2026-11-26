@@ -104,6 +104,40 @@ With no cached config, or no key for that vendor, the call fails with `gateway_u
 
 When your app traces with OpenTelemetry, a call or stream made inside a span joins that span's trace with no code change. When you set no `traceparent`, the client sends the active span's `traceparent`, and its `tracestate` when that is printable ASCII of at most 512 bytes, so bobr's spans for the call land in your trace. This needs `@opentelemetry/api` 1.1 or later, an optional peer dependency the client loads on its first call, and a registered context manager, which any OpenTelemetry SDK sets up. Without them a call carries no trace context and works as before. A `traceparent` you set yourself, with your `tracestate` when you set one, overrides the active span; a `tracestate` without a `traceparent` is never sent. Every result carries `traceId`: bobr's `X-Bobr-Trace-Id` (`""` when absent), or on a direct call the trace id of its ledger row.
 
+## Tracing
+
+Four helpers trace your agent: `trace`, `span`, `tool` and `retrieval`. Each opens an OpenTelemetry span through your own OpenTelemetry setup, with the `bobr.*` and `gen_ai.*` attributes bobr reads, so your OTLP exporter sends a trace bobr stores and shows. Point the exporter at bobr with `otlpConfig`:
+
+```ts
+import { context, trace as otelTrace } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
+import { Bobr, otlpConfig, retrieval, tool, trace } from "@bobr-ai/sdk";
+
+const client = new Bobr();
+// Or your OpenTelemetry Node SDK: what matters is a tracer provider and a context manager.
+context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+otelTrace.setGlobalTracerProvider(new TracerProvider({ spanProcessors: [new BatchSpanProcessor({ exporter: new OTLPTraceExporter(otlpConfig(client)) })] }));
+
+const answer = await trace("support-bot", { session: "sess-1", user: "user-1", input: question }, async (t) => {
+  const order = await tool("lookup_order", { order_id: "1234" }, () => orders.get("1234"));
+  const docs = await retrieval(question, () => search(question), { source: "kb" });
+  const result = await client.call({ operation: "support.reply", messages: [{ role: "user", content: question }] });
+  t.output(result.text);
+  return result.text;
+});
+```
+
+| Helper | Span name | What it records |
+| -- | -- | -- |
+| `trace(name, options, fn)` | `name` | `bobr.span.type` (`options.type`, default `agent`), `bobr.trace.name`, `bobr.session`, `bobr.user`, `bobr.tags`, `bobr.metadata.<key>`, `bobr.environment`, `bobr.release`, `bobr.input`, and `bobr.output` from `t.output(value)`. A root, or a child of the active span |
+| `span(name, options, fn)` | `name` | `bobr.span.type` (default `span`), `bobr.input`, `bobr.output` |
+| `tool(name, args, fn)` | `execute_tool <name>` | `bobr.span.type` `tool`, `gen_ai.tool.name`, the arguments and the return value |
+| `retrieval(query, fn, { source })` | `retrieval` or `retrieval <source>` | `bobr.span.type` `retriever`, the query, `gen_ai.data_source.id`, and the documents (`[{id, score}]`) when `fn` returns a list whose every item has a string `id` and a numeric `score`, else its result as output |
+
+A string is written as it is and any other value as its compact JSON, cut at 1 MiB. An error `fn` throws is recorded on the span (status ERROR and an `exception` event) and thrown again, unchanged. `sensitive: true` on any helper records no input, output, arguments, result, query or documents on that span or on any span the helpers open under it, and an error there keeps its type only; names, types, tags and metadata are still written. A call or stream through the client inside a trace joins it (its `traceparent`, as above) and sends the trace's `session` as `X-Bobr-Session` when it sets none. The helpers need `@opentelemetry/api`, a registered OpenTelemetry SDK and a context manager; without them they run `fn` and record nothing, and the handle's `traceId` and `spanId` are `""`. Tracing never throws into your app. The client's own calls get no span of their own: bobr builds them from its ledger. `otlpConfig(client)` is `{ url: "<bobr URL>/otlp/v1/traces", headers: { Authorization: "Bearer <key>" } }`; the key goes in the exporter's header, never in a span.
+
 ## Picks, privacy and tenant keys
 
 A call may pick a model from its operation's allow-list (`pick`, sent as `X-Bobr-Pick`) and require a privacy level of the vendor that serves it (`privacy`, sent as `X-Bobr-Privacy`). When no vendor meets the requirement, bobr refuses the call with `privacy_unmet` and sends the prompt nowhere. A region is 1 to 64 characters of `a-z`, `0-9` and `-`; the client refuses any other with `invalid` before sending. The result says who paid for the call (`payer`, `operator` or `tenant`, `""` on a stream and a direct call) and which requirement it met (`privacy`).
@@ -212,7 +246,7 @@ const result = await client.score(callId, { name: "user_rating", value: 1, exter
 if (result.ok) console.log(result.score.id);
 ```
 
-`callId` is the call's `X-Bobr-Call-Id`. Set `value` or `choice`, not both. bobr stores the score with source `feedback`, and `result.score` is the score as bobr stored it. A `comment` is sealed at rest, and bobr drops it when the call may be sensitive: its operation is sensitive, it was a zero-retention call, or bobr holds no row for it yet. `score()` never throws: a failure, no answer from bobr included, comes back as `{ ok: false, error }` and as one `console.warn` line that names the error code and status and never the comment. A failure of the client itself has the code `local`. It is sent once. A repeat with the same `externalId` replaces the score, so a retry is safe.
+`callId` is the call's `X-Bobr-Call-Id`. A score can also target a trace, one of its spans or a session: `client.score({ traceId: t.traceId }, ...)`, `{ traceId, spanId }` or `{ sessionId }` (`{ callId }` is the same as a call id). Set `value` or `choice`, not both. bobr stores the score with source `feedback`, and `result.score` is the score as bobr stored it. A `comment` is sealed at rest, and bobr drops it when the call may be sensitive: its operation is sensitive, it was a zero-retention call, or bobr holds no row for it yet. `score()` never throws: a failure, no answer from bobr included, comes back as `{ ok: false, error }` and as one `console.warn` line that names the error code and status and never the comment. A failure of the client itself has the code `local`. It is sent once. A repeat with the same `externalId` replaces the score, so a retry is safe.
 
 ## Tests
 

@@ -12,4 +12,9 @@
   <ItemGroup>
     <ProjectReference Include="../Bobr/Bobr.csproj" />
   </ItemGroup>
+  <!-- The app's own OpenTelemetry SDK and OTLP exporter, for the trace op (R21): the driver only, never the SDK. -->
+  <ItemGroup>
+    <PackageReference Include="OpenTelemetry" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+  </ItemGroup>
 </Project>
