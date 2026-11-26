@@ -101,7 +101,6 @@ func annVendorSched(t *testing.T, channels ...string) *sched {
 	}
 	h.a = fakevendor.Start(t)
 	h.srv.RegisterSlice(t, h.a, nil)
-	// expected_minutes as newSched sets it: the 24-hour window prior never fits the default 24-hour deadline.
 	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"expected_minutes":1}}`, "--reason", "r")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", batchRoute, "--reason", "r")
 	annSetup(t, h.srv, channels)
