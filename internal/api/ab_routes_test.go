@@ -14,30 +14,6 @@ import (
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-// abRoutes are the A/B routes with the lowest role each allows.
-var abRoutes = []struct {
-	pattern string
-	role    core.Role4Key
-}{}
-
-// TestABRoutesAnswerNotBuilt: each A/B route checks the role first, then answers 404 not built yet.
-func TestABRoutesAnswerNotBuilt(t *testing.T) {
-	srv := servertest.Start(t)
-	keys := rolesKeys(t, srv)
-	fill := strings.NewReplacer("{name}", "x", "{variant}", "concise")
-	for _, rt := range abRoutes {
-		method, path, _ := strings.Cut(rt.pattern, " ")
-		resp, body := srv.Do(t, method, fill.Replace(path), "{}", "Authorization", "Bearer "+keys[rt.role], core.HeaderReason, "test")
-		if resp.StatusCode != http.StatusNotFound || at(decode(t, body), "error", "code") != "not_found" ||
-			at(decode(t, body), "error", "message") != rt.pattern+" is not built yet" {
-			t.Errorf("%s with a %s key: %d %s, want 404 not built yet", rt.pattern, rt.role, resp.StatusCode, body)
-		}
-	}
-	resp, body := srv.Do(t, "POST", "/admin/v1/experiments/x/start", "{}", "Authorization", "Bearer "+keys[core.RoleRead],
-		core.HeaderReason, "test")
-	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
-}
-
 // abDraft is a draft experiment on support.draft.
 const abDraft = `{"operation":"support.draft","primary":{"metric":"cost_per_call"},"guardrails":[{"metric":"error_rate","max_worse":0.02}]}`
 
