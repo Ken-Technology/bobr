@@ -475,6 +475,13 @@ public sealed partial class BobrClient : IDisposable
             ("X-Bobr-Pick", request.Pick), ("X-Bobr-Privacy", privacy),
             ("X-Bobr-Prompt", request.Prompt is { IsFallback: false } p ? string.Create(CultureInfo.InvariantCulture, $"{p.Name}@{p.Version}") : null), // P7
         };
+        return WithHeaders(message, headers, nameof(request));
+    }
+
+    // WithHeaders adds each header that is set to the message. A value that is not printable ASCII disposes the
+    // message and throws, before anything is sent.
+    static HttpRequestMessage WithHeaders(HttpRequestMessage message, IEnumerable<(string Name, string? Value)> headers, string paramName)
+    {
         foreach (var (name, value) in headers)
         {
             if (string.IsNullOrEmpty(value))
@@ -484,7 +491,7 @@ public sealed partial class BobrClient : IDisposable
             if (!Printable(value))
             {
                 message.Dispose();
-                throw new ArgumentException($"{name} must be printable ASCII: it travels as a header", nameof(request));
+                throw new ArgumentException($"{name} must be printable ASCII: it travels as a header", paramName);
             }
             message.Headers.TryAddWithoutValidation(name, value);
         }

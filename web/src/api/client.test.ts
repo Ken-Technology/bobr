@@ -66,6 +66,35 @@ describe('api client', () => {
     expect([e.status, e.code, e.message]).toEqual([502, 'internal', 'HTTP 502']);
   });
 
+  it('sendText sends the text unchanged with its content type, the key, the reason and dry_run', async () => {
+    sessionStorage.setItem('bobr-key', 'bobr_k');
+    const seen = record(200, { added: 2, changed: 0, unchanged: 0 });
+    const text = '{"id":"a","input":{"messages":[]}}\n{"id":"b","input":{"messages":[]}}\n';
+    const out = await api.sendText('POST', '/admin/v1/eval/datasets/d/cases', text, 'application/x-ndjson', {
+      reason: 'seed', onBehalfOf: 'ana@example.com', dryRun: true,
+    });
+    expect(out).toEqual({ added: 2, changed: 0, unchanged: 0 });
+    expect(seen[0].method).toBe('POST');
+    expect(seen[0].body).toBe(text);
+    expect(seen[0].headers['Content-Type']).toBe('application/x-ndjson');
+    expect(seen[0].headers['Authorization']).toBe('Bearer bobr_k');
+    expect(seen[0].headers['X-Bobr-Reason']).toBe('seed');
+    expect(seen[0].headers['X-Bobr-On-Behalf-Of']).toBe('ana@example.com');
+    expect(seen[0].query.toString()).toBe('dry_run=true');
+
+    await api.sendText('PUT', '/x', 'café', 'text/plain', { reason: 'café' });
+    expect(seen[1].headers['X-Bobr-Reason']).toBe('cafÃ©');
+    expect(seen[1].query.has('dry_run')).toBe(false);
+    expect(seen[1].headers['X-Bobr-On-Behalf-Of']).toBeUndefined();
+  });
+
+  it('sendText answers an error envelope as an ApiError', async () => {
+    record(400, { error: { code: 'invalid', message: 'line 2: a case needs an id' } });
+    const e = (await api.sendText('POST', '/x', 'x', 'application/x-ndjson').catch((x: unknown) => x)) as ApiError;
+    expect(e).toBeInstanceOf(ApiError);
+    expect([e.status, e.code, e.message]).toEqual([400, 'invalid', 'line 2: a case needs an id']);
+  });
+
   it('tells the listeners about a 401 once, until they unsubscribe', async () => {
     const fn = vi.fn();
     const off = onUnauthorized(fn);
