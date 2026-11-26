@@ -184,6 +184,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
 	var cacheAlerter promptcache.Alerter = promptcache.NoAlerter{}
 	_ = cacheAlerter // the first of cache tasks 16 and 21 to merge removes this line
+	// Cache task 17: vendor fits and the job cache.calibrate.
+	cacheCalibrator := promptcache.NewCalibrator(p.Store, p.Registry, p.Clock, p.Log)
+	p.CacheCalibrator = cacheCalibrator
+	p.Jobs = append(p.Jobs, cacheCalibrator.Job())
 
 	// budgets: the budget tracker and its jobs.
 	node := budget.NewNodeID()
@@ -239,6 +243,21 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		}
 		if cat := a.Parts().Catalog; cat != nil {
 			return cat.FetchDue(ctx, a)
+		}
+		return nil
+	}})
+	// catalog: the embedded seed loads into an empty catalog, so an install that is offline has a catalog. Once
+	// the catalog holds a model a round is one query. As for catalog.fetch, a process's first round, at start,
+	// does nothing: the seed loads a minute after start, or a minute after the first project is made, and a test
+	// server whose project is being made loads none.
+	seedStarted := false // rounds of one job never overlap in a process
+	p.Jobs = append(p.Jobs, api.Job{Name: "catalog.seed", Every: time.Minute, Run: func(ctx context.Context, a *api.API) error {
+		if !seedStarted {
+			seedStarted = true
+			return nil
+		}
+		if cat := a.Parts().Catalog; cat != nil {
+			return cat.Seed(ctx, a)
 		}
 		return nil
 	}})
