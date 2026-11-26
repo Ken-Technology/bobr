@@ -1,0 +1,433 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The budget detail, #/budget/<name>: what the budget counts, its limit and window, the burn chart,
+// its buckets, its alerts, the explain against the ledger, the bounds of a hard budget and the
+// spend that bypassed it. ?bucket=<bucket> shows one bucket in the summary and the chart. Each part
+// loads on its own, so one that fails leaves the others.
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { api, ApiError } from '../../api/client';
+import { count, percent } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { href } from '../../shell/route';
+import { can, useSession } from '../../session/session';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import { amount, badge, type BudgetSpec, type BudgetStatus, dateTime, fillTone, stateTone, ticks, usedText } from '../budgets/budgets';
+import { EditDrawer } from '../budgets/EditDrawer';
+import { isNotBuilt } from '../registry/registry';
+import {
+  alertWords, amountOf, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
+  focusOn, forecastLine, isZero, limitText, lookupBucket, resetsText, sentence, sortBuckets, windowEnd, windowText,
+} from './budget';
+import { BurnChart } from './BurnChart';
+
+const BADGE_TONE = { hard: 'amber', soft: 'outline', observe: 'neutral' } as const;
+const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
+const missing = (e: unknown) => e instanceof ApiError && e.status === 404 && e.code === 'not_found' && !isNotBuilt(e);
+
+// bucketHref is the link that shows one bucket of the budget.
+const bucketHref = (name: string, bucket: string) => `${href('budget', name)}?${new URLSearchParams({ bucket })}`;
+
+// usePreview replays the budget's own spec, for the burn's days and crossing times.
+function usePreview(spec: BudgetSpec | undefined): { data?: BudgetPreview; error?: unknown; reload(): void } {
+  const key = spec ? JSON.stringify(spec) : null;
+  const [answer, setAnswer] = useState<{ key: string; data?: BudgetPreview; error?: unknown } | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (key === null) return;
+    let live = true;
+    api.send<BudgetPreview>('POST', '/admin/v1/budget-preview', JSON.parse(key)).then(
+      (data) => live && setAnswer({ key, data }),
+      (error: unknown) => live && setAnswer({ key, error }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [key, tick]);
+  const cur = answer?.key === key ? answer : undefined;
+  return { data: cur?.data, error: cur?.error, reload: () => setTick((t) => t + 1) };
+}
+
+export function Budget({ name, query }: { name: string; query: URLSearchParams }) {
+  const admin = can(useSession(), 'admin');
+  const asked = query.get('bucket') || null;
+  const path = `/admin/v1/budgets/${encodeURIComponent(name)}`;
+  const status = useApi<BudgetStatus>(path, asked ? { bucket: asked } : undefined);
+  const explain = useApi<BudgetExplain>(`${path}/explain`);
+  const alerts = useApi<BudgetAlertList>('/admin/v1/budget-alerts', { budget: name });
+  const st = status.data;
+  const split = !!st?.spec.split_by?.length;
+  // With ?bucket= the status holds that bucket only; the bucket table reads the whole budget.
+  const whole = useApi<BudgetStatus>(asked && split ? path : null);
+  const preview = usePreview(st?.spec);
+  const [editing, setEditing] = useState(false);
+  const now = useMemo(() => Date.now(), [st, preview.data]);
+
+  // The bucket table keeps the last whole budget while ?bucket= loads, so it does not blink.
+  const lastAll = useRef<BudgetStatus | undefined>(undefined);
+  const all = (asked ? whole.data : st) ?? lastAll.current;
+  if (all) lastAll.current = all;
+  const kind = st && badge(st.spec);
+  const header = (
+    <PageHeader
+      icon="budget"
+      title={name}
+      crumbs={[{ label: 'Budgets', href: '#/budgets' }]}
+      tabs={st && kind && (
+        <span className="bdt-badges">
+          <Pill tone={BADGE_TONE[kind]}>{kind}</Pill>
+          <Status tone={stateTone((all ?? st).state)}>{(all ?? st).state}</Status>
+        </span>
+      )}
+      actions={admin && st && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
+    />
+  );
+
+  if (missing(status.error)) {
+    return (
+      <div className="bud bdt">
+        {header}
+        <EmptyState title={`No budget named ${name}`} action={<a href="#/budgets">All budgets</a>} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="bud bdt">
+      {header}
+      <div className="scroll">
+        <div className="content bdt-page">
+          {status.error ? (
+            <Card><ErrorState error={status.error} onRetry={status.reload} /></Card>
+          ) : !st ? (
+            <p className="bdt-quiet">Loading the budget</p>
+          ) : (
+            <>
+              <Summary name={name} st={st} asked={asked} explain={explain.data} />
+              <Burn st={st} asked={asked} preview={preview} now={now} />
+              {split && all && <Buckets key={name} name={name} path={path} status={all} asked={asked} />}
+              {split && asked && whole.error !== undefined && <Card><ErrorState error={whole.error} onRetry={whole.reload} /></Card>}
+            </>
+          )}
+          <div className="bdt-cols">
+            <Card className="bdt-card">
+              <CardHeader title="Alerts" />
+              <Alerts r={alerts} notify={st && (st.spec.notify ?? [])} />
+            </Card>
+            <div className="bdt-side">
+              <Card className="bdt-card">
+                <CardHeader title="Explain" />
+                <Explain r={explain} metric={st?.spec.metric} />
+              </Card>
+              {st?.spec.hard && st.bounds && (
+                <Card className="bdt-card">
+                  <CardHeader title="Bounds" />
+                  <ul className="bdt-lines">
+                    <li>Can go over by about {amountOf(st.spec.metric, st.bounds.overshoot_estimate)} (tries in flight: {count(st.bounds.in_flight)})</li>
+                    <li>Can refuse up to {amountOf(st.spec.metric, st.bounds.early_refusal_max)} early (other processes' unused leases)</li>
+                  </ul>
+                </Card>
+              )}
+              {st?.untrusted_spent !== undefined && (
+                <Card className="bdt-card">
+                  <CardHeader title="Untrusted spend" />
+                  <p className={st.untrusted_spent > 0 ? 'bdt-line' : 'bdt-line muted'}>
+                    {amountOf(st.spec.metric, st.untrusted_spent)} in rows other apps posted. They never count toward this budget.
+                  </p>
+                </Card>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+      {editing && (
+        <EditDrawer
+          name={name}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            status.reload();
+            explain.reload();
+            if (asked) whole.reload();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// Meter is a used share as a bar, with a tick at each alert_at, as on the list.
+function Meter({ used, at, label }: { used: number; at: number[]; label: string }) {
+  return (
+    <span className="bud-bar" role="meter" aria-label={label} aria-valuenow={Math.round(used * 100)} aria-valuemin={0} aria-valuemax={100}
+      aria-valuetext={`${percent(used)} used`}>
+      <i className={`bud-fill ${fillTone(used, at)}`.trim()} style={{ width: `${Math.min(used, 1) * 100}%` }} />
+      {at.map((f) => <b key={f} className="bud-tick" style={{ left: `${f * 100}%` }} />)}
+    </span>
+  );
+}
+
+function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus; asked: string | null; explain?: BudgetExplain }) {
+  const m = st.spec.metric;
+  const resets = resetsText(st);
+  const many = !!st.spec.split_by?.length && !asked;
+  return (
+    <Card className="bdt-sum">
+      <div className="bdt-sum-main">
+        <p className="bdt-sentence">{sentence(st, explain)}</p>
+        <ul className="bdt-facts">
+          <li>{limitText(st)}</li>
+          <li>Window: {windowText(st.spec)}</li>
+          {resets && <li>{resets}</li>}
+          {st.spec.switch_to && <li>When spent, calls run on {st.spec.switch_to}</li>}
+        </ul>
+        {asked && (
+          <p className="bdt-asked">
+            <span>Bucket <span className="mono">{asked}</span></span>
+            <a href={href('budget', name)}>Show all buckets</a>
+          </p>
+        )}
+      </div>
+      <div className="bdt-sum-used">
+        <div className="lb">Spent</div>
+        <div className="big">{amountOf(m, st.spent)}</div>
+        <Meter used={st.used} at={ticks(st.spec)} label={`${name} used`} />
+        <div className="dl">{many ? `${usedText(st)}; the most used at ${percent(st.used)}` : `${percent(st.used)} of ${amountOf(m, st.limit)} used`}</div>
+      </div>
+    </Card>
+  );
+}
+
+function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | null; preview: ReturnType<typeof usePreview>; now: number }) {
+  const focus = focusOn(st, asked);
+  const points = burnPoints(focus.status, preview.data, now, focus.bucket);
+  const line = forecastLine(focus.status, now);
+  const caption = focus.why === 'closest' ? 'the bucket closest to running out' : focus.why === 'most' ? 'the most used bucket' : '';
+  return (
+    <Card className="bdt-card bdt-burn">
+      <CardHeader title="Spend in this window">
+        <span className="bdt-legend"><span><i />Spent</span><span><i className="fc" />Forecast</span></span>
+      </CardHeader>
+      {caption && <p className="bdt-caption">Showing <span className="mono">{focus.bucket}</span>, {caption}.</p>}
+      <BurnChart
+        points={points}
+        forecast={line}
+        start={Date.parse(st.window_start)}
+        end={Math.max(windowEnd(focus.status, now), line?.[line.length - 1].t ?? 0)}
+        limit={focus.status.limit}
+        alertAt={ticks(st.spec)}
+        metric={st.spec.metric}
+        ariaLabel={chartLabel(focus, line)}
+      />
+      {preview.error !== undefined && (
+        isNotBuilt(preview.error)
+          ? <p className="bdt-caption">The daily burn is not available yet: the line runs straight from the window's start to now.</p>
+          : (
+            <p className="bdt-caption">
+              Could not load the daily burn: {message(preview.error)} <Button size="xs" onClick={preview.reload}>Try again</Button>
+            </p>
+          )
+      )}
+    </Card>
+  );
+}
+
+type Found = { bucket: string; row?: BudgetBucket; error?: string; pending?: boolean };
+
+// Buckets lists a split budget's buckets by used share, with a search over the loaded rows, a
+// lookup of one bucket by its exact name, and the next page.
+function Buckets({ name, path, status, asked }: { name: string; path: string; status: BudgetStatus; asked: string | null }) {
+  const spec = status.spec;
+  const [base, setBase] = useState(status);
+  const [more, setMore] = useState<BudgetBucket[]>([]);
+  const [cursor, setCursor] = useState(status.next_cursor);
+  const [busy, setBusy] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [found, setFound] = useState<Found | null>(null);
+  const asking = useRef(0);
+  if (base !== status) {
+    // A reload starts the pages again.
+    setBase(status);
+    setMore([]);
+    setCursor(status.next_cursor);
+    setFound(null);
+  }
+
+  const seen = new Set<string>();
+  const rows = sortBuckets([...(status.buckets ?? []), ...more].filter((b) => !seen.has(b.bucket) && seen.add(b.bucket)));
+  const q = text.trim().toLowerCase();
+  const shown = q ? rows.filter((r) => r.bucket.toLowerCase().includes(q)) : rows;
+
+  const loadMore = async () => {
+    setBusy(true);
+    try {
+      const page = await api.get<BudgetStatus>(path, { cursor });
+      setMore((m) => [...m, ...(page.buckets ?? [])]);
+      setCursor(page.next_cursor);
+      setMoreError(null);
+    } catch (e) {
+      setMoreError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onKey = async (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter' || !q || shown.length) return;
+    e.preventDefault();
+    const n = ++asking.current;
+    const bucket = lookupBucket(text, spec);
+    if (!bucket) {
+      setFound({ bucket: text.trim(), error: `Type the whole bucket, such as ${(spec.split_by ?? []).map((d) => `${d}=...`).join(',')}` });
+      return;
+    }
+    setFound({ bucket, pending: true });
+    try {
+      const one = await api.get<BudgetStatus>(path, { bucket });
+      const row = one.buckets?.[0] ?? { bucket, spent: one.spent, limit: one.limit, used: one.used, remaining: Math.max(0, one.limit - one.spent), state: one.state };
+      if (n === asking.current) setFound({ bucket, row });
+    } catch (err) {
+      if (n === asking.current) setFound({ bucket, error: message(err) });
+    }
+  };
+
+  const table = (list: BudgetBucket[]) => (
+    <div className="bdt-table" role="table" aria-label="Buckets">
+      <div className="bdt-tr bdt-th" role="row">
+        <span role="columnheader">Bucket</span>
+        <span role="columnheader">Spent</span>
+        <span role="columnheader">Limit</span>
+        <span role="columnheader">Used</span>
+        <span role="columnheader">State</span>
+      </div>
+      {list.map((b) => (
+        <div key={b.bucket} className={b.bucket === asked ? 'bdt-tr on' : 'bdt-tr'} role="row">
+          <span className="bdt-b" role="cell"><a className="mono" href={bucketHref(name, b.bucket)}>{b.bucket}</a></span>
+          <span className="bdt-n" role="cell">{amount(spec.metric, b.spent)}</span>
+          <span className="bdt-n bdt-lim" role="cell">{amount(spec.metric, b.limit)}</span>
+          <span className="bdt-u" role="cell">
+            <Meter used={b.used} at={ticks(spec)} label={`${b.bucket} used`} />
+            <span className="bdt-pct">{percent(b.used)}</span>
+          </span>
+          <span className="bdt-s" role="cell"><Status tone={stateTone(b.state)}>{b.state}</Status></span>
+        </div>
+      ))}
+    </div>
+  );
+
+  let body;
+  if (q && !shown.length) {
+    if (!found) body = <p className="bdt-quiet">No loaded bucket holds "{text.trim()}". Press Enter to look it up.</p>;
+    else if (found.pending) body = <p className="bdt-quiet">Looking up {found.bucket}</p>;
+    else if (found.error) body = <p className="bdt-quiet">{found.error}</p>;
+    else if (found.row && found.row.spent === 0) body = <p className="bdt-quiet">No spend in {found.bucket} this window</p>;
+    else if (found.row) body = table([found.row]);
+  } else if (!rows.length) {
+    body = <p className="bdt-quiet">No bucket has spent in this window yet.</p>;
+  } else {
+    body = table(shown);
+  }
+
+  const total = Object.values(status.bucket_counts).reduce((s, n) => s + n, 0);
+  return (
+    <Card className="bdt-card">
+      <CardHeader title="Buckets">
+        <span className="bdt-count">{count(rows.length)} of {count(total)} loaded</span>
+      </CardHeader>
+      <div className="bdt-search">
+        <input
+          className="input mono"
+          aria-label="Search buckets"
+          placeholder={`Search buckets, such as ${spec.split_by?.[0] ?? 'tenant'}=...`}
+          value={text}
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(e) => {
+            asking.current++;
+            setText(e.target.value);
+            setFound(null);
+          }}
+          onKeyDown={onKey}
+        />
+      </div>
+      {body}
+      {(cursor || moreError) && !q && (
+        <div className="bdt-more">
+          {cursor && <Button size="sm" disabled={busy} onClick={loadMore}>Load more</Button>}
+          {moreError && <span className="bdt-quiet">{moreError}</span>}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Alerts({ r, notify }: { r: ReturnType<typeof useApi<BudgetAlertList>>; notify?: string[] }) {
+  if (r.error) return isNotBuilt(r.error) ? <p className="bdt-quiet">Alerts are not available yet</p> : <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <p className="bdt-quiet">Loading</p>;
+  if (!r.data.alerts.length) return <p className="bdt-quiet">No alerts yet.</p>;
+  return (
+    <ol className="bdt-tl" aria-label="Alert timeline">
+      {r.data.alerts.map((a) => {
+        const d = delivery(a, notify);
+        return (
+          <li key={a.id} className="bdt-ev">
+            <time dateTime={a.fired_at}>{dateTime(a.fired_at)}</time>
+            <div className="bdt-ev-b">
+              <div className="bdt-ev-k">{alertWords(a)}{a.mode === 'observe' && <Pill tone="neutral">observe</Pill>}</div>
+              <div className="bdt-ev-m">
+                {a.bucket && <span className="mono">{a.bucket}</span>}
+                <span>{amount(a.metric, a.spent)} of {amountOf(a.metric, a.limit)}</span>
+              </div>
+              <div className={`bdt-ev-d ${d.tone}`}>{d.text}</div>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Explain({ r, metric }: { r: ReturnType<typeof useApi<BudgetExplain>>; metric?: BudgetSpec['metric'] }) {
+  if (r.error) return isNotBuilt(r.error) ? <p className="bdt-quiet">Explain is not available yet</p> : <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <p className="bdt-quiet">Loading</p>;
+  return <ExplainBody e={r.data} metric={metric} />;
+}
+
+function ExplainBody({ e, metric }: { e: BudgetExplain; metric?: BudgetSpec['metric'] }) {
+  const pre = useRef<HTMLPreElement>(null);
+  const [copied, setCopied] = useState<'' | 'copied' | 'selected'>('');
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(e.sql);
+      setCopied('copied');
+    } catch {
+      // No clipboard, or it refused: select the text so a keyboard copy takes it.
+      const sel = window.getSelection();
+      if (pre.current && sel) {
+        const range = document.createRange();
+        range.selectNodeContents(pre.current);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      setCopied('selected');
+    }
+  };
+  return (
+    <div className="bdt-explain">
+      <dl className="bdt-stats">
+        <div><dt>Counter</dt><dd>{amountOf(metric, e.counter)}</dd></div>
+        <div><dt>Ledger sum</dt><dd>{amountOf(metric, e.ledger)}</dd></div>
+        <div><dt>Drift</dt><dd>{amountOf(metric, e.drift)}</dd></div>
+      </dl>
+      {isZero(e.drift)
+        ? <p className="bdt-drift ok">No drift</p>
+        : <p className="bdt-drift warn">Drift {amountOf(metric, e.drift)}: the daily check recounts it</p>}
+      <pre className="mono bdt-sql" ref={pre}>{e.sql}</pre>
+      <div className="bdt-copy">
+        <Button size="xs" onClick={copy}>Copy SQL</Button>
+        {copied && <span className="bdt-quiet" role="status">{copied === 'copied' ? 'Copied' : 'Selected: copy it with your keyboard'}</span>}
+      </div>
+      <p className="bdt-quiet">Anyone with read access to the database can run this query.</p>
+    </div>
+  );
+}

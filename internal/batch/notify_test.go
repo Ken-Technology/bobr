@@ -101,8 +101,7 @@ func annVendorSched(t *testing.T, channels ...string) *sched {
 	}
 	h.a = fakevendor.Start(t)
 	h.srv.RegisterSlice(t, h.a, nil)
-	// A vendor batch expected within the hour, so the planner puts a job due within 24 hours on it.
-	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"expected_minutes":60}}`, "--reason", "r")
+	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"expected_minutes":1}}`, "--reason", "r")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", batchRoute, "--reason", "r")
 	annSetup(t, h.srv, channels)
 	return h

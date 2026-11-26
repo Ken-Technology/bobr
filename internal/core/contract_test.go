@@ -601,8 +601,8 @@ var contractCases = []contractCase{
 		keys:   "operation within deadline lanes escalate max_cost_usd confidence open min_chunk_rows max_wait_s max_concurrency",
 		always: "operation"},
 	{name: "RowCounts", value: rowCounts, keys: "total queued running succeeded failed canceled", always: "total queued running succeeded failed canceled"},
-	{name: "LaneTotals", value: laneTotals, keys: "rows attempts cost_usd sync_equivalent_usd superseded_usd",
-		always: "rows attempts cost_usd sync_equivalent_usd superseded_usd"},
+	{name: "LaneTotals", value: laneTotals, keys: "rows attempts cost_usd sync_equivalent_usd savings_usd superseded_usd unpriced_lane",
+		always: "rows attempts cost_usd sync_equivalent_usd savings_usd superseded_usd"},
 	{name: "BatchTotals",
 		value:  BatchTotals{CostUSD: 1.5, SyncEquivalentUSD: 3, SupersededUSD: 0.1, ByLane: map[string]LaneTotals{LaneBatch: laneTotals}},
 		keys:   "cost_usd sync_equivalent_usd superseded_usd by_lane",
@@ -628,9 +628,10 @@ var contractCases = []contractCase{
 		always: "id job_id project lane model vendor vendor_model tier state rows counts est_usd created_at poll_every_s"},
 	{name: "BatchEvent", value: batchEvent, keys: "id job_id at kind chunk_id rows detail node", always: "id job_id at kind"},
 	{name: "BatchExplain",
-		value:  BatchExplain{Job: batchJob, Chunks: []BatchChunk{chunk}, Events: []BatchEvent{batchEvent}, Row: &rowResult, Calls: []CallRow{{ID: "c1", CallID: "c1"}}},
-		keys:   "job chunks events row calls",
-		always: "job chunks events"},
+		value: BatchExplain{Job: batchJob, Chunks: []BatchChunk{chunk}, Events: []BatchEvent{batchEvent}, Plans: []BatchEvent{batchEvent},
+			Escalations: []BatchEvent{batchEvent}, CallID: "c1", Row: &rowResult, Calls: []CallRow{{ID: "c1", CallID: "c1"}}},
+		keys:   "job chunks events plans escalations call_id row calls",
+		always: "job chunks events plans escalations"},
 	{name: "TargetStats", value: targetStats,
 		keys: "source samples turnaround_s turnaround_p50_s turnaround_p95_s cancel_s row_fail_rate latency_p50_ms latency_p95_ms flex_busy_rate",
 		always: "source samples turnaround_s turnaround_p50_s turnaround_p95_s cancel_s row_fail_rate latency_p50_ms latency_p95_ms " +
@@ -690,7 +691,7 @@ var (
 	jobSpec       = BatchJobSpec{Operation: "support.reply", Within: "2h", Deadline: &t1, Lanes: []string{LaneBatch, LaneSync},
 		Escalate: EscalateAuto, MaxCostUSD: 5, Confidence: 0.9, Open: true, MinChunkRows: 500, MaxWaitS: 60, MaxConcurrency: 4}
 	rowCounts  = RowCounts{Total: 6, Queued: 1, Running: 1, Succeeded: 2, Failed: 1, Canceled: 1}
-	laneTotals = LaneTotals{Rows: 2, Attempts: 3, CostUSD: 0.5, SyncEquivalentUSD: 1, SupersededUSD: 0.1}
+	laneTotals = LaneTotals{Rows: 2, Attempts: 3, CostUSD: 0.5, SyncEquivalentUSD: 1, SavingsUSD: 0.5, SupersededUSD: 0.1, UnpricedLane: true}
 	batchJob   = BatchJob{ID: "0190a5b2-0000-7000-8000-000000000001", Project: "p", Operation: "support.reply", State: JobRunning,
 		Source: JobSourceNative, Spec: jobSpec, Open: true, Sensitive: true, CreatedBy: "ci", CreatedByKind: "key", DeadlineAt: &t1,
 		Counts: rowCounts, Bytes: 4096, ByLane: map[string]LaneTotals{LaneBatch: laneTotals}, CostUSD: 0.5, SyncEquivalentUSD: 1,
