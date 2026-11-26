@@ -9,6 +9,8 @@ import {
   fixView,
   formatValue,
   fromSaved,
+  isPreset,
+  lastOpen,
   measureLabel,
   openSaved,
   type QueryResult,
@@ -26,6 +28,7 @@ import {
   viewFrom,
   viewQuery,
   windowFor,
+  words,
 } from './analytics';
 import { answer, viewFixtures } from './fixtures';
 
@@ -100,8 +103,28 @@ describe('the queries of a view', () => {
   });
 });
 
+describe('isPreset', () => {
+  it('is a shared view with the name of a built-in one', () => {
+    expect(isPreset({ name: 'cost-by-operation', owner: '' })).toBe(true);
+    expect(isPreset({ name: 'price-drift-by-model', owner: '' })).toBe(true);
+    expect(isPreset({ name: 'cost-by-operation', owner: 'ana@example.com' })).toBe(false); // yours, which you may delete
+    expect(isPreset({ name: 'team-weekly', owner: '' })).toBe(false);
+  });
+});
+
 describe('what the chart and the table draw', () => {
   const bks = buckets('2026-11-24T08:00:00Z', '2026-11-24T12:00:00Z', 'hour');
+
+  it('knows when the last bucket is still open', () => {
+    // At 10:20 the 10:00 hour is open and the 09:00 one ended.
+    expect(lastOpen(buckets('2026-11-24T08:00:00Z', '2026-11-24T11:00:00Z', 'hour'), '2026-11-24T11:00:00Z', 'hour', NOW)).toBe(true);
+    expect(lastOpen(buckets('2026-11-24T08:00:00Z', '2026-11-24T10:00:00Z', 'hour'), '2026-11-24T10:00:00Z', 'hour', NOW)).toBe(false);
+    // 7 days of days to tomorrow: today is the open bucket; a fixed range that ended is closed, even cut mid-bucket.
+    const { since, until } = windowFor({ measure: 'cost_usd', by: 'model', range: '7d' }, NOW);
+    expect(lastOpen(buckets(since, until, 'day'), until, 'day', NOW)).toBe(true);
+    expect(lastOpen(buckets('2026-11-20T00:00:00Z', '2026-11-24T06:00:00Z', 'day'), '2026-11-24T06:00:00Z', 'day', NOW)).toBe(false);
+    expect(lastOpen([], until, 'day', NOW)).toBe(false);
+  });
 
   it('makes one line per key in the answer order, Others last, 0 where a bucket has no row', () => {
     const res = result([
@@ -227,6 +250,10 @@ describe('the title', () => {
     expect(titleOf({ ...BASE, measure: 'latency_p95_ms', by: 'error_kind' }, [])).toBe('Latency p95 by error kind');
     expect(measureLabel('error_rate')).toBe('Error rate');
     expect(measureLabel('cost_per_call_usd')).toBe('Cost per call');
+    expect(measureLabel('ttft_p95_ms')).toBe('TTFT p95');
+    expect(words('ttft-by-operation')).toBe('TTFT by operation');
+    expect(words('my-ttft_week')).toBe('My TTFT week');
+    expect(words('ttftx-by-op')).toBe('Ttftx by op');
 
     const views = [
       saved('calls-only', { measures: ['cost_usd'], by: ['operation'] }, { page: 'calls' }),

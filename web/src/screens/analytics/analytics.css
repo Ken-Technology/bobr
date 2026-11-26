@@ -53,6 +53,7 @@
 .an .an-bar{display:flex;align-items:flex-start;gap:10px 12px;margin-bottom:16px;flex-wrap:wrap}
 .an .an-where{flex:1 1 340px;min-width:0}
 .an .an-where-input{width:100%;height:30px;font-size:12.5px}
+.an .an-where-input::placeholder{color:var(--faint)}
 .an .an-where-err{margin:6px 2px 0;font-size:12.5px;color:var(--red)}
 .an .an-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0;padding:0;list-style:none}
 .an .an-chip{display:inline-flex;align-items:center;gap:2px;max-width:100%;height:24px;padding:0 2px 0 9px;border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:12px}
@@ -80,6 +81,7 @@
 .an .an-hair{stroke:var(--text);stroke-opacity:.18;stroke-width:1;pointer-events:none}
 .an .an-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;transition:opacity 150ms var(--ease)}
 .an .an-line.an-other{stroke-width:1.5;stroke-dasharray:3 4}
+.an .an-line.an-open{stroke-dasharray:4 5}
 .an .an-line.an-faded{opacity:.18}
 .an .an-line.an-selected{stroke-width:2.5}
 .an .an-s1{stroke:var(--an-1);--c:var(--an-1)}
