@@ -43,7 +43,9 @@ describe('agents', () => {
       expect(block.textContent).not.toMatch(/bobr_[A-Za-z0-9]/);
     }
     const claude = within(screen.getByRole('region', { name: 'Claude Code' })).getByText((_, el) => el?.tagName === 'PRE');
-    expect(claude.textContent).toBe(`claude mcp add --transport http bobr ${url} --header "Authorization: Bearer $BOBR_KEY"`);
+    // The .mcp.json form docs/mcp.md gives: the key stays off the command line and out of ~/.claude.json.
+    expect(JSON.parse(claude.textContent!)).toEqual({ mcpServers: { bobr: { type: 'http', url, headers: { Authorization: 'Bearer ${BOBR_KEY}' } } } });
+    expect(within(screen.getByRole('region', { name: 'Claude Code' })).getByText('.mcp.json at the project root')).toBeTruthy();
   });
 
   it('copies the MCP URL', async () => {

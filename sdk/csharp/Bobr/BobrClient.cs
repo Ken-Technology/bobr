@@ -71,7 +71,14 @@ public sealed partial class BobrClient : IDisposable
         LoadQueueFile();
         TenantKeys = new TenantKeys(AdminAsync);
         Picks = new Picks(AdminAsync);
+        Prompts = new Prompts(this, string.IsNullOrEmpty(options.CacheDir) ? null : options.CacheDir, options.PromptTtl < TimeSpan.Zero ? TimeSpan.FromSeconds(60) : options.PromptTtl);
     }
+
+    /// <summary>Gets, preloads and caches prompts (P1 to P5): in memory, on disk with CacheDir, and while bobr is down.</summary>
+    public Prompts Prompts { get; }
+
+    internal string Url => _url; // for Prompts
+    internal TimeSpan RequestTimeout => _timeout;
 
     /// <summary>Sets, lists and revokes tenants' own vendor keys: one request to bobr's admin API each, never retried.</summary>
     public TenantKeys TenantKeys { get; }
@@ -305,6 +312,7 @@ public sealed partial class BobrClient : IDisposable
             refreshing = [.. _refreshing.Values];
         }
         await Task.WhenAll(refreshing).WaitAsync(cancellationToken); // a refresh never fails
+        await Prompts.IdleAsync().WaitAsync(cancellationToken); // P2: and every prompt refresh in flight
         await _posting.WaitAsync(cancellationToken);
         try
         {
@@ -336,7 +344,7 @@ public sealed partial class BobrClient : IDisposable
 
     // SendAsync sends one request, once (R13), and disposes it. The timeout bounds the wait for the response
     // headers only (R6). It returns the response, or null and why when there was no HTTP answer.
-    async Task<(HttpResponseMessage? Response, string Failure)> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    internal async Task<(HttpResponseMessage? Response, string Failure)> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         using (request)
         {
@@ -364,7 +372,7 @@ public sealed partial class BobrClient : IDisposable
 
     // Down is R5: why the gateway counts as down, or null when it answered. It is down when there was no HTTP
     // answer, or a 502, 503 or 504 without X-Bobr-Call-Id: a proxy answered, or bobr could not check the key.
-    static string? Down(HttpResponseMessage? response, string failure) => response switch
+    internal static string? Down(HttpResponseMessage? response, string failure) => response switch
     {
         null => failure,
         { StatusCode: HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout } r
@@ -442,6 +450,10 @@ public sealed partial class BobrClient : IDisposable
     {
         var privacy = Tenancy.PrivacyHeader(request.Privacy); // a bad region throws before anything is sent
         var body = OpenAi.ChatBody(request, null, request.Model, "max_tokens");
+        if (request.Variables is not null)
+        {
+            body["bobr_variables"] = PromptTemplate.VariablesJson(request.Variables); // P7: for the gateway only, never a vendor
+        }
         if (stream)
         {
             body["stream"] = true;
@@ -461,6 +473,7 @@ public sealed partial class BobrClient : IDisposable
             ("X-Bobr-Cache-Control", OpenAi.CacheControl(request.Cache)), // "" when nothing is set: not sent
             ("tracestate", string.IsNullOrEmpty(request.TraceParent) ? null : request.TraceState), // never without a traceparent (R15)
             ("X-Bobr-Pick", request.Pick), ("X-Bobr-Privacy", privacy),
+            ("X-Bobr-Prompt", request.Prompt is { IsFallback: false } p ? string.Create(CultureInfo.InvariantCulture, $"{p.Name}@{p.Version}") : null), // P7
         };
         foreach (var (name, value) in headers)
         {
@@ -482,7 +495,7 @@ public sealed partial class BobrClient : IDisposable
     // when it sends, which would read as "gateway down".
     static bool Printable(string value) => value.All(c => c >= ' ' && c < '\x7f');
 
-    HttpRequestMessage ToBobr(HttpMethod method, string pathAndQuery, string? json)
+    internal HttpRequestMessage ToBobr(HttpMethod method, string pathAndQuery, string? json)
     {
         var message = new HttpRequestMessage(method, _url + pathAndQuery);
         message.Headers.TryAddWithoutValidation("Authorization", "Bearer " + _key);
@@ -694,7 +707,7 @@ public sealed partial class BobrClient : IDisposable
     static string StringOf(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
 
     // OthersMayUse is every group and other permission bit of a file mode.
-    const UnixFileMode OthersMayUse = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
+    internal const UnixFileMode OthersMayUse = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
         UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
 
     // LoadConfigFile reads the config cache from the config file (R12). A missing, unreadable or invalid file is ignored.
@@ -813,7 +826,7 @@ public sealed partial class BobrClient : IDisposable
 
     // ReplaceFileAsync writes text to path through a temporary file in the same folder renamed over it, mode 0600 (R12).
     // A failed write is ignored.
-    static async Task ReplaceFileAsync(string path, string text)
+    internal static async Task ReplaceFileAsync(string path, string text)
     {
         var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
         try

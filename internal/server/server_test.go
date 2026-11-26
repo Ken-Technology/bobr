@@ -89,7 +89,7 @@ func TestServeMigratesServesAndStops(t *testing.T) {
 	defer conn.Close(context.Background())
 	rows, _ := conn.Query(context.Background(), `SELECT version FROM schema_migrations ORDER BY version`)
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[int32])
-	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 100, 300, 400, 500, 600, 606, 609, 700, 800, 900, 901, 902, 1000, 1001, 1100}) {
+	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 100, 300, 400, 500, 600, 606, 609, 700, 800, 900, 901, 902, 1000, 1001, 1011, 1100}) {
 		t.Fatalf("schema_migrations: %v %v", versions, err)
 	}
 
