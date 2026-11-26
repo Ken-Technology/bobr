@@ -44,6 +44,7 @@ type hardPart struct {
 // Admit records the attempt's expected cost on every bucket of every enforced budget it adds to, holds
 // it on every hard bucket, and answers a Settle that replaces it with the priced cost. A budget the
 // resolver switched the call for (in.Resolved.BudgetSwitch) counts the attempt and takes no hold. A
+// budget that exempts the call's model now (ExemptAt) is left out: the attempt adds nothing to it. A
 // panic is logged and answers as unreadable state would: refused when a hard budget the attempt adds
 // to fails closed, else the zero Admission. Budget code never fails a call by itself.
 func (a *admitter) Admit(ctx context.Context, in core.AdmitInput) (adm core.Admission) {
@@ -69,7 +70,7 @@ func (a *admitter) Admit(ctx context.Context, in core.AdmitInput) (adm core.Admi
 	var parts []flightPart
 	var hard []hardPart
 	for name, spec := range snap.Budgets {
-		if !enforced(spec) || !spec.MatchesCall(scope, in.Target.Vendor, payer) {
+		if spec.ExemptAt(r.ModelName, now) || !enforced(spec) || !spec.MatchesCall(scope, in.Target.Vendor, payer) {
 			continue
 		}
 		start, end := spec.WindowAt(now)
@@ -401,7 +402,8 @@ func (a *admitter) afterPanic(in core.AdmitInput) (adm core.Admission) {
 	payer, _ := core.PayerOf(in.Target.Route)
 	for _, name := range slices.Sorted(maps.Keys(snap.Budgets)) {
 		spec := snap.Budgets[name]
-		if !enforced(spec) || !spec.Hard || failOpen(spec) || switchedFor(r, name) || !spec.MatchesCall(scope, in.Target.Vendor, payer) {
+		if !enforced(spec) || !spec.Hard || failOpen(spec) || switchedFor(r, name) || spec.ExemptAt(r.ModelName, now) ||
+			!spec.MatchesCall(scope, in.Target.Vendor, payer) {
 			continue
 		}
 		bucket, ok := spec.BucketOf(scope, in.Target.Vendor)

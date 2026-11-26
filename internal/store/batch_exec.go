@@ -19,10 +19,16 @@ func (s *PG) ExecRowRunning(ctx context.Context, jobID string, seq int64, chunkI
 	if !isUUID(jobID) || !isUUID(chunkID) {
 		return false, nil
 	}
+	// The executor reads this as each call starts, so it stamps updated_at: RequeueStaleRows measures a row left
+	// running from it, and a call (10 minutes at most) ends well inside that bound, so one in flight is never taken.
 	var ok bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM batch_rows r JOIN batch_jobs j ON j.id = r.job_id
-		WHERE r.job_id = $1 AND r.seq = $2 AND r.state = 'running' AND r.chunk_id = $3::uuid AND j.state = 'running')`,
-		jobID, seq, chunkID).Scan(&ok)
+	err := s.pool.QueryRow(ctx, `UPDATE batch_rows r SET updated_at = now() FROM batch_jobs j
+		WHERE j.id = r.job_id AND r.job_id = $1 AND r.seq = $2 AND r.state = 'running' AND r.chunk_id = $3::uuid
+			AND j.state = 'running'
+		RETURNING true`, jobID, seq, chunkID).Scan(&ok)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
 	return ok, err
 }
 

@@ -249,6 +249,53 @@ func TestSwitchedExempt(t *testing.T) {
 	wantMarks(t, atts, core.BudgetBlocked, "op-cap-2")
 }
 
+// TestExemptionEnds: a spent hard budget that exempts the call's model until T lets the call through
+// unmarked by it and uncounted until T, marking it exempt when no budget acts on it; from T on it blocks.
+func TestExemptionEnds(t *testing.T) {
+	e := newEnv(t, map[string]string{
+		"op-cap": `{"match":{"operation":["support.reply"]},"limit":2,"hard":true,"exempt":[{"models":["small-1"],"until":"2026-03-11T12:00:01Z"}]}`,
+	})
+	e.spend(t, "op-cap", map[string]float64{"": 2})
+	r := e.resolved(t) // the clock is at T - 1s
+
+	p, err := e.s.planRoute(e.snap(t), r, "", e.clock.Now())
+	if err != nil || p.Mark != nil || p.Block != nil || len(p.Cover) != 0 || !slices.Equal(p.Exempt, []string{"op-cap"}) {
+		t.Fatalf("at T - 1s: plan %+v %v, want no mark, no block and exempt [op-cap]", p, err)
+	}
+	if !reflect.DeepEqual(p.Route, testRoute()) {
+		t.Fatalf("at T - 1s: route %v, want it unchanged", vendorsOf(p.Route))
+	}
+	inner := &recRouter{}
+	atts, err := e.do(t, r, inner)
+	if err != nil || inner.calls != 1 || !reflect.DeepEqual(inner.got.Model.Route, testRoute()) {
+		t.Fatalf("at T - 1s: err %v, inner calls %d", err, inner.calls)
+	}
+	wantMarks(t, atts, core.BudgetExempt, "op-cap")
+	if m := atts[0].Budget; m.Used != 1 || m.Remaining != 0 || m.Bucket != "" || m.ResetsAt == nil ||
+		!m.ResetsAt.Equal(time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("mark %+v, want used 1 from the state, remaining 0, resets on 1 April", m)
+	}
+	if alerts := e.alerts.Take(); len(alerts) != 0 {
+		t.Errorf("an exempt call fired %+v", alerts)
+	}
+	// Exempt ranks below every other action: a mark another budget set on the attempt wins.
+	atts, _ = e.do(t, r, &recRouter{arrive: &core.BudgetMark{Action: core.BudgetRerouted, Budget: "other"}})
+	wantMarks(t, atts, core.BudgetRerouted, "other")
+	// Another model is not exempt.
+	other := e.resolved(t)
+	other.ModelName = "small-2"
+	if p, err := e.s.planRoute(e.snap(t), other, "", e.clock.Now()); err != nil || p.Block == nil || len(p.Exempt) != 0 {
+		t.Errorf("small-2 at T - 1s: plan %+v %v, want a block", p, err)
+	}
+
+	e.clock.add(2 * time.Second) // T + 1s
+	e.spend(t, "op-cap", map[string]float64{"": 2})
+	p, err = e.s.planRoute(e.snap(t), r, "", e.clock.Now())
+	if err != nil || p.Block == nil || p.Mark == nil || p.Mark.Action != core.BudgetBlocked || p.Mark.Budget != "op-cap" || len(p.Exempt) != 0 {
+		t.Fatalf("at T + 1s: plan %+v %v, want blocked by op-cap", p, err)
+	}
+}
+
 func TestPlanRouteCover(t *testing.T) {
 	e := newEnv(t, map[string]string{
 		"op-1": `{"match":{"operation":["support.reply"]},"limit":2}`,
