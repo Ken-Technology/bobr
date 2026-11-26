@@ -32,10 +32,21 @@ export function measureLabel(name: string): string {
   return words(name.replace(/_(usd|ms)$/, ''));
 }
 
-// words is a name as words: - and _ as spaces, the first letter upper case. "cost-by-operation" is "Cost by operation".
+// words is a name as words: - and _ as spaces, ttft in capitals, the first letter upper case.
+// "cost-by-operation" is "Cost by operation", "ttft-by-operation" is "TTFT by operation".
 export function words(name: string): string {
-  const w = name.replace(/[-_]/g, ' ');
+  const w = name.replace(/[-_]/g, ' ').replace(/\bttft\b/g, 'TTFT');
   return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
+// PRESETS are the names of the built-in views (internal/analytics/presets.go). The server stores no
+// shared view of these names and refuses to change or delete them.
+const PRESETS = ['cost-by-operation', 'errors-by-vendor', 'p95-latency-by-model', 'cache-share-by-operation',
+  'wasted-cost-by-vendor', 'ttft-by-operation', 'unpriced-calls-by-model', 'price-drift-by-model'];
+
+// isPreset reports whether v is a preset: a shared view (no owner) with a preset's name.
+export function isPreset(v: { name: string; owner: string }): boolean {
+  return v.owner === '' && PRESETS.includes(v.name);
 }
 
 // The measure catalog of spec 3.6 (internal/core/observability.go): name, unit, grain, adds up.
@@ -352,6 +363,13 @@ export function buckets(since: string, until: string, interval: Interval): strin
   const end = Date.parse(until);
   for (let t = Math.floor(Date.parse(since) / STEP[interval]) * STEP[interval]; t < end; t += STEP[interval]) out.push(iso(t));
   return out;
+}
+
+// lastOpen reports whether the last bucket, cut at until, ends after now: its calls are still coming
+// in, so its value is a part of what the bucket will hold (today's day, this hour).
+export function lastOpen(bks: string[], until: string, interval: Interval, now: Date): boolean {
+  if (!bks.length) return false;
+  return Math.min(Date.parse(bks[bks.length - 1]) + STEP[interval], Date.parse(until)) > now.getTime();
 }
 
 // Series is one line of the chart: its key ("_other" for Others) and one value per bucket (0 where the
