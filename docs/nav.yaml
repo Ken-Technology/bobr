@@ -83,5 +83,6 @@ pages:
   - {path: prompts-langfuse.md, section: Surfaces, title: Prompts from a Langfuse SDK, owner: prompts 11}
   - {path: prompts-import.md, section: Recipes, title: Import prompts from Langfuse, owner: prompts 13}
   - {path: tenancy.md, section: Concepts, title: "Tenancy: privacy, picks and tenant keys", owner: tenancy 15}
+  - {path: ab.md, section: Concepts, title: A/B tests, owner: ab 19}
   - {path: budgets.md, section: Concepts, title: Budgets, owner: budgets 20}
   - {path: capacity.md, section: Concepts, title: "Capacity: pools, learned limits and holds", owner: budgets 20}
