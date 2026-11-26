@@ -38,9 +38,14 @@ from bobr._types import (
     CacheOptions,
     CacheResult,
     CallRow,
+    EvalAnswer,
+    EvalResult,
+    EvalVerdict,
     LedgerWriteResult,
     Message,
     ModelSpec,
+    OcrPage,
+    OcrResult,
     Pick,
     Price,
     PrivacyNeed,
@@ -110,6 +115,11 @@ __all__ = [
     "BatchRow",
     "BatchJob",
     "BatchRowResult",
+    "EvalAnswer",
+    "EvalVerdict",
+    "EvalResult",
+    "OcrPage",
+    "OcrResult",
 ]
 
 
