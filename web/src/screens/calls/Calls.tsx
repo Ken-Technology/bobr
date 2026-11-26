@@ -111,6 +111,7 @@ function Row({ g, open, filters, now }: { g: CallGroup; open: boolean; filters: 
       <span className="c-meta">
         <span className={`c-dot ${st.tone}`} />
         <span className="mono">{r.model}</span>
+        {pickOf(r)?.stale && <Pill tone="amber">stale</Pill>}
         <span className="dt">·</span>
         <span className="mono">{r.vendor}</span>
         {r.payer === 'tenant' && <Pill tone="outline">tenant key</Pill>}
