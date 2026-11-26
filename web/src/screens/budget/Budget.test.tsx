@@ -7,8 +7,9 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
+import { ticks } from '../budgets/budgets';
 import { budgetFixtures } from '../budgets/fixtures';
-import { budgetDetailFixtures, budgetDetails } from './fixtures';
+import { budgetAlerts, budgetDetailFixtures, budgetDetails } from './fixtures';
 import * as detail from './index';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -143,7 +144,17 @@ describe('budget detail screen', () => {
     const fc = await screen.findByRole('list', { name: 'Alert timeline' });
     const out = budgetDetails(now).get('fc')!.status.forecast!.runs_out_at!;
     expect(within(fc).getByText(`Forecast: runs out on ${dateShort(out)}`)).toBeTruthy();
-    await waitFor(() => expect(within(fc).getAllByText('Kept, no channel named')).toHaveLength(2));
+    expect(within(fc).queryByText(/^Reached /)).toBeNull(); // 60% used, its lines are at 70% and 90%
+    await waitFor(() => expect(within(fc).getAllByText('Kept, no channel named')).toHaveLength(1));
+  });
+
+  it('fires a demo threshold alert only on one of its budget alert lines, once crossed', () => {
+    const now = new Date();
+    const details = budgetDetails(now);
+    for (const a of budgetAlerts(now, details).filter((x) => x.kind === 'threshold')) {
+      expect(ticks(details.get(a.budget)!.status.spec), a.budget).toContain(a.fraction);
+      expect(a.spent, a.budget).toBeGreaterThanOrEqual(a.fraction * a.limit);
+    }
   });
 
   it('shows explain with no drift and copies the SQL', async () => {

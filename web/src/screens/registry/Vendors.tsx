@@ -72,12 +72,18 @@ export function VendorList({ r }: { r: Registry }) {
       <PageHeader
         icon="vendor"
         title="Vendors"
-        actions={admin && (
+        actions={
           <>
-            <Button size="sm" onClick={() => setFromPreset(true)}>Add from preset</Button>
-            <Button size="sm" onClick={() => setEdit({ kind: 'vendor' })}>New vendor</Button>
+            {/* The drift report is a read: every role sees the link. */}
+            <a className="btn out sm" href="#/drift">Verdict drift</a>
+            {admin && (
+              <>
+                <Button size="sm" onClick={() => setFromPreset(true)}>Add from preset</Button>
+                <Button size="sm" onClick={() => setEdit({ kind: 'vendor' })}>New vendor</Button>
+              </>
+            )}
           </>
-        )}
+        }
       />
       {body}
       {privacyOf && <VendorPrivacyForm object={privacyOf} onClose={() => setPrivacyOf(null)} onNext={setEdit} />}

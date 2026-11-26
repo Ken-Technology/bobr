@@ -172,6 +172,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Fingerprint: cacheFingerprints, Clock: p.Clock, Log: log})
 	p.Jobs = append(p.Jobs, cacheRecorder.Job())
 	p.Closers = append(p.Closers, cacheRecorder.Close)
+	// Prompt-cache affinity headers (cache task 08): every adapter built so far, outside sessionpin.CacheKeys.
+	for name, ad := range p.Adapters {
+		p.Adapters[name] = promptcache.AffinityHeaders(ad)
+	}
 	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{
@@ -181,13 +185,26 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Hold:        promptcache.NewHold(p.Clock, p.Log),
 		Record:      cacheRecorder,
 	}
+	p.CachePredictor = promptcache.NewLanes(p.Store, p.Registry, cachePlanner, p.Clock, log)
 	// The alerter the cache jobs raise their events through: cache task 22 replaces this line, 16 and 21 take it.
 	var cacheAlerter promptcache.Alerter = promptcache.NoAlerter{}
-	_ = cacheAlerter // the first of cache tasks 16 and 21 to merge removes this line
+	// Cache task 16: prediction rows, tiers, the report and the job cache.predict.
+	cacheReporter := promptcache.NewReporter(p.Store, p.Registry, cacheAlerter, p.Clock, p.Log)
+	p.CacheReporter = cacheReporter
+	p.Jobs = append(p.Jobs, cacheReporter.Job())
+	p.Bind = append(p.Bind, cacheReporter.Bind)
 	// Cache task 17: vendor fits and the job cache.calibrate.
 	cacheCalibrator := promptcache.NewCalibrator(p.Store, p.Registry, p.Clock, p.Log)
 	p.CacheCalibrator = cacheCalibrator
 	p.Jobs = append(p.Jobs, cacheCalibrator.Job())
+	p.CacheExplainer = promptcache.NewExplainer(p.Store, p.Registry, log)
+	// Cache task 18: the levers engine behind simulate; cache task 21 calls cacheLevers.Choose.
+	cacheLevers := promptcache.NewLevers(p.Store, p.Registry, p.Clock, p.Log)
+	p.CacheSimulator = cacheLevers
+	cachePlans := promptcache.NewPlanner(p.Store, p.Registry, cacheLevers, cacheAlerter, p.Clock, log)
+	p.CachePlans = cachePlans
+	p.Jobs = append(p.Jobs, cachePlans.Job())
+	p.Bind = append(p.Bind, cachePlans.Bind)
 
 	// budgets: the budget tracker and its jobs.
 	node := budget.NewNodeID()
@@ -354,6 +371,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL})
 	p.Ingest = ingest
 	p.Metrics = append(p.Metrics, ingest)
+	p.Metrics = append(p.Metrics, ingest.SpanMetrics()) // observability: trace store outcomes (task 43)
 
 	// observability: the hourly rollups (task 13), recomputed in one process at a time (the job lock).
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.rollups", Every: time.Minute,

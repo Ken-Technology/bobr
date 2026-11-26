@@ -13,8 +13,8 @@ from typing import Any, TypeVar, cast
 import httpx
 
 from bobr import _configfile
+from bobr._core import budgets, ledger, media, resolve
 from bobr._core import call as core
-from bobr._core import ledger, resolve
 from bobr._core import stream as core_stream
 from bobr._core.call import CallRequest
 from bobr._core.effects import (
@@ -32,7 +32,18 @@ from bobr._core.effects import (
 )
 from bobr._core.state import State, new_state
 from bobr._tenancy import Picks, TenantKeys
-from bobr._types import CallRow, Message, PrivacyNeed, ReportResult, Resolved, Result
+from bobr._types import (
+    BudgetCheck,
+    CacheOptions,
+    CallRow,
+    EvalResult,
+    Message,
+    OcrResult,
+    PrivacyNeed,
+    ReportResult,
+    Resolved,
+    Result,
+)
 
 T = TypeVar("T")
 
@@ -154,6 +165,7 @@ class Client:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
     ) -> Result:
@@ -172,6 +184,7 @@ class Client:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            cache=cache,
             pick=pick,
             privacy=privacy,
         )
@@ -193,6 +206,7 @@ class Client:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
     ) -> Stream:
@@ -211,6 +225,7 @@ class Client:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            cache=cache,
             pick=pick,
             privacy=privacy,
         )
@@ -248,6 +263,83 @@ class Client:
         """Wait for background work, post the queued rows, and return how many are still queued (R11)."""
         return self._run(core.flush(self._state))
 
+    def evaluate(
+        self,
+        operation: str,
+        items: Sequence[Mapping[str, Any]],
+        questions: Sequence[Mapping[str, Any]],
+        *,
+        allow_abstain: bool = False,
+        context: str | None = None,
+        extra: Mapping[str, Any] | None = None,
+        model: str | None = None,
+        tenant: str | None = None,
+        entity: str | None = None,
+        unit: str | None = None,
+        session: str | None = None,
+        run: str | None = None,
+        variant: str | None = None,
+        traceparent: str | None = None,
+    ) -> EvalResult:
+        """Judge items against questions through the gateway (R18). Never a direct call: with the gateway down it
+        raises GatewayUnreachable."""
+        scope = CallRequest(
+            operation,
+            [],
+            model=model,
+            tenant=tenant,
+            entity=entity,
+            unit=unit,
+            session=session,
+            run=run,
+            variant=variant,
+            traceparent=traceparent,
+        )
+        gen = media.evaluate(
+            self._state, scope, items, questions, allow_abstain=allow_abstain, context=context, extra=extra
+        )
+        return self._run(gen)
+
+    def ocr(
+        self,
+        operation: str,
+        document: Mapping[str, Any],
+        *,
+        model: str | None = None,
+        pages: Sequence[int] | None = None,
+        include_image_base64: bool | None = None,
+        tenant: str | None = None,
+        entity: str | None = None,
+        unit: str | None = None,
+        session: str | None = None,
+        run: str | None = None,
+        variant: str | None = None,
+        traceparent: str | None = None,
+    ) -> OcrResult:
+        """Read a document or an image as markdown pages through the gateway (R18), in Mistral's JSON. Never a direct
+        call: with the gateway down it raises GatewayUnreachable."""
+        scope = CallRequest(
+            operation,
+            [],
+            model=model,
+            tenant=tenant,
+            entity=entity,
+            unit=unit,
+            session=session,
+            run=run,
+            variant=variant,
+            traceparent=traceparent,
+        )
+        gen = media.ocr(self._state, scope, document, pages=pages, include_image_base64=include_image_base64)
+        return self._run(gen)
+
+    def check_budgets(self, operation: str, *, tenant: str | None = None, entity: str | None = None) -> BudgetCheck:
+        """How bobr's budgets would treat one call of operation now (R17), as bobr answers it.
+
+        Sent once (R13). It never falls back, since a check needs bobr, and posts no queued rows.
+        """
+        return self._run(budgets.check_budgets(self._state, operation, tenant=tenant, entity=entity))
+
     def operation(
         self,
         operation: str,
@@ -263,6 +355,7 @@ class Client:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
     ) -> Operation:
@@ -281,6 +374,7 @@ class Client:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            cache=cache,
             pick=pick,
             privacy=privacy,
         )
@@ -511,6 +605,7 @@ class Operation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
     ) -> None:
@@ -528,6 +623,7 @@ class Operation:
             "variant": variant,
             "run": run,
             "traceparent": traceparent,
+            "cache": cache,
             "pick": pick,
             "privacy": privacy,
         }
@@ -547,6 +643,7 @@ class Operation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
     ) -> Result:
@@ -568,6 +665,7 @@ class Operation:
                     "variant": variant,
                     "run": run,
                     "traceparent": traceparent,
+                    "cache": cache,
                     "pick": pick,
                     "privacy": privacy,
                 },
@@ -589,6 +687,7 @@ class Operation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
         pick: str | None = None,
         privacy: PrivacyNeed | None = None,
     ) -> Stream:
@@ -610,6 +709,7 @@ class Operation:
                     "variant": variant,
                     "run": run,
                     "traceparent": traceparent,
+                    "cache": cache,
                     "pick": pick,
                     "privacy": privacy,
                 },
