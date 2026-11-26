@@ -31,7 +31,7 @@ const SEEDS: [ObjectKind, string, unknown][] = [
     group: 'agents', type: 'chat', sensitive: true, settings: { model: 'large-1', vendors: ['fake-c', 'fake-a'], thinking: 'high' },
   }],
   ['model', 'large-1', {
-    family: 'large', types: ['chat'],
+    family: 'large', catalog: 'acme/swift-3', types: ['chat'],
     capabilities: { thinking_levels: ['low', 'medium', 'high'], tools: true, json_schema: true, streaming: true, prompt_cache: true, max_output_tokens: 32000 },
     price: { input: 3, output: 15, cache_write: 3.75, cache_write_long: 6 },
     route: [
