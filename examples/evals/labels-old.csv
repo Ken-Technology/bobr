@@ -1,0 +1,13 @@
+subject,dataset,rubric,labeler,at,helpful,output
+c01,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,yes,GOOD reply
+c02,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,yes,GOOD reply
+c03,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,yes,GOOD reply
+c04,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,yes,GOOD reply
+c05,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,yes,GOOD reply
+c06,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,yes,GOOD reply
+c07,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,yes,GOOD reply
+c08,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,yes,GOOD reply
+c09,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,yes,GOOD reply
+c10,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,yes,GOOD reply
+c11,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,yes,GOOD reply
+c12,support-gold,helpful,reviewer-a,2026-10-01T09:00:00Z,no,BAD reply
