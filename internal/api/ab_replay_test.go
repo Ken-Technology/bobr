@@ -78,6 +78,10 @@ func TestReplayExperiment(t *testing.T) {
 		t.Fatalf("the 40 units drew %v; each arm needs 10 for this test", arms)
 	}
 	change := "Bearer " + rolesKeys(t, srv)[core.RoleChange]
+	// A plain read stores the phase's report before the replay, so the read after it answers that stored report.
+	if r := getReport(t, srv, "?phase=1"); r.Replay != nil {
+		t.Fatalf("report replay = %+v before any replay, want none", r.Replay)
+	}
 
 	// A dry run answers what the replay would do and writes nothing.
 	resp, body := postReplay(t, srv, replayPath+"?dry_run=true", `{"suite":"draft-quality","sample":20}`,
@@ -133,8 +137,8 @@ func TestReplayExperiment(t *testing.T) {
 		t.Fatalf("StartRun %+v, want %+v", runs, want)
 	}
 
-	// The report of the phase shows the replay.
-	r := getReport(t, srv, "?phase=1&fresh=true")
+	// The report of the phase shows the replay, on a plain read of the stored report too.
+	r := getReport(t, srv, "?phase=1")
 	if r.Replay == nil || r.Replay.RunID != got.RunID || r.Replay.Dataset != got.Dataset || r.Replay.Phase != 1 {
 		t.Fatalf("report replay = %+v, want run %s", r.Replay, got.RunID)
 	}
@@ -234,6 +238,11 @@ func TestReplayRunsOnTheEvalService(t *testing.T) {
 		t.Fatalf("move concise to small-2: %d %s", resp.StatusCode, body)
 	}
 
+	// A plain read of the ended phase 1 stores its final report; later plain reads answer that stored report.
+	if r := getReport(t, srv, "?phase=1"); r.End == nil || r.Replay != nil {
+		t.Fatalf("report of phase 1: end %v, replay %+v; want an ended phase with no replay", r.End, r.Replay)
+	}
+
 	change := "Bearer " + rolesKeys(t, srv)[core.RoleChange]
 	resp, body := postReplay(t, srv, replayPath, `{"suite":"draft-quality","phase":1,"sample":20}`, "Authorization", change, core.HeaderReason, "replay")
 	if resp.StatusCode != http.StatusOK {
@@ -269,7 +278,7 @@ func TestReplayRunsOnTheEvalService(t *testing.T) {
 		t.Fatalf("%d results (%v), want 20 cases for each arm", len(results), err)
 	}
 
-	r := getReport(t, srv, "?phase=1&fresh=true")
+	r := getReport(t, srv, "?phase=1")
 	if r.Replay == nil || r.Replay.RunID != run.ID || !slices.Equal(r.Replay.Changed, []string{"concise"}) {
 		t.Fatalf("report replay = %+v, want run %s with concise changed", r.Replay, run.ID)
 	}
