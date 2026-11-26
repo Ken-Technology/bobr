@@ -4864,11 +4864,16 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Poll an abandoned vendor batch again
-         * @description Polls the abandoned chunk's vendor batch again and takes the answers
-         *     the vendor billed, so no billed answer is lost. A chunk that is not
-         *     abandoned answers 409 `conflict`. With `dry_run=true`, it answers the
-         *     chunk and polls nothing.
+         * Poll an abandoned or cancelled vendor batch again
+         * @description Moves an abandoned or canceling chunk of the project that has a vendor
+         *     batch to `canceling`, due for a poll now (its poll lease and its end
+         *     cleared), so bobr reads the vendor batch again and takes the answers
+         *     the vendor billed: no billed answer is lost. When its job is running
+         *     or canceling, the job is due now too. The job gets the event `repoll`
+         *     with the actor, the reason and on whose behalf. Another state, or a
+         *     chunk with no vendor batch, answers 409 `conflict`. With
+         *     `dry_run=true`, it makes the same checks, changes nothing and answers
+         *     the chunk as it is, with `dry_run` true.
          */
         post: operations["repollBatchChunk"];
         delete?: never;
@@ -6279,6 +6284,11 @@ export interface components {
             poll_every_s: number;
             /** @description The vendor's message when the chunk failed. Never request text. */
             error?: string;
+        };
+        /** @description The answer of a chunk repoll - the chunk, and `dry_run` on a dry run. */
+        BatchChunkRepoll: components["schemas"]["BatchChunk"] & {
+            /** @description True on a dry run, which changed nothing. */
+            dry_run?: boolean;
         };
         /** @description One step in a job's history. */
         BatchEvent: {
@@ -20600,13 +20610,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The chunk. */
+            /** @description The chunk, as it is after the repoll. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BatchChunk"];
+                    "application/json": components["schemas"]["BatchChunkRepoll"];
                 };
             };
             400: components["responses"]["Invalid"];
