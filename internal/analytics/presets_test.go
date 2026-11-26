@@ -10,10 +10,11 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// The presets are eight shared analytics views, each one catalog measure by one dimension that is not only a filter.
+// The presets are eleven shared analytics views, each one catalog measure by one dimension of its grain that is not
+// only a filter: eight over the ledger, then three over traces and spans.
 func TestPresetsAreValid(t *testing.T) {
-	if len(Presets) != 8 {
-		t.Fatalf("%d presets, want 8", len(Presets))
+	if len(Presets) != 11 {
+		t.Fatalf("%d presets, want 11", len(Presets))
 	}
 	seen := map[string]bool{}
 	for _, v := range Presets {
@@ -33,10 +34,16 @@ func TestPresetsAreValid(t *testing.T) {
 			t.Errorf("preset %s: measures %v by %v, want one of each", v.Name, q.Measures, q.By)
 			continue
 		}
-		if _, ok := core.MeasureByName(q.Measures[0]); !ok {
-			t.Errorf("preset %s: measure %s is not in the catalog", v.Name, q.Measures[0])
+		_, ledger := core.MeasureByName(q.Measures[0])
+		trace, traced := core.TraceMeasureByName(q.Measures[0])
+		if !ledger && !traced {
+			t.Errorf("preset %s: measure %s is not in either catalog", v.Name, q.Measures[0])
 		}
-		if d, ok := core.DimensionByName(q.By[0]); !ok || d.FilterOnly {
+		d, ok := core.DimensionByName(q.By[0])
+		if traced {
+			d, ok = core.TraceDimensionByName(trace.Grain, q.By[0])
+		}
+		if !ok || d.FilterOnly {
 			t.Errorf("preset %s: by %s is not a dimension of the catalog that may break down", v.Name, q.By[0])
 		}
 		rest := q
@@ -47,6 +54,14 @@ func TestPresetsAreValid(t *testing.T) {
 	}
 	if Presets[0].Name != "cost-by-operation" {
 		t.Errorf("the first preset is %s, want cost-by-operation", Presets[0].Name)
+	}
+	var last []string
+	for _, v := range Presets[8:] {
+		last = append(last, v.Name+" "+v.Query.Measures[0]+" by "+v.Query.By[0])
+	}
+	if want := []string{"cost-per-trace-by-name cost_per_trace_usd by trace_name", "tool-errors-by-tool failed_tool_calls by tool",
+		"slowest-steps-by-name step_latency_p95_ms by span_name"}; !reflect.DeepEqual(last, want) {
+		t.Errorf("the trace presets are %q, want %q", last, want)
 	}
 }
 

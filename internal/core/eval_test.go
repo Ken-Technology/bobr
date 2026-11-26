@@ -526,8 +526,13 @@ var evContractCases = []contractCase{
 			"state decided_by cost_usd gen_cost_usd latency_ms reused_from output scores created_at",
 		always: "id run_id case_id candidate repeat split status score code_score state cost_usd gen_cost_usd latency_ms created_at"},
 	{name: "Score",
-		value: func() Score { s := evScore; s.Project, s.OutputMAC = "p", "m"; return s }(),
-		keys: "id result_id call_id run_id name criterion source rubric rubric_version judge judge_version judge_model_version labeler " +
+		value: func() Score {
+			s := evScore
+			s.Project, s.OutputMAC = "p", "m"
+			s.TraceID, s.SpanID, s.SessionID = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", "sess-42" // observability task 50
+			return s
+		}(),
+		keys: "id result_id call_id trace_id span_id session_id run_id name criterion source rubric rubric_version judge judge_version judge_model_version labeler " +
 			"state choice codes value reason comment external_id created_at",
 		always: "id name source state created_at"},
 	{name: "RunSummary", value: evSummary, keys: "candidates diffs code_diffs pairwise panel_alpha funnel", always: "candidates"},
