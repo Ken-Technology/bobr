@@ -396,6 +396,7 @@ var coreSchemas = map[string]any{
 	"ABSettings": core.ABSettings{}, "Outcome": core.Outcome{}, "Phase": core.Phase{}, "PhaseEvent": core.PhaseEvent{},
 	"SplitCheck": core.SplitCheck{}, "ArmSummary": core.ArmSummary{}, "ArmValue": core.ArmValue{},
 	"Comparison": core.Comparison{}, "MetricResult": core.MetricResult{}, "GuardrailResult": core.GuardrailResult{},
+	"ScoreDetail": core.ScoreDetail{}, "ScoreGroup": core.ScoreGroup{},
 	"Verdict": core.Verdict{}, "AlertDelivery": core.AlertDelivery{}, "ReportAlert": core.ReportAlert{},
 	"ReplaySummary": core.ReplaySummary{}, "Report": core.Report{}, "ReportPoint": core.ReportPoint{},
 	"ExperimentSummary": core.ExperimentSummary{}, "ExperimentDetail": core.ExperimentDetail{},

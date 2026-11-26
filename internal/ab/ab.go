@@ -45,6 +45,9 @@ type UnitResult struct {
 	Values   []UnitValue
 	Advisory bool   // shown, never deciding
 	Note     string // such as "matured units 0 of 1010"
+
+	// Scores is a score metric's: which scores it read. The report copies it onto the metric's result.
+	Scores *core.ScoreDetail
 }
 
 // UnitValue is one unit's numerator and denominator.

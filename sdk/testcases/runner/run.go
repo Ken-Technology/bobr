@@ -12,11 +12,14 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,16 +40,47 @@ func Run(t *testing.T, dir string, newDriver func(t *testing.T) Driver) {
 	runCases(t, cases, newDriver)
 }
 
-// runCases runs each case as a subtest.
+// parallelCases is how many cases run at once, at most. A case shares nothing with another: each has its own
+// bobr, test database, fake vendor, gateway, temp dir and driver process. One after another, the cases took
+// most of an SDK job. Four at once peak at about 80 connections to the test Postgres (each bobr opens up to
+// about 30). A job that already runs several go test processes on one runner, as the Python job does, passes
+// -parallel 1: four processes of four cases each were slower on a CI runner than four of one.
+const parallelCases = 4
+
+// runCases runs each case as a subtest, parallelCases at once, or as many as go test -parallel (GOMAXPROCS by
+// default) when that is fewer: -parallel 1 runs them one after another. Each worker runs one case to its end,
+// cleanups included, before it takes the next, so a case's time is its own and a timeout lists only the cases
+// running.
 func runCases(t *testing.T, cases []Case, newDriver func(t *testing.T) Driver) {
 	t.Helper()
-	for _, c := range cases {
-		t.Run(c.Name, func(t *testing.T) {
-			for _, p := range RunCase(t, c, newDriver) {
-				t.Errorf("%s", p)
+	next := make(chan Case)
+	var wg sync.WaitGroup
+	for range caseWorkers() {
+		wg.Go(func() {
+			for c := range next {
+				t.Run(c.Name, func(t *testing.T) {
+					for _, p := range RunCase(t, c, newDriver) {
+						t.Errorf("%s", p)
+					}
+				})
 			}
 		})
 	}
+	for _, c := range cases {
+		next <- c
+	}
+	close(next)
+	wg.Wait()
+}
+
+// caseWorkers is parallelCases, or go test's -parallel when it is lower.
+func caseWorkers() int {
+	if f := flag.Lookup("test.parallel"); f != nil {
+		if n, err := strconv.Atoi(f.Value.String()); err == nil && n >= 1 && n < parallelCases {
+			return n
+		}
+	}
+	return parallelCases
 }
 
 // RunCase runs one case on fixtures it starts under t (bobr, fake vendor, gateway, driver) and returns

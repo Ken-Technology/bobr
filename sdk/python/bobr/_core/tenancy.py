@@ -178,6 +178,23 @@ def tenant_keys_set(
     raise out
 
 
+KEY_MODES = ("fallback", "exclusive")
+"""The modes a tenant key takes: fallback (the app's key serves the tenant when its own fails) or exclusive."""
+
+
+def tenant_keys_set_mode(
+    state: State, tenant: str, vendor: str, mode: str, *, dry_run: bool = False, reason: str | None = None
+) -> Generator[Effect, Any, dict[str, Any]]:
+    """PATCH /admin/v1/tenants/{tenant}/keys/{vendor}: change the live key's mode in place; the key itself stays.
+
+    Raises InvalidOption for a mode other than fallback or exclusive, before anything is sent.
+    """
+    if mode not in KEY_MODES:
+        raise InvalidOption("invalid", "mode must be fallback or exclusive")
+    body = {"mode": mode}
+    return (yield from _admin(state, "PATCH", _keys_path(tenant, vendor), body=body, dry_run=dry_run, reason=reason))
+
+
 def tenant_keys_list(state: State, tenant: str) -> Generator[Effect, Any, list[TenantKey]]:
     """GET /admin/v1/tenants/{tenant}/keys: one page of the tenant's live keys with their health, never a key."""
     answer = yield from _admin(state, "GET", _keys_path(tenant))

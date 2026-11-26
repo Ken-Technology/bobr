@@ -1387,8 +1387,9 @@ export interface paths {
         /**
          * Record results of a client run
          * @description A run with executor `client` records its results and the call rows of
-         *     its calls here. Results are not a config change: this takes no
-         *     `X-Bobr-Reason` and has no dry run.
+         *     its runner calls here; only the run's creator may (403 otherwise). A
+         *     server run, or a run that is not running, answers 409. Results are not
+         *     a config change: this takes no `X-Bobr-Reason` and has no dry run.
          */
         post: operations["postResults"];
         delete?: never;
@@ -1491,7 +1492,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** End a client run */
+        /**
+         * End a client run
+         * @description The client of a running client run ends it; only the run's creator may.
+         *     `paused` writes the status, reason and resume time. Any other status
+         *     ends the run over every result it holds, as the server executor ends a
+         *     server run: summary, spend, end time and end hooks. A run that is not
+         *     a running client run answers 409.
+         */
         post: operations["finishRun"];
         delete?: never;
         options?: never;
@@ -3666,7 +3674,7 @@ export interface paths {
         };
         /**
          * List sessions, the traces and calls that share a session id
-         * @description One page of sessions, the most recent first. `q` takes the trace
+         * @description One page of sessions, the most recent first. `q` takes the session
          *     filter. A read: it changes nothing.
          */
         get: operations["listSessions"];
@@ -7101,6 +7109,40 @@ export interface components {
             arms: components["schemas"]["ArmValue"][];
             comparisons?: components["schemas"]["Comparison"][];
             note?: string;
+            scores?: components["schemas"]["ScoreDetail"];
+        };
+        /**
+         * @description Which scores a score metric read. People's scores (human and feedback)
+         *     come first; else one judge version, which decides only when its
+         *     calibration status is gate.
+         */
+        ScoreDetail: {
+            /** @description "human" and "feedback", or "judge". */
+            sources: ("judge" | "human" | "feedback")[];
+            /** @description Set when the value reads judge scores. */
+            judge?: string;
+            /** Format: int64 */
+            judge_version?: number;
+            /**
+             * @description That judge version's calibration status at report time.
+             * @enum {string}
+             */
+            status?: "uncalibrated" | "advisory" | "gate";
+            /** @description The groups of scores counted and shown, never in the value. */
+            others?: components["schemas"]["ScoreGroup"][];
+        };
+        /** @description One group of scores a score metric did not read into its value. */
+        ScoreGroup: {
+            /** @enum {string} */
+            source: "judge" | "human" | "feedback";
+            judge?: string;
+            /** Format: int64 */
+            judge_version?: number;
+            /**
+             * Format: int64
+             * @description Scored calls of the phase in this group.
+             */
+            calls: number;
         };
         /** @description One guardrail on one treatment arm. */
         GuardrailResult: {
@@ -11285,17 +11327,58 @@ export interface components {
             /** @description Ask every judge again, reusing no earlier verdict. */
             fresh?: boolean;
         };
+        /**
+         * @description One post of a client run, by the run's creator. Every result and call
+         *     is checked before anything is written, and one failure refuses the
+         *     whole post. A result the run already holds is left out with its call
+         *     row, so a post sent twice writes nothing twice. A post with nothing in
+         *     it keeps the run's heartbeat: a running client run with no post for 10
+         *     minutes is stopped with reason `client_gone`.
+         */
         PostResultsRequest: {
-            results: components["schemas"]["EvalResult"][];
+            results?: components["schemas"]["EvalResult"][];
+            /**
+             * @description The call rows of the runner results: one per runner result with a
+             *     `gen_call_id`, with that `call_id` and vendor `runner.<runner>`.
+             *     The server records each in its ledger with cost 0, cost source
+             *     `subscription`, source `eval` and the run's tag, keeping only
+             *     `started_at`, `vendor_model`, `status`, `error_kind`, `usage`,
+             *     `latency_ms` and `finish_reason`.
+             */
             calls?: components["schemas"]["CallRow"][];
+            /** @description Earlier outputs to reuse; the answer's `reused` holds those found. A fresh run finds none. */
+            reuse?: components["schemas"]["ReuseKey"][];
+            /**
+             * @description First take a `paused` run, or one `stopped` with reason
+             *     `client_gone`, back to `running`. A running run stays as it is; any
+             *     other answers 409.
+             */
+            resume?: boolean;
+        };
+        ReuseKey: {
+            case_id: string;
+            /** Format: date-time */
+            case_valid_from?: string;
+            config_hash: string;
+            repeat: number;
         };
         PostResultsResponse: {
             inserted: number;
+            /** @description The newest earlier result found for each reuse key, with its output. */
+            reused: components["schemas"]["EvalResult"][];
         };
         FinishRunRequest: {
-            /** @enum {string} */
-            status: "done" | "failed";
+            /**
+             * @description `stopped` needs a `stop_reason`, and `paused` a `stop_reason` and a
+             *     `resume_at` in the future. A pause runs no end hook. `done` keeps
+             *     only the `stop_reason` `precision`, when the precision stop rule
+             *     ended the run.
+             * @enum {string}
+             */
+            status: "done" | "failed" | "stopped" | "paused";
             stop_reason?: string;
+            /** Format: date-time */
+            resume_at?: string;
         };
         ImportRequest: {
             /** @description The file's text; base64 when `encoding` is base64. */
@@ -16033,7 +16116,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description How many results were inserted. */
+            /** @description How many results were inserted, and the earlier outputs found for the reuse keys. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -16046,6 +16129,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     explainResult: {
@@ -16192,6 +16276,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     exportRun: {
@@ -19567,7 +19652,7 @@ export interface operations {
     listSessions: {
         parameters: {
             query?: {
-                /** @description The trace filter, as on `GET /admin/v1/traces`. */
+                /** @description The session filter, the trace filter's grammar over the keys `user`, `env` (`environment`), `tag` and `cost`. */
                 q?: string;
                 /** @description Only sessions active at or after this time. */
                 since?: string;
@@ -19618,6 +19703,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionDetail"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -19700,6 +19786,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserDetail"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
