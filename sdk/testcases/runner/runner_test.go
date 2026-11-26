@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -114,6 +115,28 @@ func TestPromptCasesSkipWithoutFeature(t *testing.T) {
 			t.Error(p)
 		}
 	})
+}
+
+// TestBatchCasesSkipWithoutFeature proves a driver that does not list the feature batch skips a case that needs
+// it instead of failing it, as the C# driver does until it has the batch ops.
+func TestBatchCasesSkipWithoutFeature(t *testing.T) {
+	cases, err := runner.Load(runner.CasesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(cases, func(c runner.Case) bool { return slices.Contains(c.Needs, "batch") })
+	if i < 0 {
+		t.Fatal("no shipped case needs batch")
+	}
+	var sub *testing.T
+	t.Run("batch_case", func(t *testing.T) {
+		sub = t
+		problems := runner.RunCase(t, cases[i], func(t *testing.T) runner.Driver { return noFeatures{newRefDriver(t)} })
+		t.Errorf("case %s ran instead of skipping: %v", cases[i].Name, problems)
+	})
+	if !sub.Skipped() {
+		t.Fatalf("case %s was not skipped", cases[i].Name)
+	}
 }
 
 // TestRunnerReportsMismatch proves a wrong expectation fails the case and names the case, the step and the path.

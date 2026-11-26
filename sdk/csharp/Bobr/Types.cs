@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Bobr;
@@ -26,6 +27,12 @@ public sealed class BobrOptions
 
     /// <summary>A file that keeps the config cache across restarts (R12). Default none: memory only.</summary>
     public string? ConfigPath { get; init; }
+
+    /// <summary>A folder that keeps the last good copy of each prompt across restarts (P4). Default none: memory only.</summary>
+    public string? CacheDir { get; init; }
+
+    /// <summary>How long a fetched prompt counts as fresh (P2); an older copy is served while one refresh runs.</summary>
+    public TimeSpan PromptTtl { get; init; } = TimeSpan.FromSeconds(60);
 }
 
 /// <summary>One text message. Role is "system", "user" or "assistant".</summary>
@@ -68,6 +75,15 @@ public sealed record CallRequest
 
     /// <summary>Sent as X-Bobr-Cache-Control: steers the gateway's response cache for this call.</summary>
     public CacheOptions? Cache { get; init; }
+
+    /// <summary>
+    /// Values for the prompt the operation binds: strings, numbers or booleans. Sent as bobr_variables, and rendered
+    /// by the client itself on a direct call while the gateway is down (P7, P8). Never sent to a vendor.
+    /// </summary>
+    public IReadOnlyDictionary<string, object?>? Variables { get; init; }
+
+    /// <summary>A prompt the app fetched and rendered into Messages itself. Sent as X-Bobr-Prompt, unless it is a fallback.</summary>
+    public Prompt? Prompt { get; init; }
 }
 
 /// <summary>
@@ -242,6 +258,9 @@ public sealed class Resolved
 
     [JsonIgnore] public JsonElement Raw { get; init; }
 
+    /// <summary>The prompt the operation binds, expanded; null when it binds none.</summary>
+    [JsonIgnore] public ResolvedPrompt? Prompt { get; init; }
+
     // Parse reads bobr's Resolved JSON: the typed fields, and the JSON itself as Raw.
     internal static Resolved Parse(JsonElement root)
     {
@@ -259,8 +278,76 @@ public sealed class Resolved
             Vendors = r.Vendors ?? new Dictionary<string, VendorEndpoint>(),
             NoDirectFallback = r.NoDirectFallback,
             Raw = root.Clone(),
+            Prompt = OpenAi.Get(root, "prompt") is { ValueKind: JsonValueKind.Object } prompt ? ResolvedPrompt.Parse(prompt) : null,
         };
     }
+}
+
+/// <summary>Which version of a prompt to get, and what to use when bobr is down and no copy is cached.</summary>
+public sealed class PromptQuery
+{
+    /// <summary>The label to get; "production" when neither Label nor Version is set. Never both.</summary>
+    public string? Label { get; init; }
+
+    /// <summary>The version to get, instead of a label.</summary>
+    public long? Version { get; init; }
+
+    /// <summary>A text prompt to use while bobr is down and no copy is cached.</summary>
+    public string? Fallback { get; init; }
+
+    /// <summary>A chat prompt to use while bobr is down and no copy is cached, when Fallback is not set.</summary>
+    public IReadOnlyList<Message>? FallbackMessages { get; init; }
+}
+
+/// <summary>One prompt version as bobr serves it, its includes expanded: the fields, and Raw, bobr's JSON as it was sent.</summary>
+public sealed class ResolvedPrompt
+{
+    public string Name { get; init; } = "";
+    public long Version { get; init; }
+
+    /// <summary>The label asked; null when a version was asked.</summary>
+    public string? Label { get; init; }
+
+    /// <summary>"text" or "chat", read as a plain string (R14).</summary>
+    public string Type { get; init; } = "";
+
+    public string? Text { get; init; }
+    public IReadOnlyList<PromptMessage> Messages { get; init; } = [];
+
+    /// <summary>The variables of the whole expanded template.</summary>
+    public IReadOnlyList<PromptVariable> Variables { get; init; } = [];
+
+    public string Hash { get; init; } = "";
+
+    [JsonIgnore] public JsonElement Raw { get; init; }
+
+    // Parse reads bobr's ResolvedPrompt JSON: the typed fields, and the JSON itself as Raw.
+    internal static ResolvedPrompt Parse(JsonElement root)
+    {
+        var p = root.Deserialize<ResolvedPrompt>(Wire.Options) ?? throw new JsonException("the prompt is null");
+        return new ResolvedPrompt
+        {
+            Name = p.Name ?? "", Version = p.Version, Label = p.Label, Type = p.Type ?? "", Text = p.Text,
+            Messages = p.Messages ?? [], Variables = p.Variables ?? [], Hash = p.Hash ?? "", Raw = root.Clone(),
+        };
+    }
+}
+
+/// <summary>One message of a chat prompt, or a placeholder (Placeholder set, no Role or Content) for the caller's messages.</summary>
+public sealed class PromptMessage
+{
+    public string? Role { get; init; }
+    public string? Content { get; init; }
+    public string? Placeholder { get; init; }
+}
+
+/// <summary>One variable of a prompt. Required null means true; a missing optional variable takes its Default, else "".</summary>
+public sealed class PromptVariable
+{
+    public string Name { get; init; } = "";
+    public bool? Required { get; init; }
+    public string? Default { get; init; }
+    public string? Description { get; init; }
 }
 
 public sealed class ResolvedSettings
@@ -347,3 +434,206 @@ static class Wire
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 }
+
+// Evaluation and OCR (R18). Each answer kind has its own typed fields, so no type here is a union of kinds. Every
+// string bobr sends (a kind, a unit kind) is read as a plain string, and a field bobr adds later is ignored (R14).
+
+/// <summary>An evaluation through the gateway: every item judged on every question, in one call.</summary>
+public sealed record EvaluateRequest
+{
+    public required string Operation { get; init; }
+    public required IReadOnlyList<EvalItem> Items { get; init; }
+    public required IReadOnlyList<EvalQuestion> Questions { get; init; }
+
+    /// <summary>Text every question shares.</summary>
+    public string? Context { get; init; }
+
+    /// <summary>Sent as allow_abstain: an answer may abstain.</summary>
+    public bool AllowAbstain { get; init; }
+
+    /// <summary>Passed to the vendor as it is.</summary>
+    public JsonObject? Extra { get; init; }
+
+    /// <summary>The model to run, sent in the body.</summary>
+    public string? Model { get; init; }
+
+    public string? Tenant { get; init; }
+    public string? Entity { get; init; }
+    public string? Unit { get; init; }
+    public string? Session { get; init; }
+    public string? Run { get; init; }
+    public string? Variant { get; init; }
+
+    /// <summary>Sent as traceparent: the W3C trace context of the caller's span.</summary>
+    public string? TraceParent { get; init; }
+}
+
+/// <summary>One item to judge, with exactly one of Text, Json and Parts.</summary>
+public sealed record EvalItem
+{
+    public required string Id { get; init; }
+    public string? Text { get; init; }
+
+    /// <summary>Any JSON value; null counts as absent.</summary>
+    public JsonNode? Json { get; init; }
+
+    public IReadOnlyList<EvalPart>? Parts { get; init; }
+}
+
+/// <summary>A part of an item: Type "text" with Text, or "image_url" with ImageUrl, a URL or a data URI.</summary>
+public sealed record EvalPart
+{
+    public required string Type { get; init; }
+    public string? Text { get; init; }
+    public string? ImageUrl { get; init; }
+}
+
+/// <summary>One question every item is judged on: Kind "boolean", "choice" (with Options) or "score" (with Levels, lowest first).</summary>
+public sealed record EvalQuestion
+{
+    public required string Id { get; init; }
+    public required string Kind { get; init; }
+    public required string Instructions { get; init; }
+    public IReadOnlyList<string>? Options { get; init; }
+    public IReadOnlyList<string>? Levels { get; init; }
+    public string? Criteria { get; init; }
+}
+
+/// <summary>The verdicts of an evaluation, its usage, and the call fields of bobr's headers.</summary>
+public sealed record EvaluateResult
+{
+    /// <summary>The evaluation's id, the same as CallId.</summary>
+    public required string Id { get; init; }
+
+    public required IReadOnlyList<Verdict> Verdicts { get; init; }
+    public required EvalUsage Usage { get; init; }
+    public required string CallId { get; init; }
+    public required string Vendor { get; init; }
+    public required string Model { get; init; }
+    public required string Variant { get; init; }
+
+    /// <summary>What the call cost in USD, from X-Bobr-Cost; null when bobr sent none.</summary>
+    public double? CostUsd { get; init; }
+
+    /// <summary>True when the gateway tried another vendor after an earlier attempt failed.</summary>
+    public bool FellBack { get; init; }
+
+    /// <summary>Always "gateway": an evaluation never calls a vendor directly.</summary>
+    public string Via { get; init; } = "gateway";
+}
+
+/// <summary>The answers on one item, one per question.</summary>
+public sealed record Verdict(string Item, IReadOnlyList<Answer> Answers);
+
+/// <summary>One verdict on one question: only the fields of its kind are set.</summary>
+public sealed record Answer
+{
+    /// <summary>The question's id.</summary>
+    public required string Question { get; init; }
+
+    /// <summary>"boolean", "choice", "score", or a kind added later, read as a plain string (R14).</summary>
+    public required string Kind { get; init; }
+
+    public bool? Boolean { get; init; }
+
+    /// <summary>P(true), for a boolean.</summary>
+    public double? Probability { get; init; }
+
+    public string? Choice { get; init; }
+
+    /// <summary>For a choice, over its options; for a score, over its levels.</summary>
+    public IReadOnlyDictionary<string, double>? Probabilities { get; init; }
+
+    /// <summary>P(chosen), for a choice.</summary>
+    public double? Confidence { get; init; }
+
+    /// <summary>The expected level index, 0 the first, for a score.</summary>
+    public double? Score { get; init; }
+
+    /// <summary>The most likely level, for a score.</summary>
+    public string? Level { get; init; }
+
+    /// <summary>The model gave no answer; only when the request set AllowAbstain.</summary>
+    public bool Abstained { get; init; }
+
+    /// <summary>The model's reason, when it gave one. It goes back to the caller and nowhere else.</summary>
+    public string? Reason { get; init; }
+}
+
+/// <summary>Units of work not billed by token, in the price's unit kind; UnitsCounted when bobr counted them itself.</summary>
+public sealed record EvalUsage(double Units, string UnitKind, bool UnitsCounted);
+
+/// <summary>An OCR call through the gateway: a document or an image in, Markdown pages out.</summary>
+public sealed record OcrRequest
+{
+    public required string Operation { get; init; }
+    public required OcrDocument Document { get; init; }
+
+    /// <summary>The model to run, sent in the body.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>0-based page indexes; null or empty reads every page.</summary>
+    public IReadOnlyList<int>? Pages { get; init; }
+
+    /// <summary>Sent as include_image_base64: each page's images come back with their data.</summary>
+    public bool IncludeImageBase64 { get; init; }
+
+    public string? Tenant { get; init; }
+    public string? Entity { get; init; }
+    public string? Unit { get; init; }
+    public string? Session { get; init; }
+    public string? Run { get; init; }
+    public string? Variant { get; init; }
+
+    /// <summary>Sent as traceparent: the W3C trace context of the caller's span.</summary>
+    public string? TraceParent { get; init; }
+}
+
+/// <summary>The document to read: Type "document_url" with DocumentUrl, or "image_url" with ImageUrl, each a URL or a data URI.</summary>
+public sealed record OcrDocument
+{
+    public required string Type { get; init; }
+    public string? DocumentUrl { get; init; }
+    public string? ImageUrl { get; init; }
+    public string? DocumentName { get; init; }
+
+    /// <summary>A document, such as a PDF, by its URL or data URI, with its file name when given.</summary>
+    public static OcrDocument FromDocumentUrl(string url, string? name = null) => new() { Type = "document_url", DocumentUrl = url, DocumentName = name };
+
+    /// <summary>An image by its URL or data URI.</summary>
+    public static OcrDocument FromImageUrl(string url) => new() { Type = "image_url", ImageUrl = url };
+}
+
+/// <summary>The pages an OCR call read, its usage, and the call fields of bobr's headers.</summary>
+public sealed record OcrResult
+{
+    public required IReadOnlyList<OcrPage> Pages { get; init; }
+
+    /// <summary>bobr's model, from X-Bobr-Model, as on every call result.</summary>
+    public required string Model { get; init; }
+
+    public required OcrUsage Usage { get; init; }
+    public required string CallId { get; init; }
+    public required string Vendor { get; init; }
+    public required string Variant { get; init; }
+
+    /// <summary>What the call cost in USD, from X-Bobr-Cost; null when bobr sent none.</summary>
+    public double? CostUsd { get; init; }
+
+    /// <summary>True when the gateway tried another vendor after an earlier attempt failed.</summary>
+    public bool FellBack { get; init; }
+
+    /// <summary>Always "gateway": OCR never calls a vendor directly.</summary>
+    public string Via { get; init; } = "gateway";
+}
+
+/// <summary>One page read: its 0-based index, its Markdown, and the vendor's image objects as bobr sent them.</summary>
+public sealed record OcrPage
+{
+    public required int Index { get; init; }
+    public required string Markdown { get; init; }
+    public IReadOnlyList<JsonElement> Images { get; init; } = [];
+}
+
+/// <summary>How many pages the vendor read: usage_info.pages_processed, 0 when absent.</summary>
+public sealed record OcrUsage(int PagesProcessed);

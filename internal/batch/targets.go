@@ -252,34 +252,57 @@ type targetBuilder struct {
 	conf       float64
 }
 
-// targets are a group's targets on each lane the job allows, batch then flex then sync, each lane's entries in
-// tier order; and its notes. A config with a privacy requirement gets no flex or batch target and a note
-// privacy_unmet. The sync lane is the resolved route (res.Model.Route: Settings.Vendors and every resolver
-// wrapper's filter applied); flex and batch are read from the snapshot's model, which holds them.
+// targets are a group's targets on each lane the job allows (offers), and its notes. A config with a privacy
+// requirement gets no flex or batch target and a note privacy_unmet.
 func (b *targetBuilder) targets(ctx context.Context, res *core.Resolved, lanes []string, rows int) ([]core.PlanTarget, []core.PlanNote) {
-	var out []core.PlanTarget
+	offered, privacy := offers(b.t.Env, b.job, b.snap, res, lanes)
 	var notes []core.PlanNote
+	if privacy {
+		notes = append(notes, core.PlanNote{Code: notePrivacyUnmet, Rows: rows,
+			Detail: "the rows carry a privacy requirement: they run on sync only"})
+	}
+	var out []core.PlanTarget
+	for _, o := range offered {
+		out = append(out, b.target(ctx, res, o))
+	}
+	return out, notes
+}
+
+// offer is one route entry the plan offers a group: its lane, and its tier in that lane's route.
+type offer struct {
+	lane string
+	tier int
+	rv   core.RouteVendor
+}
+
+// offers are the route entries the plan offers a group resolved as res, on each of lanes in order, each lane's
+// entries in tier order; privacy is true when a privacy requirement kept the group off flex and batch (LaneAllowed).
+// The sync lane is the resolved route (res.Model.Route: Settings.Vendors and every resolver wrapper's filter
+// applied); flex and batch are read from the snapshot's model, which holds them, in Settings.Vendors' order; a batch
+// entry is offered only when its vendor has a batch API bobr can use for the operation's type. The plan's targets
+// and the Outcome step's "no target left" both read it, so they never differ.
+func offers(e *Env, job *core.BatchJob, snap *core.Snapshot, res *core.Resolved, lanes []string) (out []offer, privacy bool) {
 	for _, lane := range lanes {
-		if err := LaneAllowed(res, lane); err != nil {
-			if len(notes) == 0 {
-				notes = append(notes, core.PlanNote{Code: notePrivacyUnmet, Rows: rows,
-					Detail: "the rows carry a privacy requirement: they run on sync only"})
-			}
+		if LaneAllowed(res, lane) != nil {
+			privacy = true
 			continue
 		}
 		route := res.Model.Route
 		if lane != core.LaneSync {
-			route = b.snap.Models[res.ModelName].Route
+			route = snap.Models[res.ModelName].Route
 		}
 		for tier, tr := range LaneRoute(route, laneVendors(res, lane), lane) {
 			for _, rv := range tr.Vendors {
-				if pt, ok := b.target(ctx, res, lane, tier, rv); ok {
-					out = append(out, pt)
+				if lane == core.LaneBatch {
+					if _, a := batchAPI(e, snap.Vendors[rv.Vendor]); a == nil || !slices.Contains(a.Types(), opType(snap.Operations[job.Operation])) {
+						continue
+					}
 				}
+				out = append(out, offer{lane: lane, tier: tier, rv: rv})
 			}
 		}
 	}
-	return out, notes
+	return out, privacy
 }
 
 // laneVendors is the vendor order LaneRoute applies on lane: none on sync, whose resolved route already has it.
@@ -290,9 +313,10 @@ func laneVendors(res *core.Resolved, lane string) []string {
 	return res.Settings.Vendors
 }
 
-// target is one route entry as a target; false for a batch entry with no usable batch API.
-func (b *targetBuilder) target(ctx context.Context, res *core.Resolved, lane string, tier int, rv core.RouteVendor) (core.PlanTarget, bool) {
-	pt := core.PlanTarget{Key: core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: lane}, Tier: tier,
+// target is one offered route entry as a target.
+func (b *targetBuilder) target(ctx context.Context, res *core.Resolved, o offer) core.PlanTarget {
+	lane, rv := o.lane, o.rv
+	pt := core.PlanTarget{Key: core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: lane}, Tier: o.tier,
 		Weight: max(rv.Weight, 1), Price: res.Model.Price}
 	if rv.Price != nil {
 		pt.Price = *rv.Price
@@ -301,10 +325,7 @@ func (b *targetBuilder) target(ctx context.Context, res *core.Resolved, lane str
 	}
 	var prior core.TargetStats
 	if lane == core.LaneBatch {
-		vb, a := batchAPI(b.t.Env, b.snap.Vendors[rv.Vendor])
-		if a == nil || !slices.Contains(a.Types(), opType(b.snap.Operations[b.job.Operation])) {
-			return core.PlanTarget{}, false
-		}
+		vb, _ := batchAPI(b.t.Env, b.snap.Vendors[rv.Vendor])
 		free := 0
 		if b.slotsKnown {
 			free = max(vb.MaxActive-b.active[rv.Vendor], 0)
@@ -327,7 +348,7 @@ func (b *targetBuilder) target(ctx context.Context, res *core.Resolved, lane str
 		conc := cmp.Or(b.job.Spec.MaxConcurrency, defaultMaxConcurrency)
 		pt.Capacity = core.Capacity{RowsPerMinute: float64(conc) * 60_000 / p50}
 	}
-	return pt, true
+	return pt
 }
 
 // errText is an error's message for a row or a chunk: a vendor error's own message, else the error's text.
