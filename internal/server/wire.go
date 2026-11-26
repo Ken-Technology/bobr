@@ -246,6 +246,21 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		}
 		return nil
 	}})
+	// catalog: the embedded seed loads into an empty catalog, so an install that is offline has a catalog. Once
+	// the catalog holds a model a round is one query. As for catalog.fetch, a process's first round, at start,
+	// does nothing: the seed loads a minute after start, or a minute after the first project is made, and a test
+	// server whose project is being made loads none.
+	seedStarted := false // rounds of one job never overlap in a process
+	p.Jobs = append(p.Jobs, api.Job{Name: "catalog.seed", Every: time.Minute, Run: func(ctx context.Context, a *api.API) error {
+		if !seedStarted {
+			seedStarted = true
+			return nil
+		}
+		if cat := a.Parts().Catalog; cat != nil {
+			return cat.Seed(ctx, a)
+		}
+		return nil
+	}})
 	// Notice delivery: one round at a time across processes; the notifier is read when the round runs.
 	p.Jobs = append(p.Jobs, api.Job{
 		Name:  "catalog.notices",
