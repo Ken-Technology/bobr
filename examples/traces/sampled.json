@@ -1,0 +1,50 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "shop-agent"}}
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {"name": "shop-agent.tracing"},
+          "spans": [
+            {
+              "traceId": "7c1d2e3f405162738495a6b7c8d9eaf1",
+              "spanId": "7c00000000000001",
+              "parentSpanId": "",
+              "name": "invoke_agent sampled-bot",
+              "kind": 1,
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225600600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "invoke_agent"}},
+                {"key": "gen_ai.agent.name", "value": {"stringValue": "sampled-bot"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "7c1d2e3f405162738495a6b7c8d9eaf1",
+              "spanId": "7c00000000000002",
+              "parentSpanId": "7c00000000000001",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767225600100000000",
+              "endTimeUnixNano": "1767225600500000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "10"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "3"}}
+              ],
+              "status": {}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
