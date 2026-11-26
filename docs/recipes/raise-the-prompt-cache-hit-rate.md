@@ -20,11 +20,20 @@ scripts/demo.sh up &&
   export BOBR_URL=http://localhost:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:9901
 ```
 
-The fake vendor keeps a prompt cache only when it starts with the flags in this page's front matter. Run yours as `bin/fakevendor -key sk-demo -rules examples/demo/fake-rules.json -cache auto -cache-block 64 -cache-min 256 -cache-ttl 300s`; [The fake vendor](../fake-vendor.md#prompt-cache) says how its cache works.
+The fake vendor keeps a prompt cache only when it starts with the flags in this page's front matter, and the demo's starts without them. bobr runs in the fake vendor's network inside the stack, so start a second fake vendor there with the cache flags, on port 9902, and point the vendor `fake-a` at it with the admin key; [The fake vendor](../fake-vendor.md#prompt-cache) says how its cache works:
+
+```sh test setup
+docker compose -p "${COMPOSE_PROJECT_NAME:-bobr-demo}" --env-file .bobr-demo/.env \
+  -f compose.yaml -f deploy/compose.demo.yaml exec -d fake-vendor \
+  fakevendor -listen 127.0.0.1:9902 -key sk-demo -rules /demo/fake-rules.json \
+  -cache auto -cache-block 64 -cache-min 256 -cache-ttl 300s
+bobr set vendor fake-a --patch '{"base_url": "http://localhost:9902/v1"}' \
+  --reason "cache recipe: a fake vendor with a prompt cache" --on-behalf-of "recipe reader" > /dev/null
+```
 
 ## 1. Keys, a model and an operation
 
-The demo's admin key makes two keys and does nothing else on this page: a `call` key for the app that sends calls, and a `change` key for the agent that tunes the cache. The `change` key then applies `examples/demo/cache-tuning.yaml`: a model `cache-1` whose route vendor's `prompt_cache_rules` describe the fake vendor's cache, and an operation `support.answer` on it.
+Past the setup, the demo's admin key makes two keys and nothing else: a `call` key for the app that sends calls, and a `change` key for the agent that tunes the cache. The `change` key then applies `examples/demo/cache-tuning.yaml`: a model `cache-1` whose route vendor's `prompt_cache_rules` describe the fake vendor's cache, and an operation `support.answer` on it.
 
 ```sh test
 export APP_KEY=$(bobr key create answer-app --role call --reason "cache recipe" --json | jq -r .key)
@@ -88,7 +97,7 @@ done
 
 ## 3. Measure
 
-`bobr cache refresh` recomputes the report's rows of a window now, as bobr's background job does every 10 minutes. The report then gives, per variant and vendor, the calls, the read shares bobr predicted, modeled and achieved, and the tier:
+`bobr cache refresh` recomputes the report's rows of a window now. The report then gives, per variant and vendor, the calls, the read shares bobr predicted, modeled and achieved, and the tier:
 
 ```sh test
 bobr cache refresh --op support.answer --since "$T0" --json > "$R/refresh-before.json"
@@ -126,7 +135,7 @@ jq -c '.prompt_cache | {cause, shared_tokens, first_difference}' "$R/explain-bef
 {"cause":"first_call","shared_tokens":13,"first_difference":56}
 ```
 
-`previous_call_id` is the earlier call that shares the longest start with this one. The two share 56 bytes, about 13 tokens, and part ways at byte 56. bobr's fingerprint puts the call's model and settings first, and those end at byte 56, so the prompts differ from the first byte of the system prompt on.
+`previous_call_id` is the earlier call that shares the longest start with this one. The last mark the two share is at byte 56, about 13 tokens in: bobr's fingerprint puts the call's model and settings first, and those end at byte 56. Marks sit at the end of each part and every 256 bytes, so the next mark is at byte 256, and the prompts part ways somewhere in the system prompt's first 200 bytes.
 
 The cause is `first_call`: what the calls share is under the vendor's minimum of 256 tokens, so to the vendor each call starts a new prefix. A prompt that varies at its very start shows this way. A vendor with breakpoints (`mode: breakpoints`, Anthropic's way) names `prefix_changed` when the prompts part ways before the previous call's cache point.
 
@@ -183,6 +192,8 @@ jq -c '.rows[] | {calls, predicted_read: (.predicted_read * 100 | round / 100), 
 ```text output
 {"calls":60,"predicted_read":0,"achieved_read":0.96,"tier":"cold"}
 ```
+
+The window started today, so its row holds only the calls since `$T1`. For a change made on a day that has ended, refresh starts the row at that day's midnight, calls before the change included: take the share from the ledger then.
 
 `achieved_read` is the number that moved. `predicted_read` and the tier still describe the traffic before the change: refresh predicts a window from the 7 days before it, which here hold the 60 calls of step 2. They catch up as those days fill with calls of the new shape.
 
@@ -279,11 +290,26 @@ spend-before.json
 whoami.json
 ```
 
-The report gives the share before and after with their windows (0 since `$T0`, 0.96 since `$T1`), the cause found (`first_call`, the prompts part ways at byte 56, the start of the system prompt), what changed and who changed it (the app moved the request number; no bobr setting changed), and the receipt of each number. It quotes no prompt text.
+The report gives the share before and after with their windows (0 since `$T0`, 0.96 since `$T1`), the cause found (`first_call`, the last shared mark at byte 56, where the system prompt starts), what changed and who changed it (the app moved the request number; no bobr setting changed), and the receipt of each number. It quotes no prompt text.
 
 ## Undo
 
-This page changed no setting of `support.answer` and made no plan. The objects of step 1 stay: remove them with `bobr apply` of a file without them and `--prune`, using the admin key, and revoke the two keys with `bobr key revoke <id>` (`bobr key list` gives the ids).
+This page changed no setting of `support.answer` and made no plan. To remove the objects of step 1, delete the operation and then the model, with the `change` key that made them (`BOBR_KEY` still holds it). The model's delete answers 409 while an operation uses it, so the order matters:
+
+```sh
+bobr delete operation support.answer --reason "cache recipe: undo" --on-behalf-of "recipe reader" --dry-run --json
+bobr delete operation support.answer --reason "cache recipe: undo" --on-behalf-of "recipe reader"
+bobr delete model cache-1 --reason "cache recipe: undo" --on-behalf-of "recipe reader"
+```
+
+Then, with the demo's admin key, revoke the two keys with `bobr key revoke <id>` (`bobr key list` gives the ids), and point `fake-a` back at the demo's fake vendor:
+
+```sh
+export BOBR_KEY=$(cat .bobr-demo/admin.key)
+bobr set vendor fake-a --patch "{\"base_url\": \"$BOBR_FAKE_URL/v1\"}" --reason "cache recipe: undo" --on-behalf-of "recipe reader"
+```
+
+`scripts/demo.sh down` removes the whole demo stack, the second fake vendor with it.
 
 ## See also
 

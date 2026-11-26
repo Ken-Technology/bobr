@@ -19,7 +19,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
    - `budget_exceeded` means a spend cap was reached. Stop and report it.
    - Never retry a write blind: read the object again first, then decide.
    - A check command, such as the eval gate of the `bobr-evals` skill, answers with exits of its own: 0 decided and passing, 7 decided and failing, 8 not decided yet. Read its answer from its JSON all the same.
-4. **The server decides what a key may change; you still ask before you change production traffic.** A `change` key cannot touch vendors, keys, secrets, project settings (the project's cache settings, such as `cache_notify` and `cache_max_bytes`, among them), capture or sensitive settings, and a locked object stays with admins. On top of that, ask the person for a written yes before you change how production calls are sent (an operation's cache settings, such as `--cache-plan` or `--cache-hold`, or a route vendor's `prompt_cache_rules`) and before you delete anything you did not create, unless the instructions you run under say otherwise.
+4. **The server decides what a key may change; you still ask before you change production traffic.** A `change` key cannot touch vendors, keys, secrets, project settings (the project's cache settings, such as `cache_notify` and `cache_max_bytes`, among them), capture or sensitive settings, and a locked object stays with admins. On top of that, ask the person for a written yes before you change how production calls are sent (an operation's cache settings, such as `--cache-plan` or `--cache-hold`, a route vendor's `prompt_cache_rules`, or `bobr cache plan compute`, which puts the plan it chooses in force at once) and before you delete anything you did not create, unless the instructions you run under say otherwise.
 5. **Spend is capped by the server.** Test calls count against the project's test spend caps, `tests.run_cap_usd` and `tests.daily_cap_usd` (a new project starts at 5 USD per run and 50 USD a day). You may lower a cap, never raise one. This skill makes no calls of its own: it reads the ledger, the fingerprints and the simulator.
 6. **Captured text never leaves bobr.** bobr keeps prompt fingerprints (keyed hashes, offsets and lengths), never prompt text, and `bobr cache explain` answers with positions and counts. Never ask bobr for a prompt's text. To learn what sits at a position, read the app's own code that builds the prompt. Never copy prompt text into a report. A sensitive or zero-retention operation is fingerprinted too, and the same holds.
 7. **Receipts.** Every number in your report is copied from a command output you saved to a file, and the report names that file.
@@ -62,7 +62,7 @@ bobr cache report --op <op> --since 7d --json > bobr-receipts/report-before.json
 
 In `op.json`, read `spec.settings.model`, `spec.settings.cache` (`plan`, `hold_ms`, `predict`; `predict` false means bobr records no fingerprints for the operation, so there is nothing to explain) and `spec.sensitive`.
 
-Each of `rows` in the report is one variant and vendor: `calls`, `predicted_read`, `modeled_read`, `achieved_read`, `tier`, `error_30d` (how far predictions missed over 30 days) and `plan_id` (0 for none). Rows are by UTC day and written by a background job every 10 minutes, so an empty `rows` or an old `computed_at` means the window is not computed yet. Recompute it, then read the report again:
+Each of `rows` in the report is one variant and vendor: `calls`, `predicted_read`, `modeled_read`, `achieved_read`, `tier`, `error_30d` (how far predictions missed over 30 days) and `plan_id` (0 for none). Rows are by UTC day. A background job writes today's predicted share every 10 minutes, and a day's achieved share once, after the day ends. So when the window falls in today, `rows` is empty or `computed_at` is old, recompute the window (needs a `change` key, though it writes no change row), then read the report again:
 
 ```sh
 bobr cache refresh --op <op> --since <D> --json > bobr-receipts/refresh.json
@@ -94,16 +94,16 @@ Read `prompt_cache`:
 - `read_tokens`: what the vendor read; `modeled_tokens`: what the simulator says it could have.
 - `previous_call_id`: the earlier call sharing the longest start with this one.
 - `shared_tokens`: how much they share, in tokens.
-- `first_difference`: the byte where the two prompts part ways, in the fingerprint's order (model and settings, tools, system parts, messages); -1 when one prompt is a prefix of the other.
+- `first_difference`: the last mark both prompts share, in bytes, in the fingerprint's order (model and settings, tools, system parts, messages); -1 when one prompt is a prefix of the other; 0, with no `previous_call_id`, when no earlier call shares a mark. Marks sit at the end of each part and every 256 bytes (a wider step on very long prompts), so the prompts part ways somewhere between this mark and the next one, not exactly at it.
 
-Group the calls by cause. When the prompts part ways early, `first_difference` points into the app's prompt: a position a few dozen bytes in, just past the model and settings, is the start of the first tool or system part. Find in the app's own code what it writes there (a date, an id, a name, a request number). Never ask bobr for it.
+Group the calls by cause. When the prompts part ways early, `first_difference` points into the app's prompt: a position a few dozen bytes in, at the end of the model and settings, means they part ways in the first tool or system part, before the next mark. Find in the app's own code what it writes there (a date, an id, a name, a request number). Never ask bobr for it.
 
 ## Causes and what to do
 
 | Cause | What it means | What to do |
 | -- | -- | -- |
 | `hit` | the vendor read part of the prompt | compare `read_tokens` with `modeled_tokens`; nothing to fix when they are close |
-| `first_call` | no earlier call shares at least the vendor's minimum (`min_tokens`) | a prompt that varies at its very start shows this way, with a small `first_difference`: reorder in the app (step 4). With a large shared part, it is the first call of its prompt: nothing to fix |
+| `first_call` | no earlier call shares at least the vendor's minimum (`min_tokens`) | no `previous_call_id`: the first call of its shape, nothing to fix. A `previous_call_id` with `first_difference` at the end of the model and settings: the prompt varies at its start, reorder in the app (step 4). A shared part under `min_tokens` further in: what follows it varies, so reorder to share more, or there is nothing to gain |
 | `prefix_changed` | a breakpoint vendor: the prompts part ways before the earlier call's cache point | reorder in the app (step 4), or simulate `breakpoints` (step 6) |
 | `expired` | the gap since the earlier call passed the lifetime | simulate `ttl=long` where the route vendor's `long_ttl_seconds` is above 0; or steadier traffic |
 | `in_flight` | the earlier call had not finished writing when this one arrived | warm first (`--cache-hold`): the owner's choice, since it adds latency (Rule 4) |
@@ -114,7 +114,7 @@ Group the calls by cause. When the prompts part ways early, `first_difference` p
 
 ## 4. Reorder
 
-When the cause is `first_call` with a small `first_difference`, or `prefix_changed`, the fix is the app's: move what varies per call (a date, an id, a user's name) after what every call shares (tools, the policy, instructions), for example from the system prompt into the user message. bobr never does this. Propose it to the person: name the file and the place in the app's code, the position from explain, and what moves where, without quoting prompt text.
+When the cause is `first_call` with a `previous_call_id` and a `first_difference` at the end of the model and settings, or `prefix_changed`, the fix is the app's: move what varies per call (a date, an id, a user's name) after what every call shares (tools, the policy, instructions), for example from the system prompt into the user message. bobr never does this. Propose it to the person: name the file and the place in the app's code, the position from explain, and what moves where, without quoting prompt text.
 
 A reorder can change answers, so read the eval gate before you propose it (see "The eval gate").
 
@@ -144,7 +144,9 @@ bobr cache plan show --op <op> --json > bobr-receipts/plan-show.json
 bobr cache plan history --op <op> --json > bobr-receipts/plan-history.json
 ```
 
-Each of `plans` has `variant`, `plan` (its levers), `expected_read_share`, `saving_usd_day`, `levers` (each lever tried), `reason`, `active`, `created_at`, and on an ended plan `ended_at` and `end_reason` (`replaced`, `reverted` or `off`). An empty list means no lever saves enough. bobr reverts a plan on its own when, after a day, the achieved share falls more than 0.05 below the plan before it (`end_reason` `reverted`); for 7 days after, only `bobr cache plan compute` chooses a new one. To have the planner choose now rather than within the hour:
+Each of `plans` has `variant`, `plan` (its levers), `expected_read_share`, `saving_usd_day`, `levers` (each lever tried), `reason`, `active`, `created_at`, and on an ended plan `ended_at` and `end_reason` (`replaced`, `reverted` or `off`). An empty list means no lever saves enough. bobr reverts a plan on its own when, after a day and 200 calls, the achieved share falls more than 0.05 below the plan before it (`end_reason` `reverted`); for 7 days after, the hourly planner chooses no new one.
+
+`bobr cache plan compute` (needs a `change` key) runs the planner now. The plan it chooses is in force on production calls at once, with no audit row, and it skips the 7 quiet days after a revert. Treat it as a change to how production calls are sent (Rule 4): run it only with the person's written yes, and never when `plan-history.json` shows a plan that ended `reverted` in the last 7 days unless the person says so. Otherwise leave the choice to the hourly planner.
 
 ```sh
 bobr cache plan compute --op <op> --json > bobr-receipts/plan-compute.json
@@ -164,14 +166,16 @@ Read `change.before` and `change.after`: only `settings.cache` may differ. Run i
 After the change (the app's reorder, a plan, a setting), wait for traffic: never make calls yourself to fill the window. Then run step 2's commands with `--since` the time of the change, `<changed-at>` (a UTC time; a setting's is `change.created_at` in its answer), and explain one call made since:
 
 ```sh
+bobr spend --op <op> --since <changed-at> --json > bobr-receipts/spend-after.json
 bobr cache refresh --op <op> --since <changed-at> --json > bobr-receipts/refresh-after.json
 bobr cache report --op <op> --since <changed-at> --json > bobr-receipts/report-after.json
-bobr spend --op <op> --since <changed-at> --json > bobr-receipts/spend-after.json
 bobr calls list --op <op> --since <changed-at> --limit 20 --json > bobr-receipts/calls-after.json
 bobr cache explain <call-id> --json > bobr-receipts/explain-after.json
 ```
 
-Expect `achieved_read` and the ledger's share up, and `cause` `hit`. `predicted_read` and the tier still describe the traffic before the change until the 7 days before the window fill with calls of the new shape.
+Take the after share from the ledger, `spend-after.json`: it counts exactly the calls since `<changed-at>`. The report's rows are by UTC day, and when the day of the change has ended, refresh moves the window's start back to that day's midnight, so its row mixes calls from before the change with calls after it. Read the report's row as the window alone only when the change was made today and refresh has just run.
+
+Expect the ledger's share and `achieved_read` up, and `cause` `hit`. `predicted_read` and the tier still describe the traffic before the change until the 7 days before the window fill with calls of the new shape.
 
 ## 9. Report
 
