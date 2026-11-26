@@ -4,13 +4,16 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -392,6 +395,55 @@ func TestPlaygroundDailyCap(t *testing.T) {
 	}
 }
 
+// pgPanicFiller is the gateway's filler, except that it panics after filling the prompt support/panics: a column
+// that trips stands for an adapter that panics on a vendor's garbage.
+type pgPanicFiller struct{ core.PromptFiller }
+
+func (f pgPanicFiller) Fill(ctx context.Context, r *core.Resolved, req *core.Request, reported string) (core.PromptUse, error) {
+	use, err := f.PromptFiller.Fill(ctx, r, req, reported)
+	if use.Name == "support/panics" {
+		panic("a column that trips")
+	}
+	return use, err
+}
+
+func TestPlaygroundColumnPanic(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.Prompts = pgPanicFiller{p.Prompts} })
+	v := fakevendor.Start(t)
+	srv.RegisterSlice(t, v, nil)
+	pgPut(t, srv, "prompt", "support/reply-system", `{"spec":{"type":"text","text":"`+pgV1Text+`"}}`)
+	key, _ := rolesNewKey(t, srv, "playground", core.RoleChange)
+
+	a := pgRun(t, srv, key, `{`+pgInputs+`,"columns":[`+
+		`{"operation":"support.reply","prompt":{"name":"support/reply-system","version":1}},`+
+		`{"operation":"support.reply","prompt":{"name":"support/panics"},"draft":{"type":"text","text":"Boom."}}]}`)
+	if len(a.Columns) != 2 {
+		t.Fatalf("%d columns, want 2", len(a.Columns))
+	}
+	pgWantOK(t, 1, a.Columns[0], "support/reply-system", 1, pgV1)
+	if e := a.Columns[1].Error; e == nil || e.Status != http.StatusInternalServerError || e.Code != "internal" ||
+		e.Message != "internal error; the server log has the details" || a.Columns[1].Response != nil {
+		t.Fatalf("column 2: %+v (error %+v), want 500 internal with the fixed message", a.Columns[1], e)
+	}
+}
+
+func TestPlaygroundColumnsRunTogether(t *testing.T) {
+	srv, v, key := pgStart(t)
+	const delay = 1500 * time.Millisecond
+	v.SetDefault(fakevendor.Reply{Delay: delay})
+	one := `{"operation":"support.reply","prompt":{"name":"support/reply-system","version":1}}`
+	start := time.Now()
+	a := pgRun(t, srv, key, `{`+pgInputs+`,"columns":[`+strings.Repeat(one+",", 3)+one+`]}`)
+	took := time.Since(start)
+	for i, c := range a.Columns {
+		pgWantOK(t, i+1, c, "support/reply-system", 1, pgV1)
+	}
+	// One after another, four columns take four times the vendor's delay; two at a time, twice.
+	if took >= 2*delay {
+		t.Errorf("a run of 4 columns took %v with the vendor answering after %v; want under %v: the columns run at the same time", took, delay, 2*delay)
+	}
+}
+
 func TestPlaygroundRoles(t *testing.T) {
 	srv, _, _ := pgStart(t)
 	readKey, _ := rolesNewKey(t, srv, "reader", core.RoleRead)
@@ -422,6 +474,8 @@ func TestPlaygroundBadBody(t *testing.T) {
 		{"variant with no operation", `{"columns":[{"model":"small-1","variant":"concise"}]}`, "column 1 names a variant but no operation", false},
 		{"label and version", `{"columns":[{"operation":"support.reply","prompt":{"name":"support/reply-system","label":"production","version":1}}]}`,
 			"column 1: set prompt.label or prompt.version, not both", false},
+		{"negative version", `{"columns":[{"operation":"support.reply","prompt":{"name":"support/reply-system","version":-1}}]}`,
+			"column 1: prompt.version must be 1 or more", false},
 		{"bad prompt name", `{"columns":[{"operation":"support.reply","prompt":{"name":"Support Reply"}}]}`,
 			"column 1: Support Reply is not a valid prompt name", false},
 		{"draft with no prompt", `{"columns":[{"operation":"support.reply","draft":{"type":"text","text":"Hi"}}]}`,

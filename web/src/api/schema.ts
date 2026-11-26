@@ -10216,12 +10216,12 @@ export interface components {
             request?: components["schemas"]["Request"];
             response?: components["schemas"]["Response"];
             usage?: components["schemas"]["Usage"];
-            cost_usd?: number;
+            cost_usd: number;
             /** Format: int64 */
-            latency_ms?: number;
+            latency_ms: number;
             error?: {
                 /** @description The HTTP status the same call answers on its own, such as 429 for a test spend cap. */
-                status?: number;
+                status: number;
                 code: string;
                 message: string;
                 kind?: components["schemas"]["ErrorKind"];

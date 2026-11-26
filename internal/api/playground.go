@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -94,10 +95,24 @@ func (a *API) createPlaygroundRun(w http.ResponseWriter, r *http.Request) {
 	results := make([]playgroundResult, len(body.Columns))
 	var wg sync.WaitGroup
 	for i := range body.Columns {
-		wg.Go(func() { results[i] = a.playgroundColumn(r, run, &body, i, drafts[i], values) })
+		wg.Go(func() { results[i] = a.playgroundColumnSafely(r, run, &body, i, drafts[i], values) })
 	}
 	wg.Wait()
 	writeJSON(w, http.StatusOK, playgroundAnswer{Run: run, Columns: results})
+}
+
+// playgroundColumnSafely is playgroundColumn with a panic recovered. A column runs in its own goroutine, out of
+// reach of the route's own recover, so an adapter that panics on a vendor's garbage would end the process: the
+// panic is logged and the column answers 500 internal, and the other columns' answers stand.
+func (a *API) playgroundColumnSafely(r *http.Request, run string, body *playgroundBody, i int, draft *core.PromptSpec, values map[string]string) (out playgroundResult) {
+	defer func() {
+		if recover() != nil { // the stack only: the value might hold request text
+			a.p.Log.Error("playground column panicked", "run", run, "column", i+1, "stack", string(debug.Stack()))
+			out = playgroundResult{Error: &playgroundError{Status: http.StatusInternalServerError, Code: "internal",
+				Message: "internal error; the server log has the details"}}
+		}
+	}()
+	return a.playgroundColumn(r, run, body, i, draft, values)
 }
 
 // checkPlaygroundBody checks a run's body and answers its variables and each column's decoded draft (nil for
@@ -152,6 +167,8 @@ func checkPlaygroundBody(body *playgroundBody) (values map[string]string, drafts
 			drafts[i] = s
 		case core.PromptSpec:
 			drafts[i] = &s
+		default: // never run the saved prompt of that name in the draft's place
+			return nil, nil, fmt.Sprintf("column %d: the draft is not a prompt spec", n)
 		}
 	}
 	return values, drafts, ""
@@ -202,9 +219,7 @@ func (a *API) playgroundColumn(r *http.Request, run string, body *playgroundBody
 		// Extra holds answer fields of the vendor's own format, which only a route of that format writes back.
 		resp := *res.Response
 		resp.Extra = nil
-		usage := resp.Usage
-		usage.Raw = nil
-		out.Response, out.Usage = &resp, &usage
+		out.Response, out.Usage = &resp, &resp.Usage
 	}
 	if res.Resolved != nil {
 		out.Request = a.playgroundShown(ctx, res.Resolved, body.Messages, values)
