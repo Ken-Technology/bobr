@@ -9,8 +9,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Bobr;
+using OpenTelemetry;
+using OpenTelemetry.Exporter;
+using OpenTelemetry.Trace;
 
 BobrClient? client = null;
+TracerProvider? tracing = null; // the app's OpenTelemetry SDK: each span goes at once to bobr through the gateway (R21)
 
 while (await Console.In.ReadLineAsync() is { } line)
 {
@@ -43,6 +47,7 @@ while (await Console.In.ReadLineAsync() is { } line)
     Console.Out.Flush();
 }
 await Close(client);
+tracing?.Dispose();
 return 0;
 
 async Task<JsonObject> Handle(JsonObject m)
@@ -62,6 +67,15 @@ async Task<JsonObject> Handle(JsonObject m)
             PromptTtl = TimeSpan.FromMilliseconds((double?)m["prompt_ttl_ms"] ?? 60000),
             CacheDir = (string?)m["prompt_cache_dir"],
         });
+        tracing?.Dispose();
+        var otlp = BobrTracing.Otlp(client);
+        tracing = Sdk.CreateTracerProviderBuilder().AddSource(BobrTracing.SourceName).AddOtlpExporter(o =>
+        {
+            o.Endpoint = otlp.Endpoint;
+            o.Protocol = OtlpExportProtocol.HttpProtobuf;
+            o.Headers = string.Join(",", otlp.Headers.Select(h => h.Key + "=" + h.Value));
+            o.ExportProcessorType = ExportProcessorType.Simple;
+        }).Build();
         // adapters runs the adapters- cases (R18), batch the cases that need the batch ops (R19)
         return new JsonObject { ["ok"] = true, ["features"] = new JsonArray("prompts", "adapters", "batch") };
     }
@@ -132,8 +146,20 @@ async Task<JsonObject> Handle(JsonObject m)
                 throw outcome.Error; // answered as a failed method
             }
             return new JsonObject { ["ok"] = true, ["inserted"] = outcome.Inserted, ["duplicates"] = outcome.Duplicates };
+        case "trace": // R21: the steps run inside the trace, then every span is exported before the answer
+            try
+            {
+                return await Trace(client, m);
+            }
+            finally
+            {
+                tracing?.ForceFlush();
+            }
         case "score":
-            var score = await client.ScoreAsync((string)m["call_id"]!, new ScoreInput((string)m["name"]!, (double?)m["value"], (string?)m["choice"],
+            var target = m["call_id"] is { } callId
+                ? new ScoreTarget(CallId: (string)callId!)
+                : new ScoreTarget(TraceId: (string?)m["trace_id"], SpanId: (string?)m["span_id"], SessionId: (string?)m["session_id"]);
+            var score = await client.ScoreAsync(target, new ScoreInput((string)m["name"]!, (double?)m["value"], (string?)m["choice"],
                 (string?)m["comment"], (string?)m["external_id"]));
             if (!score.Ok)
             {
@@ -439,6 +465,48 @@ static async Task<JsonObject> InSpan(JsonObject m, Func<Task<JsonObject>> run)
         span.Stop();
     }
 }
+
+// Trace runs a trace op's steps inside BobrTracing.Trace: a tool through BobrTracing.Tool, a call through CallAsync.
+static async Task<JsonObject> Trace(BobrClient c, JsonObject m)
+{
+    var steps = new JsonArray();
+    using var t = BobrTracing.Trace((string)m["name"]!, session: (string?)m["session"], user: (string?)m["user"], input: Value(m["input"]),
+        sensitive: (bool?)m["sensitive"] ?? false);
+    try
+    {
+        foreach (var step in m["steps"]?.AsArray() ?? [])
+        {
+            var s = step!.AsObject();
+            switch ((string?)s["op"])
+            {
+                case "tool":
+                    var result = Value(s["result"]);
+                    var got = await BobrTracing.Tool((string)s["name"]!, Value(s["args"]), () => Task.FromResult(result));
+                    steps.Add(new JsonObject { ["ok"] = true, ["result"] = JsonSerializer.SerializeToNode(got) });
+                    break;
+                case "call":
+                    steps.Add(Ok(Wire(await c.CallAsync(Request(s)))));
+                    break;
+                default:
+                    throw new InvalidOperationException($"a trace step is a tool or a call, not {s["op"]}");
+            }
+        }
+        if (m["output"] is { } output)
+        {
+            t.Output(Value(output));
+        }
+    }
+    catch (Exception e)
+    {
+        t.Fail(e);
+        throw;
+    }
+    return new JsonObject { ["ok"] = true, ["trace_id"] = t.TraceId, ["span_id"] = t.SpanId, ["steps"] = steps };
+}
+
+// Value is a protocol value as an app would hold it: a JSON string as a string, anything else as its JSON node. The
+// cast keeps the string a string: JsonNode converts from one implicitly.
+static object? Value(JsonNode? n) => n?.GetValueKind() == JsonValueKind.String ? (object)n.GetValue<string>() : n?.DeepClone();
 
 // Close waits for the prompt refreshes in flight (P2), so none writes to a case's folder after the case, then disposes.
 static async Task Close(BobrClient? c)

@@ -81,6 +81,14 @@ public sealed partial class BobrClient : IDisposable
     internal string Url => _url; // for Prompts
     internal TimeSpan RequestTimeout => _timeout;
 
+    // Otlp is the endpoint and header for the app's own OTLP exporter (R21): bobr's /otlp/v1/traces with the key.
+    internal OtlpConfig Otlp() =>
+        new(new Uri(_url + "/otlp/v1/traces"), new Dictionary<string, string> { ["Authorization"] = "Bearer " + _key });
+
+    // WithTraceSession is the request with the session of the nearest enclosing trace (R21) when it sets none.
+    static CallRequest WithTraceSession(CallRequest request) =>
+        string.IsNullOrEmpty(request.Session) && BobrTracing.CurrentSession is { } session ? request with { Session = session } : request;
+
     /// <summary>Sets, lists and revokes tenants' own vendor keys: one request to bobr's admin API each, never retried.</summary>
     public TenantKeys TenantKeys { get; }
 
@@ -117,6 +125,7 @@ public sealed partial class BobrClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
         request = ActiveTrace.Apply(request); // R15: the current activity's trace context
+        request = WithTraceSession(request); // R21: the session of the trace the call runs in
         var (response, failure) = await SendAsync(GatewayCall(request, stream: false), cancellationToken);
         if (await DownAsync(response, failure, cancellationToken) is { } down)
         {
@@ -144,6 +153,7 @@ public sealed partial class BobrClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
         request = ActiveTrace.Apply(request); // R15: read when the stream starts, on the consumer's first MoveNextAsync
+        request = WithTraceSession(request); // R21
         var (response, direct) = await OpenStreamAsync(request, cancellationToken);
         if (direct is not null)
         {
