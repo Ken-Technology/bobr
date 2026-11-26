@@ -329,11 +329,7 @@ func rowsText(rows []core.QueryRow) string {
 // fixtureSpan returns the trace id and the attributes of the span of a fixture whose name is name.
 func fixtureSpan(t *testing.T, file, name string) map[string]any {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "examples", "otel", "fixtures", file))
-	if err != nil {
-		t.Fatal(err)
-	}
-	export, err := otlp.DecodeJSON(b)
+	export, err := otlp.DecodeJSON(fixture(t, file))
 	if err != nil {
 		t.Fatalf("%s: %v", file, err)
 	}
@@ -439,12 +435,10 @@ func TestObservabilityAcceptance(t *testing.T) {
 
 	var step4Call string // the call id of step 4's fallback, for step 14
 
-	run := func(name string, f func(t *testing.T)) bool { return t.Run(name, f) }
-
 	// 1. "bobr otel exporter set local --endpoint <receiver URL> --reason acceptance: exit 0, the change in bobr audit
 	// list --json with that reason, and bobr otel test local --json returns "ok": true, "status": 200; a span named
 	// bobr.test reaches the receiver within 10 seconds."
-	if !run("01 exporter", func(t *testing.T) {
+	if !t.Run("01 exporter", func(t *testing.T) {
 		srv.MustCLI(t, "otel", "exporter", "set", "local", "--endpoint", rcvURL, "--reason", "acceptance")
 		var audit struct {
 			Changes []core.Change `json:"changes"`
@@ -475,7 +469,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// /admin/v1/calls/<call id>/capture, and no gen_ai.input.messages. bobr calls list --trace
 	// 4bf92f3577b34da6a3ce929d0e0e4736 --json returns that one row with parent_span_id 00f067aa0ba902b7, tier 0
 	// and caller the call key's name."
-	if !run("02 a call becomes a trace", func(t *testing.T) {
+	if !t.Run("02 a call becomes a trace", func(t *testing.T) {
 		resp, body := chat(t, srv, callKey, "support.reply", chatBody, "traceparent", "00-"+stepTrace+"-"+stepParent+"-01")
 		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderTraceID) != stepTrace {
 			t.Fatalf("%d trace %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderTraceID), body)
@@ -513,7 +507,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 
 	// 3. "The same request without traceparent: X-Bobr-Trace-Id equals X-Bobr-Call-Id without its dashes, and the
 	// call span has no parent."
-	if !run("03 no caller trace", func(t *testing.T) {
+	if !t.Run("03 no caller trace", func(t *testing.T) {
 		resp, body := chat(t, srv, callKey, "support.reply", chatBody)
 		trace := strings.ReplaceAll(resp.Header.Get(core.HeaderCallID), "-", "")
 		if resp.StatusCode != http.StatusOK || len(trace) != 32 || resp.Header.Get(core.HeaderTraceID) != trace {
@@ -531,7 +525,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// rate_limit, no gen_ai.usage.*; tier 1 on fake-b, OK, gen_ai.provider.name anthropic. The gen_ai.usage.cost
 	// values of the trace sum to the cost_usd of the call's ledger rows, and no gen_ai.usage.* attribute is on the
 	// call span."
-	if !run("04 fallback", func(t *testing.T) {
+	if !t.Run("04 fallback", func(t *testing.T) {
 		fakeA.Script(fakevendor.Reply{Status: http.StatusTooManyRequests})
 		resp, body := chat(t, srv, callKey, "support.reply", chatBody)
 		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderFellBack) != "true" {
@@ -574,7 +568,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// 5. "fakeA.Script(fakevendor.Reply{Delay: 300 * time.Millisecond}), then a streaming call ("stream": true):
 	// the call span's gen_ai.response.time_to_first_chunk is at least 0.3 and the attempt span's bobr.ttft_ms at
 	// least 300."
-	if !run("05 stream", func(t *testing.T) {
+	if !t.Run("05 stream", func(t *testing.T) {
 		fakeA.Script(fakevendor.Reply{Delay: 300 * time.Millisecond})
 		resp, body := chat(t, srv, callKey, "support.reply", `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`)
 		if resp.StatusCode != http.StatusOK {
@@ -595,7 +589,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// needs it), then a call on support.secret whose user message is acceptance secret 7731: no span of that call
 	// has an attribute whose name holds messages or a status description, no body the receiver got holds 7731, and
 	// GET /admin/v1/calls/<call id>/capture answers 404."
-	if !run("06 sensitive", func(t *testing.T) {
+	if !t.Run("06 sensitive", func(t *testing.T) {
 		srv.MustCLI(t, "op", "add", "support.secret", "--group", "support", "--sensitive", "--reason", "test")
 		resp, body := chat(t, srv, callKey, "support.secret", `{"model":"small-1","messages":[{"role":"user","content":"acceptance secret 7731"}]}`)
 		if resp.StatusCode != http.StatusOK {
@@ -625,7 +619,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// 7. "bobr otel exporter set local --endpoint <receiver URL> --content full --reason test, then a call: the
 	// attempt span's gen_ai.input.messages holds the user message and gen_ai.output.messages holds "Hello from the
 	// fake vendor.". Set --content ref again."
-	if !run("07 full text", func(t *testing.T) {
+	if !t.Run("07 full text", func(t *testing.T) {
 		srv.MustCLI(t, "otel", "exporter", "set", "local", "--endpoint", rcvURL, "--content", "full", "--reason", "test")
 		resp, body := chat(t, srv, callKey, "support.reply", `{"model":"small-1","messages":[{"role":"user","content":"Where is order 4410?"}]}`)
 		if resp.StatusCode != http.StatusOK {
@@ -645,7 +639,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// 8. "--sample 0.0001, then 20 clean calls and one call that falls back as in step 4, all on operation
 	// support.sample so they can be counted: the fallback's trace reaches the receiver, at most one of the 20 clean
 	// traces does, and the ledger holds rows for all 21 calls."
-	if !run("08 sampling keeps failures", func(t *testing.T) {
+	if !t.Run("08 sampling keeps failures", func(t *testing.T) {
 		srv.MustCLI(t, "otel", "exporter", "set", "local", "--endpoint", rcvURL, "--sample", "0.0001", "--reason", "test")
 		var clean []string
 		for range 20 {
@@ -695,7 +689,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// without dashes)."
 	// The spec restarts the same collector; a closed httptest server cannot start again on its port, so the
 	// replay goes to a new receiver.
-	if !run("09 backend down", func(t *testing.T) {
+	if !t.Run("09 backend down", func(t *testing.T) {
 		srv.MustCLI(t, "otel", "exporter", "set", "local", "--endpoint", rcvURL, "--sample", "1", "--reason", "test")
 		p95 := func() (time.Duration, []string) {
 			var took []time.Duration
@@ -773,7 +767,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// cache price, so bobr bills the cache tokens at its input price and marks the cost an estimate),
 	// vendor_cost_usd the span's gen_ai.usage.cost, trusted false, caller the call key's name, and the span's
 	// trace_id. The same post again adds no row, and bobr otel status --json counts one duplicate."
-	if !run("10 ingest OTLP JSON", func(t *testing.T) {
+	if !t.Run("10 ingest OTLP JSON", func(t *testing.T) {
 		body := fixture(t, "genai-chat.json")
 		span := fixtureSpan(t, "genai-chat.json", "chat small-1")
 		post := func() {
@@ -823,7 +817,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// skipped_outer_span, not stored."
 	// The spec sends these through a collector, which re-encodes them as protobuf: vercel-ai.json goes as protobuf,
 	// the other four as JSON.
-	if !run("11 ingest five families", func(t *testing.T) {
+	if !t.Run("11 ingest five families", func(t *testing.T) {
 		var expected map[string]json.RawMessage
 		decodeJSON(t, "expected.json", string(fixture(t, "expected.json")), &expected)
 		for _, file := range []string{"vercel-ai.json", "openinference.json", "langfuse.json", "openllmetry-legacy.json", "bobr-sdk.json"} {
@@ -902,7 +896,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// skipped_gateway grows by the number of posted spans that carry bobr.call_id (every call and attempt span; the
 	// bobr.test span carries none)."
 	// And observability constraint 5: the receiver got no span of an ingested row (no relay).
-	if !run("12 loop guard", func(t *testing.T) {
+	if !t.Run("12 loop guard", func(t *testing.T) {
 		rowsBefore := len(listRows(t, srv))
 		before := otelStatus(t, srv).Ingest.Counts["skipped_gateway"]
 		var marked, test int64
@@ -957,7 +951,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	}
 
 	// 13. "No key: 401. A revoked key (bobr key create, then bobr key revoke <id>): 401. A 9 MiB body: 413."
-	if !run("13 ingest auth and size", func(t *testing.T) {
+	if !t.Run("13 ingest auth and size", func(t *testing.T) {
 		body := fixture(t, "genai-chat.json")
 		if resp, out := srv.Do(t, "POST", "/otlp/v1/traces", string(body), "Authorization", ""); resp.StatusCode != http.StatusUnauthorized {
 			t.Errorf("no key: %d %s, want 401", resp.StatusCode, out)
@@ -985,7 +979,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// fallback_rate --where 'operation:support.reply' --since 1h --json equals the calls that fell back over the
 	// calls, counted from the same list."
 	var fakeAErrors map[string]bool // step 14's error rows on fake-a, for step 18
-	if !run("14 query", func(t *testing.T) {
+	if !t.Run("14 query", func(t *testing.T) {
 		list := listRows(t, srv, "--since", "1h")
 		type sums struct {
 			calls  map[string]bool
@@ -1061,7 +1055,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// operation support.cache: bobr query --measure cache_share,cache_savings_usd --where 'operation:support.cache'
 	// --since 1h --json gives cache_share 0.8 and cache_savings_usd = 2 x 800 x (input price - cache read price) /
 	// 1,000,000."
-	if !run("15 cache", func(t *testing.T) {
+	if !t.Run("15 cache", func(t *testing.T) {
 		price := func() core.Price {
 			var m struct {
 				Spec struct {
@@ -1099,7 +1093,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// 16. "One call each on 12 new operations load.op01 to load.op12: bobr query --measure calls --by operation
 	// --where 'operation:load.*' --limit 5 --since 1h --json returns 6 rows, the last _other with 7, and the 6 sum
 	// to 12."
-	if !run("16 top N and Others", func(t *testing.T) {
+	if !t.Run("16 top N and Others", func(t *testing.T) {
 		for i := 1; i <= 12; i++ {
 			if resp, body := chat(t, srv, callKey, fmt.Sprintf("load.op%02d", i), chatBody); resp.StatusCode != http.StatusOK {
 				t.Fatalf("call on load.op%02d: %d %s", i, resp.StatusCode, body)
@@ -1121,7 +1115,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// row has previous and delta, ordered by delta, highest first. bobr explain cost --since 10m --json gives the
 	// same ranking as bobr query --measure cost_usd --by operation --since 10m --compare previous --order
 	// delta:cost_usd --json."
-	if !run("17 compare and explain", func(t *testing.T) {
+	if !t.Run("17 compare and explain", func(t *testing.T) {
 		res := query(t, srv, "query", "--measure", "calls", "--by", "operation", "--since", "10m", "--compare", "previous", "--order", "delta:calls")
 		if len(res.Rows) < 2 {
 			t.Fatalf("rows %+v, want one per operation", res.Rows)
@@ -1153,7 +1147,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 
 	// 18. "bobr calls list --where 'vendor:fake-a status:error' --since 1h --json: exactly the rows step 14 counted as
 	// errors on fake-a (compare the sets of row ids)."
-	if !run("18 drill-through", func(t *testing.T) {
+	if !t.Run("18 drill-through", func(t *testing.T) {
 		got := map[string]bool{}
 		for _, r := range listRows(t, srv, "--where", "vendor:fake-a status:error", "--since", "1h") {
 			got[r.ID] = true
@@ -1169,7 +1163,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// 24h and no since; bobr query --view errs --json gives the same rows as the same query written out, and bobr
 	// view list --json shows errs as personal. With the read key, bobr view save team --shared --measure calls
 	// --since 1h exits 5 with a 403; with the change key it exits 0."
-	if !run("19 saved view", func(t *testing.T) {
+	if !t.Run("19 saved view", func(t *testing.T) {
 		srv.MustCLI(t, "view", "save", "errs", "--measure", "error_rate", "--by", "vendor", "--since", "24h")
 		var shown struct {
 			Owner string         `json:"owner"`
@@ -1226,7 +1220,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// fakevendor.Reply{}, make 30 good calls on support.alert (10 errors in 40): within 30 seconds one more request,
 	// with data.state resolved. bobr alert mute support-errors --for 1h --reason test adds exactly one audit row for
 	// the alert."
-	if !run("20 alert", func(t *testing.T) {
+	if !t.Run("20 alert", func(t *testing.T) {
 		srv.MustCLI(t, "secret", "set", "hook-secret", "--value", "hook-key", "--reason", "test")
 		srv.MustCLI(t, "channel", "set", "hook", "--type", "webhook", "--url", fakeA.URL+"/hook/alerts", "--secret", "hook-secret", "--reason", "test")
 		mustCLI(t, srv, keys["change"], "set", "alert", "support-errors", "--spec",
@@ -1332,7 +1326,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// project="demo", operation="support.reply", status="ok" above 0, a bobr_gateway_overhead_seconds_bucket line,
 	// and a bobr_otel_export_spans_total sample labeled project="demo", exporter="local", outcome="sent" (match the
 	// name and the labels in any order). Without a key: 401. With the call key: 403."
-	run("21 metrics", func(t *testing.T) {
+	t.Run("21 metrics", func(t *testing.T) {
 		resp, body := srv.Do(t, "GET", "/metrics", "", "Authorization", "Bearer "+keys["read"])
 		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain; version=0.0.4") {
 			t.Fatalf("GET /metrics: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
