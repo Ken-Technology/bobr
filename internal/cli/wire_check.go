@@ -91,6 +91,7 @@ type wireRun struct {
 	first  string               // the path of the first type run, for "{type}"
 	listed []core.OperationType // what the last types answer listed, in protocol order
 	usages []wireUsage
+	spoke  bool // a speech answer passed with no usage header: bobr counts its characters itself
 }
 
 func runWireCheck(ctx context.Context, env Env, args []string) int {
@@ -136,6 +137,9 @@ func runWireCheck(ctx context.Context, env Env, args []string) int {
 
 	rep := wireReport{BaseURL: base, Types: []string{}}
 	res, noAnswer := r.runCase(cases[i])
+	if ctx.Err() != nil { // Ctrl-C: a local stop, not the server's failure
+		return fail(env, *jsonOut, ExitError, CodeLocal, "interrupted", "")
+	}
 	if noAnswer != nil {
 		return fail(env, *jsonOut, ExitUndecided, CodeUnreachable,
 			fmt.Sprintf("no HTTP answer from %s%s: %s", base, cases[i].Path, wireReason(noAnswer)), "")
@@ -160,6 +164,9 @@ func runWireCheck(ctx context.Context, env Env, args []string) int {
 			res, _ := r.runCase(c)
 			rep.Cases = append(rep.Cases, res)
 		}
+	}
+	if ctx.Err() != nil { // the cases after Ctrl-C failed at once, with no request sent
+		return fail(env, *jsonOut, ExitError, CodeLocal, "interrupted", "")
 	}
 
 	for _, c := range rep.Cases {
@@ -197,7 +204,7 @@ func wireBaseURL(s string) (string, string) {
 		return "", "the base URL must not hold a user name or password: give the key with --key -"
 	case u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "":
 		return "", fmt.Sprintf("the base URL must be an http or https URL with a host, got %q", s)
-	case u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
+	case strings.ContainsAny(s, "?#"): // an empty fragment sets no field of u
 		return "", fmt.Sprintf("the base URL must have no query and no fragment, got %q", s)
 	}
 	return strings.TrimRight(s, "/"), ""
@@ -410,7 +417,8 @@ func (r *wireRun) checkAnswer(c conformance.Case, header http.Header, body []byt
 			return "the duration is below 0"
 		}
 	case "speech":
-		if h := header.Get(wire.UsageHeader); h != "" {
+		h := header.Get(wire.UsageHeader)
+		if h != "" {
 			r.usages = append(r.usages, wireUsage{answer: "speech", raw: json.RawMessage(h)})
 		}
 		mt, _, _ := mime.ParseMediaType(header.Get("Content-Type"))
@@ -419,6 +427,9 @@ func (r *wireRun) checkAnswer(c conformance.Case, header http.Header, body []byt
 		}
 		if len(body) == 0 {
 			return "the answer has no audio"
+		}
+		if h == "" {
+			r.spoke = true
 		}
 	case "ocr":
 		var ans wireOCR
@@ -452,7 +463,7 @@ func (r *wireRun) checkAnswer(c conformance.Case, header http.Header, body []byt
 			return p
 		}
 		if err := core.CheckEval(&sent.EvalRequest, &ans.EvalResponse); err != nil {
-			return "the verdicts do not match the request: " + wireClean(err.Error())
+			return "the verdicts do not match the request: " + wireQuote([]byte(err.Error()))
 		}
 	case "error":
 		return wireCheckError(c.Expect, header, body)
@@ -485,15 +496,17 @@ func (r *wireRun) checkTypes(types []core.OperationType) string {
 }
 
 // checkStream reads a stream answer as the adapter does: server-sent events of canonical chunks, ending with
-// data: [DONE]. The last usage a chunk carried is kept for usage_form.
+// data: [DONE]. Every usage a chunk carried is kept for usage_form.
 func (r *wireRun) checkStream(header http.Header, body []byte) string {
 	if ct := header.Get("Content-Type"); !strings.HasPrefix(strings.ToLower(strings.TrimSpace(ct)), "text/event-stream") {
 		return fmt.Sprintf("Content-Type %s, want text/event-stream", wireQuote([]byte(ct)))
 	}
 	var data bytes.Buffer
-	var usage json.RawMessage
+	var usages []wireUsage
 	has, kind, text, chunks := false, "", false, 0
-	for _, line := range bytes.Split(body, []byte("\n")) {
+	// The adapter's line scanner gives no empty line after a final \n, so neither does this: data: [DONE]\n with no
+	// blank line after it ends no event.
+	for _, line := range bytes.Split(bytes.TrimSuffix(body, []byte("\n")), []byte("\n")) {
 		line = bytes.TrimSuffix(line, []byte("\r"))
 		if len(line) > 0 {
 			if line[0] != ':' {
@@ -523,7 +536,10 @@ func (r *wireRun) checkStream(header http.Header, body []byte) string {
 			if chunks == 0 {
 				return "the stream ended with no chunk"
 			}
-			r.usages = append(r.usages, wireUsage{answer: "chat_stream", raw: usage})
+			if len(usages) == 0 {
+				usages = []wireUsage{{answer: "chat_stream"}} // no usage: usage_form fails it
+			}
+			r.usages = append(r.usages, usages...)
 			if !text {
 				return "no chunk holds text"
 			}
@@ -539,7 +555,7 @@ func (r *wireRun) checkStream(header http.Header, body []byte) string {
 			return fmt.Sprintf("event %d: finish_reason %s is not stop, length, tool_calls or content_filter", chunks+1, wireQuote([]byte(ch.FinishReason)))
 		}
 		if len(ch.Usage) > 0 && string(ch.Usage) != "null" {
-			usage = ch.Usage
+			usages = append(usages, wireUsage{answer: fmt.Sprintf("chat_stream event %d", chunks+1), raw: ch.Usage})
 		}
 		text = text || wireHasText(ch.Content)
 		chunks++
@@ -578,6 +594,9 @@ func wireCheckError(want conformance.Expect, header http.Header, body []byte) st
 // strictly: a usage must be there, and units_counted is never the server's to set.
 func (r *wireRun) usageForm() string {
 	if len(r.usages) == 0 {
+		if r.spoke { // a speech answer with no usage header is valid: bobr counts the characters itself
+			return ""
+		}
 		return "no answer had a usage to check"
 	}
 	var problems []string
@@ -620,7 +639,7 @@ func wireUsageProblem(raw json.RawMessage) string {
 		return "units_counted is set: only bobr counts units"
 	}
 	if err := core.ValidFacts(u.Facts); err != nil {
-		return wireClean(err.Error())
+		return wireQuote([]byte(err.Error()))
 	}
 	return ""
 }
@@ -669,14 +688,14 @@ func wireReason(err error) string {
 	return wireClean(err.Error())
 }
 
-// wireClean is an error text with no control character, cut to 300 bytes: Go's errors may hold server text.
+// wireClean is an error text with no control character, cut to wireCut bytes: Go's errors may hold server text.
 func wireClean(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		if unicode.IsControl(r) || r == utf8.RuneError {
 			continue
 		}
-		if b.Len()+utf8.RuneLen(r) > 300 {
+		if b.Len()+utf8.RuneLen(r) > wireCut {
 			break
 		}
 		b.WriteRune(r)

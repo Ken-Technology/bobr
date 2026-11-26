@@ -28,9 +28,10 @@ info:
     `facts`, and never `units_counted`, which only bobr sets. A speech answer
     carries its usage in the `X-Bobr-Wire-Usage` header.
 
-    Any status but 200 is an error answer: the `WireError` envelope, whose
-    `kind` bobr uses to decide whether to retry. A kind bobr does not know
-    falls back to the kind of the status.
+    A success is a 200 answer; on the JSON paths bobr also accepts any other
+    2xx status. Every other status is an error answer: the `WireError`
+    envelope, whose `kind` bobr uses to decide whether to retry. A kind bobr
+    does not know falls back to the kind of the status.
 
     A request may carry the test header `X-Bobr-Wire-Test`. With `rate_limit`
     the server answers 429 with the envelope, kind `rate_limit`, and
@@ -80,9 +81,10 @@ paths:
                 description: |
                   Events of `data: <Chunk JSON>` (the `Chunk` schema of
                   openapi.yaml), each ending with a blank line, then
-                  `data: [DONE]`. At least one chunk holds text, and the last
-                  carries the usage. An event of type `error` carries the
-                  `WireError` envelope.
+                  `data: [DONE]` and a blank line: without that last blank
+                  line, bobr reads the stream as ended early. At least one
+                  chunk holds text, and the last carries the usage. An event
+                  of type `error` carries the `WireError` envelope.
         default: {$ref: "#/components/responses/Error"}
   /embed:
     post:
@@ -313,7 +315,7 @@ components:
         usage: {$ref: "./openapi.yaml#/components/schemas/Usage"}
     OCRPage:
       type: object
-      required: [index, markdown]
+      required: [index]
       properties:
         index: {type: integer, minimum: 0}
         markdown: {type: string}

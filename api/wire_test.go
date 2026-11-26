@@ -27,7 +27,7 @@ var wireSchemas = map[string]any{
 	"WireFailure": []string{"kind", "message"}, // the envelope's error object
 	"TypeList":    wire.TypeList{},
 	// The adapter's chatAnswer: core.Response without format and extra, which a strict decode refuses.
-	"ChatAnswer": []string{"id", "vendor_model", "content", "tool_calls", "finish_reason", "usage"},
+	"ChatAnswer": slices.DeleteFunc(jsonKeys(reflect.TypeOf(core.Response{})), func(k string) bool { return k == "format" || k == "extra" }),
 	// The adapter's transcribeBody without model: the media as a URL or base64 bytes, and the parameters.
 	"TranscribeRequest": []string{"url", "data", "mime", "name", "language", "prompt", "diarize", "response_format",
 		"timestamp_granularities"},

@@ -49,8 +49,14 @@ type wireCaseReport struct {
 // wireRun runs bobr with stdin on standard input and no environment.
 func wireRun(t *testing.T, stdin string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
+	return wireRunContext(context.Background(), t, stdin, args...)
+}
+
+// wireRunContext is wireRun with the context bobr's main would cancel on Ctrl-C.
+func wireRunContext(ctx context.Context, t *testing.T, stdin string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
 	var out, errOut bytes.Buffer
-	code = cli.Main(context.Background(), cli.Env{Args: args, Getenv: func(string) string { return "" },
+	code = cli.Main(ctx, cli.Env{Args: args, Getenv: func(string) string { return "" },
 		Stdin: strings.NewReader(stdin), Stdout: &out, Stderr: &errOut, Version: "test"})
 	return out.String(), errOut.String(), code
 }
@@ -180,7 +186,8 @@ func TestWireCheckNoAnswer(t *testing.T) {
 	}
 }
 
-// wireServer is a small conforming server for chat and evaluation, with one fault, or none for "".
+// wireServer is a small conforming server for chat and evaluation, with one fault, or none for "". The fault
+// speech_only makes it a conforming server for speech alone, whose answer carries no usage header.
 func wireServer(t *testing.T, fault string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -195,7 +202,9 @@ func wireServer(t *testing.T, fault string) *httptest.Server {
 		}
 		switch r.Header.Get(wire.TestHeader) {
 		case "rate_limit":
-			w.Header().Set("Retry-After", "1")
+			if fault != "retry_after" {
+				w.Header().Set("Retry-After", "1")
+			}
 			envelope(http.StatusTooManyRequests, "rate_limit")
 			return
 		case "slow":
@@ -209,17 +218,27 @@ func wireServer(t *testing.T, fault string) *httptest.Server {
 		}
 		body, _ := io.ReadAll(r.Body)
 		if r.Method == http.MethodPost && !json.Valid(body) {
-			if fault == "error_envelope" {
+			switch fault {
+			case "error_envelope":
 				w.WriteHeader(http.StatusInternalServerError)
-				return
+			case "error_kind":
+				envelope(http.StatusBadRequest, "budget") // bobr's own kind, which a server may not claim
+			default:
+				envelope(http.StatusBadRequest, "bad_request")
 			}
-			envelope(http.StatusBadRequest, "bad_request")
 			return
 		}
 		usage := `{"input_tokens": 3, "output_tokens": 2}`
 		switch r.URL.Path {
 		case "/types":
-			answer(`{"types": ["evaluation", "chat"]}`)
+			switch fault {
+			case "speech_only":
+				answer(`{"types": ["speech"]}`)
+			case "types_invalid":
+				answer(`{"types": ["chat", "video"]}`)
+			default:
+				answer(`{"types": ["evaluation", "chat"]}`)
+			}
 		case "/chat":
 			extra := ""
 			switch fault {
@@ -227,6 +246,12 @@ func wireServer(t *testing.T, fault string) *httptest.Server {
 				extra = `"extra_field": 1, `
 			case "chat_usage":
 				usage = `{"input_tokens": -1, "output_tokens": 2}`
+			case "units_counted":
+				usage = `{"input_tokens": 3, "output_tokens": 2, "units_counted": true}`
+			case "unit_kind":
+				usage = `{"units": 1, "unit_kind": "furlong"}`
+			case "facts":
+				usage = `{"input_tokens": 3, "facts": {"": "x"}}`
 			case "chat_drop":
 				conn, _, _ := w.(http.Hijacker).Hijack()
 				_ = conn.Close()
@@ -238,9 +263,19 @@ func wireServer(t *testing.T, fault string) *httptest.Server {
 			answer(`{` + extra + `"id": "c1", "vendor_model": "m", "content": [{"type": "text", "text": "hello"}], "finish_reason": "stop", "usage": ` + usage + `}`)
 		case "/chat/stream":
 			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = io.WriteString(w, "data: {\"id\": \"c1\", \"content\": [{\"type\": \"text\", \"text\": \"hel\"}]}\n\n"+
+			first, done := `"id": "c1", `, "data: [DONE]\n\n"
+			switch fault {
+			case "stream_usage": // a bad usage on an early chunk, a good one on the last
+				first += `"usage": {"input_tokens": -1}, `
+			case "stream_no_blank": // no blank line after [DONE]: bobr reads the stream as ended early
+				done = "data: [DONE]\n"
+			}
+			_, _ = io.WriteString(w, "data: {"+first+"\"content\": [{\"type\": \"text\", \"text\": \"hel\"}]}\n\n"+
 				": a comment\n\ndata: {\"content\": [{\"type\": \"text\", \"text\": \"lo\"}]}\n\n"+
-				"data: {\"finish_reason\": \"stop\", \"usage\": "+usage+"}\n\ndata: [DONE]\n\n")
+				"data: {\"finish_reason\": \"stop\", \"usage\": "+usage+"}\n\n"+done)
+		case "/speak":
+			w.Header().Set("Content-Type", "audio/mpeg")
+			_, _ = io.WriteString(w, "ID3")
 		case "/evaluate":
 			verdicts := `[{"item": "i1", "answers": [{"question": "q1", "kind": "boolean", "boolean": true, "probability": 0.9}]}]`
 			if fault == "eval_pair" {
@@ -279,6 +314,13 @@ func TestWireCheckCatchesBadAnswers(t *testing.T) {
 		{"eval_pair", "evaluation_ok", pairErr.Error()},
 		{"chat_extra", "chat_ok", `unknown field "extra_field"`},
 		{"chat_usage", "usage_form", "chat: "},
+		{"units_counted", "usage_form", "chat: units_counted is set"},
+		{"unit_kind", "usage_form", `chat: unit_kind "furlong"`},
+		{"facts", "usage_form", "facts: a key must be"},
+		{"stream_usage", "usage_form", "chat_stream event 1: input_tokens is -1"},
+		{"stream_no_blank", "chat_stream_ok", "ended before data: [DONE]"},
+		{"error_kind", "error_envelope", `kind "budget" is not an error kind`},
+		{"retry_after", "rate_limit", "Retry-After"},
 		{"error_envelope", "error_envelope", "status 500, want 400"},
 		{"slow", "slow", "want at least 1000 ms"},
 		{"chat_drop", "chat_ok", "no HTTP answer"},
@@ -302,6 +344,52 @@ func TestWireCheckCatchesBadAnswers(t *testing.T) {
 			t.Fatalf("exit %d, %d of %d passed, types %q; want 0, 8 of 8 and chat, evaluation: %+v", code, rep.Passed, rep.Total, rep.Types, rep.Cases)
 		}
 	})
+	// bobr counts a speech answer's characters when it has no usage header, so a speech-only server passes.
+	t.Run("speech only", func(t *testing.T) {
+		t.Parallel()
+		rep, code := wireJSON(t, "", "wire", "check", wireServer(t, "speech_only").URL)
+		if code != cli.ExitOK || rep.Total != 6 || rep.Passed != 6 || !slices.Equal(rep.Types, []string{"speech"}) {
+			t.Fatalf("exit %d, %d of %d passed, types %q; want 0, 6 of 6 and speech: %+v", code, rep.Passed, rep.Total, rep.Types, rep.Cases)
+		}
+	})
+	// A types answer of 200 that is not a valid list fails, and the check runs every type's cases.
+	t.Run("types_invalid", func(t *testing.T) {
+		t.Parallel()
+		rep, code := wireJSON(t, "", "wire", "check", wireServer(t, "types_invalid").URL)
+		if code != cli.ExitCheckFailed || rep.Total != 14 || !slices.Equal(rep.Types, wireAllTypes) {
+			t.Fatalf("exit %d, %d cases, types %q; want 7, 14 and every type: %+v", code, rep.Total, rep.Types, rep.Cases)
+		}
+		if c := rep.byName(t, "types"); c.Passed || !strings.Contains(c.Message, `does not define: "video"`) {
+			t.Errorf("types: passed %v, message %q; want it failed naming video", c.Passed, c.Message)
+		}
+		if c, e := rep.byName(t, "chat_ok"), rep.byName(t, "embedding_ok"); !c.Passed || e.Passed {
+			t.Errorf("chat_ok passed %v, embedding_ok passed %v; want the served type to pass and the other to fail", c.Passed, e.Passed)
+		}
+	})
+}
+
+// Ctrl-C cancels bobr's context: the check stops as a local error, not as the server's failure.
+func TestWireCheckInterrupted(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"/types", "/chat"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == path {
+					cancel()
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"types": ["chat"]}`)
+			}))
+			defer srv.Close()
+			out, errOut, code := wireRunContext(ctx, t, "", "wire", "check", srv.URL)
+			if code != cli.ExitError || out != "" || !strings.Contains(errOut, "interrupted") {
+				t.Errorf("exit %d, stdout %q, stderr %q; want 1, no case line and interrupted", code, out, errOut)
+			}
+		})
+	}
 }
 
 func TestWireCheckSendsHeaders(t *testing.T) {
@@ -393,6 +481,7 @@ func TestWireCheckArguments(t *testing.T) {
 		{"a key in the URL", "", []string{"http://user:secret@example.com"}, cli.ExitUsage, "--key -"},
 		{"a key in a bad URL", "", []string{"http://user:secret@exa mple.com"}, cli.ExitUsage, "http or https"},
 		{"a query", "", []string{"http://example.com/wire?x=1"}, cli.ExitUsage, "no query"},
+		{"an empty fragment", "", []string{"http://127.0.0.1:1/wire#"}, cli.ExitUsage, "no fragment"},
 	} {
 		out, errOut, code := wireRun(t, row.stdin, append([]string{"wire", "check"}, row.args...)...)
 		if code != row.code || !strings.Contains(errOut, row.stderr) || out != "" {
