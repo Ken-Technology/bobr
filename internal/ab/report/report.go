@@ -363,6 +363,7 @@ func (c *computation) metric(name string) (core.MetricResult, error) {
 			sums[v.Variant] = s
 		}
 		mr.Note = res.Note
+		mr.Scores = res.Scores // a score metric says which scores it read
 		if res.Advisory {
 			mr.Role = core.MetricAdvisory
 		}
