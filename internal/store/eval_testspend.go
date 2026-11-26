@@ -26,10 +26,11 @@ var errSpendRefused = errors.New("refused")
 // isPlayground reports whether run is a playground tag, which the playground's daily cap also counts.
 func isPlayground(run string) bool { return strings.HasPrefix(run, core.PlaygroundRunPrefix) }
 
-// OpenTestRun creates the run's counter with capUSD, or sets the cap of the one there.
+// OpenTestRun creates the run's counter with capUSD, or sets the cap of the one there and opens it again
+// when it was closed (a resumed client run).
 func (s *PG) OpenTestRun(ctx context.Context, project, run string, capUSD float64) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO test_spend_runs (project, run, cap_usd) VALUES ($1, $2, $3::numeric)
-		ON CONFLICT (project, run) DO UPDATE SET cap_usd = EXCLUDED.cap_usd, updated_at = now()`, project, run, capUSD)
+		ON CONFLICT (project, run) DO UPDATE SET cap_usd = EXCLUDED.cap_usd, closed = false, updated_at = now()`, project, run, capUSD)
 	if err != nil {
 		return fmt.Errorf("test spend: open run %s: %w", run, err)
 	}

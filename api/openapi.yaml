@@ -3155,8 +3155,9 @@ paths:
       summary: Record results of a client run
       description: |
         A run with executor `client` records its results and the call rows of
-        its calls here. Results are not a config change: this takes no
-        `X-Bobr-Reason` and has no dry run.
+        its runner calls here; only the run's creator may (403 otherwise). A
+        server run, or a run that is not running, answers 409. Results are not
+        a config change: this takes no `X-Bobr-Reason` and has no dry run.
       x-bobr-role: change
       requestBody:
         required: true
@@ -3166,7 +3167,7 @@ paths:
               $ref: "#/components/schemas/PostResultsRequest"
       responses:
         "200":
-          description: How many results were inserted.
+          description: How many results were inserted, and the earlier outputs found for the reuse keys.
           content:
             application/json:
               schema:
@@ -3179,6 +3180,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/eval/runs/{id}/results/{case}:
     parameters:
@@ -3321,6 +3324,12 @@ paths:
       operationId: finishRun
       tags: [admin]
       summary: End a client run
+      description: |
+        The client of a running client run ends it; only the run's creator may.
+        `paused` writes the status, reason and resume time. Any other status
+        ends the run over every result it holds, as the server executor ends a
+        server run: summary, spend, end time and end hooks. A run that is not
+        a running client run answers 409.
       x-bobr-role: change
       requestBody:
         required: true
@@ -3343,6 +3352,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/eval/runs/{id}/export:
     parameters:
@@ -20630,22 +20641,68 @@ components:
     PostResultsRequest:
       type: object
       additionalProperties: false
-      required: [results]
+      description: |
+        One post of a client run, by the run's creator. Every result and call
+        is checked before anything is written, and one failure refuses the
+        whole post. A result the run already holds is left out with its call
+        row, so a post sent twice writes nothing twice. A post with nothing in
+        it keeps the run's heartbeat: a running client run with no post for 10
+        minutes is stopped with reason `client_gone`.
       properties:
         results:
           type: array
+          maxItems: 200
           items:
             $ref: "#/components/schemas/EvalResult"
         calls:
           type: array
+          maxItems: 200
+          description: |
+            The call rows of the runner results: one per runner result with a
+            `gen_call_id`, with that `call_id` and vendor `runner.<runner>`.
+            The server records each in its ledger with cost 0, cost source
+            `subscription`, source `eval` and the run's tag, keeping only
+            `started_at`, `vendor_model`, `status`, `error_kind`, `usage`,
+            `latency_ms` and `finish_reason`.
           items:
             $ref: "#/components/schemas/CallRow"
+        reuse:
+          type: array
+          maxItems: 1000
+          description: Earlier outputs to reuse; the answer's `reused` holds those found. A fresh run finds none.
+          items:
+            $ref: "#/components/schemas/ReuseKey"
+        resume:
+          type: boolean
+          description: |
+            First take a `paused` run, or one `stopped` with reason
+            `client_gone`, back to `running`. A running run stays as it is; any
+            other answers 409.
+    ReuseKey:
+      type: object
+      additionalProperties: false
+      required: [case_id, config_hash, repeat]
+      properties:
+        case_id:
+          type: string
+        case_valid_from:
+          type: string
+          format: date-time
+        config_hash:
+          type: string
+        repeat:
+          type: integer
     PostResultsResponse:
       type: object
-      required: [inserted]
+      required: [inserted, reused]
       properties:
         inserted:
           type: integer
+        reused:
+          type: array
+          description: The newest earlier result found for each reuse key, with its output.
+          items:
+            $ref: "#/components/schemas/EvalResult"
     FinishRunRequest:
       type: object
       additionalProperties: false
@@ -20653,11 +20710,21 @@ components:
       properties:
         status:
           type: string
+          description: |
+            `stopped` needs a `stop_reason`, and `paused` a `stop_reason` and a
+            `resume_at` in the future. A pause runs no end hook. `done` keeps
+            only the `stop_reason` `precision`, when the precision stop rule
+            ended the run.
           enum:
             - done
             - failed
+            - stopped
+            - paused
         stop_reason:
           type: string
+        resume_at:
+          type: string
+          format: date-time
     ImportRequest:
       type: object
       additionalProperties: false
