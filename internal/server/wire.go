@@ -172,6 +172,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Fingerprint: cacheFingerprints, Clock: p.Clock, Log: log})
 	p.Jobs = append(p.Jobs, cacheRecorder.Job())
 	p.Closers = append(p.Closers, cacheRecorder.Close)
+	// Prompt-cache affinity headers (cache task 08): every adapter built so far, outside sessionpin.CacheKeys.
+	for name, ad := range p.Adapters {
+		p.Adapters[name] = promptcache.AffinityHeaders(ad)
+	}
 	// The cache planner (internal/promptcache): one step per line. Cache tasks 07 (Fingerprint, Record),
 	// 12 (Source, Apply) and 13 (Hold) each change their own lines.
 	cachePlanner := promptcache.Chain{
