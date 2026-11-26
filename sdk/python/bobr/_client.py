@@ -14,6 +14,7 @@ from typing import Any, TypeVar, cast
 import httpx
 
 from bobr import _configfile, _prompts
+from bobr._batch import Batch
 from bobr._core import budgets, ledger, media, resolve
 from bobr._core import call as core
 from bobr._core import stream as core_stream
@@ -128,6 +129,7 @@ class Client:
     tenant_keys: TenantKeys  # a tenant's own vendor keys: set, list, revoke
     picks: Picks  # stored picks: set, list, delete
     prompts: Prompts  # get and preload prompts (P1 to P5)
+    batch: Batch  # batch jobs (R19): submit, open, plan and get
     _state: State
     _http: httpx.Client
 
@@ -153,6 +155,7 @@ class Client:
         self.prompts = Prompts(self)
         self.tenant_keys = TenantKeys(self)
         self.picks = Picks(self)
+        self.batch = Batch(self)
         # One timeout bounds connect, write, pool and each read, so it bounds the wait for the headers (R6).
         self._http = httpx.Client(transport=transport, timeout=httpx.Timeout(self._state.timeout))
 

@@ -55,3 +55,8 @@ prompt_call_fetched
 prompt_direct_bound
 prompt_direct_bound_chat
 prompt_render_vectors
+batch_pages
+batch_results_cursor
+batch_duplicate_skipped
+batch_other_key
+batch_gateway_down
