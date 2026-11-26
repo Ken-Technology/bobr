@@ -1,0 +1,21 @@
+{
+  "name": "prompt_call_fetched",
+  "description": "A call that passes a fetched prompt sends X-Bobr-Prompt, so its ledger row names that prompt version.",
+  "steps": [
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You answer for {{product}}. The customer is {{customer_name}}.",
+                                 "variables": [{"name": "customer_name"}, {"name": "product"},
+                                               {"name": "plan", "required": false, "default": "free"}]}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Freply-system",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"sdk": {"op": "call", "operation": "support.reply", "prompt": {"name": "support/reply-system", "label": "production"},
+             "messages": [{"role": "system", "content": "You answer for Widget. The customer is Ana."}, {"role": "user", "content": "Hi"}]},
+     "expect": {"ok": true, "via": "gateway", "text": "Hello from the fake vendor."}},
+    {"expect_gateway": {"route": "GET /v1/prompts/support/reply-system", "count": 1, "last_query": {"label": "production"}}},
+    {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 1, "last_header": {"X-Bobr-Prompt": "support/reply-system@1"}}},
+    {"expect_vendor": {"count": 1,
+                       "last_body": {"messages": [{"role": "system", "content": "You answer for Widget. The customer is Ana."},
+                                                  {"role": "user", "content": "Hi"}]}}},
+    {"expect_ledger": {"count": 1, "rows": [{"source": "gateway", "status": "ok", "prompt_name": "support/reply-system", "prompt_version": 1}]}}
+  ]
+}

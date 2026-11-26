@@ -6,13 +6,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, type Query } from '../../api/client';
 import type { CallList, CallRow } from '../../api/types';
-import { dateShort, duration, money, timeOfDay } from '../../lib/format';
+import { count, dateShort, duration, money, timeOfDay } from '../../lib/format';
 import { navigate } from '../../shell/route';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Filters, filterHref, filtersFrom } from '../../ui/filter';
 import { Button, EmptyState, ErrorState, Icon, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
 import { CallPanel } from './CallPanel';
-import { CALL_FACETS, type CallGroup, callQuery, groupCalls, pickOf, statusOf } from './calls';
+import { CALL_FACETS, type CallGroup, callQuery, groupCalls, outcomeOf, pickOf, span, statusOf } from './calls';
 import './calls.css';
 
 const PAGE = 100;
@@ -94,6 +94,7 @@ function Row({ g, open, filters, now }: { g: CallGroup; open: boolean; filters: 
       <span className="cell c-op">
         <span className="mono">{r.operation}</span>
         {r.sensitive && <span className="lk" title="Sensitive: text never stored"><Icon name="lock" size={12} /></span>}
+        {st.tone !== 'ok' && <span className={`c-why ${st.tone}`}>{st.text}</span>}
       </span>
       <span className="cell c-model">
         <span className="mono">{r.model}</span>
@@ -105,13 +106,14 @@ function Row({ g, open, filters, now }: { g: CallGroup; open: boolean; filters: 
         {tries > 1 && <span className="fbk" title={`Fell back after ${tries} attempts`}><Icon name="fallback" size={14} /></span>}
       </span>
       <span className="r c-cost">{money(g.cost)}</span>
-      <span className="r c-lat">{duration(r.latency_ms ?? 0)}</span>
+      <span className="r c-lat">{duration(span(g.first, r))}</span>
       <span className="c-st"><Status tone={st.tone}>{st.text}</Status></span>
       <span className="c-meta">
         <span className={`c-dot ${st.tone}`} />
         <span className="mono">{r.model}</span>
         <span className="dt">·</span>
         <span className="mono">{r.vendor}</span>
+        {r.payer === 'tenant' && <Pill tone="outline">tenant key</Pill>}
         {tries > 1 && <span className="fbk"><Icon name="fallback" size={12} /></span>}
         <span className="dt">·</span>
         <span>{at}</span>
@@ -123,7 +125,7 @@ function Row({ g, open, filters, now }: { g: CallGroup; open: boolean; filters: 
 function Empty({ filters }: { filters: Filters }) {
   const keys = Object.keys(filters);
   if (!keys.length) return <EmptyState title="No calls yet.">Calls through the gateway show up here.</EmptyState>;
-  if (keys.length === 1 && filters.status === 'error') return <EmptyState title="No failed calls." />;
+  if (keys.length === 1 && filters.outcome === 'failed') return <EmptyState title="No failed calls." />;
   return <EmptyState title="No calls match these filters." />;
 }
 
@@ -131,7 +133,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const filters = filtersFrom(query, CALL_FACETS);
   const list = useCallList(filters);
   const phone = usePhone();
-  const groups = groupCalls(list.rows);
+  // outcome is read from the rows here, as the API filters rows; see callQuery.
+  const groups = groupCalls(list.rows).filter((g) => !filters.outcome || outcomeOf(g.latest) === filters.outcome);
   const now = new Date();
 
   const go = (id: string | undefined, f: Filters) => navigate(callHref(id, f));
@@ -147,11 +150,13 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     go(openId, text && !typed.operation ? { ...typed, operation: text } : typed);
   };
 
-  const show: Show = filters.status === 'error' ? 'failed' : filters.status ? 'other' : 'all';
+  // Failed is the failed calls, outcome:failed. It drops a status filter, which is an attempt's.
+  const show: Show = filters.outcome === 'failed' ? 'failed' : filters.outcome || filters.status ? 'other' : 'all';
   const setShow = (v: Show) => {
     const next = { ...filters };
     delete next.status;
-    if (v === 'failed') next.status = 'error';
+    delete next.outcome;
+    if (v === 'failed') next.outcome = 'failed';
     go(openId, next);
   };
   const showControl = (
@@ -164,9 +169,19 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   );
 
   let body;
-  if (list.error && !list.rows.length) {
+  if (list.error && !groups.length) {
     body = <ErrorState error={list.error} onRetry={list.retry} />;
-  } else if (!list.loading && !list.rows.length) {
+  } else if (!list.loading && !groups.length && list.next) {
+    // The outcome filter kept none of the calls loaded so far, and older ones are left to load.
+    const loaded = groupCalls(list.rows).length;
+    const what = Object.keys(filters).length === 1 && filters.outcome === 'failed' ? 'failed' : 'match these filters';
+    body = (
+      <EmptyState
+        title={`None of the latest ${count(loaded)} ${loaded === 1 ? 'call' : 'calls'} ${what}.`}
+        action={<Button size="sm" onClick={list.more}>Load more</Button>}
+      />
+    );
+  } else if (!list.loading && !groups.length) {
     body = <Empty filters={filters} />;
   } else {
     body = (

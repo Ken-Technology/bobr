@@ -1,6 +1,6 @@
 # bobr for C#
 
-A thin C# client for a bobr gateway. It has the five methods every bobr SDK has: call, stream, resolve, report and flush. When the gateway is down, it calls the operation's first vendor directly with the last config it resolved. It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework.
+A thin C# client for a bobr gateway. It has the seven methods every bobr SDK has: call, stream, resolve, report, flush, outcome and check budgets. When the gateway is down, it calls the operation's first vendor directly with the last config it resolved. It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework.
 
 It is not on NuGet yet. Reference the project from your app:
 
@@ -64,6 +64,37 @@ Console.WriteLine($"{reply.Cache.Status} {reply.Cache.Reason} {reply.Cache.AgeSe
 
 Every call and stream result has `Cache`, a `CacheResult`: `Status` (`off`, `hit`, `miss`, `partial`, `bypass`, `refresh`, or a value added later), `Reason` (why, such as `not_found`, `too_old`, `no_cache` or `no_tenant`; `""` when there is none) and `AgeSeconds` (on a hit, how old the stored answer is; else 0). A hit costs 0 and has no vendor. A direct call while the gateway is down has no response cache: its status is `off`.
 
+## Budgets
+
+When a budget acted on a call, every call and stream result has `Budget`, a `BudgetMark` read from bobr's `X-Bobr-Budget` header; it is null when no budget acted on the call, on a direct call, and when the header does not parse:
+
+```csharp
+var reply = await bobr.CallAsync(new CallRequest { Operation = "support.reply", Messages = [new Message("user", "Hi")], Tenant = "acme" });
+if (reply.Budget is { } b)
+{
+    // BudgetMark { Name = support-tenants, Bucket = tenant=acme, Used = 0.83, Remaining = 51.2, Resets = 1764547200, Action = over }
+    Console.WriteLine($"{b.Name}: {b.Used:P0} used, {b.Action}");
+}
+```
+
+`Used` is the share of the limit used, `Remaining` what is left in the budget's metric (dollars, tokens or calls), `Resets` when the window resets in Unix seconds (null for a total window), and `Action` one of `rerouted`, `switched`, `over` and `blocked`, read as a plain string.
+
+`CheckBudgetsAsync` asks bobr how its budgets would treat one call now, so the app can ask how much a tenant has left before it queues work. A `call` key may use it, as it may `ResolveAsync`. The answer has the typed fields, and `Raw`, bobr's JSON as it was sent:
+
+```csharp
+var check = await bobr.CheckBudgetsAsync(new BudgetCheckQuery { Operation = "support.reply", Tenant = "acme" });
+if (!check.WouldAdmit)
+{
+    Console.WriteLine($"over budget, switching to {check.SwitchTo ?? "nothing"}");
+}
+foreach (var bucket in check.Budgets)
+{
+    Console.WriteLine($"{bucket.Budget} {bucket.Bucket}: {bucket.Remaining} {bucket.Metric} left of {bucket.Limit} ({(bucket.Hard ? "hard" : "soft")})");
+}
+```
+
+A call a hard budget blocks throws a `BobrException` with `Code` `budget_exceeded` (status 429). It is final: do not retry it; wait `RetryAfter`, when the window resets, or ask a person to raise the budget.
+
 ## When the gateway is down
 
 The gateway is down when a request gets no HTTP answer, or a 502, 503 or 504 without an `X-Bobr-Call-Id` header. Then, if the app holds a key for the operation's first vendor and that vendor speaks the OpenAI format, the client calls it directly with the last config it resolved for that operation, tenant, entity and variant (the stable variant for a call that names none, never the A/B arm one unit drew), and posts the call's ledger row once the gateway answers again. With no key, no cached config or another kind of vendor, the call fails with `gateway_unreachable`. So does a call whose config bobr marked `no_direct_fallback` (a rule that must hold even while the gateway is down): it never goes to the vendor directly. A call that names a variant falls back only on that variant's own config. The direct call goes only to an https endpoint or one on this machine: the app's vendor key never travels over plain http.
@@ -87,6 +118,34 @@ A call or stream made while an `Activity` is current joins that activity's trace
 
 The client's own `HttpClient` adds no trace headers of its own (its handler's `ActivityHeadersPropagator` is null), so bobr gets exactly that pair. Give an `HttpClient` you pass in the same, or .NET may add the current activity's `tracestate` beside a `TraceParent` you set.
 
+## Picks, privacy and tenant keys
+
+A call may pick a model from its operation's allow-list (`Pick`, sent as `X-Bobr-Pick`) and require a privacy level of the vendor that serves it (`Privacy`, sent as `X-Bobr-Privacy`). When no vendor meets the requirement, bobr refuses the call with `privacy_unmet` and sends the prompt nowhere. A region is 1 to 64 characters of `a-z`, `0-9` and `-`; the client refuses any other with `invalid` before sending. The result says who paid for the call (`Payer`, `operator` or `tenant`, `""` on a stream and a direct call) and which requirement it met (`Privacy`).
+
+```csharp
+var res = await bobr.CallAsync(new CallRequest
+{
+    Operation = "support.reply",
+    Messages = [new Message("user", "Where is my order?")],
+    Tenant = "acme",
+    Pick = "small-2",
+    Privacy = new PrivacyNeed { Zdr = true, NoTraining = true, Regions = ["eu"] },
+});
+Console.WriteLine($"{res.Payer} {res.Privacy}"); // tenant zdr, no-training, region=eu
+```
+
+While the gateway is down, a call with a pick or a privacy requirement falls back only on the config resolved for exactly that pick and requirement. bobr marks a config resolved with a requirement, or for a tenant with its own key, `no_direct_fallback`, so such a call fails with `gateway_unreachable` rather than go to a vendor on your key.
+
+`bobr.TenantKeys` and `bobr.Picks` manage tenants' own vendor keys and stored picks through bobr's admin API. Each sends one request with the client's key, never retries and never falls back. Every write takes an `Audit` with the reason it needs, and optionally `OnBehalfOf` and `DryRun`. A tenant key goes only in the body of the request that sets it: read it from your secret store, never write it in code.
+
+```csharp
+await bobr.TenantKeys.SetAsync("acme", "fake-a", Environment.GetEnvironmentVariable("ACME_FAKE_A_KEY")!,
+    new Audit("acme brings its own key"), claims: new TenantKeyClaims(Zdr: "account", Evidence: "acme's signed DPA"));
+await bobr.TenantKeys.SetModeAsync("acme", "fake-a", "exclusive", new Audit("acme's calls never use our key"));
+var keys = await bobr.TenantKeys.ListAsync("acme"); // each with Hint, Mode and Health; never the key
+await bobr.Picks.SetAsync(new PickScope(Operation: "support.reply", Tenant: "acme"), "small-2", new Audit("acme asked for small-2"));
+```
+
 ## Errors
 
 Every failure is a `BobrException`:
@@ -98,7 +157,9 @@ Every failure is a `BobrException`:
 | `Status` | the HTTP status; 0 when there was no HTTP answer |
 | `RetryAfter` | the `Retry-After` header; `TimeSpan.Zero` when absent |
 | `CallId` | the `X-Bobr-Call-Id` header; `""` when absent |
-| `Retryable` | true only when bobr says a retry may succeed |
+| `Retryable` | true only when bobr says a retry may succeed; never for the final codes below |
+
+Four codes of bobr's are final: `privacy_unmet`, `pick_not_allowed`, `tenant_key_required` and `tenant_key_rejected` (the tenant's own key was refused by its vendor). They are never retryable and never a reason to call the vendor directly, even in an answer without `X-Bobr-Call-Id`: that would send the prompt to a vendor that does not meet the requirement, or on your key instead of the tenant's.
 
 The client never retries. An answer with a call id is final: the gateway already tried the route, and a retry would bill the call again. The app reads `Retryable` and `RetryAfter` and decides. A cancelled `CancellationToken` throws `OperationCanceledException` and never falls back.
 
