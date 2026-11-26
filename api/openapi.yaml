@@ -3155,8 +3155,9 @@ paths:
       summary: Record results of a client run
       description: |
         A run with executor `client` records its results and the call rows of
-        its calls here. Results are not a config change: this takes no
-        `X-Bobr-Reason` and has no dry run.
+        its runner calls here; only the run's creator may (403 otherwise). A
+        server run, or a run that is not running, answers 409. Results are not
+        a config change: this takes no `X-Bobr-Reason` and has no dry run.
       x-bobr-role: change
       requestBody:
         required: true
@@ -3166,7 +3167,7 @@ paths:
               $ref: "#/components/schemas/PostResultsRequest"
       responses:
         "200":
-          description: How many results were inserted.
+          description: How many results were inserted, and the earlier outputs found for the reuse keys.
           content:
             application/json:
               schema:
@@ -3179,6 +3180,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/eval/runs/{id}/results/{case}:
     parameters:
@@ -3321,6 +3324,12 @@ paths:
       operationId: finishRun
       tags: [admin]
       summary: End a client run
+      description: |
+        The client of a running client run ends it; only the run's creator may.
+        `paused` writes the status, reason and resume time. Any other status
+        ends the run over every result it holds, as the server executor ends a
+        server run: summary, spend, end time and end hooks. A run that is not
+        a running client run answers 409.
       x-bobr-role: change
       requestBody:
         required: true
@@ -3343,6 +3352,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/eval/runs/{id}/export:
     parameters:
@@ -7207,13 +7218,13 @@ paths:
       tags: [admin]
       summary: List sessions, the traces and calls that share a session id
       description: |
-        One page of sessions, the most recent first. `q` takes the trace
+        One page of sessions, the most recent first. `q` takes the session
         filter. A read: it changes nothing.
       x-bobr-role: read
       parameters:
         - name: q
           in: query
-          description: The trace filter, as on `GET /admin/v1/traces`.
+          description: The session filter, the trace filter's grammar over the keys `user`, `env` (`environment`), `tag` and `cost`.
           schema:
             type: string
             maxLength: 2048
@@ -7276,6 +7287,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SessionDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7377,6 +7390,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7451,6 +7466,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/comments/{id}:
     parameters:
@@ -7476,6 +7493,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CommentDeleted"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7637,6 +7656,129 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LangfuseIngestionResult"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+    get:
+      operationId: langfuseListScores
+      tags: [ledger]
+      summary: List scores in Langfuse's shape
+      description: |
+        Langfuse's score list (`GET /api/public/v2/scores`), on its v1 path
+        too. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+        nothing, and answers only the key's project.
+      x-bobr-role: read
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: "The page, from 1. Absent means 1."
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          description: "Rows per page, at most 100. Absent means 50."
+          schema:
+            type: integer
+        - name: userId
+          in: query
+          schema:
+            type: string
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: source
+          in: query
+          schema:
+            type: string
+        - name: dataType
+          in: query
+          schema:
+            type: string
+        - name: fromTimestamp
+          in: query
+          description: "Only scores made at or after this time."
+          schema:
+            type: string
+            format: date-time
+        - name: toTimestamp
+          in: query
+          description: "Only scores made before this time."
+          schema:
+            type: string
+            format: date-time
+        - name: environment
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: value
+          in: query
+          schema:
+            type: number
+        - name: operator
+          in: query
+          description: "How `value` compares: `<`, `>`, `<=`, `>=`, `!=` or `=`."
+          schema:
+            type: string
+        - name: scoreIds
+          in: query
+          description: "Score ids, comma-separated."
+          schema:
+            type: string
+        - name: traceTags
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: traceId
+          in: query
+          schema:
+            type: string
+        - name: sessionId
+          in: query
+          schema:
+            type: string
+        - name: observationId
+          in: query
+          schema:
+            type: string
+        - name: datasetRunId
+          in: query
+          schema:
+            type: string
+        - name: configId
+          in: query
+          schema:
+            type: string
+        - name: queueId
+          in: query
+          schema:
+            type: string
+        - name: fields
+          in: query
+          description: "The field groups to answer, comma-separated."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The answer in Langfuse's shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseRead"
         "400":
           $ref: "#/components/responses/LangfuseFailed"
         "401":
@@ -9567,6 +9709,786 @@ paths:
         default:
           $ref: "#/components/responses/BatchOpenAIError"
 
+  # ---- observability: traces part 2 ----
+
+  /admin/v1/traces/{trace_id}/graph:
+    parameters:
+      - name: trace_id
+        in: path
+        required: true
+        description: The trace id, 32 lowercase hex.
+        schema:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+    get:
+      operationId: getTraceGraph
+      tags: [admin]
+      summary: A trace drawn as steps and edges
+      description: |
+        The trace as an agent graph: one node per step (`aggregated`) or
+        per run of a step (`expanded`), with `calls` edges from a step to the
+        steps its runs started and `next` edges between siblings, and the
+        loops it found. Cost comes from the ledger rows. It holds no text. A
+        read: it changes nothing.
+      x-bobr-role: read
+      parameters:
+        - name: mode
+          in: query
+          description: How the graph draws the trace. Absent means `aggregated`.
+          schema:
+            $ref: "#/components/schemas/GraphMode"
+      responses:
+        "200":
+          description: The graph.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceGraph"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/datasets/{name}/from-traces:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The dataset's name.
+        schema:
+          type: string
+    post:
+      operationId: addCasesFromTraces
+      tags: [admin]
+      summary: Add cases from traces or sessions
+      description: |
+        Makes a case of each trace (or session, for a session dataset) the
+        body picks: by `trace_ids`, or by `where` over a time range, with
+        `sample` taking a stable sample. A case's input and output are the
+        trace's, and its transcript is sealed beside them. A sensitive trace,
+        one with no text kept, or one that is not found is skipped and
+        counted by reason. Writes a change of kind `dataset` unless nothing
+        changed. With `dry_run=true`, nothing is written and the answer
+        holds the counts the write would make.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TraceCaseSource"
+      responses:
+        "200":
+          description: How many cases were added, changed and left unchanged, and the traces or sessions skipped by reason.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceCaseCounts"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/public/traces:
+    get:
+      operationId: langfuseListTraces
+      tags: [ledger]
+      summary: List traces in Langfuse's shape
+      description: |
+        Langfuse's `GET /api/public/traces` over the trace store, newest
+        first. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+        nothing, and answers only the key's project.
+      x-bobr-role: read
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: "The page, from 1. Absent means 1."
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          description: "Rows per page, at most 100. Absent means 50."
+          schema:
+            type: integer
+        - name: userId
+          in: query
+          schema:
+            type: string
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: sessionId
+          in: query
+          schema:
+            type: string
+        - name: tags
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: version
+          in: query
+          schema:
+            type: string
+        - name: release
+          in: query
+          schema:
+            type: string
+        - name: environment
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: fromTimestamp
+          in: query
+          description: "Only traces that started at or after this time."
+          schema:
+            type: string
+            format: date-time
+        - name: toTimestamp
+          in: query
+          description: "Only traces that started before this time."
+          schema:
+            type: string
+            format: date-time
+        - name: orderBy
+          in: query
+          schema:
+            type: string
+        - name: fields
+          in: query
+          description: "The field groups to answer, comma-separated."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The answer in Langfuse's shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseRead"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/traces/{traceId}:
+    parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: langfuseGetTrace
+      tags: [ledger]
+      summary: One trace in Langfuse's shape
+      description: |
+        Langfuse's `GET /api/public/traces/{traceId}`: the trace with its
+        observations and scores. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+        nothing, and answers only the key's project.
+      x-bobr-role: read
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The answer in Langfuse's shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseRead"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+        "404":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/observations:
+    get:
+      operationId: langfuseListObservations
+      tags: [ledger]
+      summary: List observations in Langfuse's shape
+      description: |
+        Langfuse's `GET /api/public/observations`: spans and gateway calls
+        as observations. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+        nothing, and answers only the key's project.
+      x-bobr-role: read
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: "The page, from 1. Absent means 1."
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          description: "Rows per page, at most 100. Absent means 50."
+          schema:
+            type: integer
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: userId
+          in: query
+          schema:
+            type: string
+        - name: type
+          in: query
+          schema:
+            type: string
+        - name: traceId
+          in: query
+          schema:
+            type: string
+        - name: version
+          in: query
+          schema:
+            type: string
+        - name: parentObservationId
+          in: query
+          schema:
+            type: string
+        - name: level
+          in: query
+          schema:
+            type: string
+        - name: environment
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: fromStartTime
+          in: query
+          description: "Only observations that started at or after this time."
+          schema:
+            type: string
+            format: date-time
+        - name: toStartTime
+          in: query
+          description: "Only observations that started before this time."
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: The answer in Langfuse's shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseRead"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/observations/{observationId}:
+    parameters:
+      - name: observationId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: langfuseGetObservation
+      tags: [ledger]
+      summary: One observation in Langfuse's shape
+      description: |
+        Langfuse's `GET /api/public/observations/{observationId}`: a span,
+        or a gateway call node. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+        nothing, and answers only the key's project.
+      x-bobr-role: read
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The answer in Langfuse's shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseRead"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+        "404":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/sessions:
+    get:
+      operationId: langfuseListSessions
+      tags: [ledger]
+      summary: List sessions in Langfuse's shape
+      description: |
+        Langfuse's `GET /api/public/sessions`. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+        nothing, and answers only the key's project.
+      x-bobr-role: read
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: "The page, from 1. Absent means 1."
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          description: "Rows per page, at most 100. Absent means 50."
+          schema:
+            type: integer
+        - name: fromTimestamp
+          in: query
+          description: "Only sessions that started at or after this time."
+          schema:
+            type: string
+            format: date-time
+        - name: toTimestamp
+          in: query
+          description: "Only sessions that started before this time."
+          schema:
+            type: string
+            format: date-time
+        - name: environment
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+      responses:
+        "200":
+          description: The answer in Langfuse's shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseRead"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/sessions/{sessionId}:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: langfuseGetSession
+      tags: [ledger]
+      summary: One session in Langfuse's shape
+      description: |
+        Langfuse's `GET /api/public/sessions/{sessionId}`: the session with
+        its traces. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+        nothing, and answers only the key's project.
+      x-bobr-role: read
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The answer in Langfuse's shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseRead"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+        "404":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/v2/scores:
+    get:
+      operationId: langfuseListScoresV2Path
+      tags: [ledger]
+      summary: List scores in Langfuse's shape
+      description: |
+        Langfuse's `GET /api/public/v2/scores`, the same answer as
+        `GET /api/public/scores`. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+        nothing, and answers only the key's project.
+      x-bobr-role: read
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: "The page, from 1. Absent means 1."
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          description: "Rows per page, at most 100. Absent means 50."
+          schema:
+            type: integer
+        - name: userId
+          in: query
+          schema:
+            type: string
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: source
+          in: query
+          schema:
+            type: string
+        - name: dataType
+          in: query
+          schema:
+            type: string
+        - name: fromTimestamp
+          in: query
+          description: "Only scores made at or after this time."
+          schema:
+            type: string
+            format: date-time
+        - name: toTimestamp
+          in: query
+          description: "Only scores made before this time."
+          schema:
+            type: string
+            format: date-time
+        - name: environment
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: value
+          in: query
+          schema:
+            type: number
+        - name: operator
+          in: query
+          description: "How `value` compares: `<`, `>`, `<=`, `>=`, `!=` or `=`."
+          schema:
+            type: string
+        - name: scoreIds
+          in: query
+          description: "Score ids, comma-separated."
+          schema:
+            type: string
+        - name: traceTags
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: traceId
+          in: query
+          schema:
+            type: string
+        - name: sessionId
+          in: query
+          schema:
+            type: string
+        - name: observationId
+          in: query
+          schema:
+            type: string
+        - name: datasetRunId
+          in: query
+          schema:
+            type: string
+        - name: configId
+          in: query
+          schema:
+            type: string
+        - name: queueId
+          in: query
+          schema:
+            type: string
+        - name: fields
+          in: query
+          description: "The field groups to answer, comma-separated."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The answer in Langfuse's shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseRead"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/v2/observations:
+    get:
+      operationId: langfuseListObservationsV2
+      tags: [ledger]
+      summary: List observations in Langfuse's v2 shape
+      description: |
+        Langfuse's `GET /api/public/v2/observations`, paged by cursor. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+        nothing, and answers only the key's project.
+      x-bobr-role: read
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: cursor
+          in: query
+          description: "Opaque, the cursor of the previous page."
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: "Rows per page, at most 1000. Absent means 50."
+          schema:
+            type: integer
+        - name: fields
+          in: query
+          description: "The field groups to answer, comma-separated."
+          schema:
+            type: string
+        - name: expandMetadata
+          in: query
+          description: "The metadata keys to answer in full, comma-separated."
+          schema:
+            type: string
+        - name: filter
+          in: query
+          description: "A JSON list of Langfuse filter conditions."
+          schema:
+            type: string
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: userId
+          in: query
+          schema:
+            type: string
+        - name: type
+          in: query
+          schema:
+            type: string
+        - name: traceId
+          in: query
+          schema:
+            type: string
+        - name: version
+          in: query
+          schema:
+            type: string
+        - name: parentObservationId
+          in: query
+          schema:
+            type: string
+        - name: level
+          in: query
+          schema:
+            type: string
+        - name: environment
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: fromStartTime
+          in: query
+          description: "Only observations that started at or after this time."
+          schema:
+            type: string
+            format: date-time
+        - name: toStartTime
+          in: query
+          description: "Only observations that started before this time."
+          schema:
+            type: string
+            format: date-time
+        - name: sessionId
+          in: query
+          schema:
+            type: string
+        - name: isRootObservation
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: The answer in Langfuse's shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseRead"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+
+  /api/public/v3/scores:
+    get:
+      operationId: langfuseListScoresV3
+      tags: [ledger]
+      summary: List scores in Langfuse's v3 shape
+      description: |
+        Langfuse's `GET /api/public/v3/scores`, paged by cursor. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+        nothing, and answers only the key's project.
+      x-bobr-role: read
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: cursor
+          in: query
+          description: "Opaque, the cursor of the previous page."
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: "Rows per page, at most 100. Absent means 50."
+          schema:
+            type: integer
+        - name: fields
+          in: query
+          description: "The field groups to answer, comma-separated."
+          schema:
+            type: string
+        - name: id
+          in: query
+          schema:
+            type: string
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: environment
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: authorUserId
+          in: query
+          schema:
+            type: string
+        - name: source
+          in: query
+          schema:
+            type: string
+        - name: dataType
+          in: query
+          schema:
+            type: string
+        - name: value
+          in: query
+          schema:
+            type: number
+        - name: valueMin
+          in: query
+          schema:
+            type: number
+        - name: valueMax
+          in: query
+          schema:
+            type: number
+        - name: traceId
+          in: query
+          schema:
+            type: string
+        - name: sessionId
+          in: query
+          schema:
+            type: string
+        - name: observationId
+          in: query
+          schema:
+            type: string
+        - name: experimentId
+          in: query
+          schema:
+            type: string
+        - name: fromTimestamp
+          in: query
+          description: "Only scores made at or after this time."
+          schema:
+            type: string
+            format: date-time
+        - name: toTimestamp
+          in: query
+          description: "Only scores made before this time."
+          schema:
+            type: string
+            format: date-time
+        - name: configId
+          in: query
+          schema:
+            type: string
+        - name: queueId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The answer in Langfuse's shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseRead"
+        "400":
+          $ref: "#/components/responses/LangfuseFailed"
+        "401":
+          $ref: "#/components/responses/LangfuseFailed"
+        "403":
+          $ref: "#/components/responses/LangfuseFailed"
+
 webhooks:
   change:
     post:
@@ -11078,6 +12000,25 @@ components:
           $ref: "#/components/schemas/CachePolicy"
         capture:
           type: boolean
+        eval_gate:
+          type: string
+          description: |
+            How much the evals gate counts before a production move it guards:
+            `off` (also when unset) does not ask it, `advisory` shows its answer
+            and never refuses, `required` refuses anything but `pass`. Set on an
+            operation, a group or the project defaults; a variant, an override or
+            a call's override that sets it answers 400 `invalid`. An operation
+            reads its own, else its group's, else the project defaults'. It is
+            never merged into a call's settings and never changes a config hash.
+            Lowering it on an operation or a group, or deleting one that sets
+            `required` or `advisory`, needs the admin role. So does any write
+            that leaves an operation reading a less strict gate than before,
+            such as `off` over its group's `required` or a move to a group with
+            no gate, and creating an operation set below the gate it inherits.
+          enum:
+            - required
+            - advisory
+            - "off"
         privacy:
           $ref: "#/components/schemas/PrivacyNeed"
         picks:
@@ -19356,6 +20297,9 @@ components:
         - length
         - judge
         - pairwise
+        - trace_tools
+        - trace_loops
+        - trace_limits
     JudgeKind:
       type: string
       enum:
@@ -19370,6 +20314,8 @@ components:
         - online
         - rescore
         - import
+        - trace_backfill
+        - trace_online
     RunStatus:
       type: string
       enum:
@@ -19444,6 +20390,8 @@ components:
             $ref: "#/components/schemas/Code"
         calibration:
           $ref: "#/components/schemas/CalibrationBar"
+        subject:
+          $ref: "#/components/schemas/EvalSubject"
     Criterion:
       type: object
       description: One question of a rubric, answered with one of its choices.
@@ -19530,9 +20478,13 @@ components:
           description: Absent uses the built-in template of the kind.
     SuiteSpec:
       type: object
-      description: A suite object - what good means for one operation.
+      description: |
+        A suite object - what good means for one operation, or for whole
+        traces or sessions. A call suite names its operation and dataset; a
+        trace or session suite names no operation, and its dataset is
+        optional.
       additionalProperties: false
-      required: [operation, dataset, scorers]
+      required: [scorers]
       properties:
         operation:
           type: string
@@ -19566,6 +20518,12 @@ components:
         floor:
           type: number
           description: The operation's quality floor in [0, 1]. Absent or 0 means none.
+        subject:
+          $ref: "#/components/schemas/EvalSubject"
+        where:
+          type: string
+          maxLength: 2048
+          description: A trace or session suite's trace filter, which picks the traces for backfill and online scoring.
     ScorerSpec:
       type: object
       description: One scorer of a suite, run in suite order.
@@ -19605,6 +20563,18 @@ components:
         judge:
           type: string
           description: The judge of a judge or pairwise scorer.
+        tools:
+          type: array
+          description: The tools of a trace_tools scorer.
+          items:
+            type: string
+        match:
+          $ref: "#/components/schemas/ToolMatch"
+        limits:
+          description: The limits of a trace_loops or trace_limits scorer.
+          anyOf:
+            - $ref: "#/components/schemas/TraceLimits"
+            - type: "null"
     GateSpec:
       type: object
       description: A suite's gate rule.
@@ -19651,6 +20621,12 @@ components:
           description: A Go duration such as "1h", at least 1m.
         label_per_day:
           type: integer
+        settle:
+          type: string
+          description: |
+            A trace or session suite's wait after a trace ends (a session's
+            last trace) before it is scored, a Go duration from 10s to 24h.
+            Absent means 2m for a trace suite and 10m for a session suite.
     Dataset:
       type: object
       description: A named set of cases. `cases`, `dev` and `holdout` count its live cases.
@@ -19660,6 +20636,8 @@ components:
           type: string
         kind:
           $ref: "#/components/schemas/DatasetKind"
+        subject:
+          $ref: "#/components/schemas/EvalSubject"
         operation:
           type: string
         rubric:
@@ -19696,6 +20674,11 @@ components:
             - type: "null"
         meta:
           $ref: "#/components/schemas/CaseMeta"
+        trace:
+          description: A trace or session case's transcript.
+          anyOf:
+            - $ref: "#/components/schemas/TraceTranscript"
+            - type: "null"
         valid_from:
           type: string
           format: date-time
@@ -19715,6 +20698,12 @@ components:
         source_case:
           type: string
           description: A labelled example's case id or call id, whose output it answered.
+        trace_id:
+          type: string
+          description: A trace case's trace.
+        session_id:
+          type: string
+          description: A session case's session.
     CaseLabel:
       type: object
       description: One person's labels of a labelled example.
@@ -19965,6 +20954,10 @@ components:
           type: [string, "null"]
           format: date-time
         call_id:
+          type: string
+        trace_id:
+          type: string
+        session_id:
           type: string
         candidate:
           type: string
@@ -20264,6 +21257,10 @@ components:
           type: string
         call_id:
           type: string
+        trace_id:
+          type: string
+        session_id:
+          type: string
         priority:
           type: integer
         reason:
@@ -20316,6 +21313,11 @@ components:
           $ref: "#/components/schemas/Request"
         output:
           type: string
+        trace:
+          description: A trace or session item's transcript.
+          anyOf:
+            - $ref: "#/components/schemas/TraceTranscript"
+            - type: "null"
         call_id:
           type: string
         run_id:
@@ -20464,6 +21466,8 @@ components:
       properties:
         kind:
           $ref: "#/components/schemas/DatasetKind"
+        subject:
+          $ref: "#/components/schemas/EvalSubject"
         operation:
           type: string
         rubric:
@@ -20503,9 +21507,11 @@ components:
           description: Pass as `cursor` for the next page; absent on the last.
     FromCallsRequest:
       type: object
-      description: Picks the recorded calls whose inputs become cases.
+      description: |
+        Picks the recorded calls whose inputs become cases. `since` is
+        required unless `trace` is set. `trace` and `trace_where` narrow the
+        calls to those of the traces they name; set one of them at most.
       additionalProperties: false
-      required: [since]
       properties:
         operation:
           type: string
@@ -20533,10 +21539,20 @@ components:
           enum:
             - ""
             - recorded
+        trace:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+          description: Only the calls of this trace. A sensitive trace is refused.
+        trace_where:
+          type: string
+          description: |
+            Only the calls of the traces this trace filter matches, by trace
+            start from `since` to `until`, at most 1000 traces read. Sensitive
+            traces are skipped and counted in `skipped_sensitive_traces`.
     FromCallsResult:
       type: object
       description: What adding cases from calls did, and how the calls read became cases.
-      required: [added, changed, unchanged, calls, skipped_no_capture, skipped_zero_retention, sampled, capped]
+      required: [added, changed, unchanged, calls, skipped_no_capture, skipped_zero_retention, sampled, capped, skipped_sensitive_traces]
       properties:
         added:
           type: integer
@@ -20558,7 +21574,10 @@ components:
           description: The cases made.
         capped:
           type: boolean
-          description: True when the read stopped at 100000 rows.
+          description: True when the read stopped at 100000 rows, or `trace_where` matched more than 1000 traces.
+        skipped_sensitive_traces:
+          type: integer
+          description: Traces `trace_where` matched that are sensitive, so no case is made from them.
     RevertDatasetRequest:
       type: object
       additionalProperties: false
@@ -20626,22 +21645,68 @@ components:
     PostResultsRequest:
       type: object
       additionalProperties: false
-      required: [results]
+      description: |
+        One post of a client run, by the run's creator. Every result and call
+        is checked before anything is written, and one failure refuses the
+        whole post. A result the run already holds is left out with its call
+        row, so a post sent twice writes nothing twice. A post with nothing in
+        it keeps the run's heartbeat: a running client run with no post for 10
+        minutes is stopped with reason `client_gone`.
       properties:
         results:
           type: array
+          maxItems: 200
           items:
             $ref: "#/components/schemas/EvalResult"
         calls:
           type: array
+          maxItems: 200
+          description: |
+            The call rows of the runner results: one per runner result with a
+            `gen_call_id`, with that `call_id` and vendor `runner.<runner>`.
+            The server records each in its ledger with cost 0, cost source
+            `subscription`, source `eval` and the run's tag, keeping only
+            `started_at`, `vendor_model`, `status`, `error_kind`, `usage`,
+            `latency_ms` and `finish_reason`.
           items:
             $ref: "#/components/schemas/CallRow"
+        reuse:
+          type: array
+          maxItems: 1000
+          description: Earlier outputs to reuse; the answer's `reused` holds those found. A fresh run finds none.
+          items:
+            $ref: "#/components/schemas/ReuseKey"
+        resume:
+          type: boolean
+          description: |
+            First take a `paused` run, or one `stopped` with reason
+            `client_gone`, back to `running`. A running run stays as it is; any
+            other answers 409.
+    ReuseKey:
+      type: object
+      additionalProperties: false
+      required: [case_id, config_hash, repeat]
+      properties:
+        case_id:
+          type: string
+        case_valid_from:
+          type: string
+          format: date-time
+        config_hash:
+          type: string
+        repeat:
+          type: integer
     PostResultsResponse:
       type: object
-      required: [inserted]
+      required: [inserted, reused]
       properties:
         inserted:
           type: integer
+        reused:
+          type: array
+          description: The newest earlier result found for each reuse key, with its output.
+          items:
+            $ref: "#/components/schemas/EvalResult"
     FinishRunRequest:
       type: object
       additionalProperties: false
@@ -20649,11 +21714,21 @@ components:
       properties:
         status:
           type: string
+          description: |
+            `stopped` needs a `stop_reason`, and `paused` a `stop_reason` and a
+            `resume_at` in the future. A pause runs no end hook. `done` keeps
+            only the `stop_reason` `precision`, when the precision stop rule
+            ended the run.
           enum:
             - done
             - failed
+            - stopped
+            - paused
         stop_reason:
           type: string
+        resume_at:
+          type: string
+          format: date-time
     ImportRequest:
       type: object
       additionalProperties: false
@@ -20786,6 +21861,8 @@ components:
           type: string
         calls:
           $ref: "#/components/schemas/EnqueueCalls"
+        traces:
+          $ref: "#/components/schemas/TraceLabelSource"
     EnqueueCalls:
       type: object
       additionalProperties: false
@@ -21699,6 +22776,12 @@ components:
           minimum: 0
           maximum: 100000
           description: Spans of a trace past this many are dropped and counted, 1 to 100,000. 0 or absent means 10,000.
+        search_text:
+          type: boolean
+          description: |
+            Index the words of span and call text for the trace list's `text`,
+            `input` and `output` keys. Off by default: the index holds the
+            words unsealed, in Postgres, and costs space and write time.
     SpanRecord:
       type: object
       description: One span an app sent, as the trace store keeps it. It never holds text.
@@ -21992,6 +23075,11 @@ components:
           format: date-time
         stale:
           type: boolean
+        matches:
+          type: array
+          description: The indexed text a positive text term matched, at most 20. Answered only with a text term.
+          items:
+            $ref: "#/components/schemas/TraceTextMatch"
     SessionSummary:
       type: object
       description: One session, the traces and calls that share a session id.
@@ -22709,3 +23797,335 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SkillSummary"
+
+    # ---- observability: traces part 2 ----
+
+    GraphMode:
+      type: string
+      description: How a trace graph draws a trace - one node per step, or one per run of a step.
+      enum:
+        - aggregated
+        - expanded
+    GraphEdgeKind:
+      type: string
+      description: A graph edge's kind - a step to a step its runs started, or to the step that started next.
+      enum:
+        - calls
+        - next
+    EvalSubject:
+      type: string
+      description: What one eval item is - a call or case, a whole trace, or a whole session. Absent means call.
+      enum:
+        - call
+        - trace
+        - session
+    ToolMatch:
+      type: string
+      description: How a trace_tools scorer compares the tools a trace ran with its list. Absent means superset.
+      enum:
+        - superset
+        - subset
+        - unordered
+        - strict
+        - in_order
+        - none
+    TextSide:
+      type: string
+      description: The side of a capture a text search matched.
+      enum:
+        - input
+        - output
+    TraceGraph:
+      type: object
+      description: A trace drawn as steps and edges. It holds no text.
+      required: [trace_id, mode, nodes, edges, folded, truncated]
+      properties:
+        trace_id:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+        mode:
+          $ref: "#/components/schemas/GraphMode"
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNode"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphEdge"
+        folded:
+          type: integer
+          description: Nodes folded into "other <type>" nodes.
+        truncated:
+          type: boolean
+          description: The trace reached max_spans_per_trace, or a graph cap cut it.
+        stale:
+          type: boolean
+          description: The trace summary was built on the spot.
+    GraphNode:
+      type: object
+      description: One step (aggregated) or one run of a step (expanded).
+      required: [id, type, name, count, errors, total_ms, p95_ms, cost_usd, input_tokens, output_tokens,
+        subtree_cost_usd, first_started_at, max_in_parent, max_in_a_row, loop, span_ids]
+      properties:
+        id:
+          type: string
+          description: '"type:name" when aggregated; the span id or call node id when expanded.'
+        type:
+          type: string
+        name:
+          type: string
+        count:
+          type: integer
+          description: Runs.
+        errors:
+          type: integer
+          description: Runs that failed.
+        total_ms:
+          type: integer
+          format: int64
+        p95_ms:
+          type: integer
+          format: int64
+        cost_usd:
+          type: number
+          description: The ledger rows placed on its runs.
+        input_tokens:
+          type: integer
+          format: int64
+        output_tokens:
+          type: integer
+          format: int64
+        subtree_cost_usd:
+          type: number
+          description: The ledger rows under its runs; a step nested in itself counts once.
+        first_started_at:
+          type: string
+          format: date-time
+        max_in_parent:
+          type: integer
+          description: The most runs under one run of its parent.
+        max_in_a_row:
+          type: integer
+          description: The most runs in a row among its siblings.
+        loop:
+          type: boolean
+          description: max_in_parent is above 9 or max_in_a_row above 4.
+        span_ids:
+          type: array
+          description: The first 20 runs in tree order.
+          items:
+            type: string
+        folded:
+          type: integer
+          description: On an "other <type>" node, how many nodes it holds.
+    GraphEdge:
+      type: object
+      description: An edge between two graph nodes.
+      required: [from, to, kind, count, back, failing]
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        kind:
+          $ref: "#/components/schemas/GraphEdgeKind"
+        count:
+          type: integer
+        back:
+          type: boolean
+          description: A next edge that closes a loop.
+        failing:
+          type: boolean
+          description: A calls edge whose child runs hold a failed step.
+    TraceTranscript:
+      type: object
+      description: A trace or a session as an eval reads it - input, final output and steps.
+      required: [input, output, duration_ms, cost_usd, steps]
+      properties:
+        trace_id:
+          type: string
+        session_id:
+          type: string
+        name:
+          type: string
+        input:
+          type: string
+        output:
+          type: string
+        duration_ms:
+          type: integer
+          format: int64
+          description: The trace's, or a session's first start to last end.
+        cost_usd:
+          type: number
+          description: The trace's ledger cost, or the sum of a session's traces.
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/TranscriptStep"
+        turns:
+          type: array
+          description: A session's traces; absent for a trace.
+          items:
+            $ref: "#/components/schemas/TranscriptTurn"
+        steps_dropped:
+          type: integer
+        truncated:
+          type: boolean
+    TranscriptStep:
+      type: object
+      description: One step below the root - a span, a call node, or a span and its one call node through bobr.
+      required: [span_id, depth, type, name, status, latency_ms, cost_usd]
+      properties:
+        span_id:
+          type: string
+          description: The span id, or a call node's node id.
+        parent_span_id:
+          type: string
+        depth:
+          type: integer
+          description: The root's children are 1.
+        type:
+          type: string
+        name:
+          type: string
+        tool:
+          type: string
+        agent:
+          type: string
+        model:
+          type: string
+        status:
+          type: string
+          description: ok, error or unset.
+        error_type:
+          type: string
+        latency_ms:
+          type: integer
+          format: int64
+        cost_usd:
+          type: number
+        input:
+          type: string
+        output:
+          type: string
+    TranscriptTurn:
+      type: object
+      description: One trace of a session.
+      required: [trace_id, status, started_at]
+      properties:
+        trace_id:
+          type: string
+        input:
+          type: string
+        output:
+          type: string
+        status:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+    TraceTextMatch:
+      type: object
+      description: One indexed text a positive text term matched. It never holds the text.
+      required: [side]
+      properties:
+        span_id:
+          type: string
+          description: Absent for a gateway call.
+        call_id:
+          type: string
+          description: The call id whose capture holds the text; absent for a span with no ledger row.
+        name:
+          type: string
+          description: The step's name - the span's name, or the call's operation.
+        side:
+          $ref: "#/components/schemas/TextSide"
+    TraceLimits:
+      type: object
+      description: |
+        The limits of a trace_loops scorer (max_in_parent, max_in_a_row) or a
+        trace_limits scorer (the other five).
+      additionalProperties: false
+      properties:
+        max_in_parent:
+          type: integer
+        max_in_a_row:
+          type: integer
+        max_steps:
+          type: integer
+        max_calls:
+          type: integer
+        max_errors:
+          type: integer
+        max_cost_usd:
+          type: number
+        max_duration_ms:
+          type: integer
+          format: int64
+    TraceLabelSource:
+      type: object
+      description: The traces to put on the label queue - by id, or by the trace filter over a time range.
+      additionalProperties: false
+      properties:
+        trace_ids:
+          type: array
+          items:
+            type: string
+        where:
+          type: string
+          description: The trace filter's base keys.
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+        n:
+          type: integer
+    TraceCaseSource:
+      type: object
+      description: The traces or sessions to make cases of - by id, or by the trace filter over a time range.
+      additionalProperties: false
+      properties:
+        trace_ids:
+          type: array
+          description: At most 100.
+          items:
+            type: string
+        where:
+          type: string
+          description: The trace filter's base keys. Needs `since`.
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+        sample:
+          type: integer
+          description: Cases to take, 1 to 500. Absent or 0 means 500.
+        expected:
+          type: string
+          description: Absent, or `recorded` to copy each output into the case's expected answer.
+    TraceCaseCounts:
+      type: object
+      description: How many cases a write from traces added, changed and left unchanged, and the traces or sessions it skipped by reason.
+      required: [added, changed, unchanged, skipped]
+      properties:
+        added:
+          type: integer
+        changed:
+          type: integer
+        unchanged:
+          type: integer
+        skipped:
+          type: object
+          description: Skipped traces or sessions by reason - trace_sensitive, no_text or not_found.
+          additionalProperties:
+            type: integer
+    LangfuseRead:
+      type: object
+      description: An answer of a Langfuse read route, in Langfuse's own shape.
+      additionalProperties: true

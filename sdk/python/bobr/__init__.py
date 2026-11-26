@@ -10,6 +10,18 @@ from bobr._batch import AsyncBatch, AsyncBatchJobHandle, Batch, BatchJobHandle
 from bobr._client import Client, Operation, Stream
 from bobr._core.call import scope_headers as _scope_headers
 from bobr._core.trace import active_context as _active_context
+from bobr._core.tracing import (
+    OtlpConfig,
+    SpanType,
+    TraceHandle,
+    observe,
+    otlp_config,
+    retrieval,
+    span,
+    tool,
+    trace,
+)
+from bobr._core.tracing import current_session as _current_session
 from bobr._errors import (
     FINAL_CODES,
     PICK_NOT_ALLOWED,
@@ -68,7 +80,7 @@ from bobr._types import (
     VendorEndpoint,
 )
 
-__version__ = "0.0.0"
+__version__ = "0.1.0"
 
 __all__ = [
     "Client",
@@ -137,6 +149,15 @@ __all__ = [
     "OutcomeResult",
     "ScoreResult",
     "Score",
+    "trace",
+    "span",
+    "tool",
+    "retrieval",
+    "observe",
+    "otlp_config",
+    "OtlpConfig",
+    "TraceHandle",
+    "SpanType",
 ]
 
 
@@ -165,7 +186,8 @@ def headers(
     is not a fallback, it adds X-Bobr-Prompt: <name>@<version> (P7).
 
     With no traceparent, traceparent and tracestate come from the active OpenTelemetry span, as a call takes them
-    (R15); a tracestate never goes without a traceparent.
+    (R15); a tracestate never goes without a traceparent. With no session, the session of the nearest enclosing
+    trace() that set one (R21).
     """
     if not traceparent:
         traceparent, tracestate = _active_context()
@@ -174,7 +196,7 @@ def headers(
         tenant=tenant,
         entity=entity,
         unit=unit,
-        session=session,
+        session=session or _current_session() or None,
         variant=variant,
         run=run,
         traceparent=traceparent,

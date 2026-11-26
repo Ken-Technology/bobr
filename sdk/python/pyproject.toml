@@ -6,12 +6,23 @@ build-backend = "hatchling.build"
 name = "bobr"
 dynamic = ["version"]
 description = "The Python SDK for bobr, a self-hosted control plane for AI calls"
+readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = ["httpx>=0.27,<1"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries",
     "Typing :: Typed",
 ]
 
@@ -21,7 +32,15 @@ Documentation = "https://github.com/Ken-Technology/bobr/tree/main/docs"
 Source = "https://github.com/Ken-Technology/bobr/tree/main/sdk/python"
 
 [dependency-groups]
-dev = ["openai==3.58.0", "opentelemetry-api==1.45.2", "pytest==9.2.0", "ruff==0.17.6", "pyright[nodejs]==1.1.414"]
+dev = [
+    "openai==3.58.0",
+    "opentelemetry-api==1.45.2",
+    "opentelemetry-sdk==1.45.2",
+    "opentelemetry-exporter-otlp-proto-http==1.45.2",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+    "pyright[nodejs]==1.1.414",
+]
 
 [tool.hatch.version]
 path = "bobr/__init__.py"

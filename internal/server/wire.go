@@ -303,6 +303,19 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 			return nil
 		},
 	})
+	// Move evals: after a move the catalog compares the old and the new model through the eval service; each
+	// minute, in one process at a time, catalog.evals polls the running compares and reports each that ended.
+	p.Catalog.Evaluator = evalsvc
+	p.Jobs = append(p.Jobs, api.Job{
+		Name:  "catalog.evals",
+		Every: time.Minute,
+		Run: func(ctx context.Context, a *api.API) error {
+			if c := a.Parts().Catalog; c != nil {
+				return c.PollEvals(ctx)
+			}
+			return nil
+		},
+	})
 
 	// adapters: the vendor adapters beyond openai and anthropic.
 	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
@@ -389,6 +402,13 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 			Run: func(ctx context.Context, a *api.API) error {
 				return traces.RetentionRound(ctx, a.Parts().Store, a.Parts().Clock.Now(), a.Parts().Log)
 			}})
+
+	// observability task 51: the box that seals comments on traces and sessions.
+	commentBox, err := secretbox.New(cfg.MasterKey, "trace_comments")
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.TraceComments = commentBox
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)

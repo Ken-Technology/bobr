@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -351,11 +352,19 @@ func TestJudgeVerdictReuse(t *testing.T) {
 
 func TestJudgeKindsRefused(t *testing.T) {
 	e := judgeEnv(t, 1, core.Capabilities{JSONSchema: true}, judgeRules()...)
-	runner := helpfulJudge()
-	runner.Model, runner.Runner = "", "claude/haiku"
 	pairwise := helpfulJudge()
 	pairwise.Kind = core.JudgePairwise
-	for name, spec := range map[string]core.JudgeSpec{"runner-judge": runner, "pair-judge": pairwise} {
+	// A judge that names a runner is refused when the run starts (client_runs.go's start check), so no run is written.
+	runner := helpfulJudge()
+	runner.Model, runner.Runner = "", "claude/haiku"
+	e.Put(t, core.KindJudge, "runner-judge", runner)
+	e.Suite(t, "s-runner-judge", "gold", core.ScorerSpec{Name: "graded", Type: core.ScorerJudge, Judge: "runner-judge"})
+	body, _ := json.Marshal(core.StartRun{Suite: "s-runner-judge", Candidates: []string{"variant:default"}, Split: core.SplitAll})
+	if resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/runs", string(body)); resp.StatusCode != http.StatusBadRequest ||
+		!strings.Contains(string(out), "judge runner-judge runs on a subscription runner") {
+		t.Errorf("judge runner-judge: %d %s, want 400 naming the judge", resp.StatusCode, out)
+	}
+	for name, spec := range map[string]core.JudgeSpec{"pair-judge": pairwise} {
 		e.Put(t, core.KindJudge, name, spec)
 		e.Suite(t, "s-"+name, "gold", core.ScorerSpec{Name: "graded", Type: core.ScorerJudge, Judge: name})
 		run := e.Run(t, core.StartRun{Suite: "s-" + name, Candidates: []string{"variant:default"}, Split: core.SplitAll})

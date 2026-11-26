@@ -298,6 +298,7 @@ type Store interface {
 	// observability: the spans' and the analytics feed's store interface.
 	ObservabilityStore
 	TraceStore
+	TraceExtraStore
 
 	// tenancy: the tenants' store interface.
 	TenantKeyStore

@@ -162,6 +162,20 @@ func init() {
 	contractNotAudited["score add"] = "posts a score on a call, which is data like an outcome: it changes no config"
 }
 
+// evals 13: eval backfill's --since must be a time ago or a time, and it posts without being a Write command.
+func init() {
+	contractArgs["eval backfill"] = []string{"--suite", "sample-1", "--since", "1h"}
+	contractNotAudited["eval backfill"] = "starts a run; changes no config"
+}
+
+// observability 51: a comment command needs one target, and add and delete send without being Write commands.
+func init() {
+	contractArgs["comment add"] = []string{"--trace", "0af7651916cd43dd8448eb211c80319c", "--text", "sample-1"}
+	contractArgs["comment list"] = []string{"--trace", "0af7651916cd43dd8448eb211c80319c"}
+	contractNotAudited["comment add"] = "a comment is a note on a trace, not config: it has no change row and no dry run"
+	contractNotAudited["comment delete"] = "a comment is a note on a trace, not config: it has no change row and no dry run"
+}
+
 // prompts 14: prompt run needs --op or --model, and it posts without being a Write command. The name has no /
 // so the --curl check finds the path.
 func init() {

@@ -32,7 +32,7 @@ from bobr._client import (
     _response,
     _unsendable,
 )
-from bobr._core import budgets, feedback, ledger, media, resolve, trace
+from bobr._core import budgets, feedback, ledger, media, resolve, trace, tracing
 from bobr._core import call as core
 from bobr._core import stream as core_stream
 from bobr._core.call import CallRequest
@@ -50,6 +50,7 @@ from bobr._core.effects import (
     WriteFile,
 )
 from bobr._core.state import State, new_state
+from bobr._core.tracing import OtlpConfig
 from bobr._prompts import AsyncPrompts, Prompt
 from bobr._tenancy import AsyncPicks, AsyncTenantKeys
 from bobr._types import (
@@ -75,7 +76,7 @@ class AsyncClient:
 
     url: str  # no trailing slash
     key: str
-    tenant_keys: AsyncTenantKeys  # a tenant's own vendor keys: set, list, revoke
+    tenant_keys: AsyncTenantKeys  # a tenant's own vendor keys: set, set_mode, list, revoke
     picks: AsyncPicks  # stored picks: set, list, delete
     prompts: AsyncPrompts  # get and preload prompts (P1 to P5)
     batch: AsyncBatch  # batch jobs (R19): submit, open, plan and get
@@ -142,7 +143,7 @@ class AsyncClient:
             tenant=tenant,
             entity=entity,
             unit=unit,
-            session=session,
+            session=session or tracing.current_session() or None,  # R21: the nearest trace's session
             variant=variant,
             run=run,
             traceparent=traceparent,
@@ -189,7 +190,7 @@ class AsyncClient:
             tenant=tenant,
             entity=entity,
             unit=unit,
-            session=session,
+            session=session or tracing.current_session() or None,  # R21: the nearest trace's session
             variant=variant,
             run=run,
             traceparent=traceparent,
@@ -270,26 +271,43 @@ class AsyncClient:
 
     async def score(
         self,
-        call_id: str,
+        call_id: str | None = None,
         *,
         name: str,
         value: float | None = None,
         choice: str | None = None,
         comment: str | None = None,
         external_id: str | None = None,
+        trace_id: str | None = None,
+        span_id: str | None = None,
+        session_id: str | None = None,
     ) -> ScoreResult:
-        """Post one score on a call (R20), once: a value or a choice, and a comment the SDK never logs.
+        """Post one score (R20), once: on a call, or on a trace, a span or a session (trace_id, span_id,
+        session_id); a value or a choice, and a comment the SDK never logs.
 
-        Never raises: a failure is the result's error, and one warning on the logger bobr. A repeat with the same
-        external_id replaces the score.
+        Never raises: a failure, a target bobr refuses among them, is the result's error, and one warning on the
+        logger bobr. A repeat with the same external_id replaces the score.
         """
         try:
             gen = feedback.score(
-                self._state, call_id, name=name, value=value, choice=choice, comment=comment, external_id=external_id
+                self._state,
+                call_id,
+                name=name,
+                value=value,
+                choice=choice,
+                comment=comment,
+                external_id=external_id,
+                trace_id=trace_id,
+                span_id=span_id,
+                session_id=session_id,
             )
             return await self._run(gen)
         except Exception as e:
             return ScoreResult(ok=False, error=feedback.not_stored("score", e))
+
+    def otlp_config(self) -> OtlpConfig:
+        """The endpoint and header for the app's own OTLP exporter: <url>/otlp/v1/traces with this client's key."""
+        return tracing.otlp_config(self)
 
     async def evaluate(
         self,

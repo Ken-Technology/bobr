@@ -1,0 +1,40 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The trace view's Graph tab: the toolbar, its notes and the drawing. Every rule sits under .traces-page. */
+.traces-page .graph{display:flex;flex-direction:column;min-height:0}
+.traces-page .graph-bar{display:flex;align-items:center;gap:8px 12px;padding:8px 20px;border-bottom:1px solid var(--line)}
+.traces-page .graph-notes{align-items:center}
+.traces-page .graph-svg{display:block;height:min(70vh,640px);touch-action:none;user-select:none;cursor:grab;background:var(--canvas)}
+.traces-page .graph-svg:active{cursor:grabbing}
+
+/* edges: calls solid, next dashed, failing ones in the error color; counts sit on a halo */
+.traces-page .graph-edge{fill:none;stroke:var(--faint)}
+.traces-page .graph-edge-next{stroke-dasharray:5 4}
+.traces-page .graph-edge.graph-fail{stroke:var(--red-dot)}
+.traces-page .graph-arrow{fill:var(--faint)}
+.traces-page .graph-arrow-fail{fill:var(--red-dot)}
+.traces-page .graph-count{font-size:11px;font-weight:500;fill:var(--muted);text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:var(--canvas);stroke-width:4px;stroke-linejoin:round}
+
+/* nodes: a box with the type icon, the name and the numbers; errors in the error color */
+.traces-page .graph-node{cursor:pointer}
+.traces-page .graph-node rect{fill:var(--surface);stroke:var(--line);stroke-width:1}
+.traces-page .graph-node:hover rect{stroke:var(--faint)}
+.traces-page .graph-node rect.graph-fail{stroke:var(--red-dot);fill:color-mix(in srgb,var(--red-bg) 55%,var(--surface))}
+.traces-page .graph-node rect.graph-selected{stroke:var(--violet);stroke-width:2}
+.traces-page .graph-node:focus{outline:none}
+.traces-page .graph-node:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.traces-page .graph-node:focus-visible rect{stroke:var(--violet)}
+.traces-page .graph-node .i{color:var(--muted)}
+.traces-page .graph-name{font-size:12px;font-weight:500;fill:var(--text)}
+.traces-page .graph-sub{font-size:11.5px;fill:var(--muted)}
+.traces-page .graph-err{fill:var(--red)}
+.traces-page .graph-loop circle{fill:var(--amber-bg);stroke:var(--amber-dot)}
+.traces-page .graph-loop .i{color:var(--amber)}
+.traces-page .graph-runs{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.traces-page .graph-runs .btn{max-width:100%;overflow-wrap:anywhere;text-align:left;height:auto;min-height:28px}
+
+/* the phone: the toolbar wraps; the drawing keeps the full width and pans */
+@media (max-width:767px){
+  .traces-page .graph-bar{flex-wrap:wrap;padding:8px 14px}
+}

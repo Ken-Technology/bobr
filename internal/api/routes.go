@@ -316,6 +316,31 @@ func (a *API) Routes() []Route {
 
 		{"PATCH /api/public/media/{id}", core.RoleCall, FormatLangfuse, a.langfuseMediaPatch},
 
+		// observability: agent traces, part 2 (graph, trace datasets, Langfuse reads).
+		{"GET /admin/v1/traces/{trace_id}/graph", core.RoleRead, FormatAdmin, a.getTraceGraph},
+
+		{"POST /admin/v1/eval/datasets/{name}/from-traces", core.RoleChange, FormatAdmin, a.addCasesFromTraces},
+
+		{"GET /api/public/traces", core.RoleRead, FormatLangfuse, a.langfuseListTraces},
+
+		{"GET /api/public/traces/{traceId}", core.RoleRead, FormatLangfuse, a.langfuseGetTrace},
+
+		{"GET /api/public/observations", core.RoleRead, FormatLangfuse, a.langfuseListObservations},
+
+		{"GET /api/public/observations/{observationId}", core.RoleRead, FormatLangfuse, a.langfuseGetObservation},
+
+		{"GET /api/public/sessions", core.RoleRead, FormatLangfuse, a.langfuseListSessions},
+
+		{"GET /api/public/sessions/{sessionId}", core.RoleRead, FormatLangfuse, a.langfuseGetSession},
+
+		{"GET /api/public/scores", core.RoleRead, FormatLangfuse, a.langfuseListScores},
+
+		{"GET /api/public/v2/scores", core.RoleRead, FormatLangfuse, a.langfuseListScores},
+
+		{"GET /api/public/v2/observations", core.RoleRead, FormatLangfuse, a.langfuseListObservationsV2},
+
+		{"GET /api/public/v3/scores", core.RoleRead, FormatLangfuse, a.langfuseListScoresV3},
+
 		{"POST /mcp", core.RoleCall, FormatAdmin, a.mcpPost}, // each tool's route checks its own role
 
 		// budgets: the budgets workstream's routes; each handler is in its owner's file in internal/api.
