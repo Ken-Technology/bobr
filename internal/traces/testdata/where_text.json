@@ -1,0 +1,15 @@
+[
+  {"in": "text:refund", "terms": [[{"side": "text", "words": ["refund"]}]]},
+  {"in": "output:\"ships today\"", "terms": [[{"side": "output", "words": ["ships", "today"], "phrase": true}]]},
+  {"in": "text:order_id", "terms": [[{"side": "text", "words": ["order", "id"], "phrase": true}]]},
+  {"in": "text:Ship*", "terms": [[{"side": "text", "words": ["ship"], "prefix": true}]]},
+  {"in": "text:sh*", "error": "text: a prefix needs at least 3 characters before the *"},
+  {"in": "text:refund,cancel", "terms": [[{"side": "text", "words": ["refund"]}, {"side": "text", "words": ["cancel"]}]]},
+  {"in": "-text:refund", "terms": [[{"side": "text", "words": ["refund"], "negate": true}]]},
+  {"in": "text:refund output:\"ships today\"", "terms": [[{"side": "text", "words": ["refund"]}], [{"side": "output", "words": ["ships", "today"], "phrase": true}]]},
+  {"in": "status:error input:quokka", "terms": [[{"side": "input", "words": ["quokka"]}]]},
+  {"in": "text:\"!!!\"", "error": "text: the value has no word to search for"},
+  {"in": "text:a input:b output:c text:d input:e output:f", "error": "at most 5 text terms in one filter"},
+  {"in": "text:refund", "search_text": false, "error": "full-text search is off for project demo: turn on observability.traces.search_text"},
+  {"in": "text:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "error": "text: a value is 1 to 200 characters"}
+]
