@@ -134,7 +134,8 @@ func TestAgentSecret(t *testing.T) {
 			t.Errorf("%s of the trace: %s", table, text)
 		}
 	}
-	if got, want := spanCounts(t, srv, clk.Now()), map[string]int64{"span_stored": 8}; !maps.Equal(got, want) {
+	// The root, the tool and the retrieval span of the secret trace had text (task 44): it is dropped, not stored.
+	if got, want := spanCounts(t, srv, clk.Now()), map[string]int64{"span_stored": 8, "span_text_dropped_sensitive": 3}; !maps.Equal(got, want) {
 		t.Errorf("counts %v, want %v", got, want)
 	}
 }

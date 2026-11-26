@@ -87,6 +87,9 @@ func TestTraceRoutesNotBuilt(t *testing.T) {
 		if pattern == "GET /admin/v1/traces/{trace_id}" { // built by task 41: traces_test.go
 			continue
 		}
+		if pattern == "GET /admin/v1/traces/{trace_id}/spans/{span_id}" || pattern == "GET /admin/v1/media/{id}" {
+			continue // built by task 44: trace_text_test.go
+		}
 		resp, body := doPattern(t, srv, pattern, "Authorization", "Bearer "+keys[core.RoleAdmin], core.HeaderReason, "test")
 		wantError(t, resp, body, http.StatusNotFound, "not_found", pattern+" is not built yet")
 	}

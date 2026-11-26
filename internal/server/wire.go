@@ -56,6 +56,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/tenancy"
 	"github.com/Ken-Technology/bobr/internal/thinking"
+	"github.com/Ken-Technology/bobr/internal/traces"
 	"github.com/Ken-Technology/bobr/internal/verdict"
 	"github.com/Ken-Technology/bobr/web"
 )
@@ -358,6 +359,13 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Ingest = ingest
 	p.Metrics = append(p.Metrics, ingest)
 	p.Metrics = append(p.Metrics, ingest.SpanMetrics()) // observability: trace store outcomes (task 43)
+	// observability: span media (task 44)
+	mediaBox, err := secretbox.New(cfg.MasterKey, traces.MediaBoxPurpose)
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.TraceMedia = mediaBox
+	ingest.SetMediaBox(mediaBox)
 
 	// observability: the hourly rollups (task 13), recomputed in one process at a time (the job lock).
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.rollups", Every: time.Minute,
