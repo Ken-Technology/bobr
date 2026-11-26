@@ -23,3 +23,16 @@ fallback_reports_when_back
 call_variant_run
 queue_drops_a_bad_row
 queue_survives_restart
+pick_option
+privacy_option
+pick_not_allowed_is_final
+privacy_unmet_is_final
+tenant_key_rejected_is_final
+pick_and_privacy_cache_key
+cache_hit
+cache_no_store
+cache_bypass
+cache_off_in_fallback
+budget_blocked_is_final
+budget_header
+budget_check

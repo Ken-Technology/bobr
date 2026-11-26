@@ -8,6 +8,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { findScreen, navEntries } from '../../shell/screens';
 import { renderWithApp } from '../../test/render';
 import { retiringRows, reviewRoutes } from './fixtures';
+import type { ReviewItem } from './types';
 
 // signedInAs answers /admin/v1/me with a person of role.
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -21,7 +22,8 @@ const GUARD_SHRINK = 'the source shrank from 4 to 2 models, below 80% of its las
 const itemOf = (subject: string) => screen.getByText(subject, { selector: '.rv-subject' }).closest('.rv-item') as HTMLElement;
 const findItem = async (subject: string) => (await screen.findByText(subject, { selector: '.rv-subject' })).closest('.rv-item') as HTMLElement;
 const subjects = () => [...document.querySelectorAll('.rv-subject')].map((e) => e.textContent);
-const lists = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/catalog/review').length;
+const listAsks = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/catalog/review');
+const lists = (calls: ApiRequest[]) => listAsks(calls).length;
 const retiringAsks = (calls: ApiRequest[]) => calls.filter((c) => c.path === '/admin/v1/catalog/retiring').map((c) => c.query.get('within_days'));
 const models = () => [...document.querySelectorAll('.rv-ret:not(.th) > a:first-child')].map((e) => e.textContent);
 const rowOf = (model: string) => screen.getByRole('link', { name: model }).closest('.rv-tr') as HTMLElement;
@@ -39,10 +41,13 @@ describe('review screen', () => {
     expect(subjects()).toEqual([
       'demo:size',
       'demo:offer:demo-a/swift-3 price.input',
+      'family:cirrus:nimbus/cirrus-1',
+      'family:swift:acme/swift-4b',
       'family:swift:acme/swift-4',
       'fake-a/swift-2-0611',
       'fake-a/Swift-2',
       'fake-a/swift-latest',
+      'offer:demo-a/swift-3',
     ]);
     expect(within(itemOf('fake-a/swift-latest')).getByText('moving alias')).toBeTruthy();
     expect(within(itemOf('fake-a/swift-latest')).getByText('vendor: fake-a')).toBeTruthy();
@@ -54,8 +59,8 @@ describe('review screen', () => {
 
     await user.click(screen.getByRole('button', { name: 'All' }));
     const resolved = await findItem('fake-b/swift-x');
-    expect(subjects()).toHaveLength(7);
-    expect(subjects()[6]).toBe('fake-b/swift-x');
+    expect(subjects()).toHaveLength(10);
+    expect(subjects()[9]).toBe('fake-b/swift-x');
     expect(within(resolved).getByText('rejected')).toBeTruthy();
     expect(within(resolved).getByText('not a real model')).toBeTruthy();
     expect(within(resolved).getByText('by ana@example.com')).toBeTruthy();
@@ -64,6 +69,76 @@ describe('review screen', () => {
     );
     expect(within(resolved).queryByRole('button')).toBeNull();
     expect(location.hash).toContain('status=all');
+  });
+
+  it('asks the server for the items of the status it shows', async () => {
+    const { calls, user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    await findItem('fake-a/swift-latest');
+    expect(listAsks(calls).map((c) => c.query.get('status'))).toEqual(['open']);
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    await findItem('fake-b/swift-x');
+    expect(listAsks(calls).map((c) => c.query.get('status'))).toEqual(['open', 'all']);
+  });
+
+  it('says what accepting each kind does', async () => {
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    const noteOf = async (subject: string) => {
+      const row = await findItem(subject);
+      await user.click(within(row).getByRole('button', { name: 'Accept' }));
+      return row.querySelector('.rv-form p') as HTMLElement;
+    };
+
+    expect((await noteOf('fake-a/Swift-2')).textContent).toBe(
+      "Accepting maps fake-a's id Swift-2 to the identity you pick, in vendor fake-a's catalog map (one audited change), then closes the item.",
+    );
+    const hold = await noteOf('family:swift:acme/swift-4');
+    expect(hold.textContent).toBe(
+      'Accepting closes this item and changes nothing else: family swift stays on swift-3 and does not move to acme/swift-4. ' +
+        'bobr checks again after each catalog run and opens a new item while acme/swift-4 is still held. ' +
+        'To move the family anyway, use Move on the family page.',
+    );
+    expect(linkIn(hold, 'the family page')).toBe('#/families/swift');
+    const tie = await noteOf('family:swift:acme/swift-4b');
+    expect(tie.textContent).toBe(
+      'Accepting closes this item and changes nothing else: family swift stays on swift-3 and moves to neither model released on 2026-11-22. ' +
+        'bobr opens a new item after the next catalog run while the tie lasts. To pick one, use Move on the family page.',
+    );
+    expect(linkIn(tie, 'the family page')).toBe('#/families/swift');
+    expect((await noteOf('offer:demo-a/swift-3')).textContent).toBe(
+      'Accepting closes this item and keeps the link bobr kept: acme/swift-3 (linked by file), not acme/swift-3-mini (linked by modelsdev). ' +
+        'Nothing else changes. A later catalog run that sees the two links disagree again opens a new item. ' +
+        'It needs the admin role in the catalog admin project.',
+    );
+    expect((await noteOf('family:cirrus:nimbus/cirrus-1')).textContent).toBe(
+      'Accepting closes this item and changes nothing else: family cirrus does not move to cirrus-1 until a probe on fake-b passes. ' +
+        'bobr probes again the next day (UTC), and the next failed probe opens a new item.',
+    );
+  });
+
+  it('leaves out a clause whose detail is missing', async () => {
+    const hold = { id: 1, project: 'demo', kind: 'hold', subject: 'family:x:a/b', details: { reason: 'held' }, status: 'open', opened_at: '2026-11-24T08:00:00Z' };
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [hold as unknown as ReviewItem] }) });
+    const row = await findItem('family:x:a/b');
+    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    expect(row.querySelector('.rv-form p')?.textContent).toBe(
+      'Accepting closes this item and changes nothing else. bobr checks again after each catalog run and opens a new item while the model is still held.',
+    );
+    expect(within(row).queryByRole('link')).toBeNull();
+  });
+
+  it('says a moving alias cannot be accepted', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ writes }) });
+    const row = await findItem('fake-a/swift-latest');
+    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    expect(row.querySelector('.rv-form p')?.textContent).toBe(
+      'fake-a/swift-latest is a moving alias: its target changes without notice, so it cannot be mapped. Reject it instead.',
+    );
+    expect(within(row).queryAllByRole('radio')).toHaveLength(0);
+    expect(within(row).queryByLabelText('Reason')).toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Accept' })).toBeNull();
+    expect(within(row).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(writes).toHaveLength(0);
   });
 
   it('accepts an unmatched id with a suggestion', async () => {
@@ -138,7 +213,8 @@ describe('review screen', () => {
     const row = await findItem('demo:offer:demo-a/swift-3 price.input');
     await user.click(within(row).getByRole('button', { name: 'Accept' }));
     expect(row.querySelector('.rv-form p')?.textContent).toBe(
-      'Accepting runs source demo again with its guards skipped. It needs the admin role in the catalog admin project.',
+      'Accepting runs source demo again with its guards skipped. Every other open guard item of this source is accepted with it. ' +
+        'If the run does not finish, the item stays open.',
     );
     await user.type(within(row).getByLabelText('Reason'), 'the price is right');
     await user.click(within(row).getByRole('button', { name: 'Accept' }));
@@ -150,7 +226,7 @@ describe('review screen', () => {
   it('shows no buttons to a read user', async () => {
     renderWithApp({ hash: '#/review', routes: [signedInAs('read'), ...reviewRoutes()] });
     await findItem('fake-a/swift-latest');
-    expect(subjects()).toHaveLength(6);
+    expect(subjects()).toHaveLength(9);
     expect(screen.queryAllByRole('button', { name: 'Accept' })).toHaveLength(0);
     expect(screen.queryAllByRole('button', { name: 'Reject' })).toHaveLength(0);
   });

@@ -102,7 +102,12 @@ func TestLocalUsageFlags(t *testing.T) {
 	if !flags["project"] || flags["force"] || !flags["agent"] || flags["x"] || flags["y"] {
 		t.Fatalf("usageFlags = %v", flags)
 	}
+	flags = usageFlags("bobr wire check <base-url> [--key -] [--json]")
+	if !flags["key"] || flags["json"] {
+		t.Fatalf("usageFlags = %v; want --key to take a value, - for standard input", flags)
+	}
 	for line, want := range map[string][]string{
+		"bobr price set <model> [--vendor -] [--json]":  nil, // a usage line: "-]" is a value, not a flag
 		"bobr price set small-2 --vendor x --force":     nil,
 		"bobr price set small-2 --vendor --force x y z": nil, // --vendor takes --force; positional words are not counted
 		"bobr price set small-2 --forse":                {`unknown flag --forse for "bobr price set"`},

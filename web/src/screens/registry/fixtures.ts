@@ -26,6 +26,8 @@ const SEEDS: [ObjectKind, string, unknown][] = [
     variants: [{ name: 'default', weight: 80 }, { name: 'low-thinking', weight: 20, settings: { thinking: 'low' } }],
   }],
   ['operation', 'support.classify', { group: 'support', type: 'chat' }],
+  // An evaluation operation, so the verdict drift screen (#/drift) has data in the demo.
+  ['operation', 'lead.fit', { group: 'support', type: 'evaluation' }],
   ['operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'embed-1' } }],
   ['operation', 'search.rerank', { group: 'search', type: 'rerank', settings: { model: 'small-2' } }],
   ['operation', 'agents.plan', {

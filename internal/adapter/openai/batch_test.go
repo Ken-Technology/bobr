@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -445,6 +447,35 @@ func TestBatchFind(t *testing.T) {
 	}
 	if got, err := b.Find(context.Background(), tg, "chunk-a", since, 1); err != nil || got == nil || got.ID != first.ID {
 		t.Fatalf("Find chunk-a on page 2 = %+v, %v; want %+v", got, err, first)
+	}
+}
+
+// When 10 pages of batches all newer than since do not reach it, Find answers an error, not nil: the chunk's batch
+// may be further back, and a nil would send the chunk again and pay for it twice.
+func TestBatchFindPagesRunOut(t *testing.T) {
+	var pages atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/batches" {
+			http.NotFound(w, r)
+			return
+		}
+		page := pages.Add(1)
+		data := make([]map[string]any, 100)
+		for i := range data {
+			data[i] = map[string]any{"id": fmt.Sprintf("batch_%d_%d", page, i), "object": "batch", "created_at": time.Now().Unix(),
+				"metadata": map[string]any{"bobr_chunk": "chunk-other"}}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "has_more": true, "last_id": data[99]["id"]})
+	}))
+	t.Cleanup(srv.Close)
+	tg := core.Target{BaseURL: srv.URL + "/v1", APIKey: "sk-fake-batch", VendorModel: "s1"}
+	got, err := NewBatch(http.DefaultClient).Find(context.Background(), tg, "chunk-a", time.Now().Add(-time.Hour), 1)
+	if err == nil || got != nil || pages.Load() != findPages {
+		t.Fatalf("Find over %d pages = %+v, %v; want an error after %d", pages.Load(), got, err, findPages)
+	}
+	if strings.Contains(err.Error(), srv.URL) || strings.Contains(err.Error(), tg.APIKey) {
+		t.Fatalf("the error names the address or the key: %v", err)
 	}
 }
 

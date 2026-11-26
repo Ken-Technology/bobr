@@ -5,6 +5,15 @@
 
 from __future__ import annotations
 
+# The final codes: bobr's answers that end a call for good. An answer with one is never the gateway being down,
+# with or without X-Bobr-Call-Id, and is never retryable: falling back would send the prompt to a vendor that does
+# not meet the call's requirement, or on the app's key in place of the tenant's.
+PRIVACY_UNMET = "privacy_unmet"  # no vendor of the model meets the call's privacy requirement
+PICK_NOT_ALLOWED = "pick_not_allowed"  # the picked model is not on the operation's allow-list
+TENANT_KEY_REQUIRED = "tenant_key_required"  # the model runs only on a tenant's own key, and the tenant has none
+TENANT_KEY_REJECTED = "tenant_key_rejected"  # the vendor refused the tenant's own key
+FINAL_CODES: frozenset[str] = frozenset({PRIVACY_UNMET, PICK_NOT_ALLOWED, TENANT_KEY_REQUIRED, TENANT_KEY_REJECTED})
+
 
 class Error(Exception):
     """Every SDK error: the six fields of R4."""
@@ -46,6 +55,10 @@ class StreamError(Error):
 
 class BadResponse(Error):
     """bad_response: a 200 answer that is not a JSON object."""
+
+
+class InvalidOption(Error, ValueError):
+    """invalid: an option the SDK refuses before anything is sent (a privacy region, a pick's scope)."""
 
 
 class APIError(Error):

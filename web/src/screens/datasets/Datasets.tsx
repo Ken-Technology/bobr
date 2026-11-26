@@ -6,6 +6,7 @@
 import type { components } from '../../api/schema';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { href } from '../../shell/route';
 import { Card, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 
 type Dataset = components['schemas']['Dataset'];
@@ -33,7 +34,7 @@ export function Datasets() {
         </div>
         {data.datasets.map((d: Dataset) => (
           <div key={d.name} className="ds-tr">
-            <span className="mono ds-name">{d.name}</span>
+            <span className="mono ds-name"><a href={href('datasets', d.name)}>{d.name}</a></span>
             <span className="muted">{d.kind}</span>
             <span className="mono ds-ell">{d.operation || (d.rubric ? <span className="muted">Rubric {d.rubric}</span> : <span className="muted">-</span>)}</span>
             <span className="ds-r">{casesText(d.cases)}</span>

@@ -1,0 +1,9 @@
+{
+  "name": "rerank_ok",
+  "description": "POST /rerank answers results whose indexes point into the documents, none repeated.",
+  "type": "rerank",
+  "method": "POST",
+  "path": "/rerank",
+  "body": {"model": "wire-check", "query": "payroll", "documents": ["payroll software", "a bakery"]},
+  "expect": {"status": 200, "answer": "rerank"}
+}
