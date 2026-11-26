@@ -239,7 +239,13 @@ func TestRepeats(t *testing.T) {
 func TestStartRefuses(t *testing.T) {
 	e := smokeEnv(t, 2)
 	e.Put(t, core.KindSuite, "no-dataset", core.SuiteSpec{Operation: "support.reply", Dataset: "missing", Scorers: []core.ScorerSpec{goodRegex}})
-	e.Suite(t, "no-judge", "gold", core.ScorerSpec{Name: "helpful", Type: core.ScorerJudge, Judge: "nojudge"})
+	// evals: the reference rule refuses a suite on a missing judge on every write path, so this one goes straight
+	// into the table, as a registry an older binary left.
+	if _, err := e.Srv.Store.Pool().Exec(context.Background(), `INSERT INTO registry_objects (project, kind, name, version, spec, updated_by)
+		VALUES ($1, 'suite', 'no-judge', 1, $2, 'test')`, e.Srv.Project,
+		`{"operation":"support.reply","dataset":"gold","scorers":[{"name":"helpful","type":"judge","judge":"nojudge"}]}`); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		in   core.StartRun
 		want string
