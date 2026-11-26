@@ -27,6 +27,7 @@ from bobr._core import fallback, tenancy
 from bobr._core.call import CallRequest
 from bobr._core.sse import SSEDecoder
 from bobr._errors import Error, GatewayUnreachable, VendorError
+from bobr._prompts import Prompt
 from bobr._types import Message, Result, Usage
 
 if TYPE_CHECKING:
@@ -113,6 +114,12 @@ def _call_from(request: httpx.Request, url: str) -> CallRequest:
         privacy = tenancy.privacy_from_header(h.get("x-bobr-privacy", ""))
     except Error:
         raise _refused(url, "the request's X-Bobr-Privacy cannot be read, so no direct call could meet it") from None
+    variables: object = body.get("bobr_variables")  # P7: an OpenAI client sends it with extra_body
+    if variables is not None and not isinstance(variables, dict):
+        raise _refused(url, "the request's body cannot be read: its bobr_variables is not a JSON object")
+    name, _, version = h.get("x-bobr-prompt", "").rpartition("@")  # P7: <name>@<version>, for the row
+    ok = bool(name) and version.isascii() and version.isdigit() and len(version) < 16
+    prompt = Prompt(name, int(version), "", False) if ok else None
     return CallRequest(
         operation,
         _messages(cast(list[Message], body["messages"])),
@@ -129,6 +136,8 @@ def _call_from(request: httpx.Request, url: str) -> CallRequest:
         traceparent=h.get("traceparent") or None,
         pick=h.get("x-bobr-pick") or None,
         privacy=privacy,
+        variables=cast(dict[str, Any], variables) if variables is not None else None,
+        prompt=prompt,
     )
 
 

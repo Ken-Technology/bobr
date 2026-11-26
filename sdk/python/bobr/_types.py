@@ -122,6 +122,37 @@ class Settings(TypedDict, total=False):
     capture: bool
 
 
+class PromptMessage(TypedDict, total=False):
+    """One message of a chat prompt, or a placeholder for the caller's messages, which has no role or content."""
+
+    role: str
+    content: str
+    placeholder: str
+
+
+class PromptVariable(TypedDict, total=False):
+    """One variable a prompt declares. With no required key it is required."""
+
+    name: str
+    required: bool
+    default: str
+    description: str
+
+
+class ResolvedPrompt(TypedDict, total=False):
+    """One prompt version with its includes expanded, as GET /v1/prompts/{name} answers it."""
+
+    name: str
+    version: int
+    label: str
+    type: str
+    text: str
+    messages: list[PromptMessage]
+    variables: list[PromptVariable] | None
+    includes: list[dict[str, Any]]
+    hash: str
+
+
 class Resolved(TypedDict, total=False):
     """The one config a call runs with, as GET /admin/v1/resolve answers it."""
 
@@ -138,6 +169,7 @@ class Resolved(TypedDict, total=False):
     vendors: dict[str, VendorEndpoint]
     experiment: str
     no_direct_fallback: bool
+    prompt: ResolvedPrompt  # the bound prompt, expanded: a direct call renders it (P8)
 
 
 class CallRow(TypedDict, total=False):
