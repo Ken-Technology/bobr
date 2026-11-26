@@ -1,0 +1,19 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The suite support-quality of demo.yaml with an online block: about once a minute, the server scores
+# the production calls of support.reply made since its last online run, with the answers they already
+# got. Apply it after demo.yaml with:
+# bobr apply examples/evals/suite-online.yaml --reason "online"
+#
+# Every name here is invented.
+kind: suite
+name: support-quality
+spec:
+  operation: support.reply
+  dataset: support-gold
+  scorers:
+    - {name: non-empty, type: regex, pattern: '\S', required: true}
+    - {name: helpful, type: judge, judge: helpful}
+  gate: {min_n: 6, min: 0.5}
+  online: {share: 1, every: 1m}
