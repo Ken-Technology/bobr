@@ -3,6 +3,14 @@
 
 name: ci
 
+# Every check bobr runs on a pull request and on a push to main. The changes job
+# runs first: it lints the whole repo (license headers, workflow runners, OpenAPI
+# enums) and decides from the changed files which jobs the change needs
+# (scripts/ci-changes.sh). The others run only when the change touches something
+# they read, so a docs or web change does not run the SDK cases. A skipped job
+# counts as passed for the required checks ci and web; a failed changes job
+# fails ci.
+
 on:
   pull_request:
   push:
@@ -22,13 +30,62 @@ env:
   # daemon, a published port goes through user-space port forwarding that drops
   # connections when several test jobs run at once.
   BOBR_TEST_PG_SOCKET: '1'
+  # Every go command in every job compiles without absolute source paths. Without
+  # it, Go keys each compiled package on its folder, so the self-hosted runners,
+  # which share one Go build cache but each check out to its own folder, stored a
+  # copy per runner per commit and filled the host's disk. make build
+  # already passes -trimpath; go test, go vet and go run now match it.
+  GOFLAGS: -trimpath
 
 jobs:
-  ci:
-    name: ci
+  changes:
+    name: changes
     # The repo variable BOBR_CI_RUNNER picks the runner, as a JSON string or
     # label list, without a commit. Unset means ubuntu-latest. A pull request
     # from a fork always runs on a hosted runner.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.changes.outputs.go }}
+      web: ${{ steps.changes.outputs.web }}
+      web_app: ${{ steps.changes.outputs.web_app }}
+      sdk_csharp: ${{ steps.changes.outputs.sdk_csharp }}
+      sdk_typescript: ${{ steps.changes.outputs.sdk_typescript }}
+      python: ${{ steps.changes.outputs.python }}
+      docs: ${{ steps.changes.outputs.docs }}
+      docs_compose: ${{ steps.changes.outputs.docs_compose }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The commit and its first parent: on a pull request the checkout is
+          # the merge into the base branch, so HEAD^1 is the base.
+          fetch-depth: 2
+      - name: Which jobs this change needs
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=
+          case $EVENT in
+          pull_request) base=$(git rev-parse HEAD^1) ;;
+          # A push of one commit, which a merged pull request is; any other push runs every job.
+          push) [ "$BEFORE" = "$(git rev-parse HEAD^1 2>/dev/null)" ] && base=$BEFORE ;;
+          esac
+          scripts/ci-changes.sh "$base" HEAD | tee -a "$GITHUB_OUTPUT"
+      - name: License headers, workflow runners and OpenAPI enums
+        run: |
+          ./scripts/check-license-headers.sh
+          ./scripts/check-workflow-runners.sh
+          ./scripts/check-openapi-enums.sh
+
+  ci:
+    name: ci
+    needs: changes
+    # Runs when the change touches Go, or when the changes job failed, so that
+    # this required check fails too.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.go == 'true') }}
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 30
     env:
@@ -39,6 +96,11 @@ jobs:
       # with docker port. The repo variable BOBR_TEST_PG_PORT overrides it.
       BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
     steps:
+      - name: The changes job failed
+        if: needs.changes.result != 'success'
+        run: |
+          echo "::error::The changes job failed (a lint check, or it could not tell what changed); its log says why."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -61,6 +123,8 @@ jobs:
 
   sdk-csharp:
     name: sdk-csharp
+    needs: changes
+    if: needs.changes.outputs.sdk_csharp == 'true'
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
@@ -89,6 +153,8 @@ jobs:
 
   sdk-typescript:
     name: sdk-typescript
+    needs: changes
+    if: needs.changes.outputs.sdk_typescript == 'true'
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
@@ -109,8 +175,60 @@ jobs:
       - name: Shared SDK cases
         run: make sdk-cases DRIVER="node sdk/typescript/dist/test/driver.js"
 
+  # The Python SDK in sdk/python: ruff, pyright strict and its tests, then the
+  # shared SDK cases that sdk/python/cases.txt lists, with Client and AsyncClient,
+  # each also through the official OpenAI client on its http_client().
+  python:
+    name: python
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    env:
+      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
+      # Moved from their own workflows, which reached the test database on its port: unchanged here.
+      BOBR_TEST_PG_SOCKET: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint, type-check and test the SDK
+        run: make py-test
+      - name: Start the test database
+        # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
+        run: make test-db || make test-db
+      - name: Shared SDK cases, sync and async, direct and through the OpenAI client
+        # The four passes run at once, each a go test process with its own
+        # databases, and their logs print in order when the last one ends.
+        run: |
+          out=$(mktemp -d)
+          set -- '' '--async' '--via openai' '--async --via openai'
+          i=0
+          for args in "$@"; do
+            i=$((i + 1))
+            # shellcheck disable=SC2086 # the arguments split into words
+            (if scripts/py-cases.sh $args >"$out/$i.log" 2>&1; then echo 0; else echo $?; fi >"$out/$i.exit") &
+          done
+          wait
+          fail=0
+          i=0
+          for args in "$@"; do
+            i=$((i + 1))
+            code=$(cat "$out/$i.exit")
+            echo "::group::scripts/py-cases.sh $args: exit $code"
+            cat "$out/$i.log"
+            echo "::endgroup::"
+            if [ "$code" != 0 ]; then
+              echo "::error::scripts/py-cases.sh $args failed with exit $code; its log is in the group above."
+              fail=1
+            fi
+          done
+          exit "$fail"
+
   web:
     name: web
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 15
     defaults:
@@ -132,11 +250,62 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Third-party notices are fresh
         run: make -C .. notices && git diff --exit-code -- ../THIRD_PARTY_NOTICES
+      # The app's own checks; a change to Go alone runs only the notices above.
       - name: Generated API types are fresh
+        if: needs.changes.outputs.web_app == 'true'
         run: pnpm gen:api && git diff --exit-code -- src/api/schema.ts
       - name: Type check
+        if: needs.changes.outputs.web_app == 'true'
         run: pnpm typecheck
       - name: Test
+        if: needs.changes.outputs.web_app == 'true'
         run: pnpm test
       - name: Build
+        if: needs.changes.outputs.web_app == 'true'
         run: pnpm build
+
+  # The docs in docs/ and the skills in skills/: the generated pages, the lint,
+  # the pages that run on a fresh demo stack, and the demo rules' accuracies.
+  docs:
+    name: docs
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    env:
+      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
+      # Moved from their own workflows, which reached the test database on its port: unchanged here.
+      BOBR_TEST_PG_SOCKET: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generated pages
+        run: make docs
+      - name: Lint
+        run: make docs-lint
+      - name: Start the test database
+        # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
+        run: make test-db || make test-db
+      - name: Pages that run
+        run: make docs-test
+      - name: Demo rules
+        run: make demo-check
+
+  # The quickstart against the compose stack, which builds the image from the repo.
+  docs-compose:
+    name: docs-compose
+    needs: changes
+    if: needs.changes.outputs.docs_compose == 'true'
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    env:
+      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
+      # Moved from their own workflows, which reached the test database on its port: unchanged here.
+      BOBR_TEST_PG_SOCKET: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The quickstart on the compose stack
+        run: make docs-test COMPOSE=1 PAGE=docs/quickstart.md

@@ -4802,6 +4802,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/batch/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One batch job of the project, with its counts and cost
+         * @description The same job as `GET /v1/batch/jobs/{id}` answers a `read`
+         *     principal: any job of the project. The web app reads it with its
+         *     session, which only admin routes take.
+         */
+        get: operations["getBatchJobAdmin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/batch/jobs/{id}/explain": {
         parameters: {
             query?: never;
@@ -4897,8 +4922,10 @@ export interface paths {
          *     to 200 MiB, streamed and checked line by line into a draft job. Each
          *     line is `{"custom_id", "method": "POST", "url", "body"}`, at most 1
          *     MiB, with `url` `/v1/chat/completions` or `/v1/embeddings`. The job's
-         *     operation is `X-Bobr-Operation`, else the chat route's rule. An
-         *     operation that says `no_batch` answers 400 `batch_refused`.
+         *     operation is `X-Bobr-Operation`, required here: a job runs one
+         *     registered operation. An operation that says `no_batch` answers 400
+         *     `batch_refused`. A refused line answers 400 naming its line, and
+         *     nothing is kept. A file over 200 MiB answers 413.
          */
         post: operations["uploadFile"];
         delete?: never;
@@ -4926,7 +4953,10 @@ export interface paths {
         post?: never;
         /**
          * Delete a file
-         * @description Deletes the file object; another key's file answers 404 to a `call` key.
+         * @description Deletes an input file, and its job while that job is still a draft; a
+         *     started job runs on. An output or error file answers 400: it goes
+         *     with the job's results. Another key's file answers 404 to a `call`
+         *     key; deleting another key's file needs `change`.
          */
         delete: operations["deleteFile"];
         options?: never;
@@ -4946,8 +4976,9 @@ export interface paths {
         };
         /**
          * A file's lines
-         * @description An input file's lines, or an output or error file built from the
-         *     job's rows in OpenAI's batch output shape, one JSON object per line.
+         * @description An output or error file's lines, built from the job's rows in
+         *     OpenAI's batch output shape, one JSON object per line. An input file
+         *     answers 400, as at OpenAI.
          */
         get: operations["getFileContent"];
         put?: never;
@@ -10884,6 +10915,8 @@ export interface components {
         };
         RescoreRequest: {
             cap_usd?: number;
+            /** @description Ask every judge again, reusing no earlier verdict. */
+            fresh?: boolean;
         };
         PostResultsRequest: {
             results: components["schemas"]["EvalResult"][];
@@ -10950,6 +10983,10 @@ export interface components {
         };
         EnqueueLabelsResult: {
             added: number;
+            /** @description Outputs already in the rubric's queue. */
+            duplicates: number;
+            /** @description Outputs that cannot be labelled - no stored output or capture, a sensitive operation or zero retention. */
+            skipped: number;
         };
         NextLabelRequest: {
             rubric: string;
@@ -20532,6 +20569,33 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    getBatchJobAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A batch job's `id`. */
+                id: components["parameters"]["BatchJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     explainBatchJob: {
         parameters: {
             query?: {
@@ -20629,9 +20693,9 @@ export interface operations {
     uploadFile: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+            header: {
+                /** @description The registry operation the draft job runs. Required on an upload. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation": string;
             };
             path?: never;
             cookie?: never;

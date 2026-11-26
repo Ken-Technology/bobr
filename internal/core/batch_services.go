@@ -61,7 +61,7 @@ type BatchFiles interface {
 type FileUpload struct {
 	Purpose   string // must be "batch"
 	Filename  string
-	Operation string    // X-Bobr-Operation; "" means the chat route's rule
+	Operation string    // X-Bobr-Operation; required
 	Body      io.Reader // the file's bytes, read once, line by line
 }
 

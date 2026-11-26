@@ -15,6 +15,7 @@ import { errorWords, finishNote, pickOf, span, statusOf } from './calls';
 import { LIMIT, type Parsed, parseRequest, parseResponse, type Turn } from './capture';
 import { MediaFacts } from './MediaFacts';
 import { Verdicts } from './Verdicts';
+import { CallEval } from '../datasets/Dataset';
 
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 
@@ -247,6 +248,7 @@ function Detail({ id, attempts }: { id: string; attempts: CallRow[] }) {
       )}
       <h3 className="ps-h">Captured text</h3>
       <Captured id={id} attempts={attempts} />
+      <CallEval key={id} id={id} attempts={attempts} />
     </>
   );
 }

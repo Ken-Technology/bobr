@@ -1,7 +1,8 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The datasets screen. Every rule sits under .ds, the screen's root, so nothing reaches the other screens. */
+/* The datasets screen. Every rule sits under .ds, the screen's root, or under .ds-ev, the call viewer's
+   scores and "Add to dataset", so nothing reaches the other screens. */
 .ds{display:flex;flex:1;min-height:0;flex-direction:column}
 .ds .content{max-width:1240px}
 
@@ -15,7 +16,61 @@
 .ds .ds-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds .ds-r{text-align:right;justify-self:end}
 
+/* narrower, beside the sidebar: six columns squeeze Dataset and Operation to a few pixels, so the row
+   drops Kind (the Operation column already says operation or rubric) and Cases (dev plus held out) */
+@media (max-width:959px){
+  .ds .ds-tr{grid-template-columns:minmax(0,1.3fr) minmax(0,1.2fr) 88px 104px}
+  .ds .ds-tr > :nth-child(2),.ds .ds-tr > :nth-child(4){display:none}
+}
+
 @media (max-width:767px){
   .ds .ds-tr{grid-template-columns:minmax(0,1fr) 88px 104px}
   .ds .ds-tr > :nth-child(2),.ds .ds-tr > :nth-child(3),.ds .ds-tr > :nth-child(4){display:none}
+}
+
+/* a dataset's page: its facts and counts, the add form, and the cases */
+.ds .ds-name a{color:inherit;text-decoration:none}
+.ds .ds-name a:hover{text-decoration:underline}
+.ds .ds-facts{display:flex;flex-direction:column;gap:10px;padding:16px;margin-bottom:16px}
+.ds .ds-dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0;font-size:13px}
+.ds .ds-dl > div{display:contents}
+.ds .ds-dl dt{color:var(--muted)}
+.ds .ds-dl dd{margin:0;color:var(--text-2);overflow-wrap:anywhere}
+.ds .ds-counts{margin:0;font-size:15px;font-weight:500;font-variant-numeric:tabular-nums}
+.ds .ds-hidden{margin:0;font-size:12.5px}
+.ds .ds-bar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.ds .ds-cr{display:grid;grid-template-columns:minmax(0,.7fr) 80px minmax(0,2.4fr) minmax(0,1.3fr) 72px minmax(0,1fr) 64px;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
+.ds .ds-cr:not(.th):hover{background:var(--hover)}
+.ds .ds-cr.th{min-height:34px;font-size:12px;color:var(--muted);border-top:0}
+.ds .ds-cr > *{min-width:0}
+.ds .ds-cr a{color:inherit}
+.ds .ds-more{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px;border-top:1px solid var(--line)}
+.ds .ds-add{padding:16px;margin-bottom:16px}
+
+/* the add forms, on the page and in the call viewer */
+.ds .ds-fields,.ds-ev .ds-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.ds .ds-file{padding-top:5px}
+.ds .ds-acts,.ds-ev .ds-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ds .ds-ans,.ds-ev .ds-ans{font-size:13px;color:var(--text-2)}
+.ds .ds-err,.ds-ev .ds-err{margin:8px 0 0;font-size:12.5px;color:var(--red)}
+
+/* the call viewer: scores, then "Add to dataset" */
+.ds-ev{margin-top:22px}
+.ds-ev .ds-scores{display:flex;flex-direction:column;margin-bottom:16px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}
+.ds-ev .ds-sc{padding:8px 12px;border-top:1px solid var(--line)}
+.ds-ev .ds-sc:first-child{border-top:0}
+.ds-ev .ds-sc-r{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;font-size:13px}
+.ds-ev .ds-sc-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-ev .ds-sv{font-variant-numeric:tabular-nums;font-weight:500}
+.ds-ev .ds-sc-c{margin-top:2px;font-size:12.5px;overflow-wrap:anywhere}
+.ds-ev .ds-none{margin:0 0 16px;font-size:12.5px}
+.ds-ev .ds-link{border:0;padding:0;background:none;font:inherit;color:var(--text);text-decoration:underline;cursor:pointer}
+.ds-ev .ds-ev-form{padding:14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.ds-ev .ds-ev-form a{color:var(--text)}
+
+@media (max-width:767px){
+  .ds .ds-cr{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:8px 16px}
+  .ds .ds-cr > .ds-in,.ds .ds-cr > .ds-ex{grid-column:1 / -1}
+  .ds .ds-cr > .ds-opt{display:none}
+  .ds .ds-cr.th{display:none}
 }
