@@ -1,0 +1,13 @@
+{
+  "name": "budget_header",
+  "description": "A call a budget acted on carries the parsed X-Bobr-Budget in budget; a call no budget acted on has none.",
+  "steps": [
+    {"sdk": {"op": "call", "operation": "support.soft", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "budget": "<absent>"}},
+    {"sdk": {"op": "call", "operation": "support.soft", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "via": "gateway", "budget": {"name": "soft-cap", "bucket": "", "action": "over", "used": "<any>", "remaining": "<any>", "resets": "<any>"}}},
+    {"sdk": {"op": "call", "operation": "support.reply", "messages": [{"role": "user", "content": "Say hi"}]},
+     "expect": {"ok": true, "budget": "<absent>"}},
+    {"expect_vendor": {"count": 3}}
+  ]
+}

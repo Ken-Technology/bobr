@@ -1,0 +1,381 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package modelcat
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
+)
+
+// The retirement map: each model of a project whose identity or route offer retires soon, what names it, what it
+// cost in the last 30 days, and the newest member of its catalog family a route vendor serves.
+
+// Retiring is the answer of GET /admin/v1/catalog/retiring.
+type Retiring struct {
+	WithinDays int             `json:"within_days"`
+	Models     []RetiringModel `json:"models"`
+}
+
+// RetiringModel is one model of the project that retires within the window, or retired already.
+type RetiringModel struct {
+	Model     string             `json:"model"`
+	Catalog   string             `json:"catalog"`    // the identity, "" when unknown
+	RetiresAt string             `json:"retires_at"` // YYYY-MM-DD, UTC
+	DaysLeft  int                `json:"days_left"`  // 0 today, negative when past
+	Source    string             `json:"source"`     // "offer demo-a/swift-2" or "identity acme/swift-2"
+	NamedBy   []RetiringRef      `json:"named_by"`
+	Calls     int64              `json:"calls"` // the model's calls in the last 30 days
+	SpendUSD  float64            `json:"spend_usd"`
+	Successor *RetiringSuccessor `json:"successor"` // null when no newer member is served
+}
+
+// RetiringRef is one registry object that names a model.
+type RetiringRef struct {
+	Kind     string   `json:"kind"`                // operation, variant, override, group, settings, family
+	Name     string   `json:"name"`                // a variant is "<operation>/<variant>", settings is "project"
+	Calls    *int64   `json:"calls,omitempty"`     // operations only: its calls in the last 30 days
+	SpendUSD *float64 `json:"spend_usd,omitempty"` // operations only
+}
+
+// RetiringSuccessor is the newest member of the retiring identity's catalog family that a route vendor serves.
+type RetiringSuccessor struct {
+	Identity        string   `json:"identity"`
+	Model           string   `json:"model"`             // the project's model that is it, "" when none
+	DeltaMonthlyUSD *float64 `json:"delta_monthly_usd"` // null when unknown
+	Unknown         string   `json:"unknown,omitempty"` // why it is unknown
+}
+
+// retiringDays is how far back a model's and an operation's calls and spend are read.
+const retiringDays = 30
+
+// retiringKinds orders the kinds of named_by.
+var retiringKinds = map[string]int{"operation": 0, "variant": 1, "override": 2, "group": 3, "settings": 4, "family": 5}
+
+// Retiring answers the models of project whose earliest retire date is at most withinDays days away, past dates
+// included, soonest first, then by name. A date counts from each offer of the model's identity at the catalog
+// provider of a vendor in its route, and from the identity itself. withinDays is 1 to 3650.
+func (s *Service) Retiring(ctx context.Context, project string, withinDays int) (Retiring, error) {
+	if withinDays < 1 || withinDays > 3650 {
+		return Retiring{}, core.Errorf(core.ErrInvalid, "within_days must be a whole number from 1 to 3650")
+	}
+	now := s.clock.Now().UTC()
+	snap, err := s.registry.Snapshot(project)
+	if err != nil {
+		return Retiring{}, err
+	}
+	listings, err := s.store.ListListings(ctx, project, "")
+	if err != nil {
+		return Retiring{}, err
+	}
+	overrides, err := retiringOverrides(ctx, s.store, project)
+	if err != nil {
+		return Retiring{}, err
+	}
+
+	r := &retiringRead{s: s, snap: snap, listings: map[string]core.Listing{}, offers: map[string][]core.Offer{},
+		idents: map[string]*core.CatalogModel{}, members: map[string][]core.CatalogModel{}}
+	for _, l := range listings {
+		r.listings[l.Vendor+"\x00"+l.VendorModel] = l
+	}
+	r.all = listings
+
+	out := Retiring{WithinDays: withinDays, Models: []RetiringModel{}}
+	today := retiringDate(now)
+	for _, name := range slices.Sorted(maps.Keys(snap.Models)) {
+		spec := snap.Models[name]
+		at, identity, source, err := r.retireDate(ctx, spec)
+		if err != nil {
+			return Retiring{}, err
+		}
+		if at.IsZero() {
+			continue
+		}
+		days := int(at.Sub(today).Hours() / 24)
+		if days > withinDays {
+			continue
+		}
+		m := RetiringModel{Model: name, Catalog: identity, RetiresAt: at.Format(time.DateOnly), DaysLeft: days, Source: source,
+			NamedBy: retireNamedBy(snap, overrides, name)}
+		if m.Successor, err = r.successor(ctx, project, name, spec, identity); err != nil {
+			return Retiring{}, err
+		}
+		out.Models = append(out.Models, m)
+	}
+	if len(out.Models) == 0 {
+		return out, nil
+	}
+
+	since := now.Add(-retiringDays * 24 * time.Hour)
+	byModel, err := retiringSpend(ctx, s.store, project, "model", since, now)
+	if err != nil {
+		return Retiring{}, err
+	}
+	byOperation, err := retiringSpend(ctx, s.store, project, "operation", since, now)
+	if err != nil {
+		return Retiring{}, err
+	}
+	for i := range out.Models {
+		m := &out.Models[i]
+		row := byModel[m.Model]
+		m.Calls, m.SpendUSD = row.Calls, row.CostUSD
+		for j := range m.NamedBy {
+			if ref := &m.NamedBy[j]; ref.Kind == "operation" {
+				row := byOperation[ref.Name]
+				ref.Calls, ref.SpendUSD = &row.Calls, &row.CostUSD
+			}
+		}
+	}
+	slices.SortStableFunc(out.Models, func(a, b RetiringModel) int {
+		return cmp.Or(cmp.Compare(a.DaysLeft, b.DaysLeft), cmp.Compare(a.Model, b.Model))
+	})
+	return out, nil
+}
+
+// retiringDate is t's UTC date at midnight.
+func retiringDate(t time.Time) time.Time {
+	y, m, d := t.UTC().Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// retiringOverrides reads the project's live override objects, by name.
+func retiringOverrides(ctx context.Context, st core.Store, project string) (map[string]core.OverrideSpec, error) {
+	objs, err := st.ListObjects(ctx, project, core.KindOverride)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]core.OverrideSpec, len(objs))
+	for _, o := range objs {
+		if o.Deleted {
+			continue
+		}
+		var spec core.OverrideSpec
+		if err := json.Unmarshal(o.Spec, &spec); err != nil {
+			return nil, fmt.Errorf("override %s: %w", o.Name, err)
+		}
+		out[o.Name] = spec
+	}
+	return out, nil
+}
+
+// retiringSpend sums the project's calls and spend of [since, until) by model or by operation, by key. The rows
+// past the limit (Others) and the total are left out.
+func retiringSpend(ctx context.Context, st core.Store, project, by string, since, until time.Time) (map[string]core.SpendRow, error) {
+	rows, err := st.Spend(ctx, project, core.SpendFilter{By: by, Since: since, Until: until, Limit: 1000})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]core.SpendRow, len(rows))
+	for _, row := range rows {
+		if !row.Others && !row.Total {
+			out[row.Key] = row
+		}
+	}
+	return out, nil
+}
+
+// retireNamedBy lists every registry object that names model directly: operations, variants, overrides, groups,
+// the project's defaults and families whose current model it is, in that kind order, then by name. An object
+// that names a family is not listed: the family is.
+func retireNamedBy(snap *core.Snapshot, overrides map[string]core.OverrideSpec, model string) []RetiringRef {
+	refs := []RetiringRef{}
+	add := func(kind, name string) { refs = append(refs, RetiringRef{Kind: kind, Name: name}) }
+	for name, op := range snap.Operations {
+		if op.Settings.Model == model {
+			add("operation", name)
+		}
+		for _, v := range op.Variants {
+			if v.Settings.Model == model {
+				add("variant", name+"/"+v.Name)
+			}
+		}
+	}
+	for name, o := range overrides {
+		if o.Settings.Model == model {
+			add("override", name)
+		}
+	}
+	for name, g := range snap.Groups {
+		if g.Settings.Model == model {
+			add("group", name)
+		}
+	}
+	if snap.Settings.Defaults.Model == model {
+		add("settings", "project")
+	}
+	for name, f := range snap.Families {
+		if f.Current == model {
+			add("family", name)
+		}
+	}
+	slices.SortFunc(refs, func(a, b RetiringRef) int {
+		return cmp.Or(cmp.Compare(retiringKinds[a.Kind], retiringKinds[b.Kind]), cmp.Compare(a.Name, b.Name))
+	})
+	return refs
+}
+
+// retiringRead is what one Retiring call reads once and caches: the project's listings, and the offers, the
+// identities and the family members it met.
+type retiringRead struct {
+	s        *Service
+	snap     *core.Snapshot
+	all      []core.Listing
+	listings map[string]core.Listing        // by vendor + "\x00" + vendor model
+	offers   map[string][]core.Offer        // by identity
+	idents   map[string]*core.CatalogModel  // by identity; nil when the catalog has none
+	members  map[string][]core.CatalogModel // by catalog family
+}
+
+// identity reads one identity, nil when the catalog does not have it. A store method that is not built yet is
+// an error, passed up as it is.
+func (r *retiringRead) identity(ctx context.Context, id string) (*core.CatalogModel, error) {
+	if m, ok := r.idents[id]; ok {
+		return m, nil
+	}
+	m, err := r.s.store.GetCatalogModel(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrNotBuilt):
+		return nil, err
+	case errors.Is(err, core.ErrNotFound):
+		r.idents[id] = nil
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	r.idents[id] = &m
+	return &m, nil
+}
+
+// retiringRouteVendors is the set of vendors in spec's route.
+func retiringRouteVendors(spec core.ModelSpec) map[string]bool {
+	out := map[string]bool{}
+	for _, tier := range spec.Route {
+		for _, rv := range tier.Vendors {
+			out[rv.Vendor] = true
+		}
+	}
+	return out
+}
+
+// retireDate is a model's earliest retire date, the identity it belongs to and where it was read; a zero time
+// when none is known. Each route entry's identity is the model's catalog, else the identity its listing matched.
+// For each identity, the retire dates of its offers at a route vendor's catalog provider count, and the
+// identity's own (retires_at in its facts) when it has one.
+func (r *retiringRead) retireDate(ctx context.Context, spec core.ModelSpec) (at time.Time, identity, source string, err error) {
+	providers := map[string]bool{}
+	var ids []string
+	for _, tier := range spec.Route {
+		for _, rv := range tier.Vendors {
+			if v, ok := r.snap.Vendors[rv.Vendor]; ok && v.Catalog != nil && v.Catalog.Provider != "" {
+				providers[v.Catalog.Provider] = true
+			}
+			id := spec.Catalog
+			if id == "" {
+				id = r.listings[rv.Vendor+"\x00"+rv.VendorModel].ModelID
+			}
+			if id != "" && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	consider := func(date, id, from string) {
+		d, perr := time.Parse(time.DateOnly, date)
+		if perr != nil || !at.IsZero() && !d.Before(at) {
+			return
+		}
+		at, identity, source = d, id, from
+	}
+	for _, id := range ids {
+		offers, ok := r.offers[id]
+		if !ok {
+			if offers, err = r.s.store.OffersFor(ctx, "", id); err != nil {
+				return time.Time{}, "", "", err
+			}
+			r.offers[id] = offers
+		}
+		for _, o := range offers {
+			if o.RetiresAt != "" && providers[o.Provider] {
+				consider(o.RetiresAt, id, "offer "+o.Provider+"/"+o.ProviderModel)
+			}
+		}
+		m, err := r.identity(ctx, id)
+		if err != nil {
+			return time.Time{}, "", "", err
+		}
+		if m != nil && len(m.Facts) > 0 {
+			var facts struct {
+				RetiresAt string `json:"retires_at"`
+			}
+			if json.Unmarshal(m.Facts, &facts) == nil && facts.RetiresAt != "" {
+				consider(facts.RetiresAt, id, "identity "+id)
+			}
+		}
+	}
+	return at, identity, source, nil
+}
+
+// successor is the newest ga member of identity's catalog family released after it that a vendor in spec's route
+// lists and that is not gone; nil when there is none. Its model is the project's model that is it, and the
+// monthly change is the estimate of moving model's calls to that model.
+func (r *retiringRead) successor(ctx context.Context, project, model string, spec core.ModelSpec, identity string) (*RetiringSuccessor, error) {
+	if identity == "" {
+		return nil, nil
+	}
+	ident, err := r.identity(ctx, identity)
+	if err != nil || ident == nil || ident.Family == "" || ident.ReleaseDate == "" {
+		return nil, err
+	}
+	members, ok := r.members[ident.Family]
+	if !ok {
+		if members, err = r.s.store.FamilyMembers(ctx, ident.Family); err != nil {
+			return nil, err
+		}
+		r.members[ident.Family] = members
+	}
+	vendors := retiringRouteVendors(spec)
+	var newest *core.CatalogModel
+	for i, m := range members {
+		if m.Status != "ga" || m.ReleaseDate == "" || m.ReleaseDate <= ident.ReleaseDate || m.ID == ident.ID {
+			continue
+		}
+		if !slices.ContainsFunc(r.all, func(l core.Listing) bool { return l.ModelID == m.ID && l.GoneSince.IsZero() && vendors[l.Vendor] }) {
+			continue
+		}
+		if newest == nil || m.ReleaseDate >= newest.ReleaseDate {
+			newest = &members[i]
+		}
+	}
+	if newest == nil {
+		return nil, nil
+	}
+	succ := &RetiringSuccessor{Identity: newest.ID}
+	for _, name := range slices.Sorted(maps.Keys(r.snap.Models)) {
+		if r.snap.Models[name].Catalog == newest.ID {
+			succ.Model = name
+			break
+		}
+	}
+	if succ.Model == "" {
+		succ.Unknown = fmt.Sprintf("no model of this project is %s yet", newest.ID)
+		return succ, nil
+	}
+	est, err := r.s.Estimator.Estimate(ctx, core.EstimateQuery{Project: project, From: model, To: succ.Model})
+	if err != nil {
+		return nil, err
+	}
+	if est.Unknown != "" || est.DeltaMonthlyUSD == nil {
+		succ.Unknown = cmp.Or(est.Unknown, "monthly change unknown")
+		return succ, nil
+	}
+	succ.DeltaMonthlyUSD = est.DeltaMonthlyUSD
+	return succ, nil
+}

@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "headers": {
+    "x-amzn-RequestId": "7a1d2c3e-1111-4a5b-9c0d-5e6f7a8b9c0d",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "output": {},
+    "stopReason": "end_turn",
+    "usage": {
+      "inputTokens": 9,
+      "outputTokens": 0,
+      "totalTokens": 9
+    }
+  },
+  "answer": null,
+  "error_kind": "bad_output"
+}

@@ -1,0 +1,82 @@
+{
+  "status": 200,
+  "headers": {
+    "x-amzn-RequestId": "7a1d2c3e-1111-4a5b-9c0d-5e6f7a8b9c0d",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "output": {
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "text": "I'll check the weather."
+          },
+          {
+            "toolUse": {
+              "toolUseId": "tooluse_kZJMlvQmRJ6eAyJE5GIl7Q",
+              "name": "get_weather",
+              "input": {
+                "city": "Paris"
+              }
+            }
+          },
+          {
+            "toolUse": {
+              "toolUseId": "tooluse_2",
+              "name": "now",
+              "input": {}
+            }
+          }
+        ]
+      }
+    },
+    "stopReason": "tool_use",
+    "usage": {
+      "inputTokens": 410,
+      "outputTokens": 92,
+      "totalTokens": 502
+    },
+    "metrics": {
+      "latencyMs": 345
+    }
+  },
+  "answer": {
+    "id": "7a1d2c3e-1111-4a5b-9c0d-5e6f7a8b9c0d",
+    "vendor_model": "anthropic.claude-x-v1:0",
+    "finish_reason": "tool_calls",
+    "format": "bedrock",
+    "usage": {
+      "input_tokens": 410,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "output_tokens": 92,
+      "raw": {
+        "inputTokens": 410,
+        "outputTokens": 92,
+        "totalTokens": 502
+      }
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "I'll check the weather."
+      }
+    ],
+    "tool_calls": [
+      {
+        "id": "tooluse_kZJMlvQmRJ6eAyJE5GIl7Q",
+        "name": "get_weather",
+        "arguments": {
+          "city": "Paris"
+        }
+      },
+      {
+        "id": "tooluse_2",
+        "name": "now",
+        "arguments": {}
+      }
+    ]
+  },
+  "error_kind": ""
+}

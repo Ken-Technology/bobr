@@ -1,0 +1,56 @@
+{
+  "status": 200,
+  "headers": {
+    "x-amzn-RequestId": "7a1d2c3e-1111-4a5b-9c0d-5e6f7a8b9c0d",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "output": {
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "text": "Hello! I am doing well, thank you."
+          }
+        ]
+      }
+    },
+    "stopReason": "end_turn",
+    "usage": {
+      "inputTokens": 12,
+      "outputTokens": 5,
+      "totalTokens": 22,
+      "cacheReadInputTokens": 3,
+      "cacheWriteInputTokens": 2
+    },
+    "metrics": {
+      "latencyMs": 345
+    }
+  },
+  "answer": {
+    "id": "7a1d2c3e-1111-4a5b-9c0d-5e6f7a8b9c0d",
+    "vendor_model": "anthropic.claude-x-v1:0",
+    "finish_reason": "stop",
+    "format": "bedrock",
+    "usage": {
+      "input_tokens": 12,
+      "cache_read_tokens": 3,
+      "cache_write_tokens": 2,
+      "output_tokens": 5,
+      "raw": {
+        "inputTokens": 12,
+        "outputTokens": 5,
+        "totalTokens": 22,
+        "cacheReadInputTokens": 3,
+        "cacheWriteInputTokens": 2
+      }
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "Hello! I am doing well, thank you."
+      }
+    ]
+  },
+  "error_kind": ""
+}
