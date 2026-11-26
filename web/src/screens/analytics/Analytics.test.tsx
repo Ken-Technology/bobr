@@ -410,8 +410,10 @@ describe('analytics, task 20', () => {
   afterEach(() => vi.useRealTimers());
 
   it('opens on cost by operation', async () => {
-    const { calls } = renderWithApp({ routes: [route(tenRows), viewsRoute([])], hash: '#/analytics' });
-    expect(await screen.findByRole('heading', { name: 'Cost by operation' })).toBeTruthy();
+    // The heading draws before the page sends its queries; reading calls once the load settles
+    // does not race the effect that sends them.
+    const { calls } = await renderSettled({ routes: [route(tenRows), viewsRoute([])], hash: '#/analytics' });
+    expect(screen.getByRole('heading', { name: 'Cost by operation' })).toBeTruthy();
     const first = asked(calls)[0];
     expect(first.measures).toEqual(['cost_usd']);
     expect(first.by).toEqual(['operation']);
