@@ -1,0 +1,17 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [{"content": {"role": "model", "parts": [{"text": "Paris is the capital of France."}]}, "finishReason": "STOP", "index": 0}],
+    "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 5, "totalTokenCount": 24, "thoughtsTokenCount": 7,
+      "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 12}]},
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "mKZaaO-8NKW8kdUPlv6r8AQ"
+  },
+  "answer": {
+    "id": "mKZaaO-8NKW8kdUPlv6r8AQ", "vendor_model": "gemini-2.5-flash", "format": "gemini",
+    "content": [{"type": "text", "text": "Paris is the capital of France."}],
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 12, "reasoning_tokens": 7, "output_tokens": 5}
+  },
+  "error_kind": ""
+}

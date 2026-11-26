@@ -1,0 +1,17 @@
+{
+  "name": "prompt_no_disk_after_restart",
+  "description": "With no prompt cache folder, a client restarted while bobr is down has nothing cached.",
+  "steps": [
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt/support%2Freply-system",
+               "body": {"spec": {"type": "text", "text": "You answer for {{product}}. The customer is {{customer_name}}.",
+                                 "variables": [{"name": "customer_name"}, {"name": "product"},
+                                               {"name": "plan", "required": false, "default": "free"}]}}}},
+    {"admin": {"method": "PUT", "path": "/admin/v1/objects/prompt_labels/support%2Freply-system",
+               "body": {"spec": {"labels": {"production": 1}}}}},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system"}, "expect": {"ok": true, "version": 1}},
+    {"sdk_restart": true},
+    {"gateway": "stop"},
+    {"sdk": {"op": "prompt_get", "name": "support/reply-system"},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}}
+  ]
+}

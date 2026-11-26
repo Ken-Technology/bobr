@@ -29,7 +29,8 @@ func (s *PG) UsageSums(ctx context.Context, q core.UsageQuery) ([]core.UsageSum,
 	}
 	rows, _ := s.pool.Query(ctx, `SELECT operation, vendor, payer, count(*), sum(input_tokens)::bigint, sum(cache_read_tokens)::bigint,
 			sum(cache_write_tokens)::bigint, sum(cache_write_long_tokens)::bigint, sum(reasoning_tokens)::bigint,
-			sum(output_tokens)::bigint, sum(units), COALESCE(sum(vendor_cost_usd), 0)::float8, min(started_at)
+			sum(output_tokens)::bigint, sum(units), COALESCE(sum(vendor_cost_usd), 0)::float8, min(started_at),
+			sum(cost_usd)::float8
 		FROM calls
 		WHERE project = $1 AND model = $2 AND ($3::text = '' OR family = $3)
 			AND started_at >= $4 AND ($5::timestamptz IS NULL OR started_at < $5)
@@ -40,7 +41,7 @@ func (s *PG) UsageSums(ctx context.Context, q core.UsageQuery) ([]core.UsageSum,
 		u := core.UsageSum{Model: q.Model}
 		err := row.Scan(&u.Operation, &u.Vendor, &u.Payer, &u.Calls, &u.InputTokens, &u.CacheReadTokens,
 			&u.CacheWriteTokens, &u.CacheWriteLongTokens, &u.ReasoningTokens, &u.OutputTokens, &u.Units,
-			&u.VendorCostUSD, &u.First)
+			&u.VendorCostUSD, &u.First, &u.CostUSD)
 		u.First = u.First.UTC()
 		return u, err
 	})
