@@ -6,8 +6,10 @@ package eval_test
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -88,6 +90,24 @@ func judgeRequests(t *testing.T, e *evaltest.Env) (texts []string, bodies []map[
 		texts, bodies = append(texts, b.String()), append(bodies, body)
 	}
 	return texts, bodies
+}
+
+// requestsTo answers the raw bodies of the requests the fake vendor received for any of the models.
+func requestsTo(t *testing.T, e *evaltest.Env, models ...string) []string {
+	t.Helper()
+	var out []string
+	for _, req := range e.Fake.Requests() {
+		var body struct {
+			Model string `json:"model"`
+		}
+		if err := json.Unmarshal(req.Body, &body); err != nil {
+			t.Fatalf("a request body does not decode: %v", err)
+		}
+		if slices.Contains(models, body.Model) {
+			out = append(out, string(req.Body))
+		}
+	}
+	return out
 }
 
 func byCase(results []core.EvalResult) map[string]core.EvalResult {
@@ -332,8 +352,6 @@ func TestJudgeVerdictReuse(t *testing.T) {
 
 func TestJudgeKindsRefused(t *testing.T) {
 	e := judgeEnv(t, 1, core.Capabilities{JSONSchema: true}, judgeRules()...)
-	panel := helpfulJudge()
-	panel.Model, panel.Panel = "", []string{"judge-1", "small-1"}
 	pairwise := helpfulJudge()
 	pairwise.Kind = core.JudgePairwise
 	// A judge that names a runner is refused when the run starts (client_runs.go's start check), so no run is written.
@@ -346,7 +364,7 @@ func TestJudgeKindsRefused(t *testing.T) {
 		!strings.Contains(string(out), "judge runner-judge runs on a subscription runner") {
 		t.Errorf("judge runner-judge: %d %s, want 400 naming the judge", resp.StatusCode, out)
 	}
-	for name, spec := range map[string]core.JudgeSpec{"panel-judge": panel, "pair-judge": pairwise} {
+	for name, spec := range map[string]core.JudgeSpec{"pair-judge": pairwise} {
 		e.Put(t, core.KindJudge, name, spec)
 		e.Suite(t, "s-"+name, "gold", core.ScorerSpec{Name: "graded", Type: core.ScorerJudge, Judge: name})
 		run := e.Run(t, core.StartRun{Suite: "s-" + name, Candidates: []string{"variant:default"}, Split: core.SplitAll})
@@ -386,5 +404,144 @@ func TestJudgeSecondRunReusesVerdicts(t *testing.T) {
 			t.Errorf("result %s: status %s cost %v score %v scores %+v; want the first run's verdict at no cost",
 				id, r.Status, r.CostUSD, r.Score, r.Scores)
 		}
+	}
+}
+
+// panelModels are the judge models of the panel tests.
+var panelModels = []string{"judge-1", "judge-2", "judge-3"}
+
+// panelEnv is evaltest's env with models judge-1, judge-2 and judge-3 (JSON schema), the rules before
+// the smoke rules of small-1, dataset gold of 4 cases, rubric helpful, the classify judge panel3 on
+// panel and suite judged with its judge scorer alone.
+func panelEnv(t *testing.T, panel []string, rules ...fakevendor.Rule) *evaltest.Env {
+	t.Helper()
+	e := evaltest.Start(t)
+	for _, m := range panelModels {
+		e.Model(t, m, 3, 6, core.Capabilities{JSONSchema: true})
+	}
+	e.Rules(smokeRules(rules...)...)
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(4)...)
+	e.Put(t, core.KindRubric, "helpful", judgeRubric)
+	e.Put(t, core.KindJudge, "panel3", core.JudgeSpec{Rubric: "helpful", Kind: core.JudgeClassify, Panel: panel})
+	e.Suite(t, "judged", "gold", core.ScorerSpec{Name: "helpful", Type: core.ScorerJudge, Judge: "panel3"})
+	return e
+}
+
+// says is a rule: model answers choice on helpful for a request that contains contains ("" for any).
+func says(model, contains, choice string) fakevendor.Rule {
+	return fakevendor.Rule{Model: model, Contains: contains,
+		Reply: fakevendor.Reply{Text: `{"helpful": {"reason": "` + model + ` says ` + choice + `", "choice": "` + choice + `"}}`}}
+}
+
+func TestPanelMajority(t *testing.T) {
+	e := panelEnv(t, panelModels,
+		says("judge-1", "", "yes"),
+		says("judge-2", "GOOD", "yes"), says("judge-2", "", "no"),
+		says("judge-3", "[q03]", "yes"), says("judge-3", "", "no"),
+	)
+	run := e.Run(t, core.StartRun{Suite: "judged", Candidates: []string{"variant:default"}, Split: core.SplitAll})
+	if run.Status != core.RunDone {
+		t.Fatalf("status %s (%s), want done", run.Status, run.StopReason)
+	}
+	rj := run.Specs.Judges["panel3"]
+	if sum := rj.ModelVersions["judge-1"] + rj.ModelVersions["judge-2"] + rj.ModelVersions["judge-3"]; sum != 3 {
+		t.Fatalf("the run copied model versions %v, want three at version 1", rj.ModelVersions)
+	}
+	want := map[string]struct {
+		score  float64
+		choice string
+		reason string
+		split  bool
+	}{
+		"c01": {1, "yes", "judge-1 says yes", true},
+		"c02": {0, "no", "judge-2 says no", true},
+		"c03": {1, "yes", "judge-1 says yes", false},
+		"c04": {1, "yes", "judge-1 says yes", true},
+	}
+	results := byCase(e.Results(t, run.ID))
+	if len(results) != 4 {
+		t.Fatalf("%d results, want 4", len(results))
+	}
+	for id, w := range want {
+		r := results[id]
+		if r.State != core.StateScored || r.Score == nil || *r.Score != w.score || len(r.Scores) != 1 {
+			t.Errorf("%s: state %s score %v scores %+v; want %v", id, r.State, r.Score, r.Scores, w.score)
+			continue
+		}
+		sc := r.Scores[0]
+		if sc.Choice != w.choice || sc.Reason != w.reason || slices.Contains(sc.Codes, core.CodePanelSplit) != w.split ||
+			sc.JudgeModelVersion != 3 || sc.Judge != "panel3" || sc.JudgeVersion != rj.Version {
+			t.Errorf("%s: its score %+v; want %s (%q), split %v, judge model version 3", id, sc, w.choice, w.reason, w.split)
+		}
+	}
+	if n := len(requestsTo(t, e, panelModels...)); n != 12 {
+		t.Fatalf("the vendor saw %d judge requests, want 12", n)
+	}
+	for _, m := range panelModels {
+		bodies := requestsTo(t, e, m)
+		if len(bodies) != 4 {
+			t.Fatalf("the vendor saw %d requests for %s, want 4", len(bodies), m)
+		}
+		for _, body := range bodies {
+			if !strings.Contains(body, `"json_schema"`) {
+				t.Fatalf("a request for %s is not in JSON mode", m)
+			}
+		}
+	}
+	alpha, ok := run.Summary.PanelAlpha["panel3"]
+	if !ok || math.Abs(alpha-(-0.03125)) > 1e-9 {
+		t.Fatalf("panel alpha %v (present %v), want -0.03125", run.Summary.PanelAlpha, ok)
+	}
+}
+
+func TestPanelNoMajority(t *testing.T) {
+	e := panelEnv(t, []string{"judge-1", "judge-2"}, says("judge-1", "", "yes"), says("judge-2", "", "no"))
+	run := e.Run(t, core.StartRun{Suite: "judged", Candidates: []string{"variant:default"}, Split: core.SplitAll})
+	if run.Status != core.RunDone {
+		t.Fatalf("status %s (%s), want done", run.Status, run.StopReason)
+	}
+	results := e.Results(t, run.ID)
+	if len(results) != 4 {
+		t.Fatalf("%d results, want 4", len(results))
+	}
+	for _, r := range results {
+		if r.State != core.StateUnscored || r.Score != nil || len(r.Scores) != 1 {
+			t.Errorf("%s: state %s score %v scores %+v; want unscored with no score", r.CaseID, r.State, r.Score, r.Scores)
+			continue
+		}
+		sc := r.Scores[0]
+		if sc.State != core.StateUnscored || sc.Value != nil || sc.Choice != "" || sc.Reason != "the panel has no majority" ||
+			!slices.Equal(sc.Codes, []string{core.CodePanelSplit}) || sc.JudgeModelVersion != 2 {
+			t.Errorf("%s: its score %+v; want unscored with panel_split", r.CaseID, sc)
+		}
+	}
+	if cs := run.Summary.Candidates[0]; cs.Unscored != 4 || cs.Scored != 0 || cs.GraderErrors != 0 {
+		t.Fatalf("summary %+v, want 4 unscored", cs)
+	}
+}
+
+func TestPanelMemberFails(t *testing.T) {
+	e := panelEnv(t, panelModels, says("judge-1", "", "yes"), says("judge-2", "", "yes"),
+		fakevendor.Rule{Model: "judge-3", Reply: fakevendor.Reply{Status: 500}})
+	run := e.Run(t, core.StartRun{Suite: "judged", Candidates: []string{"variant:default"}, Split: core.SplitAll})
+	if run.Status != core.RunDone {
+		t.Fatalf("status %s (%s), want done", run.Status, run.StopReason)
+	}
+	results := e.Results(t, run.ID)
+	if len(results) != 4 {
+		t.Fatalf("%d results, want 4", len(results))
+	}
+	for _, r := range results {
+		if r.State != core.StateScored || r.Score == nil || *r.Score != 1 || len(r.Scores) != 1 {
+			t.Errorf("%s: state %s score %v scores %+v; want 1", r.CaseID, r.State, r.Score, r.Scores)
+			continue
+		}
+		if sc := r.Scores[0]; sc.Choice != "yes" || slices.Contains(sc.Codes, core.CodePanelSplit) {
+			t.Errorf("%s: its score %+v; want yes with no panel_split", r.CaseID, sc)
+		}
+	}
+	// Every member that answered agreed on every item: the alpha is undefined, so it has no entry.
+	if _, ok := run.Summary.PanelAlpha["panel3"]; ok {
+		t.Fatalf("panel alpha %v, want no entry for panel3", run.Summary.PanelAlpha)
 	}
 }

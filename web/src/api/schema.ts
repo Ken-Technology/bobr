@@ -10201,16 +10201,35 @@ export interface components {
             run: string;
             columns: components["schemas"]["PlaygroundColumnResult"][];
         };
+        /**
+         * @description One column's call: its answer, or its error. A column that failed
+         *     before its call (an unknown prompt) has no call_id.
+         */
         PlaygroundColumnResult: {
             /** Format: uuid */
             call_id?: string;
+            /** @description The operation of the call's last attempt; absent for none. */
+            operation?: string;
+            variant?: string;
+            /** @description bobr's model name of the call's last attempt. */
+            model?: string;
+            /** @description The vendor of the call's last attempt. */
+            vendor?: string;
+            /** @description The prompt version filled; version 0 for a draft. */
+            prompt?: components["schemas"]["PromptVersionRef"];
+            /**
+             * @description The request as the vendor got it: the system and messages after
+             *     the prompt fill, without the variables.
+             */
             request?: components["schemas"]["Request"];
             response?: components["schemas"]["Response"];
             usage?: components["schemas"]["Usage"];
-            cost_usd?: number;
+            cost_usd: number;
             /** Format: int64 */
-            latency_ms?: number;
+            latency_ms: number;
             error?: {
+                /** @description The HTTP status the same call answers on its own, such as 429 for a test spend cap. */
+                status: number;
                 code: string;
                 message: string;
                 kind?: components["schemas"]["ErrorKind"];
@@ -10691,8 +10710,10 @@ export interface components {
             funnel?: components["schemas"]["Funnel"] | null;
         };
         /**
-         * @description One candidate's numbers. `score` is the mean over scored items, with a
-         *     95% interval [`low`, `high`]; `interval` names the method.
+         * @description One candidate's numbers. `score` is the mean of its case scores, a case's
+         *     score being the mean of its scored repeats, with a 95% interval [`low`,
+         *     `high`]: Wilson when every case score is 0 or 1, else a bootstrap that
+         *     resamples the cases; `interval` names the method.
          */
         CandidateSummary: {
             candidate: string;
@@ -10955,6 +10976,8 @@ export interface components {
             results: components["schemas"]["EvalResult"][];
         };
         RunDiff: {
+            /** @description The run's id, so a client can name the run in its next step. Always set. */
+            run_id?: string;
             diffs: components["schemas"]["PairedDiff"][];
             pairwise: components["schemas"]["PairwiseSummary"][];
         };
