@@ -352,8 +352,42 @@ func (r *caseRun) step(s Step) []string {
 		return r.expectLedger(s.ExpectLedger)
 	case s.Admin != nil:
 		return r.admin(s.Admin)
+	case s.ExpectScores != nil:
+		return r.expectScores(s.ExpectScores)
 	}
 	return nil
+}
+
+// expectScores reads the scores on one call of project demo with the admin key and checks their count and,
+// oldest first, each pattern of e.Scores.
+func (r *caseRun) expectScores(e *ScoresExpect) []string {
+	path := "/admin/v1/calls/" + e.CallID + "/scores"
+	resp, b := r.srv.Do(r.t, "GET", path, "")
+	if resp.StatusCode != http.StatusOK {
+		return []string{fmt.Sprintf("GET %s answered %d, want 200: %s", path, resp.StatusCode, cut(string(b), 500))}
+	}
+	var ans struct {
+		Scores []any `json:"scores"`
+	}
+	if err := json.Unmarshal(b, &ans); err != nil {
+		return []string{fmt.Sprintf("GET %s: the answer is not a score list (%v): %s", path, err, cut(string(b), 500))}
+	}
+	var out []string
+	if len(ans.Scores) != e.Count {
+		out = append(out, fmt.Sprintf("the call holds %d scores, want %d", len(ans.Scores), e.Count))
+	}
+	want := make([]any, 0, len(e.Scores))
+	for _, p := range e.Scores {
+		want = append(want, p)
+	}
+	got := ans.Scores
+	if len(got) > len(want) {
+		got = got[:len(want)]
+	}
+	for _, p := range Match(want, got) {
+		out = append(out, "scores (oldest first) "+p)
+	}
+	return out
 }
 
 // admin sends one request to bobr with the admin key and X-Bobr-Reason. An answer other than the status asked
