@@ -1,0 +1,14 @@
+{
+  "status": 200,
+  "body": {
+    "usageMetadata": {"promptTokenCount": 9, "totalTokenCount": 9},
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-none"
+  },
+  "answer": {
+    "id": "resp-none", "vendor_model": "gemini-2.5-flash", "format": "gemini",
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 9}
+  },
+  "error_kind": "empty_output"
+}

@@ -1,0 +1,120 @@
+{
+  "request": {
+    "messages": [
+      {
+        "role": "system",
+        "content": [
+          {
+            "type": "text",
+            "text": "Answer in French."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "First question."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Second question."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": ""
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Premiere reponse."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Deuxieme reponse."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Thanks."
+          }
+        ]
+      }
+    ],
+    "system": [
+      {
+        "type": "text",
+        "text": "Be brief."
+      }
+    ]
+  },
+  "target": {
+    "vendor_model": "anthropic.claude-x-v1:0"
+  },
+  "body": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "text": "First question."
+          },
+          {
+            "text": "Second question."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "text": "Premiere reponse."
+          },
+          {
+            "text": "Deuxieme reponse."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "text": "Thanks."
+          }
+        ]
+      }
+    ],
+    "system": [
+      {
+        "text": "Be brief."
+      },
+      {
+        "text": "Answer in French."
+      }
+    ]
+  }
+}

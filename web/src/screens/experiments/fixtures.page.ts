@@ -1,8 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Invented answers for `pnpm demo` and the page's tests: two experiments on invented operations.
-// draft-concise ran three phases and was concluded; reply-thinking runs its first phase.
+// Invented answers for `pnpm demo` and the page's tests: three experiments on invented operations.
+// draft-concise ran three phases, was stopped by bobr when concise broke its guardrail, and was concluded a day
+// later; reply-thinking runs its first phase; classify-small is a draft. The list and the history fixtures are
+// built from these, so every screen tells the same story.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { Replay } from './Page';
@@ -12,13 +14,15 @@ type S = components['schemas'];
 type ReportBody = Omit<S['Report'], 'replay'> & { replay?: Replay };
 
 const notFound = (name: string) => ({ status: 404, body: { error: { code: 'not_found', message: `experiment ${name} does not exist` } } });
+const notStarted = (name: string) => ({ status: 404, body: { error: { code: 'not_found', message: `experiment ${name} has not started` } } });
 
-// Phase boundaries of draft-concise.
+// Phase boundaries of draft-concise. STOPPED is bobr's guardrail stop, which drained concise in the same write and
+// ended the experiment; CONCLUDED is the person's conclude after it, which keeps the stop's end and reason.
 const T1 = '2026-11-10T09:00:00Z';
 const T2 = '2026-11-13T09:00:00Z';
 const T3 = '2026-11-18T09:00:00Z';
-const DRAIN = '2026-11-20T14:00:00Z';
-const ENDED = '2026-11-21T15:00:00Z';
+const STOPPED = '2026-11-20T14:00:00Z';
+const CONCLUDED = '2026-11-21T15:00:00Z';
 
 const concise = { max_tokens: 256 } satisfies S['Settings'];
 
@@ -36,8 +40,8 @@ const draftDetail = {
     mode: 'sequential',
     state: 'concluded',
     started_at: T1,
-    ended_at: ENDED,
-    end_reason: 'concluded',
+    ended_at: STOPPED,
+    end_reason: 'guardrail error_rate',
     shipped: 'default',
   },
   phases: [
@@ -50,15 +54,16 @@ const draftDetail = {
       variants: [{ name: 'default', weight: 50 }, { name: 'concise', weight: 50, settings: concise }],
     },
     {
-      number: 3, start: T3, end: DRAIN, change_id: 103, weights: { default: 50, concise: 50 }, arms: ['default', 'concise'],
+      number: 3, start: T3, end: STOPPED, change_id: 103, weights: { default: 50, concise: 50 }, arms: ['default', 'concise'],
       variants: [{ name: 'default', weight: 50 }, { name: 'concise', weight: 50, settings: { ...concise, model: 'ab-flaky' } }],
     },
   ],
+  // As the server words them (internal/ab/phase): it writes no event for a phase start, and the stop's drain names
+  // the arm and the guardrail.
   events: [
-    { at: T2, type: 'phase', phase: 2, change_id: 102, kind: 'operation', name: 'support.draft', detail: 'concise 10 to 50' },
-    { at: T3, type: 'phase', phase: 3, change_id: 103, kind: 'operation', name: 'support.draft', detail: 'concise model ab-flaky' },
-    { at: DRAIN, type: 'drain', phase: 3, change_id: 104, kind: 'operation', name: 'support.draft', detail: 'guardrail error_rate: concise to 0' },
-    { at: ENDED, type: 'conclude', phase: 3, change_id: 105, kind: 'experiment', name: 'draft-concise', detail: 'ship default' },
+    { at: STOPPED, type: 'drain', phase: 3, change_id: 104, kind: 'operation', name: 'support.draft', detail: 'arm=concise guardrail=error_rate' },
+    { at: STOPPED, type: 'stop', phase: 3, change_id: 105, kind: 'experiment', name: 'draft-concise' },
+    { at: CONCLUDED, type: 'conclude', phase: 3, change_id: 106, kind: 'experiment', name: 'draft-concise' },
   ],
 } satisfies S['ExperimentDetail'];
 
@@ -92,12 +97,18 @@ const draftPhase1 = {
     {
       metric: 'latency_ms', better: 'lower', role: 'decides',
       arms: [{ variant: 'default', value: 1832, n: 1791 }, { variant: 'concise', value: 1655, n: 209 }],
-      comparisons: [{ variant: 'concise', change: -177, low: -341, high: -13, relative: -0.0966, verdict: 'better', alpha: 0.05 }],
+      comparisons: [{
+        variant: 'concise', change: -177, low: -341, high: -13, relative: -0.0966, relative_low: -0.1861, relative_high: -0.0071,
+        verdict: 'better', alpha: 0.05,
+      }],
     },
     {
       metric: 'error_rate', better: 'lower', role: 'decides',
       arms: [{ variant: 'default', value: 0.0028, n: 1791 }, { variant: 'concise', value: 0.0048, n: 209 }],
-      comparisons: [{ variant: 'concise', change: 0.002, low: -0.0074, high: 0.0114, relative: 0.71, verdict: 'undecided', alpha: 0.05, units_needed: 9400, units_needed_over_10x: true }],
+      comparisons: [{
+        variant: 'concise', change: 0.002, low: -0.0074, high: 0.0114, relative: 0.71, relative_low: -2.643, relative_high: 4.071,
+        verdict: 'undecided', alpha: 0.05, units_needed: 9400, units_needed_over_10x: true,
+      }],
     },
   ],
   guardrails: [{ metric: 'error_rate', max_worse: 0.02, variant: 'concise', change: 0.002, low: -0.0074, high: 0.0114, bound: 0.0114, broken: false }],
@@ -141,7 +152,10 @@ const draftPhase2 = {
     {
       metric: 'score:helpful', better: 'higher', role: 'advisory', note: 'judge helpful below gate',
       arms: [{ variant: 'default', value: 3.912, n: 150 }, { variant: 'concise', value: 3.874, n: 140 }],
-      comparisons: [{ variant: 'concise', change: -0.038, low: -0.21, high: 0.134, relative: -0.0097, verdict: 'undecided', alpha: 0.05, units_needed: 2400 }],
+      comparisons: [{
+        variant: 'concise', change: -0.038, low: -0.21, high: 0.134, relative: -0.0097, relative_low: -0.0537, relative_high: 0.0343,
+        verdict: 'undecided', alpha: 0.05, units_needed: 2400,
+      }],
     },
     {
       metric: 'latency_p95', better: 'none', role: 'descriptive',
@@ -162,7 +176,7 @@ const draftPhase2 = {
 
 const draftPhase3 = {
   ...base,
-  phase: 3, start: T3, end: DRAIN, computed_at: '2026-11-20T14:05:00Z',
+  phase: 3, start: T3, end: STOPPED, computed_at: '2026-11-20T14:05:00Z',
   split_check: {
     status: 'ok', evidence: 0.31, units: { default: 610, concise: 598 }, expected: { default: 0.5, concise: 0.5 },
     crossovers: 0, leak_units: 0, no_unit_calls: 1,
@@ -172,12 +186,18 @@ const draftPhase3 = {
     {
       metric: 'cost_per_call', better: 'lower', role: 'decides',
       arms: [{ variant: 'default', value: 0.0042301, n: 610 }, { variant: 'concise', value: 0.0004102, n: 598 }],
-      comparisons: [{ variant: 'concise', change: -0.0038199, low: -0.0039870, high: -0.0036530, relative: -0.903, verdict: 'better', alpha: 0.05 }],
+      comparisons: [{
+        variant: 'concise', change: -0.0038199, low: -0.0039870, high: -0.0036530, relative: -0.903, relative_low: -0.9425,
+        relative_high: -0.8636, verdict: 'better', alpha: 0.05,
+      }],
     },
     {
       metric: 'latency_ms', better: 'lower', role: 'decides',
       arms: [{ variant: 'default', value: 1851, n: 610 }, { variant: 'concise', value: 2290, n: 598 }],
-      comparisons: [{ variant: 'concise', change: 439, low: 301, high: 577, relative: 0.2372, verdict: 'worse', alpha: 0.05 }],
+      comparisons: [{
+        variant: 'concise', change: 439, low: 301, high: 577, relative: 0.2372, relative_low: 0.1626, relative_high: 0.3117,
+        verdict: 'worse', alpha: 0.05,
+      }],
     },
     {
       metric: 'error_rate', better: 'lower', role: 'decides',
@@ -187,13 +207,16 @@ const draftPhase3 = {
     {
       metric: 'outcome:reply', better: 'higher', role: 'decides',
       arms: [{ variant: 'default', value: 0.2011, n: 352 }, { variant: 'concise', value: 0.1893, n: 338 }],
-      comparisons: [{ variant: 'concise', change: -0.0118, low: -0.0891, high: 0.0655, relative: -0.0587, verdict: 'undecided', alpha: 0.05, units_needed: 52000, units_needed_over_10x: true }],
+      comparisons: [{
+        variant: 'concise', change: -0.0118, low: -0.0891, high: 0.0655, relative: -0.0587, relative_low: -0.4431, relative_high: 0.3257,
+        verdict: 'undecided', alpha: 0.05, units_needed: 52000, units_needed_over_10x: true,
+      }],
     },
   ],
   guardrails: [{ metric: 'error_rate', max_worse: 0.02, variant: 'concise', change: 0.25, low: 0.13, high: 0.37, bound: 0.13, broken: true }],
   verdict: { status: 'guardrail', decided: true, arms: { concise: 'better' } },
-  events: [draftDetail.events[2]],
-  alerts: [{ type: 'ab.guardrail', at: DRAIN, channels: [{ channel: 'ops-hook', sent: true }] }],
+  events: draftDetail.events,
+  alerts: [{ type: 'ab.guardrail', at: STOPPED, channels: [{ channel: 'ops-hook', sent: true }] }],
 } satisfies ReportBody;
 
 const R1 = '2026-11-22T10:00:00Z';
@@ -236,12 +259,18 @@ const replyPhase1 = {
     {
       metric: 'cost_per_call', better: 'lower', role: 'decides',
       arms: [{ variant: 'default', value: 0.006207, n: 1612 }, { variant: 'low-thinking', value: 0.004632, n: 398 }],
-      comparisons: [{ variant: 'low-thinking', change: -0.001575, low: -0.001902, high: -0.001248, relative: -0.2537, verdict: 'better', alpha: 0.05 }],
+      comparisons: [{
+        variant: 'low-thinking', change: -0.001575, low: -0.001902, high: -0.001248, relative: -0.2537, relative_low: -0.3064,
+        relative_high: -0.2011, verdict: 'better', alpha: 0.05,
+      }],
     },
     {
       metric: 'output_tokens', better: 'lower', role: 'decides',
       arms: [{ variant: 'default', value: 612.4, n: 1612 }, { variant: 'low-thinking', value: 431.8, n: 398 }],
-      comparisons: [{ variant: 'low-thinking', change: -180.6, low: -214.2, high: -147, relative: -0.2949, verdict: 'better', alpha: 0.05 }],
+      comparisons: [{
+        variant: 'low-thinking', change: -180.6, low: -214.2, high: -147, relative: -0.2949, relative_low: -0.3498, relative_high: -0.24,
+        verdict: 'better', alpha: 0.05,
+      }],
     },
     {
       metric: 'calls_per_unit', better: 'none', role: 'descriptive',
@@ -252,9 +281,20 @@ const replyPhase1 = {
   verdict: { status: 'undecided', decided: false, arms: { 'low-thinking': 'undecided' } },
 } satisfies ReportBody;
 
-const experiments: Record<string, { detail: S['ExperimentDetail']; reports: ReportBody[] }> = {
+// A draft: the server keeps its spec as written, with no state, and it has no phases and no reports.
+const classifyDetail = {
+  name: 'classify-small',
+  version: 1,
+  spec: { operation: 'support.classify', control: 'default', primary: { metric: 'error_rate' }, metrics: ['latency_ms'] },
+  phases: [],
+  events: [],
+} satisfies S['ExperimentDetail'];
+
+// experiments is every experiment of the demo by name, with its stored reports, one per phase, oldest first.
+export const experiments: Record<string, { detail: S['ExperimentDetail']; reports: ReportBody[] }> = {
   'draft-concise': { detail: draftDetail, reports: [draftPhase1, draftPhase2, draftPhase3] },
   'reply-thinking': { detail: replyDetail, reports: [replyPhase1] },
+  'classify-small': { detail: classifyDetail, reports: [] },
 };
 
 // name decodes a path segment the way the server would read it.
@@ -275,6 +315,7 @@ export const pageFixtures: FixtureRoute[] = [
     reply: (req, m) => {
       const e = experiments[name(m)];
       if (!e) return notFound(name(m));
+      if (!e.detail.phases.length) return notStarted(name(m));
       const asked = req.query.get('phase');
       const report = asked === null ? e.reports.at(-1) : e.reports.find((r) => String(r.phase) === asked);
       return report ? { body: report } : { status: 404, body: { error: { code: 'not_found', message: `phase ${asked} does not exist` } } };
