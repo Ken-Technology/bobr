@@ -187,8 +187,9 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 	if in.DeadlineMS >= 0 {
 		in.DeadlineMS = cmp.Or(body.DeadlineMS, in.DeadlineMS)
 	}
-	res := a.Call(r.Context(), in)
+	res := a.callFlexFirst(r.Context(), in, r.Header.Get(core.HeaderLane))
 	setCallHeaders(w, res)
+	w.Header().Set(core.HeaderLane, servedLane(res))
 	if res.Err != nil {
 		a.writeCallError(w, FormatAdmin, res)
 		return
