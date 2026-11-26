@@ -71,8 +71,10 @@ function shownOf(f: PresetForm) {
 }
 
 // buildSpec turns the form into the vendor's spec: only the keys that are set, the auth header (the default)
-// and each dialect field left at its default left out, {region} in the base URL replaced by the region.
-export function buildSpec(name: string, f: PresetForm): { spec: VendorSpec } | { problem: string } {
+// left out, {region} in the base URL replaced by the region. A dialect field the preset gives (preset) is kept,
+// as bobr vendor add --preset keeps it, so both store the same spec; any other dialect field at its default is
+// left out.
+export function buildSpec(name: string, f: PresetForm, preset: Dialect = {}): { spec: VendorSpec } | { problem: string } {
   if (!NAME.test(name)) return { problem: BAD_NAME };
   const shown = shownOf(f);
   const region = shown.region ? f.region.trim() : '';
@@ -99,7 +101,8 @@ export function buildSpec(name: string, f: PresetForm): { spec: VendorSpec } | {
   if (Object.keys(query).length) spec.query = query;
   const dialect: Dialect = {};
   for (const k of Object.keys(DIALECT) as (keyof Dialect)[]) {
-    if (f.dialect && f.dialect[k] !== DIALECT[k][0][0]) dialect[k] = f.dialect[k];
+    const v = f.dialect?.[k];
+    if (v && (preset[k] || v !== DIALECT[k][0][0])) dialect[k] = v;
   }
   if (Object.keys(dialect).length) spec.dialect = dialect;
   return { spec };
@@ -185,7 +188,7 @@ function PresetFields({ presets, adapters, onSaved }: { presets: Preset[]; adapt
         The key is set from the CLI only: <span className="mono">bobr vendor key set {name || '<name>'} --value -</span>. The vendor's key_ref
         is its name, as <span className="mono">bobr vendor add</span> sets it.
       </p>
-      <SaveBar name={name} version={0} before={null} build={() => buildSpec(name, { ...form, dialect: info?.dialects ? form.dialect : undefined })} onSaved={onSaved} />
+      <SaveBar name={name} version={0} before={null} build={() => buildSpec(name, { ...form, dialect: info?.dialects ? form.dialect : undefined }, preset.dialect)} onSaved={onSaved} />
     </div>
   );
 }

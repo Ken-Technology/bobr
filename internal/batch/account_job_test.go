@@ -40,13 +40,12 @@ func newDemoSched(t *testing.T, edit func(string) string) *sched {
 	if h.job.Run == nil || h.api == nil {
 		t.Fatal("the server has no batch.scheduler job")
 	}
-	h.a = fakevendor.Start(t)
-	b := fakevendor.Start(t)
+	h.a, h.b = fakevendor.Start(t), fakevendor.Start(t)
 	demo, err := os.ReadFile("../../examples/batch/demo.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := strings.NewReplacer("http://fake-a:9901/v1", h.a.URL+"/v1", "http://fake-b:9902", b.URL).Replace(string(demo))
+	text := strings.NewReplacer("http://fake-a:9901/v1", h.a.URL+"/v1", "http://fake-b:9902", h.b.URL).Replace(string(demo))
 	if edit != nil {
 		text = edit(text)
 	}
@@ -192,18 +191,19 @@ func TestJobSavingsUnpricedLane(t *testing.T) {
 	}
 }
 
-// Attempts that billed nothing add 0 to the cost and to the sync equivalent. A vendor batch whose create answers
-// 500 fails every row (no Outcome step moves them elsewhere yet): the job ends with 20 attempts and no money.
-// A vendor batch whose last 4 rows expire bills only the 6 answered: the job saves half of their sync price.
-// Either way savings_usd is sync_equivalent_usd - cost_usd. A money rule.
+// Attempts that billed nothing add 0 to the cost and to the sync equivalent. Every vendor batch create answers
+// 500: each row fails on fake-a's batch, fails over to fake-b's, fails there and has no target left, so the job ends
+// with 40 attempts and no money. Vendor batches whose last 4 rows expire, on both vendors, bill only the 6 answered:
+// the job saves half of their sync price. Either way savings_usd is sync_equivalent_usd - cost_usd. A money rule.
 func TestJobSavingsCountsFailedAttemptsAsZero(t *testing.T) {
 	h := newDemoSched(t, nil)
 	h.a.ScriptBatch(fakevendor.BatchScript{Fail: "create_500"})
+	h.b.ScriptBatch(fakevendor.BatchScript{Fail: "create_500"})
 	job := h.start(t, onBatch, demoRows(t, 20)...)
 	h.runToEnd(t, job.ID)
 	j := h.shown(t, job.ID)
 	lane := j.ByLane[core.LaneBatch]
-	if j.State != core.JobCompleted || j.Counts.Failed != 20 || lane.Attempts != 20 {
+	if j.State != core.JobCompleted || j.Counts.Failed != 20 || lane.Attempts != 40 {
 		t.Fatalf("job %+v", j)
 	}
 	if j.CostUSD != 0 || j.SyncEquivalentUSD != 0 || j.SavingsUSD != 0 || lane.CostUSD != 0 || lane.SyncEquivalentUSD != 0 {
@@ -212,19 +212,20 @@ func TestJobSavingsCountsFailedAttemptsAsZero(t *testing.T) {
 	figures(t, "failed job", j.CostUSD, j.SyncEquivalentUSD, j.SavingsUSD)
 
 	h.a.ScriptBatch(fakevendor.BatchScript{Expire: 4})
+	h.b.ScriptBatch(fakevendor.BatchScript{Expire: 4})
 	rows := demoRows(t, 30)[20:]
 	job = h.start(t, onBatch, rows...)
 	h.runToEnd(t, job.ID)
 	j = h.shown(t, job.ID)
 	lane = j.ByLane[core.LaneBatch]
-	if j.State != core.JobCompleted || j.Counts.Succeeded != 6 || j.Counts.Failed != 4 || lane.Attempts != 10 {
+	if j.State != core.JobCompleted || j.Counts.Succeeded != 6 || j.Counts.Failed != 4 || lane.Attempts != 14 {
 		t.Fatalf("job %+v", j)
 	}
 	answered := 0.0
 	for _, r := range h.results(t, job.ID) {
 		if r.State == core.RowSucceeded {
 			answered += r.CostUSD
-		} else if r.CostUSD != 0 || len(r.Attempts) != 1 || r.Attempts[0].CostUSD != 0 {
+		} else if r.CostUSD != 0 || len(r.Attempts) != 2 || r.Attempts[0].CostUSD != 0 || r.Attempts[1].CostUSD != 0 {
 			t.Errorf("expired row %+v billed", r)
 		}
 	}

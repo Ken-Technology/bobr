@@ -91,8 +91,10 @@ describe('vendors: add from a preset', () => {
     expect(writes[0].query.get('dry_run')).toBe('true');
     expect(writes[0].headers['X-Bobr-Reason']).toBe('add groq');
     expect(JSON.parse(writes[0].body!).expected_version).toBe(0);
-    // groq's dialect, thinking reasoning_effort, is the default, so the spec leaves it out.
-    expect(specOf(writes[0])).toEqual({ adapter: 'openai', base_url: 'https://api.groq.com/openai/v1', key_ref: 'my-groq' });
+    // groq's dialect, thinking reasoning_effort, is kept though it is the default: bobr vendor add --preset groq keeps it too.
+    expect(specOf(writes[0])).toEqual({
+      adapter: 'openai', base_url: 'https://api.groq.com/openai/v1', key_ref: 'my-groq', dialect: { thinking: 'reasoning_effort' },
+    });
 
     const lists = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/vendor').length;
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -215,5 +217,17 @@ describe('vendors: buildSpec', () => {
       spec: { adapter: 'openai', base_url: 'https://api.example.com/v1', key_ref: 'my-v' },
     });
     expect(buildSpec('my-v', { ...form, base_url: '' })).toHaveProperty('problem');
+  });
+
+  it('buildSpec keeps a dialect field the preset gives, even at its default', () => {
+    const preset = { thinking: 'reasoning_effort' };
+    const dialectOf = (r: ReturnType<typeof buildSpec>) => ('spec' in r ? r.spec.dialect : r.problem);
+    // stream_usage and cost_field, which the preset does not give, stay out at their defaults.
+    expect(dialectOf(buildSpec('my-v', form, preset))).toEqual({ thinking: 'reasoning_effort' });
+    expect(dialectOf(buildSpec('my-v', { ...form, dialect: { ...form.dialect!, thinking: 'none' } }, preset))).toEqual({ thinking: 'none' });
+    // A field set to empty (cost field None) is left out, as the CLI's spec drops it.
+    expect(dialectOf(buildSpec('my-v', form, { cost_field: 'openrouter' }))).toBeUndefined();
+    // An adapter that reads no dialect gets none, whatever the preset says.
+    expect(dialectOf(buildSpec('my-v', { ...form, dialect: undefined }, preset))).toBeUndefined();
   });
 });

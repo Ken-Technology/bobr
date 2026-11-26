@@ -188,6 +188,27 @@ describe('prompt editor', () => {
     expect(body.spec.variables).toEqual([VARS[0], { name: 'customer_name', required: false, default: 'there', description: 'Who writes in' }]);
   });
 
+  // The card beside the template is too narrow for five columns: the declared table wraps each row to
+  // two lines (.pe-vtable) and hides the Default and Description headers, so those fields name themselves.
+  it('wraps declared variables, and names their default and description fields', async () => {
+    renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    await editorOf('Template');
+    expect(screen.getByRole('table', { name: 'Variables' }).classList.contains('pe-vtable')).toBe(true);
+    expect(input('Variable 1 default').placeholder).toBe('Default');
+    expect(input('Variable 2 description').placeholder).toBe('Description');
+  });
+
+  // A phone has no room for a column per variable: the examples table wraps each example (.pe-etable)
+  // and hides the variable headers, so each value cell carries its variable's name (data-name) to show.
+  it('wraps examples, and names each value cell by its variable', async () => {
+    const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    await editorOf('Template');
+    await user.click(button('Add example'));
+    expect(screen.getByRole('table', { name: 'Examples' }).classList.contains('pe-etable')).toBe(true);
+    expect(input('Example 1 product').closest('td')?.dataset.name).toBe('product');
+    expect(input('Example 1 customer_name').closest('td')?.dataset.name).toBe('customer_name');
+  });
+
   it('declares the inferred variables, and removes a declared one', async () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit/support%2Ftriage' });
     await editorOf('Message 1');

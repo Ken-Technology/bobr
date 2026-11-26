@@ -7,10 +7,8 @@
 .bt .bt-filter{margin-bottom:16px}
 .bt .bt-hint{margin:6px 2px 0;font-size:12.5px;color:var(--muted)}
 
-/* lane pills, coloured as the jobs screen colours its lanes */
-.bt .pill.lane-sync{box-shadow:none;background:var(--sel);color:var(--text-2)}
-.bt .pill.lane-flex{box-shadow:none;background:var(--amber-bg);color:var(--amber)}
-.bt .pill.lane-batch{box-shadow:none;background:var(--violet-tint);color:var(--violet)}
+/* lane pills: the plain pill with a dot in the lane's colour (--lane, set by .lane-* in kit.css, as on the jobs screen) */
+.bt .pill[class*="lane-"]::before{content:"";width:6px;height:6px;border-radius:9px;background:var(--lane);flex:none}
 
 /* the table, edge to edge; it scrolls sideways on a narrow screen */
 .bt .bt-wrap{overflow-x:auto}
