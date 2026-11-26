@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -43,6 +44,12 @@ func (f *cachePlansFake) History(_ context.Context, project, operation, variant 
 
 func (f *cachePlansFake) Compute(_ context.Context, project, operation, variant string) ([]core.CachePlanRecord, error) {
 	return f.record("compute", project, operation, variant)
+}
+
+func (f *cachePlansFake) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.seen)
 }
 
 func (f *cachePlansFake) last() string {
@@ -114,6 +121,26 @@ func TestCachePlansRoutes(t *testing.T) {
 	fake.err = core.Errorf(core.ErrInvalid, "bad name")
 	resp, body = srv.Do(t, "GET", "/admin/v1/cache/plans/history?operation=x", "")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "bad name")
+
+	// A planner that runs past its time limit is 503, and the plan in force stays.
+	fake.err = fmt.Errorf("simulate: %w", context.DeadlineExceeded)
+	resp, body = srv.Do(t, "POST", "/admin/v1/cache/plans/compute", `{"operation":"support.reply"}`)
+	wantError(t, resp, body, http.StatusServiceUnavailable, "unavailable", "the planner ran past its time limit; the plan in force stays")
+
+	// A name no operation or variant can have is 400 and never reaches the planner (Postgres refuses such text).
+	n := fake.calls()
+	for _, c := range []struct{ path, message string }{
+		{"/admin/v1/cache/plans?operation=%FF", "operation must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit"},
+		{"/admin/v1/cache/plans/history?operation=Support%20Reply", "operation must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit"},
+		{"/admin/v1/cache/plans/history?operation=support.reply&variant=%00", "variant must be valid UTF-8 with no NUL byte"},
+		{"/admin/v1/cache/plans/history?operation=support.reply&variant=%FF", "variant must be valid UTF-8 with no NUL byte"},
+	} {
+		resp, body = srv.Do(t, "GET", c.path, "")
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", c.message)
+	}
+	if got := fake.calls(); got != n {
+		t.Errorf("the planner got %d calls with names it cannot have", got-n)
+	}
 
 	// compute takes a change key; the lists take a read key.
 	fake.err = nil

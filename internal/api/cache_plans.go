@@ -4,7 +4,11 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -19,7 +23,12 @@ func (a *API) cachePlans(w http.ResponseWriter, r *http.Request) {
 		a.notBuilt(w, r)
 		return
 	}
-	rows, err := a.p.CachePlans.Active(r.Context(), principal(r).Project, r.URL.Query().Get("operation"))
+	operation := r.URL.Query().Get("operation")
+	if operation != "" && !core.ValidName(operation) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "operation "+pickNameRule)
+		return
+	}
+	rows, err := a.p.CachePlans.Active(r.Context(), principal(r).Project, operation)
 	cachePlansWrite(a, w, rows, err)
 }
 
@@ -31,12 +40,19 @@ func (a *API) cachePlanHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	operation := q.Get("operation")
-	if operation == "" {
+	operation, variant := q.Get("operation"), q.Get("variant")
+	switch {
+	case operation == "":
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "operation is required")
 		return
+	case !core.ValidName(operation):
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "operation "+pickNameRule)
+		return
+	case !utf8.ValidString(variant) || strings.ContainsRune(variant, 0):
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "variant must be valid UTF-8 with no NUL byte")
+		return
 	}
-	rows, err := a.p.CachePlans.History(r.Context(), principal(r).Project, operation, q.Get("variant"))
+	rows, err := a.p.CachePlans.History(r.Context(), principal(r).Project, operation, variant)
 	cachePlansWrite(a, w, rows, err)
 }
 
@@ -65,9 +81,15 @@ func (a *API) cachePlansCompute(w http.ResponseWriter, r *http.Request) {
 	cachePlansWrite(a, w, rows, err)
 }
 
-// cachePlansWrite answers 200 {"plans": rows}, [] for none, or the error.
+// cachePlansWrite answers 200 {"plans": rows}, [] for none, or the error. A planner that ran past its time
+// limit is 503: the plan in force stays.
 func cachePlansWrite(a *API, w http.ResponseWriter, rows []core.CachePlanRecord, err error) {
-	if err != nil {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		writeError(w, FormatAdmin, http.StatusServiceUnavailable, "unavailable",
+			"the planner ran past its time limit; the plan in force stays")
+		return
+	case err != nil:
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}

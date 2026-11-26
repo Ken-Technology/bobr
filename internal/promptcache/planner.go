@@ -35,9 +35,9 @@ const (
 	planHistoryRows   = 20                 // the rows of a variant's history a step reads
 	planLedgerPages   = 20                 // pages of 500 ledger rows read for an achieved share
 	planLedgerPage    = 500
-	planActiveRows    = 10000
 	planHistoryLimit  = 100
-	planSavingEpsilon = 1e-9 // a saving at the bar within float error passes it
+	planWriteTimeout  = 5 * time.Second // a step's write, and its alert, each get this much past the step's deadline
+	planSavingEpsilon = 1e-9            // a saving at the bar within float error passes it
 )
 
 // planChoice is what the search answers for one variant.
@@ -274,6 +274,10 @@ func (pl *Planner) planStep(ctx context.Context, n core.Notifier, snap *core.Sna
 	if saving+planSavingEpsilon < planMinSaving*c.BaselineUSDDay || saving+planSavingEpsilon < planMinSavingUSD {
 		return nil
 	}
+	// The search is done: the write and its alert run past the step's deadline, so a plan put in force always
+	// raises its event.
+	wctx, cancel := planDetached(ctx)
+	defer cancel()
 	rec := core.CachePlanRecord{
 		Project: project, Operation: operation, Variant: variant, Plan: c.Plan,
 		ExpectedReadShare: c.ReadShare, SavingUSDDay: saving, Levers: c.Levers,
@@ -281,7 +285,7 @@ func (pl *Planner) planStep(ctx context.Context, n core.Notifier, snap *core.Sna
 			saving, 100*saving/c.BaselineUSDDay, c.Calls),
 		Active: true, CreatedAt: now,
 	}
-	id, err := pl.store.ActivateCachePlan(ctx, rec, "replaced")
+	id, err := pl.store.ActivateCachePlan(wctx, rec, "replaced")
 	if err != nil {
 		return err
 	}
@@ -291,7 +295,7 @@ func (pl *Planner) planStep(ctx context.Context, n core.Notifier, snap *core.Sna
 	}
 	pl.log.Info("cache plan put in force", "project", project, "operation", operation, "variant", variant,
 		"plan", id, "old_plan", old)
-	pl.planRaise(ctx, n, project, operation, variant, core.AlertPlanChanged, now, struct {
+	pl.planRaise(wctx, n, project, operation, variant, core.AlertPlanChanged, now, struct {
 		OldPlanID         int64   `json:"old_plan_id"`
 		NewPlanID         int64   `json:"new_plan_id"`
 		ExpectedReadShare float64 `json:"expected_read_share"`
@@ -302,23 +306,29 @@ func (pl *Planner) planStep(ctx context.Context, n core.Notifier, snap *core.Sna
 // planRevert goes back to the plan before the one in force (hist[0]) when that plan has run 200 calls and its
 // achieved share is more than 0.05 below the plan before it: a copy of the plan before it becomes the active
 // row, or with none before it the plan just ends. It reports whether it reverted.
+//
+// The plan before is hist[1] only when the activation of hist[0] ended it: ActivateCachePlan ends the old row at
+// the new row's created_at. A row that ended earlier (off, or a first plan reverted to no plan) is not the plan
+// before: the calls just before hist[0] ran under no plan, so hist[0] is compared with plan id 0 over the 7 days
+// before it. A restored plan is not checked against the plan it undid, or the two could take turns every day.
 func (pl *Planner) planRevert(ctx context.Context, n core.Notifier, project, operation, variant string,
 	hist []core.CachePlanRecord, now time.Time) (bool, error) {
 	cur := hist[0]
+	var prev *core.CachePlanRecord
+	if len(hist) > 1 && hist[1].EndedAt != nil && hist[1].EndedAt.Equal(cur.CreatedAt) {
+		if hist[1].EndReason == "reverted" {
+			return false, nil
+		}
+		prev = &hist[1]
+	}
 	achieved, calls, err := pl.planAchieved(ctx, project, operation, variant, cur.ID, cur.CreatedAt, now)
 	if err != nil || calls < planRevertCalls {
 		return false, err
 	}
-	var prev *core.CachePlanRecord
 	var before float64
 	var beforeCalls int64
-	if len(hist) > 1 {
-		prev = &hist[1]
-		until := cur.CreatedAt
-		if prev.EndedAt != nil {
-			until = *prev.EndedAt
-		}
-		before, beforeCalls, err = pl.planAchieved(ctx, project, operation, variant, prev.ID, prev.CreatedAt, until)
+	if prev != nil {
+		before, beforeCalls, err = pl.planAchieved(ctx, project, operation, variant, prev.ID, prev.CreatedAt, cur.CreatedAt)
 	} else {
 		before, beforeCalls, err = pl.planAchieved(ctx, project, operation, variant, 0, cur.CreatedAt.Add(-planWindow), cur.CreatedAt)
 	}
@@ -326,6 +336,8 @@ func (pl *Planner) planRevert(ctx context.Context, n core.Notifier, project, ope
 		return false, err
 	}
 
+	wctx, cancel := planDetached(ctx)
+	defer cancel()
 	var restored int64
 	if prev != nil {
 		rec := *prev
@@ -333,15 +345,15 @@ func (pl *Planner) planRevert(ctx context.Context, n core.Notifier, project, ope
 		rec.Plan = leversClone(prev.Plan)
 		rec.Reason = fmt.Sprintf("restored: plan %d read %.0f%% of prompt tokens from the cache against %.0f%% under this plan",
 			cur.ID, 100*achieved, 100*before)
-		if restored, err = pl.store.ActivateCachePlan(ctx, rec, "reverted"); err != nil {
+		if restored, err = pl.store.ActivateCachePlan(wctx, rec, "reverted"); err != nil {
 			return false, err
 		}
-	} else if err := pl.store.EndCachePlan(ctx, project, operation, variant, "reverted", now); err != nil {
+	} else if err := pl.store.EndCachePlan(wctx, project, operation, variant, "reverted", now); err != nil {
 		return false, err
 	}
 	pl.log.Info("cache plan reverted", "project", project, "operation", operation, "variant", variant,
 		"plan", cur.ID, "restored_plan", restored)
-	pl.planRaise(ctx, n, project, operation, variant, core.AlertPlanReverted, now, struct {
+	pl.planRaise(wctx, n, project, operation, variant, core.AlertPlanReverted, now, struct {
 		OldPlanID    int64   `json:"old_plan_id"`
 		NewPlanID    int64   `json:"new_plan_id"`
 		AchievedRead float64 `json:"achieved_read"`
@@ -414,9 +426,18 @@ func planSame(a, b core.CachePlan) bool {
 		slices.Equal(a.Breakpoints, b.Breakpoints)
 }
 
-// planRaise raises one event. A failure is logged at Warn and the plan stays in force.
+// planDetached is a context that outlives ctx's deadline by planWriteTimeout, for the writes and the alert of a
+// step whose search is done.
+func planDetached(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), planWriteTimeout)
+}
+
+// planRaise raises one event, with planWriteTimeout of its own. A failure is logged at Warn and the plan stays in
+// force.
 func (pl *Planner) planRaise(ctx context.Context, n core.Notifier, project, operation, variant string,
 	typ core.CacheAlertType, now time.Time, body any) {
+	ctx, cancel := planDetached(ctx)
+	defer cancel()
 	raw, err := json.Marshal(body)
 	if err == nil {
 		err = pl.alerter.Raise(ctx, n, core.CacheAlert{Project: project, Type: typ, Operation: operation, Variant: variant,
@@ -466,15 +487,16 @@ func (pl *Planner) Compute(ctx context.Context, project, operation, variant stri
 	return slices.DeleteFunc(rows, func(r core.CachePlanRecord) bool { return r.Variant != variant }), nil
 }
 
-// Active is the project's plans in force, or one operation's when operation is set.
+// Active is the project's plans in force, or one operation's when operation is set. It reads the active rows
+// (one per variant), so a plan in force is listed however many rows came after it.
 func (pl *Planner) Active(ctx context.Context, project, operation string) ([]core.CachePlanRecord, error) {
-	rows, err := pl.store.CachePlanHistory(ctx, project, operation, "", planActiveRows)
+	rows, err := pl.store.ActiveCachePlans(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := []core.CachePlanRecord{}
 	for _, r := range rows {
-		if r.Active {
+		if r.Project == project && (operation == "" || r.Operation == operation) {
 			out = append(out, r)
 		}
 	}

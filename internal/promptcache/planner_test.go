@@ -98,6 +98,7 @@ type planFakeSearch struct {
 	answers map[string]planChoice
 	errs    map[string]error
 	wait    map[string]bool // waits for its context to end
+	late    map[string]bool // waits for its context to end, then answers anyway
 	calls   map[string]int
 	windows map[string][2]time.Time
 }
@@ -107,7 +108,7 @@ func (f *planFakeSearch) search(ctx context.Context, project, operation, variant
 	f.mu.Lock()
 	f.calls[key]++
 	f.windows[key] = [2]time.Time{since, until}
-	c, err, wait := f.answers[key], f.errs[key], f.wait[key]
+	c, err, wait, late := f.answers[key], f.errs[key], f.wait[key], f.late[key]
 	f.mu.Unlock()
 	if project != "demo" {
 		return planChoice{}, fmt.Errorf("project %s", project)
@@ -115,6 +116,9 @@ func (f *planFakeSearch) search(ctx context.Context, project, operation, variant
 	if wait {
 		<-ctx.Done()
 		return planChoice{}, ctx.Err()
+	}
+	if late {
+		<-ctx.Done()
 	}
 	return c, err
 }
@@ -131,7 +135,8 @@ func (f *planFakeSearch) count(key string) int {
 	return f.calls[key]
 }
 
-// planFakeAlerter records each event and the notifier it got.
+// planFakeAlerter records each event and the notifier it got. A context that has ended fails the raise, as it
+// would fail a real claim.
 type planFakeAlerter struct {
 	mu        sync.Mutex
 	events    []core.CacheAlert
@@ -139,7 +144,10 @@ type planFakeAlerter struct {
 	err       error
 }
 
-func (a *planFakeAlerter) Raise(_ context.Context, n core.Notifier, ev core.CacheAlert) error {
+func (a *planFakeAlerter) Raise(ctx context.Context, n core.Notifier, ev core.CacheAlert) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.events = append(a.events, ev)
@@ -178,7 +186,7 @@ func planSetup(t *testing.T) *planFixture {
 	f := &planFixture{
 		st: st, reg: &planRegistry{snap: planSnapshot()}, clock: &planClock{t: planT0},
 		search: &planFakeSearch{answers: map[string]planChoice{}, errs: map[string]error{}, wait: map[string]bool{},
-			calls: map[string]int{}, windows: map[string][2]time.Time{}},
+			late: map[string]bool{}, calls: map[string]int{}, windows: map[string][2]time.Time{}},
 		alerts: &planFakeAlerter{}, logs: &bytes.Buffer{},
 	}
 	log := slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -573,6 +581,78 @@ func TestPlannerReverts(t *testing.T) {
 			t.Errorf("body %v, want %v", body, want)
 		}
 	})
+
+	// P1 was a first plan, reverted to no plan 12 days ago. P2, put in force 30 hours ago, is compared with the
+	// calls under no plan just before it (0.6), not with P1 (0.3), which it beats.
+	t.Run("after a first plan was reverted", func(t *testing.T) {
+		f := planSetup(t)
+		p1Start, p1End, p2Start := planT0.Add(-20*24*time.Hour), planT0.Add(-12*24*time.Hour), planT0.Add(-30*time.Hour)
+		p1 := f.activate(t, "support.reply", "a", planLong, p1Start, "replaced")
+		if err := f.st.EndCachePlan(context.Background(), "demo", "support.reply", "a", "reverted", p1End); err != nil {
+			t.Fatal(err)
+		}
+		p2 := f.activate(t, "support.reply", "a", planSig, p2Start, "replaced")
+		planCalls(t, f.st, 100, "a", p1, 0.3, p1Start, p1End)
+		planCalls(t, f.st, 100, "a", 0, 0.6, p2Start.Add(-7*24*time.Hour), p2Start)
+		planCalls(t, f.st, 250, "a", p2, 0.35, p2Start, planT0)
+		f.round(t, nil)
+		rows := f.history(t, "support.reply", "a")
+		if len(rows) != 2 || rows[0].ID != p2 || rows[0].Active || rows[0].EndReason != "reverted" || rows[1].ID != p1 {
+			t.Fatalf("history %+v, want P2 ended reverted, P1 untouched and no active row", rows)
+		}
+		events, _ := f.alerts.all()
+		if len(events) != 1 || events[0].Type != core.AlertPlanReverted {
+			t.Fatalf("events %+v, want one cache.plan_reverted", events)
+		}
+		want := map[string]any{"old_plan_id": float64(p2), "new_plan_id": 0.0, "achieved_read": 0.35, "before_read": 0.6}
+		if body := planBody(t, events[0]); !reflect.DeepEqual(body, want) {
+			t.Errorf("body %v, want %v", body, want)
+		}
+	})
+
+	// P1 ended off 20 days ago; P2 reads as much as the calls under no plan just before it. P1, which someone
+	// turned off, is not the plan before P2 and is not restored.
+	t.Run("after an off gap", func(t *testing.T) {
+		f := planSetup(t)
+		p1Start, p1End, p2Start := planT0.Add(-30*24*time.Hour), planT0.Add(-20*24*time.Hour), planT0.Add(-30*time.Hour)
+		p1 := f.activate(t, "support.reply", "a", planLong, p1Start, "replaced")
+		if err := f.st.EndCachePlan(context.Background(), "demo", "support.reply", "a", "off", p1End); err != nil {
+			t.Fatal(err)
+		}
+		p2 := f.activate(t, "support.reply", "a", planSig, p2Start, "replaced")
+		planCalls(t, f.st, 100, "a", p1, 0.6, p1Start, p1End)
+		planCalls(t, f.st, 100, "a", 0, 0.5, p2Start.Add(-7*24*time.Hour), p2Start)
+		planCalls(t, f.st, 250, "a", p2, 0.5, p2Start, planT0)
+		f.round(t, nil)
+		rows := f.history(t, "support.reply", "a")
+		if len(rows) != 2 || rows[0].ID != p2 || !rows[0].Active || rows[1].ID != p1 || rows[1].EndReason != "off" {
+			t.Fatalf("history %+v, want P2 still in force and P1 still off", rows)
+		}
+		if events, _ := f.alerts.all(); len(events) != 0 {
+			t.Errorf("events %+v, want none", events)
+		}
+	})
+
+	// P3 restored P1 30 hours ago and ended P2 reverted. P3 reads less than P2 did, but P2 is the plan P3 undid:
+	// it is not restored in turn.
+	t.Run("a restored plan does not flip back", func(t *testing.T) {
+		f := planSetup(t)
+		p1Start, p2Start, p3Start := planT0.Add(-10*24*time.Hour), planT0.Add(-4*24*time.Hour), planT0.Add(-30*time.Hour)
+		p1 := f.activate(t, "support.reply", "a", planLong, p1Start, "replaced")
+		p2 := f.activate(t, "support.reply", "a", planSig, p2Start, "replaced")
+		p3 := f.activate(t, "support.reply", "a", planLong, p3Start, "reverted")
+		planCalls(t, f.st, 100, "a", p1, 0.6, p1Start, p2Start)
+		planCalls(t, f.st, 100, "a", p2, 0.6, p2Start, p3Start)
+		planCalls(t, f.st, 250, "a", p3, 0.4, p3Start, planT0)
+		f.round(t, nil)
+		rows := f.history(t, "support.reply", "a")
+		if len(rows) != 3 || rows[0].ID != p3 || !rows[0].Active || rows[1].ID != p2 || rows[1].EndReason != "reverted" {
+			t.Fatalf("history %+v, want P3 still in force", rows)
+		}
+		if events, _ := f.alerts.all(); len(events) != 0 {
+			t.Errorf("events %+v, want none", events)
+		}
+	})
 }
 
 func TestPlannerQuiet(t *testing.T) {
@@ -635,6 +715,19 @@ func TestPlannerTimeout(t *testing.T) {
 	}
 	if w := f.warns(t); len(w) != 1 || w[0]["variant"] != "a" {
 		t.Errorf("warnings %v, want one for variant a", w)
+	}
+
+	// A search that comes back as the deadline passes still puts its plan in force and raises its event: the
+	// write and the alert do not run on the step's ended context.
+	f.search.wait["support.reply/a"] = false
+	f.search.late["support.reply/a"] = true
+	f.search.answer("support.reply/a", planPassing(planSig))
+	f.round(t, nil)
+	if p := f.active(t, "support.reply", "a"); p == nil || p.ID == a || !reflect.DeepEqual(p.Plan, planSig) {
+		t.Errorf("variant a after a late search: %+v, want the new plan in force", p)
+	}
+	if events, _ := f.alerts.all(); len(events) != 3 || events[2].Variant != "a" || events[2].Type != core.AlertPlanChanged {
+		t.Errorf("events %+v, want a third, for variant a", events)
 	}
 
 	// A round whose own context ends returns its error.
@@ -736,5 +829,59 @@ func TestPlannerServices(t *testing.T) {
 	empty, err := f.pl.History(ctx, "demo", "support.long", "x")
 	if err != nil || empty == nil || len(empty) != 0 {
 		t.Errorf("empty history: %+v %v, want []", empty, err)
+	}
+}
+
+// Active lists a plan in force however many rows of the project came after it.
+func TestPlannerActivePastManyRows(t *testing.T) {
+	f := planSetup(t)
+	ctx := context.Background()
+	id := f.activate(t, "support.long", "default", planLong, planT0.Add(-time.Hour), "replaced")
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO cache_plans (project, operation, variant, plan, expected_read_share,
+			saving_usd_day, levers, reason, active, created_at, ended_at, end_reason)
+		SELECT 'demo', 'support.reply', 'a', '{"affinity_split":1}', 0, 0, '[]', 'seeded', false,
+			$1::timestamptz + i * interval '1 second', $1::timestamptz + (i + 1) * interval '1 second', 'replaced'
+		FROM generate_series(1, 10001) AS i`, planT0); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"", "support.long"} {
+		rows, err := f.pl.Active(ctx, "demo", op)
+		if err != nil || len(rows) != 1 || rows[0].ID != id {
+			t.Errorf("active %q: %+v %v, want plan %d", op, rows, err, id)
+		}
+	}
+}
+
+// planSearchLevers maps the real levers' choice: its calls, best plan, best and baseline costs and table.
+func TestPlannerSearchLevers(t *testing.T) {
+	ctx := context.Background()
+	l, st, reg := leversNew()
+	st.calls = leversCalls(600, 20, 30*time.Millisecond, "fake-a")
+	leversFit(st, "fake-a", "small-1", 4, 1)
+	pl := NewPlanner(st, reg, l, nil, &planClock{t: leversT0.Add(24 * time.Hour)}, nil)
+	since, until := leversT0.Add(-time.Hour), leversT0.Add(24*time.Hour)
+	got, err := pl.search(ctx, "demo", "support.reply", core.DefaultVariant, since, until)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := l.Choose(ctx, "demo", "support.reply", core.DefaultVariant, since, until)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := core.CachePlan{TTL: core.CacheTTLShort, Affinity: "signature", AffinitySplit: 1}
+	if got.Calls != 600 || got.Calls != ch.Calls || !reflect.DeepEqual(got.Plan, want) || ch.Best.Plan == nil ||
+		!reflect.DeepEqual(got.Plan, *ch.Best.Plan) || !reflect.DeepEqual(got.Levers, ch.Levers) {
+		t.Fatalf("choice %+v, want the levers' %+v", got, ch)
+	}
+	if got.ReadShare != ch.Best.ReadShare || got.USDDay != ch.Best.InputCostUSDDay ||
+		got.BaselineUSDDay != ch.Baseline.InputCostUSDDay || !(got.USDDay < got.BaselineUSDDay) {
+		t.Errorf("read %v, cost %v, baseline %v; want the best run's %v and %v and the baseline's %v",
+			got.ReadShare, got.USDDay, got.BaselineUSDDay, ch.Best.ReadShare, ch.Best.InputCostUSDDay, ch.Baseline.InputCostUSDDay)
+	}
+
+	// No calls in the window: the zero plan.
+	got, err = pl.search(ctx, "demo", "support.reply", core.DefaultVariant, since.Add(-48*time.Hour), since)
+	if err != nil || got.Calls != 0 || !reflect.DeepEqual(got.Plan, core.CachePlan{}) {
+		t.Errorf("no calls: %+v %v, want the zero plan", got, err)
 	}
 }
