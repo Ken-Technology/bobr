@@ -129,7 +129,7 @@ class Client:
 
     url: str  # no trailing slash
     key: str
-    tenant_keys: TenantKeys  # a tenant's own vendor keys: set, list, revoke
+    tenant_keys: TenantKeys  # a tenant's own vendor keys: set, set_mode, list, revoke
     picks: Picks  # stored picks: set, list, delete
     prompts: Prompts  # get and preload prompts (P1 to P5)
     batch: Batch  # batch jobs (R19): submit, open, plan and get

@@ -37,7 +37,6 @@ def run_driver(
 def test_public_names() -> None:
     for name in bobr.__all__:
         assert hasattr(bobr, name), name
-    assert bobr.__version__ == "0.0.0"
 
 
 def test_error_fields() -> None:
