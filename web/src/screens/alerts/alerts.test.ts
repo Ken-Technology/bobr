@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  type AlertSpec, type AlertState, type AlertStatus, buckets, chartQuery, formatValue, lastChange, ruleText, seriesFrom, sortAlerts, stateOf,
-  valueText, windowWords, worstState,
+  type AlertSpec, type AlertState, type AlertStatus, buckets, chartQuery, formatValue, lastChange, lastHourOpen, ruleText, seriesFrom, sortAlerts,
+  stateOf, valueText, windowWords, worstState,
 } from './alerts';
 
 const spec = (over: Partial<AlertSpec>): AlertSpec => ({ measure: 'error_rate', window: '5m', condition: { op: '>', value: 0.2 }, ...over });
@@ -127,6 +127,17 @@ describe('the chart', () => {
     const plain = chartQuery(spec({ measure: 'cost_usd' }), NOW);
     expect(plain.by).toEqual([]);
     expect(plain.grain).toBeUndefined();
+  });
+
+  it('starts on the hour, so only the current hour is cut short', () => {
+    const q = chartQuery(spec({ measure: 'calls' }), new Date('2026-11-25T12:23:45.678Z'));
+    expect([q.since, q.until]).toEqual(['2026-11-24T12:00:00Z', '2026-11-25T12:23:45Z']);
+    const hours = buckets(q.since!, q.until!);
+    expect([hours.length, hours[0], hours.at(-1)]).toEqual([25, '2026-11-24T12:00:00Z', '2026-11-25T12:00:00Z']);
+    expect(lastHourOpen(hours, q.until!)).toBe(true);
+
+    const whole = chartQuery(spec({ measure: 'calls' }), NOW);
+    expect(lastHourOpen(buckets(whole.since!, whole.until!), whole.until!)).toBe(false);
   });
 
   it('reads one line per key, at most 8, with the rest and _other left out', () => {

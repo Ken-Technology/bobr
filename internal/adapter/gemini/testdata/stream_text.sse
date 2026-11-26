@@ -1,0 +1,6 @@
+data: {"candidates": [{"content": {"parts": [{"text": "The fox"}], "role": "model"}, "index": 0}], "usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 2, "totalTokenCount": 42, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 40}]}, "modelVersion": "gemini-2.5-flash", "responseId": "stream-text-1"}
+
+data: {"candidates": [{"content": {"parts": [{"text": " jumps over"}], "role": "model"}, "index": 0}], "usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 4, "totalTokenCount": 44, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 40}]}, "modelVersion": "gemini-2.5-flash", "responseId": "stream-text-1"}
+
+data: {"candidates": [{"content": {"parts": [{"text": " the fence."}], "role": "model"}, "finishReason": "STOP", "index": 0}], "usageMetadata": {"promptTokenCount": 40, "cachedContentTokenCount": 10, "candidatesTokenCount": 7, "thoughtsTokenCount": 3, "totalTokenCount": 50, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 30}, {"modality": "IMAGE", "tokenCount": 6}, {"modality": "AUDIO", "tokenCount": 4}], "cacheTokensDetails": [{"modality": "TEXT", "tokenCount": 10}]}, "modelVersion": "gemini-2.5-flash", "responseId": "stream-text-1"}
+

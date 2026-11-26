@@ -53,7 +53,8 @@ func recordAttempt(ctx context.Context, tk *Tick, a attempt) error {
 // counts for its first attempt only. Each of as keeps its move as applied, with the attempt appended (Move.Attempt).
 // A failed write still records every ledger row (a billed answer is never dropped, and a repeat is a no-op) and
 // skips the observer and settle, which run when the write is retried (the book keeps a row's admission until its
-// move applied).
+// move applied). A billed answer whose row left the vendor batch between the read and the write is a late answer
+// (recordLost).
 func recordAttempts(ctx context.Context, tk *Tick, as []attempt) (map[int64]bool, error) {
 	if len(as) == 0 {
 		return map[int64]bool{}, nil
@@ -75,20 +76,95 @@ func recordAttempts(ctx context.Context, tk *Tick, as []attempt) (map[int64]bool
 		moved[seq] = true
 	}
 	done := make(map[int64]bool, len(as))
+	var lost []int
 	for i, a := range as {
+		if err == nil && !moved[a.Row.Seq] && a.Status == "ok" && hasUsage(a.Usage) && a.Move.To == core.RowSucceeded {
+			lost = append(lost, i)
+			continue
+		}
 		tk.Parts.Ledger.Record(rows[i]) // returns at once: the writer queues it
 		if err != nil || !moved[a.Row.Seq] || done[a.Row.Seq] {
 			continue
 		}
 		done[a.Row.Seq] = true
-		tk.Parts.Observer.CallEnded(core.CallEnd{CallID: a.Row.ID, Project: a.Job.Project,
-			Trace: core.TraceContext{TraceID: rows[i].TraceID, Sampled: true}, Resolved: a.Res,
-			StartedAt: a.Started, EndedAt: a.Ended, Rows: []core.CallRow{rows[i]}})
+		callEnded(tk, a, rows[i])
 		if a.Settle != nil {
 			a.Settle(rows[i].CostUSD)
 		}
 	}
+	if len(lost) > 0 {
+		err = recordLost(ctx, tk, as, rows, lost)
+	}
 	return moved, err
+}
+
+// recordLost records the billed answers as[i] for i in lost, whose move did not apply: their row left the vendor
+// batch between the read and the write (another process escalated or failed it first, its own attempt recorded
+// under the same external_id, which would drop this ledger row). Each is a late answer, recorded through the
+// no-move form (recordLate) with one superseded event, so a billed answer is never dropped. One whose row
+// already holds it (a repeated read) keeps its own ledger row, which is a no-op.
+func recordLost(ctx context.Context, tk *Tick, as []attempt, rows []core.CallRow, lost []int) error {
+	late := make([]attempt, len(lost))
+	for j, i := range lost {
+		late[j] = as[i]
+	}
+	appended, usd, err := recordLate(ctx, tk, late)
+	for _, i := range lost {
+		if err == nil && !appended[as[i].Row.Seq] {
+			tk.Parts.Ledger.Record(rows[i])
+		}
+	}
+	if n := len(appended); n > 0 {
+		c := late[0].Chunk
+		tk.event(ctx, late[0].Job.ID, eventSuperseded, n, map[string]any{"chunk": c.ID, "target": chunkKey(*c).String(), "rows": n,
+			"usd": round9(usd)}, c.ID)
+	}
+	return err
+}
+
+// callEnded tells the observer of one recorded attempt.
+func callEnded(tk *Tick, a attempt, row core.CallRow) {
+	tk.Parts.Observer.CallEnded(core.CallEnd{CallID: a.Row.ID, Project: a.Job.Project,
+		Trace: core.TraceContext{TraceID: row.TraceID, Sampled: true}, Resolved: a.Res,
+		StartedAt: a.Started, EndedAt: a.Ended, Rows: []core.CallRow{row}})
+}
+
+// recordLate is the no-move form of recordAttempts, for late answers: billed answers a vendor batch gave after
+// their row left it. Each attempt's ledger row is built as callRow builds any, with a new id and external_id
+// batch:<chunk id>:<seq>:late, so a repeated read records it once; its attempt is appended to its row with no
+// state move and no placement counted, and its cost added to the job's superseded_usd, in one store write
+// (LateAddAttempts). The ledger row is recorded when the write appended its attempt, and when the write failed
+// (a billed answer is never dropped, and a repeat is a no-op); a row that already held the answer had its ledger
+// row recorded when it was appended. The observer is told of each attempt the write appended; no admission is
+// settled, as the row's was when it left the vendor batch. It answers the seqs appended and their cost.
+func recordLate(ctx context.Context, tk *Tick, as []attempt) (map[int64]bool, float64, error) {
+	if len(as) == 0 {
+		return map[int64]bool{}, 0, nil
+	}
+	rows := make([]core.CallRow, len(as))
+	late := make([]core.LateAttempt, len(as))
+	for i, a := range as {
+		rows[i] = callRow(tk, a)
+		rows[i].ID, rows[i].ExternalID = core.NewID(), rows[i].ExternalID+":late"
+		late[i] = core.LateAttempt{Seq: a.Row.Seq, Attempt: core.BatchAttemptOf(rows[i])}
+	}
+	seqs, usd, err := tk.store().LateAddAttempts(ctx, as[0].Job.ID, late)
+	appended := make(map[int64]bool, len(seqs))
+	for _, seq := range seqs {
+		appended[seq] = true
+	}
+	told := make(map[int64]bool, len(seqs))
+	for i, a := range as {
+		if err == nil && !appended[a.Row.Seq] {
+			continue
+		}
+		tk.Parts.Ledger.Record(rows[i])
+		if appended[a.Row.Seq] && !told[a.Row.Seq] { // a seq named twice: its first attempt
+			told[a.Row.Seq] = true
+			callEnded(tk, a, rows[i])
+		}
+	}
+	return appended, usd, err
 }
 
 // callRow is the ledger row of one attempt, priced. It never holds row text: a.Message is bobr's own words or

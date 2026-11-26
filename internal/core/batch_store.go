@@ -20,6 +20,7 @@ type BatchStore interface {
 	BatchFileStore
 	BatchRecoveryStore
 	BatchSweepStore
+	BatchLateStore
 	BatchExecStore
 	BatchExplainStore
 }
@@ -100,7 +101,8 @@ type BatchSchedulerStore interface {
 	// ListChunks answers a job's chunks in the given states (every state when none), oldest first.
 	ListChunks(ctx context.Context, jobID string, states ...ChunkState) ([]BatchChunk, error)
 	// TakePollableChunks takes up to limit batch-lane chunks of a job in running or canceling whose
-	// next_poll_at <= now and whose poll lease lapsed, and sets poll_lease_until = now + lease.
+	// next_poll_at <= now and whose poll lease lapsed, and sets poll_lease_until = now + lease. A chunk
+	// canceling with error cancel_ahead or budget is not taken: it is escalation's (BatchLateStore.LateChunks).
 	TakePollableChunks(ctx context.Context, jobID string, now time.Time, lease time.Duration, limit int) ([]BatchChunk, error)
 	// SetChunkPoll sets next_poll_at and poll_every_s, and clears poll_lease_until.
 	SetChunkPoll(ctx context.Context, chunkID string, next time.Time, everyS int) error

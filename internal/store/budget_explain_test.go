@@ -127,6 +127,40 @@ func TestLedgerSumMatchesCounter(t *testing.T) {
 		math.Abs(r.LedgerBuckets["vendor=fake-b"]-0.3125) > 1e-9 {
 		t.Errorf("usd buckets %v, want vendor=fake-a and vendor=fake-b 0.3125", r.LedgerBuckets)
 	}
+
+	// An exempt entry for small-1 whose until falls between two small-1 rows: the counter and LedgerSum leave
+	// out only the earlier row, as the rows come in and on a recount. Window total, so the later row, which
+	// starts after the write, is in the window whenever the test runs.
+	until := time.Now().UTC().Add(time.Minute).Truncate(time.Second)
+	exempt := explainPut(t, st, "demo", "exempt", `{"match":{"tenant":["t-exempt"]},"window":"total","starts_at":"2026-01-01T00:00:00Z",`+
+		`"limit":1000,"exempt":[{"models":["small-1"],"until":"`+until.Format(time.RFC3339)+`"}]}`)
+	if _, err := st.InsertCalls(ctx, []core.CallRow{
+		countRow("fake-a", "t-exempt", 0.5, until.Add(-time.Second)), countRow("fake-a", "t-exempt", 0.25, until),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, recount := range []bool{false, true} {
+		if recount {
+			if err := st.Recount(ctx, "demo", "exempt", exempt, now); err != nil {
+				t.Fatalf("recount exempt: %v", err)
+			}
+		}
+		if r := explainRead(t, st, "exempt", exempt, now); math.Abs(r.Ledger-0.25) > 1e-9 {
+			t.Errorf("recount %v: exempt ledger %g, want 0.25: the row from until on", recount, r.Ledger)
+		}
+	}
+	start, _ := exempt.WindowAt(now)
+	buckets, sql, err := st.LedgerSum(ctx, "demo", exempt, start)
+	if err != nil || math.Abs(buckets[""]-0.25) > 1e-9 {
+		t.Fatalf("exempt LedgerSum %v %v, want 0.25", buckets, err)
+	}
+	if clause := "NOT (model = ANY(ARRAY['small-1']::text[]) AND started_at < '" + until.Format(time.RFC3339) + "'::timestamptz)"; !strings.Contains(sql, clause) {
+		t.Errorf("the printed SQL does not hold %s:\n%s", clause, sql)
+	}
+	var got float64
+	if err := st.Pool().QueryRow(ctx, sql).Scan(&got); err != nil || math.Abs(got-0.25) > 1e-9 {
+		t.Errorf("the printed SQL gives %g %v, want 0.25\n%s", got, err, sql)
+	}
 }
 
 // A bucket of a million dollars or more has more digits than a float8 carries: the recount writes the

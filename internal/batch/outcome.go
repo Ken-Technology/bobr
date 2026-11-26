@@ -307,7 +307,7 @@ func (o *outcomeStep) IngestFailed(ctx context.Context, t *Tick, job *core.Batch
 	if err != nil {
 		return err
 	}
-	rows, err := runningRows(ctx, t, c.ID)
+	rows, err := runningRows(ctx, t, c)
 	if err != nil {
 		return err
 	}
@@ -359,7 +359,7 @@ func (o *outcomeStep) Polled(ctx context.Context, t *Tick, job *core.BatchJob, c
 				"err", redact.Text(err.Error(), tg.APIKey))
 		}
 	}
-	rows, err := runningRows(ctx, t, c.ID)
+	rows, err := runningRows(ctx, t, c)
 	if err != nil {
 		return err
 	}
@@ -370,15 +370,6 @@ func (o *outcomeStep) Polled(ctx context.Context, t *Tick, job *core.BatchJob, c
 	}
 	_, err = t.store().MoveChunk(ctx, c.ID, core.ChunkRunning, core.ChunkAbandoned, core.ChunkMove{CancelRequestedAt: &asked, Error: &stalled})
 	return ignoreConflict(err) // another process moved it first
-}
-
-// runningRows are the rows still running in a chunk.
-func runningRows(ctx context.Context, t *Tick, chunkID string) ([]core.BatchRow, error) {
-	all, err := t.store().ChunkRows(ctx, chunkID)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(all, func(r core.BatchRow) bool { return r.State != core.RowRunning || r.ChunkID != chunkID }), nil
 }
 
 // release records a failed attempt of kind, with msg and cost 0, for each of rows, through the slice's ledger

@@ -29,8 +29,8 @@ from bobr._client import (
     _response,
     _unsendable,
 )
+from bobr._core import budgets, ledger, resolve
 from bobr._core import call as core
-from bobr._core import ledger, resolve
 from bobr._core import stream as core_stream
 from bobr._core.call import CallRequest
 from bobr._core.effects import (
@@ -47,7 +47,8 @@ from bobr._core.effects import (
     WriteFile,
 )
 from bobr._core.state import State, new_state
-from bobr._types import CallRow, Message, ReportResult, Resolved, Result
+from bobr._tenancy import AsyncPicks, AsyncTenantKeys
+from bobr._types import BudgetCheck, CacheOptions, CallRow, Message, PrivacyNeed, ReportResult, Resolved, Result
 
 T = TypeVar("T")
 
@@ -57,6 +58,8 @@ class AsyncClient:
 
     url: str  # no trailing slash
     key: str
+    tenant_keys: AsyncTenantKeys  # a tenant's own vendor keys: set, list, revoke
+    picks: AsyncPicks  # stored picks: set, list, delete
     _state: State
     _http: httpx.AsyncClient
 
@@ -76,6 +79,8 @@ class AsyncClient:
         self.url = self._state.url
         self.key = self._state.key
         _load_files(self._state)
+        self.tenant_keys = AsyncTenantKeys(self)
+        self.picks = AsyncPicks(self)
         # One timeout bounds connect, write, pool and each read, so it bounds the wait for the headers (R6).
         self._http = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(self._state.timeout))
 
@@ -95,6 +100,9 @@ class AsyncClient:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Result:
         """Call an operation through the gateway (R2), or directly while it is down (R8)."""
         req = CallRequest(
@@ -111,6 +119,9 @@ class AsyncClient:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            cache=cache,
+            pick=pick,
+            privacy=privacy,
         )
         return await self._run(core.call(self._state, req))
 
@@ -130,6 +141,9 @@ class AsyncClient:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> AsyncStream:
         """Stream a call (R3): iterate the Stream for its text."""
         req = CallRequest(
@@ -146,6 +160,9 @@ class AsyncClient:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            cache=cache,
+            pick=pick,
+            privacy=privacy,
         )
         return AsyncStream(self, req)
 
@@ -157,9 +174,20 @@ class AsyncClient:
         tenant: str | None = None,
         entity: str | None = None,
         variant: str | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Resolved:
         """The config a call of operation runs with while the gateway is down (R7)."""
-        gen = resolve.resolve(self._state, operation, model=model, tenant=tenant, entity=entity, variant=variant)
+        gen = resolve.resolve(
+            self._state,
+            operation,
+            model=model,
+            tenant=tenant,
+            entity=entity,
+            variant=variant,
+            pick=pick,
+            privacy=privacy,
+        )
         return await self._run(gen)
 
     async def report(self, rows: list[CallRow]) -> ReportResult:
@@ -169,6 +197,15 @@ class AsyncClient:
     async def flush(self) -> int:
         """Wait for background work, post the queued rows, and return how many are still queued (R11)."""
         return await self._run(core.flush(self._state))
+
+    async def check_budgets(
+        self, operation: str, *, tenant: str | None = None, entity: str | None = None
+    ) -> BudgetCheck:
+        """How bobr's budgets would treat one call of operation now (R17), as bobr answers it.
+
+        Sent once (R13). It never falls back, since a check needs bobr, and posts no queued rows.
+        """
+        return await self._run(budgets.check_budgets(self._state, operation, tenant=tenant, entity=entity))
 
     def operation(
         self,
@@ -185,6 +222,9 @@ class AsyncClient:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> AsyncOperation:
         """An operation with these options bound."""
         return AsyncOperation(
@@ -201,6 +241,9 @@ class AsyncClient:
             variant=variant,
             run=run,
             traceparent=traceparent,
+            cache=cache,
+            pick=pick,
+            privacy=privacy,
         )
 
     def http_client(self) -> httpx.AsyncClient:
@@ -428,6 +471,9 @@ class AsyncOperation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> None:
         self._client = client
         self._operation = operation
@@ -443,6 +489,9 @@ class AsyncOperation:
             "variant": variant,
             "run": run,
             "traceparent": traceparent,
+            "cache": cache,
+            "pick": pick,
+            "privacy": privacy,
         }
 
     async def call(
@@ -460,6 +509,9 @@ class AsyncOperation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> Result:
         """Call the operation with the bound options."""
         return await self._client.call(
@@ -479,6 +531,9 @@ class AsyncOperation:
                     "variant": variant,
                     "run": run,
                     "traceparent": traceparent,
+                    "cache": cache,
+                    "pick": pick,
+                    "privacy": privacy,
                 },
             ),
         )
@@ -498,6 +553,9 @@ class AsyncOperation:
         variant: str | None = None,
         run: str | None = None,
         traceparent: str | None = None,
+        cache: CacheOptions | None = None,
+        pick: str | None = None,
+        privacy: PrivacyNeed | None = None,
     ) -> AsyncStream:
         """Stream the operation with the bound options."""
         return self._client.stream(
@@ -517,6 +575,9 @@ class AsyncOperation:
                     "variant": variant,
                     "run": run,
                     "traceparent": traceparent,
+                    "cache": cache,
+                    "pick": pick,
+                    "privacy": privacy,
                 },
             ),
         )

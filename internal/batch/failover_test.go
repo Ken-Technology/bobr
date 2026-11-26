@@ -154,7 +154,7 @@ func TestFailoverEndToEnd(t *testing.T) {
 	if want := map[string]int{"a server_error": 100, "b ok": 100}; fmt.Sprint(counts) != fmt.Sprint(want) {
 		t.Fatalf("ledger rows %v, want %v", counts, want)
 	}
-	failed := h.eventsOf(t, job.ID, "vendor_failed")
+	failed := h.eventsOfKind(t, job.ID, "vendor_failed")
 	var detail struct {
 		Target  string         `json:"target"`
 		Kind    core.ErrorKind `json:"kind"`

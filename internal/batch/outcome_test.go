@@ -129,18 +129,6 @@ func (h *sched) chunkOn(t *testing.T, jobID, target string) core.BatchChunk {
 	return out[0]
 }
 
-// eventsOf is the job's events of kind.
-func (h *sched) eventsOf(t *testing.T, jobID, kind string) []core.BatchEvent {
-	t.Helper()
-	var out []core.BatchEvent
-	for _, e := range h.events(t, jobID) {
-		if e.Kind == kind {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
 // ledgerRows is every ledger row of the job.
 func (h *sched) ledgerRows(t *testing.T, jobID string) []core.CallRow {
 	t.Helper()
@@ -195,7 +183,7 @@ func TestOutcomeExpiredRowsRequeued(t *testing.T) {
 	if expired != 30 {
 		t.Fatalf("%d failed ledger rows, want 30", expired)
 	}
-	over := h.eventsOf(t, job.ID, "rows_failed_over")
+	over := h.eventsOfKind(t, job.ID, "rows_failed_over")
 	if len(over) != 1 || over[0].ChunkID != first.ID || over[0].Rows != 30 ||
 		!jsonEqual(over[0].Detail, `{"from":"fake-a@batch","kind":"expired","rows":30}`) {
 		t.Fatalf("rows_failed_over events %+v", over)
@@ -206,7 +194,7 @@ func TestOutcomeExpiredRowsRequeued(t *testing.T) {
 	if second.Rows != 30 || second.Tier != 1 || second.State != core.ChunkRunning {
 		t.Fatalf("fake-b's chunk %+v", second)
 	}
-	planned := h.eventsOf(t, job.ID, "planned")
+	planned := h.eventsOfKind(t, job.ID, "planned")
 	if len(planned) != 2 || !jsonEqual(planned[1].Detail, fmt.Sprintf(`{"chunks":[{"chunk_id":%q,"target":"fake-b@batch","rows":30}]}`, second.ID)) {
 		t.Fatalf("planned events %+v", planned)
 	}
@@ -304,7 +292,7 @@ func TestOutcomeRowsSeenTwice(t *testing.T) {
 		if j := h.getJob(t, job.ID); j.Counts != (core.RowCounts{Total: 100, Running: 30, Succeeded: 70}) {
 			t.Fatalf("job counts %+v", j.Counts)
 		}
-		if over := h.eventsOf(t, job.ID, "rows_failed_over"); len(over) != 1 || over[0].Rows != 30 {
+		if over := h.eventsOfKind(t, job.ID, "rows_failed_over"); len(over) != 1 || over[0].Rows != 30 {
 			t.Fatalf("rows_failed_over events %+v", over)
 		}
 	})
@@ -324,7 +312,7 @@ func TestOutcomeRowsSeenTwice(t *testing.T) {
 			AND excluded = ARRAY['fake-a@batch']`, jobID); n != 3 {
 			t.Fatalf("%d rows moved once with one attempt, want 3", n)
 		}
-		if over := h.eventsOf(t, jobID, "rows_failed_over"); len(over) != 1 || over[0].Rows != 3 {
+		if over := h.eventsOfKind(t, jobID, "rows_failed_over"); len(over) != 1 || over[0].Rows != 3 {
 			t.Fatalf("rows_failed_over events %+v", over)
 		}
 	}
@@ -436,7 +424,7 @@ func TestOutcomeStaleFailure(t *testing.T) {
 		job.ID, second.ID); n != 30 {
 		t.Fatalf("%d rows still running on fake-b, want 30", n)
 	}
-	if over := h.eventsOf(t, job.ID, "rows_failed_over"); len(over) != 1 {
+	if over := h.eventsOfKind(t, job.ID, "rows_failed_over"); len(over) != 1 {
 		t.Fatalf("rows_failed_over events %+v", over)
 	}
 }
@@ -548,7 +536,7 @@ func TestOutcomeCancelAhead(t *testing.T) {
 		job.ID); n != 3 {
 		t.Fatalf("%d rows excluding both batch targets, want 3", n)
 	}
-	if over := h.eventsOf(t, job.ID, "rows_failed_over"); len(over) != 1 || !jsonEqual(over[0].Detail, `{"from":"fake-a@batch","kind":"canceled","rows":3}`) {
+	if over := h.eventsOfKind(t, job.ID, "rows_failed_over"); len(over) != 1 || !jsonEqual(over[0].Detail, `{"from":"fake-a@batch","kind":"canceled","rows":3}`) {
 		t.Fatalf("rows_failed_over events %+v", over)
 	}
 	if fast := h.chunkOn(t, job.ID, "fake-a@sync"); fast.Rows != 3 {
@@ -569,7 +557,7 @@ func TestOutcomeTwoKinds(t *testing.T) {
 	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
 	h.round(t)
 	h.pollChunk(t, h.onlyChunk(t, job.ID))
-	over := h.eventsOf(t, job.ID, "rows_failed_over")
+	over := h.eventsOfKind(t, job.ID, "rows_failed_over")
 	if len(over) != 2 {
 		t.Fatalf("rows_failed_over events %+v", over)
 	}
@@ -602,12 +590,12 @@ func TestOutcomeWholeBatchFails(t *testing.T) {
 				t.Fatalf("ledger row %+v", r)
 			}
 		}
-		failed := h.eventsOf(t, job.ID, "vendor_failed")
+		failed := h.eventsOfKind(t, job.ID, "vendor_failed")
 		if len(failed) != 1 || failed[0].ChunkID != c.ID || failed[0].Rows != 100 ||
 			!jsonEqual(failed[0].Detail, fmt.Sprintf(`{"target":"fake-a@batch","kind":"server_error","message":%q,"rows":100}`, message)) {
 			t.Fatalf("vendor_failed events %+v", failed)
 		}
-		if over := h.eventsOf(t, job.ID, "rows_failed_over"); len(over) != 1 ||
+		if over := h.eventsOfKind(t, job.ID, "rows_failed_over"); len(over) != 1 ||
 			!jsonEqual(over[0].Detail, `{"from":"fake-a@batch","kind":"server_error","rows":100}`) {
 			t.Fatalf("rows_failed_over events %+v", over)
 		}
@@ -691,7 +679,7 @@ func TestOutcomeRetryRule(t *testing.T) {
 	if byAttempt[1] != 2 || byAttempt[2] != 2 || byAttempt[3] != 2 || len(byAttempt) != 3 {
 		t.Fatalf("ledger rows by attempt %v", byAttempt)
 	}
-	if n := len(h.eventsOf(t, job.ID, "vendor_failed")); n != 3 {
+	if n := len(h.eventsOfKind(t, job.ID, "vendor_failed")); n != 3 {
 		t.Fatalf("%d vendor_failed events, want 3", n)
 	}
 	if j := h.getJob(t, job.ID); j.State != core.JobCompleted || j.Counts.Failed != 2 {
@@ -757,7 +745,7 @@ func TestOutcomeStallGuard(t *testing.T) {
 					t.Errorf("ledger row %+v", r)
 				}
 			}
-			if over := h.eventsOf(t, job.ID, "rows_failed_over"); len(over) != 1 ||
+			if over := h.eventsOfKind(t, job.ID, "rows_failed_over"); len(over) != 1 ||
 				!jsonEqual(over[0].Detail, `{"from":"fake-a@batch","kind":"timeout","rows":3}`) {
 				t.Fatalf("rows_failed_over events %+v", over)
 			}
