@@ -91,7 +91,7 @@ The first message configures a fresh client (`config_path` only when the case se
 {"op": "config", "url": "http://127.0.0.1:41234", "key": "bobr_...", "vendor_keys": {"fake-a": "sk-fake-a"}, "timeout_ms": 5000, "resolve_ttl_ms": 300000, "config_path": "/tmp/.../bobr-config.json"}
 ```
 
-Two more optional fields configure the prompt rules: `prompt_ttl_ms`, the prompt time-to-live (absent means 60000; the runner also sends 0), and `prompt_cache_dir`, the prompt cache folder of P4 (absent means none). A driver that supports the prompt rules answers `config` with `{"ok": true, "features": ["prompts"]}`. The runner skips the cases of `prompts/` for a driver that does not list `prompts` in `features` (absent means none), with a message that says so; the cases of `cases/` run for every driver, except a case whose `needs` names a feature the driver does not list.
+Two more optional fields configure the prompt rules: `prompt_ttl_ms`, the prompt time-to-live (absent means 60000; the runner also sends 0), and `prompt_cache_dir`, the prompt cache folder of P4 (absent means none). A driver that supports the prompt rules answers `config` with `{"ok": true, "features": ["prompts"]}`. The runner skips the cases of `prompts/` for a driver that does not list `prompts` in `features` (absent means none), with a message that says so; the cases of `cases/` run for every driver, except the files whose names start with `adapters-` (the `evaluate` and `ocr` calls of R18), which run only for a driver that lists the feature `adapters`, and a case whose `needs` names a feature the driver does not list.
 
 The other messages, each mapped to one SDK method:
 

@@ -179,7 +179,7 @@ def caught(e: BaseException) -> BaseException:
     return e
 
 
-def create(oa: openai.OpenAI, **headers: str | None) -> Any:
+def create(oa: openai.OpenAI, **headers: Any) -> Any:
     """One chat completion of OP through oa, with the raw response."""
     return oa.chat.completions.with_raw_response.create(
         model="small-1",
@@ -313,15 +313,16 @@ def test_gateway_answer_then_bookkeeping() -> None:
 
 
 def test_bookkeeping_never_fails_the_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The config cache reads the test's clock, never the wall clock: the config ages only when the test moves it.
+    clock_ms = [1_000_000]
+    monkeypatch.setattr(resolve, "_now_ms", lambda: clock_ms[0])
     world = World()
-    client = world.client(resolve_ttl=0.001)
+    client = world.client(resolve_ttl=1)
     oa = world.openai(client)
     resolved(client)
-    # The cached config is old by the second call however fast the machine runs, so that call starts a refresh.
-    later = resolve._now_ms() + 1000
-    monkeypatch.setattr(resolve, "_now_ms", lambda: later)
     world.gateway = refused
     create(oa)  # a direct call: one row queued
+    clock_ms[0] += 1001  # past the TTL, so the second call starts a refresh
     world.gateway = gateway_ok
     world.resolve = lambda r: httpx.Response(500)
 

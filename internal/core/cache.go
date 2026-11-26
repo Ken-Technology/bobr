@@ -278,8 +278,9 @@ func (r *PromptCacheRules) validate(p *problems, field string) {
 
 // reservedAffinityHeader reports whether an affinity key must not go in the header name: one that
 // carries a vendor key (the adapters' defaults), one bobr sets itself (X-Bobr-*), or one the HTTP
-// client writes. A vendor's own key_header and headers are not visible here, so the adapter that
-// sends the affinity header never overwrites a header that is already set.
+// client writes. A vendor's own key_header and headers are not visible here, so the adapter wrapper
+// that sends the affinity header (promptcache.AffinityHeaders) never uses the header that carries the
+// vendor key, and replaces any other header of that name the target already sets.
 func reservedAffinityHeader(name string) bool {
 	switch name = strings.ToLower(name); name {
 	case "authorization", "x-api-key", "api-key", "host", "content-length":

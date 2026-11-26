@@ -215,6 +215,61 @@ class LedgerWriteResult(TypedDict, total=False):
 
 
 @dataclass(frozen=True)
+class CacheOptions:
+    """A call's response cache options, sent to bobr as X-Bobr-Cache-Control (R2)."""
+
+    no_cache: bool = False  # skip the stored answer, and store the fresh one
+    no_store: bool = False  # neither read nor store an answer
+    max_age_seconds: int | None = None  # accept a stored answer at most this old: a whole number from 0 to 31536000
+
+
+@dataclass(frozen=True)
+class CacheResult:
+    """What bobr's response cache did for a call: X-Bobr-Cache, X-Bobr-Cache-Reason and X-Bobr-Cache-Age (R2)."""
+
+    status: str = "off"  # off, hit, miss, partial, bypass, refresh; any other value kept as sent (R14)
+    reason: str = ""  # why it bypassed or missed, for example tools, no_store or too_old
+    age_seconds: int | None = None  # the stored answer's age on a hit; None when bobr sent none
+
+
+@dataclass(frozen=True)
+class BudgetMark:
+    """How a budget acted on a call: X-Bobr-Budget, parsed (R17)."""
+
+    name: str
+    bucket: str  # "" when the header has none
+    used: float  # share of the limit used
+    remaining: float  # in the budget's metric
+    resets: int | None  # Unix seconds; None for a total window
+    action: str  # rerouted, over, blocked, switched; any other value kept as sent (R14)
+
+
+class BudgetCheckBucket(TypedDict, total=False):
+    """One budget and bucket a checked call would add to (BudgetCheckRow)."""
+
+    budget: str
+    bucket: str
+    metric: str
+    spent: float
+    limit: float
+    remaining: float
+    hard: bool
+    mode: str
+    would_admit: bool
+    resets_at: str
+
+
+class BudgetCheck(TypedDict, total=False):
+    """How the budgets would treat one call of an operation now, as GET /admin/v1/budget-check answers it."""
+
+    operation: str
+    tenant: str
+    would_admit: bool
+    switch_to: str  # the model the call would run on, when a switch applies
+    budgets: list[BudgetCheckBucket]
+
+
+@dataclass(frozen=True)
 class Result:
     """What a call or a stream returns. Every field is set: "" and 0 for what is unknown."""
 
@@ -228,6 +283,55 @@ class Result:
     cost_usd: float | None  # None when bobr sent no cost (a stream)
     fell_back: bool
     via: str  # "gateway" or "direct"
+    payer: str = ""  # operator, tenant, or "" when bobr did not say (a stream, a direct call)
+    privacy: str = ""  # the requirement met, as X-Bobr-Privacy wrote it; "" for none
+    cache: CacheResult = CacheResult()  # "off" on a direct call
+    budget: BudgetMark | None = None  # None when no budget acted on the call, and on a direct call
+
+
+@dataclass(frozen=True)
+class PrivacyNeed:
+    """What the vendor that serves a call must offer, sent as X-Bobr-Privacy. bobr refuses a call no vendor of the
+    model meets (privacy_unmet): it is never sent anywhere else."""
+
+    zdr: bool = False  # zero data retention
+    no_training: bool = False  # the vendor never trains on the prompt
+    regions: tuple[str, ...] = ()  # allowed regions; empty means any. A list given here is kept as a tuple
+
+    def __post_init__(self) -> None:
+        if isinstance(self.regions, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise TypeError("regions is a list of region labels, not one string")
+        object.__setattr__(self, "regions", tuple(self.regions))
+
+
+class TenantKey(TypedDict, total=False):
+    """A tenant's own key for a vendor, as bobr lists it. Never the key itself: hint is its last 4 characters."""
+
+    id: str
+    project: str
+    tenant: str
+    vendor: str
+    hint: str
+    privacy: dict[str, Any]  # the tenant's own claims for its account at the vendor (VendorPrivacy)
+    verified: str  # ok or unverified
+    mode: str  # fallback or exclusive
+    created_at: str
+    created_by: str
+    revoked_at: str
+    health: dict[str, Any]  # last_ok_at, last_error_at, last_error_kind, calls_30d
+
+
+class Pick(TypedDict, total=False):
+    """A stored pick: the model calls of one operation or group run for a tenant, an entity or both."""
+
+    project: str
+    operation: str
+    group: str
+    tenant: str
+    entity: str
+    model: str
+    set_at: str
+    set_by: str
 
 
 @dataclass(frozen=True)

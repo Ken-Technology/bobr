@@ -139,10 +139,21 @@ func loadFiles(dir string, files []string) ([]Case, error) {
 			return nil, fmt.Errorf("%s: case name %q is taken by %s", f, c.Name, first)
 		}
 		seen[c.Name] = f
+		if strings.HasPrefix(filepath.Base(f), AdaptersPrefix) {
+			c.Feature = AdaptersFeature
+		}
 		cases = append(cases, c)
 	}
 	return cases, nil
 }
+
+// AdaptersFeature is the feature a driver lists in its config answer ("features": ["adapters"]) to run the
+// case files whose names start with AdaptersPrefix: the evaluate and ocr calls of R18. A driver that does not
+// list it skips them, as a driver without "prompts" skips the prompt cases.
+const AdaptersFeature = "adapters"
+
+// AdaptersPrefix starts the name of every case file that needs AdaptersFeature.
+const AdaptersPrefix = "adapters-"
 
 func loadFile(path string) (Case, error) {
 	var c Case

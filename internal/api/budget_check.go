@@ -23,7 +23,8 @@ import (
 //
 // The math is here, not in internal/budget, because that package imports this one. It follows the budget
 // router: an entry is dropped when an enforced hard budget with nothing left covers it, and the call is
-// refused only when no entry is left. A budget the resolver switched the call for never refuses it.
+// refused only when no entry is left. A budget the resolver switched the call for never refuses it, and
+// a budget that exempts the call's model now is not listed: it lets the call through without counting it.
 func (a *API) checkBudgets(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if msg := textFilters(q, "operation", "tenant", "entity"); msg != "" {
@@ -78,6 +79,9 @@ func (a *API) checkBudgets(w http.ResponseWriter, r *http.Request) {
 	now := a.p.Clock.Now()
 	for _, name := range slices.Sorted(maps.Keys(snap.Budgets)) {
 		spec := snap.Budgets[name].Defaults()
+		if spec.ExemptAt(res.ModelName, now) {
+			continue // the budget lets the call through without counting it
+		}
 		listed := false
 		for i, rv := range entries {
 			payer, _ := core.PayerOf(rv)
