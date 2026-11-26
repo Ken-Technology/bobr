@@ -344,3 +344,30 @@ export interface OutcomeResult {
   duplicates: number;
   error?: BobrError;
 }
+
+// Score is one score as bobr stored it, in bobr's snake_case JSON, passed through as bobr sent it (R14).
+export interface Score {
+  id: string;
+  call_id?: string;
+  name: string;
+  value?: number;
+  choice?: string;
+  state: string;        // scored, unscored, grader_error or a value added later
+  source: string;       // feedback for an app's score; code, judge, human, imported or a value added later
+  comment?: string;     // absent when bobr dropped it: the call may be sensitive, or had no rows yet
+  external_id?: string;
+  created_at: string;   // RFC 3339
+  [field: string]: unknown;
+}
+
+// ScoreInput is one score on a call: a value or a choice, not both (R19).
+export interface ScoreInput {
+  name: string;
+  value?: number;
+  choice?: string;
+  comment?: string;     // sealed at rest; never logged
+  externalId?: string;  // a repeat with the same id replaces the score
+}
+
+// ScoreResult is the score as bobr stored it, or the error that kept it from being stored.
+export type ScoreResult = { ok: true; score: Score } | { ok: false; error: BobrError };

@@ -1526,3 +1526,45 @@ test("outcome returns a timeout as timeout, and any other failure as client_erro
   assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")),
     ["bobr: outcome not stored: timeout (status 0)", "bobr: outcome not stored: client_error (status 0)", "bobr: outcome not stored: client_error (status 0)"]);
 });
+
+test("score posts the body of R19", async () => {
+  const stored = { id: "s1", call_id: "c", name: "n", value: 1, state: "scored", source: "feedback", external_id: "e", created_at: "2026-11-24T10:03:00Z", rubric: "later" };
+  const r = rig({ gateway: (url) => (url.endsWith("/v1/scores") ? Response.json({ scores: [stored] }) : undefined) });
+  const out = await r.client.score("c", { name: "n", value: 1, externalId: "e" });
+  assert.deepEqual(out, { ok: true, score: stored }, "the score as bobr sent it, a field the SDK does not know included");
+  assert.equal(r.seen.length, 1);
+  const [s] = r.seen;
+  assert.ok(s.url.endsWith("/v1/scores"));
+  assert.equal(s.headers.get("content-type"), "application/json");
+  assert.equal(s.headers.get("authorization"), "Bearer k");
+  assert.deepEqual(s.body, { scores: [{ call_id: "c", name: "n", value: 1, external_id: "e" }] });
+  assert.ok(!("comment" in s.body.scores[0]));
+});
+
+test("score resolves and never throws when bobr cannot be reached", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const r = rig();
+  r.state.up = false;
+  const out = await r.client.score("c", { name: "n", value: 0, comment: "private words" });
+  assert.equal(out.ok, false);
+  assert.ok(!out.ok && out.error instanceof BobrError);
+  assert.equal(!out.ok && out.error.status, 0);
+  assert.equal(!out.ok && out.error.code, "gateway_unreachable");
+  assert.equal(r.seen.length, 1, "sent once");
+  assert.equal(warn.mock.callCount(), 1);
+  const line = warn.mock.calls[0].arguments.join(" ");
+  assert.equal(line, "bobr: score failed: gateway_unreachable (0)");
+  assert.doesNotMatch(line, /private words/);
+});
+
+test("score returns bobr's error, and a failure before sending as local", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const r = rig({ gateway: (url) => (url.endsWith("/v1/scores")
+    ? Response.json({ error: { code: "invalid", message: "scores[0]: set value or choice" } }, { status: 400 }) : undefined) });
+  const out = await r.client.score("c", { name: "n" });
+  assert.deepEqual(!out.ok && [out.error.code, out.error.status, out.error.message], ["invalid", 400, "scores[0]: set value or choice"]);
+  const broken = rig({ options: { key: "k\nx" } }); // a key fetch cannot send as a header
+  const failed = await broken.client.score("c", { name: "n", value: 1, comment: "private words" });
+  assert.deepEqual(!failed.ok && [failed.error.code, failed.error.status], ["local", 0]);
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")), ["bobr: score failed: invalid (400)", "bobr: score failed: local (0)"]);
+});
