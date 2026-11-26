@@ -119,14 +119,18 @@ func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun)
 	}
 	project := p.Project
 
-	// The suite, and the dataset of a run.
+	// The suite, and the dataset of a run: the request's, else the suite's own.
 	var suite *core.SuiteSpec
 	var suiteVersion int64
+	var dataset string
 	switch kind {
 	case core.RunKindRun, core.RunKindBackfill, core.RunKindOnline, core.RunKindRescore:
 		if in.Suite == "" {
 			return nil, core.Errorf(core.ErrInvalid, "suite is required")
 		}
+	}
+	if in.Dataset != "" && kind != core.RunKindRun {
+		return nil, core.Errorf(core.ErrInvalid, "dataset is only for a run of kind run")
 	}
 	if in.Suite != "" {
 		obj, err := s.store.GetObject(ctx, project, core.KindSuite, in.Suite)
@@ -138,9 +142,15 @@ func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun)
 			return nil, fmt.Errorf("suite %s: its spec does not decode: %w", in.Suite, err)
 		}
 		suiteVersion = obj.Version
+		dataset = cmp.Or(in.Dataset, suite.Dataset)
 		if kind == core.RunKindRun {
-			if _, err := s.store.GetDataset(ctx, project, suite.Dataset); err != nil {
-				return nil, missing(err, "dataset %s does not exist", suite.Dataset)
+			d, err := s.store.GetDataset(ctx, project, dataset)
+			if err != nil {
+				return nil, missing(err, "dataset %s does not exist", dataset)
+			}
+			if in.Dataset != "" && d.Operation != "" && d.Operation != suite.Operation {
+				return nil, core.Errorf(core.ErrInvalid, "dataset %s is for operation %s; suite %s runs on %s",
+					dataset, d.Operation, in.Suite, suite.Operation)
 			}
 		}
 	}
@@ -256,7 +266,7 @@ func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun)
 		CreatedBy: p.Name, CreatedByKind: p.Kind,
 	}
 	if suite != nil {
-		run.Dataset = suite.Dataset
+		run.Dataset = dataset
 	}
 	x := &Exec{Run: run, Svc: s, Caller: a, Files: in.Files}
 	for _, check := range startChecks {

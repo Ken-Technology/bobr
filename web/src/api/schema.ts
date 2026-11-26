@@ -1964,9 +1964,14 @@ export interface paths {
         put?: never;
         /**
          * Replay a phase's arms on an eval suite
-         * @description Starts an eval run of the phase's arms on a sample of the suite's
-         *     dataset, under the project's replay spend cap. A replay writes no
-         *     registry object: this takes no `X-Bobr-Reason` and has no dry run.
+         * @description Builds a dataset `ab.<experiment>.p<phase>-<unix seconds>` from the
+         *     phase's captured calls, a share of the sample per arm, and starts an
+         *     eval run of the suite on it: the control as the baseline and each
+         *     other arm as a candidate, each run as the registry holds it now. The
+         *     run's cap is the smaller of the project's `ab.replay_cap_usd` and
+         *     `tests.run_cap_usd`. The dataset is written with the request's
+         *     reason. With `dry_run=true`, nothing is written and the answer says
+         *     what the replay would do, with an empty `run_id`.
          */
         post: operations["replayExperiment"];
         delete?: never;
@@ -7336,8 +7341,26 @@ export interface components {
             duplicates: number;
         };
         ReplayResponse: {
+            /** @description The eval run; empty on a dry run. */
             run_id: string;
             dataset: string;
+            /** @description The phase replayed. */
+            phase: number;
+            /** @description The cases added per arm; each arm's share on a dry run. */
+            cases: {
+                [key: string]: number;
+            };
+            /** @description The control, as `variant:<name>`. */
+            baseline: string;
+            /** @description Each arm as `variant:<name>`, the control first. */
+            candidates: string[];
+            /**
+             * @description The arms whose settings changed since the phase. The run ran their
+             *     current settings.
+             */
+            changed: string[];
+            /** @description The run's spend cap in USD. */
+            cap_usd: number;
         };
         /** @description The objects an A/B write wrote and their changes, in one transaction. */
         ABWriteResult: {
@@ -10891,6 +10914,11 @@ export interface components {
         StartRun: {
             kind?: components["schemas"]["RunKind"];
             suite?: string;
+            /**
+             * @description A run's dataset, on the suite's operation. Absent or empty means
+             *     the suite's own dataset. Only a run of kind `run` takes it.
+             */
+            dataset?: string;
             /** @description A calibration run's judge. */
             judge?: string;
             candidates?: string[];
@@ -16987,8 +17015,16 @@ export interface operations {
     };
     replayExperiment: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
             path: {
                 /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];

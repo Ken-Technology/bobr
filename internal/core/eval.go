@@ -406,7 +406,8 @@ const (
 type StartRun struct {
 	Kind       string            `json:"kind,omitempty"` // "" means run
 	Suite      string            `json:"suite,omitempty"`
-	Judge      string            `json:"judge,omitempty"` // a calibration run's judge
+	Dataset    string            `json:"dataset,omitempty"` // a run's dataset, on the suite's operation; "" means the suite's own
+	Judge      string            `json:"judge,omitempty"`   // a calibration run's judge
 	Candidates []string          `json:"candidates,omitempty"`
 	Baseline   string            `json:"baseline,omitempty"`
 	Split      string            `json:"split,omitempty"` // "" means all

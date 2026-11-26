@@ -10,6 +10,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/ab/metrics"
 	"github.com/Ken-Technology/bobr/internal/ab/phase"
+	"github.com/Ken-Technology/bobr/internal/ab/replay"
 	"github.com/Ken-Technology/bobr/internal/ab/report"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -20,7 +21,8 @@ import (
 // the phase (the current one when left out), fresh is true or false. A plain read answers the newest stored report
 // of the phase, marked stale when the report job has fallen behind. With fresh=true, or with no stored report that
 // holds the phase (one of an ended phase computed before its end), it computes the report now and stores it. So
-// the first read of an ended phase stores its final report, and later reads answer it from the store.
+// the first read of an ended phase stores its final report, and later reads answer it from the store, with the
+// phase's newest replay read at each read.
 func (a *API) getExperimentReport(w http.ResponseWriter, r *http.Request) {
 	ctx, project, name := r.Context(), principal(r).Project, r.PathValue("name")
 	q := r.URL.Query()
@@ -72,6 +74,12 @@ func (a *API) getExperimentReport(w http.ResponseWriter, r *http.Request) {
 				// Not one of an earlier experiment of the same name, and computed after the phase's end when it has one.
 				if stored.Start.Equal(ph.Start) && (ph.End == nil || stored.End != nil) {
 					stored.Stale = report.Stale(stored, snap.Settings.AB.ReportEvery(), a.p.Clock.Now())
+					// A replay can start or finish after the report was stored: read the newest one now. The
+					// verdict never reads it.
+					if stored.Replay, err = replay.Latest(ctx, a.p.Store, project, name, k); err != nil {
+						a.writeStoreError(w, FormatAdmin, err)
+						return
+					}
 					writeJSON(w, http.StatusOK, stored)
 					return
 				}
