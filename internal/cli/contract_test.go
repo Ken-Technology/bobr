@@ -40,6 +40,8 @@ var contractArgs = map[string][]string{
 	"revert": {"model", "small-1"},
 	// catalog show needs an identity, <lab>/<model>.
 	"catalog show": {"acme/swift-2"},
+	// model import needs a <lab>/<model> identity and plain vendor names.
+	"model import": {"swift-1", "acme/swift-1", "--tier", "fake-a", "--reason", "test"},
 	// The trace link must hold {trace_id}.
 	"otel trace-url": {"http://localhost:16686/trace/{trace_id}", "--reason", "test"},
 	// ab ramp needs weights as name=weight pairs.
@@ -56,6 +58,8 @@ var contractArgs = map[string][]string{
 	"alert mute": {"support-errors", "--for", "1h", "--reason", "test"},
 	// batch add's --rows is JSONL, which contractFile, a registry file, is not.
 	"batch add": {"sample-1", "--rows", "testdata/batch-rows.jsonl"},
+	// batch plan's --rows is JSONL too.
+	"batch plan": {"--rows", "testdata/batch-rows.jsonl", "--op", "support.summarize", "--within", "24h"},
 	// channel set needs a valid type, and a webhook needs a URL.
 	"channel set": {"hook", "--type", "webhook", "--url", "http://127.0.0.1:9/hook", "--reason", "test"},
 	// otel replay's --since must be a time or a duration.
@@ -98,6 +102,7 @@ var contractNotAudited = map[string]string{
 	"batch start":  "a batch job is not registry config: the job routes have no dry run",
 	"batch close":  "a batch job is not registry config: the job routes have no dry run",
 	"batch cancel": "a batch job is not registry config: the job routes have no dry run",
+	"batch plan":   "a plan changes nothing: the route has no dry run",
 
 	"otel replay": "exports stored calls again: it changes no config",
 
@@ -114,6 +119,7 @@ var contractNotAudited = map[string]string{
 	// adapters task 07
 	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
 
+	"cache refresh":  "computes prediction rows, which are derived state: no change row and no dry run",
 	"cache simulate": "simulates plans on recorded calls and changes nothing",
 }
 
