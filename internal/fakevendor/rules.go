@@ -44,8 +44,8 @@ func init() {
 }
 
 // Rule is a standing answer: its Reply answers every request that meets each condition the rule sets, for as
-// long as the rule is in place. A rule that sets no condition matches every request. The Reply's own Path is
-// not used: Path is the rule's condition.
+// long as the rule is in place. A rule that sets no condition matches every request. The Reply's own Path and
+// Contains are not used: the rule's Path and Contains are its conditions.
 type Rule struct {
 	Reply
 	Path     string            // the request's path is exactly this
@@ -102,7 +102,7 @@ func (v *Vendor) rule(req *Request) (Reply, bool) {
 			continue
 		}
 		reply := r.Reply
-		reply.Path = ""
+		reply.Path, reply.Contains = "", ""
 		if r.Flip != nil && v.rules.draw(v.Seed) < r.Flip.Share {
 			reply.Text = r.Flip.Text
 		}
@@ -150,10 +150,8 @@ func (r Rule) matches(path string, b body) bool {
 			return false
 		}
 	}
-	if r.Contains != "" {
-		if b.json && !holds(b.value, r.Contains) || !b.json && !bytes.Contains(b.raw, []byte(r.Contains)) {
-			return false
-		}
+	if r.Contains != "" && !b.contains(r.Contains) {
+		return false
 	}
 	for name, want := range r.Fields {
 		raw, ok := b.fields[name]
@@ -162,6 +160,15 @@ func (r Rule) matches(path string, b body) bool {
 		}
 	}
 	return true
+}
+
+// contains reports whether a string value anywhere in b, a JSON body, contains s, case-sensitive; for a body
+// that is not JSON, whether its text does.
+func (b body) contains(s string) bool {
+	if b.json {
+		return holds(b.value, s)
+	}
+	return bytes.Contains(b.raw, []byte(s))
 }
 
 // holds reports whether v, a decoded JSON value, has a string value anywhere in it that contains s.
