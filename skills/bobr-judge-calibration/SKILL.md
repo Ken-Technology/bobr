@@ -234,3 +234,5 @@ Calibrations and their runs stay: they are the judge's history. Labels stay too:
 - `bobr`: operate the operation itself once its eval passes.
 
 The recipe `docs/recipes/calibrate-a-judge.md` in the bobr repo runs every step above on the demo stack, on the judge `triage-label` and 60 invented tickets.
+
+The page `docs/evals.md` in the bobr repo explains judges, labelling, the bar, demotion and drift, and which score a gate counts.

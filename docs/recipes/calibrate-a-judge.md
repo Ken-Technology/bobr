@@ -249,4 +249,5 @@ rm -r "$R"
 ## See also
 
 - [Run an eval](run-an-eval.md): the suites, the dataset and the gate this page uses.
+- [Evals](../evals.md#judges-and-calibration): rubrics, judges, labelling, the bar, demotion and drift, and which score a gate counts.
 - [Skills](../surfaces/skills.md): installing `bobr-judge-calibration` and the other skills.
