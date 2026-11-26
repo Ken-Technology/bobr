@@ -1,0 +1,69 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The demo's eval objects for support.triage, which sorts a support ticket into one
+# label: billing, bug, account or other. It assumes the demo registry
+# (examples/demo/registry.yaml), with the judge model judge-1, and a dataset named
+# triage made from examples/demo/triage.jsonl:
+#
+#   bobr dataset create triage --op support.triage --reason "triage eval"
+#   bobr dataset add triage --file examples/demo/triage.jsonl --reason "triage eval"
+#   bobr apply examples/demo/triage-suite.yaml --reason "triage eval"
+#
+# The recipe docs/recipes/run-an-eval.md runs both suites. Every name here is invented.
+
+# The rubric the judge answers. judge-1's rules in examples/demo/fake-rules.json
+# answer this criterion with yes or no. The bar is 20 labels, not the default 30:
+# the label split holds out about half of the demo's 60 labels.
+kind: rubric
+name: triage-label
+spec:
+  instructions: >-
+    The answer is the label a model gave a support ticket: billing, bug, account or
+    other. Judge only whether that label fits the ticket.
+  criteria:
+    - name: correct
+      question: Is this label the right one for the ticket?
+      choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
+      ordinal: false
+      weight: 1
+  calibration: {min_labels: 20, min_kappa: 0.6, double_label_share: 0}
+---
+# The judge of that rubric, on the demo's judge model. An empty template uses bobr's
+# built-in one: a fixed menu of choices inside a nonce fence. judge-1 declares no
+# thinking level, so the judge sets none.
+kind: judge
+name: triage-label
+spec: {rubric: triage-label, kind: classify, model: judge-1, max_tokens: 200, temperature: 0, reasoning: true, template: ""}
+---
+# Label accuracy: the answer must be exactly one label, and that label must be the
+# case's expected one. The hill-climb recipe climbs on this suite.
+kind: suite
+name: triage
+spec:
+  operation: support.triage
+  dataset: triage
+  scorers:
+    - {name: one-label, type: regex, pattern: '^\s*(billing|bug|account|other)\s*$', required: true}
+    - {name: label, type: exact, value: ""}
+  item_pass: 0.5
+  repeats: 1
+  cap_usd: 0
+  gate: {split: holdout, max_drop: 0.05, min_n: 10, max_grader_errors: 0.1, max_errors: 0.1, sample: 0, seed: 1}
+  default: true
+---
+# The same operation and dataset, scored by the judge in place of the gold label: for
+# calls that have no expected answer, such as samples of production calls. Until people
+# label it, the judge is advisory and its scores never count in a gate.
+kind: suite
+name: triage-judged
+spec:
+  operation: support.triage
+  dataset: triage
+  scorers:
+    - {name: one-label, type: regex, pattern: '^\s*(billing|bug|account|other)\s*$', required: true}
+    - {name: judge, type: judge, judge: triage-label}
+  item_pass: 0.5
+  repeats: 1
+  cap_usd: 0
+  gate: {split: holdout, max_drop: 0.05, min_n: 10, max_grader_errors: 0.1, max_errors: 0.1, sample: 0, seed: 1}
