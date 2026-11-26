@@ -151,6 +151,12 @@ func init() {
 	contractNotAudited["score add"] = "posts a score on a call, which is data like an outcome: it changes no config"
 }
 
+// evals 13: eval backfill's --since must be a time ago or a time, and it posts without being a Write command.
+func init() {
+	contractArgs["eval backfill"] = []string{"--suite", "sample-1", "--since", "1h"}
+	contractNotAudited["eval backfill"] = "starts a run; changes no config"
+}
+
 type contractRequest struct {
 	Method string
 	Path   string
