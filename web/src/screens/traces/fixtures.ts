@@ -5,7 +5,9 @@
 // support-bot that called a model, looked up an order, searched the knowledge base, failed a
 // refund, and called a model through the gateway, which fell back from fake-a to fake-b. Each
 // span's text answers GET .../spans/<span_id>. Only fixtures mode and tests load this file.
+import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
+import type { TraceScore } from './Feedback';
 import { listFixtures } from './fixtures_list';
 import type { CallNode, SpanDetail, TraceDetail, TraceSpan } from './traces';
 
@@ -125,8 +127,82 @@ const TEXTS: Record<string, Pick<SpanDetail, 'text_format' | 'input' | 'output'>
 
 const notFound = (message: string) => ({ status: 404, body: { error: { code: 'not_found', message } } });
 
+type TraceComment = components['schemas']['TraceComment'];
+type CommentInput = components['schemas']['CommentInput'];
+
+// feedbackFixtures answers the trace's scores and comments from lists of their own, so each test
+// starts from the same two scores and one comment; `fixtures` keeps one copy for the demo. helpfulness
+// is a score on the trace, so S1, the root, shows it; correct is feedback on S5. A comment added here
+// is ana@example.com's, the base fixtures' person.
+export function feedbackFixtures(): FixtureRoute[] {
+  const scores: TraceScore[] = [
+    { id: '019b7680-5c00-7000-8000-000000000001', name: 'helpfulness', source: 'imported', state: 'scored', value: 0.9, choice: 'good',
+      created_at: at(660_000), trace_id: AGENT_TRACE },
+    { id: '019b7680-5c00-7000-8000-000000000002', name: 'correct', source: 'feedback', state: 'scored', value: 0,
+      comment: 'It said it could refund.', created_at: at(720_000), trace_id: AGENT_TRACE, span_id: '00f067aa0ba90204' },
+  ];
+  const comments: TraceComment[] = [
+    { id: '019b7680-c000-7000-8000-000000000001', trace_id: AGENT_TRACE, span_id: '00f067aa0ba90204', author: 'ana@example.com',
+      text: 'refund tool lacks permission', created_at: at(780_000) },
+  ];
+  let n = 1;
+  const next = () => `${(++n).toString(16).padStart(12, '0')}`;
+  return [
+    {
+      method: 'GET',
+      path: /^\/admin\/v1\/traces\/([0-9a-f]{32})\/scores$/,
+      reply: (req, m) => ({ body: { scores: scores.filter((s) => s.trace_id === m![1] && (!req.query.get('span') || s.span_id === req.query.get('span'))) } }),
+    },
+    {
+      method: 'POST',
+      path: '/v1/scores',
+      reply: (req) => {
+        const added = (JSON.parse(req.body ?? '{}') as { scores: Partial<TraceScore>[] }).scores.map((s): TraceScore => ({
+          ...s, id: `019b7680-5c00-7000-8000-${next()}`, name: s.name ?? '', source: 'feedback', state: 'scored', created_at: new Date().toISOString(),
+        }));
+        scores.push(...added);
+        return { body: { scores: added } };
+      },
+    },
+    {
+      method: 'GET',
+      path: '/admin/v1/comments',
+      reply: (req) => {
+        const trace = req.query.get('trace');
+        const span = req.query.get('span');
+        return { body: { comments: comments.filter((c) => c.trace_id === trace && (!span || c.span_id === span)) } };
+      },
+    },
+    {
+      method: 'POST',
+      path: '/admin/v1/comments',
+      reply: (req) => {
+        const input = JSON.parse(req.body ?? '{}') as CommentInput;
+        const length = [...(input.text ?? '')].length;
+        if (length < 1 || length > 4000) {
+          return { status: 400, body: { error: { code: 'invalid', message: 'text must be 1 to 4,000 characters' } } };
+        }
+        const c: TraceComment = { ...input, id: `019b7680-c000-7000-8000-${next()}`, author: 'ana@example.com', created_at: new Date().toISOString() };
+        comments.push(c);
+        return { status: 201, body: c };
+      },
+    },
+    {
+      method: 'DELETE',
+      path: /^\/admin\/v1\/comments\/([0-9a-f-]{36})$/,
+      reply: (_req, m) => {
+        const i = comments.findIndex((c) => c.id === m![1]);
+        if (i < 0) return notFound(`comment ${m![1]} is not stored`);
+        comments.splice(i, 1);
+        return { body: { id: m![1], deleted: true } };
+      },
+    },
+  ];
+}
+
 export const fixtures: FixtureRoute[] = [
   ...listFixtures,
+  ...feedbackFixtures(),
   {
     method: 'GET',
     path: /^\/admin\/v1\/traces\/([0-9a-f]{32})$/,

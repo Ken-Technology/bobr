@@ -1,0 +1,70 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, within } from '@testing-library/react';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderWithApp } from '../../test/render';
+import { AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, fixtures } from './fixtures';
+import type { TraceDetail } from './traces';
+
+const HASH = `#/traces/t/${AGENT_TRACE}?tab=timeline`;
+const [S1, S2, S3] = AGENT_SPANS;
+
+const detailRoute = (detail: TraceDetail): FixtureRoute => ({
+  method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`, reply: () => ({ body: detail }),
+});
+const timeline = () => screen.findByRole('list', { name: 'Timeline' });
+const rowsOf = (list: HTMLElement) => within(list).getAllByRole('listitem');
+const nameOf = (li: HTMLElement) => li.querySelector('.tv-tm-name')?.textContent;
+// place reads a bar's left and width, in percent of the axis.
+const place = (li: HTMLElement) => {
+  const bar = li.querySelector<HTMLElement>('.tv-tm-bar')!;
+  return { left: parseFloat(bar.style.left), width: parseFloat(bar.style.width) };
+};
+
+describe('trace view: timeline', () => {
+  it('the timeline draws S2 to S6 inside S1', async () => {
+    renderWithApp({ routes: fixtures, hash: HASH });
+    const rows = rowsOf(await timeline());
+    expect(rows).toHaveLength(6); // S6 and its call node are one bar, as in the tree
+    const root = place(rows[0]);
+    expect(nameOf(rows[0])).toBe('invoke_agent support-bot');
+    expect(root).toEqual({ left: 0, width: 100 });
+    for (const li of rows.slice(1)) {
+      const p = place(li);
+      expect(p.left).toBeGreaterThanOrEqual(root.left);
+      expect(p.left + p.width).toBeLessThanOrEqual(root.left + root.width + 1e-9);
+    }
+    expect(place(rows[5])).toEqual({ left: 72.5, width: 25 }); // S6: 1450 to 1950 ms of 2000
+    expect(within(rows[5]).getByText('500 ms')).toBeTruthy(); // the label holds the duration
+    expect(rows.map((r) => r.classList.contains('failed'))).toEqual([false, false, false, false, true, false]);
+    const axis = document.querySelector<HTMLElement>('.tv-tm-axis')!;
+    expect([...axis.querySelectorAll('.tv-tm-tick')].map((t) => t.textContent)).toEqual(['0 ms', '500 ms', '1.0 s', '1.5 s', '2.0 s']);
+  });
+
+  it('bars are in start order and a bar selects its step', async () => {
+    // S7 is S2's child but starts after S3: the tree shows it under S2, the timeline after S3.
+    const s7 = { ...S3, span_id: '00f067aa0ba90209', parent_span_id: S2.span_id, name: 'late child',
+      started_at: new Date(Date.parse(S1.started_at) + 1000).toISOString(), ended_at: new Date(Date.parse(S1.started_at) + 1050).toISOString(), latency_ms: 50 };
+    const spans = [...AGENT_SPANS.slice(0, 2), s7, ...AGENT_SPANS.slice(2)];
+    const { user } = renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, spans }), ...fixtures], hash: HASH });
+    const list = await timeline();
+    expect(rowsOf(list).map(nameOf)).toEqual([
+      'invoke_agent support-bot', 'chat', 'execute_tool lookup_order', 'late child', 'retrieval', 'execute_tool refund', 'chat',
+    ]);
+    const s3 = rowsOf(list)[2];
+    await user.click(within(s3).getByRole('button'));
+    expect(within(s3).getByRole('button').getAttribute('aria-pressed')).toBe('true');
+    expect(await screen.findByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+  });
+
+  it('a short step is still 0.5% wide', async () => {
+    const short = { ...S3, ended_at: new Date(Date.parse(S3.started_at) + 1).toISOString(), latency_ms: 1 }; // 0.05% of 2000 ms
+    const spans = AGENT_SPANS.map((s) => (s.span_id === S3.span_id ? short : s));
+    renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, spans }), ...fixtures], hash: HASH });
+    const rows = rowsOf(await timeline());
+    expect(place(rows[2])).toEqual({ left: 47.5, width: 0.5 });
+    expect(place(rows[3]).width).toBe(10); // a longer one keeps its own width
+  });
+});
