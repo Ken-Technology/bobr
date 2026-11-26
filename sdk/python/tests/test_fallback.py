@@ -315,6 +315,7 @@ def test_direct_success(book: Ledger) -> None:
         cost_usd=0.000056,  # the route vendor's price: 12 at 3 and 5 at 4 per million
         fell_back=False,
         via="direct",
+        trace_id=result.call_id.replace("-", ""),  # no traceparent: the row's trace id is the call id (R11)
     )
     assert book.rows == [
         {
