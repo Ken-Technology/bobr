@@ -1,0 +1,185 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The trace list's data side: the list's address and request, the paged lists of traces, sessions
+// and users, the trace and span measures Analytics offers, and the drill-through from an Analytics row
+// to the trace list. The app never parses the trace filter: it only writes terms with termOf.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, type Query } from '../../api/client';
+import type { components } from '../../api/schema';
+import { dateShort, timeOfDay } from '../../lib/format';
+import { type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
+
+type S = components['schemas'];
+export type TraceSummary = S['TraceSummary'];
+export type SessionSummary = S['SessionSummary'];
+export type SessionDetail = S['SessionDetail'];
+export type SessionTrace = S['SessionTrace'];
+export type UserSummary = S['UserSummary'];
+export type UserDetail = S['UserDetail'];
+export type TraceGrain = 'traces' | 'spans';
+
+export const PAGE = 50; // a list asks for 50 rows a page and pages on with cursor
+const HOUR = 3_600_000;
+const STEP: Record<string, number> = { hour: HOUR, day: 24 * HOUR, week: 168 * HOUR };
+const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+// traceTokens is a trace's tokens, its five counts summed, as the tokens filter key counts them.
+export function traceTokens(t: TraceSummary): number {
+  return t.input_tokens + t.cache_read_tokens + t.cache_write_tokens + t.reasoning_tokens + t.output_tokens;
+}
+
+export const RANGES = [
+  { value: '1h', label: '1 hour', hours: 1 }, { value: '24h', label: '24 hours', hours: 24 },
+  { value: '7d', label: '7 days', hours: 168 }, { value: '30d', label: '30 days', hours: 720 },
+];
+export const ORDERS = [
+  { value: '-started_at', label: 'Newest' }, { value: 'started_at', label: 'Oldest' }, { value: '-cost_usd', label: 'Cost' },
+  { value: '-duration_ms', label: 'Duration' }, { value: '-errors', label: 'Errors' },
+];
+
+// rangeSince is the start of a range ending now; an unknown range is 24 hours.
+export function rangeSince(range: string | null, now: Date): string {
+  return iso(now.getTime() - (RANGES.find((r) => r.value === range) ?? RANGES[1]).hours * HOUR);
+}
+
+// listQuery is the list request of an address: since and until when it has either, else the range's
+// since; the order (newest first by default) and the filter as q.
+export function listQuery(query: URLSearchParams, now: Date): Query {
+  const [since, until] = [query.get('since') || undefined, query.get('until') || undefined];
+  const order = ORDERS.find((o) => o.value === query.get('order'))?.value ?? '-started_at';
+  const window = since || until ? { since, until } : { since: rangeSince(query.get('range'), now) };
+  return { q: query.get('q') || undefined, ...window, order, limit: PAGE };
+}
+
+export interface ListParams { q?: string; since?: string; until?: string; order?: string; range?: string; view?: string }
+
+// listHref is the trace list's address, each value encoded and only when set.
+export function listHref(p: ListParams): string {
+  const keys = ['q', 'since', 'until', 'order', 'range', 'view'] as const;
+  const q = keys.filter((k) => p[k]).map((k) => `${k}=${encodeURIComponent(p[k]!)}`).join('&');
+  return '#/traces' + (q ? '?' + q : '');
+}
+
+// at is the date and the minute: "Nov 20, 14:03"; when is the time of day today, else at.
+export const at = (t: string) => `${dateShort(t)}, ${timeOfDay(t).slice(0, 5)}`;
+export const when = (t: string, now: Date) => (new Date(t).toDateString() === now.toDateString() ? timeOfDay(t) : at(t));
+
+// usePaged reads a list route's pages: the first for a new query (the rows shown stay until it
+// answers, and stay when it is refused), the next on more(). An answer to an older request is dropped.
+export function usePaged<T>(path: string, query: Query, field: string) {
+  const key = JSON.stringify([path, query]);
+  const [page, setPage] = useState<{ rows: T[]; next: string; loading: boolean; error?: unknown; failed?: string }>(
+    { rows: [], next: '', loading: true });
+  const seq = useRef(0);
+  const load = useCallback((cursor: string) => {
+    const id = ++seq.current;
+    setPage((p) => ({ ...p, loading: true, error: undefined }));
+    api.get<Record<string, unknown>>(path, { ...query, cursor: cursor || undefined }).then(
+      (a) => seq.current === id && setPage((p) => ({
+        rows: [...(cursor ? p.rows : []), ...((a[field] as T[] | undefined) ?? [])], next: String(a.next_cursor ?? ''), loading: false,
+      })),
+      (error: unknown) => seq.current === id && setPage((p) => ({ ...p, loading: false, error, failed: cursor })),
+    );
+    // key holds path and query, so a new load comes only when one of them changes.
+  }, [key]);
+  useEffect(() => {
+    load('');
+    return () => {
+      seq.current++;
+    };
+  }, [load]);
+  return { ...page, more: () => load(page.next), retry: () => load(page.failed ?? '') };
+}
+
+// The trace and span measures, in the order Analytics offers them after its own.
+const CATALOG: [string, Unit, TraceGrain][] = [
+  ['traces', 'count', 'traces'], ['failed_traces', 'count', 'traces'], ['trace_error_rate', 'ratio', 'traces'],
+  ['trace_cost_usd', 'usd', 'traces'], ['cost_per_trace_usd', 'usd', 'traces'], ['sessions', 'count', 'traces'],
+  ['users', 'count', 'traces'], ['cost_per_session_usd', 'usd', 'traces'], ['cost_per_user_usd', 'usd', 'traces'],
+  ['trace_duration_p50_ms', 'ms', 'traces'], ['trace_duration_p95_ms', 'ms', 'traces'], ['steps_per_trace', 'count', 'traces'],
+  ['trace_input_tokens', 'count', 'traces'], ['trace_output_tokens', 'count', 'traces'], ['spans', 'count', 'spans'],
+  ['failed_spans', 'count', 'spans'], ['span_error_rate', 'ratio', 'spans'], ['tool_calls', 'count', 'spans'],
+  ['failed_tool_calls', 'count', 'spans'], ['tool_error_rate', 'ratio', 'spans'], ['retrievals', 'count', 'spans'],
+  ['step_latency_p50_ms', 'ms', 'spans'], ['step_latency_p95_ms', 'ms', 'spans'], ['step_latency_p99_ms', 'ms', 'spans'],
+];
+export const TRACE_MEASURES = CATALOG.map(([name, unit, grain]) => ({ name, label: measureLabel(name), unit, grain }));
+const DIMS: Record<TraceGrain, string[]> = {
+  traces: ['trace_name', 'user', 'session', 'tenant', 'environment', 'release'],
+  spans: ['span_name', 'span_type', 'tool', 'agent', 'service', 'environment', 'status', 'level', 'operation', 'model'],
+};
+export const TRACE_BYS = (['traces', 'spans'] as const).flatMap((grain) =>
+  DIMS[grain].map((name) => ({ name, label: name.replace(/_/g, ' '), grain })));
+
+export const traceMeasure = (name: string) => TRACE_MEASURES.find((m) => m.name === name);
+
+// byFor is the dimension a measure keeps: by when the measure's grain has it, else the grain's first.
+// A measure of task 20's keeps by.
+export function byFor(measure: string, by: string): string {
+  const g = traceMeasure(measure)?.grain;
+  return !g || DIMS[g].includes(by) ? by : DIMS[g][0];
+}
+
+// bysOf is the dimensions of a trace or span measure's grain; undefined for a measure of task 20's.
+export function bysOf(measure: string) {
+  const g = traceMeasure(measure)?.grain;
+  return g && TRACE_BYS.filter((b) => b.grain === g);
+}
+
+// traceView is the Analytics view of an address whose measure is a trace or span measure, which
+// viewFrom does not read: that measure, by when its grain has it, else the grain's first dimension.
+export function traceView<V extends { measure: string; by: string }>(v: V, query: URLSearchParams): V {
+  const m = query.get('measure') ?? '';
+  return traceMeasure(m) ? { ...v, measure: m, by: byFor(m, query.get('by') ?? v.by) } : v;
+}
+
+// traceSpecs sends the queries of a trace or span measure on its grain.
+export function traceSpecs<T extends { series: QuerySpec; table: QuerySpec }>(s: T, measure: string): T {
+  const grain = traceMeasure(measure)?.grain;
+  return grain ? { ...s, series: { ...s.series, grain }, table: { ...s.table, grain } } : s;
+}
+
+// TRACE_KEY is the trace filter key of each dimension; status only for the value error.
+const TRACE_KEY: Record<TraceGrain, Record<string, string>> = {
+  traces: { trace_name: 'name', user: 'user', session: 'session', tenant: 'tenant', release: 'release', environment: 'env' },
+  spans: {
+    span_name: 'step', span_type: 'type', tool: 'tool', agent: 'agent', operation: 'operation', model: 'model',
+    trace_id: 'trace_id', user: 'user', session: 'session', environment: 'env', status: 'status',
+  },
+};
+export const traceKey = (grain: TraceGrain, dimension: string): string | undefined =>
+  Object.hasOwn(TRACE_KEY[grain], dimension) ? TRACE_KEY[grain][dimension] : undefined;
+
+// MEASURE_TERMS are the terms a measure that counts failures or one span type adds.
+const MEASURE_TERMS: Record<string, string> = {
+  failed_traces: 'status:error', trace_error_rate: 'status:error', failed_spans: 'status:error', span_error_rate: 'status:error',
+  tool_calls: 'type:tool', failed_tool_calls: 'type:tool status:error', tool_error_rate: 'type:tool status:error',
+  retrievals: 'type:retriever',
+};
+
+// traceDrillHref is the trace list of an Analytics row or chart point of a trace or span measure: q is a
+// term per filter of the answer, a term per by dimension of the row (none for _other), then the
+// measure's terms, each key mapped to the trace filter's; one with no trace key is left out. The window
+// is the page's; a chart point, or a time key in by, narrows it to its bucket.
+export function traceDrillHref(o: {
+  measure: string; by: string[]; keys: string[]; filters: Filter[]; since: string; until: string;
+  bucket?: { start: string; interval: string };
+}): string {
+  const grain = traceMeasure(o.measure)?.grain ?? 'traces';
+  let { since, until } = o;
+  const narrow = (start: string, interval: string) => {
+    since = iso(Date.parse(start));
+    until = iso(Date.parse(start) + STEP[interval]);
+  };
+  const term = (f: Filter, key: string | undefined) =>
+    key && (grain === 'traces' || key !== 'status' || (!f.negate && f.values.every((v) => v === 'error'))) ? termOf({ ...f, key }) : '';
+  const terms = o.filters.map((f) => term(f, grain === 'traces' ? f.key : traceKey(grain, f.key)));
+  o.by.forEach((dim, i) => {
+    const key = o.keys[i] ?? '';
+    if (Object.hasOwn(STEP, dim)) narrow(key, dim);
+    else if (key !== OTHER) terms.push(term({ key: dim, op: 'eq', values: [key] }, traceKey(grain, dim)));
+  });
+  terms.push(MEASURE_TERMS[o.measure] ?? '');
+  if (o.bucket) narrow(o.bucket.start, o.bucket.interval);
+  return listHref({ q: [...new Set(terms.filter(Boolean))].join(' '), since, until });
+}
