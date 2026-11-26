@@ -70,6 +70,8 @@ var batchBuilt = map[string]bool{
 	"POST /v1/batch/jobs/{id}/cancel": true, "GET /v1/batch/jobs/{id}/results": true, "GET /admin/v1/batch/jobs": true,
 	// OpenAI files (task 14): the four file routes.
 	"POST /v1/files": true, "GET /v1/files/{id}": true, "GET /v1/files/{id}/content": true, "DELETE /v1/files/{id}": true,
+	// batch explain (task 23).
+	"GET /admin/v1/batch/jobs/{id}/explain": true,
 }
 
 // Every batch route answers 404 not_found "<pattern> is not built yet" until its task merges, in the error
