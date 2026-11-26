@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from bobr._async_client import AsyncClient, AsyncOperation, AsyncStream
+from bobr._batch import AsyncBatch, AsyncBatchJobHandle, Batch, BatchJobHandle
 from bobr._client import Client, Operation, Stream
 from bobr._core.call import scope_headers as _scope_headers
 from bobr._core.trace import active_context as _active_context
@@ -28,6 +29,10 @@ from bobr._errors import (
     VendorError,
 )
 from bobr._types import (
+    BatchAdded,
+    BatchJob,
+    BatchRow,
+    BatchRowResult,
     BudgetCheck,
     BudgetCheckBucket,
     BudgetMark,
@@ -106,6 +111,14 @@ __all__ = [
     "TENANT_KEY_REQUIRED",
     "TENANT_KEY_REJECTED",
     "FINAL_CODES",
+    "Batch",
+    "AsyncBatch",
+    "BatchJobHandle",
+    "AsyncBatchJobHandle",
+    "BatchAdded",
+    "BatchRow",
+    "BatchJob",
+    "BatchRowResult",
     "EvalAnswer",
     "EvalVerdict",
     "EvalResult",

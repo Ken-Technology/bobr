@@ -42,3 +42,8 @@ budget_check
 score_upsert
 outcome_once
 trace_propagation
+batch_pages
+batch_results_cursor
+batch_duplicate_skipped
+batch_other_key
+batch_gateway_down
