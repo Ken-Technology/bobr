@@ -326,18 +326,18 @@ func TestGeminiRegistered(t *testing.T) {
 	if info.KeyHeader != "x-goog-api-key" || !slices.Contains(info.Auth, core.AuthGoogleServiceAccount) || !slices.Contains(info.Auth, core.AuthHeader) || info.Check == nil {
 		t.Errorf("info = %+v", info)
 	}
-	if got := core.ServedTypes(core.VendorSpec{Adapter: "gemini"}); !slices.Equal(got, []core.OperationType{core.TypeChat}) {
-		t.Errorf("served types = %v, want [chat]", got)
+	if got := core.ServedTypes(core.VendorSpec{Adapter: "gemini"}); !slices.Equal(got, []core.OperationType{core.TypeChat, core.TypeEmbedding}) {
+		t.Errorf("served types = %v, want [chat embedding]", got)
 	}
 	a := New(nil)
 	if a.Name() != "gemini" {
 		t.Errorf("Name = %q", a.Name())
 	}
-	if _, err := a.Embed(context.Background(), core.Target{}, &core.EmbedRequest{Input: []string{"x"}}); !errors.Is(err, core.ErrUnsupported) {
-		t.Errorf("Embed = %v, want ErrUnsupported", err)
+	if _, err := a.Embed(context.Background(), core.Target{}, &core.EmbedRequest{Input: []string{"x"}}); errors.Is(err, core.ErrUnsupported) {
+		t.Errorf("Embed = %v, want the adapter's own answer", err)
 	}
-	if _, err := a.ChatStream(context.Background(), core.Target{}, hi()); !errors.Is(err, core.ErrUnsupported) {
-		t.Errorf("ChatStream = %v, want ErrUnsupported", err)
+	if _, err := a.ChatStream(context.Background(), core.Target{}, hi()); errors.Is(err, core.ErrUnsupported) {
+		t.Errorf("ChatStream = %v, want the adapter's own answer", err)
 	}
 }
 

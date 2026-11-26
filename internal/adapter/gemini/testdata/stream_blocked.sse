@@ -1,0 +1,2 @@
+data: {"promptFeedback": {"blockReason": "SAFETY", "safetyRatings": [{"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "probability": "HIGH", "blocked": true}]}, "usageMetadata": {"promptTokenCount": 18, "totalTokenCount": 18, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 18}]}, "modelVersion": "gemini-2.5-flash", "responseId": "stream-blocked-1"}
+

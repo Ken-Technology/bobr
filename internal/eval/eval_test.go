@@ -123,16 +123,10 @@ func TestRegisterTwicePanics(t *testing.T) {
 	}
 }
 
-func TestStartNotBuilt(t *testing.T) {
+func TestStartNotBound(t *testing.T) {
 	s := New(Options{})
-	if _, err := s.Start(context.Background(), core.Principal{}, core.StartRun{}); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Start: %v, want an error wrapping core.ErrNotFound", err)
-	}
-	if err := s.Stop(context.Background(), core.Principal{}, "demo", core.NewID()); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Stop: %v, want an error wrapping core.ErrNotFound", err)
-	}
-	if err := s.Resume(context.Background(), "demo", core.NewID()); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("Resume: %v, want an error wrapping core.ErrNotFound", err)
+	if _, err := s.Start(context.Background(), core.Principal{}, core.StartRun{}); !errors.Is(err, errNotBound) {
+		t.Errorf("Start before Bind: %v, want %v", err, errNotBound)
 	}
 	if !strings.Contains(s.owner, "/") {
 		t.Errorf("the default owner is %q, want <hostname>/<pid>", s.owner)

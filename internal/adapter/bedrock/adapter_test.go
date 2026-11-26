@@ -489,8 +489,9 @@ func TestBedrockRegistered(t *testing.T) {
 	if a.Name() != "bedrock" {
 		t.Errorf("Name = %q", a.Name())
 	}
-	if _, err := a.ChatStream(context.Background(), core.Target{}, &core.Request{}); !errors.Is(err, core.ErrUnsupported) {
-		t.Errorf("ChatStream = %v, want ErrUnsupported", err)
+	// ChatStream is built (stream.go): it refuses an empty request as Chat does, before anything is sent.
+	if _, err := a.ChatStream(context.Background(), core.Target{}, &core.Request{}); errors.Is(err, core.ErrUnsupported) || err == nil {
+		t.Errorf("ChatStream = %v, want a refusal that is not ErrUnsupported", err)
 	}
 }
 

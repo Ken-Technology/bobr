@@ -49,7 +49,13 @@ export function storedBudgets(now = new Date()): Record<string, { version: numbe
   return {
     'fake-a-monthly': {
       version: 3,
-      spec: { match: { vendor: ['fake-a'] }, limit: 5, alert_at: [0.8], notify: ['ops-hook'], note: 'Caps the fake-a account' },
+      spec: {
+        match: { vendor: ['fake-a'] }, limit: 5, alert_at: [0.8], notify: ['ops-hook'], note: 'Caps the fake-a account',
+        exempt: [
+          { models: ['promo-1'], until: '2020-01-01T00:00:00Z' },
+          { models: ['promo-2', 'promo-3'], until: '2099-01-01T00:00:00Z' },
+        ],
+      },
     },
     'metered-op': { version: 1, spec: { match: { operation: ['support.classify'] }, metric: 'calls', limit: 7, alert_at: [0.5, 0.8] } },
     'tenant-cap': {
