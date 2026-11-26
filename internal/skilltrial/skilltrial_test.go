@@ -307,6 +307,34 @@ func TestTrialEndToEnd(t *testing.T) {
 	}
 }
 
+// The bobr-evals trial passes a scripted agent that follows skills/bobr-evals/SKILL.md and writes its report
+// as the skill's step 8 says, so the skill and its trial's checks agree.
+func TestTrialEndToEndEvals(t *testing.T) {
+	for _, bin := range []string{"../../bin/bobr", "../../bin/fakevendor"} {
+		if _, err := os.Stat(bin); err != nil {
+			t.Skipf("%s is missing (make build)", bin)
+		}
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("the bobr-evals trial's checks need jq")
+	}
+	agent, err := filepath.Abs("testdata/fake-agent-evals.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	res, err := Run(context.Background(), Options{
+		Skill: "bobr-evals", Agent: "sh " + agent, Root: "../..", Out: filepath.Join(t.TempDir(), "out"), Timeout: 3 * time.Minute, Stdout: &out,
+	})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if !res.OK {
+		log, _ := os.ReadFile(filepath.Join(res.Out, "agent.log"))
+		t.Errorf("fake-agent-evals.sh failed a check:\n%s\nagent.log:\n%s", out.String(), log)
+	}
+}
+
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
