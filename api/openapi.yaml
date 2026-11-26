@@ -20606,10 +20606,16 @@ components:
           type: integer
     EnqueueLabelsResult:
       type: object
-      required: [added]
+      required: [added, duplicates, skipped]
       properties:
         added:
           type: integer
+        duplicates:
+          type: integer
+          description: Outputs already in the rubric's queue.
+        skipped:
+          type: integer
+          description: Outputs that cannot be labelled - no stored output or capture, a sensitive operation or zero retention.
     NextLabelRequest:
       type: object
       additionalProperties: false

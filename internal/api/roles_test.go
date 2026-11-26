@@ -56,7 +56,13 @@ func TestRolesEveryRoute(t *testing.T) {
 		if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), `"forbidden"`) {
 			t.Errorf("%s with a %s key: %d %s, want 403 forbidden", rt.Pattern, below[rt.Role], resp.StatusCode, body)
 		}
-		resp, body = srv.Do(t, method, path, "{}", "Authorization", "Bearer "+keys[rt.Role], core.HeaderReason, "test")
+		// Taking, submitting and skipping a label are for people: with no sign-in provider, an admin key.
+		key := keys[rt.Role]
+		switch rt.Pattern {
+		case "POST /admin/v1/eval/labels/next", "POST /admin/v1/eval/labels/{item}/submit", "POST /admin/v1/eval/labels/{item}/skip":
+			key = keys[core.RoleAdmin]
+		}
+		resp, body = srv.Do(t, method, path, "{}", "Authorization", "Bearer "+key, core.HeaderReason, "test")
 		if resp.StatusCode == http.StatusForbidden {
 			t.Errorf("%s with a %s key: 403 %s", rt.Pattern, rt.Role, body)
 		}
