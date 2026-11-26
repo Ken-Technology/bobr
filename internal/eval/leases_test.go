@@ -106,6 +106,19 @@ func TestLeaseTakeover(t *testing.T) {
 	}
 }
 
+// TestLeaseResumesOwnIdleRun: a run that names this process as its owner but that this process does
+// not execute (a restarted container keeps its host and process id 1) is resumed by one round.
+func TestLeaseResumesOwnIdleRun(t *testing.T) {
+	e := smokeEnv(t, 10)
+	run := leasedRun(t, e, core.ExecutorServer, thisOwner(t), 5*time.Second)
+	loopRound(t, e, "leases")
+	got := e.Wait(t, run.ID)
+	if got.Status != core.RunDone || got.Owner != thisOwner(t) || len(e.Results(t, run.ID)) != 10 {
+		t.Fatalf("after one round: %s owned by %q with %d results; want done by %q with 10", got.Status, got.Owner,
+			len(e.Results(t, run.ID)), thisOwner(t))
+	}
+}
+
 func TestLeaseKeepsFresh(t *testing.T) {
 	e := smokeEnv(t, 10)
 	run := leasedRun(t, e, core.ExecutorServer, "gone-host:1", 5*time.Second)
