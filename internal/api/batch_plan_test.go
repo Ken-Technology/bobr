@@ -31,14 +31,20 @@ type bpClock struct{ at time.Time }
 
 func (c bpClock) Now() time.Time { return c.at }
 
-// bpPrivate is the tenant whose resolve carries a privacy requirement.
-const bpPrivate = "t-private"
+// bpPrivate is the tenant whose resolve carries a privacy requirement; bpRefused the tenant whose resolve fails.
+const (
+	bpPrivate = "t-private"
+	bpRefused = "t-refused"
+)
 
 // bpPrivacyResolver sets a no-training requirement on the resolve of tenant t-private, as tenancy's wrapper does
-// for a tenant whose override requires one.
+// for a tenant whose override requires one, and refuses the resolve of tenant t-refused.
 type bpPrivacyResolver struct{ inner core.Resolver }
 
 func (r bpPrivacyResolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
+	if in.Tenant == bpRefused {
+		return nil, core.Errorf(core.ErrInvalid, "tenant %s is blocked", in.Tenant)
+	}
 	res, err := r.inner.Resolve(ctx, snap, in)
 	if err != nil || in.Tenant != bpPrivate {
 		return res, err
@@ -285,6 +291,11 @@ func bpPrivacy(t *testing.T, srv *bpServer) {
 	if i < 0 || p.Notes[i].Rows != 3 || p.Notes[i].Target != nil {
 		t.Fatalf("notes %+v; want privacy_unmet for t-private's 3 rows", p.Notes)
 	}
+
+	// A group whose resolve fails is no plan: the answer names the group and why.
+	resp, body := srv.post(t, "", bpBody(`{"operation":"support.summarize"}`, []string{bpRow("a", "t-open"), bpRow("b", bpRefused)}))
+	wantError(t, resp, body, http.StatusBadRequest, "invalid",
+		`the rows of tenant "t-refused", entity "" and unit "" do not resolve: tenant t-refused is blocked`)
 }
 
 func bpUnknownOperation(t *testing.T, srv *bpServer) {
