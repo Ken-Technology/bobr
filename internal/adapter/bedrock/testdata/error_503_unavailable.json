@@ -1,0 +1,14 @@
+{
+  "status": 503,
+  "headers": {
+    "Content-Type": "application/json",
+    "x-amzn-RequestId": "b2c3d4e5-0000-4000-8000-000000000001",
+    "X-Amzn-ErrorType": "ServiceUnavailableException:http://internal.amazon.com/coral/com.amazon.bedrock/",
+    "Retry-After": "99999"
+  },
+  "body": {
+    "message": "Bedrock is unable to process your request."
+  },
+  "kind": "server_error",
+  "retry_after_seconds": 3600
+}

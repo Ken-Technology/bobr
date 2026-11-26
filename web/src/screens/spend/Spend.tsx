@@ -88,16 +88,17 @@ export function Spend({ query }: { query: URLSearchParams }) {
   if (cur.data && prev.data) last.current = { by, month: month.key, cur: cur.data.rows, curTotal: cur.data.total, prev: prev.data.rows };
   const shown = last.current?.month === month.key ? last.current : null;
 
-  // go writes changes to the hash query; undefined removes a parameter.
-  const go = (changes: Record<string, string | undefined>) => {
+  // at is this screen's address with changes to the hash query; undefined removes a parameter.
+  const at = (changes: Record<string, string | undefined>) => {
     const q = new URLSearchParams(query);
     for (const [k, v] of Object.entries(changes)) {
       if (v === undefined || v === '') q.delete(k);
       else q.set(k, v);
     }
     const s = q.toString();
-    navigate('#/spend' + (s ? `?${s}` : ''));
+    return '#/spend' + (s ? `?${s}` : '');
   };
+  const go = (changes: Record<string, string | undefined>) => navigate(at(changes));
   const toMonth = (m: Month) => go({ month: m.key === thisMonth.key ? undefined : m.key });
 
   const onFilter = (next: Filters, text: string) => {
@@ -122,6 +123,7 @@ export function Spend({ query }: { query: URLSearchParams }) {
         cur={shown.cur}
         curTotal={shown.curTotal}
         prev={shown.prev}
+        clearHref={Object.keys(filters).length ? at(Object.fromEntries(FACETS.map((f) => [f.key, undefined]))) : undefined}
         onBy={(b) => go({ by: b === 'group' ? undefined : b, key: undefined })}
         onKey={(k) => go({ key: k === key ? undefined : k })}
         segBy={by}
@@ -167,11 +169,12 @@ interface ViewProps {
   cur: Row[];
   curTotal: Total;
   prev: Row[];
+  clearHref?: string; // the address without the filter, when one is set
   onBy(b: By): void;
   onKey(k: string): void;
 }
 
-function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, cur, curTotal, prev, onBy, onKey }: ViewProps) {
+function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, cur, curTotal, prev, clearHref, onBy, onKey }: ViewProps) {
   const phone = usePhone();
   const today = isCurrent ? now.getUTCDate() : undefined;
   const total = sum(cur, (r) => r.cost_usd);
@@ -184,7 +187,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
   const when = today ? `by ${short(prevMonth, Math.min(today, prevMonth.days))}` : `in ${prevMonth.name}`;
   const against = prevSame > 0
     ? <><b>{delta(total / prevSame - 1)}</b> against {money(prevSame)} {when}</>
-    : <>Nothing spent {when}</>;
+    : <>Nothing spent {today ? `in ${prevMonth.name} ` : ''}{when}</>;
 
   const hasWasted = cur.some((r) => r.wasted_cost_usd !== undefined);
   const wasted = sum(cur, (r) => r.wasted_cost_usd ?? 0);
@@ -281,7 +284,9 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
           selected={key}
           link={opens(by) ? (k) => callsLink(month.start, month.end, { ...filters, [by]: k }) : undefined}
           onKey={onKey}
-          empty={isCurrent ? `No calls in ${month.name} yet.` : `No calls in ${month.long}.`}
+          empty={clearHref ? `No calls in ${isCurrent ? month.name : month.long} match this filter.`
+            : isCurrent ? `No calls in ${month.name} yet.` : `No calls in ${month.long}.`}
+          clearHref={clearHref}
         />
       </Card>
     </>
@@ -292,7 +297,7 @@ function failed(n: number): string {
   return n === 1 ? '1 failed attempt' : `${count(n)} failed attempts`;
 }
 
-function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, empty }: {
+function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, empty, clearHref }: {
   by: By;
   rows: KeyTotal[];
   prev: KeyTotal[];
@@ -302,8 +307,11 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
   link?: (key: string) => string; // none when the calls screen cannot filter by the dimension
   onKey(key: string): void;
   empty: string;
+  clearHref?: string;
 }) {
-  if (!rows.length) return <EmptyState className="spend-empty" title={empty} />;
+  if (!rows.length) {
+    return <EmptyState className="spend-empty" title={empty} action={clearHref && <a className="link" href={clearHref}>Clear the filter</a>} />;
+  }
   const before = new Map(prev.filter((t) => !t.others).map((t) => [t.key, t.cost]));
   return (
     <div className="spend-bd">

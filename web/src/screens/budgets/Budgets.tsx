@@ -119,7 +119,7 @@ function Row({ b, admin, onEdit }: { b: BudgetStatus; admin: boolean; onEdit(): 
       </span>
       <span className="bud-state" role="cell"><Status tone={stateTone(b.state)}>{b.state}</Status></span>
       <span className="bud-kind" role="cell"><Pill tone={BADGE_TONE[kind]}>{kind}</Pill></span>
-      <span className="bud-out" role="cell">{runsOut ? dateShort(runsOut) : '-'}</span>
+      <span className="bud-out" role="cell" data-k={runsOut ? 'Runs out' : undefined}>{runsOut ? dateShort(runsOut) : '-'}</span>
       {admin && (
         <span className="bud-acts" role="cell">
           <Button size="xs" aria-label={`Edit ${b.name}`} onClick={onEdit}>Edit</Button>

@@ -76,7 +76,17 @@ func newSched(t *testing.T, vendorBatch string, tweaks ...func(*api.Parts)) *sch
 	}
 	h.a = fakevendor.Start(t)
 	h.srv.RegisterSlice(t, h.a, nil)
-	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":`+vendorBatch+`}`, "--reason", "r")
+	// The planner sends rows to a vendor batch only when its turnaround fits the job's deadline. Without
+	// expected_minutes the prior is the 24-hour window, which never fits the default 24-hour deadline.
+	block := map[string]any{}
+	if err := json.Unmarshal([]byte(vendorBatch), &block); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := block["expected_minutes"]; !ok {
+		block["expected_minutes"] = 1
+	}
+	b, _ := json.Marshal(block)
+	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":`+string(b)+`}`, "--reason", "r")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", batchRoute, "--reason", "r")
 	return h
 }
