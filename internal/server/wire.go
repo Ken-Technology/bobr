@@ -188,6 +188,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	cacheCalibrator := promptcache.NewCalibrator(p.Store, p.Registry, p.Clock, p.Log)
 	p.CacheCalibrator = cacheCalibrator
 	p.Jobs = append(p.Jobs, cacheCalibrator.Job())
+	p.CacheExplainer = promptcache.NewExplainer(p.Store, p.Registry, log)
 
 	// budgets: the budget tracker and its jobs.
 	node := budget.NewNodeID()
