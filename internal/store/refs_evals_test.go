@@ -42,13 +42,13 @@ func evalsObjs(extra map[store.ObjKey]string) map[store.ObjKey]json.RawMessage {
 
 func TestEvalsRefRuleClean(t *testing.T) {
 	objs := evalsObjs(map[store.ObjKey]string{
-		{Kind: core.KindJudge, Name: "helpful-panel"}:  `{"rubric":"helpful","kind":"classify","panel":["judge-1","small-1"]}`,
-		{Kind: core.KindJudge, Name: "helpful-runner"}: `{"rubric":"helpful","kind":"classify","runner":"claude/sonnet"}`,
+		{Kind: core.KindJudge, Name: "helpful-panel"}:   `{"rubric":"helpful","kind":"classify","panel":["judge-1","small-1"]}`,
+		{Kind: core.KindJudge, Name: "helpful-runner"}:  `{"rubric":"helpful","kind":"classify","runner":"claude/sonnet"}`,
 		{Kind: core.KindSuite, Name: "support-quality"}: evalsSuite,
 		// A suite may name an operation and a dataset before they exist: the run start refuses those.
 		{Kind: core.KindSuite, Name: "later"}: `{"operation":"support.later","dataset":"none-yet","scorers":[{"name":"n","type":"regex","pattern":"x"}]}`,
 		// A model name may be a family's.
-		{Kind: core.KindFamily, Name: "swift"}:       `{"catalog_family":"acme/swift","current":"small-1"}`,
+		{Kind: core.KindFamily, Name: "swift"}:        `{"catalog_family":"acme/swift","current":"small-1"}`,
 		{Kind: core.KindJudge, Name: "helpful-swift"}: `{"rubric":"helpful","kind":"pairwise","model":"swift"}`,
 	})
 	if got := store.RefProblems(objs); len(got) != 0 {
