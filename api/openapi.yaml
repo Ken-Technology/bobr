@@ -3679,10 +3679,10 @@ paths:
     post:
       operationId: postScores
       tags: [ledger]
-      summary: Record scores on calls
+      summary: Record scores on calls, traces, spans and sessions
       description: |
-        An app's own scores and feedback on its calls, at most 100 per
-        request. Scores are not a config change: this takes no
+        An app's own scores and feedback on its calls, traces, spans and
+        sessions, at most 100 per request. Scores are not a config change: this takes no
         `X-Bobr-Reason` and has no dry run.
       x-bobr-role: call
       security:
@@ -19920,7 +19920,7 @@ components:
           format: date-time
     Score:
       type: object
-      description: One number or choice on a result or on a call.
+      description: One number or choice on a result, a call, a trace (or one span of it) or a session.
       required: [id, name, source, state, created_at]
       properties:
         id:
@@ -19928,6 +19928,12 @@ components:
         result_id:
           type: string
         call_id:
+          type: string
+        trace_id:
+          type: string
+        span_id:
+          type: string
+        session_id:
           type: string
         run_id:
           type: string
@@ -20730,12 +20736,27 @@ components:
             $ref: "#/components/schemas/ScoreInput"
     ScoreInput:
       type: object
-      description: One score on a call. Set `value` or `choice`, not both.
+      description: |
+        One score on a call, a trace (with or without one span of it) or a
+        session: set exactly one of `call_id`, `trace_id` and `session_id`,
+        and `span_id` only with `trace_id`. Set `value` or `choice`, not
+        both. The comment is dropped when the target may be sensitive.
       additionalProperties: false
-      required: [call_id, name]
+      required: [name]
       properties:
         call_id:
           type: string
+        trace_id:
+          type: string
+          description: A trace, 32 lowercase hex.
+        span_id:
+          type: string
+          description: |
+            A span of the trace, 16 lowercase hex. A span that became a
+            ledger row also gives the score that row's call id.
+        session_id:
+          type: string
+          maxLength: 256
         name:
           type: string
         value:
