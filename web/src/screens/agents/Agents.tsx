@@ -22,14 +22,15 @@ interface Client {
 }
 
 // One setup block per client: the URL filled in, the key read from BOBR_KEY where the agent runs and
-// never written here. docs/mcp.md has no setup section per client yet, so each format was checked on
-// 2026-11-25 in the client's own documentation, named above it.
+// never written here. Each block is the HTTP form of the client's section in docs/mcp.md, whose
+// documentation is named above it.
 export const CLIENTS: Client[] = [
-  // https://code.claude.com/docs/en/mcp
+  // https://code.claude.com/docs/en/mcp. Not `claude mcp add --header`: that puts the key on the command
+  // line and in ~/.claude.json in plain text (docs/mcp.md); Claude Code expands ${BOBR_KEY} itself.
   {
     name: 'Claude Code',
-    where: 'Run in a terminal where BOBR_KEY is set',
-    setup: (url) => `claude mcp add --transport http bobr ${url} --header "Authorization: Bearer $BOBR_KEY"`,
+    where: '.mcp.json at the project root',
+    setup: (url) => JSON.stringify({ mcpServers: { bobr: { type: 'http', url, headers: { Authorization: 'Bearer ${BOBR_KEY}' } } } }, null, 2),
   },
   // https://developers.openai.com/codex/mcp
   {
