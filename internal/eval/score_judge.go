@@ -10,7 +10,8 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
-	"github.com/Ken-Technology/bobr/internal/eval/judge"
+	// The package is named evaljudge here: a test of this package declares a func judge.
+	evaljudge "github.com/Ken-Technology/bobr/internal/eval/judge"
 )
 
 // The judge scorer: a classify judge answers every criterion of its rubric for one output, in one
@@ -57,7 +58,7 @@ func newJudgeScorer(x *Exec, spec core.ScorerSpec) (Scorer, error) {
 	}
 	tmpl := rj.Spec.Template
 	if tmpl == "" {
-		tmpl = judge.ClassifyTemplate
+		tmpl = evaljudge.ClassifyTemplate
 	}
 	return &judgeScorer{spec: spec, rj: rj, model: rj.Spec.Model, jsonMode: m.Capabilities.JSONSchema || m.Capabilities.Tools, tmpl: tmpl}, nil
 }
@@ -65,7 +66,7 @@ func newJudgeScorer(x *Exec, spec core.ScorerSpec) (Scorer, error) {
 // Score asks the judge about one output, or reuses an earlier verdict on it.
 func (s *judgeScorer) Score(ctx context.Context, x *Exec, it *Item, out *core.Response) (Scored, error) {
 	run, rj := x.Run, s.rj
-	mac := judge.VerdictMAC(x.Svc.keys, run.Project, rj.RubricVersion, it.Case, out)
+	mac := evaljudge.VerdictMAC(x.Svc.keys, run.Project, rj.RubricVersion, it.Case, out)
 	mv := rj.ModelVersions[s.model]
 
 	if r := x.Reuser(); r != nil && mac != "" {
@@ -87,31 +88,31 @@ func (s *judgeScorer) Score(ctx context.Context, x *Exec, it *Item, out *core.Re
 		}
 	}
 
-	prompt := judge.Fill(s.tmpl, map[string]string{
-		"input":        judge.InputText(it.Case.Input),
+	prompt := evaljudge.Fill(s.tmpl, map[string]string{
+		"input":        evaljudge.InputText(it.Case.Input),
 		"output":       outputText(out),
-		"expected":     judge.ExpectedText(it.Case.Expected),
-		"criteria":     judge.CriteriaText(rj.Rubric),
+		"expected":     evaljudge.ExpectedText(it.Case.Expected),
+		"criteria":     evaljudge.CriteriaText(rj.Rubric),
 		"instructions": rj.Rubric.Instructions,
-		"nonce":        judge.NewNonce(),
-	}) + "\n\n" + judge.AnswerText(rj.Rubric, rj.Spec.Reasoning, s.jsonMode)
+		"nonce":        evaljudge.NewNonce(),
+	}) + "\n\n" + evaljudge.AnswerText(rj.Rubric, rj.Spec.Reasoning, s.jsonMode)
 
 	text, cost, budget, errKind := callJudge(ctx, x, s.spec.Judge, rj, s.model, prompt, s.jsonMode)
-	var v judge.Verdict
+	var v evaljudge.Verdict
 	failure := "" // the reason every criterion is a grader error; "" when the answer was read
 	switch {
 	case errKind != "":
 		failure = "the judge call failed: " + errKind
 	case s.jsonMode:
 		var ok bool
-		if v, ok = judge.ParseJSON(rj.Rubric, text); !ok {
+		if v, ok = evaljudge.ParseJSON(rj.Rubric, text); !ok {
 			failure = "the judge's answer is not the JSON object asked for"
 		}
 	default:
-		v = judge.ParseText(rj.Rubric, text)
+		v = evaljudge.ParseText(rj.Rubric, text)
 	}
 	if failure != "" {
-		v = judge.Verdict{}
+		v = evaljudge.Verdict{}
 		for _, c := range rj.Rubric.Criteria {
 			v.Missing = append(v.Missing, c.Name)
 		}
@@ -135,7 +136,7 @@ func callJudge(ctx context.Context, x *Exec, judgeName string, rj core.RunJudge,
 	}
 	req := &core.Request{Messages: []core.Message{{Role: "user", Content: []core.ContentPart{{Type: core.PartText, Text: prompt}}}}}
 	if jsonMode {
-		req.ResponseFormat = &core.ResponseFormat{Type: "json_schema", Name: "verdict", Schema: judge.Schema(rj.Rubric, rj.Spec.Reasoning), Strict: true}
+		req.ResponseFormat = &core.ResponseFormat{Type: "json_schema", Name: "verdict", Schema: evaljudge.Schema(rj.Rubric, rj.Spec.Reasoning), Strict: true}
 	}
 	capture := false
 	res := x.Caller.Call(ctx, api.CallInput{
@@ -157,7 +158,7 @@ func callJudge(ctx context.Context, x *Exec, judgeName string, rj core.RunJudge,
 // v.Missing is a grader error with the reason "no answer in the menu", every other is scored with its
 // choice's score as the value. Codes go on every score. The item is grader_error with value 0 when
 // any criterion is, else scored with the mean of the values weighted by each criterion's weight.
-func verdictScores(spec core.ScorerSpec, judgeName string, rj core.RunJudge, modelVersion int64, v judge.Verdict, mac string) (scores []core.Score, state string, value float64) {
+func verdictScores(spec core.ScorerSpec, judgeName string, rj core.RunJudge, modelVersion int64, v evaljudge.Verdict, mac string) (scores []core.Score, state string, value float64) {
 	missing := make(map[string]bool, len(v.Missing))
 	for _, name := range v.Missing {
 		missing[name] = true

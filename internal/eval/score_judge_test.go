@@ -18,8 +18,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
 
-// helpfulRubric is the rubric of the examples without its codes.
-var helpfulRubric = core.RubricSpec{
+// judgeRubric is the rubric of the examples without its codes.
+var judgeRubric = core.RubricSpec{
 	Instructions: "Judge only the reply to the customer's last message.",
 	Criteria: []core.Criterion{{Name: "helpful", Question: "Does the reply answer what the customer asked?",
 		Choices: []core.Choice{{Key: "yes", Score: 1}, {Key: "no", Score: 0}}, Weight: 1}},
@@ -31,9 +31,6 @@ func helpfulJudge() core.JudgeSpec {
 	return core.JudgeSpec{Rubric: "helpful", Kind: core.JudgeClassify, Model: "judge-1", Thinking: core.ThinkingLevel("low"),
 		MaxTokens: 400, Temperature: &zero, Reasoning: true}
 }
-
-// helpfulScorer is the suite's one scorer: task 04's plain mean would average any other scorer in.
-var helpfulScorer = core.ScorerSpec{Name: "helpful", Type: core.ScorerJudge, Judge: "helpful"}
 
 // judgeRules: judge-1 answers not json on [q05], yes on GOOD and no otherwise.
 func judgeRules() []fakevendor.Rule {
@@ -52,9 +49,9 @@ func judgeEnv(t *testing.T, n int, caps core.Capabilities, rules ...fakevendor.R
 	e.Model(t, "judge-1", 3, 6, caps)
 	e.Rules(smokeRules(rules...)...)
 	e.Dataset(t, "gold", "support.reply", evaltest.Cases(n)...)
-	e.Put(t, core.KindRubric, "helpful", helpfulRubric)
+	e.Put(t, core.KindRubric, "helpful", judgeRubric)
 	e.Put(t, core.KindJudge, "helpful", helpfulJudge())
-	e.Suite(t, "judged", "gold", helpfulScorer)
+	e.Suite(t, "judged", "gold", helpfulScorer) // alone, so the judge decides every item
 	return e
 }
 
@@ -350,5 +347,35 @@ func TestJudgeKindsRefused(t *testing.T) {
 	}
 	if texts, _ := judgeRequests(t, e); len(texts) != 0 {
 		t.Fatalf("the vendor saw %d judge requests, want none", len(texts))
+	}
+}
+
+// With the store's reuser, a second run of the same suite reuses the first run's outputs and
+// verdicts: the verdict fingerprint on the stored scores finds them, and no judge call is made.
+func TestJudgeSecondRunReusesVerdicts(t *testing.T) {
+	e := judgeEnv(t, 3, core.Capabilities{JSONSchema: true}, judgeRules()...)
+	in := core.StartRun{Suite: "judged", Candidates: []string{"variant:default"}, Split: core.SplitAll}
+	first := e.Run(t, in)
+	if first.Status != core.RunDone {
+		t.Fatalf("the first run: status %s (%s), want done", first.Status, first.StopReason)
+	}
+	if texts, _ := judgeRequests(t, e); len(texts) != 3 {
+		t.Fatalf("the first run made %d judge requests, want 3", len(texts))
+	}
+	second := e.Run(t, in)
+	if second.Status != core.RunDone {
+		t.Fatalf("the second run: status %s (%s), want done", second.Status, second.StopReason)
+	}
+	if texts, _ := judgeRequests(t, e); len(texts) != 3 {
+		t.Fatalf("after the second run the vendor saw %d judge requests, want still 3", len(texts))
+	}
+	before := byCase(e.Results(t, first.ID))
+	for id, r := range byCase(e.Results(t, second.ID)) {
+		was := before[id]
+		if r.Status != core.ResultReused || r.CostUSD != 0 || r.Score == nil || was.Score == nil || *r.Score != *was.Score ||
+			len(r.Scores) != 1 || r.Scores[0].Choice != was.Scores[0].Choice || r.Scores[0].Reason != was.Scores[0].Reason {
+			t.Errorf("result %s: status %s cost %v score %v scores %+v; want the first run's verdict at no cost",
+				id, r.Status, r.CostUSD, r.Score, r.Scores)
+		}
 	}
 }
