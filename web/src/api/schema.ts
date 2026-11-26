@@ -11029,7 +11029,9 @@ export interface components {
         FinishRunRequest: {
             /**
              * @description `stopped` needs a `stop_reason`, and `paused` a `stop_reason` and a
-             *     `resume_at` in the future. A pause runs no end hook.
+             *     `resume_at` in the future. A pause runs no end hook. `done` keeps
+             *     only the `stop_reason` `precision`, when the precision stop rule
+             *     ended the run.
              * @enum {string}
              */
             status: "done" | "failed" | "stopped" | "paused";

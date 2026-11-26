@@ -190,6 +190,31 @@ func TestClientRun(t *testing.T) {
 	checkRunnerRows(t, run, runnerRows(rowsOf(t, e, run.ID, 20)), results)
 }
 
+// TestClientRunStopsAtPrecision: the precision stop rule runs on the client over the results finished
+// there, ends the run as done before every case ran, and the server keeps its reason.
+func TestClientRunStopsAtPrecision(t *testing.T) {
+	e, o := newEnv(t)
+	e.Dataset(t, "wide", "support.reply", evaltest.Cases(60)...)
+	e.Suite(t, "wide-smoke", "wide", core.ScorerSpec{Name: "good", Type: core.ScorerRegex, Pattern: "GOOD"})
+	run, err := client.Run(context.Background(), o, core.StartRun{Suite: "wide-smoke", Candidates: []string{runnerCand},
+		Split: core.SplitAll, Precision: 0.5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != core.RunDone || run.StopReason != core.StopPrecision {
+		t.Fatalf("run: status %s (%q), want done by precision", run.Status, run.StopReason)
+	}
+	results := e.Results(t, run.ID)
+	if len(results) < 20 || len(results) >= 60 {
+		t.Fatalf("%d results, want at least 20 and fewer than 60", len(results))
+	}
+	for _, r := range results {
+		if r.Status != core.ResultOK || r.State != core.StateScored {
+			t.Errorf("result %s: status %s state %s, want ok and scored", r.CaseID, r.Status, r.State)
+		}
+	}
+}
+
 func TestClientRunWithGatewayBaseline(t *testing.T) {
 	e, o := newEnv(t)
 	e.Rules(fakevendor.Rule{Model: "small-1", Reply: fakevendor.Reply{Text: "GOOD reply"}})

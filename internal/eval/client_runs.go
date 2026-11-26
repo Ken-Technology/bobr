@@ -445,7 +445,10 @@ func (s *Service) FinishClient(ctx context.Context, p core.Principal, runID, sta
 	}
 	switch status {
 	case core.RunDone:
-		reason, resumeAt = "", nil
+		if reason != core.StopPrecision { // a done run's only reason: the precision stop rule ended it
+			reason = ""
+		}
+		resumeAt = nil
 	case core.RunFailed:
 		resumeAt = nil
 	case core.RunStopped:
@@ -617,8 +620,24 @@ type clientStore struct {
 	b   ClientBackend
 	run *core.EvalRun
 
+	x *Exec // the run as this process executes it
+
 	mu      sync.Mutex
 	outputs map[string]*core.EvalResult
+}
+
+// ListResults answers the run's results as this process knows them: those the server held when it
+// started and those finished here. The precision stop rule reads them.
+func (s *clientStore) ListResults(_ context.Context, _ string, f core.EvalResultFilter) ([]core.EvalResult, string, error) {
+	if s.x == nil || f.RunID != s.run.ID {
+		return nil, "", nil
+	}
+	fin := s.x.Finished()
+	results := make([]core.EvalResult, len(fin))
+	for i, o := range fin {
+		results[i] = o.Result
+	}
+	return results, "", nil
 }
 
 func (s *clientStore) GetObject(ctx context.Context, _ string, kind core.Kind, name string) (*core.Object, error) {
@@ -711,6 +730,7 @@ func ExecuteClient(ctx context.Context, run *core.EvalRun, o ClientOptions) (end
 		clock: clockFunc(clock), log: log, owner: "client"}
 	c := &clientExec{o: o, x: &Exec{Run: run, Svc: svc, Caller: o.Caller}, store: cs, log: log, held: map[string]bool{},
 		lastPost: time.Now()}
+	cs.x = c.x
 	defer func() {
 		if v := recover(); v != nil {
 			log.Warn("eval: the client executor panicked", "run", run.ID, "panic", panicText(v), "stack", string(debug.Stack()))
@@ -1101,6 +1121,10 @@ func (c *clientExec) end(ctx context.Context, plan []*Item, e runEnd) (*core.Eva
 	switch e.status {
 	case core.RunStopped, core.RunPaused:
 		st.Reason, st.ResumeAt = e.stop.Reason, e.stop.ResumeAt
+	case core.RunDone:
+		if e.stop != nil { // a stop rule ended the run as done: the precision rule, whose reason the server keeps
+			st.Reason = e.stop.Reason
+		}
 	case core.RunFailed:
 		st.Reason = e.err.Error()
 	}
