@@ -340,6 +340,26 @@ describe('call panel details', () => {
     renderWithApp({ routes: detail, hash: `#/calls/${R1.id}` });
     expect(await screen.findByText("Refused: Over bobr's limit")).toBeTruthy();
     expect(screen.getByText('No text was kept')).toBeTruthy();
+    expect(screen.getByText("The call was refused: Over bobr's limit.")).toBeTruthy();
+    expect(screen.queryByText('Capture was off for this call.')).toBeNull();
+  });
+
+  // The gateway keeps text only for an answer: a failed call's note says how it ended, not that capture was off.
+  it('says a failed call failed, where an answered one had capture off', async () => {
+    const failed: FixtureRoute[] = [
+      { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [F2, F1, B1], next_cursor: '' } }) },
+      { method: 'GET', path: `/admin/v1/calls/${F}`, reply: () => ({ body: { call_id: F, attempts: [F1, F2] } }) },
+      { method: 'GET', path: `/admin/v1/calls/${B}`, reply: () => ({ body: { call_id: B, attempts: [B1] } }) },
+    ];
+    const { calls } = renderWithApp({ routes: failed, hash: `#/calls/${F}` });
+    expect(await screen.findByText('The call failed: Timeout.')).toBeTruthy();
+    expect(screen.getByText('No text was kept')).toBeTruthy();
+    expect(screen.queryByText('Capture was off for this call.')).toBeNull();
+    expect(calls.some((c) => c.path.endsWith('/capture'))).toBe(false);
+
+    window.location.hash = `#/calls/${B}`;
+    expect(await screen.findByText('Capture was off for this call.')).toBeTruthy();
+    expect(screen.queryByText(/^The call failed/)).toBeNull();
   });
 
   it('closes on Esc and on the close button, keeping the filters', async () => {
