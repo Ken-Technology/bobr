@@ -1,0 +1,126 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { doneOf, etaOf, eventWords, type Job, type JobEvent, lanesOf, shortId, timelineOf } from './batch';
+import { batchData, chunk, detail, event, explain, job, T0 } from './fixtures';
+
+const min = (n: number) => T0 + n * 60_000;
+const iso = (n: number) => new Date(min(n)).toISOString();
+
+describe('doneOf', () => {
+  it('counts succeeded, failed and canceled as done', () => {
+    const j = job({ counts: { total: 100, queued: 40, running: 22, succeeded: 30, failed: 5, canceled: 3 } });
+    expect(doneOf(j)).toEqual({ done: 38, total: 100 });
+  });
+
+  it('is 0 of 0 for a job with no rows', () => {
+    expect(doneOf(job({ counts: { total: 0, queued: 0, running: 0, succeeded: 0, failed: 0, canceled: 0 } }))).toEqual({ done: 0, total: 0 });
+  });
+
+  it('sums the states when the total is missing', () => {
+    const counts = { queued: 1, running: 2, succeeded: 3, failed: 0, canceled: 0 } as Job['counts'];
+    expect(doneOf(job({ counts }))).toEqual({ done: 3, total: 6 });
+  });
+});
+
+describe('lanesOf', () => {
+  it('lists batch 70 and sync 30 in lane order and skips lanes with no rows', () => {
+    const lane = (rows: number) => ({ rows, attempts: rows, cost_usd: 0, sync_equivalent_usd: 0, savings_usd: 0, superseded_usd: 0 });
+    const j = job({ by_lane: { batch: lane(70), flex: lane(0), sync: lane(30) } });
+    expect(lanesOf(j)).toEqual([{ lane: 'sync', rows: 30 }, { lane: 'batch', rows: 70 }]);
+  });
+
+  it('puts an unknown lane last', () => {
+    const lane = (rows: number) => ({ rows, attempts: rows, cost_usd: 0, sync_equivalent_usd: 0, savings_usd: 0, superseded_usd: 0 });
+    expect(lanesOf(job({ by_lane: { other: lane(1), batch: lane(2) } })).map((l) => l.lane)).toEqual(['batch', 'other']);
+  });
+});
+
+describe('etaOf', () => {
+  it('projects a running job at 25 of 100 rows after 10 minutes to 30 minutes more', () => {
+    const j = job({ state: 'running', started_at: iso(0), counts: { total: 100, queued: 50, running: 25, succeeded: 20, failed: 5, canceled: 0 } });
+    expect(etaOf(j, new Date(min(10)))).toBe('about 30 min');
+  });
+
+  it('is undefined for a completed job, and for a running job with no row done', () => {
+    expect(etaOf(job({ state: 'completed', started_at: iso(0), ended_at: iso(5) }), new Date(min(10)))).toBeUndefined();
+    const fresh = job({ state: 'running', started_at: iso(0), counts: { total: 10, queued: 10, running: 0, succeeded: 0, failed: 0, canceled: 0 } });
+    expect(etaOf(fresh, new Date(min(10)))).toBeUndefined();
+  });
+
+  it('says hours for a longer projection', () => {
+    const j = job({ state: 'running', started_at: iso(0), counts: { total: 100, queued: 90, running: 0, succeeded: 10, failed: 0, canceled: 0 } });
+    expect(etaOf(j, new Date(min(60)))).toBe('about 9 h');
+  });
+});
+
+describe('timelineOf', () => {
+  it('shows the escalated case: the batch bar ends at the cancel point, the sync bar follows, the deadline is right of both', () => {
+    const { escalated } = batchData(new Date(min(30)));
+    const t = timelineOf(escalated.job, escalated, new Date(min(30)));
+    expect(t.from).toBe(min(0));
+    expect(t.deadline).toBe(min(6));
+    expect(t.to).toBe(min(6));
+    const [batch, sync] = t.bars;
+    expect(batch).toMatchObject({ lane: 'batch', rows: 50, start: min(0), end: min(3), open: false, label: 'fake-a, 50 rows' });
+    expect(sync).toMatchObject({ lane: 'sync', rows: 50, start: min(3), end: min(4), open: false });
+    expect(t.marks).toEqual([
+      { kind: 'cancel_point', at: min(3), bar: batch.id },
+      { kind: 'last_moment', at: min(4), bar: batch.id },
+    ]);
+  });
+
+  it('counts a cancel_ahead event once per chunk, and as the chunk\'s cancel point when the chunk has none', () => {
+    const j = job({ started_at: iso(0), deadline_at: iso(10) });
+    const c = chunk({ id: 'c1', submitted_at: iso(1), ended_at: iso(5) });
+    const ahead = (n: number, id: number): JobEvent => event({ id, kind: 'cancel_ahead', at: iso(n), chunk_id: 'c1' });
+    const t = timelineOf(j, explain(j, [c], [ahead(2, 1), ahead(3, 2)]), new Date(min(30)));
+    expect(t.marks).toEqual([{ kind: 'cancel_point', at: min(2), bar: 'c1' }]);
+  });
+
+  it('ends a running chunk at now and marks it open', () => {
+    const now = new Date(min(10));
+    const j = job({ state: 'running', started_at: iso(0), deadline_at: iso(60) });
+    const c = chunk({ id: 'c1', state: 'running', created_at: iso(0), submitted_at: iso(1) });
+    const t = timelineOf(j, explain(j, [c], []), now);
+    expect(t.bars).toEqual([expect.objectContaining({ id: 'c1', start: min(1), end: min(10), open: true })]);
+    expect(t.to).toBe(min(60));
+  });
+
+  it('runs to now while a job without a deadline runs', () => {
+    const j = job({ state: 'running', started_at: iso(0), deadline_at: undefined });
+    const t = timelineOf(j, explain(j, [], []), new Date(min(7)));
+    expect(t).toMatchObject({ from: min(0), to: min(7), bars: [], marks: [] });
+    expect(t.deadline).toBeUndefined();
+  });
+});
+
+describe('eventWords', () => {
+  it('prints counts and money', () => {
+    const e = event({ kind: 'rows_failed_over', detail: detail({ rows: 1200, from: 'fake-a@batch', to: 'fake-b@batch', est_usd: 0.0042 }) });
+    expect(eventWords(e)).toBe('rows: 1,200, from: fake-a@batch, to: fake-b@batch, est_usd: $0.0042');
+  });
+
+  it('never prints a field named text, request or response', () => {
+    const e = event({ detail: detail({ text: 'secret one', request: { a: 1 }, response: 'secret two', reason: 'cleanup' }) });
+    expect(eventWords(e)).toBe('reason: cleanup');
+  });
+
+  it('shows a nested value as its JSON, cut at 200 characters', () => {
+    const long = 'x'.repeat(300);
+    const words = eventWords(event({ detail: detail({ chunks: [{ lane: 'batch', rows: 5 }], note: { long } }) }));
+    expect(words.startsWith('chunks: [{"lane":"batch","rows":5}], note: {"long":"xxx')).toBe(true);
+    expect(words.length).toBeLessThan(260);
+  });
+
+  it('is empty with no detail', () => {
+    expect(eventWords(event({ detail: undefined }))).toBe('');
+  });
+});
+
+describe('shortId', () => {
+  it('is the last 8 characters, which differ between ids made in the same minute', () => {
+    expect(shortId('0193a1b2-0000-7000-8000-00000000abcd')).toBe('0000abcd');
+  });
+});
