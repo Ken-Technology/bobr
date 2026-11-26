@@ -17,13 +17,14 @@ import (
 
 const agentTrace = "0af7651916cd43dd8448eb211c80319c"
 
-// postAgentRun posts examples/traces/agent-run.json with bobr.test as a gateway host.
+// postAgentRun posts examples/traces/agent-run.json with bobr.test as a gateway host, keeping spans 3650 days:
+// the server's clock is the real one, and the fixture's spans start on 2026-01-01.
 func postAgentRun(t *testing.T) *servertest.Server {
 	t.Helper()
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/settings/project",
-		`{"patch":{"observability":{"ingest":{"gateway_hosts":["bobr.test"]}}}}`, core.HeaderReason, "test")
+		`{"patch":{"observability":{"ingest":{"gateway_hosts":["bobr.test"]},"traces":{"keep_days":3650}}}}`, core.HeaderReason, "test")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("settings: %d %s", resp.StatusCode, body)
 	}
