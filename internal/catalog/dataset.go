@@ -9,14 +9,17 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// The dataset commands: a dataset of cases for an operation, its cases from a file, and an export.
-// A labels dataset (labels.<rubric>) is written only by the label queue and label import.
+// The dataset commands: a dataset of cases for an operation, its cases from a file or from production
+// calls, a revert, and an export. A labels dataset (labels.<rubric>) is written only by the label queue
+// and label import.
 
 // exportLimit is the page size of bobr dataset export: the most cases one request answers.
 const exportLimit = 5000
@@ -39,16 +42,38 @@ func init() {
 		Print: printDatasetCreate,
 	})
 	register(Command{
-		Path:    []string{"dataset", "add"},
-		Summary: "Add cases to a dataset from a file of JSON lines; a case whose id exists is replaced when it differs",
+		Path: []string{"dataset", "add"},
+		Summary: "Add cases to a dataset from a file of JSON lines, or with --from-calls from the operation's production calls; " +
+			"a case whose id exists is replaced when it differs",
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "dataset name, from bobr dataset list"},
 			{Name: "file", Kind: ArgString, File: true, Help: "a file of cases, one JSON object per line"},
+			{Name: "from-calls", Kind: ArgBool, Help: "make cases from production calls that kept a capture, never sensitive or zero-retention ones"},
+			{Name: "op", Kind: ArgString, Help: "with --from-calls: the operation (default: the dataset's)"},
+			{Name: "since", Kind: ArgString, Help: "with --from-calls, required: calls since this time: 7d or 24h ago, a date like 2026-10-01, or an RFC 3339 time"},
+			{Name: "until", Kind: ArgString, Help: "with --from-calls: calls before this time, in the forms of --since (default: now)"},
+			{Name: "sample", Kind: ArgInt, Help: "with --from-calls: take this many calls, the same ones on every run, at most 10000 (default: every call found, at most 10000)"},
+			{Name: "status", Kind: ArgString, Help: "with --from-calls: only calls with this status, like ok"},
+			{Name: "variant", Kind: ArgString, Help: "with --from-calls: only calls of this variant"},
+			{Name: "tenant", Kind: ArgString, Help: "with --from-calls: only calls of this tenant"},
+			{Name: "experiment", Kind: ArgString, Help: "with --from-calls: only calls drawn for this A/B experiment"},
+			{Name: "expected", Kind: ArgString, Help: "with --from-calls: recorded makes each call's answer the case's expected answer too"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {
-			if !v.Has("file") {
-				return Request{}, fmt.Errorf("--file is required")
+			fromCalls := v.Bool("from-calls")
+			switch {
+			case fromCalls && v.Has("file"):
+				return Request{}, fmt.Errorf("give --file or --from-calls, not both")
+			case fromCalls:
+				return fromCallsRequest(v, time.Now())
+			case !v.Has("file"):
+				return Request{}, fmt.Errorf("--file or --from-calls is required")
+			}
+			for _, f := range fromCallsFlags {
+				if x, ok := v[f]; ok && x != "" {
+					return Request{}, fmt.Errorf("--%s needs --from-calls", f)
+				}
 			}
 			cases, err := caseLines(v.String("file"))
 			if err != nil {
@@ -56,12 +81,34 @@ func init() {
 			}
 			return Request{Method: "POST", Path: datasetPath(v.String("name")) + "/cases", Body: cases}, nil
 		},
+		Print: printDatasetAdd,
+	})
+	register(Command{
+		Path:    []string{"dataset", "revert"},
+		Summary: "Put a dataset's cases back as they were at a time; with no --to, undo its newest write",
+		Args: []Arg{
+			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "dataset name, from bobr dataset list"},
+			{Name: "to", Kind: ArgString, Help: "the time to go back to: 7d or 24h ago, a date like 2026-10-01, or an RFC 3339 time (default: just before the newest write)"},
+		},
+		Write: true,
+		Build: func(v Values) (Request, error) {
+			body := map[string]string{}
+			if v.String("to") != "" {
+				to, err := agoTime("to", v.String("to"), time.Now())
+				if err != nil {
+					return Request{}, err
+				}
+				body["to"] = to
+			}
+			return Request{Method: "POST", Path: datasetPath(v.String("name")) + "/revert", Body: body}, nil
+		},
 		Print: func(w io.Writer, body []byte) error {
 			var c core.CaseCounts
 			if err := json.Unmarshal(body, &c); err != nil {
 				return err
 			}
-			_, err := fmt.Fprintf(w, "added %d, changed %d, unchanged %d\nnext: bobr dataset show <name>\n", c.Added, c.Changed, c.Unchanged)
+			_, err := fmt.Fprintf(w, "added %d, changed %d, removed %d, unchanged %d\nnext: bobr dataset show <name>\n",
+				c.Added, c.Changed, c.Removed, c.Unchanged)
 			return err
 		},
 	})
@@ -202,6 +249,87 @@ func init() {
 			return nil
 		},
 	})
+}
+
+// fromCallsFlags are the flags of bobr dataset add that only --from-calls takes.
+var fromCallsFlags = []string{"op", "since", "until", "sample", "status", "variant", "tenant", "experiment", "expected"}
+
+// fromCallsRequest is bobr dataset add --from-calls: a POST to the dataset's from-calls route.
+func fromCallsRequest(v Values, now time.Time) (Request, error) {
+	if v.String("since") == "" {
+		return Request{}, fmt.Errorf("--since is required with --from-calls")
+	}
+	body := map[string]any{}
+	for flag, key := range map[string]string{"op": "operation", "status": "status", "variant": "variant", "tenant": "tenant",
+		"experiment": "experiment", "expected": "expected"} {
+		if s := v.String(flag); s != "" {
+			body[key] = s
+		}
+	}
+	for _, flag := range []string{"since", "until"} {
+		if v.String(flag) != "" {
+			t, err := agoTime(flag, v.String(flag), now)
+			if err != nil {
+				return Request{}, err
+			}
+			body[flag] = t
+		}
+	}
+	if v.Has("sample") {
+		body["sample"] = v.Int("sample")
+	}
+	return Request{Method: "POST", Path: datasetPath(v.String("name")) + "/from-calls", Body: body}, nil
+}
+
+// agoTime turns a --since, --until or --to value into RFC 3339: <n>d is n days before now, a Go
+// duration (24h, 90m) is that long before now, and a date or an RFC 3339 time is read by spendTime.
+// Anything else is an error naming the flag.
+func agoTime(flag, value string, now time.Time) (string, error) {
+	if n, ok := strings.CutSuffix(value, "d"); ok {
+		if days, err := strconv.Atoi(n); err == nil && days >= 0 {
+			return now.AddDate(0, 0, -days).UTC().Format(time.RFC3339), nil
+		}
+	}
+	if d, err := time.ParseDuration(value); err == nil && d >= 0 {
+		return now.Add(-d).UTC().Format(time.RFC3339), nil
+	}
+	if t, err := spendTime(flag, value); err == nil {
+		return t, nil
+	}
+	return "", fmt.Errorf("--%s must be a time ago like 7d, 24h or 90m, a date like 2026-10-01 or an RFC 3339 time like 2026-10-01T15:04:05Z, not %q",
+		flag, value)
+}
+
+// printDatasetAdd prints bobr dataset add's answer: the case counts, and with --from-calls how the
+// calls read became cases.
+func printDatasetAdd(w io.Writer, body []byte) error {
+	var ans struct {
+		core.CaseCounts
+		Calls                *int `json:"calls"`
+		SkippedNoCapture     int  `json:"skipped_no_capture"`
+		SkippedZeroRetention int  `json:"skipped_zero_retention"`
+		Sampled              int  `json:"sampled"`
+		Capped               bool `json:"capped"`
+	}
+	if err := json.Unmarshal(body, &ans); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "added %d, changed %d, unchanged %d\n", ans.Added, ans.Changed, ans.Unchanged); err != nil {
+		return err
+	}
+	if ans.Calls != nil {
+		if _, err := fmt.Fprintf(w, "calls read %d: %d made cases, %d skipped with no capture, %d skipped for zero retention\n",
+			*ans.Calls, ans.Sampled, ans.SkippedNoCapture, ans.SkippedZeroRetention); err != nil {
+			return err
+		}
+		if ans.Capped {
+			if _, err := fmt.Fprintln(w, "the read stopped at 100000 rows: narrow --since and --until to read the rest"); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := fmt.Fprintln(w, "next: bobr dataset show <name>")
+	return err
 }
 
 // datasetPath is the path of one dataset.

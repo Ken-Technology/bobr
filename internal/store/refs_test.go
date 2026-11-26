@@ -231,6 +231,8 @@ func TestRefRules(t *testing.T) {
 	want = append(want,
 		// ab: an experiment names an operation that exists
 		"experimentRefs",
+		// evals: a suite names rubrics and judges that exist
+		"evalsRefRule",
 		// budgets: a budget names what exists
 		"budgetRefsRule",
 

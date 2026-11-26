@@ -6,11 +6,18 @@ package catalog_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
@@ -147,7 +154,7 @@ func TestDatasetAddBuild(t *testing.T) {
 	if !ok {
 		t.Fatal("no command dataset add")
 	}
-	if _, err := add.Prepare(catalog.Values{"name": "gold"}); err == nil || err.Error() != "--file is required" {
+	if _, err := add.Prepare(catalog.Values{"name": "gold"}); err == nil || err.Error() != "--file or --from-calls is required" {
 		t.Fatalf("no --file: %v", err)
 	}
 	if _, err := add.Prepare(catalog.Values{"name": "gold", "file": "{\"id\":\"a\"}\n\nnot json\n"}); err == nil || err.Error() != "line 3 is not JSON" {
@@ -173,5 +180,194 @@ func TestDatasetAddBuild(t *testing.T) {
 	if printed.String() != `{"id":"c01","input":{"messages":[]}}`+"\n" || err == nil ||
 		err.Error() != "the dataset has more than 5000 cases: run it again with --cursor c01 and append" {
 		t.Fatalf("export with more: %q %v", printed.String(), err)
+	}
+}
+
+// dsCalls makes n native calls on support.reply, each asking its own question, with header (name,
+// value pairs), and answers their call ids.
+func dsCalls(t *testing.T, srv *servertest.Server, first, n int, header ...string) map[string]bool {
+	t.Helper()
+	ids := map[string]bool{}
+	for i := first; i < first+n; i++ {
+		body := fmt.Sprintf(`{"operation":"support.reply","request":{"messages":[{"role":"user","content":[{"type":"text","text":"invented question %03d"}]}]}}`, i)
+		resp, out := srv.Do(t, "POST", "/v1/calls", body, header...)
+		var ans struct {
+			CallID string `json:"call_id"`
+		}
+		if resp.StatusCode != http.StatusOK || json.Unmarshal(out, &ans) != nil || ans.CallID == "" {
+			t.Fatalf("call %d: %d %s", i, resp.StatusCode, out)
+		}
+		ids[ans.CallID] = true
+	}
+	return ids
+}
+
+func TestDatasetAddFromCalls(t *testing.T) {
+	env := evaltest.Start(t)
+	srv := env.Srv
+	dsCalls(t, srv, 0, 30)
+	tagged := dsCalls(t, srv, 100, 5, core.HeaderRun, "try-1")
+	srv.MustCLI(t, "dataset", "create", "from-prod", "--op", "support.reply")
+	args := []string{"dataset", "add", "from-prod", "--from-calls", "--op", "support.reply", "--since", "1h", "--sample", "10"}
+
+	out := srv.MustCLI(t, append(args, "--json")...)
+	if !strings.Contains(out, `"added": 10`) {
+		t.Fatalf("dataset add --from-calls --json:\n%s", out)
+	}
+	var ans struct {
+		Added, Calls, Sampled int
+	}
+	if dsDecode(t, out, &ans); ans.Calls != 30 || ans.Sampled != 10 {
+		t.Fatalf("funnel %+v, want 30 calls read and 10 cases", ans)
+	}
+	cases := dsLines(t, srv.MustCLI(t, "dataset", "export", "from-prod", "--include-holdout"))
+	if len(cases) != 10 {
+		t.Fatalf("%d cases, want 10", len(cases))
+	}
+	for _, c := range cases {
+		if c.Recorded == nil || c.Meta.CallID != c.ID || tagged[c.ID] {
+			t.Fatalf("case %s: recorded %v, meta %+v, tagged %v", c.ID, c.Recorded, c.Meta, tagged[c.ID])
+		}
+	}
+
+	changes := func() int {
+		t.Helper()
+		ch, err := srv.Store.ListChanges(context.Background(), "demo", core.KindDataset, "from-prod", 0, 500)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(ch)
+	}
+	rows := changes()
+	out = srv.MustCLI(t, args...)
+	want := "added 0, changed 0, unchanged 10\ncalls read 30: 10 made cases, 0 skipped with no capture, 0 skipped for zero retention\n" +
+		"next: bobr dataset show <name>\n"
+	if out != want {
+		t.Fatalf("dataset add --from-calls again:\n%s\nwant\n%s", out, want)
+	}
+	if n := changes(); n != rows {
+		t.Fatalf("the same add wrote a change row: %d rows, had %d", n, rows)
+	}
+
+	srv.MustCLI(t, "op", "set", "support.reply", "--sensitive", "--reason", "test")
+	_, errOut, code := srv.CLI(t, args...)
+	if code != 5 || !strings.Contains(errOut, "operation support.reply is sensitive") {
+		t.Fatalf("a sensitive operation: exit %d, stderr %q; want 5", code, errOut)
+	}
+}
+
+func TestDatasetAddFileAndCallsRefused(t *testing.T) {
+	srv := servertest.Start(t)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--from-calls", "--since", "1h", "--file", dsExampleFile}, "give --file or --from-calls, not both"},
+		{nil, "--file or --from-calls is required"},
+		{[]string{"--from-calls"}, "--since is required with --from-calls"},
+		{[]string{"--file", dsExampleFile, "--since", "1h"}, "--since needs --from-calls"},
+		{[]string{"--from-calls", "--since", "7x"}, "--since must be a time ago"},
+	} {
+		_, errOut, code := srv.CLI(t, append([]string{"dataset", "add", "gold"}, c.args...)...)
+		if code != 2 || !strings.Contains(errOut, c.want) {
+			t.Errorf("dataset add gold %v: exit %d, stderr %q; want 2 and %q", c.args, code, errOut, c.want)
+		}
+	}
+}
+
+func TestDatasetRevertCommand(t *testing.T) {
+	srv := servertest.Start(t)
+	for _, args := range [][]string{
+		{"vendor", "add", "fake-a", "--adapter", "openai", "--base-url", "http://127.0.0.1:9901/v1"},
+		{"model", "add", "small-1", "--tier", "fake-a", "--price-input", "1", "--price-output", "2"},
+		{"group", "add", "support"},
+		{"op", "add", "support.reply", "--group", "support", "--model", "small-1"},
+		{"dataset", "create", "support-gold", "--op", "support.reply"},
+		{"dataset", "add", "support-gold", "--file", dsExampleFile},
+	} {
+		srv.MustCLI(t, args...)
+	}
+	var before time.Time
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT clock_timestamp()`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(t.TempDir(), "bad.jsonl")
+	lines := `{"id":"c01","input":{"messages":[{"role":"user","content":[{"type":"text","text":"a wrong question"}]}]}}` + "\n" +
+		`{"id":"x01","input":{"messages":[{"role":"user","content":[{"type":"text","text":"a stray case"}]}]}}` + "\n"
+	if err := os.WriteFile(bad, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := srv.MustCLI(t, "dataset", "add", "support-gold", "--file", bad); !strings.HasPrefix(out, "added 1, changed 1, unchanged 0\n") {
+		t.Fatalf("the bad add:\n%s", out)
+	}
+
+	out := srv.MustCLI(t, "dataset", "revert", "support-gold")
+	if out != "added 0, changed 1, removed 1, unchanged 39\nnext: bobr dataset show <name>\n" {
+		t.Fatalf("dataset revert:\n%s", out)
+	}
+	// Without valid_from, which a copy sets anew, the cases now are the cases before the bad add.
+	export := func(args ...string) []core.Case {
+		cases := dsLines(t, srv.MustCLI(t, append([]string{"dataset", "export", "support-gold", "--include-holdout"}, args...)...))
+		for i := range cases {
+			cases[i].ValidFrom = time.Time{}
+		}
+		return cases
+	}
+	now, then := export(), export("--as-of", before.UTC().Format(time.RFC3339Nano))
+	if len(now) != 40 || !reflect.DeepEqual(now, then) {
+		t.Fatalf("after the revert: %d cases, want the 40 as of before the bad add", len(now))
+	}
+	out = srv.MustCLI(t, "dataset", "revert", "support-gold", "--to", before.UTC().Format(time.RFC3339Nano), "--dry-run")
+	if out != "added 0, changed 0, removed 0, unchanged 40\nnext: bobr dataset show <name>\n" {
+		t.Fatalf("dataset revert --to before, again:\n%s", out)
+	}
+}
+
+func TestAgoTimes(t *testing.T) {
+	revert, _, ok := catalog.Find([]string{"dataset", "revert"})
+	if !ok {
+		t.Fatal("no command dataset revert")
+	}
+	to := func(value string) (time.Time, error) {
+		t.Helper()
+		req, err := revert.Prepare(catalog.Values{"name": "gold", "to": value})
+		if err != nil {
+			return time.Time{}, err
+		}
+		if req.Method != "POST" || req.Path != "/admin/v1/eval/datasets/gold/revert" {
+			t.Fatalf("request %+v", req)
+		}
+		body, _ := json.Marshal(req.Body)
+		var b struct {
+			To string `json:"to"`
+		}
+		if err := json.Unmarshal(body, &b); err != nil {
+			t.Fatal(err)
+		}
+		at, err := time.Parse(time.RFC3339, b.To)
+		if err != nil {
+			t.Fatalf("--to %s sent %q, not RFC 3339", value, b.To)
+		}
+		return at, nil
+	}
+	now := time.Now()
+	for value, want := range map[string]time.Time{
+		"7d":                   now.AddDate(0, 0, -7),
+		"24h":                  now.Add(-24 * time.Hour),
+		"90m":                  now.Add(-90 * time.Minute),
+		"2026-10-01":           time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+		"2026-10-01T15:04:05Z": time.Date(2026, 10, 1, 15, 4, 5, 0, time.UTC),
+	} {
+		got, err := to(value)
+		if err != nil || got.Sub(want).Abs() > time.Minute {
+			t.Errorf("--to %s: %v %v, want %v", value, got, err, want)
+		}
+	}
+	if _, err := to("7x"); err == nil || !strings.Contains(err.Error(), "--to") || !strings.Contains(err.Error(), `"7x"`) {
+		t.Errorf("--to 7x: %v, want an error naming --to", err)
+	}
+	req, err := revert.Prepare(catalog.Values{"name": "gold"})
+	if body, _ := json.Marshal(req.Body); err != nil || string(body) != `{}` {
+		t.Errorf("no --to: body %s, %v; want {}", body, err)
 	}
 }
