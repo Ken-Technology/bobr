@@ -41,7 +41,7 @@ func newTwoBatch(t *testing.T, tweaks ...func(*api.Parts)) *sched {
 	t.Cleanup(batch.SwapAdapter("anthropic", later))
 	h := newSched(t, `{}`, tweaks...)
 	later.memAdapter = h.mem
-	h.srv.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"batch":{}}`, "--reason", "r")
+	h.srv.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"batch":{"expected_minutes":1}}`, "--reason", "r")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", twoBatchRoute, "--reason", "r")
 	return h
 }

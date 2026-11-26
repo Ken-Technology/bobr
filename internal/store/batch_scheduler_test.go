@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"sync"
@@ -385,7 +386,7 @@ func TestMoveRowsCountsAndTotals(t *testing.T) {
 	if j.Counts != (core.RowCounts{Total: 3, Queued: 1, Succeeded: 1, Failed: 1}) {
 		t.Fatalf("counts %+v", j.Counts)
 	}
-	if j.CostUSD != 0.5 || j.SyncEquivalentUSD != 1 || j.ByLane[core.LaneBatch] != (core.LaneTotals{Rows: 1, Attempts: 1, CostUSD: 0.5, SyncEquivalentUSD: 1}) {
+	if j.CostUSD != 0.5 || j.SyncEquivalentUSD != 1 || j.ByLane[core.LaneBatch] != (core.LaneTotals{Rows: 1, Attempts: 1, CostUSD: 0.5, SyncEquivalentUSD: 1, SavingsUSD: 0.5}) {
 		t.Fatalf("totals: cost %v, sync %v, by lane %+v", j.CostUSD, j.SyncEquivalentUSD, j.ByLane)
 	}
 	rows, err := st.ChunkRows(ctx, c.ID)
@@ -498,7 +499,9 @@ func TestAddJobTotals(t *testing.T) {
 		}
 	}
 	j := getJobT(t, st, job.ID)
-	if j.CostUSD != 0.5 || j.SupersededUSD != 0.5 || j.ByLane[core.LaneSync] != (core.LaneTotals{Attempts: 2, CostUSD: 0.5, SupersededUSD: 0.5}) {
+	// Superseded money adds no sync equivalent: it lowers the savings.
+	if j.CostUSD != 0.5 || j.SupersededUSD != 0.5 || j.SavingsUSD != -0.5 ||
+		j.ByLane[core.LaneSync] != (core.LaneTotals{Attempts: 2, CostUSD: 0.5, SupersededUSD: 0.5, SavingsUSD: -0.5}) {
 		t.Fatalf("totals: %+v", j)
 	}
 	var raw []byte
@@ -508,6 +511,37 @@ func TestAddJobTotals(t *testing.T) {
 	var totals core.BatchTotals
 	if err := json.Unmarshal(raw, &totals); err != nil || len(totals.ByLane) != 1 {
 		t.Fatalf("totals %s: %v", raw, err)
+	}
+}
+
+// An attempt on an entry with no price marks its lane unpriced_lane, through a row move or AddJobTotals; the flag
+// is set, not added, and stays set. Other lanes are not marked. A money rule.
+func TestJobTotalsUnpricedLane(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	job := runningJob(t, st, 2, time.Now())
+	mustChunk(t, st, newChunk(job, "fake-a", core.LaneBatch), []int64{0, 1})
+	attempt := &core.BatchAttempt{Attempt: 1, Lane: core.LaneBatch, Vendor: "fake-a", VendorModel: "small-1", Status: "ok", CostUSD: 0.5}
+	for seq := range int64(2) {
+		if _, err := st.MoveRows(ctx, job.ID, []core.RowMove{{Seq: seq, From: core.RowRunning, To: core.RowSucceeded, Attempt: attempt,
+			SyncEquivUSD: 0.5, UnpricedLane: true, Result: []byte("sealed answer")}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.AddJobTotals(ctx, job.ID, core.LaneFlex, core.LaneTotals{Attempts: 1, CostUSD: 0.25, SyncEquivalentUSD: 0.25, UnpricedLane: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddJobTotals(ctx, job.ID, core.LaneSync, core.LaneTotals{Attempts: 1, CostUSD: 0.25, SyncEquivalentUSD: 0.25}); err != nil {
+		t.Fatal(err)
+	}
+	j := getJobT(t, st, job.ID)
+	want := map[string]core.LaneTotals{
+		core.LaneBatch: {Rows: 2, Attempts: 2, CostUSD: 1, SyncEquivalentUSD: 1, UnpricedLane: true},
+		core.LaneFlex:  {Attempts: 1, CostUSD: 0.25, SyncEquivalentUSD: 0.25, UnpricedLane: true},
+		core.LaneSync:  {Attempts: 1, CostUSD: 0.25, SyncEquivalentUSD: 0.25},
+	}
+	if !maps.Equal(j.ByLane, want) || j.CostUSD != 1.5 || j.SyncEquivalentUSD != 1.5 || j.SavingsUSD != 0 {
+		t.Fatalf("job %+v", j)
 	}
 }
 

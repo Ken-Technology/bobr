@@ -20,6 +20,7 @@ type BatchStore interface {
 	BatchFileStore
 	BatchRecoveryStore
 	BatchSweepStore
+	BatchExecStore
 	BatchExplainStore
 }
 
@@ -147,6 +148,7 @@ type RowMove struct {
 	Exclude      string        // a TargetKey.String() appended to excluded
 	Attempt      *BatchAttempt // appended to attempt_log (jsonb ||); attempts + 1; cost_usd + Attempt.CostUSD
 	SyncEquivUSD float64       // added to the job's totals with the attempt
+	UnpricedLane bool          // the attempt ran on a flex or batch entry with no price: its lane says unpriced_lane
 	Result       []byte        // sealed answer; set when not nil
 	ErrorKind    ErrorKind     // set, with ErrorMessage, when To is failed or canceled
 	ErrorMessage string

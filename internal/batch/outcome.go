@@ -81,7 +81,7 @@ func decide(job core.BatchJob, ch core.BatchChunk, model core.ModelSpec, row cor
 		case core.ActionStop:
 			return failed
 		case core.ActionRetry:
-			if failuresOn(attempts, t) <= retriesOnTarget {
+			if failedOnTarget(attempts, t) <= retriesOnTarget {
 				m.exclude = nil
 			}
 		}
@@ -108,8 +108,8 @@ func routeEntry(route []core.Tier, t core.TargetKey) core.RouteVendor {
 	return core.RouteVendor{}
 }
 
-// failuresOn counts the attempts that failed on target t.
-func failuresOn(attempts []core.BatchAttempt, t core.TargetKey) int {
+// failedOnTarget counts the attempts that failed on target t.
+func failedOnTarget(attempts []core.BatchAttempt, t core.TargetKey) int {
 	n := 0
 	for _, a := range attempts {
 		if a.Status != "ok" && a.Vendor == t.Vendor && a.VendorModel == t.VendorModel && a.Lane == t.Lane {
