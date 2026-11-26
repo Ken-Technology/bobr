@@ -50,10 +50,11 @@ func recordAttempt(ctx context.Context, tk *Tick, a attempt) error {
 
 // recordAttempts records attempts of one job's rows as recordAttempt records one, with every row's move in
 // one store write: an ingest page is one write. It answers the seqs whose move applied; a seq named twice
-// counts for its first attempt only. A failed write still records every ledger row (a billed answer is never
-// dropped, and a repeat is a no-op) and skips the observer and settle, which run when the write is retried (the
-// book keeps a row's admission until its move applied). A billed answer whose row left the vendor batch
-// between the read and the write is a late answer (recordLost).
+// counts for its first attempt only. Each of as keeps its move as applied, with the attempt appended (Move.Attempt).
+// A failed write still records every ledger row (a billed answer is never dropped, and a repeat is a no-op) and
+// skips the observer and settle, which run when the write is retried (the book keeps a row's admission until its
+// move applied). A billed answer whose row left the vendor batch between the read and the write is a late answer
+// (recordLost).
 func recordAttempts(ctx context.Context, tk *Tick, as []attempt) (map[int64]bool, error) {
 	if len(as) == 0 {
 		return map[int64]bool{}, nil
@@ -67,7 +68,7 @@ func recordAttempts(ctx context.Context, tk *Tick, as []attempt) (map[int64]bool
 		m.Seq, m.Attempt = a.Row.Seq, &at
 		// A superseded attempt (a late answer, task 11) adds its cost to superseded_usd and no sync equivalent.
 		m.SyncEquivUSD, m.UnpricedLane = attemptSyncUSD(tk, a, rows[i])
-		moves[i] = m
+		moves[i], as[i].Move = m, m
 	}
 	seqs, err := tk.store().AppendAttempts(ctx, as[0].Job.ID, moves)
 	moved := make(map[int64]bool, len(seqs))
