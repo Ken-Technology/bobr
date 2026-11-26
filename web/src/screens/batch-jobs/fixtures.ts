@@ -78,7 +78,7 @@ export function explain(j: Job, chunks: Chunk[], events: JobEvent[]): Explain {
 export const detail = (d: Record<string, unknown>) => d as JobEvent['detail'];
 
 const lane = (rows: number, cost: number, sync: number, superseded = 0) =>
-  ({ rows, attempts: rows, cost_usd: cost, sync_equivalent_usd: sync, superseded_usd: superseded });
+  ({ rows, attempts: rows, cost_usd: cost, sync_equivalent_usd: sync, savings_usd: sync - cost, superseded_usd: superseded });
 
 // batchData is the three jobs, newest first, each with its explain, at now.
 export function batchData(now: Date): { jobs: Job[]; running: Explain; escalated: Explain; completed: Explain } {
@@ -125,7 +125,7 @@ export function batchData(now: Date): { jobs: Job[]; running: Explain; escalated
     ended_at: t(4),
     counts: { total: 50, queued: 0, running: 0, succeeded: 50, failed: 0, canceled: 0 },
     bytes: 21_400,
-    by_lane: { batch: { rows: 0, attempts: 50, cost_usd: 0.11, sync_equivalent_usd: 0, superseded_usd: 0.11 }, sync: lane(50, 0.84, 0.84) },
+    by_lane: { batch: { rows: 0, attempts: 50, cost_usd: 0.11, sync_equivalent_usd: 0, savings_usd: -0.11, superseded_usd: 0.11 }, sync: lane(50, 0.84, 0.84) },
     cost_usd: 0.95,
     sync_equivalent_usd: 0.84,
     savings_usd: -0.11,

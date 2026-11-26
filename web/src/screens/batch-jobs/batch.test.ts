@@ -26,13 +26,13 @@ describe('doneOf', () => {
 
 describe('lanesOf', () => {
   it('lists batch 70 and sync 30 in lane order and skips lanes with no rows', () => {
-    const lane = (rows: number) => ({ rows, attempts: rows, cost_usd: 0, sync_equivalent_usd: 0, superseded_usd: 0 });
+    const lane = (rows: number) => ({ rows, attempts: rows, cost_usd: 0, sync_equivalent_usd: 0, savings_usd: 0, superseded_usd: 0 });
     const j = job({ by_lane: { batch: lane(70), flex: lane(0), sync: lane(30) } });
     expect(lanesOf(j)).toEqual([{ lane: 'sync', rows: 30 }, { lane: 'batch', rows: 70 }]);
   });
 
   it('puts an unknown lane last', () => {
-    const lane = (rows: number) => ({ rows, attempts: rows, cost_usd: 0, sync_equivalent_usd: 0, superseded_usd: 0 });
+    const lane = (rows: number) => ({ rows, attempts: rows, cost_usd: 0, sync_equivalent_usd: 0, savings_usd: 0, superseded_usd: 0 });
     expect(lanesOf(job({ by_lane: { other: lane(1), batch: lane(2) } })).map((l) => l.lane)).toEqual(['batch', 'other']);
   });
 });
