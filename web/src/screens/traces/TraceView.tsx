@@ -1,17 +1,20 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// TraceView draws one trace: its totals, three tabs over its spans and gateway call nodes (the
-// tree, the timeline and the steps table), and the panel of the selected row: a span's own, or the
-// calls screen's for a call node. The tab is ?tab= in the hash; switching keeps the selection.
+// TraceView draws one trace: its totals, tabs over its spans and gateway call nodes (the tree, the
+// timeline, the steps table and, with two steps or more, the agent graph), and the panel of the
+// selected row: a span's own, or the calls screen's for a call node. The tab is ?tab= in the hash;
+// switching keeps the selection. ?span=<id> selects the step whose span id, call node id or call id
+// is <id> and shows the tree: the graph's runs open the tree that way.
 import { useEffect, useMemo, useState } from 'react';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count, duration, money, tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { href, useRoute } from '../../shell/route';
+import { href, navigate, useRoute } from '../../shell/route';
 import { EmptyState, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
 import { CallPanel } from '../calls/CallPanel';
 import '../calls/calls.css';
+import { Graph } from './Graph';
 import { traceTokens } from './list';
 import { SpanPanel } from './SpanPanel';
 import { Steps } from './Steps';
@@ -24,15 +27,16 @@ const CRUMBS = [{ label: 'Traces', href: '#/traces' }];
 const SETTINGS = '/admin/v1/objects/settings/project';
 
 type Selection = { kind: 'span'; spanId: string } | { kind: 'call'; callId: string } | null;
-type Tab = 'tree' | 'timeline' | 'steps';
+type Tab = 'tree' | 'timeline' | 'steps' | 'graph';
 
-const tabOf = (q: URLSearchParams): Tab => (q.get('tab') === 'timeline' ? 'timeline' : q.get('tab') === 'steps' ? 'steps' : 'tree');
-const tabsOf = (id: string) => {
+const tabOf = (q: URLSearchParams): Tab => (['timeline', 'steps', 'graph'] as const).find((t) => t === q.get('tab')) ?? 'tree';
+const tabsOf = (id: string, graph: boolean) => {
   const base = href('traces', 't', id);
   return [
     { value: 'tree' as const, label: 'Tree', href: base },
     { value: 'timeline' as const, label: 'Timeline', href: `${base}?tab=timeline` },
     { value: 'steps' as const, label: 'Steps', href: `${base}?tab=steps` },
+    ...(graph ? [{ value: 'graph' as const, label: 'Graph', href: `${base}?tab=graph` }] : []),
   ];
 };
 
@@ -43,6 +47,16 @@ function selectionOf(item: TreeItem): Selection {
   return item.call ? { kind: 'call', callId: item.call.call_id } : { kind: 'span', spanId: item.span.span_id };
 }
 const keyOf = (s: Selection) => s && (s.kind === 'call' ? `c:${s.callId}` : `s:${s.spanId}`);
+
+// stepOf is what ?span=<id> selects, as pressing its row would: the span with that id, else the call
+// node with that node id or call id; null when none matches. Every fold is open, so a folded step is found.
+function stepOf(detail: TraceDetail, id: string): Selection {
+  const rows = buildTree(detail, new Set(['', ...detail.spans.map((s) => s.span_id)]));
+  const node = (n?: { node_id: string; call_id: string }) => !!n && (n.node_id === id || n.call_id === id);
+  const item = rows.find((i) => i.kind === 'span' && i.span.span_id === id)
+    ?? rows.find((i) => (i.kind === 'call' ? node(i.node) : i.kind === 'span' && node(i.call)));
+  return item ? selectionOf(item) : null;
+}
 
 function Meta({ t }: { t: TraceDetail['trace'] }) {
   return (
@@ -68,9 +82,14 @@ function Meta({ t }: { t: TraceDetail['trace'] }) {
 }
 
 // Tree holds the open folds and the selection of one trace, which every tab shares, and draws the tab.
-function Tree({ traceId, detail, tab }: { traceId: string; detail: TraceDetail; tab: Tab }) {
+function Tree({ traceId, detail, tab, focus }: { traceId: string; detail: TraceDetail; tab: Tab; focus: string }) {
   const [open, setOpen] = useState<Set<string>>(() => new Set());
-  const [sel, setSel] = useState<Selection>(null);
+  const [sel, setSel] = useState<Selection>(() => (focus ? stepOf(detail, focus) : null));
+  useEffect(() => {
+    const step = focus ? stepOf(detail, focus) : null;
+    if (step) setSel(step);
+  }, [focus, detail]);
+  const openStep = (id: string) => navigate(`${href('traces', 't', traceId)}?span=${encodeURIComponent(id)}`);
   const rows = useMemo(() => buildTree(detail, open), [detail, open]);
   const span = sel?.kind === 'span' ? detail.spans.find((s) => s.span_id === sel.spanId) : undefined;
   // The call panel's trace line reads the project's trace_url, as the calls screen does; a failed
@@ -94,9 +113,11 @@ function Tree({ traceId, detail, tab }: { traceId: string; detail: TraceDetail; 
           />
         ))}
       </ul>}
-      {span && <SpanPanel key={span.span_id} traceId={traceId} trace={detail.trace} span={span} onClose={close} />}
+      {tab === 'graph' && <Graph traceId={traceId} onOpenStep={openStep} />}
+      {/* The graph tab has a panel of its own; the selection waits for the other tabs. */}
+      {tab !== 'graph' && span && <SpanPanel key={span.span_id} traceId={traceId} trace={detail.trace} span={span} onClose={close} />}
       {/* The calls screen's styles sit under .calls-page; tv-cp is display: contents. */}
-      {sel?.kind === 'call' && <div className="calls-page tv-cp"><CallPanel key={sel.callId} id={sel.callId} traceUrl={traceUrl} onClose={close} /></div>}
+      {tab !== 'graph' && sel?.kind === 'call' && <div className="calls-page tv-cp"><CallPanel key={sel.callId} id={sel.callId} traceUrl={traceUrl} onClose={close} /></div>}
     </div>
   );
 }
@@ -116,7 +137,10 @@ export function TraceView({ traceId }: { traceId: string }) {
   }, [traceId, tick]);
   const current = answer?.id === traceId && answer.tick === tick ? answer : undefined;
   const trace = current?.data?.trace;
-  const tab = tabOf(useRoute().query);
+  const query = useRoute().query;
+  const graph = !!current?.data && current.data.spans.length + current.data.calls.length >= 2;
+  const asked = tabOf(query);
+  const tab = asked === 'graph' && !graph ? 'tree' : asked;
 
   let body;
   if (current?.error) {
@@ -128,8 +152,8 @@ export function TraceView({ traceId }: { traceId: string }) {
   } else {
     body = (
       <>
-        <Tabs className="tv-tabs" value={tab} tabs={tabsOf(traceId)} />
-        <Tree key={traceId} traceId={traceId} detail={current.data} tab={tab} />
+        <Tabs className="tv-tabs" value={tab} tabs={tabsOf(traceId, graph)} />
+        <Tree key={traceId} traceId={traceId} detail={current.data} tab={tab} focus={query.get('span') ?? ''} />
       </>
     );
   }
