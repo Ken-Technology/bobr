@@ -203,6 +203,17 @@ const result = await client.outcome({ name: "reply", unit: "u0042", externalId: 
 
 Name exactly one subject: `unit`, `tenant`, `entity` or `callId` (a call's `X-Bobr-Call-Id`: bobr copies that call's unit, tenant and entity). `value` defaults to 1, and `at` to when bobr receives the outcome. `outcome()` never throws: a failure, no answer from bobr included, comes back in `error` with `inserted` and `duplicates` at 0, and as one `console.warn` line that names the error code and status and nothing of the outcome. A failure of the client itself, such as a `value` that is not a finite number, has the code `client_error`. It is sent once. To retry, send it again with the same `externalId`: bobr stores it once. A unit key must never be an email address or a name: hash it in your app if you need to.
 
+## Scores
+
+`score()` attaches a score to one of your calls, such as a thumbs up, a thumbs down or "sent unedited":
+
+```ts
+const result = await client.score(callId, { name: "user_rating", value: 1, externalId: "fb-1" });
+if (result.ok) console.log(result.score.id);
+```
+
+`callId` is the call's `X-Bobr-Call-Id`. Set `value` or `choice`, not both. bobr stores the score with source `feedback`, and `result.score` is the score as bobr stored it. A `comment` is sealed at rest, and bobr drops it when the call may be sensitive: its operation is sensitive, it was a zero-retention call, or bobr holds no row for it yet. `score()` never throws: a failure, no answer from bobr included, comes back as `{ ok: false, error }` and as one `console.warn` line that names the error code and status and never the comment. A failure of the client itself has the code `local`. It is sent once. A repeat with the same `externalId` replaces the score, so a retry is safe.
+
 ## Tests
 
 ```bash

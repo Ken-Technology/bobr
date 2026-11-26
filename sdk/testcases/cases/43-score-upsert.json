@@ -1,0 +1,30 @@
+{
+  "name": "score_upsert",
+  "description": "A score with the same external id replaces the first, a bad score and a score while bobr is down fail without throwing, and the call holds one score.",
+  "steps": [
+    {"sdk": {"op": "report", "rows": [{
+       "id": "01936f3e-8a00-7000-8000-000000000038", "call_id": "01936f3e-8a00-7000-8000-000000000038", "attempt": 1,
+       "started_at": "2026-11-01T10:00:00Z", "operation": "support.import", "group": "support", "variant": "default",
+       "type": "chat", "model": "small-1", "vendor": "fake-a", "vendor_model": "small-1", "status": "ok",
+       "usage": {"input_tokens": 100, "cache_read_tokens": 0, "cache_write_tokens": 0, "cache_write_long_tokens": 7, "reasoning_tokens": 0, "output_tokens": 20},
+       "cost_usd": 0.00014, "cost_source": "price_table", "latency_ms": 800, "cache_status": "off", "external_id": "ext-38"}]},
+     "expect": {"ok": true, "inserted": 1, "skipped": 0}},
+    {"sdk": {"op": "score", "call_id": "01936f3e-8a00-7000-8000-000000000038", "name": "user_rating", "value": 1,
+             "comment": "Helpful", "external_id": "fb-1"},
+     "expect": {"ok": true, "score": {"id": "<any>", "call_id": "01936f3e-8a00-7000-8000-000000000038", "name": "user_rating",
+                                      "source": "feedback", "state": "scored", "value": 1, "comment": "Helpful",
+                                      "external_id": "fb-1", "created_at": "<any>"}}},
+    {"sdk": {"op": "score", "call_id": "01936f3e-8a00-7000-8000-000000000038", "name": "user_rating", "value": 0,
+             "external_id": "fb-1"},
+     "expect": {"ok": true, "score": {"name": "user_rating", "source": "feedback", "value": 0, "comment": "<absent>",
+                                      "external_id": "fb-1"}}},
+    {"sdk": {"op": "score", "call_id": "01936f3e-8a00-7000-8000-000000000038", "name": "user_rating"},
+     "expect": {"ok": false, "error": {"status": 400, "code": "invalid"}}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "score", "call_id": "01936f3e-8a00-7000-8000-000000000038", "name": "user_rating", "value": 1},
+     "expect": {"ok": false, "error": {"status": 0}}},
+    {"gateway": "start"},
+    {"expect_scores": {"call_id": "01936f3e-8a00-7000-8000-000000000038", "count": 1,
+                       "scores": [{"name": "user_rating", "value": 0, "source": "feedback", "external_id": "fb-1", "comment": "<absent>"}]}}
+  ]
+}
