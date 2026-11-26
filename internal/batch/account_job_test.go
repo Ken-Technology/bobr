@@ -163,14 +163,18 @@ func TestJobSavingsOnBatchLane(t *testing.T) {
 }
 
 // A batch entry with no price of its own bills at the model's price: the job's sync equivalent is its cost, it
-// saves nothing, and its batch lane says unpriced_lane. A money rule: savings are never invented.
+// saves nothing, and its batch lane says unpriced_lane. Both batch entries lose their price, as the planner would
+// otherwise send the rows to the one still priced. A money rule: savings are never invented.
 func TestJobSavingsUnpricedLane(t *testing.T) {
 	h := newDemoSched(t, func(demo string) string {
-		priced := "          vendor_model: s1\n          lane: batch\n          price:\n            input: 0.50\n            output: 2.00\n"
-		if !strings.Contains(demo, priced) {
-			t.Fatalf("the demo has no priced batch entry of fake-a:\n%s", demo)
+		for _, vm := range []string{"s1", "small-one"} {
+			priced := "          vendor_model: " + vm + "\n          lane: batch\n          price:\n            input: 0.50\n            output: 2.00\n"
+			if !strings.Contains(demo, priced) {
+				t.Fatalf("the demo has no priced batch entry of %s:\n%s", vm, demo)
+			}
+			demo = strings.Replace(demo, priced, "          vendor_model: "+vm+"\n          lane: batch\n", 1)
 		}
-		return strings.Replace(demo, priced, "          vendor_model: s1\n          lane: batch\n", 1)
+		return demo
 	})
 	job := h.start(t, onBatch, demoRows(t, 20)...)
 	h.runToEnd(t, job.ID)
