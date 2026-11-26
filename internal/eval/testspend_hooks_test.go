@@ -216,8 +216,9 @@ func TestTestSpendRunCapStops(t *testing.T) {
 	resp, body := nativeCall(t, e, run.ID)
 	wantBudgetRefusal(t, resp, body, "run:"+run.ID)
 
-	// A run that ends done also takes its spend from the ledger and closes its counter.
-	done := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Sample: 2})
+	// A run that ends done also takes its spend from the ledger and closes its counter. It is fresh,
+	// so it makes its calls instead of reusing the first run's results.
+	done := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Sample: 2, Fresh: true})
 	if done.Status != core.RunDone {
 		t.Fatalf("the second run is %s (%s), want done", done.Status, done.StopReason)
 	}
