@@ -44,6 +44,7 @@ export GOTOOLCHAIN := local
 build:
 	$(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/bobr ./cmd/bobr
 	$(GO) build -trimpath -o bin/fakevendor ./internal/fakevendor/cmd/fakevendor
+	$(GO) build -trimpath -o bin/fake-runner ./internal/eval/subscription/cmd/fake-runner
 
 test:
 	BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' $(GO) test -race -p 4 -timeout 20m $(PKG)
