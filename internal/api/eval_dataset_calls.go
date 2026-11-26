@@ -6,7 +6,6 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -99,113 +98,121 @@ func (a *API) addCasesFromCalls(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	maxSample := int(maxFromCallsSample.Load())
-	switch {
-	case !since.Before(until):
-		badRequest(w, "since must be before until")
-		return
-	case body.Sample < 0:
-		badRequest(w, "sample is at least 0")
-		return
-	case body.Sample > maxSample:
-		badRequest(w, fmt.Sprintf("sample is at most %d", maxSample))
-		return
-	case body.Expected != "" && body.Expected != "recorded":
-		badRequest(w, `expected must be "" or recorded`)
-		return
-	}
-
-	project, name := principal(r).Project, r.PathValue("name")
-	d, err := a.p.Store.GetDataset(r.Context(), project, name)
+	out, err := a.casesFromCalls(r.Context(), principal(r).Project, r.PathValue("name"), fromCallsInput{
+		Operation: body.Operation, Variant: body.Variant, Tenant: body.Tenant, Status: body.Status, Experiment: body.Experiment,
+		Since: since, Until: until, Sample: body.Sample, Expected: body.Expected, Trace: body.Trace, TraceWhere: body.TraceWhere, Where: where,
+	}, audit, dryRun)
 	if err != nil {
 		a.writeEvalError(w, err)
 		return
 	}
-	if d.Kind == core.DatasetLabels {
-		badRequest(w, fmt.Sprintf("dataset %s holds labels; only the label queue writes it", name))
-		return
+	writeJSON(w, http.StatusOK, out)
+}
+
+// fromCallsInput is addCasesFromCalls's body with its times and trace filter parsed. TraceWhere is the filter as
+// sent, Where the filter parsed from it.
+type fromCallsInput struct {
+	Operation, Variant, Tenant, Status, Experiment string
+	Since, Until                                   time.Time
+	Sample                                         int
+	Expected                                       string
+	Trace, TraceWhere                              string
+	Where                                          []core.Filter
+}
+
+// casesFromCalls fills dataset name from captured production calls: the code addCasesFromCalls and the A/B replay
+// run. Each refusal wraps core.ErrInvalid.
+func (a *API) casesFromCalls(ctx context.Context, project, name string, in fromCallsInput, audit core.Audit, dryRun bool) (fromCallsResult, error) {
+	maxSample := int(maxFromCallsSample.Load())
+	switch {
+	case !in.Since.Before(in.Until):
+		return fromCallsResult{}, core.Errorf(core.ErrInvalid, "since must be before until")
+	case in.Sample < 0:
+		return fromCallsResult{}, core.Errorf(core.ErrInvalid, "sample is at least 0")
+	case in.Sample > maxSample:
+		return fromCallsResult{}, core.Errorf(core.ErrInvalid, "sample is at most %d", maxSample)
+	case in.Expected != "" && in.Expected != "recorded":
+		return fromCallsResult{}, core.Errorf(core.ErrInvalid, `expected must be "" or recorded`)
 	}
-	op := body.Operation
+
+	d, err := a.p.Store.GetDataset(ctx, project, name)
+	if err != nil {
+		return fromCallsResult{}, err
+	}
+	if d.Kind == core.DatasetLabels {
+		return fromCallsResult{}, core.Errorf(core.ErrInvalid, "dataset %s holds labels; only the label queue writes it", name)
+	}
+	op := in.Operation
 	switch {
 	case op == "":
 		op = d.Operation
 	case d.Operation != "" && op != d.Operation:
-		badRequest(w, fmt.Sprintf("dataset %s is for operation %s", name, d.Operation))
-		return
+		return fromCallsResult{}, core.Errorf(core.ErrInvalid, "dataset %s is for operation %s", name, d.Operation)
 	}
 	if op == "" {
-		badRequest(w, "operation is required: the dataset names none")
-		return
+		return fromCallsResult{}, core.Errorf(core.ErrInvalid, "operation is required: the dataset names none")
 	}
 	snap, err := a.p.Registry.Snapshot(project)
 	if err != nil {
-		a.writeEvalError(w, err)
-		return
+		return fromCallsResult{}, err
 	}
 	if spec, ok := snap.Operations[op]; ok && spec.Sensitive {
-		badRequest(w, fmt.Sprintf("operation %s is sensitive: its calls are never stored, so no case can be made from them", op))
-		return
+		return fromCallsResult{}, core.Errorf(core.ErrInvalid,
+			"operation %s is sensitive: its calls are never stored, so no case can be made from them", op)
 	}
 	rd, ok := a.p.Capturer.(captureReader)
 	if !ok {
-		badRequest(w, "captures are off on this server")
-		return
+		return fromCallsResult{}, core.Errorf(core.ErrInvalid, "captures are off on this server")
 	}
 
 	// A sensitive trace is never a source: trace naming one is refused, and trace_where skips them.
 	var traceIDs []string
 	var fromTraces fromcalls.Funnel
 	switch {
-	case body.Trace != "":
-		sensitive, err := a.traceSensitive(r.Context(), project, body.Trace)
+	case in.Trace != "":
+		sensitive, err := a.traceSensitive(ctx, project, in.Trace)
 		if err != nil {
-			a.writeEvalError(w, err)
-			return
+			return fromCallsResult{}, err
 		}
 		if sensitive {
-			badRequest(w, fmt.Sprintf("trace %s is sensitive: no case can be made from it", body.Trace))
-			return
+			return fromCallsResult{}, core.Errorf(core.ErrInvalid, "trace %s is sensitive: no case can be made from it", in.Trace)
 		}
-		traceIDs = []string{body.Trace}
-	case body.TraceWhere != "":
-		if traceIDs, fromTraces, err = a.tracesWhere(r.Context(), project, where, since, until); err != nil {
-			a.writeEvalError(w, err)
-			return
+		traceIDs = []string{in.Trace}
+	case in.TraceWhere != "":
+		if traceIDs, fromTraces, err = a.tracesWhere(ctx, project, in.Where, in.Since, in.Until); err != nil {
+			return fromCallsResult{}, err
 		}
 		if len(traceIDs) == 0 { // no trace left: nothing to read or write
-			writeJSON(w, http.StatusOK, fromCallsResult{Funnel: fromTraces})
-			return
+			return fromCallsResult{Funnel: fromTraces}, nil
 		}
 	}
 
 	// Sample 0 takes every call found, up to the most a sample may be.
-	sample := body.Sample
+	sample := in.Sample
 	if sample == 0 {
 		sample = maxSample
 	}
-	cases, funnel, err := fromcalls.Collect(r.Context(), a.p.Store, openedCaptures{rd, a.p.Log}, fromcalls.Input{
-		Project: project, Operation: op, Variant: body.Variant, Tenant: body.Tenant, Status: body.Status,
-		Experiment: body.Experiment, Since: since, Until: until, TraceIDs: traceIDs, Sample: sample,
-		ExpectedRecorded: body.Expected == "recorded",
+	cases, funnel, err := fromcalls.Collect(ctx, a.p.Store, openedCaptures{rd, a.p.Log}, fromcalls.Input{
+		Project: project, Operation: op, Variant: in.Variant, Tenant: in.Tenant, Status: in.Status,
+		Experiment: in.Experiment, Since: in.Since, Until: in.Until, TraceIDs: traceIDs, Sample: sample,
+		ExpectedRecorded: in.Expected == "recorded",
 	})
 	if err != nil {
-		a.writeEvalError(w, err)
-		return
+		return fromCallsResult{}, err
 	}
 	funnel.SkippedSensitiveTraces, funnel.Capped = fromTraces.SkippedSensitiveTraces, funnel.Capped || fromTraces.Capped
 	// Chunks are not one transaction: when a later one fails, the earlier ones stay written. A rerun is safe,
 	// since each write is an upsert by call id.
 	out, chunk := fromCallsResult{Funnel: funnel}, int(fromCallsChunk.Load())
 	for start := 0; start < len(cases); start += chunk {
-		counts, _, err := a.p.Store.PutCases(r.Context(), a.p.EvalKeys, project, name,
+		counts, _, err := a.p.Store.PutCases(ctx, a.p.EvalKeys, project, name,
 			cases[start:min(start+chunk, len(cases))], audit, dryRun)
 		if err != nil {
-			a.writeEvalError(w, err)
-			return
+			return fromCallsResult{}, err
 		}
 		out.Added, out.Changed, out.Unchanged = out.Added+counts.Added, out.Changed+counts.Changed, out.Unchanged+counts.Unchanged
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 // traceSensitive reports whether a trace holds a sensitive span, a summary marked sensitive or a sensitive ledger
