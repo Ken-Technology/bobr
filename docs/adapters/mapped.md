@@ -1,0 +1,209 @@
+---
+test: none
+---
+
+# mapped vendors
+
+A `mapped` vendor is a vendor described as data: for each type it serves, a few CEL expressions turn bobr's canonical request into the vendor's JSON and the vendor's answer back into bobr's. This page is for anyone who wants to add a vendor with a plain JSON API that no built-in adapter speaks, without forking bobr or running a server of their own. It walks through one invented vendor, judge-x, from the spec to a priced call.
+
+## The example
+
+judge-x scores texts against named checks. It takes `POST /score` and bills in credits:
+
+```yaml
+kind: vendor
+name: judge-x
+spec:
+  adapter: mapped
+  base_url: https://api.judge-x.example
+  key_ref: judge-x
+  key_header: X-Judge-Key
+  mapping:
+    evaluation:
+      method: POST
+      path: /score
+      request: >-
+        {"subjects": req.items.map(i, {"ref": i.id, "text": i.text}),
+         "checks": req.questions.map(q, {"name": q.id, "ask": q.instructions})}
+      response: >-
+        {"verdicts": req.items.map(i, {"item": i.id, "answers":
+          resp.body.results.filter(r, r.ref == i.id).map(r,
+            {"question": r.name, "kind": "boolean", "boolean": r.p >= 0.5, "probability": r.p})})}
+      usage: >-
+        {"units": double(resp.body.billing.credits), "unit_kind": "vendor_unit"}
+  samples:
+    - type: evaluation
+      request: {"items": [{"id": "a", "text": "hello"}], "questions": [{"id": "q1", "kind": "boolean", "instructions": "Is it a greeting?"}]}
+      status: 200
+      response: {"results": [{"ref": "a", "name": "q1", "p": 0.8}], "billing": {"credits": 1}}
+```
+
+`key_ref` names the secret that holds the key, which `bobr vendor key set judge-x` stores. A vendor written with `bobr apply` needs it: without `key_ref` bobr sends no key. `key_header` sends the key bare in `X-Judge-Key`; without it, a `mapped` vendor sends `Authorization: Bearer <key>`.
+
+## The parts
+
+`mapping` holds one entry per type, keyed by the type's name. Each entry has:
+
+| Field | Required | What it is |
+| -- | -- | -- |
+| `method` | no | `GET`, `POST` or `PUT`; empty means `POST` |
+| `path` | yes | appended to `base_url`. It starts with `/` and holds no `?` or `#`. `{model}` is its only placeholder, replaced by the vendor's model id |
+| `request` | yes | a CEL expression that builds the vendor's JSON body. It must give a JSON object |
+| `response` | yes | a CEL expression that builds bobr's canonical answer from a 2xx answer |
+| `usage` | no | a CEL expression that builds the usage. Without it, the usage is the `usage` field of what `response` gave |
+| `error` | no | a CEL expression that names the error kind of a non-2xx answer, as a string. `""` or no `error` uses the table below |
+
+The vendor's static `query` and `headers` go on every request, and the key goes last, so a header cannot replace it.
+
+**The variables.**
+
+- `req` is the canonical request as JSON: the body the caller sent to bobr's route, as a map. Numbers are doubles. For transcription, the media is `req.url`: its URL, which bobr never fetches, or a data URI of its bytes.
+- `resp` is the vendor's answer: `resp.status` (an int), `resp.headers` (by lower-case name, the first value of each) and `resp.body` (the JSON value, or the text when the body is not JSON).
+- `model` is the vendor's model id, a string. It is `""` when a sample runs.
+
+**What `response` and `usage` give.** `response` gives the canonical answer of its type, decoded strictly: a field the type does not have fails the answer. The shapes are those of [api/openapi.yaml](../../api/openapi.yaml):
+
+| Type | `response` gives | Then bobr checks |
+| -- | -- | -- |
+| `chat` | `{"id", "vendor_model", "content": [{"type": "text", "text"}], "tool_calls", "finish_reason"}` | a text or a tool call (`empty_output`); `finish_reason` is `stop` (the default), `length`, `tool_calls` or `content_filter` |
+| `embedding` | `{"vectors": [[...], ...]}` | one vector per input, all of one length above 0 |
+| `rerank` | `{"results": [{"index", "score"}, ...]}` | each index points into the documents, none twice |
+| `evaluation` | `{"verdicts": [{"item", "answers": [...]}]}` | every check of [Evaluation](types.md#evaluation) |
+| `ocr` | `{"model", "pages": [{"index", "markdown", "images", "dimensions"}]}` | at least one page (`empty_output`) |
+| `image` | `{"created", "images": [{"b64_json", "revised_prompt"}]}` | at least one image, each with base64 in `b64_json` |
+| `transcription` | `{"text", "language", "duration", "segments", "words"}` | a `duration` of 0 or more; empty text is valid |
+
+`usage` gives bobr's usage: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_long_tokens`, `reasoning_tokens`, the four modality counts, `units`, `unit_kind`, `vendor_cost_usd`, `raw` and `facts` (see [Units and prices](types.md#units-and-prices)). No count may be negative. bobr runs `usage` before `response`, so an answer that fails later still keeps what the vendor billed.
+
+**Errors.** With no `error` expression, or when it gives `""`, a non-2xx status maps by this table:
+
+| Status | Kind |
+| -- | -- |
+| 429 | `rate_limit` |
+| 408 and 504 | `timeout` |
+| other 5xx | `server_error` |
+| 401 and 403 | `auth` |
+| 404 | `unavailable` |
+| other 4xx | `bad_request` |
+
+504 is `timeout`, not `server_error`, because a gateway timeout says nothing about the vendor's own work: it may still have done it. An image call stops on `timeout` by default rather than run on the next vendor and bill twice. An `error` expression may name `rate_limit`, `server_error`, `timeout`, `empty_output`, `bad_output`, `billing`, `refused`, `auth`, `bad_request`, `context_length` or `unavailable`; bobr's own kinds are never taken from a vendor.
+
+## The write-time check
+
+bobr checks a `mapped` vendor every time it is written:
+
+- every expression compiles and type-checks (`request`, `response` and `usage` give a map, `error` a string);
+- every sample runs through its mapping and then through the type's own check, with no vendor call;
+- each mapped type has at least one sample (at most 32 samples, each request and response at most 64 KiB).
+
+A mapping that fails is refused, with the expression and the sample named. Here `response` reads `resp.body.result` in place of `resp.body.results`:
+
+```text
+error: invalid: vendor judge-x: invalid vendor spec: mapping.evaluation.response: sample 1: no such key: result
+```
+
+The write changes nothing, and the CLI exits 5.
+
+## The bounds
+
+- **No network, file or clock functions.** Expressions get CEL's standard library and its string functions, nothing else.
+- **A cost limit** of 1,000,000 per evaluation of an expression. An expression that goes over it fails.
+- **Programs are cached** by a hash of the mapping, so a changed mapping never runs an old program, and a passed check is not run again on every snapshot load.
+- **A mapped vendor is untrusted.** Its answers are capped at 32 MiB, decoded strictly and checked like any vendor's.
+
+## What mapped serves
+
+`mapped` serves JSON in and JSON out: chat (not streamed), embedding, rerank, evaluation, OCR, image (base64 out) and transcription (the audio by URL or data URI). Binary bodies and streams, such as speech audio or a streamed chat, need a [wire](wire.md) vendor or a [built-in adapter](built-in.md). Its auth mode is `header`.
+
+## Walkthrough
+
+These steps run judge-x against the fake vendor, which answers `POST /score` as judge-x would: `p` 0.8 for every pair and one credit per pair. Start it with an invented key:
+
+```sh
+bin/fakevendor -listen 127.0.0.1:9901 -key k-j
+```
+
+In `judge-x.yaml`, set `base_url: http://127.0.0.1:9901`. Then:
+
+**1. Apply the vendor.**
+
+```sh
+bobr apply judge-x.yaml --reason "add the judge-x scoring vendor"
+```
+
+```text
+created vendor judge-x (change 2)
+  adapter: (none) -> "mapped"
+  base_url: (none) -> "http://127.0.0.1:9901"
+  key_header: (none) -> "X-Judge-Key"
+  key_ref: (none) -> "judge-x"
+  mapping.evaluation.method: (none) -> "POST"
+  mapping.evaluation.path: (none) -> "/score"
+  ...
+```
+
+**2. Store the key.** `--value -` reads it from standard input, so it stays out of shell history and the process list. `bobr vendor key set` is CLI-only: a key never passes through an MCP transcript.
+
+```sh
+printf k-j | bobr vendor key set judge-x --value - --reason "the judge-x key"
+```
+
+```text
+key stored
+```
+
+With a real key, pipe it from where you keep it (`printf '%s' "$JUDGE_X_KEY"`) or type it and press Ctrl-D.
+
+**3. Test the samples.** `bobr vendor test` runs the stored samples through the mappings and calls no vendor:
+
+```sh
+bobr vendor test judge-x --type evaluation
+```
+
+```text
+sample 1 (evaluation): passed
+  request: {"checks":[{"ask":"Is it a greeting?","name":"q1"}],"subjects":[{"ref":"a","text":"hello"}]}
+  answer: {"verdicts":[{"item":"a","answers":[{"question":"q1","kind":"boolean","boolean":true,"probability":0.8}]}],"usage":{"input_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,"cache_write_long_tokens":0,"reasoning_tokens":0,"output_tokens":0,"units":1,"unit_kind":"vendor_unit"}}
+1 of 1 samples passed
+```
+
+With `--json` it prints `{"vendor": "judge-x", "passed": true, "samples": [...]}`, each sample with its `index`, `type`, `passed`, mapped `request`, canonical `answer` and `usage`; a sample with a non-2xx `status` gives the `error_kind` bobr would answer, and a failed one its `error`. It exits 0 when every sample passes and 7 when one fails; it never exits 8, since each sample passes or fails inside bobr. An error from bobr keeps the CLI's codes 3 to 6: a vendor that is not `mapped`, or a type with no mapping, is exit 5.
+
+**4. Add a model, its price and an operation.**
+
+```sh
+bobr model add judge-1 --tier judge-x --type evaluation --reason "a judge model on judge-x"
+bobr price set judge-1 --per-unit 0.01 --unit-kind vendor_unit --unit-name credits --reason "judge-x bills credits"
+bobr group add leads --reason "the leads group"
+bobr op add lead.fit --group leads --type evaluation --model judge-1 --reason "score leads with judge-x"
+```
+
+**5. Call it.**
+
+```sh
+curl -s -i "$BOBR_URL/v1/evaluations" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: lead.fit' -H 'Content-Type: application/json' \
+  -d '{"items": [{"id": "lead-1", "text": "Acme, 40 people, hiring a data engineer"}, {"id": "lead-2", "text": "Solo bakery"}],
+       "questions": [{"id": "fit", "kind": "boolean", "instructions": "Is this a fit for a data tool?"}]}'
+```
+
+```text
+HTTP/1.1 200 OK
+X-Bobr-Call-Id: 01a21713-5ed8-7dfc-8555-02e8f52be251
+X-Bobr-Cost: 0.02
+X-Bobr-Model: judge-1
+X-Bobr-Vendor: judge-x
+...
+{"id":"01a21713-5ed8-7dfc-8555-02e8f52be251","verdicts":[{"item":"lead-1","answers":[{"question":"fit","kind":"boolean","boolean":true,"probability":0.8}]},{"item":"lead-2","answers":[{"question":"fit","kind":"boolean","boolean":true,"probability":0.8}]}],"usage":{...,"units":2,"unit_kind":"vendor_unit"}}
+```
+
+Two pairs bill two credits at 0.01 each. `bobr calls verdicts 01a21713-5ed8-7dfc-8555-02e8f52be251` shows the two verdict rows.
+
+## In the app
+
+On the Vendors screen, a `mapped` vendor has a **Mapping** button. It opens the mapping editor: pick the type, then edit its method, path, request, response, usage and error, and its samples (**Add sample**). **Run samples** runs that type's samples on the server against the form as it is, unsaved, and shows each sample's mapped request, canonical answer and usage. No vendor is called. The save bar writes the vendor. See [docs/web.md](../web.md) for the app's screens.
+
+## Next
+
+- [wire vendors](wire.md): when the vendor needs a binary body or a stream.
+- [Model types](types.md): the requests and answers the mappings build.

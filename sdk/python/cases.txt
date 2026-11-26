@@ -39,3 +39,8 @@ cache_off_in_fallback
 budget_blocked_is_final
 budget_header
 budget_check
+batch_pages
+batch_results_cursor
+batch_duplicate_skipped
+batch_other_key
+batch_gateway_down
