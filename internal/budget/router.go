@@ -38,10 +38,20 @@ type routePlan struct {
 	// Cover is set when Mark is over or blocked: the spent budgets that match every entry of
 	// the route, sorted by name. It is empty when any budget's state was unreadable for this call.
 	Cover []string
+	// Exempt is the enforced budgets the plan left out because they exempt the call's model and
+	// match an entry of the route, sorted by name.
+	Exempt []string
 
 	alert    *core.BudgetAlert // the over or blocked alert Do fires; nil for none
 	alertEnd time.Time         // the end of alert's window; zero for total
 	first    *routeEntry       // the route's first entry: the refused attempt of a block names it
+	exempt   *exemptBucket     // Exempt[0], with its bucket on the first route entry it matches
+}
+
+// exemptBucket is a budget that exempts the call, with the bucket it would add to.
+type exemptBucket struct {
+	planBudget
+	bucket string
 }
 
 // routeEntry is one entry of a route, with its tier.
@@ -113,6 +123,9 @@ func (s *Service) prepare(snap *core.Snapshot, r *core.Resolved, h core.RouteHin
 	if r.BudgetSwitch != nil && (mark == nil || mark.Action == core.BudgetRerouted) {
 		mark = s.switched(snap, r, h.Tenant, now)
 	}
+	if mark == nil && plan.exempt != nil {
+		mark = s.exemptMark(snap.Project, *plan.exempt, now)
+	}
 	c := *r
 	c.Model.Route = plan.Route
 	return &c, mark, nil, true
@@ -182,8 +195,9 @@ type planEntry struct {
 // plan is planRoute's body; unreadable treats every budget's state as unavailable.
 func (s *Service) plan(snap *core.Snapshot, r *core.Resolved, tenant string, now time.Time, unreadable bool) routePlan {
 	route := r.Model.Route
-	budgets := s.actingBudgets(snap, r)
+	budgets, exempt := s.actingBudgets(snap, r, now)
 	scope := core.CallScope{Project: snap.Project, Group: r.Group, Operation: r.Operation, Variant: r.Variant, Model: r.ModelName, Tenant: tenant}
+	exemptNames, firstExempt := exemptOf(exempt, route, scope)
 	var entries []planEntry
 	anyUnreadable := false
 	for i, tr := range route {
@@ -238,9 +252,9 @@ func (s *Service) plan(snap *core.Snapshot, r *core.Resolved, tenant string, now
 		}
 	}
 	if len(entries) == 0 {
-		return routePlan{Route: copyRoute(route, func(int, int) bool { return true })}
+		return routePlan{Route: copyRoute(route, func(int, int) bool { return true }), Exempt: exemptNames, exempt: firstExempt}
 	}
-	p := routePlan{first: &routeEntry{tier: entries[0].tier, rv: entries[0].rv}}
+	p := routePlan{first: &routeEntry{tier: entries[0].tier, rv: entries[0].rv}, Exempt: exemptNames, exempt: firstExempt}
 
 	// Cover: the budgets spent on every entry, when every state was readable.
 	cover := func() []string {
@@ -345,21 +359,70 @@ func (s *Service) plan(snap *core.Snapshot, r *core.Resolved, tenant string, now
 }
 
 // actingBudgets answers the budgets the plan reads, by name: the enforced budgets of snap less the
-// ones the resolver switched the call for. Those count the call's rows and never act on it.
-func (s *Service) actingBudgets(snap *core.Snapshot, r *core.Resolved) []planBudget {
+// ones the resolver switched the call for, which count the call's rows and never act on it, and less
+// the ones that exempt the call's model now, answered as exempt, which neither count nor act on it.
+func (s *Service) actingBudgets(snap *core.Snapshot, r *core.Resolved, now time.Time) (acting, exempt []planBudget) {
 	var switched []string
 	if r.BudgetSwitch != nil {
 		switched = r.BudgetSwitch.Budgets
 	}
 	hashes := s.hashesOf(snap)
-	var out []planBudget
 	for name, spec := range snap.Budgets {
-		if enforced(spec) && !slices.Contains(switched, name) {
-			out = append(out, planBudget{name: name, hash: hashes[name], spec: spec})
+		if !enforced(spec) || slices.Contains(switched, name) {
+			continue
+		}
+		b := planBudget{name: name, hash: hashes[name], spec: spec}
+		if spec.ExemptAt(r.ModelName, now) {
+			exempt = append(exempt, b)
+		} else {
+			acting = append(acting, b)
 		}
 	}
-	slices.SortFunc(out, func(a, b planBudget) int { return strings.Compare(a.name, b.name) })
-	return out
+	byName := func(a, b planBudget) int { return strings.Compare(a.name, b.name) }
+	slices.SortFunc(acting, byName)
+	slices.SortFunc(exempt, byName)
+	return acting, exempt
+}
+
+// exemptOf answers the names of the exempt budgets that match an entry of the route with a bucket, sorted
+// as exempt is, and the first of them with its bucket on the first entry it matches.
+func exemptOf(exempt []planBudget, route []core.Tier, scope core.CallScope) (names []string, first *exemptBucket) {
+	for _, b := range exempt {
+	entries:
+		for _, tr := range route {
+			for _, rv := range tr.Vendors {
+				payer, _ := core.PayerOf(rv)
+				if !b.spec.MatchesCall(scope, rv.Vendor, payer) {
+					continue
+				}
+				bucket, ok := b.spec.BucketOf(scope, rv.Vendor)
+				if !ok {
+					continue
+				}
+				names = append(names, b.name)
+				if first == nil {
+					first = &exemptBucket{planBudget: b, bucket: bucket}
+				}
+				break entries
+			}
+		}
+	}
+	return names, first
+}
+
+// exemptMark is the mark of a call no budget acted on and b exempted: it names b and its bucket, with
+// its numbers from the state as a switch reads them (left zero when the state cannot be read). It fires
+// nothing.
+func (s *Service) exemptMark(project string, b exemptBucket, now time.Time) *core.BudgetMark {
+	mark := &core.BudgetMark{Action: core.BudgetExempt, Budget: b.name, Bucket: b.bucket}
+	v, err := s.viewOf(project, b.name, b.spec, b.hash, b.bucket, now)
+	if err == nil && v.Limit > 0 {
+		mark.Used, mark.Remaining = v.Spent()/v.Limit, max(0, v.Limit-v.Spent())
+	}
+	if _, end := b.spec.WindowAt(now); !end.IsZero() {
+		mark.ResetsAt = &end
+	}
+	return mark
 }
 
 // copyRoute is a new route with the same tiers, each with its pool and a new slice of the entries keep
@@ -451,20 +514,22 @@ func blockTarget(snap *core.Snapshot, model string, e *routeEntry) core.Target {
 	return t
 }
 
-// rank orders the marks: none 0, rerouted 1, switched 2, over 3, blocked 4.
+// rank orders the marks: none 0, exempt 1, rerouted 2, switched 3, over 4, blocked 5.
 func rank(m *core.BudgetMark) int {
 	if m == nil {
 		return 0
 	}
 	switch m.Action {
-	case core.BudgetRerouted:
+	case core.BudgetExempt:
 		return 1
-	case core.BudgetSwitched:
+	case core.BudgetRerouted:
 		return 2
-	case core.BudgetOver:
+	case core.BudgetSwitched:
 		return 3
-	case core.BudgetBlocked:
+	case core.BudgetOver:
 		return 4
+	case core.BudgetBlocked:
+		return 5
 	}
 	return 0
 }

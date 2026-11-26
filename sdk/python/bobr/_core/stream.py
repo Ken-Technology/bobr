@@ -15,6 +15,9 @@ from bobr._core.state import State
 from bobr._errors import StreamError
 from bobr._types import Result
 
+MAX_ERROR_BODY = 64 * 1024
+"""The most of a proxy status's JSON body a stream reads for its error code: bobr's own errors are far smaller."""
+
 
 def stream(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result]:
     """Yield a TextEvent as each piece of text arrives, and return the result."""
@@ -26,6 +29,15 @@ def stream(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result
         stream=True,
     )
     answer = _http_answer((yield request))  # sent once, never retried (R13)
+    if (
+        isinstance(answer, HTTPResponse)
+        and call.gateway_down(answer)
+        and "json" in answer.headers.get("content-type", "")
+    ):
+        # R5 reads a JSON body of a proxy's status: one with a final code is bobr's own error, never a fallback.
+        # bobr's errors are always JSON, so a proxy's page is let go of unread, and a longer body than any of
+        # bobr's errors is cut, so it reads as no final code.
+        answer = HTTPResponse(answer.status, answer.headers, (yield from _read_all(MAX_ERROR_BODY)))
     if call.gateway_down(answer):
         if isinstance(answer, HTTPResponse):  # a proxy's 502, 503 or 504: let go of its body first
             yield CloseBody()
@@ -37,7 +49,7 @@ def stream(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result
     if isinstance(answer, NoAnswer):  # a timeout: never a fallback (R5, R6)
         raise call.read_error(answer)
     if answer.status != 200 or not answer.headers.get("content-type", "").startswith("text/event-stream"):
-        body = yield from _read_all()
+        body = answer.body or (yield from _read_all())
         raise call.read_error(HTTPResponse(answer.status, answer.headers, body))
 
     h = answer.headers
@@ -94,6 +106,8 @@ def stream(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result
         cost_usd=None,  # bobr sends no cost on a stream
         fell_back=h.get("x-bobr-fell-back", "").strip() == "true",
         via="gateway",
+        payer=h.get("x-bobr-payer", ""),  # bobr leaves it out of a stream: its headers go out before any attempt ends
+        privacy=h.get("x-bobr-privacy", ""),
     )
     yield from call.after_success(state, req)
     return result
@@ -106,16 +120,19 @@ def _http_answer(answer: object) -> HTTPResponse | NoAnswer:
     return answer
 
 
-def _read_all() -> Generator[Effect, Any, bytes]:
-    """The rest of the open body, then CloseBody. A body that breaks gives what was read."""
+def _read_all(limit: int | None = None) -> Generator[Effect, Any, bytes]:
+    """The rest of the open body, then CloseBody. A body that breaks gives what was read; with a limit, a body
+    that passes it gives its first limit bytes and is let go of."""
     parts: list[bytes] = []
-    while True:
+    size = 0
+    while limit is None or size < limit:
         data = yield ReadBody()
         if not isinstance(data, bytes) or not data:  # b"" at its end, or a NoAnswer
             break
         parts.append(data)
+        size += len(data)
     yield CloseBody()
-    return b"".join(parts)
+    return b"".join(parts)[:limit]
 
 
 def _obj(value: object) -> dict[str, Any]:
