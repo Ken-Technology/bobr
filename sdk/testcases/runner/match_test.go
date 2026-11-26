@@ -62,8 +62,8 @@ func TestLoadCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 40 {
-		t.Fatalf("got %d cases, want 40", len(cases))
+	if len(cases) != 41 {
+		t.Fatalf("got %d cases, want 41", len(cases))
 	}
 	names := map[string]bool{}
 	for _, c := range cases {
@@ -83,11 +83,12 @@ func TestLoadCases(t *testing.T) {
 // TestLoadRefuses checks that a bad case file is an error that names the file.
 func TestLoadRefuses(t *testing.T) {
 	for name, body := range map[string]string{
-		"two kinds":     `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "sdk": {"op": "flush"}}]}`,
-		"unknown field": `{"name": "x", "description": "d", "colour": 1, "steps": [{"gateway": "stop"}]}`,
-		"no kind":       `{"name": "x", "description": "d", "steps": [{}]}`,
-		"bad name":      `{"name": "X-1", "description": "d", "steps": [{"gateway": "stop"}]}`,
-		"lone expect":   `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "expect": {"ok": true}}]}`,
+		"two kinds":       `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "sdk": {"op": "flush"}}]}`,
+		"unknown field":   `{"name": "x", "description": "d", "colour": 1, "steps": [{"gateway": "stop"}]}`,
+		"no kind":         `{"name": "x", "description": "d", "steps": [{}]}`,
+		"bad name":        `{"name": "X-1", "description": "d", "steps": [{"gateway": "stop"}]}`,
+		"lone expect":     `{"name": "x", "description": "d", "steps": [{"gateway": "stop", "expect": {"ok": true}}]}`,
+		"scores, no call": `{"name": "x", "description": "d", "steps": [{"expect_scores": {"count": 1}}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

@@ -46,6 +46,7 @@ type Step struct {
 	ExpectGateway *GatewayExpect `json:"expect_gateway,omitempty"`
 	ExpectLedger  *LedgerExpect  `json:"expect_ledger,omitempty"`
 	Admin         *AdminStep     `json:"admin,omitempty"`
+	ExpectScores  *ScoresExpect  `json:"expect_scores,omitempty"`
 }
 
 // AdminStep is one request the runner sends to bobr itself with the project's admin key and X-Bobr-Reason,
@@ -88,6 +89,13 @@ type LedgerExpect struct {
 	Rows  []any `json:"rows,omitempty"` // newest first
 }
 
+// ScoresExpect is what one call of project demo must hold in scores, read with GET /admin/v1/calls/{id}/scores.
+type ScoresExpect struct {
+	CallID string           `json:"call_id"`
+	Count  int              `json:"count"`
+	Scores []map[string]any `json:"scores,omitempty"` // oldest first
+}
+
 // Kind returns the step's kind, the name of its one key ("sdk", "gateway", ...), and how many kinds it sets.
 func (s Step) Kind() (kind string, n int) {
 	for _, k := range []struct {
@@ -97,7 +105,7 @@ func (s Step) Kind() (kind string, n int) {
 		{"sdk", s.SDK != nil}, {"gateway", s.Gateway != ""}, {"sdk_restart", s.SDKRestart},
 		{"vendor_script", s.VendorScript != nil}, {"expect_vendor", s.ExpectVendor != nil},
 		{"expect_gateway", s.ExpectGateway != nil}, {"expect_ledger", s.ExpectLedger != nil},
-		{"admin", s.Admin != nil},
+		{"admin", s.Admin != nil}, {"expect_scores", s.ExpectScores != nil},
 	} {
 		if k.set {
 			kind, n = k.name, n+1
@@ -175,7 +183,7 @@ func loadFile(path string) (Case, error) {
 		kind, n := s.Kind()
 		if n != 1 {
 			return c, fmt.Errorf("step %d sets %d kinds; a step is exactly one of sdk, gateway, sdk_restart, "+
-				"vendor_script, expect_vendor, expect_gateway, expect_ledger, admin", i+1, n)
+				"vendor_script, expect_vendor, expect_gateway, expect_ledger, admin, expect_scores", i+1, n)
 		}
 		if s.Expect != nil && kind != "sdk" {
 			return c, fmt.Errorf("step %d: expect goes only beside sdk", i+1)
@@ -187,6 +195,8 @@ func loadFile(path string) (Case, error) {
 			return c, fmt.Errorf("step %d: route %q is not \"METHOD /path\"", i+1, s.ExpectGateway.Route)
 		case kind == "admin" && (s.Admin.Method == "" || !strings.HasPrefix(s.Admin.Path, "/")):
 			return c, fmt.Errorf("step %d: admin needs a method and a path starting with /", i+1)
+		case kind == "expect_scores" && s.ExpectScores.CallID == "":
+			return c, fmt.Errorf("step %d: expect_scores needs a call_id", i+1)
 		}
 	}
 	return c, nil
