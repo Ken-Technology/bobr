@@ -172,6 +172,9 @@ export async function callDirect(plan: DirectPlan, req: CallRequest, send: Sende
   const parent = traceIds(req.traceparent)?.spanId;
   if (parent) row.parent_span_id = parent;
   if (req.session) row.session_id = req.session;
+  // The prompt version the call ran with: the bound prompt the direct call rendered (P8), else a fetched one (P7).
+  const prompt = isObject(config.prompt) ? config.prompt : req.prompt && !req.prompt.isFallback ? req.prompt : undefined;
+  if (prompt) Object.assign(row, { prompt_name: prompt.name, prompt_version: prompt.version });
   const fail = (error: unknown, kind: string, status = 0) => {
     row.error_kind = kind;
     if (status) row.http_status = status;

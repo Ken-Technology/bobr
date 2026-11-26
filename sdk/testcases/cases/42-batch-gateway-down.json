@@ -1,0 +1,18 @@
+{
+  "name": "batch_gateway_down",
+  "description": "A batch job has no fallback: with bobr down, by a proxy's 503 or by no answer, submit fails gateway_unreachable with status 0, and nothing reaches a vendor or the ledger.",
+  "needs": ["batch"],
+  "steps": [
+    {"gateway": "unavailable"},
+    {"sdk": {"op": "batch_submit", "operation": "support.reply", "within": "4h", "rows": [
+               {"custom_id": "r1", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}}]},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "batch_submit", "operation": "support.reply", "within": "4h", "rows": [
+               {"custom_id": "r1", "request": {"messages": [{"role": "user", "content": [{"type": "text", "text": "Say hi"}]}]}}]},
+     "expect": {"ok": false, "error": {"code": "gateway_unreachable", "status": 0}}},
+    {"expect_gateway": {"route": "POST /v1/batch/jobs", "count": 1}},
+    {"expect_vendor": {"count": 0}},
+    {"expect_ledger": {"count": 0}}
+  ]
+}

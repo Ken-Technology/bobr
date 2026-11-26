@@ -86,6 +86,24 @@ func TestRunSharesEnvironment(t *testing.T) {
 	}
 }
 
+// A pinned variable holds its pinned value at the start of every block, even after a setup block exported
+// another value; inside that block the block's own value holds, and what else it exported is kept.
+func TestRunPinsVariables(t *testing.T) {
+	n, f := runPage(t, RunOptions{
+		Env:      map[string]string{"PATH": os.Getenv("PATH"), "URL": "from-env"},
+		Pin:      map[string]string{"URL": "pinned", "PORT": "it's 4242"},
+		RunSetup: true,
+	},
+		"```sh test setup", `echo "$URL $PORT"`, "export URL=http://localhost:8080 OTHER=kept", `echo "$URL"`, "```",
+		"```text output", "pinned it's 4242", "http://localhost:8080", "```",
+		"```sh test", `echo "$URL $PORT $OTHER"`, "```",
+		"```text output", "pinned it's 4242 kept", "```",
+	)
+	if f != nil || n != 2 {
+		t.Fatalf("ran %d blocks, failure %v", n, f)
+	}
+}
+
 func TestRunExitCodes(t *testing.T) {
 	if n, f := runPage(t, RunOptions{}, "```sh test exit=3", "exit 3", "```"); f != nil || n != 1 {
 		t.Errorf("exit 3 with exit=3: ran %d, failure %v", n, f)
