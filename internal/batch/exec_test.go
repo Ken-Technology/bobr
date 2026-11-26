@@ -320,9 +320,9 @@ func TestExecutorPrivacyOnFlex(t *testing.T) {
 	}
 }
 
-// The failure table: bad_request fails the row; server_error on the only sync target sends it back to queued
-// with that target excluded, and the next round runs it on flex, the target left; the 4th attempt fails it with
-// its kind.
+// The failure table: bad_request fails the row; server_error on the only flex target (the planner's first pick,
+// the cheaper one) sends it back to queued with that target excluded, and the next round runs it on sync, the
+// target left; the 4th attempt fails it with its kind.
 func TestExecutorFailureTable(t *testing.T) {
 	h := newExec(t, onlyARoute(""))
 	spec := `{"operation":"support.reply","lanes":["sync","flex"]}`
@@ -340,15 +340,15 @@ func TestExecutorFailureTable(t *testing.T) {
 	h.round(t)
 	h.settle(t, srvErr.ID)
 	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'queued' AND attempts = 1
-		AND excluded = ARRAY['fake-a@sync'] AND attempt_log->0->>'error_kind' = 'server_error'`, srvErr.ID); n != 1 {
-		t.Fatal("server_error: the row did not go back to queued with fake-a@sync excluded")
+		AND excluded = ARRAY['fake-a@flex'] AND attempt_log->0->>'error_kind' = 'server_error'`, srvErr.ID); n != 1 {
+		t.Fatal("server_error: the row did not go back to queued with fake-a@flex excluded")
 	}
 	h.nextTick()
 	h.round(t)
 	h.settle(t, srvErr.ID)
-	if r := h.rowsByID(t, srvErr.ID)["b"]; r.State != core.RowSucceeded || r.Lane != core.LaneFlex || len(r.Attempts) != 2 ||
-		r.Attempts[1].Lane != core.LaneFlex || r.Attempts[1].Status != "ok" {
-		t.Fatalf("server_error: the row did not run on flex next: %+v", r)
+	if r := h.rowsByID(t, srvErr.ID)["b"]; r.State != core.RowSucceeded || r.Lane != core.LaneSync || len(r.Attempts) != 2 ||
+		r.Attempts[0].Lane != core.LaneFlex || r.Attempts[1].Lane != core.LaneSync || r.Attempts[1].Status != "ok" {
+		t.Fatalf("server_error: the row did not run on sync next: %+v", r)
 	}
 
 	h.a.Script(fakevendor.Reply{Status: http.StatusInternalServerError, Path: "/v1/chat/completions"})
