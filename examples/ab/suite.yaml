@@ -1,0 +1,19 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The suite the A/B demo's replay runs on support.draft: an answer is good when it says GOOD. Apply it after
+# demo.yaml, then replay a phase on it:
+# bobr apply examples/ab/suite.yaml
+# bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20
+#
+# A replay runs on its own dataset, built from the phase's captured calls: draft-quality-cases is the suite's own
+# dataset, which a replay never reads. The cases from calls fall on both splits, so the gate reads all of them.
+# Every name here is invented.
+kind: suite
+name: draft-quality
+spec:
+  operation: support.draft
+  dataset: draft-quality-cases
+  scorers:
+    - {name: good, type: regex, pattern: 'GOOD'}
+  gate: {split: all, min_n: 5}

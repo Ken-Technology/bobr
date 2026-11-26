@@ -12,18 +12,16 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/ab/replay"
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
 const replayPath = "/admin/v1/experiments/draft-concise/replay"
-
-// replaySuite is the suite draft-quality on support.draft. Its own dataset is never read by a replay.
-const replaySuite = `{"operation":"support.draft","dataset":"draft-quality-cases",` +
-	`"scorers":[{"name":"good","type":"regex","pattern":"GOOD"}],"gate":{"split":"all","min_n":5}}`
 
 // recordingRunner records each StartRun and answers a new run id without running anything. Stop goes to the
 // server's own runner.
@@ -46,7 +44,8 @@ func (r *recordingRunner) runs() []core.StartRun {
 	return slices.Clone(r.starts)
 }
 
-// replaySlice is reportSlice with the suite draft-quality and Parts.Evals the recording runner.
+// replaySlice is reportSlice with the suite draft-quality of examples/ab/suite.yaml, applied with bobr apply, and
+// Parts.Evals the recording runner.
 func replaySlice(t *testing.T) (*servertest.Server, *recordingRunner) {
 	t.Helper()
 	runner := &recordingRunner{}
@@ -54,7 +53,15 @@ func replaySlice(t *testing.T) (*servertest.Server, *recordingRunner) {
 		runner.EvalRunner = p.Evals
 		p.Evals = runner
 	})
-	put(t, srv, "suite", "draft-quality", replaySuite)
+	srv.MustCLI(t, "apply", "../../examples/ab/suite.yaml")
+	resp, body := srv.Do(t, "GET", "/admin/v1/objects/suite/draft-quality", "")
+	var suite struct {
+		Spec core.SuiteSpec `json:"spec"`
+	}
+	if err := json.Unmarshal(body, &suite); err != nil || resp.StatusCode != http.StatusOK || suite.Spec.Operation != "support.draft" ||
+		len(suite.Spec.Scorers) != 1 || suite.Spec.Scorers[0].Pattern != "GOOD" || suite.Spec.Gate.Split != core.SplitAll || suite.Spec.Gate.MinN != 5 {
+		t.Fatalf("suite draft-quality from examples/ab/suite.yaml: %d %s", resp.StatusCode, body)
+	}
 	return srv, runner
 }
 
@@ -202,4 +209,85 @@ func TestReplayNotBuiltWithoutEvals(t *testing.T) {
 	srv := reportSlice(t, func(p *api.Parts) { p.Evals = nil })
 	resp, body := postReplay(t, srv, replayPath, `{"suite":"draft-quality"}`, core.HeaderReason, "replay")
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "POST /admin/v1/experiments/{name}/replay is not built yet")
+}
+
+// TestReplayRunsOnTheEvalService replays phase 1 with the server's own eval service, after concise moved to a model
+// the fake vendor answers BAD on: the run reads the replay's dataset, runs both arms as they are now, and the
+// phase's report shows its paired diff of -1, the gate's answer and that concise changed.
+func TestReplayRunsOnTheEvalService(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.Start(t)
+	fake := fakevendor.Start(t)
+	fake.SetRules([]fakevendor.Rule{{Model: "small-2", Reply: fakevendor.Reply{Text: "BAD reply"}}, {Reply: fakevendor.Reply{Text: "GOOD reply"}}})
+	srv.RegisterSlice(t, fake, nil)
+	put(t, srv, "model", "small-2", `{"types":["chat"],"price":{"input":1,"output":2},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-2"}]}]}`)
+	put(t, srv, "operation", "support.draft", `{"group":"support","type":"chat","settings":{"model":"small-1"},"variants":[`+
+		`{"name":"default","weight":100},{"name":"concise","weight":0,"settings":{"max_tokens":256}}]}`)
+	put(t, srv, "experiment", "draft-concise", abDraft)
+	srv.MustCLI(t, "apply", "../../examples/ab/suite.yaml")
+	if arms := reportCalls(t, srv, 40); arms["default"] < 10 || arms["concise"] < 10 {
+		t.Fatalf("the 40 units drew %v; each arm needs 10 for this test", arms)
+	}
+	// Phase 2: concise now runs small-2.
+	if resp, body := srv.Do(t, "PATCH", "/admin/v1/operations/support.draft/variants/concise", `{"settings":{"model":"small-2"}}`,
+		core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("move concise to small-2: %d %s", resp.StatusCode, body)
+	}
+
+	change := "Bearer " + rolesKeys(t, srv)[core.RoleChange]
+	resp, body := postReplay(t, srv, replayPath, `{"suite":"draft-quality","phase":1,"sample":20}`, "Authorization", change, core.HeaderReason, "replay")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("replay: %d %s", resp.StatusCode, body)
+	}
+	var got replay.Started
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Phase != 1 || !slices.Equal(got.Changed, []string{"concise"}) || got.Cases["default"]+got.Cases["concise"] != 20 {
+		t.Fatalf("replay = %s, want phase 1 with 20 cases and concise changed", body)
+	}
+
+	deadline := time.Now().Add(60 * time.Second)
+	run, err := srv.Store.GetEvalRun(ctx, "demo", got.RunID)
+	for err == nil && run.Status == core.RunRunning && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		run, err = srv.Store.GetEvalRun(ctx, "demo", got.RunID)
+	}
+	if err != nil || run.Status != core.RunDone {
+		t.Fatalf("run %s: %+v, %v; want done", got.RunID, run, err)
+	}
+	var cands []string
+	for _, c := range run.Candidates {
+		cands = append(cands, c.Raw)
+	}
+	if run.Dataset != got.Dataset || run.Suite != "draft-quality" || run.Baseline != "variant:default" || run.CapUSD != 2 ||
+		!slices.Equal(cands, []string{"variant:default", "variant:concise"}) {
+		t.Fatalf("run %+v, want draft-quality on %s, baseline default, candidates default and concise, cap 2", run, got.Dataset)
+	}
+	results, _, err := srv.Store.ListResults(ctx, "demo", core.EvalResultFilter{RunID: run.ID})
+	if err != nil || len(results) != 40 {
+		t.Fatalf("%d results (%v), want 20 cases for each arm", len(results), err)
+	}
+
+	r := getReport(t, srv, "?phase=1&fresh=true")
+	if r.Replay == nil || r.Replay.RunID != run.ID || !slices.Equal(r.Replay.Changed, []string{"concise"}) {
+		t.Fatalf("report replay = %+v, want run %s with concise changed", r.Replay, run.ID)
+	}
+	if !sameJSON(t, decodeRaw(t, r.Replay.Summary), `{"status":"done","diffs":[{"variant":"concise","diff":-1,"low":-1,"high":-1,"n":20}]}`) {
+		t.Fatalf("report replay summary %s", r.Replay.Summary)
+	}
+	var gate core.GateDecision
+	if err := json.Unmarshal(r.Replay.Gate, &gate); err != nil || gate.Answer != core.GateRegression {
+		t.Fatalf("report replay gate %s, want regression", r.Replay.Gate)
+	}
+}
+
+// decodeRaw decodes raw JSON into a value sameJSON compares.
+func decodeRaw(t *testing.T, raw json.RawMessage) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatalf("%s: %v", raw, err)
+	}
+	return v
 }
