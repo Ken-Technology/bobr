@@ -39,6 +39,7 @@ type fakeStore struct {
 	replay   *core.ReplaySummary // what LatestReplay answers; nil answers an error wrapping ErrNotFound
 	replayEr error               // when set, what LatestReplay answers
 	runs     map[string]*core.EvalRun
+	datasets map[string]bool // the live datasets by name
 }
 
 type savedReplay struct {
@@ -89,6 +90,13 @@ func (s *fakeStore) GetEvalRun(_ context.Context, _ string, id string) (*core.Ev
 	return nil, core.Errorf(core.ErrNotFound, "run %s not found", id)
 }
 
+func (s *fakeStore) GetDataset(_ context.Context, project, name string) (*core.Dataset, error) {
+	if !s.datasets[name] || project != "demo" {
+		return nil, core.Errorf(core.ErrNotFound, "dataset %s not found", name)
+	}
+	return &core.Dataset{Name: name, Operation: "support.draft"}, nil
+}
+
 // LatestCalibration answers no calibration: the gate reads it only for judge scorers.
 func (s *fakeStore) LatestCalibration(_ context.Context, _, judge string, version int64) (*core.Calibration, error) {
 	return nil, core.Errorf(core.ErrNotFound, "judge %s version %d has no calibration", judge, version)
@@ -133,7 +141,7 @@ const suiteSpec = `{"operation":"support.draft","dataset":"draft-quality-cases",
 
 // demoStore is the demo as change rows: phases 1 and 2, the stop at t3, and the suite draft-quality.
 func demoStore() *fakeStore {
-	s := &fakeStore{objects: map[string]json.RawMessage{}, runs: map[string]*core.EvalRun{}}
+	s := &fakeStore{objects: map[string]json.RawMessage{}, runs: map[string]*core.EvalRun{}, datasets: map[string]bool{}}
 	s.put(core.KindOperation, "support.draft", t0, opSpec(100, 0, "small-1"))
 	s.put(core.KindExperiment, "draft-concise", t0, expSpec(core.ExperimentDraft, nil, nil))
 	s.put(core.KindOperation, "support.draft", t1, opSpec(90, 10, "small-1"))
@@ -400,6 +408,16 @@ func TestStartWithNoCasesStartsNoRun(t *testing.T) {
 	}
 }
 
+// TestStartRefusesAnExistingDataset: a second replay of the phase in the same second names the same dataset. The
+// dataset write would answer the first replay's dataset as it is, and the refill would add no case.
+func TestStartRefusesAnExistingDataset(t *testing.T) {
+	r := newRig()
+	r.st.datasets["ab.draft-concise.p2-1764000000"] = true
+	_, err := replay.Start(context.Background(), r.env(), input(2, 20))
+	wantError(t, "an existing dataset", err, core.ErrConflict, "dataset ab.draft-concise.p2-1764000000 already exists; try again in a second")
+	r.wantNothingWritten(t, "an existing dataset")
+}
+
 func TestStartDryRunWritesNothing(t *testing.T) {
 	r := newRig()
 	in := input(2, 20)
@@ -436,5 +454,20 @@ func TestStartSaysWhatChanged(t *testing.T) {
 		`"variants":[{"name":"default","weight":50},{"name":"concise","weight":50,"settings":{"max_tokens":200,"model":"small-1"}}]}`)
 	if out := r.start(t, input(2, 20)); len(out.Changed) != 0 {
 		t.Fatalf("changed %v with the same settings, want none", out.Changed)
+	}
+	// The operation's own model moved after the stop: default, which sets no model of its own, now runs it; concise
+	// sets its own model and runs what it ran.
+	r = newRig()
+	r.st.put(core.KindOperation, "support.draft", t4, `{"group":"support","type":"chat","settings":{"model":"small-2"},"variants":[`+
+		`{"name":"default","weight":50},{"name":"concise","weight":50,"settings":{"model":"small-1","max_tokens":200}}]}`)
+	if out := r.start(t, input(2, 20)); !slices.Equal(out.Changed, []string{"default"}) {
+		t.Fatalf("changed %v after the operation's model moved, want [default]", out.Changed)
+	}
+	// The operation's eval_gate is not something an arm runs.
+	r = newRig()
+	r.st.put(core.KindOperation, "support.draft", t4, `{"group":"support","type":"chat","settings":{"model":"small-1","eval_gate":"required"},`+
+		`"variants":[{"name":"default","weight":50},{"name":"concise","weight":50,"settings":{"model":"small-1","max_tokens":200}}]}`)
+	if out := r.start(t, input(2, 20)); len(out.Changed) != 0 {
+		t.Fatalf("changed %v after an eval_gate change, want none", out.Changed)
 	}
 }

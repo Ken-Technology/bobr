@@ -75,7 +75,8 @@ type Started struct {
 // Start replays one phase of an experiment on a suite: it checks the request, creates the dataset and fills it
 // from the phase's captured calls, a share of the sample per arm, starts the evals run under the replay's cap and
 // records the replay. A dry run checks the request and answers what it would do, writing nothing. Every refusal
-// wraps core.ErrInvalid, a missing experiment or suite core.ErrNotFound.
+// wraps core.ErrInvalid, a missing experiment or suite core.ErrNotFound, and a dataset name another replay took in
+// the same second core.ErrConflict.
 func Start(ctx context.Context, env Env, in Input) (*Started, error) {
 	st, project, name := env.Store, in.Project, in.Experiment
 
@@ -173,7 +174,14 @@ func Start(ctx context.Context, env Env, in Input) (*Started, error) {
 		return out, nil
 	}
 
-	// The dataset, filled from the phase's captured calls, a share per arm.
+	// The dataset, filled from the phase's captured calls, a share per arm. A dataset of that name is another
+	// replay of the phase in the same second: creating it again would answer that one as it is.
+	switch _, err := st.GetDataset(ctx, project, dataset); {
+	case err == nil:
+		return nil, core.Errorf(core.ErrConflict, "dataset %s already exists; try again in a second", dataset)
+	case !errors.Is(err, core.ErrNotFound):
+		return nil, err
+	}
 	if err := env.CreateDataset(ctx, in.Principal, in.Audit, dataset, op); err != nil {
 		return nil, err
 	}
@@ -259,36 +267,38 @@ func replayCap(ctx context.Context, st core.Store, project string) (float64, err
 	return min(spec.AB.ReplayCap(), spec.Tests.RunCapOrDefault()), nil
 }
 
-// changedArms lists the arms, in their order, whose variant's settings in the operation as it was during the
-// phase (at its start, which the phase finder's Variants hold) differ from those in the operation as it was at
-// at, or whose variant the operation no longer has then. The operation as it was at at is the After of its newest
-// change row created at or before at. Settings are compared as decoded JSON, so key order does not matter. It
-// answers an empty list, not nil, when no arm changed.
+// changedArms lists the arms, in their order, whose settings in the operation as it was during the phase (at its
+// start) differ from those in the operation as it was at at, or whose variant the operation no longer has then. An
+// arm's settings are what its calls run: its variant's settings over the operation's own, merged as a call merges
+// them, so a move of the operation's model changes every arm that sets no model of its own. eval_gate, which no
+// call reads, does not count. The phase side takes the variants from the phase finder's Variants. The operation
+// as it was at a time is the After of its newest change row created at or before then. Settings are compared as
+// decoded JSON, so key order does not matter. It answers an empty list, not nil, when no arm changed.
 func changedArms(ctx context.Context, st core.Store, project, operation string, ph core.Phase, arms []string, at time.Time) ([]string, error) {
-	after, err := operationAt(ctx, st, project, operation, at)
+	during, err := operationAt(ctx, st, project, operation, ph.Start)
 	if err != nil {
 		return nil, err
 	}
-	var then []core.Variant
-	if s := bytes.TrimSpace(after); len(s) > 0 && string(s) != "null" {
-		var op core.OperationSpec
-		if err := json.Unmarshal(s, &op); err != nil {
-			return nil, fmt.Errorf("operation %s: a change row's spec does not decode: %w", operation, err)
-		}
-		then = op.Variants
-		if len(then) == 0 { // no variants is default at 100, as the phase finder reads it
-			then = []core.Variant{{Name: core.DefaultVariant, Weight: 100}}
-		}
+	then, err := operationAt(ctx, st, project, operation, at)
+	if err != nil {
+		return nil, err
+	}
+	var base core.Settings
+	if during != nil {
+		base = during.Settings
 	}
 	out := []string{}
 	for _, arm := range arms {
 		i := slices.IndexFunc(ph.Variants, func(v core.Variant) bool { return v.Name == arm })
-		j := slices.IndexFunc(then, func(v core.Variant) bool { return v.Name == arm })
+		j := -1
+		if then != nil {
+			j = slices.IndexFunc(then.Variants, func(v core.Variant) bool { return v.Name == arm })
+		}
 		if i < 0 || j < 0 {
 			out = append(out, arm)
 			continue
 		}
-		same, err := sameSettings(ph.Variants[i].Settings, then[j].Settings)
+		same, err := sameSettings(armSettings(base, ph.Variants[i].Settings), armSettings(then.Settings, then.Variants[j].Settings))
 		if err != nil {
 			return nil, err
 		}
@@ -299,9 +309,18 @@ func changedArms(ctx context.Context, st core.Store, project, operation string, 
 	return out, nil
 }
 
-// operationAt answers the operation's spec as its newest change row created at or before at holds it (the row's
-// After), reading newest first a page at a time; nil when no such row exists.
-func operationAt(ctx context.Context, st core.Store, project, operation string, at time.Time) (json.RawMessage, error) {
+// armSettings is what an arm's calls run of the operation: the variant's settings over the operation's, eval_gate
+// aside.
+func armSettings(operation, variant core.Settings) core.Settings {
+	s := core.MergeSettings(operation, variant)
+	s.EvalGate = ""
+	return s
+}
+
+// operationAt answers the operation as its newest change row created at or before at holds it (the row's After),
+// reading newest first a page at a time; nil when no such row exists or that row deleted it. An operation with no
+// variants has default at 100, as the phase finder reads it.
+func operationAt(ctx context.Context, st core.Store, project, operation string, at time.Time) (*core.OperationSpec, error) {
 	var before int64
 	for {
 		page, err := st.ListChanges(ctx, project, core.KindOperation, operation, before, pageSize)
@@ -309,9 +328,20 @@ func operationAt(ctx context.Context, st core.Store, project, operation string, 
 			return nil, err
 		}
 		for _, c := range page {
-			if !c.CreatedAt.After(at) {
-				return c.After, nil
+			if c.CreatedAt.After(at) {
+				continue
 			}
+			if s := bytes.TrimSpace(c.After); len(s) == 0 || string(s) == "null" {
+				return nil, nil
+			}
+			var op core.OperationSpec
+			if err := json.Unmarshal(c.After, &op); err != nil {
+				return nil, fmt.Errorf("operation %s: a change row's spec does not decode: %w", operation, err)
+			}
+			if len(op.Variants) == 0 {
+				op.Variants = []core.Variant{{Name: core.DefaultVariant, Weight: 100}}
+			}
+			return &op, nil
 		}
 		if len(page) < pageSize {
 			return nil, nil
