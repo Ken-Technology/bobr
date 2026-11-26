@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"os"
@@ -135,6 +136,62 @@ func TestAgentSecret(t *testing.T) {
 	}
 	if got, want := spanCounts(t, srv, clk.Now()), map[string]int64{"span_stored": 8}; !maps.Equal(got, want) {
 		t.Errorf("counts %v, want %v", got, want)
+	}
+}
+
+// A Vercel AI SDK call whose functionId is not a bobr name: its model-call row takes the operation nameOf makes of
+// it, support-secret, registered sensitive. The outer span and the tool call carry no row and take the same name,
+// so every span of the call is sensitive, not the model call's alone.
+func TestSensitiveFunctionID(t *testing.T) {
+	srv := slice(t)
+	srv.MustCLI(t, "op", "add", "support-secret", "--group", "support", "--model", "small-1", "--sensitive")
+	refresh(t, srv)
+	in, _ := newIngester(srv, srv.Store, otlp.Options{})
+	outer := toolSpan(0, -1, "ai.telemetry.functionId", "Support Secret", "ai.prompt", "a secret prompt")
+	call := toolSpan(1, 0, "ai.telemetry.functionId", "Support Secret", "ai.model.id", "small-1", "ai.model.provider", "openai.chat")
+	call.Attributes = append(call.Attributes, intAttr("ai.usage.inputTokens", 10), intAttr("ai.usage.outputTokens", 2))
+	tool := toolSpan(2, 0, "ai.telemetry.functionId", "Support Secret", "ai.toolCall.name", "lookup")
+	outer.Name, call.Name, tool.Name = "ai.generateText", "ai.generateText.doGenerate", "ai.toolCall"
+	if out := ingest(in, srv, export(t, tool, call, outer), false); out.Status != http.StatusOK || out.RejectedSpans != 0 {
+		t.Fatalf("post: %+v", out)
+	}
+	rows := otelRows(t, srv)
+	if len(rows) != 1 || rows[0].Operation != "support-secret" || !rows[0].Sensitive {
+		t.Fatalf("rows: %+v", rows)
+	}
+	spans := traceSpans(t, srv, testTrace)
+	if len(spans) != 3 {
+		t.Fatalf("%d spans, want 3", len(spans))
+	}
+	for _, s := range spans {
+		if !s.Sensitive || len(s.Attributes) != 0 {
+			t.Errorf("span %s (%s): sensitive %v, attributes %v", s.SpanID, s.Name, s.Sensitive, s.Attributes)
+		}
+	}
+}
+
+// Fail closed as the rows do (security rule): when the registry cannot be read any operation may be sensitive, so
+// every row is sensitive and so is every span of the request, a span with no row and no parent too.
+func TestSensitiveUnreadableRegistry(t *testing.T) {
+	srv := slice(t)
+	in := otlp.New(srv.Store, brokenRegistry{}, srv.Parts.Capturer, &fixedClock{t: spanStart.Add(10 * time.Minute)},
+		slog.New(slog.DiscardHandler), otlp.Options{})
+	root, chat, other := toolSpan(0, -1, "app.note", "a"), chatSpan(1), toolSpan(2, -1, "app.note", "b")
+	chat.ParentSpanId = root.SpanId
+	if out := ingest(in, srv, export(t, root, chat, other), false); out.Status != http.StatusOK || out.RejectedSpans != 0 {
+		t.Fatalf("post: %+v", out)
+	}
+	if rows := otelRows(t, srv); len(rows) != 1 || !rows[0].Sensitive {
+		t.Fatalf("rows: %+v", rows)
+	}
+	spans := traceSpans(t, srv, testTrace)
+	if len(spans) != 3 {
+		t.Fatalf("%d spans, want 3", len(spans))
+	}
+	for _, s := range spans {
+		if !s.Sensitive || len(s.Attributes) != 0 {
+			t.Errorf("span %s (%s): sensitive %v, attributes %v", s.SpanID, s.Name, s.Sensitive, s.Attributes)
+		}
 	}
 }
 

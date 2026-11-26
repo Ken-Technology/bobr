@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"strings"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -24,7 +25,7 @@ func (in *Ingester) spanSensitivity(ctx context.Context, project string, snap *c
 	own := make([]bool, len(list))
 	idx := make(map[[2]string]int, len(list)) // (trace id, span id) to the first span of the request with them
 	for j, s := range list {
-		own[j] = ownSensitive(snap, zdr, s)
+		own[j] = ownSensitive(snap, project, zdr, s)
 		k := [2]string{s.span.TraceID, s.span.SpanID}
 		if first, ok := idx[k]; ok {
 			own[first] = own[first] || own[j] // a span sent twice is sensitive when either copy is
@@ -111,13 +112,39 @@ func (in *Ingester) spanSensitivity(ctx context.Context, project string, snap *c
 	return nil
 }
 
-// operationOf answers a span's operation: its row's when it has one, else bobr.operation, else
-// ai.telemetry.functionId (own attributes, then the resource's).
-func operationOf(s *spanIn) string {
+// operationOf answers a span's operation: its row's when it has one, else the name a row would take from the
+// span's attributes (own, then the resource's): the first value nameOf keeps of the project's
+// operation_attributes when set, else of bobr.operation, then ai.telemetry.functionId (every family's operation
+// attributes by rank, as resolve reads them). "" when none holds one.
+func operationOf(snap *core.Snapshot, s *spanIn) string {
 	if s.row != nil {
 		return s.row.Operation
 	}
-	return cmp.Or(s.attr("bobr.operation"), s.attr("ai.telemetry.functionId"))
+	if o := snap.Settings.Observability; o != nil && len(o.Ingest.OperationAttributes) > 0 {
+		return firstName(s, o.Ingest.OperationAttributes)
+	}
+	for _, f := range families() {
+		if n := firstName(s, f.Fields[FieldOperation]); n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
+// firstName is the first value of attrs that nameOf keeps, each read as read does on the span's attributes
+// (own over the resource's, the attr#key form included); "" when none.
+func firstName(s *spanIn, attrs []string) string {
+	for _, a := range attrs {
+		name, _, _ := strings.Cut(a, "#")
+		from := s.resource
+		if _, ok := s.own[name]; ok {
+			from = s.own
+		}
+		if n := nameOf(read(from, a)); n != "" {
+			return n
+		}
+	}
+	return ""
 }
 
 // tenantOf answers a span's tenant: its row's when it has one, else bobr.tenant, else
@@ -141,14 +168,17 @@ func zdrTenants(snap *core.Snapshot) map[string]bool {
 	return out
 }
 
-// ownSensitive answers rules 1 to 4 for one span: its operation is registered sensitive; the settings
-// merged for its operation (the project defaults when it has none registered) require zdr; an override
-// for its tenant requires zdr (zdr is zdrTenants(snap)); or it carries bobr.sensitive true.
-func ownSensitive(snap *core.Snapshot, zdr map[string]bool, s *spanIn) bool {
-	op, ok := snap.Operations[operationOf(s)]
-	if ok && op.Sensitive {
+// ownSensitive answers rules 1 to 4 for one span: its row is sensitive, or its operation is sensitive as
+// resolve decides it for a row (registered sensitive, or the snapshot cannot rule it out: not the project's,
+// or an operation, group, override or settings object skipped); the settings merged for its operation (the
+// project defaults when it has none registered) require zdr; an override for its tenant requires zdr (zdr is
+// zdrTenants(snap)); or it carries bobr.sensitive true.
+func ownSensitive(snap *core.Snapshot, project string, zdr map[string]bool, s *spanIn) bool {
+	name := operationOf(snap, s)
+	if (s.row != nil && s.row.Sensitive) || sensitiveOperation(snap, project, name) {
 		return true
 	}
+	op, ok := snap.Operations[name]
 	merged := snap.Settings.Defaults
 	if ok {
 		merged = core.MergeSettings(core.MergeSettings(snap.Settings.Defaults, snap.Groups[op.Group].Settings), op.Settings)

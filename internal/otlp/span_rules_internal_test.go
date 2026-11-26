@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"reflect"
 	"testing"
 	"time"
 
@@ -86,8 +87,9 @@ var needZDR = &core.PrivacyNeed{ZDR: true}
 
 // Rule 1: the operation is registered sensitive: the row's operation, else bobr.operation, else ai.telemetry.functionId.
 func TestSensitiveByOperation(t *testing.T) {
-	snap := &core.Snapshot{Operations: map[string]core.OperationSpec{
+	snap := &core.Snapshot{Project: "demo", Operations: map[string]core.OperationSpec{
 		"support.secret": {Group: "support", Sensitive: true},
+		"support-secret": {Group: "support", Sensitive: true},
 		"support.reply":  {Group: "support"},
 	}}
 	resource := rspan("0000000000000004", "")
@@ -106,16 +108,79 @@ func TestSensitiveByOperation(t *testing.T) {
 		{"the row's operation over the attribute", withRow(rspan("0000000000000006", "", "bobr.operation", "support.secret"), "support.reply", ""), false},
 		{"a plain operation", rspan("0000000000000007", "", "bobr.operation", "support.reply"), false},
 		{"no operation", rspan("0000000000000008", ""), false},
+		// The name a row takes from the same attributes (nameOf): what the registry and the dashboard show.
+		{"functionId as a row names it", rspan("0000000000000009", "", "ai.telemetry.functionId", "Support Secret"), true},
+		{"bobr.operation as a row names it", rspan("000000000000000a", "", "bobr.operation", "Support.SECRET"), true},
+		{"a bobr.operation no name keeps", rspan("000000000000000b", "", "bobr.operation", "---",
+			"ai.telemetry.functionId", "support.secret"), true},
 	} {
 		if got := one(t, snap, c.s); got != c.want {
 			t.Errorf("%s: sensitive %v, want %v", c.name, got, c.want)
 		}
 	}
+
+	// The project's operation_attributes name the operation, as they do a row's, the attr#key form included;
+	// bobr.operation and ai.telemetry.functionId are then not read.
+	snap.Settings.Observability = &core.ObservabilitySettings{
+		Ingest: core.IngestSettings{OperationAttributes: []string{"app.flow", "app.meta#flow"}}}
+	resource = rspan("0000000000000014", "")
+	resource.resource = Attrs{"app.flow": "Support Secret"}
+	for _, c := range []struct {
+		name string
+		s    *spanIn
+		want bool
+	}{
+		{"the first attribute", rspan("0000000000000011", "", "app.flow", "support.secret"), true},
+		{"attr#key", rspan("0000000000000012", "", "app.meta", `{"flow":"Support Secret"}`), true},
+		{"the first attribute over the second", rspan("0000000000000013", "", "app.flow", "support.reply",
+			"app.meta", `{"flow":"support.secret"}`), false},
+		{"the resource's attribute", resource, true},
+		{"bobr.operation is not read", rspan("0000000000000015", "", "bobr.operation", "support.secret"), false},
+	} {
+		if got := one(t, snap, c.s); got != c.want {
+			t.Errorf("operation_attributes, %s: sensitive %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Fail closed as a row does (resolve's sensitiveOperation): a snapshot that is not the project's, or one that
+// skipped the span's operation or any group, override or settings object, makes the span sensitive; so does a
+// row the engine already made sensitive.
+func TestSensitiveUndecidable(t *testing.T) {
+	plain := func() *spanIn { return rspan("0000000000000001", "", "bobr.operation", "support.reply") }
+	ops := map[string]core.OperationSpec{"support.reply": {Group: "support"}}
+	if one(t, &core.Snapshot{Project: "demo", Operations: ops}, plain()) {
+		t.Fatal("a plain span of the project's snapshot is sensitive")
+	}
+	for _, c := range []struct {
+		name string
+		snap *core.Snapshot
+	}{
+		{"another project's snapshot", &core.Snapshot{Project: "other", Operations: ops}},
+		{"the empty snapshot of a failed registry read", &core.Snapshot{}},
+		{"a skipped operation", &core.Snapshot{Project: "demo", SkippedNames: map[core.Kind][]string{core.KindOperation: {"support.reply"}}}},
+		{"a skipped group", &core.Snapshot{Project: "demo", Operations: ops, SkippedNames: map[core.Kind][]string{core.KindGroup: {"vault"}}}},
+		{"a skipped override", &core.Snapshot{Project: "demo", Operations: ops, SkippedNames: map[core.Kind][]string{core.KindOverride: {"t-secret"}}}},
+		{"skipped settings", &core.Snapshot{Project: "demo", Operations: ops, SkippedNames: map[core.Kind][]string{core.KindSettings: {"project"}}}},
+	} {
+		if !one(t, c.snap, plain()) {
+			t.Errorf("%s: a span is not sensitive", c.name)
+		}
+	}
+	if !one(t, &core.Snapshot{Project: "demo", Operations: ops, SkippedNames: map[core.Kind][]string{core.KindOperation: {"support.secret"}}},
+		rspan("0000000000000002", "", "ai.telemetry.functionId", "Support.Secret")) {
+		t.Error("a span of a skipped operation, named as a row names it, is not sensitive")
+	}
+	row := withRow(rspan("0000000000000003", ""), "support.reply", "")
+	row.row.Sensitive = true
+	if !one(t, &core.Snapshot{Project: "demo", Operations: ops}, row) {
+		t.Error("a model-call span whose row is sensitive is not")
+	}
 }
 
 // Rule 2: the settings merged for the operation (the project defaults for none) require zdr.
 func TestSensitiveByZDR(t *testing.T) {
-	defaults := &core.Snapshot{Settings: core.SettingsSpec{Defaults: core.Settings{Privacy: needZDR}},
+	defaults := &core.Snapshot{Project: "demo", Settings: core.SettingsSpec{Defaults: core.Settings{Privacy: needZDR}},
 		Operations: map[string]core.OperationSpec{"support.reply": {Group: "support"}}}
 	if !one(t, defaults, rspan("0000000000000001", "")) {
 		t.Error("project defaults with zdr: a span with no operation is not sensitive")
@@ -125,6 +190,7 @@ func TestSensitiveByZDR(t *testing.T) {
 	}
 
 	snap := &core.Snapshot{
+		Project:  "demo",
 		Settings: core.SettingsSpec{Defaults: core.Settings{Privacy: &core.PrivacyNeed{NoTraining: true}}},
 		Groups: map[string]core.GroupSpec{
 			"vault":   {Settings: core.Settings{Privacy: needZDR}},
@@ -158,6 +224,7 @@ func TestSensitiveByZDR(t *testing.T) {
 // Rule 3: an override for the span's tenant requires zdr, whatever operation or group it names.
 func TestSensitiveByTenantOverride(t *testing.T) {
 	snap := &core.Snapshot{
+		Project:    "demo",
 		Operations: map[string]core.OperationSpec{"support.reply": {Group: "support"}},
 		Overrides: []core.OverrideSpec{
 			{Tenant: "t-secret", Operation: "other.op", Settings: core.Settings{Privacy: needZDR}},
@@ -186,7 +253,7 @@ func TestSensitiveByTenantOverride(t *testing.T) {
 
 // Rule 4: bobr.sensitive with the value true.
 func TestSensitiveFlag(t *testing.T) {
-	snap := &core.Snapshot{}
+	snap := &core.Snapshot{Project: "demo"}
 	for v, want := range map[string]bool{"true": true, "false": false, "yes": false, "": false} {
 		if got := one(t, snap, rspan("0000000000000001", "", "bobr.sensitive", v)); got != want {
 			t.Errorf("bobr.sensitive %q: sensitive %v, want %v", v, got, want)
@@ -196,7 +263,7 @@ func TestSensitiveFlag(t *testing.T) {
 
 // Rule 5: a sensitive parent makes its children sensitive at any depth, in any request order; never upward.
 func TestSensitiveParents(t *testing.T) {
-	snap := &core.Snapshot{}
+	snap := &core.Snapshot{Project: "demo"}
 	st := &rulesStore{}
 	// Children before their parents in the request.
 	got := decide(t, st, snap,
@@ -257,7 +324,7 @@ func TestSensitiveParents(t *testing.T) {
 // A parent not in the request is read once for the request: a stored sensitive parent makes its subtree sensitive.
 func TestSensitiveStoredParentKeys(t *testing.T) {
 	st := &rulesStore{sensitive: map[[2]string]bool{{ruleTrace, "00000000000000aa"}: true}}
-	got := decide(t, st, &core.Snapshot{},
+	got := decide(t, st, &core.Snapshot{Project: "demo"},
 		rspan("0000000000000001", "00000000000000aa"),
 		rspan("0000000000000002", "0000000000000001"),
 		rspan("0000000000000003", "00000000000000aa"),
@@ -270,6 +337,22 @@ func TestSensitiveStoredParentKeys(t *testing.T) {
 	// One call, each parent once; 00..cc is not read: its child is sensitive by itself.
 	if st.sensCalls != 1 || fmt.Sprint(st.keys) != "["+ruleTrace+"/00000000000000aa "+ruleTrace+"/00000000000000bb]" {
 		t.Errorf("%d calls for keys %v", st.sensCalls, st.keys)
+	}
+}
+
+// A sensitive span keeps no attributes, trace metadata or event attributes, and keeps everything else, event
+// names and times included. TestAgentSecret proves it end to end once task 42 maps the attributes.
+func TestStripSensitive(t *testing.T) {
+	at := spanStart()
+	rec := core.SpanRecord{TraceID: ruleTrace, SpanID: "0000000000000001", Name: "execute_tool lookup_secret",
+		Operation: "support.secret", SessionID: "sess-secret", Tenant: "t-secret", Tags: []string{"vip"},
+		Attributes: map[string]string{"lookup.hint": "7731"}, TraceMetadata: map[string]string{"note": "7731"},
+		Events: []core.SpanEvent{{Name: "exception", At: at, Attributes: map[string]string{"exception.message": "code 7731"}}}}
+	want := rec
+	want.Attributes, want.TraceMetadata, want.Events = nil, nil, []core.SpanEvent{{Name: "exception", At: at}}
+	stripSensitive(&rec)
+	if !reflect.DeepEqual(rec, want) {
+		t.Fatalf("kept %+v\nwant %+v", rec, want)
 	}
 }
 
@@ -287,7 +370,7 @@ func (failStore) SpanCounts(context.Context, string, []string) (map[string]int, 
 // A failed read is the answer: the engine answers 503 and writes nothing.
 func TestSensitiveReadError(t *testing.T) {
 	in := &Ingester{st: failStore{}, o: Options{InsertTimeout: time.Second}}
-	if err := in.spanSensitivity(context.Background(), "demo", &core.Snapshot{}, []*spanIn{rspan("0000000000000001", "00000000000000aa")}); err == nil {
+	if err := in.spanSensitivity(context.Background(), "demo", &core.Snapshot{Project: "demo"}, []*spanIn{rspan("0000000000000001", "00000000000000aa")}); err == nil {
 		t.Fatal("no error")
 	}
 	if err := in.filterSpans(context.Background(), "demo", core.EffectiveTraces(nil), spanStart(), []*spanIn{timed("0000000000000001", 0, 1)}, map[string]int64{}); err == nil {
