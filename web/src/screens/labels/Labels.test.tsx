@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { renderWithApp } from '../../test/render';
+import { renderSettled, renderWithApp } from '../../test/render';
 import { labelRoutes } from './fixtures';
 import type { NextAnswer, Queue } from './labels';
 
@@ -33,9 +33,11 @@ const refuse = (method: string, path: string, status: number, code: string): Fix
   reply: () => ({ status, body: { error: { code, message: `refused with ${code}` } } }),
 });
 
+// open loads a rubric's first item. The load is the session, the shell, then the queues, the rubric
+// and the next item; it settles inside act, so a slow runner cannot run out a findBy's 1 s first.
 async function open(rubric = 'helpful', routes: FixtureRoute[] = labelRoutes()) {
-  const app = renderWithApp({ routes, hash: `#/labels/${rubric}` });
-  await screen.findByRole('group', { name: rubric === 'helpful' ? 'helpful' : 'warmth' });
+  const app = await renderSettled({ routes, hash: `#/labels/${rubric}` });
+  screen.getByRole('group', { name: rubric === 'helpful' ? 'helpful' : 'warmth' });
   return app;
 }
 
