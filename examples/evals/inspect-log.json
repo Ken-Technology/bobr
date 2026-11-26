@@ -1,0 +1,568 @@
+{
+  "version": 2,
+  "status": "success",
+  "eval": {
+    "eval_id": "eval-demo-0002",
+    "run_id": "run-demo-0001",
+    "created": "2026-01-15T10:00:00+00:00",
+    "task": "support_reply",
+    "task_id": "task-demo-0001",
+    "task_version": 0,
+    "task_file": "support_reply.py",
+    "task_attribs": {},
+    "task_args": {},
+    "dataset": {
+      "name": "support_demo",
+      "location": "support_demo.jsonl",
+      "samples": 6,
+      "sample_ids": [
+        "q01",
+        "q02",
+        "q03",
+        "q04",
+        "q05",
+        "q06"
+      ],
+      "shuffled": false
+    },
+    "model": "bobr/small-1",
+    "model_args": {},
+    "config": {
+      "epochs": 1
+    },
+    "packages": {
+      "inspect_ai": "0.3.100"
+    },
+    "scorers": [
+      {
+        "name": "match",
+        "options": {},
+        "metrics": [
+          {
+            "name": "inspect_ai/accuracy",
+            "options": {}
+          },
+          {
+            "name": "inspect_ai/stderr",
+            "options": {}
+          }
+        ],
+        "metadata": {}
+      }
+    ]
+  },
+  "plan": {
+    "name": "plan",
+    "steps": [
+      {
+        "solver": "generate",
+        "params": {}
+      }
+    ],
+    "config": {}
+  },
+  "results": {
+    "total_samples": 6,
+    "completed_samples": 6,
+    "scores": [
+      {
+        "name": "match",
+        "scorer": "match",
+        "params": {},
+        "metrics": {
+          "accuracy": {
+            "name": "accuracy",
+            "value": 0.75,
+            "params": {}
+          },
+          "stderr": {
+            "name": "stderr",
+            "value": 0.1708,
+            "params": {}
+          }
+        }
+      }
+    ]
+  },
+  "stats": {
+    "started_at": "2026-01-15T10:00:00+00:00",
+    "completed_at": "2026-01-15T10:00:07+00:00",
+    "model_usage": {
+      "bobr/small-1": {
+        "input_tokens": 240,
+        "output_tokens": 120,
+        "total_tokens": 360
+      }
+    }
+  },
+  "samples": [
+    {
+      "id": "q01",
+      "epoch": 1,
+      "input": "[q01]",
+      "target": "GOOD",
+      "messages": [
+        {
+          "id": "msg-q01-1",
+          "content": "[q01]",
+          "source": "input",
+          "role": "user"
+        },
+        {
+          "id": "msg-q01-2",
+          "content": [
+            {
+              "type": "text",
+              "text": "GOOD: here is the answer to [q01]."
+            }
+          ],
+          "source": "generate",
+          "role": "assistant",
+          "model": "bobr/small-1"
+        }
+      ],
+      "output": {
+        "model": "bobr/small-1",
+        "choices": [
+          {
+            "message": {
+              "id": "msg-q01-2",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "GOOD: here is the answer to [q01]."
+                }
+              ],
+              "source": "generate",
+              "role": "assistant",
+              "model": "bobr/small-1"
+            },
+            "stop_reason": "stop"
+          }
+        ],
+        "completion": "GOOD: here is the answer to [q01].",
+        "usage": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        },
+        "time": 0.42
+      },
+      "scores": {
+        "match": {
+          "value": "C",
+          "answer": "GOOD: here is the answer to [q01].",
+          "explanation": null,
+          "history": []
+        }
+      },
+      "metadata": {},
+      "store": {},
+      "events": [],
+      "model_usage": {
+        "bobr/small-1": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        }
+      },
+      "started_at": "2026-01-15T10:00:00+00:00",
+      "completed_at": "2026-01-15T10:00:01+00:00",
+      "total_time": 0.52,
+      "working_time": 0.47,
+      "uuid": "sample-demo-0001",
+      "error_retries": [],
+      "attachments": {}
+    },
+    {
+      "id": "q02",
+      "epoch": 1,
+      "input": "[q02]",
+      "target": "GOOD",
+      "messages": [
+        {
+          "id": "msg-q02-1",
+          "content": "[q02]",
+          "source": "input",
+          "role": "user"
+        },
+        {
+          "id": "msg-q02-2",
+          "content": [
+            {
+              "type": "text",
+              "text": "GOOD: here is the answer to [q02]."
+            }
+          ],
+          "source": "generate",
+          "role": "assistant",
+          "model": "bobr/small-1"
+        }
+      ],
+      "output": {
+        "model": "bobr/small-1",
+        "choices": [
+          {
+            "message": {
+              "id": "msg-q02-2",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "GOOD: here is the answer to [q02]."
+                }
+              ],
+              "source": "generate",
+              "role": "assistant",
+              "model": "bobr/small-1"
+            },
+            "stop_reason": "stop"
+          }
+        ],
+        "completion": "GOOD: here is the answer to [q02].",
+        "usage": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        },
+        "time": 0.37
+      },
+      "scores": {
+        "match": {
+          "value": "C",
+          "answer": "GOOD: here is the answer to [q02].",
+          "explanation": null,
+          "history": []
+        }
+      },
+      "metadata": {},
+      "store": {},
+      "events": [],
+      "model_usage": {
+        "bobr/small-1": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        }
+      },
+      "started_at": "2026-01-15T10:00:01+00:00",
+      "completed_at": "2026-01-15T10:00:02+00:00",
+      "total_time": 0.47,
+      "working_time": 0.42,
+      "uuid": "sample-demo-0002",
+      "error_retries": [],
+      "attachments": {}
+    },
+    {
+      "id": "q03",
+      "epoch": 1,
+      "input": "[q03]",
+      "target": "GOOD",
+      "messages": [
+        {
+          "id": "msg-q03-1",
+          "content": "[q03]",
+          "source": "input",
+          "role": "user"
+        },
+        {
+          "id": "msg-q03-2",
+          "content": [
+            {
+              "type": "text",
+              "text": "GOOD: here is the answer to [q03]."
+            }
+          ],
+          "source": "generate",
+          "role": "assistant",
+          "model": "bobr/small-1"
+        }
+      ],
+      "output": {
+        "model": "bobr/small-1",
+        "choices": [
+          {
+            "message": {
+              "id": "msg-q03-2",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "GOOD: here is the answer to [q03]."
+                }
+              ],
+              "source": "generate",
+              "role": "assistant",
+              "model": "bobr/small-1"
+            },
+            "stop_reason": "stop"
+          }
+        ],
+        "completion": "GOOD: here is the answer to [q03].",
+        "usage": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        },
+        "time": 0.51
+      },
+      "scores": {
+        "match": {
+          "value": "C",
+          "answer": "GOOD: here is the answer to [q03].",
+          "explanation": null,
+          "history": []
+        }
+      },
+      "metadata": {},
+      "store": {},
+      "events": [],
+      "model_usage": {
+        "bobr/small-1": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        }
+      },
+      "started_at": "2026-01-15T10:00:02+00:00",
+      "completed_at": "2026-01-15T10:00:03+00:00",
+      "total_time": 0.61,
+      "working_time": 0.56,
+      "uuid": "sample-demo-0003",
+      "error_retries": [],
+      "attachments": {}
+    },
+    {
+      "id": "q04",
+      "epoch": 1,
+      "input": "[q04]",
+      "target": "GOOD",
+      "messages": [
+        {
+          "id": "msg-q04-1",
+          "content": "[q04]",
+          "source": "input",
+          "role": "user"
+        },
+        {
+          "id": "msg-q04-2",
+          "content": [
+            {
+              "type": "text",
+              "text": "Sorry, I cannot help with [q04]."
+            }
+          ],
+          "source": "generate",
+          "role": "assistant",
+          "model": "bobr/small-1"
+        }
+      ],
+      "output": {
+        "model": "bobr/small-1",
+        "choices": [
+          {
+            "message": {
+              "id": "msg-q04-2",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Sorry, I cannot help with [q04]."
+                }
+              ],
+              "source": "generate",
+              "role": "assistant",
+              "model": "bobr/small-1"
+            },
+            "stop_reason": "stop"
+          }
+        ],
+        "completion": "Sorry, I cannot help with [q04].",
+        "usage": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        },
+        "time": 0.45
+      },
+      "scores": {
+        "match": {
+          "value": "I",
+          "answer": "Sorry, I cannot help with [q04].",
+          "explanation": null,
+          "history": []
+        }
+      },
+      "metadata": {},
+      "store": {},
+      "events": [],
+      "model_usage": {
+        "bobr/small-1": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        }
+      },
+      "started_at": "2026-01-15T10:00:03+00:00",
+      "completed_at": "2026-01-15T10:00:04+00:00",
+      "total_time": 0.55,
+      "working_time": 0.5,
+      "uuid": "sample-demo-0004",
+      "error_retries": [],
+      "attachments": {}
+    },
+    {
+      "id": "q05",
+      "epoch": 1,
+      "input": "[q05]",
+      "target": "GOOD",
+      "messages": [
+        {
+          "id": "msg-q05-1",
+          "content": "[q05]",
+          "source": "input",
+          "role": "user"
+        },
+        {
+          "id": "msg-q05-2",
+          "content": [
+            {
+              "type": "text",
+              "text": "GOOD start on [q05], but the steps are missing."
+            }
+          ],
+          "source": "generate",
+          "role": "assistant",
+          "model": "bobr/small-1"
+        }
+      ],
+      "output": {
+        "model": "bobr/small-1",
+        "choices": [
+          {
+            "message": {
+              "id": "msg-q05-2",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "GOOD start on [q05], but the steps are missing."
+                }
+              ],
+              "source": "generate",
+              "role": "assistant",
+              "model": "bobr/small-1"
+            },
+            "stop_reason": "stop"
+          }
+        ],
+        "completion": "GOOD start on [q05], but the steps are missing.",
+        "usage": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        },
+        "time": 0.63
+      },
+      "scores": {
+        "match": {
+          "value": "P",
+          "answer": "GOOD start on [q05], but the steps are missing.",
+          "explanation": "Has the opening but not the steps.",
+          "history": []
+        }
+      },
+      "metadata": {},
+      "store": {},
+      "events": [],
+      "model_usage": {
+        "bobr/small-1": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        }
+      },
+      "started_at": "2026-01-15T10:00:04+00:00",
+      "completed_at": "2026-01-15T10:00:05+00:00",
+      "total_time": 0.73,
+      "working_time": 0.68,
+      "uuid": "sample-demo-0005",
+      "error_retries": [],
+      "attachments": {}
+    },
+    {
+      "id": "q06",
+      "epoch": 1,
+      "input": "[q06]",
+      "target": "GOOD",
+      "messages": [
+        {
+          "id": "msg-q06-1",
+          "content": "[q06]",
+          "source": "input",
+          "role": "user"
+        },
+        {
+          "id": "msg-q06-2",
+          "content": [
+            {
+              "type": "text",
+              "text": "GOOD: here is the answer to [q06]."
+            }
+          ],
+          "source": "generate",
+          "role": "assistant",
+          "model": "bobr/small-1"
+        }
+      ],
+      "output": {
+        "model": "bobr/small-1",
+        "choices": [
+          {
+            "message": {
+              "id": "msg-q06-2",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "GOOD: here is the answer to [q06]."
+                }
+              ],
+              "source": "generate",
+              "role": "assistant",
+              "model": "bobr/small-1"
+            },
+            "stop_reason": "stop"
+          }
+        ],
+        "completion": "GOOD: here is the answer to [q06].",
+        "usage": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        },
+        "time": 0.39
+      },
+      "scores": {
+        "match": {
+          "value": "C",
+          "answer": "GOOD: here is the answer to [q06].",
+          "explanation": null,
+          "history": []
+        }
+      },
+      "metadata": {},
+      "store": {},
+      "events": [],
+      "model_usage": {
+        "bobr/small-1": {
+          "input_tokens": 40,
+          "output_tokens": 20,
+          "total_tokens": 60
+        }
+      },
+      "started_at": "2026-01-15T10:00:05+00:00",
+      "completed_at": "2026-01-15T10:00:06+00:00",
+      "total_time": 0.49,
+      "working_time": 0.44,
+      "uuid": "sample-demo-0006",
+      "error_retries": [],
+      "attachments": {}
+    }
+  ]
+}

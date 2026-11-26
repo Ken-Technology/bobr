@@ -1,0 +1,146 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { calibrations } from './fixtures';
+import {
+  barOf, belowBar, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, driftPoints, fewestLabels, fmtKappa,
+  lowestBound, statusTone, versionStatuses,
+} from './judges';
+
+const BAR = barOf(undefined);
+
+function criterion(over: Partial<CriterionMetrics>): CriterionMetrics {
+  return {
+    criterion: 'c', held_out: 40, weighted: false, kappa: 0.8, kappa_lower: 0.7, kappa_upper: 0.9, accuracy: 0.9,
+    choices: ['yes', 'no'], confusion: [[1, 0], [0, 1]], precision: {}, recall: {}, ...over,
+  };
+}
+
+function cal(id: string, version: number, day: number, lowers: (number | null)[], over: Partial<Calibration> = {}): Calibration {
+  return {
+    id, judge: 'j', judge_version: version, rubric_version: 1, judge_model_version: 1, status: 'advisory', reason: `reason ${id}`,
+    created_at: `2026-11-${String(day).padStart(2, '0')}T09:00:00Z`,
+    metrics: {
+      criteria: lowers.map((l, i) => criterion({ criterion: `c${i}`, kappa_lower: l, held_out: 10 + i })),
+      people_alpha: null, people_items: 0, bias: { length_corr_diff: null, same_family: null, flip_rate: null },
+      dev: { pairs: 0, disagreements: 0, grader_errors: 0 }, choice_keys: {},
+    },
+    ...over,
+  };
+}
+
+const answer = (over: Partial<CalibrationAnswer>): CalibrationAnswer => ({
+  judge: 'j', version: 3, status: 'advisory', reason: 'model judge-1 changed', calibration: null, history: [], ...over,
+});
+
+describe('versionStatuses', () => {
+  it('gives the newest version the answer\'s own status, an older one its newest calibration, else uncalibrated', () => {
+    const a = answer({
+      status: 'advisory', reason: 'model judge-1 changed',
+      calibration: cal('c3', 3, 24, [0.7], { status: 'gate', reason: '' }),
+      history: [cal('c2b', 2, 22, [0.7], { status: 'gate', reason: '' }), cal('c2a', 2, 20, [0.5], { status: 'advisory', reason: 'old' })],
+    });
+    expect(versionStatuses(a)).toEqual([
+      { version: 3, status: 'advisory', reason: 'model judge-1 changed', calibrated: '2026-11-24T09:00:00Z' },
+      { version: 2, status: 'gate', reason: undefined, calibrated: '2026-11-22T09:00:00Z' },
+      { version: 1, status: 'uncalibrated' },
+    ]);
+  });
+
+  it('keeps the newest version\'s status from the answer even with no calibration', () => {
+    expect(versionStatuses(answer({ version: 1, status: 'uncalibrated', reason: '' }))).toEqual([{ version: 1, status: 'uncalibrated', reason: undefined, calibrated: undefined }]);
+  });
+
+  it('reads the fixtures: helpful v2 advisory, v1 never calibrated', () => {
+    const lines = versionStatuses(calibrations.helpful);
+    expect(lines.map((l) => [l.version, l.status, l.calibrated ?? null])).toEqual([[2, 'advisory', '2026-11-24T09:00:00Z'], [1, 'uncalibrated', null]]);
+  });
+});
+
+describe('belowBar', () => {
+  it('is empty at the bar', () => {
+    expect(belowBar(criterion({ held_out: 30, kappa_lower: 0.6 }), BAR)).toEqual([]);
+  });
+
+  it('names too few labels', () => {
+    expect(belowBar(criterion({ held_out: 29, kappa_lower: 0.9 }), BAR)).toEqual(['too few labels']);
+  });
+
+  it('names a kappa lower bound under the bar', () => {
+    expect(belowBar(criterion({ held_out: 40, kappa_lower: 0.59 }), BAR)).toEqual(['kappa lower bound under 0.6']);
+  });
+
+  it('names a missing kappa lower bound as under the bar', () => {
+    expect(belowBar(criterion({ held_out: 40, kappa_lower: null }), BAR)).toEqual(['kappa lower bound under 0.6']);
+    // Even with a bar of 0, which a null lower bound would pass if it counted as 0.
+    const zero = barOf({ criteria: [], calibration: { min_kappa: 0 } });
+    expect(belowBar(criterion({ held_out: 40, kappa_lower: null }), zero)).toEqual(['kappa lower bound under 0']);
+    expect(belowBar(criterion({ held_out: 40, kappa_lower: 0 }), zero)).toEqual([]);
+  });
+
+  it('names both, and uses the rubric\'s own bar', () => {
+    const bar = barOf({ criteria: [], calibration: { min_labels: 20, min_kappa: 0.7 } });
+    expect(belowBar(criterion({ held_out: 19, kappa_lower: 0.65 }), bar)).toEqual(['too few labels', 'kappa lower bound under 0.7']);
+    expect(belowBar(criterion({ held_out: 20, kappa_lower: 0.7 }), bar)).toEqual([]);
+  });
+});
+
+describe('barOf', () => {
+  it('fills the defaults: 30 labels, kappa 0.6', () => {
+    expect(barOf(undefined)).toEqual({ min_labels: 30, min_kappa: 0.6, double_label_share: 0 });
+    expect(barOf({ criteria: [], calibration: { min_labels: 0, min_kappa: null } })).toEqual({ min_labels: 30, min_kappa: 0.6, double_label_share: 0 });
+    expect(barOf({ criteria: [], calibration: { min_labels: 12, min_kappa: 0, double_label_share: 0.1 } })).toEqual({ min_labels: 12, min_kappa: 0, double_label_share: 0.1 });
+  });
+});
+
+describe('lowestBound and fewestLabels', () => {
+  it('pick the lowest lower bound and the fewest held-out labels over criteria', () => {
+    const c = cal('x', 1, 1, [0.8, null, 0.55]);
+    expect(lowestBound(c)).toBe(0.55);
+    expect(fewestLabels(c)).toBe(10);
+    expect(lowestBound(cal('y', 1, 1, [null]))).toBeNull();
+    expect(fewestLabels(cal('z', 1, 1, []))).toBeNull();
+  });
+});
+
+describe('driftPoints', () => {
+  it('runs oldest first over the newest version only, the lowest bound of each, leaving out a calibration with none', () => {
+    const a = answer({
+      version: 2,
+      calibration: cal('n', 2, 24, [0.7, 0.42]),
+      history: [cal('m', 2, 23, [null]), cal('l', 2, 22, [0.63]), cal('old', 1, 21, [0.9]), cal('k', 2, 20, [0.66, 0.8])],
+    });
+    expect(driftPoints(a)).toEqual([
+      { at: '2026-11-20T09:00:00Z', lower: 0.66 },
+      { at: '2026-11-22T09:00:00Z', lower: 0.63 },
+      { at: '2026-11-24T09:00:00Z', lower: 0.42 },
+    ]);
+  });
+
+  it('counts a calibration the history repeats once', () => {
+    const n = cal('n', 1, 24, [0.5]);
+    expect(driftPoints(answer({ version: 1, calibration: n, history: [n] }))).toHaveLength(1);
+  });
+
+  it('is empty with no calibration', () => {
+    expect(driftPoints(calibrations['helpful-pair'])).toEqual([]);
+  });
+});
+
+describe('formatting', () => {
+  it('writes kappas with 2 decimals and tones each status', () => {
+    expect(fmtKappa(0.4213)).toBe('0.42');
+    expect(fmtKappa(1)).toBe('1.00');
+    expect(fmtKappa(null)).toBe('-');
+    expect(statusTone('gate')).toBe('green');
+    expect(statusTone('advisory')).toBe('amber');
+    expect(statusTone('uncalibrated')).toBe('outline');
+  });
+
+  it('orders a matrix by the rubric\'s choices, then the calibration\'s own', () => {
+    const c = criterion({ choices: ['no', 'maybe', 'yes'] });
+    expect(choiceOrder(c, ['yes', 'no'])).toEqual([{ key: 'yes', at: 2 }, { key: 'no', at: 0 }, { key: 'maybe', at: 1 }]);
+    expect(choiceOrder(c)).toEqual([{ key: 'no', at: 0 }, { key: 'maybe', at: 1 }, { key: 'yes', at: 2 }]);
+  });
+});

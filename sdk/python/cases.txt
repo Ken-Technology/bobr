@@ -29,6 +29,9 @@ pick_not_allowed_is_final
 privacy_unmet_is_final
 tenant_key_rejected_is_final
 pick_and_privacy_cache_key
+adapters_evaluate_ok
+adapters_evaluate_gateway_down
+adapters_ocr_ok
 cache_hit
 cache_no_store
 cache_bypass

@@ -176,8 +176,8 @@ export function budgetAlerts(now = new Date(), details = budgetDetails(now)): Bu
   add('tenant-cap', { kind: 'blocked', fired_at: iso((Date.parse(blocked) + t) / 2), delivered_at: iso((Date.parse(blocked) + t) / 2 + 2000) }, 'tenant=t-new');
   const sw = when('tenant-cap', 3, 'tenant=t-sw');
   add('tenant-cap', { kind: 'switched', model: 'tiny-1', fired_at: iso(Date.parse(sw) + 1000), delivered_at: iso(Date.parse(sw) + 3000) }, 'tenant=t-sw');
+  // fc has used 60% and crossed neither of its 70% and 90% lines: its one alert is the forecast.
   const fc = details.get('fc')!.status;
-  add('fc', { kind: 'threshold', fraction: 0.5, spent: 250, fired_at: when('fc', 250) });
   add('fc', { kind: 'forecast', runs_out_at: fc.forecast?.runs_out_at, fired_at: iso(Math.max(Date.parse(fc.window_start), t - 3 * 3_600_000)) });
   return list
     .sort((a, b) => Date.parse(a.fired_at) - Date.parse(b.fired_at))
