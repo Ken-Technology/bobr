@@ -509,12 +509,16 @@ func ResultID(runID, caseID, candidate string, repeat int) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// Score is one number or choice on a result or on a call. Reason and Comment are sealed at rest.
+// Score is one number or choice on a result, a call, a trace (or one span of it) or a session. Reason
+// and Comment are sealed at rest.
 type Score struct {
 	ID                string    `json:"id"`
 	Project           string    `json:"-"`
 	ResultID          string    `json:"result_id,omitempty"`
 	CallID            string    `json:"call_id,omitempty"`
+	TraceID           string    `json:"trace_id,omitempty"`   // a score on a trace: 32 lowercase hex
+	SpanID            string    `json:"span_id,omitempty"`    // with TraceID: a score on one span of it, 16 lowercase hex
+	SessionID         string    `json:"session_id,omitempty"` // a score on a session
 	RunID             string    `json:"run_id,omitempty"`
 	Name              string    `json:"name"`
 	Criterion         string    `json:"criterion,omitempty"`
@@ -879,10 +883,19 @@ type CalibrationStore interface {
 	ListCalibrations(ctx context.Context, project, judge string, limit int) ([]Calibration, error)
 }
 
-// ScoreStore holds scores apps post on calls.
+// ScoreStore holds scores apps post on calls, traces, spans and sessions.
 type ScoreStore interface {
 	UpsertCallScores(ctx context.Context, k EvalKeys, scores []Score) (upserted int, err error)
 	ListCallScores(ctx context.Context, k EvalKeys, project, callID string) ([]Score, error)
+	// ListTargetScores answers the scores on a target, oldest first, at most 1,000, opened:
+	// a trace's own scores, its spans' and its calls'; with SpanID, the span's and its call's;
+	// with SessionID, the session's. None is an empty slice.
+	ListTargetScores(ctx context.Context, k EvalKeys, project string, t ScoreTarget) ([]Score, error)
+}
+
+// ScoreTarget names the scores to read: a trace (with or without a span) or a session.
+type ScoreTarget struct {
+	TraceID, SpanID, SessionID string
 }
 
 // SeesHoldout reports whether p may see held-out detail: a signed-in person or an admin key.

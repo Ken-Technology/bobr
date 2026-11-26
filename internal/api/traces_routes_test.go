@@ -93,6 +93,9 @@ func TestTraceRoutesNotBuilt(t *testing.T) {
 		if strings.Contains(pattern, " /admin/v1/comments") { // built by task 51: trace_comments_test.go
 			continue
 		}
+		if strings.HasSuffix(pattern, "/scores") { // built by task 50: trace_scores_test.go
+			continue
+		}
 		resp, body := doPattern(t, srv, pattern, "Authorization", "Bearer "+keys[core.RoleAdmin], core.HeaderReason, "test")
 		wantError(t, resp, body, http.StatusNotFound, "not_found", pattern+" is not built yet")
 	}
