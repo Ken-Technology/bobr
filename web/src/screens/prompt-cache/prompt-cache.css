@@ -5,6 +5,7 @@
 .pc{display:flex;flex-direction:column;flex:1;min-height:0}
 .pc .pc-empty{min-height:240px}
 .pc .pc-side{margin-bottom:16px;padding:12px}
+.pc .pc-subtabs{display:none}
 
 /* tier groups */
 .pc .pc-group{margin-bottom:28px}
@@ -94,6 +95,7 @@
 .pc .pc-tok{grid-column:3;color:var(--muted)}
 
 @media (max-width:767px){
+  .pc .pc-subtabs{display:flex;gap:20px;height:40px;padding:0 16px;margin:0;border-bottom:1px solid var(--line);flex:none;overflow-x:auto;scrollbar-width:none}
   .pc .pc-grid{grid-template-columns:minmax(0,1fr)}
   .pc .pc-hint{display:none}
   .pc .pc-card{padding:12px 14px 10px}
