@@ -6,6 +6,7 @@ package store_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -167,6 +168,115 @@ func TestPutCommentSensitive(t *testing.T) {
 	if n := commentCount(t, st); n != 0 {
 		t.Fatalf("%d comments written", n)
 	}
+}
+
+// Security rule: an app often sets the session on the root span only. A sensitive child span with no session id
+// still makes the session sensitive: before the trace is summarized, after, and when a sensitive span came after
+// the summary.
+func TestPutCommentSessionSensitiveChild(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	put := func(sessionID string) error {
+		c, sealed := comment("demo", "", "", sessionID, "k-change", 1)
+		return st.PutComment(ctx, c, sealed)
+	}
+	const want = "comments are not kept on a sensitive session"
+	root := listSpan(traceT, 1, "00f067aa0ba90201", "", "invoke_agent support-bot", 0, 100)
+	root.SessionID = "sess-gap"
+	child := listSpan(traceT, 2, "00f067aa0ba90202", "00f067aa0ba90201", "execute_tool refund", 10, 20)
+	child.Sensitive = true
+	putTrace(t, st, []core.SpanRecord{root, child}, nil)
+	if err := put("sess-gap"); !errors.Is(err, core.ErrInvalid) || err.Error() != want {
+		t.Fatalf("not summarized yet: %v, want ErrInvalid %q", err, want)
+	}
+	refresh(t, st, 1)
+	if err := put("sess-gap"); !errors.Is(err, core.ErrInvalid) || err.Error() != want {
+		t.Fatalf("summarized: %v, want ErrInvalid %q", err, want)
+	}
+
+	// A summary built before the sensitive span came, whose dirty mark the summary job has taken.
+	late := listSpan(listT2, 3, "00f067aa0ba90203", "", "invoke_agent support-bot", 0, 100)
+	late.SessionID = "sess-late"
+	putTrace(t, st, []core.SpanRecord{late}, nil)
+	refresh(t, st, 1)
+	if err := put("sess-late"); err != nil {
+		t.Fatalf("a plain session: %v", err)
+	}
+	lateChild := listSpan(listT2, 4, "00f067aa0ba90204", "00f067aa0ba90203", "execute_tool refund", 10, 20)
+	lateChild.Sensitive = true
+	putTrace(t, st, []core.SpanRecord{lateChild}, nil)
+	sqlT(t, st, `DELETE FROM traces_dirty`)
+	if err := put("sess-late"); !errors.Is(err, core.ErrInvalid) || err.Error() != want {
+		t.Fatalf("stale summary: %v, want ErrInvalid %q", err, want)
+	}
+	if n := commentCount(t, st); n != 1 {
+		t.Fatalf("%d comments written, want only the plain session's", n)
+	}
+}
+
+// A comment writes no change row, so it never waits on the project's config lock.
+func TestPutCommentTakesNoProjectLock(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	commentTraces(t, st)
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('bobr.changes'), hashtext('demo'))"); err != nil {
+		t.Fatal(err)
+	}
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for _, target := range [][2]string{{traceT, ""}, {"", "sess-c"}} {
+		c, sealed := comment("demo", target[0], "", target[1], "k-change", 1)
+		if err := st.PutComment(wait, c, sealed); err != nil {
+			t.Fatalf("comment on %v while the project's config lock is held: %v", target, err)
+		}
+	}
+}
+
+// The session check reads only the spans of the session's traces: spans has no session index, and a session
+// comment must not read every span the project keeps.
+func TestSessionCommentCheckReadsOnlyItsTraces(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	root := listSpan(traceT, 1, "00f067aa0ba90201", "", "invoke_agent support-bot", 0, 100)
+	root.SessionID = "sess-plan"
+	child := listSpan(traceT, 2, "00f067aa0ba90202", "00f067aa0ba90201", "execute_tool refund", 10, 20)
+	putTrace(t, st, []core.SpanRecord{root, child}, nil)
+	// 2,000 spans of 200 other traces and sessions, their dirty marks taken.
+	sqlT(t, st, `INSERT INTO spans (project, trace_id, span_id, id, name, type, kind, started_at, ended_at, status, session_id)
+		SELECT 'demo', 'c' || lpad(to_hex(g / 10 + 1), 31, '0'), lpad(to_hex(g % 10 + 1), 16, '0'), gen_random_uuid(), 'step',
+		  'span', 'internal', $1::timestamptz + g * interval '1 second', $1::timestamptz + g * interval '1 second', 'ok',
+		  'other-' || (g / 10)
+		FROM generate_series(0, 1999) AS g`, spanT0)
+	sqlT(t, st, `DELETE FROM traces_dirty WHERE trace_id <> $1`, traceT)
+	refresh(t, st, 1)
+	sqlT(t, st, `ANALYZE spans, traces, calls, traces_dirty`)
+
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var out []byte
+	if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+store.CommentTargetSQL("session_id"),
+		"demo", "sess-plan", "").Scan(&out); err != nil {
+		t.Fatal(err)
+	}
+	var plans []struct {
+		Plan planNode `json:"Plan"`
+	}
+	if err := json.Unmarshal(out, &plans); err != nil || len(plans) != 1 {
+		t.Fatalf("plan %s: %v", out, err)
+	}
+	if read := plans[0].Plan.read("spans"); read > 20 {
+		t.Fatalf("the session check read %.0f spans, want only its trace's 2; plan %s", read, out)
+	}
+	c, sealed := comment("demo", "", "", "sess-plan", "k-change", 1)
+	putComment(t, st, c, sealed)
 }
 
 func TestDeleteComment(t *testing.T) {

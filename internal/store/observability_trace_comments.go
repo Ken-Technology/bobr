@@ -19,20 +19,41 @@ import (
 // zdrPrivacy matches a privacy value, such as "zdr, region=eu", that asks for zero retention.
 const zdrPrivacy = `'(^|,)\s*zdr\s*(,|$)'`
 
-// commentTarget is the SQL that answers whether a trace (or a session) holds anything, whether the span is
-// stored, and whether anything of it is sensitive: $1 project, $2 the trace or session id, $3 the span id.
+// commentTarget is the SQL that answers whether a trace (col "trace_id") or a session (col "session_id") holds
+// anything, whether the span is stored, and whether anything of it is sensitive: $1 project, $2 the trace or
+// session id, $3 the span id (traces only). Every read goes through an index.
 func commentTarget(col string) string {
-	return `SELECT EXISTS (SELECT 1 FROM spans WHERE project = $1 AND ` + col + ` = $2)
-		OR EXISTS (SELECT 1 FROM calls WHERE project = $1 AND ` + col + ` = $2),
-	  $3 = '' OR EXISTS (SELECT 1 FROM spans WHERE project = $1 AND ` + col + ` = $2 AND span_id = $3),
-	  EXISTS (SELECT 1 FROM spans WHERE project = $1 AND ` + col + ` = $2 AND sensitive)
-		OR EXISTS (SELECT 1 FROM calls WHERE project = $1 AND ` + col + ` = $2 AND (sensitive OR privacy ~ ` + zdrPrivacy + `))`
+	if col == "session_id" {
+		return sessionTarget
+	}
+	return `SELECT EXISTS (SELECT 1 FROM spans WHERE project = $1 AND trace_id = $2)
+		OR EXISTS (SELECT 1 FROM calls WHERE project = $1 AND trace_id = $2),
+	  $3 = '' OR EXISTS (SELECT 1 FROM spans WHERE project = $1 AND trace_id = $2 AND span_id = $3),
+	  EXISTS (SELECT 1 FROM spans WHERE project = $1 AND trace_id = $2 AND sensitive)
+		OR EXISTS (SELECT 1 FROM calls WHERE project = $1 AND trace_id = $2 AND (sensitive OR privacy ~ ` + zdrPrivacy + `))`
 }
 
+// sessionTarget is commentTarget for a session. The session's traces are those whose summary or ledger rows
+// carry its id, and those not summarized yet (traces_dirty) with a span that carries it; the sensitive test reads
+// every span and row of those traces, since an app often sets the session on the root span only. spans has no
+// session index, so it is never read by session id alone.
+const sessionTarget = `WITH t AS (
+		SELECT trace_id FROM traces WHERE project = $1 AND session_id = $2
+		UNION SELECT trace_id FROM calls WHERE project = $1 AND session_id = $2 AND trace_id <> ''
+		UNION SELECT d.trace_id FROM traces_dirty d WHERE d.project = $1 AND EXISTS (
+			SELECT 1 FROM spans s WHERE s.project = $1 AND s.trace_id = d.trace_id AND s.session_id = $2))
+	SELECT EXISTS (SELECT 1 FROM t) OR EXISTS (SELECT 1 FROM calls WHERE project = $1 AND session_id = $2),
+	  $3 = '',
+	  EXISTS (SELECT 1 FROM traces WHERE project = $1 AND session_id = $2 AND sensitive)
+		OR EXISTS (SELECT 1 FROM t JOIN spans s ON s.project = $1 AND s.trace_id = t.trace_id WHERE s.sensitive)
+		OR EXISTS (SELECT 1 FROM calls WHERE project = $1 AND session_id = $2 AND (sensitive OR privacy ~ ` + zdrPrivacy + `))
+		OR EXISTS (SELECT 1 FROM t JOIN calls c ON c.project = $1 AND c.trace_id = t.trace_id
+			WHERE c.sensitive OR c.privacy ~ ` + zdrPrivacy + `)`
+
 // PutComment stores a comment with its sealed text, after checking its target holds something and nothing
-// sensitive. A zero c.CreatedAt is the database's now.
+// sensitive. A zero c.CreatedAt is the database's now. It takes no project lock: a comment writes no change row.
 func (s *PG) PutComment(ctx context.Context, c core.TraceComment, sealed []byte) error {
-	return s.writeTx(ctx, []string{c.Project}, func(tx pgx.Tx) error {
+	return s.writeTx(ctx, nil, func(tx pgx.Tx) error {
 		col, id, what := "trace_id", c.TraceID, "trace"
 		if c.TraceID == "" {
 			col, id, what = "session_id", c.SessionID, "session"

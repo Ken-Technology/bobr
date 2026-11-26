@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -48,7 +49,7 @@ func commentTarget(traceID, spanID, sessionID string) string {
 func commentText(text string) bool {
 	n := utf8.RuneCountInString(text)
 	return n >= 1 && n <= maxCommentRunes && utf8.ValidString(text) &&
-		!strings.ContainsFunc(text, func(r rune) bool { return (r < 0x20 && r != '\n' && r != '\t') || r == 0x7f })
+		!strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' })
 }
 
 // listComments answers the comments on a trace, a span or a session, text opened.
@@ -111,7 +112,7 @@ func (a *API) postComment(w http.ResponseWriter, r *http.Request) {
 	}
 	p := principal(r)
 	c := core.TraceComment{ID: core.NewID(), Project: p.Project, TraceID: in.TraceID, SpanID: in.SpanID,
-		SessionID: in.SessionID, Author: p.Name, Text: text, CreatedAt: time.Now().UTC().Truncate(time.Microsecond)}
+		SessionID: in.SessionID, Author: p.Name, Text: text, CreatedAt: a.p.Clock.Now().UTC().Truncate(time.Microsecond)}
 	sealed, err := box.Seal([]byte(text), commentAAD(p.Project, c.ID))
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)

@@ -166,6 +166,7 @@ func TestCommentChecks(t *testing.T) {
 		{`{` + trace + `"text":" \n\t "}`, 400, "text must be 1 to 4000 characters, with no control characters but newline and tab"},
 		{`{` + trace + `"text":"` + strings.Repeat("é", 4001) + `"}`, 400, "text must be 1 to 4000 characters, with no control characters but newline and tab"},
 		{`{` + trace + `"text":"a\u0000b"}`, 400, "text must be 1 to 4000 characters, with no control characters but newline and tab"},
+		{`{` + trace + `"text":"a\u009b31mred"}`, 400, "text must be 1 to 4000 characters, with no control characters but newline and tab"},
 		{`{` + trace + `"text":"x","author":"someone"}`, 400, ""},
 		{`{"trace_id":"1af7651916cd43dd8448eb211c80319c","text":"x"}`, 404, "trace 1af7651916cd43dd8448eb211c80319c does not exist"},
 		{`{` + trace + `"span_id":"00f067aa0ba902ff","text":"x"}`, 404, "span 00f067aa0ba902ff is not in trace " + agentTrace},
@@ -237,6 +238,57 @@ func TestCommentRefusedOnSensitiveTrace(t *testing.T) {
 	wantError(t, resp, out, http.StatusBadRequest, "invalid", "comments are not kept on a sensitive session")
 	if got := commentList(t, srv, srv.AdminKey, "trace="+sensitiveTrace); len(got) != 0 {
 		t.Fatalf("comments kept: %+v", got)
+	}
+}
+
+// postSessionRun posts trace traceID: a root span carrying session sessionID, and a child span with no session,
+// marked bobr.sensitive when sensitive.
+func postSessionRun(t *testing.T, srv *servertest.Server, traceID, sessionID string, sensitive bool) {
+	t.Helper()
+	start := time.Now().Add(-time.Minute).UnixNano()
+	run := fmt.Sprintf(`{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"shop-agent"}}]},
+		"scopeSpans":[{"spans":[
+		{"traceId":%[1]q,"spanId":"00f067aa0ba90401","name":"invoke_agent support-bot","kind":1,
+		 "startTimeUnixNano":"%[3]d","endTimeUnixNano":"%[4]d","attributes":[{"key":"bobr.session","value":{"stringValue":%[2]q}}]},
+		{"traceId":%[1]q,"spanId":"00f067aa0ba90402","parentSpanId":"00f067aa0ba90401","name":"execute_tool refund","kind":1,
+		 "startTimeUnixNano":"%[3]d","endTimeUnixNano":"%[4]d","attributes":[{"key":"bobr.sensitive","value":{"boolValue":%[5]t}}]}
+		]}]}]}`, traceID, sessionID, start, start+int64(time.Millisecond), sensitive)
+	if resp, body := srv.Do(t, "POST", "/otlp/v1/traces", run); resp.StatusCode != http.StatusOK {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+}
+
+// Security rule: an app often sets the session on the root span only; a sensitive child span with no session id
+// still makes the session sensitive, before and after the trace is summarized.
+func TestCommentRefusedOnSessionWithSensitiveChild(t *testing.T) {
+	srv := servertest.Start(t)
+	postSessionRun(t, srv, sensitiveTrace, "sess-gap", true)
+	for _, when := range []string{"not summarized yet", "summarized"} {
+		resp, out := srv.Do(t, "POST", "/admin/v1/comments", `{"session_id":"sess-gap","text":"x"}`)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s, want 400", when, resp.StatusCode, out)
+		}
+		wantError(t, resp, out, http.StatusBadRequest, "invalid", "comments are not kept on a sensitive session")
+		if _, err := srv.Store.RefreshTraces(context.Background(), 1000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := commentList(t, srv, srv.AdminKey, "session=sess-gap"); len(got) != 0 {
+		t.Fatalf("comments kept: %+v", got)
+	}
+}
+
+// A comment's time is the server's clock.
+func TestCommentTimeIsTheClock(t *testing.T) {
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	srv := servertest.Start(t, func(p *api.Parts) { p.Clock = bpClock{at: at} })
+	postSessionRun(t, srv, sensitiveTrace, "sess-plain", false)
+	c := commentOK(t, srv, srv.AdminKey, `{"session_id":"sess-plain","text":"x"}`)
+	if !c.CreatedAt.Equal(at) {
+		t.Fatalf("created_at %v, want the clock's %v", c.CreatedAt, at)
+	}
+	if got := commentList(t, srv, srv.AdminKey, "session=sess-plain"); len(got) != 1 || !got[0].CreatedAt.Equal(at) {
+		t.Fatalf("list %+v, want created_at %v", got, at)
 	}
 }
 
