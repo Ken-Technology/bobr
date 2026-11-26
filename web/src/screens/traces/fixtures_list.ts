@@ -1,0 +1,155 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Invented trace summaries, sessions and users for the trace list, the sessions and the users pages:
+// thirty agent runs of support-bot and shop-search over the last day, by user-7 and user-8, in the
+// sessions sess-42 and sess-50, every fifth one failed, and sess-99 with one call outside any trace.
+// The newest is the trace the trace view's fixture stores. Only fixtures mode and tests load this file.
+import type { CallRow } from '../../api/types';
+import type { FixtureRoute } from '../../fixtures/transport';
+import type { SessionDetail, SessionSummary, SessionTrace, TraceSummary, UserSummary } from './list';
+
+const HOUR = 3_600_000;
+const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+// summary is a trace summary of support-bot by user-7 in sess-42, n its number, with over on top.
+export function summary(n: number, over: Partial<TraceSummary> = {}): TraceSummary {
+  const start = Date.parse(over.started_at ?? '2026-11-24T09:00:00Z');
+  const ms = over.duration_ms ?? 1200;
+  return {
+    trace_id: '4bf92f3577b34da6a3ce929d0e0e' + n.toString(16).padStart(4, '0'), name: 'invoke_agent support-bot',
+    root_span_id: '00f067aa0ba9' + n.toString(16).padStart(4, '0'), started_at: iso(start), ended_at: iso(start + ms), duration_ms: ms,
+    status: 'ok', errors: 0, spans: 4, calls: 2, cost_usd: 0.0042, input_tokens: 900, cache_read_tokens: 256, cache_write_tokens: 0,
+    reasoning_tokens: 0, output_tokens: 180, unpriced_calls: 0, user_id: 'user-7', session_id: 'sess-42', tenant: '', environment: '',
+    release: '', tags: [], metadata: {}, operations: ['shop-agent.chat'], models: ['small-1'], names: [], tools: ['lookup_order'],
+    agents: ['support-bot'], failed_steps: [], truncated: false, sensitive: false, updated_at: iso(start + ms + 60_000), stale: false,
+    ...over,
+  };
+}
+
+// The demo's traces, newest first, 47 minutes apart, ending at the hour the demo started in.
+const BASE = Math.floor(Date.now() / HOUR) * HOUR;
+const TRACES: TraceSummary[] = Array.from({ length: 30 }, (_, i) => {
+  const failed = i % 5 === 0;
+  const anon = i % 7 === 6;
+  return summary(i + 1, {
+    ...(i === 0 ? { trace_id: '0af7651916cd43dd8448eb211c80319c' } : {}),
+    name: i % 3 === 1 ? 'invoke_agent shop-search' : 'invoke_agent support-bot',
+    started_at: iso(BASE - i * 47 * 60_000), duration_ms: 800 + ((i * 337) % 5000),
+    status: failed ? 'error' : 'ok', errors: failed ? 1 : 0, failed_steps: failed ? ['execute_tool refund'] : [],
+    spans: 3 + (i % 5), calls: 1 + (i % 3), cost_usd: 0.0012 * (1 + ((i * 7) % 11)),
+    input_tokens: 400 + 37 * i, cache_read_tokens: i % 3 ? 0 : 256, output_tokens: 120 + 11 * i,
+    user_id: anon ? undefined : i % 2 ? 'user-8' : 'user-7',
+    session_id: anon ? undefined : i === 0 || i === 2 ? 'sess-42' : i % 2 ? 'sess-50' : undefined,
+    environment: i % 6 === 3 ? 'staging' : '', tags: i % 4 === 0 ? ['beta'] : [],
+  });
+});
+
+const CALL: CallRow = {
+  id: '019b7680-0064-7000-8000-0000000000a1', call_id: '019b7680-0064-7000-8000-0000000000a1', attempt: 1,
+  started_at: iso(BASE - 3 * HOUR), operation: 'support.reply', model: 'small-1', vendor: 'fake-a', status: 'ok', cost_usd: 0.0021,
+};
+
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+// The sessions and users, summed from the traces, sess-99 from its call.
+const SESSIONS: SessionSummary[] = [...new Set(TRACES.map((t) => t.session_id).filter((s): s is string => !!s))].map((id) => {
+  const ts = TRACES.filter((t) => t.session_id === id);
+  return {
+    session_id: id, first_at: ts[ts.length - 1].started_at, last_at: ts[0].ended_at, traces: ts.length, calls: sum(ts.map((t) => t.calls)),
+    cost_usd: sum(ts.map((t) => t.cost_usd)), errors: sum(ts.map((t) => t.errors)), user_id: ts[0].user_id,
+  };
+}).concat({
+  session_id: 'sess-99', first_at: CALL.started_at!, last_at: CALL.started_at!, traces: 0, calls: 1, cost_usd: CALL.cost_usd!, errors: 0,
+  user_id: 'user-7',
+}).sort((a, b) => Date.parse(b.last_at) - Date.parse(a.last_at));
+
+const USERS: UserSummary[] = ['user-7', 'user-8'].map((id) => {
+  const ts = TRACES.filter((t) => t.user_id === id);
+  return {
+    user_id: id, traces: ts.length, sessions: SESSIONS.filter((s) => s.user_id === id).length, cost_usd: sum(ts.map((t) => t.cost_usd)),
+    errors: sum(ts.map((t) => t.errors)), first_at: ts[ts.length - 1].started_at, last_at: ts[0].ended_at,
+  };
+});
+
+const TEXT = { input: 'Where is my order 1042? It was due on Monday.', output: 'Order 1042 shipped on Tuesday and arrives tomorrow.' };
+
+// sessionDetail is a session's page: its traces in start order, the first with its text, and its calls.
+function sessionDetail(s: SessionSummary): SessionDetail {
+  const traces: SessionTrace[] = TRACES.filter((t) => t.session_id === s.session_id).reverse()
+    .map((t, i) => ({ ...t, ...(i === 0 ? TEXT : { input: null, output: null }) }));
+  return { session: s, traces, calls: s.session_id === 'sess-99' ? [CALL] : [] };
+}
+
+const KEYS = 'name, user, session, tenant, env, release, tag, meta.<key>, status, operation, model, tool, agent, step, failed, type, ' +
+  'cost, duration, steps, calls, tokens, trace_id, sensitive';
+const FIELDS: Record<string, (t: TraceSummary) => string[]> = {
+  name: (t) => [t.name], user: (t) => [t.user_id ?? ''], session: (t) => [t.session_id ?? ''], status: (t) => [t.status],
+  env: (t) => [t.environment || 'default'], tag: (t) => t.tags,
+};
+
+// matcher reads a small part of the trace filter: key:value terms on name, user, session, status, env
+// and tag, a comma list, a leading - and a trailing *. Any other key is the server's 400.
+export function matcher(q: string): ((t: TraceSummary) => boolean) | string {
+  const tests: ((t: TraceSummary) => boolean)[] = [];
+  for (const term of q.match(/(?:[^\s"]+|"[^"]*")+/g) ?? []) {
+    const m = /^(-?)([^:]+):(.*)$/.exec(term);
+    if (!m) return `cannot read "${term}": a term is key:value`;
+    const field = FIELDS[m[2]];
+    if (!field) return `unknown key "${m[2]}": the keys are ${KEYS}`;
+    const values = m[3].replace(/"/g, '').split(',');
+    const hit = (t: TraceSummary) => values.some((v) => field(t).some((f) => (v.endsWith('*') ? f.startsWith(v.slice(0, -1)) : f === v)));
+    tests.push(m[1] ? (t) => !hit(t) : hit);
+  }
+  return (t) => tests.every((f) => f(t));
+}
+
+const ORDER: Record<string, (a: TraceSummary, b: TraceSummary) => number> = {
+  '-started_at': (a, b) => Date.parse(b.started_at) - Date.parse(a.started_at),
+  started_at: (a, b) => Date.parse(a.started_at) - Date.parse(b.started_at),
+  '-cost_usd': (a, b) => b.cost_usd - a.cost_usd,
+  '-duration_ms': (a, b) => b.duration_ms - a.duration_ms,
+  '-errors': (a, b) => b.errors - a.errors,
+};
+
+// page answers one page of rows: limit rows from the cursor, an offset.
+function page<T>(rows: T[], query: URLSearchParams, field: string): { body: unknown } {
+  const from = Number(query.get('cursor') ?? 0);
+  const to = from + Number(query.get('limit') ?? 50);
+  return { body: { [field]: rows.slice(from, to), ...(to < rows.length ? { next_cursor: String(to) } : {}) } };
+}
+
+const inWindow = (t: string, query: URLSearchParams) =>
+  (!query.get('since') || t >= query.get('since')!) && (!query.get('until') || t < query.get('until')!);
+const notFound = (message: string) => ({ status: 404, body: { error: { code: 'not_found', message } } });
+
+export const listFixtures: FixtureRoute[] = [
+  {
+    method: 'GET',
+    path: '/admin/v1/traces',
+    reply: (req) => {
+      const match = matcher(req.query.get('q') ?? '');
+      if (typeof match === 'string') return { status: 400, body: { error: { code: 'invalid', message: match } } };
+      const rows = TRACES.filter((t) => match(t) && inWindow(t.started_at, req.query));
+      return page(rows.sort(ORDER[req.query.get('order') ?? ''] ?? ORDER['-started_at']), req.query, 'traces');
+    },
+  },
+  { method: 'GET', path: '/admin/v1/sessions', reply: (req) => page(SESSIONS.filter((s) => inWindow(s.last_at, req.query)), req.query, 'sessions') },
+  {
+    method: 'GET',
+    path: /^\/admin\/v1\/sessions\/([^/]+)$/,
+    reply: (_req, m) => {
+      const s = SESSIONS.find((x) => x.session_id === decodeURIComponent(m![1]));
+      return s ? { body: sessionDetail(s) } : notFound(`session ${decodeURIComponent(m![1])} is not stored`);
+    },
+  },
+  { method: 'GET', path: '/admin/v1/users', reply: (req) => page(USERS.filter((u) => inWindow(u.last_at, req.query)), req.query, 'users') },
+  {
+    method: 'GET',
+    path: /^\/admin\/v1\/users\/([^/]+)$/,
+    reply: (_req, m) => {
+      const u = USERS.find((x) => x.user_id === decodeURIComponent(m![1]));
+      return u ? { body: { user: u, sessions: SESSIONS.filter((s) => s.user_id === u.user_id) } } : notFound(`user ${decodeURIComponent(m![1])} is not stored`);
+    },
+  },
+];

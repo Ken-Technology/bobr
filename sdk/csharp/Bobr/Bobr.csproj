@@ -12,5 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Bobr.Tests" />
+    <!-- The driver builds a Prompt from a prompt_render message's JSON with the internal constructor. -->
+    <InternalsVisibleTo Include="Bobr.Driver" />
   </ItemGroup>
 </Project>

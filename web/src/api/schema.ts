@@ -4922,8 +4922,10 @@ export interface paths {
          *     to 200 MiB, streamed and checked line by line into a draft job. Each
          *     line is `{"custom_id", "method": "POST", "url", "body"}`, at most 1
          *     MiB, with `url` `/v1/chat/completions` or `/v1/embeddings`. The job's
-         *     operation is `X-Bobr-Operation`, else the chat route's rule. An
-         *     operation that says `no_batch` answers 400 `batch_refused`.
+         *     operation is `X-Bobr-Operation`, required here: a job runs one
+         *     registered operation. An operation that says `no_batch` answers 400
+         *     `batch_refused`. A refused line answers 400 naming its line, and
+         *     nothing is kept. A file over 200 MiB answers 413.
          */
         post: operations["uploadFile"];
         delete?: never;
@@ -4951,7 +4953,10 @@ export interface paths {
         post?: never;
         /**
          * Delete a file
-         * @description Deletes the file object; another key's file answers 404 to a `call` key.
+         * @description Deletes an input file, and its job while that job is still a draft; a
+         *     started job runs on. An output or error file answers 400: it goes
+         *     with the job's results. Another key's file answers 404 to a `call`
+         *     key; deleting another key's file needs `change`.
          */
         delete: operations["deleteFile"];
         options?: never;
@@ -4971,8 +4976,9 @@ export interface paths {
         };
         /**
          * A file's lines
-         * @description An input file's lines, or an output or error file built from the
-         *     job's rows in OpenAI's batch output shape, one JSON object per line.
+         * @description An output or error file's lines, built from the job's rows in
+         *     OpenAI's batch output shape, one JSON object per line. An input file
+         *     answers 400, as at OpenAI.
          */
         get: operations["getFileContent"];
         put?: never;
@@ -20685,9 +20691,9 @@ export interface operations {
     uploadFile: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+            header: {
+                /** @description The registry operation the draft job runs. Required on an upload. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation": string;
             };
             path?: never;
             cookie?: never;
