@@ -56,6 +56,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/tenancy"
 	"github.com/Ken-Technology/bobr/internal/thinking"
+	"github.com/Ken-Technology/bobr/internal/traces"
 	"github.com/Ken-Technology/bobr/internal/verdict"
 	"github.com/Ken-Technology/bobr/web"
 )
@@ -374,10 +375,27 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Ingest = ingest
 	p.Metrics = append(p.Metrics, ingest)
 	p.Metrics = append(p.Metrics, ingest.SpanMetrics()) // observability: trace store outcomes (task 43)
+	ingest.SetEvalKeys(p.EvalKeys)                      // observability: imported scores' reasons (task 50)
 
 	// observability: the hourly rollups (task 13), recomputed in one process at a time (the job lock).
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.rollups", Every: time.Minute,
 		Run: func(ctx context.Context, a *api.API) error { return analytics.RefreshRound(ctx, a.Parts().Store) }})
+
+	// observability task 45: trace summaries every 5 seconds, trace retention every hour (both locked).
+	p.Jobs = append(p.Jobs,
+		api.Job{Name: "observability.traces", Every: 5 * time.Second,
+			Run: func(ctx context.Context, a *api.API) error { return traces.RefreshRound(ctx, a.Parts().Store) }},
+		api.Job{Name: "observability.traces_retention", Every: time.Hour,
+			Run: func(ctx context.Context, a *api.API) error {
+				return traces.RetentionRound(ctx, a.Parts().Store, a.Parts().Clock.Now(), a.Parts().Log)
+			}})
+
+	// observability task 51: the box that seals comments on traces and sessions.
+	commentBox, err := secretbox.New(cfg.MasterKey, "trace_comments")
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.TraceComments = commentBox
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)

@@ -13,6 +13,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
+from bobr._errors import Error
+
 
 class Message(TypedDict, total=False):
     """One message of a call (R2): role system, user or assistant, and its text."""
@@ -120,6 +122,37 @@ class Settings(TypedDict, total=False):
     capture: bool
 
 
+class PromptMessage(TypedDict, total=False):
+    """One message of a chat prompt, or a placeholder for the caller's messages, which has no role or content."""
+
+    role: str
+    content: str
+    placeholder: str
+
+
+class PromptVariable(TypedDict, total=False):
+    """One variable a prompt declares. With no required key it is required."""
+
+    name: str
+    required: bool
+    default: str
+    description: str
+
+
+class ResolvedPrompt(TypedDict, total=False):
+    """One prompt version with its includes expanded, as GET /v1/prompts/{name} answers it."""
+
+    name: str
+    version: int
+    label: str
+    type: str
+    text: str
+    messages: list[PromptMessage]
+    variables: list[PromptVariable] | None
+    includes: list[dict[str, Any]]
+    hash: str
+
+
 class Resolved(TypedDict, total=False):
     """The one config a call runs with, as GET /admin/v1/resolve answers it."""
 
@@ -136,6 +169,7 @@ class Resolved(TypedDict, total=False):
     vendors: dict[str, VendorEndpoint]
     experiment: str
     no_direct_fallback: bool
+    prompt: ResolvedPrompt  # the bound prompt, expanded: a direct call renders it (P8)
 
 
 class CallRow(TypedDict, total=False):
@@ -288,6 +322,7 @@ class Result:
     privacy: str = ""  # the requirement met, as X-Bobr-Privacy wrote it; "" for none
     cache: CacheResult = CacheResult()  # "off" on a direct call
     budget: BudgetMark | None = None  # None when no budget acted on the call, and on a direct call
+    trace_id: str = ""  # X-Bobr-Trace-Id, or on a direct call the trace id of its row (R15)
 
 
 @dataclass(frozen=True)
@@ -341,6 +376,103 @@ class ReportResult:
 
     inserted: int
     skipped: int
+
+
+@dataclass(frozen=True)
+class OutcomeResult:
+    """What outcome() returns (R16): what bobr stored, or the error that kept the outcome from being stored."""
+
+    inserted: int
+    duplicates: int
+    error: Error | None = None  # set, and both counts 0, when the outcome was not stored
+
+
+class Score(TypedDict, total=False):
+    """One score as bobr stored it, passed through as bobr sent it (R14)."""
+
+    id: str
+    call_id: str
+    name: str
+    value: float
+    choice: str
+    state: str  # scored, unscored, grader_error or a value added later
+    source: str  # feedback for an app's score; code, judge, human, imported or a value added later
+    comment: str  # absent when bobr dropped it: the call may be sensitive, or had no rows yet
+    external_id: str
+    created_at: str  # RFC 3339
+
+
+@dataclass(frozen=True)
+class ScoreResult:
+    """What score() returns (R20): ok with the score as bobr stored it, or the error that kept it from being stored."""
+
+    ok: bool
+    score: Score | None = None  # None when the score was not stored
+    error: Error | None = None  # set when the score was not stored
+
+
+class BatchRow(TypedDict, total=False):
+    """One row of a batch job, as bobr's BatchRowIn takes it, sent as given: custom_id (1 to 256 bytes, unique in
+    the job), and request (a chat row, the native call's request) or embed (an embedding row)."""
+
+    custom_id: str
+    request: dict[str, Any]
+    embed: dict[str, Any]
+    tenant: str
+    entity: str
+    unit: str
+
+
+class BatchJob(TypedDict, total=False):
+    """A batch job, bobr's BatchJob JSON as sent. state is draft, running, canceling, completed, canceled, or a
+    value added later, kept as a plain string (R14)."""
+
+    id: str
+    project: str
+    operation: str
+    state: str
+    source: str
+    spec: dict[str, Any]
+    open: bool
+    sensitive: bool
+    created_by: str
+    created_by_kind: str
+    deadline_at: str
+    counts: dict[str, Any]
+    bytes: int
+    by_lane: dict[str, Any]
+    cost_usd: float
+    sync_equivalent_usd: float
+    savings_usd: float
+    superseded_usd: float
+    cancel_reason: str
+    created_at: str
+    started_at: str
+    ended_at: str
+    results_expire_at: str
+
+
+class BatchRowResult(TypedDict, total=False):
+    """One row's result, bobr's BatchRowResult JSON as sent. state is queued, running, succeeded, failed, canceled,
+    or a value added later, kept as a plain string (R14), and so is lane."""
+
+    custom_id: str
+    state: str
+    lane: str
+    response: dict[str, Any]  # a chat row's answer, the native call's response
+    embedding: dict[str, Any]  # an embedding row's answer: vectors and usage
+    error: dict[str, Any]  # kind and message
+    cost_usd: float
+    text_deleted: bool  # a sensitive row's text, deleted by the first read of its result
+    attempts: list[dict[str, Any]]  # every attempt of the row, in order
+
+
+@dataclass(frozen=True)
+class BatchAdded:
+    """What adding rows to a batch job answered, summed over the pages."""
+
+    added: int
+    skipped: int  # rows whose custom_id was already in the job, or repeated in the rows: not an error
 
 
 # Evaluation and OCR (R18). Each answer kind has its own typed fields, so no type here is a union of kinds. A kind,

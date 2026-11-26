@@ -4,11 +4,22 @@
 package cli_test
 
 import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Ken-Technology/bobr/internal/cli"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
@@ -128,4 +139,140 @@ func TestEvalRunSendsSettingsFile(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("no --suite: exit %d, want 2", code)
 	}
+}
+
+// TestEvalRunClient: a runner: candidate runs on this machine as a client run; a failed runner proof exits
+// 1 naming it, with the runner check as help; --resume of a server run exits 2. It sets an environment
+// variable the fake runner reads, so it does not run in parallel.
+func TestEvalRunClient(t *testing.T) {
+	fake := filepath.Join(t.TempDir(), "fake-runner")
+	if out, err := exec.Command(evalGoBin(), "build", "-o", fake, "../eval/subscription/cmd/fake-runner").CombinedOutput(); err != nil {
+		t.Fatalf("build the fake runner: %v\n%s", err, out)
+	}
+	e := evaltest.Start(t)
+	e.Rules(fakevendor.Rule{Model: "small-1", Reply: fakevendor.Reply{Text: "GOOD reply"}})
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(4)...)
+	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "good", Type: core.ScorerRegex, Pattern: "GOOD"})
+	e.Srv.Env["BOBR_RUNNER_CLAUDE_BIN"] = fake
+
+	out := e.Srv.MustCLI(t, "eval", "run", "--suite", "smoke", "--candidate", "runner:claude/haiku", "--json")
+	var run core.EvalRun
+	mustJSON(t, out, &run)
+	if !strings.Contains(out, `"executor": "client"`) || run.Status != core.RunDone || run.Summary == nil || run.Summary.Candidates[0].N != 4 {
+		t.Fatalf("eval run printed %s, want a done client run of 4 results", out)
+	}
+
+	server := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	_, errOut, code := e.Srv.CLI(t, "eval", "run", "--resume", server.ID)
+	if code != 2 || !strings.Contains(errOut, "run "+server.ID+" is not a client run") {
+		t.Fatalf("--resume of a server run: exit %d, stderr %q; want 2", code, errOut)
+	}
+
+	t.Setenv("FAKE_RUNNER_API_KEY_SOURCE", "ANTHROPIC_API_KEY")
+	_, errOut, code = e.Srv.CLI(t, "eval", "run", "--suite", "smoke", "--candidate", "runner:claude/haiku")
+	if code != 1 || !strings.Contains(errOut, "apiKeySource") || !strings.Contains(errOut, "help: bobr runner check claude") {
+		t.Fatalf("a failed proof: exit %d, stderr %q; want 1 naming apiKeySource and the runner check", code, errOut)
+	}
+}
+
+// TestEvalRunClientLines: what bobr eval run prints at the end of a client run. A done run names its
+// results; an interrupted one stays running and names its resume, which finishes it; a run the daily cap
+// paused, and one that met an error once it existed, name the resume too.
+func TestEvalRunClientLines(t *testing.T) {
+	fake := filepath.Join(t.TempDir(), "fake-runner")
+	if out, err := exec.Command(evalGoBin(), "build", "-o", fake, "../eval/subscription/cmd/fake-runner").CombinedOutput(); err != nil {
+		t.Fatalf("build the fake runner: %v\n%s", err, out)
+	}
+	e := evaltest.Start(t)
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(4)...)
+	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "good", Type: core.ScorerRegex, Pattern: "GOOD"})
+	e.Srv.Env["BOBR_RUNNER_CLAUDE_BIN"] = fake
+	args := []string{"eval", "run", "--suite", "smoke", "--candidate", "runner:claude/haiku", "--fresh"}
+	ctx := context.Background()
+	runs := func(status string) []core.EvalRun {
+		list, _, err := e.Srv.Store.ListEvalRuns(ctx, e.Srv.Project, core.RunFilter{Status: status})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+
+	out := e.Srv.MustCLI(t, args...)
+	if done := runs(core.RunDone); len(done) != 1 || !strings.Contains(out, "next: bobr eval results "+done[0].ID+"\n") {
+		t.Fatalf("a done run printed %q, want its results line", out)
+	}
+
+	// Interrupted 300 ms after the run exists: each call takes a second, so none has finished.
+	t.Setenv("FAKE_RUNNER_SLEEP", "1s")
+	ictx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		for ictx.Err() == nil {
+			if list, _, err := e.Srv.Store.ListEvalRuns(ctx, e.Srv.Project, core.RunFilter{Status: core.RunRunning}); err == nil && len(list) > 0 {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		time.Sleep(300 * time.Millisecond)
+		cancel()
+	}()
+	var stdout, stderr bytes.Buffer
+	code := cli.Main(ictx, cli.Env{Args: args, Getenv: func(k string) string { return e.Srv.Env[k] }, Stdin: strings.NewReader(""),
+		Stdout: &stdout, Stderr: &stderr, Version: "test"})
+	running := runs(core.RunRunning)
+	if len(running) != 1 || code != 1 || !strings.Contains(stderr.String(), "the run stays running for 10 minutes: bobr eval run --resume "+running[0].ID) {
+		t.Fatalf("an interrupted run: exit %d, stderr %q, %d running; want 1 and the stays running line", code, stderr.String(), len(running))
+	}
+	t.Setenv("FAKE_RUNNER_SLEEP", "")
+	if out := e.Srv.MustCLI(t, "eval", "run", "--resume", running[0].ID); !strings.Contains(out, "next: bobr eval results "+running[0].ID+"\n") {
+		t.Fatalf("the resume printed %q, want its results line", out)
+	}
+
+	// Created paused: today's test spend is at the daily cap.
+	e.Put(t, core.KindSettings, "project", map[string]any{"tests": map[string]any{"daily_cap_usd": 0.01}})
+	day := time.Now().UTC()
+	if refused, err := e.Srv.Store.Reserve(ctx, e.Srv.Project, "earlier", day, 0.01, 100, 100, 100); err != nil || refused != "" {
+		t.Fatalf("reserve: %q %v", refused, err)
+	}
+	if err := e.Srv.Store.Settle(ctx, e.Srv.Project, "earlier", day, 0.01, 0.01); err != nil {
+		t.Fatal(err)
+	}
+	out = e.Srv.MustCLI(t, args...)
+	if paused := runs(core.RunPaused); len(paused) != 1 || !strings.Contains(out, "next: bobr eval run --resume "+paused[0].ID+"\n") {
+		t.Fatalf("a paused run printed %q, want its resume line", out)
+	}
+	e.Put(t, core.KindSettings, "project", map[string]any{"tests": map[string]any{"daily_cap_usd": 1}})
+
+	// A post refused once the run exists: the run is named for a resume.
+	target, err := url.Parse(e.Srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/results") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"code":"invalid","message":"refused by the test"}}`)
+			return
+		}
+		httputil.NewSingleHostReverseProxy(target).ServeHTTP(w, r)
+	}))
+	defer refusing.Close()
+	was := e.Srv.Env["BOBR_URL"]
+	e.Srv.Env["BOBR_URL"] = refusing.URL
+	_, errOut, code := e.Srv.CLI(t, args...)
+	e.Srv.Env["BOBR_URL"] = was
+	running = runs(core.RunRunning)
+	if len(running) != 1 || code == 0 || !strings.Contains(errOut, "refused by the test") || !strings.Contains(errOut, "next: bobr eval run --resume "+running[0].ID+"\n") {
+		t.Fatalf("a refused post: exit %d, stderr %q; want an error naming the resume", code, errOut)
+	}
+}
+
+// evalGoBin is the go binary of the toolchain running the tests: GOROOT's when it is known (a -trimpath
+// build has none), else go on PATH.
+func evalGoBin() string {
+	if root := runtime.GOROOT(); root != "" {
+		return filepath.Join(root, "bin", "go")
+	}
+	return "go"
 }

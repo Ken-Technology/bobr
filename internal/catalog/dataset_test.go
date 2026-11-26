@@ -371,3 +371,41 @@ func TestAgoTimes(t *testing.T) {
 		t.Errorf("no --to: body %s, %v; want {}", body, err)
 	}
 }
+
+// The acceptance step: the calls of one trace, with no --since, become cases.
+func TestDatasetAddFromTrace(t *testing.T) {
+	env := evaltest.Start(t)
+	srv := env.Srv
+	const trace = "4af7651916cd43dd8448eb211c80319c"
+	inTrace := dsCalls(t, srv, 0, 1, core.HeaderTraceParent, "00-"+trace+"-00f067aa0ba90401-01")
+	dsCalls(t, srv, 1, 2) // calls of other traces
+	srv.MustCLI(t, "dataset", "create", "from-trace", "--op", "support.reply")
+	out := srv.MustCLI(t, "dataset", "add", "from-trace", "--from-calls", "--trace", trace, "--json")
+	if !strings.Contains(out, `"added": 1`) || !strings.Contains(out, `"skipped_sensitive_traces": 0`) {
+		t.Fatalf("dataset add --from-calls --trace --json:\n%s", out)
+	}
+	if cases := dsLines(t, srv.MustCLI(t, "dataset", "export", "from-trace", "--include-holdout")); len(cases) != 1 || !inTrace[cases[0].ID] {
+		t.Fatalf("cases %+v, want the trace's call", cases)
+	}
+}
+
+func TestDatasetTraceNeedsFromCalls(t *testing.T) {
+	srv := servertest.Start(t)
+	for _, args := range [][]string{{"--trace", "4af7651916cd43dd8448eb211c80319c"}, {"--trace-where", "name:support-bot"},
+		{"--file", dsExampleFile, "--trace", "4af7651916cd43dd8448eb211c80319c"}} {
+		_, errOut, code := srv.CLI(t, append([]string{"dataset", "add", "gold"}, args...)...)
+		if code != 2 || !strings.Contains(errOut, "--trace and --trace-where go with --from-calls") {
+			t.Errorf("dataset add gold %v: exit %d, stderr %q; want 2", args, code, errOut)
+		}
+	}
+	_, errOut, code := srv.CLI(t, "dataset", "add", "gold", "--from-calls", "--trace-where", "name:support-bot")
+	if code != 2 || !strings.Contains(errOut, "--since is required with --from-calls") {
+		t.Errorf("--trace-where with no --since: exit %d, stderr %q; want 2", code, errOut)
+	}
+	add, _, _ := catalog.Find([]string{"dataset", "add"})
+	req, err := add.Prepare(catalog.Values{"name": "gold", "from-calls": true, "trace-where": "name:support-bot", "since": "1h"})
+	if body, _ := json.Marshal(req.Body); err != nil || !strings.Contains(string(body), `"trace_where":"name:support-bot"`) ||
+		!strings.Contains(string(body), `"since":"`) {
+		t.Fatalf("request %+v %v", req, err)
+	}
+}

@@ -111,6 +111,7 @@ def stream(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result
         privacy=h.get("x-bobr-privacy", ""),
         cache=response_cache.read_cache(h),  # the headers the stream started with, as R2 reads them
         budget=budgets.parse_budget_header(h.get("x-bobr-budget")),
+        trace_id=h.get("x-bobr-trace-id", ""),
     )
     yield from call.after_success(state, req)
     return result

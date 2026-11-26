@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import ipaddress
 import json
 import math
@@ -15,11 +16,11 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 from urllib.parse import urlsplit
 
-from bobr._core import call, cost, ids, ledger, resolve, tenancy
+from bobr._core import call, cost, ids, ledger, prompts, resolve, tenancy
 from bobr._core.effects import Effect, HTTPRequest, HTTPResponse, NoAnswer
 from bobr._core.state import State
 from bobr._errors import GatewayUnreachable, Timeout, VendorError
-from bobr._types import Price, Resolved, Result, Usage
+from bobr._types import Message, Price, Resolved, Result, Usage
 
 _NO_USAGE = Usage(
     input_tokens=0,
@@ -187,6 +188,10 @@ def direct_call(state: State, req: call.CallRequest) -> Generator[Effect, Any, R
         cached = state.configs.get(resolve.call_key(req))  # its pick and privacy too: never a config without them
     plan = _plan(state, req, cached.resolved if cached is not None else None)
     v, key = plan.vendor, plan.key
+    bound = plan.resolved.get("prompt")
+    if isinstance(bound, dict):  # P8: the fill step; a render error raises before anything is sent or queued
+        filled = prompts.fill_messages(bound, req.variables or {}, req.messages)
+        req = dataclasses.replace(req, messages=cast(list[Message], filled))
 
     def redact(message: str) -> str:
         return message.replace(key, "***")  # a vendor may echo the key it got
@@ -234,6 +239,7 @@ def direct_call(state: State, req: call.CallRequest) -> Generator[Effect, Any, R
                     cost_usd=usd,
                     fell_back=False,
                     via="direct",
+                    trace_id=ledger.trace_id(req.traceparent, call_id),  # the row's (R15)
                 )
             else:
                 err = _obj(_obj(parsed).get("error"))
@@ -260,6 +266,10 @@ def direct_call(state: State, req: call.CallRequest) -> Generator[Effect, Any, R
             cost_source=source,
             error_code=error_code,
         )
+        if isinstance(bound, dict):  # the prompt version the call ran with: the bound one, else a fetched one
+            row["prompt_name"], row["prompt_version"] = _str(bound.get("name")), bound.get("version", 0)
+        elif req.prompt is not None and not req.prompt.is_fallback:
+            row["prompt_name"], row["prompt_version"] = req.prompt.name, req.prompt.version
         if bad_body:  # direct_row would read status 200 as ok
             row["status"], row["error_kind"], row["http_status"] = "error", "server_error", 200
             row.pop("finish_reason", None)

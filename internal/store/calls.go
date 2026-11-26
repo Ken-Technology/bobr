@@ -248,6 +248,7 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		{"status", f.Status}, {"tenant", f.Tenant}, {"call_id", f.CallID},
 		{"run", f.Run}, {"source", f.Source}, {"experiment", f.Experiment}, {"lane", f.Lane},
 		{"job_id", f.JobID}, {"trace_id", f.TraceID},
+		{"external_id", f.ExternalID},
 		{"payer", f.Payer},
 	} {
 		if eq.v != "" {

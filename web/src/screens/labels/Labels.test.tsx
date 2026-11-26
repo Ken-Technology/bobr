@@ -1,0 +1,353 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderWithApp } from '../../test/render';
+import { labelRoutes } from './fixtures';
+import type { NextAnswer, Queue } from './labels';
+
+const NEXT = '/admin/v1/eval/labels/next';
+const LIST = '/admin/v1/eval/labels';
+
+const posts = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
+const body = (c: ApiRequest | undefined) => JSON.parse(c?.body ?? 'null') as unknown;
+const submits = (calls: ApiRequest[]) => calls.filter((c) => c.path.endsWith('/submit'));
+
+const group = (name: string) => screen.getByRole('group', { name });
+const choice = (row: HTMLElement, key: string) => within(row).getByText(key, { selector: '.lb-ck' }).closest('button')!;
+const pressed = (row: HTMLElement, key: string) => choice(row, key).getAttribute('aria-pressed') === 'true';
+const pill = () => screen.getByTitle(/marks so far|No marks yet/);
+
+const queueList = (queues: Partial<Queue>[]): FixtureRoute => ({
+  method: 'GET',
+  path: LIST,
+  reply: () => ({ body: { queues: queues.map((q) => ({ rubric: '', pending: 0, done: 0, skipped: 0, locked: 0, ...q })) } }),
+});
+
+const refuse = (method: string, path: string, status: number, code: string): FixtureRoute => ({
+  method,
+  path,
+  reply: () => ({ status, body: { error: { code, message: `refused with ${code}` } } }),
+});
+
+async function open(rubric = 'helpful', routes: FixtureRoute[] = labelRoutes()) {
+  const app = renderWithApp({ routes, hash: `#/labels/${rubric}` });
+  await screen.findByRole('group', { name: rubric === 'helpful' ? 'helpful' : 'warmth' });
+  return app;
+}
+
+describe('labels', () => {
+  it('shows the item blind', async () => {
+    const routes = labelRoutes();
+    const next = routes.find((r) => r.path === NEXT)!;
+    // This next answer carries the judge's choice anyway: the screen must still not show it.
+    const leaky: FixtureRoute = {
+      method: 'POST',
+      path: NEXT,
+      reply: async (req, m) => {
+        const { item } = (await next.reply(req, m)).body as NextAnswer;
+        const judge = { judge: 'helpful-judge', version: 1, choices: { helpful: 'yes' } };
+        return { body: { item: item && { ...item, judge }, judge } };
+      },
+    };
+    const { calls } = await open('helpful', [leaky, ...routes]);
+
+    expect(await screen.findByText('1 of 34')).toBeTruthy();
+    expect(screen.getByText('34 left')).toBeTruthy();
+    expect(screen.getByText('Where is my order? [q01]')).toBeTruthy();
+    expect(screen.getByText('GOOD reply')).toBeTruthy();
+    expect(screen.getByText('Does the reply answer what the customer asked?')).toBeTruthy();
+    const row = group('helpful');
+    expect(within(choice(row, 'yes')).getByText('1').tagName).toBe('KBD');
+    expect(within(choice(row, 'no')).getByText('2').tagName).toBe('KBD');
+    expect(screen.getByText('Random sample')).toBeTruthy();
+    expect(screen.getByText('support.reply')).toBeTruthy();
+    expect(screen.queryByText(/Judge:/)).toBeNull();
+    expect(pill().textContent).toBe('-');
+    expect(pill().getAttribute('title')).toBe('No marks yet');
+
+    expect(posts(calls, NEXT)).toHaveLength(1);
+    expect(body(posts(calls, NEXT)[0])).toEqual({ rubric: 'helpful' });
+    expect(calls.some((c) => /judge/.test(c.path))).toBe(false);
+  });
+
+  it('marks with a number key and submits with Enter', async () => {
+    const { user, calls } = await open();
+    await user.keyboard('1');
+    expect(pressed(group('helpful'), 'yes')).toBe(true);
+    expect(pressed(group('helpful'), 'no')).toBe(false);
+
+    await user.keyboard('{Enter}');
+    const judge = await within(group('helpful')).findByText('Judge: yes');
+    expect(judge.classList.contains('ok')).toBe(true);
+    expect(posts(calls, '/admin/v1/eval/labels/li-1/submit')).toHaveLength(1);
+    expect(body(posts(calls, '/admin/v1/eval/labels/li-1/submit')[0])).toEqual({ choices: { helpful: 'yes' } });
+    expect(pill().textContent).toBe('100%');
+    expect(pill().getAttribute('title')).toBe('1 of 1 marks so far');
+    // The marks are locked once they are in.
+    expect(choice(group('helpful'), 'no').disabled).toBe(true);
+    await user.keyboard('2');
+    expect(pressed(group('helpful'), 'yes')).toBe(true);
+  });
+
+  it('refuses to submit an unmarked line', async () => {
+    const { user, calls } = await open();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('Mark every line first.')).toBeTruthy();
+    expect(submits(calls)).toHaveLength(0);
+    expect(screen.queryByText(/Judge:/)).toBeNull();
+  });
+
+  it('loads the next item with Enter after submit', async () => {
+    const { user, calls } = await open();
+    await user.keyboard('1');
+    await user.keyboard('{Enter}');
+    await screen.findByText('Judge: yes');
+
+    // S after submit does nothing.
+    await user.keyboard('s');
+    expect(calls.some((c) => c.path.endsWith('/skip'))).toBe(false);
+
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(posts(calls, NEXT)).toHaveLength(2);
+    expect(await screen.findByText('2 of 34')).toBeTruthy();
+    expect(screen.getByText('33 left')).toBeTruthy();
+    expect(screen.getByText("The judge's panel split")).toBeTruthy();
+    expect(screen.queryByText(/Judge:/)).toBeNull();
+    expect(pressed(group('helpful'), 'yes')).toBe(false);
+    expect(choice(group('helpful'), 'yes').disabled).toBe(false);
+  });
+
+  it('counts disagreements in the session', async () => {
+    const { user } = await open();
+    await user.keyboard('1');
+    await user.keyboard('{Enter}');
+    await screen.findByText('Judge: yes');
+    await user.keyboard('{Enter}');
+    await screen.findByText('BAD reply');
+
+    await user.keyboard('1');
+    await user.keyboard('{Enter}');
+    const judge = await within(group('helpful')).findByText('Judge: no');
+    expect(judge.classList.contains('fail')).toBe(true);
+    expect(pill().textContent).toBe('50%');
+    expect(pill().getAttribute('title')).toBe('1 of 2 marks so far');
+  });
+
+  it('skips with S', async () => {
+    const { user, calls } = await open();
+    await user.keyboard('s');
+    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(posts(calls, '/admin/v1/eval/labels/li-1/skip')).toHaveLength(1);
+    expect(posts(calls, '/admin/v1/eval/labels/li-1/skip')[0].body).toBeUndefined();
+    expect(submits(calls)).toHaveLength(0);
+    expect(await screen.findByText('1 of 33')).toBeTruthy();
+
+    // Capital S skips too; the Skip button does the same.
+    await user.keyboard('S');
+    expect(await screen.findByText('Nothing left to label in helpful.')).toBeTruthy();
+    expect(posts(calls, '/admin/v1/eval/labels/li-2/skip')).toHaveLength(1);
+    expect(submits(calls)).toHaveLength(0);
+  });
+
+  it('skips and submits from the buttons', async () => {
+    const { user, calls } = await open();
+    await user.click(screen.getByRole('button', { name: /Skip/ }));
+    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(posts(calls, '/admin/v1/eval/labels/li-1/skip')).toHaveLength(1);
+
+    await user.click(choice(group('helpful'), 'no'));
+    expect(pressed(group('helpful'), 'no')).toBe(true);
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    expect(await screen.findByText('Judge: no')).toBeTruthy();
+    expect(body(posts(calls, '/admin/v1/eval/labels/li-2/submit')[0])).toEqual({ choices: { helpful: 'no' } });
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    expect(await screen.findByText('Nothing left to label in helpful.')).toBeTruthy();
+  });
+
+  it('ignores keys with a modifier', async () => {
+    const { user, calls } = await open();
+    await user.keyboard('{Control>}1{/Control}');
+    await user.keyboard('{Alt>}1{/Alt}');
+    await user.keyboard('{Meta>}1{/Meta}');
+    expect(pressed(group('helpful'), 'yes')).toBe(false);
+    await user.keyboard('{Control>}s{/Control}');
+    expect(calls.some((c) => c.path.endsWith('/skip'))).toBe(false);
+  });
+
+  it('leaves Enter to a focused link outside the session', async () => {
+    const { user, calls } = await open();
+    await user.keyboard('1');
+    const nav = screen.getByRole('navigation', { name: 'Sections' });
+    within(nav).getByRole('link', { name: 'Calls' }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(window.location.hash).toBe('#/calls'));
+    expect(submits(calls)).toHaveLength(0);
+  });
+
+  it('moves through criteria and lets a click change a mark', async () => {
+    const { user, calls } = await open('tone');
+    expect(group('warmth').classList.contains('lb-current')).toBe(true);
+    expect(group('clarity').classList.contains('lb-current')).toBe(false);
+
+    await user.keyboard('3');
+    expect(pressed(group('warmth'), 'warm')).toBe(true);
+    expect(group('clarity').classList.contains('lb-current')).toBe(true);
+    expect(group('warmth').classList.contains('lb-current')).toBe(false);
+
+    await user.keyboard('2');
+    expect(pressed(group('clarity'), 'unclear')).toBe(true);
+
+    await user.click(choice(group('warmth'), 'cold'));
+    expect(pressed(group('warmth'), 'cold')).toBe(true);
+    expect(pressed(group('warmth'), 'warm')).toBe(false);
+
+    await user.keyboard('{Enter}');
+    expect(await within(group('warmth')).findByText('Judge: warm')).toBeTruthy();
+    expect(body(posts(calls, '/admin/v1/eval/labels/lt-1/submit')[0])).toEqual({ choices: { warmth: 'cold', clarity: 'unclear' } });
+    expect(within(group('warmth')).getByText('Judge: warm').classList.contains('fail')).toBe(true);
+    expect(within(group('clarity')).getByText('Judge: no answer')).toBeTruthy();
+    expect(pill().textContent).toBe('0%');
+    expect(pill().getAttribute('title')).toBe('0 of 1 marks so far');
+  });
+
+  it('sends the codes', async () => {
+    const { user, calls } = await open();
+    const code = within(group('Codes')).getByRole('button', { name: 'invented_fact' });
+    expect(code.getAttribute('title')).toBe('States something the input does not support');
+    await user.click(code);
+    expect(code.getAttribute('aria-pressed')).toBe('true');
+    await user.keyboard('2');
+    await user.keyboard('{Enter}');
+    await screen.findByText('Judge: yes');
+    expect(body(posts(calls, '/admin/v1/eval/labels/li-1/submit')[0])).toEqual({ choices: { helpful: 'no' }, codes: ['invented_fact'] });
+  });
+
+  it('says when nothing is left', async () => {
+    const { user, calls } = await open();
+    for (const out of ['Judge: yes', 'Judge: no']) {
+      await user.keyboard('1');
+      await user.keyboard('{Enter}');
+      await screen.findByText(out);
+      await user.keyboard('{Enter}');
+    }
+    expect(await screen.findByText('Nothing left to label in helpful.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to Labels' }).getAttribute('href')).toBe('#/labels');
+    expect(posts(calls, NEXT)).toHaveLength(3);
+    await user.keyboard('{Enter}');
+    expect(posts(calls, NEXT)).toHaveLength(3);
+  });
+
+  it('explains the people-only rule', async () => {
+    renderWithApp({ routes: [refuse('POST', NEXT, 403, 'forbidden'), ...labelRoutes()], hash: '#/labels/helpful' });
+    expect(await screen.findByText('Only people label.')).toBeTruthy();
+    expect(screen.getByText('Sign in as a person with change rights. On a server with no sign-in, use an admin key.')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'helpful' })).toBeNull();
+  });
+
+  it('recovers from a lost lock', async () => {
+    const routes = [
+      refuse('POST', '/admin/v1/eval/labels/li-1/submit', 409, 'conflict'),
+      refuse('POST', '/admin/v1/eval/labels/li-2/skip', 404, 'not_found'),
+      ...labelRoutes(),
+    ];
+    const { user, calls } = await open('helpful', routes);
+    await user.keyboard('1');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText("This item's lock ran out.")).toBeTruthy();
+    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(posts(calls, NEXT)).toHaveLength(2);
+    expect(screen.queryByText(/Judge:/)).toBeNull();
+    expect(pill().textContent).toBe('-');
+
+    await user.keyboard('s');
+    expect(await screen.findByText('Nothing left to label in helpful.')).toBeTruthy();
+    expect(screen.getByText("This item's lock ran out.")).toBeTruthy();
+  });
+
+  it('shows any other error with a retry', async () => {
+    const routes = labelRoutes();
+    const next = routes.find((r) => r.path === NEXT)!;
+    let failed = false;
+    const flaky: FixtureRoute = {
+      method: 'POST',
+      path: NEXT,
+      reply: (req, m) => {
+        if (failed) return next.reply(req, m);
+        failed = true;
+        return { status: 500, body: { error: { code: 'internal', message: 'the queue did not answer' } } };
+      },
+    };
+    const { user } = renderWithApp({ routes: [flaky, ...routes], hash: '#/labels/helpful' });
+    expect(await screen.findByText('the queue did not answer')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('GOOD reply')).toBeTruthy();
+  });
+
+  it('retries a failed submit with the marks on screen', async () => {
+    const routes = labelRoutes();
+    const submit = routes.find((r) => String(r.path).includes('submit'))!;
+    let failed = false;
+    const flaky: FixtureRoute = {
+      method: 'POST',
+      path: '/admin/v1/eval/labels/li-1/submit',
+      reply: (req) => {
+        if (failed) return submit.reply(req, req.path.match(submit.path as RegExp));
+        failed = true;
+        return { status: 500, body: { error: { code: 'internal', message: 'the label did not save' } } };
+      },
+    };
+    const { user, calls } = await open('helpful', [flaky, ...routes]);
+    await user.keyboard('1');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('the label did not save')).toBeTruthy();
+    expect(screen.queryByText(/Judge:/)).toBeNull();
+
+    await user.keyboard('2');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Judge: yes')).toBeTruthy();
+    const sent = posts(calls, '/admin/v1/eval/labels/li-1/submit');
+    expect(sent).toHaveLength(2);
+    expect(body(sent[1])).toEqual({ choices: { helpful: 'no' } });
+    expect(within(group('helpful')).getByText('Judge: yes').classList.contains('fail')).toBe(true);
+  });
+
+  it('lists the queues', async () => {
+    renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
+    const helpful = await screen.findByRole('link', { name: 'helpful' });
+    expect(helpful.getAttribute('href')).toBe('#/labels/helpful');
+    expect(within(helpful.closest('li')!).getByText('34 to label')).toBeTruthy();
+    expect(within(helpful.closest('li')!).getByText('0 done')).toBeTruthy();
+    const tone = screen.getByRole('link', { name: 'tone' });
+    expect(tone.getAttribute('href')).toBe('#/labels/tone');
+    expect(within(tone.closest('li')!).getByText('3 to label')).toBeTruthy();
+    expect(window.location.hash).toBe('#/labels');
+    expect(screen.getByRole('heading', { name: 'Labels' })).toBeTruthy();
+  });
+
+  it('lists the queues: opens the only queue with items to label', async () => {
+    renderWithApp({ routes: [queueList([{ rubric: 'helpful', pending: 34 }, { rubric: 'tone', done: 3 }]), ...labelRoutes()], hash: '#/labels' });
+    await waitFor(() => expect(window.location.hash).toBe('#/labels/helpful'));
+    expect(await screen.findByText('GOOD reply')).toBeTruthy();
+  });
+
+  it('lists the queues: says when nothing is left to label anywhere', async () => {
+    renderWithApp({ routes: [queueList([{ rubric: 'helpful', done: 34 }, { rubric: 'tone', done: 3 }]), ...labelRoutes()], hash: '#/labels' });
+    expect(await screen.findByText('Nothing to label')).toBeTruthy();
+    expect(screen.getByText('bobr label enqueue --rubric <rubric> --from-run <run>')).toBeTruthy();
+    expect(window.location.hash).toBe('#/labels');
+  });
+
+  it('keeps the sidebar entry', async () => {
+    for (const hash of ['#/labels', '#/labels/helpful']) {
+      renderWithApp({ routes: labelRoutes(), hash });
+      const nav = await screen.findByRole('navigation', { name: 'Sections' });
+      expect(within(nav).getByRole('link', { name: 'Labels' }).getAttribute('aria-current')).toBe('page');
+      cleanup();
+    }
+  });
+});

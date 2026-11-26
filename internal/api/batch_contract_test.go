@@ -72,6 +72,8 @@ var batchBuilt = map[string]bool{
 	"GET /admin/v1/batch/targets": true,
 	// OpenAI files (task 14): the four file routes.
 	"POST /v1/files": true, "GET /v1/files/{id}": true, "GET /v1/files/{id}/content": true, "DELETE /v1/files/{id}": true,
+	// OpenAI batches (task 15): the four batch routes.
+	"POST /v1/batches": true, "GET /v1/batches": true, "GET /v1/batches/{id}": true, "POST /v1/batches/{id}/cancel": true,
 	// batch recovery (task 18): the chunk repoll.
 	"POST /admin/v1/batch/chunks/{id}/repoll": true,
 	// batch explain (task 23).

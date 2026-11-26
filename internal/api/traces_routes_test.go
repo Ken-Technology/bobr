@@ -87,6 +87,19 @@ func TestTraceRoutesNotBuilt(t *testing.T) {
 		if pattern == "GET /admin/v1/traces/{trace_id}" { // built by task 41: traces_test.go
 			continue
 		}
+		if pattern == "GET /admin/v1/traces" { // built by task 46: traces_list_test.go
+			continue
+		}
+		if strings.Contains(pattern, " /admin/v1/comments") { // built by task 51: trace_comments_test.go
+			continue
+		}
+		if strings.HasSuffix(pattern, "/scores") { // built by task 50: trace_scores_test.go
+			continue
+		}
+		switch pattern { // built by task 48: sessions_test.go
+		case "GET /admin/v1/sessions", "GET /admin/v1/sessions/{session_id}", "GET /admin/v1/users", "GET /admin/v1/users/{user_id}":
+			continue
+		}
 		resp, body := doPattern(t, srv, pattern, "Authorization", "Bearer "+keys[core.RoleAdmin], core.HeaderReason, "test")
 		wantError(t, resp, body, http.StatusNotFound, "not_found", pattern+" is not built yet")
 	}

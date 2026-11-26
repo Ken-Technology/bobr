@@ -50,7 +50,9 @@ var (
 	event       = PhaseEvent{At: t0, Type: EventModel, Phase: 2, ChangeID: 8, Kind: KindModel, Name: "m1", Detail: "route v1 to v2"}
 	armValue    = ArmValue{Variant: "concise", Value: f(0.5), N: 120, Low: f(0.4), High: f(0.6)}
 	comparison  = Comparison{Variant: "concise", Change: f(-0.1), Low: f(-0.2), High: f(0.01), Relative: f(-0.2), RelativeLow: f(-0.3), RelativeHigh: f(0.02), Verdict: VerdictUndecided, Alpha: 0.025, UnitsNeeded: &id42, UnitsNeededOver10x: true}
-	metric      = MetricResult{Metric: "cost_per_call", Better: BetterLower, Role: MetricDecides, Arms: []ArmValue{armValue}, Comparisons: []Comparison{comparison}, Note: "matured units 0 of 10"}
+	metric      = MetricResult{Metric: "cost_per_call", Better: BetterLower, Role: MetricDecides, Arms: []ArmValue{armValue}, Comparisons: []Comparison{comparison}, Note: "matured units 0 of 10", Scores: &scoreDetail}
+	scoreDetail = ScoreDetail{Sources: []string{"judge"}, Judge: "helpful", JudgeVersion: 2, Status: JudgeGate, Others: []ScoreGroup{scoreGroup}}
+	scoreGroup  = ScoreGroup{Source: "judge", Judge: "helpful", JudgeVersion: 1, Calls: 40}
 	verdict     = Verdict{Status: StatusBetter, Winner: "concise", Decided: true, Arms: map[string]string{"concise": VerdictBetter}}
 	alert       = ReportAlert{Type: AlertDecided, At: t0, Channels: []AlertDelivery{{Channel: "ops", Sent: true, Error: "x"}}}
 	replay      = ReplaySummary{RunID: "r1", Dataset: "d1", StartedAt: t0, Phase: 2, Summary: raw, Gate: raw, Changed: []string{"concise"}}
@@ -336,7 +338,9 @@ var contractCases = []contractCase{
 	{name: "Comparison", value: comparison,
 		keys:   "variant change low high relative relative_low relative_high verdict alpha units_needed units_needed_over_10x",
 		always: "variant verdict alpha"},
-	{name: "MetricResult", value: metric, keys: "metric better role arms comparisons note", always: "metric better role arms"},
+	{name: "MetricResult", value: metric, keys: "metric better role arms comparisons note scores", always: "metric better role arms"},
+	{name: "ScoreDetail", value: scoreDetail, keys: "sources judge judge_version status others", always: "sources"},
+	{name: "ScoreGroup", value: scoreGroup, keys: "source judge judge_version calls", always: "source calls"},
 	{name: "GuardrailResult",
 		value:  GuardrailResult{Metric: "error_rate", MaxWorse: 0.02, Relative: true, Variant: "concise", Change: f(0.01), Low: f(0), High: f(0.03), Bound: f(0.03), Broken: true},
 		keys:   "metric max_worse relative variant change low high bound broken",
@@ -927,7 +931,7 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 		KindPromptLabels: `{"labels":{"production":1}}`,
 
 		// evals: rubric, judge, suite
-		KindRubric: `{"criteria":[{"name":"c1","question":"q","choices":[{"key":"yes","score":1}],"ordinal":false}],"calibration":{}}`,
+		KindRubric: `{"criteria":[{"name":"c1","question":"q","choices":[{"key":"yes","score":1},{"key":"no","score":0}],"ordinal":false}],"calibration":{}}`,
 		KindJudge:  `{"rubric":"r1","kind":"classify","model":"m1"}`,
 		KindSuite:  `{"operation":"o1","dataset":"d1","scorers":[{"name":"s1","type":"regex","pattern":"x"}],"gate":{}}`,
 

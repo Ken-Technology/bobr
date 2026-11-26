@@ -247,6 +247,33 @@ func TestViewsChecks(t *testing.T) {
 	}
 }
 
+// A view may hold a trace measure, broken down by a dimension of its grain; its query runs on that grain.
+func TestViewsTraceMeasure(t *testing.T) {
+	srv := servertest.Start(t)
+	reader := viewsKey(t, srv, "reader", core.RoleRead)
+	query := func(q string) string { return `{"page":"analytics","query":` + q + `}` }
+	v := viewDo(t, srv, reader, "PUT", "/admin/v1/views/tools", query(`{"measures":["tool_error_rate","tool_calls"],"by":["tool"],"window":"1h"}`))
+	if !reflect.DeepEqual(v.Query.Measures, []string{"tool_error_rate", "tool_calls"}) || !reflect.DeepEqual(v.Query.By, []string{"tool"}) {
+		t.Fatalf("view %+v", v)
+	}
+	viewDo(t, srv, reader, "PUT", "/admin/v1/views/cost", query(`{"measures":["cost_per_trace_usd"],"by":["trace_name","user"]}`))
+	for _, c := range []struct{ body, msg string }{
+		{query(`{"measures":["tool_error_rate"],"by":["trace_name"]}`), "unknown dimension trace_name"},
+		{query(`{"measures":["tool_error_rate"],"by":["trace_id"]}`), "unknown dimension trace_id"},
+		{query(`{"measures":["traces"],"by":["vendor"]}`), "unknown dimension vendor"},
+		{query(`{"measures":["cost_usd"],"by":["tool"]}`), "unknown dimension tool"},
+		{query(`{"measures":["tool_error_rate","nope"]}`), "unknown measure nope"},
+	} {
+		resp, body := viewsAs(t, srv, reader, "PUT", "/admin/v1/views/bad", c.body)
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", c.msg)
+	}
+	// The saved view runs at the spans grain.
+	resp, body := viewsAs(t, srv, reader, "POST", "/admin/v1/query", `{"saved":"tools"}`)
+	if resp.StatusCode != http.StatusOK || !sameJSON(t, decode(t, body)["totals"], `{"keys":[],"values":[0,0]}`) {
+		t.Fatalf("saved tools: %d %s", resp.StatusCode, body)
+	}
+}
+
 // GET finds the caller's own view first, then the shared one, then the preset; shared=true skips the own one.
 func TestViewsGetOrder(t *testing.T) {
 	srv := servertest.Start(t)

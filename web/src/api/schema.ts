@@ -1387,8 +1387,9 @@ export interface paths {
         /**
          * Record results of a client run
          * @description A run with executor `client` records its results and the call rows of
-         *     its calls here. Results are not a config change: this takes no
-         *     `X-Bobr-Reason` and has no dry run.
+         *     its runner calls here; only the run's creator may (403 otherwise). A
+         *     server run, or a run that is not running, answers 409. Results are not
+         *     a config change: this takes no `X-Bobr-Reason` and has no dry run.
          */
         post: operations["postResults"];
         delete?: never;
@@ -1491,7 +1492,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** End a client run */
+        /**
+         * End a client run
+         * @description The client of a running client run ends it; only the run's creator may.
+         *     `paused` writes the status, reason and resume time. Any other status
+         *     ends the run over every result it holds, as the server executor ends a
+         *     server run: summary, spend, end time and end hooks. A run that is not
+         *     a running client run answers 409.
+         */
         post: operations["finishRun"];
         delete?: never;
         options?: never;
@@ -1569,7 +1577,13 @@ export interface paths {
         /**
          * Import datasets, runs and scores from Langfuse
          * @description Reads from the Langfuse server at `url` with the keys in the two named
-         *     secrets.
+         *     secrets, through Langfuse's public API, and writes each Langfuse
+         *     dataset as the dataset `LangfuseDatasetName` names (its items as
+         *     cases), each dataset run as a run of kind `import`, and each score as
+         *     a score on the call whose `external_id` is the score's trace id, else
+         *     its observation id. Every check runs before the first call to
+         *     Langfuse. Running the same import again adds no case and no call score;
+         *     it makes new runs.
          */
         post: operations["importLangfuse"];
         delete?: never;
@@ -1722,9 +1736,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Record scores on calls
-         * @description An app's own scores and feedback on its calls, at most 100 per
-         *     request. Scores are not a config change: this takes no
+         * Record scores on calls, traces, spans and sessions
+         * @description An app's own scores and feedback on its calls, traces, spans and
+         *     sessions, at most 100 per request. Scores are not a config change: this takes no
          *     `X-Bobr-Reason` and has no dry run.
          */
         post: operations["postScores"];
@@ -3660,7 +3674,7 @@ export interface paths {
         };
         /**
          * List sessions, the traces and calls that share a session id
-         * @description One page of sessions, the most recent first. `q` takes the trace
+         * @description One page of sessions, the most recent first. `q` takes the session
          *     filter. A read: it changes nothing.
          */
         get: operations["listSessions"];
@@ -6831,6 +6845,40 @@ export interface components {
             arms: components["schemas"]["ArmValue"][];
             comparisons?: components["schemas"]["Comparison"][];
             note?: string;
+            scores?: components["schemas"]["ScoreDetail"];
+        };
+        /**
+         * @description Which scores a score metric read. People's scores (human and feedback)
+         *     come first; else one judge version, which decides only when its
+         *     calibration status is gate.
+         */
+        ScoreDetail: {
+            /** @description "human" and "feedback", or "judge". */
+            sources: ("judge" | "human" | "feedback")[];
+            /** @description Set when the value reads judge scores. */
+            judge?: string;
+            /** Format: int64 */
+            judge_version?: number;
+            /**
+             * @description That judge version's calibration status at report time.
+             * @enum {string}
+             */
+            status?: "uncalibrated" | "advisory" | "gate";
+            /** @description The groups of scores counted and shown, never in the value. */
+            others?: components["schemas"]["ScoreGroup"][];
+        };
+        /** @description One group of scores a score metric did not read into its value. */
+        ScoreGroup: {
+            /** @enum {string} */
+            source: "judge" | "human" | "feedback";
+            judge?: string;
+            /** Format: int64 */
+            judge_version?: number;
+            /**
+             * Format: int64
+             * @description Scored calls of the phase in this group.
+             */
+            calls: number;
         };
         /** @description One guardrail on one treatment arm. */
         GuardrailResult: {
@@ -10193,16 +10241,35 @@ export interface components {
             run: string;
             columns: components["schemas"]["PlaygroundColumnResult"][];
         };
+        /**
+         * @description One column's call: its answer, or its error. A column that failed
+         *     before its call (an unknown prompt) has no call_id.
+         */
         PlaygroundColumnResult: {
             /** Format: uuid */
             call_id?: string;
+            /** @description The operation of the call's last attempt; absent for none. */
+            operation?: string;
+            variant?: string;
+            /** @description bobr's model name of the call's last attempt. */
+            model?: string;
+            /** @description The vendor of the call's last attempt. */
+            vendor?: string;
+            /** @description The prompt version filled; version 0 for a draft. */
+            prompt?: components["schemas"]["PromptVersionRef"];
+            /**
+             * @description The request as the vendor got it: the system and messages after
+             *     the prompt fill, without the variables.
+             */
             request?: components["schemas"]["Request"];
             response?: components["schemas"]["Response"];
             usage?: components["schemas"]["Usage"];
-            cost_usd?: number;
+            cost_usd: number;
             /** Format: int64 */
-            latency_ms?: number;
+            latency_ms: number;
             error?: {
+                /** @description The HTTP status the same call answers on its own, such as 429 for a test spend cap. */
+                status: number;
                 code: string;
                 message: string;
                 kind?: components["schemas"]["ErrorKind"];
@@ -10641,11 +10708,14 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description One number or choice on a result or on a call. */
+        /** @description One number or choice on a result, a call, a trace (or one span of it) or a session. */
         Score: {
             id: string;
             result_id?: string;
             call_id?: string;
+            trace_id?: string;
+            span_id?: string;
+            session_id?: string;
             run_id?: string;
             name: string;
             criterion?: string;
@@ -10683,8 +10753,10 @@ export interface components {
             funnel?: components["schemas"]["Funnel"] | null;
         };
         /**
-         * @description One candidate's numbers. `score` is the mean over scored items, with a
-         *     95% interval [`low`, `high`]; `interval` names the method.
+         * @description One candidate's numbers. `score` is the mean of its case scores, a case's
+         *     score being the mean of its scored repeats, with a 95% interval [`low`,
+         *     `high`]: Wilson when every case score is 0 or 1, else a bootstrap that
+         *     resamples the cases; `interval` names the method.
          */
         CandidateSummary: {
             candidate: string;
@@ -10889,7 +10961,11 @@ export interface components {
             /** @description Pass as `cursor` for the next page; absent on the last. */
             next_cursor?: string;
         };
-        /** @description Picks the recorded calls whose inputs become cases. */
+        /**
+         * @description Picks the recorded calls whose inputs become cases. `since` is
+         *     required unless `trace` is set. `trace` and `trace_where` narrow the
+         *     calls to those of the traces they name; set one of them at most.
+         */
         FromCallsRequest: {
             /** @description Defaults to the dataset's operation. */
             operation?: string;
@@ -10898,7 +10974,7 @@ export interface components {
             status?: string;
             experiment?: string;
             /** Format: date-time */
-            since: string;
+            since?: string;
             /** Format: date-time */
             until?: string;
             /** @description How many calls to take, 1 to 10000; 0 or absent takes every call found, up to 10000. */
@@ -10908,6 +10984,14 @@ export interface components {
              * @enum {string}
              */
             expected?: "" | "recorded";
+            /** @description Only the calls of this trace. A sensitive trace is refused. */
+            trace?: string;
+            /**
+             * @description Only the calls of the traces this trace filter matches, by trace
+             *     start from `since` to `until`, at most 1000 traces read. Sensitive
+             *     traces are skipped and counted in `skipped_sensitive_traces`.
+             */
+            trace_where?: string;
         };
         /** @description What adding cases from calls did, and how the calls read became cases. */
         FromCallsResult: {
@@ -10922,8 +11006,10 @@ export interface components {
             skipped_zero_retention: number;
             /** @description The cases made. */
             sampled: number;
-            /** @description True when the read stopped at 100000 rows. */
+            /** @description True when the read stopped at 100000 rows, or `trace_where` matched more than 1000 traces. */
             capped: boolean;
+            /** @description Traces `trace_where` matched that are sensitive, so no case is made from them. */
+            skipped_sensitive_traces: number;
         };
         RevertDatasetRequest: {
             /**
@@ -10947,6 +11033,8 @@ export interface components {
             results: components["schemas"]["EvalResult"][];
         };
         RunDiff: {
+            /** @description The run's id, so a client can name the run in its next step. Always set. */
+            run_id?: string;
             diffs: components["schemas"]["PairedDiff"][];
             pairwise: components["schemas"]["PairwiseSummary"][];
         };
@@ -10955,17 +11043,58 @@ export interface components {
             /** @description Ask every judge again, reusing no earlier verdict. */
             fresh?: boolean;
         };
+        /**
+         * @description One post of a client run, by the run's creator. Every result and call
+         *     is checked before anything is written, and one failure refuses the
+         *     whole post. A result the run already holds is left out with its call
+         *     row, so a post sent twice writes nothing twice. A post with nothing in
+         *     it keeps the run's heartbeat: a running client run with no post for 10
+         *     minutes is stopped with reason `client_gone`.
+         */
         PostResultsRequest: {
-            results: components["schemas"]["EvalResult"][];
+            results?: components["schemas"]["EvalResult"][];
+            /**
+             * @description The call rows of the runner results: one per runner result with a
+             *     `gen_call_id`, with that `call_id` and vendor `runner.<runner>`.
+             *     The server records each in its ledger with cost 0, cost source
+             *     `subscription`, source `eval` and the run's tag, keeping only
+             *     `started_at`, `vendor_model`, `status`, `error_kind`, `usage`,
+             *     `latency_ms` and `finish_reason`.
+             */
             calls?: components["schemas"]["CallRow"][];
+            /** @description Earlier outputs to reuse; the answer's `reused` holds those found. A fresh run finds none. */
+            reuse?: components["schemas"]["ReuseKey"][];
+            /**
+             * @description First take a `paused` run, or one `stopped` with reason
+             *     `client_gone`, back to `running`. A running run stays as it is; any
+             *     other answers 409.
+             */
+            resume?: boolean;
+        };
+        ReuseKey: {
+            case_id: string;
+            /** Format: date-time */
+            case_valid_from?: string;
+            config_hash: string;
+            repeat: number;
         };
         PostResultsResponse: {
             inserted: number;
+            /** @description The newest earlier result found for each reuse key, with its output. */
+            reused: components["schemas"]["EvalResult"][];
         };
         FinishRunRequest: {
-            /** @enum {string} */
-            status: "done" | "failed";
+            /**
+             * @description `stopped` needs a `stop_reason`, and `paused` a `stop_reason` and a
+             *     `resume_at` in the future. A pause runs no end hook. `done` keeps
+             *     only the `stop_reason` `precision`, when the precision stop rule
+             *     ended the run.
+             * @enum {string}
+             */
+            status: "done" | "failed" | "stopped" | "paused";
             stop_reason?: string;
+            /** Format: date-time */
+            resume_at?: string;
         };
         ImportRequest: {
             /** @description The file's text; base64 when `encoding` is base64. */
@@ -10980,9 +11109,14 @@ export interface components {
             results: number;
             scores: number;
             labels: number;
+            /** @description The labelled examples a label import added or changed. */
+            examples?: number;
         };
         LangfuseImportRequest: {
-            /** Format: uri */
+            /**
+             * Format: uri
+             * @description The Langfuse base URL, like https://langfuse.example.com; a path under it is kept.
+             */
             url: string;
             /** @description The name of the secret that holds the Langfuse public key. */
             public_key_secret: string;
@@ -10991,6 +11125,22 @@ export interface components {
             datasets?: string[];
             /** Format: date-time */
             since?: string;
+            /** @description The operation the imported datasets belong to. */
+            operation: string;
+        };
+        LangfuseImportResult: {
+            /** @description The runs this import wrote, each of kind `import`. */
+            runs: components["schemas"]["EvalRun"][];
+            results: number;
+            /** @description The scores written on results and on calls. */
+            scores: number;
+            datasets: number;
+            /** @description The cases added or changed. */
+            cases: number;
+            /** @description The scores whose trace id and observation id no call carries as its `external_id`. */
+            skipped_no_call: number;
+            /** @description What a limit cut short, like `scores: 50000`, and the items skipped for having no input. */
+            capped: string[];
         };
         CalibrationAnswer: {
             judge: string;
@@ -10998,6 +11148,10 @@ export interface components {
             version: number;
             status: components["schemas"]["JudgeStatus"];
             reason?: string;
+            /** @description The held-out labels each criterion needs for status `gate`, from the rubric's calibration bar (default 30). */
+            min_labels?: number;
+            /** @description The kappa lower bound each criterion needs for status `gate`, from the rubric's calibration bar (default 0.6). */
+            min_kappa?: number;
             calibration: components["schemas"]["Calibration"] | null;
             history: components["schemas"]["Calibration"][];
         };
@@ -11053,9 +11207,22 @@ export interface components {
         PostScoresRequest: {
             scores: components["schemas"]["ScoreInput"][];
         };
-        /** @description One score on a call. Set `value` or `choice`, not both. */
+        /**
+         * @description One score on a call, a trace (with or without one span of it) or a
+         *     session: set exactly one of `call_id`, `trace_id` and `session_id`,
+         *     and `span_id` only with `trace_id`. Set `value` or `choice`, not
+         *     both. The comment is dropped when the target may be sensitive.
+         */
         ScoreInput: {
-            call_id: string;
+            call_id?: string;
+            /** @description A trace, 32 lowercase hex. */
+            trace_id?: string;
+            /**
+             * @description A span of the trace, 16 lowercase hex. A span that became a
+             *     ledger row also gives the score that row's call id.
+             */
+            span_id?: string;
+            session_id?: string;
             name: string;
             value?: number;
             choice?: string;
@@ -15458,7 +15625,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description How many results were inserted. */
+            /** @description How many results were inserted, and the earlier outputs found for the reuse keys. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15471,6 +15638,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     explainResult: {
@@ -15617,6 +15785,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     exportRun: {
@@ -15718,19 +15887,32 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The runs made and how many results, scores and labels were read. */
+            /** @description The runs made and how many datasets, cases, results and scores were written. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportResult"];
+                    "application/json": components["schemas"]["LangfuseImportResult"];
                 };
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /**
+             * @description `unavailable`: Langfuse could not be read, such as an answer
+             *     outside 2xx or a network error. Nothing was written.
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getCalibration: {
@@ -18979,7 +19161,7 @@ export interface operations {
     listSessions: {
         parameters: {
             query?: {
-                /** @description The trace filter, as on `GET /admin/v1/traces`. */
+                /** @description The session filter, the trace filter's grammar over the keys `user`, `env` (`environment`), `tag` and `cost`. */
                 q?: string;
                 /** @description Only sessions active at or after this time. */
                 since?: string;
@@ -19030,6 +19212,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionDetail"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -19112,6 +19295,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserDetail"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -19172,6 +19356,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     deleteComment: {
@@ -19194,6 +19379,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommentDeleted"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

@@ -3155,8 +3155,9 @@ paths:
       summary: Record results of a client run
       description: |
         A run with executor `client` records its results and the call rows of
-        its calls here. Results are not a config change: this takes no
-        `X-Bobr-Reason` and has no dry run.
+        its runner calls here; only the run's creator may (403 otherwise). A
+        server run, or a run that is not running, answers 409. Results are not
+        a config change: this takes no `X-Bobr-Reason` and has no dry run.
       x-bobr-role: change
       requestBody:
         required: true
@@ -3166,7 +3167,7 @@ paths:
               $ref: "#/components/schemas/PostResultsRequest"
       responses:
         "200":
-          description: How many results were inserted.
+          description: How many results were inserted, and the earlier outputs found for the reuse keys.
           content:
             application/json:
               schema:
@@ -3179,6 +3180,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/eval/runs/{id}/results/{case}:
     parameters:
@@ -3321,6 +3324,12 @@ paths:
       operationId: finishRun
       tags: [admin]
       summary: End a client run
+      description: |
+        The client of a running client run ends it; only the run's creator may.
+        `paused` writes the status, reason and resume time. Any other status
+        ends the run over every result it holds, as the server executor ends a
+        server run: summary, spend, end time and end hooks. A run that is not
+        a running client run answers 409.
       x-bobr-role: change
       requestBody:
         required: true
@@ -3343,6 +3352,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/eval/runs/{id}/export:
     parameters:
@@ -3456,7 +3467,13 @@ paths:
       summary: Import datasets, runs and scores from Langfuse
       description: |
         Reads from the Langfuse server at `url` with the keys in the two named
-        secrets.
+        secrets, through Langfuse's public API, and writes each Langfuse
+        dataset as the dataset `LangfuseDatasetName` names (its items as
+        cases), each dataset run as a run of kind `import`, and each score as
+        a score on the call whose `external_id` is the score's trace id, else
+        its observation id. Every check runs before the first call to
+        Langfuse. Running the same import again adds no case and no call score;
+        it makes new runs.
       x-bobr-role: admin
       requestBody:
         required: true
@@ -3466,11 +3483,11 @@ paths:
               $ref: "#/components/schemas/LangfuseImportRequest"
       responses:
         "200":
-          description: The runs made and how many results, scores and labels were read.
+          description: The runs made and how many datasets, cases, results and scores were written.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ImportResult"
+                $ref: "#/components/schemas/LangfuseImportResult"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -3479,6 +3496,16 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          description: |
+            `unavailable`: Langfuse could not be read, such as an answer
+            outside 2xx or a network error. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /admin/v1/eval/judges/{name}/calibration:
     parameters:
@@ -3679,10 +3706,10 @@ paths:
     post:
       operationId: postScores
       tags: [ledger]
-      summary: Record scores on calls
+      summary: Record scores on calls, traces, spans and sessions
       description: |
-        An app's own scores and feedback on its calls, at most 100 per
-        request. Scores are not a config change: this takes no
+        An app's own scores and feedback on its calls, traces, spans and
+        sessions, at most 100 per request. Scores are not a config change: this takes no
         `X-Bobr-Reason` and has no dry run.
       x-bobr-role: call
       security:
@@ -7191,13 +7218,13 @@ paths:
       tags: [admin]
       summary: List sessions, the traces and calls that share a session id
       description: |
-        One page of sessions, the most recent first. `q` takes the trace
+        One page of sessions, the most recent first. `q` takes the session
         filter. A read: it changes nothing.
       x-bobr-role: read
       parameters:
         - name: q
           in: query
-          description: The trace filter, as on `GET /admin/v1/traces`.
+          description: The session filter, the trace filter's grammar over the keys `user`, `env` (`environment`), `tag` and `cost`.
           schema:
             type: string
             maxLength: 2048
@@ -7260,6 +7287,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SessionDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7361,6 +7390,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7435,6 +7466,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/comments/{id}:
     parameters:
@@ -7460,6 +7493,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CommentDeleted"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -13142,6 +13177,63 @@ components:
             $ref: "#/components/schemas/Comparison"
         note:
           type: string
+        scores:
+          $ref: "#/components/schemas/ScoreDetail"
+    ScoreDetail:
+      type: object
+      description: |
+        Which scores a score metric read. People's scores (human and feedback)
+        come first; else one judge version, which decides only when its
+        calibration status is gate.
+      required: [sources]
+      properties:
+        sources:
+          type: array
+          description: '"human" and "feedback", or "judge".'
+          items:
+            type: string
+            enum:
+              - judge
+              - human
+              - feedback
+        judge:
+          type: string
+          description: Set when the value reads judge scores.
+        judge_version:
+          type: integer
+          format: int64
+        status:
+          type: string
+          description: That judge version's calibration status at report time.
+          enum:
+            - uncalibrated
+            - advisory
+            - gate
+        others:
+          type: array
+          description: The groups of scores counted and shown, never in the value.
+          items:
+            $ref: "#/components/schemas/ScoreGroup"
+    ScoreGroup:
+      type: object
+      description: One group of scores a score metric did not read into its value.
+      required: [source, calls]
+      properties:
+        source:
+          type: string
+          enum:
+            - judge
+            - human
+            - feedback
+        judge:
+          type: string
+        judge_version:
+          type: integer
+          format: int64
+        calls:
+          type: integer
+          format: int64
+          description: Scored calls of the phase in this group.
     GuardrailResult:
       type: object
       description: One guardrail on one treatment arm.
@@ -19056,12 +19148,33 @@ components:
             $ref: "#/components/schemas/PlaygroundColumnResult"
     PlaygroundColumnResult:
       type: object
+      description: |
+        One column's call: its answer, or its error. A column that failed
+        before its call (an unknown prompt) has no call_id.
+      required: [cost_usd, latency_ms]
       properties:
         call_id:
           type: string
           format: uuid
+        operation:
+          type: string
+          description: The operation of the call's last attempt; absent for none.
+        variant:
+          type: string
+        model:
+          type: string
+          description: bobr's model name of the call's last attempt.
+        vendor:
+          type: string
+          description: The vendor of the call's last attempt.
+        prompt:
+          $ref: "#/components/schemas/PromptVersionRef"
+          description: The prompt version filled; version 0 for a draft.
         request:
           $ref: "#/components/schemas/Request"
+          description: |
+            The request as the vendor got it: the system and messages after
+            the prompt fill, without the variables.
         response:
           $ref: "#/components/schemas/Response"
         usage:
@@ -19073,8 +19186,11 @@ components:
           format: int64
         error:
           type: object
-          required: [code, message]
+          required: [status, code, message]
           properties:
+            status:
+              type: integer
+              description: The HTTP status the same call answers on its own, such as 429 for a test spend cap.
             code:
               type: string
             message:
@@ -19920,7 +20036,7 @@ components:
           format: date-time
     Score:
       type: object
-      description: One number or choice on a result or on a call.
+      description: One number or choice on a result, a call, a trace (or one span of it) or a session.
       required: [id, name, source, state, created_at]
       properties:
         id:
@@ -19928,6 +20044,12 @@ components:
         result_id:
           type: string
         call_id:
+          type: string
+        trace_id:
+          type: string
+        span_id:
+          type: string
+        session_id:
           type: string
         run_id:
           type: string
@@ -20005,8 +20127,10 @@ components:
     CandidateSummary:
       type: object
       description: |
-        One candidate's numbers. `score` is the mean over scored items, with a
-        95% interval [`low`, `high`]; `interval` names the method.
+        One candidate's numbers. `score` is the mean of its case scores, a case's
+        score being the mean of its scored repeats, with a 95% interval [`low`,
+        `high`]: Wilson when every case score is 0 or 1, else a bootstrap that
+        resamples the cases; `interval` names the method.
       required: [candidate, n, scored, passed, grader_errors, unscored, errors, skipped, reused, score, low, high, code_scored, code_score, code_low, code_high, cost_usd, generated, gen_cost_per_item_usd, latency_p50_ms, latency_p95_ms]
       properties:
         candidate:
@@ -20398,9 +20522,11 @@ components:
           description: Pass as `cursor` for the next page; absent on the last.
     FromCallsRequest:
       type: object
-      description: Picks the recorded calls whose inputs become cases.
+      description: |
+        Picks the recorded calls whose inputs become cases. `since` is
+        required unless `trace` is set. `trace` and `trace_where` narrow the
+        calls to those of the traces they name; set one of them at most.
       additionalProperties: false
-      required: [since]
       properties:
         operation:
           type: string
@@ -20428,10 +20554,20 @@ components:
           enum:
             - ""
             - recorded
+        trace:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+          description: Only the calls of this trace. A sensitive trace is refused.
+        trace_where:
+          type: string
+          description: |
+            Only the calls of the traces this trace filter matches, by trace
+            start from `since` to `until`, at most 1000 traces read. Sensitive
+            traces are skipped and counted in `skipped_sensitive_traces`.
     FromCallsResult:
       type: object
       description: What adding cases from calls did, and how the calls read became cases.
-      required: [added, changed, unchanged, calls, skipped_no_capture, skipped_zero_retention, sampled, capped]
+      required: [added, changed, unchanged, calls, skipped_no_capture, skipped_zero_retention, sampled, capped, skipped_sensitive_traces]
       properties:
         added:
           type: integer
@@ -20453,7 +20589,10 @@ components:
           description: The cases made.
         capped:
           type: boolean
-          description: True when the read stopped at 100000 rows.
+          description: True when the read stopped at 100000 rows, or `trace_where` matched more than 1000 traces.
+        skipped_sensitive_traces:
+          type: integer
+          description: Traces `trace_where` matched that are sensitive, so no case is made from them.
     RevertDatasetRequest:
       type: object
       additionalProperties: false
@@ -20498,6 +20637,9 @@ components:
       type: object
       required: [diffs, pairwise]
       properties:
+        run_id:
+          type: string
+          description: The run's id, so a client can name the run in its next step. Always set.
         diffs:
           type: array
           items:
@@ -20518,22 +20660,68 @@ components:
     PostResultsRequest:
       type: object
       additionalProperties: false
-      required: [results]
+      description: |
+        One post of a client run, by the run's creator. Every result and call
+        is checked before anything is written, and one failure refuses the
+        whole post. A result the run already holds is left out with its call
+        row, so a post sent twice writes nothing twice. A post with nothing in
+        it keeps the run's heartbeat: a running client run with no post for 10
+        minutes is stopped with reason `client_gone`.
       properties:
         results:
           type: array
+          maxItems: 200
           items:
             $ref: "#/components/schemas/EvalResult"
         calls:
           type: array
+          maxItems: 200
+          description: |
+            The call rows of the runner results: one per runner result with a
+            `gen_call_id`, with that `call_id` and vendor `runner.<runner>`.
+            The server records each in its ledger with cost 0, cost source
+            `subscription`, source `eval` and the run's tag, keeping only
+            `started_at`, `vendor_model`, `status`, `error_kind`, `usage`,
+            `latency_ms` and `finish_reason`.
           items:
             $ref: "#/components/schemas/CallRow"
+        reuse:
+          type: array
+          maxItems: 1000
+          description: Earlier outputs to reuse; the answer's `reused` holds those found. A fresh run finds none.
+          items:
+            $ref: "#/components/schemas/ReuseKey"
+        resume:
+          type: boolean
+          description: |
+            First take a `paused` run, or one `stopped` with reason
+            `client_gone`, back to `running`. A running run stays as it is; any
+            other answers 409.
+    ReuseKey:
+      type: object
+      additionalProperties: false
+      required: [case_id, config_hash, repeat]
+      properties:
+        case_id:
+          type: string
+        case_valid_from:
+          type: string
+          format: date-time
+        config_hash:
+          type: string
+        repeat:
+          type: integer
     PostResultsResponse:
       type: object
-      required: [inserted]
+      required: [inserted, reused]
       properties:
         inserted:
           type: integer
+        reused:
+          type: array
+          description: The newest earlier result found for each reuse key, with its output.
+          items:
+            $ref: "#/components/schemas/EvalResult"
     FinishRunRequest:
       type: object
       additionalProperties: false
@@ -20541,11 +20729,21 @@ components:
       properties:
         status:
           type: string
+          description: |
+            `stopped` needs a `stop_reason`, and `paused` a `stop_reason` and a
+            `resume_at` in the future. A pause runs no end hook. `done` keeps
+            only the `stop_reason` `precision`, when the precision stop rule
+            ended the run.
           enum:
             - done
             - failed
+            - stopped
+            - paused
         stop_reason:
           type: string
+        resume_at:
+          type: string
+          format: date-time
     ImportRequest:
       type: object
       additionalProperties: false
@@ -20576,14 +20774,18 @@ components:
           type: integer
         labels:
           type: integer
+        examples:
+          type: integer
+          description: The labelled examples a label import added or changed.
     LangfuseImportRequest:
       type: object
       additionalProperties: false
-      required: [url, public_key_secret, secret_key_secret]
+      required: [url, public_key_secret, secret_key_secret, operation]
       properties:
         url:
           type: string
           format: uri
+          description: The Langfuse base URL, like https://langfuse.example.com; a path under it is kept.
         public_key_secret:
           type: string
           description: The name of the secret that holds the Langfuse public key.
@@ -20597,6 +20799,36 @@ components:
         since:
           type: string
           format: date-time
+        operation:
+          type: string
+          description: The operation the imported datasets belong to.
+    LangfuseImportResult:
+      type: object
+      required: [runs, results, scores, datasets, cases, skipped_no_call, capped]
+      properties:
+        runs:
+          type: array
+          description: The runs this import wrote, each of kind `import`.
+          items:
+            $ref: "#/components/schemas/EvalRun"
+        results:
+          type: integer
+        scores:
+          type: integer
+          description: The scores written on results and on calls.
+        datasets:
+          type: integer
+        cases:
+          type: integer
+          description: The cases added or changed.
+        skipped_no_call:
+          type: integer
+          description: The scores whose trace id and observation id no call carries as its `external_id`.
+        capped:
+          type: array
+          description: "What a limit cut short, like `scores: 50000`, and the items skipped for having no input."
+          items:
+            type: string
     CalibrationAnswer:
       type: object
       required: [judge, version, status, calibration, history]
@@ -20610,6 +20842,12 @@ components:
           $ref: "#/components/schemas/JudgeStatus"
         reason:
           type: string
+        min_labels:
+          type: integer
+          description: The held-out labels each criterion needs for status `gate`, from the rubric's calibration bar (default 30).
+        min_kappa:
+          type: number
+          description: The kappa lower bound each criterion needs for status `gate`, from the rubric's calibration bar (default 0.6).
         calibration:
           anyOf:
             - $ref: "#/components/schemas/Calibration"
@@ -20727,12 +20965,27 @@ components:
             $ref: "#/components/schemas/ScoreInput"
     ScoreInput:
       type: object
-      description: One score on a call. Set `value` or `choice`, not both.
+      description: |
+        One score on a call, a trace (with or without one span of it) or a
+        session: set exactly one of `call_id`, `trace_id` and `session_id`,
+        and `span_id` only with `trace_id`. Set `value` or `choice`, not
+        both. The comment is dropped when the target may be sensitive.
       additionalProperties: false
-      required: [call_id, name]
+      required: [name]
       properties:
         call_id:
           type: string
+        trace_id:
+          type: string
+          description: A trace, 32 lowercase hex.
+        span_id:
+          type: string
+          description: |
+            A span of the trace, 16 lowercase hex. A span that became a
+            ledger row also gives the score that row's call id.
+        session_id:
+          type: string
+          maxLength: 256
         name:
           type: string
         value:

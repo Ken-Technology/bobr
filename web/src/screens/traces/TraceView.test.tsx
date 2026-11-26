@@ -1,10 +1,14 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { money, tokens } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
-import { AGENT_TRACE, fixtures } from './fixtures';
+import { fixtures as callFixtures } from '../calls/fixtures';
+import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, fixtures } from './fixtures';
+import type { SpanDetail, TraceDetail } from './traces';
 
 describe('trace view', () => {
   it('draws the six spans as a tree, the failed one marked', async () => {
@@ -37,5 +41,328 @@ describe('trace view', () => {
     await user.click(within(table).getAllByRole('link', { name: 'invoke_agent support-bot' })[0]);
     expect(location.hash).toBe(`#/traces/t/${AGENT_TRACE}`);
     expect(await screen.findByRole('list', { name: 'Spans' })).toBeTruthy();
+  });
+});
+
+const HASH = `#/traces/t/${AGENT_TRACE}`;
+const [S1, S2, S3, S4] = AGENT_SPANS;
+
+const detailRoute = (detail: TraceDetail): FixtureRoute => ({
+  method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`, reply: () => ({ body: detail }),
+});
+const spanRoute = (spanId: string, detail: SpanDetail): FixtureRoute => ({
+  method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}/spans/${spanId}`, reply: () => ({ body: detail }),
+});
+const tree = () => screen.findByRole('list', { name: 'Spans' });
+const rowsOf = (list: HTMLElement) => within(list).getAllByRole('listitem');
+const row = (list: HTMLElement, i: number) => rowsOf(list)[i];
+const pick = (li: HTMLElement) => li.querySelector<HTMLButtonElement>('button.tv-main')!;
+
+describe('trace view: header and tree', () => {
+  it('the header shows the totals and links the user and session', async () => {
+    const t = AGENT_DETAIL.trace;
+    renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, trace: { ...t, truncated: true } }), ...fixtures], hash: HASH });
+    await tree();
+    expect(screen.getByRole('heading', { name: 'invoke_agent support-bot' })).toBeTruthy();
+    const meta = document.querySelector<HTMLElement>('.tv-meta')!;
+    expect(within(meta).getByText('error').className).toContain('fail');
+    expect(within(meta).getByText('2.0 s')).toBeTruthy();
+    expect(within(meta).getByText(money(0.0106))).toBeTruthy();
+    expect(within(meta).getByText(`${tokens(2300 + 1024 + 276)} tokens`)).toBeTruthy();
+    expect(within(meta).getByText('beta').classList.contains('pill')).toBe(true);
+    expect(within(meta).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
+    expect(within(meta).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
+    expect(screen.getByText('Summary not built yet; numbers may still change')).toBeTruthy();
+    expect(screen.getByText('Only the first 6 spans are kept')).toBeTruthy();
+  });
+
+  it('the tree shows types, S5 red and S6 through bobr with its attempts', async () => {
+    renderWithApp({ routes: fixtures, hash: HASH });
+    const list = await tree();
+    const rows = rowsOf(list);
+    expect(rows).toHaveLength(6); // S6 and its call node are one row
+    expect(rows.map((r) => r.querySelector('.tv-type')?.textContent)).toEqual(['agent', 'generation', 'tool', 'retriever', 'tool', 'generation']);
+    expect(rows.map((r) => r.classList.contains('failed'))).toEqual([false, false, false, false, true, false]);
+    expect(within(rows[1]).getByText(money(S2.cost_usd))).toBeTruthy();
+    expect(within(rows[1]).getByText('small-1')).toBeTruthy();
+    expect(within(rows[2]).queryByText('$0.00')).toBeNull(); // no cost on a subtree that cost nothing
+
+    const s6 = rows[5];
+    expect(within(s6).getByText('chat')).toBeTruthy();
+    expect(within(s6).getByText('through bobr').className).toContain('vi');
+    expect(within(s6).getByText('fell back').className).toContain('am');
+    expect(within(s6).getByText('cache miss')).toBeTruthy();
+    expect(within(s6).getByText('large-1')).toBeTruthy();
+    const attempts = [...s6.querySelectorAll<HTMLElement>('.tv-at')];
+    expect(attempts).toHaveLength(2);
+    expect(within(attempts[0]).getByText('Tier 1')).toBeTruthy();
+    expect(within(attempts[0]).getByText('fake-a')).toBeTruthy();
+    expect(within(attempts[0]).getByText('rate_limit')).toBeTruthy();
+    expect(within(attempts[0]).getByText('error').className).toContain('fail');
+    expect(within(attempts[1]).getByText('Tier 2')).toBeTruthy();
+    expect(within(attempts[1]).getByText('fake-b')).toBeTruthy();
+    expect(within(attempts[1]).getByText(money(0.0094))).toBeTruthy();
+  });
+
+  it('a call node of its own shows its facts, its budget and the call icon', async () => {
+    const node = { ...AGENT_CALL, parent_span_id: S1.span_id, fell_back: false, cache_status: 'off', budget_action: 'warn', budget_name: 'support-daily' };
+    renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, calls: [node] }), ...fixtures], hash: HASH });
+    const rows = rowsOf(await tree());
+    expect(rows).toHaveLength(7);
+    const call = rows[6];
+    expect(call.style.getPropertyValue('--depth')).toBe('1');
+    expect(call.querySelector('.tv-type')?.textContent).toBe('call');
+    expect(call.querySelector('.tv-name')?.textContent).toBe('support.reply');
+    expect(within(call).getByText('budget warn').getAttribute('title')).toBe('support-daily');
+    expect(within(call).queryByText('fell back')).toBeNull();
+    expect(within(call).queryByText(/cache/)).toBeNull();
+    expect(within(rows[5]).queryByText('through bobr')).toBeNull();
+  });
+
+  it('the prompt links to its version', async () => {
+    renderWithApp({ routes: fixtures, hash: HASH });
+    await tree();
+    expect(screen.getByRole('link', { name: 'support-reply@3' }).getAttribute('href')).toBe('#/prompts/support-reply?version=3');
+  });
+
+  it('folded children open with show more', async () => {
+    const kids = Array.from({ length: 205 }, (_, i) => ({
+      ...S3, span_id: `00f067aa0b${i.toString(16).padStart(6, '0')}`, name: `step ${i}`,
+      started_at: new Date(Date.parse(S3.started_at) + i).toISOString(),
+    }));
+    const { user } = renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, spans: [S1, ...kids], calls: [] }), ...fixtures], hash: HASH });
+    const list = await tree();
+    expect(rowsOf(list)).toHaveLength(202);
+    const more = within(list).getByRole('button', { name: 'show 5 more' });
+    expect(within(list).queryByText('step 200')).toBeNull();
+    await user.click(more);
+    expect(rowsOf(list)).toHaveLength(206);
+    expect(within(list).getByText('step 204')).toBeTruthy();
+    expect(within(list).queryByRole('button', { name: /^show \d+ more$/ })).toBeNull();
+  });
+});
+
+describe('trace view: side panel', () => {
+  const { createObjectURL, revokeObjectURL } = URL;
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+  });
+
+  const panel = (name: string) => screen.findByRole('complementary', { name });
+
+  it('a span opens its panel with its text', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    const list = await tree();
+    await user.click(pick(row(list, 2)));
+    expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('true');
+    const s3 = await panel('execute_tool lookup_order');
+    const [args] = await within(s3).findAllByText(/"order_id": "1234"/);
+    expect(args.tagName).toBe('PRE');
+    expect(within(s3).getByText(/"status": "shipped"/).tagName).toBe('PRE');
+    expect(within(s3).getByText('lookup_order')).toBeTruthy(); // the tool, among the facts
+    expect(within(s3).getByText('gen_ai.tool.call.arguments', { exact: false })).toBeTruthy();
+
+    await user.click(pick(row(list, 1)));
+    const s2 = await panel('chat');
+    expect(await within(s2).findByText('Where is order 1234?')).toBeTruthy();
+    expect(within(s2).getAllByText('User').length).toBeGreaterThan(0);
+    expect(within(s2).getByText('lookup_order')).toBeTruthy(); // the tool call the answer made
+    expect(within(s2).getByRole('link', { name: S2.call_id }).getAttribute('href')).toBe(`#/calls/${S2.call_id}`);
+    expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('false');
+
+    await user.click(within(s2).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('complementary', { name: 'chat' })).toBeNull();
+  });
+
+  it('a failed span shows its error first', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    await user.click(pick(row(await tree(), 4)));
+    const s5 = await panel('execute_tool refund');
+    await within(s5).findAllByText(/refund not allowed for order 1234/);
+    const first = s5.querySelector('.pbody')!.firstElementChild!;
+    expect(first.textContent).toContain('PermissionDenied');
+    expect(first.textContent).toContain('refund not allowed for order 1234');
+    expect(within(s5).getByText('exception')).toBeTruthy(); // the event
+  });
+
+  it('a sensitive span says no text is kept', async () => {
+    const record = { ...S4, sensitive: true };
+    const { user } = renderWithApp({
+      routes: [spanRoute(S4.span_id, { span: record, text_format: 'none', input: null, output: null, truncated: false, media: [] }), ...fixtures],
+      hash: HASH,
+    });
+    await user.click(pick(row(await tree(), 3)));
+    const s4 = await panel('retrieval');
+    expect(await within(s4).findByText('Sensitive: bobr keeps no text for this step')).toBeTruthy();
+    expect(s4.querySelector('.tv-none svg')).toBeTruthy(); // the lock
+    expect(s4.querySelector('pre')).toBeNull();
+  });
+
+  it('media shows inline only for safe types', async () => {
+    const types: Record<string, string> = { m1: 'image/png', m2: 'image/svg+xml', m3: 'text/html' };
+    const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
+      const type = types[url.split('/').pop()!];
+      return type ? { ok: true, status: 200, blob: async () => new Blob(['x'], { type }) } : { ok: false, status: 404, blob: async () => new Blob() };
+    });
+    let n = 0;
+    const created: Blob[] = [];
+    const create = vi.fn((b: Blob) => (created.push(b), `blob:media-${n++}`));
+    const revoke = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
+
+    const { user } = renderWithApp({
+      routes: [spanRoute(S1.span_id, { span: S1, text_format: 'none', input: null, output: null, truncated: false, media: ['m1', 'm2', 'm3', 'm4'] }), ...fixtures],
+      hash: HASH,
+    });
+    const list = await tree();
+    sessionStorage.setItem('bobr-key', 'bk_test_key'); // after the session load, which forgets a key in sign-in mode
+    await user.click(pick(row(list, 0)));
+    const s1 = await panel('invoke_agent support-bot');
+    await within(s1).findByText('Expired');
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
+
+    const imgs = s1.querySelectorAll('img');
+    expect(imgs).toHaveLength(1);
+    const png = created.findIndex((b) => b.type === 'image/png');
+    expect(imgs[0].getAttribute('src')).toBe(`blob:media-${png}`);
+    const svg = within(s1).getByRole('link', { name: /image\/svg\+xml/ });
+    const html = within(s1).getByRole('link', { name: /text\/html/ });
+    for (const a of [svg, html]) {
+      expect(a.hasAttribute('download')).toBe(true);
+      expect(created[Number(a.getAttribute('href')!.split('-').pop())].type).toBe('application/octet-stream');
+    }
+    expect(s1.querySelectorAll('audio, video, iframe, object, embed')).toHaveLength(0);
+    expect(fetch).toHaveBeenCalledWith('/admin/v1/media/m1', {
+      headers: { Authorization: 'Bearer bk_test_key' }, credentials: 'same-origin', signal: expect.any(AbortSignal),
+    });
+    const signals = fetch.mock.calls.map((c) => c[1]!.signal!);
+    expect(signals.some((sig) => sig.aborted)).toBe(false);
+
+    await user.click(within(s1).getByRole('button', { name: 'Close' }));
+    expect(revoke.mock.calls.map((c) => c[0]).sort()).toEqual(['blob:media-0', 'blob:media-1', 'blob:media-2']);
+    expect(signals.every((sig) => sig.aborted)).toBe(true); // a download still running stops
+  });
+
+  it('audio and video play inline', async () => {
+    const types: Record<string, string> = { a1: 'audio/mpeg', v1: 'video/mp4' };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, status: 200, blob: async () => new Blob(['x'], { type: types[url.split('/').pop()!] }) })));
+    Object.assign(URL, { createObjectURL: vi.fn((b: Blob) => `blob:${b.type}`), revokeObjectURL: vi.fn() });
+    const { user } = renderWithApp({
+      routes: [spanRoute(S1.span_id, { span: S1, text_format: 'none', input: null, output: null, truncated: false, media: ['a1', 'v1'] }), ...fixtures],
+      hash: HASH,
+    });
+    await user.click(pick(row(await tree(), 0)));
+    const s1 = await panel('invoke_agent support-bot');
+    await waitFor(() => expect(s1.querySelector('video')).toBeTruthy());
+    expect(s1.querySelector('audio')?.getAttribute('src')).toBe('blob:audio/mpeg');
+    expect(s1.querySelector('audio')?.hasAttribute('controls')).toBe(true);
+    expect(s1.querySelector('video')?.getAttribute('src')).toBe('blob:video/mp4');
+    expect(s1.querySelector('video')?.hasAttribute('controls')).toBe(true);
+    expect(within(s1).queryByRole('link', { name: /Download/ })).toBeNull();
+  });
+
+  it('a call that the parser cannot read shows its raw text, cut', async () => {
+    const long = 'x'.repeat(20_010);
+    const { user } = renderWithApp({
+      routes: [spanRoute(S2.span_id, { span: S2, text_format: 'call', input: long, output: 'plain answer', truncated: true, media: [] }), ...fixtures],
+      hash: HASH,
+    });
+    await user.click(pick(row(await tree(), 1)));
+    const s2 = await panel('chat');
+    const raw = await within(s2).findByText('x'.repeat(20_000));
+    expect(raw.tagName).toBe('PRE');
+    expect(within(s2).getByText('plain answer').tagName).toBe('PRE');
+    expect(within(s2).getAllByText('Cut at 20,000 characters.')).toHaveLength(1); // the answer is short
+    expect(within(s2).getByText('Cut to fit 1 MiB')).toBeTruthy();
+  });
+
+  it('a span with no text says so, and its attributes come sorted by key', async () => {
+    const record = { ...S4, attributes: { 'z.last': '3', 'a.first': '1', 'm.middle': '2' } };
+    const { user } = renderWithApp({
+      routes: [spanRoute(S4.span_id, { span: record, text_format: 'none', input: null, output: null, truncated: false, media: [] }), ...fixtures],
+      hash: HASH,
+    });
+    await user.click(pick(row(await tree(), 3)));
+    const s4 = await panel('retrieval');
+    expect(await within(s4).findByText('No text is stored for this step')).toBeTruthy();
+    expect(s4.querySelector('.tv-none svg')).toBeNull(); // no lock: the span is not sensitive
+    expect(within(s4).queryByText('Cut to fit 1 MiB')).toBeNull();
+    expect([...s4.querySelectorAll('.tv-attrs dt')].map((dt) => dt.textContent)).toEqual(['a.first', 'm.middle', 'z.last']);
+  });
+
+  it('a span that is not stored shows its message and no retry', async () => {
+    const gone: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}/spans/${S4.span_id}`,
+      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: `span ${S4.span_id} is not stored` } } }),
+    };
+    const { user } = renderWithApp({ routes: [gone, ...fixtures], hash: HASH });
+    await user.click(pick(row(await tree(), 3)));
+    const s4 = await panel('retrieval');
+    expect(await within(s4).findByText(`span ${S4.span_id} is not stored`)).toBeTruthy();
+    expect(within(s4).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('a call node opens the call panel', async () => {
+    const { user } = renderWithApp({ routes: [...fixtures, ...callFixtures], hash: HASH });
+    const list = await tree();
+    await user.click(pick(row(list, 5)));
+    expect(pick(row(list, 5)).getAttribute('aria-pressed')).toBe('true');
+    const title = await waitFor(() => {
+      const t = document.querySelector<HTMLElement>('.cpanel .cp-t');
+      expect(t?.textContent).toContain('support.reply');
+      return t!;
+    });
+    expect(title).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'chat' })).toBeNull(); // no span panel for S6
+    expect(await screen.findByText('Attempts')).toBeTruthy();
+  });
+
+  it("the call panel keeps the project's external trace link", async () => {
+    const settings: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/settings/project',
+      reply: () => ({ body: { kind: 'settings', name: 'project', version: 3, spec: { observability: { trace_url: 'https://traces.example.com/t/{trace_id}' } } } }),
+    };
+    const { user, calls } = renderWithApp({ routes: [settings, ...fixtures, ...callFixtures], hash: HASH });
+    const list = await tree();
+    expect(calls.some((c) => c.path === settings.path)).toBe(false); // read only once a call opens
+    await user.click(pick(row(list, 5)));
+    const link = await waitFor(() => {
+      const a = document.querySelector<HTMLAnchorElement>('.cpanel .ptrace a');
+      expect(a?.getAttribute('target')).toBe('_blank');
+      return a!;
+    });
+    expect(link.getAttribute('href')).toMatch(/^https:\/\/traces\.example\.com\/t\/[0-9a-f]{32}$/);
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+});
+
+describe('trace view: tabs', () => {
+  it('the tabs switch views and keep the selection', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    const list = await tree();
+    expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('href')).toBe(HASH);
+    await user.click(pick(row(list, 2)));
+    expect(await screen.findByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+
+    await user.click(screen.getByRole('link', { name: 'Timeline' }));
+    expect(location.hash).toBe(`${HASH}?tab=timeline`);
+    const bars = await screen.findByRole('list', { name: 'Timeline' });
+    expect(screen.queryByRole('list', { name: 'Spans' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Timeline' }).getAttribute('aria-current')).toBe('page');
+    expect(within(bars).getAllByRole('listitem')[2].querySelector('button')!.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+
+    await user.click(screen.getByRole('link', { name: 'Steps' }));
+    expect(location.hash).toBe(`${HASH}?tab=steps`);
+    expect(await screen.findByRole('table', { name: 'Steps' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+
+    await user.click(screen.getByRole('link', { name: 'Tree' }));
+    expect(location.hash).toBe(HASH);
+    expect(pick(row(await tree(), 2)).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
   });
 });

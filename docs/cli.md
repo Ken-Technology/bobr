@@ -510,6 +510,40 @@ The audited writes are `bobr set experiment`, `bobr ab start`, `bobr ab ramp`, `
 
 These are the codes an eval gate also uses for a failed (7) or an undecided (8) check, so a CI step can wait on an experiment. Codes 1 to 6 keep their meaning: on such a failure it prints the error object, never a verdict.
 
+## Observability commands
+
+These commands send spans to your trace backend, report on the ledger, and watch it with alerts. [Observability](observability.md) explains each part. The role is the least a key needs.
+
+| Command | Role | What it does | Example |
+| -- | -- | -- | -- |
+| `bobr otel exporter set <name>` | admin | send every call's spans to an OTLP/HTTP endpoint; replaces the whole exporter | `bobr otel exporter set local --endpoint https://otel.example.com/v1/traces --sample 0.5 --reason "trace backend"` |
+| `bobr otel exporter list` | read | list the exporters: where each sends spans, and how | `bobr otel exporter list` |
+| `bobr otel exporter delete <name>` | admin | remove an exporter | `bobr otel exporter delete local --reason "moved"` |
+| `bobr otel test <name>` | admin | send one span named `bobr.test` and show what the backend answered | `bobr otel test local` |
+| `bobr otel status` | read | each exporter's health per process, and today's ingest funnel | `bobr otel status --json` |
+| `bobr otel replay <name>` | admin | export the stored calls of a window again, after the backend was down | `bobr otel replay local --since 2h --dry-run` |
+| `bobr otel trace-url <template>` | admin | set the link to one trace that the web app shows on each call | `bobr otel trace-url 'https://traces.example.com/trace/{trace_id}' --reason "trace links"` |
+| `bobr query` | read | measures over a window, by up to two dimensions, with a filter, compare and top N | `bobr query --measure calls,errors,cost_usd --by vendor --since 1h` |
+| `bobr explain cost` | read | what cost most more than in the window before | `bobr explain cost --since 1d` |
+| `bobr explain cache` | read | what lost the most cache hits against the window before | `bobr explain cache --since 1d --by model` |
+| `bobr explain errors` | read | what failed most more than in the window before | `bobr explain errors --since 2h --by vendor` |
+| `bobr view save <name>` | read (change with `--shared`) | save a query as a view, your own or the project's | `bobr view save errs --measure error_rate --by vendor --since 24h` |
+| `bobr view list` | read | the presets, the shared views and your own | `bobr view list` |
+| `bobr view show <name>` | read | one view: your own, else the shared one, else the preset | `bobr view show errs --json` |
+| `bobr view delete <name>` | read (change with `--shared`) | delete a view; presets stay | `bobr view delete errs` |
+| `bobr alert status` | read | each alert's state per series: ok, pending or firing | `bobr alert status support-errors` |
+| `bobr alert events <name>` | read | an alert's state changes, newest first, with what each channel answered | `bobr alert events support-errors --limit 20` |
+| `bobr alert mute <name>` | change | mute an alert for 1 minute to 30 days | `bobr alert mute support-errors --for 2h --reason "known incident"` |
+| `bobr channel set <name>` | admin | send notifications to a signed webhook or a Slack incoming webhook | `bobr channel set ops --type webhook --url https://hooks.example.com/bobr --secret hook-secret --reason "ops"` |
+| `bobr channel list` | read | the channels, and where health notifications go | `bobr channel list` |
+| `bobr channel test <name>` | admin | send one test notification and show what the channel answered | `bobr channel test ops` |
+| `bobr channel delete <name>` | admin | remove a channel; refused while an alert sends to it | `bobr channel delete ops --reason "moved"` |
+| `bobr analytics rebuild` | admin | recompute the hourly rollups of a window from the ledger | `bobr analytics rebuild --since 60d` |
+| `bobr calls list --where` | read | only the rows that match a filter of the filter grammar | `bobr calls list --where 'vendor:fake-a status:error' --since 1h` |
+| `bobr calls export` | read | write call rows as NDJSON for `bobr ledger import`; a local command, not an MCP tool | `bobr calls export --since 7d --where 'group:support' > calls.ndjson` |
+
+Alerts are registry objects, written with the generic commands: `bobr set alert <name> --spec <json>` or `--patch <json>`, and `bobr get`, `bobr list`, `bobr delete` and `bobr revert` with kind `alert`.
+
 ## `--curl`
 
 Every catalog command takes `--curl`: it prints the request the command would send as one `curl` line, and sends nothing. The line has the method, the URL with its query, the headers and the JSON body. The key is never printed: the line sends `"Authorization: Bearer $BOBR_KEY"`, so the shell fills it in when you run the line. Set `BOBR_KEY` in that shell when your key lives in the config file.
