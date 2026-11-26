@@ -7191,13 +7191,13 @@ paths:
       tags: [admin]
       summary: List sessions, the traces and calls that share a session id
       description: |
-        One page of sessions, the most recent first. `q` takes the trace
+        One page of sessions, the most recent first. `q` takes the session
         filter. A read: it changes nothing.
       x-bobr-role: read
       parameters:
         - name: q
           in: query
-          description: The trace filter, as on `GET /admin/v1/traces`.
+          description: The session filter, the trace filter's grammar over the keys `user`, `env` (`environment`), `tag` and `cost`.
           schema:
             type: string
             maxLength: 2048
@@ -7260,6 +7260,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SessionDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7361,6 +7363,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
