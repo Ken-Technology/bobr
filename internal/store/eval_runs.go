@@ -50,6 +50,14 @@ func nullID(id string) any {
 	return id
 }
 
+// nullTime is a nullable time argument: SQL NULL for the zero time.
+func nullTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
+}
+
 // nullText is a nullable text argument: SQL NULL for "".
 func nullText(s string) any {
 	if s == "" {
@@ -310,7 +318,8 @@ func (s *PG) PutResults(ctx context.Context, k core.EvalKeys, results []core.Eva
 }
 
 // insertScores inserts scores in tx, each with a new id when it has none, its reason and comment
-// sealed. created_at is the clock at each insert, so a list in created_at order keeps the write order.
+// sealed. created_at is the score's CreatedAt when set (an imported label keeps its time), else the clock
+// at each insert, so a list in created_at order keeps the write order.
 func insertScores(ctx context.Context, tx pgx.Tx, k core.EvalKeys, scores []core.Score) error {
 	for _, sc := range scores {
 		if sc.ID == "" {
@@ -339,10 +348,11 @@ func insertScores(ctx context.Context, tx pgx.Tx, k core.EvalKeys, scores []core
 		_, err = tx.Exec(ctx, `INSERT INTO eval_scores (id, project, result_id, call_id, run_id, name, criterion, source,
 			rubric, rubric_version, judge, judge_version, judge_model_version, labeler, state, choice, codes, value, reason,
 			comment, output_mac, external_id, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, clock_timestamp())`,
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
+			COALESCE($23::timestamptz, clock_timestamp()))`,
 			sc.ID, sc.Project, nullID(sc.ResultID), nullID(sc.CallID), nullID(sc.RunID), sc.Name, sc.Criterion, sc.Source,
 			sc.Rubric, sc.RubricVersion, sc.Judge, sc.JudgeVersion, sc.JudgeModelVersion, sc.Labeler, sc.State, sc.Choice,
-			codesJSON, sc.Value, reason, comment, sc.OutputMAC, nullText(sc.ExternalID))
+			codesJSON, sc.Value, reason, comment, sc.OutputMAC, nullText(sc.ExternalID), nullTime(sc.CreatedAt))
 		if err != nil {
 			return pgError(err, "", fmt.Sprintf("score %s already exists", sc.ID))
 		}
