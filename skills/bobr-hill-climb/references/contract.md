@@ -19,7 +19,7 @@ Each is read from the calls the round's eval run made with the round's variant: 
 | Metric | How it is read | Limit |
 | -- | -- | -- |
 | cost per call | the sum of `cost_usd` over the rows, over their count | <at most N times the baseline's> |
-| p95 latency | the 95th percentile of `latency_ms` over the rows | <at most N times the baseline's, or a floor in ms, whichever is higher> |
+| p95 latency | the 95th percentile of `latency_ms` over the rows | <at most N times the baseline's, or a floor in ms (1000 by default), whichever is higher> |
 | error rate | the rows whose `status` is not `ok`, over their count | <at most a share, like 0.02> |
 
 Surface: <the settings a round may change: model, thinking, max tokens, prompt version, temperature, cache policy>

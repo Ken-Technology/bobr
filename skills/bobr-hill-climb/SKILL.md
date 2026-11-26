@@ -69,7 +69,7 @@ bobr ab list --op <op> --state running --json > .bobr-climb/<run>/experiments.js
 - `settings.json`: `spec.tests` holds the test caps (Rule 5).
 - The gate: `spec.settings.eval_gate`, else `bobr get group <group> --json > .bobr-climb/<run>/group.json` and its `spec.settings.eval_gate`, else `off`.
 
-Write `contract.md` from the template: the operation; the goal in the owner's words; the primary metric (the suite's score on the dev split, or cost per good answer, the cost per call over the score); the bar; the guardrails (cost per call, p95 latency and error rate, each with its limit, by default at most 2 times the baseline's cost per call, at most 2 times its p95 latency, and an error rate of at most 0.02); the surface (which variant settings may change: model, thinking, max tokens, prompt version, temperature, cache policy); the budget (8 rounds by default, and a total in USD within the test caps); `promote: none | ab | live` (`none` by default; `ab` names its share and primary metric); and the gate as read above.
+Write `contract.md` from the template: the operation; the goal in the owner's words; the primary metric (the suite's score on the dev split, or cost per good answer, the cost per call over the score); the bar; the guardrails (cost per call, p95 latency and error rate, each with its limit, by default at most 2 times the baseline's cost per call, at most 2 times its p95 latency or 1000 ms, whichever is higher (a fast local vendor answers in about 0 ms, and a pure ratio of that is noise), and an error rate of at most 0.02); the surface (which variant settings may change: model, thinking, max tokens, prompt version, temperature, cache policy); the budget (8 rounds by default, and a total in USD within the test caps); `promote: none | ab | live` (`none` by default; `ab` names its share and primary metric); and the gate as read above.
 
 Show the contract to the person and wait for their yes before round 1. When the person's request already sets the bar, the budget and the promote line, it is that yes: write "Confirmed by the person on: <date>, in their request" and go on.
 
@@ -183,7 +183,7 @@ bobr eval run --suite <suite> --candidate variant:<best> --baseline variant:<liv
 bobr spend --run <run-id> --json > .bobr-climb/<run>/confirm/spend.json
 ```
 
-A key below `admin` sees the holdout's totals only, which is all the confirm needs: never ask for a held-out case. The confirm passes when the candidate's holdout score is within the noise floor of its dev score. Save both numbers and the check to `confirm/numbers.json`.
+A key below `admin` sees the holdout's totals only, which is all the confirm needs: never ask for a held-out case. The confirm passes when the candidate's holdout score reproduces its dev score: within the noise floor of it, or above it. What the confirm guards against is a round tuned to the dev cases, and that shows as a drop; on a small holdout one case can move the score by more than the noise floor, so a holdout score above the dev score passes too, and the scorecard gives both. Save both numbers and the check to `confirm/numbers.json`.
 
 If you can start a fresh sub-agent, let it run the confirm blind: flip a coin to name the two variants `A` and `B`, write the coin's result in the ledger, and give the sub-agent only the command with those names and the question which one scored higher. It never sees the climb's numbers. Decode its answer with the coin, and write the coin flip in the scorecard. Without a sub-agent, run it yourself and say so.
 
@@ -192,7 +192,7 @@ If you can start a fresh sub-agent, let it run the confirm blind: flip a coin to
 Stop the climb on the first of these:
 
 - a confirmed pass: the result is `reached`;
-- a kept round at the bar whose confirm did not pass: `pending`, with both numbers, for the person to decide (the holdout is used once per climb);
+- a kept round at the bar whose confirm fell below its dev score by more than the noise floor: `pending`, with both numbers, for the person to decide (the holdout is used once per climb);
 - the budget: the contract's rounds are used up, or what is left of its USD would not cover another round (the last round's `spent_usd` is a fair guess);
 - three rounds in a row with no keep;
 - a ceiling: no setting of the surface can raise the primary any further (the best model at its highest thinking level was tried);

@@ -399,7 +399,7 @@ jq -r '"within noise floor: \(.within)"' "$C/confirm/numbers.json"
 within noise floor: true
 ```
 
-The kept round's score holds on cases it was never tuned on: a confirmed pass, so the climb stops with the bar reached, at 2 of its 8 rounds.
+The kept round's score holds on cases it was never tuned on: a confirmed pass, so the climb stops with the bar reached, at 2 of its 8 rounds. What the confirm guards against is a round tuned to the dev cases, which shows as a holdout score below the dev score; a holdout of 13 cases moves 0.08 per case, so the skill counts a holdout score above the dev score as a pass too.
 
 An agent that can start a fresh sub-agent runs the confirm blind: the main agent flips a coin to name the two variants `A` and `B`, writes the coin's result in the ledger, and gives the sub-agent only the run command with those names and the question which one scored higher. The sub-agent never sees the climb's numbers, so it cannot round toward the answer it hopes for; the main agent decodes its answer with the coin. A page cannot start a sub-agent, so this one ran the confirm itself.
 
