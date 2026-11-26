@@ -297,8 +297,9 @@ func checkImportedRun(r importers.Run) error {
 // writeImportedRun stores one imported run in the caller's project: the run (kind import, status done,
 // executor client, split all, no suite and no dataset, each candidate recorded), its results with their
 // outputs and scores (source imported), and its summary. A result the run holds twice is stored once. It
-// answers the run and how many results and scores it stored.
-func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format string, r importers.Run) (run *core.EvalRun, results, scores int, err error) {
+// answers the run and how many results and scores it stored. Each adjust func changes the run before it is
+// created: the Langfuse import names the run's dataset.
+func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format string, r importers.Run, adjust ...func(*core.EvalRun)) (run *core.EvalRun, results, scores int, err error) {
 	if err := checkImportedRun(r); err != nil {
 		return nil, 0, 0, err
 	}
@@ -370,6 +371,9 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 		stored = append(stored, res)
 	}
 	run.Summary = importSummary(run.Candidates, stored)
+	for _, f := range adjust {
+		f(run)
+	}
 	if err := a.p.Store.CreateRun(ctx, run); err != nil {
 		return nil, 0, 0, err
 	}

@@ -280,8 +280,8 @@ func init() {
 	sample := 0.25
 	event := SpanEvent{Name: "retry", At: t0, Attributes: map[string]string{"attempt": "2"}}
 	contractCases = append(contractCases,
-		contractCase{name: "TraceSettings", value: TraceSettings{Disabled: true, KeepDays: 30, Sample: &sample, MaxSpansPerTrace: 500},
-			keys: "disabled keep_days sample max_spans_per_trace", always: ""},
+		contractCase{name: "TraceSettings", value: TraceSettings{Disabled: true, KeepDays: 30, Sample: &sample, MaxSpansPerTrace: 500, SearchText: true},
+			keys: "disabled keep_days sample max_spans_per_trace search_text", always: ""},
 		contractCase{name: "SpanRecord",
 			value: SpanRecord{ID: "01900000-0000-7000-8000-000000000001", Project: "p", TraceID: "0af7651916cd43dd8448eb211c80319c",
 				SpanID: "b7ad6b7169203331", ParentSpanID: "00f067aa0ba902b7", Name: "lookup_order", Type: SpanTypeTool, Kind: "internal",
@@ -309,10 +309,12 @@ func init() {
 				UserID: "user-7", SessionID: "sess-42", Tenant: "t1", Environment: "staging", Release: "1.4.0", Tags: []string{"vip"},
 				Metadata: map[string]string{"plan": "pro"}, Operations: []string{"support.reply"}, Models: []string{"small-1"},
 				Names: []string{"lookup_order"}, Tools: []string{"lookup_order"}, Agents: []string{"support-bot"},
-				FailedSteps: []string{"lookup_order"}, Truncated: true, Sensitive: true, UpdatedAt: t1, Stale: true},
+				FailedSteps: []string{"lookup_order"}, Truncated: true, Sensitive: true, UpdatedAt: t1, Stale: true,
+				Matches: []TraceTextMatch{evTextMatch}},
 			keys: "trace_id name root_span_id started_at ended_at duration_ms status errors spans calls cost_usd input_tokens " +
 				"cache_read_tokens cache_write_tokens reasoning_tokens output_tokens unpriced_calls user_id session_id tenant " +
-				"environment release tags metadata operations models names tools agents failed_steps truncated sensitive updated_at stale",
+				"environment release tags metadata operations models names tools agents failed_steps truncated sensitive updated_at stale " +
+				"matches",
 			always: "trace_id name started_at ended_at duration_ms status errors spans calls cost_usd input_tokens cache_read_tokens " +
 				"cache_write_tokens reasoning_tokens output_tokens unpriced_calls tags metadata operations models names tools agents " +
 				"failed_steps truncated sensitive updated_at"},

@@ -468,31 +468,42 @@ var (
 var evContractCases = []contractCase{
 	{name: "TestSettings", value: TestSettings{RunCapUSD: 5, DailyCapUSD: 50, PlaygroundDailyCapUSD: 5, OutputDays: 90},
 		keys: "run_cap_usd daily_cap_usd playground_daily_cap_usd output_days", always: ""},
-	{name: "RubricSpec", value: evRubricV, keys: "instructions criteria codes calibration", always: "criteria"},
+	{name: "RubricSpec", value: func() RubricSpec { r := evRubricV; r.Subject = SubjectTrace; return r }(),
+		keys: "instructions criteria codes calibration subject", always: "criteria"},
 	{name: "Criterion", value: evCriterion, keys: "name question choices ordinal weight", always: "name question choices ordinal"},
 	{name: "Choice", value: evChoice, keys: "key score", always: "key score"},
 	{name: "Code", value: Code{Key: "invented_fact", Description: "d"}, keys: "key description", always: "key"},
 	{name: "CalibrationBar", value: evBar, keys: "min_labels min_kappa double_label_share", always: ""},
 	{name: "JudgeSpec", value: evJudgeV,
 		keys: "rubric kind model runner panel thinking max_tokens temperature reasoning template", always: "rubric kind"},
-	{name: "SuiteSpec", value: evSuiteV,
-		keys:   "operation dataset scorers item_pass repeats cap_usd gate online default promotes floor",
+	{name: "SuiteSpec", value: func() SuiteSpec { s := evSuiteV; s.Subject, s.Where = SubjectTrace, "tag:vip"; return s }(),
+		keys:   "operation dataset scorers item_pass repeats cap_usd gate online default promotes floor subject where",
 		always: "operation dataset scorers"},
-	{name: "ScorerSpec", value: evScorer,
-		keys: "name type required sufficient weight pattern value schema fields min max judge", always: "name type"},
+	{name: "ScorerSpec", value: func() ScorerSpec {
+		sc := evScorer
+		sc.Tools, sc.Match, sc.Limits = []string{"refund"}, ToolMatchInOrder, &evTraceLimits
+		return sc
+	}(),
+		keys: "name type required sufficient weight pattern value schema fields min max judge tools match limits", always: "name type"},
 	{name: "GateSpec", value: evGate,
 		keys:   "split max_drop min min_n max_grader_errors max_errors max_cost_usd max_latency_ms sample seed",
 		always: ""},
-	{name: "OnlineSpec", value: evOnline, keys: "share every label_per_day", always: "share every"},
+	{name: "OnlineSpec", value: func() OnlineSpec { o := evOnline; o.Settle = "2m"; return o }(),
+		keys: "share every label_per_day settle", always: "share every"},
 	{name: "Dataset",
-		value: Dataset{Name: "support-gold", Kind: DatasetCases, Operation: "support.reply", Rubric: "helpful", Description: "d", CreatedAt: t0,
+		value: Dataset{Name: "support-gold", Kind: DatasetCases, Subject: SubjectCall, Operation: "support.reply", Rubric: "helpful", Description: "d", CreatedAt: t0,
 			Cases: 10, Dev: 6, Holdout: 4},
-		keys:   "name kind operation rubric description created_at cases dev holdout",
+		keys:   "name kind subject operation rubric description created_at cases dev holdout",
 		always: "name kind created_at cases dev holdout"},
 	{name: "Case",
-		value: Case{ID: "case-1", Split: SplitDev, Input: reqVal, Expected: raw, Recorded: &evResp, Meta: evMeta, ValidFrom: t0},
-		keys:  "id split input expected recorded meta valid_from", always: "id input"},
-	{name: "CaseMeta", value: evMeta, keys: "tenant entity unit call_id source_case", always: ""},
+		value: Case{ID: "case-1", Split: SplitDev, Input: reqVal, Expected: raw, Recorded: &evResp, Meta: evMeta, Trace: &evTranscript, ValidFrom: t0},
+		keys:  "id split input expected recorded meta trace valid_from", always: "id input"},
+	{name: "CaseMeta", value: func() CaseMeta {
+		m := evMeta
+		m.TraceID, m.SessionID = "0af7651916cd43dd8448eb211c80319c", "sess-42"
+		return m
+	}(),
+		keys: "tenant entity unit call_id source_case trace_id session_id", always: ""},
 	{name: "CaseLabel", value: evLabel, keys: "labeler choices codes at", always: "labeler choices at"},
 	{name: "CaseCounts", value: CaseCounts{Added: 1, Changed: 2, Unchanged: 3, Removed: 4}, keys: "added changed unchanged removed", always: "added changed unchanged"},
 	{name: "Candidate", value: evCand,
@@ -518,16 +529,22 @@ var evContractCases = []contractCase{
 	{name: "RunJudge", value: evRunJudge,
 		keys: "version spec rubric rubric_version model_versions", always: "version spec rubric rubric_version"},
 	{name: "EvalResult",
-		value: EvalResult{ID: "res1", RunID: "run-1", Project: "p", CaseID: "case-1", CaseValidFrom: &t0, CallID: "c1", Candidate: "stable",
+		value: EvalResult{ID: "res1", RunID: "run-1", Project: "p", CaseID: "case-1", CaseValidFrom: &t0, CallID: "c1",
+			TraceID: "0af7651916cd43dd8448eb211c80319c", SessionID: "sess-42", Candidate: "stable",
 			Repeat: 1, Split: SplitDev, ConfigHash: "h", Status: ResultOK, ErrorKind: "timeout", GenCallID: "c2", Score: f(1), CodeScore: f(1),
 			State: StateScored, DecidedBy: "non-empty", CostUSD: 0.02, GenCostUSD: 0.01, LatencyMS: 900, ReusedFrom: "res0", Output: &evResp,
 			OutputMAC: "m", OutputExpiresAt: &t1, Scores: []Score{evScore}, CreatedAt: t0},
-		keys: "id run_id case_id case_valid_from call_id candidate repeat split config_hash status error_kind gen_call_id score code_score " +
+		keys: "id run_id case_id case_valid_from call_id trace_id session_id candidate repeat split config_hash status error_kind gen_call_id score code_score " +
 			"state decided_by cost_usd gen_cost_usd latency_ms reused_from output scores created_at",
 		always: "id run_id case_id candidate repeat split status score code_score state cost_usd gen_cost_usd latency_ms created_at"},
 	{name: "Score",
-		value: func() Score { s := evScore; s.Project, s.OutputMAC = "p", "m"; return s }(),
-		keys: "id result_id call_id run_id name criterion source rubric rubric_version judge judge_version judge_model_version labeler " +
+		value: func() Score {
+			s := evScore
+			s.Project, s.OutputMAC = "p", "m"
+			s.TraceID, s.SpanID, s.SessionID = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", "sess-42" // observability task 50
+			return s
+		}(),
+		keys: "id result_id call_id trace_id span_id session_id run_id name criterion source rubric rubric_version judge judge_version judge_model_version labeler " +
 			"state choice codes value reason comment external_id created_at",
 		always: "id name source state created_at"},
 	{name: "RunSummary", value: evSummary, keys: "candidates diffs code_diffs pairwise panel_alpha funnel", always: "candidates"},
@@ -547,18 +564,19 @@ var evContractCases = []contractCase{
 	{name: "GateDecision", value: GateDecision{Answer: GateUndecided, Reasons: []string{"too few cases"}, NeedMore: 12},
 		keys: "answer reasons need_more", always: "answer"},
 	{name: "LabelItem",
-		value: LabelItem{ID: "l1", Project: "p", Rubric: "helpful", SubjectKey: "result:res1", ResultID: "res1", CallID: "c1", Priority: 2,
+		value: LabelItem{ID: "l1", Project: "p", Rubric: "helpful", SubjectKey: "result:res1", ResultID: "res1", CallID: "c1",
+			TraceID: "0af7651916cd43dd8448eb211c80319c", SessionID: "sess-42", Priority: 2,
 			Reason: "disagreement", LabelsNeeded: 2, LabelsDone: 1, Labelers: []string{"ana@example.com"}, LockedBy: "ana@example.com",
 			LockedUntil: &t1, Status: LabelPending, CreatedAt: t0},
-		keys: "id rubric subject_key result_id call_id priority reason labels_needed labels_done labelers locked_by locked_until " +
+		keys: "id rubric subject_key result_id call_id trace_id session_id priority reason labels_needed labels_done labelers locked_by locked_until " +
 			"status created_at",
 		always: "id rubric subject_key priority reason labels_needed labels_done status created_at"},
 	{name: "LabelQueue", value: LabelQueue{Rubric: "helpful", Pending: 4, Done: 3, Skipped: 2, Locked: 1},
 		keys: "rubric pending done skipped locked", always: "rubric pending done skipped locked"},
 	{name: "LabelTask",
-		value: LabelTask{ID: "l1", Rubric: "helpful", Reason: "disagreement", Input: reqVal, Output: "o", CallID: "c1", RunID: "run-1",
+		value: LabelTask{ID: "l1", Rubric: "helpful", Reason: "disagreement", Input: reqVal, Output: "o", Trace: &evTranscript, CallID: "c1", RunID: "run-1",
 			CaseID: "case-1", Operation: "support.reply", Variant: "concise", Model: "small-2", LockedUntil: t1},
-		keys:   "id rubric reason input output call_id run_id case_id operation variant model locked_until",
+		keys:   "id rubric reason input output trace call_id run_id case_id operation variant model locked_until",
 		always: "id rubric reason input output locked_until"},
 	{name: "Calibration",
 		value: Calibration{ID: "cal1", Project: "p", Judge: "helpful", JudgeVersion: 3, RubricVersion: 2, JudgeModelVersion: 4, RunID: "run-1",

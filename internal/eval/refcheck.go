@@ -55,7 +55,7 @@ func refCheck(ctx context.Context, x *Exec, _ core.Principal) error {
 		if err != nil {
 			return err
 		}
-		if _, ok := snap.Operations[suite.Operation]; !ok {
+		if _, ok := snap.Operations[suite.Operation]; !ok && suite.Operation != "" { // a calibration run's suite names none
 			add(core.KindOperation, suite.Operation)
 		}
 		for _, sc := range suite.Scorers {

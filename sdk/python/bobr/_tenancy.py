@@ -69,6 +69,18 @@ class TenantKeys:
         )
         return c._run(gen)
 
+    def set_mode(
+        self, tenant: str, vendor: str, mode: str, *, dry_run: bool = False, reason: str | None = None
+    ) -> dict[str, Any]:
+        """Change the live key's mode in place, fallback or exclusive (PATCH /admin/v1/tenants/{tenant}/keys/{vendor}).
+
+        The key itself stays. reason: sent as X-Bobr-Reason; bobr refuses a write without one. Returns bobr's answer:
+        the TenantKey without the key, and the change (None when the key already had that mode). Raises ValueError
+        for another mode, before anything is sent.
+        """
+        c = self._client
+        return c._run(tenancy.tenant_keys_set_mode(c._state, tenant, vendor, mode, dry_run=dry_run, reason=reason))
+
     def list(self, tenant: str) -> builtins.list[TenantKey]:
         """One page of the tenant's live keys, with their health (GET /admin/v1/tenants/{tenant}/keys)."""
         return self._client._run(tenancy.tenant_keys_list(self._client._state, tenant))
@@ -189,6 +201,14 @@ class AsyncTenantKeys:
             dry_run=dry_run,
             reason=reason,
         )
+        return await c._run(gen)
+
+    async def set_mode(
+        self, tenant: str, vendor: str, mode: str, *, dry_run: bool = False, reason: str | None = None
+    ) -> dict[str, Any]:
+        """Change the live key's mode in place: TenantKeys.set_mode, awaited."""
+        c = self._client
+        gen = tenancy.tenant_keys_set_mode(c._state, tenant, vendor, mode, dry_run=dry_run, reason=reason)
         return await c._run(gen)
 
     async def list(self, tenant: str) -> builtins.list[TenantKey]:

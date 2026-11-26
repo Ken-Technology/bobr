@@ -78,8 +78,15 @@ var measureSQL = map[string]string{
 const afterAggregation = "(0 * count(*))::float8"
 
 // measureExpr is the SQL of measure m at grain: at the calls grain each row is one call, so calls is count(*).
-// A measure post computes is 0 in the SQL.
+// A measure post computes is 0 in the SQL. The traces and spans grains read their own tables (grain_traces.go,
+// grain_spans.go).
 func measureExpr(grain, m string) string {
+	switch grain {
+	case core.GrainTraces:
+		return traceMeasureSQL[m]
+	case core.GrainSpans:
+		return spanMeasureSQL[m]
+	}
 	if grain == core.GrainCalls && m == "calls" {
 		return "count(*)::float8"
 	}

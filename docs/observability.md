@@ -1,0 +1,528 @@
+---
+test: none
+---
+
+# Observability
+
+bobr sends every call it makes to your trace backend as OpenTelemetry spans, takes in the model-call spans of apps that call vendors without it, answers questions about the ledger with an analytics query, watches those answers with alerts, and serves Prometheus metrics. This page covers each part: spans out, spans in, analytics, alerts, channels and `/metrics`. Every command here is in [the CLI](cli.md) and, except where it says so, is an MCP tool of the same name with `_` between the words ([MCP](mcp.md)).
+
+## Spans out
+
+Each call through the gateway becomes one trace in your backend: a call span, and under it one attempt span per ledger row.
+
+### What a call's spans hold
+
+- **The call span** is named `bobr <operation>` (kind `SERVER`). Its trace id is the caller's, from `traceparent`, and its parent is the caller's span; with no `traceparent`, the trace id is the call id without its dashes and the span has no parent. Every answer carries the trace id in `X-Bobr-Trace-Id`. The span holds `bobr.call_id`, `bobr.project`, `bobr.operation`, `bobr.group`, `bobr.variant`, `bobr.model`, `bobr.attempts`, `bobr.fell_back`, `bobr.stream`, the call's total cost in `bobr.cost.usd`, and `bobr.overhead_ms`: the time bobr itself added to the call, before the first vendor request and after the last. A stream adds `gen_ai.response.time_to_first_chunk`, in seconds.
+- **An attempt span** is named after the operation type and the vendor's model, like `chat gpt-4o-mini`. It is a `CLIENT` span when bobr sent the request and an `INTERNAL` span when bobr stopped the attempt first (an open circuit, a limit, a budget). It holds the GenAI names (`gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.finish_reasons`, `gen_ai.conversation.id`) and bobr's own: `bobr.row_id`, `bobr.attempt`, `bobr.tier`, `bobr.vendor`, `bobr.http_status`, `bobr.ttft_ms`, `bobr.cost.source` and `bobr.cache.status`. A failed attempt has status `ERROR` and `error.type`, the ledger's error kind (like `rate_limit`).
+- **Usage and cost appear once per attempt:** `gen_ai.usage.input_tokens` (cache reads and writes included), `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_write.input_tokens`, `gen_ai.usage.output_tokens` (reasoning included), `gen_ai.usage.reasoning.output_tokens` and `gen_ai.usage.cost`, the row's `cost_usd`. They are never on the call span, so a backend that sums them counts each attempt once, and an attempt that failed before any usage has none.
+
+A sensitive operation's spans hold no text, no link to text and no error message, whatever the exporter's content option says ([Capture, sensitive and zero-retention calls](concepts/capture-and-sensitive-calls.md)).
+
+### Exporters
+
+An exporter is an OTLP/HTTP endpoint that gets the spans. Exporters live in the project's settings, so writing one needs the `admin` role, and each change is audited and can be reverted with `bobr revert settings`.
+
+```sh
+bobr otel exporter set local --endpoint https://otel.example.com/v1/traces --reason "trace backend"
+bobr otel exporter list
+bobr otel exporter delete local --reason "moved to another backend"
+```
+
+`bobr otel exporter set` replaces the whole exporter: a flag left out goes back to its default. Its flags:
+
+| Flag | Default | What it does |
+| -- | -- | -- |
+| `--endpoint` | (required) | the full OTLP traces URL, like `https://otel.example.com/v1/traces` |
+| `--protocol` | `http/protobuf` | or `http/json`; bodies are gzipped either way |
+| `--headers-secret` | none | a secret holding the headers to send, as `k=v,k=v` (the `OTEL_EXPORTER_OTLP_HEADERS` format, values percent-decoded) |
+| `--content` | `ref` | what text the spans carry: `ref`, `none` or `full` (below) |
+| `--sample` | `1` | the share of clean calls sent: more than 0 and at most 1 |
+| `--groups` | all | only calls of these groups, comma-separated |
+| `--operations` | all | only calls of these operations, comma-separated |
+| `--service-name` | `bobr` | the spans' `service.name` |
+| `--legacy` | off | also write the older names: `gen_ai.system`, `gen_ai.usage.prompt_tokens` and `gen_ai.usage.completion_tokens`, on attempt spans only |
+| `--disable` | off | keep the exporter but send it nothing |
+
+Keep a header such as an API key out of the settings: store it as a secret and name the secret. `bobr secret set` reads the value from standard input with `--value -`:
+
+```sh
+printf '%s' 'x-api-key=<your backend key>' | bobr secret set otel-headers --value -
+bobr otel exporter set local --endpoint https://otel.example.com/v1/traces --headers-secret otel-headers --reason "backend key"
+```
+
+Every exporter URL goes through bobr's outbound URL check, the one vendor and webhook URLs pass: an http or https URL with no user info or fragment, and not a link-local or metadata address.
+
+### Content
+
+- **`ref`** (the default): each attempt span gets `gen_ai.input.messages_ref` and `gen_ai.output.messages_ref`, the URL of the call's capture, `<BOBR_PUBLIC_URL>/admin/v1/calls/<call id>/capture`. Someone with a `read` key opens the text there; the backend never holds it.
+- **`none`**: no text and no link.
+- **`full`**: the captured text itself, in the GenAI message shape: `gen_ai.input.messages`, `gen_ai.output.messages` and, when there is one, `gen_ai.system_instructions`. One attribute holds at most 256 KiB; a longer value is cut and the span gets `bobr.content.truncated`.
+
+Text and links come only from a capture, so a call whose capture is off, and every sensitive call, sends neither.
+
+### Sampling and filters
+
+An exporter keeps or drops each call, in this order:
+
+1. A call outside `--groups` or `--operations` (when set) is dropped.
+2. A call whose last attempt failed, or that fell back, is always kept.
+3. A call whose caller sent a `traceparent` with the sampled flag off is dropped.
+4. Otherwise it is kept when a hash of its trace id falls under `--sample`.
+
+The choice depends only on the call, so every bobr process, and a replay, makes the same one.
+
+### The queue and its limits
+
+Exporting never slows a call: the call ends, then its spans wait in a queue. Each exporter has its own queue in each process, so a slow backend holds up no other.
+
+- A queue holds 10,000 calls. A call that finds it full is dropped and counted.
+- A batch goes out when it holds 512 spans, or one second after its first call.
+- Each POST has 10 seconds. After a 429, 502, 503 or 504, or no answer at all, bobr tries again after 1, 4 and 16 seconds, and honors a `Retry-After` of up to 60 seconds. After the last try the batch is dropped and its spans count as failed.
+
+### Status, test, replay and the trace link
+
+```sh
+bobr otel status
+bobr otel test local
+bobr otel replay local --since 2h --dry-run
+bobr otel replay local --since 2h
+bobr otel trace-url 'https://traces.example.com/trace/{trace_id}' --reason "link calls to traces"
+```
+
+- `bobr otel status` shows each exporter's health as each bobr process sees it (spans sent, dropped and failed today, the last success, the last error), and today's ingest funnel ([Spans in](#spans-in)). Each process writes its row every minute.
+- `bobr otel test NAME` sends one span named `bobr.test` and shows what the backend answered. It needs the `admin` role.
+- `bobr otel replay NAME --since T` rebuilds the calls of a window from the ledger and sends their spans to one exporter again: after the backend was down, or to fill a new one. `--until` ends the window (default now; at most 31 days after `--since`), and `--dry-run` only counts the calls and spans. A replay that sends answers at once (202) and sends in the background, at most 1,000 calls a second; it skips ingested and imported rows, and a replayed call span has no `bobr.overhead_ms`. `--where` is refused for now: replay with a filter is not built yet. It needs the `admin` role.
+- `bobr otel trace-url TEMPLATE` sets the link the web app shows on each call: a URL holding `{trace_id}`.
+
+## Spans in
+
+`POST /otlp/v1/traces` takes OTLP/HTTP trace exports from apps that call vendors without bobr's gateway, and turns each model-call span into one ledger row. Point the app's OpenTelemetry exporter at it with two variables:
+
+```sh
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://bobr.example.com/otlp/v1/traces
+export OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer%20bobr_...'
+```
+
+The key needs the `call` role; its name becomes the rows' `caller`. The route takes `application/x-protobuf` or `application/json`, gzipped or not, and answers in the same encoding.
+
+### What becomes a row
+
+Each span is read by the attribute families below. A span that one of them calls a model call becomes one row, with `source` `otel`; every other span is counted and skipped:
+
+- A span bobr's gateway already recorded is skipped (`skipped_gateway`): one that carries `bobr.call_id`, or whose `server.address` is the host of `BOBR_PUBLIC_URL` or of `observability.ingest.gateway_hosts` in the settings. An app that traces its vendor client pointed at bobr is never counted twice.
+- A span that is not a model call (an agent, a tool, a chain, a retriever) is `skipped_not_model`, and the outer span around the Vercel AI SDK's model call is `skipped_outer_span`.
+- A span sent again (same trace id and span id) adds no row: `duplicate`.
+
+The row's operation is the first of the operation attributes that holds a value (`observability.ingest.operation_attributes` replaces the built-in list), else `service.name` and the span's operation word, like `shop-api.chat`. An operation the registry does not hold goes to the group in `bobr.group`, or to `unsorted`; a project takes 1,000 such new names a day, and past that the rows go to `unsorted.overflow`. The model is bobr's model of that name, and the vendor the registered vendor whose name, `otel_provider` or adapter matches the span's provider.
+
+Ingest never writes the registry. Its rows are untrusted (`trusted` false), are priced from bobr's own price table (`cost_usd`; the span's own cost is kept as `vendor_cost_usd`), are never exported again by an exporter, and do not count toward budgets. Cache tokens a model has no cache price for are billed at its input price and the cost is marked `estimate`. A sensitive operation's text is never kept (`text_dropped_sensitive`).
+
+### Families
+
+| Family | Instrumentation | How a span says it is a model call |
+| -- | -- | -- |
+| `bobr.*` | bobr's SDK helpers | `bobr.operation` and `bobr.usage.*` |
+| `gen_ai.*` | the OpenTelemetry GenAI conventions, as OpenLLMetry 0.48 and later and other current instrumentations write them | `gen_ai.operation.name` of a model call, like `chat` |
+| `gen_ai.*`, older names | OpenLLMetry up to 0.47 (`gen_ai.usage.prompt_tokens`, `llm.request.type`) | `llm.request.type` |
+| `langfuse.*` | the Langfuse SDKs (v3 for Python, v4 for JS) | a generation-like observation type |
+| `ai.*` | the Vercel AI SDK's telemetry | the inner span, like `ai.generateText.doGenerate` |
+| `llm.*` | OpenInference (Phoenix, Arize) | `openinference.span.kind` `LLM` or `EMBEDDING` |
+
+Each family maps its own token counts to the ledger's: input without cache reads and writes, output without reasoning.
+
+### The funnel
+
+`bobr otel status` counts what happened to each span today: `accepted`, `duplicate`, `skipped_gateway`, `skipped_not_model`, `skipped_outer_span`, `text_dropped_sensitive`, `rejected_invalid` and `rejected_limit`. A rejected span comes back in the answer's `partialSuccess`, with the first reason.
+
+### Limits
+
+| Limit | Answer past it |
+| -- | -- |
+| 8 MiB per body as sent | 413 |
+| 64 MiB per body after gunzip | 413 |
+| 10,000 spans per request | 400 |
+| 1,000,000 OTLP objects per request (spans, events, links, attributes and their values) | 400 |
+| 60,000 spans a minute per project and process (`observability.ingest.max_spans_per_minute`) | 429 with `Retry-After` |
+| 2 requests decoded at once per process | 503 with `Retry-After: 1`, which OTLP exporters retry |
+
+### Recipes
+
+Each recipe is the smallest config that sends one app's spans to bobr. Replace `bobr.example.com` with your bobr's host and `bobr_...` with a `call` key.
+
+**An OpenTelemetry Collector** that sends one app's traces to its trace backend and to bobr: two `otlphttp` exporters in one pipeline.
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+exporters:
+  otlphttp/backend:
+    endpoint: https://otel.example.com
+  otlphttp/bobr:
+    traces_endpoint: https://bobr.example.com/otlp/v1/traces
+    headers:
+      Authorization: "Bearer ${env:BOBR_INGEST_KEY}"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [otlphttp/backend, otlphttp/bobr]
+```
+
+**The Vercel AI SDK** (packages `ai`, `@opentelemetry/sdk-node`, `@opentelemetry/exporter-trace-otlp-proto`): start the Node SDK with an OTLP exporter, and turn telemetry on in each call.
+
+```ts
+import { NodeSDK } from "@opentelemetry/sdk-node";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
+import { generateText } from "ai";
+
+new NodeSDK({
+  serviceName: "shop-api",
+  traceExporter: new OTLPTraceExporter({
+    url: "https://bobr.example.com/otlp/v1/traces",
+    headers: { Authorization: "Bearer bobr_..." },
+  }),
+}).start();
+
+const { text } = await generateText({ model, prompt, experimental_telemetry: { isEnabled: true } });
+```
+
+**OpenLLMetry** (Python packages `traceloop-sdk` and `opentelemetry-exporter-otlp-proto-http`):
+
+```python
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from traceloop.sdk import Traceloop
+
+Traceloop.init(
+    app_name="docs-indexer",
+    exporter=OTLPSpanExporter(
+        endpoint="https://bobr.example.com/otlp/v1/traces",
+        headers={"Authorization": "Bearer bobr_..."},
+    ),
+)
+```
+
+**OpenInference** (Python packages `openinference-instrumentation-openai`, `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`):
+
+```python
+from openinference.instrumentation.openai import OpenAIInstrumentor
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+provider = TracerProvider(resource=Resource.create({"service.name": "support-bot"}))
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(
+    endpoint="https://bobr.example.com/otlp/v1/traces",
+    headers={"Authorization": "Bearer bobr_..."},
+)))
+OpenAIInstrumentor().instrument(tracer_provider=provider)
+```
+
+**The Langfuse SDK** (JS v4: packages `@langfuse/otel`, `@opentelemetry/sdk-node`, `@opentelemetry/sdk-trace-base` and `@opentelemetry/exporter-trace-otlp-proto`): the SDK is built on OpenTelemetry, so a second span processor sends the same observations to bobr while Langfuse keeps getting them.
+
+```ts
+import { LangfuseSpanProcessor } from "@langfuse/otel";
+import { NodeSDK } from "@opentelemetry/sdk-node";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
+
+new NodeSDK({
+  serviceName: "billing-worker",
+  spanProcessors: [
+    new LangfuseSpanProcessor(),
+    new BatchSpanProcessor(new OTLPTraceExporter({
+      url: "https://bobr.example.com/otlp/v1/traces",
+      headers: { Authorization: "Bearer bobr_..." },
+    })),
+  ],
+}).start();
+```
+
+**.NET** (packages `OpenTelemetry.Extensions.Hosting` and `OpenTelemetry.Exporter.OpenTelemetryProtocol`): give `AddOtlpExporter` the HTTP protobuf protocol and the full traces URL, and add the `ActivitySource` your GenAI instrumentation writes to, such as the one `Microsoft.Extensions.AI`'s `UseOpenTelemetry` names.
+
+```cs
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(r => r.AddService("billing-worker"))
+    .WithTracing(t => t
+        .AddSource("billing-worker")
+        .AddOtlpExporter(o =>
+        {
+            o.Protocol = OtlpExportProtocol.HttpProtobuf;
+            o.Endpoint = new Uri("https://bobr.example.com/otlp/v1/traces");
+            o.Headers = "Authorization=Bearer bobr_...";
+        }));
+```
+
+## Analytics
+
+`bobr query` and `POST /admin/v1/query` answer measures over a window of the ledger, broken down by up to two dimensions. They need the `read` role and never slow the call path: each statement has 15 seconds, and a project runs at most four queries at once per process (a fifth answers 429).
+
+```sh
+bobr query --measure calls,errors,cost_usd --by vendor --since 1h
+bobr query --measure cost_usd --by operation,model --where 'group:support -status:ok' --since 7d --interval day
+bobr query --calls --measure fallback_rate --where 'operation:support.reply' --since 1h --json
+```
+
+`POST /admin/v1/query` takes the same query as JSON: `measures`, `by`, `where`, `since`, `until`, `interval`, `compare`, `order`, `limit`, `grain` (`attempts` or `calls`, the CLI's `--calls`), `raw` and `saved` (a saved view, which the other fields override).
+
+### Measures
+
+A query counts rows (one per attempt) unless `--calls` counts calls, each with the dimensions and status of its last attempt and the cost of all its attempts.
+
+| Measure | What it is |
+| -- | -- |
+| `calls` | distinct call ids |
+| `attempts` | rows |
+| `errors` | rows whose status is not `ok` |
+| `failed_calls` | calls whose last attempt is not `ok` |
+| `error_rate` | failed calls over calls |
+| `fallback_rate` | calls served after a failed attempt, over calls |
+| `cost_usd` | the sum of cost |
+| `wasted_cost_usd` | the cost of rows whose status is not `ok` |
+| `cost_per_call_usd` | cost over calls |
+| `input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_long_tokens`, `reasoning_tokens`, `output_tokens`, `units` | sums |
+| `cache_share` | cache reads over input plus cache reads plus both cache writes |
+| `cache_savings_usd` | what cache reads saved against the input price, at each row's price version |
+| `cache_write_premium_usd` | what cache writes cost above the input price |
+| `latency_p50_ms`, `latency_p95_ms`, `latency_p99_ms` | over `ok` attempts |
+| `call_latency_p95_ms` | a call's first start to its last end |
+| `ttft_p50_ms`, `ttft_p95_ms` | time to the first chunk, over streamed `ok` attempts |
+| `truncated_share` | `ok` attempts that stopped on length |
+| `unpriced_calls` | calls with a row of cost source `none` that has usage |
+| `price_drift` | computed cost over the vendor's reported cost, on rows that have both |
+
+### Dimensions
+
+`--by` takes up to two of: `operation`, `group`, `variant`, `model`, `vendor`, `vendor_model`, `tier`, `attempt`, `status`, `error_kind`, `cache_status`, `thinking_sent`, `prompt`, `finish_reason`, `stream`, `tenant`, `entity`, `caller`, `source`, `trusted`, `session_id`, `run`, `experiment`, `lane`, `payer` and `family`. `--interval hour|day|week` adds UTC time buckets. `--where` takes those and the filter-only keys `trace_id`, `call_id`, `model_version`, `tagged`, `cost` (USD), `latency` and `ttft` (milliseconds) and `tokens` (all six token counts).
+
+### The filter grammar
+
+`--where` (and an alert's `where`, and `bobr calls list --where`) is terms separated by spaces, all of which must hold:
+
+- `key:value`; a leading `-` negates the term: `-status:ok`.
+- Commas give choices, any of which matches: `vendor:fake-a,fake-b`.
+- A value ending in `*` matches a prefix: `operation:support.*`.
+- `cost`, `latency`, `ttft`, `tokens`, `attempt` and `tier` take `>`, `>=`, `<` and `<=` with one number: `cost:>0.01`.
+- `stream`, `trusted` and `tagged` take `true` or `false`.
+- Double quotes keep spaces and commas: `tenant:"acme corp"`.
+- `op`, `error` and `cache` are short for `operation`, `error_kind` and `cache_status`.
+
+For example `operation:support.* -status:ok vendor:fake-a,fake-b cost:>0.01`. An unknown key is an error that lists the keys.
+
+### Top N and Others
+
+A query with `--by` keeps the top keys by `--order` (default: the first measure, highest first) and folds the rest into one row whose key is `_other`, so the rows still add up to the totals. `--limit` sets how many keys are kept: 1 to 50, default 10. `--order` takes a measure for lowest first, `-measure` for highest first, or `delta:measure` with `--compare` for most grown first.
+
+### Compare and explain
+
+`--compare previous` adds the window of the same length just before, and `--compare week` the same window a week earlier: each row gets `previous` and `delta`.
+
+`bobr explain cost|cache|errors` asks the usual "what changed" question in one command: the measure against the window before, ranked by its growth, by one dimension (`--by`, default `operation`), for `--since` (default `1d`).
+
+```sh
+bobr explain cost --since 1d
+bobr explain errors --since 2h --by vendor
+```
+
+`explain cost` is `cost_usd` ranked by `delta:cost_usd`; `explain cache` is `cache_share` and `cache_read_tokens` ranked by the largest drop in cache share; `explain errors` is `failed_calls` and `error_rate` per call ranked by `delta:failed_calls`.
+
+### Saved views and presets
+
+A saved view is a named query and the page of the web app it opens (`analytics` or `calls`). Your own views are yours; a shared view (`--shared`) is the project's, and writing one needs the `change` role.
+
+```sh
+bobr view save errs --measure error_rate --by vendor --since 24h
+bobr query --view errs
+bobr view list
+bobr view show errs
+bobr view delete errs
+```
+
+A duration in `--since` is kept relative to now, so the view always shows the last 24 hours. `bobr query --view NAME` runs a view; flags given beside it override the view's.
+
+Every project has eight presets, shared views that cannot be changed or deleted: `cost-by-operation`, `errors-by-vendor`, `p95-latency-by-model`, `cache-share-by-operation`, `wasted-cost-by-vendor`, `ttft-by-operation`, `unpriced-calls-by-model` and `price-drift-by-model`.
+
+### Rollups
+
+A job keeps hourly rollups of the ledger. A query over whole past hours reads them, and the edges of its window, the current hour and what the rollups do not hold read the ledger itself. The answer says which in `source`: `raw`, `rollup` or `mixed`. `approximate` is true when a percentile came from a rollup histogram. `--raw` reads only the ledger.
+
+After an import, or to repair them, recompute the rollups of a window (`admin` role; at most 400 days):
+
+```sh
+bobr analytics rebuild --since 60d
+```
+
+## Alerts
+
+An alert is a registry object of kind `alert`: a measure over a window, a condition, and the channels to tell. Write alerts with the generic registry commands; they need the `change` role, and each change is audited and can be reverted.
+
+```sh
+bobr set alert support-errors --spec '{"measure":"error_rate","where":"operation:support.*","window":"5m","condition":{"op":">","value":0.2},"min_calls":20,"for":"2m","notify":["ops"]}' --reason "page on support errors"
+bobr set alert support-errors --patch '{"severity":"critical"}' --reason "it pages now"
+bobr get alert support-errors
+bobr list alert
+bobr revert alert support-errors --reason "too noisy"
+bobr delete alert support-errors --reason "not needed"
+```
+
+### The spec
+
+| Field | What it is |
+| -- | -- |
+| `measure` | a measure of the analytics catalog |
+| `where` | a filter in the grammar above |
+| `by` | a dimension: each of its values is a series of its own, up to the top 50 (`_other` is never one) |
+| `window` | how far back each pass reads: from `1m` to `24h` |
+| `condition` | `{"op": ">", "value": 0.2}`: `>`, `>=`, `<` or `<=` and a number |
+| `compare` | `previous` or `week`: the value is then the percent change against that window |
+| `min_calls` | the fewest calls a series needs for a decision; default 20 |
+| `for` | how long the condition must hold before the alert fires; default `0s` |
+| `repeat` | send a firing notification again this often while it fires; default never |
+| `notify` | channel names; each must exist in the settings, or the write is refused |
+| `severity` | `warning` (default) or `critical` |
+| `muted_until`, `mute_reason` | set by `bobr alert mute` |
+| `disabled` | `true` stops the alert's passes |
+
+### States and notifications
+
+A job evaluates every alert once a minute, in one bobr process at a time. Each series is `ok`, `pending` or `firing`:
+
+- With fewer than `min_calls` calls, nothing changes.
+- When the condition holds, an `ok` series becomes `pending`, then `firing` once it has held for `for` (at once with `for` `0s`). A firing notification goes out when it starts firing, and again every `repeat`.
+- When the condition stops holding, a `pending` series goes back to `ok`, and a `firing` one sends a resolved notification and goes back to `ok`.
+
+A notification is sent before the new state is stored, so a process that runs the next pass sends nothing twice. The first 100 alerts of a project, by name, are evaluated; the rest are listed as over the limit.
+
+```sh
+bobr alert status
+bobr alert events support-errors --limit 20
+bobr alert mute support-errors --for 2h --reason "vendor incident, known"
+```
+
+`bobr alert status` shows each series' state, value and calls; `bobr alert events` lists the state changes, newest first, with what each channel answered. A muted alert keeps its states and events but sends nothing until `muted_until`; `--for` takes `1m` to `30d`. To stop an alert for good, set `disabled` with `bobr set alert NAME --patch '{"disabled":true}'`, or delete it.
+
+## Channels
+
+A channel is where notifications go. Channels live in the project's settings: writing one needs the `admin` role. Every notification any part of bobr sends goes through them: alerts, health, and the notifications of other features that name channels in their settings, such as budgets and the prompt cache alerts.
+
+```sh
+bobr secret set hook-secret --value -
+bobr channel set ops --type webhook --url https://hooks.example.com/bobr --secret hook-secret --reason "ops webhook"
+bobr secret set slack-url --value -
+bobr channel set team --type slack --url-secret slack-url --reason "team channel"
+bobr channel list
+bobr channel test ops
+bobr channel delete team --reason "moved to ops"
+```
+
+`bobr channel set` replaces the channel: a flag left out is removed from it. A channel an alert sends to cannot be deleted. A delivery gets three tries, 1 and then 4 seconds apart, each with 10 seconds; no error, log line or metric holds a channel's URL or a secret.
+
+### Webhook
+
+A webhook channel posts the whole notification as JSON to `--url`, or to the URL in the secret `--url-secret` names:
+
+```json
+{
+  "kind": "alert",
+  "title": "support-errors firing",
+  "text": "error_rate > 0.2 over 5m where operation:support.*: 0.35 (threshold 0.2)",
+  "severity": "warning",
+  "at": "2026-01-01T12:00:00Z",
+  "link": "/#/alerts/support-errors",
+  "data": {"state": "firing", "alert": "support-errors", "measure": "error_rate", "value": 0.35, "threshold": 0.2}
+}
+```
+
+`kind` says what sent it (`alert`, `budget`, `cache`, `test` and others), and `data` holds that sender's own fields. With `--secret`, each post carries `X-Bobr-Signature`: `sha256=` and the hex HMAC-SHA256 of the exact body, keyed with the secret. Check it on the raw body before you parse it:
+
+```python
+import hashlib
+import hmac
+
+def signed(body: bytes, header: str, secret: bytes) -> bool:
+    want = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, header)
+```
+
+### Slack
+
+A Slack channel posts the title in bold and the text to a Slack incoming webhook. The webhook URL is a secret, so it always goes in `--url-secret`; Slack posts are not signed.
+
+### The health channel
+
+`observability.health_channel` in the settings names the channel that hears when a bobr process sees something wrong with itself:
+
+```sh
+bobr set settings project --patch '{"observability":{"health_channel":"ops"}}' --reason "health to ops"
+```
+
+Each process checks its own counters every minute and reports: ledger rows spilled to its spill file or lost, an exporter that sent nothing while failing for 10 minutes, a channel whose deliveries fail, and ingest refusing spans over its limit. Each problem is sent at most once an hour per process. `bobr channel list` shows which channel it is.
+
+## `/metrics`
+
+`GET /metrics` answers the Prometheus text format for the key's project. It needs the `read` role: point Prometheus at it with a `read` key as its bearer token.
+
+| Metric | Type | Labels |
+| -- | -- | -- |
+| `bobr_calls_total` | counter | `project`, `operation`, `status` |
+| `bobr_attempts_total` | counter | `project`, `vendor`, `model`, `status`, `error_kind` |
+| `bobr_cost_usd_total` | counter | `project`, `operation`, `vendor` |
+| `bobr_tokens_total` | counter | `project`, `vendor`, `kind` |
+| `bobr_call_duration_seconds`, `bobr_attempt_duration_seconds`, `bobr_ttft_seconds`, `bobr_gateway_overhead_seconds` | histogram | `project` |
+| `bobr_ledger_recorded_total`, `bobr_ledger_written_total`, `bobr_ledger_spilled_total`, `bobr_ledger_replayed_total`, `bobr_ledger_lost_total` | counter | none |
+| `bobr_otel_export_spans_total` | counter | `project`, `exporter`, `outcome` (`sent`, `dropped`, `failed`) |
+| `bobr_otel_export_queue` | gauge | `project`, `exporter` |
+| `bobr_ingest_spans_total` | counter | `project`, `outcome` (the funnel's outcomes) |
+| `bobr_trace_spans_total` | counter | `project`, `outcome` (what the trace store did with each ingested span) |
+| `bobr_alerts_firing` | gauge | `project`, `alert` |
+| `bobr_notify_total` | counter | `project`, `channel`, `outcome` |
+
+The Go runtime and process basics (`go_goroutines`, `process_start_time_seconds` and the rest) come with them. A project keeps at most 200 `operation` label values, and 200 `model` values on `bobr_attempts_total`; later ones are counted under `_other`, so a caller cannot grow the series without end. Each process counts its own calls and spans, so sum the counters across processes; `bobr_alerts_firing` reads the stored states, so every process reports the same value.
+
+## The SDKs and trace context
+
+The SDKs put their calls in your trace. A call made while a span is active sends that span's `traceparent` (and `tracestate`), so bobr's call span lands under it; a `traceparent` you pass yourself wins. Every result carries the trace id bobr answered. See the Traces section of the [TypeScript SDK](../sdk/typescript/README.md) and the [C# SDK](../sdk/csharp/README.md) READMEs; the Python SDK takes `traceparent` on each call.
+
+## Local start
+
+`bobr up` runs bobr on your machine: bobr in your own process, on `127.0.0.1:8080`, and Postgres 17 in a Docker container it starts, reuses and stops. It needs the `bobr` binary and Docker; with no Docker it exits 3 and points at `bobr serve` with `BOBR_DATABASE_URL` set to a Postgres you run.
+
+```sh
+bobr up --fake
+```
+
+- Its folder, `~/.bobr` unless you pass `--dir`, holds `master.key`, `postgres.password`, the lock file `up.lock` and the ledger's spill file. Docker holds the container `bobr-up-<h>` and the volume `bobr-up-<h>-data`, named after the folder's path.
+- A new database gets the project `default` (`--project` picks another) and an admin key, printed once and saved in `~/.config/bobr/config.json` unless that file exists.
+- `--fake` runs the `fakevendor` binary and registers vendor `fake`, model `fake-small`, group `demo` and operation `demo.hello` on it, so `demo.hello` answers with no vendor key.
+- One `bobr up` runs per folder: a second one on the same folder exits 1 with "already running (pid N)".
+- A folder whose `master.key` or `postgres.password` is gone is refused (exit 3) while Docker still holds its container or volume, because new keys could not read the old data. The message names the two `docker` commands that remove them.
+- Ctrl-C stops bobr, then the container. The volume keeps the data for the next `bobr up`.
+
+The [README](../README.md#local-start) has the flags and how to remove a local start.
+
+## Moving to a server
+
+A local start's registry and calls move to any other bobr. Against the local start:
+
+```sh
+bobr export > registry.yaml
+bobr calls export --since 30d > calls.ndjson
+```
+
+Then against the server, with `BOBR_URL` and an admin key of the server in `BOBR_KEY`:
+
+```sh
+bobr apply registry.yaml
+bobr ledger import calls.ndjson
+```
+
+The server then has the same calls, with the same cost to the nano-dollar. Drop `--since` to take every row. What does not move:
+
+- **Vendor keys** are secrets and do not export: set each one again on the server, with `bobr vendor key set <vendor> --value -` and the key on standard input.
+- **The change history** stays behind: the server records the apply as its own changes.
+- **The rows' source:** imported rows get `source: import`, so `bobr calls list --source import` tells them from the server's own calls.

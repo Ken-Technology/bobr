@@ -299,7 +299,8 @@ func TestTimeWindow(t *testing.T) {
 	}) {
 		t.Fatalf("now: %d spans: %+v", len(spans), spans)
 	}
-	if got, want := spanCounts(t, srv, clk.Now()), map[string]int64{"span_stored": 7}; !maps.Equal(got, want) {
+	// score_imported: agent-run.json's root span carries a gen_ai.evaluation.result event (task 50).
+	if got, want := spanCounts(t, srv, clk.Now()), map[string]int64{"span_stored": 7, "score_imported": 1}; !maps.Equal(got, want) {
 		t.Fatalf("now: counts %v, want %v", got, want)
 	}
 }

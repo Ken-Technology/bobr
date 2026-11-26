@@ -53,9 +53,11 @@ test:
 # Runs the shared SDK test cases against an SDK's driver: make sdk-cases DRIVER="<command>".
 # The command runs with sh -c from the repo root; see sdk/testcases/README.md. CASES, a
 # regexp on case names, runs only the cases it matches: make sdk-cases DRIVER="..." CASES='^call$'.
+# The 15-minute timeout leaves room over the slowest runs (a Python pass took up to 10 minutes on a
+# busy CI runner) and still ends a stuck run with a goroutine dump before an SDK job's 20 minutes.
 sdk-cases:
 	@if [ -z "$$DRIVER" ]; then echo 'usage: make sdk-cases DRIVER="<command that runs your SDK driver from the repo root>" [CASES="<regexp on case names>"]' >&2; exit 2; fi
-	BOBR_SDK_DRIVER="$$DRIVER" BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' $(GO) test -race -count=1 -run "TestCasesWithSDKDriver$${CASES:+/$$CASES}" ./sdk/testcases/runner/
+	BOBR_SDK_DRIVER="$$DRIVER" BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' $(GO) test -race -count=1 -timeout 15m -run "TestCasesWithSDKDriver$${CASES:+/$$CASES}" ./sdk/testcases/runner/
 
 # The Python SDK, the docs, the skills and the demo. Each target runs one script in scripts/.
 # PAGE, COMPOSE, SKILL and AGENT reach the scripts through the environment, as DRIVER does.

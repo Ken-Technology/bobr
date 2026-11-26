@@ -148,9 +148,22 @@ func init() {
 	contractNotAudited["label enqueue"] = "adds label queue items; changes no config"
 }
 
+// evals 15: judge calibrate posts without being a Write command.
+func init() {
+	contractNotAudited["judge calibrate"] = "starts a calibration run; changes no config"
+}
+
 // evals 22: score add posts a score on a call without being a Write command.
 func init() {
 	contractNotAudited["score add"] = "posts a score on a call, which is data like an outcome: it changes no config"
+}
+
+// observability 51: a comment command needs one target, and add and delete send without being Write commands.
+func init() {
+	contractArgs["comment add"] = []string{"--trace", "0af7651916cd43dd8448eb211c80319c", "--text", "sample-1"}
+	contractArgs["comment list"] = []string{"--trace", "0af7651916cd43dd8448eb211c80319c"}
+	contractNotAudited["comment add"] = "a comment is a note on a trace, not config: it has no change row and no dry run"
+	contractNotAudited["comment delete"] = "a comment is a note on a trace, not config: it has no change row and no dry run"
 }
 
 // prompts 14: prompt run needs --op or --model, and it posts without being a Write command. The name has no /
@@ -247,6 +260,12 @@ func contractErrorCode(v map[string]any) string {
 	e, _ := v["error"].(map[string]any)
 	code, _ := e["code"].(string)
 	return code
+}
+
+// observability 50: score add and score list name exactly one target, so no flag of theirs is required.
+func init() {
+	contractArgs["score add"] = []string{"--call", "sample-1", "--name", "sample-1"}
+	contractArgs["score list"] = []string{"--call", "sample-1"}
 }
 
 // contractWith returns line with more words after it, without touching line.

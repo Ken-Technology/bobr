@@ -5,6 +5,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -17,7 +18,10 @@ import (
 
 // scoreInput is one score of POST /v1/scores, with only the fields given.
 type scoreInput struct {
-	CallID     string   `json:"call_id"`
+	CallID     string   `json:"call_id,omitempty"`
+	TraceID    string   `json:"trace_id,omitempty"`
+	SpanID     string   `json:"span_id,omitempty"`
+	SessionID  string   `json:"session_id,omitempty"`
 	Name       string   `json:"name"`
 	Value      *float64 `json:"value,omitempty"`
 	Choice     string   `json:"choice,omitempty"`
@@ -29,18 +33,21 @@ func init() {
 	// A score is data, not a registry change: neither command is a Write. score add Mutates.
 	register(Command{
 		Path:    []string{"score", "add"},
-		Summary: "Score one call by hand, such as a thumbs up (stored with source feedback)",
+		Summary: "Score one call, trace, span or session by hand, such as a thumbs up (stored with source feedback)",
 		Mutates: true,
-		Args: []Arg{
-			{Name: "call", Kind: ArgString, Required: true, Help: "the call to score (X-Bobr-Call-Id)"},
-			{Name: "name", Kind: ArgString, Required: true, Help: "the score's name, such as user_rating"},
-			{Name: "value", Kind: ArgFloat, Help: "a number; set --value or --choice"},
-			{Name: "choice", Kind: ArgString, Help: "a choice, such as good; set --value or --choice"},
-			{Name: "comment", Kind: ArgString, Help: "a note, sealed at rest and dropped when the call may be sensitive"},
-			{Name: "external-id", Kind: ArgString, Help: "an id that makes a repeat replace the score, so a retry is safe"},
-		},
+		Args: append(scoreTargetArgs("to score"),
+			Arg{Name: "name", Kind: ArgString, Required: true, Help: "the score's name, such as user_rating"},
+			Arg{Name: "value", Kind: ArgFloat, Help: "a number; set --value or --choice"},
+			Arg{Name: "choice", Kind: ArgString, Help: "a choice, such as good; set --value or --choice"},
+			Arg{Name: "comment", Kind: ArgString, Help: "a note, sealed at rest and dropped when the target may be sensitive"},
+			Arg{Name: "external-id", Kind: ArgString, Help: "an id that makes a repeat replace the score, so a retry is safe"},
+		),
 		Build: func(v Values) (Request, error) {
-			s := scoreInput{CallID: v.String("call"), Name: v.String("name"), Choice: v.String("choice"),
+			if err := checkScoreTarget(v); err != nil {
+				return Request{}, err
+			}
+			s := scoreInput{CallID: v.String("call"), TraceID: v.String("trace"), SpanID: v.String("span"),
+				SessionID: v.String("session"), Name: v.String("name"), Choice: v.String("choice"),
 				Comment: v.String("comment"), ExternalID: v.String("external-id")}
 			if v.Has("value") {
 				x := v.Float("value")
@@ -59,22 +66,71 @@ func init() {
 				return fmt.Errorf("the answer holds no score")
 			}
 			s := ans.Scores[0]
-			_, err := fmt.Fprintf(w, "score %s on call %s: %s\nnext: bobr score list --call %s\n", s.Name, s.CallID, callScoreText(s), s.CallID)
+			on, next := "call "+s.CallID, "--call "+s.CallID
+			switch {
+			case s.SessionID != "":
+				on, next = "session "+s.SessionID, "--session "+s.SessionID
+			case s.SpanID != "":
+				on, next = "trace "+s.TraceID+" span "+s.SpanID, "--trace "+s.TraceID
+			case s.TraceID != "":
+				on, next = "trace "+s.TraceID, "--trace "+s.TraceID
+			}
+			_, err := fmt.Fprintf(w, "score %s on %s: %s\nnext: bobr score list %s\n", s.Name, on, callScoreText(s), next)
 			return err
 		},
 	})
 
 	register(Command{
 		Path:    []string{"score", "list"},
-		Summary: "List every score on one call, oldest first, whatever its source",
-		Args: []Arg{
-			{Name: "call", Kind: ArgString, Required: true, Help: "the call (X-Bobr-Call-Id)"},
-		},
+		Summary: "List every score on one call, trace (its spans' and calls' too), span or session, oldest first, whatever its source",
+		Args:    scoreTargetArgs("whose scores to list"),
 		Build: func(v Values) (Request, error) {
+			if err := checkScoreTarget(v); err != nil {
+				return Request{}, err
+			}
+			switch {
+			case v.Has("trace"):
+				req := Request{Method: "GET", Path: "/admin/v1/traces/" + url.PathEscape(v.String("trace")) + "/scores"}
+				if v.Has("span") {
+					req.Query = url.Values{"span": {v.String("span")}}
+				}
+				return req, nil
+			case v.Has("session"):
+				return Request{Method: "GET", Path: "/admin/v1/sessions/" + url.PathEscape(v.String("session")) + "/scores"}, nil
+			}
 			return Request{Method: "GET", Path: "/admin/v1/calls/" + url.PathEscape(v.String("call")) + "/scores"}, nil
 		},
 		Print: printScores,
 	})
+}
+
+// scoreTargetArgs are the targets of score add and score list: one of --call, --trace and --session,
+// and --span only with --trace. what ends each help.
+func scoreTargetArgs(what string) []Arg {
+	return []Arg{
+		{Name: "call", Kind: ArgString, Help: "the call " + what + " (X-Bobr-Call-Id)"},
+		{Name: "trace", Kind: ArgString, Help: "the trace " + what + ", 32 lowercase hex"},
+		{Name: "span", Kind: ArgString, Help: "with --trace: the span of it " + what + ", 16 lowercase hex"},
+		{Name: "session", Kind: ArgString, Help: "the session " + what},
+	}
+}
+
+// checkScoreTarget answers a usage error unless v names exactly one of call, trace and session, and span
+// only with trace.
+func checkScoreTarget(v Values) error {
+	n := 0
+	for _, name := range []string{"call", "trace", "session"} {
+		if v.Has(name) {
+			n++
+		}
+	}
+	switch {
+	case n != 1:
+		return errors.New("name one target: --call, --trace or --session")
+	case v.Has("span") && !v.Has("trace"):
+		return errors.New("--span needs --trace")
+	}
+	return nil
 }
 
 // callScoreText is a score's value, else its choice, else its state.
@@ -89,7 +145,7 @@ func callScoreText(s core.Score) string {
 }
 
 // printScores prints one line per score: its name, criterion, source, value or choice, judge and version
-// ("-" for none of each), and created time. No scores prints "no scores on this call".
+// ("-" for none of each), and created time. No scores prints "no scores".
 func printScores(w io.Writer, body []byte) error {
 	var ans struct {
 		Scores []core.Score `json:"scores"`
@@ -98,8 +154,8 @@ func printScores(w io.Writer, body []byte) error {
 		return err
 	}
 	if len(ans.Scores) == 0 {
-		// Print sees only the answer, which names no call when it is empty.
-		_, err := fmt.Fprintln(w, "no scores on this call")
+		// Print sees only the answer, which names no call, trace or session when it is empty.
+		_, err := fmt.Fprintln(w, "no scores")
 		return err
 	}
 	dash := func(s string) string {

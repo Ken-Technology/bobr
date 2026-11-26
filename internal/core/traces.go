@@ -16,6 +16,9 @@ type TraceSettings struct {
 	KeepDays         int      `json:"keep_days,omitempty"`           // 1 to 3650; 0 means 90
 	Sample           *float64 `json:"sample,omitempty"`              // 0 to 1; nil means 1 (a pointer, so 0 is a real rate)
 	MaxSpansPerTrace int      `json:"max_spans_per_trace,omitempty"` // 1 to 100000; 0 means 10000
+	// SearchText indexes the words of span and call text for the trace list's text, input and output keys; false
+	// by default.
+	SearchText bool `json:"search_text,omitempty"`
 }
 
 // The trace settings' defaults.
@@ -224,6 +227,8 @@ type TraceSummary struct {
 	Sensitive        bool              `json:"sensitive"` // a span or row of the trace is sensitive
 	UpdatedAt        time.Time         `json:"updated_at"`
 	Stale            bool              `json:"stale,omitempty"` // built on the spot: the summary job has not run yet
+	// Matches is answer-only: the indexed text a positive text term matched, at most TextMaxMatches.
+	Matches []TraceTextMatch `json:"matches,omitempty"`
 }
 
 // TraceFilter selects traces: Where is the parsed trace filter.

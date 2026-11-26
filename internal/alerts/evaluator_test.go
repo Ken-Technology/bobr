@@ -421,6 +421,56 @@ func TestPassQueryShape(t *testing.T) {
 	}
 }
 
+// An alert on a trace measure queries the measure's grain, and min_calls counts that grain's rows (acceptance step
+// 13): tool error rate above 50% over 5 minutes where tool:refund, at least 1 call.
+func TestPassTraceMeasure(t *testing.T) {
+	spec := func(minCalls int) string {
+		return `{"measure":"tool_error_rate","where":"tool:refund","window":"5m","condition":{"op":">","value":0.5},` +
+			`"min_calls":` + fmt.Sprint(minCalls) + `,"for":"0s","notify":["a"]}`
+	}
+	answer := func(core.QuerySpec) (*core.QueryResult, error) { return result(row("", num(1.0), num(1))), nil }
+	st := &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("refund-errors", spec(1))}},
+		answer: answer}
+	n := &fakeNotifier{}
+	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+		t.Fatal(err)
+	}
+	q := st.queries[0]
+	if len(st.queries) != 1 || q.Grain != "spans" || !slices.Equal(q.Measures, []string{"tool_error_rate", "spans"}) ||
+		q.Where != "tool:refund" || q.Limit != 50 || !q.Since.Equal(t0.Add(-5*time.Minute)) || !q.Until.Equal(t0) {
+		t.Fatalf("queries %+v", st.queries)
+	}
+	if len(n.sent) != 1 || n.sent[0].n.Title != "refund-errors firing" ||
+		n.sent[0].n.Text != "tool_error_rate > 0.5 over 5m where tool:refund: 1 (threshold 0.5)" {
+		t.Fatalf("sent %+v, want one firing notification", n.sent)
+	}
+	if s := st.stateOf("demo", "refund-errors", ""); s.State != "firing" || s.Value != 1 || s.Calls != 1 {
+		t.Fatalf("state %+v", s)
+	}
+
+	// With min_calls 2 the one span is too few: nothing changes.
+	st = &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("refund-errors", spec(2))}},
+		answer: answer}
+	n = &fakeNotifier{}
+	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.sent) != 0 || len(st.events) != 0 || st.stateOf("demo", "refund-errors", "").State == "firing" {
+		t.Fatalf("min_calls 2: sent %+v, events %+v", n.sent, st.events)
+	}
+
+	// An alert on a traces-grain measure counts traces.
+	st = &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("trace-cost",
+		`{"measure":"trace_cost_usd","by":"user","window":"1h","condition":{"op":">","value":1}}`)}},
+		answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(), nil }}
+	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, discard()); err != nil {
+		t.Fatal(err)
+	}
+	if q := st.queries[0]; q.Grain != "traces" || !slices.Equal(q.Measures, []string{"trace_cost_usd", "traces"}) || !slices.Equal(q.By, []string{"user"}) {
+		t.Fatalf("trace_cost_usd query %+v", q)
+	}
+}
+
 // A muted alert records its event with each channel's answer "muted" and sends nothing.
 func TestPassMuted(t *testing.T) {
 	until := t0.Add(time.Hour).Format(time.RFC3339)

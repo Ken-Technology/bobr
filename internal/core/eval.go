@@ -80,12 +80,23 @@ const (
 	PlaygroundRunPrefix  = "playground-"
 )
 
+// Subjects: what one eval item is.
+const (
+	SubjectCall    = "call" // one call or case; "" means call
+	SubjectTrace   = "trace"
+	SubjectSession = "session"
+)
+
+// EvalSubjects lists the subjects.
+var EvalSubjects = []string{SubjectCall, SubjectTrace, SubjectSession}
+
 // RubricSpec is the spec of a rubric.
 type RubricSpec struct {
 	Instructions string         `json:"instructions,omitempty"`
 	Criteria     []Criterion    `json:"criteria"`
 	Codes        []Code         `json:"codes,omitempty"`
 	Calibration  CalibrationBar `json:"calibration,omitzero"`
+	Subject      string         `json:"subject,omitempty"` // what the rubric's item is: call (""), trace or session
 }
 
 // Criterion is one question of a rubric, answered with one of its choices.
@@ -164,6 +175,10 @@ const (
 	ScorerLength     = "length"
 	ScorerJudge      = "judge"
 	ScorerPairwise   = "pairwise"
+
+	ScorerTraceTools  = "trace_tools"  // the tools a trace ran, against a list
+	ScorerTraceLoops  = "trace_loops"  // no step ran more often than a loop allows
+	ScorerTraceLimits = "trace_limits" // the trace stayed within its step, call, error, cost and duration limits
 )
 
 // SuiteSpec is the spec of a suite: what good means for one operation.
@@ -178,7 +193,9 @@ type SuiteSpec struct {
 	Online    *OnlineSpec  `json:"online,omitempty"`
 	Default   bool         `json:"default,omitempty"`
 	Promotes  []string     `json:"promotes,omitempty"`
-	Floor     float64      `json:"floor,omitempty"` // the operation's quality floor in [0, 1]; 0 means none
+	Floor     float64      `json:"floor,omitempty"`   // the operation's quality floor in [0, 1]; 0 means none
+	Subject   string       `json:"subject,omitempty"` // what one item is: call (""), trace or session
+	Where     string       `json:"where,omitempty"`   // a trace or session suite: the trace filter that picks traces for backfill and online
 }
 
 // ItemPassOrDefault and RepeatsOrDefault answer the suite's values with their defaults filled.
@@ -210,7 +227,22 @@ type ScorerSpec struct {
 	Fields     []string        `json:"fields,omitempty"`  // json_fields; empty means all
 	Min        *float64        `json:"min,omitempty"`     // numeric, length; nil means no bound
 	Max        *float64        `json:"max,omitempty"`
-	Judge      string          `json:"judge,omitempty"` // judge, pairwise
+	Judge      string          `json:"judge,omitempty"`  // judge, pairwise
+	Tools      []string        `json:"tools,omitempty"`  // trace_tools
+	Match      string          `json:"match,omitempty"`  // trace_tools: one of ToolMatchModes; "" means superset
+	Limits     *TraceLimits    `json:"limits,omitempty"` // trace_loops, trace_limits
+}
+
+// TraceLimits are the limits of a trace_loops scorer (MaxInParent, MaxInARow) or a trace_limits scorer (the
+// rest). nil means not set.
+type TraceLimits struct {
+	MaxInParent   *int     `json:"max_in_parent,omitempty"`
+	MaxInARow     *int     `json:"max_in_a_row,omitempty"`
+	MaxSteps      *int     `json:"max_steps,omitempty"`
+	MaxCalls      *int     `json:"max_calls,omitempty"`
+	MaxErrors     *int     `json:"max_errors,omitempty"`
+	MaxCostUSD    *float64 `json:"max_cost_usd,omitempty"`
+	MaxDurationMS *int64   `json:"max_duration_ms,omitempty"`
 }
 
 // GateSpec is the suite's gate rule.
@@ -232,6 +264,7 @@ type OnlineSpec struct {
 	Share       float64 `json:"share"`
 	Every       string  `json:"every"` // a Go duration such as "1h", at least 1m
 	LabelPerDay int     `json:"label_per_day,omitempty"`
+	Settle      string  `json:"settle,omitempty"` // a trace or session suite: a Go duration, how long after a trace ends it is scored
 }
 
 // Dataset kinds, and the dataset that keeps a rubric's labelled examples.
@@ -247,6 +280,7 @@ func LabelsDataset(rubric string) string { return "labels." + rubric }
 type Dataset struct {
 	Name        string    `json:"name"`
 	Kind        string    `json:"kind"`
+	Subject     string    `json:"subject,omitempty"` // call, trace or session; the store answers call for a call dataset
 	Operation   string    `json:"operation,omitempty"`
 	Rubric      string    `json:"rubric,omitempty"`
 	Description string    `json:"description,omitempty"`
@@ -266,13 +300,14 @@ const (
 // Case is one input with an optional expected answer and recorded output. Split and ValidFrom
 // are set by the store on read and ignored on write.
 type Case struct {
-	ID        string          `json:"id"`
-	Split     string          `json:"split,omitempty"`
-	Input     Request         `json:"input"`
-	Expected  json.RawMessage `json:"expected,omitempty"` // any JSON: a string, an object, a Response, or []CaseLabel in a labels dataset
-	Recorded  *Response       `json:"recorded,omitempty"`
-	Meta      CaseMeta        `json:"meta,omitzero"`
-	ValidFrom time.Time       `json:"valid_from,omitzero"`
+	ID        string           `json:"id"`
+	Split     string           `json:"split,omitempty"`
+	Input     Request          `json:"input"`
+	Expected  json.RawMessage  `json:"expected,omitempty"` // any JSON: a string, an object, a Response, or []CaseLabel in a labels dataset
+	Recorded  *Response        `json:"recorded,omitempty"`
+	Meta      CaseMeta         `json:"meta,omitzero"`
+	Trace     *TraceTranscript `json:"trace,omitempty"` // a trace or session case: its transcript, sealed as FieldCaseTrace
+	ValidFrom time.Time        `json:"valid_from,omitzero"`
 }
 
 // CaseMeta is where a case came from. Tenant, Entity and Unit go on its calls.
@@ -282,6 +317,8 @@ type CaseMeta struct {
 	Unit       string `json:"unit,omitempty"`
 	CallID     string `json:"call_id,omitempty"`
 	SourceCase string `json:"source_case,omitempty"` // a labelled example: the case id or call id its output answered
+	TraceID    string `json:"trace_id,omitempty"`    // a trace case: the trace it came from
+	SessionID  string `json:"session_id,omitempty"`  // a session case: the session it came from
 }
 
 // CaseLabel is one person's labels of a labelled example. A labels dataset's Expected holds a
@@ -344,6 +381,9 @@ const (
 	RunKindOnline      = "online"
 	RunKindRescore     = "rescore"
 	RunKindImport      = "import"
+
+	RunKindTraceBackfill = "trace_backfill" // a trace or session suite's backfill
+	RunKindTraceOnline   = "trace_online"   // a trace or session suite's online scoring
 
 	RunRunning = "running"
 	RunPaused  = "paused"
@@ -474,7 +514,9 @@ type EvalResult struct {
 	Project         string     `json:"-"`
 	CaseID          string     `json:"case_id"`
 	CaseValidFrom   *time.Time `json:"case_valid_from,omitempty"`
-	CallID          string     `json:"call_id,omitempty"` // a result over a call: also its CaseID
+	CallID          string     `json:"call_id,omitempty"`    // a result over a call: also its CaseID
+	TraceID         string     `json:"trace_id,omitempty"`   // a result over a trace
+	SessionID       string     `json:"session_id,omitempty"` // a result over a session
 	Candidate       string     `json:"candidate"`
 	Repeat          int        `json:"repeat"`
 	Split           string     `json:"split"`
@@ -509,12 +551,16 @@ func ResultID(runID, caseID, candidate string, repeat int) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// Score is one number or choice on a result or on a call. Reason and Comment are sealed at rest.
+// Score is one number or choice on a result, a call, a trace (or one span of it) or a session. Reason
+// and Comment are sealed at rest.
 type Score struct {
 	ID                string    `json:"id"`
 	Project           string    `json:"-"`
 	ResultID          string    `json:"result_id,omitempty"`
 	CallID            string    `json:"call_id,omitempty"`
+	TraceID           string    `json:"trace_id,omitempty"`   // a score on a trace: 32 lowercase hex
+	SpanID            string    `json:"span_id,omitempty"`    // with TraceID: a score on one span of it, 16 lowercase hex
+	SessionID         string    `json:"session_id,omitempty"` // a score on a session
 	RunID             string    `json:"run_id,omitempty"`
 	Name              string    `json:"name"`
 	Criterion         string    `json:"criterion,omitempty"`
@@ -647,6 +693,8 @@ type LabelItem struct {
 	SubjectKey   string     `json:"subject_key"`
 	ResultID     string     `json:"result_id,omitempty"`
 	CallID       string     `json:"call_id,omitempty"`
+	TraceID      string     `json:"trace_id,omitempty"`
+	SessionID    string     `json:"session_id,omitempty"`
 	Priority     int        `json:"priority"`
 	Reason       string     `json:"reason"`
 	LabelsNeeded int        `json:"labels_needed"`
@@ -669,18 +717,19 @@ type LabelQueue struct {
 
 // LabelTask is the item nextLabel answers, with its text opened. It never holds the judge's choice.
 type LabelTask struct {
-	ID          string    `json:"id"`
-	Rubric      string    `json:"rubric"`
-	Reason      string    `json:"reason"`
-	Input       Request   `json:"input"`
-	Output      string    `json:"output"`
-	CallID      string    `json:"call_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	CaseID      string    `json:"case_id,omitempty"`
-	Operation   string    `json:"operation,omitempty"`
-	Variant     string    `json:"variant,omitempty"`
-	Model       string    `json:"model,omitempty"`
-	LockedUntil time.Time `json:"locked_until"`
+	ID          string           `json:"id"`
+	Rubric      string           `json:"rubric"`
+	Reason      string           `json:"reason"`
+	Input       Request          `json:"input"`
+	Output      string           `json:"output"`
+	Trace       *TraceTranscript `json:"trace,omitempty"` // a trace or session item: its transcript
+	CallID      string           `json:"call_id,omitempty"`
+	RunID       string           `json:"run_id,omitempty"`
+	CaseID      string           `json:"case_id,omitempty"`
+	Operation   string           `json:"operation,omitempty"`
+	Variant     string           `json:"variant,omitempty"`
+	Model       string           `json:"model,omitempty"`
+	LockedUntil time.Time        `json:"locked_until"`
 }
 
 // Judge statuses.
@@ -879,10 +928,19 @@ type CalibrationStore interface {
 	ListCalibrations(ctx context.Context, project, judge string, limit int) ([]Calibration, error)
 }
 
-// ScoreStore holds scores apps post on calls.
+// ScoreStore holds scores apps post on calls, traces, spans and sessions.
 type ScoreStore interface {
 	UpsertCallScores(ctx context.Context, k EvalKeys, scores []Score) (upserted int, err error)
 	ListCallScores(ctx context.Context, k EvalKeys, project, callID string) ([]Score, error)
+	// ListTargetScores answers the scores on a target, oldest first, at most 1,000, opened:
+	// a trace's own scores, its spans' and its calls'; with SpanID, the span's and its call's;
+	// with SessionID, the session's. None is an empty slice.
+	ListTargetScores(ctx context.Context, k EvalKeys, project string, t ScoreTarget) ([]Score, error)
+}
+
+// ScoreTarget names the scores to read: a trace (with or without a span) or a session.
+type ScoreTarget struct {
+	TraceID, SpanID, SessionID string
 }
 
 // SeesHoldout reports whether p may see held-out detail: a signed-in person or an admin key.
@@ -900,6 +958,7 @@ const (
 	FieldResultOutput EvalField = "result.output"
 	FieldScoreReason  EvalField = "score.reason"
 	FieldScoreComment EvalField = "score.comment"
+	FieldCaseTrace    EvalField = "case.trace"
 )
 
 // EvalKeys seals eval text at rest and fingerprints it. The zero value is not ready: Seal and Open
@@ -1010,4 +1069,23 @@ func (k EvalKeys) OutputMAC(project string, out *Response) string {
 		return ""
 	}
 	return k.MAC(project, []byte("output"), data)
+}
+
+// TraceLabelSource picks traces for the label queue (the traces field of enqueueLabels' body).
+type TraceLabelSource struct {
+	TraceIDs []string  `json:"trace_ids,omitempty"`
+	Where    string    `json:"where,omitempty"` // the trace filter's base keys
+	Since    time.Time `json:"since,omitzero"`
+	Until    time.Time `json:"until,omitzero"`
+	N        int       `json:"n,omitempty"`
+}
+
+// TraceCaseSource is addCasesFromTraces' body.
+type TraceCaseSource struct {
+	TraceIDs []string  `json:"trace_ids,omitempty"` // at most FromTracesMaxIDs
+	Where    string    `json:"where,omitempty"`     // the trace filter's base keys; needs Since
+	Since    time.Time `json:"since,omitzero"`
+	Until    time.Time `json:"until,omitzero"`
+	Sample   int       `json:"sample,omitempty"`   // cases to take, 1 to FromTracesMaxSample; 0 means FromTracesMaxSample
+	Expected string    `json:"expected,omitempty"` // "" or "recorded": copy the output into expected
 }

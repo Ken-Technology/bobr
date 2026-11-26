@@ -169,12 +169,14 @@ var wantSchema = map[string][]string{
 	"eval_datasets": {
 		"project text NO", "name text NO", "kind text NO", "operation text NO", "rubric text NO", "description text NO",
 		"created_at timestamp with time zone NO", "deleted boolean NO",
+		"subject text NO", // observability: 0904
 	},
 	"eval_cases": {
 		"project text NO", "dataset text NO", "id text NO",
 		"valid_from timestamp with time zone NO", "valid_to timestamp with time zone YES",
 		"split text NO", "content_mac text NO",
 		"input bytea NO", "expected bytea YES", "recorded bytea YES", "meta jsonb NO",
+		"trace bytea YES", // observability: 0904
 	},
 	"eval_runs": {
 		"id uuid NO", "project text NO", "kind text NO",
@@ -198,6 +200,7 @@ var wantSchema = map[string][]string{
 		"cost_usd numeric NO", "gen_cost_usd numeric NO", "latency_ms bigint NO", "reused_from uuid YES",
 		"output bytea YES", "output_mac text NO", "output_expires_at timestamp with time zone YES",
 		"created_at timestamp with time zone NO",
+		"trace_id text YES", "session_id text YES", // observability: 0904
 	},
 	"eval_scores": {
 		"id uuid NO", "project text NO", "result_id uuid YES", "call_id uuid YES", "run_id uuid YES",
@@ -207,6 +210,7 @@ var wantSchema = map[string][]string{
 		"labeler text NO", "state text NO",
 		"choice text NO", "codes jsonb NO", "value double precision YES", "reason bytea YES", "comment bytea YES",
 		"output_mac text NO", "external_id text YES", "created_at timestamp with time zone NO",
+		"trace_id text YES", "span_id text YES", "session_id text YES", // observability: 0903
 	},
 	"eval_label_items": {
 		"id uuid NO", "project text NO", "rubric text NO", "subject_key text NO",
@@ -214,6 +218,7 @@ var wantSchema = map[string][]string{
 		"labels_needed integer NO", "labels_done integer NO", "labelers jsonb NO",
 		"locked_by text YES", "locked_until timestamp with time zone YES",
 		"status text NO", "created_at timestamp with time zone NO",
+		"trace_id text YES", "session_id text YES", // observability: 0904
 	},
 	"eval_calibrations": {
 		"id uuid NO", "project text NO", "judge text NO", "judge_version bigint NO",
@@ -400,6 +405,19 @@ var wantSchema = map[string][]string{
 		"expires_at timestamp with time zone NO",
 	},
 
+	// observability: 0904
+	"trace_search_projects": {
+		"project text NO", "started_at timestamp with time zone NO", "backfill_before timestamp with time zone YES",
+	},
+	"trace_text_dirty": {
+		"capture_id uuid NO", "project text NO", "marked_at timestamp with time zone NO",
+	},
+	"trace_text_index": {
+		"capture_id uuid NO", "project text NO", "trace_id text NO", "span_id text NO", "call_id uuid YES",
+		"operation text NO", "tenant text NO", "expires_at timestamp with time zone NO",
+		"input tsvector NO", "output tsvector NO", "indexed_at timestamp with time zone NO",
+	},
+
 	// batch: 1000
 	"batch_jobs": {
 		"id uuid NO", "project text NO", "operation text NO", "state text NO", "source text NO", "spec jsonb NO",
@@ -484,6 +502,13 @@ var wantIndexes = []string{
 	"traces_tags", "traces_tools", "traces_failed_steps", "traces_operations", "traces_models", "traces_metadata",
 	"traces_dirty_marked", "trace_comments_trace", "trace_comments_session", "trace_media_sha256",
 	"trace_media_trace", "trace_media_expires", "calls_session",
+
+	// observability: 0903
+	"eval_scores_trace", "eval_scores_session",
+
+	// observability: 0904
+	"trace_text_index_trace", "trace_text_index_rules", "trace_text_index_input", "trace_text_index_output",
+	"traces_ended", "eval_results_trace", "eval_results_session",
 
 	// batch: 1000
 	"batch_jobs_project", "batch_jobs_due", "batch_jobs_idempotency", "batch_rows_custom_id", "batch_rows_state", "batch_rows_chunk",
