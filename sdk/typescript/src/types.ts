@@ -205,6 +205,127 @@ export interface ReportResult {
   skipped: number;
 }
 
+// Evaluation and OCR (R18). Each answer kind has its own typed fields, so no type here is a union of kinds.
+// Every string bobr sends (a kind, a unit kind) is a plain string, and a field bobr adds later is ignored (R14).
+
+// The operation and the scope of an evaluation or OCR call, sent as R2's headers. model goes in the body.
+export interface CallScope {
+  operation: string;
+  model?: string;
+  tenant?: string;
+  entity?: string;
+  unit?: string;
+  session?: string;
+  run?: string;
+  variant?: string;
+  traceparent?: string;
+  signal?: AbortSignal; // aborting rejects with the signal's reason
+}
+
+// A part of an item: text, or an image as a URL or a data URI (sent as image_url).
+export interface EvalPart {
+  type: string;
+  text?: string;
+  imageUrl?: string;
+}
+
+// One item to judge, with exactly one of text, json and parts.
+export interface EvalItem {
+  id: string;
+  text?: string;
+  json?: unknown;
+  parts?: EvalPart[];
+}
+
+// One question every item is judged on: kind boolean, choice (with options) or score (with levels, lowest first).
+export interface EvalQuestion {
+  id: string;
+  kind: string;
+  instructions: string;
+  options?: string[];
+  levels?: string[];
+  criteria?: string;
+}
+
+export interface EvalRequest extends CallScope {
+  items: EvalItem[];
+  questions: EvalQuestion[];
+  context?: string; // text every question shares
+  allowAbstain?: boolean; // sent as allow_abstain: an answer may abstain
+  extra?: unknown; // passed to the vendor as it is
+}
+
+// One verdict on one question. boolean: boolean and probability (P(true)). choice: choice, probabilities over the
+// options and confidence (P(chosen)). score: score (the expected level index, 0 is the first), level (the most
+// likely) and probabilities over the levels.
+export interface EvalAnswer {
+  question: string;
+  kind: string; // boolean, choice or score; read as a plain string (R14)
+  boolean?: boolean;
+  probability?: number;
+  choice?: string;
+  probabilities?: Record<string, number>;
+  confidence?: number;
+  score?: number;
+  level?: string;
+  abstained: boolean;
+  reason?: string;
+}
+
+export interface EvalVerdict {
+  item: string;
+  answers: EvalAnswer[];
+}
+
+// Units of work not billed by token, in the price's unit kind.
+export interface UnitUsage {
+  units: number;
+  unitKind: string;
+  unitsCounted: boolean; // bobr counted the units itself because the vendor reported none
+}
+
+// The call fields bobr's headers give (R2).
+export interface CallInfo {
+  callId: string;
+  vendor: string;
+  model: string;
+  variant: string;
+  costUsd: number | null; // null when bobr sent no cost
+  fellBack: boolean;
+  via: "gateway";
+}
+
+export interface EvalResult extends CallInfo {
+  id: string; // the call id
+  verdicts: EvalVerdict[];
+  usage: UnitUsage;
+}
+
+// The document to read: type document_url or image_url, with a URL or a data URI in the field of that name.
+export interface OcrDocument {
+  type: string;
+  documentUrl?: string;
+  imageUrl?: string;
+  documentName?: string;
+}
+
+export interface OcrRequest extends CallScope {
+  document: OcrDocument;
+  pages?: number[]; // 0-based page indexes; none means every page
+  includeImageBase64?: boolean;
+}
+
+export interface OcrPage {
+  index: number;
+  markdown: string;
+  images: Record<string, unknown>[]; // the vendor's image objects, as bobr sent them; with includeImageBase64 they carry the images
+}
+
+export interface OcrResult extends CallInfo {
+  pages: OcrPage[];
+  pagesProcessed: number;
+}
+
 // OutcomeInput is one business result for a unit. Name exactly one subject: unit, tenant, entity or callId.
 export interface OutcomeInput {
   name: string;
