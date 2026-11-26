@@ -11,6 +11,10 @@
 # http://localhost:9901/v1 reaches the fake vendor from bobr and from this machine
 # alike, and stopping bobr leaves the fake vendor up. Needs Compose 2.24 or later,
 # for !reset.
+#
+# This machine reaches bobr at 127.0.0.1:8080 and the fake vendor at 127.0.0.1:9901.
+# BOBR_PORT and BOBR_FAKE_PORT pick other host ports; inside the stack they stay
+# 8080 and 9901.
 
 services:
   fake-vendor:
@@ -22,7 +26,7 @@ services:
     # bobr's port too: bobr runs in this service's network namespace.
     ports:
       - "127.0.0.1:${BOBR_PORT:-8080}:8080"
-      - "127.0.0.1:9901:9901"
+      - "127.0.0.1:${BOBR_FAKE_PORT:-9901}:9901"
 
   bobr:
     network_mode: service:fake-vendor

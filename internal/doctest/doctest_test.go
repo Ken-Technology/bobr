@@ -191,10 +191,24 @@ func runOnFreshStack(t *testing.T, root string, p *Page, blocks *int) {
 
 // runOnCompose runs p with its setup blocks, which bring the compose stack up (scripts/demo.sh up), and
 // takes the stack down after it whatever happened.
+//
+// The stack publishes bobr and the fake vendor on two free ports of this machine, through BOBR_PORT and
+// BOBR_FAKE_PORT, not on the 8080 and 9901 a reader's stack takes: on a shared host those may be taken,
+// by a service of the host or by another job's stack. The setup blocks export the reader's URLs, so
+// BOBR_URL and BOBR_FAKE_URL are pinned to the free ports before every block.
 func runOnCompose(t *testing.T, root string, p *Page, blocks *int) {
 	refuseDemoDir(t, root)
 	env := envMap(baseEnv())
 	env["PATH"] = filepath.Join(root, "bin") + string(os.PathListSeparator) + os.Getenv("PATH")
+	bobrPort, fakePort := freePort(t), freePort(t)
+	for fakePort == bobrPort {
+		fakePort = freePort(t)
+	}
+	pin := map[string]string{
+		"BOBR_PORT": bobrPort, "BOBR_URL": "http://127.0.0.1:" + bobrPort,
+		"BOBR_FAKE_PORT": fakePort, "BOBR_FAKE_URL": "http://127.0.0.1:" + fakePort,
+	}
+	t.Logf("the stack publishes bobr on 127.0.0.1:%s and the fake vendor on 127.0.0.1:%s", bobrPort, fakePort)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
@@ -205,7 +219,7 @@ func runOnCompose(t *testing.T, root string, p *Page, blocks *int) {
 			t.Errorf("scripts/demo.sh down: %v\n%s", err, out)
 		}
 	})
-	n, f := Run(t.Context(), p, RunOptions{Dir: root, Env: env, RunSetup: true, Timeout: composeTimeout})
+	n, f := Run(t.Context(), p, RunOptions{Dir: root, Env: env, Pin: pin, RunSetup: true, Timeout: composeTimeout})
 	*blocks = n
 	if f != nil {
 		t.Error(f)
