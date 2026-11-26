@@ -629,9 +629,10 @@ var contractCases = []contractCase{
 		always: "id job_id project lane model vendor vendor_model tier state rows counts est_usd created_at poll_every_s"},
 	{name: "BatchEvent", value: batchEvent, keys: "id job_id at kind chunk_id rows detail node", always: "id job_id at kind"},
 	{name: "BatchExplain",
-		value:  BatchExplain{Job: batchJob, Chunks: []BatchChunk{chunk}, Events: []BatchEvent{batchEvent}, Row: &rowResult, Calls: []CallRow{{ID: "c1", CallID: "c1"}}},
-		keys:   "job chunks events row calls",
-		always: "job chunks events"},
+		value: BatchExplain{Job: batchJob, Chunks: []BatchChunk{chunk}, Events: []BatchEvent{batchEvent}, Plans: []BatchEvent{batchEvent},
+			Escalations: []BatchEvent{batchEvent}, CallID: "c1", Row: &rowResult, Calls: []CallRow{{ID: "c1", CallID: "c1"}}},
+		keys:   "job chunks events plans escalations call_id row calls",
+		always: "job chunks events plans escalations"},
 	{name: "TargetStats", value: targetStats,
 		keys: "source samples turnaround_s turnaround_p50_s turnaround_p95_s cancel_s row_fail_rate latency_p50_ms latency_p95_ms flex_busy_rate",
 		always: "source samples turnaround_s turnaround_p50_s turnaround_p95_s cancel_s row_fail_rate latency_p50_ms latency_p95_ms " +
