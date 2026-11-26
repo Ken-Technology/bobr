@@ -267,6 +267,18 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/api/public/media", "call"},
 	{"PUT", "/api/public/media/{id}/upload", "none"},
 	{"PATCH", "/api/public/media/{id}", "call"},
+	{"GET", "/admin/v1/traces/{trace_id}/graph", "read"},
+	{"POST", "/admin/v1/eval/datasets/{name}/from-traces", "change"},
+	{"GET", "/api/public/traces", "read"},
+	{"GET", "/api/public/traces/{traceId}", "read"},
+	{"GET", "/api/public/observations", "read"},
+	{"GET", "/api/public/observations/{observationId}", "read"},
+	{"GET", "/api/public/sessions", "read"},
+	{"GET", "/api/public/sessions/{sessionId}", "read"},
+	{"GET", "/api/public/scores", "read"},
+	{"GET", "/api/public/v2/scores", "read"},
+	{"GET", "/api/public/v2/observations", "read"},
+	{"GET", "/api/public/v3/scores", "read"},
 
 	// tenancy:
 	{"PUT", "/admin/v1/tenants/{tenant}/keys/{vendor}", "call"},
@@ -436,6 +448,10 @@ var coreSchemas = map[string]any{
 	"SpanText": core.SpanText{}, "SpanException": core.SpanException{}, "TraceSummary": core.TraceSummary{},
 	"SessionSummary": core.SessionSummary{}, "UserSummary": core.UserSummary{}, "TraceComment": core.TraceComment{},
 	"TraceMedia": core.TraceMedia{}, "TraceDeletion": core.TraceDeletion{},
+	"TraceGraph": core.TraceGraph{}, "GraphNode": core.GraphNode{}, "GraphEdge": core.GraphEdge{},
+	"TraceTranscript": core.TraceTranscript{}, "TranscriptStep": core.TranscriptStep{}, "TranscriptTurn": core.TranscriptTurn{},
+	"TraceTextMatch": core.TraceTextMatch{}, "TraceLimits": core.TraceLimits{}, "TraceLabelSource": core.TraceLabelSource{},
+	"TraceCaseSource": core.TraceCaseSource{}, "TraceCaseCounts": core.TraceCaseCounts{},
 
 	// tenancy:
 	"PrivacyNeed":   core.PrivacyNeed{},
@@ -502,9 +518,10 @@ var coreEnums = map[string][]string{
 	"EvalSplit":     {core.SplitDev, core.SplitHoldout, core.SplitAll},
 	"CandidateKind": {core.CandidateVariant, core.CandidateStable, core.CandidateSettings, core.CandidateFile, core.CandidateRunner, core.CandidateRecorded, core.CandidateRecordedRun},
 	"ScorerType": {core.ScorerRegex, core.ScorerExact, core.ScorerContains, core.ScorerJSONValid, core.ScorerJSONSchema,
-		core.ScorerJSONFields, core.ScorerNumeric, core.ScorerLength, core.ScorerJudge, core.ScorerPairwise},
+		core.ScorerJSONFields, core.ScorerNumeric, core.ScorerLength, core.ScorerJudge, core.ScorerPairwise,
+		core.ScorerTraceTools, core.ScorerTraceLoops, core.ScorerTraceLimits},
 	"JudgeKind":    {core.JudgeClassify, core.JudgePairwise},
-	"RunKind":      {core.RunKindRun, core.RunKindCalibration, core.RunKindBackfill, core.RunKindOnline, core.RunKindRescore, core.RunKindImport},
+	"RunKind":      {core.RunKindRun, core.RunKindCalibration, core.RunKindBackfill, core.RunKindOnline, core.RunKindRescore, core.RunKindImport, core.RunKindTraceBackfill, core.RunKindTraceOnline},
 	"RunStatus":    {core.RunRunning, core.RunPaused, core.RunDone, core.RunStopped, core.RunFailed},
 	"RunExecutor":  {core.ExecutorServer, core.ExecutorClient},
 	"ResultStatus": {core.ResultOK, core.ResultError, core.ResultReused, core.ResultSkipped},
@@ -523,6 +540,8 @@ var coreEnums = map[string][]string{
 	// adapters:
 
 	// observability:
+	"GraphMode": core.GraphModes, "GraphEdgeKind": core.GraphEdgeKinds, "EvalSubject": core.EvalSubjects,
+	"ToolMatch": core.ToolMatchModes, "TextSide": core.TextSides,
 
 	// tenancy:
 	"TenantKeyMode": strs([]core.TenantKeyMode{"", core.KeyModeFallback, core.KeyModeExclusive}),
@@ -769,9 +788,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
 	// The batch workstream's: chunk repoll.
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
-	// The observability workstream's: the trace delete.
-	if audited != 47 {
-		t.Errorf("%d routes take %s, want 47", audited, core.HeaderReason)
+	// The observability workstream's: the trace delete, cases from traces.
+	if audited != 48 {
+		t.Errorf("%d routes take %s, want 48", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
