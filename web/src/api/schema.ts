@@ -3666,7 +3666,7 @@ export interface paths {
         };
         /**
          * List sessions, the traces and calls that share a session id
-         * @description One page of sessions, the most recent first. `q` takes the trace
+         * @description One page of sessions, the most recent first. `q` takes the session
          *     filter. A read: it changes nothing.
          */
         get: operations["listSessions"];
@@ -19096,7 +19096,7 @@ export interface operations {
     listSessions: {
         parameters: {
             query?: {
-                /** @description The trace filter, as on `GET /admin/v1/traces`. */
+                /** @description The session filter, the trace filter's grammar over the keys `user`, `env` (`environment`), `tag` and `cost`. */
                 q?: string;
                 /** @description Only sessions active at or after this time. */
                 since?: string;
@@ -19147,6 +19147,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionDetail"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -19229,6 +19230,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserDetail"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
