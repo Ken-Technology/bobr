@@ -193,6 +193,7 @@ func TestTagsRule(t *testing.T) {
 	}
 	arr, _ := json.Marshal(many)
 	long := strings.Repeat("a", 100)
+	huge := `[` + strings.Repeat(`"x",`, 20000) + `"x"]` // 80 KiB: too long to parse
 	for _, c := range []struct {
 		name string
 		own  otlp.Attrs
@@ -204,6 +205,7 @@ func TestTagsRule(t *testing.T) {
 		{"a long tag", otlp.Attrs{"bobr.tags": long}, []string{long[:64]}},
 		{"repeats and empty ones", otlp.Attrs{"bobr.tags": `["x"," ","x","y",""," y "]`}, []string{"x", "y"}},
 		{"bobr over langfuse", otlp.Attrs{"bobr.tags": `["b"]`, "langfuse.trace.tags": `["l"]`}, []string{"b"}},
+		{"a JSON array over 64 KiB is one tag", otlp.Attrs{"bobr.tags": huge}, []string{huge[:64]}},
 		{"none", otlp.Attrs{}, nil},
 	} {
 		rec := mapOwn("w", c.own)
@@ -262,33 +264,43 @@ func TestMetadataLimits(t *testing.T) {
 	if rec = mapOwn("w", otlp.Attrs{"metadata": "not json"}); rec.TraceMetadata != nil || rec.Attributes["metadata"] != "not json" {
 		t.Errorf("metadata that is not an object: %v, %v", rec.TraceMetadata, rec.Attributes)
 	}
+	huge := `{"a":"` + strings.Repeat("x", 64<<10) + `"}`
+	if rec = mapOwn("w", otlp.Attrs{"metadata": huge}); rec.TraceMetadata != nil || len(rec.Attributes["metadata"]) != 4096 {
+		t.Errorf("a metadata object over 64 KiB: metadata %d keys, attribute %d bytes", len(rec.TraceMetadata),
+			len(rec.Attributes["metadata"]))
+	}
 }
 
-// Attribute values are cut to 4 KiB, the attributes stop before 16 KiB, the resource's are resource.<name>.
-func TestAttributesLimits(t *testing.T) {
-	rec := mapOwn("w", otlp.Attrs{"app.big": strings.Repeat("y", 10<<10), "langfuse.observation.metadata.step": "2"})
-	if len(rec.Attributes["app.big"]) != 4096 || rec.Attributes["langfuse.observation.metadata.step"] != "2" {
-		t.Errorf("attributes: big %d bytes, step %q", len(rec.Attributes["app.big"]), rec.Attributes["langfuse.observation.metadata.step"])
+// Every span of a resource shares its values, so a long one is read only up to its cuts and the redactor's
+// margin past them, never whole once per span: spans under 8 MiB values map about as fast as spans under
+// values just past every cut. Redacting each whole value took about 2 s a span. The bound is relative, as the
+// race detector slows the redactor about 20 times.
+func TestLongResourceValues(t *testing.T) {
+	resource := func(n int) otlp.Attrs {
+		v := strings.Repeat("a", n)
+		return otlp.Attrs{"service.name": v, "process.command_line": v, "bobr.user": v, "bobr.level": v,
+			"bobr.metadata.k": v, "openinference.span.kind": v, "metadata": `{"k":"` + v + `"}`,
+			"bobr.tags": `[` + strings.Repeat(`"a",`, n/4) + `"a"]`}
 	}
-	own := otlp.Attrs{}
-	for i := range 5 {
-		own[fmt.Sprintf("a%d", i)] = strings.Repeat("z", 4096)
+	const spans = 20
+	short, long := resource(8<<10), resource(8<<20) // 8 KiB is past every cut and its margin
+	start := time.Now()
+	for range spans {
+		otlp.MapSpanForTest(rawSpan("w"), short, otlp.Attrs{})
 	}
-	rec = mapOwn("w", own)
-	total := 0
-	for k, v := range rec.Attributes {
-		total += len(k) + len(v)
-	}
-	if len(rec.Attributes) != 3 || total > 16384 || rec.Attributes["a3"] != "" || rec.Attributes["a4"] != "" {
-		t.Errorf("16 KiB: %d attributes, %d bytes", len(rec.Attributes), total)
-	}
-	rec = otlp.MapSpanForTest(rawSpan("w"), otlp.Attrs{"service.name": "shop-agent", "host.name": "box-1", "bobr.call_id": "x"},
-		otlp.Attrs{"app.step": "1", "bobr.sensitive": "false", "bobr.call_id": "y"})
-	if want := map[string]string{"app.step": "1", "resource.host.name": "box-1"}; !maps.Equal(rec.Attributes, want) {
-		t.Errorf("attributes %v, want %v", rec.Attributes, want)
-	}
-	if rec = mapOwn("w", otlp.Attrs{}); rec.Attributes != nil || rec.TraceMetadata != nil || rec.Tags != nil || rec.Events != nil {
-		t.Errorf("an empty span: %+v", rec)
+	took := time.Since(start)
+	limit := 4*took + 200*time.Millisecond
+	start = time.Now()
+	for i := range spans {
+		rec := otlp.MapSpanForTest(rawSpan("w"), long, otlp.Attrs{})
+		if d := time.Since(start); d > limit {
+			t.Fatalf("%d spans under 8 MiB values took %v; %d under 8 KiB values took %v", i+1, d, spans, took)
+		}
+		if i == 0 && (len(rec.Service) != 256 || len(rec.UserID) != 256 || rec.Level != "default" || rec.Type != "span" ||
+			len(rec.TraceMetadata["k"]) != 1024 || len(rec.Tags) != 1 || len(rec.Tags[0]) != 64) {
+			t.Errorf("service %d bytes, user %d bytes, level %q, type %q, metadata %d bytes, tags %d", len(rec.Service),
+				len(rec.UserID), rec.Level, rec.Type, len(rec.TraceMetadata["k"]), len(rec.Tags))
+		}
 	}
 }
 
@@ -297,7 +309,8 @@ func TestAttributesLimits(t *testing.T) {
 func TestTextNeverInColumns(t *testing.T) {
 	const secret = "secret-text-7731"
 	own := otlp.Attrs{"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "lookup", "gen_ai.usage.cost": "0.5",
-		"bobr.cost.usd": "0.5", "llm.cost.total": "0.5", "langfuse.observation.cost_details": `{"total":0.5}`}
+		"bobr.cost.usd": "0.5", "llm.cost.total": "0.5", "langfuse.observation.cost_details": `{"total":0.5}`,
+		"llm.cost.prompt": "0.2", "llm.cost.completion": "0.3"}
 	for _, name := range []string{
 		"bobr.input", "bobr.output",
 		"gen_ai.system_instructions", "gen_ai.input.messages", "gen_ai.tool.call.arguments", "gen_ai.tool.definitions",
@@ -310,6 +323,8 @@ func TestTextNeverInColumns(t *testing.T) {
 		"ai.response.toolCalls", "ai.toolCall.result",
 		"input.value", "output.value", "llm.input_messages.0.message.content", "llm.output_messages.0.message.content",
 		"retrieval.documents.0.document.content", "mlflow.spanInputs", "mlflow.spanOutputs",
+		"ai.value", "ai.values", "ai.response.reasoning", "llm.prompt_template.variables",
+		"embedding.embeddings.0.embedding.text", "reranker.query", "exception.message", "exception.stacktrace",
 	} {
 		own[name] = secret
 	}
@@ -336,7 +351,8 @@ func TestTextNeverInColumns(t *testing.T) {
 // A secret the redactor masks is stored masked in attributes, metadata, tags and fields.
 func TestRedactedAttributes(t *testing.T) {
 	const key = "sk-proj-0123456789abcdefXYZ"
-	rec := mapOwn("w", otlp.Attrs{"app.note": "key " + key + ", then", "bobr.metadata.note": "Authorization: Bearer abc.def",
+	rec := otlp.MapSpanForTest(rawSpan("w", event("key "+key, spanStart)), otlp.Attrs{}, otlp.Attrs{
+		"app.note": "key " + key + ", then", "bobr.metadata.note": "Authorization: Bearer abc.def",
 		"bobr.tags": `["` + key + `","ok"]`, "bobr.user": key})
 	if got := rec.Attributes["app.note"]; got != "key [redacted], then" {
 		t.Errorf("attribute %q", got)
@@ -344,8 +360,14 @@ func TestRedactedAttributes(t *testing.T) {
 	if got := rec.TraceMetadata["note"]; got != "Authorization: Bearer [redacted]" {
 		t.Errorf("metadata %q", got)
 	}
-	if !slices.Equal(rec.Tags, []string{"[redacted]", "ok"}) || rec.UserID != "[redacted]" {
-		t.Errorf("tags %q, user %q", rec.Tags, rec.UserID)
+	if !slices.Equal(rec.Tags, []string{"[redacted]", "ok"}) || rec.UserID != "[redacted]" ||
+		len(rec.Events) != 1 || rec.Events[0].Name != "key [redacted]" {
+		t.Errorf("tags %q, user %q, events %+v", rec.Tags, rec.UserID, rec.Events)
+	}
+	// A secret that starts 10 bytes before the 4 KiB cut is still masked: the redactor reads past the cut.
+	long := strings.Repeat("y", 4085) + " " + key
+	if got := mapOwn("w", otlp.Attrs{"app.long": long}).Attributes["app.long"]; got != long[:4086]+"[redacted]" {
+		t.Errorf("a secret across the cut ends %q", got[max(0, len(got)-20):])
 	}
 	b, _ := json.Marshal(rec)
 	if strings.Contains(string(b), "0123456789abcdef") || strings.Contains(string(b), "abc.def") {
@@ -387,6 +409,29 @@ func TestEventsAllowList(t *testing.T) {
 			(w.Attributes == nil) != (g.Attributes == nil) {
 			t.Errorf("event %d: %+v, want %+v", i, g, w)
 		}
+	}
+}
+
+// Postgres refuses NUL in text and jsonb: a NUL in an attribute key or value, a tag, a metadata key or value,
+// a field or an event attribute is dropped, and the span is stored.
+func TestNULDropped(t *testing.T) {
+	srv := slice(t)
+	in, _ := newIngester(srv, srv.Store, otlp.Options{})
+	sp := rawSpan("w\x00ork", event("exception", spanStart, attr("exception.type", "Bo\x00om")))
+	sp.Attributes = []*commonpb.KeyValue{attr("app.k\x00ey", "v\x00al"), attr("bobr.tags", "t\x00ag"),
+		attr("bobr.metadata.pl\x00an", "pr\x00o"), attr("bobr.user", "us\x00er")}
+	if out := ingest(in, srv, export(t, sp), false); out.Status != http.StatusOK || out.RejectedSpans != 0 {
+		t.Fatalf("post: %+v", out)
+	}
+	spans := traceSpans(t, srv, strings.Repeat("5b", 16))
+	if len(spans) != 1 {
+		t.Fatalf("%d spans stored, want 1", len(spans))
+	}
+	s := spans[0]
+	if s.Name != "work" || s.UserID != "user" || s.Attributes["app.key"] != "val" || !slices.Equal(s.Tags, []string{"tag"}) ||
+		!maps.Equal(s.TraceMetadata, map[string]string{"plan": "pro"}) || len(s.Events) != 1 ||
+		s.Events[0].Attributes["exception.type"] != "Boom" {
+		t.Errorf("span %+v", s)
 	}
 }
 

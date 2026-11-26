@@ -29,7 +29,7 @@ func mapSpanRecord(s *spanIn) core.SpanRecord {
 		Kind:      core.SpanKinds[0],
 		StartedAt: sp.Start.UTC(), EndedAt: sp.End.UTC(), LatencyMS: max(0, sp.End.Sub(sp.Start).Milliseconds()),
 		Status: core.SpanStatusUnset, Level: core.SpanLevelDefault,
-		Service: clip(s.resource[attrServiceName]),
+		Service: clip(cut(s.resource[attrServiceName], maxText+keepRoom)),
 	}
 	if k := int(s.raw.GetKind()); k >= 1 && k <= len(core.SpanKinds) {
 		rec.Kind = core.SpanKinds[k-1]
@@ -54,7 +54,7 @@ func mapSpanRecord(s *spanIn) core.SpanRecord {
 	}
 	model, modelFrom := modelOf(s)
 	rec.Type = spanType(s, take, model)
-	if v, from := readField(s, sfLevel); slices.Contains(core.SpanLevels, strings.ToLower(v)) {
+	if v, from := readField(s, sfLevel); slices.Contains(core.SpanLevels, strings.ToLower(cut(v, maxWord))) {
 		rec.Level, used[from] = strings.ToLower(v), true
 	}
 	rec.ErrorType = fieldText(errorType(s, used))
@@ -95,7 +95,7 @@ func mapSpanRecord(s *spanIn) core.SpanRecord {
 // rule by rank that names one, else generation when a model attribute is present, else span.
 func spanType(s *spanIn, take func(spanField) string, model string) string {
 	if v := take(sfType); v != "" {
-		if t := strings.ToLower(v); slices.Contains(core.SpanTypes, t) {
+		if t := strings.ToLower(cut(v, maxWord)); slices.Contains(core.SpanTypes, t) {
 			return t
 		}
 		return core.SpanTypeSpan

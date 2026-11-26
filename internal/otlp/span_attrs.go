@@ -31,6 +31,15 @@ const (
 	maxAttrsTotal     = 16 << 10 // bytes of attribute keys and values in all
 	maxEvents         = 128      // events a span
 	attrBobrSensitive = "bobr.sensitive"
+
+	// keepRoom is how many bytes past a cut are still read for secrets, so a secret that crosses the cut is
+	// masked. Nothing past it is read: all spans of a resource share its values, so the redactor never runs
+	// over a whole long value once per span.
+	keepRoom = 512
+	// maxParse is the longest tags or metadata value parsed as JSON; a longer one is not parsed.
+	maxParse = 64 << 10
+	// maxWord is the most of a type, level or kind value that is lowercased: no valid one is that long.
+	maxWord = 64
 )
 
 // eventAttrs are the only event attributes kept. exception.message and exception.stacktrace are text.
@@ -49,9 +58,19 @@ var (
 		"ai.response.toolCalls", "ai.toolCall.result",
 		"input.value", "output.value",
 		"mlflow.spanInputs", "mlflow.spanOutputs",
+		// Beyond task 44's list: user text these instrumentations also write.
+		"ai.value", "ai.values", "ai.response.reasoning", "llm.prompt_template.variables", "reranker.query",
+		"exception.message", "exception.stacktrace",
 	}
 	textPrefixes = []string{"gen_ai.prompt.", "gen_ai.completion.", "llm.input_messages.", "llm.output_messages.", "retrieval.documents."}
 )
+
+// OpenInference writes each embedded text as embedding.embeddings.<i>.embedding.text.
+const textEmbeddingPrefix, textEmbeddingSuffix = "embedding.embeddings.", ".embedding.text"
+
+// costPrefix names OpenInference's cost attributes, llm.cost.prompt and llm.cost.completion beside the
+// registered llm.cost.total: money lives only on ledger rows.
+const costPrefix = "llm.cost."
 
 // guards are the sets textAttr, costAttr and fieldAttr read, built once from the registered families.
 var guards struct {
@@ -105,13 +124,13 @@ func textAttr(name string) bool {
 			return true
 		}
 	}
-	return false
+	return strings.HasPrefix(name, textEmbeddingPrefix) && strings.HasSuffix(name, textEmbeddingSuffix)
 }
 
-// costAttr reports whether an attribute is a cost any registered family reads (FieldCost).
+// costAttr reports whether an attribute is a cost any registered family reads (FieldCost) or an llm.cost. one.
 func costAttr(name string) bool {
 	loadGuards()
-	return guards.cost[name]
+	return guards.cost[name] || strings.HasPrefix(name, costPrefix)
 }
 
 // fieldAttr reports whether a span field reads the attribute; it is then never a trace metadata key.
@@ -167,15 +186,18 @@ func cut(s string, n int) string {
 	return s[:n]
 }
 
-// keep is a string as a JSON column keeps it: without NUL, which Postgres refuses in jsonb, through the
-// secret redactor, then cut to n bytes.
+// keep is a value as a JSON column keeps it: cut to n bytes and keepRoom more, without NUL, which Postgres
+// refuses in jsonb, through the secret redactor, then cut to n bytes.
 func keep(s string, n int) string {
-	return cut(redact.Text(strings.ReplaceAll(s, "\x00", "")), n)
+	return cut(redact.Text(strings.ReplaceAll(cut(s, n+keepRoom), "\x00", "")), n)
 }
 
-// fieldText is a field read from an attribute: through the secret redactor, without control characters, cut
-// to 256 bytes.
-func fieldText(s string) string { return clip(redact.Text(s)) }
+// keepKey is a key as a JSON column keeps it: cut to n bytes, without NUL. Only values pass the redactor.
+func keepKey(s string, n int) string { return strings.ReplaceAll(cut(s, n), "\x00", "") }
+
+// fieldText is a field read from an attribute: cut to 256 bytes and keepRoom more, through the secret
+// redactor, without control characters, cut to 256 bytes.
+func fieldText(s string) string { return clip(redact.Text(cut(s, maxText+keepRoom))) }
 
 // readTags answers the tags (requirement 2's rule) and the attribute they came from.
 func readTags(s *spanIn) (tags []string, from string) {
@@ -184,7 +206,7 @@ func readTags(s *spanIn) (tags []string, from string) {
 		return nil, ""
 	}
 	var list []string
-	if json.Unmarshal([]byte(v), &list) != nil {
+	if len(v) > maxParse || json.Unmarshal([]byte(v), &list) != nil {
 		list = []string{v}
 	}
 	seen := map[string]bool{}
@@ -206,7 +228,7 @@ func readMetadata(s *spanIn) (meta map[string]string, took map[string]bool) {
 	meta, took = map[string]string{}, map[string]bool{}
 	total := 0
 	add := func(key, value string) {
-		k, v := keep(key, maxMetaTotal), keep(value, maxMetaValue)
+		k, v := keepKey(key, maxMetaTotal), keep(value, maxMetaValue)
 		if _, dup := meta[k]; dup || k == "" || v == "" || len(meta) == maxMetaKeys || total+len(k)+len(v) > maxMetaTotal {
 			return
 		}
@@ -231,8 +253,10 @@ func readMetadata(s *spanIn) (meta map[string]string, took map[string]bool) {
 	}
 	for _, fam := range families() {
 		for _, name := range spanFamilies[fam.Name].MetadataJSON {
+			var b bytes.Buffer // compact, so a nested value is kept without its spaces
 			var obj map[string]json.RawMessage
-			if json.Unmarshal([]byte(cmp.Or(s.own[name], s.resource[name])), &obj) != nil || obj == nil {
+			if v := cmp.Or(s.own[name], s.resource[name]); len(v) > maxParse || json.Compact(&b, []byte(v)) != nil ||
+				json.Unmarshal(b.Bytes(), &obj) != nil || obj == nil {
 				continue
 			}
 			took[name] = true
@@ -245,22 +269,6 @@ func readMetadata(s *spanIn) (meta map[string]string, took map[string]bool) {
 		meta = nil
 	}
 	return meta, took
-}
-
-// jsonText is a JSON value as text: a string as is, null as "", any other value as its compact JSON.
-func jsonText(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	if string(raw) == "null" {
-		return ""
-	}
-	var b bytes.Buffer
-	if json.Compact(&b, raw) != nil {
-		return string(raw)
-	}
-	return b.String()
 }
 
 // readAttributes answers every attribute not in used, not text, not a cost, not bobr.call_id or
@@ -276,7 +284,7 @@ func readAttributes(s *spanIn, used map[string]bool) map[string]string {
 			if used[name] || textAttr(name) || costAttr(name) || name == attrBobrCallID || name == attrBobrSensitive {
 				continue
 			}
-			k, v := keep(src.prefix+name, maxAttrsTotal), keep(src.attrs[name], maxAttrValue)
+			k, v := keepKey(src.prefix+name, maxAttrsTotal), keep(src.attrs[name], maxAttrValue)
 			if total+len(k)+len(v) > maxAttrsTotal {
 				return out
 			}
@@ -297,7 +305,7 @@ func readEvents(s *spanIn) []core.SpanEvent {
 	}
 	out := make([]core.SpanEvent, 0, min(len(evs), maxEvents))
 	for _, ev := range evs[:min(len(evs), maxEvents)] {
-		e := core.SpanEvent{Name: clip(ev.GetName()), At: unixNano(ev.GetTimeUnixNano())}
+		e := core.SpanEvent{Name: fieldText(ev.GetName()), At: unixNano(ev.GetTimeUnixNano())}
 		a := Attrs{}
 		addAttrs(a, ev.GetAttributes())
 		for _, k := range eventAttrs {

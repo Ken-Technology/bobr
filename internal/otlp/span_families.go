@@ -136,7 +136,7 @@ var openInferenceTypes = map[string]string{
 
 // openInferenceType reads openinference.span.kind, in any case as the llm family does; another kind is a span.
 func openInferenceType(s *spanIn) string {
-	kind := strings.ToUpper(s.attr(attrOpenInferenceKind))
+	kind := strings.ToUpper(cut(s.attr(attrOpenInferenceKind), maxWord))
 	if kind == "" {
 		return ""
 	}
