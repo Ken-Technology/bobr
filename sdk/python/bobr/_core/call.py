@@ -42,6 +42,7 @@ class CallRequest:
     cache: CacheOptions | None = None  # sent as X-Bobr-Cache-Control; a direct call sends it nowhere
     pick: str | None = None  # X-Bobr-Pick: a model from the operation's allow-list
     privacy: PrivacyNeed | None = None  # X-Bobr-Privacy: what the vendor that serves the call must offer
+    tracestate: str | None = None  # sent as tracestate with a traceparent only (R15)
 
 
 def scope_headers(
@@ -57,8 +58,9 @@ def scope_headers(
     cache: CacheOptions | None = None,
     pick: str | None = None,
     privacy: PrivacyNeed | None = None,
+    tracestate: str | None = None,
 ) -> dict[str, str]:
-    """R2's X-Bobr-* and traceparent headers for one call.
+    """R2's X-Bobr-* and traceparent headers for one call, and tracestate with a traceparent (R15).
 
     Raises ValueError for a cache option whose max_age_seconds is not a whole number from 0 to 31536000, and for
     a bad privacy region (a bobr.Error with code invalid).
@@ -73,6 +75,7 @@ def scope_headers(
         ("X-Bobr-Variant", variant),
         ("X-Bobr-Run", run),
         ("traceparent", traceparent),
+        ("tracestate", tracestate if traceparent else None),  # never without a traceparent (R15)
         ("X-Bobr-Pick", pick),
         ("X-Bobr-Privacy", tenancy.privacy_header(privacy)),
         ("X-Bobr-Cache-Control", cache_control),
@@ -100,6 +103,7 @@ def call_headers(state: State, req: CallRequest, *, stream: bool = False) -> dic
             cache=req.cache,
             pick=req.pick,
             privacy=req.privacy,
+            tracestate=req.tracestate,
         ),
     }
 
@@ -216,6 +220,7 @@ def read_result(resp: HTTPResponse, *, via: str = "gateway") -> Result:
         privacy=h.get("x-bobr-privacy", ""),
         cache=response_cache.read_cache(h),
         budget=budgets.parse_budget_header(h.get("x-bobr-budget")),
+        trace_id=h.get("x-bobr-trace-id", ""),
     )
 
 

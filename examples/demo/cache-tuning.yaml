@@ -1,0 +1,44 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# The objects of the recipe docs/recipes/raise-the-prompt-cache-hit-rate.md and of
+# the bobr-cache-tuning skill's trial: a model with a prompt cache on the demo's fake
+# vendor, and one operation on it, support.answer, that answers support questions.
+# Apply it on top of registry.yaml. It has its own model, so the numbers of the
+# triage pages stay as they are. Prices are USD per million tokens, and invented.
+#
+# The route vendor's prompt_cache_rules describe the fake vendor's cache as the
+# recipe starts it: -cache auto -cache-block 64 -cache-min 256 -cache-ttl 300s, one
+# replica. The fake runs no long lifetime there, so the rules set none.
+
+kind: model
+name: cache-1
+spec:
+  types: [chat]
+  capabilities:
+    prompt_cache: true
+  price:
+    input: 2
+    cache_read: 0.2
+    cache_write: 2.5
+    output: 4
+  route:
+    - vendors:
+        - vendor: fake-a
+          vendor_model: cache-1
+          prompt_cache_rules:
+            mode: auto
+            block_tokens: 64
+            min_tokens: 256
+            ttl_seconds: 300
+            readable_at: end
+            affinity: prompt_cache_key
+            overflow_rpm: 0
+---
+kind: operation
+name: support.answer
+spec:
+  group: support
+  type: chat
+  settings:
+    model: cache-1
