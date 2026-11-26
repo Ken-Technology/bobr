@@ -144,6 +144,7 @@ type ChunkMove struct {
 type RowMove struct {
 	Seq          int64
 	From, To     RowState
+	FromChunk    string  // set: the move applies only while the row is in this chunk, a compare-and-set on its chunk too
 	ChunkID      *string // "" clears it
 	Lane         *string
 	Exclude      string        // a TargetKey.String() appended to excluded

@@ -119,8 +119,11 @@ var contractNotAudited = map[string]string{
 	// adapters task 07
 	"vendor test": "runs a mapped vendor's samples; changes nothing and calls no vendor",
 
+	"cache predict":  "predicts from recorded calls and changes nothing",
 	"cache refresh":  "computes prediction rows, which are derived state: no change row and no dry run",
 	"cache simulate": "simulates plans on recorded calls and changes nothing",
+
+	"cache plan compute": "runs the planner now: a plan is derived state, with no change row and no dry run",
 }
 
 // budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.
@@ -135,6 +138,17 @@ func init() {
 func init() {
 	contractArgs["analytics rebuild"] = []string{"--since", "1h"}
 	contractNotAudited["analytics rebuild"] = "recomputes the rollups from the ledger: it changes no config"
+}
+
+// evals 14: label enqueue needs exactly one source, and it posts without being a Write command.
+func init() {
+	contractArgs["label enqueue"] = []string{"--rubric", "helpful", "--from-run", "sample-1"}
+	contractNotAudited["label enqueue"] = "adds label queue items; changes no config"
+}
+
+// evals 22: score add posts a score on a call without being a Write command.
+func init() {
+	contractNotAudited["score add"] = "posts a score on a call, which is data like an outcome: it changes no config"
 }
 
 type contractRequest struct {
@@ -291,6 +305,12 @@ func TestCLIContract(t *testing.T) {
 	if err := os.WriteFile(contractFile, []byte("kind: group\nname: billing\nspec:\n  owners: [team-a]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// cache predict's --requests is JSON Lines: one request per line.
+	predictFile := filepath.Join(t.TempDir(), "run.jsonl")
+	if err := os.WriteFile(predictFile, []byte(`{"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	contractArgs["cache predict"] = []string{"--op", "support.reply", "--requests", predictFile}
 	billsFile := filepath.Join(filepath.Dir(contractFile), "bills.csv")
 	_ = os.WriteFile(billsFile, []byte("vendor,day,amount_usd\nfake-a,2026-11-01,1.5\n"), 0o600)
 	contractArgs["bills import"] = []string{billsFile, "--reason", "test"}

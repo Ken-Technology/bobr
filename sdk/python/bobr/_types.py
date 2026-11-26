@@ -9,6 +9,7 @@ after this SDK was built never fails a read (R14).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
@@ -340,3 +341,76 @@ class ReportResult:
 
     inserted: int
     skipped: int
+
+
+# Evaluation and OCR (R18). Each answer kind has its own typed fields, so no type here is a union of kinds. A kind,
+# a choice or a level is a plain string, and a field bobr adds later is ignored (R14).
+
+
+@dataclass(frozen=True)
+class EvalAnswer:
+    """One verdict on one question. boolean: boolean and probability (P(true)). choice: choice, probabilities over
+    the options and confidence (P(chosen)). score: score (the expected level index, 0 is the first), level (the most
+    likely) and probabilities over the levels. A field the answer does not carry is None."""
+
+    question: str
+    kind: str  # boolean, choice or score; any other value kept as sent
+    boolean: bool | None = None
+    probability: float | None = None
+    choice: str | None = None
+    probabilities: Mapping[str, float] | None = None
+    confidence: float | None = None
+    score: float | None = None
+    level: str | None = None
+    abstained: bool = False  # the model gave no answer; only when the call set allow_abstain
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class EvalVerdict:
+    """The answers on one item, one per question."""
+
+    item: str
+    answers: tuple[EvalAnswer, ...]
+
+
+@dataclass(frozen=True)
+class EvalResult:
+    """What evaluate() returns: the verdicts, one per item in request order, and the call's fields (R2)."""
+
+    id: str  # the call id
+    verdicts: tuple[EvalVerdict, ...]
+    usage: Usage  # as bobr sent it: units, unit_kind, units_counted
+    call_id: str = ""
+    vendor: str = ""
+    model: str = ""
+    variant: str = ""
+    cost_usd: float | None = None  # None when bobr sent no cost
+    fell_back: bool = False
+    via: str = "gateway"  # always: an evaluation never falls back to a direct call
+
+
+@dataclass(frozen=True)
+class OcrPage:
+    """One page read by ocr()."""
+
+    index: int  # 0 is the document's first page
+    markdown: str
+    images: tuple[Mapping[str, Any], ...] = ()  # the vendor's image objects, as bobr sent them
+    dimensions: Mapping[str, Any] | None = None  # the vendor's dimensions object; None when it sent none
+
+
+@dataclass(frozen=True)
+class OcrResult:
+    """What ocr() returns: the pages in page order, and the call's fields (R2)."""
+
+    pages: tuple[OcrPage, ...]
+    usage_info: Mapping[str, Any]  # as bobr sent it: pages_processed, among others
+    model: str = ""  # bobr's model, from X-Bobr-Model
+    call_id: str = ""
+    vendor: str = ""
+    variant: str = ""
+    cost_usd: float | None = None  # None when bobr sent no cost
+    fell_back: bool = False
+    pages_processed: int = 0  # usage_info.pages_processed; 0 when absent
+    via: str = "gateway"  # always: an OCR call never falls back to a direct call

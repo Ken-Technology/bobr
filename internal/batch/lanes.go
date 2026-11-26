@@ -37,11 +37,13 @@ func hintFrom(ctx context.Context) (routeHint, bool) {
 // LaneResolver resolves the lane a call asks for. It calls Next, never registry.ResolveFrom, so it sees the model
 // and the privacy requirement every wrapper inside it decided.
 //
-// Flex or batch: a config with a privacy requirement is refused (LaneAllowed); else Model.Route is the lane's
-// route of the snapshot's model, Lane the lane, and ConfigHash recomputed. Vendors keeps the sync endpoints Next
-// built, so an SDK's gateway-down fallback never calls a flex or batch entry. Sync: Next's result as it is,
-// unless ctx carries a route hint, which reorders the route Next returned (so tenancy's filter and tenant keys
-// stay) and sets Lane to sync.
+// Flex or batch: a config with a privacy requirement is refused (LaneAllowed), and on flex so is a config with an
+// entry on a tenant's own key (tenancy put it there; the flex entries run on the operator's key, so a tenant key's
+// exclusive or required rule would be bypassed and the operator would pay); both with kind privacy, which a
+// flex-first call continues on sync. Else Model.Route is the lane's route of the snapshot's model, Lane the lane,
+// and ConfigHash recomputed. Vendors keeps the sync endpoints Next built, so an SDK's gateway-down fallback never
+// calls a flex or batch entry. Sync: Next's result as it is, unless ctx carries a route hint, which reorders the
+// route Next returned (so tenancy's filter and tenant keys stay) and sets Lane to sync.
 type LaneResolver struct{ Next core.Resolver }
 
 func (l LaneResolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
@@ -55,6 +57,9 @@ func (l LaneResolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.
 	case core.LaneFlex, core.LaneBatch:
 		if err := LaneAllowed(res, lane); err != nil {
 			return nil, err
+		}
+		if lane == core.LaneFlex && onTenantKey(res.Model.Route) {
+			return nil, &core.VendorError{Kind: core.ErrPrivacy, Message: msgFlexTenantKey}
 		}
 		route := LaneRoute(snap.Models[res.ModelName].Route, res.Settings.Vendors, lane)
 		if len(route) == 0 {
@@ -75,6 +80,21 @@ func (l LaneResolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.
 		return nil, core.Errorf(core.ErrInvalid, "no target left for this row")
 	}
 	return withRoute(res, route, core.LaneSync), nil
+}
+
+// msgFlexTenantKey is the lane resolver's refusal of flex to a call that runs on a tenant's own key.
+const msgFlexTenantKey = "lane flex runs on the operator's key: a call on a tenant's own key runs on sync only"
+
+// onTenantKey reports whether any entry of route runs on a tenant's own key.
+func onTenantKey(route []core.Tier) bool {
+	for _, tier := range route {
+		for _, rv := range tier.Vendors {
+			if rv.Credential != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Unwrap is the resolver the lane resolver wraps.
