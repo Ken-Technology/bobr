@@ -3467,7 +3467,13 @@ paths:
       summary: Import datasets, runs and scores from Langfuse
       description: |
         Reads from the Langfuse server at `url` with the keys in the two named
-        secrets.
+        secrets, through Langfuse's public API, and writes each Langfuse
+        dataset as the dataset `LangfuseDatasetName` names (its items as
+        cases), each dataset run as a run of kind `import`, and each score as
+        a score on the call whose `external_id` is the score's trace id, else
+        its observation id. Every check runs before the first call to
+        Langfuse. Running the same import again adds no case and no call score;
+        it makes new runs.
       x-bobr-role: admin
       requestBody:
         required: true
@@ -3477,11 +3483,11 @@ paths:
               $ref: "#/components/schemas/LangfuseImportRequest"
       responses:
         "200":
-          description: The runs made and how many results, scores and labels were read.
+          description: The runs made and how many datasets, cases, results and scores were written.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ImportResult"
+                $ref: "#/components/schemas/LangfuseImportResult"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -3490,6 +3496,16 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          description: |
+            `unavailable`: Langfuse could not be read, such as an answer
+            outside 2xx or a network error. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /admin/v1/eval/judges/{name}/calibration:
     parameters:
@@ -3690,10 +3706,10 @@ paths:
     post:
       operationId: postScores
       tags: [ledger]
-      summary: Record scores on calls
+      summary: Record scores on calls, traces, spans and sessions
       description: |
-        An app's own scores and feedback on its calls, at most 100 per
-        request. Scores are not a config change: this takes no
+        An app's own scores and feedback on its calls, traces, spans and
+        sessions, at most 100 per request. Scores are not a config change: this takes no
         `X-Bobr-Reason` and has no dry run.
       x-bobr-role: call
       security:
@@ -19955,7 +19971,7 @@ components:
           format: date-time
     Score:
       type: object
-      description: One number or choice on a result or on a call.
+      description: One number or choice on a result, a call, a trace (or one span of it) or a session.
       required: [id, name, source, state, created_at]
       properties:
         id:
@@ -19963,6 +19979,12 @@ components:
         result_id:
           type: string
         call_id:
+          type: string
+        trace_id:
+          type: string
+        span_id:
+          type: string
+        session_id:
           type: string
         run_id:
           type: string
@@ -20678,11 +20700,12 @@ components:
     LangfuseImportRequest:
       type: object
       additionalProperties: false
-      required: [url, public_key_secret, secret_key_secret]
+      required: [url, public_key_secret, secret_key_secret, operation]
       properties:
         url:
           type: string
           format: uri
+          description: The Langfuse base URL, like https://langfuse.example.com; a path under it is kept.
         public_key_secret:
           type: string
           description: The name of the secret that holds the Langfuse public key.
@@ -20696,6 +20719,36 @@ components:
         since:
           type: string
           format: date-time
+        operation:
+          type: string
+          description: The operation the imported datasets belong to.
+    LangfuseImportResult:
+      type: object
+      required: [runs, results, scores, datasets, cases, skipped_no_call, capped]
+      properties:
+        runs:
+          type: array
+          description: The runs this import wrote, each of kind `import`.
+          items:
+            $ref: "#/components/schemas/EvalRun"
+        results:
+          type: integer
+        scores:
+          type: integer
+          description: The scores written on results and on calls.
+        datasets:
+          type: integer
+        cases:
+          type: integer
+          description: The cases added or changed.
+        skipped_no_call:
+          type: integer
+          description: The scores whose trace id and observation id no call carries as its `external_id`.
+        capped:
+          type: array
+          description: "What a limit cut short, like `scores: 50000`, and the items skipped for having no input."
+          items:
+            type: string
     CalibrationAnswer:
       type: object
       required: [judge, version, status, calibration, history]
@@ -20709,6 +20762,12 @@ components:
           $ref: "#/components/schemas/JudgeStatus"
         reason:
           type: string
+        min_labels:
+          type: integer
+          description: The held-out labels each criterion needs for status `gate`, from the rubric's calibration bar (default 30).
+        min_kappa:
+          type: number
+          description: The kappa lower bound each criterion needs for status `gate`, from the rubric's calibration bar (default 0.6).
         calibration:
           anyOf:
             - $ref: "#/components/schemas/Calibration"
@@ -20826,12 +20885,27 @@ components:
             $ref: "#/components/schemas/ScoreInput"
     ScoreInput:
       type: object
-      description: One score on a call. Set `value` or `choice`, not both.
+      description: |
+        One score on a call, a trace (with or without one span of it) or a
+        session: set exactly one of `call_id`, `trace_id` and `session_id`,
+        and `span_id` only with `trace_id`. Set `value` or `choice`, not
+        both. The comment is dropped when the target may be sensitive.
       additionalProperties: false
-      required: [call_id, name]
+      required: [name]
       properties:
         call_id:
           type: string
+        trace_id:
+          type: string
+          description: A trace, 32 lowercase hex.
+        span_id:
+          type: string
+          description: |
+            A span of the trace, 16 lowercase hex. A span that became a
+            ledger row also gives the score that row's call id.
+        session_id:
+          type: string
+          maxLength: 256
         name:
           type: string
         value:

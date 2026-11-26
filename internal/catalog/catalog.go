@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -108,6 +109,9 @@ type Request struct {
 	Query  url.Values        // nil for none
 	Header map[string]string // nil for none
 	Body   any               // marshaled as JSON; nil sends no body
+	// Timeout is how long the CLI and the MCP server wait for the answer; 0 means the client's default (60
+	// seconds). A command whose route works for minutes before it answers sets it.
+	Timeout time.Duration
 }
 
 // Command is one CLI command and, unless CLIOnly, one MCP tool.

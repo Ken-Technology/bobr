@@ -252,6 +252,24 @@ func TestAlertsWhereError(t *testing.T) {
 	}
 }
 
+// The where_error check reads the grain of the alert's measure: a span filter for a spans-grain measure, the trace
+// filter for a traces-grain one.
+func TestAlertsWhereErrorTraceMeasure(t *testing.T) {
+	srv := servertest.Start(t, alertsNoJob)
+	alertsPut(t, srv, "a-refund", `{"measure":"tool_error_rate","where":"tool:refund","window":"5m","condition":{"op":">","value":0.5}}`)
+	alertsPut(t, srv, "b-colour", `{"measure":"tool_error_rate","where":"colour:red","window":"5m","condition":{"op":">","value":0.5}}`)
+	alertsPut(t, srv, "c-trace", `{"measure":"trace_cost_usd","by":"user","where":"tag:vip env:default","window":"1h","condition":{"op":">","value":1}}`)
+	got := alertsList(t, srv, "")
+	if len(got.Alerts) != 3 {
+		t.Fatalf("alerts %+v", got.Alerts)
+	}
+	const keys = "unknown key colour; the keys are agent, env, environment, level, model, operation, service, session, " +
+		"span_name, span_type, status, tool, trace_id, user, via_gateway"
+	if a, b, c := *got.Alerts[0].WhereError, *got.Alerts[1].WhereError, *got.Alerts[2].WhereError; a != "" || b != keys || c != "" {
+		t.Fatalf("where_error %q, %q and %q; want none, the span keys, none", a, b, c)
+	}
+}
+
 func TestAlertCLI(t *testing.T) {
 	srv := servertest.Start(t, alertsNoJob)
 	alertsHook(t, srv)

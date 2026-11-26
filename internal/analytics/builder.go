@@ -176,7 +176,7 @@ func prepare(project string, q core.QuerySpec, now time.Time) (*builder, error) 
 		return nil, err
 	}
 	b := &builder{project: project, q: q}
-	if b.filters, err = ParseWhere(q.Where); err != nil {
+	if b.filters, err = parseWhere(q.Grain, q.Where); err != nil {
 		return nil, err
 	}
 	if b.order, b.byDelta, b.desc, err = parseOrder(q.Order, q.Measures, q.Compare); err != nil {
@@ -202,7 +202,7 @@ func prepare(project string, q core.QuerySpec, now time.Time) (*builder, error) 
 
 // isAfterAggregation reports whether measure m is computed after the SQL (post).
 func isAfterAggregation(m string) bool {
-	def, _ := core.MeasureByName(m)
+	def, _ := measureDef(m)
 	return def.AfterAggregation
 }
 
@@ -267,18 +267,21 @@ func normalize(q core.QuerySpec, now time.Time) (core.QuerySpec, error) {
 		return bad("measures needs at least one measure")
 	}
 	for i, m := range q.Measures {
-		def, ok := core.MeasureByName(m)
+		def, ok := measureDef(m)
 		if !ok {
 			return bad("unknown measure %q", m)
 		}
-		if _, ok := measureSQL[m]; !ok && !(def.AfterAggregation && postBuilt) {
+		if _, ok := measureSQL[m]; !ok && traceMeasureSQL[m] == "" && spanMeasureSQL[m] == "" && !(def.AfterAggregation && postBuilt) {
 			return bad("measure %s is not built yet", m)
 		}
 		if slices.Contains(q.Measures[:i], m) {
 			return bad("measure %s is asked twice", m)
 		}
 	}
-	grain, err := grainOf(q)
+	grain, traced, err := traceGrainOf(q)
+	if err == nil && !traced {
+		grain, err = grainOf(q)
+	}
 	if err != nil {
 		return core.QuerySpec{}, err
 	}
@@ -288,8 +291,10 @@ func normalize(q core.QuerySpec, now time.Time) (core.QuerySpec, error) {
 		return bad("by takes at most two dimensions")
 	}
 	for i, b := range q.By {
-		d, ok := core.DimensionByName(b)
+		d, ok := dimensionDef(grain, b)
 		switch {
+		case !ok && traced:
+			return bad("dimension %s is not in the %s grain; its dimensions are: %s", b, grain, strings.Join(breakdowns(grain), ", "))
 		case !ok:
 			return bad("unknown dimension %q", b)
 		case d.FilterOnly:
@@ -299,7 +304,7 @@ func normalize(q core.QuerySpec, now time.Time) (core.QuerySpec, error) {
 		}
 	}
 
-	if _, err := ParseWhere(q.Where); err != nil {
+	if _, err := parseWhere(grain, q.Where); err != nil {
 		return core.QuerySpec{}, err
 	}
 	if q.Compare != "" {
@@ -358,7 +363,7 @@ func columns(q core.QuerySpec) []core.Column {
 		out = append(out, core.Column{Name: q.Interval, Kind: columnTime})
 	}
 	for _, m := range q.Measures {
-		def, _ := core.MeasureByName(m)
+		def, _ := measureDef(m)
 		out = append(out, core.Column{Name: m, Kind: columnMeasure, Unit: def.Unit, Additive: def.Additive})
 	}
 	return out
@@ -377,7 +382,7 @@ func (b *builder) windowParams(i int, args *[]any) (project, since, until string
 // bucket after the window's shift (bucket). Each is a catalog name or a number, never caller text.
 func (b *builder) keyColumns(i int) (exprs, aliases []string) {
 	for k, name := range b.q.By {
-		d, _ := core.DimensionByName(name)
+		d, _ := dimensionDef(b.q.Grain, name)
 		exprs, aliases = append(exprs, "("+d.Column+")::text"), append(aliases, "k"+strconv.Itoa(k+1))
 	}
 	if b.q.Interval != "" {
@@ -404,19 +409,26 @@ func (b *builder) selectKeys(i int) []string {
 // attempt, or one per call as grain_calls.go builds them), with the where filters applied, each with every column
 // of ledgerColumns (and failed_attempts at the calls grain). keyed adds the key columns (keyColumns). The one
 // place a plan picks the relation: a rollup or mixed plan reads rollupSource instead, at either grain, with no
-// per-call step. Every parameter is appended to args.
+// per-call step. The traces and spans grains read their own tables instead (traceRowSource, spanRowSource). Every
+// parameter is appended to args.
 func (b *builder) rowSource(i int, keyed bool, args *[]any) (string, error) {
 	if b.windows[i].plan.Source != SourceRaw {
 		return b.rollupSource(i, keyed, args)
 	}
 	project, since, until := b.windowParams(i, args)
-	cond, err := b.where(args)
-	if err != nil {
-		return "", err
-	}
 	var keys []string
 	if keyed {
 		keys = b.selectKeys(i)
+	}
+	switch b.q.Grain {
+	case core.GrainTraces:
+		return traceRowSource(project, since, until, keys, b.filters, args)
+	case core.GrainSpans:
+		return spanRowSource(project, since, until, keys, b.filters, args)
+	}
+	cond, err := b.where(args)
+	if err != nil {
+		return "", err
 	}
 	if b.q.Grain == core.GrainCalls {
 		if cond != "" {
