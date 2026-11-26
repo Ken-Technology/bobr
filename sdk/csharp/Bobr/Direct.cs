@@ -18,6 +18,10 @@ public sealed partial class BobrClient
     {
         var target = Direct.Plan(CachedConfig(request.Operation, request.Tenant, request.Entity, request.Variant, request.Pick, Tenancy.PrivacyHeader(request.Privacy)),
             _vendorKeys, request.Operation, down);
+        if (target.Config.Prompt is { } bound) // P8: render the bound prompt as the fill step would; a refusal sends nothing and queues no row
+        {
+            request = request with { Messages = PromptTemplate.FillMessages(bound, request.Variables ?? PromptTemplate.Empty, request.Messages) };
+        }
         var body = OpenAi.ChatBody(request, target.Config.Settings, target.Model, target.MaxTokensKey);
         var message = new HttpRequestMessage(HttpMethod.Post, target.Endpoint.BaseUrl.TrimEnd('/') + "/chat/completions")
         {
@@ -235,6 +239,14 @@ static partial class Direct
         if (!string.IsNullOrEmpty(request.Variant))
         {
             row["variant_forced"] = true;
+        }
+        // P8: the bound prompt's version, else the fetched one the app rendered (P7); a fallback has none.
+        var (promptName, promptVersion) = target.Config.Prompt is { } bound ? (bound.Name, bound.Version)
+            : request.Prompt is { IsFallback: false } fetched ? (fetched.Name, fetched.Version) : ("", 0L);
+        if (promptName.Length > 0)
+        {
+            row["prompt_name"] = promptName;
+            row["prompt_version"] = promptVersion;
         }
         return row;
     }

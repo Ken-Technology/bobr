@@ -146,6 +146,46 @@ var keys = await bobr.TenantKeys.ListAsync("acme"); // each with Hint, Mode and 
 await bobr.Picks.SetAsync(new PickScope(Operation: "support.reply", Tenant: "acme"), "small-2", new Audit("acme asked for small-2"));
 ```
 
+## Prompts
+
+bobr keeps prompts as versioned objects: a name with folders (`support/reply-system`), numbered versions that never change, and labels such as `production` that point at a version. A prompt is `text` (one template) or `chat` (messages, plus placeholders such as `messages` where the caller's messages go). `bobr.Prompts` fetches them, caches them and renders them locally:
+
+```csharp
+var p = await bobr.Prompts.GetAsync("support/reply-system", new PromptQuery { Label = "production", Fallback = "You answer support questions." });
+Console.WriteLine($"{p.Name} v{p.Version} {p.Hash} {p.IsFallback}");
+string system = p.RenderText(new Dictionary<string, object?> { ["customer_name"] = "Ana", ["seats"] = 3 });
+// a chat prompt: IReadOnlyList<Message> messages = p.RenderMessages(values);
+
+await bobr.Prompts.PreloadAsync("production"); // every production prompt in one request, at startup
+```
+
+- `GetAsync(name, query)` takes a `Label` or a `Version`, never both (`invalid`); with neither it asks for `production`. A copy younger than `PromptTtl` (default 60 seconds) is returned with no request. An older one is returned at once while one background refresh per prompt asks bobr with `If-None-Match`; `FlushAsync` also waits for those refreshes. An unknown prompt or label is an error (`not_found`), fallback or not.
+- `PreloadAsync(label)` fetches every prompt at a label in one request and returns how many it cached.
+- `RenderText` renders a text prompt and `RenderMessages` a chat prompt, its placeholders left out; each throws `InvalidOperationException` for the other type. `{{ name }}` is a variable. A value is a string, a number or a boolean (numbers written as JSON writes them: `3`, `1.5`, `1e+21`), inserted as it is and never scanned again. A missing required variable is `invalid` with the message `missing variables: <names>`; an optional one takes its default, else `""`. There is no logic in a template, no conditions or loops.
+- With `CacheDir`, the last good copy of each prompt is written to that folder (mode 0600, files named by a hash, never by the prompt's name) and read back when the client is built, so an app that restarts while bobr is down still has every prompt it held. On Unix a file its group or other users may read, write or run is ignored.
+- While bobr is down (no answer, or a 502, 503 or 504 without `X-Bobr-Call-Id`), a get returns the cached copy of any age. With nothing cached it returns the query's `Fallback` text or `FallbackMessages`, with `IsFallback` true, version 0 and every variable it uses required, and with no fallback it throws `gateway_unreachable`. A fallback is never cached. A timeout is an error, never a reason to use the fallback.
+
+A prompt reaches a call in two ways:
+
+```csharp
+// Bound: the operation names a prompt, and the gateway renders it with the call's variables.
+await bobr.CallAsync(new CallRequest
+{
+    Operation = "support.reply", Messages = [new Message("user", "Where is my order?")],
+    Variables = new Dictionary<string, object?> { ["customer_name"] = "Ana" },
+});
+
+// Fetched: the app rendered p into its messages itself; passing it puts its name and version on the call's ledger row.
+await bobr.CallAsync(new CallRequest
+{
+    Operation = "support.triage", Messages = [new Message("system", system), new Message("user", "Where is my order?")], Prompt = p,
+});
+```
+
+`Variables` travel to the gateway as `bobr_variables` and never to a vendor; a value that is not a string, number or boolean is refused with `invalid` before anything is sent. A fetched `Prompt` is sent as `X-Bobr-Prompt: <name>@<version>`; a fallback sends nothing. While the gateway is down, the direct call renders the bound prompt of the last config it resolved with the call's `Variables`, as the gateway would: a text prompt becomes the first system message, and a chat prompt's messages surround the caller's at its `messages` placeholder. A missing variable then fails the call with `invalid` before anything is sent.
+
+Prompt text is configuration: it is cached in memory and on disk and sent to vendors. Keep secrets out of prompts and their defaults.
+
 ## Errors
 
 Every failure is a `BobrException`:
@@ -216,6 +256,8 @@ Audio and images have no method here: call them with the official OpenAI client 
 | `Timeout` | 60 seconds, for the response headers of each request; a stream's body has none |
 | `ResolveTtl` | 5 minutes |
 | `ConfigPath` | none: the config cache lives in memory only |
+| `CacheDir` | none: fetched prompts live in memory only |
+| `PromptTtl` | 60 seconds: how long a fetched prompt is served with no request |
 
 `new BobrClient(options, http)` takes your own `HttpClient` too. The client never disposes it; give it `Timeout = Timeout.InfiniteTimeSpan`, since the client applies its own timeout. The client's own `HttpClient` never follows a redirect, so a call is sent once and a custom key header never goes to another host; give yours `AllowAutoRedirect = false` too.
 

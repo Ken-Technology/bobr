@@ -72,6 +72,8 @@ var batchBuilt = map[string]bool{
 	"POST /admin/v1/batch/chunks/{id}/repoll": true,
 	// batch explain (task 23).
 	"GET /admin/v1/batch/jobs/{id}/explain": true,
+	// batch plan (task 08).
+	"POST /v1/batch/plan": true,
 }
 
 // Every batch route answers 404 not_found "<pattern> is not built yet" until its task merges, in the error
