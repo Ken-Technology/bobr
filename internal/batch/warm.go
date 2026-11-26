@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -54,7 +55,7 @@ type warmGroup struct {
 
 // warmDetail is a warmed event's detail. It never holds request text.
 type warmDetail struct {
-	CallID    string `json:"call_id"`
+	CallID    string `json:"call_id"` // "" when no call was made
 	Vendor    string `json:"vendor"`
 	Status    string `json:"status"`     // ok or error
 	ErrorKind string `json:"error_kind"` // the vendor error's kind; "" when the call succeeded or failed before a vendor
@@ -96,8 +97,15 @@ func (prefixWarm) Warm(ctx context.Context, t *Tick, job *core.BatchJob, ch *cor
 			continue
 		}
 		wg.Go(func() {
-			defer func() { <-slots }()
-			warmOne(ctx, wctx, t, job, ch, excluded, g, items[g.first], row)
+			defer func() {
+				// A panic in a warm (an adapter tripping on a vendor's answer) ends that warm only, never the
+				// process: the submit goes on, as after any failed warm.
+				if recover() != nil { // the stack only: the value might hold row text
+					t.log().Warn("batch: a warm call panicked", "job", job.ID, "chunk", ch.ID, "stack", string(debug.Stack()))
+				}
+				<-slots
+			}()
+			warmOne(ctx, wctx, t, job, ch, snap, excluded, g, items[g.first], row)
 		})
 	}
 	wg.Wait()
@@ -171,9 +179,20 @@ func rowOf(rows []core.BatchRow, bySeq map[int64]core.BatchRow, items []core.Bat
 }
 
 // warmOne sends one warm call for group g, whose first item is it and whose row is row, under wctx, then appends
-// its warmed event under a context of its own, so the event is written even when wctx ended.
-func warmOne(ctx, wctx context.Context, t *Tick, job *core.BatchJob, ch *core.BatchChunk, excluded []string, g warmGroup,
-	it core.BatchItem, row core.BatchRow) {
+// its warmed event under a context of its own, so the event is written even when wctx ended or the call panicked.
+func warmOne(ctx, wctx context.Context, t *Tick, job *core.BatchJob, ch *core.BatchChunk, snap *core.Snapshot,
+	excluded []string, g warmGroup, it core.BatchItem, row core.BatchRow) {
+	d := warmDetail{Status: warmStatusError} // what the event says unless the call returns
+	defer func() {
+		ectx, cancel := context.WithTimeout(context.WithoutCancel(ctx), warmEventWait)
+		defer cancel()
+		t.event(ectx, job.ID, eventWarmed, g.rows, d, ch.ID)
+	}()
+	variant, err := warmVariant(wctx, t, job, snap, ch, row)
+	if err != nil {
+		d.ErrorKind = vendorErrorKind(err)
+		return
+	}
 	// The prepared request whole, as the batch line sends it, so the prefix bytes are the same. Thinking goes off:
 	// Anthropic refuses a thinking budget at or above max_tokens. A request that asks for none keeps asking for
 	// none, as a model with no thinking control may refuse an explicit "off".
@@ -185,7 +204,8 @@ func warmOne(ctx, wctx context.Context, t *Tick, job *core.BatchJob, ch *core.Ba
 	in := api.CallInput{
 		Principal: core.Principal{Project: job.Project, Name: job.CreatedBy, Kind: job.CreatedByKind, Role: core.RoleCall},
 		Operation: job.Operation,
-		// The entity and unit go with the tenant so the call resolves to the same variant as the row.
+		// The entity and unit go with the tenant so the call resolves as the row's group does; Variant pins the
+		// variant its batch line runs.
 		Tenant: row.Tenant, Entity: row.Entity, Unit: row.Unit,
 		Type: core.TypeChat,
 		// Through Do, not Request: Call applies the registry's max_tokens to a request it is given, which would
@@ -201,23 +221,48 @@ func warmOne(ctx, wctx context.Context, t *Tick, job *core.BatchJob, ch *core.Ba
 			}
 			return core.Usage{}, err
 		},
-		Lane:   core.LaneSync,
-		JobID:  job.ID,
-		CallID: core.NewID(),
+		Lane:    core.LaneSync,
+		JobID:   job.ID,
+		CallID:  core.NewID(),
+		Variant: variant,
 	}
+	d.CallID = in.CallID
 	res := t.API.Call(WithRouteHint(registry.WithoutRegistering(wctx), ch.Vendor, excluded), in)
 
-	d := warmDetail{CallID: res.CallID, Vendor: res.Vendor, Status: warmStatusOK}
+	d = warmDetail{CallID: res.CallID, Vendor: res.Vendor, Status: warmStatusOK}
 	if res.Err != nil {
-		d.Status = warmStatusError
-		var ve *core.VendorError
-		if errors.As(res.Err, &ve) {
-			d.ErrorKind = string(ve.Kind)
+		d.Status, d.ErrorKind = warmStatusError, vendorErrorKind(res.Err)
+		// The vendor answered, billed the call and wrote its cache; the one token only cut its answer short
+		// (reasoning took it, or a response format had no room). The warm did its work: the kind says the rest.
+		if d.ErrorKind == string(core.ErrEmptyOutput) || d.ErrorKind == string(core.ErrBadOutput) {
+			d.Status = warmStatusOK
 		}
 	}
-	ectx, cancel := context.WithTimeout(context.WithoutCancel(ctx), warmEventWait)
-	defer cancel()
-	t.event(ectx, job.ID, eventWarmed, g.rows, d, ch.ID)
+}
+
+// warmVariant is the variant the warm runs: the one the row's group runs on the chunk's model, as its batch line
+// was prepared (groups.of in prepare.go), so a row with no unit, whose call would draw its variant anew, never
+// warms another model, whose vendors the route hint does not exclude. "" when the operation has no variants:
+// nothing is drawn.
+func warmVariant(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot, ch *core.BatchChunk,
+	row core.BatchRow) (string, error) {
+	if len(snap.Operations[job.Operation].Variants) == 0 {
+		return "", nil
+	}
+	res, err := newGroups(t, job, snap, ch.Model).of(ctx, row)
+	if err != nil {
+		return "", err
+	}
+	return res.Variant, nil
+}
+
+// vendorErrorKind is the kind of err when it is a *core.VendorError, else "".
+func vendorErrorKind(err error) string {
+	var ve *core.VendorError
+	if errors.As(err, &ve) {
+		return string(ve.Kind)
+	}
+	return ""
 }
 
 // hintedPrefix is the key of the prompt prefix a request's cache hints mark: sha256 hex of the JSON of the tools,

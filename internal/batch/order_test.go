@@ -7,22 +7,13 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 // In package batch, as prefixOrder and hintedPrefix are not exported. The warm's own tests start a server, which
-// this package's tests cannot import: they are in warm_test.go, in package batch_test, and use SetWarmWait.
-
-// SetWarmWait sets the most a chunk's warms hold up its submit until the test ends. A test that calls it must not
-// run in parallel.
-func SetWarmWait(t testing.TB, d time.Duration) {
-	t.Helper()
-	prev := warmWait
-	warmWait = d
-	t.Cleanup(func() { warmWait = prev })
-}
+// this package's tests cannot import: they are in warm_test.go, in package batch_test, and use the hooks of
+// warm_export_test.go.
 
 func textPart(s string) core.ContentPart { return core.ContentPart{Type: core.PartText, Text: s} }
 

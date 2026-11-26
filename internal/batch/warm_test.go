@@ -14,9 +14,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
@@ -439,5 +441,204 @@ func TestPrefixExampleFile(t *testing.T) {
 	}
 	if len(prompts) != 2 {
 		t.Fatalf("%d system prompts, want 2", len(prompts))
+	}
+}
+
+// panicChat is an adapter whose Chat panics, as an adapter tripping on a vendor's answer would.
+type panicChat struct{ core.Adapter }
+
+func (panicChat) Chat(context.Context, core.Target, *core.Request) (*core.Response, error) {
+	panic("the adapter tripped on the vendor's answer")
+}
+
+// A warm call that panics ends that warm only, never the process: the vendor batch is submitted, and the warmed
+// event says the warm failed.
+func TestWarmPanicStillSubmits(t *testing.T) {
+	h := newSched(t, `{}`, func(p *api.Parts) { p.Adapters["openai"] = panicChat{p.Adapters["openai"]} })
+	job := h.start(t, `{"operation":"support.reply","lanes":["batch"]}`, prefixRows("a", systemA, true, 50)...)
+	h.round(t)
+	if subs := h.mem.submitted(); len(subs) != 1 || len(subs[0].Items) != 50 {
+		t.Fatalf("vendor batches %+v, want one of 50 rows", subs)
+	}
+	es, ds := h.warmed(t, job.ID)
+	if len(es) != 1 || es[0].Rows != 50 || ds[0].Status != "error" || ds[0].CallID == "" {
+		t.Fatalf("warmed events %+v %+v, want one that failed, with its call id", es, ds)
+	}
+}
+
+// flipOrder is the Orderer it wraps, with flip run first: a hook between a chunk's prepare and its warm.
+type flipOrder struct {
+	batch.Orderer
+	flip func()
+}
+
+func (o flipOrder) Order(items []core.BatchItem) []int {
+	o.flip()
+	return o.Orderer.Order(items)
+}
+
+// setVariants gives support.summarize variant a, on its own model small-1, and variant b, on small-2, with these
+// weights.
+func setVariants(t *testing.T, h *sched, a, b int) {
+	t.Helper()
+	h.srv.MustCLI(t, "set", "operation", "support.summarize", "--patch", fmt.Sprintf(`{"variants":[{"name":"a","weight":%d},`+
+		`{"name":"b","weight":%d,"settings":{"model":"small-2"}}]}`, a, b), "--reason", "r")
+}
+
+// Two variants on two models and rows with no unit, whose calls draw their variant anew: the warm runs the
+// variant the batch lines run, on the chunk's model, even when a new draw would land on the other model, whose
+// vendors the route hint does not exclude.
+func TestWarmRunsTheChunksModel(t *testing.T) {
+	var h *sched
+	var once sync.Once
+	// After the rows were prepared on small-1 and before the warm, variant b on small-2 takes nearly all the
+	// weight: a new draw lands on small-2.
+	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) {
+		s.Orderer = flipOrder{Orderer: s.Orderer, flip: func() { once.Do(func() { setVariants(t, h, 1, 1000000) }) }}
+	})
+	h, _ = newWarmSched(t, nil)
+	h.srv.MustCLI(t, "model", "add", "small-2", "--tier", "fake-a", "--price-input", "3", "--price-output", "6")
+	h.srv.MustCLI(t, "set", "model", "small-2", "--patch", `{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"s2"}]}]}`,
+		"--reason", "r")
+	setVariants(t, h, 1, 0)
+	job := h.start(t, onBatch, prefixRows("a", systemA, true, 50)...)
+	h.round(t)
+	if c := h.onlyChunk(t, job.ID); c.Model != "small-1" || c.Vendor != "fake-a" || c.Lane != core.LaneBatch {
+		t.Fatalf("chunk %+v, want small-1 on fake-a@batch", c)
+	}
+	_, chats := warmChats(h.a.Requests())
+	if len(chats) != 1 {
+		t.Fatalf("%d chat calls, want 1", len(chats))
+	}
+	var warm struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(chats[0].Body, &warm); err != nil || warm.Model != "s1" {
+		t.Fatalf("the warm ran vendor model %q (%v), want s1, the batch's", warm.Model, err)
+	}
+	if calls := h.syncCalls(t, job.ID); len(calls) != 1 || calls[0].Model != "small-1" || calls[0].Variant != "a" {
+		t.Fatalf("warm ledger rows %+v, want one on small-1, variant a", calls)
+	}
+}
+
+// openAIEmpty is an OpenAI chat completion whose one token went to reasoning: no text.
+const openAIEmpty = `{"id":"chatcmpl-warm","object":"chat.completion","created":1,"model":"s1","choices":[{"index":0,` +
+	`"message":{"role":"assistant","content":""},"finish_reason":"length"}],"usage":{"prompt_tokens":1200,` +
+	`"completion_tokens":1,"total_tokens":1201,"completion_tokens_details":{"reasoning_tokens":1}}}`
+
+// A warm the vendor answered with no text, as a reasoning model spends its one token: the vendor wrote its cache,
+// so the warmed event says ok and names the kind, while the ledger row records the call's error.
+func TestWarmCutShortIsOK(t *testing.T) {
+	h, _ := newWarmSched(t, nil)
+	h.a.Script(fakevendor.Reply{Body: openAIEmpty, Path: chatPath})
+	job := h.start(t, onBatch, prefixRows("a", systemA, true, 50)...)
+	h.round(t)
+	if _, chats := warmChats(h.a.Requests()); len(chats) != 1 {
+		t.Fatalf("%d chat calls, want 1", len(chats))
+	}
+	es, ds := h.warmed(t, job.ID)
+	if len(es) != 1 || ds[0].Status != "ok" || ds[0].ErrorKind != string(core.ErrEmptyOutput) {
+		t.Fatalf("warmed events %+v %+v, want one ok with kind empty_output", es, ds)
+	}
+	if calls := h.syncCalls(t, job.ID); len(calls) != 1 || calls[0].Status != "error" || calls[0].CallID != ds[0].CallID {
+		t.Fatalf("warm ledger rows %+v, want the warm's, an error", calls)
+	}
+}
+
+// Warmed one at a time, the larger prefix goes first, though its first row comes after the smaller one's.
+func TestWarmLargestPrefixFirst(t *testing.T) {
+	batch.SetWarmParallel(t, 1)
+	h, _ := newWarmSched(t, nil)
+	job := h.start(t, onBatch, interleave(prefixRows("a", systemA, true, 50), prefixRows("b", systemB, true, 70))...)
+	h.round(t)
+	_, chats := warmChats(h.a.Requests())
+	if len(chats) != 2 || !bytes.Contains(chats[0].Body, []byte(systemB)) || !bytes.Contains(chats[1].Body, []byte(systemA)) {
+		t.Fatalf("%d chat calls, want the 70 rows' prefix warmed first, then the 50 rows'", len(chats))
+	}
+	if es, _ := h.warmed(t, job.ID); len(es) != 2 || es[0].Rows != 70 || es[1].Rows != 50 {
+		t.Fatalf("warmed events %+v, want 70 rows, then 50", es)
+	}
+}
+
+// Five shared prefixes, each warm answered after warmDelay: four warms run at once, and the fifth starts only once
+// one of them ended.
+func TestWarmAtMostFourAtOnce(t *testing.T) {
+	const warmDelay = 2 * time.Second
+	h, _ := newWarmSched(t, nil)
+	var rows []string
+	for i := range 5 {
+		rows = append(rows, prefixRows(fmt.Sprintf("p%d", i), fmt.Sprintf("%s Team %d.", systemA, i), true, 50)...)
+		h.a.Script(fakevendor.Reply{Delay: warmDelay, Path: chatPath})
+	}
+	job := h.start(t, onBatch, rows...)
+	h.round(t)
+	reqs := h.a.Requests()
+	at, _ := warmChats(reqs)
+	if sub := submitAt(reqs); len(at) != 5 || sub < 0 || at[4] > sub {
+		t.Fatalf("chat calls at %v, submit at %d; want five before the submit", at, sub)
+	}
+	received := func(i int) time.Time { return reqs[at[i]].ReceivedAt }
+	if d := received(3).Sub(received(0)); d >= warmDelay {
+		t.Errorf("the fourth warm came %v after the first, want them at once", d)
+	}
+	if d := received(4).Sub(received(0)); d < warmDelay {
+		t.Errorf("the fifth warm came %v after the first, before any had ended: more than four at once", d)
+	}
+	if es, _ := h.warmed(t, job.ID); len(es) != 5 {
+		t.Fatalf("%d warmed events, want 5", len(es))
+	}
+}
+
+// The chunk's vendor has no sync entry, and the other vendor's is excluded: the warm has no target, fails, and is
+// recorded like any failed warm, with no chat call to either vendor; the vendor batch is submitted.
+func TestWarmNoSyncEntryFails(t *testing.T) {
+	h, b := newWarmSched(t, func(demo string) string {
+		entry := "        - vendor: fake-a\n          vendor_model: s1\n          lane: sync\n"
+		if strings.Count(demo, entry) != 1 {
+			t.Fatalf("the demo has no sync entry of fake-a on small-1:\n%s", demo)
+		}
+		return strings.Replace(demo, entry, "", 1)
+	})
+	job := h.start(t, onBatch, prefixRows("a", systemA, true, 50)...)
+	h.round(t)
+	if c := h.onlyChunk(t, job.ID); c.Vendor != "fake-a" || c.Lane != core.LaneBatch {
+		t.Fatalf("chunk %+v, want fake-a@batch", c)
+	}
+	if recs := h.a.Batches(); len(recs) != 1 {
+		t.Fatalf("%d vendor batches, want 1", len(recs))
+	}
+	if _, chats := warmChats(h.a.Requests()); len(chats) != 0 {
+		t.Errorf("fake-a received %d chat calls, want none", len(chats))
+	}
+	if got := b.Requests(); len(got) != 0 {
+		t.Errorf("fake-b received %d requests, want none: it is excluded", len(got))
+	}
+	es, ds := h.warmed(t, job.ID)
+	if len(es) != 1 || ds[0].Status != "error" || ds[0].Vendor != "" {
+		t.Fatalf("warmed events %+v %+v, want one that failed before any vendor", es, ds)
+	}
+	if calls := h.syncCalls(t, job.ID); len(calls) != 1 || calls[0].Status == "ok" || calls[0].CallID != ds[0].CallID {
+		t.Fatalf("warm ledger rows %+v, want the failed warm's", calls)
+	}
+}
+
+// An operation whose answers the response cache keeps: the warm neither reads nor fills it (cache status off, as
+// a call that is not a chat), so every warm reaches the vendor.
+func TestWarmSkipsTheResponseCache(t *testing.T) {
+	h, _ := newWarmSched(t, func(demo string) string {
+		op := "    model: small-1\n    max_tokens: 256\n"
+		if !strings.Contains(demo, op) {
+			t.Fatalf("the demo has no support.summarize settings:\n%s", demo)
+		}
+		return strings.Replace(demo, op, op+"    cache:\n      response: true\n      scope: project\n      sampling: true\n", 1)
+	})
+	job := h.start(t, onBatch, prefixRows("a", systemA, true, 50)...)
+	h.round(t)
+	calls := h.syncCalls(t, job.ID)
+	if len(calls) != 1 || calls[0].Status != "ok" || calls[0].CacheStatus != core.CacheOff || calls[0].CacheReason != "not_chat" {
+		t.Fatalf("warm ledger rows %+v, want one ok with cache status off, reason not_chat", calls)
+	}
+	if _, chats := warmChats(h.a.Requests()); len(chats) != 1 {
+		t.Fatalf("%d chat calls, want the warm's", len(chats))
 	}
 }
