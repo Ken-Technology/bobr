@@ -122,6 +122,8 @@ var contractNotAudited = map[string]string{
 	"cache predict":  "predicts from recorded calls and changes nothing",
 	"cache refresh":  "computes prediction rows, which are derived state: no change row and no dry run",
 	"cache simulate": "simulates plans on recorded calls and changes nothing",
+
+	"cache plan compute": "runs the planner now: a plan is derived state, with no change row and no dry run",
 }
 
 // budgets 07: budget preview needs a JSON spec and budget recount a reason; both post without being Write commands.
