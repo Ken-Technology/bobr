@@ -267,7 +267,7 @@ With these, a request to `judge-1` answers the JSON text; any other request whos
 bin/fakevendor -listen 127.0.0.1:9901 -rules rules.json -seed 7
 ```
 
-In Go, `Vendor.SetRules([]fakevendor.Rule{...})` does what `PUT /_fake/rules` does. A `Rule` is a `Reply` plus `Path`, `Model`, `Contains`, `Fields` and `Flip`; the Reply's own `Path` is not used.
+In Go, `Vendor.SetRules([]fakevendor.Rule{...})` does what `PUT /_fake/rules` does. A `Rule` is a `Reply` plus `Path`, `Model`, `Contains`, `Fields` and `Flip`; the Reply's own `Path` and `Contains` are not used. A `Reply` queued with `Vendor.Script` may set `Contains` (Go only): only a request whose body holds that text, as a rule's `contains` reads it, takes the reply, so a test can script an answer for one request among many sent at once.
 
 ## Recipes
 
