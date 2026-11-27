@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -131,8 +132,10 @@ func readLabelsNDJSON(file []byte, now time.Time) ([]Label, error) {
 			switch {
 			case strings.HasPrefix(err.Error(), "json: unknown field "):
 				return nil, fmt.Errorf("label %d: an unknown field; a label takes %s, choices and codes", n, strings.Join(labelColumns, ", "))
-			case errors.As(err, &typeErr) && fieldPath.MatchString(typeErr.Field):
-				return nil, fmt.Errorf("label %d: field %s has the wrong type", n, typeErr.Field)
+			case errors.As(err, &typeErr):
+				if field := ownField(reflect.TypeFor[labelLine](), typeErr.Field); fieldPath.MatchString(field) {
+					return nil, fmt.Errorf("label %d: field %s has the wrong type", n, field)
+				}
 			}
 			return nil, fmt.Errorf("label %d is not a JSON object", n)
 		}

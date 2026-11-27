@@ -675,3 +675,132 @@ func TestTraceCaseStorage(t *testing.T) {
 		t.Fatalf("after the revert: %+v, want %+v", got, tr)
 	}
 }
+
+// A description or a meta value with a NUL, an escape sequence or bytes that are not UTF-8 is refused as
+// invalid, not left to Postgres; a meta value is at most 256 bytes; a description keeps its newlines and tabs.
+func TestDatasetTextChecks(t *testing.T) {
+	ctx := context.Background()
+	st, k := dsSetup(t)
+	for _, desc := range []string{"a\x00b", "red \x1b[31mtext", "bad \xff byte"} {
+		_, _, err := st.CreateDataset(ctx, "demo", core.Dataset{Name: "notes", Operation: "support.reply", Description: desc}, dsAudit, false)
+		if !errors.Is(err, core.ErrInvalid) || err.Error() != "description must be text with no control characters but newline and tab" {
+			t.Errorf("description %q: %v", desc, err)
+		}
+	}
+	if _, _, err := st.CreateDataset(ctx, "demo", core.Dataset{Name: "notes", Operation: "support.reply", Description: "line one\n\tline two"}, dsAudit, false); err != nil {
+		t.Fatalf("a description with a newline and a tab: %v", err)
+	}
+	for _, c := range []struct {
+		meta core.CaseMeta
+		want string
+	}{
+		{core.CaseMeta{Tenant: "acme\x00"}, "case a1: meta.tenant must be at most 256 bytes of text with no control characters"},
+		{core.CaseMeta{Entity: "e\x1b[2J"}, "case a1: meta.entity must be at most 256 bytes of text with no control characters"},
+		{core.CaseMeta{Unit: strings.Repeat("u", 257)}, "case a1: meta.unit must be at most 256 bytes of text with no control characters"},
+		{core.CaseMeta{SourceCase: "\xff"}, "case a1: meta.source_case must be at most 256 bytes of text with no control characters"},
+	} {
+		bad := dsCase("a1", "one")
+		bad.Meta = c.meta
+		if _, _, err := st.PutCases(ctx, k, "demo", "gold", []core.Case{bad}, dsAudit, false); !errors.Is(err, core.ErrInvalid) || err.Error() != c.want {
+			t.Errorf("meta %+v: %v, want %q", c.meta, err, c.want)
+		}
+	}
+	good := dsCase("a1", "one")
+	good.Meta = core.CaseMeta{Tenant: "acme", Unit: strings.Repeat("u", 256)}
+	if _, _, err := st.PutCases(ctx, k, "demo", "gold", []core.Case{good}, dsAudit, false); err != nil {
+		t.Fatalf("meta of 256 bytes: %v", err)
+	}
+}
+
+// A write dates its rows with the time it holds the project's lock, not the time its transaction began: a
+// write that waited behind another one dates its cases, and its change row, after the wait.
+func TestCaseTimeAfterLock(t *testing.T) {
+	ctx := context.Background()
+	st, k := dsSetup(t)
+	hold, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(ctx) }()
+	if _, err := hold.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('bobr.changes'), hashtext('demo'))"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := st.PutCases(ctx, k, "demo", "gold", []core.Case{dsCase("a1", "one")}, dsAudit, false)
+		done <- err
+	}()
+	// Wait until the write waits for the lock.
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		var waiting int
+		if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the write never waited for the project's lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	during := dbNow(t, st)
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	cases, _, err := st.ListCases(ctx, k, "demo", "gold", core.CaseFilter{})
+	if err != nil || len(cases) != 1 {
+		t.Fatalf("list: %+v %v", cases, err)
+	}
+	if !cases[0].ValidFrom.After(during) {
+		t.Fatalf("a1's valid_from %v is not after %v, a time while the write waited for the lock", cases[0].ValidFrom, during)
+	}
+	if ch := dsChanges(t, st, "gold"); len(ch) == 0 || !ch[0].CreatedAt.Equal(cases[0].ValidFrom) {
+		t.Fatalf("the write's change row %+v is not dated with a1's valid_from %v", ch, cases[0].ValidFrom)
+	}
+}
+
+// In a labels dataset, a write merges each example's labels into the ones it holds: another labeler's
+// label is kept, the same labeler's is replaced.
+func TestPutCasesMergesLabels(t *testing.T) {
+	ctx := context.Background()
+	st, k := dsSetup(t)
+	if _, _, err := st.CreateDataset(ctx, "demo", core.Dataset{Name: core.LabelsDataset("helpful"), Kind: core.DatasetLabels, Rubric: "helpful"}, dsAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	put := func(labels ...core.CaseLabel) {
+		t.Helper()
+		c := dsCase("x1", "labelled")
+		c.Meta.SourceCase = "c01"
+		var err error
+		if c.Expected, err = json.Marshal(labels); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := st.PutCases(ctx, k, "demo", "labels.helpful", []core.Case{c}, dsAudit, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(core.CaseLabel{Labeler: "ann", Choices: map[string]string{"helpful": "yes"}, At: at})
+	put(core.CaseLabel{Labeler: "bob", Choices: map[string]string{"helpful": "no"}, At: at})
+	put(core.CaseLabel{Labeler: "ann", Choices: map[string]string{"helpful": "partly"}, At: at})
+	got, _, err := st.ListCases(ctx, k, "demo", "labels.helpful", core.CaseFilter{})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("list: %+v %v", got, err)
+	}
+	var labels []core.CaseLabel
+	if err := json.Unmarshal(got[0].Expected, &labels); err != nil {
+		t.Fatal(err)
+	}
+	want := []core.CaseLabel{
+		{Labeler: "ann", Choices: map[string]string{"helpful": "partly"}, At: at},
+		{Labeler: "bob", Choices: map[string]string{"helpful": "no"}, At: at},
+	}
+	if !reflect.DeepEqual(labels, want) {
+		t.Fatalf("labels %+v, want %+v", labels, want)
+	}
+}

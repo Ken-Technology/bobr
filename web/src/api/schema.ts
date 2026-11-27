@@ -16232,7 +16232,7 @@ export interface operations {
                 status?: components["schemas"]["ResultStatus"];
                 /** @description Answer the results after the result with this id. */
                 cursor?: string;
-                /** @description Page size. Absent means every result. */
+                /** @description Page size, 1 to 1000. Absent means 1000. */
                 limit?: number;
             };
             header?: never;
