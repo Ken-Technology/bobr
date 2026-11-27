@@ -101,13 +101,14 @@ func (s *PG) ListTraces(ctx context.Context, project string, f core.TraceFilter)
 	}
 	sql += ` ORDER BY ` + o.col + ` ` + dir + `, t.trace_id ` + dir + ` LIMIT ` + strconv.Itoa(limit+1)
 
+	start := time.Now()
 	out, err := s.readTraces(ctx, sql, args, timeout, slow)
 	if err != nil {
 		return nil, "", err
 	}
 	next := len(out) > limit
 	out = out[:min(len(out), limit)]
-	if err := s.setMatches(ctx, project, out, terms); err != nil {
+	if err := s.setMatches(ctx, project, out, terms, timeout-time.Since(start)); err != nil {
 		return nil, "", err
 	}
 	if !next {
@@ -165,8 +166,9 @@ func decodeTraceCursor(c, order, typ string) (any, string, error) {
 // textSearchTimeout is the statement timeout of a list with a text term. A test shortens it.
 var textSearchTimeout = core.TextSearchTimeout
 
-// setMatches sets each summary's Matches from the positive text terms of every group, when there is one.
-func (s *PG) setMatches(ctx context.Context, project string, out []core.TraceSummary, terms [][]core.TextTerm) error {
+// setMatches sets each summary's Matches from the positive text terms of every group, when there is one, within
+// left: the part of the list's text search timeout the list's own statement did not use.
+func (s *PG) setMatches(ctx context.Context, project string, out []core.TraceSummary, terms [][]core.TextTerm, left time.Duration) error {
 	var positive []core.TextTerm
 	for _, g := range terms {
 		for _, t := range g {
@@ -182,7 +184,10 @@ func (s *PG) setMatches(ctx context.Context, project string, out []core.TraceSum
 	for i, t := range out {
 		ids[i] = t.TraceID
 	}
-	matches, err := s.TraceTextMatches(ctx, project, ids, positive)
+	if left < time.Millisecond { // statement_timeout 0 would mean none
+		return core.ErrTextSearchSlow
+	}
+	matches, err := s.traceTextMatches(ctx, project, ids, positive, left)
 	for i := range out {
 		out[i].Matches = matches[out[i].TraceID]
 	}

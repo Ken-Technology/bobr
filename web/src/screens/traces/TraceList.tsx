@@ -131,7 +131,7 @@ function Matches({ t }: { t: TraceSummary }) {
   const all = t.matches ?? [];
   if (!all.length) return null;
   return (
-    <span className="tl-matches" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+    <span className="tl-matches">
       {all.slice(0, MAX_CHIPS).map((m, i) => {
         const name = m.name || m.span_id || m.call_id;
         return (

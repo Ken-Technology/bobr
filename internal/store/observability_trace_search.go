@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,9 +40,11 @@ func (s *PG) SyncTextSearch(ctx context.Context, on map[string]bool) error {
 	})
 }
 
-// MarkTextBackfill marks up to limit owners of project that started before its backfill_before, newest first,
-// each with a live capture: spans with text that are not sensitive, and gateway calls inside a trace. It moves
-// backfill_before to the oldest start marked, and to null (done) when fewer than limit were marked.
+// MarkTextBackfill marks up to limit owners of project that started at or before its backfill_before, newest
+// first, each with a live capture: spans with text that are not sensitive, and gateway calls inside a trace. It
+// moves backfill_before to the oldest start marked, so owners sharing that start are not skipped (marking one
+// again is harmless), or just before it when every owner marked shares one start, and to null (done) when fewer
+// than limit were marked.
 func (s *PG) MarkTextBackfill(ctx context.Context, project string, limit int) (bool, error) {
 	done := true
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
@@ -54,28 +57,31 @@ func (s *PG) MarkTextBackfill(ctx context.Context, project string, limit int) (b
 			return err
 		}
 		var n int
-		var oldest *time.Time
+		var oldest, newest *time.Time
 		err = tx.QueryRow(ctx, `WITH pick AS (
 			SELECT * FROM (
 			  (SELECT s.id AS capture_id, s.started_at FROM spans s
-			   WHERE s.project = $1 AND s.started_at < $2 AND s.has_text AND NOT s.sensitive
+			   WHERE s.project = $1 AND s.started_at <= $2 AND s.has_text AND NOT s.sensitive
 			     AND EXISTS (SELECT 1 FROM captures c WHERE c.call_id = s.id AND c.expires_at > now())
 			   ORDER BY s.started_at DESC LIMIT $3)
 			  UNION ALL
 			  (SELECT r.call_id, r.started_at FROM calls r
-			   WHERE r.project = $1 AND r.started_at < $2 AND r.trace_id <> '' AND r.parent_span_id <> '' AND r.has_capture
+			   WHERE r.project = $1 AND r.started_at <= $2 AND r.trace_id <> '' AND r.parent_span_id <> '' AND r.has_capture
 			     AND NOT r.sensitive AND EXISTS (SELECT 1 FROM captures c WHERE c.call_id = r.call_id AND c.expires_at > now())
 			   ORDER BY r.started_at DESC LIMIT $3)) u
 			ORDER BY started_at DESC LIMIT $3),
 		ins AS (INSERT INTO trace_text_dirty (capture_id, project) SELECT DISTINCT capture_id, $1 FROM pick ON CONFLICT DO NOTHING)
-		SELECT count(*), min(started_at) FROM pick`, project, *before, limit).Scan(&n, &oldest)
+		SELECT count(*), min(started_at), max(started_at) FROM pick`, project, *before, limit).Scan(&n, &oldest, &newest)
 		if err != nil {
 			return err
 		}
-		if n >= limit {
-			done = false
-		} else {
+		switch {
+		case n < limit:
 			oldest = nil
+		case oldest.Equal(*newest): // one start fills the batch: <= it would mark the same owners again
+			done, *oldest = false, oldest.Add(-time.Microsecond)
+		default:
+			done = false
 		}
 		_, err = tx.Exec(ctx, `UPDATE trace_search_projects SET backfill_before = $2 WHERE project = $1`, project, oldest)
 		return err
@@ -84,7 +90,8 @@ func (s *PG) MarkTextBackfill(ctx context.Context, project string, limit int) (b
 }
 
 // ClaimTextDirty deletes up to limit marks, oldest first, and answers them with their owners joined: the span
-// whose id is the capture id, else the gateway call inside a trace whose call id it is.
+// whose id is the capture id, else the call whose call id it is. A call outside a trace is Found with no TraceID,
+// so the job drops it at once instead of keeping it as an owner not stored yet.
 func (s *PG) ClaimTextDirty(ctx context.Context, limit int) ([]core.TextOwner, error) {
 	rows, _ := s.pool.Query(ctx, `WITH d AS (
 		DELETE FROM trace_text_dirty WHERE capture_id IN (
@@ -98,9 +105,10 @@ func (s *PG) ClaimTextDirty(ctx context.Context, limit int) ([]core.TextOwner, e
 	LEFT JOIN spans s ON s.id = d.capture_id AND s.project = d.project
 	LEFT JOIN LATERAL (SELECT bool_or(x.sensitive OR x.privacy = 'zdr') AS sensitive FROM calls x
 	  WHERE s.call_id IS NOT NULL AND x.call_id = s.call_id) sr ON true
-	LEFT JOIN LATERAL (SELECT x.call_id, min(x.trace_id) AS trace_id, min(x.operation) AS operation, min(x.tenant) AS tenant,
-	    bool_or(x.sensitive OR x.privacy = 'zdr') AS sensitive FROM calls x
-	  WHERE s.id IS NULL AND x.call_id = d.capture_id AND x.project = d.project AND x.trace_id <> '' AND x.parent_span_id <> ''
+	LEFT JOIN LATERAL (SELECT x.call_id,
+	    CASE WHEN bool_and(x.trace_id <> '' AND x.parent_span_id <> '') THEN min(x.trace_id) ELSE '' END AS trace_id,
+	    min(x.operation) AS operation, min(x.tenant) AS tenant, bool_or(x.sensitive OR x.privacy = 'zdr') AS sensitive FROM calls x
+	  WHERE s.id IS NULL AND x.call_id = d.capture_id AND x.project = d.project
 	  GROUP BY x.call_id) r ON true
 	ORDER BY d.marked_at, d.capture_id`, limit)
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (core.TextOwner, error) {
@@ -184,6 +192,11 @@ func (s *PG) DeleteTraceText(ctx context.Context, project string, operations, te
 // TraceTextMatches answers, per trace id, the live indexed texts the terms matched: one match per row and side,
 // in the step's start order, at most TextMaxMatches a trace.
 func (s *PG) TraceTextMatches(ctx context.Context, project string, traceIDs []string, terms []core.TextTerm) (map[string][]core.TraceTextMatch, error) {
+	return s.traceTextMatches(ctx, project, traceIDs, terms, textSearchTimeout)
+}
+
+// traceTextMatches is TraceTextMatches under the statement timeout d.
+func (s *PG) traceTextMatches(ctx context.Context, project string, traceIDs []string, terms []core.TextTerm, d time.Duration) (map[string][]core.TraceTextMatch, error) {
 	out := map[string][]core.TraceTextMatch{}
 	if len(traceIDs) == 0 || len(terms) == 0 {
 		return out, nil
@@ -209,14 +222,17 @@ func (s *PG) TraceTextMatches(ctx context.Context, project string, traceIDs []st
 		SELECT i.trace_id, i.span_id, i.call_id, i.capture_id, ` + or(in) + ` AS in_hit, ` + or(outs) + ` AS out_hit
 		FROM trace_text_index i JOIN captures c ON c.call_id = i.capture_id
 		WHERE i.project = $1 AND i.trace_id = ANY($2::text[]) AND i.expires_at > now() AND c.expires_at > now())
-	SELECT m.trace_id, m.span_id, coalesce(m.call_id::text, ''), coalesce(s.name, r.operation, ''), m.in_hit, m.out_hit
-	FROM m
-	LEFT JOIN spans s ON m.span_id <> '' AND s.project = $1 AND s.trace_id = m.trace_id AND s.span_id = m.span_id
-	LEFT JOIN LATERAL (SELECT x.operation, x.started_at FROM calls x WHERE m.span_id = '' AND x.call_id = m.call_id
-	  ORDER BY x.attempt LIMIT 1) r ON true
-	WHERE m.in_hit OR m.out_hit
-	ORDER BY m.trace_id, coalesce(s.started_at, r.started_at), m.capture_id`
-	err := s.inReadTx(ctx, textSearchTimeout, core.ErrTextSearchSlow, func(tx pgx.Tx) error {
+	SELECT trace_id, span_id, call_id, name, in_hit, out_hit FROM (
+	  SELECT m.trace_id, m.span_id, coalesce(m.call_id::text, '') AS call_id, coalesce(s.name, r.operation, '') AS name, m.in_hit,
+	    m.out_hit, row_number() OVER (PARTITION BY m.trace_id ORDER BY coalesce(s.started_at, r.started_at), m.capture_id) AS n
+	  FROM m
+	  LEFT JOIN spans s ON m.span_id <> '' AND s.project = $1 AND s.trace_id = m.trace_id AND s.span_id = m.span_id
+	  LEFT JOIN LATERAL (SELECT x.operation, x.started_at FROM calls x WHERE m.span_id = '' AND x.call_id = m.call_id
+	    ORDER BY x.attempt LIMIT 1) r ON true
+	  WHERE m.in_hit OR m.out_hit) k
+	WHERE n <= ` + strconv.Itoa(core.TextMaxMatches) + `
+	ORDER BY trace_id, n`
+	err := s.inReadTx(ctx, d, core.ErrTextSearchSlow, func(tx pgx.Tx) error {
 		rows, _ := tx.Query(ctx, sql, args...)
 		var traceID string
 		var m core.TraceTextMatch

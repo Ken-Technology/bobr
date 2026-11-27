@@ -67,32 +67,50 @@ func mediaTokenEnd(s string, i int) int {
 	return i + 3 + end + 3
 }
 
-// SpanSideText answers the text of one side of a span's capture: every string value in the JSON object, depth
-// first, joined by newlines. Keys are never included. Not JSON: "".
+// SpanSideText answers the text of one side of a span's capture, depth first, one value a line: every string and
+// number in the JSON object (a text attribute that parsed as JSON is stored as JSON), and the keys of the objects
+// nested in it. The side's own keys are attribute names and are never included, nor the keys of the exceptions
+// bobr adds; booleans and nulls are not text. Not JSON: "".
 func SpanSideText(side []byte) string {
 	if !json.Valid(side) {
 		return ""
 	}
 	var b strings.Builder
+	line := func(s string) {
+		b.WriteString(s)
+		b.WriteByte('\n')
+	}
 	dec := json.NewDecoder(bytes.NewReader(side))
-	var walk func() error
-	walk = func() error {
+	dec.UseNumber()
+	// walk reads one value at depth (the side itself is 0); keys says whether a nested object's keys are text.
+	var walk func(depth int, keys bool) error
+	walk = func(depth int, keys bool) error {
 		t, err := dec.Token()
 		if err != nil {
 			return err
 		}
 		switch x := t.(type) {
 		case string:
-			b.WriteString(x)
-			b.WriteByte('\n')
+			line(x)
+		case json.Number:
+			line(x.String())
 		case json.Delim:
 			for dec.More() {
+				inner := keys
 				if x == '{' {
-					if _, err := dec.Token(); err != nil { // the key, never indexed
+					k, err := dec.Token()
+					if err != nil {
 						return err
 					}
+					key, _ := k.(string)
+					switch {
+					case depth == 0:
+						inner = key != "exceptions" // [{type, message, ...}]: bobr's names, not text
+					case keys:
+						line(key)
+					}
 				}
-				if err := walk(); err != nil {
+				if err := walk(depth+1, inner); err != nil {
 					return err
 				}
 			}
@@ -100,7 +118,7 @@ func SpanSideText(side []byte) string {
 		}
 		return err
 	}
-	if walk() != nil {
+	if walk(0, true) != nil {
 		return ""
 	}
 	return b.String()

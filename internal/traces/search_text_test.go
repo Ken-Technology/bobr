@@ -43,19 +43,23 @@ func TestTextWords(t *testing.T) {
 	}
 }
 
-// SpanSideText answers the string values of a side, in order, never its keys, numbers or booleans.
+// SpanSideText reads a side in the shape task 44 stores (a text attribute that is valid JSON is kept as JSON):
+// its strings and numbers, and the keys nested in its values, never the attribute names, booleans or nulls.
 func TestSpanSideText(t *testing.T) {
-	got := traces.SpanSideText([]byte(`{"gen_ai.tool.call.arguments":"{\"order_id\":\"1234\"}","n":3}`))
-	if !strings.Contains(got, `{"order_id":"1234"}`) || strings.Contains(got, "gen_ai") || strings.Contains(got, "3\n") {
+	got := traces.SpanSideText([]byte(`{"gen_ai.tool.call.arguments":{"order_id":98765,"carrier":"wallaroo","rush":true},` +
+		`"bobr.output":4242,"x":null}`))
+	if got != "order_id\n98765\ncarrier\nwallaroo\nrush\n4242\n" {
 		t.Errorf("tool side: %q", got)
 	}
-	nested := traces.SpanSideText([]byte(`{"a":{"b":["first",{"c":"second"}],"d":true},"e":[1,"third"],"f":null}`))
-	if nested != "first\nsecond\nthird\n" {
+	nested := traces.SpanSideText([]byte(`{"a":{"b":["first",{"c":"second"}],"d":true},"e":[1.5,"third"],"f":null}`))
+	if nested != "b\nfirst\nc\nsecond\nd\n1.5\nthird\n" {
 		t.Errorf("nested: %q", nested)
 	}
 	out := traces.SpanSideText([]byte(`{"status_message":"refund not allowed","exceptions":[{"type":"PermissionDenied",` +
-		`"message":"refund not allowed for order 1234"}]}`))
-	if !strings.Contains(out, "refund not allowed for order 1234") || strings.Contains(out, "exceptions") {
+		`"message":"refund not allowed for order 1234","time":"2026-01-01T00:00:00Z"}],"truncated":true}`))
+	if !strings.Contains(out, "refund not allowed for order 1234") || !strings.Contains(out, "PermissionDenied") ||
+		strings.Contains(out, "exceptions") || strings.Contains(out, "message\n") || strings.Contains(out, "type") ||
+		strings.Contains(out, "status_message") || strings.Contains(out, "true") {
 		t.Errorf("output side: %q", out)
 	}
 	if got := traces.SpanSideText([]byte(`not json`)); got != "" {

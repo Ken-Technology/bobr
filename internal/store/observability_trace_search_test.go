@@ -115,7 +115,9 @@ func TestTraceTextRoundTrip(t *testing.T) {
 	}
 }
 
-// ClaimTextDirty answers 500 marks and then the rest, oldest first, each with its owner joined.
+// ClaimTextDirty answers 500 marks and then the rest, oldest first, each with its owner joined. A call outside a
+// trace is Found with no trace, so the job drops it rather than waiting for an owner; a model-call span is
+// sensitive when its row is.
 func TestClaimTextDirty(t *testing.T) {
 	ctx := context.Background()
 	st := searchStore(t)
@@ -124,13 +126,17 @@ func TestClaimTextDirty(t *testing.T) {
 	outside.ID, outside.CallID, outside.ParentSpanID = "0190a000-0000-7000-8000-0000000000c1", "0190a000-0000-7000-8000-0000000000c1", ""
 	secret := rows[1]
 	secret.ID, secret.CallID, secret.Sensitive = "0190a000-0000-7000-8000-0000000000d1", "0190a000-0000-7000-8000-0000000000d1", true
-	putTrace(t, st, spans, append(rows, outside, secret))
+	zdrModel := sumSpan("demo", 0xa2, "00f067aa0ba902a2", sumRoot, "chat", 950, 990)
+	zdrModel.Type, zdrModel.Operation, zdrModel.CallID = core.SpanTypeGeneration, "chat", zdrModel.ID
+	zdrRow := rows[0]
+	zdrRow.ID, zdrRow.CallID, zdrRow.Privacy = zdrModel.ID, zdrModel.ID, "zdr"
+	putTrace(t, st, append(spans, zdrModel), append(rows, outside, secret, zdrRow))
 	tool, model, gw := spans[1], spans[3], rows[1].CallID
-	for i, id := range []string{tool.ID, model.ID, gw, outside.CallID, secret.CallID, "0190a000-0000-7000-8000-0000000000e1"} {
+	for i, id := range []string{tool.ID, model.ID, gw, outside.CallID, secret.CallID, "0190a000-0000-7000-8000-0000000000e1", zdrModel.ID} {
 		exec(t, st, `INSERT INTO trace_text_dirty (capture_id, project, marked_at) VALUES ($1, 'demo', now() - interval '1 day' + $2::float8 * interval '1 second')`, id, i)
 	}
 	owners, err := st.ClaimTextDirty(ctx, 10)
-	if err != nil || len(owners) != 6 {
+	if err != nil || len(owners) != 7 {
 		t.Fatalf("claim: %d %v", len(owners), err)
 	}
 	for i := range owners {
@@ -140,9 +146,10 @@ func TestClaimTextDirty(t *testing.T) {
 		{CaptureID: tool.ID, Project: "demo", Found: true, TraceID: traceT, SpanID: tool.SpanID, Operation: "execute_tool"},
 		{CaptureID: model.ID, Project: "demo", Found: true, TraceID: traceT, SpanID: model.SpanID, CallID: model.CallID, Operation: "chat"},
 		{CaptureID: gw, Project: "demo", Found: true, TraceID: traceT, CallID: gw, Operation: "support.reply"},
-		{CaptureID: outside.CallID, Project: "demo"},
+		{CaptureID: outside.CallID, Project: "demo", Found: true, CallID: outside.CallID, Operation: "support.reply"},
 		{CaptureID: secret.CallID, Project: "demo", Found: true, TraceID: traceT, CallID: secret.CallID, Operation: "support.reply", Sensitive: true},
 		{CaptureID: "0190a000-0000-7000-8000-0000000000e1", Project: "demo"},
+		{CaptureID: zdrModel.ID, Project: "demo", Found: true, TraceID: traceT, SpanID: zdrModel.SpanID, CallID: zdrModel.CallID, Operation: "chat", Sensitive: true},
 	}
 	if !reflect.DeepEqual(owners, want) {
 		t.Fatalf("owners\n%+v\nwant\n%+v", owners, want)
@@ -250,6 +257,76 @@ func TestMarkTextBackfill(t *testing.T) {
 	}
 	if done, err := st.MarkTextBackfill(ctx, "demo", core.TextBackfillBatch); err != nil || !done {
 		t.Fatalf("after done: %v %v", done, err)
+	}
+}
+
+// Owners that share the oldest start of a full batch are marked by the next call, not skipped; a batch that one
+// start fills moves past that start.
+func TestMarkTextBackfillTies(t *testing.T) {
+	ctx := context.Background()
+	st := searchStore(t)
+	var spans []core.SpanRecord
+	for i := range 1003 { // 999 starts, then 3 owners at one older start and one older still
+		start := 2000 - min(i, 999)
+		if i == 1002 {
+			start = 0
+		}
+		spans = append(spans, sumSpan("demo", 0x3000+i, fmt.Sprintf("%016x", 0x3000+i), "", "step", start, start+1))
+	}
+	if _, err := st.PutSpans(ctx, spans); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, st, `INSERT INTO captures (call_id, project, expires_at, request, response)
+		SELECT id, project, now() + interval '1 day', '\x00', '\x00' FROM spans`)
+	if err := st.SyncTextSearch(ctx, map[string]bool{"demo": true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []bool{false, true} {
+		if done, err := st.MarkTextBackfill(ctx, "demo", core.TextBackfillBatch); err != nil || done != want {
+			t.Fatalf("done %v %v, want %v", done, err, want)
+		}
+	}
+	if n := countOf(t, st, `SELECT count(*) FROM trace_text_dirty`); n != 1003 {
+		t.Fatalf("%d owners marked, want all 1003 (the ties at the batch's oldest start included)", n)
+	}
+
+	// 1,002 owners at one start: the first call marks 1,000 of them, the next goes on below that start.
+	exec(t, st, `DELETE FROM trace_text_dirty`)
+	exec(t, st, `UPDATE spans SET started_at = $1, ended_at = $1 WHERE started_at > $2`, sumAt(1500), sumAt(0))
+	exec(t, st, `UPDATE trace_search_projects SET backfill_before = now()`)
+	for _, want := range []bool{false, true} {
+		if done, err := st.MarkTextBackfill(ctx, "demo", core.TextBackfillBatch); err != nil || done != want {
+			t.Fatalf("one start: done %v %v, want %v", done, err, want)
+		}
+	}
+	if n := countOf(t, st, `SELECT count(*) FROM trace_text_dirty d JOIN spans s ON s.id = d.capture_id WHERE s.started_at = $1`, sumAt(0)); n != 1 {
+		t.Fatal("the owner below a start that filled a batch was not marked")
+	}
+}
+
+// TraceTextMatches answers at most 20 matches a trace, the earliest steps first.
+func TestTraceTextMatchesCap(t *testing.T) {
+	ctx := context.Background()
+	st := searchStore(t)
+	var spans []core.SpanRecord
+	var rows []core.TraceTextRow
+	for i := range core.TextMaxMatches + 1 {
+		s := sumSpan("demo", 0x4000+i, fmt.Sprintf("%016x", 0x4000+i), "", fmt.Sprintf("step %02d", i), 100*i, 100*i+50)
+		spans = append(spans, s)
+		rows = append(rows, core.TraceTextRow{CaptureID: s.ID, Project: "demo", TraceID: traceT, SpanID: s.SpanID, Output: "shipped"})
+	}
+	if _, err := st.PutSpans(ctx, spans); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range spans {
+		putCaptures(t, st, "demo", s.ID)
+	}
+	if n, err := st.PutTraceText(ctx, rows); err != nil || n != len(rows) {
+		t.Fatalf("PutTraceText: %d %v", n, err)
+	}
+	got, err := st.TraceTextMatches(ctx, "demo", []string{traceT}, []core.TextTerm{{Side: core.TextKeyText, Words: []string{"shipped"}}})
+	if m := got[traceT]; err != nil || len(m) != core.TextMaxMatches || m[0].Name != "step 00" || m[19].Name != "step 19" {
+		t.Fatalf("matches: %d %v, want the first 20 steps", len(got[traceT]), err)
 	}
 }
 

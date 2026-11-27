@@ -33,14 +33,24 @@ type SearchDeps struct {
 }
 
 // Searcher runs the rounds of observability.trace_search and keeps, per project, the hash of the sensitive
-// operations and zdr tenants it last swept for.
+// operations and zdr tenants it last swept for, and when.
 type Searcher struct {
 	mu     sync.Mutex
-	hashes map[string]string
+	hashes map[string]swept
 }
 
+// swept is the hash a sweep finished for, and when.
+type swept struct {
+	hash string
+	at   time.Time
+}
+
+// resweepAfter is how long a sweep's hash is kept: past it the project is swept again even when its rules look
+// the same, since another process may have indexed an owner while the rules were briefly different.
+const resweepAfter = 10 * time.Minute
+
 // NewSearcher answers a Searcher that has swept nothing yet: its first round sweeps every project with search on.
-func NewSearcher() *Searcher { return &Searcher{hashes: map[string]string{}} }
+func NewSearcher() *Searcher { return &Searcher{hashes: map[string]swept{}} }
 
 // searchCounts are what a round did, for its Debug line.
 type searchCounts struct {
@@ -51,8 +61,8 @@ type searchCounts struct {
 // Round is one round of observability.trace_search, stopped after TextRound: sync the listed projects with their
 // switch, drain the projects turned off, sweep the rows that became sensitive, index up to TextIndexBatch marks,
 // and backfill the projects turned on. Each project is its own failure boundary: an error is logged at Warn with
-// the project and the step, and the round goes on. It returns an error only when it cannot list or sync the
-// projects while the round has time.
+// the project and the step, and the round goes on. It returns an error only when it cannot list the projects, read
+// their switches or sync them while the round has time: a switch read as off would empty that project's index.
 func (s *Searcher) Round(ctx context.Context, d SearchDeps) error {
 	ctx, cancel := context.WithTimeout(ctx, core.TextRound)
 	defer cancel()
@@ -68,8 +78,7 @@ func (s *Searcher) Round(ctx context.Context, d SearchDeps) error {
 	for _, p := range projects {
 		ts, err := ProjectSettings(ctx, d.Store, p)
 		if err != nil {
-			warn(p, "settings", err) // read as off: its index is emptied, which never shows text
-			continue
+			return stopped(ctx, err) // the next round reads it again
 		}
 		on[p] = ts.SearchText
 	}
@@ -131,8 +140,8 @@ func stopped(ctx context.Context, err error) error {
 }
 
 // sweep deletes, from the round's delete budget, the index rows of project p whose operation or tenant the
-// snapshot makes sensitive, when those changed since the last sweep this process finished for p. It answers the
-// budget left.
+// snapshot makes sensitive, when those changed since the last sweep this process finished for p or that sweep is
+// resweepAfter old. It answers the budget left.
 func (s *Searcher) sweep(ctx context.Context, d SearchDeps, p string, snap *core.Snapshot, budget int64, c *searchCounts) int64 {
 	ops, tenants, all := sensitiveLists(snap)
 	sum := sha256.Sum256([]byte(strings.Join(ops, "\n") + "\x00" + strings.Join(tenants, "\n") + "\x00" + strconv.FormatBool(all)))
@@ -140,7 +149,7 @@ func (s *Searcher) sweep(ctx context.Context, d SearchDeps, p string, snap *core
 	s.mu.Lock()
 	kept, ok := s.hashes[p]
 	s.mu.Unlock()
-	if ok && kept == hash {
+	if ok && kept.hash == hash && d.Now().Sub(kept.at) < resweepAfter {
 		return budget
 	}
 	if all {
@@ -162,7 +171,7 @@ func (s *Searcher) sweep(ctx context.Context, d SearchDeps, p string, snap *core
 		}
 	}
 	s.mu.Lock()
-	s.hashes[p] = hash
+	s.hashes[p] = swept{hash, d.Now()}
 	s.mu.Unlock()
 	return budget
 }
@@ -213,8 +222,9 @@ func sensitiveOwner(snap *core.Snapshot, operation, tenant string) bool {
 }
 
 // index claims up to TextIndexBatch marks and writes the index rows of the ones it may index. A mark whose owner
-// is not stored yet goes back with its first mark's time until TextOrphanKeep has passed; a mark the round had no
-// time for goes back too. Every other mark is dropped: its project is off, it is sensitive, or its text is gone.
+// is not stored yet, or whose project's rules were not read, goes back with its first mark's time until
+// TextOrphanKeep has passed; a mark the round had no time for goes back too. Every other mark is dropped: its
+// project is off, its owner is outside a trace or sensitive, or its text is gone.
 func (s *Searcher) index(ctx context.Context, d SearchDeps, on map[string]bool, snaps map[string]*core.Snapshot, c *searchCounts) {
 	if ctx.Err() != nil {
 		return
@@ -228,16 +238,16 @@ func (s *Searcher) index(ctx context.Context, d SearchDeps, on map[string]bool, 
 	var rows []core.TraceTextRow
 	var back []core.TextOwner
 	for _, o := range owners {
-		snap := snaps[o.Project]
+		snap, young := snaps[o.Project], d.Now().Sub(o.MarkedAt) < core.TextOrphanKeep
 		switch {
-		case ctx.Err() != nil, on[o.Project] && d.Reader != nil && snap == nil:
-			back = append(back, o) // no time left, or the project's rules were not read: the next round
+		case ctx.Err() != nil:
+			back = append(back, o) // no time left: the next round
 			continue
 		case !on[o.Project] || d.Reader == nil:
-		case !o.Found && d.Now().Sub(o.MarkedAt) < core.TextOrphanKeep:
-			back = append(back, o)
+		case (!o.Found || snap == nil) && young:
+			back = append(back, o) // the owner is not stored yet, or the project's rules were not read
 			continue
-		case !o.Found || o.Sensitive || sensitiveOwner(snap, o.Operation, o.Tenant):
+		case !o.Found || snap == nil || o.TraceID == "" || o.Sensitive || sensitiveOwner(snap, o.Operation, o.Tenant):
 		default:
 			if r, ok := textRow(ctx, d.Reader, o); ok {
 				rows = append(rows, r)
