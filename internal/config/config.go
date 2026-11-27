@@ -53,12 +53,12 @@ type Config struct {
 	OIDCClientSecret string   // BOBR_OIDC_CLIENT_SECRET
 	AllowedDomains   []string // BOBR_OIDC_ALLOWED_DOMAINS, comma-separated, lowercased; email domains that may sign in, empty means any
 
-	// CatalogDir is BOBR_CATALOG_DIR: the folder file catalog sources read; "" means no file source can run.
+	// BOBR_CATALOG_DIR: the folder file catalog sources read; "" means no file source can run.
 	CatalogDir string
-	// CatalogAdminProject is BOBR_CATALOG_ADMIN_PROJECT: the project whose catalog_source objects set the shared
+	// BOBR_CATALOG_ADMIN_PROJECT: the project whose catalog_source objects set the shared
 	// sources; "" means the oldest project.
 	CatalogAdminProject string
-	// CatalogOffline is BOBR_CATALOG_OFFLINE: true fetches no public catalog; the embedded seed still loads.
+	// BOBR_CATALOG_OFFLINE: true fetches no public catalog; the embedded seed still loads.
 	CatalogOffline bool
 
 	// BOBR_BATCH_TICK, a Go duration, default 10s, at least 1s: how often the batch scheduler runs a round.
@@ -67,6 +67,7 @@ type Config struct {
 	BatchWorkers int
 
 	// adapters:
+
 	// BOBR_MEDIA_MAX_BYTES, a size like "100MiB", default 100 MiB or BOBR_BODY_BUDGET when that is smaller,
 	// at least 1 MiB and at most BOBR_BODY_BUDGET: the largest body a media route reads.
 	MediaMaxBytes int64
