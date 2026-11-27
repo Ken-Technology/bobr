@@ -350,7 +350,9 @@ func TestCLIContract(t *testing.T) {
 	}
 	contractArgs["cache predict"] = []string{"--op", "support.reply", "--requests", predictFile}
 	billsFile := filepath.Join(filepath.Dir(contractFile), "bills.csv")
-	_ = os.WriteFile(billsFile, []byte("vendor,day,amount_usd\nfake-a,2026-11-01,1.5\n"), 0o600)
+	if err := os.WriteFile(billsFile, []byte("vendor,day,amount_usd\nfake-a,2026-11-01,1.5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	contractArgs["bills import"] = []string{billsFile, "--reason", "test"}
 	srv := contractStartServer(t)
 	dead := contractDeadURL(t)
