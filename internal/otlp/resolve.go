@@ -63,7 +63,7 @@ func (in *Ingester) resolve(snap *core.Snapshot, m *mapped, row *core.CallRow) {
 		// An unknown name uses up one of the day's names only when the ledger takes the row: the engine runs
 		// ledger.Normalize on it next, and a row it refuses is not stored.
 		probe := *row
-		takes := ledger.Normalize(&probe, snap.Operations, snap.Models, row.Project, "", false, core.SourceOTel, in.clock.Now()) == nil
+		takes := ledger.Normalize(&probe, snap.Operations, snap.Models, in.o.Pricer, row.Project, "", false, core.SourceOTel, in.clock.Now()) == nil
 		if takes && !opsFor(in).admit(row.Project, op, in.clock.Now()) {
 			row.Operation, row.Group = overflowOperation, ""
 		}

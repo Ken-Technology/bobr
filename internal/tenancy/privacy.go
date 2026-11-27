@@ -9,13 +9,18 @@ import (
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // privacy drops each route entry that does not meet the call's privacy requirement: the registry's
 // (Settings.Privacy) narrowed with the call's own (ResolveInput.Privacy). An entry's claims are its own privacy when
 // set, else its vendor's. A kept entry that relies on a "request" claim carries the claim's fields in Send. With no
-// entry left the call is refused with a *core.PrivacyUnmet, and nothing is sent.
+// entry left the call is refused with a *core.PrivacyUnmet, and nothing is sent. A call that a skipped object whose
+// requirement could not be read reaches is refused with ErrUnreadable first: what it requires is not known.
 func (st *state) privacy() error {
+	if _, name := registry.SkippedPrivacy(st.snap, st.in.Operation, st.res.Group, st.in.Tenant, st.in.Entity); name != "" {
+		return core.Errorf(core.ErrUnreadable, "privacy cannot be checked: %s is stored in a form this server cannot read", name)
+	}
 	need := core.Narrow(st.res.Settings.Privacy, st.in.Privacy)
 	if need.Empty() {
 		st.res.Privacy = nil

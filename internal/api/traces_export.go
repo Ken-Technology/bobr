@@ -90,6 +90,9 @@ func (a *API) sendTraces(w http.ResponseWriter, r *http.Request) {
 		in.Until = a.p.Clock.Now()
 	}
 	switch {
+	case in.Exporter == "":
+		bad("exporter is required")
+		return
 	case in.Since.IsZero():
 		bad("since is required")
 		return
@@ -185,8 +188,12 @@ func (a *API) deleteTraces(w http.ResponseWriter, r *http.Request) {
 		bad(err.Error())
 		return
 	}
-	if len(in.Where) > maxTraceQ {
+	switch {
+	case len(in.Where) > maxTraceQ:
 		bad("where takes at most 2048 bytes")
+		return
+	case !in.Until.IsZero() && !in.Since.Before(in.Until):
+		bad("since must be before until")
 		return
 	}
 	where, err := traces.ParseWhere(in.Where)

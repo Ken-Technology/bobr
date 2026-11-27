@@ -162,6 +162,47 @@ func TestStreamWriterThinking(t *testing.T) {
 	}
 }
 
+// TestStreamWriterUnsignedThinking: thinking text waits for its signature and goes out with it as one delta;
+// thinking that gets none before text, or before the end, is left out, as EncodeResponse leaves it out.
+func TestStreamWriterUnsignedThinking(t *testing.T) {
+	rec := httptest.NewRecorder()
+	s := anthropic.NewStreamWriter(rec, "msg_fallback", "small-1")
+	for _, c := range []*core.Chunk{
+		{Content: []core.ContentPart{{Type: core.PartThinking, Text: "draft"}}},
+		{Content: []core.ContentPart{{Type: core.PartText, Text: "Hi"}}},
+		{Content: []core.ContentPart{{Type: core.PartThinking, Text: "hm"}}},
+		{Content: []core.ContentPart{{Type: core.PartThinking, Text: "m"}, {Type: core.PartThinking, Signature: "sig-1"}}},
+		{Content: []core.ContentPart{{Type: core.PartThinking, Text: "never signed"}}},
+		{FinishReason: "stop"},
+	} {
+		if err := s.Write(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.End(nil); err != nil {
+		t.Fatal(err)
+	}
+	evs := inEvents(t, rec.Body.String())
+	var got []string
+	for _, ev := range evs {
+		switch ev.name {
+		case "content_block_start":
+			got = append(got, "start "+inGet(ev.data, "content_block", "type").(string))
+		case "content_block_delta":
+			got = append(got, inGet(ev.data, "delta", "type").(string))
+		default:
+			got = append(got, ev.name)
+		}
+	}
+	if s := strings.Join(got, ", "); s != "message_start, start text, text_delta, content_block_stop, "+
+		"start thinking, thinking_delta, signature_delta, content_block_stop, message_delta, message_stop" {
+		t.Fatalf("events: %s\n%s", s, rec.Body)
+	}
+	if inGet(evs[5].data, "delta", "thinking") != "hmm" || inGet(evs[6].data, "delta", "signature") != "sig-1" {
+		t.Fatalf("stream:\n%s", rec.Body)
+	}
+}
+
 func TestStreamWriterError(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s := anthropic.NewStreamWriter(rec, "msg_fallback", "small-1")

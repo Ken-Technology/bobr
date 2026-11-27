@@ -5,6 +5,7 @@
 // bobr to track its vendor batches, so when bobr is down every method throws gateway_unreachable with status 0,
 // nothing is sent to a vendor and no ledger row is queued. Inputs go on the wire in snake_case; a job and a row result
 // keep bobr's JSON as Raw, and a state or lane the SDK does not know stays a plain string (R14).
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -96,8 +97,8 @@ public sealed class BatchClient
 
     /// <summary>
     /// Creates the job with no rows, adds the rows in pages (PageRows, and 32 MiB of JSON each), in order, and starts
-    /// it. When an add or the start fails, it cancels the job once with the reason "submit failed", ignores how that
-    /// ends, and throws the first error.
+    /// it. When an add or the start fails, or the caller cancels, it cancels the job once with the reason "submit
+    /// failed", ignores how that ends, and throws the first error.
     /// </summary>
     /// <exception cref="BobrException">bobr refused a step, or is down (gateway_unreachable).</exception>
     public async Task<BatchJobHandle> SubmitAsync(BatchSubmit submit, CancellationToken cancellationToken = default)
@@ -113,17 +114,18 @@ public sealed class BatchClient
             sum = await AddPagesAsync(_client, id, rows, submit.PageRows, cancellationToken);
             job = BatchJob.Parse(await _client.SendBatchAsync(HttpMethod.Post, JobPath(id, "start"), null, cancellationToken));
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception)
         {
-            await CancelQuietlyAsync(id, "submit failed", cancellationToken);
+            await CancelQuietlyAsync(id, "submit failed");
             throw;
         }
         return new BatchJobHandle(_client, id, job, sum.Added, sum.Skipped);
     }
 
     /// <summary>
-    /// Creates an open job and starts it: rows go in with AddAsync until CloseAsync. When the start fails, it cancels the
-    /// job once with the reason "open failed", ignores how that ends, and throws the start's error.
+    /// Creates an open job and starts it: rows go in with AddAsync until CloseAsync. When the start fails, or the caller
+    /// cancels it, it cancels the job once with the reason "open failed", ignores how that ends, and throws the start's
+    /// error.
     /// </summary>
     /// <exception cref="BobrException">bobr refused a step, or is down (gateway_unreachable).</exception>
     public async Task<BatchJobHandle> OpenAsync(BatchOpen open, CancellationToken cancellationToken = default)
@@ -145,9 +147,9 @@ public sealed class BatchClient
         {
             job = BatchJob.Parse(await _client.SendBatchAsync(HttpMethod.Post, JobPath(id, "start"), null, cancellationToken));
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception)
         {
-            await CancelQuietlyAsync(id, "open failed", cancellationToken);
+            await CancelQuietlyAsync(id, "open failed");
             throw;
         }
         return new BatchJobHandle(_client, id, job);
@@ -181,12 +183,14 @@ public sealed class BatchClient
         return draft.Id.Length > 0 ? draft.Id : throw new BobrException("bad_response", "bobr's answer to the job create has no id", 200);
     }
 
-    // CancelQuietlyAsync cancels a job that failed to submit or open, once, and ignores how that ends.
-    async Task CancelQuietlyAsync(string id, string reason, CancellationToken cancellationToken)
+    // CancelQuietlyAsync cancels a job that failed to submit or open, once, and ignores how that ends. It never takes the
+    // caller's token, which may be why the submit failed: the client's timeout bounds it whole, the body included.
+    async Task CancelQuietlyAsync(string id, string reason)
     {
         try
         {
-            await _client.SendBatchAsync(HttpMethod.Post, JobPath(id, "cancel"), new JsonObject { ["reason"] = reason }.ToJsonString(), cancellationToken);
+            using var timeout = new CancellationTokenSource(_client.RequestTimeout);
+            await _client.SendBatchAsync(HttpMethod.Post, JobPath(id, "cancel"), new JsonObject { ["reason"] = reason }.ToJsonString(), timeout.Token);
         }
         catch (Exception)
         {
@@ -238,8 +242,11 @@ public sealed class BatchClient
         return rows.Any(r => r is null) ? throw new ArgumentException("a row is null", nameof(rows)) : rows;
     }
 
+    // JobPath is a job's route. An id of "." or ".." is refused before anything is sent: escaping leaves it as it is,
+    // and the URI would then drop it as a dot segment and name another route.
     internal static string JobPath(string id, string action) =>
-        "/v1/batch/jobs/" + Uri.EscapeDataString(id) + (action.Length > 0 ? "/" + action : "");
+        id is "." or ".." ? throw new ArgumentException($"the job id \"{id}\" is not a job id", nameof(id))
+            : "/v1/batch/jobs/" + Uri.EscapeDataString(id) + (action.Length > 0 ? "/" + action : "");
 
     internal const int MaxPageRows = 10_000; // rows per add request
     const long MaxPageBytes = (32 << 20) - 64; // JSON bytes of an add request's rows: 32 MiB, less the envelope
@@ -339,10 +346,7 @@ public sealed class BatchJobHandle
     /// </summary>
     public async Task<BatchJob> WaitAsync(TimeSpan? firstDelay = null, TimeSpan? maxDelay = null, CancellationToken cancellationToken = default)
     {
-        var max = Delay(maxDelay, TimeSpan.FromSeconds(30));
-        var delay = Delay(firstDelay, TimeSpan.FromSeconds(1));
-        delay = delay > max ? max : delay;
-        while (true)
+        foreach (var delay in Delays(firstDelay, maxDelay))
         {
             await Task.Delay(delay, cancellationToken);
             var job = await RefreshAsync(cancellationToken);
@@ -350,6 +354,19 @@ public sealed class BatchJobHandle
             {
                 return job;
             }
+        }
+        throw new UnreachableException("Delays never ends");
+    }
+
+    // Delays is a wait's delays, without end: firstDelay (1 second), then each doubled up to maxDelay (30 seconds).
+    internal static IEnumerable<TimeSpan> Delays(TimeSpan? firstDelay, TimeSpan? maxDelay)
+    {
+        var max = Delay(maxDelay, TimeSpan.FromSeconds(30));
+        var delay = Delay(firstDelay, TimeSpan.FromSeconds(1));
+        delay = delay > max ? max : delay;
+        while (true)
+        {
+            yield return delay;
             delay = delay > max / 2 ? max : delay * 2;
         }
     }

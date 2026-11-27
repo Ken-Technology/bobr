@@ -9,8 +9,7 @@ import json
 from collections.abc import Generator
 from typing import Any, cast
 
-from bobr._core import budgets, call, fallback, sse, usage
-from bobr._core import cache as response_cache
+from bobr._core import call, fallback, sse, usage
 from bobr._core.effects import CloseBody, Effect, HTTPRequest, HTTPResponse, NoAnswer, ReadBody, TextEvent
 from bobr._core.state import State
 from bobr._errors import StreamError
@@ -96,23 +95,11 @@ def stream(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result
             raise _ended(call_id)
 
     yield CloseBody()
-    result = Result(
-        text="".join(parts),
-        finish_reason=finish_reason,
-        usage=counts,
-        call_id=call_id,
-        vendor=h.get("x-bobr-vendor", ""),
-        model=h.get("x-bobr-model", ""),
-        variant=h.get("x-bobr-variant", ""),
-        cost_usd=None,  # bobr sends no cost on a stream
-        fell_back=h.get("x-bobr-fell-back", "").strip() == "true",
-        via="gateway",
-        payer=h.get("x-bobr-payer", ""),  # bobr leaves it out of a stream: its headers go out before any attempt ends
-        privacy=h.get("x-bobr-privacy", ""),
-        cache=response_cache.read_cache(h),  # the headers the stream started with, as R2 reads them
-        budget=budgets.parse_budget_header(h.get("x-bobr-budget")),
-        trace_id=h.get("x-bobr-trace-id", ""),
-    )
+    # The headers the stream started with, read as R2 reads them. bobr sends no cost on a stream, and leaves the
+    # payer out: its headers go out before any attempt ends.
+    fields = call.header_fields(h)
+    fields["cost_usd"] = None
+    result = Result(text="".join(parts), finish_reason=finish_reason, usage=counts, via="gateway", **fields)
     yield from call.after_success(state, req)
     return result
 

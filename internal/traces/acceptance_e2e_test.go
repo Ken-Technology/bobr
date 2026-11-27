@@ -513,28 +513,16 @@ func listed(list []core.TraceSummary, id string) (core.TraceSummary, bool) {
 	return list[i], true
 }
 
-// counts answers today's ingest funnel: bobr otel status --json for the outcomes it answers, and the trace store's
-// outcomes (span_stored, span_duplicate, ..., score_imported) from the same ingest_stats rows, read through the
-// store. Finding: ingest counts those in ingest_stats, but otel status answers only core.IngestOutcomes.
+// counts answers today's ingest funnel as bobr otel status --json shows it, the trace store's outcomes
+// (span_stored, span_duplicate, ..., score_imported) with the others.
 func counts(t *testing.T, srv *servertest.Server) map[string]int64 {
 	t.Helper()
 	var st core.OtelStatus
 	decodeJSON(t, "otel status", srv.MustCLI(t, "otel", "status", "--json"), &st)
-	stored, err := srv.Store.IngestStats(t.Context(), srv.Project, time.Now())
-	if err != nil {
-		t.Fatal(err)
+	if st.Ingest.Counts == nil {
+		return map[string]int64{}
 	}
-	out := st.Ingest.Counts
-	if out == nil {
-		out = map[string]int64{}
-	}
-	for _, o := range core.SpanOutcomes {
-		if v, ok := out[o]; ok && v != stored[o] {
-			t.Fatalf("otel status counts %s %d, ingest_stats %d", o, v, stored[o])
-		}
-		out[o] = stored[o]
-	}
-	return out
+	return st.Ingest.Counts
 }
 
 // waitCounts waits until today's ingest funnel has each of want.
