@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"io"
 	"net/url"
 	"strings"
 )
@@ -22,8 +23,8 @@ type CapturedMedia struct {
 }
 
 // DescribeMedia describes m from what bobr already holds: m.Data when it is set (bytes the caller sent, or
-// bytes an adapter fetched through Bytes); else a base64 data: URI in m.URL, decoded in memory; else only the
-// host of m.URL, never its path, query or user.
+// bytes an adapter fetched through Bytes); else a base64 data: URI in m.URL, hashed as it is decoded, with the
+// URI's own media type when it looks like one; else only the host of m.URL, never its path, query or user.
 func DescribeMedia(role string, m MediaInput) CapturedMedia {
 	c := CapturedMedia{Role: role, MIME: m.MIME}
 	if len(m.Data) > 0 {
@@ -31,13 +32,19 @@ func DescribeMedia(role string, m MediaInput) CapturedMedia {
 		return c
 	}
 	if len(m.URL) >= 5 && strings.EqualFold(m.URL[:5], "data:") {
-		meta, payload, _ := strings.Cut(m.URL[5:], ",")
-		if typ, _, _ := strings.Cut(meta, ";"); typ != "" {
+		meta, payload, ok := strings.Cut(m.URL[5:], ",")
+		if !ok {
+			return c // no comma: not a data: URI, so nothing in it is kept
+		}
+		if typ, _, _ := strings.Cut(meta, ";"); mediaTypeOK(typ) {
 			c.MIME = typ
 		}
-		if strings.HasSuffix(strings.ToLower(meta), ";base64") {
-			if b, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(payload, "=")); err == nil && len(b) > 0 {
-				c.Size, c.SHA256 = describeBytes(b)
+		if len(meta) >= 7 && strings.EqualFold(meta[len(meta)-7:], ";base64") {
+			// Hashed as it is decoded, so the bytes are never held a second time.
+			h := sha256.New()
+			n, err := io.Copy(h, base64.NewDecoder(base64.RawStdEncoding, strings.NewReader(strings.TrimRight(payload, "="))))
+			if err == nil && n > 0 {
+				c.Size, c.SHA256 = n, hex.EncodeToString(h.Sum(nil))
 			}
 		}
 		return c
@@ -47,6 +54,20 @@ func DescribeMedia(role string, m MediaInput) CapturedMedia {
 	}
 	return c
 }
+
+// mediaTypeOK reports whether s looks like a media type: type/subtype, at most 127 bytes, each part made of the
+// characters RFC 6838 allows in a name. A data: URI's own type is kept only when it does, so a degenerate URI
+// cannot put caller bytes into a capture.
+func mediaTypeOK(s string) bool {
+	if len(s) > 127 {
+		return false
+	}
+	typ, sub, ok := strings.Cut(s, "/")
+	return ok && typ != "" && sub != "" && strings.Trim(typ, mediaNameChars) == "" && strings.Trim(sub, mediaNameChars) == ""
+}
+
+// mediaNameChars are the characters of an RFC 6838 restricted name.
+const mediaNameChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$&-^_.+"
 
 // describeBytes is the size and the lowercase hex SHA-256 of b.
 func describeBytes(b []byte) (int64, string) {

@@ -12,7 +12,7 @@ from __future__ import annotations
 import contextlib
 import os
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from bobr import _configfile
@@ -35,12 +35,13 @@ class Prompt:
     is_fallback: bool
     label: str = ""  # the label asked ("production" when neither label nor version was given), "" for a version
     type: str = "text"  # text or chat, kept as a plain string
-    raw: ResolvedPrompt | None = None  # bobr's JSON as sent; for a fallback, the fallback as a ResolvedPrompt
+    # bobr's JSON as sent; for a fallback, the fallback as a ResolvedPrompt. Left out of the hash: a dict has none.
+    raw: ResolvedPrompt | None = field(default=None, hash=False)
 
     @property
     def text(self) -> str:
-        """A text prompt's template; "" for chat."""
-        return self.raw.get("text", "") if self.raw else ""
+        """A text prompt's template; "" for chat, or when bobr sent none."""
+        return core._str(self.raw.get("text")) if self.raw else ""
 
     @property
     def messages(self) -> list[PromptMessage]:
@@ -117,6 +118,11 @@ class Prompts:
         """Fetch every prompt at label in one request into the cache (P3). Returns how many it stored."""
         return self._client._run(core.preload(self._client._state, label))
 
+    def idle(self) -> None:
+        """Wait until every prompt refresh in flight is done (P2). It posts nothing: flush() also posts the ledger
+        queue."""
+        self._client._run(core.idle())
+
 
 class AsyncPrompts:
     """The async client.prompts: the same methods, awaited."""
@@ -143,3 +149,7 @@ class AsyncPrompts:
     async def preload(self, *, label: str = "production") -> int:
         """Prompts.preload, awaited."""
         return await self._client._run(core.preload(self._client._state, label))
+
+    async def idle(self) -> None:
+        """Prompts.idle, awaited."""
+        await self._client._run(core.idle())

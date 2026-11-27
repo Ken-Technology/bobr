@@ -49,8 +49,8 @@ func TestAdaptersIngest(t *testing.T) {
 	}
 }
 
-// Every adapters route the contract task stubbed is built now; the vendor test route still refuses a read key.
-func TestAdaptersStubRoutes(t *testing.T) {
+// The vendor test route needs the admin role: a read key gets 403.
+func TestAdaptersVendorTestRole(t *testing.T) {
 	srv, _ := embedSetup(t)
 	keys := rolesKeys(t, srv)
 	resp, body := srv.Do(t, "POST", "/admin/v1/vendors/fake-a/test", "{}", "Authorization", "Bearer "+keys[core.RoleRead])

@@ -204,6 +204,8 @@ func wirePartBlock(p core.ContentPart, format string) (wireBlock, error) {
 			return nil, nil // thinking from another vendor cannot be passed back to Anthropic
 		}
 		b = wireBlock{"type": "thinking", "thinking": p.Text, "signature": p.Signature}
+	case !inPlainKey(string(p.Type)): // a native call's caller chooses the type, which may hold control characters
+		return nil, badRequest("a part of that type cannot be sent to an Anthropic-format vendor")
 	default:
 		return nil, badRequest(fmt.Sprintf("a %s part cannot be sent to an Anthropic-format vendor", wireCut(string(p.Type), 40)))
 	}

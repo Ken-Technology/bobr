@@ -262,6 +262,98 @@ func TestResolveFromFailsClosedOnSkippedObjects(t *testing.T) {
 	}
 }
 
+// A skipped group, override or settings object still narrows the privacy requirement of each call it reaches,
+// with the requirement LoadSnapshot read from it leniently: an override that does not decode cannot drop its
+// tenant's region.
+func TestResolveFromNarrowsWithSkippedPrivacy(t *testing.T) {
+	need := func(snap *core.Snapshot, op, tenant string) string {
+		t.Helper()
+		res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: op, Type: core.TypeChat, Tenant: tenant,
+			RequestedModel: "small-1"})
+		if err != nil {
+			t.Fatalf("%s for %q: %v", op, tenant, err)
+		}
+		return res.Settings.Privacy.String()
+	}
+	eu := &core.PrivacyNeed{Regions: []string{"eu"}}
+
+	snap := resolveSnap()
+	snap.SkippedNames = map[core.Kind][]string{core.KindOverride: {"eu-tenant"}}
+	snap.SkippedPrivacy = []core.SkippedPrivacy{{Kind: core.KindOverride, Name: "eu-tenant", Match: core.OverrideSpec{Tenant: "t-eu"}, Need: eu}}
+	if got := need(snap, "support.reply", "t-eu"); got != "region=eu" {
+		t.Errorf("t-eu on support.reply with eu-tenant skipped: privacy %q, want region=eu", got)
+	}
+	if got := need(snap, "billing.new", "t-eu"); got != "region=eu" {
+		t.Errorf("t-eu on a new operation with eu-tenant skipped: privacy %q, want region=eu", got)
+	}
+	if got := need(snap, "support.reply", "t1"); got != "" {
+		t.Errorf("t1 on support.reply: privacy %q, want none", got)
+	}
+
+	// It narrows with what the decoded levels require, and never widens it.
+	spec := snap.Operations["support.reply"]
+	spec.Settings.Privacy = &core.PrivacyNeed{ZDR: true, Regions: []string{"eu-west-1"}}
+	snap.Operations["support.reply"] = spec
+	if got := need(snap, "support.reply", "t-eu"); got != "zdr, region=eu-west-1" {
+		t.Errorf("support.reply's own zdr and eu-west-1 with the skipped eu: privacy %q", got)
+	}
+
+	// A group reaches the calls of its operations, the settings every call.
+	snap = resolveSnap()
+	snap.SkippedPrivacy = []core.SkippedPrivacy{{Kind: core.KindGroup, Name: "support", Need: &core.PrivacyNeed{ZDR: true}}}
+	if got := need(snap, "support.reply", "t1"); got != "zdr" {
+		t.Errorf("support.reply with group support skipped: privacy %q, want zdr", got)
+	}
+	if got := need(snap, "billing.new", "t1"); got != "" {
+		t.Errorf("an operation of group unsorted with group support skipped: privacy %q, want none", got)
+	}
+	snap.SkippedPrivacy = []core.SkippedPrivacy{{Kind: core.KindSettings, Name: "project", Need: &core.PrivacyNeed{NoTraining: true}}}
+	if got := need(snap, "billing.new", "t1"); got != "no-training" {
+		t.Errorf("a new operation with the settings skipped: privacy %q, want no-training", got)
+	}
+
+	// One whose requirement could not be read narrows nothing here: SkippedPrivacy names it, and the tenancy
+	// wrapper refuses the calls it reaches.
+	snap.SkippedPrivacy = []core.SkippedPrivacy{{Kind: core.KindOverride, Name: "eu-tenant", Match: core.OverrideSpec{Tenant: "t-eu"}, Unreadable: true}}
+	if got := need(snap, "support.reply", "t-eu"); got != "" {
+		t.Errorf("an unreadable requirement: privacy %q, want none", got)
+	}
+}
+
+// SkippedPrivacy names the first skipped object whose requirement could not be read and that reaches the call: a
+// settings object every call, a group the calls of its operations, an override the calls its match matches, and
+// an override whose match could not be read (an empty one) every call.
+func TestSkippedPrivacyReach(t *testing.T) {
+	unreadable := func(kind core.Kind, name string, match core.OverrideSpec) *core.Snapshot {
+		return &core.Snapshot{SkippedPrivacy: []core.SkippedPrivacy{
+			{Kind: core.KindOverride, Name: "a-region", Match: core.OverrideSpec{Tenant: "t-eu"}, Need: &core.PrivacyNeed{Regions: []string{"eu"}}},
+			{Kind: kind, Name: name, Match: match, Unreadable: true},
+		}}
+	}
+	for _, c := range []struct {
+		snap                          *core.Snapshot
+		operation, group, tenant, who string
+		want                          string
+	}{
+		{unreadable(core.KindSettings, "project", core.OverrideSpec{}), "x.y", "unsorted", "t1", "", "settings project"},
+		{unreadable(core.KindGroup, "support", core.OverrideSpec{}), "support.reply", "support", "t1", "", "group support"},
+		{unreadable(core.KindGroup, "support", core.OverrideSpec{}), "billing.run", "billing", "t1", "", ""},
+		{unreadable(core.KindOverride, "eu-tenant", core.OverrideSpec{Tenant: "t-eu"}), "support.reply", "support", "t-eu", "", "override eu-tenant"},
+		{unreadable(core.KindOverride, "eu-tenant", core.OverrideSpec{Tenant: "t-eu"}), "support.reply", "support", "t1", "", ""},
+		{unreadable(core.KindOverride, "eu-entity", core.OverrideSpec{Entity: "e1", Group: "billing"}), "billing.run", "billing", "t1", "e1", "override eu-entity"},
+		{unreadable(core.KindOverride, "eu-entity", core.OverrideSpec{Entity: "e1", Group: "billing"}), "support.reply", "support", "t1", "e1", ""},
+		{unreadable(core.KindOverride, "unknown", core.OverrideSpec{}), "support.reply", "support", "t1", "", "override unknown"},
+	} {
+		need, got := registry.SkippedPrivacy(c.snap, c.operation, c.group, c.tenant, c.who)
+		if got != c.want {
+			t.Errorf("%+v: unreadable %q, want %q", c.snap.SkippedPrivacy[1], got, c.want)
+		}
+		if want := map[bool]string{true: "region=eu", false: ""}[c.tenant == "t-eu"]; need.String() != want {
+			t.Errorf("%+v for %s: need %q, want %q", c.snap.SkippedPrivacy[1], c.tenant, need.String(), want)
+		}
+	}
+}
+
 // A live call never runs on a flex or batch entry: the resolved route holds the sync entries only, and a
 // model whose only entry is a batch entry does not resolve.
 func TestResolveFromKeepsSyncEntries(t *testing.T) {

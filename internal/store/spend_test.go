@@ -7,12 +7,16 @@ import (
 	"context"
 	"errors"
 	"math"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -408,5 +412,98 @@ func TestSpendTotal(t *testing.T) {
 	}
 	if bs, _ := spend("spend-unpriced", core.SpendFilter{By: "status"}); len(bs) != 2 || bs[0].UnpricedCalls != 0 || bs[1].UnpricedCalls != 1 {
 		t.Fatalf("unpriced by status: %+v", bs)
+	}
+}
+
+// TestFiltersReadPartialIndexes: the run, experiment, job_id and tenant filters of the call list and of spend
+// can read their column's partial index, which holds only the rows where the column is not empty, on a
+// generic plan, which cannot see the filter's value. The store runs on one connection that plans every
+// statement generically and avoids seq scans, over a calls table with no other index but its primary key, so
+// a filter reads its index only when its SQL proves the column is not empty.
+func TestFiltersReadPartialIndexes(t *testing.T) {
+	ctx := context.Background()
+	u, err := url.Parse(testdb.New(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("pool_max_conns", "1")
+	q.Set("plan_cache_mode", "force_generic_plan")
+	q.Set("enable_seqscan", "off")
+	u.RawQuery = q.Encode()
+	st, err := store.Open(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+
+	keep := []string{"calls_project_run", "calls_experiment", "calls_job", "calls_project_tenant_time"}
+	rows, _ := st.Pool().Query(ctx, `SELECT indexrelid::regclass::text FROM pg_index WHERE indrelid = 'calls'::regclass AND NOT indisprimary`)
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if !slices.Contains(keep, name) {
+			if _, err := st.Pool().Exec(ctx, "DROP INDEX "+name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	at := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	tagged := spendRow("demo", core.NewID(), 1, at, "support.reply", "support", "fake-a", "ok", 0.001, core.Usage{InputTokens: 1})
+	tagged.Run, tagged.Experiment, tagged.JobID, tagged.Tenant = "r1", "x1", "j1", "t1"
+	plain := spendRow("demo", core.NewID(), 1, at, "support.reply", "support", "fake-a", "ok", 0.002, core.Usage{InputTokens: 1})
+	if n, err := st.InsertCalls(ctx, []core.CallRow{tagged, plain}); err != nil || n != 2 {
+		t.Fatalf("insert: %d, %v", n, err)
+	}
+
+	// scans is how many times the database has read index name. The one connection flushes its own counts
+	// before it answers pg_stat_force_next_flush, so they include every statement before it.
+	scans := func(name string) int64 {
+		t.Helper()
+		var n int64
+		if _, err := st.Pool().Exec(ctx, `SELECT pg_stat_force_next_flush()`); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Pool().QueryRow(ctx, `SELECT idx_scan FROM pg_stat_user_indexes WHERE indexrelname = $1`, name).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	list := func(f core.CallFilter) func() (int64, error) {
+		return func() (int64, error) {
+			rows, _, err := st.ListCalls(ctx, "demo", f)
+			return int64(len(rows)), err
+		}
+	}
+	spend := func(f core.SpendFilter) func() (int64, error) {
+		return func() (int64, error) {
+			rows, err := st.Spend(ctx, "demo", f)
+			if err != nil {
+				return 0, err
+			}
+			_, total := spendSplit(t, rows)
+			return total.Calls, nil
+		}
+	}
+	for _, tc := range []struct {
+		name, index string
+		run         func() (int64, error) // the number of calls the filter keeps
+	}{
+		{"calls run", "calls_project_run", list(core.CallFilter{Run: "r1"})},
+		{"calls experiment", "calls_experiment", list(core.CallFilter{Experiment: "x1"})},
+		{"calls job_id", "calls_job", list(core.CallFilter{JobID: "j1"})},
+		{"calls tenant", "calls_project_tenant_time", list(core.CallFilter{Tenant: "t1"})},
+		{"spend run", "calls_project_run", spend(core.SpendFilter{Run: "r1"})},
+		{"spend tenant", "calls_project_tenant_time", spend(core.SpendFilter{Tenant: "t1"})},
+	} {
+		before := scans(tc.index)
+		if n, err := tc.run(); err != nil || n != 1 {
+			t.Fatalf("%s: %d calls, %v; want 1", tc.name, n, err)
+		}
+		if after := scans(tc.index); after == before {
+			t.Errorf("%s: %s was not read; the filter cannot use it on a generic plan", tc.name, tc.index)
+		}
 	}
 }
