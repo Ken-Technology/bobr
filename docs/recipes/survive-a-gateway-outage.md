@@ -43,6 +43,8 @@ oa.chat.completions.create(model="small-1", messages=messages,
                            extra_headers=bobr.headers("support.triage"))
 ```
 
+`http_client()` returns an `httpx.Client`. The `openai` package types `http_client` as its own client class, so a type checker such as pyright or mypy flags that line, though it runs: pass it as `cast(Any, client.http_client())`, or add `# type: ignore[arg-type]`.
+
 `vendor_keys` holds the app's own key for each vendor it may call directly. The demo's fake vendor takes `sk-demo`; a real app reads its key from its own secrets. With bobr up, the call goes through bobr, and the answer's `Bobr-Via` header says so. After each call the app prints that header, the vendor bobr named, and how many rows wait in the queue:
 
 ```sh test
@@ -136,6 +138,7 @@ Queued rows live in the process. One that exits before bobr is back loses them, 
 
 - Only chat completions to bobr's own URL go through the fallback. Embeddings, rerank, models and every other request pass through as they came, with no fallback.
 - A timeout, a 401 and an error bobr answered never fall back: bobr may still be calling the vendor, or already did. The official client raises its usual error, `APITimeoutError`, `AuthenticationError` and so on.
+- The direct call carries each message's role and content, the model, max tokens, temperature and reasoning effort, and nothing else. A request that needs more is not called directly, so it never gets a different answer with no error: one with `tools`, `tool_choice`, `functions`, `function_call`, a `response_format` other than text, an `n` other than 1, or a message with `tool_calls`, `function_call` or role `tool` or `function`. The official client then raises `APIConnectionError`, as below, and the cause's message names the field.
 - An operation whose config says `no_direct_fallback` is never called directly. Nor is a call with no config held, no key for the vendor, or a vendor the SDK may not reach. The official client then raises `APIConnectionError`, with the bobr error as its cause:
 
 ```python

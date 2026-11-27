@@ -3,7 +3,8 @@
 
 // #/prompts: every prompt in folders by name, with its labels, newest version, last change, the
 // operations that bind it and its calls in the last 7 days. The search takes label:, type: and
-// tag: filters and free text.
+// tag: filters and free text. A row's calls come from its prompt's stats route, asked for once the
+// row comes into view.
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
@@ -79,6 +80,29 @@ function useCalls(names: string[]): Record<string, number | null> {
   return calls;
 }
 
+// NEAR is how far past the scrolled view a row counts as seen, so its calls are there when it
+// scrolls in.
+const NEAR = '400px 0px';
+
+// useSeen is the prompts whose rows have come into view in scroller (or within NEAR of it), so the
+// list asks only for their stats: one request per prompt is fine for tens of prompts, slow for
+// hundreds. With no IntersectionObserver it is undefined: every row counts as seen. rows changes
+// whenever the rows shown do.
+function useSeen(scroller: HTMLElement | null, rows: string): ReadonlySet<string> | undefined {
+  const watching = typeof IntersectionObserver !== 'undefined';
+  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (!scroller || !watching) return;
+    const io = new IntersectionObserver((entries) => {
+      const names = entries.filter((e) => e.isIntersecting).map((e) => (e.target as HTMLElement).dataset.prompt!);
+      setSeen((was) => (names.every((n) => was.has(n)) ? was : new Set([...was, ...names])));
+    }, { root: scroller, rootMargin: NEAR });
+    scroller.querySelectorAll<HTMLElement>('[data-prompt]').forEach((row) => io.observe(row));
+    return () => io.disconnect();
+  }, [scroller, rows, watching]);
+  return watching ? seen : undefined;
+}
+
 // visibleNames are the prompts in open folders.
 function visibleNames(f: Folder, closed: Set<string>): string[] {
   if (f.path && closed.has(f.path)) return [];
@@ -88,7 +112,7 @@ function visibleNames(f: Folder, closed: Set<string>): string[] {
 function Row({ p, depth, calls }: { p: PromptSummary; depth: number; calls: number | null | undefined }) {
   const bound = [...new Set(p.bindings.map(bindingText))];
   return (
-    <div className="pr-tr pr-row" style={{ '--d': depth } as CSSProperties}>
+    <div className="pr-tr pr-row" data-prompt={p.name} style={{ '--d': depth } as CSSProperties}>
       <span className="pr-cell-name">
         <Icon name="prompt" size={14} className="faint" />
         <a className="pr-name mono" href={href('prompts', p.name)} title={p.name}>{p.name.split('/').at(-1)}</a>
@@ -167,7 +191,10 @@ export function List({ query }: { query: URLSearchParams }) {
 
   const shown = (data?.prompts ?? []).filter((p) => !filters.type || p.type === filters.type);
   const root = tree(shown);
-  const calls = useCalls(visibleNames(root, closed));
+  const visible = visibleNames(root, closed);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const seen = useSeen(scroller, visible.join('\n'));
+  const calls = useCalls(seen ? visible.filter((n) => seen.has(n)) : visible);
   const toggle = (path: string) =>
     setClosed((c) => {
       const next = new Set(c);
@@ -187,7 +214,7 @@ export function List({ query }: { query: URLSearchParams }) {
     );
   } else {
     body = (
-      <div className="scroll">
+      <div className="scroll" ref={setScroller}>
         <div className="content pr-stack">
           <FilterBar
             facets={facets}

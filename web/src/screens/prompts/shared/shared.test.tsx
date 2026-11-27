@@ -10,7 +10,7 @@ import { type ApiRequest, setTransport } from '../../../api/client';
 import { baseFixtures } from '../../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../../fixtures/transport';
 import { SessionProvider } from '../../../session/session';
-import { CodeEditor } from './CodeEditor';
+import { CodeEditor, NOT_LOADED } from './CodeEditor';
 import { reasonProblem } from './reason';
 import { SaveVersion } from './SaveVersion';
 import type { PromptSpec } from './types';
@@ -38,6 +38,21 @@ async function editorOf(label: string): Promise<EditorView> {
 }
 
 describe('CodeEditor', () => {
+  // This test comes first in the file: CodeMirror, once loaded, stays loaded for the file's tests.
+  it('says when CodeMirror did not load, and the next editor loads it again', async () => {
+    vi.doMock('@codemirror/commands', () => {
+      throw new Error('chunk not found');
+    });
+    try {
+      render(<CodeEditor label="Broken" value="text" />);
+      expect((await screen.findByRole('alert')).textContent).toBe(NOT_LOADED);
+    } finally {
+      vi.doUnmock('@codemirror/commands');
+    }
+    render(<CodeEditor label="Next" value="loads" />);
+    expect((await editorOf('Next')).state.doc.toString()).toBe('loads');
+  });
+
   it('shows its value in a shadow root, marks the tokens, and reports a change', async () => {
     const changes: string[] = [];
     function Host() {
@@ -64,6 +79,20 @@ describe('CodeEditor', () => {
     const view = await editorOf('Shown');
     rerender(<CodeEditor label="Shown" value="v2 text" />);
     expect(view.state.doc.toString()).toBe('v2 text');
+    expect(view.state.readOnly).toBe(true);
+  });
+
+  it('follows its parent from read only to editable, and takes a new label', async () => {
+    const changes: string[] = [];
+    const { rerender } = render(<CodeEditor label="Shown" value="v1 text" />);
+    expect((await editorOf('Shown')).state.readOnly).toBe(true);
+    rerender(<CodeEditor label="Draft" value="v1 text" onChange={(x) => changes.push(x)} />);
+    const view = await editorOf('Draft');
+    expect(view.state.readOnly).toBe(false);
+    expect(document.querySelector('.pr-code')!.className).toBe('pr-code');
+    act(() => view.dispatch({ changes: { from: 0, to: 2, insert: 'v2' } }));
+    expect(changes).toEqual(['v2 text']);
+    rerender(<CodeEditor label="Draft" value="v2 text" />);
     expect(view.state.readOnly).toBe(true);
   });
 
@@ -180,6 +209,15 @@ describe('SaveVersion', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('This prompt changed since you opened it. Reload to see the newest version.')).toBeTruthy();
+  });
+
+  it('shows the message of any other refusal', async () => {
+    const { onSaved, user } = renderSave([put(() => ({ status: 400, body: { error: { code: 'invalid', message: 'variables: product is declared twice' } } }))]);
+    await user.type(await screen.findByLabelText('Message'), 'Declare product');
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('variables: product is declared twice');
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('turns Save off for a key below change, and on for a change key', async () => {
