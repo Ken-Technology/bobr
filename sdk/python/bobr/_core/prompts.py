@@ -302,9 +302,16 @@ def get(
     return prompt, False
 
 
+def etag(prompt: ResolvedPrompt) -> str:
+    """The ETag bobr's GET /v1/prompts/{name} sends with prompt, which a preload stores it under (P3): the first 16
+    hex characters of the SHA-256 of "<version> <hash>", quoted."""
+    tag = hashlib.sha256(f"{prompt.get('version', 0)} {prompt.get('hash', '')}".encode()).hexdigest()[:16]
+    return f'"{tag}"'
+
+
 def preload(state: State, label: str = "production") -> Generator[Effect, Any, int]:
-    """P3: every prompt at a label in one request, each stored under <name>@<label> with the ETag "<its hash>".
-    Returns how many it stored. A failure raises by R4 and stores nothing."""
+    """P3: every prompt at a label in one request, each stored under <name>@<label> with the ETag bobr sends for it
+    alone (etag). Returns how many it stored. A failure raises by R4 and stores nothing."""
     label = label or "production"
     answer = yield HTTPRequest("GET", f"{state.url}/v1/prompts?{urlencode({'label': label})}", _headers(state))
     if not isinstance(answer, (HTTPResponse, NoAnswer)):
@@ -319,7 +326,7 @@ def preload(state: State, label: str = "production") -> Generator[Effect, Any, i
         raise BadResponse("bad_response", "bobr's answer is not a list of prompts", status=200)
     prompts = cast(list[ResolvedPrompt], items)
     for p in prompts:
-        yield from _store(state, f"{p.get('name', '')}@{label}", p, f'"{p.get("hash", "")}"')
+        yield from _store(state, f"{p.get('name', '')}@{label}", p, etag(p))
     return len(prompts)
 
 

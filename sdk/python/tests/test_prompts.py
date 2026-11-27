@@ -282,7 +282,9 @@ def test_preload_fills_every_key(tmp_path: Path) -> None:
         assert len(world.seen) == 1
         with pytest.raises(bobr.GatewayUnreachable):
             client.prompts.preload()
-    assert len(list(tmp_path.glob("*.json"))) == 2
+    files = [json.loads(f.read_text()) for f in tmp_path.glob("*.json")]
+    # Each is stored under the ETag bobr sends for it alone: 16 hex of SHA-256 of "<version> <hash>", quoted.
+    assert [f["etag"] for f in files] == ['"' + hashlib.sha256(b"1 h1").hexdigest()[:16] + '"'] * 2
     world.refuse, world.status = False, 403
     with world.client() as client, pytest.raises(bobr.AuthError):
         client.prompts.preload()
