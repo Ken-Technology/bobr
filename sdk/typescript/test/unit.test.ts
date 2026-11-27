@@ -386,9 +386,31 @@ test("R3: a stream that ends before [DONE] is stream_error, status 200", async (
   const got: StreamEvent[] = [];
   await assert.rejects(async () => {
     for await (const ev of r.client.stream(ask)) got.push(ev);
-  }, isError("stream_error", 200, (e) => e.callId === "c5"));
+  }, isError("stream_error", 200, (e) => e.callId === "c5" && e.message === "the stream ended before data: [DONE]"));
   assert.equal(got.length, 3, "the text events before the break were delivered");
   assert.equal(r.resolves().length, 0);
+});
+
+test("R3: a stream whose connection breaks is stream_error, and the message names the transport error and its cause", async () => {
+  const first = new TextEncoder().encode(sseText.slice(0, sseText.indexOf("data: [DONE]")));
+  const broken = new TypeError("terminated", { cause: Object.assign(new Error("other side closed"), { name: "SocketError" }) });
+  let sent = false;
+  const body = new ReadableStream<Uint8Array>({
+    pull(c) {
+      if (sent) return c.error(broken);
+      sent = true;
+      c.enqueue(first);
+    },
+  });
+  const r = rig({
+    gateway: (url) => url.includes("/chat/") ? new Response(body, { headers: { "Content-Type": "text/event-stream", "X-Bobr-Call-Id": "c8" } }) : undefined,
+  });
+  const got: StreamEvent[] = [];
+  await assert.rejects(async () => {
+    for await (const ev of r.client.stream(ask)) got.push(ev);
+  }, isError("stream_error", 200, (e) => e.callId === "c8" &&
+    e.message === "the stream broke before data: [DONE]: TypeError: terminated (SocketError: other side closed)"));
+  assert.equal(got.length, 3, "the text events before the break were delivered");
 });
 
 test("R3: a stream line over 16 MiB is stream_error, not a buffer that grows without end", async () => {

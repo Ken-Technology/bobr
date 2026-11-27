@@ -32,10 +32,14 @@ class HTTPResponse:
 
 @dataclass(frozen=True)
 class NoAnswer:
-    """No HTTP answer: refused, reset, DNS, TLS, or the timeout of R6 passed before the headers came."""
+    """No HTTP answer: refused, reset, DNS, TLS, or the timeout of R6 passed before the headers came.
+
+    Also the answer to a ReadBody whose body broke after the headers.
+    """
 
     timeout: bool  # True when the timeout passed: error `timeout`, never a fallback (R5, R6)
     detail: str  # the httpx exception's class name; never a URL, a header or a key
+    text: str = ""  # the httpx exception's text, for a body that broke after the headers only (R3); else ""
 
 
 @dataclass(frozen=True)
