@@ -208,8 +208,9 @@ type seen struct {
 	state      core.ExperimentState
 	end        bool
 	hourly     bool
-	alerts     []string // the alert types it carried when the hook was called
-	stored     bool     // whether the store already held it then
+	alerts     []string  // the alert types it carried when the hook was called
+	stored     bool      // whether the store already held it then
+	now        time.Time // env.Now() then; zero when env.Now is nil
 }
 
 // recordingHook records each report it is called with and appends alert typ once per phase, as a hook that
@@ -222,6 +223,9 @@ type recordingHook struct {
 
 func (h *recordingHook) AfterReport(ctx context.Context, env ab.HookEnv, r *core.Report) error {
 	s := seen{experiment: r.Experiment, phase: r.Phase, computedAt: r.ComputedAt, state: r.State, end: r.End != nil, hourly: r.Hourly}
+	if env.Now != nil {
+		s.now = env.Now()
+	}
 	for _, a := range r.Alerts {
 		s.alerts = append(s.alerts, a.Type)
 	}
@@ -262,6 +266,9 @@ func TestJobReportsWhenDue(t *testing.T) {
 	calls := hook.calls()
 	if len(calls) != 1 || calls[0].experiment != "draft-concise" || !calls[0].computedAt.Equal(t1) || calls[0].stored || len(calls[0].alerts) != 0 {
 		t.Fatalf("round 1: the hook saw %+v, want one report computed at %s, not stored yet", calls, t1)
+	}
+	if !calls[0].now.Equal(t1) {
+		t.Fatalf("round 1: the hook's clock read %s, want the server's clock at %s", calls[0].now, t1)
 	}
 	r := d.latest("draft-concise")
 	if r.Phase != 1 || !r.ComputedAt.Equal(t1) || r.Stale || len(r.Alerts) != 1 || r.Alerts[0].Type != core.AlertSRM {

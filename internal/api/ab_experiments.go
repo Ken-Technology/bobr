@@ -124,14 +124,14 @@ func (a *API) startExperiment(w http.ResponseWriter, r *http.Request) {
 
 	var puts []core.PutObject
 	if changed {
-		put, err := withField(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
+		put, err := ab.WithFields(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
 		}
 		puts = append(puts, put)
 	}
-	put, err := withField(base, core.KindExperiment, name, expObj,
+	put, err := ab.WithFields(base, core.KindExperiment, name, expObj,
 		map[string]any{"state": core.ExperimentRunning, "started_at": a.p.Clock.Now().UTC()})
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
@@ -172,7 +172,7 @@ func (a *API) rampExperiment(w http.ResponseWriter, r *http.Request) {
 	}
 	var puts []core.PutObject
 	if changed {
-		put, err := withField(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
+		put, err := ab.WithFields(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
@@ -271,32 +271,6 @@ func withWeights(op string, vs []core.Variant, weights map[string]int) ([]core.V
 		}
 	}
 	return out, changed, nil
-}
-
-// withField is base as a write of kind and name: the stored spec of obj with each field of set replaced, and
-// obj's version expected. Every other field stays as stored.
-func withField(base core.PutObject, kind core.Kind, name string, obj *core.Object, set map[string]any) (core.PutObject, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(obj.Spec, &fields); err != nil {
-		return core.PutObject{}, err
-	}
-	if fields == nil {
-		fields = map[string]json.RawMessage{}
-	}
-	for k, v := range set {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return core.PutObject{}, err
-		}
-		fields[k] = b
-	}
-	spec, err := json.Marshal(fields)
-	if err != nil {
-		return core.PutObject{}, err
-	}
-	version := obj.Version
-	base.Kind, base.Name, base.Spec, base.ExpectedVersion = kind, name, spec, &version
-	return base, nil
 }
 
 // writeExperimentPuts checks each put's role, writes them in one transaction marked as a state change, refreshes

@@ -144,7 +144,7 @@ func (a *API) editVariants(w http.ResponseWriter, r *http.Request, edit func(op 
 	if !reflect.DeepEqual(after, before) {
 		base := core.PutObject{Project: p.Project, Reason: reason, Actor: p.Name, ActorKind: p.Kind, ActorRole: p.Role,
 			OnBehalfOf: onBehalfOf, DryRun: dryRun}
-		put, err := withField(base, core.KindOperation, name, obj, map[string]any{"variants": after})
+		put, err := ab.WithFields(base, core.KindOperation, name, obj, map[string]any{"variants": after})
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
