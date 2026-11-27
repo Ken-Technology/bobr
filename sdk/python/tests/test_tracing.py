@@ -14,8 +14,8 @@ import asyncio
 import inspect
 import json
 import sys
-from collections.abc import Callable, Iterator
-from typing import Any
+from collections.abc import Callable, Iterator, Mapping
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -23,6 +23,7 @@ from opentelemetry import trace as otel
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.sdk.trace.sampling import ALWAYS_OFF
 from opentelemetry.trace import NoOpTracerProvider, SpanKind, StatusCode
 
 import bobr
@@ -156,6 +157,16 @@ def test_trace_and_tool_record_their_spans() -> None:
     assert "gen_ai.tool.call.result" not in attrs(named("execute_tool notify"))
 
 
+def test_a_str_for_tags_is_left_out_and_metadata_is_text() -> None:
+    metadata = cast(Mapping[str, str], {"plan": "pro", "beta": True, "tiers": ["a", "b"], "seats": 3})
+    with bobr.trace("support-bot", tags="vip", metadata=metadata):
+        pass
+    a = attrs(named("support-bot"))
+    assert "bobr.tags" not in a  # a str is not a sequence of tags: never ("v", "i", "p")
+    assert (a["bobr.metadata.plan"], a["bobr.metadata.beta"]) == ("pro", "true")
+    assert (a["bobr.metadata.tiers"], a["bobr.metadata.seats"]) == ('["a","b"]', "3")
+
+
 def test_span_and_retrieval_set_their_types() -> None:
     with bobr.span("plan", type="chain", input={"goal": "refund"}) as s:
         s.output("two steps")
@@ -185,6 +196,25 @@ def test_span_and_retrieval_set_their_types() -> None:
     for name in ("retrieval", "retrieval no-score", "retrieval bool-score"):
         assert "gen_ai.retrieval.documents" not in attrs(named(name))
 
+    # A mapping that cannot be read is no document, and its error never reaches the app.
+    odd = [Unreadable()]
+    assert bobr.retrieval("odd", lambda: odd, source="unreadable") is odd
+    assert "gen_ai.retrieval.documents" not in attrs(named("retrieval unreadable"))
+    assert "Unreadable" in attrs(named("retrieval unreadable"))["bobr.output"]
+
+
+class Unreadable(Mapping[str, object]):
+    """A mapping whose every read raises, get included."""
+
+    def __getitem__(self, key: str) -> object:
+        raise RuntimeError("unreadable")
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(())
+
+    def __len__(self) -> int:
+        return 0
+
 
 def test_an_error_is_recorded_and_raised_again() -> None:
     err = ValueError("refund not allowed")
@@ -211,6 +241,17 @@ def test_an_error_is_recorded_and_raised_again() -> None:
     with pytest.raises(ValueError) as caught, bobr.span("plan"):
         raise err
     assert caught.value is err and named("plan").status.description == "refund not allowed"
+
+    # Only an Exception is an error, as in OpenTelemetry's use_span: a cancelled task is not.
+    def cancel() -> None:
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError), bobr.span("cancelled"):
+        raise asyncio.CancelledError
+    with pytest.raises(asyncio.CancelledError):
+        bobr.tool("wait", None, cancel)
+    for name in ("cancelled", "execute_tool wait"):
+        assert named(name).status.status_code == StatusCode.UNSET and list(named(name).events) == []
 
 
 def test_sensitive_records_no_text() -> None:
@@ -273,6 +314,35 @@ def test_values_are_cut_at_1_mib() -> None:
     assert attrs(named("dict"))["bobr.input"] == '{"order_id":"1234","note":"déjà vu","at":3}'
 
 
+def test_a_span_that_records_nothing_encodes_no_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    encoded: list[str] = []
+
+    class Probe:
+        """A value whose JSON is its str: encoded counts each encoding."""
+
+        def __str__(self) -> str:
+            encoded.append("probe")
+            return "probe"
+
+    def run() -> None:
+        with bobr.trace("support-bot", input=Probe()) as t:
+            bobr.tool("lookup_order", Probe(), lambda: Probe())
+            bobr.retrieval("shipping policy", lambda: Probe())
+            with bobr.span("plan", input=Probe()) as s:
+                s.output(Probe())
+            t.output(Probe())
+
+    # With the API but no SDK, and with a sampler that drops every span: nothing is encoded.
+    for provider in (NoOpTracerProvider(), TracerProvider(sampler=ALWAYS_OFF)):
+        monkeypatch.setattr(otel, "get_tracer_provider", lambda p=provider: p)
+        run()
+    assert encoded == [] and spans() == []
+
+    monkeypatch.undo()
+    run()  # recorded: the trace's input and output, the tool's arguments and result, the found text, the span's two
+    assert len(encoded) == 7 and len(spans()) == 4
+
+
 def test_a_call_inside_a_trace_sends_its_session() -> None:
     seen: list[httpx.Request] = []
     c = client(gateway(seen))
@@ -320,6 +390,9 @@ def test_async_forms_keep_the_span_open() -> None:
             order = await pending
             after = otel.get_current_span().get_span_context().span_id
             await ac.call("support.reply", MESSAGES)
+            async with ac.stream("support.reply", MESSAGES) as s:
+                assert [x async for x in s] == ["Today."]
+            await ac.operation("support.reply").call(MESSAGES)
             async with bobr.span("plan"):
                 pass
         await ac.close()
@@ -334,8 +407,9 @@ def test_async_forms_keep_the_span_open() -> None:
     assert format(before, "016x") == format(after, "016x") == t.span_id
     assert attrs(tool)["gen_ai.tool.call.result"] == '{"status":"shipped"}'
     assert parent_id(named("plan")) == t.span_id
-    assert seen[0].headers["x-bobr-session"] == "sess-42"
-    assert seen[0].headers["traceparent"] == traceparent(root)
+    assert [q.headers.get("x-bobr-session") for q in seen] == ["sess-42"] * 3  # call, stream and operation
+    assert [q.headers.get("traceparent") for q in seen] == [traceparent(root)] * 3
+    assert json.loads(seen[1].content).get("stream") is True
 
     async def failing() -> None:
         await asyncio.sleep(0)
@@ -439,6 +513,7 @@ def test_otlp_config_names_the_endpoint_and_key() -> None:
     c = client(gateway([]))
     ac = async_client(gateway([]))
     assert c.otlp_config() == want and bobr.otlp_config(c) == want
+    assert repr(c.otlp_config()) == "OtlpConfig(url='http://bobr.test/otlp/v1/traces')"  # never the key
     assert ac.otlp_config() == want and bobr.otlp_config(ac) == want
     slash = bobr.Client(url="http://bobr.test/", key="k", transport=httpx.MockTransport(gateway([])))
     assert slash.otlp_config().url == want.url
@@ -461,10 +536,14 @@ def test_score_takes_a_trace_target() -> None:
     assert r.ok and r.score == stored
     c.score(session_id="sess-42", name="n", value=1)
     c.score("c1", name="n", value=1)
+    c.score("", name="n", value=1)  # R20: a call id given as a string is always sent
+    c.score(trace_id="", session_id="sess-42", name="n", value=1)  # an empty trace id is not
     assert [json.loads(q.content)["scores"] for q in seen] == [
         [{"trace_id": trace_id, "span_id": span_id, "name": "n", "value": 1}],
         [{"session_id": "sess-42", "name": "n", "value": 1}],
         [{"call_id": "c1", "name": "n", "value": 1}],
+        [{"call_id": "", "name": "n", "value": 1}],
+        [{"session_id": "sess-42", "name": "n", "value": 1}],
     ]
 
     def refused(request: httpx.Request) -> httpx.Response:
