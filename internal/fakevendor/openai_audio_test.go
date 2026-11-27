@@ -120,7 +120,7 @@ func TestOpenAIAudioSpeech(t *testing.T) {
 	v := Start(t)
 	v.Key = "sk-fake"
 	status, h, b := openAIAudioPost(t, v, "/v1/audio/speech", "application/json", `{"model":"tts-1","input":"Hello there.","voice":"alloy"}`)
-	if status != http.StatusOK || len(b) != 1024 || h.Get("Content-Type") != "audio/mpeg" || !bytes.Equal(b, speechBytes) {
+	if status != http.StatusOK || len(b) != 1024 || h.Get("Content-Type") != "audio/mpeg" || !bytes.Equal(b, openAIAudioSpeechBytes) {
 		t.Fatalf("mp3: %d %v %d bytes", status, h, len(b))
 	}
 	status, h, b = openAIAudioPost(t, v, "/v1/audio/speech", "application/json",

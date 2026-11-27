@@ -94,40 +94,60 @@ func bedrockAuthorization(value string) (credential, signed, signature string, o
 	return credential, signed, signature, credential != "" && signed != "" && signature != ""
 }
 
-// bedrockConverseAnswer writes a Converse answer for r. A SigV4-signed request whose X-Amz-Content-Sha256 is not
-// the SHA-256 of the body the fake got answers 403 InvalidSignatureException. The text is the reply's, else
-// "hello"; the usage is the reply's (inputTokens leaves out the cached tokens), else 12 and 5.
+// bedrockConverseAnswer writes a Converse answer for r. A request whose body is not the one it was signed for
+// (bedrockBodySigned) answers 403 InvalidSignatureException. The text is the reply's, else "hello"; the stop
+// reason is bedrockStop's and the usage bedrockUsage's.
 func bedrockConverseAnswer(w http.ResponseWriter, req Request, r Reply) {
-	if strings.HasPrefix(req.Header.Get("Authorization"), bedrockSigV4) {
-		sum := sha256.Sum256(req.Body)
-		if req.Header.Get("X-Amz-Content-Sha256") != hex.EncodeToString(sum[:]) {
-			bedrockFail(w, http.StatusUnauthorized)
-			return
-		}
+	if !bedrockBodySigned(req) {
+		bedrockFail(w, http.StatusUnauthorized)
+		return
 	}
 	text := r.Text
 	if text == "" {
 		text = "hello"
 	}
-	stop := "end_turn"
-	switch r.FinishReason {
-	case "length":
-		stop = "max_tokens"
-	case "content_filter":
-		stop = "content_filtered"
-	}
-	in, out, cached := 12, 5, 0
-	if u := r.Usage; u != nil {
-		in, out, cached = u.Prompt-u.Cached, u.Completion, u.Cached
-	}
 	w.Header().Set("x-amzn-RequestId", fmt.Sprintf("fake-%d", bedrockSeq.Add(1)))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"output":     map[string]any{"message": map[string]any{"role": "assistant", "content": []any{map[string]any{"text": text}}}},
-		"stopReason": stop,
-		"usage": map[string]any{"inputTokens": in, "outputTokens": out, "totalTokens": in + out + cached,
-			"cacheReadInputTokens": cached, "cacheWriteInputTokens": 0},
-		"metrics": map[string]any{"latencyMs": 1},
+		"stopReason": bedrockStop(r.FinishReason),
+		"usage":      bedrockUsage(r.Usage),
+		"metrics":    map[string]any{"latencyMs": 1},
 	})
+}
+
+// bedrockBodySigned reports whether req's body is the one it was signed for: a SigV4-signed request's
+// X-Amz-Content-Sha256 must be the SHA-256 of the body the fake got. A request not signed with SigV4 passes.
+func bedrockBodySigned(req Request) bool {
+	if !strings.HasPrefix(req.Header.Get("Authorization"), bedrockSigV4) {
+		return true
+	}
+	sum := sha256.Sum256(req.Body)
+	return req.Header.Get("X-Amz-Content-Sha256") == hex.EncodeToString(sum[:])
+}
+
+// bedrockStop is Bedrock's stopReason for a reply's finish reason: length is max_tokens, content_filter is
+// content_filtered, any other is end_turn.
+func bedrockStop(finish string) string {
+	switch finish {
+	case "length":
+		return "max_tokens"
+	case "content_filter":
+		return "content_filtered"
+	}
+	return "end_turn"
+}
+
+// bedrockUsage is Converse's usage object for a reply's usage u, nil meaning 12 input and 5 output tokens. As
+// Bedrock does, inputTokens leaves out the cache reads (cacheReadInputTokens, u.Cached) and the cache writes
+// (cacheWriteInputTokens, u.CacheWrite plus u.CacheWriteLong), never going below 0; totalTokens adds all four.
+func bedrockUsage(u *Usage) map[string]any {
+	in, out, read, write := 12, 5, 0, 0
+	if u != nil {
+		read, write = u.Cached, u.CacheWrite+u.CacheWriteLong
+		in, out = max(0, u.Prompt-read-write), u.Completion
+	}
+	return map[string]any{"inputTokens": in, "outputTokens": out, "totalTokens": in + out + read + write,
+		"cacheReadInputTokens": read, "cacheWriteInputTokens": write}
 }
 
 // bedrockFail writes Bedrock's error shape: {"message"} with the type in X-Amzn-ErrorType. A failed key check

@@ -38,10 +38,11 @@ type bedrockAnswer struct {
 	} `json:"output"`
 	StopReason string `json:"stopReason"`
 	Usage      struct {
-		InputTokens          int `json:"inputTokens"`
-		OutputTokens         int `json:"outputTokens"`
-		TotalTokens          int `json:"totalTokens"`
-		CacheReadInputTokens int `json:"cacheReadInputTokens"`
+		InputTokens           int `json:"inputTokens"`
+		OutputTokens          int `json:"outputTokens"`
+		TotalTokens           int `json:"totalTokens"`
+		CacheReadInputTokens  int `json:"cacheReadInputTokens"`
+		CacheWriteInputTokens int `json:"cacheWriteInputTokens"`
 	} `json:"usage"`
 	Message string `json:"message"`
 }
@@ -182,6 +183,18 @@ func TestBedrockFakeAnswers(t *testing.T) {
 	if resp.StatusCode != 200 || out.Output.Message.Content[0].Text != "x" || out.StopReason != "max_tokens" ||
 		out.Usage.InputTokens != 20 || out.Usage.OutputTokens != 9 || out.Usage.CacheReadInputTokens != 10 || out.Usage.TotalTokens != 39 {
 		t.Errorf("a scripted reply: %d %+v", resp.StatusCode, out)
+	}
+
+	// Cache writes, short and long, are counted apart from inputTokens, as cache reads are.
+	v.Script(Reply{Usage: &Usage{Prompt: 100, Completion: 9, Cached: 20, CacheWrite: 30, CacheWriteLong: 10}})
+	if _, out = send(); out.Usage.InputTokens != 40 || out.Usage.CacheReadInputTokens != 20 ||
+		out.Usage.CacheWriteInputTokens != 40 || out.Usage.OutputTokens != 9 || out.Usage.TotalTokens != 109 {
+		t.Errorf("cache writes: %+v", out.Usage)
+	}
+	// inputTokens never goes below 0, even when a Go test scripts more cached tokens than prompt tokens.
+	v.Script(Reply{Usage: &Usage{Prompt: 5, Completion: 1, Cached: 10}})
+	if _, out = send(); out.Usage.InputTokens != 0 || out.Usage.CacheReadInputTokens != 10 || out.Usage.TotalTokens != 11 {
+		t.Errorf("cached above prompt: %+v", out.Usage)
 	}
 
 	v.Script(Reply{FinishReason: "content_filter"})
