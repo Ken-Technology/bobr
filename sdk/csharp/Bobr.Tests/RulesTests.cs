@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using static Bobr.Tests.FallbackTests;
@@ -221,7 +222,49 @@ public class RulesTests
         using var client = bobr.Client();
 
         var e = await Assert.ThrowsAsync<BobrException>(() => Collect(client.StreamAsync(Ask, Ct)));
-        Assert.Equal(("stream_error", 200, "c1"), (e.Code, e.Status, e.CallId));
+        Assert.Equal(("stream_error", "the stream ended before data: [DONE]", 200, "c1"), (e.Code, e.Message, e.Status, e.CallId));
+    }
+
+    [Fact]
+    public async Task AStreamWhoseConnectionBreaksSaysWhy()
+    {
+        var cut = StreamBody[..StreamBody.IndexOf("data: [DONE]", StringComparison.Ordinal)];
+        var bobr = new FakeBobr
+        {
+            Gateway = (_, _) =>
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new BreakingStream(Encoding.UTF8.GetBytes(cut))) };
+                response.Content.Headers.ContentType = new("text/event-stream");
+                foreach (var (name, value) in BobrHeaders)
+                {
+                    response.Headers.TryAddWithoutValidation(name, value);
+                }
+                return Task.FromResult(response);
+            },
+        };
+        using var client = bobr.Client();
+
+        var texts = new List<string>();
+        var e = await Assert.ThrowsAsync<BobrException>(async () =>
+        {
+            await foreach (var ev in client.StreamAsync(Ask, Ct))
+            {
+                texts.Add(ev.Text!);
+            }
+        });
+        Assert.Equal(("stream_error", "the stream broke before data: [DONE]: IOException: Connection reset by peer", 200, "c1"),
+            (e.Code, e.Message, e.Status, e.CallId));
+        Assert.Equal(["Hel", "lo ", "there"], texts);
+    }
+
+    // BreakingStream gives its bytes, then throws the IOException of a connection that broke.
+    sealed class BreakingStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var n = base.Read(buffer, offset, count);
+            return n > 0 || count == 0 ? n : throw new IOException("Connection reset by peer");
+        }
     }
 
     [Fact]

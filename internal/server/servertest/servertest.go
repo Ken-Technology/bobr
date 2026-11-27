@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,14 +42,17 @@ type Server struct {
 // Logs go nowhere unless BOBR_TEST_LOG is set, then to stderr.
 func StartEmpty(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 	t.Helper()
+	return startEmpty(t, false, tweaks)
+}
+
+// startEmpty is StartEmpty; keepLog keeps the log as StartKeepingLog says.
+func startEmpty(t testing.TB, keepLog bool, tweaks []func(*api.Parts)) *Server {
+	t.Helper()
+	log := testLog(t, keepLog) // first: its cleanup then runs after the server has stopped
 	st := testdb.Store(t)
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
 	cfg := config.Config{MasterKey: key, Listen: "127.0.0.1:0", LogLevel: "info"}
-	log := slog.New(slog.DiscardHandler)
-	if os.Getenv("BOBR_TEST_LOG") != "" {
-		log = slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	}
 	srv, err := server.Build(cfg, st, log, "test", tweaks...)
 	if err != nil {
 		t.Fatalf("servertest: build: %v", err)
@@ -74,7 +78,55 @@ func StartEmpty(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 // Start is StartEmpty, then POST /admin/v1/projects {"name":"demo"}. It fills Project and AdminKey and sets Env["BOBR_KEY"].
 func Start(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 	t.Helper()
-	s := StartEmpty(t, tweaks...)
+	return createDemo(t, StartEmpty(t, tweaks...))
+}
+
+// StartKeepingLog is Start with bobr's log kept for a failure. Unless BOBR_TEST_LOG sends it to stderr, the log
+// goes to a file in a temp dir, and when the test has failed by its end, the file's last LogTail lines go to
+// the test's output. A test that passes prints nothing more.
+func StartKeepingLog(t testing.TB, tweaks ...func(*api.Parts)) *Server {
+	t.Helper()
+	return createDemo(t, startEmpty(t, true, tweaks))
+}
+
+// LogTail is how many of the log's last lines StartKeepingLog prints when a test fails.
+const LogTail = 200
+
+// testLog is the log of a server under t: JSON at debug level to stderr when BOBR_TEST_LOG is set; else, with
+// keep, to a file whose last LogTail lines t logs at its end when it has failed; else nowhere.
+func testLog(t testing.TB, keep bool) *slog.Logger {
+	t.Helper()
+	debug := &slog.HandlerOptions{Level: slog.LevelDebug}
+	switch {
+	case os.Getenv("BOBR_TEST_LOG") != "":
+		return slog.New(slog.NewJSONHandler(os.Stderr, debug))
+	case !keep:
+		return slog.New(slog.DiscardHandler)
+	}
+	f, err := os.Create(filepath.Join(t.TempDir(), "bobr.log"))
+	if err != nil {
+		t.Fatalf("servertest: the log file: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = f.Close()
+		if !t.Failed() {
+			return
+		}
+		b, err := os.ReadFile(f.Name())
+		if err != nil || len(b) == 0 {
+			t.Logf("bobr's log is empty (%v)", err)
+			return
+		}
+		lines := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+		from := max(0, len(lines)-LogTail)
+		t.Logf("bobr's log, lines %d to %d:\n%s", from+1, len(lines), strings.Join(lines[from:], "\n"))
+	})
+	return slog.New(slog.NewJSONHandler(f, debug))
+}
+
+// createDemo creates project demo on s: POST /admin/v1/projects {"name":"demo"}.
+func createDemo(t testing.TB, s *Server) *Server {
+	t.Helper()
 	auth := ""
 	if s.Parts.BootstrapToken != "" {
 		auth = "Bearer " + s.Parts.BootstrapToken

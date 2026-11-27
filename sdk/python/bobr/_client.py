@@ -111,8 +111,9 @@ def _no_body_timeout(resp: httpx.Response) -> None:
 
 
 def _body_broke(e: Exception) -> NoAnswer:
-    """A body that broke after the headers (a reset, or bytes httpx cannot decode) as a NoAnswer."""
-    return NoAnswer(timeout=isinstance(e, httpx.TimeoutException), detail=type(e).__name__)
+    """A body that broke after the headers (a reset, or bytes httpx cannot decode) as a NoAnswer, with the
+    error's text: what the connection or the decoder said, which holds no URL, header or key."""
+    return NoAnswer(timeout=isinstance(e, httpx.TimeoutException), detail=type(e).__name__, text=str(e))
 
 
 def _not_here(effect: Effect) -> RuntimeError:
