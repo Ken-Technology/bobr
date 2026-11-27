@@ -72,6 +72,9 @@ func labelEnqueueRequest(v Values, now time.Time) (Request, error) {
 	switch {
 	case sources != 1:
 		return Request{}, fmt.Errorf("name one source: --from-run, --from-calls or --from-traces")
+	case v.Has("n") && (v.Int("n") < 1 || v.Int("n") > 1000):
+		// The server reads n 0 as its default of 50, so --n 0 would queue 50.
+		return Request{}, fmt.Errorf("--n must be 1 to 1000")
 	case !fromTraces && (v.Has("trace") || v.Has("where")):
 		return Request{}, fmt.Errorf("--trace and --where go with --from-traces")
 	case !fromCalls && v.Has("op"):

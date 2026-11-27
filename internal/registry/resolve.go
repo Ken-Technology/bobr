@@ -110,8 +110,8 @@ func (r *Resolver) register(ctx context.Context, snap *core.Snapshot, name strin
 // For a new operation, or one still in group unsorted, the model the caller asked for comes right after the
 // group: it beats the project defaults and the unsorted group, and loses to a model set on the operation, a
 // variant or an override. It fails closed on the objects the snapshot skipped (snap.SkippedNames): a call to a
-// skipped operation is ErrUnreadable, and while a group, override or settings object is skipped, every call is
-// sensitive.
+// skipped operation is ErrUnreadable, while a group, override or settings object is skipped every call is
+// sensitive, and the privacy requirement such an object sets still narrows the calls it reaches (SkippedPrivacy).
 func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
 	t := in.Type
 	if t == "" {
@@ -195,6 +195,10 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	for _, o := range MatchingOverrides(snap, in.Operation, res.Group, in.Tenant, in.Entity) {
 		s = core.MergeSettings(s, o.Settings)
 	}
+	// A skipped group, override or settings object still narrows the requirement of every call it reaches.
+	if need, _ := SkippedPrivacy(snap, in.Operation, res.Group, in.Tenant, in.Entity); need != nil {
+		s.Privacy = core.Narrow(s.Privacy, need)
+	}
 	if in.Override != nil {
 		s = core.MergeSettings(s, *in.Override)
 	}
@@ -235,6 +239,28 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	}
 	res.ConfigHash = ConfigHash(res)
 	return res, nil
+}
+
+// SkippedPrivacy is what the skipped group, override and settings objects that reach a call of operation in group
+// for tenant and entity require (snap.SkippedPrivacy): need, narrowed from each one whose requirement was read, and
+// unreadable, "<kind> <name>" of the first one whose requirement could not be read ("" when none). A skipped
+// settings object reaches every call, a group the calls of its operations, and an override the calls its match
+// matches: every call when its match could not be read either.
+func SkippedPrivacy(snap *core.Snapshot, operation, group, tenant, entity string) (need *core.PrivacyNeed, unreadable string) {
+	for _, sp := range snap.SkippedPrivacy {
+		switch {
+		case sp.Kind == core.KindGroup && sp.Name != group,
+			sp.Kind == core.KindOverride && !overrideMatches(sp.Match, operation, group, tenant, entity):
+			continue
+		case sp.Unreadable:
+			if unreadable == "" {
+				unreadable = string(sp.Kind) + " " + sp.Name
+			}
+		default:
+			need = core.Narrow(need, sp.Need)
+		}
+	}
+	return need, unreadable
 }
 
 // MatchingOverrides is the snapshot's overrides that apply to a call of operation in group for tenant and entity,

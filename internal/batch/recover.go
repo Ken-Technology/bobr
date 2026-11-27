@@ -140,6 +140,9 @@ func findChunk(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snap
 		if err != nil || !moved {
 			return err
 		}
+		// No vendor batch holds its rows: the admissions of a submit that got no answer are settled with 0
+		// before the next submit admits the rows again.
+		settleRest(c.ID)
 		t.log().Warn("batch: a chunk left submitting is not at its vendor; it is sent again", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor)
 		t.event(ctx, job.ID, eventResubmitted, c.Rows, nil, c.ID)
 		return nil
