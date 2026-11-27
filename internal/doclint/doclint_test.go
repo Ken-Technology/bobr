@@ -278,3 +278,19 @@ func TestHeadersFrom(t *testing.T) {
 		}
 	}
 }
+
+// A page may name the wire protocol's headers as well as the API's.
+func TestReadHeaders(t *testing.T) {
+	got, err := ReadHeaders("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"X-Bobr-Operation", "X-Bobr-Wire", "X-Bobr-Wire-Usage", "X-Bobr-Wire-Test"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("ReadHeaders = %v, want %s among them", got, want)
+		}
+	}
+	if _, err := ReadHeaders(t.TempDir()); err == nil {
+		t.Error("ReadHeaders of a folder with no header files gave no error")
+	}
+}

@@ -23,9 +23,9 @@ A wire server serves each type at `{base_url}/{type}`, where `base_url` is the v
 | `POST /evaluate` | `evaluation` | one verdict per item and question |
 | `GET /types` | none | `{"types": [...]}`: the types the server serves |
 
-**Requests.** A request body is the canonical request of its type plus the vendor's model id in `model`. A transcription's audio comes as `url`, which bobr never fetches, or as base64 in `data`. Every request carries the protocol's version header, `1` (the `Wire` header parameter of [api/wire.yaml](../../api/wire.yaml)), and the vendor key as `Authorization: Bearer <key>`. A vendor whose `key_header` is set sends `<key_header>: <key>` instead.
+**Requests.** A request body is the canonical request of its type plus the vendor's model id in `model`. A transcription's audio comes as `url`, which bobr never fetches, or as base64 in `data`. Every request carries the protocol version as `X-Bobr-Wire: 1` (the `Wire` header parameter of [api/wire.yaml](../../api/wire.yaml)), and the vendor key as `Authorization: Bearer <key>`. A vendor whose `key_header` is set sends `<key_header>: <key>` instead.
 
-**Usage.** Every JSON answer carries `usage` in the canonical form: counts of 0 or more, a known `unit_kind`, valid `facts`, and never `units_counted`, which only bobr sets. A speech answer carries its usage as compact JSON in the usage header of the `/speak` answer in api/wire.yaml; with none, bobr counts the characters of `input` and marks the usage `units_counted`. A transcript with no units bills its `duration` in seconds.
+**Usage.** Every JSON answer carries `usage` in the canonical form: counts of 0 or more, a known `unit_kind`, valid `facts`, and never `units_counted`, which only bobr sets. A speech answer carries its usage as compact JSON in the `X-Bobr-Wire-Usage` header of the `/speak` answer; with none, bobr counts the characters of `input` and marks the usage `units_counted`. A transcript with no units bills its `duration` in seconds.
 
 **Errors.** A success is 200; on the JSON paths bobr also takes any other 2xx. Every other status is an error answer in this envelope:
 
@@ -61,7 +61,7 @@ bobr does not read `GET /types` when it calls the server. Give a model on a wire
 | `slow` | the test header with `slow` waits 1 second, then answers |
 | `usage_form` | every JSON answer above carried a usage bobr accepts; it sends no request |
 
-The test header is the `WireTest` header parameter of [api/wire.yaml](../../api/wire.yaml). bobr never sends it on a call.
+The test header is `X-Bobr-Wire-Test` (the `WireTest` header parameter of [api/wire.yaml](../../api/wire.yaml)). bobr never sends it on a call.
 
 `--key -` reads the server's key from the first line of standard input and sends it as `Authorization: Bearer <key>`. The fake vendor serves every wire path under `/wire`. Started as in the [mapped walkthrough](mapped.md#walkthrough), with `-key k-j`:
 

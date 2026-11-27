@@ -4,7 +4,7 @@
 // Package doclint lints the docs pages under docs/ and the agent skills under skills/: the docs map
 // (docs/nav.yaml), each page's front matter and code blocks, every link, each skill's front matter and
 // size, and every bobr command, flag and X-Bobr-* header a page or a skill names, against `bobr schema`
-// and internal/core/headers.go. docs/README.md says how a page is written.
+// and the HeaderFiles. docs/README.md says how a page is written.
 package doclint
 
 import (
@@ -72,13 +72,30 @@ func Lint(o Options) (problems []Problem, pages, skills int, err error) {
 // headerLiteral matches a Go string literal that starts with X-Bobr-.
 var headerLiteral = regexp.MustCompile(`"(X-Bobr-[^"\\]*)"`)
 
-// HeadersFrom returns the X-Bobr-* header names in the text of internal/core/headers.go.
+// HeadersFrom returns the X-Bobr-* header names in the text of a Go file, such as internal/core/headers.go.
 func HeadersFrom(src []byte) []string {
 	var out []string
 	for _, m := range headerLiteral.FindAllSubmatch(src, -1) {
 		out = append(out, string(m[1]))
 	}
 	return out
+}
+
+// HeaderFiles are the Go files, relative to the repo root, whose X-Bobr-* string literals are the headers a page
+// or a skill may name: the API's headers and those of the wire protocol.
+var HeaderFiles = []string{"internal/core/headers.go", "internal/adapter/wire/types.go"}
+
+// ReadHeaders returns the X-Bobr-* header names in the HeaderFiles of the repo at root.
+func ReadHeaders(root string) ([]string, error) {
+	var out []string
+	for _, f := range HeaderFiles {
+		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, HeadersFrom(src)...)
+	}
+	return out, nil
 }
 
 type linter struct {

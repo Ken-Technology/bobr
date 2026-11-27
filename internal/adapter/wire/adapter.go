@@ -91,7 +91,7 @@ func (a *Adapter) post(ctx context.Context, t core.Target, path string, body, ou
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Accept", "application/json")
-	hr.Header.Set("X-Bobr-Wire", "1")
+	hr.Header.Set(VersionHeader, Version)
 	for k, v := range t.Headers {
 		hr.Header.Set(k, v)
 	}
