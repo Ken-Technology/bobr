@@ -8503,7 +8503,12 @@ export interface components {
         WriteResult: {
             object: components["schemas"]["Object"];
             change: components["schemas"]["Change"];
-            /** @description The failed checks of an advisory eval gate. The write was applied. Left out when none. */
+            /**
+             * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
+             *     reload the registry after the write: it serves the old registry, and its exporters send no
+             *     text, until a reload succeeds (the poll tries every 2 seconds). The write was applied. Left
+             *     out when none.
+             */
             warnings?: components["schemas"]["CheckResult"][];
         };
         /**

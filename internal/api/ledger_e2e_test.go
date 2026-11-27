@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/cli"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
@@ -540,7 +541,7 @@ func TestIngestImportLaterBatch(t *testing.T) {
 	}
 }
 
-// TestIngestPricedByBobr: a call key cannot make up spend. A posted row is priced from bobr's price
+// TestIngestPricedByBobr: a call key cannot set the cost. A posted row is priced from bobr's price
 // table whatever cost it claims, a row naming a model bobr does not know costs 0, an admin's import
 // keeps its own cost, and spend splits the rows by trusted.
 func TestIngestPricedByBobr(t *testing.T) {
@@ -626,5 +627,28 @@ func TestIngestPricedByBobr(t *testing.T) {
 	}
 	if r := stored()["priced-import"]; r.CostUSD != 250000 || r.CostSource != core.CostVendorReported || !r.Trusted {
 		t.Errorf("imported row: cost %v %q, trusted %v; want 250000 vendor_reported, trusted", r.CostUSD, r.CostSource, r.Trusted)
+	}
+}
+
+// flatPricer prices every attempt at 0.25 USD, source estimate, whatever its model, entry and usage.
+type flatPricer struct{}
+
+func (flatPricer) Cost(core.ModelSpec, core.RouteVendor, core.Usage) (float64, core.CostSource) {
+	return 0.25, core.CostEstimate
+}
+
+// TestIngestPricedByTheServersPricer: a posted row is priced by the pricer the server prices its own attempts
+// with, not by a pricer of its own.
+func TestIngestPricedByTheServersPricer(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.Pricer = flatPricer{} })
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	row := ingestRow(map[string]any{"external_id": "priced-by-server", "model": "small-1", "vendor": "fake-a",
+		"usage": map[string]any{"input_tokens": 12, "output_tokens": 5}})
+	if resp, got := srv.Do(t, "POST", "/v1/ledger/calls", ingestBody(t, row)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("ingest: %d %s", resp.StatusCode, got)
+	}
+	rows, _, err := srv.Store.ListCalls(context.Background(), srv.Project, core.CallFilter{ExternalID: "priced-by-server"})
+	if err != nil || len(rows) != 1 || rows[0].CostUSD != 0.25 || rows[0].CostSource != core.CostEstimate {
+		t.Fatalf("posted row: %+v, %v; want cost 0.25 estimate, from the server's pricer", rows, err)
 	}
 }
