@@ -9,6 +9,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -16,7 +18,7 @@ import (
 )
 
 // ListCacheSlots lists the fake store's entries under a base key, pinned to project and scope, without answers.
-func (s *fakeStore) ListCacheSlots(_ context.Context, project, scope string, base []byte) ([]core.CacheEntry, error) {
+func (s *fakeStore) ListCacheSlots(_ context.Context, project, scope string, base []byte) ([]core.CacheEntry, [][]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []core.CacheEntry
@@ -26,14 +28,29 @@ func (s *fakeStore) ListCacheSlots(_ context.Context, project, scope string, bas
 			out = append(out, e)
 		}
 	}
-	return out, nil
+	return out, nil, nil
 }
 
 // failingSlots is the fake store with a ListCacheSlots that fails.
 type failingSlots struct{ *fakeStore }
 
-func (failingSlots) ListCacheSlots(context.Context, string, string, []byte) ([]core.CacheEntry, error) {
-	return nil, errors.New("connection refused")
+func (failingSlots) ListCacheSlots(context.Context, string, string, []byte) ([]core.CacheEntry, [][]byte, error) {
+	return nil, nil, errors.New("connection refused")
+}
+
+// brokenSlots is the fake store that reports the keys in broken as rows that do not decode, whether or not
+// they are still there, and leaves them out of the slots.
+type brokenSlots struct {
+	*fakeStore
+	broken [][]byte
+}
+
+func (s *brokenSlots) ListCacheSlots(ctx context.Context, project, scope string, base []byte) ([]core.CacheEntry, [][]byte, error) {
+	rows, _, err := s.fakeStore.ListCacheSlots(ctx, project, scope, base)
+	slots := slices.DeleteFunc(rows, func(e core.CacheEntry) bool {
+		return slices.ContainsFunc(s.broken, func(k []byte) bool { return bytes.Equal(k, e.Key) })
+	})
+	return slots, s.broken, err
 }
 
 // bucketQuery is cacheQuery at temperature 0.7 with buckets n.
@@ -251,5 +268,109 @@ func TestBucketsStoreError(t *testing.T) {
 	h.wantMiss(t, bucketQuery("Tell a joke", 3), ReasonStoreError)
 	if n := h.c.storeErrors.Load(); n != 1 {
 		t.Errorf("store errors %d, want 1", n)
+	}
+}
+
+// TestBucketsSlotInvalid: a picked slot that no longer decodes is a bad entry: a miss filed under that slot,
+// counted, and deleted.
+func TestBucketsSlotInvalid(t *testing.T) {
+	h := newHarness(t, nil, WithBuckets())
+	q := bucketQuery("Tell a joke", 3)
+	base := h.baseKey(q)
+	h.fillSlots(t, q, "A", "B", "C")
+	h.pickInOrder(t, 1)
+	h.st.getHook = func(context.Context) error {
+		return core.Errorf(core.ErrInvalid, "component hashes must be 40 bytes, got 1")
+	}
+	slot1 := SlotKey(base, 1)
+	if l := h.wantMiss(t, again(q), ReasonNotFound); l.Key != hex.EncodeToString(slot1) {
+		t.Fatalf("key %s, want slot 1", l.Key)
+	}
+	h.written(t)
+	if _, ok := h.st.stored(slot1); ok {
+		t.Error("the slot that does not decode was not deleted")
+	}
+	if b, s := h.c.badEntries.Load(), h.c.storeErrors.Load(); b != 1 || s != 0 {
+		t.Errorf("bad entries %d, store errors %d, want 1 and 0", b, s)
+	}
+}
+
+// TestBucketsBrokenRows: rows the list leaves out because they do not decode are bad entries, counted and
+// deleted, and the lowest of their slots is filled; a row whose slot's answer waits in the buffer is left to it.
+func TestBucketsBrokenRows(t *testing.T) {
+	st := &brokenSlots{}
+	h := newHarness(t, func(cfg *Config) {
+		st.fakeStore = cfg.Store.(*fakeStore)
+		cfg.Store = st
+	}, WithBuckets())
+	q := bucketQuery("Tell a joke", 3)
+	base := h.baseKey(q)
+	h.fillSlots(t, q, "A", "B", "C")
+	slot1, slot2 := SlotKey(base, 1), SlotKey(base, 2)
+	st.broken = [][]byte{slot1, slot2}
+
+	l := h.wantMiss(t, again(q), ReasonNotFound)
+	if l.Key != hex.EncodeToString(slot1) {
+		t.Fatalf("key %s, want slot 1", l.Key)
+	}
+	h.written(t)
+	for i, k := range [][]byte{slot1, slot2} {
+		if _, ok := h.st.stored(k); ok {
+			t.Errorf("broken slot %d was not deleted", i+1)
+		}
+	}
+	if b, s := h.c.badEntries.Load(), h.c.storeErrors.Load(); b != 2 || s != 0 {
+		t.Errorf("bad entries %d, store errors %d, want 2 and 0", b, s)
+	}
+
+	// Slot 1's answer waits in the buffer: the next lookup counts and deletes only slot 2's row, and fills it.
+	release := h.blockPuts()
+	defer release()
+	r := again(q)
+	h.c.Fill(r, l, textAnswer("D"), rowOf(r))
+	if l := h.wantMiss(t, again(q), ReasonNotFound); l.Key != hex.EncodeToString(slot2) {
+		t.Fatalf("key %s, want slot 2", l.Key)
+	}
+	if b := h.c.badEntries.Load(); b != 3 {
+		t.Errorf("bad entries %d, want 3: slot 1's queued answer is no bad entry", b)
+	}
+	release()
+	h.written(t)
+	if e, ok := h.st.stored(slot1); !ok || e.SourceCallID != r.CallID {
+		t.Errorf("slot 1 holds %+v (%v), want the queued answer, not deleted after it", e, ok)
+	}
+}
+
+// TestBucketsQueuedOtherScope: an entry in the buffer under a slot's key but of another project or scope does
+// not fill that slot.
+func TestBucketsQueuedOtherScope(t *testing.T) {
+	h := newHarness(t, nil, WithBuckets())
+	release := h.blockPuts()
+	defer release()
+	q := bucketQuery("Tell a joke", 3)
+	base := h.baseKey(q)
+	now := h.clock.Now()
+	for _, ps := range [][2]string{{"other", "t:t1"}, {"demo", "t:t2"}} {
+		h.c.enqueue(write{put: &core.CacheEntry{Key: SlotKey(base, 0), BaseKey: base, Project: ps[0], Scope: ps[1],
+			SourceCallID: core.NewID(), Vendor: "fake-a", VendorModel: "small-1", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}})
+		if l := h.wantMiss(t, again(q), ReasonNotFound); l.Key != hex.EncodeToString(base) {
+			t.Errorf("project %s scope %s in the buffer: key %s, want slot 0", ps[0], ps[1], l.Key)
+		}
+	}
+}
+
+// TestBucketsCapped: buckets above 20 keep 20 answers: with 20 filled, a call is served one of them.
+func TestBucketsCapped(t *testing.T) {
+	h := newHarness(t, nil, WithBuckets())
+	q := bucketQuery("Tell a joke", core.MaxCacheBuckets+5)
+	texts := make([]string, core.MaxCacheBuckets)
+	for i := range texts {
+		texts[i] = "answer " + strconv.Itoa(i)
+	}
+	h.fillSlots(t, q, texts...)
+	asked := h.pickInOrder(t, core.MaxCacheBuckets-1)
+	h.wantHit(t, again(q), texts[core.MaxCacheBuckets-1])
+	if len(*asked) != 1 || (*asked)[0] != core.MaxCacheBuckets {
+		t.Errorf("intN asked %v, want %d", *asked, core.MaxCacheBuckets)
 	}
 }

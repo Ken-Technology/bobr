@@ -925,8 +925,9 @@ type ResponseCacheStore interface {
 	// CacheCallStats counts the ledger's calls by operation, cache status and reason.        (task 04)
 	CacheCallStats(ctx context.Context, project, operation string, since, until time.Time) ([]CacheCallStat, error)
 
-	// ListCacheSlots reads the entries under one base key, without their answers.           (task 05)
-	ListCacheSlots(ctx context.Context, project, scope string, baseKey []byte) ([]CacheEntry, error)
+	// ListCacheSlots reads the entries under one base key, without their answers, and the keys
+	// of the rows under it that do not decode.                                               (task 05)
+	ListCacheSlots(ctx context.Context, project, scope string, baseKey []byte) (slots []CacheEntry, broken [][]byte, err error)
 
 	// NearestCacheEntries reads up to limit entries of one scope, operation and variant,
 	// newest first, without their answers.                                                  (task 19)
