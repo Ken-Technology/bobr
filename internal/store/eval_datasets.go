@@ -5,10 +5,12 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,14 +41,14 @@ var errEvalKeysNotReady = errors.New("eval keys are not set")
 
 // datasetQuery reads datasets with the counts of their live cases by side. The caller adds WHERE
 // and GROUP BY d.project, d.name.
-const datasetQuery = `SELECT d.name, d.kind, d.operation, d.rubric, d.description, d.created_at,
+const datasetQuery = `SELECT d.name, d.kind, d.subject, d.operation, d.rubric, d.description, d.created_at,
 	count(c.id), count(c.id) FILTER (WHERE c.split = 'dev'), count(c.id) FILTER (WHERE c.split = 'holdout')
 	FROM eval_datasets d
 	LEFT JOIN eval_cases c ON c.project = d.project AND c.dataset = d.name AND c.valid_to IS NULL`
 
 func scanDataset(row pgx.Row) (core.Dataset, error) {
 	var d core.Dataset
-	err := row.Scan(&d.Name, &d.Kind, &d.Operation, &d.Rubric, &d.Description, &d.CreatedAt, &d.Cases, &d.Dev, &d.Holdout)
+	err := row.Scan(&d.Name, &d.Kind, &d.Subject, &d.Operation, &d.Rubric, &d.Description, &d.CreatedAt, &d.Cases, &d.Dev, &d.Holdout)
 	d.CreatedAt = d.CreatedAt.UTC()
 	return d, err
 }
@@ -55,14 +57,21 @@ func datasetNotFound(name string) error {
 	return core.Errorf(core.ErrNotFound, "dataset %s not found", name)
 }
 
-// checkDataset checks a dataset's name, kind, operation and rubric.
+// checkDataset checks a dataset's name, kind, subject, operation and rubric.
 func checkDataset(d core.Dataset) error {
 	if !core.ValidName(d.Name) {
 		return invalidName("dataset", d.Name)
 	}
+	subject := cmp.Or(d.Subject, core.SubjectCall)
+	if !slices.Contains(core.EvalSubjects, subject) {
+		return core.Errorf(core.ErrInvalid, "dataset subject must be call, trace or session")
+	}
 	switch d.Kind {
 	case core.DatasetCases:
-		if d.Operation == "" {
+		if subject != core.SubjectCall && d.Operation != "" {
+			return core.Errorf(core.ErrInvalid, "a %s dataset names no operation", subject)
+		}
+		if subject == core.SubjectCall && d.Operation == "" {
 			return core.Errorf(core.ErrInvalid, "a cases dataset needs an operation")
 		}
 		if strings.HasPrefix(d.Name, "labels.") {
@@ -95,6 +104,7 @@ func (s *PG) CreateDataset(ctx context.Context, project string, d core.Dataset, 
 	if d.Kind == "" {
 		d.Kind = core.DatasetCases
 	}
+	d.Subject = cmp.Or(d.Subject, core.SubjectCall)
 	if err := checkDataset(d); err != nil {
 		return nil, nil, err
 	}
@@ -103,21 +113,21 @@ func (s *PG) CreateDataset(ctx context.Context, project string, d core.Dataset, 
 	err := s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
 		var have core.Dataset
 		var deleted bool
-		err := tx.QueryRow(ctx, `SELECT kind, operation, rubric, description, deleted FROM eval_datasets
+		err := tx.QueryRow(ctx, `SELECT kind, subject, operation, rubric, description, deleted FROM eval_datasets
 			WHERE project = $1 AND name = $2`, project, d.Name).
-			Scan(&have.Kind, &have.Operation, &have.Rubric, &have.Description, &deleted)
+			Scan(&have.Kind, &have.Subject, &have.Operation, &have.Rubric, &have.Description, &deleted)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			err = tx.QueryRow(ctx, `INSERT INTO eval_datasets (project, name, kind, operation, rubric, description, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6, now()) RETURNING created_at`,
-				project, d.Name, d.Kind, d.Operation, d.Rubric, d.Description).Scan(&d.CreatedAt)
+			err = tx.QueryRow(ctx, `INSERT INTO eval_datasets (project, name, kind, operation, rubric, description, subject, created_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, now()) RETURNING created_at`,
+				project, d.Name, d.Kind, d.Operation, d.Rubric, d.Description, d.Subject).Scan(&d.CreatedAt)
 			if err != nil {
 				return pgError(err, "", fmt.Sprintf("dataset %s already exists", d.Name))
 			}
 		case err != nil:
 			return err
 		case !deleted:
-			if have.Kind != d.Kind || have.Operation != d.Operation || have.Rubric != d.Rubric || have.Description != d.Description {
+			if have.Kind != d.Kind || have.Subject != d.Subject || have.Operation != d.Operation || have.Rubric != d.Rubric || have.Description != d.Description {
 				return core.Errorf(core.ErrConflict, "dataset %s already exists with another kind, operation, rubric or description", d.Name)
 			}
 			live, err := scanDataset(tx.QueryRow(ctx, datasetQuery+` WHERE d.project = $1 AND d.name = $2
@@ -129,8 +139,8 @@ func (s *PG) CreateDataset(ctx context.Context, project string, d core.Dataset, 
 			return nil
 		default:
 			err = tx.QueryRow(ctx, `UPDATE eval_datasets SET deleted = false, kind = $3, operation = $4, rubric = $5,
-				description = $6, created_at = now() WHERE project = $1 AND name = $2 RETURNING created_at`,
-				project, d.Name, d.Kind, d.Operation, d.Rubric, d.Description).Scan(&d.CreatedAt)
+				description = $6, subject = $7, created_at = now() WHERE project = $1 AND name = $2 RETURNING created_at`,
+				project, d.Name, d.Kind, d.Operation, d.Rubric, d.Description, d.Subject).Scan(&d.CreatedAt)
 			if err != nil {
 				return err
 			}
@@ -222,9 +232,9 @@ func (s *PG) DeleteDataset(ctx context.Context, project, name string, a core.Aud
 
 // preparedCase is one case of a PutCases batch as it is fingerprinted and stored.
 type preparedCase struct {
-	id                  string
-	in, exp, rec, meta  []byte
-	mac, sourceForLabel string
+	id                     string
+	in, exp, rec, meta, tr []byte // tr: the transcript's JSON, nil for a call case
+	mac, sourceForLabel    string
 }
 
 // prepareCases checks a batch and fingerprints each case. Its errors name case ids only.
@@ -269,6 +279,13 @@ func prepareCases(k core.EvalKeys, project string, cases []core.Case) ([]prepare
 			return nil, err
 		}
 		p.mac = k.MAC(project, []byte("case"), p.in, p.exp, p.rec, p.meta)
+		if c.Trace != nil {
+			// Only a case with a transcript fingerprints it, so every call case keeps its MAC.
+			if p.tr, err = json.Marshal(c.Trace); err != nil {
+				return nil, err
+			}
+			p.mac = k.MAC(project, []byte("case"), p.in, p.exp, p.rec, p.meta, []byte("trace"), p.tr)
+		}
 		p.sourceForLabel = c.ID
 		if c.Meta.SourceCase != "" {
 			p.sourceForLabel = c.Meta.SourceCase
@@ -305,6 +322,15 @@ func (s *PG) PutCases(ctx context.Context, k core.EvalKeys, project, dataset str
 		}
 		if before == nil {
 			return datasetNotFound(dataset)
+		}
+		subject := cmp.Or(before.Subject, core.SubjectCall)
+		for _, p := range batch {
+			if p.tr != nil && subject == core.SubjectCall {
+				return core.Errorf(core.ErrInvalid, "case %s has a trace: dataset %s holds call cases", p.id, dataset)
+			}
+			if p.tr == nil && subject != core.SubjectCall {
+				return core.Errorf(core.ErrInvalid, "case %s has no trace: dataset %s holds %s cases", p.id, dataset, subject)
+			}
 		}
 		now, err := txNow(ctx, tx)
 		if err != nil {
@@ -352,9 +378,13 @@ func (s *PG) PutCases(ctx context.Context, k core.EvalKeys, project, dataset str
 			if err != nil {
 				return err
 			}
-			inserts.Queue(`INSERT INTO eval_cases (project, dataset, id, valid_from, split, content_mac, input, expected, recorded, meta)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-				project, dataset, p.id, now, split, p.mac, in, exp, rec, string(p.meta))
+			tr, err := k.Seal(project, core.FieldCaseTrace, p.tr)
+			if err != nil {
+				return err
+			}
+			inserts.Queue(`INSERT INTO eval_cases (project, dataset, id, valid_from, split, content_mac, input, expected, recorded, meta, trace)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+				project, dataset, p.id, now, split, p.mac, in, exp, rec, string(p.meta), tr)
 		}
 		if counts.Added+counts.Changed == 0 {
 			return errNoCaseChange
@@ -427,18 +457,18 @@ func (s *PG) ListCases(ctx context.Context, k core.EvalKeys, project, dataset st
 	if f.Cursor != "" {
 		where += ` AND id COLLATE "C" > ` + arg(f.Cursor)
 	}
-	query := `SELECT id, split, valid_from, input, expected, recorded, meta FROM eval_cases WHERE ` + where + ` ORDER BY id COLLATE "C"`
+	query := `SELECT id, split, valid_from, input, expected, recorded, meta, trace FROM eval_cases WHERE ` + where + ` ORDER BY id COLLATE "C"`
 	if f.Limit > 0 {
 		query += ` LIMIT ` + arg(f.Limit+1)
 	}
 	type sealedCase struct {
-		c                  core.Case
-		in, exp, rec, meta []byte
+		c                      core.Case
+		in, exp, rec, meta, tr []byte
 	}
 	rows, _ := s.pool.Query(ctx, query, args...)
 	sealed, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sealedCase, error) {
 		var sc sealedCase
-		err := row.Scan(&sc.c.ID, &sc.c.Split, &sc.c.ValidFrom, &sc.in, &sc.exp, &sc.rec, &sc.meta)
+		err := row.Scan(&sc.c.ID, &sc.c.Split, &sc.c.ValidFrom, &sc.in, &sc.exp, &sc.rec, &sc.meta, &sc.tr)
 		return sc, err
 	})
 	if err != nil {
@@ -450,7 +480,7 @@ func (s *PG) ListCases(ctx context.Context, k core.EvalKeys, project, dataset st
 	}
 	cases = make([]core.Case, 0, len(sealed))
 	for _, sc := range sealed {
-		c, err := openCase(k, project, sc.c, sc.in, sc.exp, sc.rec, sc.meta)
+		c, err := openCase(k, project, sc.c, sc.in, sc.exp, sc.rec, sc.meta, sc.tr)
 		if err != nil {
 			return nil, "", err
 		}
@@ -460,7 +490,7 @@ func (s *PG) ListCases(ctx context.Context, k core.EvalKeys, project, dataset st
 }
 
 // openCase opens a case's sealed text into c. Its errors name the case id and the field only.
-func openCase(k core.EvalKeys, project string, c core.Case, in, exp, rec, meta []byte) (core.Case, error) {
+func openCase(k core.EvalKeys, project string, c core.Case, in, exp, rec, meta, tr []byte) (core.Case, error) {
 	open := func(field core.EvalField, sealed []byte) ([]byte, error) {
 		b, err := k.Open(project, field, sealed)
 		if err != nil {
@@ -492,6 +522,15 @@ func openCase(k core.EvalKeys, project string, c core.Case, in, exp, rec, meta [
 	}
 	if err := json.Unmarshal(meta, &c.Meta); err != nil {
 		return c, fmt.Errorf("case %s: its meta is not valid", c.ID)
+	}
+	if b, err = open(core.FieldCaseTrace, tr); err != nil {
+		return c, err
+	}
+	if b != nil {
+		c.Trace = new(core.TraceTranscript)
+		if err := json.Unmarshal(b, c.Trace); err != nil {
+			return c, fmt.Errorf("case %s: %s is not a transcript", c.ID, core.FieldCaseTrace)
+		}
 	}
 	c.ValidFrom = c.ValidFrom.UTC()
 	return c, nil

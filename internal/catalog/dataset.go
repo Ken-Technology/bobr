@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -30,49 +32,73 @@ func init() {
 		Summary: "Create a dataset of cases for an operation; creating it again with the same settings changes nothing",
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "dataset name, like support-gold"},
-			{Name: "op", Kind: ArgString, Required: true, Help: "the operation the cases are for"},
+			{Name: "op", Kind: ArgString, Help: "the operation the cases are for; required for a call dataset"},
+			{Name: "subject", Kind: ArgString, Help: "call (the default), trace or session"},
 			{Name: "description", Kind: ArgString, Help: "what the cases are, in a line"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {
-			return Request{Method: "PUT", Path: datasetPath(v.String("name")), Body: map[string]string{
-				"kind": core.DatasetCases, "operation": v.String("op"), "description": v.String("description"),
-			}}, nil
+			subject := v.String("subject")
+			switch {
+			case subject != "" && subject != core.SubjectCall && subject != core.SubjectTrace && subject != core.SubjectSession:
+				return Request{}, fmt.Errorf("--subject takes call, trace or session")
+			case (subject == "" || subject == core.SubjectCall) && v.String("op") == "":
+				return Request{}, fmt.Errorf("--op is required for a call dataset")
+			}
+			body := map[string]string{"kind": core.DatasetCases, "operation": v.String("op"), "description": v.String("description")}
+			if subject != "" {
+				body["subject"] = subject
+			}
+			return Request{Method: "PUT", Path: datasetPath(v.String("name")), Body: body}, nil
 		},
 		Print: printDatasetCreate,
 	})
 	register(Command{
 		Path: []string{"dataset", "add"},
-		Summary: "Add cases to a dataset from a file of JSON lines, or with --from-calls from the operation's production calls; " +
-			"a case whose id exists is replaced when it differs",
+		Summary: "Add cases to a dataset from a file of JSON lines, with --from-calls from the operation's production calls, " +
+			"or with --from-traces from traces; a case whose id exists is replaced when it differs",
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "dataset name, from bobr dataset list"},
 			{Name: "file", Kind: ArgString, File: true, Help: "a file of cases, one JSON object per line"},
 			{Name: "from-calls", Kind: ArgBool, Help: "make cases from production calls that kept a capture, never sensitive or zero-retention ones"},
 			{Name: "op", Kind: ArgString, Help: "with --from-calls: the operation (default: the dataset's)"},
-			{Name: "since", Kind: ArgString, Help: "with --from-calls, required unless --trace: calls since this time: 7d or 24h ago, a date like 2026-10-01, or an RFC 3339 time"},
-			{Name: "until", Kind: ArgString, Help: "with --from-calls: calls before this time, in the forms of --since (default: now)"},
-			{Name: "sample", Kind: ArgInt, Help: "with --from-calls: take this many calls, the same ones on every run, at most 10000 (default: every call found, at most 10000)"},
+			{Name: "since", Kind: ArgString, Help: "with --from-calls (required unless --trace) or --from-traces (required with --where): calls or traces since this time: 7d or 24h ago, a date like 2026-10-01, or an RFC 3339 time"},
+			{Name: "until", Kind: ArgString, Help: "with --from-calls or --from-traces: calls or traces before this time, in the forms of --since (default: now)"},
+			{Name: "sample", Kind: ArgInt, Help: "with --from-calls or --from-traces: take this many, the same ones on every run, at most 10000 calls or 500 traces (default: every one found, up to that)"},
 			{Name: "status", Kind: ArgString, Help: "with --from-calls: only calls with this status, like ok"},
 			{Name: "variant", Kind: ArgString, Help: "with --from-calls: only calls of this variant"},
 			{Name: "tenant", Kind: ArgString, Help: "with --from-calls: only calls of this tenant"},
 			{Name: "experiment", Kind: ArgString, Help: "with --from-calls: only calls drawn for this A/B experiment"},
-			{Name: "expected", Kind: ArgString, Help: "with --from-calls: recorded makes each call's answer the case's expected answer too"},
-			{Name: "trace", Kind: ArgString, Help: "with --from-calls: only the calls of this trace id; a sensitive trace is refused"},
+			{Name: "expected", Kind: ArgString, Help: "with --from-calls or --from-traces: recorded makes each recorded answer the case's expected answer too"},
+			{Name: "trace", Kind: ArgList, Help: "a trace id; repeat it with --from-traces (--from-calls takes one: only the calls of that trace; a sensitive trace is refused)"},
 			{Name: "trace-where", Kind: ArgString, Help: "with --from-calls: only the calls of the traces this trace filter matches, like name:support-bot; at most 1000 traces, sensitive ones skipped"},
+			{Name: "from-traces", Kind: ArgBool, Help: "make one case of each trace, or of each session on a session dataset"},
+			{Name: "where", Kind: ArgString, Help: "the trace filter that picks the traces, with --since; at most 1000 traces read"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {
-			fromCalls := v.Bool("from-calls")
+			fromCalls, fromTraces := v.Bool("from-calls"), v.Bool("from-traces")
+			sources := 0
+			for _, on := range []bool{v.Has("file"), fromCalls, fromTraces} {
+				if on {
+					sources++
+				}
+			}
 			switch {
-			case fromCalls && v.Has("file"):
-				return Request{}, fmt.Errorf("give --file or --from-calls, not both")
+			case sources > 1:
+				return Request{}, fmt.Errorf("give one of --file, --from-calls and --from-traces")
+			case len(v.List("trace")) > 0 && !fromCalls && !fromTraces:
+				return Request{}, fmt.Errorf("--trace goes with --from-calls or --from-traces")
+			case v.String("trace-where") != "" && !fromCalls:
+				return Request{}, fmt.Errorf("--trace-where goes with --from-calls")
+			case v.String("where") != "" && !fromTraces:
+				return Request{}, fmt.Errorf("--where goes with --from-traces")
 			case fromCalls:
 				return fromCallsRequest(v, time.Now())
-			case v.String("trace") != "" || v.String("trace-where") != "":
-				return Request{}, fmt.Errorf("--trace and --trace-where go with --from-calls")
+			case fromTraces:
+				return fromTracesRequest(v, time.Now())
 			case !v.Has("file"):
-				return Request{}, fmt.Errorf("--file or --from-calls is required")
+				return Request{}, fmt.Errorf("--file, --from-calls or --from-traces is required")
 			}
 			for _, f := range fromCallsFlags {
 				if x, ok := v[f]; ok && x != "" {
@@ -133,6 +159,9 @@ func init() {
 			tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 			fmt.Fprintf(tw, "name\t%s\n", d.Name)
 			fmt.Fprintf(tw, "kind\t%s\n", d.Kind)
+			if d.Subject != "" {
+				fmt.Fprintf(tw, "subject\t%s\n", d.Subject)
+			}
 			if d.Operation != "" {
 				fmt.Fprintf(tw, "operation\t%s\n", d.Operation)
 			}
@@ -260,12 +289,19 @@ var fromCallsFlags = []string{"op", "since", "until", "sample", "status", "varia
 
 // fromCallsRequest is bobr dataset add --from-calls: a POST to the dataset's from-calls route.
 func fromCallsRequest(v Values, now time.Time) (Request, error) {
-	if v.String("since") == "" && v.String("trace") == "" {
+	trace := v.List("trace")
+	switch {
+	case len(trace) > 1:
+		return Request{}, fmt.Errorf("--from-calls takes one --trace")
+	case v.String("since") == "" && len(trace) == 0:
 		return Request{}, fmt.Errorf("--since is required with --from-calls, unless --trace is given")
 	}
 	body := map[string]any{}
+	if len(trace) == 1 {
+		body["trace"] = trace[0]
+	}
 	for flag, key := range map[string]string{"op": "operation", "status": "status", "variant": "variant", "tenant": "tenant",
-		"experiment": "experiment", "expected": "expected", "trace": "trace", "trace-where": "trace_where"} {
+		"experiment": "experiment", "expected": "expected", "trace-where": "trace_where"} {
 		if s := v.String(flag); s != "" {
 			body[key] = s
 		}
@@ -283,6 +319,40 @@ func fromCallsRequest(v Values, now time.Time) (Request, error) {
 		body["sample"] = v.Int("sample")
 	}
 	return Request{Method: "POST", Path: datasetPath(v.String("name")) + "/from-calls", Body: body}, nil
+}
+
+// fromTracesRequest is bobr dataset add --from-traces: a POST to the dataset's from-traces route.
+func fromTracesRequest(v Values, now time.Time) (Request, error) {
+	for _, f := range []string{"op", "status", "variant", "tenant", "experiment"} {
+		if v.String(f) != "" {
+			return Request{}, fmt.Errorf("--%s goes with --from-calls", f)
+		}
+	}
+	if v.String("where") != "" && v.String("since") == "" {
+		return Request{}, fmt.Errorf("--since is required with --where")
+	}
+	body := map[string]any{}
+	if ids := v.List("trace"); len(ids) > 0 {
+		body["trace_ids"] = ids
+	}
+	for flag, key := range map[string]string{"where": "where", "expected": "expected"} {
+		if s := v.String(flag); s != "" {
+			body[key] = s
+		}
+	}
+	for _, flag := range []string{"since", "until"} {
+		if v.String(flag) != "" {
+			t, err := agoTime(flag, v.String(flag), now)
+			if err != nil {
+				return Request{}, err
+			}
+			body[flag] = t
+		}
+	}
+	if v.Has("sample") {
+		body["sample"] = v.Int("sample")
+	}
+	return Request{Method: "POST", Path: datasetPath(v.String("name")) + "/from-traces", Body: body}, nil
 }
 
 // agoTime turns a --since, --until or --to value into RFC 3339: <n>d is n days before now, a Go
@@ -309,18 +379,28 @@ func agoTime(flag, value string, now time.Time) (string, error) {
 func printDatasetAdd(w io.Writer, body []byte) error {
 	var ans struct {
 		core.CaseCounts
-		Calls                *int `json:"calls"`
-		SkippedNoCapture     int  `json:"skipped_no_capture"`
-		SkippedZeroRetention int  `json:"skipped_zero_retention"`
-		Sampled              int  `json:"sampled"`
-		Capped               bool `json:"capped"`
-		SkippedSensitive     int  `json:"skipped_sensitive_traces"`
+		Calls                *int           `json:"calls"`
+		SkippedNoCapture     int            `json:"skipped_no_capture"`
+		SkippedZeroRetention int            `json:"skipped_zero_retention"`
+		Sampled              int            `json:"sampled"`
+		Capped               bool           `json:"capped"`
+		SkippedSensitive     int            `json:"skipped_sensitive_traces"`
+		Skipped              map[string]int `json:"skipped"` // --from-traces: the traces or sessions skipped by reason
 	}
 	if err := json.Unmarshal(body, &ans); err != nil {
 		return err
 	}
 	if _, err := fmt.Fprintf(w, "added %d, changed %d, unchanged %d\n", ans.Added, ans.Changed, ans.Unchanged); err != nil {
 		return err
+	}
+	if len(ans.Skipped) > 0 {
+		var parts []string
+		for _, reason := range slices.Sorted(maps.Keys(ans.Skipped)) {
+			parts = append(parts, fmt.Sprintf("%s %d", reason, ans.Skipped[reason]))
+		}
+		if _, err := fmt.Fprintf(w, "skipped: %s\n", strings.Join(parts, ", ")); err != nil {
+			return err
+		}
 	}
 	if ans.Calls != nil {
 		if _, err := fmt.Fprintf(w, "calls read %d: %d made cases, %d skipped with no capture, %d skipped for zero retention\n",

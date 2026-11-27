@@ -118,8 +118,8 @@ func (s *PG) RevertDataset(ctx context.Context, project, dataset string, to time
 			}
 		}
 		if len(copying) > 0 {
-			if _, err := tx.Exec(ctx, `INSERT INTO eval_cases (project, dataset, id, valid_from, split, content_mac, input, expected, recorded, meta)
-				SELECT project, dataset, id, $5, split, content_mac, input, expected, recorded, meta FROM eval_cases
+			if _, err := tx.Exec(ctx, `INSERT INTO eval_cases (project, dataset, id, valid_from, split, content_mac, input, expected, recorded, meta, trace)
+				SELECT project, dataset, id, $5, split, content_mac, input, expected, recorded, meta, trace FROM eval_cases
 				WHERE project = $1 AND dataset = $2 AND id = ANY($3) AND valid_from <= $4 AND (valid_to IS NULL OR valid_to > $4)`,
 				project, dataset, copying, at, now); err != nil {
 				return err
