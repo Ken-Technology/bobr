@@ -30,7 +30,7 @@ Point the SDK at bobr:
 - the host is your bobr URL;
 - the public key can be anything: bobr ignores it;
 - the secret key is a bobr API key with the `call` role (or higher);
-- turn the SDK's tracing off: these routes serve prompts only, and take no traces.
+- Tracing works too: the OpenTelemetry-based Langfuse SDKs send their traces, scores and media to bobr with the same host and keys (see `docs/traces.md`).
 
 With the Python SDK:
 

@@ -114,6 +114,8 @@ type Parts struct {
 
 	TraceComments core.SecretBox // seals comment bodies (secretbox purpose "trace_comments"); nil answers the comment routes as not built
 
+	MediaUploadKey []byte // signs Langfuse media upload links (secretbox purpose "trace_media_upload"); nil answers the media routes as not built
+
 	// tenancy: the tenants' parts.
 	TenantKeyBox core.SecretBox   // the box that seals tenant keys, of purpose secretbox.PurposeTenantKeys
 	KeyVerifier  core.KeyVerifier // checks a tenant key with its vendor when it is set; nil is tenancy.Unverified
