@@ -310,7 +310,7 @@ type rowStream struct {
 // peek answers the stream's next row, reading the next page when the one held is used up; nil at the end.
 func (s *rowStream) peek(ctx context.Context) (*core.BatchRow, error) {
 	for len(s.page) == 0 && !s.done {
-		page, next, err := s.st.BatchResults(ctx, s.project, s.jobID, core.ResultFilter{State: s.state, After: s.after, Limit: core.BatchMaxResultsPage})
+		page, next, err := s.st.BatchResults(ctx, s.project, s.jobID, core.ResultFilter{State: s.state, After: s.after, Limit: core.BatchMaxResultsPage}, nil)
 		if err != nil {
 			return nil, err
 		}
