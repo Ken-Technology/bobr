@@ -584,13 +584,20 @@ func TestCatalogTools(t *testing.T) {
 		if c.Write != slices.Contains(required, "reason") {
 			t.Errorf("%s: write %v, required %v", tool.Name, c.Write, required)
 		}
-		if tool.Annotations.ReadOnlyHint == (c.Write || c.Mutates) || tool.Annotations.DestructiveHint != c.Write {
-			t.Errorf("%s: write %v, mutates %v, annotations %+v", tool.Name, c.Write, c.Mutates, tool.Annotations)
+		if tool.Annotations.ReadOnlyHint == (c.Write || c.Mutates || c.Destructive) || tool.Annotations.DestructiveHint != (c.Write || c.Destructive) {
+			t.Errorf("%s: write %v, mutates %v, destructive %v, annotations %+v", tool.Name, c.Write, c.Mutates, c.Destructive, tool.Annotations)
 		}
 	}
-	// outcome_add stores an outcome without being an audited write: it is not read-only, and not destructive.
-	if a := byName["outcome_add"].Annotations; a.ReadOnlyHint || a.DestructiveHint {
-		t.Errorf("outcome_add: annotations %+v, want neither read-only nor destructive", a)
+	// outcome_add stores an outcome and view_save a view without being audited writes: neither is read-only, and
+	// neither is destructive.
+	for _, name := range []string{"outcome_add", "view_save"} {
+		if a := byName[name].Annotations; a.ReadOnlyHint || a.DestructiveHint {
+			t.Errorf("%s: annotations %+v, want neither read-only nor destructive", name, a)
+		}
+	}
+	// view_delete deletes a view, a shared one too, without being an audited write: it is destructive.
+	if a := byName["view_delete"].Annotations; a.ReadOnlyHint || !a.DestructiveHint {
+		t.Errorf("view_delete: annotations %+v, want destructive and not read-only", a)
 	}
 	if a := byName["outcome_list"].Annotations; !a.ReadOnlyHint {
 		t.Errorf("outcome_list: annotations %+v, want read-only", a)

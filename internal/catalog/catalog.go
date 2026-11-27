@@ -144,6 +144,9 @@ type Command struct {
 	// Mutates marks a command that stores data without being a Write (an outcome), so the MCP server does not
 	// list it as read-only. A Write always mutates.
 	Mutates bool
+	// Destructive marks a command that deletes data without being a Write (view delete), so the MCP server lists
+	// it as destructive, and so not read-only. A Write always is.
+	Destructive bool
 }
 
 // ToolName is the MCP tool name of c: its words joined by "_", each "-" in a word made "_" too, so every tool name

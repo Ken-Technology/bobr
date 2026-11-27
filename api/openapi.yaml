@@ -22355,7 +22355,7 @@ components:
         window:
           type: string
           pattern: "^[0-9]+[mhd]$"
-          description: "Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view takes window or since, not both. POST /admin/v1/query refuses it in its body."
+          description: "Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view with a window takes no since or until. POST /admin/v1/query refuses it in its body."
         interval:
           type: string
           description: A series over time, in UTC buckets. Absent means one row per key.

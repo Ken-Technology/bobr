@@ -106,7 +106,7 @@ func newTool(c catalog.Command) Tool {
 		Title:       "bobr " + strings.Join(c.Path, " "),
 		Description: desc,
 		InputSchema: schema,
-		Annotations: ToolAnnotations{ReadOnlyHint: !c.Write && !c.Mutates, DestructiveHint: c.Write},
+		Annotations: ToolAnnotations{ReadOnlyHint: !c.Write && !c.Mutates && !c.Destructive, DestructiveHint: c.Write || c.Destructive},
 	}
 }
 

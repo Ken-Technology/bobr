@@ -325,9 +325,11 @@ func langfuseErrorName(status int) string {
 // writeStoreError maps a store error: a *core.CheckError 409 check_failed with its checks in the admin
 // format, any other ErrCheckFailed 409 check_failed, ErrForbidden 403 forbidden, ErrNotFound 404 not_found,
 // ErrInvalid 400 invalid, ErrExists, ErrVersionConflict and ErrConflict 409 conflict, ErrUnreadable 503
-// unavailable (message: err.Error()), anything else 500 internal with a generic message, after logging the error.
+// unavailable (message: err.Error()), a database refusing a character it cannot store (SQLSTATE 22P05, a NUL
+// in a JSON column) 400 invalid, anything else 500 internal with a generic message, after logging the error.
 func (a *API) writeStoreError(w http.ResponseWriter, f ErrorFormat, err error) {
 	var ce *core.CheckError
+	var sqlErr interface{ SQLState() string } // a *pgconn.PgError, without the api package importing the driver
 	switch {
 	case errors.As(err, &ce) && f == FormatAdmin:
 		writeJSON(w, http.StatusConflict, adminError{Error: errorDetail{Code: "check_failed", Message: err.Error(), Checks: ce.Checks}})
@@ -343,6 +345,8 @@ func (a *API) writeStoreError(w http.ResponseWriter, f ErrorFormat, err error) {
 		writeError(w, f, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, core.ErrUnreadable):
 		writeError(w, f, http.StatusServiceUnavailable, "unavailable", err.Error())
+	case errors.As(err, &sqlErr) && sqlErr.SQLState() == "22P05":
+		writeError(w, f, http.StatusBadRequest, "invalid", `the request holds a character that cannot be stored, like a NUL (\u0000)`)
 	default:
 		a.p.Log.Error("request failed", "err", err)
 		writeError(w, f, http.StatusInternalServerError, "internal", "internal error; the server log has the details")

@@ -11755,7 +11755,7 @@ export interface components {
             since?: string;
             /** Format: date-time */
             until?: string;
-            /** @description Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view takes window or since, not both. POST /admin/v1/query refuses it in its body. */
+            /** @description Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view with a window takes no since or until. POST /admin/v1/query refuses it in its body. */
             window?: string;
             /**
              * @description A series over time, in UTC buckets. Absent means one row per key.

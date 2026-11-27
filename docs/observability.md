@@ -333,7 +333,7 @@ bobr explain errors --since 2h --by vendor
 
 ### Saved views and presets
 
-A saved view is a named query and the page of the web app it opens (`analytics` or `calls`). Your own views are yours; a shared view (`--shared`) is the project's, and writing one needs the `change` role.
+A saved view is a named query and the page of the web app it opens (`analytics`, `calls` or `traces`). Your own views are yours; a shared view (`--shared`) is the project's, and writing one needs the `change` role.
 
 ```sh
 bobr view save errs --measure error_rate --by vendor --since 24h
