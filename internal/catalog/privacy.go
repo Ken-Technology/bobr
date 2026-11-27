@@ -17,7 +17,7 @@ func init() {
 	register(Command{
 		Path: []string{"privacy", "check"},
 		Summary: "List the privacy requirements, the vendors that meet each, and every pair no vendor meets; " +
-			"exits 7 when a pair is unmet, never 8",
+			"exits 7 when a pair is unmet or an object cannot be read, never 8",
 		Args: []Arg{
 			{Name: "op", Kind: ArgString, Help: "only this operation and its variants"},
 			{Name: "tenant", Kind: ArgString, Help: "only the overrides of this tenant (X-Bobr-Tenant)"},
@@ -37,13 +37,15 @@ func init() {
 	})
 }
 
-// privacyCheckExit is exitCheckFailed when the report has an unmet pair, else 0, as the other check commands
-// read their answer. The check always decides, so it never answers 8.
+// privacyCheckExit is exitCheckFailed when the report has an unmet pair or a skipped object, whose requirement the
+// check cannot see, else 0, as the other check commands read their answer. The check always decides, so it never
+// answers 8.
 func privacyCheckExit(body []byte) int {
 	var rep struct {
-		Unmet []json.RawMessage `json:"unmet"`
+		Unmet   []json.RawMessage `json:"unmet"`
+		Skipped []json.RawMessage `json:"skipped"`
 	}
-	if json.Unmarshal(body, &rep) == nil && len(rep.Unmet) > 0 {
+	if json.Unmarshal(body, &rep) == nil && len(rep.Unmet)+len(rep.Skipped) > 0 {
 		return exitCheckFailed
 	}
 	return 0
@@ -51,7 +53,8 @@ func privacyCheckExit(body []byte) int {
 
 // printPrivacyCheck prints one line per requirement, "<scope>: <need>, met by <vendors>" (or "met by no
 // vendor"); one per unmet pair, "<override or operation>: <operation> needs <need>; no vendor meets it:
-// <reasons>"; then "<n> requirements, <m> unmet".
+// <reasons>"; one per skipped object, "<kind> <name>: stored in a form this server cannot read; its privacy
+// requirement is not checked"; then "<n> requirements, <m> unmet", with ", <k> skipped" when k is not 0.
 func printPrivacyCheck(w io.Writer, body []byte) error {
 	var rep core.PrivacyReport
 	if err := json.Unmarshal(body, &rep); err != nil {
@@ -75,6 +78,15 @@ func printPrivacyCheck(w io.Writer, body []byte) error {
 			return err
 		}
 	}
-	_, err := fmt.Fprintf(w, "%d requirements, %d unmet\n", len(rep.Requirements), len(rep.Unmet))
+	for _, obj := range rep.Skipped {
+		if _, err := fmt.Fprintf(w, "%s: stored in a form this server cannot read; its privacy requirement is not checked\n", obj); err != nil {
+			return err
+		}
+	}
+	skipped := ""
+	if len(rep.Skipped) > 0 {
+		skipped = fmt.Sprintf(", %d skipped", len(rep.Skipped))
+	}
+	_, err := fmt.Fprintf(w, "%d requirements, %d unmet%s\n", len(rep.Requirements), len(rep.Unmet), skipped)
 	return err
 }
