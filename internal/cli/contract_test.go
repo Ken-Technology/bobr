@@ -350,12 +350,22 @@ func TestCLIContract(t *testing.T) {
 	}
 	contractArgs["cache predict"] = []string{"--op", "support.reply", "--requests", predictFile}
 	billsFile := filepath.Join(filepath.Dir(contractFile), "bills.csv")
-	_ = os.WriteFile(billsFile, []byte("vendor,day,amount_usd\nfake-a,2026-11-01,1.5\n"), 0o600)
+	if err := os.WriteFile(billsFile, []byte("vendor,day,amount_usd\nfake-a,2026-11-01,1.5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	contractArgs["bills import"] = []string{billsFile, "--reason", "test"}
 	srv := contractStartServer(t)
 	dead := contractDeadURL(t)
 	for _, c := range catalog.All() {
 		words := strings.Join(c.Path, " ")
+		// okExit is the exit code of a 2xx answer: the command's Exit picks it, so a check may answer 8 for a
+		// body it cannot read, such as {"ok": true}, instead of passing on it.
+		okExit := func(body string) int {
+			if c.Exit == nil {
+				return cli.ExitOK
+			}
+			return c.Exit([]byte(body))
+		}
 		t.Run(catalog.ToolName(c), func(t *testing.T) {
 			line := contractLine(c, "")
 
@@ -366,9 +376,9 @@ func TestCLIContract(t *testing.T) {
 
 			srv.answer(http.StatusOK, `{"ok": true}`)
 			out, errOut, code := contractRun(t, srv.URL, contractWith(line, "--json")...)
-			if code != cli.ExitOK {
-				t.Fatalf("bobr %s --json: exit %d, stderr %q; if the sample values do not build, add %q to contractArgs",
-					strings.Join(line, " "), code, errOut, words)
+			if code != okExit(`{"ok": true}`) {
+				t.Fatalf("bobr %s --json: exit %d, want %d, stderr %q; if the sample values do not build, add %q to contractArgs",
+					strings.Join(line, " "), code, okExit(`{"ok": true}`), errOut, words)
 			}
 			contractJSON(t, words+" --json", out)
 			reqs := srv.requests()
@@ -387,14 +397,15 @@ func TestCLIContract(t *testing.T) {
 				out, _, code = contractRun(t, srv.URL, contractWith(line, "--dry-run", "--json")...)
 				contractJSON(t, words+" --dry-run --json", out)
 				reqs = srv.requests()
-				if code != cli.ExitOK || len(reqs) != 1 || reqs[0].Query.Get("dry_run") != "true" {
-					t.Errorf("bobr %s --dry-run: exit %d, requests %+v; want exit 0 and one request with dry_run=true", words, code, reqs)
+				if code != okExit(`{"ok": true}`) || len(reqs) != 1 || reqs[0].Query.Get("dry_run") != "true" {
+					t.Errorf("bobr %s --dry-run: exit %d, requests %+v; want exit %d and one request with dry_run=true",
+						words, code, reqs, okExit(`{"ok": true}`))
 				}
 			}
 
 			srv.answer(http.StatusOK, `{"changed": false}`)
-			if out, _, code = contractRun(t, srv.URL, contractWith(line, "--json")...); code != cli.ExitOK {
-				t.Errorf("bobr %s on a no_change answer: exit %d, want 0", words, code)
+			if out, _, code = contractRun(t, srv.URL, contractWith(line, "--json")...); code != okExit(`{"changed": false}`) {
+				t.Errorf("bobr %s on a no_change answer: exit %d, want %d", words, code, okExit(`{"changed": false}`))
 			}
 			contractJSON(t, words+" on a no_change answer", out)
 

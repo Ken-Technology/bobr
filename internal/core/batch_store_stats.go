@@ -12,8 +12,8 @@ import (
 // duration in its filter is 0.
 type BatchChunkStat struct {
 	Vendor, VendorModel                         string
-	Samples                                     int     // ended chunks, cancelled or not
-	TurnaroundSamples                           int     // of them, never cancelled
+	Samples                                     int     // submitted chunks that ended (cancelled or not) or failed
+	TurnaroundSamples                           int     // of them, the ones that ended and were never cancelled
 	TurnaroundS, TurnaroundP50S, TurnaroundP95S float64 // ended_at - submitted_at of those; TurnaroundS at the confidence asked
 	CancelSamples                               int     // of them, ended after a cancel
 	CancelS                                     float64 // ended_at - cancel_requested_at of those, at the confidence asked
@@ -33,8 +33,9 @@ type LaneStat struct {
 // The vendor batches in flight per vendor are BatchSchedulerStore.ActiveChunks.
 type BatchStatsStore interface {
 	// BatchChunkStats is one BatchChunkStat per (vendor, vendor model) of the project's batch-lane chunks that
-	// were submitted and ended (state ended) at or after since, merged with the batch-lane ledger rows started
-	// at or after since. A target with ledger rows and no chunk has Samples 0.
+	// were submitted and ended or failed (state ended or failed) at or after since, merged with the batch-lane
+	// ledger rows started at or after since. A failed chunk is a sample with no turnaround or cancel time. A
+	// target with ledger rows and no chunk has Samples 0.
 	BatchChunkStats(ctx context.Context, project string, since time.Time, confidence float64) ([]BatchChunkStat, error)
 	// LaneStats is one LaneStat per (vendor, vendor model, lane) of the project's sync and flex ledger rows:
 	// latency from ok rows started at or after latencySince, busy counts from flex rows at or after busySince.

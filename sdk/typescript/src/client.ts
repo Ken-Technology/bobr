@@ -47,6 +47,13 @@ async function proxyDown(res: Response): Promise<boolean> {
   return true;
 }
 
+// logCode is an error's code for a warning line: the code when it looks like one of bobr's (1 to 64 of a-z, 0-9, '_',
+// '.' and '-'), else http_<status>. The code comes from the answer's body, so one from a proxy or the wrong server
+// cannot write a line of its own into the app's log. The error itself keeps the code as sent.
+function logCode(e: BobrError): string {
+  return /^[a-z0-9_.-]{1,64}$/.test(e.code) ? e.code : `http_${e.status}`;
+}
+
 // badRow is the row of a request of count rows that a 400 answer's message "calls[N]: ..." names (R11).
 function badRow(body: string, count: number): number | undefined {
   let answer: unknown;
@@ -293,11 +300,13 @@ export class Bobr {
       if (res instanceof NoAnswer) throw this.unreachable(res);
       if (res.status !== 200) throw await errorFrom(res);
       const out = await readJson(res);
+      // A 200 that is not a JSON object is the wrong server, or a proxy's page: a failure, never zero counts.
+      if (!isObject(out)) throw new BobrError("bad_response", "bobr's outcome answer is not a JSON object", 200);
       const n = (v: unknown) => (typeof v === "number" ? v : 0);
-      return isObject(out) ? { inserted: n(out.inserted), duplicates: n(out.duplicates) } : { inserted: 0, duplicates: 0 };
+      return { inserted: n(out.inserted), duplicates: n(out.duplicates) };
     } catch (e) {
       const error = e instanceof BobrError ? e : new BobrError("client_error", e instanceof Error ? e.message : String(e), 0);
-      console.warn(`bobr: outcome not stored: ${error.code} (status ${error.status})`);
+      console.warn(`bobr: outcome not stored: ${logCode(error)} (status ${error.status})`);
       return { inserted: 0, duplicates: 0, error };
     }
   }
@@ -308,6 +317,8 @@ export class Bobr {
   // code and status and never the comment. A repeat with the same externalId replaces the score.
   async score(target: string | ScoreTarget, s: ScoreInput): Promise<ScoreResult> {
     try {
+      // JSON has no NaN or Infinity: JSON.stringify would send null, which bobr reads as no value.
+      if (typeof s.value === "number" && !Number.isFinite(s.value)) throw new BobrError("local", "value must be a finite number", 0);
       const t: ScoreTarget = typeof target === "string" ? { callId: target } : target ?? {};
       const fields: Record<string, unknown> = {
         call_id: t.callId, trace_id: t.traceId, span_id: t.spanId, session_id: t.sessionId,
@@ -324,7 +335,7 @@ export class Bobr {
       return { ok: true, score: first as unknown as Score };
     } catch (e) {
       const error = e instanceof BobrError ? e : new BobrError("local", e instanceof Error ? e.message : String(e), 0);
-      console.warn(`bobr: score failed: ${error.code} (${error.status})`);
+      console.warn(`bobr: score failed: ${logCode(error)} (${error.status})`);
       return { ok: false, error };
     }
   }
@@ -475,6 +486,14 @@ export class Bobr {
     }
     const cached = this.cache.get(callKey(req));
     const plan = planDirect(cached?.resolved, this.vendorKeys, req, why);
+    // P8: a binding with no prompt is one bobr could not serve, which the gateway refuses with not_found; so does
+    // this, before anything is sent or queued.
+    const binding: unknown = plan.config.settings?.prompt;
+    if (!plan.config.prompt && isObject(binding)) {
+      const { name, label, version } = binding;
+      const ref = typeof version === "number" && version > 0 ? `${name}@v${version}` : `${name}@${typeof label === "string" && label ? label : "production"}`;
+      throw new BobrError("not_found", `${why}, and operation ${JSON.stringify(req.operation)} binds prompt ${ref}, which bobr could not serve when the config was cached`, 0);
+    }
     // P8: the bound prompt rendered as the fill step does; a render error throws before anything is sent or queued.
     const messages = plan.config.prompt ? fillMessages(plan.config.prompt, req.variables ?? {}, req.messages) : req.messages;
     const out = await callDirect(plan, { ...req, messages }, (url, init) => this.send(url, init, req.signal));
@@ -558,12 +577,15 @@ export class Bobr {
   }
 
   // load reads the config file and the queue file (R12): at most 1000 rows, the newest kept. A missing,
-  // unreadable or invalid file is ignored.
+  // unreadable or invalid file is ignored. So is a key of another form than cacheKey's four or six values
+  // (the three values of an older SDK): it never matches a lookup, and would be saved back forever.
   private load(): void {
     if (!this.configPath || !this.queuePath) return;
     const file = readJsonFile(this.configPath);
     if (isObject(file)) {
       for (const [k, v] of Object.entries(file)) {
+        const values = k.split("\u0000").length;
+        if (values !== 4 && values !== 6) continue;
         if (isObject(v) && isObject(v.resolved) && typeof v.at === "number") this.cache.set(k, { resolved: v.resolved as unknown as Resolved, at: v.at });
       }
     }

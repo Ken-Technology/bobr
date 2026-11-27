@@ -394,6 +394,11 @@ func TestReportUnitMetricJoin(t *testing.T) {
 	if m := metricOf(t, d.report(set, 0), "outcome:reply"); m.Role != core.MetricDecides {
 		t.Errorf("role %s without Advisory, want decides", m.Role)
 	}
+	// In fixed mode before the planned size, fixed mode's note comes after the metric's own.
+	r = d.reportWith(set, func(sp *core.ExperimentSpec) { sp.Mode, sp.PlannedUnits = core.ExperimentModeFixed, 100 })
+	if m := metricOf(t, r, "outcome:reply"); m.Note != "matured units 5 of 7; fixed mode reads once, at 100 units per arm" {
+		t.Errorf("note in fixed mode %q, want the metric's note, then fixed mode's", m.Note)
+	}
 }
 
 // An advisory metric is shown with its interval, but never decides: its comparisons read undecided and a

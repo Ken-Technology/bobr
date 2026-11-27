@@ -82,6 +82,7 @@ type sourceInfo struct {
 	EverySeconds int              `json:"every_seconds"`
 	BuiltIn      bool             `json:"built_in"`
 	State        core.SourceState `json:"state"`
+	LastStatus   string           `json:"last_status"`
 	Skipped      string           `json:"skipped"`
 }
 
@@ -107,7 +108,7 @@ func minuteUTC(t time.Time) string {
 }
 
 // printSourceList prints one line per source: its name, kind, on or off, interval, whether it is built in, why
-// it does not run, its last good run and its failures in a row.
+// it does not run, how its last run ended (guarded: it wrote nothing), its last good run and its failures in a row.
 func printSourceList(w io.Writer, body []byte) error {
 	var ans struct {
 		Sources []sourceInfo `json:"sources"`
@@ -120,7 +121,7 @@ func printSourceList(w io.Writer, body []byte) error {
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tKIND\tON\tEVERY\tBUILT-IN\tSKIPPED\tLAST GOOD\tFAILURES")
+	fmt.Fprintln(tw, "NAME\tKIND\tON\tEVERY\tBUILT-IN\tSKIPPED\tLAST RUN\tLAST GOOD\tFAILURES")
 	for _, s := range ans.Sources {
 		on, builtIn := "off", "-"
 		if s.Enabled {
@@ -129,8 +130,8 @@ func printSourceList(w io.Writer, body []byte) error {
 		if s.BuiltIn {
 			builtIn = "built-in"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", s.Name, s.Kind, on, everyText(s.EverySeconds), builtIn, dash(s.Skipped),
-			minuteUTC(s.State.LastOKAt), s.State.Failures)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", s.Name, s.Kind, on, everyText(s.EverySeconds), builtIn, dash(s.Skipped),
+			dash(s.LastStatus), minuteUTC(s.State.LastOKAt), s.State.Failures)
 	}
 	return tw.Flush()
 }

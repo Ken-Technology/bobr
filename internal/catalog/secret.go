@@ -29,14 +29,7 @@ func init() {
 			return Request{Method: "PUT", Path: "/admin/v1/secrets/" + url.PathEscape(v.String("name")),
 				Body: map[string]string{"value": v.String("value")}}, nil
 		},
-		// The answer is 204 with no body, or on a dry run 200 {"change": ...}.
-		Print: func(w io.Writer, body []byte) error {
-			if len(body) == 0 {
-				_, err := fmt.Fprintln(w, "secret stored")
-				return err
-			}
-			return printSecretChange(w, body)
-		},
+		Print: printSecretPut("secret stored"),
 	})
 	register(Command{
 		Path:    []string{"secret", "list"},
@@ -73,7 +66,34 @@ func init() {
 	})
 }
 
-// printSecretChange prints the change of a secret write: {"change": ...}, with ID 0 on a dry run.
+// printSecretPut prints the answer of a secret write, {"vendors": [...], "warning": ...} with the change on a dry
+// run: stored, or what the dry run would write, then "warn: <warning>" when there is one. A server from before the
+// answer had a body answers 204 with none.
+func printSecretPut(stored string) func(io.Writer, []byte) error {
+	return func(w io.Writer, body []byte) error {
+		var ans struct {
+			Change  *core.Change `json:"change"`
+			Warning string       `json:"warning"`
+		}
+		if len(body) > 0 {
+			if err := json.Unmarshal(body, &ans); err != nil {
+				return err
+			}
+		}
+		var err error
+		if c := ans.Change; c != nil {
+			_, err = fmt.Fprintf(w, "dry run: secret %s would be version %d; nothing was written\n", c.Name, c.Version)
+		} else {
+			_, err = fmt.Fprintln(w, stored)
+		}
+		if err == nil && ans.Warning != "" {
+			_, err = fmt.Fprintln(w, "warn: "+ans.Warning)
+		}
+		return err
+	}
+}
+
+// printSecretChange prints the change of a secret delete: {"change": ...}, with ID 0 on a dry run.
 func printSecretChange(w io.Writer, body []byte) error {
 	var ans struct {
 		Change core.Change `json:"change"`
@@ -82,14 +102,10 @@ func printSecretChange(w io.Writer, body []byte) error {
 		return err
 	}
 	c := ans.Change
-	deleted := len(c.After) == 0 || string(c.After) == "null"
 	var err error
-	switch {
-	case c.ID == 0 && deleted:
+	if c.ID == 0 {
 		_, err = fmt.Fprintf(w, "dry run: secret %s would be deleted; nothing was written\n", c.Name)
-	case c.ID == 0:
-		_, err = fmt.Fprintf(w, "dry run: secret %s would be version %d; nothing was written\n", c.Name, c.Version)
-	default:
+	} else {
 		_, err = fmt.Fprintf(w, "secret %s deleted (change %d)\n", c.Name, c.ID)
 	}
 	return err

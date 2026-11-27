@@ -10,29 +10,58 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// The batch target stats: what each target measured, read from the project's ended vendor batches and its
-// ledger rows inside a window. Each query pins the project and starts its window on an index:
-// batch_chunks_ended (project, vendor, vendor_model, lane, ended_at DESC WHERE state = 'ended') for chunks,
-// calls_project_time (project, started_at DESC, id) for lane rows, and calls_project_operation_time
-// (project, operation, started_at DESC) for an operation's output tokens.
+// The batch target stats: what each target measured, read from the project's vendor batches and its ledger rows
+// inside a window. Each query pins the project and reads on an index that holds only what it counts:
+// batch_chunks_samples (project, vendor, vendor_model, lane, ended_at DESC WHERE state IN ('ended', 'failed'))
+// for chunks, calls_project_lane_time (project, lane, started_at DESC WHERE lane IN ('batch', 'flex')) for the
+// batch and flex rows, calls_project_time (project, started_at DESC, id) for the last 7 days' sync rows, and
+// calls_project_operation_time (project, operation, started_at DESC) for an operation's output tokens.
 
-// BatchChunkStats reads the ended vendor batches of the project and the batch-lane ledger rows, both since
-// since, and merges them by (vendor, vendor model). A failed or abandoned chunk is not a sample.
+// chunkStatsSQL is the samples of each (vendor, vendor model): its submitted vendor batches that ended or failed
+// since $2. A failed one counts as a sample only; the turnaround and the cancel time are the ended ones'.
+const chunkStatsSQL = `
+	WITH d AS (
+		SELECT vendor, vendor_model,
+			state = 'ended' AND cancel_requested_at IS NULL AS turnaround,
+			state = 'ended' AND cancel_requested_at IS NOT NULL AS cancel,
+			extract(epoch FROM ended_at - coalesce(cancel_requested_at, submitted_at))::float8 AS s
+		FROM batch_chunks
+		WHERE project = $1 AND lane = 'batch' AND state IN ('ended', 'failed') AND ended_at >= $2 AND submitted_at IS NOT NULL)
+	SELECT vendor, vendor_model, count(*),
+		count(*) FILTER (WHERE turnaround),
+		coalesce(percentile_cont($3::float8) WITHIN GROUP (ORDER BY s) FILTER (WHERE turnaround), 0),
+		coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY s) FILTER (WHERE turnaround), 0),
+		coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY s) FILTER (WHERE turnaround), 0),
+		count(*) FILTER (WHERE cancel),
+		coalesce(percentile_cont($3::float8) WITHIN GROUP (ORDER BY s) FILTER (WHERE cancel), 0)
+	FROM d GROUP BY vendor, vendor_model ORDER BY vendor, vendor_model`
+
+// batchRowStatsSQL is the attempts and failures of each (vendor, vendor model) on the batch lane since $2. A
+// cancel or a refused admission is not the vendor failing the row: kinds canceled and budget count in neither.
+const batchRowStatsSQL = `
+	SELECT vendor, vendor_model, count(*), count(*) FILTER (WHERE status = 'error')
+	FROM calls
+	WHERE project = $1 AND lane = 'batch' AND started_at >= $2 AND error_kind NOT IN ('canceled', 'budget')
+	GROUP BY vendor, vendor_model ORDER BY vendor, vendor_model`
+
+// laneStatsSQL is the sync and flex numbers: latency from ok rows since $2, busy counts from flex rows since $3.
+// Sync rows are read only since $2, the flex rows since the earlier of the two.
+const laneStatsSQL = `
+	SELECT vendor, vendor_model, lane,
+		count(*) FILTER (WHERE status = 'ok' AND started_at >= $2),
+		coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms::float8) FILTER (WHERE status = 'ok' AND started_at >= $2), 0),
+		coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms::float8) FILTER (WHERE status = 'ok' AND started_at >= $2), 0),
+		count(*) FILTER (WHERE lane = 'flex' AND started_at >= $3),
+		count(*) FILTER (WHERE lane = 'flex' AND started_at >= $3 AND error_kind IN ('rate_limit', 'unavailable'))
+	FROM calls
+	WHERE project = $1 AND (lane = 'sync' AND started_at >= $2 OR lane = 'flex' AND started_at >= least($2::timestamptz, $3::timestamptz))
+	GROUP BY vendor, vendor_model, lane ORDER BY vendor, vendor_model, lane`
+
+// BatchChunkStats reads the project's submitted vendor batches that ended or failed since since, and its
+// batch-lane ledger rows started since since, and merges them by (vendor, vendor model). An abandoned chunk is
+// not a sample.
 func (s *PG) BatchChunkStats(ctx context.Context, project string, since time.Time, confidence float64) ([]core.BatchChunkStat, error) {
-	rows, err := s.pool.Query(ctx, `
-		WITH d AS (
-			SELECT vendor, vendor_model, cancel_requested_at IS NOT NULL AS canceled,
-				extract(epoch FROM ended_at - coalesce(cancel_requested_at, submitted_at))::float8 AS s
-			FROM batch_chunks
-			WHERE project = $1 AND lane = 'batch' AND state = 'ended' AND ended_at >= $2 AND submitted_at IS NOT NULL)
-		SELECT vendor, vendor_model, count(*),
-			count(*) FILTER (WHERE NOT canceled),
-			coalesce(percentile_cont($3::float8) WITHIN GROUP (ORDER BY s) FILTER (WHERE NOT canceled), 0),
-			coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY s) FILTER (WHERE NOT canceled), 0),
-			coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY s) FILTER (WHERE NOT canceled), 0),
-			count(*) FILTER (WHERE canceled),
-			coalesce(percentile_cont($3::float8) WITHIN GROUP (ORDER BY s) FILTER (WHERE canceled), 0)
-		FROM d GROUP BY vendor, vendor_model ORDER BY vendor, vendor_model`, project, since, confidence)
+	rows, err := s.pool.Query(ctx, chunkStatsSQL, project, since, confidence)
 	if err != nil {
 		return nil, err
 	}
@@ -53,13 +82,7 @@ func (s *PG) BatchChunkStats(ctx context.Context, project string, since time.Tim
 		return nil, err
 	}
 
-	// A cancel or a refused admission is not the vendor failing the row: kinds canceled and budget count in
-	// neither number.
-	rows, err = s.pool.Query(ctx, `
-		SELECT vendor, vendor_model, count(*), count(*) FILTER (WHERE status = 'error')
-		FROM calls
-		WHERE project = $1 AND started_at >= $2 AND lane = 'batch' AND error_kind NOT IN ('canceled', 'budget')
-		GROUP BY vendor, vendor_model ORDER BY vendor, vendor_model`, project, since)
+	rows, err = s.pool.Query(ctx, batchRowStatsSQL, project, since)
 	if err != nil {
 		return nil, err
 	}
@@ -81,18 +104,10 @@ func (s *PG) BatchChunkStats(ctx context.Context, project string, since time.Tim
 	return out, rows.Err()
 }
 
-// LaneStats reads the project's sync and flex ledger rows since the earlier of the two windows, in one pass.
+// LaneStats reads the project's sync ledger rows since latencySince and its flex ones since the earlier of the
+// two windows, in one pass.
 func (s *PG) LaneStats(ctx context.Context, project string, latencySince, busySince time.Time) ([]core.LaneStat, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT vendor, vendor_model, lane,
-			count(*) FILTER (WHERE status = 'ok' AND started_at >= $2),
-			coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms::float8) FILTER (WHERE status = 'ok' AND started_at >= $2), 0),
-			coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms::float8) FILTER (WHERE status = 'ok' AND started_at >= $2), 0),
-			count(*) FILTER (WHERE lane = 'flex' AND started_at >= $3),
-			count(*) FILTER (WHERE lane = 'flex' AND started_at >= $3 AND error_kind IN ('rate_limit', 'unavailable'))
-		FROM calls
-		WHERE project = $1 AND started_at >= least($2::timestamptz, $3::timestamptz) AND lane IN ('sync', 'flex')
-		GROUP BY vendor, vendor_model, lane ORDER BY vendor, vendor_model, lane`, project, latencySince, busySince)
+	rows, err := s.pool.Query(ctx, laneStatsSQL, project, latencySince, busySince)
 	if err != nil {
 		return nil, err
 	}

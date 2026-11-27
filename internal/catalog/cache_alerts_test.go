@@ -31,6 +31,11 @@ func TestCacheAlertsCommand(t *testing.T) {
 	if err != nil || req.Query.Encode() != "since=2026-11-01T00%3A00%3A00Z" {
 		t.Fatalf("--since 2026-11-01: %s %v", req.Query.Encode(), err)
 	}
+	// An RFC 3339 time is sent in UTC with its fraction of a second.
+	req, err = c.Prepare(Values{"since": "2026-11-20T15:04:05.25+01:00"})
+	if err != nil || req.Query.Get("since") != "2026-11-20T14:04:05.25Z" {
+		t.Fatalf("--since 2026-11-20T15:04:05.25+01:00: %s %v, want since 2026-11-20T14:04:05.25Z", req.Query.Encode(), err)
+	}
 	req, err = c.Prepare(Values{"since": "7d"})
 	if err != nil {
 		t.Fatal(err)

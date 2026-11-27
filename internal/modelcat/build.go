@@ -92,6 +92,12 @@ func (s *Service) buildSpec(ctx context.Context, snap *core.Snapshot, from core.
 	if err != nil {
 		return core.ModelSpec{}, err
 	}
+	return buildSpecFrom(snap, from, m, listed, offers)
+}
+
+// buildSpecFrom is buildSpec with the identity's offers, every provider's, read by the caller.
+func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel, listed map[string]core.Listing,
+	offers []core.Offer) (core.ModelSpec, error) {
 	out := core.ModelSpec{Catalog: m.ID, Types: slices.Clone(from.Types)}
 	var kept []core.Offer // the kept vendors' offers, one per vendor
 	seen := map[string]bool{}

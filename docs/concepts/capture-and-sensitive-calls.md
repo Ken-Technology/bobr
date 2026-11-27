@@ -51,7 +51,7 @@ editor_key=$(bobr key create editor-1 --role change --reason "docs: a change key
 ```
 
 ```sh test exit=5
-BOBR_KEY="$editor_key" bobr set operation support.triage --patch '{"settings": {"capture": false}}' --reason "docs: stop capture" --json
+BOBR_KEY="$editor_key" bobr set operation support.triage --patch '{"settings": {"capture": false}}' --reason "docs: stop capture" --on-behalf-of OPS-3 --json
 ```
 
 ```text output

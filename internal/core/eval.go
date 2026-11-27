@@ -811,10 +811,11 @@ type EvalResultFilter struct {
 	Limit                                   int    // 0 means all
 }
 
-// ScoreFilter picks scores. At least one of RunID, ResultID and CallID is set.
+// ScoreFilter picks scores. At least one of RunID, ResultID, CallID and CallIDs is set.
 type ScoreFilter struct {
 	RunID, ResultID, CallID, Source string
-	Limit                           int // the oldest Limit scores; 0 means all
+	CallIDs                         []string // the scores of any of these calls
+	Limit                           int      // the oldest Limit scores; 0 means all
 }
 
 // ReuseKey finds an earlier output: same case version, candidate config hash and repeat.
@@ -924,8 +925,10 @@ type LabelStore interface {
 // the judge version has none.
 type CalibrationStore interface {
 	// PutCalibration writes c, and statusChange (a judge_status change row) in the same
-	// transaction when it is not nil.
-	PutCalibration(ctx context.Context, c Calibration, statusChange *Change) error
+	// transaction when it is not nil. prev is the id of the judge version's latest calibration the
+	// caller read ("" for none): when another one is the latest now, nothing is written and the
+	// answer wraps ErrConflict, so the caller reads again.
+	PutCalibration(ctx context.Context, c Calibration, prev string, statusChange *Change) error
 	LatestCalibration(ctx context.Context, project, judge string, version int64) (*Calibration, error)
 	ListCalibrations(ctx context.Context, project, judge string, limit int) ([]Calibration, error)
 }

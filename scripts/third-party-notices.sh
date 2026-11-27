@@ -84,6 +84,12 @@ writes this file; do not edit it by hand.
 EOF
 
 LC_ALL=C sort -t "$tab" -k1,1 -k2,2 -u "$work/components" | while IFS="$tab" read -r name version license dir; do
+	# read takes the tabs around an empty field as one, which shifts the fields
+	# after it and leaves dir empty, and cd "" stays in the repo root.
+	if [ -z "$dir" ] || [ ! -d "$dir" ]; then
+		echo "third-party-notices: $name $version has no folder, or a field of its line is empty" >&2
+		exit 1
+	fi
 	files=$(cd "$dir" && find . -maxdepth 1 -type f \( -iname 'LICENSE*' -o -iname 'LICENCE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) | sed 's|^\./||' | LC_ALL=C sort)
 	if [ -z "$files" ]; then
 		echo "third-party-notices: $name $version has no LICENSE, LICENCE, COPYING or NOTICE file" >&2

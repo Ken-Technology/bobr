@@ -38,11 +38,12 @@ const maxAnswer = 500
 
 // Pass evaluates every alert of every project once, at now. Each alert is its own failure boundary: a spec that
 // does not decode, a query error or a store error is logged at Warn and the pass goes on with the next alert. Pass
-// answers an error only when it cannot list the projects.
+// answers an error only when it cannot list the projects. publicURL is BOBR_PUBLIC_URL: a notification's link to
+// the alert's page starts with it, and is a path when it is "".
 //
 // For each alert it sends its notifications first, then writes its new states and events in one PutAlertStates,
 // so a process that runs the next pass reads them, makes the same decisions and sends nothing twice.
-func Pass(ctx context.Context, st core.Store, n core.Notifier, now time.Time, log *slog.Logger) error {
+func Pass(ctx context.Context, st core.Store, n core.Notifier, now time.Time, publicURL string, log *slog.Logger) error {
 	projects, err := st.ListProjects(ctx)
 	if err != nil {
 		return fmt.Errorf("alerts: list projects: %w", err)
@@ -51,7 +52,7 @@ func Pass(ctx context.Context, st core.Store, n core.Notifier, now time.Time, lo
 		if ctx.Err() != nil {
 			return nil // stopping
 		}
-		passProject(ctx, st, n, project, now, log)
+		passProject(ctx, st, n, project, now, publicURL, log)
 	}
 	return nil
 }
@@ -64,7 +65,7 @@ func firstAlerts(objs []core.Object) []core.Object {
 }
 
 // passProject evaluates the alerts of one project.
-func passProject(ctx context.Context, st core.Store, n core.Notifier, project string, now time.Time, log *slog.Logger) {
+func passProject(ctx context.Context, st core.Store, n core.Notifier, project string, now time.Time, publicURL string, log *slog.Logger) {
 	objs, err := st.ListObjects(ctx, project, core.KindAlert)
 	if err != nil {
 		log.Warn("alerts: cannot read the alerts", "project", project, "err", err)
@@ -90,7 +91,7 @@ func passProject(ctx context.Context, st core.Store, n core.Notifier, project st
 		if ctx.Err() != nil {
 			return
 		}
-		if err := evaluate(ctx, st, n, project, obj, stored[obj.Name], now); err != nil {
+		if err := evaluate(ctx, st, n, project, obj, stored[obj.Name], now, publicURL); err != nil {
 			log.Warn("alerts: alert skipped this pass", "project", project, "alert", obj.Name, "err", err)
 		}
 	}
@@ -98,7 +99,7 @@ func passProject(ctx context.Context, st core.Store, n core.Notifier, project st
 
 // evaluate runs one alert: its query, each series' step, the notifications, then one write of its states and events.
 func evaluate(ctx context.Context, st core.Store, n core.Notifier, project string, obj core.Object,
-	stored map[string]core.AlertState, now time.Time) error {
+	stored map[string]core.AlertState, now time.Time, publicURL string) error {
 	v, err := core.DecodeSpec(core.KindAlert, obj.Spec)
 	if err != nil {
 		return err
@@ -151,7 +152,7 @@ func evaluate(ctx context.Context, st core.Store, n core.Notifier, project strin
 		answers := map[string]string{}
 		switch {
 		case step.Notify != "":
-			answers = send(ctx, n, project, obj.Name, spec, s, step, now)
+			answers = send(ctx, n, project, obj.Name, spec, s, step, now, publicURL)
 		case step.Muted:
 			for _, ch := range spec.Notify {
 				answers[ch] = "muted"
@@ -205,7 +206,7 @@ func (r readings) of(s string) Observation {
 func observe(ctx context.Context, st core.Store, project string, spec core.AlertSpec, window time.Duration, now time.Time) (readings, error) {
 	var r readings
 	var err error
-	if r.current, err = read(ctx, st, project, spec, now.Add(-window), now); err != nil {
+	if r.current, err = read(ctx, st, project, spec, now.Add(-window), now, now); err != nil {
 		return readings{}, err
 	}
 	if spec.Compare == "" {
@@ -215,7 +216,7 @@ func observe(ctx context.Context, st core.Store, project string, spec core.Alert
 	if spec.Compare == "week" {
 		shift = 7 * 24 * time.Hour
 	}
-	if r.previous, err = read(ctx, st, project, spec, now.Add(-shift-window), now.Add(-shift)); err != nil {
+	if r.previous, err = read(ctx, st, project, spec, now.Add(-shift-window), now.Add(-shift), now); err != nil {
 		return readings{}, err
 	}
 	return r, nil
@@ -223,9 +224,13 @@ func observe(ctx context.Context, st core.Store, project string, spec core.Alert
 
 // alertQuery is the analytics query of an alert over [since, until), at the measure's grain (analytics.AlertGrain):
 // its measure and the measure that counts the grain's rows (calls, traces or spans), by its by, filtered by its
-// where (Store.Query parses it), the top MaxSeries keys.
+// where (Store.Query parses it), the top MaxSeries keys. A measure neither grain knows counts calls, so the query
+// fails on the measure itself.
 func alertQuery(spec core.AlertSpec, since, until time.Time) core.QuerySpec {
-	grain, count, _ := analytics.AlertGrain(spec.Measure)
+	grain, count, ok := analytics.AlertGrain(spec.Measure)
+	if !ok {
+		count = "calls"
+	}
 	q := core.QuerySpec{Grain: grain, Measures: []string{spec.Measure}, Where: spec.Where, Since: since, Until: until, Limit: MaxSeries}
 	if spec.Measure != count {
 		q.Measures = append(q.Measures, count)
@@ -236,10 +241,10 @@ func alertQuery(spec core.AlertSpec, since, until time.Time) core.QuerySpec {
 	return q
 }
 
-// read runs one window's query and returns each series' reading. The folded row is not a series.
-func read(ctx context.Context, st core.Store, project string, spec core.AlertSpec, since, until time.Time) (map[string]Observation, error) {
+// read runs one window's query at now and returns each series' reading. The folded row is not a series.
+func read(ctx context.Context, st core.Store, project string, spec core.AlertSpec, since, until, now time.Time) (map[string]Observation, error) {
 	q := alertQuery(spec, since, until)
-	res, err := st.Query(ctx, project, q)
+	res, err := st.Query(ctx, project, q, now)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +272,8 @@ func read(ctx context.Context, st core.Store, project string, spec core.AlertSpe
 
 // send sends one notification to each channel of the alert, one after another, and returns what each answered:
 // "ok" or the error's text. A failing channel never stops the rest.
-func send(ctx context.Context, n core.Notifier, project, name string, spec core.AlertSpec, series string, step Step, now time.Time) map[string]string {
+func send(ctx context.Context, n core.Notifier, project, name string, spec core.AlertSpec, series string, step Step, now time.Time,
+	publicURL string) map[string]string {
 	data, _ := json.Marshal(core.AlertData{State: step.Notify, Alert: name, Series: series, Measure: spec.Measure,
 		Value: step.State.Value, Threshold: spec.Condition.Value})
 	title := name + " " + step.Notify
@@ -275,7 +281,8 @@ func send(ctx context.Context, n core.Notifier, project, name string, spec core.
 		title += " (" + spec.By + " " + series + ")"
 	}
 	msg := core.Notification{Kind: "alert", Title: title, Text: describe(spec, series, step.State.Value),
-		Severity: cmp.Or(spec.Severity, "warning"), At: now, Link: "/#/alerts/" + url.PathEscape(name), Data: data}
+		Severity: cmp.Or(spec.Severity, "warning"), At: now, Link: strings.TrimRight(publicURL, "/") + "/#/alerts/" + url.PathEscape(name),
+		Data: data}
 	answers := make(map[string]string, len(spec.Notify))
 	for _, ch := range spec.Notify {
 		if _, done := answers[ch]; done {

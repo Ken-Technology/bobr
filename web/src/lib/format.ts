@@ -10,6 +10,8 @@ const usd4 = fixed(4);
 const usdSmall = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 2, maximumSignificantDigits: 2 });
 const whole = fixed(0);
 const upTo2 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const sig4Plain = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 });
+const sig4Signed = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4, signDisplay: 'exceptZero' });
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function signed(n: number, body: string): string {
@@ -40,6 +42,12 @@ export function count(n: number): string {
 // units is a billed unit count, which may be fractional (seconds of audio): "1,200", "12.5", "3.52".
 export function units(n: number): string {
   return upTo2.format(n);
+}
+
+// sig4 is a number with at most 4 significant digits: "0.0038", "144", "1,235". With withSign it is a change and
+// always has its sign: "-0.0038", "+144", and 0 is "0".
+export function sig4(n: number, withSign = false): string {
+  return (withSign ? sig4Signed : sig4Plain).format(n);
 }
 
 // tokens is "980", "1.2k", "3.4M".

@@ -330,6 +330,35 @@ func TestSignInSessionLimits(t *testing.T) {
 	}
 }
 
+// The session serves only a request that sent no Authorization: one that sent it empty is refused, as one
+// that sent another scheme is.
+func TestSignInEmptyAuthorization(t *testing.T) {
+	srv, _ := signInServer(t, "example.com")
+	session := srv.Parts.OIDC.NewSession("demo", signin.Identity{Email: "ana@example.com"})
+	for _, tc := range []struct {
+		name   string
+		auth   []string
+		status int
+	}{
+		{"no Authorization", nil, http.StatusOK},
+		{"an empty Authorization", []string{""}, http.StatusUnauthorized},
+	} {
+		req, _ := http.NewRequest("GET", srv.URL+"/admin/v1/status", nil)
+		req.AddCookie(session)
+		if tc.auth != nil {
+			req.Header["Authorization"] = tc.auth
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.status {
+			t.Errorf("%s: %d, want %d", tc.name, resp.StatusCode, tc.status)
+		}
+	}
+}
+
 func TestSignInProviderDown(t *testing.T) {
 	down := httptest.NewServer(http.NotFoundHandler())
 	down.Close()

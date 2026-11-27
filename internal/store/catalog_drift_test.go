@@ -75,6 +75,9 @@ func TestDriftSumsLeavesOutOtherRows(t *testing.T) {
 		func(r *core.CallRow) { r.Payer, r.TenantKeyID = core.PayerTenant, "tk-1" },
 		func(r *core.CallRow) { r.Project = "other" },
 		func(r *core.CallRow) { r.StartedAt = driftSince.Add(-time.Minute) },
+		func(r *core.CallRow) { r.Lane = core.LaneBatch }, // a batch or flex lane has its own price
+		func(r *core.CallRow) { r.Lane = core.LaneFlex },
+		func(r *core.CallRow) { bad := -0.5; r.Usage.VendorCostUSD = &bad }, // the pricer ignores it too
 	} {
 		r := driftRow(4)
 		change(&r)
