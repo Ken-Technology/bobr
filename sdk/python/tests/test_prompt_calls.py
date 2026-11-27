@@ -7,13 +7,16 @@ transport, with httpx.MockTransport for bobr and the vendor."""
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
+from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
 
 import bobr
+from bobr._errors import InvalidOption
 from bobr.transport import BobrTransport
 
 URL = "http://bobr.test"
@@ -109,6 +112,30 @@ def test_variables_go_in_the_body() -> None:
         assert json.loads(world.chat().content)["bobr_variables"] == {"customer_name": "Bo"}
         client.call("support.reply", [])
         assert "bobr_variables" not in json.loads(world.chat().content)
+
+
+def test_bad_variables_are_refused_before_sending() -> None:
+    """P7 on the gateway path: a value that is not a string, a number or a boolean raises InvalidOption naming its
+    variable, as on the direct path, and nothing is sent. NaN is not JSON either."""
+    world = World()
+    bad_values: list[dict[str, Any]] = [
+        {"when": datetime.date(2026, 1, 1)},
+        {"price": Decimal("1.5")},
+        {"n": float("nan")},
+        {"big": 10**400},
+        {"none": None},
+    ]
+    with bobr.Client(url=URL, key="k", transport=httpx.MockTransport(world.handle)) as client:
+        for bad in bad_values:
+            with pytest.raises(InvalidOption) as e:
+                client.call("support.reply", [], variables={"ok": "x", **bad})
+            assert (e.value.code, e.value.status) == ("invalid", 0)
+            assert e.value.message == f"variables {next(iter(bad))} must be strings, numbers or booleans"
+            with pytest.raises(InvalidOption), client.stream("support.reply", [], variables=bad) as s:
+                list(s)
+        with pytest.raises(ValueError):
+            client.call("support.reply", [], temperature=float("nan"))
+    assert world.bobr == []
 
 
 def test_prompt_sends_its_header() -> None:
