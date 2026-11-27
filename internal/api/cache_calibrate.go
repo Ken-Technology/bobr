@@ -5,6 +5,7 @@ package api
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -55,7 +56,11 @@ func (a *API) cacheCalibrate(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cacheCalibrateMaxBody))
 	if err != nil {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf("the body is larger than %d bytes", cacheCalibrateMaxBody))
+		msg := "the body could not be read"
+		if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+			msg = fmt.Sprintf("the body is larger than %d bytes", cacheCalibrateMaxBody)
+		}
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg)
 		return
 	}
 	if len(bytes.TrimSpace(raw)) > 0 {

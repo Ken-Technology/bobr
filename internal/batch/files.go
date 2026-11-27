@@ -361,9 +361,10 @@ func (f *files) DeleteFile(ctx context.Context, p core.Principal, fileID string)
 }
 
 // inputFile reads an uploaded file p may see: its uploader's, or any of the project's for role read and above.
-// One it may not see is not found, the same as one that does not exist.
+// One it may not see is not found, the same as one that does not exist, and so is an id that is not inputPrefix and
+// a UUID: no upload has one, and Postgres would refuse some (a NUL byte) as an error, not as no row.
 func (f *files) inputFile(ctx context.Context, p core.Principal, fileID string) (*core.BatchFileRow, error) {
-	if !strings.HasPrefix(fileID, inputPrefix) {
+	if id, ok := strings.CutPrefix(fileID, inputPrefix); !ok || !core.ValidID(id) {
 		return nil, fileMissing(fileID)
 	}
 	row, err := f.e.Store.GetBatchFile(ctx, p.Project, fileID)

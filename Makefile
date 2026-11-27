@@ -98,7 +98,8 @@ lint:
 	./scripts/check-openapi-enums.sh
 
 # Refreshes the catalog seed the binary embeds: models.dev's api.json and LiteLLM's
-# model_prices_and_context_window.json (both MIT, see NOTICE), gzipped into SEED_DIR.
+# model_prices_and_context_window.json (both MIT, see NOTICE), gzipped into SEED_DIR,
+# and the day it fetched them into SEED_DIR/date.txt: the as_of of the seed's prices.
 # A failed fetch stops before the committed files change. Then TestSeedParses checks
 # the new files parse. It runs at build time only; bobr never fetches the seed.
 SEED_DIR := internal/modelcat/seed
@@ -109,6 +110,7 @@ seed:
 	$(SEED_CURL) -o $(SEED_DIR)/litellm.json.tmp https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json
 	gzip -9 -n -c $(SEED_DIR)/modelsdev.json.tmp > $(SEED_DIR)/modelsdev.json.gz
 	gzip -9 -n -c $(SEED_DIR)/litellm.json.tmp > $(SEED_DIR)/litellm.json.gz
+	date -u +%Y-%m-%d > $(SEED_DIR)/date.txt
 	rm -f $(SEED_DIR)/modelsdev.json.tmp $(SEED_DIR)/litellm.json.tmp
 	$(GO) test -count=1 -run '^TestSeedParses$$' ./internal/modelcat/
 

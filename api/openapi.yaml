@@ -4962,9 +4962,9 @@ paths:
         Needs the `change` role. Writes one model object whose `catalog` is
         the identity, routed to the named vendors of the project, tier by
         tier, with the prices of their offers. A vendor the project does not
-        have, or one that serves no offer of the model, answers `invalid`; a
-        model name that is taken answers `conflict`. With `dry_run=true`,
-        nothing is written.
+        have, or one with no current listing matched to the model, answers
+        `invalid`; a model name that is taken answers `conflict`. With
+        `dry_run=true`, nothing is written.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -5003,7 +5003,7 @@ paths:
         description: The product line inside the lab, the part of `<lab>/<line>` after the slash.
         schema:
           type: string
-          pattern: "^[A-Za-z0-9._:+@-]{1,200}$"
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._:+@-]{0,199}$"
     get:
       operationId: catalogFamily
       tags: [admin]
@@ -10877,7 +10877,7 @@ components:
       description: A model inside its lab, the part of a catalog identity after the slash.
       schema:
         type: string
-        pattern: "^[A-Za-z0-9._:+@-]{1,200}$"
+        pattern: "^[A-Za-z0-9][A-Za-z0-9._:+@-]{0,199}$"
     CatalogID:
       name: id
       in: path
@@ -16193,7 +16193,7 @@ components:
           description: What the model of the vendor's cache says the call could have read.
         previous_call_id:
           type: string
-          description: The previous call that shares the longest prefix with this one.
+          description: The previous successful call that shares the longest prefix with this one. A call whose prompt-cache entry this one could still have read (same vendor, readable and not expired, sharing at least the vendor's minimum) comes before any other.
         shared_tokens:
           type: integer
           format: int64
@@ -18670,8 +18670,8 @@ components:
             type: string
     CatalogSourceInfo:
       type: object
-      description: One source, its settings and its fetch state.
-      required: [name, kind, location, enabled, every_seconds, built_in, version, state, skipped]
+      description: One source, its settings, its fetch state and how its last run ended.
+      required: [name, kind, location, enabled, every_seconds, built_in, version, state, last_status, skipped]
       properties:
         name:
           type: string
@@ -18691,6 +18691,20 @@ components:
           description: The catalog_source object's version; 0 with no object.
         state:
           $ref: "#/components/schemas/SourceState"
+        last_status:
+          type: string
+          description: |
+            The status of the source's last run (`state.last_run`), empty
+            when it never ran. `guarded` means that run tripped a guard and
+            wrote nothing, though an earlier run may have been good.
+          enum:
+            - ""
+            - running
+            - ok
+            - failed
+            - guarded
+            - dry_run
+            - not_modified
         skipped:
           type: string
           description: Empty when it runs; else `offline`, `disabled`, or another reason it does not.
@@ -18913,6 +18927,7 @@ components:
     CatalogImport:
       type: object
       additionalProperties: false
+      required: [name, tiers]
       properties:
         name:
           type: string

@@ -13,8 +13,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
-// calibrationFit is a fit of demo's vendor model at computed.
-func calibrationFit(project, vendor, model string, replicas int, computed time.Time) core.CacheCalibration {
+// calibrateFit is a fit of demo's vendor model at computed.
+func calibrateFit(project, vendor, model string, replicas int, computed time.Time) core.CacheCalibration {
 	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	return core.CacheCalibration{Project: project, Vendor: vendor, VendorModel: model, Replicas: replicas, Stickiness: 0.8,
 		Error: 0.0125, Calls: 600, WindowStart: start, WindowEnd: start.Add(7 * 24 * time.Hour), ComputedAt: computed}
@@ -25,12 +25,12 @@ func TestPutCacheCalibrationReturnsID(t *testing.T) {
 	ctx := context.Background()
 	// A time in another zone comes back as the same instant in UTC.
 	computed := time.Date(2026, 11, 8, 3, 0, 0, 0, time.FixedZone("x", 2*3600))
-	fit := calibrationFit("demo", "fake-a", "m1", 4, computed)
+	fit := calibrateFit("demo", "fake-a", "m1", 4, computed)
 	first, err := st.PutCacheCalibration(ctx, fit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := st.PutCacheCalibration(ctx, calibrationFit("demo", "fake-a", "m2", 8, computed))
+	second, err := st.PutCacheCalibration(ctx, calibrateFit("demo", "fake-a", "m2", 8, computed))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,13 +71,13 @@ func TestListCacheCalibrationsNewestPerModel(t *testing.T) {
 		return id
 	}
 	// fake-a/m1: three fits; the newest is the one of day+2, and its twin at the same time with the higher id wins.
-	put(calibrationFit("demo", "fake-a", "m1", 1, day))
-	put(calibrationFit("demo", "fake-a", "m1", 2, day.Add(48*time.Hour)))
-	newestM1 := put(calibrationFit("demo", "fake-a", "m1", 4, day.Add(48*time.Hour)))
-	put(calibrationFit("demo", "fake-a", "m1", 16, day.Add(24*time.Hour)))
-	m2 := put(calibrationFit("demo", "fake-a", "m2", 8, day))
-	b := put(calibrationFit("demo", "fake-b", "m1", 32, day))
-	put(calibrationFit("other", "fake-a", "m1", 2, day.Add(72*time.Hour)))
+	put(calibrateFit("demo", "fake-a", "m1", 1, day))
+	put(calibrateFit("demo", "fake-a", "m1", 2, day.Add(48*time.Hour)))
+	newestM1 := put(calibrateFit("demo", "fake-a", "m1", 4, day.Add(48*time.Hour)))
+	put(calibrateFit("demo", "fake-a", "m1", 16, day.Add(24*time.Hour)))
+	m2 := put(calibrateFit("demo", "fake-a", "m2", 8, day))
+	b := put(calibrateFit("demo", "fake-b", "m1", 32, day))
+	put(calibrateFit("other", "fake-a", "m1", 2, day.Add(72*time.Hour)))
 
 	got, err = st.ListCacheCalibrations(ctx, "demo")
 	if err != nil {

@@ -2370,9 +2370,9 @@ export interface paths {
          * @description Needs the `change` role. Writes one model object whose `catalog` is
          *     the identity, routed to the named vendors of the project, tier by
          *     tier, with the prices of their offers. A vendor the project does not
-         *     have, or one that serves no offer of the model, answers `invalid`; a
-         *     model name that is taken answers `conflict`. With `dry_run=true`,
-         *     nothing is written.
+         *     have, or one with no current listing matched to the model, answers
+         *     `invalid`; a model name that is taken answers `conflict`. With
+         *     `dry_run=true`, nothing is written.
          */
         post: operations["importCatalogModel"];
         delete?: never;
@@ -8351,7 +8351,7 @@ export interface components {
              * @description What the model of the vendor's cache says the call could have read.
              */
             modeled_tokens: number;
-            /** @description The previous call that shares the longest prefix with this one. */
+            /** @description The previous successful call that shares the longest prefix with this one. A call whose prompt-cache entry this one could still have read (same vendor, readable and not expired, sharing at least the vendor's minimum) comes before any other. */
             previous_call_id?: string;
             /** Format: int64 */
             shared_tokens: number;
@@ -9770,7 +9770,7 @@ export interface components {
             /** @description The project's models whose `catalog` is this identity. */
             registry_models: string[];
         };
-        /** @description One source, its settings and its fetch state. */
+        /** @description One source, its settings, its fetch state and how its last run ended. */
         CatalogSourceInfo: {
             name: string;
             kind: string;
@@ -9784,6 +9784,13 @@ export interface components {
              */
             version: number;
             state: components["schemas"]["SourceState"];
+            /**
+             * @description The status of the source's last run (`state.last_run`), empty
+             *     when it never ran. `guarded` means that run tripped a guard and
+             *     wrote nothing, though an earlier run may have been good.
+             * @enum {string}
+             */
+            last_status: "" | "running" | "ok" | "failed" | "guarded" | "dry_run" | "not_modified";
             /** @description Empty when it runs; else `offline`, `disabled`, or another reason it does not. */
             skipped: string;
         };
@@ -9897,9 +9904,9 @@ export interface components {
         };
         CatalogImport: {
             /** @description The model object's name. */
-            name?: string;
+            name: string;
             /** @description The vendor names of each route tier, in order. */
-            tiers?: string[][];
+            tiers: string[][];
         };
         MoveList: {
             /** @description Newest first. */

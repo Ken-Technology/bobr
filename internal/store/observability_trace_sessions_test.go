@@ -250,6 +250,10 @@ func TestGetSession(t *testing.T) {
 	if _, _, err := st.GetSession(ctx, "other", "A"); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("another project: %v", err)
 	}
+	// No id is no session: not the newest session and the traces that have none.
+	if sum, list, err := st.GetSession(ctx, "demo", ""); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("an empty id: %+v %d traces, %v; want not found", sum, len(list), err)
+	}
 }
 
 // TestUsers: a user's line from its trace summaries; the user list takes no filter; pages follow the cursor.
@@ -276,6 +280,9 @@ func TestUsers(t *testing.T) {
 	}
 	if _, err := st.GetUser(ctx, "demo", "nope"); !errors.Is(err, core.ErrNotFound) || err.Error() != "user nope is not stored" {
 		t.Errorf("nope: %v", err)
+	}
+	if got, err := st.GetUser(ctx, "demo", ""); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("an empty id: %+v %v; want not found", got, err)
 	}
 	if list, _, err := st.ListUsers(ctx, "demo", core.ListFilter{Since: sumAt(1)}); err != nil || len(list) != 1 || list[0].Traces != 1 {
 		t.Errorf("since T1's start: %+v %v", list, err)
@@ -325,8 +332,12 @@ func TestSessionsTimeout(t *testing.T) {
 		err.Error() != "the session list ran past 15 seconds; narrow the window or the filter" {
 		t.Errorf("sessions: %v", err)
 	}
-	if _, _, err := st.GetSession(ctx, "demo", "A"); !errors.Is(err, core.ErrInvalid) {
+	// The detail reads take no window or filter: their message names what was read.
+	if _, _, err := st.GetSession(ctx, "demo", "A"); !errors.Is(err, core.ErrInvalid) || err.Error() != "session A took more than 15 seconds to read" {
 		t.Errorf("a session: %v", err)
+	}
+	if _, err := st.GetUser(ctx, "demo", "u1"); !errors.Is(err, core.ErrInvalid) || err.Error() != "user u1 took more than 15 seconds to read" {
+		t.Errorf("a user: %v", err)
 	}
 	if _, _, err := st.ListUsers(ctx, "demo", core.ListFilter{}); !errors.Is(err, core.ErrInvalid) ||
 		err.Error() != "the user list ran past 15 seconds; narrow the window" {

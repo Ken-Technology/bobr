@@ -193,13 +193,15 @@ func (s *PG) remark(ctx context.Context, marks ...traceMark) {
 	}
 }
 
-// refreshTrace recomputes one trace's summary in one transaction, with the media check.
+// refreshTrace recomputes one trace's summary in one transaction, with the media check. The transaction holds the
+// project lock a trace deletion holds and reads the spans after taking it, so a deletion either waits for the
+// summary and deletes it, or commits first and the summary is built without the deleted spans.
 func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSettings, now time.Time) error {
-	spans, err := s.TraceSpans(ctx, m.project, m.traceID)
-	if err != nil {
-		return err
-	}
-	return s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+	return s.writeTx(ctx, []string{m.project}, func(tx pgx.Tx) error {
+		spans, err := traceSpans(ctx, tx, m.project, m.traceID)
+		if err != nil {
+			return err
+		}
 		rs, _ := tx.Query(ctx, `SELECT `+selectCallColumns+` FROM calls WHERE project = $1 AND trace_id = $2
 			ORDER BY started_at, id LIMIT `+strconv.Itoa(maxTraceRows), m.project, m.traceID)
 		calls, err := pgx.CollectRows(rs, func(r pgx.CollectableRow) (core.CallRow, error) { return scanCall(r) })

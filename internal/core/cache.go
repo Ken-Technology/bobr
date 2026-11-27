@@ -759,7 +759,7 @@ type PromptCacheExplanation struct {
 	Vendor          string         `json:"vendor"`
 	ReadTokens      int64          `json:"read_tokens"`
 	ModeledTokens   int64          `json:"modeled_tokens"`
-	PreviousCallID  string         `json:"previous_call_id,omitempty"` // the previous call sharing the longest prefix
+	PreviousCallID  string         `json:"previous_call_id,omitempty"` // the previous ok call sharing the longest prefix, preferring one this call could have read
 	SharedTokens    int64          `json:"shared_tokens"`
 	FirstDifference int            `json:"first_difference"` // byte offset where the prompts part ways; -1 when none
 	Cause           CacheMissCause `json:"cause"`
@@ -944,7 +944,8 @@ type PrefixStore interface {
 
 	// GetFingerprint reads one call's fingerprint joined to its last attempt; ErrNotFound when none. (task 19)
 	GetFingerprint(ctx context.Context, project, callID string) (*PrefixCall, error)
-	// PreviousPrefixCalls reads up to limit calls of one operation started before t, newest first. (task 19)
+	// PreviousPrefixCalls reads up to limit calls of one operation started before t whose last attempt is ok,
+	// newest first. (task 19)
 	PreviousPrefixCalls(ctx context.Context, project, operation string, before time.Time, limit int) ([]PrefixCall, error)
 }
 
