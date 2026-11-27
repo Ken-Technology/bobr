@@ -17,7 +17,7 @@
 # - `{region}` in a base URL is replaced by the vendor's region (--region).
 # - An empty base_url means the user gives one (--base-url).
 # - The Vertex presets use a regional endpoint. For the `global` location, pass
-#   --base-url https://aiplatform.googleapis.com
+#   --region global --base-url https://aiplatform.googleapis.com
 # - The mistral preset is Mistral's OCR, on the mistral adapter. Mistral's chat
 #   is OpenAI-compatible: add it with
 #   --adapter openai --base-url https://api.mistral.ai/v1
@@ -155,7 +155,7 @@
   base_url: https://{region}-aiplatform.googleapis.com
   auth: google_service_account
   platform: vertex
-  types: [chat, embedding]
+  types: [chat] # no embedding: Vertex embeds through predict, which the gemini adapter does not speak
   docs_url: https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference
 
 - name: vllm

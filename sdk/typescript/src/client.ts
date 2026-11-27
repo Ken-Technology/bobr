@@ -47,6 +47,13 @@ async function proxyDown(res: Response): Promise<boolean> {
   return true;
 }
 
+// logCode is an error's code for a warning line: the code when it looks like one of bobr's (1 to 64 of a-z, 0-9, '_',
+// '.' and '-'), else http_<status>. The code comes from the answer's body, so one from a proxy or the wrong server
+// cannot write a line of its own into the app's log. The error itself keeps the code as sent.
+function logCode(e: BobrError): string {
+  return /^[a-z0-9_.-]{1,64}$/.test(e.code) ? e.code : `http_${e.status}`;
+}
+
 // badRow is the row of a request of count rows that a 400 answer's message "calls[N]: ..." names (R11).
 function badRow(body: string, count: number): number | undefined {
   let answer: unknown;
@@ -293,11 +300,13 @@ export class Bobr {
       if (res instanceof NoAnswer) throw this.unreachable(res);
       if (res.status !== 200) throw await errorFrom(res);
       const out = await readJson(res);
+      // A 200 that is not a JSON object is the wrong server, or a proxy's page: a failure, never zero counts.
+      if (!isObject(out)) throw new BobrError("bad_response", "bobr's outcome answer is not a JSON object", 200);
       const n = (v: unknown) => (typeof v === "number" ? v : 0);
-      return isObject(out) ? { inserted: n(out.inserted), duplicates: n(out.duplicates) } : { inserted: 0, duplicates: 0 };
+      return { inserted: n(out.inserted), duplicates: n(out.duplicates) };
     } catch (e) {
       const error = e instanceof BobrError ? e : new BobrError("client_error", e instanceof Error ? e.message : String(e), 0);
-      console.warn(`bobr: outcome not stored: ${error.code} (status ${error.status})`);
+      console.warn(`bobr: outcome not stored: ${logCode(error)} (status ${error.status})`);
       return { inserted: 0, duplicates: 0, error };
     }
   }
@@ -324,7 +333,7 @@ export class Bobr {
       return { ok: true, score: first as unknown as Score };
     } catch (e) {
       const error = e instanceof BobrError ? e : new BobrError("local", e instanceof Error ? e.message : String(e), 0);
-      console.warn(`bobr: score failed: ${error.code} (${error.status})`);
+      console.warn(`bobr: score failed: ${logCode(error)} (${error.status})`);
       return { ok: false, error };
     }
   }
@@ -439,10 +448,14 @@ export class Bobr {
   }
 
   // admin sends one request to bobr's admin API for the tenancy helpers: once (R13), never to a vendor, never
-  // queued, cached or logged. A write (audit set) without a reason is refused before anything is sent. It answers
-  // bobr's JSON as bobr sent it, or throws R4's error; no answer is gateway_unreachable.
+  // queued, cached or logged. A write (audit set) without a reason, or with a reason or on-behalf-of that is not
+  // printable ASCII, is refused before anything is sent: fetch would send Latin-1 bytes bobr refuses, or throw a
+  // TypeError. It answers bobr's JSON as bobr sent it, or throws R4's error; no answer is gateway_unreachable.
   private async admin(method: string, path: string, query: Record<string, string | undefined>, body?: unknown, audit?: AuditOptions): Promise<unknown> {
     if (audit && !audit.reason?.trim()) throw new BobrError("invalid", "a reason is required", 0);
+    for (const [name, value] of [["X-Bobr-Reason", audit?.reason], ["X-Bobr-On-Behalf-Of", audit?.onBehalfOf]] as const) {
+      if (value && !/^[\x20-\x7e]*$/.test(value)) throw new BobrError("invalid", `${name} must be printable ASCII: it travels as a header`, 0);
+    }
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(query)) if (v !== undefined) q.set(k, v);
     if (audit?.dryRun) q.set("dry_run", "true");
@@ -471,6 +484,14 @@ export class Bobr {
     }
     const cached = this.cache.get(callKey(req));
     const plan = planDirect(cached?.resolved, this.vendorKeys, req, why);
+    // P8: a binding with no prompt is one bobr could not serve, which the gateway refuses with not_found; so does
+    // this, before anything is sent or queued.
+    const binding: unknown = plan.config.settings?.prompt;
+    if (!plan.config.prompt && isObject(binding)) {
+      const { name, label, version } = binding;
+      const ref = typeof version === "number" && version > 0 ? `${name}@v${version}` : `${name}@${typeof label === "string" && label ? label : "production"}`;
+      throw new BobrError("not_found", `${why}, and operation ${JSON.stringify(req.operation)} binds prompt ${ref}, which bobr could not serve when the config was cached`, 0);
+    }
     // P8: the bound prompt rendered as the fill step does; a render error throws before anything is sent or queued.
     const messages = plan.config.prompt ? fillMessages(plan.config.prompt, req.variables ?? {}, req.messages) : req.messages;
     const out = await callDirect(plan, { ...req, messages }, (url, init) => this.send(url, init, req.signal));

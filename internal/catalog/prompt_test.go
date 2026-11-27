@@ -83,10 +83,55 @@ func TestPromptPrinters(t *testing.T) {
 				`"spec":{"type":"chat","messages":[{"role":"system","content":"Be brief."},{"placeholder":"history"}]}}`,
 			"c v1 (chat), newest v1, labels: none\nwritten by x at 2026-06-01T10:00:00Z: r\nvariables: none\n\n" +
 				"[system] Be brief.\n[placeholder: history]\n"},
+		// A stored template cannot drive the terminal: escape codes, a bell, a lone carriage return and a bidi override
+		// print as U+FFFD. A tab and a \r\n line end stay readable.
+		{"show escapes", printPromptShow,
+			`{"name":"a","version":1,"newest_version":1,"labels":[],"reason":"r","actor":"x","created_at":"2026-06-01T10:00:00Z",` +
+				`"spec":{"type":"text","text":"Hi\u001b[2K\u001b]0;pwned\u0007 x\ry \u202eevil\r\n\tdone\r\n"}}`,
+			"a v1 (text), newest v1, labels: none\nwritten by x at 2026-06-01T10:00:00Z: r\nvariables: none\n\n" +
+				"Hi\ufffd[2K\ufffd]0;pwned\ufffd x\ufffdy \ufffdevil\n\tdone\n"},
+		{"show chat escapes", printPromptShow,
+			`{"name":"c","version":1,"newest_version":1,"labels":[],"reason":"r","actor":"x","created_at":"2026-06-01T10:00:00Z",` +
+				`"spec":{"type":"chat","messages":[{"role":"user","content":"Hi\u001b[31m red"}]}}`,
+			"c v1 (chat), newest v1, labels: none\nwritten by x at 2026-06-01T10:00:00Z: r\nvariables: none\n\n" +
+				"[user] Hi\ufffd[31m red\n"},
 	} {
 		var buf bytes.Buffer
 		if err := c.print(&buf, []byte(c.body)); err != nil || buf.String() != c.want {
 			t.Errorf("%s: printed %q, %v; want %q", c.name, buf.String(), err, c.want)
 		}
+	}
+}
+
+// TestPromptSetFile: prompt set --file reads a .txt file byte for byte, as prompt push does, even when it starts
+// with a --- line. A file of another name, standard input and the MCP server's content are read for front matter.
+func TestPromptSetFile(t *testing.T) {
+	c, _, _ := Find([]string{"prompt", "set"})
+	const data = "---\n---\nHi {{name}}\n"
+	spec := func(file string) (any, error) {
+		v := Values{"name": "a", "file": data}
+		if file != "" {
+			v.SetFileName("file", file)
+		}
+		req, err := c.Prepare(v)
+		if err != nil {
+			return nil, err
+		}
+		return req.Body.(map[string]any)["spec"], nil
+	}
+	if got, err := spec("defaults/a.txt"); err != nil || !reflect.DeepEqual(got, core.PromptSpec{Type: "text", Text: data}) {
+		t.Errorf("a .txt file: spec %#v, %v; want the text byte for byte", got, err)
+	}
+	for _, file := range []string{"", "a.prompt.md"} {
+		if got, err := spec(file); err != nil || !reflect.DeepEqual(got, core.PromptSpec{Type: "text", Text: "Hi {{name}}\n"}) {
+			t.Errorf("file name %q: spec %#v, %v; want the body after the front matter", file, got, err)
+		}
+	}
+	// A parse error names the file.
+	v := Values{"name": "a", "file": "---\nname: a\n"}
+	v.SetFileName("file", "a.prompt.md")
+	if _, err := c.Prepare(v); err == nil ||
+		err.Error() != "a.prompt.md: front matter: no closing --- line" {
+		t.Errorf("unclosed front matter: %v", err)
 	}
 }

@@ -36,8 +36,21 @@ type overrideScope struct {
 // holding a listed operation, and one that names neither an operation nor a group. Models, vendors,
 // the settings object and every other kind are never locked here. The message names objects only:
 // never a tenant, an entity or a setting's value.
+//
+// It fails closed: while the project's settings object does not decode (snap.SkippedNames), the list
+// cannot be read, so every operation, group and override write is refused.
 func adminOnlyRefusal(snap *core.Snapshot, kind core.Kind, name string, before, after json.RawMessage) string {
-	if snap == nil || len(snap.Settings.AdminOnly) == 0 {
+	if snap == nil {
+		return ""
+	}
+	if len(snap.SkippedNames[core.KindSettings]) > 0 {
+		switch kind {
+		case core.KindOperation, core.KindGroup, core.KindOverride:
+			return fmt.Sprintf("%s %s cannot be checked: the project settings do not decode %s", kind, name, adminOnlySetting)
+		}
+		return ""
+	}
+	if len(snap.Settings.AdminOnly) == 0 {
 		return ""
 	}
 	listed := make(map[string]bool, len(snap.Settings.AdminOnly))

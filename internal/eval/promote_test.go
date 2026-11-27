@@ -342,6 +342,26 @@ func TestPromotionSkipsUnfinishedRuns(t *testing.T) {
 	}
 }
 
+// TestPromotionOnlineRunsDoNotHideTheGateRun: an online suite writes a run per window. More of them than the check
+// reads of one kind still leave the gate run, of kind run, in its window.
+func TestPromotionOnlineRunsDoNotHideTheGateRun(t *testing.T) {
+	srv := promoSetup(t, core.EvalGateRequired, promoSuite)
+	gate, _ := promoSeed(t, srv, promoRun{pass: true, results: promoOn(2, 6)})
+	ctx := context.Background()
+	for range 201 {
+		now := time.Now().UTC()
+		online := &core.EvalRun{ID: core.NewID(), Project: srv.Project, Kind: core.RunKindOnline, Suite: promoSuite,
+			Split: core.SplitAll, Repeats: 1, Candidates: []core.Candidate{{Kind: core.CandidateRecorded, Raw: core.CandidateRecorded}},
+			Executor: core.ExecutorServer, Status: core.RunDone, CapUSD: 1, CreatedBy: "bobr", CreatedByKind: "server", FinishedAt: &now}
+		if err := srv.Store.CreateRun(ctx, online); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := promoCheck(t, srv.Project, srv.Store); !r.OK || r.Message != "suite reply-quality passed on run "+gate.ID {
+		t.Fatalf("check after 201 online runs: %+v, want a pass on run %s", r, gate.ID)
+	}
+}
+
 // TestPromotionFollowsReusedFrom: a rescore run's reused results count through the gen_call_id the executor copies
 // from their origin, a call of an earlier run. A reused result with no gen_call_id is not proven on the version:
 // GetResult, the one store method that reads a result by id, needs the eval keys, which the check does not hold.

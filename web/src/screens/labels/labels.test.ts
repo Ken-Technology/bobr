@@ -16,6 +16,8 @@ describe('labels helpers', () => {
     expect(tally(two, { warmth: 'warm' }, null)).toEqual(two);
     expect(tally(two, { warmth: 'warm' }, undefined)).toEqual(two);
     expect(tally(two, { warmth: 'warm' }, { warmth: '' })).toEqual(two);
+    // A criterion named like an object property is not answered by an empty judge.
+    expect(tally(NO_TALLY, { constructor: 'yes', toString: 'no' }, {})).toEqual(NO_TALLY);
   });
 
   it('shows the agreement as a whole percent, and "-" before the first comparison', () => {
@@ -28,7 +30,8 @@ describe('labels helpers', () => {
   it('reads progress from the queue counts', () => {
     expect(progress({ pending: 34, done: 0 })).toEqual({ n: 1, total: 34, left: 34 });
     expect(progress({ pending: 33, done: 1 })).toEqual({ n: 2, total: 34, left: 33 });
-    expect(progress({ pending: 0, done: 5 })).toEqual({ n: 6, total: 5, left: 0 });
+    // The last item's answer is on screen once the queue reads it as done: still item 5 of 5, not 6.
+    expect(progress({ pending: 0, done: 5 })).toEqual({ n: 5, total: 5, left: 0 });
   });
 
   it('maps a number key to a choice, from 1', () => {
@@ -46,6 +49,7 @@ describe('labels helpers', () => {
     expect(reasonText('feedback_disagrees')).toBe('The judge disagrees with app feedback');
     expect(reasonText('sample')).toBe('Random sample');
     expect(reasonText('new_reason')).toBe('new_reason');
+    expect(reasonText('constructor')).toBe('constructor');
   });
 
   it('knows a field the person types in', () => {

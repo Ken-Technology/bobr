@@ -2,8 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { afterLimitText, amount, badge, type BudgetStatus, fillTone, scopeWords, sortBudgets, ticks, usedText, windowWords } from './budgets';
+import {
+  afterLimitText, amount, badge, type BudgetStatus, fillTone, scopeWords, sortBudgets, ticks, usedText, windowTitle, windowWords,
+} from './budgets';
 import { budgetList } from './fixtures';
+
+// The tests run in Node; the app's types leave Node's out, so name the one global they read.
+declare const process: { env: Record<string, string | undefined> };
 
 describe('budgets: words', () => {
   it('says the scope in plain words', () => {
@@ -23,6 +28,24 @@ describe('budgets: words', () => {
     expect(windowWords({ limit: 1, window: 'week', timezone: 'UTC' })).toBe('week');
     expect(windowWords({ limit: 1, window: 'month', timezone: 'Europe/Berlin' })).toBe('month, Europe/Berlin');
     expect(windowWords({ limit: 1, window: 'total', starts_at: '2026-11-01T12:00:00Z' })).toBe('total since Nov 1');
+  });
+
+  it("dates a window in the budget's time zone, not the viewer's", () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles'; // west of UTC, where UTC midnight is the evening before
+    try {
+      // A window starts at 00:00 in the budget's zone: UTC by default, Tokyo's is 15:00 UTC the day before.
+      expect(windowWords({ limit: 1, window: 'total', starts_at: '2026-11-01T00:00:00Z' })).toBe('total since Nov 1');
+      expect(windowWords({ limit: 1, window: 'total', timezone: 'Asia/Tokyo', starts_at: '2026-10-31T15:00:00Z' }))
+        .toBe('total since Nov 1, Asia/Tokyo');
+      const total = { limit: 1, window: 'total' as const, starts_at: '2026-11-01T00:00:00Z' };
+      expect(windowTitle(total, { start: '2026-11-01T00:00:00Z', buckets: [] }, 0)).toBe('Since Nov 1');
+      const tokyo = { limit: 1, window: 'week' as const, timezone: 'Asia/Tokyo' };
+      expect(windowTitle(tokyo, { start: '2026-11-15T15:00:00Z', end: '2026-11-22T15:00:00Z', buckets: [] }, 2)).toBe('Nov 16 - Nov 23');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 
   it('writes an amount in its metric', () => {

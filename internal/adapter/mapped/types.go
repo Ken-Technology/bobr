@@ -20,8 +20,9 @@ type kind struct {
 	newReq func() any                                                 // a pointer to the canonical request type
 	reqVar func(ctx context.Context, req any) (map[string]any, error) // the req variable
 	// decode reads the response mapping's output strictly into the canonical answer, sets its usage (to *usage when
-	// the mapping has a usage expression), then runs the type's check. It always returns an answer that carries the
-	// usage: a zero one when the output does not decode. Its error is a *core.VendorError with the kind of the miss.
+	// the mapping has a usage expression), then runs the type's check. It returns the answer, which a failed check
+	// keeps beside its error, or nil when the output does not decode. Its error is a *core.VendorError with the
+	// kind of the miss.
 	decode func(req, answer any, usage *core.Usage) (any, error)
 	zero   func(usage core.Usage) any   // a zero answer that carries usage
 	usage  func(answer any) *core.Usage // the usage an answer of this type carries
@@ -58,11 +59,7 @@ func entry[Req, Resp any](reqVar func(context.Context, *Req) (map[string]any, er
 		decode: func(req, answer any, usage *core.Usage) (any, error) {
 			out := new(Resp)
 			if err := decodeStrict(answer, out); err != nil {
-				u := core.Usage{}
-				if usage != nil {
-					u = *usage
-				}
-				return zero(u), answerError(core.ErrBadOutput, "the answer does not decode: %v", err)
+				return nil, answerError(core.ErrBadOutput, "the answer does not decode: %v", err)
 			}
 			who := "the usage mapping"
 			if usage != nil {
@@ -229,9 +226,14 @@ func checkUsage(u *core.Usage, who string) error {
 // The checks of each type, after the strict decode.
 
 // checkChat: at least one content part with text, or one tool call (empty_output); a known finish_reason, "" meaning
-// stop (bad_output). A mapped answer is in no vendor's format, so format and extra are cleared.
+// stop, and each tool call's arguments a JSON object (bad_output). A mapped answer is in no vendor's format, so
+// format, extra and each part's raw are cleared: an encoder writes a raw part to the caller as it is, past bobr's
+// checks.
 func checkChat(_ *core.Request, r *core.Response) error {
 	r.Format, r.Extra = "", nil
+	for i := range r.Content {
+		r.Content[i].Raw = nil
+	}
 	switch r.FinishReason {
 	case "":
 		r.FinishReason = "stop"
@@ -247,7 +249,7 @@ func checkChat(_ *core.Request, r *core.Response) error {
 		return answerError(core.ErrEmptyOutput, "the answer has no text and no tool call")
 	}
 	// CEL cannot parse JSON, so a vendor's arguments string (OpenAI's form) comes through as a JSON string: it
-	// becomes the JSON it holds. No arguments are {}.
+	// becomes the JSON it holds. No arguments are {}. Then they must be an object, as every caller format's are.
 	for i := range r.ToolCalls {
 		var s string
 		switch args := r.ToolCalls[i].Arguments; {
@@ -255,6 +257,10 @@ func checkChat(_ *core.Request, r *core.Response) error {
 			r.ToolCalls[i].Arguments = json.RawMessage(`{}`)
 		case json.Unmarshal(args, &s) == nil && json.Valid([]byte(s)):
 			r.ToolCalls[i].Arguments = json.RawMessage(s)
+		}
+		// The arguments are valid JSON here, so a leading { makes them an object.
+		if args := bytes.TrimSpace(r.ToolCalls[i].Arguments); len(args) == 0 || args[0] != '{' {
+			return answerError(core.ErrBadOutput, "tool call %d: arguments must be a JSON object", i+1)
 		}
 	}
 	return nil
