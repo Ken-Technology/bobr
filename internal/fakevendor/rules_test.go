@@ -6,6 +6,7 @@ package fakevendor
 import (
 	"encoding/json"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -168,6 +169,17 @@ func TestRulesFields(t *testing.T) {
 			t.Fatalf("%s: %q, want %q", body, got, want)
 		}
 	}
+	// An object is read with its keys sorted, so their order does not matter; a number stays as written.
+	fakeCall(t, v, "PUT", "/_fake/rules", `[{"fields": {"rf": {"type": "json", "a": 1.0}}, "text": "object"}]`)
+	for body, want := range map[string]string{
+		`{"model":"m-1","rf":{"type":"json","a":1.0}}`: "object",
+		`{"model":"m-1","rf":{"a":1.0,"type":"json"}}`: "object",
+		`{"model":"m-1","rf":{"a":1,"type":"json"}}`:   defaultText,
+	} {
+		if got := ask(t, v, body); got != want {
+			t.Fatalf("%s: %q, want %q", body, got, want)
+		}
+	}
 }
 
 func TestRulesFlip(t *testing.T) {
@@ -292,6 +304,65 @@ func TestRulesRoute(t *testing.T) {
 	g.Reset()
 	if got := ask(t, g, chatFor("m-1", "hi")); got != defaultText {
 		t.Fatalf("after reset: %q", got)
+	}
+}
+
+// A request refused for its key or its missing model, GET /v1/models and /hook take no rule, even one that
+// matches every request.
+func TestRulesSkipRefusedAndOwnPaths(t *testing.T) {
+	v := Start(t)
+	v.Key = "sk-a"
+	v.SetRules([]Rule{{Reply: Reply{Status: 503}}})
+	v.SetMissing("old-1")
+	v.SetModels(Model{ID: "m-1"})
+	key := []string{"Authorization", "Bearer sk-a"}
+	if status, _, b := fakeCall(t, v, "POST", "/v1/chat/completions", chatFor("old-1", "hi"), key...); status != 404 {
+		t.Fatalf("missing model: %d %s", status, b)
+	}
+	if status, _, b := fakeCall(t, v, "POST", "/v1/chat/completions", chatFor("m-1", "hi"), "Authorization", "Bearer sk-b"); status != 401 {
+		t.Fatalf("refused key: %d %s", status, b)
+	}
+	status, _, b := fakeCall(t, v, "GET", "/v1/models", "", key...)
+	if data, _ := fakeJSON(t, b)["data"].([]any); status != 200 || len(data) != 1 {
+		t.Fatalf("models: %d %s", status, b)
+	}
+	if status, _, b := fakeCall(t, v, "POST", "/hook/x", `{}`); status != 200 || string(b) != "{}" {
+		t.Fatalf("hook: %d %s", status, b)
+	}
+	if status, _, b := fakeCall(t, v, "POST", "/v1/chat/completions", chatFor("m-1", "hi"), key...); status != 503 {
+		t.Fatalf("the rule does not answer an accepted request: %d %s", status, b)
+	}
+}
+
+// Rules parse a request body only when one has a condition on it, and then once: matching costs about one
+// json.Unmarshal of the body, measured in allocations.
+func TestRulesParseTheBodyOnce(t *testing.T) {
+	var raw strings.Builder
+	raw.WriteString(`{"model":"m-1"`)
+	for i := range 200 {
+		fmt.Fprintf(&raw, `,"f%d":"v%d"`, i, i)
+	}
+	raw.WriteString(`}`)
+	req := &Request{Path: "/v1/chat/completions", Body: []byte(raw.String())}
+	v := &Vendor{}
+	take := func() {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		v.take(req)
+	}
+	var one any
+	parse := testing.AllocsPerRun(20, func() { _ = json.Unmarshal(req.Body, &one) })
+
+	v.SetRules([]Rule{{Path: "/v1/embeddings"}, {Path: "/v1/chat/completions"}})
+	if n := testing.AllocsPerRun(20, take); n > 2 {
+		t.Fatalf("rules with only a path: %v allocations, want no parse (one parse is %v)", n, parse)
+	}
+	v.SetRules([]Rule{{Model: "m-2"}, {Contains: "nowhere"}, {Model: "m-1", Contains: "v7", Fields: map[string]string{"f9": "v9"}}})
+	if r, ok := v.rule(req.Path, &body{raw: req.Body}); !ok || r.Status != 0 {
+		t.Fatal("the third rule does not match")
+	}
+	if n := testing.AllocsPerRun(20, take); n > 1.2*parse { // two parses cost about 1.45 here
+		t.Fatalf("rules with model, contains and fields: %v allocations, one parse is %v", n, parse)
 	}
 }
 

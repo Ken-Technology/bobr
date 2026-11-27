@@ -304,3 +304,22 @@ func TestTestSpendClearStale(t *testing.T) {
 		t.Fatalf("a second clear cleared %d (%v), want 0", cleared, err)
 	}
 }
+
+// A cap above what the counter's numeric(18,9) column holds opens the counter with the largest cap it holds,
+// instead of failing every reservation with a numeric overflow.
+func TestTestSpendCapAboveColumn(t *testing.T) {
+	ctx := context.Background()
+	st, day := tsSetup(t)
+	if err := st.OpenTestRun(ctx, "demo", "r1", 1e12); err != nil {
+		t.Fatalf("open with a cap of 1e12: %v", err)
+	}
+	if capUSD, _, _ := runCounter(t, st, "r1"); capUSD != 999999999 {
+		t.Fatalf("r1's cap is %v, want 999999999", capUSD)
+	}
+	if got := reserve(t, st, "playground-1", day, 0.006, 1e12, 50, 5); got != "" {
+		t.Fatalf("a new tag with a run cap of 1e12 was refused by %q", got)
+	}
+	if capUSD, _, _ := runCounter(t, st, "playground-1"); capUSD != 999999999 {
+		t.Fatalf("playground-1's cap is %v, want 999999999", capUSD)
+	}
+}

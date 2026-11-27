@@ -73,7 +73,7 @@ The folder names are a contract: later work adds files inside them.
 | `internal/registry/` | Snapshots and resolution. |
 | `internal/adapter/openai/` | The OpenAI-compatible vendor adapter. |
 | `internal/adapter/anthropic/` | The Anthropic vendor adapter. |
-| `internal/simple/` | The simple first version of each call-path part. |
+| `internal/simple/` | Small stand-ins for the call-path parts. Tests use them as doubles; `wire.go` wires only the hooks. |
 | `internal/catalog/` | The command catalog the CLI and the MCP server share. |
 | `internal/cli/` | The command line tool. |
 | `internal/fakevendor/` | The fake vendor tests use. |

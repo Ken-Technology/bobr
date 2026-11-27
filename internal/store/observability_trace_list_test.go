@@ -6,6 +6,8 @@ package store_test
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -25,6 +27,12 @@ const (
 	listT2 = "1af7651916cd43dd8448eb211c80319c"
 	listT3 = "2af7651916cd43dd8448eb211c80319c"
 )
+
+// rawTraceCursor is a trace list cursor written by hand, the way a client could tamper with one.
+func rawTraceCursor(order, value, traceID string) string {
+	b, _ := json.Marshal(map[string]string{"order": order, "value": value, "trace_id": traceID})
+	return base64.RawURLEncoding.EncodeToString(b)
+}
 
 // listSpan is a span of trace traceID in project demo, n making its id unique.
 func listSpan(traceID string, n int, spanID, parent, name string, start, end int) core.SpanRecord {
@@ -203,6 +211,10 @@ func TestListTracesOrderAndPages(t *testing.T) {
 	}{
 		{core.TraceFilter{Cursor: costCursor}, "cursor was made for order -cost_usd, not -started_at"},
 		{core.TraceFilter{Cursor: "abc"}, "cursor is not one this list gave"},
+		// Values Go parses and Postgres refuses: a hex float, NaN, and a NUL in the trace id.
+		{core.TraceFilter{Order: "-cost_usd", Cursor: rawTraceCursor("-cost_usd", "0x1p-2", sums[0].TraceID)}, "cursor is not one this list gave"},
+		{core.TraceFilter{Order: "-cost_usd", Cursor: rawTraceCursor("-cost_usd", "NaN", sums[0].TraceID)}, "cursor is not one this list gave"},
+		{core.TraceFilter{Cursor: rawTraceCursor("-started_at", "2026-01-01T00:00:00Z", "ab\x00cd")}, "cursor is not one this list gave"},
 		{core.TraceFilter{Order: "cost"}, "order must be one of -started_at, started_at, -cost_usd, -duration_ms, -errors"},
 		{core.TraceFilter{Where: []core.Filter{{Key: "colour", Op: core.FilterEq, Values: []string{"red"}}}}, "unknown key colour"},
 	} {

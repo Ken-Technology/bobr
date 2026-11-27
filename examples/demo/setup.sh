@@ -39,16 +39,20 @@ if [ ! -s "$keyfile" ]; then
 		tries=$((tries + 1))
 		sleep 1
 	done
-	if [ "$rc" -ne 0 ]; then
-		echo "setup.sh: bobr init exited $rc:" >&2
-		printf '%s\n' "$out" >&2
-		exit 1
-	fi
+	# Keep the key whenever the answer holds one: bobr init exits 1 with the key still in its JSON when
+	# it created the project but could not save its own config file, and the project is made only once.
 	(
 		umask 077
 		printf '%s\n' "$out" | sed -n 's/.*"key": *"\([^"]*\)".*/\1/p' >"$keyfile"
 	)
-	if [ ! -s "$keyfile" ]; then
+	if [ "$rc" -ne 0 ]; then
+		echo "setup.sh: bobr init exited $rc:" >&2
+		printf '%s\n' "$out" | sed 's/"key": *"[^"]*"/"key": "(not shown)"/' >&2
+		if [ ! -s "$keyfile" ]; then
+			exit 1
+		fi
+		echo "setup.sh: it created the project all the same, and its key is in $keyfile" >&2
+	elif [ ! -s "$keyfile" ]; then
 		echo "setup.sh: bobr init printed no key" >&2
 		exit 1
 	fi

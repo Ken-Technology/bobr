@@ -38,15 +38,25 @@ type BatchFileStore interface {
 	// DeleteDraftJob deletes a draft job with its rows, events and any file naming it, in one transaction.
 	// ErrNotFound when there is no such job, ErrConflict when it is no longer a draft (nothing is deleted).
 	DeleteDraftJob(ctx context.Context, project, jobID string) error
-	// UpdateDraftJob writes job's Operation, Spec, DeadlineAt and Sensitive onto the stored job while it
-	// is a draft (compare-and-set on state); with Sensitive true it marks every row of the job sensitive in
-	// the same transaction. ErrConflict when it is no longer a draft. For task 15.
-	UpdateDraftJob(ctx context.Context, project string, job BatchJob) error
+	// UpdateDraftJob writes job's Operation, Spec, DeadlineAt and Sensitive onto the stored job (job.ID)
+	// while it is a draft that still holds read's Operation and DeadlineAt, read being the job as the caller
+	// read it (compare-and-set on state and on those two); with Sensitive true it marks every row of the job
+	// sensitive in the same transaction. ErrConflict when it is no longer a draft, or another write changed it
+	// since read (nothing is written). For task 15.
+	UpdateDraftJob(ctx context.Context, project string, read, job BatchJob) error
 	// ListOpenAIJobs lists the project's jobs of source "openai" that are not drafts, newest first (by id,
 	// a UUID v7), with id below after when after is not "", at most limit. createdBy and createdByKind,
-	// when not "", keep only that creator's jobs. For task 15.
-	ListOpenAIJobs(ctx context.Context, project, createdBy, createdByKind, after string, limit int) ([]BatchJob, error)
+	// when not "", keep only that creator's jobs. Each comes with its input file and expired flag, read in
+	// the same query. For task 15.
+	ListOpenAIJobs(ctx context.Context, project, createdBy, createdByKind, after string, limit int) ([]OpenAIJob, error)
 	// JobHasExpiredRows reports whether any row of a job of project failed with kind expired: one
 	// EXISTS query, never a scan of the rows into Go. For task 15.
 	JobHasExpiredRows(ctx context.Context, project, jobID string) (bool, error)
+}
+
+// OpenAIJob is one job of ListOpenAIJobs with what its batch object needs beside it.
+type OpenAIJob struct {
+	Job         BatchJob
+	InputFileID string // the newest file naming the job, as BatchFileByJob answers it; "" for none
+	Expired     bool   // the job is completed and JobHasExpiredRows holds for it
 }

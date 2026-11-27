@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -54,11 +56,25 @@ func (r bpPrivacyResolver) Resolve(ctx context.Context, snap *core.Snapshot, in 
 	return &out, nil
 }
 
+// bpStore is the server's store, whose count of the vendor batches in flight fails while down is set.
+type bpStore struct {
+	core.Store
+	down atomic.Bool
+}
+
+func (s *bpStore) ActiveChunks(ctx context.Context, project string) (map[string]int, error) {
+	if s.down.Load() {
+		return nil, errors.New("connection refused")
+	}
+	return s.Store.ActiveChunks(ctx, project)
+}
+
 // bpServer is a server with the batch demo registry, its vendors the two fake vendors a and b.
 type bpServer struct {
 	*servertest.Server
-	a, b *fakevendor.Vendor
-	now  time.Time
+	a, b  *fakevendor.Vendor
+	now   time.Time
+	store *bpStore
 }
 
 // bpStart boots a server whose clock is pinned and whose resolver is wrapped by bpPrivacyResolver, and applies
@@ -69,9 +85,11 @@ type bpServer struct {
 func bpStart(t *testing.T) *bpServer {
 	t.Helper()
 	now := time.Now().UTC().Truncate(time.Second)
+	st := &bpStore{}
 	srv := servertest.Start(t, func(p *api.Parts) {
 		p.Clock = bpClock{at: now}
 		p.Resolver = bpPrivacyResolver{inner: p.Resolver}
+		st.Store, p.Store = p.Store, st
 	})
 	a, b := fakevendor.Start(t), fakevendor.Start(t)
 	srv.MustCLI(t, "apply", "../../examples/batch/demo.yaml", "--reason", "batch demo")
@@ -80,7 +98,7 @@ func bpStart(t *testing.T) *bpServer {
 	srv.MustCLI(t, "op", "set", "support.private", "--max-tokens", "256", "--reason", "test")
 	srv.MustCLI(t, "op", "add", "support.quiet", "--group", "support", "--model", "small-1")
 	srv.MustCLI(t, "set", "operation", "support.quiet", "--patch", `{"no_batch":true}`, "--reason", "test")
-	return &bpServer{Server: srv, a: a, b: b, now: now}
+	return &bpServer{Server: srv, a: a, b: b, now: now, store: st}
 }
 
 // bpText is the request text of row id: no plan may hold it.
@@ -177,6 +195,8 @@ func TestPlanRoute(t *testing.T) {
 		{"Privacy", bpPrivacy},
 		{"UnknownOperation", bpUnknownOperation},
 		{"Limits", bpLimits},
+		{"EveryWave", bpEveryWave},
+		{"SlotsUnread", bpSlotsUnread},
 		{"Command", bpCommand},
 		{"Tool", bpTool},
 		{"StoresNothing", bpStoresNothing},
@@ -291,6 +311,12 @@ func bpPrivacy(t *testing.T, srv *bpServer) {
 	if i < 0 || p.Notes[i].Rows != 3 || p.Notes[i].Target != nil {
 		t.Fatalf("notes %+v; want privacy_unmet for t-private's 3 rows", p.Notes)
 	}
+	// A job on sync only loses nothing to the requirement: no note, as the scheduler adds none.
+	p, _ = srv.plan(t, "", bpBody(`{"operation":"support.summarize","lanes":["sync"]}`, rows))
+	if on, _ := bpOn(p); !reflect.DeepEqual(on, map[string]int{"fake-a@sync": 8}) ||
+		slices.ContainsFunc(p.Notes, func(n core.PlanNote) bool { return n.Code == "privacy_unmet" }) {
+		t.Fatalf("sync only: rows %v, notes %+v; want all 8 on fake-a@sync and no privacy_unmet", on, p.Notes)
+	}
 
 	// A group whose resolve fails is no plan: the answer names the group and why.
 	resp, body := srv.post(t, "", bpBody(`{"operation":"support.summarize"}`, []string{bpRow("a", "t-open"), bpRow("b", bpRefused)}))
@@ -303,19 +329,48 @@ func bpUnknownOperation(t *testing.T, srv *bpServer) {
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "operation support.nope does not exist: a job's operation must be registered")
 }
 
-// At most 10,000 rows, each custom_id once, and a body of at most 32 MiB.
+// At most 10,000 rows and a body of at most 32 MiB. A repeated custom_id keeps its first row, as a create stores
+// them: the plan is the plan of the two rows the job would hold.
 func bpLimits(t *testing.T, srv *bpServer) {
 	resp, body := srv.post(t, "", bpBody(`{"operation":"support.summarize"}`, bpRows(10_001)))
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "at most 10000 rows in a plan")
 
 	rows := bpRows(3)
-	rows[2] = bpRow("r000", "")
-	resp, body = srv.post(t, "", bpBody(`{"operation":"support.summarize"}`, rows))
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "rows[2].custom_id is the same as rows[0].custom_id: each row needs its own")
+	rows[1] = bpRow("r000", "")
+	_, repeated := srv.plan(t, "", bpBody(`{"operation":"support.summarize"}`, rows))
+	_, kept := srv.plan(t, "", bpBody(`{"operation":"support.summarize"}`, []string{rows[0], rows[2]}))
+	if !bytes.Equal(repeated, kept) {
+		t.Fatalf("a repeated custom_id plans differently from its first row alone:\nrepeated %s\n    kept %s", repeated, kept)
+	}
 
 	big := `{"custom_id":"big","request":{"messages":[{"role":"user","content":[{"type":"text","text":"` + strings.Repeat("x", 33<<20) + `"}]}]}}`
 	resp, body = srv.post(t, "", bpBody(`{"operation":"support.summarize"}`, []string{big}))
 	wantError(t, resp, body, http.StatusRequestEntityTooLarge, "invalid", "the body is larger than 33554432 bytes")
+}
+
+// A preview plans every wave of vendor batches, not only those that can start now: with fake-a at max_active 1
+// and max_rows 10, 100 rows within 24 hours are 10 vendor batches on fake-a, one a minute.
+func bpEveryWave(t *testing.T, srv *bpServer) {
+	srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"max_active":1,"max_rows":10}}`, "--reason", "test")
+	t.Cleanup(func() {
+		srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"max_active":null,"max_rows":null}}`, "--reason", "test")
+	})
+	p, _ := srv.plan(t, "", bpBody(`{"operation":"support.summarize","within":"24h"}`, bpRows(100)))
+	if on, risk := bpOn(p); !reflect.DeepEqual(on, map[string]int{"fake-a@batch": 100}) || len(risk) != 0 || len(p.Assignments) != 10 {
+		t.Fatalf("rows %v, at risk %v, in %d assignments; want all 100 on fake-a@batch in 10", on, risk, len(p.Assignments))
+	}
+	if p.EstFinish == nil || !p.EstFinish.Equal(srv.now.Add(10*time.Minute)) {
+		t.Fatalf("est_finish %v, want the tenth wave's, %v", p.EstFinish, srv.now.Add(10*time.Minute))
+	}
+}
+
+// When the vendor batches in flight cannot be read, the plan is an error, not a plan that puts no row on a vendor
+// batch for want of a free slot.
+func bpSlotsUnread(t *testing.T, srv *bpServer) {
+	srv.store.down.Store(true)
+	defer srv.store.down.Store(false)
+	resp, body := srv.post(t, "", bpBody(`{"operation":"support.summarize","within":"24h"}`, bpRows(10)))
+	wantError(t, resp, body, http.StatusInternalServerError, "internal", "")
 }
 
 // bpRowsFile writes rows as a JSONL file and answers its path.

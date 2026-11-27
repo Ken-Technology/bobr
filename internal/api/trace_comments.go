@@ -62,7 +62,7 @@ func (a *API) listComments(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	traceID, spanID, sessionID := q.Get("trace"), q.Get("span"), q.Get("session")
 	if msg := commentTarget(traceID, spanID, sessionID); msg != "" {
-		badRequest(w, strings.NewReplacer("trace_id", "trace", "span_id", "span", "session_id", "session").Replace(msg))
+		adminBadRequest(w, strings.NewReplacer("trace_id", "trace", "span_id", "span", "session_id", "session").Replace(msg))
 		return
 	}
 	project := principal(r).Project
@@ -98,16 +98,16 @@ func (a *API) postComment(w http.ResponseWriter, r *http.Request) {
 		Text      string `json:"text"`
 	}
 	if err := readJSON(w, r, 64<<10, &in); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	if msg := commentTarget(in.TraceID, in.SpanID, in.SessionID); msg != "" {
-		badRequest(w, msg)
+		adminBadRequest(w, msg)
 		return
 	}
 	text := strings.TrimSpace(in.Text)
 	if !commentText(text) {
-		badRequest(w, "text must be 1 to 4000 characters, with no control characters but newline and tab")
+		adminBadRequest(w, "text must be 1 to 4000 characters, with no control characters but newline and tab")
 		return
 	}
 	p := principal(r)
@@ -133,7 +133,7 @@ func (a *API) deleteComment(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if !core.ValidID(id) {
-		badRequest(w, "id must be a UUID")
+		adminBadRequest(w, "id must be a UUID")
 		return
 	}
 	p := principal(r)

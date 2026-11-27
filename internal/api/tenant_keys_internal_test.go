@@ -117,16 +117,3 @@ func TestCheckTenantKeyPrivacy(t *testing.T) {
 		}
 	}
 }
-
-// TestTenantKeyChangeJSON: the dry run's change holds what the store's does, never the sealed bytes.
-func TestTenantKeyChangeJSON(t *testing.T) {
-	k := core.TenantKey{ID: "tk_a", Project: "demo", Tenant: "acme", Vendor: "fake-a", Hint: "me-1", Verified: "ok",
-		Mode: core.KeyModeExclusive, CreatedBy: "admin", Sealed: []byte("sealed-bytes")}
-	if got := string(tenantKeyChangeJSON(k)); got != `{"id":"tk_a","tenant":"acme","vendor":"fake-a","hint":"me-1","verified":"ok","mode":"exclusive"}` {
-		t.Errorf("tenantKeyChangeJSON = %s", got)
-	}
-	k.Privacy = &core.VendorPrivacy{Regions: []string{"eu"}}
-	if got := string(tenantKeyChangeJSON(k)); !strings.HasSuffix(got, `"mode":"exclusive","privacy":{"regions":["eu"]}}`) {
-		t.Errorf("tenantKeyChangeJSON with privacy = %s", got)
-	}
-}

@@ -236,7 +236,7 @@ func TestFromCallsValidation(t *testing.T) {
 func TestRevertRoute(t *testing.T) {
 	env, _ := fcStart(t)
 	srv := env.Srv
-	asChange := []string{dsReason, "revert the bad add", "Authorization", "Bearer " + fcKey(t, srv, "fc-change", "change")}
+	asChange := []string{dsReason, "revert the bad add", core.HeaderOnBehalf, "OPS-1", "Authorization", "Bearer " + fcKey(t, srv, "fc-change", "change")}
 	resp, body := srv.Do(t, "POST", fcPath+"/from-calls", fcBody(`,"sample":10`), asChange...)
 	dsWant(t, "the good add", resp, body, http.StatusOK, `"added":10`)
 	var between time.Time

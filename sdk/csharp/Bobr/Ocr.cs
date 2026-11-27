@@ -66,7 +66,8 @@ public sealed partial class BobrClient
     }
 
     // ReadOcr reads a 200 answer of POST /v1/ocr: each page's index, Markdown and images (as bobr sent them), the pages
-    // processed (0 when absent), and the call fields from bobr's headers. Model is X-Bobr-Model, as on every result,
+    // processed (0 when absent), and the call fields from bobr's headers. An index or a count below 0 reads as 0, and
+    // one above int.MaxValue as int.MaxValue: it never wraps. Model is X-Bobr-Model, as on every result,
     // not the vendor's model of the body. A page that is not an object is skipped, and an unknown field is ignored
     // (R14). An answer without a pages array is not an OCR answer: bad_response.
     static OcrResult ReadOcr(JsonElement root, HttpResponseHeaders headers)
@@ -81,12 +82,12 @@ public sealed partial class BobrClient
         {
             Pages = [.. Objects(pages).Select(p => new OcrPage
             {
-                Index = (int)OpenAi.Num(OpenAi.Get(p, "index")),
+                Index = (int)Count(OpenAi.Get(p, "index"), int.MaxValue),
                 Markdown = OpenAi.Str(OpenAi.Get(p, "markdown")),
                 Images = [.. Objects(OpenAi.Get(p, "images")).Select(i => i.Clone())],
             })],
             Model = call.Model,
-            Usage = new OcrUsage((int)OpenAi.Num(OpenAi.Get(OpenAi.Get(root, "usage_info"), "pages_processed"))),
+            Usage = new OcrUsage { PagesProcessed = (int)Count(OpenAi.Get(OpenAi.Get(root, "usage_info"), "pages_processed"), int.MaxValue) },
             CallId = call.CallId,
             Vendor = call.Vendor,
             Variant = call.Variant,

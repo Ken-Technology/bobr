@@ -4,6 +4,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -38,6 +39,13 @@ type sessionQuery struct {
 	where        []core.Filter
 	limit        int
 	cursor       string
+	slow         error // what a read the statement timeout cancelled answers; nil: the list's own message
+}
+
+// detailTimeout is what reading one session or user (what: "session" or "user") answers when the statement
+// timeout cancelled it. The detail routes take no window or filter, so the list's advice would not fit.
+func detailTimeout(what, id string) error {
+	return core.Errorf(core.ErrInvalid, "%s %s took more than 15 seconds to read", what, id)
 }
 
 // lineCursor is the decoded cursor of the session and user lists: the last line's last_at, and its id.
@@ -56,7 +64,11 @@ func (s *PG) ListSessions(ctx context.Context, project string, f core.ListFilter
 // GetSession answers a session's line over all time and its trace summaries in start order, at most 1,000; none:
 // core.ErrNotFound.
 func (s *PG) GetSession(ctx context.Context, project, sessionID string) (*core.SessionSummary, []core.TraceSummary, error) {
-	lines, _, err := s.sessionLines(ctx, sessionQuery{project: project, id: sessionID, limit: 1})
+	if sessionID == "" { // sessionLines reads every session for no id
+		return nil, nil, core.Errorf(core.ErrNotFound, "no session has an empty id")
+	}
+	slow := detailTimeout("session", sessionID)
+	lines, _, err := s.sessionLines(ctx, sessionQuery{project: project, id: sessionID, limit: 1, slow: slow})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -64,7 +76,7 @@ func (s *PG) GetSession(ctx context.Context, project, sessionID string) (*core.S
 		return nil, nil, core.Errorf(core.ErrNotFound, "session %s is not stored", sessionID)
 	}
 	list, err := readTimed(ctx, s, `SELECT `+traceColumns+` FROM traces WHERE project = $1 AND session_id = $2
-		ORDER BY started_at, trace_id LIMIT `+strconv.Itoa(sessionTraceCap), []any{project, sessionID}, errSessionListTimeout,
+		ORDER BY started_at, trace_id LIMIT `+strconv.Itoa(sessionTraceCap), []any{project, sessionID}, slow,
 		func(r pgx.CollectableRow) (core.TraceSummary, error) { return scanTrace(r) })
 	if err != nil {
 		return nil, nil, err
@@ -83,7 +95,10 @@ func (s *PG) ListUsers(ctx context.Context, project string, f core.ListFilter) (
 
 // GetUser answers a user's line over all time; none: core.ErrNotFound.
 func (s *PG) GetUser(ctx context.Context, project, userID string) (*core.UserSummary, error) {
-	lines, _, err := s.userLines(ctx, sessionQuery{project: project, id: userID, limit: 1})
+	if userID == "" { // userLines reads every user for no id
+		return nil, core.Errorf(core.ErrNotFound, "no user has an empty id")
+	}
+	lines, _, err := s.userLines(ctx, sessionQuery{project: project, id: userID, limit: 1, slow: detailTimeout("user", userID)})
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +171,7 @@ func (s *PG) sessionLines(ctx context.Context, q sessionQuery) ([]core.SessionSu
 	}
 	sql += ` ORDER BY s.last_at DESC, s.session_id DESC LIMIT ` + strconv.Itoa(limit+1)
 
-	out, err := readTimed(ctx, s, sql, args, errSessionListTimeout, func(r pgx.CollectableRow) (core.SessionSummary, error) {
+	out, err := readTimed(ctx, s, sql, args, cmp.Or(q.slow, errSessionListTimeout), func(r pgx.CollectableRow) (core.SessionSummary, error) {
 		var l core.SessionSummary
 		err := r.Scan(&l.SessionID, &l.FirstAt, &l.LastAt, &l.Traces, &l.Calls, &l.CostUSD, &l.Errors, &l.UserID)
 		l.FirstAt, l.LastAt = l.FirstAt.UTC(), l.LastAt.UTC()
@@ -202,7 +217,7 @@ func (s *PG) userLines(ctx context.Context, q sessionQuery) ([]core.UserSummary,
 	}
 	sql += ` ORDER BY max(t.ended_at) DESC, t.user_id DESC LIMIT ` + strconv.Itoa(limit+1)
 
-	out, err := readTimed(ctx, s, sql, args, errUserListTimeout, func(r pgx.CollectableRow) (core.UserSummary, error) {
+	out, err := readTimed(ctx, s, sql, args, cmp.Or(q.slow, errUserListTimeout), func(r pgx.CollectableRow) (core.UserSummary, error) {
 		var u core.UserSummary
 		err := r.Scan(&u.UserID, &u.Traces, &u.Sessions, &u.CostUSD, &u.Errors, &u.FirstAt, &u.LastAt)
 		u.FirstAt, u.LastAt = u.FirstAt.UTC(), u.LastAt.UTC()

@@ -23,7 +23,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 5. **Spend is capped by the server.** Every eval run counts against the project's test spend caps, `tests.run_cap_usd` and `tests.daily_cap_usd` in `bobr get settings --json` (unset means the defaults, 5 USD per run and 50 USD a day). A run that reaches the daily cap pauses (`stop_reason` `daily_cap`) and goes on by itself the next UTC day. A run that reaches its own cap stops (`stop_reason` `budget`). You may pass a lower `--cap`, never a higher one: a higher one is for admins and answers 403.
 6. **Captured text never leaves bobr.** A sensitive operation (`spec.sensitive`) or a zero-retention one (`spec.settings.privacy.zdr`) has no captured text: bobr stores none, and `bobr dataset add --from-calls` refuses it. Never ask for its text; build its dataset from a file the person gives you. Never copy a case's text or an answer's text into a report: cite case ids and run ids.
 7. **Receipts.** Every number in your report is copied from a command output you saved to a file, and the report names that file.
-8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_` (`bobr eval start` is `eval_start`, `bobr dataset add` is `dataset_add`), with the same arguments. A command `bobr schema` marks `"mcp": false` has no tool: `bobr eval run`, `bobr eval gate`, `bobr skills install` and `bobr label import` among them. With MCP only, start a run with `eval_start`, read it with `eval_show` until its `status` is no longer `running`, and ask the person to run the gate.
+8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_`, with each `-` made `_` (`bobr eval start` is `eval_start`, `bobr dataset add` is `dataset_add`, `bobr dataset rm-case` is `dataset_rm_case`), with the same arguments. A command `bobr schema` marks `"mcp": false` has no tool: `bobr eval run`, `bobr eval gate`, `bobr skills install` and `bobr label import` among them. With MCP only, start a run with `eval_start`, read it with `eval_show` until its `status` is no longer `running`, and ask the person to run the gate.
 9. **Follow the operation's eval gate.** See "The eval gate" below.
 
 ## Before you start
@@ -245,7 +245,7 @@ Copy each number as the JSON gives it (rounded to 2 or 3 decimals at most), and 
 
 ## The eval gate
 
-Before a change that can alter an operation's answers, read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read its group's: `spec.group` names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. Unset means `off`.
+Before a change that can alter an operation's answers, read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read its group's: `spec.group` names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. When neither sets it, read the project default, `spec.defaults.eval_gate` in `bobr get settings --json`. Unset there too means `off`.
 
 - `required`: a passing `bobr eval gate` (exit 0) comes before the change. A failing (7) or undecided (8) one stops it.
 - `advisory`: run the eval, report it, and let the person decide.

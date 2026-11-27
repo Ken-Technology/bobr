@@ -51,16 +51,18 @@ func TestParseTraceParent(t *testing.T) {
 
 func TestParseCacheControl(t *testing.T) {
 	for v, want := range map[string]CacheControl{
-		"no-store, max-age=60":                 {NoStore: true, MaxAge: 60 * time.Second},
+		"no-store, max-age=60":                 {NoStore: true, HasMaxAge: true, MaxAge: 60 * time.Second},
 		" No-Cache ":                           {NoCache: true},
 		"NO-CACHE,no-store":                    {NoCache: true, NoStore: true},
 		"foo, max-age=x, max-age=-1":           {},
 		"max-age=31536001":                     {},
-		"max-age=31536000":                     {MaxAge: 31536000 * time.Second},
+		"max-age=31536000":                     {HasMaxAge: true, MaxAge: 31536000 * time.Second},
+		"max-age=0":                            {HasMaxAge: true},
+		"MAX-AGE = 0 ":                         {HasMaxAge: true},
 		"max-age=+5":                           {},
 		"max-age=99999999999999999999":         {},
 		"":                                     {},
-		"no-store, max-age=60, foo":            {NoStore: true, MaxAge: 60 * time.Second},
+		"no-store, max-age=60, foo":            {NoStore: true, HasMaxAge: true, MaxAge: 60 * time.Second},
 		"no-cache=x":                           {},
 		strings.Repeat(" ", 250) + ",no-store": {},
 	} {

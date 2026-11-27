@@ -131,8 +131,8 @@ func TestUnavailableStreaksBrokenBySuccess(t *testing.T) {
 	})
 }
 
-// notSent is one row of each kind that never reached the vendor, at minute 4 to 9 after goneAt.
-func notSent() []core.CallRow {
+// goneNotSent is one row of each kind that never reached the vendor, at minute 4 to 9 after goneAt.
+func goneNotSent() []core.CallRow {
 	var rows []core.CallRow
 	for i, k := range []core.ErrorKind{core.ErrCircuitOpen, core.ErrLimited, core.ErrBudget, core.ErrPrivacy, core.ErrCanceled} {
 		rows = append(rows, goneRow(core.NewID(), goneAt.Add(time.Duration(4+i)*time.Minute), k))
@@ -146,7 +146,7 @@ func TestUnavailableStreaksIgnoresRowsNotSent(t *testing.T) {
 	t.Run("they do not count", func(t *testing.T) {
 		st := testdb.Store(t)
 		goneInsert(t, st, goneCalls(4, 4*time.Minute)...)
-		goneInsert(t, st, notSent()...)
+		goneInsert(t, st, goneNotSent()...)
 		if got := goneStreaks(t, st, "demo"); len(got) != 0 {
 			t.Errorf("streaks %+v, want none: four unavailable attempts", got)
 		}
@@ -154,7 +154,7 @@ func TestUnavailableStreaksIgnoresRowsNotSent(t *testing.T) {
 	t.Run("they do not break", func(t *testing.T) {
 		st := testdb.Store(t)
 		goneInsert(t, st, goneCalls(5, 3*time.Minute)...)
-		goneInsert(t, st, notSent()...)
+		goneInsert(t, st, goneNotSent()...)
 		got := goneStreaks(t, st, "demo")
 		if len(got) != 1 || got[0].Attempts != 5 || got[0].Calls != 5 || !got[0].Last.Equal(goneAt.Add(12*time.Minute)) {
 			t.Errorf("streaks %+v, want the five unavailable attempts", got)

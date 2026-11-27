@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -55,13 +54,12 @@ func keyJSON(k core.APIKey) []byte {
 	return b
 }
 
-// checkKeyBinding refuses a tenant or grants the key may not carry: a tenant over 256 bytes, not valid UTF-8 or
-// with a control character; a grant that is not core.ValidGrant, or one given twice; either on a role other than
-// call or change. The API checks the same rules with the same messages.
+// checkKeyBinding refuses a tenant or grants the key may not carry: a tenant no call can carry (core.ValidTenant);
+// a grant that is not core.ValidGrant, or one given twice; either on a role other than call or change. The API
+// checks the same rules with the same messages.
 func checkKeyBinding(key core.APIKey) error {
-	if len(key.Tenant) > 256 || !utf8.ValidString(key.Tenant) ||
-		strings.ContainsFunc(key.Tenant, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-		return core.Errorf(core.ErrInvalid, "tenant must be at most 256 bytes of plain text")
+	if !core.ValidTenant(key.Tenant) {
+		return core.Errorf(core.ErrInvalid, "tenant must be at most 256 bytes of plain text, with no space at either end")
 	}
 	for i, g := range key.Grants {
 		if !core.ValidGrant(g) {
@@ -286,9 +284,8 @@ func (s *PG) ListSecrets(ctx context.Context, project string) ([]core.SecretInfo
 	return secrets, nil
 }
 
-// SecretUsers names the live objects that name the secret: vendors by key_ref, then the settings by
-// webhook_secret_ref, then by an observability exporter's headers_ref or a channel's url_ref or secret_ref.
-// DeleteSecret refuses a secret that has any.
+// SecretUsers names the live objects that name the secret: each user a rule of secretUseRules names, in rule
+// order. DeleteSecret refuses a secret that has any.
 func (s *PG) SecretUsers(ctx context.Context, project, name string) ([]string, error) {
 	return secretUsers(ctx, s.pool, project, name)
 }
@@ -348,9 +345,9 @@ func secretFieldUsers(objs map[objKey]json.RawMessage, kind core.Kind, field, se
 	return users
 }
 
-// DeleteSecret deletes a secret and writes its change row. It refuses a secret that a live vendor's key_ref, the
-// settings' webhook_secret_ref, or an observability exporter's headers_ref or channel's url_ref or secret_ref names,
-// read under the project's write lock, so no registry write can start using it in between.
+// DeleteSecret deletes a secret and writes its change row. It refuses a secret that has a user (secretUsers: each
+// user a rule of secretUseRules names), read under the project's write lock, so no registry write can start using
+// it in between.
 func (s *PG) DeleteSecret(ctx context.Context, project, name string, a core.Audit) (*core.Change, error) {
 	if err := checkAudit(a); err != nil {
 		return nil, err

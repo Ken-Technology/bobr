@@ -32,6 +32,24 @@ STARTED<any>COST
 ...
 ```
 
+An operation can ask for an eval before its model changes, with its `eval_gate` setting. Read it from the operation, else from its group, else from the project defaults; unset in all three means `off`:
+
+```sh test
+gate=$(bobr op show support.triage --json | jq -r '.spec.settings.eval_gate // empty')
+group=$(bobr op show support.triage --json | jq -r '.spec.group // empty')
+if [ -z "$gate" ] && [ -n "$group" ]; then
+  gate=$(bobr get group "$group" --json | jq -r '.spec.settings.eval_gate // empty')
+fi
+[ -n "$gate" ] || gate=$(bobr get settings --json | jq -r '.spec.defaults.eval_gate // empty')
+echo "eval gate: ${gate:-off}"
+```
+
+```text output
+eval gate: off
+```
+
+With `required`, switch only after an eval of the new model passes ([Run an eval](run-an-eval.md)). With `advisory`, an eval is advised and the choice is yours. The demo sets no gate.
+
 ## 2. Dry run
 
 `--dry-run` checks the change and shows what it would write, and writes nothing. The change id is 0 because no change was stored. `--reason` says why, and `--on-behalf-of` names the issue or person you do it for; both go on the change:
@@ -88,6 +106,7 @@ bobr audit list --kind operation --name support.triage
 ID<any>REASON
 <any>try small-2 on triage
 <any>demo setup
+...
 ```
 
 ## 6. Revert
@@ -104,7 +123,7 @@ operation support.triage is now version <any> (change <any>)
 small-1
 ```
 
-To undo one change by its id, even when it is not the newest, run `bobr audit revert <change-id>`: it writes the object back as it was before that change.
+To undo one change by its id, even when it is not the newest, run `bobr audit revert "$change" --reason "<why>"` with the id step 3 kept: it writes the object back as it was before that change.
 
 ## Undo
 

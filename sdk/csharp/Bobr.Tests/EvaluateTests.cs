@@ -139,7 +139,7 @@ public class EvaluateTests
         Assert.Equal(0.008, result.CostUsd);
         Assert.True(result.FellBack);
         Assert.Equal("gateway", result.Via);
-        Assert.Equal(new EvalUsage(400, "vendor_unit", false), result.Usage);
+        Assert.Equal(new EvalUsage { Units = 400, UnitKind = "vendor_unit" }, result.Usage);
 
         var verdict = Assert.Single(result.Verdicts);
         Assert.Equal("c1", verdict.Item);
@@ -190,10 +190,40 @@ public class EvaluateTests
         Assert.Equal("ranking", answer.Kind);
         Assert.Equal(2.0, answer.Score);
         Assert.Equal(new Dictionary<string, double> { ["a"] = 0.5 }, answer.Probabilities); // a value that is not a number is left out
-        Assert.Equal(new EvalUsage(12.5, "credits_v2", true), result.Usage);
+        Assert.Equal(new EvalUsage { Units = 12.5, UnitKind = "credits_v2", UnitsCounted = true }, result.Usage);
         Assert.Equal(("", "", "", ""), (result.CallId, result.Vendor, result.Model, result.Variant));
         Assert.Null(result.CostUsd);
         Assert.False(result.FellBack);
+    }
+
+    [Fact]
+    public async Task EvaluateReadsTokenCounts()
+    {
+        // An evaluation run through a chat model: bobr sends its tokens in the six classes of a call's usage.
+        const string tokens = """
+            {"id":"e1","verdicts":[],
+             "usage":{"input_tokens":1200,"cache_read_tokens":300,"cache_write_tokens":40,"cache_write_long_tokens":5,
+                      "reasoning_tokens":64,"output_tokens":90,"units_counted":true}}
+            """;
+        // A broken count reads as 0 when it is below 0 or not a finite number, and as long.MaxValue when it is larger.
+        const string broken = """
+            {"id":"e2","verdicts":[],
+             "usage":{"input_tokens":-3,"cache_read_tokens":1e300,"reasoning_tokens":"7","output_tokens":1e400}}
+            """;
+        var answers = new Queue<string>([tokens, broken]);
+        var (client, _) = Bobr(_ => FakeHandler.Json(answers.Dequeue(), CallHeaders));
+        using (client)
+        {
+            var read = await client.EvaluateAsync(Fit, Ct);
+            Assert.Equal(new EvalUsage
+            {
+                InputTokens = 1200, CacheReadTokens = 300, CacheWriteTokens = 40, CacheWriteLongTokens = 5, ReasoningTokens = 64, OutputTokens = 90,
+                UnitsCounted = true,
+            }, read.Usage);
+
+            var clamped = await client.EvaluateAsync(Fit, Ct);
+            Assert.Equal(new EvalUsage { CacheReadTokens = long.MaxValue }, clamped.Usage);
+        }
     }
 
     [Fact]
@@ -279,7 +309,7 @@ public class EvaluateTests
     }
 
     [Fact]
-    public async Task EvaluateTimesOut()
+    public async Task TypedCallTimesOut()
     {
         var handler = new FakeHandler(async (_, ct) =>
         {
@@ -288,9 +318,12 @@ public class EvaluateTests
         });
         using var client = new BobrClient(new BobrOptions { Url = "http://bobr.test", Key = "k", Timeout = TimeSpan.FromMilliseconds(50) },
             new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan });
-        var e = await Assert.ThrowsAsync<BobrException>(() => client.OcrAsync(Read, Ct));
-        Assert.Equal(("timeout", 0), (e.Code, e.Status));
-        Assert.Single(handler.Seen);
+        foreach (var call in new Func<Task>[] { () => client.EvaluateAsync(Fit, Ct), () => client.OcrAsync(Read, Ct) })
+        {
+            var e = await Assert.ThrowsAsync<BobrException>(call);
+            Assert.Equal(("timeout", 0), (e.Code, e.Status));
+        }
+        Assert.Equal(["http://bobr.test/v1/evaluations", "http://bobr.test/v1/ocr"], handler.Seen.Select(s => s.Url)); // each sent once
     }
 
     [Fact]
@@ -406,7 +439,7 @@ public class EvaluateTests
         Assert.Equal(["# Page 1", "# Page 2", "# Page 3"], result.Pages.Select(p => p.Markdown));
         Assert.Empty(result.Pages[0].Images);
         Assert.Equal("img-0.jpeg", Assert.Single(result.Pages[1].Images).GetProperty("id").GetString());
-        Assert.Equal(new OcrUsage(3), result.Usage);
+        Assert.Equal(new OcrUsage { PagesProcessed = 3 }, result.Usage);
         Assert.Equal(("c-ocr-1", "fake-mi", "ocr-x", ""), (result.CallId, result.Vendor, result.Model, result.Variant)); // Model is bobr's, not the vendor's
         Assert.Equal(0.003, result.CostUsd);
         Assert.False(result.FellBack);
@@ -421,6 +454,37 @@ public class EvaluateTests
             Assert.Equal((4, "tail"), (page.Index, page.Markdown));
             Assert.Empty(page.Images);
             Assert.Equal(0, r.Usage.PagesProcessed);
+        }
+    }
+
+    [Fact]
+    public async Task OcrCountsNeverWrap()
+    {
+        // A broken index or count is clamped into an int: below 0 or not a finite number reads as 0, larger as int.MaxValue.
+        var (client, _) = Bobr(_ => FakeHandler.Json("""
+            {"pages":[{"index":4294967296,"markdown":"a"},{"index":-1,"markdown":"b"},{"index":1e400,"markdown":"c"},{"index":2,"markdown":"d"}],
+             "usage_info":{"pages_processed":1e300}}
+            """));
+        using (client)
+        {
+            var r = await client.OcrAsync(Read, Ct);
+            Assert.Equal([int.MaxValue, 0, 0, 2], r.Pages.Select(p => p.Index));
+            Assert.Equal(int.MaxValue, r.Usage.PagesProcessed);
+        }
+    }
+
+    [Fact]
+    public async Task OcrAnswerThatIsNotAnOcrAnswerIsABadResponse()
+    {
+        // pages is required: an answer without a pages array is bad_response, as in the TypeScript and Python SDKs.
+        foreach (var body in new[] { """{"usage_info":{"pages_processed":1}}""", """{"pages":{"index":0}}""", """[1,2]""", "not json" })
+        {
+            var (client, _) = Bobr(_ => FakeHandler.Json(body, CallHeaders));
+            using (client)
+            {
+                var e = await Assert.ThrowsAsync<BobrException>(() => client.OcrAsync(Read, Ct));
+                Assert.Equal(("bad_response", 200, "c-eval-1"), (e.Code, e.Status, e.CallId));
+            }
         }
     }
 

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Net;
+using System.Text;
 using static Bobr.Tests.FallbackTests;
 
 namespace Bobr.Tests;
@@ -251,5 +253,68 @@ public class TraceContextTests
         Assert.Equal(plain.TraceId, (string?)b["trace_id"]);
         Assert.False(b.ContainsKey("parent_span_id"));
         Assert.False(b.ContainsKey("session_id"));
+    }
+
+    // OwnedClientAddsNoTraceHeaders covers the client's own HttpClient, which a fake handler never reaches: .NET's
+    // handler adds each trace header the request lacks from the current activity, so with the caller's traceparent it
+    // would add the activity's tracestate, from another trace. The client turns that off, and sends exactly R15's pair.
+    [Fact]
+    public async Task OwnedClientAddsNoTraceHeaders()
+    {
+        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var root = $"http://127.0.0.1:{((IPEndPoint)probe.LocalEndpoint).Port}/";
+        probe.Stop();
+        using var listener = new HttpListener();
+        listener.Prefixes.Add(root);
+        listener.Start();
+        var seen = new List<(string, string?, string?)>();
+        var serving = Task.Run(async () =>
+        {
+            while (true)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await listener.GetContextAsync();
+                }
+                catch (Exception)
+                {
+                    return; // the listener stopped
+                }
+                lock (seen)
+                {
+                    seen.Add((context.Request.Url!.AbsolutePath, context.Request.Headers["traceparent"], context.Request.Headers["tracestate"]));
+                }
+                await context.Request.InputStream.CopyToAsync(Stream.Null, Ct);
+                foreach (var (name, value) in BobrHeaders)
+                {
+                    context.Response.AddHeader(name, value);
+                }
+                context.Response.ContentType = "application/json";
+                await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(CompletionJson), Ct);
+                context.Response.Close();
+            }
+        }, Ct);
+
+        const string own = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        var span = Span();
+        try
+        {
+            using var client = new BobrClient(new BobrOptions { Url = root, Key = "k", Timeout = TimeSpan.FromSeconds(10) });
+            await client.CallAsync(Ask with { TraceParent = own }, Ct);
+            await client.CallAsync(Ask, Ct);
+        }
+        finally
+        {
+            span.Stop();
+            listener.Stop();
+            await serving;
+        }
+        (string?, string?)[] want = [(own, null), ($"00-{TraceId}-{span.SpanId.ToHexString()}-01", "vendor1=abc")];
+        lock (seen)
+        {
+            Assert.Equal(want, seen.Where(s => s.Item1 == "/v1/chat/completions").Select(s => (s.Item2, s.Item3)));
+        }
     }
 }

@@ -4,6 +4,7 @@
 package report
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/Ken-Technology/bobr/internal/ab"
@@ -39,34 +40,41 @@ func halfWidth(sp core.ExperimentSpec, v float64, n int64, alpha, nStar float64)
 //  1. A descriptive metric, or a comparison with no interval: undecided.
 //  2. Fixed mode before the planned size (minUnits, the smaller arm's units, below planned_units), or
 //     fixed mode with no planned_units: undecided. The fixed interval is valid only when read once, at
-//     that size. The note that says so ("fixed mode reads once, at <planned_units> units per arm", or
-//     "fixed mode needs planned_units") belongs on the metric, which judge cannot reach: it is left to
-//     report.go.
+//     that size. judge answers the note that says so, "fixed mode reads once, at <planned_units> units
+//     per arm" or "fixed mode needs planned_units", and report.go puts it on the metric.
 //  3. The whole interval [c.Low, c.High] on the good side of 0 (strictly): better. On the bad side: worse.
 //  4. With mde set, the whole relative interval inside [-mde, +mde]: equivalent.
 //  5. Else undecided and, when d is not 0, the units per arm it would need: c.UnitsNeeded, or
-//     c.UnitsNeededOver10x when 10 times the current count is not enough.
-func judge(sp core.ExperimentSpec, m ab.Metric, better string, d stats.Diff, c *core.Comparison, minUnits int64, alpha, nStar float64) {
+//     c.UnitsNeededOver10x when 10 times the current count is not enough. The answer is always above the
+//     current count: with an odd total, stats.UnitsNeeded starts from d.N/2 per arm, half a unit under the
+//     report's count, where the sequential half-width past n* is a little smaller than the report's. It
+//     can then answer that count for an interval that holds 0.
+//
+// It answers a note only under rule 2, else "".
+func judge(sp core.ExperimentSpec, m ab.Metric, better string, d stats.Diff, c *core.Comparison, minUnits int64, alpha, nStar float64) (note string) {
 	c.Verdict = core.VerdictUndecided
 	if m == nil || m.Descriptive() || c.Low == nil || c.High == nil {
-		return
+		return ""
 	}
 	fixed := fixedMode(sp)
-	if fixed && (sp.PlannedUnits <= 0 || minUnits < int64(sp.PlannedUnits)) {
-		return
+	switch {
+	case fixed && sp.PlannedUnits <= 0:
+		return "fixed mode needs planned_units"
+	case fixed && minUnits < int64(sp.PlannedUnits):
+		return fmt.Sprintf("fixed mode reads once, at %d units per arm", sp.PlannedUnits)
 	}
 	low, high := *c.Low, *c.High
 	switch {
 	case better == core.BetterLower && high < 0, better == core.BetterHigher && low > 0:
 		c.Verdict = core.VerdictBetter
-		return
+		return ""
 	case better == core.BetterLower && low > 0, better == core.BetterHigher && high < 0:
 		c.Verdict = core.VerdictWorse
-		return
+		return ""
 	}
 	if sp.MDE > 0 && d.HasR && c.RelativeLow != nil && c.RelativeHigh != nil && stats.Equivalent(*c.RelativeLow, *c.RelativeHigh, sp.MDE) {
 		c.Verdict = core.VerdictEquivalent
-		return
+		return ""
 	}
 	if d.D != 0 {
 		units, over := stats.UnitsNeeded(d.D, d.V, d.N/2, alpha, nStar, fixed)
@@ -74,9 +82,11 @@ func judge(sp core.ExperimentSpec, m ab.Metric, better string, d stats.Diff, c *
 		case over:
 			c.UnitsNeededOver10x = true
 		case units > 0:
+			units = max(units, d.N/2+1)
 			c.UnitsNeeded = &units
 		}
 	}
+	return ""
 }
 
 // Decide is the experiment's verdict for a report, from the primary metric of each treatment arm,
@@ -89,9 +99,10 @@ func judge(sp core.ExperimentSpec, m ab.Metric, better string, d stats.Diff, c *
 // is better (the whole interval below 0). A better winner beats an equivalent one; then the larger
 // improvement on the primary wins, ties by name.
 //
-// The status: better when the winner is better; equivalent when the winner is equivalent (and so cheaper),
-// or when every treatment is equivalent (then with no winner); worse when every treatment is worse; else
-// undecided. Decided is true for better, worse, equivalent and guardrail.
+// The status: better when the winner is better; equivalent when the winner is equivalent (and so cheaper).
+// With no winner, when every treatment is decided (worse or equivalent, none of them cheaper), the status is
+// the best of them: equivalent when any treatment is equivalent, else worse. Else undecided. Decided is true
+// for better, worse, equivalent and guardrail.
 func Decide(r *core.Report) core.Verdict {
 	v := core.Verdict{Status: core.StatusUndecided}
 	var primary *core.MetricResult
@@ -150,11 +161,13 @@ func Decide(r *core.Report) core.Verdict {
 		}
 		return 0
 	}
-	allWorse, allEquivalent := true, true
+	// settled is true while every treatment is worse or equivalent: decided, and a winner only when
+	// equivalent and cheaper. anyEquivalent is true when one of them is equivalent.
+	settled, anyEquivalent := true, false
 	winRank, best := 0, 0.0
 	for _, c := range primary.Comparisons {
-		allWorse = allWorse && c.Verdict == core.VerdictWorse
-		allEquivalent = allEquivalent && c.Verdict == core.VerdictEquivalent
+		settled = settled && (c.Verdict == core.VerdictWorse || c.Verdict == core.VerdictEquivalent)
+		anyEquivalent = anyEquivalent || c.Verdict == core.VerdictEquivalent
 		k := rank(c)
 		if k == 0 {
 			continue
@@ -167,9 +180,9 @@ func Decide(r *core.Report) core.Verdict {
 	switch {
 	case winRank == 2:
 		v.Status, v.Decided = core.StatusBetter, true
-	case winRank == 1, allEquivalent:
+	case winRank == 1, settled && anyEquivalent:
 		v.Status, v.Decided = core.StatusEquivalent, true
-	case allWorse:
+	case settled:
 		v.Status, v.Decided = core.StatusWorse, true
 	}
 	return v

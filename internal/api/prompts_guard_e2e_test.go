@@ -107,7 +107,7 @@ func TestGuardOnObjectRoutes(t *testing.T) {
 	if err := json.Unmarshal(body, &key); err != nil {
 		t.Fatal(err)
 	}
-	asChange := []string{"Authorization", "Bearer " + key.Key, core.HeaderReason, "guard test"}
+	asChange := rolesAs(key.Key, core.HeaderReason, "guard test")
 	errorOf := func(body []byte) (code, message string) {
 		t.Helper()
 		var out struct {
@@ -149,10 +149,10 @@ func TestGuardOnObjectRoutes(t *testing.T) {
 	}
 
 	srv.Env["BOBR_KEY"] = key.Key
-	if _, errOut, code := srv.CLI(t, "delete", "prompt", "support/a", "--reason", "x"); code != 5 {
+	if _, errOut, code := srv.CLI(t, "delete", "prompt", "support/a", "--reason", "x", "--on-behalf-of", "OPS-1"); code != 5 {
 		t.Fatalf("bobr delete prompt support/a: exit %d, stderr %q", code, errOut)
 	}
-	if _, errOut, code := srv.CLI(t, "delete", "prompt", "support/b", "--reason", "x"); code != 5 || !strings.Contains(errOut, "remove them first") {
+	if _, errOut, code := srv.CLI(t, "delete", "prompt", "support/b", "--reason", "x", "--on-behalf-of", "OPS-1"); code != 5 || !strings.Contains(errOut, "remove them first") {
 		t.Fatalf("bobr delete prompt support/b: exit %d, stderr %q", code, errOut)
 	}
 	if got := len(guardChanges(t, srv)); got != before {

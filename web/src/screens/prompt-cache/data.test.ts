@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
-import { pcChips, pcDayShares, pcDays, pcGroups, pcMisses, pcNotBuilt, pcPts, pcWindow } from './data';
-import type { CacheReportRow, CacheTier, CallRow } from './types';
+import { pcChips, pcDayShares, pcDays, pcFits, pcGroups, pcMisses, pcNotBuilt, pcPts, pcWindow } from './data';
+import type { CacheCalibration, CacheReportRow, CacheTier, CallRow } from './types';
 
 function row(operation: string, tier: CacheTier, calls: number, more: Partial<CacheReportRow> = {}): CacheReportRow {
   return {
@@ -89,6 +89,31 @@ describe('pcDayShares', () => {
     const none = { predicted: null, modeled: null, achieved: null };
     expect(pcDayShares([row('a', 'unknown', 10, { predicted_read: null, modeled_read: null, achieved_read: null })])).toEqual(none);
     expect(pcDayShares([])).toEqual(none);
+  });
+});
+
+describe('pcFits', () => {
+  const cal = (id: number, vendor: string, vendor_model: string): CacheCalibration => ({
+    id, project: 'demo', vendor, vendor_model, replicas: 2, stickiness: 0.8, error: 0.03, calls: 900,
+    window_start: '2026-11-16T00:00:00Z', window_end: '2026-11-23T00:00:00Z', computed_at: '2026-11-23T09:00:00Z',
+  });
+
+  it("matches a fit on vendor and vendor model: another model's fit is not the operation's", () => {
+    const rows = [row('support.reply', 'warm', 60, { vendor: 'fake-b', vendor_model: 'b-large' })];
+    expect(pcFits([cal(4, 'fake-b', 'b-small')], rows)).toEqual([{ vendor: 'fake-b', vendor_model: 'b-large', fit: undefined }]);
+    const large = cal(5, 'fake-b', 'b-large');
+    expect(pcFits([cal(4, 'fake-b', 'b-small'), large], rows)).toEqual([{ vendor: 'fake-b', vendor_model: 'b-large', fit: large }]);
+  });
+
+  it('lists each vendor and vendor model once, by vendor then model', () => {
+    const rows = [
+      row('support.reply', 'hot', 900, { variant: 'a', vendor: 'fake-b', vendor_model: 'b-large' }),
+      row('support.reply', 'hot', 800, { variant: 'b' }),
+      row('support.reply', 'hot', 700, { variant: 'a' }),
+      row('support.reply', 'hot', 10, { vendor: 'fake-a', vendor_model: 'a-1' }),
+    ];
+    expect(pcFits([], rows).map((f) => `${f.vendor}/${f.vendor_model}`)).toEqual(['fake-a/a-1', 'fake-a/a-large', 'fake-b/b-large']);
+    expect(pcFits([cal(1, 'fake-a', 'a-large')], [])).toEqual([]);
   });
 });
 

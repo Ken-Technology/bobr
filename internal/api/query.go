@@ -36,10 +36,11 @@ func (a *API) postQuery(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	now := a.p.Clock.Now().UTC()
 	if q.Until.IsZero() {
-		q.Until = a.p.Clock.Now().UTC()
+		q.Until = now
 	}
-	res, err := a.p.Store.Query(r.Context(), p.Project, q)
+	res, err := a.p.Store.Query(r.Context(), p.Project, q, now)
 	if errors.Is(err, analytics.ErrBusy) {
 		w.Header().Set("Retry-After", "1")
 		writeError(w, FormatAdmin, http.StatusTooManyRequests, "limited", err.Error())

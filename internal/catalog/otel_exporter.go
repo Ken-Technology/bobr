@@ -20,6 +20,9 @@ import (
 // exitCheckFailed is cli.ExitCheckFailed: a check ran and failed.
 const exitCheckFailed = 7
 
+// exitUndecided is cli.ExitUndecided: a check could not decide.
+const exitUndecided = 8
+
 func init() {
 	register(Command{
 		Path: []string{"otel", "exporter", "set"},
@@ -44,22 +47,17 @@ func init() {
 		Print:       printWrite,
 	})
 	register(Command{
-		Path:    []string{"otel", "test"},
-		Summary: "Send one test span named bobr.test to an exporter and show what it answered",
-		Args:    []Arg{{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "exporter name"}},
+		Path: []string{"otel", "test"},
+		Summary: "Send one test span named bobr.test to an exporter and show what it answered; exits 7 when it failed, " +
+			"8 when the answer cannot be read",
+		Args: []Arg{{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "exporter name"}},
+		// It posts to the exporter's endpoint, so its MCP tool is not read-only.
+		Mutates: true,
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "POST", Path: "/admin/v1/otel/exporters/" + url.PathEscape(v.String("name")) + "/test"}, nil
 		},
 		Print: printExportTest,
-		Exit: func(body []byte) int {
-			var ans struct {
-				OK *bool `json:"ok"`
-			}
-			if json.Unmarshal(body, &ans) == nil && ans.OK != nil && !*ans.OK {
-				return exitCheckFailed
-			}
-			return 0
-		},
+		Exit:  exportTestExit,
 	})
 	register(Command{
 		Path:    []string{"otel", "trace-url"},
@@ -141,6 +139,21 @@ func buildExporterSet(v Values) (Request, error) {
 func observabilityPatch(obs map[string]any) Request {
 	return Request{Method: "PATCH", Path: objectPath(core.KindSettings, settingsName),
 		Body: map[string]any{"patch": map[string]any{"observability": obs}}}
+}
+
+// exportTestExit is 0 when the exporter took the span, exitCheckFailed when it did not, and exitUndecided for an
+// answer with no ok, which this CLI cannot read: the test never passes on it.
+func exportTestExit(body []byte) int {
+	var ans struct {
+		OK *bool `json:"ok"`
+	}
+	switch {
+	case json.Unmarshal(body, &ans) != nil || ans.OK == nil:
+		return exitUndecided
+	case !*ans.OK:
+		return exitCheckFailed
+	}
+	return 0
 }
 
 // printExportTest prints "ok <status>" or "failed <status>: <message>".

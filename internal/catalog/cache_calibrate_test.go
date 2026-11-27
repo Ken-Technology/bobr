@@ -45,7 +45,7 @@ func TestCacheCalibrateCommand(t *testing.T) {
 
 func TestCacheCalibratePrint(t *testing.T) {
 	var buf bytes.Buffer
-	if err := printCacheCalibrations(&buf, []byte(`{"calibrations":[]}`)); err != nil {
+	if err := cacheCalibratePrint(&buf, []byte(`{"calibrations":[]}`)); err != nil {
 		t.Fatal(err)
 	}
 	if buf.String() != "No vendor model has 500 calls in the window.\n" {
@@ -58,7 +58,7 @@ func TestCacheCalibratePrint(t *testing.T) {
 		buf.Reset()
 		body := `{"calibrations":[{"id":` + string(rune('0'+tc.id)) +
 			`,"vendor":"fake-a","vendor_model":"m1","replicas":4,"stickiness":0.5,"error":0.0134,"calls":600}]}`
-		if err := printCacheCalibrations(&buf, []byte(body)); err != nil {
+		if err := cacheCalibratePrint(&buf, []byte(body)); err != nil {
 			t.Fatal(err)
 		}
 		lines := strings.Split(strings.TrimSpace(buf.String()), "\n")

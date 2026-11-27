@@ -7,13 +7,16 @@ cache, background refresh, fallback, disk copy and preload, through both clients
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
 import re
 import stat
 import threading
+import time
 from collections.abc import Generator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, unquote
@@ -25,6 +28,7 @@ import bobr
 from bobr._core import prompts
 from bobr._core.effects import Effect, HTTPRequest, HTTPResponse, Spawn
 from bobr._core.state import CachedPrompt, new_state
+from bobr._errors import InvalidOption
 from bobr._types import ResolvedPrompt
 
 URL = "http://bobr.test"
@@ -115,11 +119,21 @@ def test_json_values() -> None:
     cases += [(0.000001, "0.000001"), (1e16, "10000000000000000"), (2.5e-8, "2.5e-8")]
     for value, text in cases:
         assert prompts.json_value(value) == text, value
-    bad_values: list[object] = [None, {}, [], float("nan"), float("inf")]
+    # A whole number reads as a float64, as the gateway and the TypeScript SDK read it.
+    assert (prompts.json_value(10**30), prompts.json_value(2**53 + 1)) == ("1e+30", "9007199254740992")
+    bad_values: list[object] = [None, {}, [], float("nan"), float("inf"), 10**400]
     for bad in bad_values:
         with pytest.raises(bobr.Error) as e:
             prompts.json_value(bad)
         assert e.value.code == "invalid"
+
+
+def test_prompt_is_hashable_and_text_is_a_string() -> None:
+    p = bobr.Prompt("t", 1, "h", False, raw=ResolvedPrompt(type="text", text="Hi", variables=[]))
+    same = bobr.Prompt("t", 1, "h", False, raw=ResolvedPrompt(type="text", text="Hi", variables=[]))
+    assert hash(p) == hash(same) and {p, same} == {p}
+    raw = cast(ResolvedPrompt, {"type": "text", "text": None})  # bobr sent "text": null
+    assert bobr.Prompt("t", 1, "h", False, raw=raw).text == ""
 
 
 def test_missing_required_names_all() -> None:
@@ -171,6 +185,139 @@ def test_get_caches_then_revalidates() -> None:
         assert (p.version, p.text) == (2, "You reply.")
         assert client.prompts.get(NAME, version=2).label == ""
         assert world.gets()[-1].url.params["version"] == "2"
+
+
+@pytest.mark.parametrize("bad", [1.5, "2", 0, True])
+def test_version_is_a_whole_number(bad: Any) -> None:
+    world = Bobr()
+    with world.client() as client:
+        with pytest.raises(InvalidOption) as e:
+            client.prompts.get(NAME, version=bad)
+        assert (e.value.code, e.value.status) == ("invalid", 0)
+    assert world.seen == []
+
+
+def test_refresh_rewrites_the_disk_copy(tmp_path: Path) -> None:
+    world = Bobr()
+    path = tmp_path / (hashlib.sha256(f"{NAME}@production".encode()).hexdigest() + ".json")
+    with world.client(cache_dir=tmp_path, prompt_ttl=0) as client:
+        client.prompts.get(NAME)
+        world.prompts[NAME] = version(2, "You reply.")
+        client.prompts.get(NAME)  # stale: a background refresh, answered 200
+        client.prompts.idle()
+    saved = json.loads(path.read_text())
+    assert (saved["etag"], saved["prompt"]) == ('"h2"', version(2, "You reply."))
+
+
+def test_preload_etag_is_sent_by_the_next_refresh() -> None:
+    world = Bobr()
+    with world.client(prompt_ttl=0) as client:
+        assert client.prompts.preload() == 1
+        assert client.prompts.get(NAME).version == 1  # from the preload: stale, so refreshed
+        client.prompts.idle()
+    (refresh,) = world.gets()
+    # the preload's ETag: the first 16 hex characters of SHA-256 of "<version> <hash>"
+    assert refresh.headers["if-none-match"] == '"' + hashlib.sha256(b"1 h1").hexdigest()[:16] + '"'
+
+
+def test_idle_waits_for_refreshes_and_posts_nothing() -> None:
+    world = Bobr()
+    world.hold = threading.Event()
+    with world.client(prompt_ttl=0) as client:
+        client._state.queue.append({"id": "r1"})  # pyright: ignore[reportPrivateUsage]
+        client.prompts.get(NAME)
+        world.prompts[NAME] = version(2, "You reply.")
+        client.prompts.get(NAME)  # the refresh waits on world.hold
+        threading.Timer(0.2, world.hold.set).start()
+        client.prompts.idle()
+        assert world.hold.is_set()
+        assert client._state.prompts[f"{NAME}@production"].prompt == version(2, "You reply.")  # pyright: ignore[reportPrivateUsage]
+        assert client._state.queue == [{"id": "r1"}]  # pyright: ignore[reportPrivateUsage]
+    assert [r.url.path for r in world.seen if r.url.path == "/v1/ledger/calls"] == []
+
+    async def main() -> None:
+        world = Bobr()
+        world.hold = threading.Event()
+        transport = httpx.MockTransport(world.handle)
+        async with bobr.AsyncClient(url=URL, key="k", transport=transport, prompt_ttl=0) as c:
+            await c.prompts.get(NAME)
+            world.prompts[NAME] = version(2, "You reply.")
+            await c.prompts.get(NAME)
+            threading.Timer(0.2, world.hold.set).start()
+            await c.prompts.idle()
+            assert world.hold.is_set()
+            assert c._state.prompts[f"{NAME}@production"].prompt == version(2, "You reply.")  # pyright: ignore[reportPrivateUsage]
+
+    asyncio.run(main())
+
+
+HOLD = 10.0
+"""How long the dripping server holds the rest of a body: far past the client's 0.3 s timeout."""
+
+
+@contextlib.contextmanager
+def dripping(release: threading.Event) -> Generator[str, None, None]:
+    """bobr on 127.0.0.1: the first GET of the prompt answers version 1 at once; every later one sends version 2's
+    headers, then its body a byte every 50 ms until release is set or HOLD passes, then the rest."""
+    count = [0]
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            count[0] += 1
+            body = json.dumps(version(1 if count[0] == 1 else 2, "You reply.")).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            with contextlib.suppress(OSError):  # the client gave up
+                if count[0] > 1:
+                    end = time.monotonic() + HOLD
+                    while body and not release.is_set() and time.monotonic() < end:
+                        self.wfile.write(body[:1])
+                        self.wfile.flush()
+                        body = body[1:]
+                        time.sleep(0.05)
+                self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize("kind", ["sync", "async"])
+def test_refresh_is_bounded_whole(kind: str) -> None:
+    """P2: the timeout bounds a refresh with its body, so a body that drips slower than the timeout ends the refresh
+    and keeps the copy. The server holds the rest until after the client is done: no clock decides the outcome, as a
+    client that waited would store version 2."""
+    release = threading.Event()
+    key = f"{NAME}@production"
+
+    async def main(url: str) -> int:
+        if kind == "sync":
+            with bobr.Client(url=url, key="k", timeout=0.3, prompt_ttl=0) as client:
+                client.prompts.get(NAME)
+                client.prompts.get(NAME)  # stale: the refresh's body drips
+                client.prompts.idle()
+                return client._state.prompts[key].prompt.get("version", 0)  # pyright: ignore[reportPrivateUsage]
+        async with bobr.AsyncClient(url=url, key="k", timeout=0.3, prompt_ttl=0) as c:
+            await c.prompts.get(NAME)
+            await c.prompts.get(NAME)
+            await c.prompts.idle()
+            return c._state.prompts[key].prompt.get("version", 0)  # pyright: ignore[reportPrivateUsage]
+
+    with dripping(release) as url:
+        kept = asyncio.run(main(url))
+    assert kept == 1
 
 
 def run(gen: Generator[Effect, Any, Any], spawned: list[Spawn]) -> Any:
@@ -282,7 +429,9 @@ def test_preload_fills_every_key(tmp_path: Path) -> None:
         assert len(world.seen) == 1
         with pytest.raises(bobr.GatewayUnreachable):
             client.prompts.preload()
-    assert len(list(tmp_path.glob("*.json"))) == 2
+    files = [json.loads(f.read_text()) for f in tmp_path.glob("*.json")]
+    # Each is stored under the ETag bobr sends for it alone: 16 hex of SHA-256 of "<version> <hash>", quoted.
+    assert [f["etag"] for f in files] == ['"' + hashlib.sha256(b"1 h1").hexdigest()[:16] + '"'] * 2
     world.refuse, world.status = False, 403
     with world.client() as client, pytest.raises(bobr.AuthError):
         client.prompts.preload()

@@ -71,8 +71,18 @@ func findLocal(args []string) (localCommand, []string, bool) {
 func printLocalUsage(w io.Writer) {
 	for _, c := range locals {
 		words, _, _ := strings.Cut(c.usage, " [")
-		fmt.Fprintf(w, "  %-24s %s\n", words, c.summary)
+		helpLine(w, words, c.summary)
 	}
+}
+
+// helpLine prints one command of bobr help: its words in a 24-character column, then its summary. Words that
+// fill the column get two spaces before the summary, so the two never run together.
+func helpLine(w io.Writer, words, summary string) {
+	if len(words) >= 24 {
+		fmt.Fprintf(w, "  %s  %s\n", words, summary)
+		return
+	}
+	fmt.Fprintf(w, "  %-24s %s\n", words, summary)
 }
 
 // localParse reads a local command's arguments: the words before the first flag ("-" counts
@@ -154,8 +164,13 @@ func localSend(ctx context.Context, env Env, r localRequest) (status int, body [
 	if p := urlProblem(c.url); p != "" {
 		return 0, nil, configError{errors.New(p)}
 	}
-	// A header HTTP cannot carry is the command's fault, never a reason to retry.
+	// A header HTTP cannot carry is the command's fault, never a reason to retry. Its message names the flags,
+	// as a catalog command's does.
 	if p := headerProblem(r.Header); p != "" {
+		p += ": check --reason, --on-behalf-of, and the name, which a default reason repeats"
+		if lc, _, ok := findLocal(env.Args); ok {
+			p = "bobr " + strings.Join(lc.path, " ") + ": " + p
+		}
 		return 0, nil, usageErr{errors.New(p)}
 	}
 	u := c.url + r.Path

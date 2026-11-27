@@ -39,9 +39,10 @@ const spendSums = `count(DISTINCT r.call_id),
        count(*) FILTER (WHERE r.status <> 'ok')`
 
 // Spend sums the ledger rows of project by f.By, and by UTC day with f.Interval "day". Every row counts,
-// whatever its source, unless f.Source, f.Run, f.Tagged, f.Trusted, f.Payer or f.Tenant narrows it. The f.Limit keys that cost the most over the whole range keep their rows; the rest
-// is summed into one Others row per day, in the database, so a call whose attempts fall on two folded keys
-// counts once. Rows come ordered by Day, then by Key (by number for By "tier"), the Others row last of its day.
+// whatever its source, unless f.Source, f.Run, f.Tagged, f.Trusted, f.Payer or f.Tenant narrows it. The
+// f.Limit keys that cost the most over the whole range keep their rows; the rest is summed into one Others
+// row per day, in the database, so a call whose attempts fall on two folded keys counts once. Rows come
+// ordered by Day, then by Key (by number for By "tier"), the Others row last of its day.
 //
 // One more row always comes last, even when no row matches: the total, with Total true and no Key, Day or
 // Others. It sums every row the filter keeps with no key and no day, so its Calls and UnpricedCalls count
@@ -105,10 +106,10 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 		cond("payer = $%d", f.Payer)
 	}
 	if f.Tenant != "" {
-		cond("tenant = $%d", f.Tenant)
+		cond(eqSQL("tenant"), f.Tenant)
 	}
 	if f.Run != "" {
-		cond("run = $%d", f.Run)
+		cond(eqSQL("run"), f.Run)
 	}
 	if f.Source != "" {
 		cond("source = $%d", f.Source)

@@ -12,3 +12,11 @@ func SetFingerprintDeleteBatch(t testing.TB, n int64) {
 	fingerprintDeleteBatch = n
 	t.Cleanup(func() { fingerprintDeleteBatch = old })
 }
+
+// SetExplainPreviousMax makes n the most calls one PreviousPrefixCalls read gives until t ends.
+// The test must not run in parallel.
+func SetExplainPreviousMax(t testing.TB, n int) {
+	old := explainPreviousMax
+	explainPreviousMax = n
+	t.Cleanup(func() { explainPreviousMax = old })
+}

@@ -21,7 +21,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
-	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/store"
 )
 
@@ -268,8 +268,12 @@ func (f *files) writeOutput(ctx context.Context, p core.Principal, job *core.Bat
 }
 
 // writeErrors writes one line per failed or canceled row of job, in sequence order: the two states are read a
-// page at a time each and merged by sequence. An error line holds no row text, so no sealed field is opened.
+// page at a time each and merged by sequence. An error line holds no row text, so no sealed field is opened, but
+// the read still deletes a sensitive row's text, so a sensitive job's error file goes only to its creator.
 func (f *files) writeErrors(ctx context.Context, p core.Principal, job *core.BatchJob, w io.Writer) error {
+	if err := sensitiveRead(p, job); err != nil {
+		return err
+	}
 	failed := &rowStream{st: f.e.Store, project: p.Project, jobID: job.ID, state: core.RowFailed}
 	canceled := &rowStream{st: f.e.Store, project: p.Project, jobID: job.ID, state: core.RowCanceled}
 	for {
@@ -310,7 +314,7 @@ type rowStream struct {
 // peek answers the stream's next row, reading the next page when the one held is used up; nil at the end.
 func (s *rowStream) peek(ctx context.Context) (*core.BatchRow, error) {
 	for len(s.page) == 0 && !s.done {
-		page, next, err := s.st.BatchResults(ctx, s.project, s.jobID, core.ResultFilter{State: s.state, After: s.after, Limit: core.BatchMaxResultsPage})
+		page, next, err := s.st.BatchResults(ctx, s.project, s.jobID, core.ResultFilter{State: s.state, After: s.after, Limit: core.BatchMaxResultsPage}, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -361,9 +365,10 @@ func (f *files) DeleteFile(ctx context.Context, p core.Principal, fileID string)
 }
 
 // inputFile reads an uploaded file p may see: its uploader's, or any of the project's for role read and above.
-// One it may not see is not found, the same as one that does not exist.
+// One it may not see is not found, the same as one that does not exist, and so is an id that is not inputPrefix and
+// a UUID: no upload has one, and Postgres would refuse some (a NUL byte) as an error, not as no row.
 func (f *files) inputFile(ctx context.Context, p core.Principal, fileID string) (*core.BatchFileRow, error) {
-	if !strings.HasPrefix(fileID, inputPrefix) {
+	if id, ok := strings.CutPrefix(fileID, inputPrefix); !ok || !core.ValidID(id) {
 		return nil, fileMissing(fileID)
 	}
 	row, err := f.e.Store.GetBatchFile(ctx, p.Project, fileID)
@@ -400,7 +405,7 @@ func (f *files) modelOf(job *core.BatchJob) string {
 	if err != nil {
 		return ""
 	}
-	res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: job.Project, Operation: job.Operation,
+	res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: job.Project, Operation: job.Operation,
 		Type: opType(snap.Operations[job.Operation]), Fallback: true})
 	if err != nil {
 		return ""

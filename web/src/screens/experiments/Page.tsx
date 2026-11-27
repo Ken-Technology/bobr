@@ -8,7 +8,7 @@ import './page.css';
 import { type HTMLAttributes, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { ago, count, dateShort, delta, duration } from '../../lib/format';
+import { ago, count, dateShort, delta, duration, sig4 } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
@@ -51,7 +51,6 @@ const GATE_TONE: Record<string, Tone> = { pass: 'green', regression: 'red' };
 type Unit = 'usd' | 'ms' | 'pct' | 'count' | 'num';
 const DURATIONS = ['latency_p50', 'latency_p95', 'ttft_p95'];
 const RATES = ['error_rate', 'fallback_rate', 'cache_read_share', 'response_cache_hit_rate'];
-const sig4 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 });
 const sig3 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
 const diffFmt = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 2, maximumSignificantDigits: 3, signDisplay: 'exceptZero' });
 
@@ -65,11 +64,11 @@ function unitOf(metric: string): Unit {
 
 function body(unit: Unit, a: number): string {
   switch (unit) {
-    case 'usd': return '$' + sig4.format(a);
+    case 'usd': return '$' + sig4(a);
     case 'ms': return duration(a);
     case 'pct': return (a * 100).toFixed(1) + '%';
     case 'count': return count(a);
-    default: return sig4.format(a);
+    default: return sig4(a);
   }
 }
 

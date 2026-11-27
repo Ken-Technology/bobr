@@ -135,7 +135,7 @@ jq -c '.prompt_cache | {cause, shared_tokens, first_difference}' "$R/explain-bef
 {"cause":"first_call","shared_tokens":13,"first_difference":56}
 ```
 
-`previous_call_id` is the earlier call that shares the longest start with this one. The last mark the two share is at byte 56, about 13 tokens in: bobr's fingerprint puts the call's model and settings first, and those end at byte 56. Marks sit at the end of each part and every 256 bytes, so the next mark is at byte 256, and the prompts part ways somewhere in the system prompt's first 200 bytes.
+`previous_call_id` is the earlier successful call that shares the longest start with this one (of the calls whose cache entry this one could still have read, when there is one). The last mark the two share is at byte 56, about 13 tokens in: bobr's fingerprint puts the call's model and settings first, and those end at byte 56. Marks sit at the end of each part and every 256 bytes, so the next mark is at byte 256, and the prompts part ways somewhere in the system prompt's first 200 bytes.
 
 The cause is `first_call`: what the calls share is under the vendor's minimum of 256 tokens, so to the vendor each call starts a new prefix. A prompt that varies at its very start shows this way. A vendor with breakpoints (`mode: breakpoints`, Anthropic's way) names `prefix_changed` when the prompts part ways before the previous call's cache point.
 

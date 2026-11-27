@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/api"
-	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/server"
 	"github.com/Ken-Technology/bobr/internal/store"
 )
@@ -35,8 +34,8 @@ func (s *Server) Second(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 	if os.Getenv("BOBR_TEST_LOG") != "" {
 		log = slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})).With("process", "second")
 	}
-	cfg := config.Config{MasterKey: s.masterKey, Listen: "127.0.0.1:0", LogLevel: "info"}
-	srv, err := server.Build(cfg, st, withCaptured(log), "test", tweaks...)
+	rounds := &stateRounds{}
+	srv, err := server.Build(testConfig(s.masterKey), st, withCaptured(log), "test", serverTweaks(tweaks, rounds)...)
 	if err != nil {
 		t.Fatalf("servertest: second process: build: %v", err)
 	}
@@ -57,5 +56,6 @@ func (s *Server) Second(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 		Store:     st,
 		Parts:     srv.Parts,
 		masterKey: s.masterKey,
+		rounds:    rounds,
 	}
 }

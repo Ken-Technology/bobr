@@ -115,10 +115,10 @@ For each call, bobr looks at the pool's members:
 - **Spill.** A member with as many calls in flight as its learned limit is skipped, and so is one cooling down after a vendor 429 with `Retry-After`.
 - **Spread.** The rest get traffic by their free share, `(L - in flight) / L`, times their weight, where `L` is the member's learned limit.
 - **Backstop.** The learned limits are written into the copy of the route the gate checks, so the gate holds each member to them too: its concurrency, and the learned requests and tokens per minute when the vendor stated them and they are not above a configured limit.
-- **Wait.** When every member of a pool in the route's first tier is full, a call waits for a free slot, first come first served, up to `queue_ms`. It never waits past its own deadline, and at most 4 callers per slot of the pool wait; the rest go on at once.
+- **Wait.** When every member of a pool in the route's first tier is full, a call waits for a free slot, first come first served, up to `queue_ms`. It never waits past its own deadline, and at most 4 callers per slot of the pool wait; the rest go on at once. While every member is cooling down, every caller waits for the cool-down to end, since the tier as configured would only meet the open circuit.
 - **Go on.** When the members are still full, the tier goes on as configured, so the call is handled as it would be without the pool: the route moves on to the next tier when the tier fails.
 
-A pool never makes a call fail that its route would have served without it. A call that fails on a pool tier before anything was sent to a member it skipped runs again, the last time on the route as configured.
+A pool never makes a call fail that its route would have served without it. A call that fails on a pool tier before anything was sent to a member it skipped runs again, the last time on the route as configured. A call whose try got a vendor 429 with `Retry-After`, after every member got one, waits for the cool-down at the front of the queue and runs again, when the cool-down ends within its `queue_ms` and its deadline. So a pool absorbs a vendor's 429 instead of passing it on.
 
 Load it with 30 calls at a time, three rounds of 120 calls:
 
@@ -140,7 +140,7 @@ for round in 1 2 3; do load 120 30; done
      88 X-Bobr-Vendor: fake-b
 ```
 
-Every call succeeds. The first round starts cold: each member starts at its `initial` of 2, so most of the burst goes on to `fake-c` while the limits grow. By the third round the pool takes it all, with `fake-b` taking more for its weight and its higher limit.
+Every call succeeds. The first round starts cold: each member starts at its `initial` of 2, so most of the burst goes on to `fake-c` while the limits grow. By the third round the pool takes almost all of it, with `fake-b` taking more for its weight and its higher limit.
 
 ## Learned limits and where they come from
 

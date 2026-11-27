@@ -123,6 +123,8 @@ func TestBobrErrors(t *testing.T) {
 		{"an unknown type", lines[0] + "\n" + `{"type":"SECRET","case":{}}`, "line 2"},
 		{"a broken line", lines[0] + "\n" + lines[1] + "\n{SECRET", "line 3"},
 		{"a field of the wrong type", lines[0] + "\n" + `{"type":"result","result":{"case_id":"c01","repeat":"SECRET"}}`, "line 2: field result.repeat"},
+		{"a map key in a field path", lines[0] + "\n" + `{"type":"case","case":{"id":"c01","input":{"variables":{"secretword":5}}}}`,
+			"line 2: field case.input.variables has the wrong type"},
 		{"a result with no case id", lines[0] + "\n" + `{"type":"result","result":{"candidate":"stable"}}`, "line 2: field result.case_id"},
 		{"an array element that is not an object", "[" + lines[0] + `,"SECRET"]`, "line 2"},
 		{"no run line", "", "no run line"},
@@ -134,7 +136,7 @@ func TestBobrErrors(t *testing.T) {
 		if !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("%s: %v, want it to name %q", c.name, err, c.want)
 		}
-		if strings.Contains(err.Error(), "SECRET") {
+		if strings.Contains(strings.ToLower(err.Error()), "secret") {
 			t.Fatalf("%s: the error %q holds a value from the file", c.name, err)
 		}
 	}

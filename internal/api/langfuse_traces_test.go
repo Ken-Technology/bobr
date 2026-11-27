@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -250,7 +252,7 @@ func TestLangfuseScoreBatch(t *testing.T) {
 	want := `{"accepted":1,"rejected":3,"errors":[` +
 		`{"message":"scores[0]: dataType TEXT is not supported: bobr scores are numbers or choices"},` +
 		`{"message":"scores[1]: scores on dataset runs are not supported"},` +
-		`{"message":"scores[2]: set call_id, trace_id or session_id"}]}`
+		`{"message":"scores[2]: observationId needs traceId"}]}`
 	if resp.StatusCode != http.StatusMultiStatus || got != want {
 		t.Fatalf("mixed: %d %s, want %s", resp.StatusCode, got, want)
 	}
@@ -329,6 +331,25 @@ func TestLangfuseScoreTypes(t *testing.T) {
 
 func ptr(f float64) *float64 { return &f }
 
+// A score's target problems name Langfuse's fields, not bobr's.
+func TestLangfuseScoreTargetNames(t *testing.T) {
+	srv, call, _ := lfServer(t)
+	for _, c := range []struct{ fields, problem string }{
+		{``, "set traceId or sessionId"},
+		{`"observationId":"` + lfTool + `",`, "observationId needs traceId"},
+		{`"sessionId":"s-1","observationId":"` + lfTool + `",`, "observationId needs traceId"},
+		{`"traceId":"` + lfTrace + `","sessionId":"s-1",`, "set traceId or sessionId, not both"},
+		{`"traceId":"` + strings.ToUpper(lfTrace) + `",`, "traceId must be 32 lowercase hex characters, not all zeros"},
+		{`"traceId":"` + lfTrace + `","observationId":"abc",`, "observationId must be 16 lowercase hex characters, not all zeros"},
+		{`"sessionId":"a\nb",`, "sessionId must be at most 256 bytes of valid UTF-8, with no control characters"},
+	} {
+		resp, got := postLangfuseScores(t, srv, call, `{`+c.fields+`"name":"accuracy","value":1}`)
+		if want := `{"message":"` + c.problem + `","error":"InvalidRequestError"}`; resp.StatusCode != http.StatusBadRequest || got != want {
+			t.Errorf("%s: %d %s, want 400 %s", c.fields, resp.StatusCode, got, want)
+		}
+	}
+}
+
 // Security rule: a comment on a span posted with bobr.sensitive is dropped; the score is stored.
 func TestLangfuseScoreCommentOnSensitiveSpan(t *testing.T) {
 	srv, call, _ := lfServer(t)
@@ -372,7 +393,7 @@ func TestLangfuseIngestion(t *testing.T) {
 	}
 
 	resp, got = srv.Do(t, "POST", "/api/public/ingestion", `{"batch":[{"id":"ev-4","type":"score-create","body":{"name":"x"}}]}`, lfAuth(call)...)
-	if resp.StatusCode != http.StatusMultiStatus || !strings.Contains(string(got), `"successes":[],"errors":[{"id":"ev-4","status":400,"message":"set call_id, trace_id or session_id"`) {
+	if resp.StatusCode != http.StatusMultiStatus || !strings.Contains(string(got), `"successes":[],"errors":[{"id":"ev-4","status":400,"message":"set traceId or sessionId"`) {
 		t.Fatalf("a bad score: %d %s", resp.StatusCode, got)
 	}
 
@@ -388,6 +409,11 @@ func TestLangfuseIngestion(t *testing.T) {
 	resp, got = srv.Do(t, "POST", "/api/public/ingestion", `{"batch":[`+strings.Join(events[:1000], ",")+`]}`, lfAuth(call)...)
 	if resp.StatusCode != http.StatusMultiStatus {
 		t.Fatalf("1000 events: %d %s", resp.StatusCode, got)
+	}
+	resp, got = srv.Do(t, "POST", "/api/public/ingestion", `{"batch":[`+strings.Repeat(" ", 4<<20)+`]}`, lfAuth(call)...)
+	if resp.StatusCode != http.StatusRequestEntityTooLarge ||
+		strings.TrimSpace(string(got)) != `{"message":"the body is larger than 4 MiB","error":"InvalidRequestError"}` {
+		t.Fatalf("a body over 4 MiB: %d %s", resp.StatusCode, got)
 	}
 }
 
@@ -585,5 +611,125 @@ func TestLangfuseMediaPatchUnknown(t *testing.T) {
 	resp, got = srv.Do(t, "PATCH", "/api/public/media/not-an-id", patch, lfAuth(call)...)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("PATCH not-an-id: %d %s", resp.StatusCode, got)
+	}
+}
+
+// The upload link is on BOBR_PUBLIC_URL, which a proxy that rewrites Host cannot change, and expires one hour
+// after its start.
+func TestLangfuseMediaLink(t *testing.T) {
+	at := time.Now().UTC().Truncate(time.Second)
+	srv := servertest.Start(t, func(p *api.Parts) {
+		p.PublicURL = "https://bobr.example.com/"
+		p.Clock = bpClock{at: at}
+	})
+	call := rolesKeys(t, srv)[core.RoleCall]
+	id, link := startMedia(t, srv, call, lfMediaStart(lfPNG, "", len(lfPNG)))
+	path, ok := strings.CutPrefix(link, "https://bobr.example.com/api/public/media/"+id+"/upload?")
+	if !ok {
+		t.Fatalf("the upload link %s is not on BOBR_PUBLIC_URL", link)
+	}
+	q, err := url.ParseQuery(path)
+	if err != nil || q.Get("expires") != strconv.FormatInt(at.Add(time.Hour).Unix(), 10) {
+		t.Fatalf("the link's expiry: %q (%v), want an hour after %s", q.Get("expires"), err, at)
+	}
+	if resp, got := uploadMedia(t, srv, srv.URL+strings.TrimPrefix(link, "https://bobr.example.com"), lfPNG); resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT: %d %s", resp.StatusCode, got)
+	}
+}
+
+// traceSpansCounter counts TraceSpans reads.
+type traceSpansCounter struct {
+	core.Store
+	n *atomic.Int64
+}
+
+func (s traceSpansCounter) TraceSpans(ctx context.Context, project, traceID string) ([]core.SpanRecord, error) {
+	s.n.Add(1)
+	return s.Store.TraceSpans(ctx, project, traceID)
+}
+
+// A media start on a span checks that one span, not the whole trace.
+func TestLangfuseMediaStartReadsOneSpan(t *testing.T) {
+	var reads atomic.Int64
+	srv := servertest.Start(t, func(p *api.Parts) { p.Store = traceSpansCounter{p.Store, &reads} })
+	call := rolesKeys(t, srv)[core.RoleCall]
+	sensitive, plain := "3000000000000001", "3000000000000002"
+	postOTLP(t, srv, otlpExport(otlpStep(lfTrace, sensitive, true), otlpStep(lfTrace, plain, false)))
+	resp, got := srv.Do(t, "POST", "/api/public/media", lfMediaStart(lfPNG, sensitive, len(lfPNG)), lfAuth(call)...)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(got), "media is not kept on a sensitive span") {
+		t.Fatalf("on the sensitive span: %d %s", resp.StatusCode, got)
+	}
+	if _, link := startMedia(t, srv, call, lfMediaStart(lfPNG, plain, len(lfPNG))); link == "" {
+		t.Fatal("on the plain span: no upload link")
+	}
+	if n := reads.Load(); n != 0 {
+		t.Fatalf("the starts read the whole trace %d times", n)
+	}
+}
+
+// A first start that named the wrong length does not block a later upload of the right bytes.
+func TestLangfuseMediaWrongLength(t *testing.T) {
+	srv, call, read := lfServer(t)
+	id, wrong := startMedia(t, srv, call, lfMediaStart(lfPNG, "", len(lfPNG)+5))
+	again, link := startMedia(t, srv, call, lfMediaStart(lfPNG, "", len(lfPNG)))
+	if again != id || link == "" || wrong == "" {
+		t.Fatalf("starts: %s %q, then %s %q", id, wrong, again, link)
+	}
+	if resp, got := uploadMedia(t, srv, link, lfPNG); resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT the right bytes: %d %s", resp.StatusCode, got)
+	}
+	resp, got := srv.Do(t, "GET", "/admin/v1/media/"+id, "", "Authorization", "Bearer "+read)
+	if resp.StatusCode != http.StatusOK || string(got) != string(lfPNG) {
+		t.Fatalf("GET: %d %q", resp.StatusCode, got)
+	}
+}
+
+// A body is one JSON value; PATCH takes uploadedAt in any form, since bobr never reads it.
+func TestLangfuseBodyEdges(t *testing.T) {
+	srv, call, _ := lfServer(t)
+	resp, got := srv.Do(t, "POST", "/api/public/media", lfMediaStart(lfPNG, "", len(lfPNG))+`{"traceId":"x"}`, lfAuth(call)...)
+	if want := `{"message":"the body is not the JSON this route takes: data after the JSON value","error":"InvalidRequestError"}`; resp.StatusCode != http.StatusBadRequest ||
+		strings.TrimSpace(string(got)) != want {
+		t.Fatalf("trailing data: %d %s, want 400 %s", resp.StatusCode, got, want)
+	}
+	id, _ := startMedia(t, srv, call, lfMediaStart(lfPNG, "", len(lfPNG)))
+	for _, at := range []string{`"2026-11-01T10:00:00"`, `"2026-11-01T10:00:00Z"`, `null`} {
+		patch := `{"uploadedAt":` + at + `,"uploadHttpStatus":200}`
+		if resp, got := srv.Do(t, "PATCH", "/api/public/media/"+id, patch, lfAuth(call)...); resp.StatusCode != http.StatusNoContent {
+			t.Errorf("uploadedAt %s: %d %s", at, resp.StatusCode, got)
+		}
+	}
+}
+
+// Security rule: neither an upload link's token nor a PATCH's uploadHttpError reaches the log; a failed upload is
+// logged by its status alone.
+func TestLangfuseMediaLogRule(t *testing.T) {
+	log := servertest.CaptureLog(t)
+	srv, call, _ := lfServer(t)
+	id, link := startMedia(t, srv, call, lfMediaStart(lfPNG, "", len(lfPNG)))
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := u.Query().Get("token")
+	other := append([]byte{}, lfPNG...)
+	other[0] ^= 1
+	if resp, got := uploadMedia(t, srv, link, other); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("PUT other bytes: %d %s", resp.StatusCode, got)
+	}
+	if resp, got := uploadMedia(t, srv, link, lfPNG); resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT: %d %s", resp.StatusCode, got)
+	}
+	const secret = "SignatureDoesNotMatch for private-bucket-words"
+	patch := `{"uploadedAt":"2026-11-01T10:00:00Z","uploadHttpStatus":403,"uploadHttpError":"` + secret + `"}`
+	if resp, got := srv.Do(t, "PATCH", "/api/public/media/"+id, patch, lfAuth(call)...); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("PATCH: %d %s", resp.StatusCode, got)
+	}
+	text := log.String()
+	if !strings.Contains(text, `"msg":"langfuse media upload failed"`) || !strings.Contains(text, `"status":403`) {
+		t.Fatalf("the failed upload was not logged by its status:\n%s", text)
+	}
+	if strings.Contains(text, token) || strings.Contains(text, "private-bucket-words") {
+		t.Fatalf("the log holds the token or uploadHttpError:\n%s", text)
 	}
 }
