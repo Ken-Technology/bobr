@@ -6,10 +6,12 @@ package eval_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -321,6 +323,84 @@ func TestEnqueueFeedbackDisagrees(t *testing.T) {
 		if it.reason != "sample" {
 			t.Errorf("item %+v, want a sample", it)
 		}
+	}
+}
+
+// scoreReadStore counts the score reads of calls, and with failJudge fails every read of judge scores.
+type scoreReadStore struct {
+	core.Store
+	failJudge bool
+	mu        sync.Mutex
+	callReads int
+}
+
+func (s *scoreReadStore) ListScores(ctx context.Context, k core.EvalKeys, project string, f core.ScoreFilter) ([]core.Score, error) {
+	s.mu.Lock()
+	if f.CallID != "" || len(f.CallIDs) > 0 {
+		s.callReads++
+	}
+	s.mu.Unlock()
+	if s.failJudge && f.Source == core.ScoreSourceJudge {
+		return nil, errors.New("the score store cannot be reached")
+	}
+	return s.Store.ListScores(ctx, k, project, f)
+}
+
+// An enqueue from calls reads the scores of the window's calls in one read per page of calls, not one per
+// call, and still puts a call whose feedback disagrees with its judge first.
+func TestEnqueueCallsReadsScoresInPages(t *testing.T) {
+	ctx := context.Background()
+	le := newLabelEnv(t, 0, 0)
+	calls := le.calls(t, "support.reply", 5)
+	one, zero := 1.0, 0.0
+	if err := le.Srv.Store.PutScores(ctx, le.Keys(), []core.Score{
+		{Project: le.Srv.Project, CallID: calls[3], Name: "helpful", Criterion: "helpful", Source: core.ScoreSourceJudge,
+			Rubric: "helpful", RubricVersion: 1, Judge: "helpful", JudgeVersion: 1, State: core.StateScored, Choice: "yes", Value: &one},
+		{Project: le.Srv.Project, CallID: calls[3], Name: "thumbs", Source: core.ScoreSourceFeedback, State: core.StateScored, Value: &zero},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st := &scoreReadStore{Store: le.Srv.Store}
+	svc := eval.WithStoreForTest(le.Srv.Parts.Evals.(*eval.Service), st)
+	res, err := svc.EnqueueLabels(ctx, le.principal(), api.EnqueueLabelsRequest{Rubric: "helpful",
+		Calls: &api.EnqueueCalls{Operation: "support.reply", Since: time.Now().Add(-time.Hour)}})
+	if err != nil || res != (api.EnqueueLabelsResult{Added: 5}) {
+		t.Fatalf("enqueue: %+v %v, want 5 added", res, err)
+	}
+	if st.callReads != 1 {
+		t.Fatalf("%d score reads for 5 calls, want 1", st.callReads)
+	}
+	if items := le.items(t); len(items) != 5 || items[0].callID != calls[3] || items[0].reason != "feedback_disagrees" {
+		t.Fatalf("items %+v, want call %s first for feedback_disagrees", items, calls[3])
+	}
+}
+
+// A judge read that fails after the label is saved answers no judge, not an error: the label is kept, and
+// an error would send the person back to an item that now answers 409.
+func TestSubmitWhenTheJudgeCannotBeRead(t *testing.T) {
+	ctx := context.Background()
+	le := newLabelEnv(t, 2, 0)
+	le.enqueueRun(t, le.run.ID)
+	task := le.next(t, "")
+	if task == nil {
+		t.Fatal("next answered nothing")
+	}
+	_, out := le.do(t, "", "GET", "/admin/v1/me", "")
+	var me core.Principal
+	if err := json.Unmarshal(out, &me); err != nil || me.Name == "" {
+		t.Fatalf("me: %v %s", err, out)
+	}
+	me.Project = le.Srv.Project
+	svc := eval.WithStoreForTest(le.Srv.Parts.Evals.(*eval.Service), &scoreReadStore{Store: le.Srv.Store, failJudge: true})
+	jc, err := svc.SubmitLabel(ctx, me, task.ID, api.SubmitLabelRequest{Choices: map[string]string{"helpful": "yes"}})
+	if err != nil || jc != nil {
+		t.Fatalf("submit: %+v %v, want no judge and no error", jc, err)
+	}
+	if ex := le.examples(t); len(ex) != 1 || len(caseLabels(t, ex[0])) != 1 {
+		t.Fatalf("examples %+v, want the one label kept", ex)
+	}
+	if it, err := le.Srv.Store.GetLabelItem(ctx, le.Srv.Project, task.ID); err != nil || it.Status != core.LabelDone {
+		t.Fatalf("the item: %+v %v, want done", it, err)
 	}
 }
 

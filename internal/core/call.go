@@ -145,7 +145,8 @@ func (r CallRow) Sent() bool {
 
 // CallFilter selects ledger rows. A zero field does not filter.
 type CallFilter struct {
-	CallID    string // the attempts of one call
+	CallID    string   // the attempts of one call
+	IDs       []string // only the rows with these ids; a call id is its first attempt's row id
 	Operation string
 	Group     string
 	Model     string
