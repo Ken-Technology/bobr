@@ -1,0 +1,42 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build unix
+
+package cli
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"syscall"
+)
+
+// privateFolder checks that dir is a folder, not a link to one, that this user owns and no one else can open.
+func privateFolder(dir string) error {
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	sys, _ := st.Sys().(*syscall.Stat_t)
+	var why string
+	switch {
+	case st.Mode()&os.ModeSymlink != 0:
+		why = "it is a symlink"
+	case !st.IsDir():
+		why = "it is not a folder"
+	case sys == nil || int(sys.Uid) != os.Getuid():
+		why = "another user owns it"
+	case st.Mode().Perm()&0o077 != 0:
+		why = fmt.Sprintf("it is mode %04o; run chmod 700 %s", st.Mode().Perm(), dir)
+	default:
+		return nil
+	}
+	return fmt.Errorf("%s must be a folder only you can open (mode 0700): %s", dir, why)
+}
+
+// ownProcessGroup runs cmd in a process group of its own. The Ctrl-C of a terminal goes to its foreground
+// process group, so it then reaches bobr up alone, and bobr up stops the child after the server.
+func ownProcessGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+}
