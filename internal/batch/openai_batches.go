@@ -47,7 +47,8 @@ const (
 // CreateBatch starts the draft job of an uploaded file as an OpenAI batch. The operation is operation (the
 // X-Bobr-Operation header), else metadata.bobr_operation, else the draft's; one that differs from the draft's is
 // checked as a job's is before anything changes. The draft's operation and deadline are written while it is still
-// a draft, then the jobs part starts it with its own checks.
+// the draft this create read, then the jobs part starts it with its own checks. A create that finds the draft written
+// by another since its read, or the job started, answers that the file already has its batch.
 func (f *files) CreateBatch(ctx context.Context, p core.Principal, in core.OpenAIBatchCreate, operation string) (*core.OpenAIBatch, error) {
 	jobs := f.parts.Jobs
 	if jobs == nil {
@@ -106,13 +107,16 @@ func (f *files) CreateBatch(ctx context.Context, p core.Principal, in core.OpenA
 	draft.Spec.Within, draft.Spec.Deadline = formatWindow(window), nil
 	draft.DeadlineAt = &deadline
 	draft.Sensitive = job.Sensitive || op.Sensitive
-	if err := f.e.Store.UpdateDraftJob(ctx, p.Project, draft); err != nil {
+	if err := f.e.Store.UpdateDraftJob(ctx, p.Project, *job, draft); err != nil {
 		if errors.Is(err, core.ErrConflict) {
 			return nil, alreadyStarted(file.ID, job.ID)
 		}
 		return nil, err
 	}
 	started, err := jobs.Start(ctx, p, job.ID)
+	if errors.Is(err, core.ErrConflict) { // the job left draft since the write: another create started it
+		return nil, alreadyStarted(file.ID, job.ID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -203,13 +207,17 @@ func (f *files) ListBatches(ctx context.Context, p core.Principal, after string,
 	if err != nil {
 		return core.OpenAIBatchList{}, err
 	}
+	snap, err := f.e.Registry.Snapshot(p.Project)
+	if err != nil {
+		return core.OpenAIBatchList{}, err
+	}
 	out := core.OpenAIBatchList{Object: "list", Data: make([]core.OpenAIBatch, 0, min(len(jobs), limit)), HasMore: len(jobs) > limit}
-	for _, job := range jobs[:min(len(jobs), limit)] {
-		b, err := f.batchObject(ctx, p, job)
+	for _, j := range jobs[:min(len(jobs), limit)] {
+		status, err := openAIStatus(j.Job, func() (bool, error) { return j.Expired, nil })
 		if err != nil {
 			return core.OpenAIBatchList{}, err
 		}
-		out.Data = append(out.Data, *b)
+		out.Data = append(out.Data, *batchOf(snap, j.Job, status, j.InputFileID))
 	}
 	if n := len(out.Data); n > 0 {
 		first, last := out.Data[0].ID, out.Data[n-1].ID
@@ -248,7 +256,8 @@ func (f *files) openAIJob(ctx context.Context, p core.Principal, batchID string)
 	return job, nil
 }
 
-// batchObject builds the batch object of a job.
+// batchObject builds the batch object of a job, reading its status and its input file. The list reads both in its
+// own query instead.
 func (f *files) batchObject(ctx context.Context, p core.Principal, job core.BatchJob) (*core.OpenAIBatch, error) {
 	snap, err := f.e.Registry.Snapshot(p.Project)
 	if err != nil {
@@ -266,6 +275,11 @@ func (f *files) batchObject(ctx context.Context, p core.Principal, job core.Batc
 	case !errors.Is(err, core.ErrNotFound):
 		return nil, err
 	}
+	return batchOf(snap, job, status, input), nil
+}
+
+// batchOf is the batch object of job, given its OpenAI status and its input file id ("" for none).
+func batchOf(snap *core.Snapshot, job core.BatchJob, status, input string) *core.OpenAIBatch {
 	output, errs := batchOutputFiles(job)
 	byLane := job.ByLane
 	if byLane == nil {
@@ -287,7 +301,7 @@ func (f *files) batchObject(ctx context.Context, p core.Principal, job core.Batc
 	case statusCancelled:
 		b.CancelledAt = unixOrNull(job.EndedAt)
 	}
-	return b, nil
+	return b
 }
 
 // parseWindow reads completion_window: "24h", or "<n>m" or "<n>h", n a whole number, 5 minutes to 168 hours.

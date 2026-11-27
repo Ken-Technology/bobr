@@ -64,6 +64,12 @@ func SetSweepTimes(t testing.TB, every, budget, wait time.Duration) {
 // envOf is the Env of the server whose batch parts p are.
 func envOf(p api.BatchParts) *Env { return p.Jobs.(*jobs).e }
 
+// FilesOver is the Files part of the server whose batch parts p are, reading and starting jobs through j instead
+// of p.Jobs: a test wraps the jobs part to order two requests.
+func FilesOver(p api.BatchParts, j core.Jobs) core.BatchFiles {
+	return &files{e: p.Files.(*files).e, parts: &api.BatchParts{Jobs: j}}
+}
+
 // NodeOf is the node name of the server whose batch parts p are.
 func NodeOf(p api.BatchParts) string { return envOf(p).Node }
 
