@@ -140,8 +140,8 @@ func TestScoreJudgeBelowGateIsAdvisory(t *testing.T) {
 		if !reflect.DeepEqual(res.Scores, want) {
 			t.Errorf("status %s: detail = %+v, want %+v", c.want, res.Scores, want)
 		}
-		if res.Note == "" {
-			t.Errorf("status %s: no note says why it does not decide", c.want)
+		if want := "judge helpful version 2 is " + c.want + ", below gate: advisory"; res.Note != want {
+			t.Errorf("status %s: note %q, want %q", c.want, res.Note, want)
 		}
 	}
 }

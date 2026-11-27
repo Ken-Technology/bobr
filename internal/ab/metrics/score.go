@@ -110,7 +110,7 @@ func (m scoreMetric) UnitValues(ctx context.Context, st core.Store, project stri
 		detail.Judge, detail.JudgeVersion, detail.Status = best.judge, best.version, status
 		if status != core.JudgeGate {
 			res.Advisory = true
-			res.Note = fmt.Sprintf("judge %s version %d is %s: advisory", best.judge, best.version, status)
+			res.Note = fmt.Sprintf("judge %s version %d is %s, below gate: advisory", best.judge, best.version, status)
 		}
 	default:
 		return res, nil // no scores

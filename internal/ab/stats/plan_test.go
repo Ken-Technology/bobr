@@ -162,4 +162,8 @@ func TestPlanDaysShare(t *testing.T) {
 	if got := stats.PlanDays(29, 100, 0.29); got != 2 {
 		t.Errorf("PlanDays(29, 100, 0.29) = %d, want 2", got)
 	}
+	// A tiny share: more days than an int holds is the largest int, never a negative count.
+	if got := stats.PlanDays(207, 200, 1e-300); got != math.MaxInt {
+		t.Errorf("PlanDays(207, 200, 1e-300) = %d, want %d", got, math.MaxInt)
+	}
 }
