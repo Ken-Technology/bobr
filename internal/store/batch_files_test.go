@@ -119,8 +119,8 @@ func TestDeleteDraftJob(t *testing.T) {
 	}
 }
 
-// An update writes a draft's operation, spec, deadline and sensitivity, and marks its rows sensitive; a running job
-// answers ErrConflict and keeps what it had.
+// An update writes a draft's operation, spec, deadline and sensitivity, and marks its rows sensitive; an update from a
+// stale read, or of a running job, answers ErrConflict and changes nothing.
 func TestUpdateDraftJob(t *testing.T) {
 	ctx := context.Background()
 	st := batchStore(t)
@@ -128,29 +128,53 @@ func TestUpdateDraftJob(t *testing.T) {
 	deadline := time.Now().UTC().Add(6 * time.Hour).Truncate(time.Microsecond)
 	upd := *draft
 	upd.Operation, upd.Spec, upd.DeadlineAt, upd.Sensitive = "support.other", core.BatchJobSpec{Operation: "support.other", Within: "6h"}, &deadline, true
-	if err := st.UpdateDraftJob(ctx, "p1", upd); err != nil {
+	if err := st.UpdateDraftJob(ctx, "p1", *draft, upd); err != nil {
 		t.Fatal(err)
 	}
-	got, err := st.GetBatchJob(ctx, "p1", draft.ID)
-	if err != nil {
-		t.Fatal(err)
+	wantFirst := func(what string) *core.BatchJob {
+		t.Helper()
+		got, err := st.GetBatchJob(ctx, "p1", draft.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Operation != "support.other" || got.Spec.Operation != "support.other" || got.Spec.Within != "6h" || !got.Sensitive ||
+			got.DeadlineAt == nil || !got.DeadlineAt.Equal(deadline) || got.State != core.JobDraft {
+			t.Fatalf("%s: the draft %+v", what, got)
+		}
+		return got
 	}
-	if got.Operation != "support.other" || got.Spec.Operation != "support.other" || got.Spec.Within != "6h" || !got.Sensitive ||
-		got.DeadlineAt == nil || !got.DeadlineAt.Equal(deadline) || got.State != core.JobDraft {
-		t.Fatalf("the updated draft: %+v", got)
-	}
+	first := wantFirst("the updated draft")
 	if n := countWhere(t, st, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND sensitive`, draft.ID); n != 3 {
 		t.Fatalf("%d sensitive rows, want 3", n)
+	}
+
+	// Two creates read the draft, and the first wrote: the second's write, from what it read, changes nothing,
+	// whether the operation moved or only the deadline did.
+	sameOp := *draft
+	sameOp.Operation = "support.other"
+	for _, read := range []core.BatchJob{*draft, sameOp} {
+		late := *draft
+		late.Operation, late.Spec, late.Sensitive = read.Operation, core.BatchJobSpec{Operation: read.Operation, Within: "2h"}, false
+		if err := st.UpdateDraftJob(ctx, "p1", read, late); !errors.Is(err, core.ErrConflict) {
+			t.Fatalf("an update read as %s with no deadline: %v", read.Operation, err)
+		}
+		wantFirst("after a stale update")
+	}
+	// Read again, it goes through.
+	upd = *first
+	upd.Spec.Within = "7h"
+	if err := st.UpdateDraftJob(ctx, "p1", *first, upd); err != nil {
+		t.Fatalf("an update from a fresh read: %v", err)
 	}
 
 	running := createJob(t, st, newJob("ci", "support.reply"), "", rowsOf("a"))
 	setJobState(t, st, running.ID, core.JobRunning, false)
 	upd = *running
 	upd.Operation, upd.Sensitive = "support.other", true
-	if err := st.UpdateDraftJob(ctx, "p1", upd); !errors.Is(err, core.ErrConflict) {
+	if err := st.UpdateDraftJob(ctx, "p1", *running, upd); !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("update of a running job: %v", err)
 	}
-	got, err = st.GetBatchJob(ctx, "p1", running.ID)
+	got, err := st.GetBatchJob(ctx, "p1", running.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,19 +185,20 @@ func TestUpdateDraftJob(t *testing.T) {
 		t.Fatalf("%d rows of the running job turned sensitive", n)
 	}
 	upd.ID = core.NewID()
-	if err := st.UpdateDraftJob(ctx, "p1", upd); !errors.Is(err, core.ErrNotFound) {
+	if err := st.UpdateDraftJob(ctx, "p1", *running, upd); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("update of an unknown job: %v", err)
 	}
 }
 
 // The list holds the project's started OpenAI jobs, newest first; the creator filter, after and limit narrow it.
+// Each job comes with its newest file and, when completed, whether a row of it expired.
 func TestListOpenAIJobs(t *testing.T) {
 	ctx := context.Background()
 	st := batchStore(t)
 	mk := func(project, creator, source string, state core.BatchJobState) string {
 		j := newJob(creator, "support.reply")
 		j.Project, j.Source = project, source
-		out := createJob(t, st, j, "", nil)
+		out := createJob(t, st, j, "", rowsOf("a"))
 		if state != core.JobDraft {
 			setJobState(t, st, out.ID, state, false)
 		}
@@ -185,17 +210,17 @@ func TestListOpenAIJobs(t *testing.T) {
 	newer := mk("p1", "other", core.JobSourceOpenAI, core.JobRunning)
 	mk("p2", "ci", core.JobSourceOpenAI, core.JobRunning)
 
-	ids := func(jobs []core.BatchJob, err error) []string {
+	ids := func(jobs []core.OpenAIJob, err error) []string {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 		out := []string{}
 		for _, j := range jobs {
-			if j.Source != core.JobSourceOpenAI || j.Project != "p1" {
+			if j.Job.Source != core.JobSourceOpenAI || j.Job.Project != "p1" {
 				t.Errorf("listed %+v", j)
 			}
-			out = append(out, j.ID)
+			out = append(out, j.Job.ID)
 		}
 		return out
 	}
@@ -218,6 +243,27 @@ func TestListOpenAIJobs(t *testing.T) {
 	same("limit 1", ids(st.ListOpenAIJobs(ctx, "p1", "", "", "", 1)), newer)
 	if _, err := st.ListOpenAIJobs(ctx, "p1", "", "", "batch_x", 10); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("a malformed after: %v", err)
+	}
+
+	// The input file is the newest naming the job, as BatchFileByJob answers; expired holds only for a completed
+	// job with a row failed expired.
+	first, second := fileOf("ci", older), fileOf("ci", older)
+	second.CreatedAt = first.CreatedAt.Add(time.Minute)
+	putFile(t, st, first)
+	putFile(t, st, second)
+	if _, err := st.Pool().Exec(ctx, `UPDATE batch_rows SET state = 'failed', error_kind = 'expired' WHERE job_id IN ($1, $2)`,
+		older, newer); err != nil {
+		t.Fatal(err)
+	}
+	setJobState(t, st, older, core.JobCompleted, false) // newer stays running: its expired row does not count yet
+	all, err := st.ListOpenAIJobs(ctx, "p1", "", "", "", 10)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("list: %+v %v", all, err)
+	}
+	if all[0].Job.ID != newer || all[0].InputFileID != "" || all[0].Expired ||
+		all[1].Job.ID != older || all[1].InputFileID != second.ID || !all[1].Expired {
+		t.Fatalf("listed %s %q %v and %s %q %v, want %s \"\" false and %s %q true", all[0].Job.ID, all[0].InputFileID,
+			all[0].Expired, all[1].Job.ID, all[1].InputFileID, all[1].Expired, newer, older, second.ID)
 	}
 }
 

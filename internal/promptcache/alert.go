@@ -66,26 +66,27 @@ var alertSeverity = map[core.CacheAlertType]string{
 }
 
 // Raise keeps ev once per (project, type, operation, variant, day) and, when this call claimed it, sends
-// it to each cache_notify channel through n and stores what each answered. It returns an error only when
-// it could not read the settings, claim the event or store the answers; a channel that fails is kept on
-// the event, never returned.
-func (a *Alerts) Raise(ctx context.Context, n core.Notifier, ev core.CacheAlert) error {
+// it to each cache_notify channel through n and stores what each answered. claimed reports that this call
+// claimed it, also when storing the answers then failed. It returns an error only when it could not read
+// the settings, claim the event or store the answers; a channel that fails is kept on the event, never
+// returned.
+func (a *Alerts) Raise(ctx context.Context, n core.Notifier, ev core.CacheAlert) (bool, error) {
 	if err := alertCheck(&ev, a.clock.Now()); err != nil {
-		return err
+		return false, err
 	}
 	body, err := alertBody(ev)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if ev.Body, err = json.Marshal(body); err != nil {
-		return fmt.Errorf("cache alert %s for %s: encode the body: %w", ev.Type, ev.Operation, err)
+		return false, fmt.Errorf("cache alert %s for %s: encode the body: %w", ev.Type, ev.Operation, err)
 	}
 
 	// The channels are read before the claim: when they cannot be read, nothing is claimed and the next round
 	// raises the event again. Once claimed, the event is sent once.
 	snap, err := a.reg.Snapshot(ev.Project)
 	if err != nil {
-		return fmt.Errorf("cache alert %s for %s: read the settings of project %s: %w", ev.Type, ev.Operation, ev.Project, err)
+		return false, fmt.Errorf("cache alert %s for %s: read the settings of project %s: %w", ev.Type, ev.Operation, ev.Project, err)
 	}
 	var spec *core.SettingsSpec
 	if snap != nil {
@@ -95,10 +96,10 @@ func (a *Alerts) Raise(ctx context.Context, n core.Notifier, ev core.CacheAlert)
 
 	id, claimed, err := a.store.ClaimCacheAlert(ctx, ev)
 	if err != nil {
-		return fmt.Errorf("cache alert %s for %s: claim it: %w", ev.Type, ev.Operation, err)
+		return false, fmt.Errorf("cache alert %s for %s: claim it: %w", ev.Type, ev.Operation, err)
 	}
 	if !claimed {
-		return nil
+		return false, nil
 	}
 
 	msg := core.Notification{Kind: alertKind, Title: alertTitle(ev), Text: alertText(ev, body),
@@ -115,12 +116,12 @@ func (a *Alerts) Raise(ctx context.Context, n core.Notifier, ev core.CacheAlert)
 		err := a.store.SetCacheAlertDelivered(sctx, id, delivered)
 		cancel()
 		if err != nil {
-			return fmt.Errorf("cache alert %s for %s: store what the channels answered: %w", ev.Type, ev.Operation, err)
+			return true, fmt.Errorf("cache alert %s for %s: store what the channels answered: %w", ev.Type, ev.Operation, err)
 		}
 	}
 	a.log.Info("cache alert", "project", ev.Project, "type", string(ev.Type), "operation", ev.Operation,
 		"variant", ev.Variant, "day", ev.Day.Format(time.DateOnly), "delivered", strings.Join(states, ","))
-	return nil
+	return true, nil
 }
 
 // send sends msg to one channel and says what it answered: sent, not_found (no such channel, or no notifier)

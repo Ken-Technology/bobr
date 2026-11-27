@@ -24,7 +24,7 @@ import (
 // in.Override.Model when set (through alias, when it names one, as a family resolves to its current
 // model), with the model's route from the snapshot, and records each input. With errOverride set, it
 // answers that error for an input with an Override. With preset set, its first answer carries it as the
-// BudgetSwitch of a resolver inside the wrapper.
+// BudgetSwitch of a resolver inside the wrapper. With echoOp set, it answers under the input's operation.
 type swStub struct {
 	mu          sync.Mutex
 	ins         []core.ResolveInput
@@ -32,6 +32,7 @@ type swStub struct {
 	errOverride error
 	alias       map[string]string
 	preset      *core.BudgetSwitch
+	echoOp      bool
 }
 
 func (r *swStub) Resolve(_ context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
@@ -53,6 +54,9 @@ func (r *swStub) Resolve(_ context.Context, snap *core.Snapshot, in core.Resolve
 		Settings: core.Settings{Model: model}, ConfigHash: "hash-" + model}
 	if in.Override == nil {
 		res.BudgetSwitch = r.preset
+	}
+	if r.echoOp {
+		res.Operation = in.Operation
 	}
 	r.out = append(r.out, res)
 	return res, nil
@@ -388,6 +392,35 @@ func TestSwitchSecondResolveFails(t *testing.T) {
 	}
 	if !strings.Contains(logs, "budget switch for g1.op to m2 failed: invalid") || strings.Contains(logs, "vendor vb") {
 		t.Errorf("logs:\n%s\nwant the operation, the model and the error class only", logs)
+	}
+}
+
+// The once-a-minute Warn of a failed second resolve keys on the registered operation, and on one key for
+// every operation the registry does not hold: a caller names those, so they never grow the key map.
+func TestSwitchFailLogKeys(t *testing.T) {
+	e := newSwEnv(t, map[string]string{"credits": `{"split_by":["tenant"],"limit":1,"hard":true,"switch_to":"m2"}`}, "")
+	e.spend(t, map[string]map[string]float64{"credits": {"tenant=t1": 1}})
+	inner := &swStub{errOverride: core.Errorf(core.ErrInvalid, "no route"), echoOp: true}
+	keys := func() []string {
+		e.s.logs.mu.Lock()
+		defer e.s.logs.mu.Unlock()
+		var out []string
+		for k := range e.s.logs.last {
+			if strings.HasPrefix(k, "switch ") {
+				out = append(out, k)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	for _, op := range []string{"caller.a", "caller.b", "caller.c", "g1.op"} {
+		res, err := e.s.Resolver(inner).Resolve(context.Background(), e.snap(t), core.ResolveInput{Project: "demo", Operation: op, Tenant: "t1"})
+		if err != nil || res == nil || res.BudgetSwitch != nil || res.Operation != op {
+			t.Fatalf("%s: answer %+v, err %v; want the first answer", op, res, err)
+		}
+	}
+	if got, want := keys(), []string{"switch demo ", "switch demo g1.op"}; !slices.Equal(got, want) {
+		t.Errorf("log keys %q, want %q: one for the three operations the registry does not hold", got, want)
 	}
 }
 

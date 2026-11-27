@@ -131,6 +131,30 @@ func TestDriftUsesTheRouteVendorPrice(t *testing.T) {
 	}
 }
 
+// Drift reads sync calls: a vendor listed first on its batch lane prices them at its sync entry.
+func TestDriftUsesTheSyncEntry(t *testing.T) {
+	e := driftEnv(t)
+	driftPutModel(t, e, "swift-3", `{"types":["chat"],"price":{"input":2.4,"output":12},"route":[{"vendors":[
+		{"vendor":"fake-a","vendor_model":"swift-3-v","lane":"batch","price":{"input":1.2,"output":6}},
+		{"vendor":"fake-a","vendor_model":"swift-3-v"},
+		{"vendor":"fake-b","vendor_model":"swift-3-v","lane":"batch","price":{"input":1.2,"output":6}}]}]}`)
+	driftCalls(t, e, "fake-a", "swift-3", 1, 10, 0.0000888)
+	driftCalls(t, e, "fake-b", "swift-3", 1, 10, 0.0000444)
+
+	rep := driftReport(t, e, 7)
+	if len(rep.Rows) != 2 {
+		t.Fatalf("report %+v, want a row per vendor", rep)
+	}
+	// fake-a's sync entry has the model's price: 120 * 2.4 + 50 * 12 per million is 0.000888.
+	if r := rep.Rows[0]; r.Vendor != "fake-a" || !driftNear(r.ListUSD, 0.000888) || !driftNear(r.Ratio, 1) || r.Drifting {
+		t.Errorf("fake-a row %+v, want its sync price: list 0.000888 and ratio 1", r)
+	}
+	// fake-b has no sync entry: its first entry prices it.
+	if r := rep.Rows[1]; r.Vendor != "fake-b" || !driftNear(r.ListUSD, 0.000444) || !driftNear(r.Ratio, 1) {
+		t.Errorf("fake-b row %+v, want its only entry's price: list 0.000444 and ratio 1", r)
+	}
+}
+
 func TestDriftNeedsTenCalls(t *testing.T) {
 	e := driftEnv(t)
 	driftPutModel(t, e, "swift-3", driftSwift3("2.4", "12"))
@@ -185,6 +209,35 @@ func TestDriftUnpricedVersions(t *testing.T) {
 	if rep.UnpricedCalls != 2 || rep.Rows == nil || len(rep.Rows) != 0 ||
 		rep.Note != "the calls with a reported cost in the last 7 days ran on model versions with no price bobr can find" {
 		t.Fatalf("report %+v", rep)
+	}
+}
+
+// driftBadVersionStore answers version 1 of every object as a spec that does not decode.
+type driftBadVersionStore struct{ core.Store }
+
+func (d driftBadVersionStore) GetObjectVersions(ctx context.Context, project string, kind core.Kind,
+	refs []core.ObjectVersionRef) ([]core.Change, error) {
+	changes, err := d.Store.GetObjectVersions(ctx, project, kind, refs)
+	for i := range changes {
+		if changes[i].Version == 1 {
+			changes[i].After = json.RawMessage(`{"route":"not a list"}`)
+		}
+	}
+	return changes, err
+}
+
+// An old model version that no longer decodes is unpriced; the report still answers.
+func TestDriftSkipsAVersionThatDoesNotDecode(t *testing.T) {
+	e := driftEnv(t)
+	driftPutModel(t, e, "swift-3", driftSwift3("1.2", "6"))
+	driftPutModel(t, e, "swift-3", driftSwift3("2.4", "12"))
+	e.s.store = driftBadVersionStore{Store: e.st}
+	driftCalls(t, e, "fake-a", "swift-3", 1, 4, 0.0001776)
+	driftCalls(t, e, "fake-a", "swift-3", 2, 10, 0.0001776)
+
+	rep := driftReport(t, e, 7)
+	if rep.UnpricedCalls != 4 || len(rep.Rows) != 1 || rep.Rows[0].ModelVersion != 2 || !driftNear(rep.Rows[0].Ratio, 2) {
+		t.Fatalf("report %+v, want version 1's 4 calls unpriced and version 2's row at ratio 2", rep)
 	}
 }
 

@@ -95,6 +95,89 @@ func TestOnlineStartsDueRun(t *testing.T) {
 	}
 }
 
+// startOnline starts an online run of suite live as the server does, over the calls of [since, until),
+// and answers it as stored once it is done.
+func startOnline(t *testing.T, e *evaltest.Env, since, until time.Time) *core.EvalRun {
+	t.Helper()
+	svc := e.Srv.Parts.Evals.(*eval.Service)
+	run, err := svc.Start(context.Background(), core.Principal{Project: e.Srv.Project, Name: "evals", Kind: "key", Role: core.RoleChange},
+		core.StartRun{Kind: core.RunKindOnline, Suite: "live", Candidates: []string{core.CandidateRecorded},
+			Calls: &core.RunCalls{Since: since, Until: until, Share: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := e.Wait(t, run.ID)
+	if ended.Status != core.RunDone {
+		t.Fatalf("online run %s: %s (%s), want done", run.ID, ended.Status, ended.StopReason)
+	}
+	return ended
+}
+
+// An edit of the suite that keeps its online block does not move the watermark: a call made after the
+// last window's until and before the edit is in the next window.
+func TestOnlineWatermarkKeptAcrossEdits(t *testing.T) {
+	ctx := context.Background()
+	e := onlineEnv(t)
+	suite, err := e.Srv.Store.GetObject(ctx, e.Srv.Project, core.KindSuite, "live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Calls(t, 1, "support.reply")
+	e.Srv.Settle(t)
+	first := startOnline(t, e, suite.UpdatedAt, time.Now().UTC())
+
+	between := e.Calls(t, 1, "support.reply")
+	edited := onlineSpec(nonEmpty)
+	edited.ItemPass = 0.6
+	e.Put(t, core.KindSuite, "live", edited)
+	round(t, e, dueAt())
+	runs := onlineRuns(t, e, e.Srv.Project)
+	if len(runs) != 2 || runs[0].CallFilter == nil || !runs[0].CallFilter.Since.Equal(first.CallFilter.Until) {
+		t.Fatalf("after an edit: online runs %+v, want a second one since the first's until %s", runs, first.CallFilter.Until)
+	}
+	e.Wait(t, runs[0].ID)
+	if got := resultCalls(t, e.Results(t, runs[0].ID)); !slices.Equal(got, between) {
+		t.Errorf("the second online run scored calls %v, want the call made before the edit %v", got, between)
+	}
+}
+
+// Setting the online block again moves the watermark there: the calls made while the suite had none
+// are not scored.
+func TestOnlineWatermarkStartsWhenSetAgain(t *testing.T) {
+	ctx := context.Background()
+	e := onlineEnv(t)
+	suite, err := e.Srv.Store.GetObject(ctx, e.Srv.Project, core.KindSuite, "live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Srv.Settle(t)
+	startOnline(t, e, suite.UpdatedAt, time.Now().UTC())
+
+	off := onlineSpec(nonEmpty)
+	off.Online = nil
+	e.Put(t, core.KindSuite, "live", off)
+	e.Calls(t, 1, "support.reply") // while the suite has no online block
+	e.Put(t, core.KindSuite, "live", onlineSpec(nonEmpty))
+	set, err := e.Srv.Store.GetObject(ctx, e.Srv.Project, core.KindSuite, "live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	round(t, e, dueAt())
+	if runs := onlineRuns(t, e, e.Srv.Project); len(runs) != 1 {
+		t.Fatalf("a window holding only a call made while the online block was off started a run: %d online runs, want 1", len(runs))
+	}
+	after := e.Calls(t, 1, "support.reply")
+	round(t, e, dueAt())
+	runs := onlineRuns(t, e, e.Srv.Project)
+	if len(runs) != 2 || runs[0].CallFilter == nil || !runs[0].CallFilter.Since.Equal(set.UpdatedAt) {
+		t.Fatalf("online runs %+v, want a second one since the online block was set again, %s", runs, set.UpdatedAt)
+	}
+	e.Wait(t, runs[0].ID)
+	if got := resultCalls(t, e.Results(t, runs[0].ID)); !slices.Equal(got, after) {
+		t.Errorf("the second online run scored calls %v, want only the call made after the block was set again %v", got, after)
+	}
+}
+
 func equalSets(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

@@ -299,6 +299,41 @@ func TestApplyBatchAttachOnly(t *testing.T) {
 	}
 }
 
+// A public source keeps the facts it leaves empty, so models.dev never clears a retire date LiteLLM filled; a
+// catalog file's offer is what the file says. Either writes its own price.
+func TestApplyBatchPublicKeepsFilledFacts(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		linkedBy, wantRetires string
+	}{{"modelsdev", "2027-01-01"}, {"file", ""}} {
+		t.Run(c.linkedBy, func(t *testing.T) {
+			st := catalogTestStore(t)
+			apply(t, st, "one", linkBatch("acme/a", c.linkedBy))
+			apply(t, st, "litellm", core.SourceBatch{AttachOnly: true,
+				Offers: []core.Offer{{Provider: "demo-a", ProviderModel: "x", RetiresAt: "2027-01-01", Successor: "acme/b"}}})
+			again := linkBatch("acme/a", c.linkedBy)
+			again.Offers[0].Price = core.Price{Input: 2}
+			_, diff := apply(t, st, "one", again)
+			offers, err := st.OffersFor(ctx, "demo-a", "")
+			if err != nil || len(offers) != 1 {
+				t.Fatalf("offers %+v %v", offers, err)
+			}
+			wantSuccessor := ""
+			if c.wantRetires != "" {
+				wantSuccessor = "acme/b"
+			}
+			if o := offers[0]; o.RetiresAt != c.wantRetires || o.Successor != wantSuccessor || o.Price.Input != 2 {
+				t.Errorf("offer %+v, want retires_at %q, successor %q and the new price", o, c.wantRetires, wantSuccessor)
+			}
+			for _, ch := range diff.Changes {
+				if c.wantRetires != "" && ch.Field != "price.input" {
+					t.Errorf("change %+v, want only price.input", ch)
+				}
+			}
+		})
+	}
+}
+
 func TestPutListingsGoneAfterTwoMisses(t *testing.T) {
 	st := catalogTestStore(t)
 	ctx := context.Background()

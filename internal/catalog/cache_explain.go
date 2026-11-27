@@ -18,7 +18,7 @@ func init() {
 	register(Command{
 		Path: []string{"cache", "explain"},
 		Summary: "Explain one call's cache outcome: the response cache's status and nearest entry, " +
-			"and why the vendor's prompt cache read what it did",
+			"and why the vendor's prompt cache read what it did. For what lost cache hits across calls, see bobr explain cache",
 		Args: []Arg{{Name: "call-id", Kind: ArgString, Positional: true, Required: true,
 			Help: "the call id, from X-Bobr-Call-Id"}},
 		Build: func(v Values) (Request, error) {

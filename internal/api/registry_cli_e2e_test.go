@@ -92,6 +92,13 @@ func TestRegistryCLI(t *testing.T) {
 		t.Errorf("delete with a stale expected version: exit %d, stderr %q", code, stderr)
 	}
 	srv.MustCLI(t, "delete", "group", "billing", "--expected-version", "3", "--reason", "r")
+	// A DELETE's expected_version must be a whole number, 0 or more.
+	for _, v := range []string{"-1", "abc"} {
+		resp, body := srv.Do(t, "DELETE", "/admin/v1/objects/group/billing?expected_version="+v, "", core.HeaderReason, "r")
+		if resp.StatusCode != http.StatusBadRequest || at(decode(t, body), "error", "code") != "invalid" {
+			t.Errorf("DELETE with expected_version=%s: %d %s, want 400 invalid", v, resp.StatusCode, body)
+		}
+	}
 
 	// Usage errors send nothing.
 	for _, line := range [][]string{
@@ -108,7 +115,7 @@ func TestRegistryCLI(t *testing.T) {
 	// The change role's weight switch: two weighted variants in one patch.
 	srv.Env["BOBR_KEY"] = registryChangeKey(t, srv)
 	srv.MustCLI(t, "set", "operation", "support.reply", "--patch",
-		`{"variants":[{"name":"a","weight":90},{"name":"b","weight":10,"settings":{"max_tokens":256}}]}`, "--reason", "r")
+		`{"variants":[{"name":"a","weight":90},{"name":"b","weight":10,"settings":{"max_tokens":256}}]}`, "--reason", "r", "--on-behalf-of", "OPS-1")
 	srv.Env["BOBR_KEY"] = srv.AdminKey
 	var op core.OperationSpec
 	if err := json.Unmarshal(registryGet(t, srv, "operation", "support.reply").Spec, &op); err != nil || len(op.Variants) != 2 ||
@@ -182,7 +189,7 @@ func TestOpSetSensitiveAndVendors(t *testing.T) {
 	}
 
 	srv.Env["BOBR_KEY"] = registryChangeKey(t, srv)
-	stdout, _, code := srv.CLI(t, "op", "set", "support.reply", "--sensitive", "--reason", "r", "--json")
+	stdout, _, code := srv.CLI(t, "op", "set", "support.reply", "--sensitive", "--reason", "r", "--on-behalf-of", "OPS-1", "--json")
 	srv.Env["BOBR_KEY"] = srv.AdminKey
 	if code != 5 || at(decode(t, []byte(stdout)), "error", "code") != "forbidden" {
 		t.Errorf("op set --sensitive with a change key: exit %d, stdout %q", code, stdout)
@@ -251,7 +258,7 @@ func TestMemberCommandsOnAFreshProject(t *testing.T) {
 	if err := json.Unmarshal([]byte(srv.MustCLI(t, "get", "settings", "--json")), &fromDefault); err != nil || fromDefault.Version != 0 || string(fromDefault.Spec) != "{}" {
 		t.Fatalf("get settings --json: %v %+v", err, fromDefault)
 	}
-	if out := srv.MustCLI(t, "get", "settings"); out != "settings project, version 0: never written\n{}\n" {
+	if out := srv.MustCLI(t, "get", "settings"); out != "settings project, version 0: not stored (never written, or deleted)\n{}\n" {
 		t.Errorf("get settings: %q", out)
 	}
 	// Other kinds still answer not_found.
@@ -287,5 +294,21 @@ func TestMemberCommandsOnAFreshProject(t *testing.T) {
 	_, stderr, code := srv.CLI(t, "member", "set", "Bad", "--role", "admin", "--reason", "r")
 	if code != 5 || !strings.Contains(stderr, "must be a lowercase email, or @ and a domain") {
 		t.Errorf("member set Bad: exit %d, stderr %q", code, stderr)
+	}
+
+	// After a delete, settings reads as version 0 again, and member set writes it at the next version.
+	srv.MustCLI(t, "delete", "settings", "--reason", "r")
+	if obj := registryGet(t, srv, "settings", "project"); obj.Version != 0 || string(obj.Spec) != "{}" {
+		t.Fatalf("get settings after delete: %+v", obj)
+	}
+	if out := srv.MustCLI(t, "get", "settings"); out != "settings project, version 0: not stored (never written, or deleted)\n{}\n" {
+		t.Errorf("get settings after delete: %q", out)
+	}
+	srv.MustCLI(t, "member", "set", "b@example.com", "--role", "admin", "--reason", "again")
+	stored, err = srv.Store.GetObject(ctx, srv.Project, core.KindSettings, "project")
+	spec = core.SettingsSpec{}
+	if err != nil || json.Unmarshal(stored.Spec, &spec) != nil || stored.Version != 5 || len(spec.Members) != 1 ||
+		spec.Members["b@example.com"] != core.RoleAdmin {
+		t.Fatalf("settings after delete and member set: %v, version %d, spec %s", err, stored.Version, stored.Spec)
 	}
 }

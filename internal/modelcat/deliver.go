@@ -47,8 +47,8 @@ var noticeWarnings = map[string]bool{
 // being sent and the notice's other pending channels stay as they were, what the round did is recorded, and the
 // round ends. A store whose notices are not built yet is not an error.
 func (s *Service) Deliver(ctx context.Context, notifier core.Notifier) error {
-	now := s.clock.Now()
 	for range noticeBatches {
+		now := s.clock.Now() // read for each batch: a batch's lease starts when it is taken
 		notices, err := s.store.NextNotices(ctx, now, noticeBatch)
 		if errors.Is(err, store.ErrNotBuilt) {
 			s.log.Debug("catalog notices not delivered: not built yet", "err", err)
@@ -89,9 +89,9 @@ func (s *Service) deliverNotice(ctx context.Context, notifier core.Notifier, n c
 		case ctx.Err() != nil:
 			stopped = true
 		case errors.Is(err, core.ErrNotFound):
-			d.State, d.Attempts, d.LastError = "failed", d.Attempts+1, noticeCut(err.Error(), noticeErrorMax)
+			d.State, d.Attempts, d.LastError = "failed", d.Attempts+1, noticeError(err)
 		default:
-			d.Attempts, d.LastError = d.Attempts+1, noticeCut(err.Error(), noticeErrorMax)
+			d.Attempts, d.LastError = d.Attempts+1, noticeError(err)
 			next := now.Add(noticeWait(d.Attempts))
 			if next.After(n.CreatedAt.Add(noticeRetryFor)) {
 				d.State = "failed"
@@ -197,6 +197,12 @@ func noticeLink(typ, subject, publicURL string) string {
 	default:
 		return base + "/#/catalog"
 	}
+}
+
+// noticeError is the last_error kept for err: at most noticeErrorMax bytes, without NUL bytes, which Postgres jsonb
+// refuses and which would make every MarkNotice of the notice fail.
+func noticeError(err error) string {
+	return noticeCut(strings.ReplaceAll(err.Error(), "\x00", ""), noticeErrorMax)
 }
 
 // noticeCut cuts s to at most limit bytes, on a rune boundary.

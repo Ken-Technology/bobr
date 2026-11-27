@@ -103,17 +103,19 @@ func TestOpenJobSpools(t *testing.T) {
 		t.Fatalf("the open job's chunk %+v", c)
 	}
 
-	second := h.start(t, `{"operation":"support.reply","open":true,"within":"1h","min_chunk_rows":50,"max_wait_s":1}`)
+	// max_wait_s 5, not 1: the rows age in real time between the add and the round, which a loaded runner can
+	// stretch past a second.
+	second := h.start(t, `{"operation":"support.reply","open":true,"within":"1h","min_chunk_rows":50,"max_wait_s":5}`)
 	h.addRows(t, second.ID, spoolIDs("d", 20))
 	h.round(t)
 	if got := h.vendorRows(); !slices.Equal(got, []int{60}) {
-		t.Fatalf("20 rows that waited under a second: vendor batches of %v rows, want only the first job's 60", got)
+		t.Fatalf("20 rows that waited under 5 s: vendor batches of %v rows, want only the first job's 60", got)
 	}
-	h.clock.add(1100 * time.Millisecond) // the oldest row has waited 1.1 s by the scheduler's clock
+	h.clock.add(5100 * time.Millisecond) // the oldest row has waited 5.1 s by the scheduler's clock
 	h.due(t, second.ID)
 	h.round(t)
 	if got := h.vendorRows(); !slices.Equal(got, []int{60, 20}) {
-		t.Fatalf("20 rows that waited 1.1 s: vendor batches of %v rows, want 60 and 20", got)
+		t.Fatalf("20 rows that waited 5.1 s: vendor batches of %v rows, want 60 and 20", got)
 	}
 	if c := h.onlyChunk(t, second.ID); c.Rows != 20 || c.VendorBatchID != h.a.Batches()[1].ID {
 		t.Fatalf("the second job's chunk %+v", c)

@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -62,5 +63,49 @@ func TestCaptureOffDropsVendorErrorText(t *testing.T) {
 	fakeA.Close()
 	if row := fakeARow(); row.HTTPStatus != 0 || row.ErrorMessage == "" {
 		t.Fatalf("network error: %+v", row)
+	}
+}
+
+// TestCaptureOffDropsStreamErrorText: an OpenAI-format stream that ends in an error event carries the vendor's
+// text, which may quote the prompt, so with capture off its row keeps the kind and no message.
+func TestCaptureOffDropsStreamErrorText(t *testing.T) {
+	srv := servertest.Start(t)
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil)
+	const raw = "data: {\"id\":\"a1\",\"object\":\"chat.completion.chunk\",\"model\":\"small-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"one\"},\"finish_reason\":null}]}\n\n" +
+		"data: {\"error\":{\"message\":\"Invalid content near 'secret prompt words'\",\"type\":\"server_error\",\"code\":null}}\n\n"
+	// streamRow makes one streamed call, which fails after its first chunk, and returns its one row.
+	streamRow := func() core.CallRow {
+		t.Helper()
+		fakeA.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: raw}})
+		resp := streamPost(t, srv, `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"secret prompt words"}]}`)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+		if _, err := io.ReadAll(resp.Body); err != nil {
+			t.Fatal(err)
+		}
+		rows := anthAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+		if len(rows) != 1 {
+			t.Fatalf("rows = %+v", rows)
+		}
+		return rows[0]
+	}
+
+	// Capture on, the default: the vendor's text is kept.
+	if row := streamRow(); row.Status != "error" || row.ErrorKind != core.ErrServer || !strings.Contains(row.ErrorMessage, "secret prompt words") {
+		t.Fatalf("capture on: %+v", row)
+	}
+
+	resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/operation/support.reply", `{"patch":{"settings":{"capture":false}}}`,
+		core.HeaderReason, "capture off test")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("capture off: %d %s", resp.StatusCode, body)
+	}
+
+	// Capture off: the kind and the status, no text.
+	if row := streamRow(); row.Status != "error" || row.ErrorKind != core.ErrServer || row.HTTPStatus != http.StatusOK ||
+		row.ErrorMessage != "" {
+		t.Fatalf("capture off: %+v", row)
 	}
 }

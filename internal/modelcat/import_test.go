@@ -7,12 +7,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 const importURL = "https://example.com/acme/catalog"
@@ -226,5 +230,36 @@ func TestImportSpecNeverMatchesLoosely(t *testing.T) {
 		if !errors.Is(err, core.ErrInvalid) || !strings.HasPrefix(err.Error(), vendor+" does not list acme/swift-1") {
 			t.Errorf("%s: %v, want invalid: it lists no id matched to acme/swift-1", vendor, err)
 		}
+	}
+}
+
+// importCounts is a catStore that counts what ImportSpec reads.
+type importCounts struct {
+	*catStore
+	offers  int      // OffersFor calls
+	vendors []string // the vendor of each ListListings call
+}
+
+func (c *importCounts) OffersFor(ctx context.Context, provider, modelID string) ([]core.Offer, error) {
+	c.offers++
+	return c.catStore.OffersFor(ctx, provider, modelID)
+}
+
+func (c *importCounts) ListListings(ctx context.Context, project, vendor string) ([]core.Listing, error) {
+	c.vendors = append(c.vendors, vendor)
+	return c.catStore.ListListings(ctx, project, vendor)
+}
+
+// An import reads the identity's offers once, and only the listings of the vendors it names.
+func TestImportSpecReadsOnce(t *testing.T) {
+	st := &importCounts{catStore: importStore()}
+	st.listings = append(st.listings, listing("fake-c", "swift-1", "acme/swift-1")) // a vendor the import does not name
+	log := slog.New(slog.DiscardHandler)
+	s := New(Options{Store: st, Registry: registry.New(st, time.Minute, log), Client: &http.Client{}, Clock: fakeClock{now}, Log: log})
+	if _, err := importSpec(t, s, "swift-1", "acme/swift-1", []string{"fake-a"}, []string{"fake-b"}); err != nil {
+		t.Fatal(err)
+	}
+	if st.offers != 1 || !slices.Equal(st.vendors, []string{"fake-a", "fake-b"}) {
+		t.Errorf("read the offers %d times and the listings of %q, want once and fake-a, fake-b", st.offers, st.vendors)
 	}
 }

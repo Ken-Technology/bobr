@@ -22,10 +22,10 @@ func (s *PG) GetCacheEntry(ctx context.Context, project, scope string, key []byt
 	var parts []byte
 	err := s.pool.QueryRow(ctx, `
 		SELECT key, base_key, project, scope, operation, variant, parts, answer, size_bytes, source_call_id::text,
-			vendor, vendor_model, cost_usd, tokens, latency_ms, created_at, expires_at, hits, last_hit_at
+			source_tenant, vendor, vendor_model, cost_usd, tokens, latency_ms, created_at, expires_at, hits, last_hit_at
 		FROM response_cache WHERE project = $1 AND scope = $2 AND key = $3`, project, scope, key).Scan(
 		&e.Key, &e.BaseKey, &e.Project, &e.Scope, &e.Operation, &e.Variant, &parts, &e.Answer, &e.SizeBytes, &e.SourceCallID,
-		&e.Vendor, &e.VendorModel, &e.CostUSD, &e.Tokens, &e.LatencyMS, &e.CreatedAt, &e.ExpiresAt, &e.Hits, &e.LastHitAt)
+		&e.SourceTenant, &e.Vendor, &e.VendorModel, &e.CostUSD, &e.Tokens, &e.LatencyMS, &e.CreatedAt, &e.ExpiresAt, &e.Hits, &e.LastHitAt)
 	if err != nil {
 		return nil, pgError(err, "no cache entry under this key", "")
 	}
@@ -52,16 +52,17 @@ func (s *PG) PutCacheEntries(ctx context.Context, entries []core.CacheEntry) err
 		}
 		b.Queue(`
 			INSERT INTO response_cache (key, base_key, project, scope, operation, variant, parts, answer, size_bytes,
-				source_call_id, vendor, vendor_model, cost_usd, tokens, latency_ms, created_at, expires_at, hits, last_hit_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 0, NULL)
+				source_call_id, vendor, vendor_model, cost_usd, tokens, latency_ms, created_at, expires_at, hits, last_hit_at,
+				source_tenant)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 0, NULL, $18)
 			ON CONFLICT (key) DO UPDATE SET base_key = EXCLUDED.base_key, project = EXCLUDED.project,
 				scope = EXCLUDED.scope, operation = EXCLUDED.operation, variant = EXCLUDED.variant, parts = EXCLUDED.parts,
 				answer = EXCLUDED.answer, size_bytes = EXCLUDED.size_bytes, source_call_id = EXCLUDED.source_call_id,
-				vendor = EXCLUDED.vendor, vendor_model = EXCLUDED.vendor_model, cost_usd = EXCLUDED.cost_usd,
+				source_tenant = EXCLUDED.source_tenant, vendor = EXCLUDED.vendor, vendor_model = EXCLUDED.vendor_model, cost_usd = EXCLUDED.cost_usd,
 				tokens = EXCLUDED.tokens, latency_ms = EXCLUDED.latency_ms, created_at = EXCLUDED.created_at,
 				expires_at = EXCLUDED.expires_at, hits = 0, last_hit_at = NULL`,
 			e.Key, e.BaseKey, e.Project, e.Scope, e.Operation, e.Variant, e.Parts.Bytes(), e.Answer, e.SizeBytes,
-			e.SourceCallID, e.Vendor, e.VendorModel, e.CostUSD, e.Tokens, e.LatencyMS, e.CreatedAt, e.ExpiresAt)
+			e.SourceCallID, e.Vendor, e.VendorModel, e.CostUSD, e.Tokens, e.LatencyMS, e.CreatedAt, e.ExpiresAt, e.SourceTenant)
 	}
 	if b.Len() > 0 {
 		// No project lock: an entry writes no change row, so it never waits for a registry write.

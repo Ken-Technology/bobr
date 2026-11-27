@@ -380,10 +380,19 @@ func encodeContent(parts []core.ContentPart, raw bool) (any, error) {
 		case p.Type == core.PartImage:
 			out = append(out, map[string]any{"type": "image_url", "image_url": map[string]string{"url": p.ImageURL}})
 		default:
-			return nil, fmt.Errorf("a %s part cannot be sent to an OpenAI-format vendor", cut(string(p.Type), 40))
+			return nil, fmt.Errorf("%s cannot be sent to an OpenAI-format vendor", aPart(p.Type))
 		}
 	}
 	return out, nil
+}
+
+// aPart names a part of type t in an error: "a <type> part" (the type cut to 40 bytes) when the type is plain,
+// else "a part of that type". A native call's caller chooses the type, which may hold control characters.
+func aPart(t core.PartType) string {
+	if !plainKey(string(t)) {
+		return "a part of that type"
+	}
+	return "a " + cut(string(t), 40) + " part"
 }
 
 // plainKey reports whether a name the caller sent is short and plain enough to name back in an error:

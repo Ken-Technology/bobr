@@ -93,6 +93,18 @@ func TestPostScoresUpsert(t *testing.T) {
 	if len(list) != 1 || list[0].ID != first[0].ID || *list[0].Value != 0 || list[0].ExternalID != "fb-1" {
 		t.Fatalf("listed: %+v", list)
 	}
+	// An imported score's external id is not an app's to replace: 409, and the call gets no score.
+	imported := core.Score{Project: srv.Project, ResultID: core.NewID(), RunID: core.NewID(), Name: "accuracy",
+		Source: core.ScoreSourceImported, State: core.StateScored, Value: new(0.8), ExternalID: "langfuse:x"}
+	if err := srv.Store.PutScores(t.Context(), srv.Parts.EvalKeys, []core.Score{imported}); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := srv.Do(t, "POST", "/v1/scores", `{"scores":[{"call_id":"`+call+`","name":"user_rating","value":1,"external_id":"langfuse:x"}]}`,
+		"Authorization", "Bearer "+key)
+	wantError(t, resp, body, http.StatusConflict, "conflict", "")
+	if list := callScores(t, srv, srv.AdminKey, call); len(list) != 1 || list[0].ID != first[0].ID {
+		t.Fatalf("listed after the refused post: %+v", list)
+	}
 }
 
 func TestPostScoresSensitiveDropsComment(t *testing.T) {

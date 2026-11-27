@@ -45,9 +45,23 @@ type hardPart struct {
 // it on every hard bucket, and answers a Settle that replaces it with the priced cost. A budget the
 // resolver switched the call for (in.Resolved.BudgetSwitch) counts the attempt and takes no hold. A
 // budget that exempts the call's model now (ExemptAt) is left out: the attempt adds nothing to it. A
-// panic is logged and answers as unreadable state would: refused when a hard budget the attempt adds
-// to fails closed, else the zero Admission. Budget code never fails a call by itself.
-func (a *admitter) Admit(ctx context.Context, in core.AdmitInput) (adm core.Admission) {
+// hard budget the call's values name no bucket of refuses the attempt. A panic is logged and answers as
+// unreadable state would: refused when a hard budget the attempt adds to fails closed, else the zero
+// Admission. Budget code never fails a call by itself.
+//
+// An admitted attempt carries the budget router's mark for the call (rerouted, over, switched or
+// exempt), so a stream, whose headers are written before the router reports the attempt, sends it too.
+func (a *admitter) Admit(ctx context.Context, in core.AdmitInput) core.Admission {
+	adm := a.admit(ctx, in)
+	if m := routeMark(ctx); adm.Refused == nil && adm.Budget == nil && m != nil {
+		c := *m
+		adm.Budget = &c
+	}
+	return adm
+}
+
+// admit is Admit without the router's mark.
+func (a *admitter) admit(ctx context.Context, in core.AdmitInput) (adm core.Admission) {
 	s := a.s
 	defer func() {
 		if p := recover(); p != nil {
@@ -68,7 +82,7 @@ func (a *admitter) Admit(ctx context.Context, in core.AdmitInput) (adm core.Admi
 	payer, _ := core.PayerOf(in.Target.Route)
 	hashes := s.hashesOf(snap)
 	var parts []flightPart
-	var hard []hardPart
+	var hard, unbucketed []hardPart
 	for name, spec := range snap.Budgets {
 		if spec.ExemptAt(r.ModelName, now) || !enforced(spec) || !spec.MatchesCall(scope, in.Target.Vendor, payer) {
 			continue
@@ -76,7 +90,11 @@ func (a *admitter) Admit(ctx context.Context, in core.AdmitInput) (adm core.Admi
 		start, end := spec.WindowAt(now)
 		bucket, ok := spec.BucketOf(scope, in.Target.Vendor)
 		if !ok {
-			s.fire(unbucketedAlert(in.Project, name, hashes[name], spec, start), end)
+			if spec.Hard && !switchedFor(r, name) {
+				unbucketed = append(unbucketed, hardPart{name: name, spec: spec, key: bucketKey{budget: name, hash: hashes[name], window: start}, end: end})
+			} else {
+				s.fire(unbucketedAlert(in.Project, name, hashes[name], spec, start), end)
+			}
 			continue
 		}
 		k := bucketKey{budget: name, hash: hashes[name], bucket: bucket, window: start}
@@ -92,6 +110,12 @@ func (a *admitter) Admit(ctx context.Context, in core.AdmitInput) (adm core.Admi
 			// A soft budget past its bucket cap counts nothing new: it alerts once and lets the attempt go.
 			s.fire(unbucketedAlert(in.Project, name, hashes[name], spec, start), end)
 		}
+	}
+	if len(unbucketed) > 0 {
+		// As past the bucket cap: a caller could otherwise dodge a per-tenant cap with a tenant too long
+		// for a bucket. No window reset makes the value fit, so the refusal names no time to retry.
+		p := slices.MinFunc(unbucketed, func(x, y hardPart) int { return strings.Compare(x.name, y.name) })
+		return a.refuse(in.Project, p, now, "budget "+p.name+" cannot name a bucket for this call", 0, core.BudgetAlertUnbucketed, true)
 	}
 	if len(parts) == 0 {
 		return core.Admission{}
@@ -321,7 +345,7 @@ func (a *admitter) grantAll(ctx context.Context, project string, hard []hardPart
 // blocked mark, and one alert of kind for its bucket and window (an unbucketed alert names no bucket,
 // so it fires once per budget and window). The mark's numbers count what this process sees spent and
 // in flight, and the other processes' leases at the last grant; unavailable leaves them 0, as the state
-// could not be read.
+// could not be read or the call names no bucket.
 func (a *admitter) refuse(project string, p hardPart, now time.Time, msg string, retry time.Duration, kind core.BudgetAlertKind, unavailable bool) core.Admission {
 	s := a.s
 	mark := &core.BudgetMark{Action: core.BudgetBlocked, Budget: p.name, Bucket: p.key.bucket}
@@ -378,7 +402,7 @@ func (a *admitter) settle(in core.AdmitInput, f *flight, drew []*lease, now time
 	}
 }
 
-// afterPanic is Admit's answer after it panicked: the budget state counts as unavailable, so the
+// afterPanic is admit's answer after it panicked: the budget state counts as unavailable, so the
 // attempt is refused when a hard budget it adds to fails closed, and goes ahead otherwise. A second
 // panic answers the zero Admission.
 func (a *admitter) afterPanic(in core.AdmitInput) (adm core.Admission) {

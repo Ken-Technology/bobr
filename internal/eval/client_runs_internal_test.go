@@ -6,6 +6,7 @@ package eval
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -38,5 +39,33 @@ func TestPanicError(t *testing.T) {
 	var run *core.EvalRun
 	if err := recovered(func() { run.ID = "x" }); err == nil || errors.Is(err, errServerOnly) {
 		t.Errorf("a nil run: %v, want the executor's own panic", err)
+	}
+}
+
+// TestFirstRunes: a client's stop reason is cut at its 500th rune in place, with no copy of the whole
+// reason, which may be as long as the request body.
+func TestFirstRunes(t *testing.T) {
+	for _, c := range []struct {
+		s    string
+		n    int
+		want string
+	}{
+		{"", 3, ""},
+		{"abc", 3, "abc"},
+		{"abcd", 3, "abc"},
+		{"héllo", 2, "hé"},
+		{"日本語です", 4, "日本語で"},
+		{"abc", 0, ""},
+	} {
+		if got := firstRunes(c.s, c.n); got != c.want {
+			t.Errorf("firstRunes(%q, %d) = %q, want %q", c.s, c.n, got, c.want)
+		}
+	}
+	long := strings.Repeat("é", 1<<20)
+	if got := firstRunes(long, maxStopReason); got != strings.Repeat("é", maxStopReason) {
+		t.Fatalf("a long reason cut to %d bytes, want %d runes", len(got), maxStopReason)
+	}
+	if allocs := testing.AllocsPerRun(10, func() { _ = firstRunes(long, maxStopReason) }); allocs != 0 {
+		t.Fatalf("cutting a 1 Mi rune reason allocated %v times, want none", allocs)
 	}
 }

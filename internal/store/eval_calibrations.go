@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -39,8 +40,12 @@ func scanCalibration(row pgx.Row) (core.Calibration, error) {
 }
 
 // PutCalibration writes c, and statusChange (a judge_status change row) in the same transaction when it
-// is not nil; then it sets statusChange's ID and CreatedAt from the inserted row.
-func (s *PG) PutCalibration(ctx context.Context, c core.Calibration, statusChange *core.Change) error {
+// is not nil; then it sets statusChange's ID and CreatedAt from the inserted row. prev is the id of the
+// judge version's latest calibration the caller read, "" for none. The transaction holds the project's
+// write lock, so two calibrations of one judge take turns: when the latest is not prev, the caller's
+// status change was read against an older calibration, nothing is written and the answer wraps
+// core.ErrConflict.
+func (s *PG) PutCalibration(ctx context.Context, c core.Calibration, prev string, statusChange *core.Change) error {
 	if !core.ValidID(c.ID) {
 		return core.Errorf(core.ErrInvalid, "calibration id %q is not an id", c.ID)
 	}
@@ -57,8 +62,19 @@ func (s *PG) PutCalibration(ctx context.Context, c core.Calibration, statusChang
 	}
 	var written *core.Change
 	err = s.writeTx(ctx, []string{c.Project}, func(tx pgx.Tx) error {
+		var latest string
+		err := tx.QueryRow(ctx, `SELECT id::text FROM eval_calibrations WHERE project = $1 AND judge = $2 AND judge_version = $3
+			ORDER BY created_at DESC, id DESC LIMIT 1`, c.Project, c.Judge, c.JudgeVersion).Scan(&latest)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if latest != prev {
+			return core.Errorf(core.ErrConflict, "judge %s v%d has a newer calibration than the one read", c.Judge, c.JudgeVersion)
+		}
+		// clock_timestamp, not the transaction's start: a calibration that waited on the lock is newer than
+		// the one it waited for.
 		if _, err := tx.Exec(ctx, `INSERT INTO eval_calibrations (id, project, judge, judge_version, rubric_version,
-			judge_model_version, run_id, metrics, status, reason) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+			judge_model_version, run_id, metrics, status, reason, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, clock_timestamp())`,
 			c.ID, c.Project, c.Judge, c.JudgeVersion, c.RubricVersion, c.JudgeModelVersion, runID, metrics, c.Status, c.Reason); err != nil {
 			return pgError(err, "", fmt.Sprintf("calibration %s exists", c.ID))
 		}
@@ -67,7 +83,6 @@ func (s *PG) PutCalibration(ctx context.Context, c core.Calibration, statusChang
 		}
 		ch := *statusChange
 		ch.Project = cmp.Or(ch.Project, c.Project)
-		var err error
 		written, err = insertChange(ctx, tx, ch)
 		return err
 	})

@@ -31,6 +31,8 @@ type Memory struct {
 	keys  map[string]core.APIKey // the keys of every held snapshot, by SHA-256; rebuilt on each load
 	ready bool                   // a poll has loaded every project, so keys holds every live key
 	first map[string]*firstLoad  // the first load of each project not held yet, while it runs
+	loads int64                  // numbers each load as it starts
+	stale map[string]int64       // each held project whose load failed, with the number of the latest such load
 }
 
 // firstLoad is one first load of a project, which every caller that asks at the same time waits for.
@@ -42,7 +44,8 @@ type firstLoad struct {
 
 // New returns a registry on st that Run polls every interval.
 func New(st core.Store, every time.Duration, log *slog.Logger) *Memory {
-	return &Memory{st: st, every: every, log: log, snaps: map[string]*core.Snapshot{}, keys: map[string]core.APIKey{}, first: map[string]*firstLoad{}}
+	return &Memory{st: st, every: every, log: log, snaps: map[string]*core.Snapshot{}, keys: map[string]core.APIKey{},
+		first: map[string]*firstLoad{}, stale: map[string]int64{}}
 }
 
 // Snapshot returns the held snapshot, loading the project first if it is not held yet (with a 5-second timeout).
@@ -93,10 +96,20 @@ func (m *Memory) Key(sha256Hex string) (key core.APIKey, found, known bool) {
 	return key, found, found || m.ready
 }
 
-// Refresh reloads one project now.
+// Refresh reloads one project now. When the load fails, the project is stale until a load succeeds.
 func (m *Memory) Refresh(ctx context.Context, project string) error {
 	_, err := m.load(ctx, project)
 	return err
+}
+
+// Stale reports whether the held snapshot of the project may miss a change: a load of it failed (Refresh after
+// a write, or a poll that saw its change id move), and no load that started after that one has succeeded. The
+// exporter sends no text for a stale project, since the change it may miss can make an operation sensitive.
+func (m *Memory) Stale(project string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	_, stale := m.stale[project]
+	return stale
 }
 
 // Run polls at once, then every interval, until ctx is done.
@@ -137,7 +150,7 @@ func (m *Memory) poll(ctx context.Context) {
 			all = all && m.held(p) != nil
 			continue
 		}
-		if snap := m.held(p); snap != nil && snap.LastChangeID == last {
+		if snap := m.held(p); snap != nil && snap.LastChangeID == last && !m.Stale(p) {
 			continue
 		}
 		if _, err := m.load(pctx, p); err != nil {
@@ -164,13 +177,27 @@ func (m *Memory) held(project string) *core.Snapshot {
 // It returns the snapshot held afterwards. It logs one warning each time the
 // objects the snapshot skips (they do not decode) differ from the held one's,
 // and one info line when none is skipped any more.
+//
+// A load that fails marks a held project stale. Only a load that started after
+// the latest failed one clears the mark: one that started before it may have
+// read the database before the write the failed load was to pick up.
 func (m *Memory) load(ctx context.Context, project string) (*core.Snapshot, error) {
+	m.mu.Lock()
+	m.loads++
+	n := m.loads
+	m.mu.Unlock()
 	snap, err := m.st.LoadSnapshot(ctx, project)
-	if err != nil {
-		return nil, err
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err != nil {
+		if m.snaps[project] != nil {
+			m.stale[project] = max(m.stale[project], n)
+		}
+		return nil, err
+	}
+	if failed, ok := m.stale[project]; ok && failed < n {
+		delete(m.stale, project)
+	}
 	cur := m.snaps[project]
 	if cur != nil && cur.LastChangeID > snap.LastChangeID {
 		return cur, nil

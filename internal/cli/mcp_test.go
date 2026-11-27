@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/cli"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -110,5 +111,52 @@ func TestMCPStdio(t *testing.T) {
 	}
 	if stdout, _, _ := mcpRunCLI(srv.Env, "", "help"); !strings.Contains(stdout, "  mcp ") {
 		t.Errorf("bobr help does not list mcp:\n%s", stdout)
+	}
+}
+
+// TestMCPSummaryNamesCLIOnly: bobr help's line for bobr mcp names every CLI-only command of the catalog, the
+// commands bobr mcp does not serve.
+func TestMCPSummaryNamesCLIOnly(t *testing.T) {
+	stdout, stderr, code := mcpRunCLI(nil, "", "help", "--json")
+	if code != 0 {
+		t.Fatalf("bobr help --json: exit %d, stderr %q", code, stderr)
+	}
+	var doc struct {
+		Commands []struct {
+			Words   []string `json:"words"`
+			Summary string   `json:"summary"`
+		} `json:"commands"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("bobr help --json: %v", err)
+	}
+	summary := ""
+	for _, c := range doc.Commands {
+		if strings.Join(c.Words, " ") == "mcp" {
+			summary = c.Summary
+		}
+	}
+	if summary == "" {
+		t.Fatal("bobr help --json has no mcp command")
+	}
+	// The summary ends "(not a, b, ... or z)".
+	_, list, _ := strings.Cut(summary, "(not ")
+	list, _, _ = strings.Cut(list, ")")
+	named := map[string]bool{}
+	for _, words := range strings.Split(strings.ReplaceAll(list, " or ", ", "), ", ") {
+		named[words] = true
+	}
+	n := 0
+	for _, c := range catalog.All() {
+		if !c.CLIOnly {
+			continue
+		}
+		n++
+		if words := strings.Join(c.Path, " "); !named[words] {
+			t.Errorf("the mcp summary does not name the CLI-only %q: %s", words, summary)
+		}
+	}
+	if n == 0 {
+		t.Fatal("the catalog has no CLI-only command")
 	}
 }

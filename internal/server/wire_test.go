@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/config"
+	"github.com/Ken-Technology/bobr/internal/hold"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -45,6 +47,34 @@ func TestStoreWrappersSitInsideChangehook(t *testing.T) {
 	}
 	if _, ok := p.Store.(interface{ Run(context.Context) }); !ok {
 		t.Fatalf("Parts.Store is %T, with no change webhook delivery (Run)", p.Store)
+	}
+}
+
+// TestBudgetsWiring: the node row saves the version Wire is given, and the gate Wire builds is one a billing
+// hold can close when another process released the hold.
+func TestBudgetsWiring(t *testing.T) {
+	st := testdb.Store(t)
+	p, err := Wire(config.Config{MasterKey: make([]byte, 32)}, st, slog.New(slog.DiscardHandler), "v9.9.9-wire")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := p.Gate.(hold.VendorCloser); !ok {
+		t.Errorf("Parts.Gate is %T, which the billing hold cannot close", p.Gate)
+	}
+	i := slices.IndexFunc(p.Jobs, func(j api.Job) bool { return j.Name == "budget.nodes" })
+	if i < 0 {
+		t.Fatal("no budget.nodes job")
+	}
+	ctx := context.Background()
+	if err := p.Jobs[i].Run(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	live, err := st.LiveNodes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(live) != 1 || live[0].Version != "v9.9.9-wire" {
+		t.Errorf("live nodes %+v, want one with version v9.9.9-wire", live)
 	}
 }
 

@@ -254,13 +254,13 @@ func TestPromptLabelRoute(t *testing.T) {
 		t.Fatalf("the same move again: %d %s", resp.StatusCode, body)
 	}
 
-	resp, body = put("production", `{"version":2,"force":true}`, "Authorization", "Bearer "+changeKey)
+	resp, body = put("production", `{"version":2,"force":true}`, rolesAs(changeKey)...)
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "force needs the admin role")
 	if labels := admLabels(t, srv); !sameJSON(t, labels, `{"production":1}`) {
 		t.Fatalf("after the refused force, labels = %v", labels)
 	}
 
-	if resp, body = put("staging", `{"version":2}`, "Authorization", "Bearer "+changeKey); resp.StatusCode != http.StatusOK {
+	if resp, body = put("staging", `{"version":2}`, rolesAs(changeKey)...); resp.StatusCode != http.StatusOK {
 		t.Fatalf("change key moves staging: %d %s", resp.StatusCode, body)
 	}
 	del := func(label string, header ...string) (*http.Response, []byte) {
@@ -272,7 +272,7 @@ func TestPromptLabelRoute(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || at(decode(t, body), "change", "id") != 0.0 {
 		t.Fatalf("delete dry run: %d %s", resp.StatusCode, body)
 	}
-	if resp, body = del("staging", "Authorization", "Bearer "+changeKey); resp.StatusCode != http.StatusOK {
+	if resp, body = del("staging", rolesAs(changeKey)...); resp.StatusCode != http.StatusOK {
 		t.Fatalf("delete staging: %d %s", resp.StatusCode, body)
 	}
 	if labels := admLabels(t, srv); !sameJSON(t, labels, `{"production":1}`) {
@@ -304,7 +304,7 @@ func TestPromptLabelRouteLocked(t *testing.T) {
 	put := func(label, body string, header ...string) (*http.Response, []byte) {
 		t.Helper()
 		return srv.Do(t, "PUT", "/admin/v1/prompts/support%2Freply-system/labels/"+label, body,
-			append([]string{core.HeaderReason, "locked test"}, header...)...)
+			append([]string{core.HeaderReason, "locked test", core.HeaderOnBehalf, "OPS-1"}, header...)...)
 	}
 
 	for _, label := range []string{"production", "staging"} {
@@ -373,12 +373,12 @@ func TestPromptLabelRouteRunsChecks(t *testing.T) {
 
 	before := runs.Load()
 	resp, body = srv.Do(t, "PUT", "/admin/v1/prompts/support%2Freply-system/labels/staging", `{"version":2}`,
-		core.HeaderReason, "stage", "Authorization", "Bearer "+changeKey)
+		core.HeaderReason, "stage", core.HeaderOnBehalf, "OPS-1", "Authorization", "Bearer "+changeKey)
 	if resp.StatusCode != http.StatusOK || runs.Load() != before {
 		t.Fatalf("change key moves staging: %d %s; the check ran %d times", resp.StatusCode, body, runs.Load()-before)
 	}
 	resp, body = srv.Do(t, "PUT", "/admin/v1/prompts/support%2Freply-system/labels/production", `{"version":2}`,
-		core.HeaderReason, "ship", "Authorization", "Bearer "+changeKey)
+		core.HeaderReason, "ship", core.HeaderOnBehalf, "OPS-1", "Authorization", "Bearer "+changeKey)
 	wantError(t, resp, body, http.StatusConflict, "check_failed", "")
 	if out, _, code := srv.CLI(t, "prompt", "label", "set", "support/reply-system", "production", "--version", "2", "--json"); code != cli.ExitAPI ||
 		!strings.Contains(out, "check_failed") {
@@ -389,13 +389,13 @@ func TestPromptLabelRouteRunsChecks(t *testing.T) {
 	srv, _ = admCheckServer(t, advisory)
 	changeKey, _ = rolesNewKey(t, srv, "agent", core.RoleChange)
 	resp, body = srv.Do(t, "PUT", "/admin/v1/prompts/support%2Freply-system/labels/production", `{"version":1}`,
-		core.HeaderReason, "ship", "Authorization", "Bearer "+changeKey)
+		core.HeaderReason, "ship", core.HeaderOnBehalf, "OPS-1", "Authorization", "Bearer "+changeKey)
 	if resp.StatusCode != http.StatusOK || !sameJSON(t, admLabels(t, srv), `{"production":1}`) ||
 		!sameJSON(t, at(decode(t, body), "warnings"), `[{"name":"evals","ok":false,"message":"score fell","advisory":true}]`) {
 		t.Fatalf("change key moves production past an advisory check: %d %s", resp.StatusCode, body)
 	}
 	srv.Env["BOBR_KEY"] = changeKey
-	out := srv.MustCLI(t, "prompt", "label", "set", "support/reply-system", "production", "--version", "2", "--reason", "ship v2")
+	out := srv.MustCLI(t, "prompt", "label", "set", "support/reply-system", "production", "--version", "2", "--reason", "ship v2", "--on-behalf-of", "OPS-1")
 	if !strings.HasPrefix(out, "support/reply-system: production now names v2 (change ") || !strings.HasSuffix(out, "\nwarn: evals: score fell\n") {
 		t.Fatalf("prompt label set with a warning printed %q", out)
 	}
@@ -509,7 +509,7 @@ func TestPromptBindVariantAndType(t *testing.T) {
 	// A change key binds through the guard, with its role on the write.
 	changeKey, _ := rolesNewKey(t, srv, "agent", core.RoleChange)
 	resp, body = srv.Do(t, "PUT", "/admin/v1/operations/support.reply/prompt", `{"prompt":{"name":"support/a"}}`,
-		core.HeaderReason, "bind", "Authorization", "Bearer "+changeKey)
+		core.HeaderReason, "bind", core.HeaderOnBehalf, "OPS-1", "Authorization", "Bearer "+changeKey)
 	if resp.StatusCode != http.StatusOK || at(decode(t, body), "change", "actor") != "agent" {
 		t.Fatalf("change key binds: %d %s", resp.StatusCode, body)
 	}

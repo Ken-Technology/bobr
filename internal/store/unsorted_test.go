@@ -63,3 +63,48 @@ func TestUnsortedOperationTypeIgnoresWiderModels(t *testing.T) {
 		}
 	}
 }
+
+// An unsorted operation's vendor order, under a model set only on its group or the project defaults, applies to the
+// model a call names, so it is not checked against the defaults' model. One under a model the operation or an
+// override sets is still checked, and so is one on an operation in any other group.
+func TestUnsortedOperationVendorOrderIgnoresWiderModels(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	obj := func(kind core.Kind, name, spec string) core.PutObject {
+		return core.PutObject{Project: "demo", Kind: kind, Name: name, Spec: json.RawMessage(spec), Reason: "test", Actor: "admin", ActorKind: "key"}
+	}
+	for _, in := range []core.PutObject{
+		obj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`),
+		obj(core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`),
+		obj(core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}`),
+		obj(core.KindModel, "small-2", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-b","vendor_model":"b-2"}]}]}`),
+		obj(core.KindSettings, "project", `{"defaults":{"model":"small-1"}}`),
+		obj(core.KindGroup, "support", `{}`),
+	} {
+		if _, _, err := st.Put(ctx, in); err != nil {
+			t.Fatalf("put %s %s: %v", in.Kind, in.Name, err)
+		}
+	}
+
+	const stray = "vendors names fake-b, which is not in the route of model small-1"
+	for _, c := range []struct { // in order: the overrides name an operation written above them
+		name string
+		in   core.PutObject
+		want string // "" means the write is accepted
+	}{
+		{"unsorted, the defaults' model", obj(core.KindOperation, "brand.new", `{"group":"unsorted","type":"chat","settings":{"vendors":["fake-b"]}}`), ""},
+		{"override with no model on it", obj(core.KindOverride, "t1-b", `{"tenant":"t1","operation":"brand.new","settings":{"vendors":["fake-b"]}}`), ""},
+		{"override with its own model", obj(core.KindOverride, "t1-small", `{"tenant":"t1","operation":"brand.new","settings":{"model":"small-1","vendors":["fake-b"]}}`), stray},
+		{"unsorted, its own model", obj(core.KindOperation, "brand.own", `{"group":"unsorted","type":"chat","settings":{"model":"small-1","vendors":["fake-b"]}}`), stray},
+		{"another group, the defaults' model", obj(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"vendors":["fake-b"]}}`), stray},
+	} {
+		_, _, err := st.Put(ctx, c.in)
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: refused: %v", c.name, err)
+		case c.want != "" && (!errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: got %v, want ErrInvalid with %q", c.name, err, c.want)
+		}
+	}
+}

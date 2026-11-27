@@ -9,7 +9,8 @@ import "context"
 // task 31 (cache reads per lane).
 type BatchCacheStore interface {
 	// SampleRequests answers up to limit rows of the project's job whose request is still stored, in seq
-	// order, each with its JobID, Seq, ID and sealed Request set and nothing else. A job of another
-	// project, or none, answers no rows.
-	SampleRequests(ctx context.Context, project, jobID string, limit int) ([]BatchRow, error)
+	// order, each with its JobID, Seq, ID and sealed Request set and nothing else. It stops before the row
+	// that would take the rows' bytes (BatchRow.Bytes) together past maxBytes. A job of another project, or
+	// none, answers no rows.
+	SampleRequests(ctx context.Context, project, jobID string, limit int, maxBytes int64) ([]BatchRow, error)
 }

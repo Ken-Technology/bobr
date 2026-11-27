@@ -690,44 +690,56 @@ func calibrationItems(ctx context.Context, s *Service, run *core.EvalRun, outcom
 }
 
 // sameFamily answers whether the judge's model family (any panel model's, for a panel) is the family of
-// a call some example's output answered: nil when no example names a call the ledger holds.
-func sameFamily(ctx context.Context, s *Service, project string, spec core.JudgeSpec, items []calibItem) (*bool, error) {
+// a call some example's output answered: nil when no example names a call the ledger holds, or when the
+// ledger cannot be read, which is logged and does not fail the calibration. It reads the ledger twice at
+// most, whatever the number of examples.
+func sameFamily(ctx context.Context, s *Service, project string, spec core.JudgeSpec, items []calibItem) *bool {
 	var ids []string
+	seen := map[string]bool{}
 	for _, it := range items {
-		if core.ValidID(it.callID) && !slices.Contains(ids, it.callID) {
+		if core.ValidID(it.callID) && !seen[it.callID] {
+			seen[it.callID] = true
 			ids = append(ids, it.callID)
 		}
 	}
 	if len(ids) == 0 {
-		return nil, nil
+		return nil
 	}
+	answer, err := sameFamilyOf(ctx, s, project, spec, ids)
+	if err != nil {
+		s.log.Warn("eval: a calibration's same-family check could not read the ledger", "project", project, "err", err)
+		return nil
+	}
+	return answer
+}
+
+// sameFamilyOf is sameFamily over the calls ids: the first attempt of a call holds its family, as GetCall
+// reads it.
+func sameFamilyOf(ctx context.Context, s *Service, project string, spec core.JudgeSpec, ids []string) (*bool, error) {
 	snap, err := s.registry.Snapshot(project)
 	if err != nil {
 		return nil, err
 	}
-	families := map[string]bool{}
+	var families []string
 	for _, m := range append([]string{spec.Model}, spec.Panel...) {
-		if f := snap.Models[m].Family; m != "" && f != "" {
-			families[f] = true
+		if f := snap.Models[m].Family; m != "" && f != "" && !slices.Contains(families, f) {
+			families = append(families, f)
 		}
 	}
-	found := false
-	for _, id := range ids {
-		row, err := s.store.GetCall(ctx, project, id)
-		if errors.Is(err, core.ErrNotFound) {
-			continue
-		}
+	if len(families) > 0 {
+		rows, _, err := s.store.ListCalls(ctx, project, core.CallFilter{IDs: ids, Limit: 1,
+			Where: []core.Filter{{Key: "family", Op: core.FilterEq, Values: families}}})
 		if err != nil {
 			return nil, err
 		}
-		found = true
-		if families[row.Family] {
+		if len(rows) > 0 {
 			yes := true
 			return &yes, nil
 		}
 	}
-	if !found {
-		return nil, nil
+	rows, _, err := s.store.ListCalls(ctx, project, core.CallFilter{IDs: ids, Limit: 1})
+	if err != nil || len(rows) == 0 {
+		return nil, err
 	}
 	no := false
 	return &no, nil
@@ -772,32 +784,50 @@ func calibrationEnd(ctx context.Context, x *Exec) error {
 	cal := core.Calibration{ID: core.NewID(), Project: run.Project, Judge: name, JudgeVersion: rj.Version,
 		RubricVersion: rj.RubricVersion, JudgeModelVersion: modelVersions(rj.Spec, rj.ModelVersions), RunID: run.ID}
 	cal.Metrics = calibrationMetrics(cal.ID, rj.Rubric, items)
-	if cal.Metrics.Bias.SameFamily, err = sameFamily(ctx, s, run.Project, rj.Spec, items); err != nil {
-		return err
-	}
+	cal.Metrics.Bias.SameFamily = sameFamily(ctx, s, run.Project, rj.Spec, items)
 	cal.Status, cal.Reason = calibrationStatus(cal.Metrics, rj.Rubric.Calibration)
-
-	rubric, _, err := s.labelRubric(ctx, run.Project, rj.Spec.Rubric)
-	if err != nil {
-		return err
-	}
-	_, before, _, err := versionStatus(ctx, s, run.Project, name, rj.Version, rj.Spec, rubric)
-	if err != nil {
-		return err
-	}
-	var change *core.Change
-	if before != cal.Status {
-		if change, err = judgeStatusChange(cal, before); err != nil {
-			return err
-		}
-	}
-	if err := s.store.PutCalibration(ctx, cal, change); err != nil {
+	if err := writeCalibration(ctx, s, run.Project, rj, cal); err != nil {
 		return err
 	}
 	if shortOfLabels(cal.Metrics, rj.Rubric.Calibration) {
 		enqueueForCalibration(ctx, s, run, name, rj.Spec.Rubric)
 	}
 	return nil
+}
+
+// calibrationWrites is how many times writeCalibration reads the judge's status and writes before it gives
+// up: each refusal means another calibration of the judge was written meanwhile.
+const calibrationWrites = 3
+
+// writeCalibration writes cal, with a judge_status change row when its status differs from the status the
+// judge version has now. The status is read against the latest calibration, and the write is refused when
+// another calibration became the latest since: then it reads again, so two calibrations ending together
+// write one change row each, each from the status the other left.
+func writeCalibration(ctx context.Context, s *Service, project string, rj core.RunJudge, cal core.Calibration) error {
+	rubric, _, err := s.labelRubric(ctx, project, rj.Spec.Rubric)
+	if err != nil {
+		return err
+	}
+	for try := 1; ; try++ {
+		latest, before, _, err := versionStatus(ctx, s, project, cal.Judge, rj.Version, rj.Spec, rubric)
+		if err != nil {
+			return err
+		}
+		prev := ""
+		if latest != nil {
+			prev = latest.ID
+		}
+		var change *core.Change
+		if before != cal.Status {
+			if change, err = judgeStatusChange(cal, before); err != nil {
+				return err
+			}
+		}
+		err = s.store.PutCalibration(ctx, cal, prev, change)
+		if !errors.Is(err, core.ErrConflict) || try == calibrationWrites {
+			return err
+		}
+	}
 }
 
 // enqueueForCalibration enqueues for labelling the outputs of the newest done run of kind run, online or

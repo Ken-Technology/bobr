@@ -12,19 +12,22 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-// startSlice is the slice on two fake vendors plus model draft-a at fake-a, model draft-b at fake-b, operation
+// startSlice is, after the tweaks, the slice on two fake vendors plus model draft-a at fake-a, model draft-b at fake-b, operation
 // support.draft (default on draft-a at 100, concise on draft-b at 0) and the draft experiment draft-concise.
-func startSlice(t *testing.T) *servertest.Server {
+func startSlice(t *testing.T, tweaks ...func(*api.Parts)) *servertest.Server {
 	t.Helper()
-	srv := servertest.Start(t)
+	srv := servertest.Start(t, tweaks...)
 	srv.RegisterSlice(t, fakevendor.Start(t), fakevendor.Start(t))
 	put(t, srv, "model", "draft-a", `{"types":["chat"],"price":{"input":1,"output":2},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-small"}]}]}`)
 	put(t, srv, "model", "draft-b", `{"types":["chat"],"price":{"input":1,"output":2},"route":[{"vendors":[{"vendor":"fake-b","vendor_model":"b-small"}]}]}`)
@@ -182,7 +185,7 @@ func TestStartRefusals(t *testing.T) {
 	wantPrefix(t, status, v, http.StatusConflict, "conflict", "concluded: experiment old-test is concluded; create a new one to test again")
 
 	// A second experiment on a running operation.
-	if status, v = abPost(t, srv, start, `{"weights":{"default":90,"concise":10}}`, "Authorization", "Bearer "+keys[core.RoleChange]); status != http.StatusOK {
+	if status, v = abPost(t, srv, start, `{"weights":{"default":90,"concise":10}}`, rolesAs(keys[core.RoleChange])...); status != http.StatusOK {
 		t.Fatalf("start with a change key: %d %v", status, v)
 	}
 	put(t, srv, "experiment", "other-test", abDraft)
@@ -235,6 +238,172 @@ func TestRampStartsPhase(t *testing.T) {
 	put(t, srv, "experiment", "other-test", abDraft)
 	status, v = abPost(t, srv, "/admin/v1/experiments/other-test/ramp", `{"weights":{"default":50}}`)
 	wantPrefix(t, status, v, http.StatusConflict, "conflict", "not_running: experiment other-test is draft")
+}
+
+// abRaceStore runs a write once, right after the first read it is armed for and before the route that read writes,
+// as another write landing between a route's checks and its write would.
+type abRaceStore struct {
+	core.Store
+	mu   sync.Mutex
+	list bool // armed for ListObjects; else for GetObject
+	kind core.Kind
+	race func()
+}
+
+// arm makes the next ListObjects (list) or GetObject of kind run race after its read.
+func (s *abRaceStore) arm(list bool, kind core.Kind, race func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.list, s.kind, s.race = list, kind, race
+}
+
+// take answers the race armed for this read, once.
+func (s *abRaceStore) take(list bool, kind core.Kind) func() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.race == nil || s.list != list || s.kind != kind {
+		return nil
+	}
+	race := s.race
+	s.race = nil
+	return race
+}
+
+func (s *abRaceStore) ListObjects(ctx context.Context, project string, kind core.Kind) ([]core.Object, error) {
+	objs, err := s.Store.ListObjects(ctx, project, kind)
+	if race := s.take(true, kind); race != nil {
+		race()
+	}
+	return objs, err
+}
+
+func (s *abRaceStore) GetObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
+	obj, err := s.Store.GetObject(ctx, project, kind, name)
+	if race := s.take(false, kind); race != nil {
+		race()
+	}
+	return obj, err
+}
+
+// abAnswer is one answer of abPostAsync.
+type abAnswer struct {
+	status int
+	body   map[string]any
+	err    error
+}
+
+// abPostAsync posts an A/B write with a reason, as abPost does, from a goroutine of its own, which may not fail the
+// test: the answer comes on ch, with err set when the request failed.
+func abPostAsync(srv *servertest.Server, path, body string, ch chan<- abAnswer) {
+	go func() {
+		req, err := http.NewRequest("POST", srv.URL+path, strings.NewReader(body))
+		if err != nil {
+			ch <- abAnswer{err: err}
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
+		req.Header.Set(core.HeaderReason, "test")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			ch <- abAnswer{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		var v map[string]any
+		err = json.NewDecoder(resp.Body).Decode(&v)
+		ch <- abAnswer{status: resp.StatusCode, body: v, err: err}
+	}()
+}
+
+// raceAnswer is the answer on ch; it fails the test when none comes, as when the race never ran.
+func raceAnswer(t *testing.T, ch <-chan abAnswer) abAnswer {
+	t.Helper()
+	select {
+	case got := <-ch:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		return got
+	case <-time.After(30 * time.Second):
+		t.Fatal("the racing write never answered")
+		return abAnswer{}
+	}
+}
+
+// raceWait is how long a race lets the other write run before the route that read goes on to its write: long
+// enough for a start to finish when nothing holds it back.
+const raceWait = 500 * time.Millisecond
+
+// TestStartRacesStart: two starts on one operation, in two processes, with the second landing between the first's
+// checks and its write. Only one runs; the other answers running.
+func TestStartRacesStart(t *testing.T) {
+	race := &abRaceStore{}
+	srv := startSlice(t, func(p *api.Parts) { race.Store, p.Store = p.Store, race })
+	put(t, srv, "experiment", "other-test", abDraft)
+	second := srv.Second(t)
+
+	other := make(chan abAnswer, 1)
+	race.arm(true, core.KindExperiment, func() { // the first start has listed the running experiments: none
+		abPostAsync(second, "/admin/v1/experiments/other-test/start", "", other)
+		time.Sleep(raceWait)
+	})
+	status, v := abPost(t, srv, "/admin/v1/experiments/draft-concise/start", `{"weights":{"default":90,"concise":10}}`)
+	if status != http.StatusOK {
+		t.Fatalf("the first start: %d %v", status, v)
+	}
+	got := raceAnswer(t, other)
+	wantPrefix(t, got.status, got.body, http.StatusConflict, "conflict", "running: experiment draft-concise already runs on operation support.draft")
+	if d := experimentDetail(t, srv, "other-test"); d.Spec.State != "" {
+		t.Fatalf("other-test is %q, want a draft", d.Spec.State)
+	}
+}
+
+// TestRemoveVariantRacesStart: a start that lands between the remove's check and its write must not lose an arm.
+func TestRemoveVariantRacesStart(t *testing.T) {
+	race := &abRaceStore{}
+	srv := startSlice(t, func(p *api.Parts) { race.Store, p.Store = p.Store, race })
+	put(t, srv, "operation", "support.draft", `{"group":"support","type":"chat","variants":[`+
+		`{"name":"default","weight":90,"settings":{"model":"draft-a"}},{"name":"concise","weight":10,"settings":{"model":"draft-b"}}]}`)
+	second := srv.Second(t)
+
+	start := make(chan abAnswer, 1)
+	race.arm(true, core.KindExperiment, func() { // the remove has listed the running experiments: none
+		abPostAsync(second, "/admin/v1/experiments/draft-concise/start", "", start)
+		time.Sleep(raceWait)
+	})
+	resp, body := srv.Do(t, "DELETE", "/admin/v1/operations/support.draft/variants/concise", "", core.HeaderReason, "test")
+	got := raceAnswer(t, start)
+	if resp.StatusCode != http.StatusOK || got.status != http.StatusOK {
+		t.Fatalf("remove %d %s, start %d %v; want both 200, the remove first", resp.StatusCode, body, got.status, got.body)
+	}
+	d := experimentDetail(t, srv, "draft-concise")
+	if len(d.Phases) != 1 || len(d.Phases[0].Weights) != 1 || d.Phases[0].Weights["default"] != 90 {
+		t.Fatalf("phases %+v, want one phase of default alone: the start came after the remove", d.Phases)
+	}
+}
+
+// TestRampRacesStop: a stop that lands between the ramp's check and its write refuses the ramp.
+func TestRampRacesStop(t *testing.T) {
+	race := &abRaceStore{}
+	srv := startSlice(t, func(p *api.Parts) { race.Store, p.Store = p.Store, race })
+	if status, v := abPost(t, srv, "/admin/v1/experiments/draft-concise/start", `{"weights":{"default":90,"concise":10}}`); status != http.StatusOK {
+		t.Fatalf("start: %d %v", status, v)
+	}
+	stopped := make(chan abAnswer, 1)
+	race.arm(false, core.KindExperiment, func() { // the ramp has read the experiment: running
+		answer := make(chan abAnswer, 1)
+		abPostAsync(srv, "/admin/v1/experiments/draft-concise/stop", "", answer)
+		stopped <- <-answer
+	})
+	status, v := abPost(t, srv, "/admin/v1/experiments/draft-concise/ramp", `{"weights":{"default":50,"concise":50}}`)
+	if stop := raceAnswer(t, stopped); stop.status != http.StatusOK {
+		t.Fatalf("the stop: %d %v", stop.status, stop.body)
+	}
+	wantPrefix(t, status, v, http.StatusConflict, "conflict", "experiment draft-concise is at version 3; the write expected version 2")
+	d := experimentDetail(t, srv, "draft-concise")
+	if d.Spec.State != core.ExperimentStopped || len(d.Phases) != 1 || d.Phases[0].Weights["concise"] != 10 {
+		t.Fatalf("after the race: %s with phases %+v, want stopped with concise still at 10", d.Spec.State, d.Phases)
+	}
 }
 
 func TestGetExperimentMissing(t *testing.T) {

@@ -106,7 +106,7 @@ func TestAlertsRoute(t *testing.T) {
 	srv := servertest.Start(t, alertsNoJob)
 	alertsHook(t, srv)
 	keys := rolesKeys(t, srv)
-	asChange := []string{"Authorization", "Bearer " + keys[core.RoleChange], core.HeaderReason, "alerts test"}
+	asChange := rolesAs(keys[core.RoleChange], core.HeaderReason, "alerts test")
 	for name, spec := range map[string]string{
 		"support-errors": `{"measure":"errors","by":"vendor","window":"5m","condition":{"op":">=","value":3},"min_calls":0,"notify":["hook"]}`,
 		"spend":          `{"measure":"cost_usd","window":"1h","condition":{"op":">","value":100},"notify":["hook"]}`,

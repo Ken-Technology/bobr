@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
 const familySwift = `{"catalog_family":"acme/swift","current":"small-1","follow":"latest"}`
@@ -90,16 +92,16 @@ func TestLockedFamilyNeedsAdmin(t *testing.T) {
 	locked := `{"catalog_family":"acme/swift","current":"small-1","locked":true}`
 
 	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/family/swift", `{"spec":`+familySwift+`}`,
-		"Authorization", change, core.HeaderReason, "r"); resp.StatusCode != http.StatusOK {
+		"Authorization", change, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("change key, unlocked family: %d %s", resp.StatusCode, body)
 	}
-	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/family/swift", `{"spec":`+locked+`}`, "Authorization", change, core.HeaderReason, "r")
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/family/swift", `{"spec":`+locked+`}`, "Authorization", change, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 
 	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/family/swift", `{"spec":`+locked+`}`, core.HeaderReason, "r"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("admin, locked family: %d %s", resp.StatusCode, body)
 	}
-	resp, body = srv.Do(t, "PATCH", "/admin/v1/objects/family/swift", `{"patch":{"locked":false}}`, "Authorization", change, core.HeaderReason, "r")
+	resp, body = srv.Do(t, "PATCH", "/admin/v1/objects/family/swift", `{"patch":{"locked":false}}`, "Authorization", change, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 }
 
@@ -109,7 +111,7 @@ func TestCatalogSourceNeedsAdmin(t *testing.T) {
 	change := "Bearer " + registryChangeKey(t, srv)
 	spec := `{"spec":{"kind":"file","location":"demo.yaml"}}`
 
-	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/catalog_source/demo", spec, "Authorization", change, core.HeaderReason, "r")
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/catalog_source/demo", spec, "Authorization", change, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/catalog_source/demo", spec, core.HeaderReason, "r"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("admin: %d %s", resp.StatusCode, body)
@@ -138,7 +140,7 @@ func TestVendorCatalogBinding(t *testing.T) {
 	change := "Bearer " + registryChangeKey(t, srv)
 
 	resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/vendor/fake-a", `{"patch":{"catalog":{"provider":"demo-a"}}}`,
-		"Authorization", change, core.HeaderReason, "r")
+		"Authorization", change, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 
 	srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"catalog": {"provider": "demo-a"}}`, "--reason", "r")
@@ -156,24 +158,15 @@ func TestVendorCatalogBinding(t *testing.T) {
 	}
 }
 
-// Every catalog route answers 404 not_found "<pattern> is not built yet" until its task merges.
+// A server built without the catalog service answers its routes 404 not_found "<pattern> is not built yet".
 func TestCatalogRoutesNotBuilt(t *testing.T) {
-	srv := refsSlice(t)
-	patterns := []string{}
-	fill := strings.NewReplacer("{lab}", "acme", "{model}", "swift-3", "{line}", "swift", "{name}", "swift", "{id}", "1")
-	for _, pattern := range patterns {
-		method, path, _ := strings.Cut(pattern, " ")
-		var resp *http.Response
-		var body []byte
-		if method == http.MethodGet {
-			resp, body = srv.Do(t, method, fill.Replace(path), "")
-		} else {
-			resp, body = srv.Do(t, method, fill.Replace(path), "{}", core.HeaderReason, "r")
-		}
-		if resp.StatusCode != http.StatusNotFound || at(decode(t, body), "error", "code") != "not_found" ||
-			at(decode(t, body), "error", "message") != pattern+" is not built yet" {
-			t.Errorf("%s: %d %s, want 404 not_found %q", pattern, resp.StatusCode, body, pattern+" is not built yet")
-		}
+	srv := servertest.Start(t, func(p *api.Parts) { p.Catalog = nil })
+	for _, c := range []struct{ method, path, pattern string }{
+		{"GET", "/admin/v1/catalog/review", "GET /admin/v1/catalog/review"},
+		{"POST", "/admin/v1/families/swift/revert", "POST /admin/v1/families/{name}/revert"},
+	} {
+		resp, body := srv.Do(t, c.method, c.path, "", core.HeaderReason, "r")
+		wantError(t, resp, body, http.StatusNotFound, "not_found", c.pattern+" is not built yet")
 	}
 }
 

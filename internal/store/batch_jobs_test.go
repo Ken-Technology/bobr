@@ -48,7 +48,7 @@ func rowsOf(customIDs ...string) []core.BatchRow {
 
 func createJob(t *testing.T, st *store.PG, job core.BatchJob, key string, rows []core.BatchRow) *core.BatchJob {
 	t.Helper()
-	out, existing, err := st.CreateBatchJob(context.Background(), job, key, rows)
+	out, existing, err := st.CreateBatchJob(context.Background(), job, key, rows, core.BatchCaps{})
 	if err != nil || existing {
 		t.Fatalf("create: existing %v, %v", existing, err)
 	}
@@ -95,14 +95,14 @@ func TestCreateBatchJobIdempotencyKey(t *testing.T) {
 	ctx := context.Background()
 	st := batchStore(t)
 
-	first, existing, err := st.CreateBatchJob(ctx, newJob("app", "support.reply"), "k1", rowsOf("a", "b"))
+	first, existing, err := st.CreateBatchJob(ctx, newJob("app", "support.reply"), "k1", rowsOf("a", "b"), core.BatchCaps{})
 	if err != nil || existing {
 		t.Fatalf("first create: existing %v, %v", existing, err)
 	}
 	if first.State != core.JobDraft || !first.Open || first.Counts.Total != 2 || first.Counts.Queued != 2 || first.Bytes != 20 {
 		t.Fatalf("first job: %+v", first)
 	}
-	again, existing, err := st.CreateBatchJob(ctx, newJob("app", "support.reply"), "k1", rowsOf("c", "d", "e"))
+	again, existing, err := st.CreateBatchJob(ctx, newJob("app", "support.reply"), "k1", rowsOf("c", "d", "e"), core.BatchCaps{})
 	if err != nil || !existing || again.ID != first.ID {
 		t.Fatalf("repeat: existing %v, id %s (first %s), %v", existing, again.ID, first.ID, err)
 	}
@@ -117,13 +117,13 @@ func TestCreateBatchJobIdempotencyKey(t *testing.T) {
 		t.Fatalf("another creator's key: %v, want not found", err)
 	}
 
-	other, existing, err := st.CreateBatchJob(ctx, newJob("other", "support.reply"), "k1", nil)
+	other, existing, err := st.CreateBatchJob(ctx, newJob("other", "support.reply"), "k1", nil, core.BatchCaps{})
 	if err != nil || existing || other.ID == first.ID {
 		t.Fatalf("another creator's key: existing %v, %v", existing, err)
 	}
 	ids := map[string]bool{first.ID: true, other.ID: true}
 	for range 2 {
-		j, existing, err := st.CreateBatchJob(ctx, newJob("app", "support.reply"), "", nil)
+		j, existing, err := st.CreateBatchJob(ctx, newJob("app", "support.reply"), "", nil, core.BatchCaps{})
 		if err != nil || existing || ids[j.ID] {
 			t.Fatalf("no key: existing %v, %v", existing, err)
 		}
@@ -140,7 +140,7 @@ func TestAddBatchRowsSkipsAndNumbers(t *testing.T) {
 
 	in := rowsOf("b", "c", "c", "d")
 	in[1].Bytes, in[2].Bytes = 7, 99 // the first c wins
-	added, skipped, err := st.AddBatchRows(ctx, "p1", job.ID, in, core.BatchMaxJobRows, core.BatchMaxJobBytes)
+	added, skipped, err := st.AddBatchRows(ctx, "p1", job.ID, in, core.BatchMaxJobRows, core.BatchMaxJobBytes, core.BatchCaps{})
 	if err != nil || added != 2 || skipped != 2 {
 		t.Fatalf("add: added %d skipped %d, %v; want 2 and 2", added, skipped, err)
 	}
@@ -175,7 +175,7 @@ func TestAddBatchRowsStateRule(t *testing.T) {
 	} {
 		job := createJob(t, st, newJob("app", "support.reply"), "", nil)
 		setJobState(t, st, job.ID, c.state, c.open)
-		_, _, err := st.AddBatchRows(ctx, "p1", job.ID, rowsOf("a"), core.BatchMaxJobRows, core.BatchMaxJobBytes)
+		_, _, err := st.AddBatchRows(ctx, "p1", job.ID, rowsOf("a"), core.BatchMaxJobRows, core.BatchMaxJobBytes, core.BatchCaps{})
 		want := "batch job " + job.ID + " takes no more rows: " + c.msg
 		if !errors.Is(err, core.ErrConflict) || err.Error() != want {
 			t.Errorf("%s open %v: %v, want conflict %q", c.state, c.open, err, want)
@@ -186,7 +186,7 @@ func TestAddBatchRowsStateRule(t *testing.T) {
 	}
 	job := createJob(t, st, newJob("app", "support.reply"), "", nil)
 	setJobState(t, st, job.ID, core.JobRunning, true)
-	if added, _, err := st.AddBatchRows(ctx, "p1", job.ID, rowsOf("a"), core.BatchMaxJobRows, core.BatchMaxJobBytes); err != nil || added != 1 {
+	if added, _, err := st.AddBatchRows(ctx, "p1", job.ID, rowsOf("a"), core.BatchMaxJobRows, core.BatchMaxJobBytes, core.BatchCaps{}); err != nil || added != 1 {
 		t.Fatalf("a running open job: added %d, %v", added, err)
 	}
 }
@@ -196,11 +196,11 @@ func TestAddBatchRowsCaps(t *testing.T) {
 	ctx := context.Background()
 	st := batchStore(t)
 	job := createJob(t, st, newJob("app", "support.reply"), "", rowsOf("a", "b"))
-	_, _, err := st.AddBatchRows(ctx, "p1", job.ID, rowsOf("c", "d"), 3, core.BatchMaxJobBytes)
+	_, _, err := st.AddBatchRows(ctx, "p1", job.ID, rowsOf("c", "d"), 3, core.BatchMaxJobBytes, core.BatchCaps{})
 	if !errors.Is(err, core.ErrInvalid) || err.Error() != "a job holds at most 3 rows and 2147483648 bytes of request text; this add would make 4 rows and 40 bytes" {
 		t.Fatalf("row cap: %v", err)
 	}
-	_, _, err = st.AddBatchRows(ctx, "p1", job.ID, rowsOf("c", "d", "e", "f", "g", "h", "i", "j", "k"), core.BatchMaxJobRows, 100)
+	_, _, err = st.AddBatchRows(ctx, "p1", job.ID, rowsOf("c", "d", "e", "f", "g", "h", "i", "j", "k"), core.BatchMaxJobRows, 100, core.BatchCaps{})
 	if !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("byte cap: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestAddBatchRowsCaps(t *testing.T) {
 		t.Fatalf("a refused add stored rows: %+v %v", got, err)
 	}
 	// Exactly at the caps is allowed.
-	if added, _, err := st.AddBatchRows(ctx, "p1", job.ID, rowsOf("c"), 3, 30); err != nil || added != 1 {
+	if added, _, err := st.AddBatchRows(ctx, "p1", job.ID, rowsOf("c"), 3, 30, core.BatchCaps{}); err != nil || added != 1 {
 		t.Fatalf("an add to the cap: %d %v", added, err)
 	}
 }
@@ -227,7 +227,7 @@ func TestAddBatchRowsConcurrent(t *testing.T) {
 			ids[i] = fmt.Sprintf("w%d-%d", w, i)
 		}
 		wg.Go(func() {
-			_, _, errs[w] = st.AddBatchRows(ctx, "p1", job.ID, rowsOf(ids...), core.BatchMaxJobRows, core.BatchMaxJobBytes)
+			_, _, errs[w] = st.AddBatchRows(ctx, "p1", job.ID, rowsOf(ids...), core.BatchMaxJobRows, core.BatchMaxJobBytes, core.BatchCaps{})
 		})
 	}
 	wg.Wait()
@@ -286,6 +286,29 @@ func TestMoveBatchJobCompareAndSet(t *testing.T) {
 	}
 }
 
+// A move to canceling or canceled ends the job's open unless the move sets it; other moves leave it.
+func TestMoveBatchJobCancelEndsOpen(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	draft := createJob(t, st, newJob("app", "support.reply"), "", nil)
+	if got, err := st.MoveBatchJob(ctx, "p1", draft.ID, core.JobDraft, core.JobCanceled, core.JobMove{}); err != nil || got.Open {
+		t.Fatalf("draft to canceled: %+v %v", got, err)
+	}
+	running := createJob(t, st, newJob("app", "support.reply"), "", nil)
+	setJobState(t, st, running.ID, core.JobRunning, true)
+	if got, err := st.MoveBatchJob(ctx, "p1", running.ID, core.JobRunning, core.JobRunning, core.JobMove{}); err != nil || !got.Open {
+		t.Fatalf("running to running: %+v %v", got, err)
+	}
+	if got, err := st.MoveBatchJob(ctx, "p1", running.ID, core.JobRunning, core.JobCanceling, core.JobMove{}); err != nil || got.Open {
+		t.Fatalf("running to canceling: %+v %v", got, err)
+	}
+	open := true
+	kept := createJob(t, st, newJob("app", "support.reply"), "", nil)
+	if got, err := st.MoveBatchJob(ctx, "p1", kept.ID, core.JobDraft, core.JobCanceled, core.JobMove{Open: &open}); err != nil || !got.Open {
+		t.Fatalf("a cancel move that sets open: %+v %v", got, err)
+	}
+}
+
 // A move with CancelRows and DropText cancels every queued row and deletes every request in the same move.
 func TestMoveBatchJobCancelRowsAndDropText(t *testing.T) {
 	ctx := context.Background()
@@ -332,7 +355,7 @@ func TestBatchResultsSensitiveOnce(t *testing.T) {
 	job := createJob(t, st, newJob("app", "support.reply"), "", rows)
 	setSucceeded(t, st, job.ID)
 
-	first, _, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{})
+	first, _, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{}, nil)
 	if err != nil || len(first) != 3 {
 		t.Fatalf("first read: %d rows, %v", len(first), err)
 	}
@@ -352,7 +375,7 @@ func TestBatchResultsSensitiveOnce(t *testing.T) {
 		t.Fatalf("the other row lost its text: %v", err)
 	}
 
-	second, _, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{})
+	second, _, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{}, nil)
 	if err != nil || len(second) != 3 {
 		t.Fatalf("second read: %d rows, %v", len(second), err)
 	}
@@ -369,13 +392,167 @@ func TestBatchResultsSensitiveOnce(t *testing.T) {
 	q := rowsOf("q1")
 	q[0].Sensitive = true
 	job2 := createJob(t, st, newJob("app", "support.reply"), "", q)
-	got, _, err := st.BatchResults(ctx, "p1", job2.ID, core.ResultFilter{State: core.RowQueued})
+	got, _, err := st.BatchResults(ctx, "p1", job2.ID, core.ResultFilter{State: core.RowQueued}, nil)
 	if err != nil || len(got) != 1 || got[0].Request == nil {
 		t.Fatalf("queued read: %+v %v", got, err)
 	}
 	var req []byte
 	if err := st.Pool().QueryRow(ctx, `SELECT request FROM batch_rows WHERE job_id = $1`, job2.ID).Scan(&req); err != nil || req == nil {
 		t.Fatalf("a queued read deleted the text: %v", err)
+	}
+}
+
+// A read whose open fails deletes no sensitive text and frees no bytes; the read that answers the rows takes the
+// bytes of each request it deletes off the job, once, and a row whose request was dropped before counts nothing.
+// A security and money rule.
+func TestBatchResultsOpenAndBytes(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	rows := rowsOf("s1", "s2", "s3", "plain")
+	rows[0].Sensitive, rows[1].Sensitive, rows[2].Sensitive = true, true, true
+	job := createJob(t, st, newJob("app", "support.reply"), "", rows)
+	setSucceeded(t, st, job.ID)
+	// s3's request was dropped earlier, its bytes with it, as a row move with DropText does.
+	if _, err := st.Pool().Exec(ctx, `UPDATE batch_rows SET request = NULL WHERE job_id = $1 AND custom_id = 's3'`, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE batch_jobs SET bytes = bytes - 10 WHERE id = $1`, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	bytesOf := func() int64 {
+		t.Helper()
+		got, err := st.GetBatchJob(ctx, "p1", job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Bytes
+	}
+
+	bad := errors.New("does not open")
+	var opened []string
+	_, _, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{}, func(r core.BatchRow) error {
+		opened = append(opened, r.CustomID)
+		if r.CustomID == "s2" {
+			return bad
+		}
+		return nil
+	})
+	if !errors.Is(err, bad) || !slices.Equal(opened, []string{"s1", "s2"}) {
+		t.Fatalf("a read whose open fails: opened %v, %v", opened, err)
+	}
+	var withText int
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND result IS NOT NULL`, job.ID).
+		Scan(&withText); err != nil || withText != 4 {
+		t.Fatalf("the failed read deleted text: %d of 4 rows keep a result (%v)", withText, err)
+	}
+	if b := bytesOf(); b != 30 {
+		t.Fatalf("the failed read changed the job's bytes to %d, want 30", b)
+	}
+
+	if _, _, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{}, func(core.BatchRow) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if b := bytesOf(); b != 10 {
+		t.Fatalf("after the read the job holds %d bytes, want 10: plain's request only", b)
+	}
+	if _, stored, err := st.BatchUsage(ctx, "p1"); err != nil || stored != 10 {
+		t.Fatalf("usage after the read: %d bytes, %v; want 10", stored, err)
+	}
+	if _, _, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{}, nil); err != nil || bytesOf() != 10 {
+		t.Fatalf("a second read changed the bytes to %d (%v), want 10", bytesOf(), err)
+	}
+}
+
+// Creates and adds at once never pass the project's caps together: the project's batch lock orders the checks
+// and the writes. A repeat of a key is answered at the cap, and an add counts only the rows it keeps. A money rule.
+func TestBatchCapsAtOnce(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	race := func(n int, do func(i int) error) []error {
+		var wg sync.WaitGroup
+		errs := make([]error, n)
+		for i := range n {
+			wg.Go(func() { errs[i] = do(i) })
+		}
+		wg.Wait()
+		return errs
+	}
+	won := func(errs []error) int {
+		t.Helper()
+		n := 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				n++
+			case !errors.Is(err, core.ErrConflict):
+				t.Fatalf("a refused write: %v, want conflict", err)
+			}
+		}
+		return n
+	}
+
+	jobs := core.BatchCaps{MaxRunningJobs: 1}
+	errs := race(10, func(i int) error {
+		_, _, err := st.CreateBatchJob(ctx, newJob(fmt.Sprintf("k%d", i), "support.reply"), "", nil, jobs)
+		return err
+	})
+	if n := won(errs); n != 1 {
+		t.Fatalf("%d of 10 creates at once passed max_running_jobs 1", n)
+	}
+	for _, err := range errs {
+		if err != nil && err.Error() != "project p1 has 1 batch jobs in draft or running, the most batch.max_running_jobs allows" {
+			t.Fatalf("the refusal: %v", err)
+		}
+	}
+	keyed, existing, err := st.CreateBatchJob(ctx, newJob("app", "support.reply"), "k1", nil, core.BatchCaps{})
+	if err != nil || existing {
+		t.Fatal(err)
+	}
+	again, existing, err := st.CreateBatchJob(ctx, newJob("app", "support.reply"), "k1", nil, jobs)
+	if err != nil || !existing || again.ID != keyed.ID {
+		t.Fatalf("a repeat at the cap: %+v existing %v, %v", again, existing, err)
+	}
+
+	// p2 stores at most 30 bytes: three rows of 10.
+	stored := core.BatchCaps{MaxStoredBytes: 30}
+	p2 := func(creator string) core.BatchJob {
+		j := newJob(creator, "support.reply")
+		j.Project = "p2"
+		return j
+	}
+	errs = race(5, func(i int) error {
+		_, _, err := st.CreateBatchJob(ctx, p2(fmt.Sprintf("k%d", i)), "", rowsOf("a", "b"), stored)
+		return err
+	})
+	if n := won(errs); n != 1 {
+		t.Fatalf("%d of 5 creates of 20 bytes at once passed max_stored_bytes 30", n)
+	}
+	target, _, err := st.CreateBatchJob(ctx, p2("adds"), "", nil, stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs = race(5, func(i int) error {
+		_, _, err := st.AddBatchRows(ctx, "p2", target.ID, rowsOf(fmt.Sprintf("r%d", i)), core.BatchMaxJobRows, core.BatchMaxJobBytes, stored)
+		return err
+	})
+	if n := won(errs); n != 1 {
+		t.Fatalf("%d of 5 adds of 10 bytes at once passed max_stored_bytes 30 with 20 stored", n)
+	}
+	// At the cap, a repeat is skipped, not refused; a new row is refused with the project's stored bytes.
+	var winner string
+	if err := st.Pool().QueryRow(ctx, `SELECT custom_id FROM batch_rows WHERE job_id = $1`, target.ID).Scan(&winner); err != nil {
+		t.Fatal(err)
+	}
+	added, skipped, err := st.AddBatchRows(ctx, "p2", target.ID, rowsOf(winner, winner), core.BatchMaxJobRows, core.BatchMaxJobBytes, stored)
+	if err != nil || added != 0 || skipped != 2 {
+		t.Fatalf("a repeat at the cap: added %d, skipped %d, %v; want 0, 2 and no error", added, skipped, err)
+	}
+	_, _, err = st.AddBatchRows(ctx, "p2", target.ID, rowsOf("new"), core.BatchMaxJobRows, core.BatchMaxJobBytes, stored)
+	if !errors.Is(err, core.ErrConflict) || err.Error() != "project p2 stores 30 bytes of batch row text; these rows would pass batch.max_stored_bytes (30)" {
+		t.Fatalf("an add past the cap: %v", err)
+	}
+	if _, b, err := st.BatchUsage(ctx, "p2"); err != nil || b != 30 {
+		t.Fatalf("p2 stores %d bytes (%v), want 30", b, err)
 	}
 }
 
@@ -388,7 +565,7 @@ func TestBatchResultsPages(t *testing.T) {
 	for i := range ids {
 		ids[i] = fmt.Sprintf("r%04d", i)
 	}
-	if _, _, err := st.AddBatchRows(ctx, "p1", job.ID, rowsOf(ids...), core.BatchMaxJobRows, core.BatchMaxJobBytes); err != nil {
+	if _, _, err := st.AddBatchRows(ctx, "p1", job.ID, rowsOf(ids...), core.BatchMaxJobRows, core.BatchMaxJobBytes, core.BatchCaps{}); err != nil {
 		t.Fatal(err)
 	}
 	// 100 rows spread through the job stay queued; the other 2,400 succeed.
@@ -398,7 +575,7 @@ func TestBatchResultsPages(t *testing.T) {
 	var sizes []int
 	after, last := "", int64(-1)
 	for {
-		page, next, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{After: after})
+		page, next, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{After: after}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -417,12 +594,12 @@ func TestBatchResultsPages(t *testing.T) {
 	if !slices.Equal(sizes, []int{1000, 1000, 400}) {
 		t.Fatalf("pages %v, want 1000, 1000, 400", sizes)
 	}
-	queued, next, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{State: core.RowQueued})
+	queued, next, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{State: core.RowQueued}, nil)
 	if err != nil || len(queued) != 100 || next != "" {
 		t.Fatalf("queued: %d rows, next %q, %v", len(queued), next, err)
 	}
 	for _, bad := range []string{"x", "-1", "1.5"} {
-		if _, _, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{After: bad}); !errors.Is(err, core.ErrInvalid) ||
+		if _, _, err := st.BatchResults(ctx, "p1", job.ID, core.ResultFilter{After: bad}, nil); !errors.Is(err, core.ErrInvalid) ||
 			err.Error() != "after must be a cursor from next_cursor" {
 			t.Errorf("after %q: %v", bad, err)
 		}
@@ -520,10 +697,10 @@ func TestBatchJobStorePinsProject(t *testing.T) {
 	if _, err := st.MoveBatchJob(ctx, "p2", job.ID, core.JobDraft, core.JobCanceled, core.JobMove{CancelRows: true, DropText: true}); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("move: %v", err)
 	}
-	if _, _, err := st.AddBatchRows(ctx, "p2", job.ID, rowsOf("b"), core.BatchMaxJobRows, core.BatchMaxJobBytes); !errors.Is(err, core.ErrNotFound) {
+	if _, _, err := st.AddBatchRows(ctx, "p2", job.ID, rowsOf("b"), core.BatchMaxJobRows, core.BatchMaxJobBytes, core.BatchCaps{}); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("add: %v", err)
 	}
-	if _, _, err := st.BatchResults(ctx, "p2", job.ID, core.ResultFilter{}); !errors.Is(err, core.ErrNotFound) {
+	if _, _, err := st.BatchResults(ctx, "p2", job.ID, core.ResultFilter{}, nil); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("results: %v", err)
 	}
 	if jobs, _, err := st.ListBatchJobs(ctx, "p2", core.JobFilter{}); err != nil || len(jobs) != 0 {

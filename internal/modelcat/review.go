@@ -46,7 +46,7 @@ func (s *Service) Item(ctx context.Context, project string, id int64) (core.Revi
 }
 
 // CheckScope answers an error wrapping ErrForbidden when item is server-wide and act's caller is not admin
-// in the catalog admin project. verb is "accepting" or "rejecting".
+// in the catalog admin project. verb is "accepting", "rejecting" or "reopening".
 func (s *Service) CheckScope(ctx context.Context, act ReviewAction, item core.ReviewItem, verb string) error {
 	if item.Project != "" {
 		return nil
@@ -58,7 +58,11 @@ func (s *Service) CheckScope(ctx context.Context, act ReviewAction, item core.Re
 	if act.Project == admin && act.Role == core.RoleAdmin {
 		return nil
 	}
-	return core.Errorf(ErrForbidden, "%s a %s needs the admin role in project %s", verb, item.Kind, admin)
+	article := "a"
+	if item.Kind == "unmatched" {
+		article = "an"
+	}
+	return core.Errorf(ErrForbidden, "%s %s %s needs the admin role in project %s", verb, article, item.Kind, admin)
 }
 
 // Resolve closes item with status "accepted" or "rejected", or reopens a rejected unmatched item with "open";

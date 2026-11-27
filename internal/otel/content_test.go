@@ -191,6 +191,7 @@ func TestContentSensitiveNone(t *testing.T) {
 		"sensitive call": func(e *core.CallEnd) { e.Resolved.Sensitive = true },
 		"capture off":    func(e *core.CallEnd) { e.Resolved.Settings.Capture = &off },
 		"no capture":     func(e *core.CallEnd) { e.Rows[0].HasCapture = false },
+		"eval call":      func(e *core.CallEnd) { e.Rows[0].Source = core.SourceEval },
 	}
 	for name, change := range cases {
 		for _, mode := range []string{core.ContentFull, core.ContentRef} {

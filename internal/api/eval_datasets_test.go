@@ -262,7 +262,7 @@ func TestLabelsDatasetWrites(t *testing.T) {
 	resp, body = srv.Do(t, "DELETE", path+"/cases/x1", "", dsReason, "test")
 	dsWant(t, "delete a case", resp, body, http.StatusBadRequest, refused)
 
-	resp, body = srv.Do(t, "DELETE", path, "", dsReason, "test", "Authorization", "Bearer "+changeKey)
+	resp, body = srv.Do(t, "DELETE", path, "", dsReason, "test", "Authorization", "Bearer "+changeKey, core.HeaderOnBehalf, "OPS-1")
 	dsWant(t, "delete with a change key", resp, body, http.StatusForbidden, `"forbidden"`, "deleting a labels dataset needs an admin key")
 	resp, body = srv.Do(t, "DELETE", path, "", dsReason, "test")
 	dsWant(t, "delete with an admin key", resp, body, http.StatusOK, `"kind":"dataset"`)

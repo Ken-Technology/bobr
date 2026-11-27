@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -313,5 +314,46 @@ func TestBudgetCheckAcceptanceStep12(t *testing.T) {
 	}
 	if v, ok := resolveJSON(t, srv, key, "support.reply")["no_direct_fallback"]; ok {
 		t.Errorf("resolve support.reply: no_direct_fallback %v, want no such key", v)
+	}
+}
+
+// A tenant over 128 characters, or one with a comma, names no bucket. A hard budget refuses the call then,
+// so the check lists it with bucket "" and would_admit false; a soft budget counts nothing and is not listed.
+func TestBudgetCheckUnbucketed(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	key := checkKey(t, srv, "app", core.RoleCall)
+	srv.MustCLI(t, "set", "budget", "cap", "--spec", capSpec, "--reason", "test")
+	srv.MustCLI(t, "set", "budget", "soft-cap", "--spec", capSoftSpec, "--reason", "test")
+	for _, tenant := range []string{strings.Repeat("a", 129), "a,b"} {
+		c, _ := getCheck(t, srv, key, checkQuery("support.reply", tenant))
+		if c.WouldAdmit || len(c.Budgets) != 1 {
+			t.Fatalf("check for %.10q: %+v; want would_admit false and one row", tenant, c)
+		}
+		if row := c.Budgets[0]; row.Budget != "cap" || row.Bucket != "" || row.Spent != 0 || row.Remaining != 0 || !row.Hard || row.WouldAdmit {
+			t.Errorf("row for %.10q: %+v; want cap, bucket \"\", spent 0, remaining 0, hard, would_admit false", tenant, row)
+		}
+	}
+}
+
+// noLockStore fails a read of the budget state that takes the budgets lock, which ledger batches hold
+// while they count.
+type noLockStore struct{ core.Store }
+
+func (noLockStore) BudgetState(ctx context.Context, project string, keys []core.BudgetKey) ([]core.BudgetCount, uint64, error) {
+	return nil, 0, errors.New("the budget check took the budgets lock")
+}
+
+// The check reads the counters without the budgets lock, so it never waits on ledger batches.
+func TestBudgetCheckTakesNoLock(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.Store = noLockStore{p.Store} })
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	key := checkKey(t, srv, "app", core.RoleCall)
+	srv.MustCLI(t, "set", "budget", "cap", "--spec", capSoftSpec, "--reason", "test")
+	checkCall(t, srv, "support.reply", "small-1", "t-new")
+	srv.Settle(t)
+	c, _ := getCheck(t, srv, key, checkQuery("support.reply", "t-new"))
+	if len(c.Budgets) != 1 || !(c.Budgets[0].Spent >= 0.000022) {
+		t.Fatalf("check: %+v; want one row with the call's spend", c)
 	}
 }

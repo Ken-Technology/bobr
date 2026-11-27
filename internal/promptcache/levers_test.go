@@ -418,8 +418,9 @@ func TestSimulateCapsAt5000(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The cost a day is over the days from the first call to until: 71 hours, not the window's 72.
 	newest := leversRecorded(t, st.calls[1000:], leversSimVendorA(1, 1))
-	if want := newest.Cost.Total * 1.2 / 3; res.Calls != 6000 || !leversNear(res.Baseline.InputCostUSDDay, want) ||
+	if want := newest.Cost.Total * 1.2 / (71.0 / 24); res.Calls != 6000 || !leversNear(res.Baseline.InputCostUSDDay, want) ||
 		!leversNear(res.Baseline.ReadShare, newest.ReadShare) {
 		t.Errorf("calls %d, cost a day %v, read %v; want 6000, %v and %v", res.Calls, res.Baseline.InputCostUSDDay,
 			res.Baseline.ReadShare, want, newest.ReadShare)

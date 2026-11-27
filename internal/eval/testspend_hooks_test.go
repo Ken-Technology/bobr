@@ -27,6 +27,7 @@ import (
 // gold and suite smoke, and the project's tests settings (nil writes none).
 func spendEnv(t *testing.T, n int, tests map[string]any) *evaltest.Env {
 	t.Helper()
+	awayFromMidnight(t)
 	e := evaltest.Start(t)
 	e.Put(t, core.KindOperation, "support.reply", map[string]any{"group": "support", "type": "chat",
 		"settings": map[string]any{"model": "small-1", "max_tokens": 512}})
@@ -39,6 +40,16 @@ func spendEnv(t *testing.T, n int, tests map[string]any) *evaltest.Env {
 		e.Put(t, core.KindSettings, "project", map[string]any{"tests": tests})
 	}
 	return e
+}
+
+// awayFromMidnight skips the test in the 5 minutes before UTC midnight. The tests read today's date and the
+// next midnight on their own clock and the server on its own, so a test that ran across midnight would see two
+// days and fail.
+func awayFromMidnight(t *testing.T) {
+	t.Helper()
+	if now := time.Now(); testspend.NextMidnight(now).Sub(now) < 5*time.Minute {
+		t.Skip("the clock is within 5 minutes before UTC midnight")
+	}
 }
 
 // today is the current UTC date.
