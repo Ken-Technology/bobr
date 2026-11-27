@@ -17,7 +17,9 @@ type openStore struct {
 	err error
 }
 
-func (s openStore) TraceSpans(context.Context, string, string) ([]core.SpanRecord, error) { return nil, s.err }
+func (s openStore) TraceSpans(context.Context, string, string) ([]core.SpanRecord, error) {
+	return nil, s.err
+}
 
 func (s openStore) ListCalls(context.Context, string, core.CallFilter) ([]core.CallRow, string, error) {
 	return nil, "", nil
