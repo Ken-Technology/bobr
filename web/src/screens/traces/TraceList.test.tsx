@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { timeOfDay } from '../../lib/format';
@@ -179,6 +179,53 @@ describe('trace list', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
+  it('a trace a later page repeats shows twice, with no key clash', async () => {
+    // Summaries change while a person pages, so page 2 can bring a trace page 1 showed.
+    const repeat: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/traces',
+      reply: (req) => ({ body: req.query.get('cursor') ? { traces: [T2, T3] } : { traces: [T1, T2], next_cursor: '2' } }),
+    };
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { user } = renderWithApp({ routes: [repeat, viewsRoute()], hash: '#/traces' });
+      await screen.findByRole('table', { name: 'Traces' });
+      await user.click(screen.getByRole('button', { name: 'Load more' }));
+      const all = ['invoke_agent support-bot', 'invoke_agent shop-search', 'invoke_agent shop-search', 'invoke_agent older-run'];
+      await waitFor(() => expect(names()).toEqual(all));
+      expect(within(screen.getByRole('list', { name: 'Trace cards' })).getAllByRole('listitem')).toHaveLength(4);
+      expect(errors.mock.calls.filter((c) => /same key/.test(String(c[0])))).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('a refused filter drops the old query\'s Load more', async () => {
+    const { calls, user } = renderWithApp({ routes: [traces([T1, T2, T3]), viewsRoute()], hash: '#/traces' });
+    await screen.findByRole('table', { name: 'Traces' });
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
+    await user.type(screen.getByRole('textbox', { name: 'Filter' }), 'colour:red{Enter}');
+    await screen.findByRole('alert');
+    expect(names()).toHaveLength(2); // the rows stay
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(asked(calls).some((q) => q.get('cursor'))).toBe(false);
+  });
+
+  it('a since or until it cannot read is left out', async () => {
+    const { calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?since=foo&until=2026-11-24T11%3A00%3A00Z' });
+    await screen.findByRole('table', { name: 'Traces' });
+    const first = asked(calls)[0];
+    expect([first.get('since'), first.get('until')]).toEqual([null, '2026-11-24T11:00:00Z']);
+    expect(screen.getByText(/^Until Nov 24, \d\d:\d\d$/)).toBeTruthy();
+    expect(screen.queryByText(/NaN|undefined/)).toBeNull();
+    cleanup();
+
+    const none = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?since=foo' });
+    await screen.findByRole('table', { name: 'Traces' });
+    expect(Date.parse(asked(none.calls)[0].get('since')!)).toBe(NOW.getTime() - 24 * HOUR);
+    expect(screen.queryByRole('button', { name: 'Remove the dates' })).toBeNull();
+    expect(within(screen.getByRole('group', { name: 'Time range' })).getByRole('button', { pressed: true }).textContent).toBe('24 hours');
+  });
+
   it('says when the range has no traces', async () => {
     renderWithApp({ routes: [traces([]), viewsRoute()], hash: '#/traces' });
     expect(await screen.findByText('No traces in this range')).toBeTruthy();
@@ -225,6 +272,28 @@ describe('trace list', () => {
     // Any later change drops the view.
     await user.click(screen.getByRole('button', { name: 'Newest' }));
     await waitFor(() => expect(hashQuery().get('view')).toBeNull());
+  });
+
+  it('deletes a traces view from the menu, and closes it when it is open', async () => {
+    let views = VIEWS;
+    const del: FixtureRoute = {
+      method: 'DELETE', path: /^\/admin\/v1\/views\/([^/?]+)$/,
+      reply: (_req, m) => {
+        views = views.filter((v) => v.name !== m![1]);
+        return { body: { name: m![1], deleted: true } };
+      },
+    };
+    const list: FixtureRoute = { method: 'GET', path: '/admin/v1/views', reply: () => ({ body: { views } }) };
+    const { calls, user } = renderWithApp({ routes: [traces(), list, del], hash: '#/traces?q=status%3Aerror&order=-errors&view=my-errors' });
+    await screen.findByRole('table', { name: 'Traces' });
+    await user.click(screen.getByRole('button', { name: 'My errors' }));
+    const menu = screen.getByRole('dialog', { name: 'Views' });
+    await user.click(within(menu).getByRole('button', { name: 'Delete my-errors' }));
+    await user.click(within(menu).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(within(menu).queryByRole('button', { name: 'My errors' })).toBeNull());
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/admin/v1/views/my-errors']);
+    await waitFor(() => expect(hashQuery().get('view')).toBeNull());
+    expect([hashQuery().get('q'), hashQuery().get('order')]).toEqual(['status:error', '-errors']);
   });
 
   it('a read user cannot save shared', async () => {

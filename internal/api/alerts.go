@@ -91,7 +91,7 @@ func (a *API) whereError(r *http.Request, project, measure, where string, now ti
 		count = "calls"
 	}
 	_, err := a.p.Store.Query(r.Context(), project, core.QuerySpec{Grain: grain, Measures: []string{count}, Where: where,
-		Since: now.Add(-time.Minute), Until: now})
+		Since: now.Add(-time.Minute), Until: now}, now)
 	if errors.Is(err, core.ErrInvalid) {
 		return err.Error()
 	}

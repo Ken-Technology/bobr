@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -24,6 +25,9 @@ const (
 	sessionTextChars  = 2000 // characters of each side of a root text
 	userSessionCap    = 200  // sessions a user answers
 )
+
+// msgUserID is the message of a user id that is not one; msgSessionID is the session id's.
+const msgUserID = "user_id must be at most 256 bytes of valid UTF-8, with no control characters"
 
 // sessionTrace is a SessionTrace: a summary with its root span's text, null when there is none.
 type sessionTrace struct {
@@ -67,8 +71,8 @@ func (a *API) listSessions(w http.ResponseWriter, r *http.Request) {
 // SessionDetail.
 func (a *API) getSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
-	if len(id) > maxSessionID {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "session_id takes at most 256 bytes")
+	if !plainText(id, maxSessionID) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msgSessionID)
 		return
 	}
 	ctx, project := r.Context(), principal(r).Project
@@ -77,7 +81,7 @@ func (a *API) getSession(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	calls, err := a.sessionCalls(ctx, project, id, list)
+	calls, err := a.sessionCalls(ctx, project, id)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
@@ -85,10 +89,8 @@ func (a *API) getSession(w http.ResponseWriter, r *http.Request) {
 	out := make([]sessionTrace, len(list))
 	for i, tr := range list {
 		out[i].TraceSummary = tr
-		if i < sessionTextTraces {
-			out[i].Input, out[i].Output = a.rootText(ctx, project, tr)
-		}
 	}
+	a.rootTexts(ctx, project, out[:min(len(out), sessionTextTraces)])
 	writeJSON(w, http.StatusOK, struct {
 		Session *core.SessionSummary `json:"session"`
 		Traces  []sessionTrace       `json:"traces"`
@@ -96,13 +98,9 @@ func (a *API) getSession(w http.ResponseWriter, r *http.Request) {
 	}{sum, out, calls})
 }
 
-// sessionCalls answers the session's rows outside its traces, newest first: rows with its session id, no parent
-// span, and a trace id none of list has. It keeps at most 500 and reads at most 2,000.
-func (a *API) sessionCalls(ctx context.Context, project, id string, list []core.TraceSummary) ([]core.CallRow, error) {
-	inTrace := make(map[string]bool, len(list))
-	for _, tr := range list {
-		inTrace[tr.TraceID] = true
-	}
+// sessionCalls answers the session's rows outside traces, newest first: rows with its session id, no parent span,
+// and a trace with no summary, the rule the session's totals count by. It keeps at most 500 and reads at most 2,000.
+func (a *API) sessionCalls(ctx context.Context, project, id string) ([]core.CallRow, error) {
 	out := []core.CallRow{}
 	f := core.CallFilter{Where: []core.Filter{{Key: "session_id", Op: core.FilterEq, Values: []string{id}}}, Limit: 500}
 	for read := 0; read < sessionRowsRead; {
@@ -110,8 +108,18 @@ func (a *API) sessionCalls(ctx context.Context, project, id string, list []core.
 		if err != nil {
 			return nil, err
 		}
+		var ids []string
 		for _, row := range rows {
-			if row.ParentSpanID == "" && !inTrace[row.TraceID] {
+			if row.ParentSpanID == "" {
+				ids = append(ids, row.TraceID)
+			}
+		}
+		summarized, err := a.p.Store.SummarizedTraces(ctx, project, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if row.ParentSpanID == "" && !summarized[row.TraceID] {
 				if out = append(out, row); len(out) == sessionCallCap {
 					return out, nil
 				}
@@ -126,32 +134,35 @@ func (a *API) sessionCalls(ctx context.Context, project, id string, list []core.
 	return out, nil
 }
 
-// rootText answers a trace's root span text, each side cut to 2,000 characters: nil for a sensitive trace, a
-// root with no text kept, and a capture that is not there or does not open. The text is a capture under the root
-// span record's id, never its hex span id. It is never logged.
-func (a *API) rootText(ctx context.Context, project string, tr core.TraceSummary) (input, output *string) {
+// rootTexts sets each trace's root span text, each side cut to 2,000 characters, reading only the root spans, in
+// one read. It leaves nil for a sensitive trace, a root with no text kept, and a capture that is not there or does
+// not open. The text is a capture under the root span record's id, never its hex span id. It is never logged.
+func (a *API) rootTexts(ctx context.Context, project string, list []sessionTrace) {
 	rd, ok := a.p.Capturer.(captureReader)
-	if !ok || tr.Sensitive || tr.RootSpanID == "" {
-		return nil, nil
+	if !ok {
+		return
 	}
-	spans, err := a.p.Store.TraceSpans(ctx, project, tr.TraceID)
-	if err != nil {
-		return nil, nil
-	}
-	for _, s := range spans {
-		if s.SpanID != tr.RootSpanID {
-			continue
+	var keys [][2]string
+	for _, tr := range list {
+		if !tr.Sensitive && tr.RootSpanID != "" {
+			keys = append(keys, [2]string{tr.TraceID, tr.RootSpanID})
 		}
-		if !s.HasText || s.Sensitive {
-			return nil, nil
+	}
+	roots, err := a.p.Store.SpanRefs(ctx, project, keys)
+	if err != nil {
+		return
+	}
+	for i, tr := range list {
+		s, ok := roots[[2]string{tr.TraceID, tr.RootSpanID}]
+		if !ok || tr.Sensitive || !s.HasText || s.Sensitive {
+			continue
 		}
 		req, resp, _, err := rd.Read(ctx, project, s.ID)
 		if err != nil {
-			return nil, nil
+			continue
 		}
-		return cutText(req), cutText(resp)
+		list[i].Input, list[i].Output = cutText(req), cutText(resp)
 	}
-	return nil, nil
 }
 
 // cutText is b as a string of at most 2,000 characters, or nil when b is empty.
@@ -195,8 +206,8 @@ func (a *API) listUsers(w http.ResponseWriter, r *http.Request) {
 // GET /admin/v1/users/{user_id}, UserDetail.
 func (a *API) getUser(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("user_id")
-	if len(id) > maxSessionID {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "user_id takes at most 256 bytes")
+	if !plainText(id, maxSessionID) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msgUserID)
 		return
 	}
 	ctx, project := r.Context(), principal(r).Project
@@ -208,6 +219,11 @@ func (a *API) getUser(w http.ResponseWriter, r *http.Request) {
 	sessions, _, err := a.p.Store.ListSessions(ctx, project, core.ListFilter{
 		Where: []core.Filter{{Key: "user", Op: core.FilterEq, Values: []string{id}}},
 		Since: u.FirstAt, Until: u.LastAt.Add(time.Millisecond), Limit: userSessionCap})
+	if errors.Is(err, core.ErrInvalid) {
+		// This list's only refusal is the statement timeout, whose list message says to narrow a window or a filter
+		// this route does not take.
+		err = core.Errorf(core.ErrInvalid, "user %s took more than 15 seconds to read", id)
+	}
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return

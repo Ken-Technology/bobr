@@ -41,6 +41,7 @@ var sumsMetrics = []core.MetricPair{
 	{Name: "fallback_rate", Num: core.UnitColFallbackCalls, Den: core.UnitColCalls},
 	{Name: "error_rate", Num: core.UnitColErrorCalls, Den: core.UnitColCalls},
 	{Name: "calls_per_unit", Num: core.UnitColCalls, Den: core.UnitColOne},
+	{Name: "cache_read_share", Num: core.UnitColCacheReadTokens, Den: core.UnitColPromptTokens},
 }
 
 func sumsQuery(unit core.UnitKind) core.SumsQuery {
@@ -83,8 +84,9 @@ func wantSums(t *testing.T, arm core.ArmSums, metric string, want core.MetricSum
 }
 
 // sumsBase is three units per arm. In default: unit a1 one call of 0.004; unit a2 two calls, the first with two
-// attempts (error then ok, 0.001 and 0.002) and one of 0.005; unit a3 one streamed call of 0.006 with ttft 120.
-// In concise: b1, b2 and b3 one call each, b3's an error.
+// attempts (error then ok, 0.001 and 0.002) and one of 0.005 with 470 prompt tokens, 300 of them cache reads;
+// unit a3 one streamed call of 0.006 with ttft 120. In concise: b1, b2 and b3 one call each, b3's an error with
+// 50 prompt tokens, 10 of them cache reads.
 func sumsBase() []core.CallRow {
 	callB := core.NewID()
 	b1 := sumsRow(callB, 1, "default", "a2", 2, 0.001)
@@ -94,8 +96,10 @@ func sumsBase() []core.CallRow {
 	d.Stream, d.TTFTMS, d.LatencyMS = true, 120, 400
 	c := sumsRow(core.NewID(), 1, "default", "a2", 3, 0.005)
 	c.LatencyMS = 100
+	c.Usage = core.Usage{InputTokens: 100, CacheReadTokens: 300, CacheWriteTokens: 50, CacheWriteLongTokens: 20}
 	g := sumsRow(core.NewID(), 1, "concise", "b3", 7, 0.0003)
 	g.Status = "error"
+	g.Usage = core.Usage{InputTokens: 40, CacheReadTokens: 10}
 	return []core.CallRow{
 		sumsRow(core.NewID(), 1, "default", "a1", 1, 0.004), b1, b2, c, d,
 		sumsRow(core.NewID(), 1, "concise", "b1", 5, 0.0005), sumsRow(core.NewID(), 1, "concise", "b2", 6, 0.0007), g,
@@ -132,6 +136,35 @@ func TestArmSumsRows(t *testing.T) {
 		SumXX: 0.0005*0.0005 + 0.0007*0.0007 + 0.0003*0.0003, SumYY: 3, SumXY: 0.0015})
 	wantSums(t, con, "error_rate", core.MetricSums{N: 3, SumX: 1, SumY: 3, SumXX: 1, SumYY: 3, SumXY: 1})
 	wantSums(t, con, "ttft_ms", core.MetricSums{N: 3})
+	// Prompt tokens per unit: a2 300 read of 470 in default, b3 10 of 50 in concise.
+	wantSums(t, def, "cache_read_share", core.MetricSums{N: 3, SumX: 300, SumY: 470, SumXX: 90000, SumYY: 220900, SumXY: 141000})
+	wantSums(t, con, "cache_read_share", core.MetricSums{N: 3, SumX: 10, SumY: 50, SumXX: 100, SumYY: 2500, SumXY: 500})
+}
+
+// TestArmSumsCacheReadShare: cache_read_share's denominator is every prompt token, input, cache read and both
+// cache writes, over a call's attempts, so it is a share: 900 read of 1,000 is 0.9, not 900 over the 100 input
+// tokens. core.Usage counts input tokens without the cache.
+func TestArmSumsCacheReadShare(t *testing.T) {
+	st := testdb.Store(t)
+	a := sumsRow(core.NewID(), 1, "default", "a1", 1, 0.001)
+	a.Usage = core.Usage{InputTokens: 100, CacheReadTokens: 900}
+	// concise: one call of two attempts: 50 input and 250 cache write, then 100 input, 450 read and 150 long write.
+	call := core.NewID()
+	b1 := sumsRow(call, 1, "concise", "b1", 2, 0.001)
+	b1.Status, b1.Usage = "error", core.Usage{InputTokens: 50, CacheWriteTokens: 250}
+	b2 := sumsRow(call, 2, "concise", "b1", 3, 0.001)
+	b2.Usage = core.Usage{InputTokens: 100, CacheReadTokens: 450, CacheWriteLongTokens: 150}
+	insertRows(t, st, a, b1, b2)
+
+	arms := armSums(t, st, sumsQuery(core.UnitUnit))
+	def, con := arms["default"].Metrics["cache_read_share"], arms["concise"].Metrics["cache_read_share"]
+	if def.SumX/def.SumY != 0.9 || con.SumX/con.SumY != 0.45 {
+		t.Errorf("cache_read_share default %v, concise %v; want 0.9 and 0.45", def.SumX/def.SumY, con.SumX/con.SumY)
+	}
+	wantSums(t, arms["default"], "cache_read_share", core.MetricSums{N: 1, SumX: 900, SumY: 1000, SumXX: 810000,
+		SumYY: 1e6, SumXY: 900000})
+	wantSums(t, arms["concise"], "cache_read_share", core.MetricSums{N: 1, SumX: 450, SumY: 1000, SumXX: 202500,
+		SumYY: 1e6, SumXY: 450000})
 }
 
 // TestArmSumsExcludes: untrusted, ingested, eval, playground, run-tagged and named-variant rows, rows of another

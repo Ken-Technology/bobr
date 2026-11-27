@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"time"
 
@@ -346,7 +347,11 @@ func (rc *recorder) resultError(res *core.Resolved, row core.BatchRow, r core.Ba
 	case r.Status == "succeeded":
 		return core.ErrEmptyOutput, msgEmptyAnswer, 0
 	case r.Err != nil:
-		msg := cmp.Or(vendorMessage(res, row, r.Err, rc.tg.APIKey), msgVendorFailed)
+		// A result's error is the vendor's answer whatever HTTP status the adapter gives it (an Anthropic row error
+		// has none), so its text is kept only where the call's text may be.
+		ve := *r.Err
+		ve.HTTPStatus = cmp.Or(ve.HTTPStatus, http.StatusOK)
+		msg := cmp.Or(vendorMessage(res, row, &ve, rc.tg.APIKey), msgVendorFailed)
 		return cmp.Or(r.Err.Kind, core.ErrServer), msg, r.Err.HTTPStatus
 	case r.Status == "expired":
 		return core.ErrExpired, msgUnanswered, 0

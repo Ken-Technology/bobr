@@ -13,9 +13,11 @@ import './verdicts.css';
 
 type VerdictRow = components['schemas']['VerdictRow'];
 
-// stated reports whether a cell shows a probability the model stated in its answer; that cell ends with " *".
+// stated reports whether a cell shows a probability the model stated in its answer (a boolean's probability or
+// a choice's confidence); that cell ends with " *".
 const stated = (r: VerdictRow) =>
-  !r.abstained && r.kind === 'boolean' && r.probability != null && r.probability_source === 'stated';
+  !r.abstained && r.probability_source === 'stated' &&
+  ((r.kind === 'boolean' && r.probability != null) || (r.kind === 'choice' && r.confidence != null));
 
 function cell(r: VerdictRow): string {
   if (r.abstained) return 'abstained';
@@ -25,7 +27,7 @@ function cell(r: VerdictRow): string {
       return r.probability != null ? `${yes}, ${percent(r.probability)}${stated(r) ? ' *' : ''}` : yes;
     }
     case 'choice':
-      return r.confidence != null ? `${r.value_text ?? ''}, ${percent(r.confidence)}` : (r.value_text ?? '');
+      return r.confidence != null ? `${r.value_text ?? ''}, ${percent(r.confidence)}${stated(r) ? ' *' : ''}` : (r.value_text ?? '');
     case 'score': {
       const s = r.value_num != null ? String(Math.round(r.value_num * 100) / 100) : '';
       return r.value_text ? (s ? `${r.value_text} (${s})` : r.value_text) : s;

@@ -95,14 +95,18 @@ func TestImageOpenAIEndToEnd(t *testing.T) {
 
 	t.Run("a URL image is passed through", func(t *testing.T) {
 		before := len(fv.Requests())
+		// The answer's URL is on the fake itself, which logs every request on any path: a fetch would show there.
+		img := fv.URL + "/files/fake-0.png"
+		fv.Script(fakevendor.Reply{Path: "/v1/images/generations", Body: `{"created":1700000000,"data":[{"url":"` + img + `"}]}`})
 		resp, body := call(`{"model":"any","prompt":"p","response_format":"url"}`)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("image: %d %s", resp.StatusCode, body)
 		}
-		if a := decode(body); len(a.Data) != 1 || a.Data[0]["url"] != "https://images.example/fake-0.png" || a.Data[0]["b64_json"] != "" {
+		if a := decode(body); len(a.Data) != 1 || a.Data[0]["url"] != img || a.Data[0]["b64_json"] != "" {
 			t.Fatalf("answer %s", body)
 		}
-		// One request reached the fake, the generation: the URL was never fetched.
+		// One request reached the fake, the generation: the URL was never fetched, not even after the answer.
+		srv.Settle(t)
 		if reqs := fv.Requests(); len(reqs) != before+1 || reqs[before].Path != "/v1/images/generations" {
 			t.Fatalf("the fake got %d more requests: %+v", len(reqs)-before, reqs[before:])
 		}

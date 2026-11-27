@@ -120,6 +120,12 @@ func TestCacheAlertsRoute(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || at(decode(t, body), "error", "code") != "invalid" {
 		t.Errorf("since=yesterday: %d %s, want 400 invalid", resp.StatusCode, body)
 	}
+	// An operation that is not an operation name is refused before the store sees it, as cache/stats does.
+	for _, op := range []string{"%FF", "%00", "Bad%20Name"} {
+		resp, body = srv.Do(t, "GET", "/admin/v1/cache/alerts?operation="+op, "")
+		wantError(t, resp, body, http.StatusBadRequest, "invalid",
+			"operation must be an operation name: 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
+	}
 }
 
 func TestCacheAlertsWired(t *testing.T) {

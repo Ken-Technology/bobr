@@ -6,6 +6,7 @@ package verdict_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -370,5 +371,69 @@ func TestVerdictWriterClose(t *testing.T) {
 	}
 	if err := w.Close(context.Background()); err != nil {
 		t.Fatalf("second Close: %v", err)
+	}
+}
+
+// keyStore is a memStore whose InsertVerdicts keeps the store's key rule: ids are cleaned as Postgres text needs
+// (NUL and bytes that are not UTF-8 become U+FFFD), a key repeated within one call is skipped, and a key stored
+// by an earlier call fails the whole call: nothing of it is stored.
+type keyStore struct {
+	memStore
+	keys map[string]bool
+}
+
+func (s *keyStore) InsertVerdicts(ctx context.Context, rows []core.VerdictRow) error {
+	clean := func(id string) string { return strings.ReplaceAll(strings.ToValidUTF8(id, "�"), "\x00", "�") }
+	s.mu.Lock()
+	seen := map[string]bool{}
+	for _, r := range rows {
+		k := r.CallID + "|" + clean(r.ItemID) + "|" + clean(r.QuestionID)
+		if s.keys[k] {
+			s.mu.Unlock()
+			return errors.New("duplicate key value violates unique constraint")
+		}
+		seen[k] = true
+	}
+	for k := range seen {
+		s.keys[k] = true
+	}
+	s.mu.Unlock()
+	return s.memStore.InsertVerdicts(ctx, rows)
+}
+
+// One project's ids that the store cleans to one key never cost another project's rows queued in the same round.
+func TestVerdictWriterIsolatesCalls(t *testing.T) {
+	st := &keyStore{keys: map[string]bool{}}
+	entered, gate := make(chan struct{}, 1), make(chan struct{})
+	st.set(gate, entered, nil)
+	w := verdict.New(st, nil, &testClock{now: time.Now()}, discard, verdict.Options{})
+	closeWriter(t, w)
+
+	// The store holds the first round, so the next three batches are written in one round.
+	w.Add(batch("p0", 1, time.Now()))
+	<-entered
+	st.set(nil, nil, nil)
+	b1 := batch("p2", 5, time.Now())
+	a := batch("p1", 1000, time.Now())
+	for i := range a.Rows {
+		a.Rows[i].ItemID = fmt.Sprintf("i%d", i)
+	}
+	// 5 + 995 rows fill the first 1,000: these two straddle that line, and clean to the same key.
+	a.Rows[994].ItemID, a.Rows[995].ItemID = "x\x00", "x�"
+	b2 := batch("p2", 5, time.Now())
+	for _, b := range []core.VerdictBatch{b1, a, b2} {
+		w.Add(b)
+	}
+	close(gate)
+	waitFor(t, "every row handled", func() bool { s := w.Stats(); return s.Written+s.Failed == 1011 })
+
+	p2 := 0
+	for _, r := range st.stored() {
+		if r.Project == "p2" {
+			p2++
+		}
+	}
+	if p2 != 10 {
+		t.Fatalf("stored %d of project p2's 10 rows: another project's ids cost them (stats %+v)", p2, w.Stats())
 	}
 }

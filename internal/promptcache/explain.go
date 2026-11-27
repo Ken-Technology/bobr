@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/promptcache/sim"
-	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/respcache"
 )
 
@@ -79,7 +79,7 @@ func (e *Explainer) Explain(ctx context.Context, project, callID string) (*core.
 	}
 	// The call's config as the registry resolves it now. When it no longer resolves (the operation, its variant
 	// or its model left the registry), the policy is nil and each vendor's rules are its adapter's.
-	rs, err := registry.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: row.Operation, Variant: row.Variant,
+	rs, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: row.Operation, Variant: row.Variant,
 		Type: row.Type, Tenant: row.Tenant, Entity: row.Entity, UnitKey: row.UnitKey})
 	if err != nil {
 		e.log.Debug("cache explain: the call's operation does not resolve", "project", project, "call_id", callID, "error", err)

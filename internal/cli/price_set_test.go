@@ -8,7 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -120,10 +123,12 @@ func TestPriceSetBadRule(t *testing.T) {
 		"size=1:x", "=1:0.1", "size:0.1", "size=1,size=2:0.1", "size=1:-1",
 		"size=1", "size=:0.1", "size=1,:0.1", ":0.1", "size=1:NaN", "size=1:Inf", "size=1:",
 		"size=" + strings.Repeat("x", 65) + ":0.1", strings.Repeat("k", 65) + "=1:0.1",
+		"size=" + strings.Repeat("é", 65) + ":0.1", // 65 characters
+		"size=a\xffb:0.1", "si\xffze=1:0.1", // not UTF-8: JSON would store U+FFFD, a rule that never matches
 	} {
 		s := priceSetStart(t, priceSetModel)
 		out, errOut, code := s.run(t, "--rule", v)
-		want := `--rule "` + v + `": want k=v[,k=v...]:<USD per unit>`
+		want := "--rule " + strconv.Quote(v) + ": want k=v[,k=v...]:<USD per unit>"
 		if n, _ := s.put(t); code != cli.ExitUsage || !strings.Contains(errOut, want) || n != 0 {
 			t.Errorf("--rule %q: exit %d, %d PUTs, want exit %d and %q\n%s%s", v, code, n, cli.ExitUsage, want, out, errOut)
 		}
@@ -151,6 +156,20 @@ func TestPriceSetBadRule(t *testing.T) {
 	}
 	if n, _ := s.put(t); n != 0 {
 		t.Fatalf("33 rules: %d PUTs, want 0", n)
+	}
+}
+
+// A rule's key and value are counted in characters, as the server counts them: 64 two-byte characters fit.
+func TestPriceSetRuleCountsCharacters(t *testing.T) {
+	s := priceSetStart(t, priceSetModel)
+	voice := strings.Repeat("é", 64)
+	if out, errOut, code := s.run(t, "--rule", "voice="+voice+":0.1"); code != cli.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	_, p := s.put(t)
+	want := []core.UnitRule{{When: map[string]string{"voice": voice}, PerUnit: 0.1}}
+	if !reflect.DeepEqual(p.Spec.Price.UnitRules, want) {
+		t.Fatalf("unit_rules %+v, want %+v", p.Spec.Price.UnitRules, want)
 	}
 }
 
@@ -237,5 +256,27 @@ func TestPriceSetHelp(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("price set --help has no %q:\n%s", want, out)
 		}
+	}
+}
+
+// TestPriceReasonWithALineBreak checks that a reason HTTP cannot carry is a usage error that names the command
+// and the flags, as a catalog command's is, and that price import then does not say running it again finishes it.
+func TestPriceReasonWithALineBreak(t *testing.T) {
+	const problem = "X-Bobr-Reason cannot hold a line break or another control character: " +
+		"check --reason, --on-behalf-of, and the name, which a default reason repeats"
+	s := priceSetStart(t, priceSetModel)
+	_, errOut, code := s.run(t, "--per-unit", "0.05", "--reason", "a\nb")
+	if n, _ := s.put(t); code != cli.ExitUsage || errOut != "bobr price set: "+problem+"\n" || n != 0 {
+		t.Errorf("price set: exit %d, %d PUTs, stderr %q; want exit %d and only the problem", code, n, errOut, cli.ExitUsage)
+	}
+
+	file := filepath.Join(t.TempDir(), "prices.yaml")
+	if err := os.WriteFile(file, []byte("prices:\n  - model: img-x\n    price: {per_unit: 0.05, unit_kind: image}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"BOBR_URL": s.url, "BOBR_KEY": "bobr_test", "HOME": t.TempDir()}
+	_, errOut, code = run(env, "", "price", "import", file, "--reason", "a\nb")
+	if n, _ := s.put(t); code != cli.ExitUsage || errOut != "bobr price import: "+problem+"\n" || n != 0 {
+		t.Errorf("price import: exit %d, %d PUTs, stderr %q; want exit %d and only the problem", code, n, errOut, cli.ExitUsage)
 	}
 }

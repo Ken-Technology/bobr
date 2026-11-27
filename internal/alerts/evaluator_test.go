@@ -86,7 +86,7 @@ func (f *fakeStore) PutAlertStates(ctx context.Context, states []core.AlertState
 	return nil
 }
 
-func (f *fakeStore) Query(_ context.Context, _ string, q core.QuerySpec) (*core.QueryResult, error) {
+func (f *fakeStore) Query(_ context.Context, _ string, q core.QuerySpec, _ time.Time) (*core.QueryResult, error) {
 	f.queries = append(f.queries, q)
 	return f.answer(q)
 }
@@ -149,7 +149,7 @@ func TestPassFiresAndNotifies(t *testing.T) {
 	st := &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("support-errors", errorSpec)}},
 		answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(row("", num(0.8), num(10))), nil }}
 	n := &fakeNotifier{errs: map[string]error{"b": errors.New("b answered 500")}}
-	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, n, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -190,12 +190,12 @@ func TestPassSecondProcessSendsNothing(t *testing.T) {
 	st := &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("support-errors", errorSpec)}},
 		answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(row("", num(0.8), num(10))), nil }}
 	n := &fakeNotifier{}
-	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, n, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	// Another process runs the next pass at the same time, on the states the first one wrote.
 	second := &fakeNotifier{}
-	if err := Pass(context.Background(), st, second, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, second, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(second.sent) != 0 || len(st.events) != 1 {
@@ -213,7 +213,7 @@ func TestPassBySeries(t *testing.T) {
 			return result(row("fake-a", num(8), num(10)), row("fake-b", num(1), num(10)), row("_other", num(9), num(10))), nil
 		}}
 	n := &fakeNotifier{}
-	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, n, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(n.sent) != 1 || n.sent[0].n.Title != "support-errors firing (vendor fake-a)" ||
@@ -247,7 +247,7 @@ func TestPassResolvesStoredSeries(t *testing.T) {
 		}},
 		answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(), nil }}
 	n := &fakeNotifier{}
-	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, n, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(n.sent) != 1 || n.sent[0].n.Title != "support-errors resolved (vendor fake-c)" {
@@ -281,7 +281,7 @@ func TestPassCompare(t *testing.T) {
 					return result(row("", num(previous), num(3))), nil
 				}}
 			n := &fakeNotifier{}
-			if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+			if err := Pass(context.Background(), st, n, t0, "", discard()); err != nil {
 				t.Fatal(err)
 			}
 			if len(st.queries) != 2 {
@@ -303,7 +303,7 @@ func TestPassCompare(t *testing.T) {
 			// A previous value of 0 decides nothing.
 			previous = 0
 			st.states, st.puts, n.sent = nil, 0, nil
-			if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+			if err := Pass(context.Background(), st, n, t0, "", discard()); err != nil {
 				t.Fatal(err)
 			}
 			if len(n.sent) != 0 || st.puts != 0 {
@@ -318,7 +318,7 @@ func TestPassOutage(t *testing.T) {
 	st := &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("no-traffic", spec)}},
 		answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(), nil }}
 	n := &fakeNotifier{}
-	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, n, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(n.sent) != 1 || n.sent[0].n.Title != "no-traffic firing" || n.sent[0].n.Severity != "critical" ||
@@ -350,7 +350,7 @@ func TestPassSkips(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, nil))
 	n := &fakeNotifier{}
-	if err := Pass(context.Background(), st, n, t0, log); err != nil {
+	if err := Pass(context.Background(), st, n, t0, "", log); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.queries) != 3 {
@@ -370,7 +370,7 @@ func TestPassSkips(t *testing.T) {
 
 	// Only a failure to list projects fails the pass.
 	st.listErr = errors.New("database down")
-	if err := Pass(context.Background(), st, n, t0, log); err == nil {
+	if err := Pass(context.Background(), st, n, t0, "", log); err == nil {
 		t.Fatal("ListProjects failed, Pass answered nil")
 	}
 }
@@ -383,7 +383,7 @@ func TestPassFirst100(t *testing.T) {
 	}
 	st := &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": objs},
 		answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(row("", num(1), num(1))), nil }}
-	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.queries) != 100 {
@@ -404,7 +404,7 @@ func TestPassQueryShape(t *testing.T) {
 		alertObject("a", `{"measure":"error_rate","where":"operation:support.alert","window":"5m","condition":{"op":">","value":0.5}}`),
 		alertObject("b", `{"measure":"cost_usd","by":"vendor","window":"1h","condition":{"op":">","value":10}}`),
 	}}, answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(), nil }}
-	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.queries) != 2 {
@@ -421,6 +421,39 @@ func TestPassQueryShape(t *testing.T) {
 	}
 }
 
+// A measure neither grain knows still counts calls, so the query fails on the measure itself, not on a measure
+// named "".
+func TestAlertQueryUnknownMeasure(t *testing.T) {
+	q := alertQuery(core.AlertSpec{Measure: "gone_measure", Window: "5m"}, t0.Add(-5*time.Minute), t0)
+	if !slices.Equal(q.Measures, []string{"gone_measure", "calls"}) {
+		t.Fatalf("measures %q, want [gone_measure calls]", q.Measures)
+	}
+}
+
+// With BOBR_PUBLIC_URL set, a notification links to the alert's page under it, so a reader in Slack or a webhook
+// receiver can open it.
+func TestPassLinkPublicURL(t *testing.T) {
+	for base, want := range map[string]string{
+		"https://bobr.example.com/": "https://bobr.example.com/#/alerts/support-errors",
+		"https://example.com/bobr":  "https://example.com/bobr/#/alerts/support-errors",
+		"":                          "/#/alerts/support-errors",
+	} {
+		st := &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("support-errors", errorSpec)}},
+			answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(row("", num(0.8), num(10))), nil }}
+		n := &fakeNotifier{}
+		if err := Pass(context.Background(), st, n, t0, base, discard()); err != nil {
+			t.Fatal(err)
+		}
+		var links []string
+		for _, s := range n.sent {
+			links = append(links, s.n.Link)
+		}
+		if len(links) != 2 || links[0] != want || links[1] != want {
+			t.Errorf("public URL %q: links %q, want two %q", base, links, want)
+		}
+	}
+}
+
 // An alert on a trace measure queries the measure's grain, and min_calls counts that grain's rows (acceptance step
 // 13): tool error rate above 50% over 5 minutes where tool:refund, at least 1 call.
 func TestPassTraceMeasure(t *testing.T) {
@@ -432,7 +465,7 @@ func TestPassTraceMeasure(t *testing.T) {
 	st := &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("refund-errors", spec(1))}},
 		answer: answer}
 	n := &fakeNotifier{}
-	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, n, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	q := st.queries[0]
@@ -452,7 +485,7 @@ func TestPassTraceMeasure(t *testing.T) {
 	st = &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("refund-errors", spec(2))}},
 		answer: answer}
 	n = &fakeNotifier{}
-	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, n, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(n.sent) != 0 || len(st.events) != 0 || st.stateOf("demo", "refund-errors", "").State == "firing" {
@@ -463,7 +496,7 @@ func TestPassTraceMeasure(t *testing.T) {
 	st = &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("trace-cost",
 		`{"measure":"trace_cost_usd","by":"user","window":"1h","condition":{"op":">","value":1}}`)}},
 		answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(), nil }}
-	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	if q := st.queries[0]; q.Grain != "traces" || !slices.Equal(q.Measures, []string{"trace_cost_usd", "traces"}) || !slices.Equal(q.By, []string{"user"}) {
@@ -478,7 +511,7 @@ func TestPassMuted(t *testing.T) {
 	st := &fakeStore{projects: []string{"demo"}, objects: map[string][]core.Object{"demo": {alertObject("support-errors", spec)}},
 		answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(row("", num(5), num(5))), nil }}
 	n := &fakeNotifier{}
-	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, n, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(n.sent) != 0 || len(st.events) != 1 || st.events[0].Channels["a"] != "muted" || st.events[0].Channels["b"] != "muted" {
@@ -497,7 +530,7 @@ func TestPassWritesAfterShutdown(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	n := &fakeNotifier{onNotify: stop}
-	if err := Pass(ctx, st, n, t0, discard()); err != nil {
+	if err := Pass(ctx, st, n, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(n.sent) != 2 || len(st.events) != 1 {
@@ -507,7 +540,7 @@ func TestPassWritesAfterShutdown(t *testing.T) {
 		t.Fatalf("state %+v, want firing and notified", s)
 	}
 	next := &fakeNotifier{}
-	if err := Pass(context.Background(), st, next, t0.Add(time.Minute), discard()); err != nil || len(next.sent) != 0 {
+	if err := Pass(context.Background(), st, next, t0.Add(time.Minute), "", discard()); err != nil || len(next.sent) != 0 {
 		t.Fatalf("the next pass sent %+v (%v), want nothing", next.sent, err)
 	}
 }
@@ -519,7 +552,7 @@ func TestPassCleansAnswers(t *testing.T) {
 		answer: func(core.QuerySpec) (*core.QueryResult, error) { return result(row("", num(0.8), num(10))), nil }}
 	long := "bad\x00answers\xff" + strings.Repeat("é", 400)
 	n := &fakeNotifier{errs: map[string]error{"a": errors.New(long), "b": errors.New("b answered 500")}}
-	if err := Pass(context.Background(), st, n, t0, discard()); err != nil {
+	if err := Pass(context.Background(), st, n, t0, "", discard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.events) != 1 {
@@ -543,7 +576,7 @@ func TestPassStoreErrors(t *testing.T) {
 		alertObject("a-write-fails", spec), alertObject("b-good", spec)}},
 		putErr: map[string]error{"a-write-fails": errors.New("database down")}, answer: five}
 	var logs bytes.Buffer
-	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, slog.New(slog.NewJSONHandler(&logs, nil))); err != nil {
+	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, "", slog.New(slog.NewJSONHandler(&logs, nil))); err != nil {
 		t.Fatal(err)
 	}
 	if st.stateOf("demo", "b-good", "").State != "firing" || st.stateOf("demo", "a-write-fails", "").State != "" {
@@ -558,7 +591,7 @@ func TestPassStoreErrors(t *testing.T) {
 		"blind": {alertObject("b-good", spec)}, "demo": {alertObject("b-good", spec)}},
 		statesErr: map[string]error{"blind": errors.New("database down")}, answer: five}
 	logs.Reset()
-	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, slog.New(slog.NewJSONHandler(&logs, nil))); err != nil {
+	if err := Pass(context.Background(), st, &fakeNotifier{}, t0, "", slog.New(slog.NewJSONHandler(&logs, nil))); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.queries) != 1 || st.stateOf("demo", "b-good", "").State != "firing" || len(st.states["blind"]) != 0 {

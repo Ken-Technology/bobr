@@ -72,7 +72,7 @@ func TestNormalize(t *testing.T) {
 		msg  string
 	}{
 		{"grain calls", core.QuerySpec{Grain: "calls", Measures: []string{"errors"}}, "errors reads attempts: use grain attempts (bobr query without --calls)"},
-		{"grain unknown", core.QuerySpec{Grain: "rows", Measures: calls}, `grain must be attempts or calls, got "rows"`},
+		{"grain unknown", core.QuerySpec{Grain: "rows", Measures: calls}, `grain must be attempts, calls, traces or spans, got "rows"`},
 		{"no measures", core.QuerySpec{}, "measures needs at least one measure"},
 		{"unknown measure", core.QuerySpec{Measures: []string{"calls", "nope"}}, `unknown measure "nope"`},
 		{"measure twice", core.QuerySpec{Measures: []string{"calls", "errors", "calls"}}, "measure calls is asked twice"},
