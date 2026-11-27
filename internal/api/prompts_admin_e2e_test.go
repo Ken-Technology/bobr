@@ -328,7 +328,7 @@ func TestPromptLabelRouteRunsChecks(t *testing.T) {
 	// The server's own checks (wire.go) run first, in the guard inside this one.
 	if !sameJSON(t, at(decode(t, body), "error", "checks"), `[{"name":"render","ok":true,"message":"1 example renders"},`+
 		`{"name":"variables","ok":true,"message":"new label"},{"name":"includes","ok":true,"message":"no includes"},`+
-		`{"name":"always","ok":false,"message":"always fails"}]`) {
+		promoEvalGateOff+`,{"name":"always","ok":false,"message":"always fails"}]`) {
 		t.Fatalf("the refusal's checks: %s", body)
 	}
 	if labels := admLabels(t, srv); labels != nil {

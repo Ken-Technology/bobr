@@ -194,7 +194,7 @@ func TestPromptCheckCommand(t *testing.T) {
 	for _, key := range []string{change, read} {
 		out, errOut, code := promoCLI(t, srv, key, "prompt", "check", "support/reply-system", "3")
 		if code != cli.ExitCheckFailed || !strings.Contains(out, "FAIL  variables  "+promoStep9Message+"\n") ||
-			!strings.HasSuffix(out, "1 of 3 checks fail\n") {
+			!strings.HasSuffix(out, "1 of 4 checks fail\n") {
 			t.Fatalf("prompt check v3: exit %d, stdout %q, stderr %q", code, out, errOut)
 		}
 	}
@@ -208,7 +208,7 @@ func TestPromptCheckCommand(t *testing.T) {
 		FromVersion int  `json:"from_version"`
 		Checks      []core.CheckResult
 	}
-	if code != cli.ExitCheckFailed || json.Unmarshal([]byte(out), &ans) != nil || ans.OK || ans.FromVersion != 1 || len(ans.Checks) != 3 {
+	if code != cli.ExitCheckFailed || json.Unmarshal([]byte(out), &ans) != nil || ans.OK || ans.FromVersion != 1 || len(ans.Checks) != 4 {
 		t.Fatalf("prompt check v3 --json: exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	out, errOut, code = promoCLI(t, srv, change, "prompt", "check", "support/none", "1")

@@ -77,7 +77,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// part below is built on the wrapped store.
 
 	// prompts: the prompt guard.
-	st = prompts.Wrap(st, log, prompts.DefaultChecks()...)
+	st = prompts.Wrap(st, log, append(prompts.DefaultChecks(), eval.PromotionCheck(st))...)
 
 	// ab: the experiment state guard.
 	st = ab.Guard(st)

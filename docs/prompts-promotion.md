@@ -22,17 +22,18 @@ A settings write needs the `admin` role, so only an admin can protect or unprote
 
 ## The checks
 
-Moving a protected label to another version runs three checks on the new version, in this order. None calls a model.
+Moving a protected label to another version runs four checks on the new version, in this order. None calls a model.
 
 | Check | Passes when | Example failure |
 | -- | -- | -- |
 | `render` | Every one of the version's `examples` renders with no missing variable and a result that is not empty. The first example that fails ends the check. A version with no examples passes. | `example basic: v3 needs variable plan` |
 | `variables` | The version requires no variable that the version behind the label now does not declare. A label that is new passes. | `v3 needs variable plan, which v1 does not declare` |
 | `includes` | Every include resolves under the include rules: the target and its label exist, there is no cycle, the depth is at most 5, there are at most 50 includes, the expanded template is at most 1 MiB, and no two included prompts give one variable different defaults. | the include error, such as `prompt support/tone has no label staging` |
+| `eval_gate` | The eval gate is `off` for the operations that use the prompt, or every suite that names the prompt in `promotes` passed on the new version. [Prompt promotion](evals.md#prompt-promotion) has the rule. | `suite support-quality has no finished server run on support/reply-system v3` |
 
 A version declares every variable of its expanded template, so a variable the old version gets through an include counts as declared. It requires every variable a call would be refused without: one whose `required` is not `false`. A new required variable would break every caller that does not send it yet; make it optional with a default, or ship the callers first.
 
-A check result can be advisory. An advisory result is shown as a warning and never refuses a move. The three checks above always count. The evals workstream adds a fourth check, which follows the evals gate of each operation the move changes: `required` (its result counts), `advisory` (it warns) or `off` (it does not run), with `off` the default.
+A check result can be advisory. An advisory result is shown as a warning and never refuses a move. `render`, `variables` and `includes` always count. `eval_gate` follows the eval gate of the operations that use the prompt at that label: `required` (its result counts), `advisory` (it warns) or `off` (it reads no suite and passes with `the eval gate is off for <prompt>`), with `off` the default.
 
 ## Who runs the checks
 
@@ -64,7 +65,8 @@ bobr prompt check support/reply-system 3
 ok    render     1 example renders
 FAIL  variables  v3 needs variable plan, which v1 does not declare
 ok    includes   no includes
-1 of 3 checks fail
+ok    eval_gate  the eval gate is off for support/reply-system
+1 of 4 checks fail
 ```
 
 `--label` picks the label the move would change (default `production`). The exit code says what happened:
