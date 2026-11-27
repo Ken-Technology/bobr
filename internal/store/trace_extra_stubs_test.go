@@ -38,10 +38,9 @@ func TestTraceExtraStubs(t *testing.T) {
 			_, err := st.SettledSessions(ctx, "demo", now.Add(-time.Hour), now, core.TraceFilter{}, 10)
 			return err
 		},
-		"ObservationTrace": func() error { _, err := st.ObservationTrace(ctx, "demo", "00f067aa0ba902b7", now); return err },
 	}
-	if len(calls) != 10 {
-		t.Fatalf("%d methods checked, want the 10 of core.TraceExtraStore", len(calls))
+	if len(calls) != 9 { // ObservationTrace is filled (task 77)
+		t.Fatalf("%d methods checked, want the 9 stubs of core.TraceExtraStore", len(calls))
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, store.ErrNotBuilt) || !errors.Is(err, core.ErrNotFound) {

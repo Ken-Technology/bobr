@@ -196,7 +196,7 @@ type lfTraceItem struct {
 }
 
 type lfTraces struct {
-	Data []lfTraceItem    `json:"data"`
+	Data []lfTraceItem `json:"data"`
 	Meta langfuse.Meta `json:"meta"`
 }
 
@@ -389,8 +389,8 @@ func TestLangfuseSessions(t *testing.T) {
 	}
 
 	var one struct {
-		ID          string    `json:"id"`
-		Environment string    `json:"environment"`
+		ID          string        `json:"id"`
+		Environment string        `json:"environment"`
 		Traces      []lfTraceItem `json:"traces"`
 	}
 	lfOK(t, srv, fx.read, "/api/public/sessions/sess-42", "SessionWithTraces", &one)
@@ -517,21 +517,21 @@ func TestLangfuseReadErrors(t *testing.T) {
 	resp, body = lfRead(t, srv, keys[core.RoleRead], "/api/public/traces/not-a-trace")
 	lfError(t, resp, body, http.StatusNotFound, "Trace not-a-trace not found within authorized project")
 	for path, msg := range map[string]string{
-		"/api/public/traces?limit=101":                     "limit must be from 1 to 100",
-		"/api/public/traces?limit=0":                       "limit must be from 1 to 100",
-		"/api/public/traces?page=0":                        "page must be an integer from 1",
-		"/api/public/traces?page=2001&limit=50":            "page times limit is at most 100000: narrow the time range",
-		"/api/public/traces?orderBy=name":                  "orderBy must be timestamp.asc or timestamp.desc",
-		"/api/public/traces?fields=all":                    "fields takes core, io, scores, observations and metrics",
-		"/api/public/traces?version=1":                     "version is not a trace filter in bobr: filter by release",
-		"/api/public/traces?filter=[]":                     "filter is answered on /api/public/v2/observations only",
-		"/api/public/traces/" + agentTrace + "?filter=[]":  "filter is answered on /api/public/v2/observations only",
-		"/api/public/observations?level=info":              "level must be DEBUG, DEFAULT, WARNING or ERROR",
-		"/api/public/traces?fromTimestamp=yesterday":       "fromTimestamp must be an ISO 8601 date-time",
-		"/api/public/observations?toStartTime=2026-13-01":  "toStartTime must be an ISO 8601 date-time",
-		"/api/public/sessions?page=1&limit=x":              "limit must be from 1 to 100",
-		"/api/public/sessions?environment=Prod":            "environment must be lowercase letters, digits, - and _",
-		"/api/public/traces?userId=a%22b":                  "userId must not hold a double quote, a backslash or a line break",
+		"/api/public/traces?limit=101":                    "limit must be from 1 to 100",
+		"/api/public/traces?limit=0":                      "limit must be from 1 to 100",
+		"/api/public/traces?page=0":                       "page must be an integer from 1",
+		"/api/public/traces?page=2001&limit=50":           "page times limit is at most 100000: narrow the time range",
+		"/api/public/traces?orderBy=name":                 "orderBy must be timestamp.asc or timestamp.desc",
+		"/api/public/traces?fields=all":                   "fields takes core, io, scores, observations and metrics",
+		"/api/public/traces?version=1":                    "version is not a trace filter in bobr: filter by release",
+		"/api/public/traces?filter=[]":                    "filter is answered on /api/public/v2/observations only",
+		"/api/public/traces/" + agentTrace + "?filter=[]": "filter is answered on /api/public/v2/observations only",
+		"/api/public/observations?level=info":             "level must be DEBUG, DEFAULT, WARNING or ERROR",
+		"/api/public/traces?fromTimestamp=yesterday":      "fromTimestamp must be an ISO 8601 date-time",
+		"/api/public/observations?toStartTime=2026-13-01": "toStartTime must be an ISO 8601 date-time",
+		"/api/public/sessions?page=1&limit=x":             "limit must be from 1 to 100",
+		"/api/public/sessions?environment=Prod":           "environment must be lowercase letters, digits, - and _",
+		"/api/public/traces?userId=a%22b":                 "userId must not hold a double quote, a backslash or a line break",
 		"/api/public/traces?fromTimestamp=2026-01-02T00:00:00Z&toTimestamp=2026-01-01T00:00:00Z": "fromTimestamp must be before toTimestamp",
 		"/api/public/traces?fromTimestamp=2024-01-01T00:00:00Z&toTimestamp=2026-01-01T00:00:00Z": "",
 	} {

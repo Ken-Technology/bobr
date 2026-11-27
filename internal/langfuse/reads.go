@@ -59,7 +59,7 @@ type Trace struct {
 	Environment  string            `json:"environment"`
 	ProjectID    string            `json:"projectId"`
 	HTMLPath     string            `json:"htmlPath,omitempty"` // "" only on a session's traces: Trace has no htmlPath
-	Latency      *float64          `json:"latency,omitempty"` // omitted when metrics is not asked
+	Latency      *float64          `json:"latency,omitempty"`  // omitted when metrics is not asked
 	TotalCost    *float64          `json:"totalCost,omitempty"`
 	Observations any               `json:"observations,omitempty"` // []string, []Observation, or omitted
 	Scores       any               `json:"scores,omitempty"`       // []string, []ScoreV1, or omitted
