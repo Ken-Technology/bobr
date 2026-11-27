@@ -16,6 +16,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/promptfile"
@@ -74,7 +75,7 @@ func init() {
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "prompt name, like support/reply-system"},
 			{Name: "text", Kind: ArgString, Help: "the template of a text prompt"},
-			{Name: "file", Kind: ArgString, File: true, Help: "a .prompt.md file (its front matter is read; version and labels are ignored) or a plain text file"},
+			{Name: "file", Kind: ArgString, File: true, Help: "a .prompt.md file (its front matter is read; version and labels are ignored) or a plain text file (a .txt file is read byte for byte)"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {
@@ -86,7 +87,7 @@ func init() {
 			case v.Has("text"):
 				spec = core.PromptSpec{Type: "text", Text: v.String("text")}
 			case v.Has("file"):
-				f, err := promptfile.Parse("", []byte(v.String("file")))
+				f, err := promptfile.Parse(v.FileName("file"), []byte(v.String("file")))
 				if err != nil {
 					return Request{}, err
 				}
@@ -264,14 +265,26 @@ func printPromptShow(w io.Writer, body []byte) error {
 				fmt.Fprintf(&b, "[placeholder: %s]\n", m.Placeholder)
 				continue
 			}
-			fmt.Fprintf(&b, "[%s] %s\n", m.Role, m.Content)
+			fmt.Fprintf(&b, "[%s] %s\n", m.Role, promptText(m.Content))
 		}
 	} else {
-		b.WriteString(text)
+		b.WriteString(promptText(text))
 		if !strings.HasSuffix(text, "\n") {
 			b.WriteString("\n")
 		}
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// promptText is template text made safe to print: as printable, its control and format characters become U+FFFD,
+// since anyone who can write a prompt can store escape codes that would drive the terminal of whoever shows it.
+// Unlike printable, it keeps tabs, and a \r\n line end prints as \n.
+func promptText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, strings.ReplaceAll(s, "\r\n", "\n"))
 }

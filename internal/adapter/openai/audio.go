@@ -55,10 +55,6 @@ var audioExt = map[string]string{
 	"audio/flac": ".flac",
 }
 
-// lineEscaper escapes the line breaks of a file name as mime/multipart does, so a name cannot add a part header.
-// quoteEscaper (batch.go) escapes the rest.
-var lineEscaper = strings.NewReplacer("\r", "%0D", "\n", "%0A")
-
 // Transcribe posts the media to t.BaseURL (trailing "/" trimmed) + "/audio/transcriptions" as multipart form
 // data. OpenAI cannot fetch a URL, so a URL input is fetched first through req.Media.Bytes. The vendor always
 // gets json or verbose_json, since bobr reads the usage from the JSON answer; the route writes a caller's text.
@@ -126,7 +122,7 @@ func transcribeBody(t core.Target, req *core.TranscribeRequest, data []byte) (*b
 		name = "audio" + audioExt[mediaType(mimeType)]
 	}
 	h := textproto.MIMEHeader{}
-	h.Set("Content-Disposition", `form-data; name="file"; filename="`+quoteEscaper.Replace(lineEscaper.Replace(name))+`"`)
+	h.Set("Content-Disposition", multipart.FileContentDisposition("file", name)) // escapes ", \, CR and LF
 	h.Set("Content-Type", mimeType)
 	part, err := w.CreatePart(h)
 	if err != nil {
@@ -228,7 +224,11 @@ func decodeTranscription(raw []byte) (*core.TranscribeResponse, error) {
 		if u.Seconds < 0 {
 			return nil, badAnswer(core.ErrBadOutput, "the vendor's answer holds negative seconds")
 		}
-		out.Usage = core.Usage{Units: u.Seconds, UnitKind: core.UnitSecond, Raw: keepRaw(answer.Usage)}
+		seconds := u.Seconds
+		if seconds == 0 { // a copying host may leave seconds out; the answer's own duration then bills
+			seconds = answer.Duration
+		}
+		out.Usage = core.Usage{Units: seconds, UnitKind: core.UnitSecond, Raw: keepRaw(answer.Usage)}
 	case "tokens":
 		out.Usage = core.Usage{InputTokens: max(0, u.InputTokens), OutputTokens: max(0, u.OutputTokens),
 			AudioInputTokens: max(0, u.InputTokenDetails.AudioTokens), Raw: keepRaw(answer.Usage)}
@@ -265,8 +265,9 @@ func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakReque
 	}
 
 	u := core.Usage{Units: float64(utf8.RuneCountInString(req.Input)), UnitKind: core.UnitCharacter, UnitsCounted: true}
-	if req.Voice != "" {
-		u.Facts = map[string]string{core.FactVoice: cut(req.Voice, core.MaxFactLen)}
+	// A voice with a control character is sent, but makes no fact: the store would drop the whole facts map.
+	if f := map[string]string{core.FactVoice: cut(req.Voice, core.MaxFactLen)}; req.Voice != "" && core.ValidFacts(f) == nil {
+		u.Facts = f
 	}
 	status, h, raw, err := audioPost(ctx, a.hc, t, "/audio/speech", "application/json", "*/*", bytes.NewReader(body), limit)
 	switch {
@@ -300,16 +301,7 @@ func audioPost(ctx context.Context, hc *http.Client, t core.Target, path, conten
 	}
 	hr.Header.Set("Content-Type", contentType)
 	hr.Header.Set("Accept", accept)
-	if t.APIKey != "" {
-		if t.KeyHeader != "" {
-			hr.Header.Set(t.KeyHeader, t.APIKey)
-		} else {
-			hr.Header.Set("Authorization", "Bearer "+t.APIKey)
-		}
-	}
-	for k, v := range t.Headers {
-		hr.Header.Set(k, v)
-	}
+	setVendorHeaders(hr.Header, t)
 	resp, err := hc.Do(hr)
 	if err != nil {
 		return 0, nil, nil, transportError(ctx, err, false)

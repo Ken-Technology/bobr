@@ -84,9 +84,15 @@ func (a *API) renderPrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The variables are read before the prompt, so a bad value costs no read and is 400 whatever the name.
+	values, err := core.ParseVariables(body.Variables)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+
 	ctx, project := r.Context(), principal(r).Project
 	var rp *core.ResolvedPrompt
-	var err error
 	if body.Spec != nil {
 		var spec core.PromptSpec
 		dec := json.NewDecoder(bytes.NewReader(body.Spec))
@@ -105,11 +111,6 @@ func (a *API) renderPrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	values, err := core.ParseVariables(body.Variables)
-	if err != nil {
-		a.writeStoreError(w, FormatAdmin, err)
-		return
-	}
 	// Fill refuses a missing required variable, so each takes its own placeholder as the value. Values are never
 	// scanned again, so the placeholder shows where the value would go.
 	missing := prompts.Missing(rp, values)
@@ -188,7 +189,7 @@ func plainPrefix(s string) (int, bool) {
 
 // fetchPrompt serves GET /v1/prompts/{name}: one prompt, expanded, at label (default production, latest the
 // newest version) or version, from the snapshot. Only a version the snapshot does not hold is read from the store.
-// The ETag is the prompt's hash; If-None-Match holding it answers 304.
+// The ETag is promptTag of the prompt; If-None-Match holding it answers 304.
 func (a *API) fetchPrompt(w http.ResponseWriter, r *http.Request) {
 	name, err := promptName(r)
 	if err != nil {
@@ -236,12 +237,21 @@ func (a *API) fetchPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeTagged(w, r, rp.Hash, rp)
+	writeTagged(w, r, promptTag(rp), rp)
+}
+
+// promptTag is the ETag of one fetched prompt: the first 16 hex characters of the SHA-256 of "<version> <hash>".
+// The hash covers only the template, so two versions with the same template share it; the version in the tag
+// makes a label moved between them answer 200 with the new version, not 304. SDKs store a preloaded prompt
+// under this tag (rule P3 of sdk/testcases/README.md).
+func promptTag(rp *core.ResolvedPrompt) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d %s", rp.Version, rp.Hash)))
+	return hex.EncodeToString(sum[:])[:16]
 }
 
 // fetchPrompts serves GET /v1/prompts: every prompt at label (default production; latest is each prompt's newest
 // version) whose name starts with prefix, sorted by name, from the snapshot. A prompt the snapshot left out is
-// left out here too. The ETag is the first 16 hex characters of the SHA-256 of the lines "<name> <hash>\n".
+// left out here too. The ETag is the first 16 hex characters of the SHA-256 of the lines "<name> <version> <hash>\n".
 func (a *API) fetchPrompts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	label, prefix := q.Get("label"), q.Get("prefix")
@@ -269,7 +279,7 @@ func (a *API) fetchPrompts(w http.ResponseWriter, r *http.Request) {
 			continue // the snapshot logged why it left this version out
 		}
 		list.Prompts = append(list.Prompts, rp)
-		fmt.Fprintf(h, "%s %s\n", name, rp.Hash)
+		fmt.Fprintf(h, "%s %d %s\n", name, rp.Version, rp.Hash)
 	}
 	writeTagged(w, r, hex.EncodeToString(h.Sum(nil))[:16], list)
 }

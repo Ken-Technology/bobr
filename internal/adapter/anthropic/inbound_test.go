@@ -176,7 +176,7 @@ func TestDecodeThinking(t *testing.T) {
 
 func TestEncodeResponse(t *testing.T) {
 	resp := &core.Response{
-		ID: "msg_1", VendorModel: "vendor-small",
+		ID: "msg_1", VendorModel: "vendor-small", Format: "anthropic",
 		Content: []core.ContentPart{
 			{Type: core.PartText, Text: "Hi."},
 			{Type: core.PartThinking, Text: "hmm", Signature: "sig-1"},
@@ -230,10 +230,12 @@ func TestEncodeResponse(t *testing.T) {
 		}
 	}
 
-	// A Raw from a vendor of another format is not Anthropic's: it is left out.
-	out, err = anthropic.EncodeResponse(&core.Response{ID: "msg_3", Format: "openai", Content: []core.ContentPart{
-		{Type: "annotation", Raw: json.RawMessage(`{"type":"url_citation"}`)}, {Type: core.PartText, Text: "ok"}}}, "small-1")
-	if err != nil || !strings.Contains(string(out), `"content":[{"type":"text","text":"ok"}]`) {
-		t.Fatalf("openai raw: %s (%v)", out, err)
+	// A Raw from a vendor of another format, or of none named, is not Anthropic's: it is left out.
+	for _, format := range []string{"openai", ""} {
+		out, err = anthropic.EncodeResponse(&core.Response{ID: "msg_3", Format: format, Content: []core.ContentPart{
+			{Type: "annotation", Raw: json.RawMessage(`{"type":"url_citation"}`)}, {Type: core.PartText, Text: "ok"}}}, "small-1")
+		if err != nil || !strings.Contains(string(out), `"content":[{"type":"text","text":"ok"}]`) {
+			t.Fatalf("format %q raw: %s (%v)", format, out, err)
+		}
 	}
 }

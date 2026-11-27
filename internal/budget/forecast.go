@@ -4,7 +4,9 @@
 package budget
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
@@ -21,15 +23,22 @@ func init() {
 	})
 }
 
+// forecastTimeout is how long one forecast round may run, inside its one-minute period, so a hung query
+// cannot keep the job's lock from the other processes.
+const forecastTimeout = 50 * time.Second
+
 // forecastRound fires one forecast alert per bucket and window that runs out before its window ends. Fire
 // skips an alert this process already queued for the same budget, def hash, bucket and window, and the
 // alerts job claims each one once in the database, so a bucket on course to run out alerts once per
 // window however often the round runs. A project that fails is logged and the rest go on; the first
-// error is returned.
+// error is returned. When the round's context ends (a stop, or its time limit), it stops there and logs
+// nothing more: the job's runner logs the error it returns.
 func (s *Service) forecastRound(ctx context.Context) error {
 	if s.store == nil || s.reg == nil {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, forecastTimeout)
+	defer cancel()
 	now := s.clock.Now()
 	projects, err := s.store.ListProjects(ctx)
 	if err != nil {
@@ -37,8 +46,13 @@ func (s *Service) forecastRound(ctx context.Context) error {
 	}
 	var first error
 	for _, project := range projects {
+		if ctx.Err() != nil {
+			return cmp.Or(first, ctx.Err())
+		}
 		if err := s.forecastProject(ctx, project, now); err != nil {
-			s.log.Warn("budget: forecast", "project", project, "err", err)
+			if !errors.Is(err, ctx.Err()) {
+				s.log.Warn("budget: forecast", "project", project, "err", err)
+			}
 			if first == nil {
 				first = err
 			}

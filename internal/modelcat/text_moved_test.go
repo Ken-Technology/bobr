@@ -137,12 +137,19 @@ func TestMovedTextVariants(t *testing.T) {
 	m = exampleMove()
 	m.Moved = []string{"support.reply", "support.triage"}
 	m.Pinned = map[string]string{"support.z": "swift-1", "support.a": "swift-2"}
-	m.Evals = []string{"support.reply: started eval run r-1", "support.triage has no test set."}
+	m.Evals = []string{"running on support.reply (3 cases, cap $5.00)", "support.triage has no test set."}
 	got = movedText(t, m)
 	want := "Moved: support.reply, support.triage. Pinned, not moved: support.a (swift-2), support.z (swift-1).\n" +
-		"Eval: support.reply: started eval run r-1\nEval: support.triage has no test set.\nUndo:"
+		"Eval: running on support.reply (3 cases, cap $5.00).\nEval: support.triage has no test set.\nUndo:"
 	if !strings.Contains(got, want) {
 		t.Errorf("text:\n%s\nwant it to hold:\n%s", got, want)
+	}
+
+	// The eval hook's lines carry no period; the text ends each one with one, as with no hook.
+	m = exampleMove()
+	m.Evals = []string{"support.reply has no test set"}
+	if got := movedText(t, m); got != exampleText {
+		t.Errorf("text with the hook's line:\n%s\nwant:\n%s", got, exampleText)
 	}
 
 	m = exampleMove()

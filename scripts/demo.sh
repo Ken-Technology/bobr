@@ -11,6 +11,9 @@
 #   scripts/demo.sh start <service>   start it again
 #   scripts/demo.sh down              remove the stack, its data and .bobr-demo/
 #
+# down removes a stack of this checkout even when .bobr-demo/ is gone, and refuses
+# one that another checkout started under the same project name.
+#
 # Its secrets and the admin key live in .bobr-demo/ in the repo root. The compose
 # project is COMPOSE_PROJECT_NAME, bobr-demo by default: never the root
 # compose.yaml's own name, bobr, so down -v cannot remove the volumes of a real
@@ -93,9 +96,18 @@ down)
 		compose down -v
 	else
 		# Nothing set up here, or .bobr-demo/ removed by hand: placeholders let compose read
-		# its files, so a stack left behind still goes.
+		# its files, so a stack left behind still goes. The project name is the same in every
+		# checkout, so first make sure no other checkout started the stack.
+		project=${COMPOSE_PROJECT_NAME:-bobr-demo}
+		others=$(docker ps -a --filter "label=com.docker.compose.project=$project" \
+			--format '{{.Label "com.docker.compose.project.working_dir"}}' |
+			sort -u | grep -Fxv -e "$PWD" -e "$(pwd -P)" || :)
+		if [ -n "$others" ]; then
+			echo "demo: the $project stack was started from $others, not from this checkout; run scripts/demo.sh down there" >&2
+			exit 1
+		fi
 		POSTGRES_PASSWORD=unused BOBR_MASTER_KEY=unused BOBR_BOOTSTRAP_TOKEN=unused DEMO_UID=0 DEMO_GID=0 \
-			docker compose -p "${COMPOSE_PROJECT_NAME:-bobr-demo}" --env-file /dev/null \
+			docker compose -p "$project" --env-file /dev/null \
 			-f compose.yaml -f deploy/compose.demo.yaml down -v
 	fi
 	rm -rf .bobr-demo

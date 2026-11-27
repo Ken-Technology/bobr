@@ -164,10 +164,12 @@ export function SpanPanel({ traceId, trace, span, onClose }: { traceId: string; 
   const d = useApi<SpanDetail>(`/admin/v1/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(span.span_id)}`);
   let body: ReactNode = <div className="tv-wait" aria-busy="true" aria-label="Loading" />;
   if (d.error) body = <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />;
-  else if (d.data) body = <><Body d={d.data} /><Feedback trace={trace} span={span} /></>;
+  else if (d.data) body = <Body d={d.data} />;
+  // The scores and comments have reads of their own, so they show while the detail loads or when it fails.
   return (
     <Panel className="tv-panel" title={span.name} onClose={onClose} actions={<Kbd className="hide-phone">Esc</Kbd>}>
       {body}
+      <Feedback trace={trace} span={span} />
     </Panel>
   );
 }

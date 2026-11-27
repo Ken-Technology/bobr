@@ -68,6 +68,13 @@ func atVersion(t *testing.T, v int64) func(*http.Response, []byte) bool {
 	}
 }
 
+// tagOf is the ETag of one fetched prompt: the first 16 hex characters of the SHA-256 of "<version> <hash>",
+// quoted.
+func tagOf(p core.ResolvedPrompt) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d %s", p.Version, p.Hash))
+	return `"` + hex.EncodeToString(sum[:])[:16] + `"`
+}
+
 // fetchedList is the answer of GET /v1/prompts.
 type fetchedList struct {
 	Label   string                `json:"label"`
@@ -100,7 +107,7 @@ func TestFetchByLabel(t *testing.T) {
 	p := fetched(t, body)
 	etag := resp.Header.Get("ETag")
 	if p.Name != "support/reply-system" || p.Label != "production" || p.Type != "text" || p.Text != replySystemV1 ||
-		len(p.Variables) != 2 || len(p.Hash) != 16 || etag != `"`+p.Hash+`"` || resp.Header.Get("Cache-Control") != "no-cache" {
+		len(p.Variables) != 2 || len(p.Hash) != 16 || etag != tagOf(p) || resp.Header.Get("Cache-Control") != "no-cache" {
 		t.Fatalf("fetch: ETag %q, Cache-Control %q, %s", etag, resp.Header.Get("Cache-Control"), body)
 	}
 
@@ -145,7 +152,7 @@ func TestFetchByVersion(t *testing.T) {
 	}
 	resp, body := fetchAs(t, srv, key, path+"?version=1", "")
 	if p := fetched(t, body); resp.StatusCode != http.StatusOK || p.Version != 1 || p.Text != replySystemV1 || p.Label != "" ||
-		resp.Header.Get("ETag") != `"`+p.Hash+`"` {
+		resp.Header.Get("ETag") != tagOf(p) {
 		t.Fatalf("version 1 from the store: %d %s", resp.StatusCode, body)
 	}
 	resp, body = fetchAs(t, srv, key, path+"?label=latest", "")
@@ -185,8 +192,32 @@ func TestFetchChangesETag(t *testing.T) {
 	promptWrite(t, srv, "PUT", "/admin/v1/objects/prompt_labels/support%2Freply-system", `{"spec":{"labels":{"production":2}}}`)
 	resp, body := fetchUntil(t, srv, key, path, old, func(resp *http.Response, _ []byte) bool { return resp.StatusCode != http.StatusNotModified })
 	if p := fetched(t, body); resp.StatusCode != http.StatusOK || p.Version != 2 || p.Text != v2 || resp.Header.Get("ETag") == old ||
-		resp.Header.Get("ETag") != `"`+p.Hash+`"` {
+		resp.Header.Get("ETag") != tagOf(p) {
 		t.Fatalf("after the move: %d, ETag %q (old %q), %s", resp.StatusCode, resp.Header.Get("ETag"), old, body)
+	}
+}
+
+// TestFetchETagHasVersion: two versions with the same template share a hash, but not an ETag. When production
+// moves from one to the other, a revalidation with the old ETag answers 200 with the new version, not 304, for
+// one prompt and for the list.
+func TestFetchETagHasVersion(t *testing.T) {
+	srv, key := fetchSlice(t)
+	const path, list = "/v1/prompts/support%2Freply-system?label=production", "/v1/prompts?label=production"
+	resp, body := fetchUntil(t, srv, key, path, "", atVersion(t, 1))
+	old, oldHash := resp.Header.Get("ETag"), fetched(t, body).Hash
+	resp, _ = fetchAs(t, srv, key, list, "")
+	oldList := resp.Header.Get("ETag")
+
+	// v2 has v1's template and variables and a new description: the same hash.
+	promptWrite(t, srv, "PUT", "/admin/v1/objects/prompt/support%2Freply-system",
+		`{"spec":{"type":"text","text":`+jsonText(replySystemV1)+`,"variables":`+replySystemVars+`,"description":"Reworded notes."}}`)
+	promptWrite(t, srv, "PUT", "/admin/v1/objects/prompt_labels/support%2Freply-system", `{"spec":{"labels":{"production":2}}}`)
+	resp, body = fetchUntil(t, srv, key, path, old, func(resp *http.Response, _ []byte) bool { return resp.StatusCode != http.StatusNotModified })
+	if p := fetched(t, body); resp.StatusCode != http.StatusOK || p.Version != 2 || p.Hash != oldHash || resp.Header.Get("ETag") != tagOf(p) {
+		t.Fatalf("after the move: %d, ETag %q (old %q), %s; want 200 with version 2 and v1's hash", resp.StatusCode, resp.Header.Get("ETag"), old, body)
+	}
+	if resp, body := fetchAs(t, srv, key, list, oldList); resp.StatusCode != http.StatusOK || decodeList(t, body).Prompts[0].Version != 2 {
+		t.Fatalf("the list after the move: %d %s; want 200 with version 2", resp.StatusCode, body)
 	}
 }
 
@@ -213,7 +244,7 @@ func TestFetchList(t *testing.T) {
 		if p.Label != "production" || p.Version != 1 || len(p.Hash) != 16 {
 			t.Fatalf("list entry %+v", p)
 		}
-		lines += p.Name + " " + p.Hash + "\n"
+		lines += fmt.Sprintf("%s %d %s\n", p.Name, p.Version, p.Hash)
 	}
 	sum := sha256.Sum256([]byte(lines))
 	etag := resp.Header.Get("ETag")

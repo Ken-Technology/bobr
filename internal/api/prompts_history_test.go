@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -356,6 +357,20 @@ func TestPromptStatsSince(t *testing.T) {
 	// An RFC 3339 time in another zone answers in UTC.
 	if v := histGet(t, srv, histPath+"/stats?since="+url.QueryEscape("2026-10-01T15:04:05+02:00")); at(v, "since") != "2026-10-01T13:04:05Z" {
 		t.Errorf("since with an offset: %v", v)
+	}
+	// A fraction of a second is cut, from the filter as from the echo: a call 50 ms into the second counts for a since
+	// 123 ms into it, which answers that whole second.
+	call := core.NewID()
+	if _, err := srv.Store.InsertCalls(context.Background(), []core.CallRow{{ID: call, CallID: call, Attempt: 1, Project: srv.Project,
+		StartedAt: time.Date(2026, 10, 1, 3, 0, 0, 50e6, time.UTC), Operation: "support.reply", Group: "support", Variant: "default",
+		Type: core.TypeChat, Model: "small-1", Vendor: "fake-a", VendorModel: "small-1", Status: "ok", CostSource: core.CostNone,
+		CacheStatus: "off", Trusted: true, Source: "gateway", PromptName: "support/reply-system", PromptVersion: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	v := histGet(t, srv, histPath+"/stats?since="+url.QueryEscape("2026-10-01T03:00:00.123Z"))
+	if at(v, "since") != "2026-10-01T03:00:00Z" || !sameJSON(t, at(v, "versions"), `[{"version":1,"calls":1,"refused":0,"errors":0,`+
+		`"cost_usd":0,"p50_ms":0,"p95_ms":0,"mean_input_tokens":0,"mean_output_tokens":0}]`) {
+		t.Errorf("since with a fraction of a second: %v", v)
 	}
 
 	for _, q := range []string{"yesterday", "7", "d", "-1d", "1w", "7 d"} {

@@ -168,7 +168,7 @@ func TestEvalHookStartsComparesAndAddsLines(t *testing.T) {
 	if wantLines := []string{"running on support.reply (3 cases, cap $5.00)", "support.summary has no test set"}; !slices.Equal(msg.Evals, wantLines) {
 		t.Errorf("eval lines %q, want %q", msg.Evals, wantLines)
 	}
-	if !strings.Contains(n.Text, "\nEval: running on support.reply (3 cases, cap $5.00)\nEval: support.summary has no test set\n") {
+	if !strings.Contains(n.Text, "\nEval: running on support.reply (3 cases, cap $5.00).\nEval: support.summary has no test set.\n") {
 		t.Errorf("family.moved text:\n%s", n.Text)
 	}
 	if len(mv.Evals) != 1 {
