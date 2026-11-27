@@ -79,6 +79,18 @@ func TestChunks(t *testing.T) {
 		if got := finishes(Planner{}.Plan(in)); !slices.Equal(got, []time.Duration{10 * m, 15 * m}) {
 			t.Fatalf("two groups: finishes %v", got)
 		}
+		// Two vendor models of one vendor share its slots too: max_active counts the vendor's batches, whatever
+		// their model. With StartNow only the one free slot's chunk is planned.
+		b := a
+		b.Key.VendorModel = "large-1"
+		in = input(0, batchOnly, "", rowsOf(0, 1), []core.PlanTarget{a})
+		in.Groups = append(in.Groups, core.PlanGroup{Tenant: "t2", Model: "large-1", Rows: rowsOf(1, 1), Targets: []core.PlanTarget{b}})
+		if got := finishes(Planner{}.Plan(in)); !slices.Equal(got, []time.Duration{10 * m, 15 * m}) {
+			t.Fatalf("two vendor models: finishes %v", got)
+		}
+		if p := (Planner{StartNow: true}).Plan(in); len(p.Assignments) != 1 || p.Assignments[0].Target != a.Key {
+			t.Fatalf("two vendor models, start now: %+v", p.Assignments)
+		}
 	})
 
 	t.Run("sync runs of 1,000", func(t *testing.T) {
