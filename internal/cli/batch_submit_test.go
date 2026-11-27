@@ -564,3 +564,27 @@ func TestSubmitRefusesNoBatch(t *testing.T) {
 		t.Errorf("calls %q, want only the refused create", calls)
 	}
 }
+
+// The usage line names every flag batch submit takes, so bobr help and the docs lint (which reads a local
+// command's flags from its usage line) know them all.
+func TestSubmitUsageNamesEveryFlag(t *testing.T) {
+	out, _, code := run(map[string]string{"HOME": t.TempDir()}, "", "batch", "submit", "--help")
+	usage, flags, _ := strings.Cut(out, "\n")
+	if code != cli.ExitOK || !strings.HasPrefix(usage, "Usage: bobr batch submit <file> --op <operation> ") {
+		t.Fatalf("batch submit --help: exit %d, first line %q", code, usage)
+	}
+	var names []string
+	for line := range strings.Lines(flags) {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "--"); ok {
+			names = append(names, strings.Fields(name)[0])
+		}
+	}
+	if len(names) < 10 {
+		t.Fatalf("batch submit --help lists %d flags, want 10: %q", len(names), out)
+	}
+	for _, name := range names {
+		if !strings.Contains(usage+" ", "--"+name+" ") && !strings.Contains(usage, "--"+name+"]") {
+			t.Errorf("the usage line %q does not name --%s", usage, name)
+		}
+	}
+}
