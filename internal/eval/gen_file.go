@@ -10,10 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"runtime"
 	"slices"
-	"sync"
-	"weak"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/registry"
@@ -22,7 +19,9 @@ import (
 
 // The file candidate: file:<path>#<operation> runs the suite's operation as a proposed registry file would
 // resolve it after bobr apply. At start the file's operation, group, override and settings documents are
-// kept on the run; its models and vendors must equal the live ones, as an override cannot change a route.
+// kept on the run; its models and vendors must equal the live ones, as an override cannot change a route,
+// and so must its prompts and prompt labels, as the run fills the stored prompt: a new prompt version is
+// measured by saving it and pinning it in a settings: candidate.
 // At generation the kept documents replace the live ones in a copy of the snapshot, the operation resolves
 // there, and its settings run as a settings candidate's override on the live stable variant.
 
@@ -68,6 +67,16 @@ func fileCandidates(ctx context.Context, x *Exec, _ core.Principal) error {
 				if !same {
 					return core.Errorf(core.ErrInvalid, "file %s changes %s %s; an override cannot change a route", c.File, d.Kind, d.Name)
 				}
+			case core.KindPrompt, core.KindPromptLabels:
+				same, err := sameAsLive(ctx, x, d)
+				if err != nil {
+					return err
+				}
+				if !same {
+					return core.Errorf(core.ErrInvalid,
+						"file %s changes %s %s; a file candidate runs the stored prompts: save the version and pin it in a settings: candidate",
+						c.File, d.Kind, d.Name)
+				}
 			case core.KindOperation, core.KindGroup, core.KindOverride, core.KindSettings:
 				if d.Kind == core.KindSettings && d.Name != "project" {
 					continue
@@ -98,8 +107,9 @@ func fileCandidates(ctx context.Context, x *Exec, _ core.Principal) error {
 	return err
 }
 
-// sameAsLive reports whether a model or vendor document equals the live object, both decoded and
-// compared as JSON. A missing object, or one either side cannot decode, is not the same.
+// sameAsLive reports whether a model, vendor, prompt or prompt_labels document equals the live object (for a
+// prompt, its newest version), both decoded and compared as JSON. A missing object, or one either side cannot
+// decode, is not the same.
 func sameAsLive(ctx context.Context, x *Exec, d registryfile.Document) (bool, error) {
 	obj, err := x.Svc.store.GetObject(ctx, x.Run.Project, d.Kind, d.Name)
 	if errors.Is(err, core.ErrNotFound) {
@@ -176,32 +186,10 @@ func asSettings(ctx context.Context, x *Exec, it *Item) (Generator, *Item, error
 	return g, &sit, nil
 }
 
-// fileSnapshots holds the file snapshot of each file: candidate of a run's execution. The key holds the
-// Exec weakly, and the entry goes once the Exec is collected, so a resumed run builds it again.
-var fileSnapshots sync.Map // fileSnapshotKey -> *fileSnapshotOnce
-
-type fileSnapshotKey struct {
-	x    weak.Pointer[Exec]
-	path string
-}
-
-type fileSnapshotOnce struct {
-	once sync.Once
-	snap *core.Snapshot
-	err  error
-}
-
 // fileSnapshot answers the live snapshot with the documents kept from the file applied, built once
 // per execution of the run.
 func fileSnapshot(ctx context.Context, x *Exec, path string) (*core.Snapshot, error) {
-	key := fileSnapshotKey{weak.Make(x), path}
-	v, loaded := fileSnapshots.LoadOrStore(key, &fileSnapshotOnce{})
-	if !loaded {
-		runtime.AddCleanup(x, func(k fileSnapshotKey) { fileSnapshots.Delete(k) }, key)
-	}
-	f := v.(*fileSnapshotOnce)
-	f.once.Do(func() { f.snap, f.err = buildFileSnapshot(ctx, x, path) })
-	return f.snap, f.err
+	return execOnce(x, fileContextKey(path), func() (*core.Snapshot, error) { return buildFileSnapshot(ctx, x, path) })
 }
 
 // buildFileSnapshot copies the live snapshot and puts the kept documents in the copy: operations, groups

@@ -345,6 +345,10 @@ type Resolved struct {
 	// call, so the fill step can check an X-Bobr-Prompt header without the snapshot. Not in JSON, so not in
 	// ConfigHash.
 	PromptLatest map[string]int64 `json:"-"`
+	// PromptFromOverride is set by the prompt resolver when ResolveInput.Override (an eval run's or a climb's
+	// settings) binds the prompt, so the fill step's refusal names the call's settings, not the operation. Not in
+	// JSON, so not in ConfigHash.
+	PromptFromOverride bool `json:"-"`
 	// Model is the model's spec, with Model.Route set to the effective route
 	// of this call: EffectiveRoute(ModelName, the model's route,
 	// Settings.Vendors). The resolver builds it and the router walks
