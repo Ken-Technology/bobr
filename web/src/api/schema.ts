@@ -12309,6 +12309,10 @@ export interface components {
             output_tokens: number;
             /** Format: int64 */
             calls: number;
+            /** @description With `text=true`, the span's input text, cut to 2,000 characters; never on a sensitive span. */
+            input?: string;
+            /** @description With `text=true`, the span's output text, cut to 2,000 characters; never on a sensitive span. */
+            output?: string;
         };
         /**
          * @description One gateway call of a trace, with its attempts. Its fields come from
@@ -12347,6 +12351,19 @@ export interface components {
             /** Format: int64 */
             ttft_ms?: number;
             attempts: components["schemas"]["CallNodeAttempt"][];
+            /**
+             * Format: date-time
+             * @description When the call's first attempt started.
+             */
+            started_at: string;
+            /** @description The last attempt's budget action, "" for none. */
+            budget_action?: string;
+            /** @description The budget behind `budget_action`. */
+            budget_name?: string;
+            /** @description With `text=true`, the call's request text, cut to 2,000 characters; never on a sensitive call. */
+            input?: string;
+            /** @description With `text=true`, the call's response text, cut to 2,000 characters; never on a sensitive call. */
+            output?: string;
         } & {
             [key: string]: unknown;
         };
@@ -19513,7 +19530,10 @@ export interface operations {
     };
     getTrace: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Add each step's input and output, cut to 2,000 characters a side. */
+                text?: boolean;
+            };
             header?: never;
             path: {
                 /** @description The trace id, 32 lowercase hex. */

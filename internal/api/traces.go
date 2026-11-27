@@ -4,16 +4,31 @@
 package api
 
 import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
-	"time"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/traces"
 )
 
-// One trace: its summary, spans, calls and steps. Observability task 41, then 47, fills it.
+// One trace, answered whole (observability tasks 41 and 47): its summary, its spans with their subtree sums, the
+// gateway calls no span names as call nodes, the steps table and the failing steps, deepest first.
 
-// traceSpan is a span of a trace's answer with the sums over its subtree. Task 41 leaves them 0; task 47 adds them.
+// The limits of a trace's answer.
+const (
+	traceRowCap    = 50000 // ledger rows read
+	errorTextSteps = 50    // failing steps that get their error text
+	textSteps      = 500   // steps whose text text=true reads
+	stepTextChars  = 2000  // characters of an error text and of each side of a step's text
+)
+
+// traceSpan is a span of a trace's answer with the sums over its subtree, and its text with text=true.
 type traceSpan struct {
 	core.SpanRecord
 	CostUSD          float64 `json:"cost_usd"`
@@ -23,54 +38,187 @@ type traceSpan struct {
 	ReasoningTokens  int64   `json:"reasoning_tokens"`
 	OutputTokens     int64   `json:"output_tokens"`
 	Calls            int64   `json:"calls"`
+	Input            *string `json:"input,omitempty"`
+	Output           *string `json:"output,omitempty"`
 }
 
-// getTrace answers one trace with its spans in tree order and a summary built from them. Task 47 adds the
-// call nodes, the subtree sums, the steps and the failing steps.
+// getTrace answers one trace: TraceDetail. 404 only when bobr holds no span and no row of it.
 func (a *API) getTrace(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("trace_id")
+	ctx, id, project := r.Context(), r.PathValue("trace_id"), principal(r).Project
 	if !traces.ValidTraceID(id) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "trace_id must be 32 lowercase hex characters, not all zeros")
 		return
 	}
-	spans, err := a.p.Store.TraceSpans(r.Context(), principal(r).Project, id)
+	withText := false
+	if q := r.URL.Query(); q.Has("text") {
+		v, err := strconv.ParseBool(q.Get("text"))
+		if err != nil {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "text must be true or false")
+			return
+		}
+		withText = v
+	}
+	spans, err := a.p.Store.TraceSpans(ctx, project, id)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	if len(spans) == 0 {
+	var rows []core.CallRow
+	capped := false
+	for cursor := ""; ; {
+		page, next, err := a.p.Store.ListCalls(ctx, project, core.CallFilter{TraceID: id, Limit: 500, Cursor: cursor})
+		if err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
+		}
+		rows = append(rows, page...)
+		if len(rows) >= traceRowCap {
+			capped, rows = next != "" || len(rows) > traceRowCap, rows[:traceRowCap]
+			break
+		}
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
+	slices.SortFunc(rows, func(x, y core.CallRow) int {
+		return cmp.Or(x.StartedAt.Compare(y.StartedAt), strings.Compare(x.ID, y.ID))
+	})
+	if len(spans) == 0 && len(rows) == 0 {
 		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", "trace "+id+" is not stored")
 		return
 	}
-	ordered, _ := traces.Ordered(spans)
+	ts, err := traces.ProjectSettings(ctx, a.p.Store, project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	var sum core.TraceSummary
+	switch stored, err := a.p.Store.GetTrace(ctx, project, id); {
+	case errors.Is(err, core.ErrNotFound):
+		sum, _ = traces.Summarize(project, id, spans, rows, ts.MaxSpansPerTrace, a.p.Clock.Now())
+		sum.Stale, sum.Truncated = true, sum.Truncated || capped
+	case err != nil:
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	default:
+		sum = *stored
+	}
+
+	ordered, depth := traces.Ordered(spans)
+	if len(ordered) > ts.MaxSpansPerTrace {
+		ordered, depth, sum.Truncated = ordered[:ts.MaxSpansPerTrace], depth[:ts.MaxSpansPerTrace], true
+	}
+	root := ""
+	if len(ordered) > 0 {
+		root = ordered[0].SpanID
+	}
+	nodes, spanRows := traces.CallNodes(ordered, rows, root)
+	sub := traces.Rollups(ordered, traces.Parents(ordered, depth), spanRows, nodes)
 	out := make([]traceSpan, len(ordered))
 	for i, s := range ordered {
-		out[i] = traceSpan{SpanRecord: s}
+		x := sub[i]
+		out[i] = traceSpan{SpanRecord: s, CostUSD: x.CostUSD, InputTokens: x.InputTokens, CacheReadTokens: x.CacheReadTokens,
+			CacheWriteTokens: x.CacheWriteTokens, ReasoningTokens: x.ReasoningTokens, OutputTokens: x.OutputTokens, Calls: x.Calls}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"trace": spanSummary(id, ordered), "spans": out,
-		"calls": []any{}, "steps": []any{}, "failing": []any{}})
+	failing := traces.Failing(ordered, depth, nodes)
+	a.fillErrorText(ctx, project, failing, ordered, spanRows, nodes)
+	if withText {
+		a.fillStepText(ctx, project, out, nodes)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"trace": sum, "spans": out, "calls": nodes,
+		"steps": traces.Steps(ordered, spanRows, nodes), "failing": failing})
 }
 
-// spanSummary is a trace's summary built from its spans alone (stale: the summary job has not run). spans
-// are in tree order, the root first.
-func spanSummary(id string, spans []core.SpanRecord) core.TraceSummary {
-	root := spans[0]
-	t := core.TraceSummary{TraceID: id, Name: root.Name, RootSpanID: root.SpanID, StartedAt: root.StartedAt,
-		EndedAt: root.EndedAt, Status: core.SpanStatusOK, Spans: int64(len(spans)), Stale: true,
-		UpdatedAt: time.Now().UTC(), Tags: []string{}, Metadata: map[string]string{}, Operations: []string{},
-		Models: []string{}, Names: []string{}, Tools: []string{}, Agents: []string{}, FailedSteps: []string{}}
-	for _, s := range spans {
-		if s.StartedAt.Before(t.StartedAt) {
-			t.StartedAt = s.StartedAt
+// fillErrorText sets the error text of the first errorTextSteps failing steps that are not sensitive: a call node's
+// last error message; a model-call span's row's; another span's first exception message, else its status message,
+// from its text. It is never logged.
+func (a *API) fillErrorText(ctx context.Context, project string, failing []traces.FailingStep, spans []core.SpanRecord,
+	spanRows map[string][]core.CallRow, nodes []traces.CallNode) {
+	for i := range failing[:min(len(failing), errorTextSteps)] {
+		f := &failing[i]
+		text := ""
+		if f.Kind == "call" {
+			if j := slices.IndexFunc(nodes, func(n traces.CallNode) bool { return n.NodeID == f.ID }); j >= 0 && !nodes[j].Sensitive {
+				text = nodes[j].ErrorMessage
+			}
+		} else if j := slices.IndexFunc(spans, func(s core.SpanRecord) bool { return s.SpanID == f.ID }); j >= 0 && !spans[j].Sensitive {
+			s := spans[j]
+			switch rows := spanRows[s.SpanID]; {
+			case s.CallID != "":
+				if len(rows) > 0 && !rows[len(rows)-1].Sensitive {
+					text = rows[len(rows)-1].ErrorMessage
+				}
+			case s.HasText:
+				if _, output, ok := a.stepText(ctx, project, s.ID); ok {
+					text = spanErrorText(output)
+				}
+			}
 		}
-		if s.EndedAt.After(t.EndedAt) {
-			t.EndedAt = s.EndedAt
-		}
-		if s.Status == core.SpanStatusError {
-			t.Status, t.Errors = core.SpanStatusError, t.Errors+1
-		}
-		t.Sensitive = t.Sensitive || s.Sensitive
+		f.ErrorText = cutRunes(text, stepTextChars)
 	}
-	t.DurationMS = t.EndedAt.Sub(t.StartedAt).Milliseconds()
-	return t
+}
+
+// spanErrorText is a span's error text from the output side of its stored text: exceptions[0].message, else
+// status_message; "" when neither is a string.
+func spanErrorText(output []byte) string {
+	var side struct {
+		StatusMessage any `json:"status_message"`
+		Exceptions    []struct {
+			Message any `json:"message"`
+		} `json:"exceptions"`
+	}
+	if json.Unmarshal(output, &side) != nil {
+		return ""
+	}
+	if len(side.Exceptions) > 0 {
+		if m, ok := side.Exceptions[0].Message.(string); ok && m != "" {
+			return m
+		}
+	}
+	m, _ := side.StatusMessage.(string)
+	return m
+}
+
+// fillStepText sets input and output, each cut to 2,000 characters, on the first textSteps steps that may have text:
+// spans in tree order (not sensitive, with text kept), then call nodes in order (not sensitive).
+func (a *API) fillStepText(ctx context.Context, project string, spans []traceSpan, nodes []traces.CallNode) {
+	read := 0
+	for i := range spans {
+		s := &spans[i]
+		if read == textSteps {
+			return
+		}
+		if s.Sensitive || !s.HasText {
+			continue
+		}
+		read++
+		if in, out, ok := a.stepText(ctx, project, cmp.Or(s.CallID, s.ID)); ok {
+			s.Input, s.Output = cutText(in), cutText(out)
+		}
+	}
+	for i := range nodes {
+		n := &nodes[i]
+		if read == textSteps {
+			return
+		}
+		if n.Sensitive {
+			continue
+		}
+		read++
+		if in, out, ok := a.stepText(ctx, project, n.CallID); ok {
+			n.Input, n.Output = cutText(in), cutText(out)
+		}
+	}
+}
+
+// stepText reads a step's capture: a span's under its id (its call id, for a model-call span), a call node's under
+// its call id. Any error (none stored, expired, cannot open) answers ok false and is not an error of the request.
+func (a *API) stepText(ctx context.Context, project, id string) (input, output []byte, ok bool) {
+	rd, ok := a.p.Capturer.(captureReader)
+	if !ok {
+		return nil, nil, false
+	}
+	input, output, _, err := rd.Read(ctx, project, id)
+	return input, output, err == nil
 }
