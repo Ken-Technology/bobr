@@ -106,7 +106,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Gate = gate.New(monoClock{}, log, gate.Options{})
 
-	p.Router = route.New(p.Gate)
+	p.Router = &route.Engine{Gate: p.Gate, Log: log}
 
 	p.Thinking = thinking.Ladder{}
 

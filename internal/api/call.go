@@ -354,9 +354,10 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if firstSend.IsZero() {
 			firstSend = start
 		}
+		// Also when the attempt panics: the router reports it as failed, and the call's overhead ends here.
+		defer func() { lastEnd = time.Now() }()
 		att.Usage, att.Err = a.attempt(ctx, snap, t, in.Hop, do)
-		lastEnd = time.Now()
-		att.Latency = lastEnd.Sub(start)
+		att.Latency = time.Since(start)
 		if att.Err != nil {
 			att.HTTPStatus = att.Err.HTTPStatus
 		} else {
