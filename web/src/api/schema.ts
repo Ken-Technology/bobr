@@ -2365,9 +2365,9 @@ export interface paths {
          * @description Needs the `change` role. Writes one model object whose `catalog` is
          *     the identity, routed to the named vendors of the project, tier by
          *     tier, with the prices of their offers. A vendor the project does not
-         *     have, or one that serves no offer of the model, answers `invalid`; a
-         *     model name that is taken answers `conflict`. With `dry_run=true`,
-         *     nothing is written.
+         *     have, or one with no current listing matched to the model, answers
+         *     `invalid`; a model name that is taken answers `conflict`. With
+         *     `dry_run=true`, nothing is written.
          */
         post: operations["importCatalogModel"];
         delete?: never;
@@ -9866,9 +9866,9 @@ export interface components {
         };
         CatalogImport: {
             /** @description The model object's name. */
-            name?: string;
+            name: string;
             /** @description The vendor names of each route tier, in order. */
-            tiers?: string[][];
+            tiers: string[][];
         };
         MoveList: {
             /** @description Newest first. */
