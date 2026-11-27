@@ -96,6 +96,27 @@ func TestLLMsWithoutIndex(t *testing.T) {
 	}
 }
 
+func TestLLMsSummaryLinksFromDocs(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"docs/nav.yaml": "sections: [Start]\npages:\n  - {path: index.md, section: Start, title: Home, owner: t}\n" +
+			"  - {path: concepts/a.md, section: Start, title: A, owner: t}\n",
+		"docs/index.md": "# Home\n\nStart at [a](concepts/a.md).\n",
+		"docs/concepts/a.md": "# A\n\nSee [b](b.md), [run](../run/c.md#flags), [part](#part), ![img](./img.png),\n" +
+			"[up](../../README.md), [site](https://example.com/x.md) and [root](/x.md).\n",
+	})
+	files, err := generate(nil, Input{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "# bobr\n\n> Start at [a](concepts/a.md).\n\n## Start\n\n- [Home](index.md): Start at [a](concepts/a.md).\n" +
+		"- [A](concepts/a.md): See [b](concepts/b.md), [run](run/c.md#flags), [part](concepts/a.md#part), ![img](concepts/img.png), " +
+		"[up](../README.md), [site](https://example.com/x.md) and [root](/x.md).\n"
+	if got := fileContent(t, files, "llms.txt"); got != want {
+		t.Fatalf("llms.txt =\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestLLMsNeedsNav(t *testing.T) {
 	if _, err := generate(nil, Input{Root: t.TempDir()}); err == nil {
 		t.Fatal("no error without docs/nav.yaml")
@@ -241,7 +262,7 @@ func TestLLMSFullFailsWhenStillOver(t *testing.T) {
 	writeTree(t, root, map[string]string{"docs/plain.md": "# Plain page\n\n" + strings.Repeat("A long line of words.\n", 200)})
 	setLLMsFullLimit(t, 1024)
 	_, err := generate(gens, Input{Root: root})
-	want := "llms-full.txt is 5 KB, over the 1 KB limit, after the reference pages were cut to links; the five biggest pages: " +
+	want := "llms-full.txt is 5 KB, over the 1 KB limit, after the reference pages were cut to links; the biggest pages: " +
 		"plain.md (5 KB), index.md (1 KB), reference/gen.md (1 KB), reference/two.md (1 KB)"
 	if err == nil || err.Error() != want {
 		t.Fatalf("generate: %v\nwant the error %s", err, want)
