@@ -24,6 +24,9 @@
 
 set -eu
 
+# Only DEMO_RULES picks the rules: a rules variable from the caller's shell would skip the check
+# that they match --write.
+rules=
 if [ -n "${DEMO_RULES:-}" ]; then
 	case $DEMO_RULES in
 	/*) rules=$DEMO_RULES ;;
@@ -170,7 +173,8 @@ if [ -z "${rules:-}" ]; then
 	fi
 fi
 
-# 2. The answers.
+# 2. The answers. make demo-check builds bin/fakevendor first; a direct run uses the one already
+# there, so build it again after a change to internal/fakevendor/.
 if [ ! -x bin/fakevendor ]; then
 	go=$(scripts/bootstrap-go.sh)
 	GOTOOLCHAIN=local "$go" build -trimpath -o bin/fakevendor ./internal/fakevendor/cmd/fakevendor

@@ -4,13 +4,13 @@
 // The Diff tab: two versions side by side in a read-only MergeView, the variables the newer one
 // adds and removes, and both versions' measured stats next to it. @codemirror/merge loads on first
 // use, as the rest of CodeMirror does.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { count, duration, money, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { navigate } from '../../shell/route';
 import { Card, EmptyState, ErrorState, Field } from '../../ui/kit';
 import { detailHref, perCall } from './Detail';
-import { loadCodeMirror, shadowParent } from './shared/CodeEditor';
+import { loadCodeMirror, NOT_LOADED, shadowParent } from './shared/CodeEditor';
 import type { PromptDiff, PromptSpec, PromptStats, PromptVersion } from './shared/types';
 
 // sorted is v with every object's keys in order, so the JSON of two versions lines up.
@@ -29,6 +29,7 @@ export function diffDocument(spec: PromptSpec): string {
 // MergeDiff is a read-only MergeView of a and b, mounted in a shadow root as every editor is.
 function MergeDiff({ a, b, labelA, labelB }: { a: string; b: string; labelA: string; labelB: string }) {
   const host = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
     let made: { view: { destroy(): void }; parent: HTMLElement } | undefined;
@@ -44,14 +45,15 @@ function MergeDiff({ a, b, labelA, labelB }: { a: string; b: string; labelA: str
       ];
       const view = new merge.MergeView({ a: { doc: a, extensions: side(labelA) }, b: { doc: b, extensions: side(labelB) }, parent, root, gutter: true });
       made = { view, parent };
-    });
+      setFailed(false); // an earlier pair of versions may have failed to load
+    }, () => live && setFailed(true));
     return () => {
       live = false;
       made?.view.destroy();
       made?.parent.remove();
     };
   }, [a, b, labelA, labelB]);
-  return <div ref={host} className="pr-merge" />;
+  return <div ref={host} className="pr-merge">{failed && <p className="pr-err" role="alert">{NOT_LOADED}</p>}</div>;
 }
 
 function Stats({ from, to, stats }: { from: number; to: number; stats?: PromptStats }) {

@@ -895,6 +895,22 @@ func TestOpenAPIVendorErrorRetryAfter(t *testing.T) {
 	}
 }
 
+// TestOpenAPIMessagesDoesNotStream: POST /v1/messages refuses "stream": true with 400 until the route streams
+// (internal/api TestMessagesStreamRefusedEndToEnd), so the contract promises no stream: no text/event-stream
+// answer and no streaming in its summary.
+func TestOpenAPIMessagesDoesNotStream(t *testing.T) {
+	doc := loadDoc(t)
+	op := doc.Paths.Find("/v1/messages").Post
+	if strings.Contains(strings.ToLower(op.Summary), "stream") {
+		t.Errorf("POST /v1/messages summary %q promises streaming", op.Summary)
+	}
+	for status, resp := range op.Responses.Map() {
+		if resp.Value != nil && resp.Value.Content["text/event-stream"] != nil {
+			t.Errorf("POST /v1/messages answer %s documents text/event-stream", status)
+		}
+	}
+}
+
 func jsonKeys(typ reflect.Type) []string {
 	var keys []string
 	for i := 0; i < typ.NumField(); i++ {

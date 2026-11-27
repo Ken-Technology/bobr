@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/notify"
 )
 
 // The notification channels.
@@ -27,8 +28,9 @@ type channelTest struct {
 }
 
 // testChannel sends one test notification to a channel of the settings: POST /admin/v1/channels/{name}/test (admin).
-// A channel the settings do not have, or a disabled one, answers 404 not_found; a channel that did not take the
-// notification answers 502 channel_failed, with a message that holds no URL. It blocks while the notifier tries.
+// A channel the settings do not have, or a disabled one, answers 404 not_found; settings the notifier cannot read
+// are a store error (500 internal, logged); a channel that did not take the notification answers 502
+// channel_failed, with a message that holds no URL. It blocks while the notifier tries.
 func (a *API) testChannel(w http.ResponseWriter, r *http.Request) {
 	project, name := principal(r).Project, r.PathValue("name")
 	n := core.Notification{Kind: "test", Title: "bobr test notification",
@@ -44,6 +46,8 @@ func (a *API) testChannel(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, notify.ErrSettings):
+		a.writeStoreError(w, FormatAdmin, err)
 	case err != nil:
 		writeError(w, FormatAdmin, http.StatusBadGateway, "channel_failed", err.Error())
 	default:

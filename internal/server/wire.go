@@ -366,7 +366,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.alerts", Every: time.Minute,
 		Run: func(ctx context.Context, a *api.API) error {
 			ap := a.Parts()
-			return obsalerts.Pass(ctx, ap.Store, ap.Notifier, ap.Clock.Now(), ap.Log)
+			return obsalerts.Pass(ctx, ap.Store, ap.Notifier, ap.Clock.Now(), cfg.PublicURL, ap.Log)
 		}})
 
 	channels := notify.New(p.Store, p.Box, client, p.Log)

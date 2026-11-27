@@ -107,6 +107,8 @@ describe('isPreset', () => {
   it('is a shared view with the name of a built-in one', () => {
     expect(isPreset({ name: 'cost-by-operation', owner: '' })).toBe(true);
     expect(isPreset({ name: 'price-drift-by-model', owner: '' })).toBe(true);
+    // The three trace presets (internal/analytics/presets.go) are presets too, so the app offers no delete.
+    for (const name of ['cost-per-trace-by-name', 'tool-errors-by-tool', 'slowest-steps-by-name']) expect(isPreset({ name, owner: '' })).toBe(true);
     expect(isPreset({ name: 'cost-by-operation', owner: 'ana@example.com' })).toBe(false); // yours, which you may delete
     expect(isPreset({ name: 'team-weekly', owner: '' })).toBe(false);
   });
@@ -491,7 +493,7 @@ describe('the demo fixture of task 20', () => {
     };
     const list = async () => ((await call('GET', '/admin/v1/views')).body as { views: SavedView[] }).views;
     const first = await list();
-    expect(first.filter((v) => v.owner === '')).toHaveLength(8);
+    expect(first.filter((v) => v.owner === '')).toHaveLength(11);
     expect(first.filter((v) => v.owner === 'ana@example.com')).toHaveLength(2);
 
     expect((await call('PUT', '/admin/v1/views/my-costs', { page: 'analytics', query: { measures: ['cost_usd'], by: ['model'], window: '7d' } })).status).toBeUndefined();
@@ -503,6 +505,6 @@ describe('the demo fixture of task 20', () => {
     expect((await list()).some((v) => v.name === 'my-costs')).toBe(false);
     const refused = await call('DELETE', `/admin/v1/views/${first[0].name}?shared=true`);
     expect(refused).toEqual({ status: 403, body: { error: { code: 'forbidden', message: 'presets cannot be deleted' } } });
-    expect(await list()).toHaveLength(11);
+    expect(await list()).toHaveLength(14);
   });
 });

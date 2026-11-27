@@ -6,10 +6,12 @@ package store_test
 import (
 	"context"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -88,5 +90,31 @@ func TestPromptStats(t *testing.T) {
 	// A prompt with no rows gives an empty slice and no error.
 	if got, err := st.PromptStats(ctx, "ps-p1", "support/none", since); err != nil || got == nil || len(got) != 0 {
 		t.Errorf("no rows: %#v, %v", got, err)
+	}
+}
+
+// TestPromptStatsPlan: the generic plan of the stats query, the one a prepared statement can switch to, reads calls
+// through the partial index calls_prompt. With sequential scans off, the planner takes an index whenever one serves.
+func TestPromptStatsPlan(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
+		t.Fatal(err)
+	}
+	// The simple protocol sends the $n parameters to the server as they are, which GENERIC_PLAN plans for.
+	res, err := tx.Conn().PgConn().Exec(ctx, "EXPLAIN (GENERIC_PLAN, FORMAT JSON) "+store.PromptStatsSQL).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 || len(res[0].Rows) != 1 {
+		t.Fatalf("explain answered %d results", len(res))
+	}
+	if plan := string(res[0].Rows[0][0]); !strings.Contains(plan, `"Index Name": "calls_prompt"`) {
+		t.Errorf("the generic plan does not read calls_prompt: %s", plan)
 	}
 }

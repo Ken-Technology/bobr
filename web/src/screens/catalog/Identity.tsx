@@ -4,13 +4,12 @@
 // One catalog identity: its facts, every vendor's offer of it side by side, its family in release
 // order, and the project's models that are it.
 import type { ReactNode } from 'react';
-import { ApiError } from '../../api/client';
 import { tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { filterHref } from '../../ui/filter';
 import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Tabs } from '../../ui/kit';
-import { CATALOG_TABS, identityHref, priceCell } from './catalog';
+import { CATALOG_TABS, identityHref, priceCell, retryable } from './catalog';
 import { StatusText } from './Catalog';
 import type { CatalogModel, CatalogModelDetail, Offer } from './types';
 
@@ -28,8 +27,8 @@ function Facts({ m }: { m: CatalogModel }) {
     ['Knowledge cutoff', m.knowledge_cutoff || '-'],
     ['Status', <StatusText status={m.status} />],
     ['Open weights', m.open_weights ? 'Yes' : 'No'],
-    ['Input', list(m.input_modalities)],
-    ['Output', list(m.output_modalities)],
+    ['Input modalities', list(m.input_modalities)],
+    ['Output modalities', list(m.output_modalities)],
     ['Context window', size(m.context_window)],
     ['Max input', size(m.max_input)],
     ['Max output', size(m.max_output)],
@@ -144,10 +143,7 @@ export function IdentityPage({ id }: { id: string }) {
     />
   );
   if (!valid) return <>{header}<EmptyState title="A catalog model is <lab>/<model>, such as acme/swift-3." action={back} /></>;
-  if (r.error) {
-    const missing = r.error instanceof ApiError && r.error.status === 404;
-    return <>{header}<ErrorState error={r.error} onRetry={missing ? undefined : r.reload}>{back}</ErrorState></>;
-  }
+  if (r.error) return <>{header}<ErrorState error={r.error} onRetry={retryable(r.error) ? r.reload : undefined}>{back}</ErrorState></>;
   if (!r.data) return header;
   const d = r.data;
   return (

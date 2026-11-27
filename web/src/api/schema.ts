@@ -768,12 +768,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Anthropic-compatible messages, with streaming
+         * Anthropic-compatible messages
          * @description Takes the Anthropic messages format. The key may come in `x-api-key`
          *     instead of `Authorization`. The operation comes from `X-Bobr-Operation`;
          *     when the registry does not know it or none is given, the body's `model`
          *     is used. Fields bobr does not model are passed through to
-         *     Anthropic-format vendors.
+         *     Anthropic-format vendors. The route does not stream yet:
+         *     `"stream": true` answers 400 `invalid_request_error`.
          */
         post: operations["messages"];
         delete?: never;
@@ -10507,7 +10508,7 @@ export interface components {
         PushPromptResult: {
             name: string;
             /** @enum {string} */
-            status: "created" | "updated" | "unchanged" | "deleted" | "conflict";
+            status: "created" | "updated" | "unchanged" | "deleted";
             /** Format: int64 */
             version?: number;
             /** Format: int64 */
@@ -14866,11 +14867,7 @@ export interface operations {
             };
         };
         responses: {
-            /**
-             * @description The message. With `"stream": true`, a `text/event-stream` of
-             *     Anthropic stream events, and no `X-Bobr-Cost` header: a stream's
-             *     headers go out before its cost is known.
-             */
+            /** @description The message. */
             200: {
                 headers: {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
@@ -14892,7 +14889,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnthropicMessage"];
-                    "text/event-stream": string;
                 };
             };
             default: components["responses"]["AnthropicError"];

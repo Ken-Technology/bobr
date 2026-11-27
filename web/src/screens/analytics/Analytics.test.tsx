@@ -978,6 +978,30 @@ describe('analytics, trace measures', () => {
     expect([q.get('q'), q.get('since'), q.get('until')]).toEqual(['user:user-7', '2026-11-23T11:00:00Z', '2026-11-24T11:00:00Z']);
   });
 
+  it('a chart point of a trace measure drills to the trace list, narrowed to its bucket', async () => {
+    const { user } = renderWithApp({ routes: [route(userRows, traceColumns), viewsRoute()], hash: '#/analytics?measure=trace_cost_usd&by=user' });
+    const plot = (await screen.findByRole('img', { name: /^Trace cost by user/ })).querySelector('rect')!;
+    // jsdom lays nothing out: 10 px per hour from x 0, so x 220 is 2026-11-24T09:00Z; y 0 is the top line there, user-7.
+    plot.getBoundingClientRect = () => ({ left: 0, width: 230, top: 0, height: 236, right: 230, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
+    await user.pointer({ keys: '[MouseLeft]', target: plot, coords: { clientX: 220, clientY: 0 } });
+    expect(window.location.hash.startsWith('#/traces?q=')).toBe(true);
+    const q = new URLSearchParams(window.location.hash.slice('#/traces?'.length));
+    expect([q.get('q'), q.get('since'), q.get('until')]).toEqual(['user:user-7', '2026-11-24T09:00:00Z', '2026-11-24T10:00:00Z']);
+  });
+
+  it('a trace measure says no traces when the window has none, and keeps its unit when the answer names none', async () => {
+    renderWithApp({ routes: [route(() => []), viewsRoute()], hash: '#/analytics?measure=traces&by=user' });
+    expect(await screen.findByText('No traces in this window')).toBeTruthy();
+    expect(screen.queryByText('No calls in this window')).toBeNull();
+    cleanup();
+
+    // userRows with no columns: trace cost is in dollars, not a count.
+    renderWithApp({ routes: [route(userRows), viewsRoute()], hash: '#/analytics?measure=trace_cost_usd&by=user' });
+    await screen.findByRole('img', { name: /^Trace cost by user/ });
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.querySelectorAll('td')[1].textContent)).toEqual(['$0.4200', '$0.1800']);
+  });
+
   it('the by picker follows the grain', async () => {
     const { calls, user } = renderWithApp({ routes: [route(userRows), viewsRoute()], hash: '#/analytics?by=vendor_model' });
     await screen.findByRole('img', { name: /^Cost by vendor model/ });
