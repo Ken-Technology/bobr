@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/base"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -122,6 +123,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	var (
 		id, model, finish string
 		text              strings.Builder
+		thinking          int // the bytes of thinking text
 		usage             core.Usage
 		held              []*core.Chunk
 		calls             = map[int]*streamedCall{} // by ToolCallDelta.Index
@@ -129,6 +131,16 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	gone := func() *core.VendorError {
 		return &core.VendorError{Kind: core.ErrCanceled, Message: "bobr: the caller went away"}
 	}
+	// Runs after the recover below, so a panic after commit is estimated too.
+	defer func() {
+		if out.Committed && out.Err != nil {
+			streamed := text.Len() + thinking
+			for _, sc := range calls {
+				streamed += sc.args.Len()
+			}
+			estimateBroken(&out.Usage, inputTokens(req), streamed)
+		}
+	}()
 	defer func() {
 		if v := recover(); v != nil {
 			a.p.Log.Error("panic", "call_id", start.CallID, "vendor", t.Vendor, "type", fmt.Sprintf("%T", v), "stack", string(debug.Stack()))
@@ -183,8 +195,11 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 			model = c.VendorModel
 		}
 		for _, p := range c.Content {
-			if p.Type == core.PartText {
+			switch p.Type {
+			case core.PartText:
 				text.WriteString(p.Text)
+			case core.PartThinking:
+				thinking += len(p.Text)
 			}
 		}
 		for _, d := range c.ToolCalls {
@@ -277,6 +292,22 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		out.Response.ToolCalls = assembleToolCalls(calls)
 	}
 	return out
+}
+
+// estimateBroken raises the usage of a stream that broke after commit to what bobr counts: input tokens to at
+// least inputTokens of the request, and output tokens, reasoning included, to at least the streamed text, thinking
+// and tool arguments (streamed bytes) over 4. The vendor billed what it streamed, but an OpenAI-format vendor
+// reports usage only in its last chunk, so without this the row would cost nothing. A raised count sets
+// UnitsCounted, so the row's cost source is estimate; counts the vendor sent that are higher stay.
+func estimateBroken(u *core.Usage, input, streamed int) {
+	raised := false
+	if n := int64(input); u.InputTokens < n {
+		u.InputTokens, raised = n, true
+	}
+	if n := base.TokensFromBytes(streamed); u.OutputTokens+u.ReasoningTokens < n {
+		u.OutputTokens, raised = n-u.ReasoningTokens, true
+	}
+	u.UnitsCounted = u.UnitsCounted || raised
 }
 
 // mergeUsage folds one chunk's usage into a stream's: each count keeps the higher of the two, so a vendor that
