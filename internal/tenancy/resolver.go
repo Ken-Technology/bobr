@@ -99,8 +99,8 @@ func (st *state) failClosed() error {
 
 // finish sets the flags, rebuilds the vendor list and recomputes the config hash. Sensitive is set for a call that
 // requires zdr, and NoDirectFallback for a call with a requirement or an entry on a tenant key; neither is ever
-// cleared, since the operation or another wrapper may have set it. The hash is taken on a copy with every
-// credential blank and no Dropped, so a tenant key, or its rotation, never splits a config.
+// cleared, since the operation or another wrapper may have set it. The hash is registry.CallConfigHash: the route
+// as it runs on the operator's keys and no Dropped, so a tenant key, or its rotation, never splits a config.
 func (st *state) finish() error {
 	res := st.res
 	if res.Privacy != nil && res.Privacy.ZDR {
@@ -129,15 +129,7 @@ func (st *state) finish() error {
 	if len(st.dropped) > 0 {
 		res.Dropped = st.dropped
 	}
-	hashed := *res
-	hashed.Model.Route = cloneRoute(res.Model.Route)
-	for _, tier := range hashed.Model.Route {
-		for i := range tier.Vendors {
-			tier.Vendors[i].Credential = ""
-		}
-	}
-	hashed.Dropped = nil
-	res.ConfigHash = registry.ConfigHash(&hashed)
+	res.ConfigHash = registry.CallConfigHash(res, st.snap.Models[res.ModelName].Route)
 	return nil
 }
 
