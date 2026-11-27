@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/promptcache/sim"
-	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/store"
 )
 
@@ -336,7 +336,7 @@ func (l *Levers) leversLoad(ctx context.Context, project, operation, variant str
 	if len(pcs) == 0 {
 		return w, nil
 	}
-	res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: operation, Variant: w.variant})
+	res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: operation, Variant: w.variant})
 	if err != nil {
 		return leversWindow{}, err
 	}
