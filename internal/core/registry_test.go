@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
@@ -522,5 +523,26 @@ func TestValidateSettings(t *testing.T) {
 	}
 	if err := ValidateSettings(Settings{Model: "small-2"}); err != nil {
 		t.Fatalf("ValidateSettings(model small-2) = %v", err)
+	}
+}
+
+// A long vendor order is checked in time linear in its length: a change key can send one of about a million
+// names, and a check of each name against the ones before it took minutes of CPU.
+func TestValidateSettingsLongVendorOrder(t *testing.T) {
+	vendors := make([]string, 100_000)
+	for i := range vendors {
+		vendors[i] = fmt.Sprintf("v%d", i)
+	}
+	start := time.Now()
+	err := ValidateSettings(Settings{Vendors: vendors})
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("checking %d vendors took %v", len(vendors), took)
+	}
+	if err != nil {
+		t.Fatalf("ValidateSettings(%d distinct vendors) = %v", len(vendors), err)
+	}
+	err = ValidateSettings(Settings{Vendors: []string{"a", "b", "a"}})
+	if err == nil || err.Error() != "settings.vendors[2]: vendor a is listed twice" {
+		t.Fatalf("ValidateSettings(a, b, a) = %v", err)
 	}
 }

@@ -4,7 +4,9 @@
 package api
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -32,7 +34,8 @@ func (a *API) moveFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := cat.MoveTo(r.Context(), modelcat.MoveRequest{Project: in.Project, Family: in.Name, To: body.To, Version: obj.Version,
-		Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, OnBehalfOf: in.OnBehalfOf, DryRun: in.DryRun, Prober: a})
+		Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, ActorRole: in.ActorRole, OnBehalfOf: in.OnBehalfOf, DryRun: in.DryRun,
+		Prober: a})
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
@@ -40,7 +43,7 @@ func (a *API) moveFamily(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// revertFamily answers POST /admin/v1/families/{name}/revert. It takes no body.
+// revertFamily answers POST /admin/v1/families/{name}/revert. It takes no body: an empty one, or {}.
 func (a *API) revertFamily(w http.ResponseWriter, r *http.Request) {
 	cat := a.catalogService(w, r)
 	if cat == nil {
@@ -50,8 +53,19 @@ func (a *API) revertFamily(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	const limit = 4 << 10
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err == nil && len(bytes.TrimSpace(body)) > 0 {
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		err = readJSON(w, r, limit, &struct{}{})
+	}
+	if err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "revert takes no body, or {}: "+err.Error())
+		return
+	}
 	res, err := cat.Revert(r.Context(), modelcat.RevertRequest{Project: in.Project, Family: in.Name, Version: obj.Version,
-		Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, OnBehalfOf: in.OnBehalfOf, DryRun: in.DryRun})
+		Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, ActorRole: in.ActorRole, OnBehalfOf: in.OnBehalfOf,
+		DryRun: in.DryRun})
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return

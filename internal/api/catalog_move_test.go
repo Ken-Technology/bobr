@@ -1,0 +1,83 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// moveRoles is a startMove wrap that records the role of each family write and lets it through.
+type moveRoles struct {
+	mu    sync.Mutex
+	roles []core.Role4Key
+}
+
+func (m *moveRoles) record(in core.PutObject) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.roles = append(m.roles, in.ActorRole)
+	return nil
+}
+
+func (m *moveRoles) last() core.Role4Key {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.roles) == 0 {
+		return "none"
+	}
+	return m.roles[len(m.roles)-1]
+}
+
+// A person's move and revert write the family with the caller's role, so the store's role checks see who asked.
+// A to that holds a NUL byte, and a revert body that is neither empty nor {}, are refused with 400.
+func TestFamilyMoveAndRevertInput(t *testing.T) {
+	rec := &moveRoles{}
+	m := startMove(t, "off", rec.record)
+	setList(m.a, "swift-2", "swift-3")
+	m.vendorsRun(t)
+	change, _ := rolesNewKey(t, m.Server, "mover", core.RoleChange)
+	post := func(path, body string) (*http.Response, []byte) {
+		t.Helper()
+		return m.Do(t, "POST", path, body, "Authorization", "Bearer "+change, core.HeaderReason, "test")
+	}
+
+	resp, body := post("/admin/v1/families/swift/move", `{"to": "swi\u0000ft"}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "model swi\x00ft does not exist")
+	resp, body = post("/admin/v1/families/swift/move", `{"to": "acme/s\u0000w"}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "acme/s\x00w is not in the catalog")
+
+	resp, body = post("/admin/v1/families/swift/move", `{"to": "acme/swift-3"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("move: %d %s", resp.StatusCode, body)
+	}
+	if got := rec.last(); got != core.RoleChange {
+		t.Errorf("the move wrote the family with role %q, want change", got)
+	}
+
+	for _, bad := range []string{"not json", `{"to": "swift-2"}`, `{} {}`} {
+		resp, body = post("/admin/v1/families/swift/revert", bad)
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+		if msg, _ := at(decode(t, body), "error", "message").(string); !strings.HasPrefix(msg, "revert takes no body, or {}: ") {
+			t.Errorf("revert with body %q: message %q", bad, msg)
+		}
+	}
+	if got := m.snapshot(t).Families["swift"].Current; got != "swift-3" {
+		t.Fatalf("after refused reverts family swift is on %s, want swift-3", got)
+	}
+	resp, body = post("/admin/v1/families/swift/revert", " {} ")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("revert with {}: %d %s", resp.StatusCode, body)
+	}
+	if got := rec.last(); got != core.RoleChange {
+		t.Errorf("the revert wrote the family with role %q, want change", got)
+	}
+	if got := m.snapshot(t).Families["swift"].Current; got != "swift-2" {
+		t.Errorf("after the revert family swift is on %s, want swift-2", got)
+	}
+}

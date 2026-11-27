@@ -38,8 +38,9 @@ type famPlan struct {
 	DryRun    bool // the model and family writes are dry runs; no refresh, hook, move row or notice
 	WouldHold []string
 
-	// Who writes the move. The planner's: actor catalog, kind system, trigger catalog, reason from followReason.
+	// Who writes the move. The planner's: actor catalog, kind system, no role, trigger catalog, reason from followReason.
 	Actor, ActorKind, OnBehalfOf, Reason, Trigger string
+	ActorRole                                     core.Role4Key // a person's move: the caller's role
 
 	// Set for the candidate: Served and NotYet by gate 30's served(), To and ToSpec by gate 60.
 	Served []core.VendorSince
