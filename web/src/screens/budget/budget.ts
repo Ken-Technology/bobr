@@ -5,7 +5,7 @@
 // line and its forecast, the window's end, and the budget, its alerts and its explain in words.
 import type { components } from '../../api/schema';
 import { dateShort, percent } from '../../lib/format';
-import { amount, type BudgetMetric, type BudgetSpec, type BudgetStatus, dateTime, scopeWords, unit, windowWords } from '../budgets/budgets';
+import { amount, type BudgetMetric, type BudgetSpec, type BudgetStatus, dateTime, dayIn, scopeWords, unit, windowWords } from '../budgets/budgets';
 
 type S = components['schemas'];
 export type BudgetBucket = S['BudgetBucket'];
@@ -48,13 +48,19 @@ function zoneOffset(t: number, timeZone: string): number {
   return wall - Math.floor(t / 1000) * 1000;
 }
 
-// dayEnd is the time a YYYY-MM-DD day ends in timeZone - the next day's 00:00 there - in ms. The
-// offset is read twice, so a day next to a daylight saving change ends at the right hour.
-export function dayEnd(day: string, timeZone = 'UTC'): number {
+// dayStart is the time a YYYY-MM-DD day starts in timeZone - its 00:00 there - in ms. The offset
+// is read twice, so a day next to a daylight saving change starts at the right hour.
+export function dayStart(day: string, timeZone = 'UTC'): number {
   const [y, m, d] = day.split('-').map(Number);
-  const wall = Date.UTC(y, m - 1, d + 1);
+  const wall = Date.UTC(y, m - 1, d);
   const first = wall - zoneOffset(wall, timeZone);
   return wall - zoneOffset(first, timeZone);
+}
+
+// dayEnd is the time a YYYY-MM-DD day ends in timeZone: the next day's 00:00 there, in ms.
+export function dayEnd(day: string, timeZone = 'UTC'): number {
+  const [y, m, d] = day.split('-').map(Number);
+  return dayStart(new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10), timeZone);
 }
 
 // windowEnd is where the chart's time axis ends: the reset, or for a total window, which never
@@ -90,8 +96,10 @@ export function focusOn(status: BudgetStatus, asked: string | null): Focus {
 // burnPoints is the cumulative spend of the bucket in the current window, in time order: 0 at the
 // window's start, then spent now. The chart draws through each day's end and the times the budget
 // crossed its thresholds, which the ledger gives through the preview, and is straight between them.
-// A point after now (today's own day end) or above what is spent now is left out; without a
-// preview of this window the line is the two end points.
+// The preview lists only the days that had spend, so the line also goes through each such day's
+// start at what was spent before it, and stays flat over the days with none. A point after now
+// (today's own day end) or above what is spent now is left out; without a preview of this window
+// the line is the two end points.
 export function burnPoints(status: BudgetStatus, preview: BudgetPreview | undefined, now: number, bucket = ''): Point[] {
   const start = Date.parse(status.window_start);
   const mid: Point[] = [];
@@ -99,13 +107,18 @@ export function burnPoints(status: BudgetStatus, preview: BudgetPreview | undefi
   const b = w && Date.parse(w.start) === start ? w.buckets.find((x) => x.bucket === bucket) : undefined;
   if (b) {
     const tz = status.spec.timezone || 'UTC';
-    for (const d of b.days) mid.push({ t: dayEnd(d.day, tz), v: d.spent });
+    b.days.forEach((d, i) => {
+      mid.push({ t: dayStart(d.day, tz), v: i ? b.days[i - 1].spent : 0 });
+      mid.push({ t: dayEnd(d.day, tz), v: d.spent });
+    });
     for (const c of b.crossed) mid.push({ t: Date.parse(c.at), v: c.fraction * b.limit });
     if (b.exhausted_at) mid.push({ t: Date.parse(b.exhausted_at), v: b.limit });
   }
   const kept = mid
     .filter((p) => p.t > start && p.t < now && p.v <= status.spent)
-    .sort((a, z) => a.t - z.t || a.v - z.v);
+    .sort((a, z) => a.t - z.t || a.v - z.v)
+    // A day that follows a day with spend starts where that one ended: draw that point once.
+    .filter((p, i, all) => i === 0 || p.t !== all[i - 1].t || p.v !== all[i - 1].v);
   return [{ t: start, v: 0 }, ...kept, { t: Math.max(now, start), v: status.spent }];
 }
 
@@ -143,7 +156,7 @@ export function amountOf(metric: BudgetMetric | undefined, n: number): string {
 // windowText is the window and its time zone: "month, UTC", or "total since Nov 16".
 export function windowText(spec: BudgetSpec): string {
   const w = spec.window || 'month';
-  if (w === 'total') return spec.starts_at ? `total since ${dateShort(spec.starts_at)}` : 'total';
+  if (w === 'total') return spec.starts_at ? `total since ${dayIn(spec.starts_at, spec.timezone)}` : 'total';
   return `${w}, ${spec.timezone || 'UTC'}`;
 }
 
@@ -180,7 +193,7 @@ export function chartLabel(focus: Focus, line: Point[] | null): string {
   const st = focus.status;
   const m = st.spec.metric;
   const w = st.spec.window || 'month';
-  const when = SO_FAR[w] ?? `since ${dateShort(st.window_start)}`;
+  const when = SO_FAR[w] ?? `since ${dayIn(st.window_start, st.spec.timezone)}`;
   const where = focus.bucket ? ` in bucket ${focus.bucket}` : '';
   const head = `Spend ${amount(m, st.spent)} of ${amountOf(m, st.limit)}${where} so far ${when}`;
   if (st.spent >= st.limit) return `${head}; the limit is spent.`;
