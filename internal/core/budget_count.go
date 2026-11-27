@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -18,9 +19,9 @@ import (
 // these, so a row and a call land in the same bucket of the same window everywhere. Each gives the
 // same answer whether or not the spec has its defaults filled.
 
-// countDef is what CountHash hashes: the fields that decide which rows count and where. It is never
-// sent anywhere, and json.Marshal writes a struct's fields in their fixed order under their Go names; its
-// one JSON tag leaves out a zero Rule.
+// countDef is what CountHash hashes: the fields that decide which rows count and where. It has no
+// JSON tags on purpose: it is never sent anywhere, and json.Marshal writes a struct's fields in their
+// fixed order under their Go names.
 type countDef struct {
 	Match    BudgetScope
 	Exclude  BudgetScope
@@ -29,13 +30,12 @@ type countDef struct {
 	Window   BudgetWindow
 	Timezone string
 	StartsAt *time.Time
-	// Rule is the version of the metric's counting rule. 0, a rule never changed, marshals nothing, so the
-	// budget keeps the hash it had before Rule; a new version gives a new hash, which recounts the budget once.
-	Rule int `json:",omitempty"`
 }
 
-// callsRule is the version of the calls metric's counting rule. 1: an attempt counts only when it names a
-// vendor, so a response-cache hit, which reaches none, adds 0.
+// callsRule is the version of the calls metric's counting rule, which CountHash adds to a calls budget's
+// definition so a new version recounts each calls budget once. 1: an attempt counts only when it names a
+// vendor, so a response-cache hit, which reaches none, adds 0. The other metrics' rules never changed, and
+// their hashes hold no version.
 const callsRule = 1
 
 // countDefExempt is countDef with the spec's exempt entries, which marshal after its fields. A spec with
@@ -53,10 +53,10 @@ type countExemption struct {
 }
 
 // CountHash is the hex SHA-256 of the count definition: match, exclude, split_by, metric,
-// window, timezone, starts_at and exempt of s.Defaults(), and the version of the metric's counting rule,
-// as JSON with every list sorted (the exempt entries by until, then by their sorted models). Two specs
-// that count the same rows the same way have the same hash; limit, alert_at, notify, hard, mode, fail and
-// note do not change it.
+// window, timezone, starts_at and exempt of s.Defaults(), as JSON with every list sorted (the exempt
+// entries by until, then by their sorted models), and for calls the version of its counting rule after
+// the JSON. Two specs that count the same rows the same way have the same hash; limit, alert_at, notify,
+// hard, mode, fail and note do not change it.
 func (s BudgetSpec) CountHash() string {
 	d := countDef{
 		Match:    s.Match.sorted(),
@@ -65,9 +65,6 @@ func (s BudgetSpec) CountHash() string {
 		Metric:   s.metric(),
 		Window:   s.window(),
 		Timezone: s.timezone(),
-	}
-	if d.Metric == BudgetCalls {
-		d.Rule = callsRule
 	}
 	if s.StartsAt != nil {
 		at := s.StartsAt.UTC().Truncate(time.Microsecond) // as Postgres keeps it
@@ -85,6 +82,9 @@ func (s BudgetSpec) CountHash() string {
 		v = ex
 	}
 	b, _ := json.Marshal(v) // plain strings and times: never fails
+	if d.Metric == BudgetCalls {
+		b = fmt.Appendf(b, " rule %d", callsRule)
+	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
