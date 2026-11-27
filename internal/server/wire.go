@@ -211,9 +211,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	// budgets: the budget tracker and its jobs.
 	node := budget.NewNodeID()
-	bsvc := budget.New(budget.Options{Store: p.Store, Registry: p.Registry, Clock: p.Clock, Log: log, Node: node})
+	bsvc := budget.New(budget.Options{Store: p.Store, Registry: p.Registry, Clock: p.Clock, Log: log, Node: node, Version: version})
 	pl := pool.New(pool.Options{Store: p.Store, Box: p.Box, Clock: p.Clock, Log: log, Node: node})
-	hl := hold.New(hold.Options{Store: p.Store, Clock: p.Clock, Log: log, Node: node, Fire: bsvc.Fire})
+	gateCloser, _ := p.Gate.(hold.VendorCloser)
+	hl := hold.New(hold.Options{Store: p.Store, Clock: p.Clock, Log: log, Node: node, Fire: bsvc.Fire, Gate: gateCloser})
 	p.Jobs = append(p.Jobs, bsvc.Jobs()...)
 	p.Jobs = append(p.Jobs, pl.Jobs()...)
 	p.Jobs = append(p.Jobs, hl.Jobs()...)

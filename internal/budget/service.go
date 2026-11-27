@@ -27,6 +27,7 @@ type Options struct {
 	Node      string
 	Estimator Estimator // nil: NewEstimator()
 	Alerter   Alerter   // nil: NewAlerter()
+	Version   string    // the binary's version, saved with the node's heartbeat; "": the build info's
 }
 
 // Service is the budget tracker of one process.
@@ -36,6 +37,7 @@ type Service struct {
 	clock   core.Clock
 	log     *slog.Logger
 	node    string
+	version string
 	est     Estimator
 	alerter Alerter
 	adm     *admitter
@@ -52,7 +54,7 @@ type Service struct {
 // New fills the defaults, builds the admitter and, when the store is set, sets the store's count
 // hook. It starts nothing.
 func New(o Options) *Service {
-	s := &Service{store: o.Store, reg: o.Registry, clock: o.Clock, log: o.Log, node: o.Node, est: o.Estimator, alerter: o.Alerter}
+	s := &Service{store: o.Store, reg: o.Registry, clock: o.Clock, log: o.Log, node: o.Node, version: o.Version, est: o.Estimator, alerter: o.Alerter}
 	if s.clock == nil {
 		s.clock = utcClock{}
 	}
