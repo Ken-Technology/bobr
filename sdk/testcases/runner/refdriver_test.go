@@ -1029,9 +1029,10 @@ type resolvedConfig struct {
 	ConfigHash       string `json:"config_hash"`
 	NoDirectFallback bool   `json:"no_direct_fallback"`
 	Settings         struct {
-		Thinking    string   `json:"thinking"`
-		MaxTokens   int      `json:"max_tokens"`
-		Temperature *float64 `json:"temperature"`
+		Thinking    string          `json:"thinking"`
+		MaxTokens   int             `json:"max_tokens"`
+		Temperature *float64        `json:"temperature"`
+		Prompt      *core.PromptRef `json:"prompt"` // the binding; with no Prompt below, one bobr could not serve
 	} `json:"settings"`
 	Model struct {
 		Price price `json:"price"`
@@ -1093,6 +1094,10 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 		return nil, unreachable("the app holds no key for vendor %s", rv.Vendor)
 	}
 
+	if b := cfg.Settings.Prompt; b != nil && cfg.Prompt == nil { // P8: a binding bobr could not serve is not_found, as the gateway answers
+		return nil, &sdkError{Code: "not_found", Message: fmt.Sprintf("the gateway is down and operation %q binds prompt %s, which bobr could not serve when the config was cached",
+			m.Operation, core.PromptKey(*b))}
+	}
 	messages := m.Messages
 	if cfg.Prompt != nil { // P8: render the bound prompt as the fill step does; nothing is sent when it fails
 		var perr *sdkError
@@ -1919,7 +1924,9 @@ func (c *refClient) preload(label string) (int, *sdkError) {
 		}
 	}
 	for i, p := range decoded {
-		c.prompts.store(promptKey(p.Name, label, 0), `"`+p.Hash+`"`, out.Prompts[i], p)
+		// The ETag GET /v1/prompts/{name} sends for the prompt alone (P3).
+		sum := sha256.Sum256(fmt.Appendf(nil, "%d %s", p.Version, p.Hash))
+		c.prompts.store(promptKey(p.Name, label, 0), `"`+hex.EncodeToString(sum[:])[:16]+`"`, out.Prompts[i], p)
 	}
 	return len(decoded), nil
 }

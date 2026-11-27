@@ -5,10 +5,11 @@
 // operation, model, vendor, tenant or variant. It reads GET /admin/v1/spend twice, once per month, and
 // sums the rows, except for calls: a call that fell back is on two vendors' rows, so the count comes from
 // the total.
-import { type ReactNode, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import type { SpendReport } from '../../api/types';
 import { count, dateShort, delta, money, moneyShort, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
@@ -33,19 +34,6 @@ const FACETS: Facet[] = [
   { key: 'operation', label: 'operation' },
 ];
 const DAY = 86_400_000;
-const PHONE = '(max-width: 767px)';
-
-// usePhone is true on a phone's width, as the calls screen reads it.
-function usePhone(): boolean {
-  return useSyncExternalStore(
-    (fn) => {
-      const m = window.matchMedia?.(PHONE);
-      m?.addEventListener('change', fn);
-      return () => m?.removeEventListener('change', fn);
-    },
-    () => window.matchMedia?.(PHONE).matches ?? false,
-  );
-}
 
 function sum<T>(items: T[], f: (t: T) => number): number {
   return items.reduce((s, t) => s + f(t), 0);

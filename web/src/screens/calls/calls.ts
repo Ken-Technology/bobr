@@ -94,8 +94,8 @@ export type View = { q: string } & Partial<Record<Own, string>>;
 
 const ownKey = (t: string) => OWN.find((k) => t.startsWith(`${k}:`));
 
-// terms splits a filter text on the spaces outside double quotes, as the server does: a term keeps
-// its quotes, and \" inside quotes does not end them.
+// terms splits a filter text on the spaces and tabs outside double quotes, as the server does: a term
+// keeps its quotes, and \" inside quotes does not end them. Any other white space stays in its term.
 export function terms(text: string): string[] {
   const out: string[] = [];
   let cur = '';
@@ -105,7 +105,7 @@ export function terms(text: string): string[] {
     if (escaped) escaped = false;
     else if (quoted && ch === '\\') escaped = true;
     else if (ch === '"') quoted = !quoted;
-    else if (!quoted && /\s/.test(ch)) {
+    else if (!quoted && (ch === ' ' || ch === '\t')) {
       if (cur) out.push(cur);
       cur = '';
       continue;

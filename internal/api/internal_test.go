@@ -433,6 +433,45 @@ func TestBodyMustArriveInTime(t *testing.T) {
 	}
 }
 
+// A media body's read deadline grows with its limit, 60 seconds for each 32 MiB: under a 100 MiB limit a body has
+// four times the deadline, and one that never arrives is refused naming 240 seconds.
+func TestMediaBodyDeadlineGrowsWithTheLimit(t *testing.T) {
+	a, _ := testAPI()
+	old := bodyTimeout
+	t.Cleanup(func() { bodyTimeout = old }) // a cleanup, so it runs after the server has stopped
+	bodyTimeout = 300 * time.Millisecond
+	srv := httptest.NewServer(a.wrap(Route{Pattern: "POST /v1/body", Role: RoleNone, Format: FormatOpenAI, Handler: func(w http.ResponseWriter, r *http.Request) {
+		if body, ok := a.readCallBodyLimit(w, r, FormatOpenAI, core.TypeTranscription, 100<<20); ok {
+			_, _ = w.Write(body)
+		}
+	}}))
+	t.Cleanup(srv.Close)
+	answer := func(conn net.Conn) (int, string) {
+		t.Helper()
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(got)
+	}
+
+	// The rest of the body comes after twice bodyTimeout, well inside four times it.
+	conn := slowBody(t, srv, 2)
+	time.Sleep(2 * bodyTimeout)
+	if _, err := conn.Write([]byte("}")); err != nil {
+		t.Fatal(err)
+	}
+	if status, got := answer(conn); status != 200 || got != "{}" {
+		t.Fatalf("a media body slower than one step of the deadline: %d %s", status, got)
+	}
+
+	if status, got := answer(slowBody(t, srv, 100)); status != 400 || !strings.Contains(got, "did not arrive within 240 seconds") {
+		t.Fatalf("a media body that never arrives: %d %s", status, got)
+	}
+}
+
 // The read deadline ends with the read: a call that runs longer than it, after its body arrived, is not cut off.
 func TestBodyDeadlineEndsWithTheRead(t *testing.T) {
 	a, _ := testAPI()

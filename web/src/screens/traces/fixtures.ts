@@ -145,7 +145,8 @@ export function feedbackFixtures(): FixtureRoute[] {
     { id: '019b7680-c000-7000-8000-000000000001', trace_id: AGENT_TRACE, span_id: '00f067aa0ba90204', author: 'ana@example.com',
       text: 'refund tool lacks permission', created_at: at(780_000) },
   ];
-  let n = 1;
+  // An added score or comment numbers on from the seeded ones, so no two share an id.
+  let n = Math.max(scores.length, comments.length);
   const next = () => `${(++n).toString(16).padStart(12, '0')}`;
   return [
     {

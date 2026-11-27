@@ -1136,12 +1136,19 @@ test("R15: tracestate over 512 bytes, or not printable ASCII, is dropped and nev
   await inSpan(() => r.client.call(ask), { traceState: raw(`a=${"x".repeat(511)}`) }); // 513 bytes
   await inSpan(() => r.client.call(ask), { traceState: raw("a=\u00e9") });
   await inSpan(() => r.client.call(ask), { traceState: raw("a=1\nb=2") });
-  const [fits, long, accented, newline] = r.chats();
+  const broken: otel.TraceState = { ...raw(""), serialize: () => { throw new Error("bad trace state"); } };
+  await inSpan(() => r.client.call(ask), { traceState: broken }); // only the trace state is dropped
+  const [fits, long, accented, newline, unreadable] = r.chats();
   assert.equal(fits.headers.get("tracestate"), `a=${"x".repeat(510)}`);
-  for (const s of [long, accented, newline]) {
+  for (const s of [long, accented, newline, unreadable]) {
     assert.equal(s.headers.get("traceparent"), `00-${spanTrace}-${spanId}-01`);
     assert.equal(s.headers.has("tracestate"), false);
   }
+});
+
+test("R15: the built import of @opentelemetry/api tells bundlers to leave it to run time", async () => {
+  const built = await readFile(new URL("../src/trace.js", import.meta.url), "utf8");
+  assert.match(built, /import\(\/\* webpackIgnore: true \*\/ \/\* @vite-ignore \*\/ "@opentelemetry\/api"\)/);
 });
 
 test("R15: result carries traceId", async () => {
@@ -1363,6 +1370,14 @@ test("R18: a bobr error is read by R4, and an answer that is not a JSON object i
   const bad = new Bobr({ url: "http://bobr.test", key: "k", fetch: fakeFetch([], () => new Response("[1]", { headers: bobrHeaders })) });
   await assert.rejects(bad.evaluate({ operation: "x", items: [], questions: [] }),
     (e: unknown) => e instanceof BobrError && e.code === "bad_response" && e.status === 200 && e.callId === "c1");
+});
+
+test("R18: an OCR answer without a pages array is bad_response, as in the C# and Python SDKs", async () => {
+  for (const answer of [{ usage_info: { pages_processed: 1 } }, { pages: { index: 0, markdown: "# Page 1" } }]) {
+    const client = new Bobr({ url: "http://bobr.test", key: "k", fetch: fakeFetch([], () => Response.json(answer, { headers: bobrHeaders })) });
+    await assert.rejects(client.ocr({ operation: "doc.read", document: { type: "document_url", documentUrl: "https://example.com/a.pdf" } }),
+      (e: unknown) => e instanceof BobrError && e.code === "bad_response" && e.status === 200 && e.callId === "c1");
+  }
 });
 
 const budgetExample = 'name="b1", bucket="tenant=t1", used=0.83, remaining=51.2, resets=1764547200, action=over';
