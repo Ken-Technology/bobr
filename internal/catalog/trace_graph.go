@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -58,7 +59,8 @@ func printTraceGraph(w io.Writer, body []byte) error {
 	}
 	fmt.Fprintln(w, head)
 	label := map[string]string{}
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	var table bytes.Buffer
+	tw := tabwriter.NewWriter(&table, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "TYPE\tNAME\tRUNS\tERRORS\tTOTAL\tP95\tCOST\tLOOP")
 	for _, n := range g.Nodes {
 		name := n.Name
@@ -74,6 +76,9 @@ func printTraceGraph(w io.Writer, body []byte) error {
 	}
 	if err := tw.Flush(); err != nil {
 		return err
+	}
+	for row := range strings.Lines(table.String()) { // a row with no loop mark ends in the padding of its cost
+		fmt.Fprintln(w, strings.TrimRight(row, " \n"))
 	}
 	fmt.Fprintln(w, "EDGES")
 	for _, e := range g.Edges {

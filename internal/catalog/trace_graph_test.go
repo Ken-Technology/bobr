@@ -71,8 +71,13 @@ func TestTracesGraphPrint(t *testing.T) {
 	if f := strings.Fields(lines[3]); strings.Join(f, " ") != "generation chat 12 1 600ms 80ms $0.001235 loop" {
 		t.Errorf("chat row %q", lines[3])
 	}
-	if strings.HasSuffix(lines[2], "loop") || strings.HasSuffix(lines[4], "loop") || !strings.Contains(lines[2], "$0.000000") {
-		t.Errorf("rows without a loop:\n%s\n%s", lines[2], lines[4])
+	if strings.HasSuffix(lines[2], "loop") || strings.HasSuffix(lines[4], "loop") || !strings.HasSuffix(lines[2], "$0.000000") {
+		t.Errorf("rows without a loop:\n%q\n%q", lines[2], lines[4])
+	}
+	for _, l := range lines {
+		if strings.HasSuffix(l, " ") {
+			t.Errorf("trailing spaces: %q", l)
+		}
 	}
 	want := []string{"EDGES",
 		"  invoke_agent shop-agent -> chat  calls  12  failing",

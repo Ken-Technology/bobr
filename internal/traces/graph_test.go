@@ -4,6 +4,7 @@
 package traces_test
 
 import (
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"testing"
@@ -336,11 +337,23 @@ func TestGraphFold(t *testing.T) {
 	if e := edgeOf(g, "agent:invoke_agent", "tool:other tool", core.GraphEdgeCalls); e == nil || e.Count != 7 {
 		t.Errorf("calls to the folded tools %+v", e)
 	}
-	if e := edgeOf(g, "tool:other tool", "tool:other tool", core.GraphEdgeNext); e == nil || e.Count != 6 || !e.Back {
+	// Seven different tools in a row are no loop: the fold repeats no step.
+	if e := edgeOf(g, "tool:other tool", "tool:other tool", core.GraphEdgeNext); e == nil || e.Count != 6 || e.Back {
 		t.Errorf("next among the folded tools %+v", e)
+	}
+	if other.MaxInARow != 7 || other.Loop {
+		t.Errorf("the fold is no loop %+v", other)
 	}
 	if len(edgesOf(g, core.GraphEdgeCalls)) != core.GraphMaxNodes {
 		t.Errorf("%d calls edges", len(edgesOf(g, core.GraphEdgeCalls)))
+	}
+
+	// A kept tool really named "other tool" shares the fold's key: it joins the fold and counts as folded.
+	names = append(names[:206:206], "other tool", "other tool")
+	g = graphOf(fanOut(names), nil, core.GraphModeAggregated)
+	other = nodeByID(g, "tool:other tool")
+	if len(g.Nodes) != core.GraphMaxNodes || g.Folded != 9 || other == nil || other.Folded != 9 || other.Count != 10 {
+		t.Fatalf("a step named other tool: %d nodes, folded %d, other %+v", len(g.Nodes), g.Folded, other)
 	}
 }
 
@@ -359,6 +372,12 @@ func TestGraphExpandedCap(t *testing.T) {
 	}
 	if g = graphOf(fanOut(names[:199]), nil, core.GraphModeExpanded); len(g.Nodes) != core.GraphMaxRuns || g.Truncated {
 		t.Fatalf("199 children: %d nodes, truncated %v", len(g.Nodes), g.Truncated)
+	}
+	// Aggregated, a step of 250 runs names its first 20 in tree order.
+	g = graphOf(fanOut(names), nil, core.GraphModeAggregated)
+	if n := nodeByID(g, "tool:execute_tool lookup"); n == nil || n.Count != 250 || len(n.SpanIDs) != core.GraphSpanIDs ||
+		n.SpanIDs[0] != fmt.Sprintf("%016x", 1) || n.SpanIDs[19] != fmt.Sprintf("%016x", 20) {
+		t.Errorf("span_ids past the cap %+v", n)
 	}
 }
 
@@ -379,7 +398,8 @@ func TestGraphEdgeCap(t *testing.T) {
 	if len(full.Edges) != core.GraphMaxEdges || !full.Truncated {
 		t.Fatalf("%d edges, truncated %v", len(full.Edges), full.Truncated)
 	}
-	if e := edgeOf(full, "tool:t00", "tool:t01", core.GraphEdgeNext); e == nil || e.Count < 11 {
+	// t00 -> t01: in pair (0, 1), across pairs (1, 0) and (1, 2), and in the 10 rounds.
+	if e := edgeOf(full, "tool:t00", "tool:t01", core.GraphEdgeNext); e == nil || e.Count != 12 {
 		t.Errorf("t00 -> t01 %+v", e)
 	}
 	if e := edgeOf(full, "agent:invoke_agent", "tool:t00", core.GraphEdgeCalls); e == nil || e.Count != 2*45+10 {
@@ -388,6 +408,28 @@ func TestGraphEdgeCap(t *testing.T) {
 	small := graphOf(fanOut(names[:200]), nil, core.GraphModeAggregated)
 	if small.Truncated {
 		t.Errorf("a small graph is truncated")
+	}
+}
+
+// Siblings that start at the same instant go by id, span id or call node id alike.
+func TestGraphSiblingOrder(t *testing.T) {
+	const callID = "0190a000-0000-7000-8000-000000000011"
+	node := hex.EncodeToString(traces.CallSpanID(callID, 1))
+	if node <= "0000000000000002" || node >= "fffffffffffffffe" {
+		t.Fatalf("call node %s does not sort between the two span ids", node)
+	}
+	for _, span := range []string{"0000000000000002", "fffffffffffffffe"} {
+		spans := []core.SpanRecord{gSpan("1000000000000001", "", core.SpanTypeAgent, "invoke_agent", 0, 100),
+			gSpan(span, "1000000000000001", core.SpanTypeTool, "execute_tool lookup", 10, 5)}
+		g := graphOf(spans, []core.CallRow{gRow("0190a000-0000-7000-8000-000000000001", callID, "1000000000000001", 1, 10, "ok", 0)},
+			core.GraphModeAggregated)
+		from, to := "tool:execute_tool lookup", "generation:support.reply"
+		if span > node {
+			from, to = to, from
+		}
+		if next := edgesOf(g, core.GraphEdgeNext); len(next) != 1 || next[0].From != from || next[0].To != to {
+			t.Errorf("span %s, call node %s: next %+v, want %s -> %s", span, node, next, from, to)
+		}
 	}
 }
 

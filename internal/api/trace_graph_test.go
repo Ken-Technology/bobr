@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
@@ -310,5 +311,33 @@ func TestTraceGraphMaxSpans(t *testing.T) {
 	putSpanText(t, srv, spans, nil)
 	if g := getGraph(t, srv, trace, ""); len(g.Nodes) != 3 || !g.Truncated {
 		t.Fatalf("%d nodes, truncated %v", len(g.Nodes), g.Truncated)
+	}
+}
+
+// With no stored summary the graph says stale. A stored summary that says truncated, or rows past 50,000, make the
+// graph truncated.
+func TestTraceGraphStale(t *testing.T) {
+	const trace = "9af7651916cd43dd8448eb211c80319c"
+	st := &stubTraceStore{trace: trace, spans: []core.SpanRecord{detailSpanRecord(trace, 0, ""), detailSpanRecord(trace, 1, "0000000000000001")}}
+	srv := servertest.Start(t, func(p *api.Parts) { st.Store, p.Store = p.Store, st })
+	if g := getGraph(t, srv, trace, ""); !g.Stale || g.Truncated || len(g.Nodes) != 2 {
+		t.Fatalf("no summary: %+v", g)
+	}
+	st.summary = &core.TraceSummary{TraceID: trace, Name: "stored", Spans: 2, Truncated: true, Tags: []string{}}
+	if g := getGraph(t, srv, trace, ""); g.Stale || !g.Truncated || len(g.Nodes) != 2 {
+		t.Fatalf("a stored summary that says truncated: %+v", g)
+	}
+
+	st.summary.Truncated = false
+	st.rows = func(cursor string) ([]core.CallRow, string) {
+		page := make([]core.CallRow, 500)
+		for i := range page {
+			page[i] = core.CallRow{ID: core.NewID(), CallID: "0190a000-0000-7000-8000-000000000011", Attempt: 1, TraceID: trace,
+				Operation: "support.reply", Status: "ok", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+		}
+		return page, "more" // there is always a next page
+	}
+	if g := getGraph(t, srv, trace, ""); st.pages != 100 || g.Stale || !g.Truncated || len(g.Nodes) != 3 {
+		t.Fatalf("past the row cap: %d pages read, %+v", st.pages, g)
 	}
 }

@@ -168,8 +168,8 @@ func Graph(ordered []core.SpanRecord, parent []int, spanRows map[string][]core.C
 			if p >= 0 {
 				add(key[p], k, core.GraphEdgeCalls, false, below[c])
 			}
-			if prev >= 0 {
-				add(key[prev], k, core.GraphEdgeNext, k == key[prev] || first[k] < first[key[prev]], false)
+			if prev >= 0 { // a fold's runs in a row are different steps: no back step
+				add(key[prev], k, core.GraphEdgeNext, k == key[prev] && took[k] == 0 || first[k] < first[key[prev]], false)
 			}
 			prev = c
 		}
@@ -178,7 +178,7 @@ func Graph(ordered []core.SpanRecord, parent []int, spanRows map[string][]core.C
 	for _, n := range acc {
 		n.P95MS = p95(n.latencies)
 		n.CostUSD, n.SubtreeCostUSD = float64(n.own)/1e9, float64(n.sub)/1e9
-		n.Loop = n.MaxInParent > core.LoopMaxInParent || n.MaxInARow > core.LoopMaxInARow
+		n.Loop = n.Folded == 0 && (n.MaxInParent > core.LoopMaxInParent || n.MaxInARow > core.LoopMaxInARow) // a fold repeats no step
 		g.Nodes = append(g.Nodes, n.GraphNode)
 	}
 	slices.SortFunc(g.Nodes, func(a, b core.GraphNode) int {
@@ -288,10 +288,17 @@ func foldKeys(items []graphItem, key []string, took map[string]int) int {
 		into[k] = typ[k] + ":other " + typ[k]
 		took[into[k]]++
 	}
+	// A kept step really named "other <type>" shares its key with that type's fold: it joins the fold, and counts in it.
+	for _, k := range keys[:core.GraphMaxNodes] {
+		if took[k] > 0 {
+			into[k] = k
+			took[k]++
+		}
+	}
 	for i := range key {
 		key[i] = cmp.Or(into[key[i]], key[i])
 	}
-	return len(keys) - core.GraphMaxNodes
+	return len(into)
 }
 
 // p95 is the nearest-rank 95th percentile of ms, which it sorts; 0 for none.
