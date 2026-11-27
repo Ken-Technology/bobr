@@ -34,13 +34,16 @@ function Runs({ spec }: { spec: JudgeSpec }) {
   if (spec.runner) {
     return (
       <>
-        <span className="mono jg-ell">runner {spec.runner}</span>
+        <span className="mono jg-ell" title={`runner ${spec.runner}`}>runner {spec.runner}</span>
         <Pill tone="outline" title="This version runs no runner judge">not run</Pill>
       </>
     );
   }
-  if (spec.panel?.length) return <span className="mono jg-ell">panel {spec.panel.join(', ')}</span>;
-  return <span className="mono jg-ell">{spec.model || '-'}</span>;
+  if (spec.panel?.length) {
+    const panel = `panel ${spec.panel.join(', ')}`;
+    return <span className="mono jg-ell" title={panel}>{panel}</span>;
+  }
+  return <span className="mono jg-ell" title={spec.model || undefined}>{spec.model || '-'}</span>;
 }
 
 const labelsText = (n: number, bar: Bar | null) =>
@@ -464,6 +467,7 @@ export function JudgePage({ name }: { name: string }) {
   const retry = () => {
     obj.reload();
     cal.reload();
+    rubric.reload();
   };
 
   const a = cal.data;

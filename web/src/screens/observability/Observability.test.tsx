@@ -48,14 +48,22 @@ const CALLS = [
   { call_id: 'c1', operation: 'notes.summarize', group: 'unsorted', source: 'otel', started_at: minutesAgo(90) },
 ];
 
-// Server is the settings object behind the routes; answer, when set, replaces the PUT's answer.
-interface Server { version: number; spec: unknown; puts: ApiRequest[]; answer?: { status: number; body: unknown } }
+// Server is the settings object behind the routes; answer, when set, replaces the PUT's answer,
+// hold, while it is pending, keeps the settings read from answering, and status replaces STATUS.
+interface Server { version: number; spec: unknown; puts: ApiRequest[]; answer?: { status: number; body: unknown }; hold?: Promise<void>; status?: unknown }
 const server = (version = 4, spec: unknown = SEED): Server => ({ version, spec: JSON.parse(JSON.stringify(spec)), puts: [] });
 
 function routes(s: Server): FixtureRoute[] {
   const object = () => ({ project: 'demo', kind: 'settings', name: 'project', version: s.version, spec: s.spec, updated_at: minutesAgo(60), updated_by: 'ana@example.com' });
   return [
-    { method: 'GET', path: SETTINGS, reply: () => ({ body: object() }) },
+    {
+      method: 'GET',
+      path: SETTINGS,
+      reply: async () => {
+        await s.hold;
+        return { body: object() };
+      },
+    },
     {
       method: 'PUT',
       path: SETTINGS,
@@ -69,7 +77,7 @@ function routes(s: Server): FixtureRoute[] {
         return { body: { object: object(), change: { id: 7 } } };
       },
     },
-    { method: 'GET', path: '/admin/v1/otel/status', reply: () => ({ body: STATUS }) },
+    { method: 'GET', path: '/admin/v1/otel/status', reply: () => ({ body: s.status ?? STATUS }) },
     {
       method: 'POST',
       path: /^\/admin\/v1\/otel\/exporters\/([^/]+)\/test$/,
@@ -228,6 +236,98 @@ describe('observability', () => {
     expect(putBody(s, 1).expected_version).toBe(5);
   });
 
+  it('a second save before the reload is back builds on the first', async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
+    const link = await screen.findByLabelText('Trace link');
+    await waitFor(() => expect((link as HTMLInputElement).value).toBe('http://localhost:16686/trace/{trace_id}'));
+    let release = () => {};
+    s.hold = new Promise((r) => {
+      release = r;
+    }); // the reload after the first save does not answer yet
+    await user.click(screen.getByRole('button', { name: 'Add exporter' }));
+    const form = panel('New exporter');
+    await user.type(within(form).getByLabelText('Name'), 'jaeger');
+    await user.type(within(form).getByLabelText('Endpoint'), 'http://jaeger:4318/v1/traces');
+    await user.type(within(form).getByLabelText('Reason'), 'send to jaeger');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'New exporter' })).toBeNull());
+    const card = link.closest('form')!;
+    await user.clear(link);
+    await user.type(within(card).getByLabelText('Reason'), 'no trace tool');
+    await user.click(within(card).getByRole('button', { name: 'Save link' }));
+    await waitFor(() => expect(s.puts).toHaveLength(2));
+    // The second save starts from the version and spec the first one answered, not the old read.
+    expect(putBody(s, 1).expected_version).toBe(5);
+    expect(putBody(s, 1).spec.observability.exporters.jaeger).toEqual({ endpoint: 'http://jaeger:4318/v1/traces' });
+    expect('trace_url' in putBody(s, 1).spec.observability).toBe(false);
+    expect(screen.queryByText(/changed meanwhile/)).toBeNull();
+    release();
+  });
+
+  it('the add forms check the name', async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
+    await user.click(await screen.findByRole('button', { name: 'Add exporter' }));
+    const form = panel('New exporter');
+    await user.type(within(form).getByLabelText('Endpoint'), 'http://x:4318/v1/traces');
+    await user.type(within(form).getByLabelText('Reason'), 'check the name');
+    await user.type(within(form).getByLabelText('Name'), 'Bad Name');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(within(form).getByText('A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.')).toBeTruthy();
+    await user.clear(within(form).getByLabelText('Name'));
+    await user.type(within(form).getByLabelText('Name'), 'local');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(within(form).getByText('There is an exporter named local already.')).toBeTruthy();
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getAllByRole('link', { name: 'Channels' })[0]);
+    await user.click(await screen.findByRole('button', { name: 'Add channel' }));
+    const ch = panel('New channel');
+    await user.type(within(ch).getByLabelText('Name'), 'ops-hook');
+    await user.type(within(ch).getByLabelText('URL'), 'https://hooks.example.com/other');
+    await user.type(within(ch).getByLabelText('Reason'), 'check the name');
+    await user.click(within(ch).getByRole('button', { name: 'Save' }));
+    expect(within(ch).getByText('There is a channel named ops-hook already.')).toBeTruthy();
+    expect(s.puts).toHaveLength(0);
+  });
+
+  it('a name like constructor is only a name', async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
+    await user.click(await screen.findByRole('button', { name: 'Add exporter' }));
+    const form = panel('New exporter');
+    await user.type(within(form).getByLabelText('Name'), 'constructor');
+    await user.type(within(form).getByLabelText('Endpoint'), 'http://c:4318/v1/traces');
+    await user.type(within(form).getByLabelText('Reason'), 'odd name');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(Object.hasOwn(putBody(s).spec.observability.exporters, 'constructor')).toBe(true);
+    // No process reported it, so its row has no health, not the counts of the built-in Object.
+    const c = await row('constructor');
+    expect(c.textContent).toContain('No process reported this exporter today');
+    expect(c.querySelector('.st')?.textContent).toBe('No data yet');
+
+    await user.click(screen.getAllByRole('link', { name: 'Channels' })[0]);
+    await user.click(await screen.findByRole('button', { name: 'Add channel' }));
+    const ch = panel('New channel');
+    await user.type(within(ch).getByLabelText('Name'), 'constructor');
+    await user.type(within(ch).getByLabelText('URL'), 'https://hooks.example.com/c');
+    await user.type(within(ch).getByLabelText('Reason'), 'odd name');
+    await user.click(within(ch).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(s.puts).toHaveLength(2));
+    expect(putBody(s, 1).spec.observability.channels.constructor).toEqual({ type: 'webhook', url: 'https://hooks.example.com/c' });
+  });
+
+  it('a disabled exporter is Off, and one no process reported has no data yet', async () => {
+    const exporters = { ...SEED.observability.exporters, old: { endpoint: 'http://old:4318/v1/traces', disabled: true }, quiet: { endpoint: 'http://quiet:4318/v1/traces' } };
+    renderWithApp({ routes: routes(server(4, { ...SEED, observability: { ...SEED.observability, exporters } })), hash: '#/observability' });
+    expect((await row('old')).querySelector('.st')?.textContent).toBe('Off');
+    const quiet = await row('quiet');
+    expect(quiet.querySelector('.st')?.textContent).toBe('No data yet');
+    expect(quiet.textContent).toContain('No process reported this exporter today');
+  });
+
   it('a 400 shows the server message in the form', async () => {
     const s = server();
     s.answer = { status: 400, body: { error: { code: 'invalid', message: 'observability.exporters.local.endpoint: the host is not allowed' } } };
@@ -341,6 +441,28 @@ describe('observability', () => {
     expect(await navigator.clipboard.readText()).toBe(endpoint);
     await user.click(screen.getByRole('button', { name: `Copy ${headers}` }));
     expect(await navigator.clipboard.readText()).toBe(headers);
+  });
+
+  it('ingest shows no Copy button without a clipboard', async () => {
+    renderWithApp({ routes: routes(server()), hash: '#/observability/ingest' });
+    const was = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    // The screen draws after the settings answer, so it reads this.
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => undefined });
+    try {
+      expect(await screen.findByText(`${location.origin}/otlp/v1/traces`)).toBeTruthy();
+      expect(screen.getByText('OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20bobr_...')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /^Copy/ })).toBeNull();
+    } finally {
+      if (was) Object.defineProperty(navigator, 'clipboard', was);
+    }
+  });
+
+  it('says no spans today when ingest counted nothing', async () => {
+    const s = server();
+    s.status = { exporters: [], ingest: { day: '2026-11-25', counts: {} } };
+    renderWithApp({ routes: routes(s), hash: '#/observability/ingest' });
+    expect(await screen.findByText('No spans today.')).toBeTruthy();
+    expect(document.querySelector('.obs-funnel')).toBeNull();
   });
 
   it('the funnel lists outcomes in order with words', async () => {

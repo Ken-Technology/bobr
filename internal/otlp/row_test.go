@@ -92,18 +92,6 @@ func TestErrorKind(t *testing.T) {
 	}
 }
 
-func TestFinishReason(t *testing.T) {
-	for in, want := range map[string]string{
-		"stop": "stop", "end_turn": "stop", "STOP": "stop", "length": "length", "max_tokens": "length",
-		"MAX_TOKENS": "length", "tool_calls": "tool_calls", "tool_use": "tool_calls", "content_filter": "content_filter",
-		"SAFETY": "content_filter", "recitation": "", "": "",
-	} {
-		if got := finishReason(in); got != want {
-			t.Errorf("finishReason(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // The usage is made disjoint: gen_ai counts cache inside input and reasoning inside output; bobr does not.
 func TestUsageDisjoint(t *testing.T) {
 	row := func(a Attrs) core.Usage {

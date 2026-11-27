@@ -10,9 +10,14 @@ import type { Details, ReviewItem, ReviewKind, RetiringRow } from './types';
 // LINE is the longest line the screen shows of a value that comes from outside bobr.
 export const LINE = 200;
 
-// cut shortens s to n characters, ending with "...".
+// cut shortens s to n characters, ending with "...". It never splits a character outside the basic
+// plane (an emoji is two UTF-16 units): it keeps one unit fewer instead.
 export function cut(s: string, n = LINE): string {
-  return s.length > n ? s.slice(0, n - 3) + '...' : s;
+  if (s.length <= n) return s;
+  let end = n - 3;
+  const last = s.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end--;
+  return s.slice(0, end) + '...';
 }
 
 // detailsOf is an item's details as an object; {} when they are not one.

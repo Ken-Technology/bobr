@@ -57,7 +57,10 @@ function allCalibrations(answer: CalibrationAnswer): Calibration[] {
   return out;
 }
 
-const newestFirst = (a: Calibration, b: Calibration) => b.created_at.localeCompare(a.created_at);
+// madeAt is when a calibration was made. Times compare as instants, not as text: Go drops trailing
+// zeros (".5Z" is after "00Z"), and an offset changes the text but not the time.
+const madeAt = (c: Calibration) => Date.parse(c.created_at);
+const newestFirst = (a: Calibration, b: Calibration) => madeAt(b) - madeAt(a);
 
 export interface VersionStatus {
   version: number;
@@ -114,7 +117,7 @@ export interface DriftPoint { at: string; lower: number }
 export function driftPoints(answer: CalibrationAnswer): DriftPoint[] {
   return allCalibrations(answer)
     .filter((c) => c.judge_version === answer.version)
-    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .sort((a, b) => madeAt(a) - madeAt(b))
     .flatMap((c) => {
       const lower = lowestBound(c);
       return lower === null ? [] : [{ at: c.created_at, lower }];

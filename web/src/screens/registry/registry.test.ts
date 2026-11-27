@@ -71,7 +71,7 @@ describe('opView', () => {
     updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
   });
   const registry = (): Registry => ({
-    operations: [], models: [], vendors: [], groups: [], overrides: [], loading: false, reload: () => undefined,
+    operations: [], models: [], vendors: [], groups: [], overrides: [], families: [], loading: false, reload: () => undefined,
   });
 
   it('reads the settings of an only variant, as every call runs it', () => {
@@ -131,6 +131,15 @@ describe('changes', () => {
     expect(changedPaths({ x: [1, 2] }, { x: [1, 2] })).toEqual([]);
   });
 
+  it('compares the objects in an array with no regard to key order', () => {
+    // The server's dry-run before comes from Postgres, which orders keys its own way; its after keeps the written order.
+    const before = { samples: [{ type: 'chat', request: { a: 1, b: { c: 1, d: 2 } }, status: 200 }] };
+    const after = { samples: [{ status: 200, request: { b: { d: 2, c: 1 }, a: 1 }, type: 'chat' }] };
+    expect(changedPaths(before, after)).toEqual([]);
+    expect(changeLines(before, { ...after, path: '/v2' })).toEqual(['path: set to /v2']);
+    expect(changedPaths({ x: [{ a: 1, b: 2 }] }, { x: [{ b: 2, a: 3 }] })).toEqual([{ path: 'x', before: [{ a: 1, b: 2 }], after: [{ b: 2, a: 3 }] }]);
+  });
+
   it('reaches the leaves of an object that appears or goes away', () => {
     expect(changedPaths({}, { settings: { max_tokens: 512 } })).toEqual([{ path: 'settings.max_tokens', after: 512 }]);
   });
@@ -154,11 +163,14 @@ describe('changes', () => {
 });
 
 describe('editing rules', () => {
-  it('asks admin for vendors and settings, change for the rest', () => {
+  it('asks admin for the kinds the server keeps from a change key, change for the rest', () => {
     expect(editRole('vendor')).toBe('admin');
     expect(editRole('settings')).toBe('admin');
+    expect(editRole('catalog_source')).toBe('admin');
+    expect(editRole('budget')).toBe('admin');
     expect(editRole('operation')).toBe('change');
     expect(editRole('model')).toBe('change');
+    expect(editRole('family')).toBe('change');
   });
 
   it('starts each kind from a template and checks names', () => {

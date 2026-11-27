@@ -20,7 +20,7 @@ import json
 import traceback
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextvars import ContextVar, Token
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TypeVar, cast, overload
 
 from bobr._core.trace import _otel  # pyright: ignore[reportPrivateUsage]
@@ -44,10 +44,11 @@ MAX_VALUE = 1_048_576
 
 @dataclass(frozen=True)
 class OtlpConfig:
-    """The endpoint and headers for the app's own OTLP exporter: bobr's /otlp/v1/traces with the client's key."""
+    """The endpoint and headers for the app's own OTLP exporter: bobr's /otlp/v1/traces with the client's key. Its
+    repr leaves the headers out: they hold the key."""
 
     url: str
-    headers: Mapping[str, str]
+    headers: Mapping[str, str] = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -89,7 +90,13 @@ def _value(v: object) -> str | None:
 
 
 def _set(span: Any, key: str, v: object) -> None:
-    """Write one attribute when it has a value; one that cannot be written is left out."""
+    """Write one attribute when it has a value and the span records; one that cannot be written is left out. A span
+    that records nothing (no SDK, or sampled out) writes nothing, so the value is never encoded."""
+    try:
+        if not span.is_recording():
+            return
+    except Exception:
+        return
     value = _value(v)
     if value is None:
         return
@@ -139,7 +146,7 @@ class _Step:
         try:
             attrs: dict[str, Any] = {}
             for k, v in self.attrs.items():
-                value = cast(object, v) if isinstance(v, (bool, list)) else _value(v)  # a bool and the tags as given
+                value = v if k == "bobr.tags" else _value(v)  # the tags as given, every other value as text
                 if value is not None:
                     attrs[k] = value
             if self.sensitive:
@@ -165,8 +172,9 @@ class _Step:
 
     def fail(self, e: BaseException) -> None:
         """Record e: status ERROR with its message and an exception event with its type, message and stack trace;
-        when sensitive, no message and the type only."""
-        if self.span is None:
+        when sensitive, no message and the type only. Like OpenTelemetry's use_span, only an Exception is an error:
+        a cancelled task, a closed generator or an exit is not."""
+        if self.span is None or not isinstance(e, Exception):
             return
         otel = _otel()
         try:
@@ -287,7 +295,7 @@ def trace(
         "bobr.environment": environment,
         "bobr.release": release,
     }
-    if tags is not None:
+    if tags is not None and not isinstance(tags, str):  # a str is not a sequence of tags: left out
         attrs["bobr.tags"] = [_cut(t) for t in cast(Sequence[object], tags) if isinstance(t, str)]  # others left out
     for k, v in (metadata or {}).items():
         attrs[f"bobr.metadata.{k}"] = v
@@ -356,7 +364,10 @@ def _documents(out: object) -> list[dict[str, object]] | None:
 
 
 def _retrieval_result(step: _Step, out: object) -> None:
-    docs = _documents(out)
+    try:
+        docs = _documents(out)
+    except Exception:  # a mapping whose get raises: tracing never raises into the app
+        docs = None
     if docs is not None:
         step.write("gen_ai.retrieval.documents", docs)
     else:

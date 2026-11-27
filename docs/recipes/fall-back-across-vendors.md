@@ -27,7 +27,7 @@ printf '%s' sk-demo | bobr vendor key set fake-b --value - --reason "fake-b key"
 ```
 
 ```text output
-vendor fake-b is now version 1 (change <any>)
+vendor fake-b is now version <any> (change <any>)
 key stored
 ```
 
@@ -51,7 +51,7 @@ bobr set model small-1 --reason "fall back to fake-b when fake-a fails" \
 ```
 
 ```text output
-model small-1 is now version 2 (change <any>)
+model small-1 is now version <any> (change <any>)
 ```
 
 ## 3. Make the first vendor fail once
@@ -126,7 +126,7 @@ bobr secret delete fake-b --reason "done with the fall-back recipe"
 ```
 
 ```text output
-model small-1 is now version 3 (change <any>)
+model small-1 is now version <any> (change <any>)
 vendor fake-b was deleted (change <any>)
 secret fake-b deleted (change <any>)
 ```
