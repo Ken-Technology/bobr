@@ -693,7 +693,7 @@ func (s *PG) AddJobTotals(ctx context.Context, jobID, lane string, d core.LaneTo
 
 func (s *PG) ActiveChunks(ctx context.Context, project string) (map[string]int, error) {
 	rows, err := s.pool.Query(ctx, `SELECT vendor, count(*) FROM batch_chunks
-		WHERE project = $1 AND lane = 'batch' AND state IN ('submitting', 'running', 'canceling') GROUP BY vendor`, project)
+		WHERE project = $1 AND lane = 'batch' AND state IN ('planned', 'submitting', 'running', 'canceling') GROUP BY vendor`, project)
 	if err != nil {
 		return nil, err
 	}

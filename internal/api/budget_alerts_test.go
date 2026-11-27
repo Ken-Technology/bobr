@@ -106,6 +106,16 @@ func TestBudgetAlertsRoute(t *testing.T) {
 		"kind must be threshold, exhausted, over, blocked, switched, forecast, vendor_billing or unbucketed") {
 		t.Errorf("kind=nope answered %s", body)
 	}
+	// A budget is a name: at most 128 characters, as the OpenAPI file says, of the name's characters.
+	for _, b := range []string{strings.Repeat("b", 129), "Bad%20Name", "-b"} {
+		resp, body := srv.Do(t, "GET", "/admin/v1/budget-alerts?budget="+b, "")
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "budget must be a budget name: 1-128 characters") {
+			t.Errorf("budget=%.20s: %d %s, want 400 naming the name rule", b, resp.StatusCode, body)
+		}
+	}
+	if code, page, body := getBudgetAlerts(t, srv, "?budget="+strings.Repeat("b", 128)); code != http.StatusOK || len(page.Alerts) != 0 {
+		t.Errorf("a 128-character budget: %d %s, want 200 and no alerts", code, body)
+	}
 
 	// A read key and a change key read it; a call key does not.
 	for _, role := range []core.Role4Key{core.RoleRead, core.RoleChange, core.RoleCall} {

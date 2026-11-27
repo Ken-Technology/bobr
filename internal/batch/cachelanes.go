@@ -187,17 +187,24 @@ func (c *laneCache) requests(ctx context.Context, t *Tick, job *core.BatchJob) (
 
 // forPreview is a cache for one plan preview, whose rows are not stored: its sample is the first of rows, as
 // SampleRequests would answer them once stored (at most c.sample rows and c.sampleBytes bytes), and their chat
-// requests, read from in. It asks the predictor once per variant and keeps nothing past the preview, so the preview
-// estimates its cache reads as the start check and the scheduler will.
+// requests, read from the first row of in with each row's custom_id (the row a create keeps). It asks the predictor
+// once per variant and keeps nothing past the preview, so the preview estimates its cache reads as the start check
+// and the scheduler will.
 func (c *laneCache) forPreview(in []core.BatchRowIn, rows []core.BatchRow) *laneCache {
+	first := make(map[string]*core.Request, len(rows))
+	for _, r := range in {
+		if _, ok := first[r.CustomID]; !ok {
+			first[r.CustomID] = r.Request
+		}
+	}
 	reqs := []*core.Request{}
 	var total int64
 	for i, r := range rows {
 		if total += r.Bytes; i >= c.sample || total > c.sampleBytes {
 			break
 		}
-		if in[i].Request != nil {
-			reqs = append(reqs, in[i].Request)
+		if req := first[r.CustomID]; req != nil {
+			reqs = append(reqs, req)
 		}
 	}
 	return &laneCache{ttl: c.ttl, sample: c.sample, sampleBytes: c.sampleBytes, timeout: c.timeout, roundTime: c.roundTime,

@@ -436,7 +436,7 @@ func TestPreviewSample(t *testing.T) {
 			r = core.BatchRowIn{CustomID: "1", Embed: &core.EmbedRequest{}}
 		}
 		in = append(in, r)
-		rows = append(rows, core.BatchRow{Seq: int64(i), ID: r.CustomID, Bytes: 1 << 10})
+		rows = append(rows, core.BatchRow{Seq: int64(i), ID: r.CustomID, CustomID: r.CustomID, Bytes: 1 << 10})
 	}
 	marks := func(c *laneCache) []int {
 		var out []int
@@ -452,6 +452,11 @@ func TestPreviewSample(t *testing.T) {
 	rows[3].Bytes = 8 << 20 // rows 0 to 2 fit, row 3 takes the sample past 8 MiB
 	if got := marks(newLaneCache().forPreview(in, rows)); !slices.Equal(got, []int{0, 2}) {
 		t.Fatalf("with a big row 3 the sample is %v; want rows 0 and 2", got)
+	}
+	// A repeated custom_id is not a row (previewRows keeps the first): the sample reads each row's own request.
+	repeat := slices.Insert(slices.Clone(in), 1, core.BatchRowIn{CustomID: "0", Request: &core.Request{MaxTokens: 1000}})
+	if got := marks(newLaneCache().forPreview(repeat, rows)); !slices.Equal(got, []int{0, 2}) {
+		t.Fatalf("with custom_id 0 repeated the sample is %v; want rows 0 and 2", got)
 	}
 	h := newLaneHarness(t, 0, laneText)
 	h.pred.answer = []core.LanePrediction{{Lane: core.LaneSync, ReadShare: 0.9}}

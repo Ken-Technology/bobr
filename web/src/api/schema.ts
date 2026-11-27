@@ -6715,7 +6715,7 @@ export interface components {
             /** @description The entry's tier in the model's whole route, as the route reads. A plan's `tier` counts the tiers of one lane only, without the tiers that have no entry in that lane, so the two differ when a lane is missing from a tier. */
             tier: number;
             stats: components["schemas"]["TargetStats"];
-            /** @description Its vendor batches submitting, running or canceling. */
+            /** @description Its vendor batches planned, submitting, running or canceling. */
             in_flight: number;
             /** @description The vendor's effective `max_active`; 0 for sync and flex. */
             max_active: number;
@@ -11623,6 +11623,11 @@ export interface components {
             value?: number;
             choice?: string;
             comment?: string;
+            /**
+             * @description A repeat with the same `external_id` replaces the app's score that
+             *     holds it. An imported score or a score on a run result that holds
+             *     it is never replaced: the request answers 409.
+             */
             external_id?: string;
         };
         ScoreList: {
@@ -16766,6 +16771,19 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description A score's `external_id` belongs to an imported score or a score on
+             *     a run result, which a posted score cannot replace. Nothing of the
+             *     request is stored. Code `conflict`.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listCallScores: {
@@ -20204,6 +20222,20 @@ export interface operations {
             400: components["responses"]["LangfuseFailed"];
             401: components["responses"]["LangfuseFailed"];
             403: components["responses"]["LangfuseFailed"];
+            /**
+             * @description A score's id, as external id `langfuse:<id>`, belongs to an
+             *     imported score or a score on a run result, which a posted score
+             *     cannot replace. Nothing of the request is stored. In Langfuse's
+             *     format.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseError"];
+                };
+            };
             413: components["responses"]["LangfuseFailed"];
         };
     };
