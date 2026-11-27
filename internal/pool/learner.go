@@ -204,8 +204,8 @@ func (l *Learner) addTTFT(now time.Time, d time.Duration) {
 // (at least 1), and under 5% of the request quota left is a decrease.
 //
 // A stated limit is kept until 10 minutes after the last header that stated it. A process's share
-// is at least 1 when the vendor states a limit. Remaining 0 with a stated limit counts as nothing
-// left: both formats send the limit and the remaining count together.
+// is at least 1 when the vendor states a limit. Remaining 0 means not stated (a missing or unreadable
+// count reads as 0), so it is no decrease: a real "nothing left" comes back as a 429 on the next try.
 func (l *Learner) RateLimit(rl core.VendorRateLimit, liveProcesses int) {
 	n := max(1, liveProcesses)
 	now := l.clock.Now()
@@ -217,7 +217,7 @@ func (l *Learner) RateLimit(rl core.VendorRateLimit, liveProcesses int) {
 	if rl.LimitTokens > 0 {
 		l.tpm, l.tpmAt = max(1, int64(rl.LimitTokens)/int64(n)), now
 	}
-	if rl.LimitRequests > 0 && float64(rl.RemainingRequests) < lowQuota*float64(rl.LimitRequests) {
+	if rl.LimitRequests > 0 && rl.RemainingRequests > 0 && float64(rl.RemainingRequests) < lowQuota*float64(rl.LimitRequests) {
 		l.decrease(now, 0.9)
 	}
 }
