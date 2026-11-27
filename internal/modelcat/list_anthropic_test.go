@@ -6,6 +6,7 @@ package modelcat
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,10 +14,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // recorder is a local vendor that answers each request with answer and keeps what it was asked.
@@ -144,13 +147,20 @@ func TestAnthropicListerLifecycle(t *testing.T) {
 		{`{"id":"a-beta","lifecycle":"beta"}`, core.ListedModel{ID: "a-beta", Status: "preview"}},
 		{`{"id":"a-preview","lifecycle":"preview"}`, core.ListedModel{ID: "a-preview", Status: "preview"}},
 		{`{"id":"a-sunset","lifecycle":"sunset"}`, core.ListedModel{ID: "a-sunset", Status: "preview"}},
+		{`{"id":"a-retired","lifecycle":"retired"}`, core.ListedModel{ID: "a-retired", Status: "retired"}},
+		{`{"id":"a-retired-on","lifecycle":"retired","deprecated_at":"2026-01-05","retires_at":"2026-04-05T00:00:00Z"}`,
+			core.ListedModel{ID: "a-retired-on", Status: "retired", DeprecatedAt: "2026-01-05", RetiresAt: "2026-04-05"}},
 		{`{"id":"a-case","lifecycle":"Deprecated"}`, core.ListedModel{ID: "a-case", Status: "preview"}},
 		{`{"id":"a-soon","lifecycle":"deprecated","deprecated_at":"soon","retires_at":"2027-13-01"}`,
 			core.ListedModel{ID: "a-soon", Status: "deprecated"}},
-		// Nothing else is read: an alias's canonical_id names no base id and no successor.
+		// Nothing else is read: an alias's canonical_id names no base id and no successor, and one that is not an
+		// identity (<lab>/<model>) is not kept.
 		{`{"id":"swift-3","type":"model","display_name":"Swift 3","created_at":"2026-11-20T00:00:00Z","canonical_id":"swift-3-20261120",
 			"max_input_tokens":200000,"max_tokens":8192,"capabilities":{"tools":true},"lifecycle":"active"}`,
 			core.ListedModel{ID: "swift-3", Status: "ga"}},
+		// A canonical_id that is an identity is kept: the offer rule links the id to it.
+		{`{"id":"swift-two","canonical_id":"acme/swift-2"}`, core.ListedModel{ID: "swift-two", Status: "ga", Canonical: "acme/swift-2"}},
+		{`{"id":"swift-bad","canonical_id":"acme/swift 2"}`, core.ListedModel{ID: "swift-bad", Status: "ga"}},
 	}
 	var entries []string
 	var want []core.ListedModel
@@ -197,6 +207,81 @@ func TestAnthropicListerHeaders(t *testing.T) {
 	}
 }
 
+// TestListerKeyHeaderFollowsTheLister: the key goes in key_header when set, else in the lister's own header
+// (x-api-key for anthropic, Authorization: Bearer for openai), whatever the vendor's adapter is; and the
+// vendor's headers come after the key, so one can replace it, as on a call.
+func TestListerKeyHeaderFollowsTheLister(t *testing.T) {
+	rec := newRecorder(t, func(_ int, r *http.Request) (int, string) {
+		if r.URL.Path == "/v1/models" {
+			return 200, `{"data":[],"has_more":false}`
+		}
+		return 200, `{"object":"list","data":[]}`
+	})
+	for _, c := range []struct {
+		name, lister, adapter string
+		headers               map[string]string
+		want                  map[string]string // header to value; "" means absent
+	}{
+		{"anthropic lister on an openai vendor", "anthropic", "openai", nil,
+			map[string]string{"x-api-key": "sk-1", "Authorization": ""}},
+		{"openai lister on an anthropic vendor", "openai", "anthropic", nil,
+			map[string]string{"Authorization": "Bearer sk-1", "x-api-key": ""}},
+		{"openai lister on a gemini vendor", "openai", "gemini", nil,
+			map[string]string{"Authorization": "Bearer sk-1", "x-goog-api-key": ""}},
+		{"a vendor header replaces the anthropic key", "anthropic", "anthropic", map[string]string{"x-api-key": "sk-vendor"},
+			map[string]string{"x-api-key": "sk-vendor"}},
+		{"a vendor header replaces the openai key", "openai", "openai", map[string]string{"Authorization": "Bearer sk-vendor"},
+			map[string]string{"Authorization": "Bearer sk-vendor"}},
+		{"a vendor header replaces anthropic-version", "anthropic", "anthropic", map[string]string{"anthropic-version": "2099-01-01"},
+			map[string]string{"anthropic-version": "2099-01-01", "x-api-key": "sk-1"}},
+	} {
+		tg := core.Target{Vendor: "v", Adapter: c.adapter, BaseURL: rec.srv.URL, APIKey: "sk-1", Headers: c.headers}
+		before := len(rec.requests())
+		if _, err := listers[c.lister](fetchService(t, config.Config{})).List(context.Background(), tg); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		reqs := rec.requests()
+		if len(reqs) != before+1 {
+			t.Fatalf("%s: %d requests, want one", c.name, len(reqs)-before)
+		}
+		h := reqs[len(reqs)-1].Header
+		for k, v := range c.want {
+			if got := h.Get(k); got != v || (v == "" && len(h.Values(k)) != 0) {
+				t.Errorf("%s: %s is %q, want %q", c.name, k, got, v)
+			}
+		}
+	}
+}
+
+// TestAnthropicListerCanonicalMatches: an entry whose canonical_id is an identity of the catalog matches it by
+// the offer rule, when no stored offer links the id; a stored link outranks it.
+func TestAnthropicListerCanonicalMatches(t *testing.T) {
+	rec := newRecorder(t, func(int, *http.Request) (int, string) {
+		return 200, `{"data":[{"id":"swift-two","canonical_id":"acme/swift-2"},{"id":"swift-one","canonical_id":"acme/swift-2"},` +
+			`{"id":"swift-nine","canonical_id":"acme/swift-9"},{"id":"swift-dated","canonical_id":"swift-2-20261120"}],"has_more":false}`
+	})
+	st := &catalogFake{models: map[string]bool{"acme/swift-1": true, "acme/swift-2": true}}
+	s := New(Options{Store: st, Registry: registry.New(st, time.Minute, slog.New(slog.DiscardHandler)), Client: &http.Client{}})
+	listed, err := listers["anthropic"](s).List(context.Background(), core.Target{Vendor: "fake-b", Adapter: "anthropic", BaseURL: rec.srv.URL})
+	if err != nil || len(listed) != 4 {
+		t.Fatalf("listed %+v %v, want four entries", listed, err)
+	}
+	vc := core.VendorCatalog{Provider: "demo-b"}
+	offers := map[string]core.Offer{"swift-one": {Provider: "demo-b", ProviderModel: "swift-one", ModelID: "acme/swift-1", LinkedBy: "modelsdev"}}
+	for i, want := range []struct{ identity, by, why string }{
+		{"acme/swift-2", "offer", ""}, // the vendor's canonical id links it
+		{"acme/swift-1", "offer", ""}, // models.dev's link outranks the vendor's canonical id
+		{"", "", "no rule matched"},   // the canonical id names an identity the catalog does not have
+		{"", "", "no rule matched"},   // a dated vendor id is not an identity
+	} {
+		identity, by, why, err := s.match(context.Background(), "fake-b", vc, listed[i], offers)
+		if err != nil || identity != want.identity || by != want.by || why != want.why {
+			t.Errorf("match(%+v) = %q %q %q %v; want %q %q %q", listed[i], identity, by, why, err, want.identity, want.by, want.why)
+		}
+	}
+}
+
 func TestAnthropicListerBadBody(t *testing.T) {
 	for _, c := range []struct {
 		status int
@@ -221,7 +306,7 @@ func TestAnthropicListerBadBody(t *testing.T) {
 	long := strings.Repeat("x", 200)
 	rec := newRecorder(t, func(int, *http.Request) (int, string) {
 		return 200, `{"data":[{"id":"ok-1"},{"id":"` + strings.Repeat("y", 201) + `"},{"id":"` + long + `"},{"id":""},{"id":"a b"},` +
-			`{"id":"a\u0001b"},{"id":5},{"type":"model"},"an entry",{"id":"ok-2","lifecycle":7},{"id":"ok-3"}],"has_more":false}`
+			`{"id":"a\u0001b"},{"id":"a\u202eb"},{"id":"a\u200bb"},{"id":5},{"type":"model"},"an entry",{"id":"ok-2","lifecycle":7},{"id":"ok-3"}],"has_more":false}`
 	})
 	got, err := anthropicList(t, core.Target{Vendor: "v", Adapter: "anthropic", BaseURL: rec.srv.URL})
 	if want := []core.ListedModel{{ID: "ok-1", Status: "ga"}, {ID: long, Status: "ga"}, {ID: "ok-3", Status: "ga"}}; err != nil || !slices.Equal(got, want) {
