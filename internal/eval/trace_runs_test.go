@@ -37,8 +37,10 @@ const (
 // then those of examples/evals/fake-rules.json.
 func trEnv(t *testing.T) *evaltest.Env {
 	t.Helper()
-	e := evaltest.Start(t, func(p *api.Parts) { // only the test's own rounds start trace_online runs
-		p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool { return j.Name == "eval.trace_online" })
+	// Only the test's own rounds start trace_online runs, and only trSettle builds summaries: the summary job takes
+	// dirty marks with SKIP LOCKED, so trSettle could return while the job still builds the rest.
+	e := evaltest.Start(t, func(p *api.Parts) {
+		p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool { return j.Name == "eval.trace_online" || j.Name == "observability.traces" })
 	})
 	e.Model(t, "judge-1", 100, 400, core.Capabilities{JSONSchema: true})
 	e.Srv.MustCLI(t, "op", "add", "support.secret", "--group", "support", "--model", "small-1", "--sensitive")
