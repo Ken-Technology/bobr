@@ -20,22 +20,27 @@ import (
 // V2Groups are the field groups of v2 observations.
 var V2Groups = []string{"core", "basic", "time", "io", "metadata", "model", "usage", "prompt", "metrics", "trace_context"}
 
-// V2MetadataChars is how many characters of a metadata string v2 answers, unless its key is expanded.
-const V2MetadataChars = 200
+const (
+	v2MetadataChars = 200 // characters of a metadata string v2 answers, unless its key is expanded
+	v2MaxConditions = 50  // conditions in one v2 filter
+)
 
 // words joins list as "a, b and c", with conj in place of and.
 func words(list []string, conj string) string {
 	return strings.Join(list[:len(list)-1], ", ") + " " + conj + " " + list[len(list)-1]
 }
 
-// ParseV2Fields reads fields: "" is core,basic; an unknown group is an error naming V2Groups.
+// ParseV2Fields reads fields: "" is core,basic; an empty item is skipped; an unknown group is an error naming
+// V2Groups.
 func ParseV2Fields(s string) (map[string]bool, error) {
 	if strings.TrimSpace(s) == "" {
 		return map[string]bool{"core": true, "basic": true}, nil
 	}
 	groups := map[string]bool{}
 	for g := range strings.SplitSeq(s, ",") {
-		if g = strings.TrimSpace(g); !slices.Contains(V2Groups, g) {
+		if g = strings.TrimSpace(g); g == "" {
+			continue
+		} else if !slices.Contains(V2Groups, g) {
 			return nil, core.Errorf(core.ErrInvalid, "fields takes %s", words(V2Groups, "and"))
 		}
 		groups[g] = true
@@ -82,8 +87,8 @@ func V2Of(o Observation, tr core.TraceSummary, groups map[string]bool, expand ma
 	if groups["metadata"] && meta != nil {
 		m := make(map[string]any, len(meta))
 		for k, v := range meta {
-			if s, ok := v.(string); ok && !expand[k] && utf8.RuneCountInString(s) > V2MetadataChars {
-				v = string([]rune(s)[:V2MetadataChars])
+			if s, ok := v.(string); ok && !expand[k] && utf8.RuneCountInString(s) > v2MetadataChars {
+				v = string([]rune(s)[:v2MetadataChars])
 			}
 			m[k] = v
 		}
@@ -135,7 +140,8 @@ func DecodeCursor(s string, v any) error {
 	return nil
 }
 
-// scoreBase is what a score is read against: l, else a trace of only tr, else of only the score's trace id.
+// scoreBase is what a score is read against: l, else a trace of only tr, else of only the score's trace id. A trace
+// with no summary (not stored yet) counts as sensitive: its scores answer no comment until the summary says.
 func scoreBase(l *Loaded, s core.Score, tr *core.TraceSummary) *Loaded {
 	switch {
 	case l != nil:
@@ -143,7 +149,7 @@ func scoreBase(l *Loaded, s core.Score, tr *core.TraceSummary) *Loaded {
 	case tr != nil:
 		return &Loaded{Sum: *tr}
 	}
-	return &Loaded{Sum: core.TraceSummary{TraceID: s.TraceID}}
+	return &Loaded{Sum: core.TraceSummary{TraceID: s.TraceID, Sensitive: s.TraceID != ""}}
 }
 
 // ScoreV2Of answers one score in GetScoresResponseData's shape: task 77's ScoreV1 fields with traceId, sessionId and
@@ -259,6 +265,9 @@ func ParseConditions(s string) ([]Condition, error) {
 	if t := strings.TrimSpace(s); !strings.HasPrefix(t, "[") || json.Unmarshal([]byte(t), &list) != nil {
 		return nil, core.Errorf(core.ErrInvalid, "filter must be a JSON list of conditions")
 	}
+	if len(list) > v2MaxConditions {
+		return nil, core.Errorf(core.ErrInvalid, "filter takes at most %d conditions", v2MaxConditions)
+	}
 	for i := range list {
 		c := &list[i]
 		ops, ok := conditionOps[c.Column]
@@ -286,13 +295,13 @@ func ParseConditions(s string) ([]Condition, error) {
 	return list, nil
 }
 
-// Holds reports whether observation o of trace l passes c. matches are the trace's text matches, for input and
-// output; metadata never matches on a sensitive trace.
-func (c Condition) Holds(l *Loaded, o Observation, matches []core.TraceTextMatch) bool {
+// Holds reports whether observation o of trace l, which starts at start (o.StartTime parsed once for every
+// condition), passes c. matches are the trace's text matches, for input and output; metadata never matches on a
+// sensitive trace.
+func (c Condition) Holds(l *Loaded, o Observation, start time.Time, matches []core.TraceTextMatch) bool {
 	v, _ := c.Value.(string)
 	switch c.Column {
 	case "startTime":
-		start, _ := time.Parse(time.RFC3339Nano, o.StartTime)
 		switch c.Operator {
 		case ">":
 			return start.After(c.At)
@@ -320,12 +329,12 @@ func (c Condition) Holds(l *Loaded, o Observation, matches []core.TraceTextMatch
 		s, ok := o.Metadata[c.Key].(string)
 		return ok && !l.Sum.Sensitive && s == v
 	}
-	return TextHit(l, matches, o.ID, c.Column)
+	return textHit(l, matches, o.ID, c.Column)
 }
 
-// TextHit reports whether matches hold one of side for observation id of l: a span's own text (span_id), a row the
+// textHit reports whether matches hold one of side for observation id of l: a span's own text (span_id), a row the
 // span names, or a call node's call (call_id).
-func TextHit(l *Loaded, matches []core.TraceTextMatch, id, side string) bool {
+func textHit(l *Loaded, matches []core.TraceTextMatch, id, side string) bool {
 	calls := map[string]bool{}
 	for _, r := range l.SpanRows[id] {
 		calls[strings.ToLower(r.CallID)] = true

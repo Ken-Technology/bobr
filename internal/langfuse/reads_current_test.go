@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -85,6 +86,9 @@ func TestParseV2Fields(t *testing.T) {
 	}
 	if g, err := ParseV2Fields("core, io"); err != nil || !reflect.DeepEqual(g, map[string]bool{"core": true, "io": true}) {
 		t.Errorf("core,io: %v %v", g, err)
+	}
+	if g, err := ParseV2Fields("io,"); err != nil || !reflect.DeepEqual(g, map[string]bool{"io": true}) {
+		t.Errorf("io, (an empty item): %v %v", g, err)
 	}
 	if _, err := ParseV2Fields("all"); err == nil ||
 		err.Error() != "fields takes core, basic, time, io, metadata, model, usage, prompt, metrics and trace_context" {
@@ -181,6 +185,15 @@ func TestScoreV2AndV3(t *testing.T) {
 			t.Errorf("%s %s kept in v3", s.Name, s.State)
 		}
 	}
+	// A score on a trace with no summary yet (read by its session or run) answers no comment: the trace may be sensitive.
+	unknown := helpful
+	unknown.SpanID = ""
+	if v, _ := ScoreV3Of(nil, unknown, nil, every, "demo"); v["comment"] != (*string)(nil) {
+		t.Errorf("a score on a trace with no summary: comment %v", v["comment"])
+	}
+	if v, _ := ScoreV2Of(nil, unknown, nil, true); v["comment"] != (*string)(nil) || *v["traceId"].(*string) != tTrace {
+		t.Errorf("a score on a trace with no summary in v2: %v", v)
+	}
 	l.Sum.Sensitive = true
 	if v, _ := ScoreV3Of(l, helpful, &l.Sum, every, "demo"); v["comment"] != (*string)(nil) {
 		t.Errorf("a sensitive trace's score: comment %v", v["comment"])
@@ -206,7 +219,12 @@ func TestParseConditions(t *testing.T) {
 	if err != nil || len(list) != 14 || !list[1].At.Equal(ms(500)) || list[11].Key != "k" {
 		t.Fatalf("every column: %d %v", len(list), err)
 	}
+	name := `{"type":"string","column":"name","operator":"=","value":"chat"}`
+	if list, err := ParseConditions("[" + strings.TrimSuffix(strings.Repeat(name+",", 50), ",") + "]"); err != nil || len(list) != 50 {
+		t.Errorf("50 conditions: %d %v", len(list), err)
+	}
 	for in, want := range map[string]string{
+		"[" + strings.TrimSuffix(strings.Repeat(name+",", 51), ",") + "]": "filter takes at most 50 conditions",
 		`[{"type":"number","column":"latency","operator":">","value":1}]`: "filter column latency is not supported: use startTime, name, " +
 			"type, level, traceId, userId, sessionId, environment, metadata, input or output",
 		`[{"type":"string","column":"name","operator":"contains","value":"c"}]`:    "filter column name takes =",
@@ -231,24 +249,28 @@ func TestParseConditions(t *testing.T) {
 	obs := Observations(l, "demo")
 	matches := []core.TraceTextMatch{{SpanID: tS3, Side: core.TextSideOutput}, {CallID: strings.ToUpper(tS2Row), Side: core.TextSideInput},
 		{CallID: tCall, Side: core.TextSideInput}}
+	at := func(o Observation) time.Time {
+		start, _ := time.Parse(time.RFC3339Nano, o.StartTime)
+		return start
+	}
 	out, in := Condition{Column: "output"}, Condition{Column: "input"}
 	for i, want := range []struct{ out, in bool }{{false, false}, {false, true}, {true, false}, {false, false}, {false, false}, {false, false}, {false, true}} {
-		if out.Holds(l, obs[i], matches) != want.out || in.Holds(l, obs[i], matches) != want.in {
-			t.Errorf("%s: output %v, input %v, want %+v", obs[i].ID, out.Holds(l, obs[i], matches), in.Holds(l, obs[i], matches), want)
+		if o := obs[i]; out.Holds(l, o, at(o), matches) != want.out || in.Holds(l, o, at(o), matches) != want.in {
+			t.Errorf("%s: output %v, input %v, want %+v", o.ID, out.Holds(l, o, at(o), matches), in.Holds(l, o, at(o), matches), want)
 		}
 	}
-	if c := (Condition{Column: "startTime", Operator: ">=", At: ms(1300)}); c.Holds(l, obs[3], nil) || !c.Holds(l, obs[4], nil) {
+	if c := (Condition{Column: "startTime", Operator: ">=", At: ms(1300)}); c.Holds(l, obs[3], at(obs[3]), nil) || !c.Holds(l, obs[4], at(obs[4]), nil) {
 		t.Error("startTime >=")
 	}
 	meta := Condition{Column: "metadata", Key: "bobr.cache_status", Value: "miss"}
-	if !meta.Holds(l, obs[6], nil) || meta.Holds(l, obs[5], nil) {
+	if !meta.Holds(l, obs[6], at(obs[6]), nil) || meta.Holds(l, obs[5], at(obs[5]), nil) {
 		t.Error("metadata =")
 	}
-	if typ := (Condition{Column: "type", Value: "tool"}); !typ.Holds(l, obs[2], nil) || typ.Holds(l, obs[1], nil) {
+	if typ := (Condition{Column: "type", Value: "tool"}); !typ.Holds(l, obs[2], at(obs[2]), nil) || typ.Holds(l, obs[1], at(obs[1]), nil) {
 		t.Error("type =")
 	}
 	l.Sum.Sensitive = true
-	if meta.Holds(l, obs[6], nil) {
+	if meta.Holds(l, obs[6], at(obs[6]), nil) {
 		t.Error("metadata = on a sensitive trace")
 	}
 }

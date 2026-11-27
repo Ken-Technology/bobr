@@ -58,14 +58,17 @@ func (a *API) readScores(ctx context.Context, project, kind string, ids []string
 				list = l.Scores
 			}
 		case "sessionId":
+			if !plainText(id, maxCallField) {
+				continue // no score is on a session id that is not plain text
+			}
 			list, err = a.p.Store.ListTargetScores(ctx, a.p.EvalKeys, project, core.ScoreTarget{SessionID: id})
 		default: // a run
-			list, err = a.p.Store.ListScores(ctx, a.p.EvalKeys, project, core.ScoreFilter{RunID: id})
+			list, err = a.p.Store.ListScores(ctx, a.p.EvalKeys, project, core.ScoreFilter{RunID: id, Limit: maxTargetScores})
 		}
 		if err != nil {
 			return nil, err
 		}
-		for _, s := range list[:min(len(list), maxTargetScores)] {
+		for _, s := range list { // each read is at most maxTargetScores: ListTargetScores' cap, or Limit
 			if seen[s.ID] {
 				continue
 			}
@@ -141,7 +144,7 @@ func (a *API) langfuseListScores(w http.ResponseWriter, r *http.Request) {
 		withTrace = false
 		for f := range strings.SplitSeq(v, ",") {
 			switch strings.TrimSpace(f) {
-			case "score":
+			case "", "score": // an empty item is skipped, as v3 and v2 observations do
 			case "trace":
 				withTrace = true
 			default:
@@ -335,7 +338,8 @@ func (a *API) langfuseListObservationsV2(w http.ResponseWriter, r *http.Request)
 	}
 	keep := func(l *langfuse.Loaded, o langfuse.Observation) bool {
 		if byFilter {
-			return !slices.ContainsFunc(conds, func(c langfuse.Condition) bool { return !c.Holds(l, o, l.Sum.Matches) })
+			start, _ := time.Parse(time.RFC3339Nano, o.StartTime)
+			return !slices.ContainsFunc(conds, func(c langfuse.Condition) bool { return !c.Holds(l, o, start, l.Sum.Matches) })
 		}
 		root := q.Get("isRootObservation")
 		return observationMatch(q, l, o, from, to) && (q.Get("sessionId") == "" || l.Sum.SessionID == q.Get("sessionId")) &&
@@ -521,6 +525,9 @@ func (a *API) langfuseListScoresV3(w http.ResponseWriter, r *http.Request) {
 			}
 			*p.dst = t
 		}
+	}
+	if msg == "" && !from.IsZero() && !to.IsZero() && !from.Before(to) {
+		msg = "fromTimestamp must be before toTimestamp" // task 77's rule
 	}
 	var after langfuse.ScoreCursor
 	var afterAt time.Time

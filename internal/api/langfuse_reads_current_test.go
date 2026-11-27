@@ -150,6 +150,22 @@ func TestLangfuseObservationsV2(t *testing.T) {
 	if len(p.Data) != 0 || p.Meta.Cursor != "" {
 		t.Errorf("no time: the last 7 days, without the fixtures' traces of 2026-01-01: %v", p.ids())
 	}
+	// expandMetadata, a comma list: its keys answer in full, the other strings 200 characters.
+	long := lfSpan("9af7651916cd43dd8448eb211c80319c", 3, time.Date(2026, 1, 1, 6, 0, 0, 0, time.UTC))
+	long.Attributes = map[string]string{"note": strings.Repeat("n", 250), "memo": strings.Repeat("m", 250)}
+	putLangfuseTraces(t, srv, []core.SpanRecord{long}, long.TraceID)
+	for q, want := range map[string][2]int{"": {200, 200}, "&expandMetadata=other,+note": {250, 200}, "&expandMetadata=note,memo": {250, 250}} {
+		lfOK(t, srv, fx.read, lfV2+"?fields=core,metadata,&traceId="+long.TraceID+q, "ObservationsV2Response", &p)
+		var meta map[string]any
+		if len(p.Data) == 1 {
+			_ = json.Unmarshal(p.Data[0]["metadata"], &meta)
+		}
+		note, _ := meta["note"].(string)
+		memo, _ := meta["memo"].(string)
+		if len(note) != want[0] || len(memo) != want[1] {
+			t.Errorf("metadata%s: note %d, memo %d characters, want %v", q, len(note), len(memo), want)
+		}
+	}
 	resp, body := lfRead(t, srv, fx.read, base+"&limit=1001")
 	lfError(t, resp, body, http.StatusBadRequest, "limit must be from 1 to 1000")
 	resp, body = lfRead(t, srv, fx.read, base+"&parseIoAsJson=true")
@@ -357,6 +373,8 @@ func TestLangfuseListScoresV2(t *testing.T) {
 		t.Fatalf("$T's scores: %v %+v", p.names(), p.Meta)
 	}
 	helpful, limits := p.named("helpfulness"), p.named("trace_limits")
+	var helpfulID string
+	_ = json.Unmarshal(helpful["id"], &helpfulID)
 	var trace map[string]any
 	_ = json.Unmarshal(limits["trace"], &trace)
 	if string(helpful["source"]) != `"API"` || string(helpful["observationId"]) != `"`+lfS1+`"` || string(limits["source"]) != `"EVAL"` ||
@@ -380,6 +398,8 @@ func TestLangfuseListScoresV2(t *testing.T) {
 		"observationId=" + lfS1: {"helpfulness"}, "environment=staging": {"resolved", "trace_limits", "helpfulness"}, "environment=default": {},
 		"limit=1&page=2": {"trace_limits"}, "fromTimestamp=2099-01-01T00:00:00Z": {},
 		"name=&value=&configId=&userId=&fields=score": {"resolved", "trace_limits", "helpfulness"}, // "" is as if absent
+		"scoreIds=nope," + helpfulID:                  {"helpfulness"}, "toTimestamp=2020-01-01T00:00:00Z": {}, "toTimestamp=2099-01-01T00:00:00Z": {"resolved", "trace_limits", "helpfulness"},
+		"fields=score,&userId=": {"resolved", "trace_limits", "helpfulness"}, // an empty item is skipped
 	} {
 		lfOK(t, srv, fx.read, "/api/public/v2/scores?traceId="+agentTrace+"&"+q, "GetScoresResponse", &p)
 		if !slices.Equal(p.names(), want) {
@@ -390,6 +410,12 @@ func TestLangfuseListScoresV2(t *testing.T) {
 	if s := p.named("session_quality"); s == nil || string(s["source"]) != `"ANNOTATION"` || string(s["sessionId"]) != `"sess-42"` ||
 		string(s["authorUserId"]) != `"ana"` || string(s["comment"]) != `"kind"` || string(s["traceId"]) != "null" {
 		t.Errorf("sess-42's scores: %v", p.Data)
+	}
+	for _, id := range []string{"%FF", "a%00b", url.QueryEscape(strings.Repeat("s", 257))} { // no score is on such a session
+		lfOK(t, srv, fx.read, "/api/public/v2/scores?sessionId="+id, "GetScoresResponse", &p)
+		if len(p.Data) != 0 || p.Meta.TotalItems != 0 {
+			t.Errorf("sessionId=%s: %v", id, p.Data)
+		}
 	}
 	lfOK(t, srv, fx.read, "/api/public/v2/scores?datasetRunId="+runID, "GetScoresResponse", &p)
 	if !reflect.DeepEqual(p.names(), []string{"exact_match"}) || string(p.Data[0]["datasetRunId"]) != `"`+runID+`"` || p.Data[0]["trace"] != nil {
@@ -468,6 +494,12 @@ func TestLangfuseListScoresV3(t *testing.T) {
 	if v := string(p.named("helpfulness")["value"]); v != `"good"` {
 		t.Errorf("helpfulness' value: %s", v)
 	}
+	var helpfulID string
+	_ = json.Unmarshal(p.named("helpfulness")["id"], &helpfulID)
+	lfOK(t, srv, fx.read, lfV3+"?traceId="+agentTrace+","+agentTrace, "GetScoresV3Response", &p)
+	if !reflect.DeepEqual(p.names(), []string{"resolved", "trace_limits", "helpfulness"}) {
+		t.Errorf("a trace id twice: %v, want each score once", p.names())
+	}
 	lfOK(t, srv, fx.read, lfV3+"?traceId="+agentTrace, "GetScoresV3Response", &p)
 	for _, s := range p.Data {
 		for _, k := range []string{"subject", "comment", "authorUserId"} {
@@ -482,6 +514,7 @@ func TestLangfuseListScoresV3(t *testing.T) {
 		"observationId=" + lfS1: {"helpfulness"}, "name=resolved,helpfulness": {"resolved", "helpfulness"}, "configId=x": {},
 		"environment=staging": {"resolved", "trace_limits", "helpfulness"}, "toTimestamp=2020-01-01T00:00:00Z": {},
 		"valueMin=&valueMax=&configId=&id=": {"resolved", "trace_limits", "helpfulness"},
+		"id=nope," + helpfulID:              {"helpfulness"}, "authorUserId=ana": {},
 	} {
 		lfOK(t, srv, fx.read, lfV3+"?traceId="+agentTrace+"&"+q, "GetScoresV3Response", &p)
 		if !slices.Equal(p.names(), want) {
@@ -495,6 +528,19 @@ func TestLangfuseListScoresV3(t *testing.T) {
 	lfOK(t, srv, fx.read, lfV3+"?fields=subject,annotation&sessionId=sess-42", "GetScoresV3Response", &p)
 	if s := p.named("session_quality"); s == nil || string(s["subject"]) != `{"id":"sess-42","kind":"session"}` || string(s["authorUserId"]) != `"ana"` {
 		t.Errorf("sess-42's scores: %v", p.Data)
+	}
+	for q, want := range map[string][]string{"authorUserId=ana": {"session_quality"}, "authorUserId=bob,ana": {"session_quality"},
+		"authorUserId=bob": {}} {
+		lfOK(t, srv, fx.read, lfV3+"?sessionId=sess-42&"+q, "GetScoresV3Response", &p)
+		if !slices.Equal(p.names(), want) {
+			t.Errorf("sess-42, %s: %v, want %v", q, p.names(), want)
+		}
+	}
+	for _, id := range []string{"%FF", "a%00b"} { // no score is on such a session
+		lfOK(t, srv, fx.read, lfV3+"?sessionId="+id, "GetScoresV3Response", &p)
+		if len(p.Data) != 0 {
+			t.Errorf("sessionId=%s: %v", id, p.Data)
+		}
 	}
 	eleven := strings.TrimSuffix(strings.Repeat(agentTrace+",", 11), ",")
 	for q, msg := range map[string]string{
@@ -514,6 +560,7 @@ func TestLangfuseListScoresV3(t *testing.T) {
 		"traceId=" + agentTrace + "&limit=0":                 "limit must be from 1 to 100",
 		"traceId=" + agentTrace + "&cursor=W10":              "cursor is not one this list gave",
 		"traceId=" + agentTrace + "&fromTimestamp=yesterday": "fromTimestamp must be an ISO 8601 date-time",
+		"traceId=" + agentTrace + "&fromTimestamp=2026-01-02T00:00:00Z&toTimestamp=2026-01-02T00:00:00Z": "fromTimestamp must be before toTimestamp",
 	} {
 		resp, body := lfRead(t, srv, fx.read, lfV3+"?"+q)
 		lfError(t, resp, body, http.StatusBadRequest, msg)
@@ -553,6 +600,7 @@ func TestLangfuseCurrentErrors(t *testing.T) {
 		"filter=%7B%7D":           "filter must be a JSON list of conditions",
 		"fromStartTime=yesterday": "fromStartTime must be an ISO 8601 date-time",
 		lfFilter(lfCond("name", "contains", "x")):                                                   "filter column name takes =",
+		lfFilter(slices.Repeat([]string{lfCond("name", "=", "x")}, 51)...):                          "filter takes at most 50 conditions",
 		lfFilter(lfCond("environment", "=", "Prod")):                                                "environment must be lowercase letters, digits, - and _",
 		"traceId=" + agentTrace + "&cursor=" + langfuse.EncodeCursor(langfuse.ObsCursor{List: "x"}): "cursor is not one this list gave",
 	} {
