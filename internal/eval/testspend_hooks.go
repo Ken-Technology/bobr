@@ -145,12 +145,13 @@ func (s *Service) resumeDailyCap(ctx context.Context, project string, now time.T
 	var errs []error
 	cursor := ""
 	for {
-		runs, next, err := s.store.ListEvalRuns(ctx, project, core.RunFilter{Status: core.RunPaused, Cursor: cursor, Limit: 200})
+		f := core.RunFilter{Status: core.RunPaused, Executor: core.ExecutorServer, Cursor: cursor, Limit: 200}
+		runs, next, err := s.store.ListEvalRuns(ctx, project, f)
 		if err != nil {
 			return errors.Join(append(errs, err)...)
 		}
 		for _, r := range runs {
-			if r.StopReason != core.StopDailyCap || r.ResumeAt == nil || r.ResumeAt.After(now) || r.Executor != core.ExecutorServer {
+			if r.StopReason != core.StopDailyCap || r.ResumeAt == nil || r.ResumeAt.After(now) {
 				continue
 			}
 			if err := s.Resume(ctx, project, r.ID); err != nil {

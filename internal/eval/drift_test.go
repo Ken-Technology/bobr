@@ -383,7 +383,7 @@ func TestDemoteRoundGoesOn(t *testing.T) {
 		}
 		c := *de.first
 		c.ID, c.Project, c.Judge, c.JudgeVersion, c.RunID = core.NewID(), de.Srv.Project, name, obj.Version, ""
-		if err := de.Srv.Store.PutCalibration(ctx, c, nil); err != nil {
+		if err := de.Srv.Store.PutCalibration(ctx, c, "", nil); err != nil {
 			t.Fatal(err)
 		}
 		held[name] = c.ID

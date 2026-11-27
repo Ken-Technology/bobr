@@ -772,6 +772,11 @@ public sealed partial class BobrClient : IDisposable
             var loaded = new Dictionary<string, Cached>();
             foreach (var entry in file.RootElement.EnumerateObject())
             {
+                // A key of another form (the three values of an older SDK) never matches a lookup: drop it, or it is saved forever.
+                if (entry.Name.Count(c => c == '\0') is not (3 or 5))
+                {
+                    continue;
+                }
                 var at = DateTimeOffset.FromUnixTimeMilliseconds(entry.Value.GetProperty("at").GetInt64());
                 loaded[entry.Name] = new Cached(Resolved.Parse(entry.Value.GetProperty("resolved")), at);
             }

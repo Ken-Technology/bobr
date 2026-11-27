@@ -20,6 +20,7 @@ import (
 type memAdapter struct {
 	mu          sync.Mutex
 	submitErr   error       // set: Submit answers it
+	lostAnswer  error       // set: Submit makes the batch, then answers it, as a create whose answer never came
 	script      []memStatus // what Status answers, one per read of a batch
 	batches     []*memBatch
 	statusReads int
@@ -91,6 +92,9 @@ func (m *memAdapter) Submit(_ context.Context, t core.Target, vb core.VendorBatc
 	}
 	b := &memBatch{ID: fmt.Sprintf("mem_batch_%d", len(m.batches)+1), Target: t, VB: vb, ChunkID: chunkID, Items: slices.Clone(items)}
 	m.batches = append(m.batches, b)
+	if m.lostAnswer != nil {
+		return core.VendorBatchRef{}, m.lostAnswer
+	}
 	return core.VendorBatchRef{ID: b.ID, Files: []string{b.ID + "_in"}}, nil
 }
 
@@ -152,23 +156,30 @@ func (m *memAdapter) Cancel(_ context.Context, _ core.Target, ref core.VendorBat
 	return nil
 }
 
-func (m *memAdapter) Find(_ context.Context, _ core.Target, _ string, _ time.Time, rows int) (*core.VendorBatchRef, error) {
+// Find answers the batch made for the chunk, as a lookup by the bobr_chunk metadata does; nil when there is none.
+// With findRows it answers the one batch of rows items instead, as the anthropic adapter's count match does.
+func (m *memAdapter) Find(_ context.Context, _ core.Target, chunkID string, _ time.Time, rows int) (*core.VendorBatchRef, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.findRows {
-		return nil, nil
+	if m.findRows {
+		var found *core.VendorBatchRef
+		for _, b := range m.batches {
+			if len(b.Items) != rows {
+				continue
+			}
+			if found != nil {
+				return nil, nil
+			}
+			found = &core.VendorBatchRef{ID: b.ID}
+		}
+		return found, nil
 	}
-	var found *core.VendorBatchRef
 	for _, b := range m.batches {
-		if len(b.Items) != rows {
-			continue
+		if b.ChunkID == chunkID {
+			return &core.VendorBatchRef{ID: b.ID, Files: []string{b.ID + "_in"}}, nil
 		}
-		if found != nil {
-			return nil, nil
-		}
-		found = &core.VendorBatchRef{ID: b.ID}
 	}
-	return found, nil
+	return nil, nil
 }
 
 func (m *memAdapter) Delete(_ context.Context, _ core.Target, ref core.VendorBatchRef) error {

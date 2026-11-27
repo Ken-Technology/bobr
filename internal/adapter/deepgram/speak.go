@@ -57,12 +57,9 @@ func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakReque
 		pairs = append(pairs, [2]string{"container", f.container})
 	}
 	q := query(t, pairs...)
-	body, err := json.Marshal(struct {
+	body, _ := json.Marshal(struct { // a struct of one string field always encodes
 		Text string `json:"text"`
 	}{req.Input})
-	if err != nil {
-		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
-	}
 	limit := req.MaxBytes
 	if limit <= 0 {
 		limit = defaultSpeechMax
@@ -93,7 +90,7 @@ func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakReque
 // speakUsage is a speech call's usage: the dg-char-count header, a whole number of 0 or more, else the input's
 // characters with UnitsCounted set. The voice fact is the model sent.
 func speakUsage(h http.Header, input, model string) core.Usage {
-	u := core.Usage{UnitKind: core.UnitCharacter, Facts: map[string]string{"voice": cutRunes(model, core.MaxFactLen)}}
+	u := core.Usage{UnitKind: core.UnitCharacter, Facts: map[string]string{core.FactVoice: cutRunes(model, core.MaxFactLen)}}
 	if n, err := strconv.ParseInt(strings.TrimSpace(h.Get("dg-char-count")), 10, 64); err == nil && n >= 0 {
 		u.Units = float64(n)
 		return u

@@ -575,12 +575,15 @@ export class Bobr {
   }
 
   // load reads the config file and the queue file (R12): at most 1000 rows, the newest kept. A missing,
-  // unreadable or invalid file is ignored.
+  // unreadable or invalid file is ignored. So is a key of another form than cacheKey's four or six values
+  // (the three values of an older SDK): it never matches a lookup, and would be saved back forever.
   private load(): void {
     if (!this.configPath || !this.queuePath) return;
     const file = readJsonFile(this.configPath);
     if (isObject(file)) {
       for (const [k, v] of Object.entries(file)) {
+        const values = k.split("\u0000").length;
+        if (values !== 4 && values !== 6) continue;
         if (isObject(v) && isObject(v.resolved) && typeof v.at === "number") this.cache.set(k, { resolved: v.resolved as unknown as Resolved, at: v.at });
       }
     }
