@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -138,6 +138,25 @@ describe('experiment list', () => {
     expect(await screen.findByRole('link', { name: 'draft-concise' })).toBeTruthy();
   });
 
+  it('shows a state the API does not know as matching nothing, without asking for it', async () => {
+    // As the server does, this one refuses a state that is not one of the four.
+    const strict: FixtureRoute = {
+      method: 'GET', path: PATH,
+      reply: (req, match) => {
+        const state = req.query.get('state');
+        if (state && !['draft', 'running', 'stopped', 'concluded'].includes(state)) {
+          return { status: 400, body: { error: { code: 'invalid', message: 'state must be draft, running, stopped or concluded' } } };
+        }
+        return listFixtures[0].reply(req, match);
+      },
+    };
+    const { calls } = renderWithApp({ routes: [strict], hash: '#/experiments?state=bogus' });
+    expect(await screen.findByText('No experiments match these filters.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Clear the filters' }).getAttribute('href')).toBe('#/experiments');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(listCalls(calls).filter((c) => c.query.has('state'))).toEqual([]);
+  });
+
   it('shows the empty state', async () => {
     renderWithApp({ routes: [answer({ experiments: [] })], hash: '#/experiments' });
     expect(await screen.findByText('No experiments yet')).toBeTruthy();
@@ -165,6 +184,24 @@ describe('experiment list', () => {
     const row = within(rowOf('reply-short'));
     expect(row.getByText('untrustworthy').className).toContain('exl-red');
     expect(row.queryByText('undecided')).toBeNull();
+  });
+
+  it('shows too few units in neutral words and a split leak in red words', async () => {
+    const leak = summary({ name: 'reply-leak', split: 'leak', verdict: { status: 'untrustworthy', decided: false } });
+    renderWithApp({ routes: [answer({ experiments: [summary({ split: 'too_few' }), leak] })], hash: '#/experiments' });
+    await screen.findByRole('link', { name: 'reply-short' });
+    const few = within(rowOf('reply-short')).getByText('too few');
+    expect(few.className).toContain('nt');
+    expect(few.getAttribute('title')).toBe('Too few units to check the split yet');
+    const leaked = within(rowOf('reply-leak')).getByText('split leak');
+    expect(leaked.className).toContain('exl-red');
+    expect(leaked.getAttribute('title')).toBe('Some units reached more than one arm');
+  });
+
+  it('shows an equivalent arm in violet', async () => {
+    renderWithApp({ routes: [answer({ experiments: [summary({}, { verdict: 'equivalent' })] })], hash: '#/experiments' });
+    await screen.findByRole('link', { name: 'reply-short' });
+    expect(within(rowOf('reply-short')).getByText('equivalent').className).toContain('vi');
   });
 
   it('shows no interval when the report gives none', async () => {
@@ -224,6 +261,19 @@ describe('experiment list', () => {
     expect(within(rowOf('short-run')).getByText('under a day')).toBeTruthy();
     expect(within(rowOf('day-run')).getByText('1 day')).toBeTruthy();
     expect(within(rowOf('day-run')).getByText('stopped').className).toContain('am');
+  });
+
+  it('counts the days of a running experiment to now', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-04T09:00:00Z'));
+    try {
+      // Started 2026-11-24T08:00:00Z, with no end.
+      renderWithApp({ routes: [answer({ experiments: [summary()] })], hash: '#/experiments' });
+      await screen.findByRole('link', { name: 'reply-short' });
+      expect(within(rowOf('reply-short')).getByText('10 days')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('has the sidebar entry', async () => {

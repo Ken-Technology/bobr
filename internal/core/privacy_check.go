@@ -35,6 +35,9 @@ type PrivacyUnmetPair struct {
 type PrivacyReport struct {
 	Requirements []PrivacyRequirement `json:"requirements"` // never null
 	Unmet        []PrivacyUnmetPair   `json:"unmet"`        // never null
+	// Skipped names each settings, group, operation and override object this server cannot read, as
+	// "<kind> <name>", whatever the filter: the check cannot see what it requires. Never null.
+	Skipped []string `json:"skipped"`
 }
 
 // PrivacyCheckFilter narrows the privacy check; "" does not filter.
@@ -47,9 +50,16 @@ type PrivacyCheckFilter struct{ Operation, Tenant string }
 // more; one that nothing meets is also an unmet pair with override "". Then each override (sorted by name) is
 // merged on top of each operation it reaches, and a requirement that nothing meets is an unmet pair. An override
 // that sets no privacy, model or vendor order changes nothing the operation's own entry has not said, so it adds
-// no pair. An operation whose model or route cannot be built is the refs check's business and is skipped.
+// no pair. An operation whose model or route cannot be built is the refs check's business and is skipped. Last,
+// each object of a kind that can set a requirement and that the snapshot skipped (snap.SkippedNames) is listed in
+// Skipped.
 func PrivacyCheck(snap *Snapshot, overrides map[string]OverrideSpec, f PrivacyCheckFilter) PrivacyReport {
-	rep := PrivacyReport{Requirements: []PrivacyRequirement{}, Unmet: []PrivacyUnmetPair{}}
+	rep := PrivacyReport{Requirements: []PrivacyRequirement{}, Unmet: []PrivacyUnmetPair{}, Skipped: []string{}}
+	for _, kind := range []Kind{KindSettings, KindGroup, KindOperation, KindOverride} {
+		for _, name := range snap.SkippedNames[kind] {
+			rep.Skipped = append(rep.Skipped, string(kind)+" "+name)
+		}
+	}
 	var ops []string
 	for _, name := range slices.Sorted(maps.Keys(snap.Operations)) {
 		if f.Operation == "" || name == f.Operation {

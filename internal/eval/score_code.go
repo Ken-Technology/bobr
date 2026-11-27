@@ -70,18 +70,27 @@ func (s codeScorer) Score(_ context.Context, _ *Exec, it *Item, out *core.Respon
 }
 
 // target is what exact and contains compare with: the entry's value, else the case's expected answer.
-func target(spec core.ScorerSpec, c core.Case) (string, bool) {
+// With neither, or an expected answer with no text, which every output contains, missing says why the
+// item is unscored.
+func target(spec core.ScorerSpec, c core.Case) (want, missing string) {
 	if spec.Value != "" {
-		return spec.Value, true
+		return spec.Value, ""
 	}
-	return expectedText(c)
+	want, ok := expectedText(c)
+	switch {
+	case !ok:
+		return "", "no expected answer"
+	case want == "":
+		return "", "the expected answer is empty"
+	}
+	return want, ""
 }
 
 func exactCheck(spec core.ScorerSpec) check {
 	return func(text string, c core.Case) (float64, string, bool) {
-		want, ok := target(spec, c)
-		if !ok {
-			return 0, "no expected answer", false
+		want, missing := target(spec, c)
+		if missing != "" {
+			return 0, missing, false
 		}
 		if strings.TrimSpace(text) == strings.TrimSpace(want) {
 			return 1, "matches", true
@@ -92,9 +101,9 @@ func exactCheck(spec core.ScorerSpec) check {
 
 func containsCheck(spec core.ScorerSpec) check {
 	return func(text string, c core.Case) (float64, string, bool) {
-		want, ok := target(spec, c)
-		if !ok {
-			return 0, "no expected answer", false
+		want, missing := target(spec, c)
+		if missing != "" {
+			return 0, missing, false
 		}
 		if strings.Contains(text, want) {
 			return 1, "contains it", true
@@ -184,7 +193,7 @@ func jsonFieldsCheck(spec core.ScorerSpec) check {
 			return 0, "no expected answer", false
 		}
 		var want map[string]any
-		if err := json.Unmarshal([]byte(exp), &want); err != nil || want == nil {
+		if err := json.Unmarshal([]byte(jsonText(exp)), &want); err != nil || want == nil {
 			return 0, "the expected answer is not a JSON object", false
 		}
 		fields := spec.Fields
