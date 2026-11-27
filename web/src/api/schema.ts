@@ -4895,9 +4895,10 @@ export interface paths {
         };
         /**
          * Why a job ran as it did
-         * @description The job, its chunks and its events (oldest first, at most 5,000), the
-         *     plan decisions and the escalations among them, and with `custom_id`
-         *     that row's state and its ledger rows (at most 500). Never row text.
+         * @description The job, its chunks and its events (oldest first, at most 5,000 of
+         *     each), the plan decisions with their cost and feasibility table and
+         *     the escalations among them, and with `custom_id` that row's state and
+         *     its ledger rows (at most 500). Never row text.
          *     A row whose job's results expired answers 404; the job and its events
          *     stay 90 days after it ended.
          */
@@ -6674,12 +6675,21 @@ export interface components {
          */
         BatchExplain: {
             job: components["schemas"]["BatchJob"];
+            /** @description The job's chunks, oldest first, at most 5,000. */
             chunks: components["schemas"]["BatchChunk"][];
             /** @description The job's events, oldest first, at most 5,000. */
             events: components["schemas"]["BatchEvent"][];
             /**
-             * @description The `planned` events: each plan decision, with its detail as the
-             *     planner wrote it.
+             * @description The `planned` events: each plan decision. Its `detail` holds
+             *     `chunks` (each chunk made: `chunk_id`, `target` as `vendor@lane`,
+             *     `rows`); `targets`, the cost table (each target that got rows, as
+             *     `POST /v1/batch/plan` answers it: `target`, `rows`, `at_risk`,
+             *     `est_usd`, `est_finish`, `stats_source`); `notes`, the feasibility
+             *     table (why a target was not used, or what a group needed: `code`
+             *     such as `batch_too_slow` or `no_capacity`, `target`, `rows`,
+             *     `detail`); the plan's `est_usd` and `stats_source`; and
+             *     `omitted`, the targets and notes left out past the first 50 of
+             *     each.
              */
             plans: components["schemas"]["BatchEvent"][];
             /** @description The `cancel_ahead`, `escalated` and `budget_exceeded` events. */
