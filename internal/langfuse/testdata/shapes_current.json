@@ -1,0 +1,259 @@
+{
+  "ObservationV2": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "id": "string",
+      "traceId": "nullable<string>",
+      "startTime": "datetime",
+      "endTime": "nullable<datetime>",
+      "projectId": "string",
+      "parentObservationId": "nullable<string>",
+      "type": "string",
+      "isRootObservation": "optional<boolean>",
+      "name": "optional<nullable<string>>",
+      "level": "optional<ObservationLevel>",
+      "statusMessage": "optional<nullable<string>>",
+      "version": "optional<nullable<string>>",
+      "environment": "optional<nullable<string>>",
+      "bookmarked": "optional<boolean>",
+      "public": "optional<boolean>",
+      "userId": "optional<nullable<string>>",
+      "sessionId": "optional<nullable<string>>",
+      "completionStartTime": "optional<nullable<datetime>>",
+      "createdAt": "optional<datetime>",
+      "updatedAt": "optional<datetime>",
+      "input": "optional<unknown>",
+      "output": "optional<unknown>",
+      "metadata": "optional<map<string, unknown>>",
+      "model": "optional<nullable<string>>",
+      "internalModelId": "optional<nullable<string>>",
+      "modelParameters": "optional<unknown>",
+      "usageDetails": "optional<map<string, integer>>",
+      "costDetails": "optional<map<string, double>>",
+      "totalCost": "optional<nullable<double>>",
+      "usagePricingTierName": "optional<nullable<string>>",
+      "promptId": "optional<nullable<string>>",
+      "promptName": "optional<nullable<string>>",
+      "promptVersion": "optional<nullable<integer>>",
+      "latency": "optional<nullable<double>>",
+      "timeToFirstToken": "optional<nullable<double>>",
+      "modelId": "nullable<string>",
+      "inputPrice": "nullable<string>",
+      "outputPrice": "nullable<string>",
+      "totalPrice": "nullable<string>",
+      "traceName": "optional<nullable<string>>",
+      "tags": "optional<nullable<list<string>>>",
+      "release": "optional<nullable<string>>"
+    }
+  },
+  "CursorMetaResponse": {
+    "source": "fern/apis/server/definition/utils/pagination.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "cursor": "optional<string>"
+    }
+  },
+  "ObservationsV2Meta": {
+    "source": "fern/apis/server/definition/observations.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "CursorMetaResponse",
+    "fields": {}
+  },
+  "ObservationsV2Response": {
+    "source": "fern/apis/server/definition/observations.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "data": "list<ObservationV2>",
+      "meta": "ObservationsV2Meta"
+    }
+  },
+  "BaseScore": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "id": "string",
+      "traceId": "optional<nullable<string>>",
+      "sessionId": "optional<nullable<string>>",
+      "observationId": "optional<nullable<string>>",
+      "datasetRunId": "optional<nullable<string>>",
+      "name": "string",
+      "source": "ScoreSource",
+      "timestamp": "datetime",
+      "createdAt": "datetime",
+      "updatedAt": "datetime",
+      "authorUserId": "nullable<string>",
+      "comment": "nullable<string>",
+      "metadata": "optional<map<string, unknown>>",
+      "configId": "nullable<string>",
+      "queueId": "nullable<string>",
+      "environment": "string"
+    }
+  },
+  "NumericScore": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScore",
+    "fields": {"value": "double"}
+  },
+  "BooleanScore": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScore",
+    "fields": {"value": "double", "stringValue": "string"}
+  },
+  "CategoricalScore": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScore",
+    "fields": {"value": "double", "stringValue": "string"}
+  },
+  "CorrectionScore": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScore",
+    "fields": {"value": "double", "stringValue": "string"}
+  },
+  "TextScore": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScore",
+    "fields": {"stringValue": "string"}
+  },
+  "GetScoresResponseTraceData": {
+    "source": "fern/apis/server/definition/scores.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "userId": "optional<string>",
+      "tags": "optional<list<string>>",
+      "environment": "optional<string>",
+      "sessionId": "optional<string>"
+    }
+  },
+  "GetScoresResponseDataNumeric": {
+    "source": "fern/apis/server/definition/scores.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "NumericScore",
+    "fields": {"trace": "optional<GetScoresResponseTraceData>"}
+  },
+  "GetScoresResponseDataCategorical": {
+    "source": "fern/apis/server/definition/scores.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "CategoricalScore",
+    "fields": {"trace": "optional<GetScoresResponseTraceData>"}
+  },
+  "GetScoresResponseDataBoolean": {
+    "source": "fern/apis/server/definition/scores.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BooleanScore",
+    "fields": {"trace": "optional<GetScoresResponseTraceData>"}
+  },
+  "GetScoresResponseDataCorrection": {
+    "source": "fern/apis/server/definition/scores.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "CorrectionScore",
+    "fields": {"trace": "optional<GetScoresResponseTraceData>"}
+  },
+  "GetScoresResponseDataText": {
+    "source": "fern/apis/server/definition/scores.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "TextScore",
+    "fields": {"trace": "optional<GetScoresResponseTraceData>"}
+  },
+  "GetScoresResponseData": {
+    "source": "fern/apis/server/definition/scores.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "discriminant": "dataType",
+    "union": {
+      "NUMERIC": "GetScoresResponseDataNumeric",
+      "CATEGORICAL": "GetScoresResponseDataCategorical",
+      "BOOLEAN": "GetScoresResponseDataBoolean",
+      "CORRECTION": "GetScoresResponseDataCorrection",
+      "TEXT": "GetScoresResponseDataText"
+    }
+  },
+  "GetScoresResponse": {
+    "source": "fern/apis/server/definition/scores.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "data": "list<GetScoresResponseData>",
+      "meta": "MetaResponse",
+      "_deprecation": "optional<Deprecation>"
+    }
+  },
+  "ScoreSubjectTraceV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {"id": "string"}
+  },
+  "ScoreSubjectObservationV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {"id": "string", "traceId": "optional<string>"}
+  },
+  "ScoreSubjectSessionV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {"id": "string"}
+  },
+  "ScoreSubjectExperimentV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {"id": "string"}
+  },
+  "ScoreSubjectV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "discriminant": "kind",
+    "union": {
+      "trace": "ScoreSubjectTraceV3",
+      "observation": "ScoreSubjectObservationV3",
+      "session": "ScoreSubjectSessionV3",
+      "experiment": "ScoreSubjectExperimentV3"
+    }
+  },
+  "BaseScoreV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "id": "string",
+      "projectId": "string",
+      "name": "string",
+      "source": "ScoreSource",
+      "timestamp": "datetime",
+      "environment": "string",
+      "createdAt": "datetime",
+      "updatedAt": "datetime",
+      "comment": "optional<nullable<string>>",
+      "configId": "optional<nullable<string>>",
+      "metadata": "optional<map<string, unknown>>",
+      "authorUserId": "optional<nullable<string>>",
+      "queueId": "optional<nullable<string>>",
+      "subject": "optional<ScoreSubjectV3>"
+    }
+  },
+  "NumericScoreV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScoreV3",
+    "fields": {"value": "double"}
+  },
+  "BooleanScoreV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScoreV3",
+    "fields": {"value": "boolean"}
+  },
+  "CategoricalScoreV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScoreV3",
+    "fields": {"value": "string"}
+  },
+  "TextScoreV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScoreV3",
+    "fields": {"value": "string"}
+  },
+  "CorrectionScoreV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScoreV3",
+    "fields": {"value": "string"}
+  },
+  "ScoreV3": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "discriminant": "dataType",
+    "union": {
+      "NUMERIC": "NumericScoreV3",
+      "BOOLEAN": "BooleanScoreV3",
+      "CATEGORICAL": "CategoricalScoreV3",
+      "TEXT": "TextScoreV3",
+      "CORRECTION": "CorrectionScoreV3"
+    }
+  },
+  "GetScoresV3Meta": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "CursorMetaResponse",
+    "fields": {"limit": "integer"}
+  },
+  "GetScoresV3Response": {
+    "source": "fern/apis/server/definition/scores-v3.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "data": "list<ScoreV3>",
+      "meta": "GetScoresV3Meta"
+    }
+  }
+}

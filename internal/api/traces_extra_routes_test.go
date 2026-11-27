@@ -13,8 +13,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-// Every route of the traces' second part answers 404 "<pattern> is not built yet" in its route's format, behind
-// its role.
+// The traces' second part's routes stay behind their roles. Each of them is built now (task 78 filled the last four,
+// the Langfuse score and current observation reads), so no route answers "is not built yet".
 func TestTraceExtraRoutesNotBuilt(t *testing.T) {
 	srv := servertest.Start(t)
 	keys := rolesKeys(t, srv)
@@ -24,24 +24,6 @@ func TestTraceExtraRoutesNotBuilt(t *testing.T) {
 		"Authorization", "Bearer "+keys[core.RoleRead])
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("from-traces with a read key: %d %s, want 403", resp.StatusCode, body)
-	}
-
-	for _, c := range []struct{ path, pattern string }{
-		{"/api/public/scores", "GET /api/public/scores"},
-		{"/api/public/v2/scores", "GET /api/public/v2/scores"},
-		{"/api/public/v2/observations", "GET /api/public/v2/observations"},
-		{"/api/public/v3/scores", "GET /api/public/v3/scores"},
-	} {
-		resp, body := langfuseGet(t, srv, c.path, keys[core.RoleRead])
-		var lf map[string]string
-		if err := json.Unmarshal(body, &lf); resp.StatusCode != http.StatusNotFound || err != nil || len(lf) != 2 ||
-			lf["message"] != c.pattern+" is not built yet" || lf["error"] != "LangfuseNotFoundError" {
-			t.Errorf("%s with a read key: %d %s, want 404 in Langfuse's shape", c.path, resp.StatusCode, body)
-		}
-		resp, body = langfuseGet(t, srv, c.path, keys[core.RoleCall])
-		if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), `"ForbiddenError"`) {
-			t.Errorf("%s with a call key: %d %s, want 403 in Langfuse's shape", c.path, resp.StatusCode, body)
-		}
 	}
 }
 
