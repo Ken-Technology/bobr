@@ -9,11 +9,12 @@ import { can, useSession } from '../../session/session';
 import { Button, Field, Panel, Segmented } from '../../ui/kit';
 import { headerProblem } from '../registry/registry';
 import { editRole, familyPath, familySpec, followOf, objectPath } from './families';
-import type { ApiObject, FamilySpec, Follow, Move, NoChange, WriteResult } from './types';
+import type { ApiObject, FamilySpec, Follow, Move, MoveList, NoChange, WriteResult } from './types';
 
 const CONFLICT = 'This family changed since you opened it. Close this and open it again to see the new version.';
 const SAME = 'Nothing to change: the family already does this.';
 const NO_REASON = 'Say why you make this change.';
+const MOVED_SINCE = 'This family moved since you opened this. Close this and open Revert again to see its last move.';
 
 // FollowSwitch is the follow state: a switch for a user who may change the family, else text.
 // Picking the other value calls onPick; nothing is written until its panel saves.
@@ -153,7 +154,9 @@ export function MovePanel({ name, onClose, onDone }: { name: string; onClose(): 
   );
 }
 
-// RevertPanel moves a family back to the model it ran before its last move.
+// RevertPanel moves a family back to the model it ran before its last move. The server reverts its
+// own last move and the route takes no version, so the panel reads the moves again first: when the
+// last one is no longer the move it describes, it reverts nothing and the page reads it all again.
 export function RevertPanel({ name, last, onClose, onDone }: { name: string; last: Move; onClose(): void; onDone(): void }) {
   return (
     <WritePanel
@@ -162,6 +165,11 @@ export function RevertPanel({ name, last, onClose, onDone }: { name: string; las
       onClose={onClose}
       onDone={onDone}
       run={async (opts) => {
+        const now = await api.get<MoveList>(familyPath(name, 'moves'));
+        if ((now.moves ?? []).find((m) => m.status === 'moved')?.id !== last.id) {
+          onDone();
+          throw new ApiError(409, 'conflict', MOVED_SINCE);
+        }
         await api.send('POST', familyPath(name, 'revert'), undefined, opts);
         return undefined;
       }}

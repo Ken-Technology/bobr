@@ -115,7 +115,7 @@ public sealed partial class BobrClient : IDisposable
             {
                 throw await OpenAi.ErrorFrom(response, cancellationToken);
             }
-            return await ReadJsonAsync(response, root => root.ValueKind == JsonValueKind.Object ? root.Clone() : throw new JsonException("not a JSON object"), cancellationToken);
+            return await ReadJsonAsync(response, root => root.ValueKind == JsonValueKind.Object ? root : throw new JsonException("not a JSON object"), cancellationToken);
         }
     }
 
@@ -476,7 +476,7 @@ public sealed partial class BobrClient : IDisposable
             {
                 throw await OpenAi.ErrorFrom(response, cancellationToken);
             }
-            return await ReadJsonAsync(response, root => root.ValueKind == JsonValueKind.Object ? root.Clone() : throw new JsonException("not a JSON object"), cancellationToken);
+            return await ReadJsonAsync(response, root => root.ValueKind == JsonValueKind.Object ? root : throw new JsonException("not a JSON object"), cancellationToken);
         }
     }
 
@@ -549,7 +549,8 @@ public sealed partial class BobrClient : IDisposable
         return message;
     }
 
-    // ReadJsonAsync reads a success's JSON body; one that is not the JSON expected is a bad_response.
+    // ReadJsonAsync reads a success's JSON body; one that is not the JSON expected is a bad_response. The element read
+    // owns its memory (the deserializer pools nothing), so it outlives the response without a Clone.
     static async Task<T> ReadJsonAsync<T>(HttpResponseMessage response, Func<JsonElement, T> read, CancellationToken cancellationToken)
     {
         try

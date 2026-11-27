@@ -15,7 +15,8 @@ import (
 )
 
 // bobr traces send and bobr traces delete (observability task 52). traces send changes no config, so it is not
-// a Write command, and its dry-run is its own, as otel replay's is. traces delete is an audited write.
+// a Write command, and its dry-run is its own, as otel replay's is; it sends stored traces to an outside endpoint,
+// so it Mutates, as otel replay does. traces delete is an audited write.
 
 func init() {
 	register(Command{
@@ -28,8 +29,9 @@ func init() {
 			{Name: "where", Kind: ArgString, Help: "only the traces this trace filter selects (the grammar of bobr traces list --where)"},
 			{Name: "dry-run", Kind: ArgBool, Help: "count the traces and spans, send nothing"},
 		},
-		Build: buildTracesSend,
-		Print: printTracesSend,
+		Mutates: true,
+		Build:   buildTracesSend,
+		Print:   printTracesSend,
 	})
 	register(Command{
 		Path:        []string{"traces", "delete"},

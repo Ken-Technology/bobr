@@ -4,7 +4,7 @@
 // What a media call was billed on: its units, whether bobr counted them, and the facts its adapter
 // recorded. Fact values come from vendors and callers: they are only ever React text.
 import type { CallRow } from '../../api/types';
-import { count } from '../../lib/format';
+import { units as unitCount } from '../../lib/format';
 import './verdicts.css';
 
 const WORDS: Record<string, [string, string]> = {
@@ -17,11 +17,13 @@ const WORDS: Record<string, [string, string]> = {
   vendor_unit: ['vendor unit', 'vendor units'],
 };
 
-// unitWords is "28 characters", "1 page"; a kind it does not know is shown as it is, and no kind is "units".
+// unitWords is "28 characters", "1 page", "12.5 seconds"; a kind it does not know is shown as it is, and no
+// kind is "units". Units can be fractional (seconds of audio), so they keep up to two decimals.
 export function unitWords(n: number, kind?: string): string {
+  const text = unitCount(n);
   const w = kind ? WORDS[kind] : undefined;
-  const word = w ? w[n === 1 ? 0 : 1] : kind || 'units';
-  return `${count(n)} ${word}`;
+  const word = w ? w[text === '1' ? 0 : 1] : kind || 'units';
+  return `${text} ${word}`;
 }
 
 // Chat, embedding and rerank calls keep the panel they had: a rerank records its search units

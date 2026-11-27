@@ -15,7 +15,7 @@ import type { PromptSpec, PromptVariable, PromptVersion, Summaries } from '../pr
 import { VariablesForm } from '../prompts/shared/VariablesForm';
 import { Column } from './Column';
 import { LoadFromCall } from './LoadFromCall';
-import { type ColumnResult, type ColumnState, type MessageRow, type Role, runBody, type RunResult, variablesOf } from './run';
+import { type ColumnResult, columnProblem, type ColumnState, columnVariables, type MessageRow, type Role, runBody, type RunResult, variablesOf } from './run';
 
 const MAX_COLUMNS = 4;
 const NO_ROLE = 'Running needs a key with role change or admin';
@@ -47,26 +47,37 @@ function baseRef(c: ColumnState): Ref | undefined {
 
 const refKey = (r: Ref) => `${r.name}@${r.version ?? ''}@${r.label ?? ''}`;
 
-// useVersions reads each version the columns need once, and keeps it while the screen is open.
-function useVersions(refs: (Ref | undefined)[]): (r?: Ref) => Loaded | undefined {
+// useVersions reads each version the columns need once, with its includes resolved, and keeps it
+// while the screen is open. A read that failed is asked again the next time the refs change.
+// refresh, for after a save, asks again for every read by label or newest version: a saved draft
+// moves latest, and a label may have moved meanwhile.
+function useVersions(refs: (Ref | undefined)[]): { versionOf: (r?: Ref) => Loaded | undefined; refresh: () => void } {
   const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
-  const asked = useRef(new Set<string>());
+  const [round, setRound] = useState(0);
+  const asked = useRef(new Map<string, boolean>()); // each key read, and whether its version can move
   const wanted = refs.filter((r): r is Ref => r !== undefined);
   const keys = wanted.map(refKey).join('\n');
   useEffect(() => {
     for (const r of wanted) {
       const k = refKey(r);
       if (asked.current.has(k)) continue;
-      asked.current.add(k);
-      const query = r.version !== undefined ? { version: r.version } : r.label ? { label: r.label } : undefined;
-      api.get<PromptVersion>('/admin/v1/prompts/' + encodeURIComponent(r.name), query).then(
+      asked.current.set(k, r.version === undefined);
+      const query = r.version !== undefined ? { version: r.version } : r.label ? { label: r.label } : {};
+      api.get<PromptVersion>('/admin/v1/prompts/' + encodeURIComponent(r.name), { ...query, resolve: true }).then(
         (data) => setLoaded((l) => ({ ...l, [k]: { data } })),
-        (error: unknown) => setLoaded((l) => ({ ...l, [k]: { error } })),
+        (error: unknown) => {
+          asked.current.delete(k);
+          setLoaded((l) => ({ ...l, [k]: { error } }));
+        },
       );
     }
-    // keys holds every ref, so the effect runs again only when one changes.
-  }, [keys]);
-  return (r) => (r ? loaded[refKey(r)] : undefined);
+    // keys holds every ref, so the effect runs again only when one changes, or on a refresh.
+  }, [keys, round]);
+  function refresh() {
+    for (const [k, moves] of asked.current) if (moves) asked.current.delete(k);
+    setRound((n) => n + 1);
+  }
+  return { versionOf: (r) => (r ? loaded[refKey(r)] : undefined), refresh };
 }
 
 // specOf is the spec a column fills: its draft as edited, else the version loaded for it.
@@ -89,18 +100,19 @@ export function Playground({ query }: { query: URLSearchParams }) {
   const [run, setRun] = useState<string>();
   const [runError, setRunError] = useState<string>();
 
-  const versionOf = useVersions(entries.map((e) => baseRef(e.col)));
+  const { versionOf, refresh } = useVersions(entries.map((e) => baseRef(e.col)));
   const details = entries.map((e) => versionOf(baseRef(e.col)));
   const specs = entries.map((e, i) => specOf(e.col, details[i]));
-  const declared = variablesOf(specs);
+  const declared = variablesOf(entries.map((e, i) => columnVariables(e.col, specs[i], details[i]?.data?.resolved)));
   const variables: PromptVariable[] = [
     ...declared,
     ...filled.filter((name) => !declared.some((v) => v.name === name)).map((name) => ({ name, required: false })),
   ];
   const first = entries.findIndex((e) => e.col.source !== 'none');
   const examples = (first < 0 ? undefined : specs[first]?.examples) ?? [];
-  // A draft whose version has not loaded, or whose messages do not parse, cannot run yet.
-  const ready = entries.every((e, i) => !e.invalid && !(e.col.source === 'draft' && e.col.prompt && !specs[i]));
+  // A column runs only as it shows: with no problem, and a draft only once its version has loaded
+  // and its messages parse.
+  const ready = entries.every((e, i) => !e.invalid && !columnProblem(e.col) && !(e.col.source === 'draft' && !specs[i]));
   const summaryList = summaries.data?.prompts ?? [];
   const modelNames = (models.data ?? []).filter((o) => !o.deleted).map((o) => o.name);
 
@@ -113,7 +125,8 @@ export function Playground({ query }: { query: URLSearchParams }) {
 
   function addColumn() {
     const last = entries[entries.length - 1];
-    setEntries([...entries, { key: nextKey.current++, col: { ...last.col }, invalid: last.invalid }]);
+    // The copy's editor starts from the last messages that parsed, so it is valid.
+    setEntries([...entries, { key: nextKey.current++, col: { ...last.col }, invalid: false }]);
   }
 
   const setMessage = (i: number, m: MessageRow) => setMessages(messages.map((x, j) => (j === i ? m : x)));
@@ -217,7 +230,10 @@ export function Playground({ query }: { query: URLSearchParams }) {
               result={e.result}
               onChange={(col, invalid) => update(e.key, (x) => ({ ...x, col, invalid }))}
               onRemove={entries.length > 1 ? () => setEntries(entries.filter((x) => x.key !== e.key)) : undefined}
-              onSaved={summaries.reload}
+              onSaved={() => {
+                summaries.reload();
+                refresh();
+              }}
             />
           ))}
         </div>

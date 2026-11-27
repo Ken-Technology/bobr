@@ -115,7 +115,7 @@ The gateway walks the route in order. Inside a tier it draws a vendor it has not
 
 | Failure kind | Default |
 | -- | -- |
-| `rate_limit`, `server_error`, `timeout`, `empty_output`, `bad_output`, `billing`, `auth`, `context_length`, `unavailable`, and the kinds bobr refuses before sending: `circuit_open`, `limited`, `budget`, `privacy` | try another vendor of the tier, then the next tier |
+| `rate_limit`, `server_error`, `timeout`, `empty_output`, `bad_output`, `billing`, `auth`, `context_length`, `unavailable`, `expired` (a vendor batch ended without answering), and the kinds bobr refuses before sending: `circuit_open`, `limited`, `budget`, `privacy` | try another vendor of the tier, then the next tier |
 | `refused`, `bad_request`, `canceled` | stop: another vendor would answer the same |
 
 An `on` rule can also say `retry` (the same vendor again, honoring `Retry-After`) or `next_tier`. Every attempt is its own row in the [ledger](the-ledger.md), and an answer that needed more than one carries `X-Bobr-Fell-Back: true`.

@@ -90,8 +90,9 @@ func (st *state) keys() error {
 //     every tier of the route as it was. With any key in exclusive mode (or a mode it does not know), only the
 //     tenant-key entries, as for required.
 //
-// It keeps the order of tiers and of entries in a tier, and removes a tier left with no entry. It builds every
-// slice it answers and never writes into route.
+// It keeps the order of tiers and of entries in a tier, and removes a tier left with no entry. With off, or no key
+// in the route, it answers route itself; otherwise every tier and entry slice it answers is new. It never writes
+// into route.
 func keyRoute(route []core.Tier, use core.TenantKeyUse, force bool,
 	keyOf func(vendor string) (id string, mode core.TenantKeyMode, ok bool),
 	claims func(entry core.RouteVendor, keyID string) *core.VendorPrivacy,
