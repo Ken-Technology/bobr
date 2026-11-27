@@ -439,10 +439,14 @@ export class Bobr {
   }
 
   // admin sends one request to bobr's admin API for the tenancy helpers: once (R13), never to a vendor, never
-  // queued, cached or logged. A write (audit set) without a reason is refused before anything is sent. It answers
-  // bobr's JSON as bobr sent it, or throws R4's error; no answer is gateway_unreachable.
+  // queued, cached or logged. A write (audit set) without a reason, or with a reason or on-behalf-of that is not
+  // printable ASCII, is refused before anything is sent: fetch would send Latin-1 bytes bobr refuses, or throw a
+  // TypeError. It answers bobr's JSON as bobr sent it, or throws R4's error; no answer is gateway_unreachable.
   private async admin(method: string, path: string, query: Record<string, string | undefined>, body?: unknown, audit?: AuditOptions): Promise<unknown> {
     if (audit && !audit.reason?.trim()) throw new BobrError("invalid", "a reason is required", 0);
+    for (const [name, value] of [["X-Bobr-Reason", audit?.reason], ["X-Bobr-On-Behalf-Of", audit?.onBehalfOf]] as const) {
+      if (value && !/^[\x20-\x7e]*$/.test(value)) throw new BobrError("invalid", `${name} must be printable ASCII: it travels as a header`, 0);
+    }
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(query)) if (v !== undefined) q.set(k, v);
     if (audit?.dryRun) q.set("dry_run", "true");
@@ -471,6 +475,14 @@ export class Bobr {
     }
     const cached = this.cache.get(callKey(req));
     const plan = planDirect(cached?.resolved, this.vendorKeys, req, why);
+    // P8: a binding with no prompt is one bobr could not serve, which the gateway refuses with not_found; so does
+    // this, before anything is sent or queued.
+    const binding: unknown = plan.config.settings?.prompt;
+    if (!plan.config.prompt && isObject(binding)) {
+      const { name, label, version } = binding;
+      const ref = typeof version === "number" && version > 0 ? `${name}@v${version}` : `${name}@${typeof label === "string" && label ? label : "production"}`;
+      throw new BobrError("not_found", `${why}, and operation ${JSON.stringify(req.operation)} binds prompt ${ref}, which bobr could not serve when the config was cached`, 0);
+    }
     // P8: the bound prompt rendered as the fill step does; a render error throws before anything is sent or queued.
     const messages = plan.config.prompt ? fillMessages(plan.config.prompt, req.variables ?? {}, req.messages) : req.messages;
     const out = await callDirect(plan, { ...req, messages }, (url, init) => this.send(url, init, req.signal));

@@ -170,12 +170,14 @@ func TestImageRoute(t *testing.T) {
 	t.Run("token usage", func(t *testing.T) {
 		stub.set(func(core.Target) (*core.ImageResponse, error) {
 			return &core.ImageResponse{Images: []core.ImageData{{B64JSON: "aGk="}},
-				Usage: core.Usage{InputTokens: 12, CacheReadTokens: 8, OutputTokens: 4160, ImageOutputTokens: 4160, Units: 1, UnitKind: core.UnitImage}}, nil
+				Usage: core.Usage{InputTokens: 12, CacheReadTokens: 8, CacheWriteTokens: 3, CacheWriteLongTokens: 2,
+					OutputTokens: 4160, ReasoningTokens: 5, ImageOutputTokens: 4160, Units: 1, UnitKind: core.UnitImage}}, nil
 		})
 		resp, body := call(`{"prompt":"a cube","output_format":"jpeg"}`)
-		// input_tokens counts the cache reads bobr keeps apart, as the vendor counted them.
-		if v := decode(t, body); resp.StatusCode != http.StatusOK || at(v, "usage", "input_tokens") != float64(20) ||
-			at(v, "usage", "output_tokens") != float64(4160) || at(v, "usage", "total_tokens") != float64(4180) {
+		// input_tokens counts the cache reads and writes bobr keeps apart, and output_tokens the reasoning tokens, as
+		// the vendor counted them: 12+8+3+2 and 4160+5.
+		if v := decode(t, body); resp.StatusCode != http.StatusOK || at(v, "usage", "input_tokens") != float64(25) ||
+			at(v, "usage", "output_tokens") != float64(4165) || at(v, "usage", "total_tokens") != float64(4190) {
 			t.Fatalf("answer %d %s", resp.StatusCode, body)
 		}
 		_, answer := mediaCapture(t, srv, oneRow(t, srv, resp).ID)
