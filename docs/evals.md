@@ -91,7 +91,7 @@ spec:
   dataset: support-gold
   scorers:
     - {name: non-empty, type: regex, pattern: '\S', required: true}
-    - {name: valid-json, type: json_valid, required: true}
+    - {name: mentions-order, type: contains, value: order}
     - {name: short, type: length, max: 600}
     - {name: helpful, type: judge, judge: helpful}
   item_pass: 0.5
@@ -188,7 +188,7 @@ A run reuses what earlier runs already paid for: when a candidate's answer to a 
 
 ### Sample, seed and precision
 
-`--sample 50` runs only 50 cases of the split, picked by `--seed`: the same seed picks the same cases, so two runs with the same seed compare like with like. `--precision 0.05` stops the run early, with stop reason `precision`, once every candidate's score interval is at most that wide: a quick answer on a large dataset.
+`--sample 50` runs only 50 cases of the split, picked by `--seed`: the same seed picks the same cases, so two runs with the same seed compare like with like. `--precision 0.05` stops the run early, with stop reason `precision`, once every candidate's score interval has a half-width of at most that (the score plus or minus 0.05): a quick answer on a large dataset.
 
 ### Reading the summary
 
@@ -499,7 +499,7 @@ bobr eval gate --suite support-quality --candidate 'file:registry.yaml#support.r
 
 ## The eval_gate setting
 
-The operation setting `eval_gate` says how much the gate counts before bobr moves production for that operation, such as a model switch or a canary:
+The operation setting `eval_gate` says how much the gate counts before bobr moves production for that operation, such as promoting a prompt or raising a variant's weight in an A/B test:
 
 | Value | A guarded move |
 | -- | -- |
@@ -729,7 +729,7 @@ A sensitive operation's calls and zero-retention calls keep no capture, so a bac
 
 ### Scores from apps
 
-Your app knows things no judge does: a thumbs down, a reply sent unedited. Post them as scores on the call, with the call's id from the `X-Bobr-Call-Id` answer header. Both SDKs have `score()`:
+Your app knows things no judge does: a thumbs down, a reply sent unedited. Post them as scores on the call, with the call's id from the `X-Bobr-Call-Id` answer header. Each SDK can post a score:
 
 ```ts
 await bobr.score(callId, { name: "user_rating", value: 0, externalId: "fb-1" });
@@ -737,6 +737,10 @@ await bobr.score(callId, { name: "user_rating", value: 0, externalId: "fb-1" });
 
 ```python
 client.score(call_id, name="user_rating", value=0, external_id="fb-1")
+```
+
+```cs
+await client.ScoreAsync(callId, new ScoreInput("user_rating", 0) { ExternalId = "fb-1" });
 ```
 
 They post to `POST /v1/scores` with a `call` key and never throw: a failure comes back as a result. A score with the same `externalId` replaces the earlier one, so a retry or a change of mind stores one score. By hand: `bobr score add --call <call-id> --name user_rating --value 1`. These scores have the source `feedback`.
@@ -761,6 +765,7 @@ People's labels from before can come too: `bobr label import --file labels.csv`,
 ## Privacy and held-out hygiene
 
 - **Who sees held-out cases.** Their ids and text are for signed-in people and `admin` keys only. A `read` or `change` key sees a held-out run's aggregate score, but `bobr eval explain` on a held-out case answers 403 "held-out case", and `bobr dataset export` leaves those cases out. `bobr eval gate` never prints a case id.
+- **What a `change` key can still confirm.** `bobr dataset add`, dry run (`dry_run=true`) or not, answers how many cases it added, changed and left unchanged. A `change` key that guesses a held-out case byte for byte (its id, input, expected answer, recorded output and meta) gets `unchanged: 1` and so learns its guess is right. It never reads the case.
 - **Sealing.** Eval text (inputs, expected answers, outputs, reasons and comments) is sealed at rest with the server's master key, and never written to logs, spans, webhooks or error messages, which name run and case ids only.
 - **Retention.** Generated outputs are deleted after `tests.output_days` (default 90); scores and summaries stay.
 - **Sensitive operations and zero-retention calls.** No cases are made from their calls, their outputs and judge reasons are not stored, they get no label items, and the response cache never serves or keeps them. See [Capture, sensitive and zero-retention calls](concepts/capture-and-sensitive-calls.md).

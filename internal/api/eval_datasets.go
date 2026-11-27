@@ -271,6 +271,11 @@ func readCaseLines(w http.ResponseWriter, r *http.Request) ([]core.Case, error) 
 		dec.DisallowUnknownFields()
 		var c core.Case
 		if err := dec.Decode(&c); err != nil {
+			// The body limit cuts the line it falls in, and the scanner answers that cut line before its error.
+			var tooLarge *http.MaxBytesError
+			if errors.As(sc.Err(), &tooLarge) {
+				return nil, fmt.Errorf("the body is larger than %d bytes", maxCasesBody)
+			}
 			return nil, fmt.Errorf("line %d: %v", n, err)
 		}
 		if _, err := dec.Token(); err != io.EOF {
