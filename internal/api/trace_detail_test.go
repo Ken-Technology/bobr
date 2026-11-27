@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -284,7 +285,7 @@ func putSpanText(t *testing.T, srv *servertest.Server, spans []core.SpanRecord, 
 
 // text=true adds each step's input and output, cut to 2,000 characters a side, none on a sensitive step.
 func TestTraceDetailText(t *testing.T) {
-	srv := postAgentRun(t)
+	srv, _ := detailRun(t)
 	long := detailSpanRecord(agentTrace, 10, "b7ad6b7169203331")
 	secret := detailSpanRecord(agentTrace, 11, "b7ad6b7169203331")
 	long.HasText, secret.HasText, secret.Sensitive, secret.Status = true, true, true, core.SpanStatusError
@@ -298,6 +299,9 @@ func TestTraceDetailText(t *testing.T) {
 		if s.Input != nil || s.Output != nil {
 			t.Fatalf("no text=true: span %s has text", s.Name)
 		}
+	}
+	if len(plain.Calls) != 1 || plain.Calls[0].Input != nil || plain.Calls[0].Output != nil {
+		t.Fatalf("no text=true: call nodes %+v", plain.Calls)
 	}
 	d := getDetail(t, srv, agentTrace, "?text=true")
 	by := map[string]detailSpan{}
@@ -321,6 +325,9 @@ func TestTraceDetailText(t *testing.T) {
 	if s2 := by["00f067aa0ba90201"]; s2.Input == nil || !strings.Contains(*s2.Input, "Where is order 1234?") {
 		t.Errorf("S2 (a model call): input %v, want its row's capture", s2.Input)
 	}
+	if len(d.Calls) != 1 || d.Calls[0].Input == nil || !strings.Contains(*d.Calls[0].Input, "Say hi") || d.Calls[0].Output == nil {
+		t.Errorf("the gateway call node: %+v, want its capture", d.Calls)
+	}
 	texts := map[string]string{}
 	for _, f := range d.Failing {
 		texts[f.ID] = f.ErrorText
@@ -332,10 +339,70 @@ func TestTraceDetailText(t *testing.T) {
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "text must be true or false")
 }
 
-// At most max_spans_per_trace spans are answered; past it the summary says truncated.
+// A failing step's error text: a model-call span's from its row, a call node's from its last row, another span's from
+// its first exception; cut to 2,000 characters; none on a sensitive row or call. text=true adds a call node's text,
+// none on a sensitive call, though a capture is stored under its call id.
+func TestTraceDetailErrorText(t *testing.T) {
+	const trace = "6af7651916cd43dd8448eb211c80319c"
+	root := detailSpanRecord(trace, 0, "")
+	model, secretRow, long := detailSpanRecord(trace, 1, root.SpanID), detailSpanRecord(trace, 2, root.SpanID), detailSpanRecord(trace, 3, root.SpanID)
+	row := func(callID string, attempt int, msg string, sensitive bool) core.CallRow {
+		id := core.NewID()
+		return core.CallRow{ID: id, CallID: cmp.Or(callID, id), Attempt: attempt, Project: "demo", TraceID: trace, ParentSpanID: root.SpanID,
+			StartedAt: root.StartedAt.Add(time.Duration(attempt) * time.Millisecond), Operation: "support.reply", Status: "error",
+			ErrorKind: "server_error", ErrorMessage: msg, Sensitive: sensitive}
+	}
+	modelRow, secretModelRow := row("", 1, "vendor said no", false), row("", 1, "card 4242 declined", true)
+	plain, secret := core.NewID(), core.NewID()
+	rows := []core.CallRow{modelRow, secretModelRow, row(plain, 1, "first try", false), row(plain, 2, "fake vendor error 500", false),
+		row(secret, 1, "card 4242 declined", true)}
+	model.CallID, secretRow.CallID, long.HasText = modelRow.ID, secretModelRow.ID, true
+	model.Type, secretRow.Type = core.SpanTypeGeneration, core.SpanTypeGeneration
+	model.Status, secretRow.Status, long.Status = core.SpanStatusError, core.SpanStatusError, core.SpanStatusError
+	st := &stubTraceStore{trace: trace, spans: []core.SpanRecord{root, model, secretRow, long},
+		rows: func(string) ([]core.CallRow, string) { return rows, "" }}
+	srv := servertest.Start(t, func(p *api.Parts) { st.Store, p.Store = p.Store, st })
+	for id, text := range map[string][2]string{
+		long.ID: {"{}", `{"exceptions":[{"message":"` + strings.Repeat("é", 2100) + `"}]}`},
+		plain:   {"Say hi", "Hi"},
+		secret:  {"card 4242", "declined"},
+	} {
+		if !srv.Parts.Capturer.Capture(t.Context(), core.CallRow{CallID: id, Project: "demo"}, []byte(text[0]), []byte(text[1])) {
+			t.Fatal("capture refused")
+		}
+	}
+
+	d := getDetail(t, srv, trace, "?text=true")
+	nodes := map[string]traces.CallNode{}
+	for _, n := range d.Calls {
+		nodes[n.CallID] = n
+	}
+	texts := map[string]string{}
+	for _, f := range d.Failing {
+		texts[f.ID] = f.ErrorText
+	}
+	if len(d.Failing) != 5 || len(nodes) != 2 {
+		t.Fatalf("failing %+v, nodes %+v", d.Failing, d.Calls)
+	}
+	for id, want := range map[string]string{model.SpanID: "vendor said no", secretRow.SpanID: "", long.SpanID: strings.Repeat("é", 2000),
+		nodes[plain].NodeID: "fake vendor error 500", nodes[secret].NodeID: ""} {
+		if got, ok := texts[id]; !ok || got != want {
+			t.Errorf("error text of %s: %d characters %.40q, want %d characters %.40q", id, len([]rune(got)), got, len([]rune(want)), want)
+		}
+	}
+	if n := nodes[plain]; n.Input == nil || *n.Input != "Say hi" || n.Output == nil || *n.Output != "Hi" {
+		t.Errorf("call node text: %v %v", n.Input, n.Output)
+	}
+	if n := nodes[secret]; n.Input != nil || n.Output != nil {
+		t.Errorf("sensitive call node has text: %v %v", n.Input, n.Output)
+	}
+}
+
+// At most max_spans_per_trace spans are answered; past it the summary says truncated, a stored one too.
 func TestTraceDetailMaxSpans(t *testing.T) {
 	const trace = "3af7651916cd43dd8448eb211c80319c"
-	srv := servertest.Start(t)
+	st := &stubTraceStore{} // answers from the store until it names the trace
+	srv := servertest.Start(t, func(p *api.Parts) { st.Store, p.Store = p.Store, st })
 	if resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/settings/project", `{"patch":{"observability":{"traces":{"max_spans_per_trace":3}}}}`,
 		core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("settings: %d %s", resp.StatusCode, body)
@@ -348,6 +415,10 @@ func TestTraceDetailMaxSpans(t *testing.T) {
 	d := getDetail(t, srv, trace, "")
 	if len(d.Spans) != 3 || !d.Trace.Truncated || d.Spans[0].SpanID != "0000000000000001" {
 		t.Fatalf("%d spans, truncated %v", len(d.Spans), d.Trace.Truncated)
+	}
+	st.trace, st.spans, st.summary = trace, spans, &core.TraceSummary{TraceID: trace, Name: "stored", Spans: 5, Tags: []string{}}
+	if d = getDetail(t, srv, trace, ""); len(d.Spans) != 3 || !d.Trace.Truncated || d.Trace.Stale {
+		t.Fatalf("stored summary: %d spans, truncated %v, stale %v", len(d.Spans), d.Trace.Truncated, d.Trace.Stale)
 	}
 }
 
@@ -367,6 +438,10 @@ func TestTraceDetailLimits(t *testing.T) {
 	d := getDetail(t, srv, trace, "")
 	if st.pages != 100 || !d.Trace.Truncated || !d.Trace.Stale || len(d.Calls) != 1 || len(d.Calls[0].Attempts) != 50000 {
 		t.Fatalf("%d pages read, truncated %v, %d nodes", st.pages, d.Trace.Truncated, len(d.Calls))
+	}
+	st.summary = &core.TraceSummary{TraceID: trace, Name: "stored", Calls: 1, Tags: []string{}}
+	if d = getDetail(t, srv, trace, ""); !d.Trace.Truncated || d.Trace.Stale {
+		t.Fatalf("stored summary past the row cap: truncated %v, stale %v", d.Trace.Truncated, d.Trace.Stale)
 	}
 
 	// A root and 501 failing children, each with text: 50 error texts, 500 texts.

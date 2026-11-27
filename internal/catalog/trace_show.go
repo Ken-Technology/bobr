@@ -74,8 +74,8 @@ func printTrace(w io.Writer, body []byte) error {
 		return err
 	}
 	t := ans.Trace
-	head := fmt.Sprintf("TRACE %s  %s  %s  %s  cost %s  spans %d  calls %d", t.TraceID, t.Name, t.Status,
-		time.Duration(t.DurationMS)*time.Millisecond, money(t.CostUSD), t.Spans, t.Calls)
+	head := fmt.Sprintf("TRACE %s  %s  %s  %s  cost %s  spans %d  calls %d", t.TraceID, printable(t.Name), t.Status,
+		time.Duration(t.DurationMS)*time.Millisecond, costText(t.CostUSD), t.Spans, t.Calls)
 	if t.Stale {
 		head += "  (summary not built yet)"
 	}
@@ -84,7 +84,8 @@ func printTrace(w io.Writer, body []byte) error {
 		fmt.Fprintln(w, "FAILING")
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		for _, f := range ans.Failing {
-			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", f.Name, f.Type, f.ErrorType, strings.Join(strings.Fields(f.ErrorText), " "))
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", printable(f.Name), printable(f.Type), printable(f.ErrorType),
+				printable(strings.Join(strings.Fields(f.ErrorText), " ")))
 		}
 		if err := tw.Flush(); err != nil {
 			return err
@@ -110,7 +111,7 @@ func printTrace(w io.Writer, body []byte) error {
 			l = 1 // a span whose parent is not printed hangs under the root
 		}
 		level[s.SpanID] = l
-		printLine(w, l, s.Type+" "+s.Name, s.Status, strconv.FormatInt(s.LatencyMS, 10)+"ms", "$"+money(s.CostUSD),
+		printLine(w, l, s.Type+" "+s.Name, s.Status, strconv.FormatInt(s.LatencyMS, 10)+"ms", "$"+costText(s.CostUSD),
 			fmt.Sprintf("%d/%d tokens", s.InputTokens, s.OutputTokens), s.Model)
 		printText(w, l+1, s.Input, s.Output)
 		for _, n := range under[s.SpanID] {
@@ -126,25 +127,27 @@ func printNode(w io.Writer, n traces.CallNode, l int) {
 	if n.FellBack {
 		fell = "fell back"
 	}
-	printLine(w, l, "call "+n.Operation, n.Status, strconv.FormatInt(n.LatencyMS, 10)+"ms", "$"+money(n.CostUSD), n.Model, fell)
+	printLine(w, l, "call "+n.Operation, n.Status, strconv.FormatInt(n.LatencyMS, 10)+"ms", "$"+costText(n.CostUSD), n.Model, fell)
 	for _, a := range n.Attempts {
 		printLine(w, l+1, "tier "+strconv.Itoa(a.Tier), a.Vendor, a.VendorModel, a.Status, a.ErrorKind, strconv.FormatInt(a.LatencyMS, 10)+"ms")
 	}
 	printText(w, l+1, n.Input, n.Output)
 }
 
-// printLine prints the non-empty fields, two spaces apart, indented two spaces per level under the TREE header.
+// printLine prints the non-empty fields, two spaces apart, indented two spaces per level under the TREE header. Each
+// field goes through printable: names, statuses and models come from what apps send.
 func printLine(w io.Writer, level int, fields ...string) {
 	var keep []string
 	for _, f := range fields {
 		if f != "" {
-			keep = append(keep, f)
+			keep = append(keep, printable(f))
 		}
 	}
 	fmt.Fprintln(w, strings.Repeat("  ", level+1)+strings.Join(keep, "  "))
 }
 
-// printText prints a step's input and output when the answer holds them, each line after the first indented to match.
+// printText prints a step's input and output when the answer holds them, through printable, each line after the first
+// indented to match.
 func printText(w io.Writer, level int, input, output *string) {
 	for _, side := range []struct {
 		label string
@@ -152,9 +155,7 @@ func printText(w io.Writer, level int, input, output *string) {
 	}{{"in:  ", input}, {"out: ", output}} {
 		if side.text != nil {
 			pad := strings.Repeat("  ", level+1)
-			fmt.Fprintln(w, pad+side.label+strings.ReplaceAll(*side.text, "\n", "\n"+pad+"     "))
+			fmt.Fprintln(w, pad+side.label+strings.ReplaceAll(printable(*side.text), "\n", "\n"+pad+"     "))
 		}
 	}
 }
-
-func money(usd float64) string { return strconv.FormatFloat(usd, 'f', -1, 64) }

@@ -80,6 +80,14 @@ func TestGetTrace(t *testing.T) {
 		tr["duration_ms"] != 2000.0 || tr["started_at"] != "2026-01-01T00:00:00Z" || tr["ended_at"] != "2026-01-01T00:00:02Z" {
 		t.Errorf("trace: %v", tr)
 	}
+	for _, list := range []string{"tags", "operations", "models", "names", "tools", "agents", "failed_steps"} {
+		if _, ok := tr[list].([]any); !ok {
+			t.Errorf("trace.%s: %v, want a list", list, tr[list])
+		}
+	}
+	if _, ok := tr["metadata"].(map[string]any); !ok {
+		t.Errorf("trace.metadata: %v, want an object", tr["metadata"])
+	}
 	// Task 47 fills calls, steps and failing (trace_detail_test.go): this trace has no gateway call.
 	if got.Calls == nil || got.Steps == nil || got.Failing == nil || len(got.Calls) != 0 {
 		t.Errorf("calls %v, steps %v, failing %v", got.Calls, got.Steps, got.Failing)

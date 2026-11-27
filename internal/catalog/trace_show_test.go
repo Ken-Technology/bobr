@@ -163,4 +163,27 @@ func TestTracesShowCLI(t *testing.T) {
 	}
 }
 
+// Text apps send cannot drive the terminal: escape codes, bell and bidi overrides in a failing step's error text,
+// a span's name and output, and a call node's fields print as U+FFFD.
+func TestTracesShowPrintable(t *testing.T) {
+	cmd, _, _ := catalog.Find([]string{"traces", "show"})
+	const evil = `order \u001b[2K\u001b[1A\u001b]0;pwned\u0007 hidden \u202eevil`
+	body := `{"trace":{"trace_id":"` + showTrace + `","name":"run ` + evil + `","status":"error"},
+		"failing":[{"id":"00f067aa0ba90204","kind":"span","type":"tool","name":"refund ` + evil + `","error_type":"E` + evil + `","error_text":"` + evil + `"}],
+		"spans":[{"span_id":"b7ad6b7169203331","type":"agent","name":"root ` + evil + `","status":"error","model":"m` + evil + `","input":"in","output":"line 1\n` + evil + `"}],
+		"calls":[{"node_id":"aa","parent_span_id":"b7ad6b7169203331","operation":"op ` + evil + `","status":"error","model":"m` + evil + `",
+			"attempts":[{"tier":0,"vendor":"v` + evil + `","vendor_model":"vm` + evil + `","status":"error","error_kind":"k` + evil + `"}],"output":"` + evil + `"}]}`
+	var out strings.Builder
+	if err := cmd.Print(&out, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if strings.ContainsAny(got, "\x1b\x07\u202e") {
+		t.Fatalf("control characters reach the terminal:\n%q", got)
+	}
+	if !strings.Contains(got, "order \ufffd[2K") || !strings.Contains(got, "hidden \ufffdevil") {
+		t.Fatalf("output:\n%s", got)
+	}
+}
+
 func indent(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }

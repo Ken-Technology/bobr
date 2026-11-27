@@ -97,13 +97,14 @@ func (a *API) getTrace(w http.ResponseWriter, r *http.Request) {
 	switch stored, err := a.p.Store.GetTrace(ctx, project, id); {
 	case errors.Is(err, core.ErrNotFound):
 		sum, _ = traces.Summarize(project, id, spans, rows, ts.MaxSpansPerTrace, a.p.Clock.Now())
-		sum.Stale, sum.Truncated = true, sum.Truncated || capped
+		sum.Stale = true
 	case err != nil:
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	default:
 		sum = *stored
 	}
+	sum.Truncated = sum.Truncated || capped // past the row cap the sums below are partial, whichever summary answers
 
 	ordered, depth := traces.Ordered(spans)
 	if len(ordered) > ts.MaxSpansPerTrace {
