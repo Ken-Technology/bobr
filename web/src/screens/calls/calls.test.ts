@@ -4,7 +4,9 @@
 import { describe, expect, it } from 'vitest';
 import type { CallRow } from '../../api/types';
 import { parseFilter } from '../../ui/filter';
+import { fixtureTransport } from '../../fixtures/transport';
 import { CALL_FACETS, errorWords, finishNote, groupCalls, outcomeOf, queryFromText, readText, span, terms, textFromUrl, traceLink } from './calls';
+import { fixtures } from './fixtures';
 
 const A = '0193a1b2-0000-7000-8000-00000000000a';
 const B = '0193a1b2-0000-7000-8000-00000000000b';
@@ -94,6 +96,11 @@ describe('terms', () => {
   it('splits on spaces outside quotes, as the server does', () => {
     expect(terms(' a:1  b:"x y" c:"say \\"hi\\" there" ')).toEqual(['a:1', 'b:"x y"', 'c:"say \\"hi\\" there"']);
   });
+
+  it('splits on tabs too, and on no other white space, as the server does', () => {
+    expect(terms('a:1\tb:2')).toEqual(['a:1', 'b:2']);
+    expect(terms('a:1\nb:2 c:x\u00a0y')).toEqual(['a:1\nb:2', 'c:x\u00a0y']);
+  });
 });
 
 describe('textFromUrl', () => {
@@ -175,5 +182,35 @@ describe('finishNote', () => {
     expect(finishNote('content_filter')).toBe("Stopped by the vendor's content filter.");
     expect(finishNote('stop')).toBeUndefined();
     expect(finishNote(undefined)).toBeUndefined();
+  });
+});
+
+describe('the demo data', () => {
+  // list answers GET /admin/v1/calls from the demo's rows with q: the rows, or the 400's message.
+  const answer = fixtureTransport(fixtures);
+  async function list(q: string): Promise<CallRow[] | string> {
+    const r = await answer({ method: 'GET', path: '/admin/v1/calls', query: new URLSearchParams({ q, limit: '500' }), headers: {} });
+    const body = JSON.parse(r.body) as { calls?: CallRow[]; error?: { message: string } };
+    return r.status === 200 ? body.calls! : body.error!.message;
+  }
+
+  it('reads q with a parser of its own', async () => {
+    const all = await list('');
+    expect(Array.isArray(all) && all.length).toBeGreaterThan(40);
+    const rows = await list('vendor:fake-a -status:ok');
+    expect(Array.isArray(rows) && rows.length).toBeGreaterThan(0);
+    expect((rows as CallRow[]).every((r) => r.vendor === 'fake-a' && r.status !== 'ok')).toBe(true);
+    const support = await list('op:support.* cost:>0.001');
+    expect(Array.isArray(support) && support.length).toBeGreaterThan(0);
+    expect((support as CallRow[]).every((r) => r.operation!.startsWith('support.') && r.cost_usd! > 0.001)).toBe(true);
+    expect(await list('vendor:fake-a\t-status:ok')).toEqual(rows); // a tab splits too
+    expect(await list('operation:"support.reply,search.embed"')).toEqual([]); // a quoted comma is one value
+    expect(await list('model:large-1\nvendor:fake-a')).toEqual([]); // a newline does not split: one value that matches nothing
+  });
+
+  it("answers the server's 400 for what it cannot read", async () => {
+    expect(await list('colour:red')).toMatch(/^unknown key colour; the keys are /);
+    expect(await list('support.reply')).toBe('support.reply is not key:value');
+    expect(await list('cost:>x')).toBe('cost takes a number');
   });
 });

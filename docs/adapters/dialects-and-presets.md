@@ -30,7 +30,7 @@ The `openai` adapter serves every host that speaks Chat Completions. A vendor de
 error: invalid: model small-q: vendor fake-q sends thinking as an on and off toggle (enable_thinking), so the model declares at most none and one other level
 ```
 
-A model that declares no thinking levels never gets a thinking field, whatever the dialect.
+A model that declares no thinking levels never gets a thinking field, whatever the dialect. An OpenAI-format caller's own `reasoning`, `thinking`, `enable_thinking` or `chat_template_kwargs` field is never sent: the dialect writes the call's level in its own form.
 
 **Reasoning text.** The adapter reads a host's reasoning from `reasoning_content`, else from `reasoning`, whichever is a non-empty string, and returns it as thinking parts.
 
@@ -113,7 +113,7 @@ The stored vendor:
  "auth": "google_service_account", "region": "us-central1", "platform": "vertex", "project": "demo-proj"}
 ```
 
-The Vertex presets use a regional endpoint. For the `global` location, pass `--base-url https://aiplatform.googleapis.com`.
+The Vertex presets use a regional endpoint. For the `global` location, pass `--region global --base-url https://aiplatform.googleapis.com`.
 
 ## Presets
 
@@ -140,7 +140,7 @@ openai            openai      https://api.openai.com/v1                         
 openrouter        openai      https://openrouter.ai/api/v1                      chat
 together          openai      https://api.together.xyz/v1                       chat,embedding,rerank
 vertex-anthropic  anthropic   https://{region}-aiplatform.googleapis.com        chat
-vertex-gemini     gemini      https://{region}-aiplatform.googleapis.com        chat,embedding
+vertex-gemini     gemini      https://{region}-aiplatform.googleapis.com        chat
 vllm              openai      http://localhost:8000/v1                          chat,embedding,rerank
 xai               openai      https://api.x.ai/v1                               chat,image
 ```

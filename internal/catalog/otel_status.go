@@ -80,7 +80,7 @@ func statusTime(t time.Time) string {
 }
 
 // printOtelStatus prints one line per exporter and process, then each failing row's last error, then today's
-// ingest funnel.
+// ingest funnel with the trace store's outcomes.
 func printOtelStatus(w io.Writer, body []byte) error {
 	var st core.OtelStatus
 	if err := json.Unmarshal(body, &st); err != nil {
@@ -105,7 +105,7 @@ func printOtelStatus(w io.Writer, body []byte) error {
 		}
 	}
 	var counts []string
-	for _, o := range core.IngestOutcomes {
+	for _, o := range slices.Concat(core.IngestOutcomes, core.SpanOutcomes) {
 		if n := st.Ingest.Counts[o]; n > 0 {
 			counts = append(counts, o+" "+strconv.FormatInt(n, 10))
 		}

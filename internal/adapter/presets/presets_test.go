@@ -9,6 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	_ "github.com/Ken-Technology/bobr/internal/adapter/anthropic"
+	_ "github.com/Ken-Technology/bobr/internal/adapter/bedrock"
+	_ "github.com/Ken-Technology/bobr/internal/adapter/deepgram"
+	_ "github.com/Ken-Technology/bobr/internal/adapter/elevenlabs"
+	_ "github.com/Ken-Technology/bobr/internal/adapter/gemini"
+	_ "github.com/Ken-Technology/bobr/internal/adapter/mistral"
+	_ "github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -71,6 +78,23 @@ func TestPresetsList(t *testing.T) {
 		if d := p.Dialect; d != nil {
 			if !slices.Contains(thinking, d.Thinking) || !slices.Contains(streamUsage, d.StreamUsage) || !slices.Contains(costField, d.CostField) {
 				t.Errorf("%s: dialect %+v", p.Name, *d)
+			}
+		}
+	}
+}
+
+// Each preset's types are served by its adapter on its platform, so a model write for one of them is not
+// refused, and its calls are not refused one by one.
+func TestPresetsTypesAreServed(t *testing.T) {
+	for _, p := range All() {
+		if !core.KnownAdapter(p.Adapter) {
+			t.Errorf("%s: adapter %s is not registered in this test", p.Name, p.Adapter)
+			continue
+		}
+		served := core.ServedTypes(core.VendorSpec{Adapter: p.Adapter, Platform: p.Platform})
+		for _, typ := range p.Types {
+			if !slices.Contains(served, typ) {
+				t.Errorf("%s: type %s, which adapter %s does not serve on platform %q (it serves %v)", p.Name, typ, p.Adapter, p.Platform, served)
 			}
 		}
 	}

@@ -6,7 +6,7 @@
 // in the hash query and go to the API as the same queries.
 import { Fragment, useEffect, useState } from 'react';
 import type { components } from '../../api/schema';
-import { delta } from '../../lib/format';
+import { delta, sig4 } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { FilterBar } from '../../ui/FilterBar';
@@ -39,9 +39,6 @@ const VERDICT_TITLE: Record<string, string> = {
   untrustworthy: 'The split check failed, so no result is trusted',
   guardrail: 'An arm broke a guardrail',
 };
-
-// sig4 is a number with at most 4 significant digits and its sign: "-0.0038", "+144".
-const sig4 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4, signDisplay: 'exceptZero' }).format;
 
 // Chip is a word on a pill. The kit has no red pill, so red is the kit's outline pill under exl-red.
 function Chip({ tone, title, children }: { tone: Tone; title?: string; children: string }) {
@@ -77,9 +74,9 @@ function change(c: Comparison): { value: string; interval: string } {
     return { value: delta(c.relative), interval: `[${delta(c.relative_low)}, ${delta(c.relative_high)}]` };
   }
   if (c.change !== undefined && c.low !== undefined && c.high !== undefined) {
-    return { value: sig4(c.change), interval: `[${sig4(c.low)}, ${sig4(c.high)}]` };
+    return { value: sig4(c.change, true), interval: `[${sig4(c.low, true)}, ${sig4(c.high, true)}]` };
   }
-  const value = c.relative !== undefined ? delta(c.relative) : c.change !== undefined ? sig4(c.change) : '';
+  const value = c.relative !== undefined ? delta(c.relative) : c.change !== undefined ? sig4(c.change, true) : '';
   return { value, interval: 'no interval' };
 }
 
@@ -172,7 +169,10 @@ function useOperations(filtered: boolean, own: S['ExperimentList'] | undefined):
 export function List({ query }: { query: URLSearchParams }) {
   const filters = filtersFrom(query, FILTER_KEYS);
   const filtered = Object.keys(filters).length > 0;
-  const list = useApi<S['ExperimentList']>(PATH, filters);
+  // A state that is not one of STATES matches no experiment. It is not sent: the API refuses it, and asking
+  // again would never help.
+  const unknownState = filters.state !== undefined && !(STATES as string[]).includes(filters.state);
+  const list = useApi<S['ExperimentList']>(unknownState ? null : PATH, filters);
   const ops = useOperations(filtered, list.data);
   const facets: Facet[] = [
     { key: 'state', label: 'state', values: STATES },
@@ -187,8 +187,11 @@ export function List({ query }: { query: URLSearchParams }) {
     navigate(filterHref('experiments', text && !typed.operation ? { ...typed, operation: text } : typed));
   };
 
+  const noMatch = <EmptyState title="No experiments match these filters." action={<a className="link" href={href('experiments')}>Clear the filters</a>} />;
   let body;
-  if (list.error) {
+  if (unknownState) {
+    body = noMatch;
+  } else if (list.error) {
     body = <ErrorState error={list.error} onRetry={list.reload} />;
   } else if (!list.data) {
     body = null;
@@ -200,7 +203,7 @@ export function List({ query }: { query: URLSearchParams }) {
       </EmptyState>
     );
   } else if (!rows.length) {
-    body = <EmptyState title="No experiments match these filters." action={<a className="link" href={href('experiments')}>Clear the filters</a>} />;
+    body = noMatch;
   } else {
     body = (
       <Card className="exl-list">

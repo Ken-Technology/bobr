@@ -64,8 +64,10 @@ type verdictSums struct {
 
 // InsertVerdicts writes the rows to call_verdicts and adds them to verdict_daily, in one transaction. A row whose
 // (call, item, question) is already stored fails the whole transaction: nothing of rows is written. Within rows,
-// a row whose key repeats an earlier row's once cleaned (two ids that differ only by a NUL and a U+FFFD) is
-// skipped, so what a caller sent never fails the rows of other calls written in the same batch.
+// a row whose key repeats an earlier row's is skipped without an error, whether the two keys were the same as
+// sent or became the same once cleaned (two ids that differ only by a NUL and a U+FFFD), so what a caller sent
+// never fails the rows of other calls written in the same batch. Test data seeded through it keeps the first of
+// two rows with one key.
 func (s *PG) InsertVerdicts(ctx context.Context, rows []core.VerdictRow) error {
 	if len(rows) == 0 {
 		return nil
