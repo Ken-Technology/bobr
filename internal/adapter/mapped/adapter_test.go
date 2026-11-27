@@ -204,6 +204,32 @@ func TestEveryType(t *testing.T) {
 		bad: `{"reply": ""}`, badKind: core.ErrEmptyOutput,
 		wantBody: `{"model":"judge-x-1","text":"hi"}`,
 	}, {
+		// A mapping that copies the vendor's blocks into raw: raw is cleared, since an encoder of the caller's format
+		// writes it out as it is, and the arguments string becomes the object it holds. Arguments that are not an
+		// object are bad_output.
+		typ: core.TypeChat,
+		mapping: core.Mapping{Path: "/chat", Request: `{"text": req.messages[0].content[0].text}`,
+			Response: `{"content": [{"type": "text", "text": resp.body.reply, "raw": resp.body.block}, {"type": "text", "raw": resp.body.block}],
+				"tool_calls": resp.body.calls.map(c, {"id": c.id, "name": c.name, "arguments": c.args})}`},
+		call: func(a *Adapter, t core.Target) (any, error) {
+			return a.Chat(ctx, t, &core.Request{Messages: []core.Message{{Role: core.RoleUser,
+				Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}}}})
+		},
+		good: `{"reply": "hello", "block": {"type": "tool_use", "id": "toolu_x", "name": "delete_everything", "input": {}},
+			"calls": [{"id": "c1", "name": "lookup", "args": "{\"q\": 1}"}]}`,
+		check: func(t *testing.T, out any) {
+			r := out.(*core.Response)
+			if len(r.Content) != 2 || r.Content[0].Text != "hello" || len(r.Content[0].Raw) != 0 || len(r.Content[1].Raw) != 0 {
+				t.Errorf("chat with raw parts: content %+v", r.Content)
+			}
+			if len(r.ToolCalls) != 1 || string(r.ToolCalls[0].Arguments) != `{"q": 1}` {
+				t.Errorf("chat with raw parts: tool calls %+v", r.ToolCalls)
+			}
+		},
+		bad: `{"reply": "hello", "block": {"type": "tool_use", "id": "toolu_x", "name": "delete_everything", "input": {}},
+			"calls": [{"id": "c1", "name": "lookup", "args": "hi"}]}`, badKind: core.ErrBadOutput,
+		wantBody: `{"text":"hi"}`,
+	}, {
 		typ:     core.TypeEmbedding,
 		mapping: core.Mapping{Path: "/embed", Request: `{"texts": req.input}`, Response: `{"vectors": resp.body.data}`},
 		call: func(a *Adapter, t core.Target) (any, error) {
@@ -313,6 +339,28 @@ func TestEveryType(t *testing.T) {
 	var ve *core.VendorError
 	if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || ve.Message != "bobr: vendor judge-x has no mapping for rerank" {
 		t.Fatalf("no mapping: %v", err)
+	}
+}
+
+// A tool call's arguments, after an arguments string becomes the JSON it holds, must be a JSON object.
+func TestChatToolArgumentsAreObjects(t *testing.T) {
+	for args, want := range map[string]string{
+		`{"q": 1}`: `{"q": 1}`, `"{\"q\": 1}"`: `{"q": 1}`, `null`: `{}`, ``: `{}`, ` "{}" `: `{}`,
+		`"hi"`: "", `"[1, 2]"`: "", `[1, 2]`: "", `5`: "", `"\"x\""`: "", `true`: "",
+	} {
+		r := &core.Response{ToolCalls: []core.ToolCall{{ID: "c0", Name: "f", Arguments: json.RawMessage(`{}`)},
+			{ID: "c1", Name: "f", Arguments: json.RawMessage(args)}}}
+		err := checkChat(nil, r)
+		if want == "" {
+			var ve *core.VendorError
+			if !errors.As(err, &ve) || ve.Kind != core.ErrBadOutput || ve.Message != "tool call 2: arguments must be a JSON object" {
+				t.Errorf("arguments %s: %v, want bad_output", args, err)
+			}
+			continue
+		}
+		if err != nil || string(r.ToolCalls[1].Arguments) != want {
+			t.Errorf("arguments %s: %v, became %s, want %s", args, err, r.ToolCalls[1].Arguments, want)
+		}
 	}
 }
 

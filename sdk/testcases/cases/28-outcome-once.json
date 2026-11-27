@@ -1,10 +1,18 @@
 {
   "name": "outcome_once",
-  "description": "An outcome posted twice with the same external id is stored once.",
+  "description": "An outcome posted twice with the same external id is stored once, and an outcome bobr refuses and an outcome while bobr is down fail without throwing, storing nothing.",
   "steps": [
     {"sdk": {"op": "outcome", "name": "reply", "unit": "u0042", "value": 1, "at": "2026-11-24T10:03:00Z", "external_id": "reply-8812"},
      "expect": {"ok": true, "inserted": 1, "duplicates": 0}},
     {"sdk": {"op": "outcome", "name": "reply", "unit": "u0042", "value": 1, "at": "2026-11-24T10:03:00Z", "external_id": "reply-8812"},
-     "expect": {"ok": true, "inserted": 0, "duplicates": 1}}
+     "expect": {"ok": true, "inserted": 0, "duplicates": 1}},
+    {"sdk": {"op": "outcome", "name": "reply", "value": 1, "external_id": "reply-8813"},
+     "expect": {"ok": false, "error": {"status": 400, "code": "invalid"}}},
+    {"gateway": "stop"},
+    {"sdk": {"op": "outcome", "name": "reply", "unit": "u0042", "value": 1, "external_id": "reply-8814"},
+     "expect": {"ok": false, "error": {"status": 0, "code": "gateway_unreachable"}}},
+    {"gateway": "start"},
+    {"sdk": {"op": "outcome", "name": "reply", "unit": "u0042", "value": 1, "external_id": "reply-8814"},
+     "expect": {"ok": true, "inserted": 1, "duplicates": 0}}
   ]
 }

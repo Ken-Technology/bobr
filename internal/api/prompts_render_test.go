@@ -228,6 +228,43 @@ func TestRenderMessages(t *testing.T) {
 	}
 }
 
+// TestRenderChat renders a chat prompt: its system messages come back as system, the request's messages take its
+// messages placeholder, another placeholder is dropped, and cacheable_prefix counts the message contents joined
+// with "\n" up to the first variable or placeholder.
+func TestRenderChat(t *testing.T) {
+	srv, _ := fillSlice(t, false)
+	spec := map[string]any{"type": "chat", "messages": []map[string]string{
+		{"role": "system", "content": "Rules."}, {"role": "system", "content": "Sort the ticket for {{product}}."},
+		{"role": "user", "content": "First"}, {"placeholder": "notes"}, {"placeholder": "messages"},
+		{"role": "assistant", "content": "Category:"},
+	}}
+	body, _ := json.Marshal(map[string]any{"name": "support/triage", "spec": spec, "variables": map[string]string{"product": "Widget"},
+		"messages": []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "Second"}}}}})
+	out := mustRender(t, srv, srv.AdminKey, string(body))
+	text := func(s string) []core.ContentPart { return []core.ContentPart{{Type: core.PartText, Text: s}} }
+	wantSystem := []core.ContentPart{{Type: core.PartText, Text: "Rules."}, {Type: core.PartText, Text: "Sort the ticket for Widget."}}
+	wantMessages := []core.Message{{Role: core.RoleUser, Content: text("First")}, {Role: core.RoleUser, Content: text("Second")},
+		{Role: core.RoleAssistant, Content: text("Category:")}}
+	if out.Type != "chat" || out.Text != "" || !reflect.DeepEqual(out.System, wantSystem) || !reflect.DeepEqual(out.Messages, wantMessages) ||
+		out.CacheablePrefix != len("Rules.\nSort the ticket for ") || len(out.Missing) != 0 {
+		t.Fatalf("chat render: %+v", out)
+	}
+
+	for _, c := range []struct {
+		messages []map[string]string
+		want     int
+	}{
+		{[]map[string]string{{"role": "system", "content": "Rules."}, {"placeholder": "messages"}, {"role": "user", "content": "{{x}}"}}, len("Rules.")},
+		{[]map[string]string{{"role": "system", "content": "Rules."}, {"role": "user", "content": "Plain."}}, len("Rules.\nPlain.")},
+		{[]map[string]string{{"placeholder": "messages"}, {"role": "user", "content": "Plain."}}, 0},
+	} {
+		body, _ := json.Marshal(map[string]any{"name": "support/triage", "spec": map[string]any{"type": "chat", "messages": c.messages}})
+		if out := mustRender(t, srv, srv.AdminKey, string(body)); out.CacheablePrefix != c.want {
+			t.Errorf("%v: cacheable_prefix %d, want %d", c.messages, out.CacheablePrefix, c.want)
+		}
+	}
+}
+
 func TestRenderErrors(t *testing.T) {
 	srv, _ := fillSlice(t, false)
 	callKey, _ := rolesNewKey(t, srv, "app", core.RoleCall)
@@ -247,6 +284,9 @@ func TestRenderErrors(t *testing.T) {
 		{`{"name":"support/reply-system","variables":{"a":{"b":1}}}`, http.StatusBadRequest, "invalid",
 			"variables a must be strings, numbers or booleans"},
 		{`{"name":"support/reply-system","variables":["a"]}`, http.StatusBadRequest, "invalid", ""},
+		// The variables are read before the prompt: bad ones are 400 even for a prompt that does not exist.
+		{`{"name":"support/nope","variables":{"a":{"b":1}}}`, http.StatusBadRequest, "invalid",
+			"variables a must be strings, numbers or booleans"},
 		{`{"name":"support/draft","spec":{"type":"chat"}}`, http.StatusBadRequest, "invalid", ""},
 		{`{"name":"support/draft","spec":"Hi"}`, http.StatusBadRequest, "invalid", ""},
 		{`{"name":"support/draft","spec":{"type":"text","txt":"Hi"}}`, http.StatusBadRequest, "invalid", ""},

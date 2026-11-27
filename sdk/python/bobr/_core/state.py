@@ -52,6 +52,9 @@ class State:
     cache_dir: str | None = None  # the prompt cache folder (P4)
     prompts: dict[str, CachedPrompt] = field(default_factory=dict[str, CachedPrompt])  # P2, by prompts.prompt_key
     prompt_refreshing: set[str] = field(default_factory=set[str])  # P2: keys with a refresh in flight
+    file_seq: int = 0  # the seq of the newest file snapshot taken (WriteFile.seq)
+    files_written: dict[str, int] = field(default_factory=dict[str, int])  # the seq last written to each path
+    file_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)  # held across a write and its check
 
 
 def new_state(

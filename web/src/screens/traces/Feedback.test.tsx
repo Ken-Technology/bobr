@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { CallRow, CaptureText, Role4Key } from '../../api/types';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures as datasetFixtures } from '../datasets/fixtures';
 import type { TraceScore } from './Feedback';
@@ -43,6 +43,30 @@ async function open(user: ReturnType<typeof renderWithApp>['user'], i: number) {
 }
 const region = (panel: HTMLElement, name: 'Scores' | 'Comments') => within(panel).findByRole('region', { name });
 const itemOf = (el: HTMLElement) => el.closest<HTMLElement>('.tv-fb-item')!;
+
+describe('span panel: a trace with no stored root span', () => {
+  // A trace still running often has its root exported last: the tree's first root, S1, stands in for it.
+  const noRoot = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, root_span_id: undefined } };
+
+  it('trace scores and comments show on the first root, and its forms post on the trace', async () => {
+    const { user, calls } = show([detailRoute(noRoot), me('ana@example.com', 'admin')]);
+    const s1 = await open(user, 0);
+    const scores = await region(s1, 'Scores');
+    expect(await within(scores).findByText('helpfulness')).toBeTruthy();
+    expect(within(scores).getByText(`bobr score add --trace ${AGENT_TRACE} --name <name> --value <value>`)).toBeTruthy();
+    const comments = await region(s1, 'Comments');
+    await user.type(within(comments).getByRole('textbox', { name: 'New comment' }), 'still running');
+    await user.click(within(comments).getByRole('button', { name: 'Comment' }));
+    await waitFor(() => expect(sent(calls, 'POST', '/admin/v1/comments')).toHaveLength(1));
+    expect(bodyOf(sent(calls, 'POST', '/admin/v1/comments')[0])).toEqual({ trace_id: AGENT_TRACE, text: 'still running' });
+    expect(await within(comments).findByText('still running')).toBeTruthy();
+
+    // S5 is not the root: no trace score there.
+    const s5 = await region(await open(user, 4), 'Scores');
+    await within(s5).findByText('correct');
+    expect(within(s5).queryByText('helpfulness')).toBeNull();
+  });
+});
 
 describe('span panel: scores', () => {
   it('scores show on their steps', async () => {
@@ -141,6 +165,36 @@ describe('span panel: scores', () => {
     const root = await region(await open(user, 0), 'Scores');
     expect(within(root).getByText(`bobr score add --trace ${AGENT_TRACE} --name <name> --value <value>`)).toBeTruthy();
     expect(sent(calls, 'POST', '/v1/scores')).toHaveLength(0);
+  });
+});
+
+describe('span panel: a span detail that fails', () => {
+  it('still shows the scores and comments', async () => {
+    const failed: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}/spans/${S5.span_id}`,
+      reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the span store did not answer' } } }),
+    };
+    const { user } = show([failed, me('ana@example.com', 'admin')]);
+    const s5 = await open(user, 4);
+    expect(await within(s5).findByText('the span store did not answer')).toBeTruthy();
+    expect(await within(await region(s5, 'Scores')).findByText('correct')).toBeTruthy();
+    expect(await within(await region(s5, 'Comments')).findByText('refund tool lacks permission')).toBeTruthy();
+  });
+});
+
+describe('feedback fixtures', () => {
+  it('give an added score and comment ids no seeded one has', async () => {
+    const answer = fixtureTransport(feedbackFixtures());
+    const req = (method: string, path: string, body?: unknown, query = '') =>
+      answer({ method, path, query: new URLSearchParams(query), headers: {}, body: body === undefined ? undefined : JSON.stringify(body) })
+        .then((r) => JSON.parse(r.body) as Record<string, unknown>);
+    const seeded = await req('GET', `/admin/v1/traces/${AGENT_TRACE}/scores`);
+    const seededComments = await req('GET', '/admin/v1/comments', undefined, `trace=${AGENT_TRACE}`);
+    const added = await req('POST', '/v1/scores', { scores: [{ trace_id: AGENT_TRACE, name: 'tone', value: 1 }] });
+    const comment = await req('POST', '/admin/v1/comments', { trace_id: AGENT_TRACE, text: 'hi' });
+    const ids = (list: unknown) => (list as { id: string }[]).map((x) => x.id);
+    expect(ids(seeded.scores)).not.toContain(ids(added.scores)[0]);
+    expect(ids(seededComments.comments)).not.toContain(comment.id);
   });
 });
 
@@ -250,6 +304,30 @@ describe('span panel: comments', () => {
     expect((await within(anaRow).findByRole('alert')).textContent).toBe(FORBIDDEN);
     expect(within(a5).getByText('refund tool lacks permission')).toBeTruthy();
     expect(sent(admin.calls, 'DELETE', /^\/admin\/v1\/comments\//).map((c) => c.path)).toEqual([`/admin/v1/comments/${ANA.id}`]);
+  });
+
+  it('after a delete, Delete stays disabled until the reload drops the comment', async () => {
+    let release = () => {};
+    let held = false;
+    const [list, del] = thread();
+    // Once the DELETE answers, the list's next read waits for release.
+    const slow: FixtureRoute = {
+      ...list,
+      reply: (req, m) => (held ? new Promise((done) => { release = () => done(list.reply(req, m)); }) : list.reply(req, m)),
+    };
+    const deleted: FixtureRoute = { ...del, reply: (req, m) => { held = true; return del.reply(req, m); } };
+    const { user, calls } = show([me('bob@example.com', 'change'), slow, deleted]);
+    const s5 = await region(await open(user, 4), 'Comments');
+    const bob = itemOf(await within(s5).findByText('I asked the tool owner'));
+    await user.click(within(bob).getByRole('button', { name: 'Delete comment' }));
+    await user.click(within(bob).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(sent(calls, 'DELETE', /^\/admin\/v1\/comments\//)).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(within(bob).getByRole<HTMLButtonElement>('button', { name: 'Delete' }).disabled).toBe(true);
+    expect(within(bob).getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled).toBe(true);
+    release();
+    await waitFor(() => expect(within(s5).queryByText('I asked the tool owner')).toBeNull());
+    expect(sent(calls, 'DELETE', /^\/admin\/v1\/comments\//)).toHaveLength(1);
   });
 
   it('a sensitive trace takes no comment', async () => {

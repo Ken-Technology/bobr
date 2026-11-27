@@ -13,7 +13,7 @@ from collections.abc import Generator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from bobr._core import budgets, fallback, ledger, resolve, tenancy
+from bobr._core import budgets, fallback, ledger, prompts, resolve, tenancy
 from bobr._core import cache as response_cache
 from bobr._core.effects import Effect, HTTPRequest, HTTPResponse, NoAnswer, WaitBackground
 from bobr._core.state import State
@@ -130,11 +130,12 @@ def call_body(req: CallRequest, *, stream: bool = False) -> bytes:
     if req.thinking:
         body["reasoning_effort"] = "xhigh" if req.thinking == "max" else req.thinking
     if req.variables is not None:  # P7: for the gateway's fill step only, never sent to a vendor
+        prompts.check_values(req.variables)  # each a string, a number or a boolean, as on the direct path
         body["bobr_variables"] = dict(req.variables)
     if stream:
         body["stream"] = True
         body["stream_options"] = {"include_usage": True}
-    return json.dumps(body, separators=(",", ":")).encode()
+    return json.dumps(body, separators=(",", ":"), allow_nan=False).encode()  # NaN is not JSON: raise, send nothing
 
 
 def gateway_down(answer: HTTPResponse | NoAnswer) -> bool:
@@ -207,31 +208,34 @@ def _cost(value: str | None) -> float | None:
     return cost if math.isfinite(cost) else None
 
 
+def header_fields(h: Mapping[str, str]) -> dict[str, Any]:
+    """R2: the Result fields an answer's headers (names lower case) give. Every reader of a call's answer uses it:
+    a call, a stream and the media calls."""
+    return {
+        "call_id": h.get("x-bobr-call-id", ""),
+        "vendor": h.get("x-bobr-vendor", ""),
+        "model": h.get("x-bobr-model", ""),
+        "variant": h.get("x-bobr-variant", ""),
+        "cost_usd": _cost(h.get("x-bobr-cost")),
+        "fell_back": h.get("x-bobr-fell-back", "").strip() == "true",
+        "payer": h.get("x-bobr-payer", ""),
+        "privacy": h.get("x-bobr-privacy", ""),
+        "cache": response_cache.read_cache(h),
+        "budget": budgets.parse_budget_header(h.get("x-bobr-budget")),
+        "trace_id": h.get("x-bobr-trace-id", ""),
+    }
+
+
 def read_result(resp: HTTPResponse, *, via: str = "gateway") -> Result:
     """R2's reader of a 200 answer."""
-    h = resp.headers
-    call_id = h.get("x-bobr-call-id", "")
+    fields = header_fields(resp.headers)
     body = _json(resp.body)
     if not isinstance(body, dict):
-        raise BadResponse("bad_response", "bobr's answer is not a chat completion", status=200, call_id=call_id)
+        raise BadResponse(
+            "bad_response", "bobr's answer is not a chat completion", status=200, call_id=fields["call_id"]
+        )
     text, finish_reason, usage = read_completion(body)
-    return Result(
-        text=text,
-        finish_reason=finish_reason,
-        usage=usage,
-        call_id=call_id,
-        vendor=h.get("x-bobr-vendor", ""),
-        model=h.get("x-bobr-model", ""),
-        variant=h.get("x-bobr-variant", ""),
-        cost_usd=_cost(h.get("x-bobr-cost")),
-        fell_back=h.get("x-bobr-fell-back", "").strip() == "true",
-        via=via,
-        payer=h.get("x-bobr-payer", ""),
-        privacy=h.get("x-bobr-privacy", ""),
-        cache=response_cache.read_cache(h),
-        budget=budgets.parse_budget_header(h.get("x-bobr-budget")),
-        trace_id=h.get("x-bobr-trace-id", ""),
-    )
+    return Result(text=text, finish_reason=finish_reason, usage=usage, via=via, **fields)
 
 
 def _status_line(status: int) -> str:

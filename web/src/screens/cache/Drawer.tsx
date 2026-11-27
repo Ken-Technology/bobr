@@ -43,7 +43,8 @@ export function Drawer({ operation, range, row, loaded, onClose, onPurged }: {
       <h3 className="cr-h">Daily status mix</h3>
       <Days operation={operation} days={crDays(range.since, range.until)} />
       <h3 className="cr-h">Bypass reasons</h3>
-      {row?.reasons.length ? (
+      {/* Nothing is counted until the window's stats answer, and nothing when they fail: say nothing then. */}
+      {loaded && (row?.reasons.length ? (
         <ul className="cr-reasons" aria-label="Bypass reasons">
           {row.reasons.map(([reason, n]) => (
             <li key={reason}>
@@ -54,7 +55,7 @@ export function Drawer({ operation, range, row, loaded, onClose, onPurged }: {
         </ul>
       ) : (
         <p className="cr-muted">No call bypassed the cache in this window.</p>
-      )}
+      ))}
       {changer && (
         <>
           <h3 className="cr-h">Purge</h3>

@@ -55,7 +55,13 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
   const status = useApi<BudgetStatus>(path, asked ? { bucket: asked } : undefined);
   const explain = useApi<BudgetExplain>(`${path}/explain`);
   const alerts = useApi<BudgetAlertList>('/admin/v1/budget-alerts', { budget: name });
-  const st = status.data;
+  // While another bucket loads, the page keeps the last answer and the bucket it was for, so it does
+  // not blank, the bucket table stays with its pages and search, and the preview is not asked again.
+  const last = useRef<{ asked: string | null; data: BudgetStatus } | undefined>(undefined);
+  if (status.data) last.current = { asked, data: status.data };
+  const shown = status.error ? undefined : last.current;
+  const st = shown?.data;
+  const showing = shown?.asked ?? null;
   const split = !!st?.spec.split_by?.length;
   // With ?bucket= the status holds that bucket only; the bucket table reads the whole budget.
   const whole = useApi<BudgetStatus>(asked && split ? path : null);
@@ -65,7 +71,7 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
 
   // The bucket table keeps the last whole budget while ?bucket= loads, so it does not blink.
   const lastAll = useRef<BudgetStatus | undefined>(undefined);
-  const all = (asked ? whole.data : st) ?? lastAll.current;
+  const all = (asked ? whole.data : status.data) ?? lastAll.current;
   if (all) lastAll.current = all;
   const kind = st && badge(st.spec);
   const header = (
@@ -103,8 +109,8 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
             <p className="bdt-quiet">Loading the budget</p>
           ) : (
             <>
-              <Summary name={name} st={st} asked={asked} explain={explain.data} />
-              <Burn st={st} asked={asked} preview={preview} now={now} />
+              <Summary name={name} st={st} asked={showing} explain={explain.data} />
+              <Burn st={st} asked={showing} preview={preview} now={now} />
               {split && all && <Buckets key={name} name={name} path={path} status={all} asked={asked} />}
               {split && asked && whole.error !== undefined && <Card><ErrorState error={whole.error} onRetry={whole.reload} /></Card>}
             </>
@@ -237,7 +243,10 @@ type Found = { bucket: string; row?: BudgetBucket; error?: string; pending?: boo
 // lookup of one bucket by its exact name, and the next page.
 function Buckets({ name, path, status, asked }: { name: string; path: string; status: BudgetStatus; asked: string | null }) {
   const spec = status.spec;
-  const [base, setBase] = useState(status);
+  // first is the first page as the server sent it. A reload whose first page changed starts the
+  // pages again; the same page again, as after a click on a bucket, keeps the pages loaded.
+  const first = JSON.stringify([status.buckets ?? [], status.next_cursor ?? '']);
+  const [base, setBase] = useState(first);
   const [more, setMore] = useState<BudgetBucket[]>([]);
   const [cursor, setCursor] = useState(status.next_cursor);
   const [busy, setBusy] = useState(false);
@@ -245,9 +254,10 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
   const [text, setText] = useState('');
   const [found, setFound] = useState<Found | null>(null);
   const asking = useRef(0);
-  if (base !== status) {
-    // A reload starts the pages again.
-    setBase(status);
+  const round = useRef(0); // counts the restarts, so a page asked before one is dropped
+  if (base !== first) {
+    round.current++;
+    setBase(first);
     setMore([]);
     setCursor(status.next_cursor);
     setFound(null);
@@ -259,14 +269,16 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
   const shown = q ? rows.filter((r) => r.bucket.toLowerCase().includes(q)) : rows;
 
   const loadMore = async () => {
+    const at = round.current;
     setBusy(true);
     try {
       const page = await api.get<BudgetStatus>(path, { cursor });
+      if (at !== round.current) return; // the pages started again while this one loaded
       setMore((m) => [...m, ...(page.buckets ?? [])]);
       setCursor(page.next_cursor);
       setMoreError(null);
     } catch (e) {
-      setMoreError(message(e));
+      if (at === round.current) setMoreError(message(e));
     } finally {
       setBusy(false);
     }

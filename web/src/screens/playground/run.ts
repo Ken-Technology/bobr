@@ -5,7 +5,7 @@
 // api/openapi.yaml, so a change to the route's shape fails the typecheck here.
 import type { components, paths } from '../../api/schema';
 import { declaredOrInferred } from '../prompts/shared/template';
-import type { PromptSpec, PromptVariable } from '../prompts/shared/types';
+import type { PromptSpec, PromptVariable, ResolvedPrompt } from '../prompts/shared/types';
 
 type Run = paths['/admin/v1/playground/runs']['post'];
 export type RunRequest = Run['requestBody']['content']['application/json'];
@@ -60,13 +60,36 @@ export function runBody(columns: ColumnState[], values: Record<string, string>, 
   };
 }
 
+// A column's problem: the field that keeps it from running as shown, and what to do.
+export interface ColumnProblem { field: 'prompt' | 'version' | 'maxTokens'; message: string }
+
+// columnProblem is why a column cannot run as it shows, or undefined when it can. Sent as it is, a
+// column with a source and no prompt would run the operation's own prompt, a version column with
+// no version would run the production label, and a fractional number would fail the whole run.
+export function columnProblem(c: ColumnState): ColumnProblem | undefined {
+  if (c.source !== 'none' && !c.prompt) return { field: 'prompt', message: 'Pick a prompt, or set the source to None' };
+  if (c.source === 'version' && !(Number.isInteger(c.version) && c.version! > 0)) return { field: 'version', message: 'Set a version' };
+  if (c.maxTokens !== undefined && !(Number.isInteger(c.maxTokens) && c.maxTokens > 0)) {
+    return { field: 'maxTokens', message: 'Set a whole number above 0' };
+  }
+  return undefined;
+}
+
+// columnVariables are the variables a column fills. A saved version's come from its template with
+// the includes expanded, when the read resolved it, so an include's variables are there too; a
+// draft's are its own.
+export function columnVariables(c: ColumnState, spec?: PromptSpec, resolved?: ResolvedPrompt): PromptVariable[] {
+  if (!spec) return [];
+  if (c.source !== 'draft' && resolved) return resolved.variables ?? [];
+  return declaredOrInferred(spec);
+}
+
 // variablesOf is the union of every column's variables, in column order, each name once (the first
 // wins).
-export function variablesOf(specs: (PromptSpec | undefined)[]): PromptVariable[] {
+export function variablesOf(lists: PromptVariable[][]): PromptVariable[] {
   const seen = new Map<string, PromptVariable>();
-  for (const spec of specs) {
-    if (!spec) continue;
-    for (const v of declaredOrInferred(spec)) if (!seen.has(v.name)) seen.set(v.name, v);
+  for (const list of lists) {
+    for (const v of list) if (!seen.has(v.name)) seen.set(v.name, v);
   }
   return [...seen.values()];
 }

@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The registry screens' data and rules: the six object lists, what an operation runs (the same
+// The registry screens' data and rules: the seven object lists, what an operation runs (the same
 // merge the server does, computed here for reading only), the route a call runs on, and the
 // lines a change shows.
 import { ApiError } from '../../api/client';
@@ -17,6 +17,7 @@ export interface Registry {
   vendors: ApiObject[];
   groups: ApiObject[];
   overrides: ApiObject[];
+  families: ApiObject[];
   settings?: ApiObject; // the "project" settings object, when it exists
   loading: boolean; // true until every list has answered
   error?: unknown; // the first list request that failed
@@ -25,7 +26,7 @@ export interface Registry {
 
 const path = (kind: ObjectKind) => `/admin/v1/objects/${kind}`;
 
-// useRegistry reads the six object lists. It keeps what it has while it reloads.
+// useRegistry reads the seven object lists. It keeps what it has while it reloads.
 export function useRegistry(): Registry {
   const lists = {
     operations: useApi<ApiObject[]>(path('operation')),
@@ -33,6 +34,7 @@ export function useRegistry(): Registry {
     vendors: useApi<ApiObject[]>(path('vendor')),
     groups: useApi<ApiObject[]>(path('group')),
     overrides: useApi<ApiObject[]>(path('override')),
+    families: useApi<ApiObject[]>(path('family')),
     settings: useApi<ApiObject[]>(path('settings')),
   };
   const all = Object.values(lists);
@@ -42,6 +44,7 @@ export function useRegistry(): Registry {
     vendors: lists.vendors.data ?? [],
     groups: lists.groups.data ?? [],
     overrides: lists.overrides.data ?? [],
+    families: lists.families.data ?? [],
     settings: lists.settings.data?.find((o) => o.name === 'project'),
     loading: all.some((l) => l.data === undefined && l.error === undefined),
     error: all.find((l) => l.error !== undefined)?.error,
@@ -57,6 +60,23 @@ export function specOf<T>(o: ApiObject | undefined): T {
 // byName finds the object called name in list.
 export function byName(list: ApiObject[], name: string | undefined): ApiObject | undefined {
   return name === undefined ? undefined : list.find((o) => o.name === name);
+}
+
+// Served is what a model setting runs, as the server resolves it. A family name runs the family's
+// current model, whose spec then carries the family's name; a model name runs that model. model
+// is the name of the model that runs; spec is undefined when no such model is in the registry.
+export interface Served { model?: string; family?: string; spec?: ModelSpec }
+
+// served resolves the model setting name: a family in r.families runs its current model.
+export function served(r: Pick<Registry, 'models' | 'families'>, name: string | undefined): Served {
+  const family = byName(r.families, name);
+  if (family) {
+    const current = specOf<components['schemas']['FamilySpec']>(family).current;
+    const o = byName(r.models, current);
+    return { model: current, family: family.name, spec: o ? { ...specOf<ModelSpec>(o), family: family.name } : undefined };
+  }
+  const o = byName(r.models, name);
+  return { model: name, spec: o ? specOf<ModelSpec>(o) : undefined };
 }
 
 export type Source = 'variant' | 'operation' | 'group' | 'project';
@@ -161,7 +181,10 @@ export function modelsRun(v: OpView): Set<string> {
 export interface PathChange { path: string; before?: unknown; after?: unknown }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+// stable is JSON with each object's keys sorted: the server's stored copy (Postgres jsonb) orders keys its own way.
+const stable = (v: unknown) =>
+  JSON.stringify(v, (_k, x: unknown) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+const same = (a: unknown, b: unknown) => stable(a) === stable(b);
 
 function walk(before: unknown, after: unknown, at: string, out: PathChange[]): void {
   const b = before === null ? undefined : before;
@@ -179,7 +202,8 @@ function walk(before: unknown, after: unknown, at: string, out: PathChange[]): v
   out.push(c);
 }
 
-// changedPaths is the leaves that differ, in dot form and sorted by path. Arrays compare whole.
+// changedPaths is the leaves that differ, in dot form and sorted by path. Arrays compare whole, with no regard
+// to the key order of the objects in them.
 export function changedPaths(before: unknown, after: unknown): PathChange[] {
   const out: PathChange[] = [];
   walk(before, after, '', out);
@@ -204,10 +228,16 @@ export function changeLines(before: unknown, after: unknown, revertOf?: number):
   return lines;
 }
 
+// CHANGE_KINDS are the kinds a change key may write, as the server's changeRoleKinds lists them
+// (internal/core/registry.go); every other kind (vendor, settings, catalog_source, budget) needs admin.
+const CHANGE_KINDS = new Set<string>([
+  'model', 'group', 'operation', 'override', 'family', 'prompt', 'prompt_labels', 'experiment', 'rubric', 'judge', 'suite', 'alert',
+]);
+
 // editRole is the role a write of kind needs on this screen. The server also asks for admin on
 // any write that changes sensitive or a capture setting; the screen shows that refusal.
 export function editRole(kind: string): Role4Key {
-  return kind === 'vendor' || kind === 'settings' ? 'admin' : 'change';
+  return CHANGE_KINDS.has(kind) ? 'change' : 'admin';
 }
 
 // TEMPLATES are a new object's starting spec: the smallest the server accepts, to fill in.

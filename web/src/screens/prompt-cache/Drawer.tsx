@@ -17,19 +17,21 @@ interface Read<T> { data?: T; error?: unknown; reload(): void }
 interface Ask { path: string; query?: Query }
 
 // useAll reads every request of asks together with GET; null asks nothing. The answers come in the
-// order asked, or the first error. A new list of asks (compared as JSON) reads again.
-function useAll<T>(asks: Ask[] | null): Read<T[]> {
+// order asked, or the first error; each holds every request's own answer or error. A new list of asks
+// (compared as JSON) reads again.
+function useAll<T>(asks: Ask[] | null): Read<T[]> & { each?: PromiseSettledResult<T>[] } {
   const key = asks === null ? null : JSON.stringify(asks);
-  const [answer, setAnswer] = useState<{ key: string; data?: T[]; error?: unknown } | null>(null);
+  const [answer, setAnswer] = useState<{ key: string; data?: T[]; error?: unknown; each?: PromiseSettledResult<T>[] } | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (asks === null || key === null) return;
     let live = true;
-    setAnswer((a) => (a && a.key === key && a.data ? { key, data: a.data } : null));
-    Promise.all(asks.map((a) => api.get<T>(a.path, a.query))).then(
-      (data) => live && setAnswer({ key, data }),
-      (error: unknown) => live && setAnswer({ key, error }),
-    );
+    setAnswer((a) => (a && a.key === key && a.data ? { key, data: a.data, each: a.each } : null));
+    void Promise.allSettled(asks.map((a) => api.get<T>(a.path, a.query))).then((each) => {
+      if (!live) return;
+      const failed = each.find((r) => r.status === 'rejected');
+      setAnswer(failed ? { key, error: failed.reason, each } : { key, data: each.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : [])), each });
+    });
     return () => {
       live = false;
     };
@@ -37,7 +39,7 @@ function useAll<T>(asks: Ask[] | null): Read<T[]> {
   }, [key, tick]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   const current = answer && answer.key === key ? answer : undefined;
-  return { data: current?.data, error: current?.error, reload };
+  return { data: current?.data, error: current?.error, each: current?.each, reload };
 }
 
 // failure is what a section shows for an error: a note when its route is not built yet, else the
@@ -118,7 +120,7 @@ function Daily({ days }: { days: { day: string; rows: CacheReportRow[] }[] }) {
   return (
     <>
       <div className="pc-legend">
-        {MARKS.map((m) => <span key={m.key}><i className={`pc-key ${m.key}`} />{m.label}</span>)}
+        {MARKS.map((m) => <span key={m.key}><i className={`pc-key pc-${m.key}`} />{m.label}</span>)}
       </div>
       <div className="pc-chart">
         <div className="pc-axis" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
@@ -132,7 +134,7 @@ function Daily({ days }: { days: { day: string; rows: CacheReportRow[] }[] }) {
               <li key={day} className="pc-day" aria-label={label} title={label}>
                 {s && MARKS.map((m) => {
                   const v = s[m.key];
-                  return v === null ? null : <i key={m.key} className={`pc-mark ${m.key}`} style={{ bottom: `${Math.min(100, Math.max(0, v * 100))}%` }} />;
+                  return v === null ? null : <i key={m.key} className={`pc-mark pc-${m.key}`} style={{ bottom: `${Math.min(100, Math.max(0, v * 100))}%` }} />;
                 })}
               </li>
             );
@@ -201,7 +203,7 @@ function Plan({ p, many }: { p: CachePlanRecord; many: boolean }) {
       <div className="pc-ph">
         <span title={p.created_at}>{dateShort(p.created_at)}</span>
         {many && <span className="pc-var mono">{p.variant}</span>}
-        <span className="sp" />
+        <span className="pc-sp" />
         {p.active ? (
           <Pill tone="green">Active</Pill>
         ) : (
@@ -251,25 +253,28 @@ function Fit({ vendors }: { vendors?: Set<string> }) {
 }
 
 // Misses is the newest 5 of the operation's last 100 calls that read nothing from the vendor's cache,
-// each with what explains it.
+// each with what explains it. A call whose explanation failed says so on its own row.
 function Misses({ operation }: { operation: string }) {
   const list = useApi<CallList>('/admin/v1/calls', { operation, status: 'ok', limit: 100 });
   const misses = useMemo(() => (list.data ? pcMisses(list.data.calls) : undefined), [list.data]);
   const why = useAll<CacheExplanation>(misses ? misses.map((c) => ({ path: `/admin/v1/calls/${encodeURIComponent(c.call_id!)}/cache` })) : null);
-  const fail = failure(list.error, list.reload) ?? failure(why.error, why.reload);
+  const unbuilt = why.each?.find((r) => r.status === 'rejected' && pcNotBuilt(r.reason));
+  const fail = failure(list.error, list.reload) ?? (unbuilt?.status === 'rejected' ? failure(unbuilt.reason, why.reload) : undefined);
   if (fail) return fail;
   if (!misses) return null;
   if (!misses.length) return <p className="pc-none">No misses in its last 100 calls</p>;
   return (
     <ul className="pc-misses">
       {misses.map((c, i) => {
-        const e = why.data?.[i];
+        const one = why.each?.[i];
+        const e = one?.status === 'fulfilled' ? one.value : undefined;
         const pc = e?.prompt_cache;
         return (
           <li key={c.call_id}>
             <a className="pc-miss" href={href('calls', c.call_id!)}>
               <span className="pc-when" title={c.started_at}>{c.started_at ? ago(c.started_at) : ''}</span>
               <span className="mono">{c.vendor}</span>
+              {one?.status === 'rejected' && <span className="muted">no explanation</span>}
               {e && !pc && <span className="muted">no fingerprint</span>}
               {pc && (
                 <>
