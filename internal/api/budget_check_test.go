@@ -295,6 +295,7 @@ func TestBudgetCheckAcceptanceStep12(t *testing.T) {
 	srv, _, _ := budgetSlice(t) // a call of support.metered costs exactly 1
 	key := checkKey(t, srv, "app", core.RoleCall)
 	putBudget(t, srv, "tenant-cap", `{"match":{"operation":["support.metered"]},"split_by":["tenant"],"limit":3,"hard":true}`)
+	srv.WaitBudgetState(t)
 	for range 3 {
 		checkCall(t, srv, "support.metered", "metered-1", "t-new")
 	}

@@ -38,6 +38,9 @@ func TestMatch(t *testing.T) {
 		{want: "a\n...", got: "a\nb\nc", ok: true},
 		{want: "...", got: "", ok: true},
 		{want: "...\nb\n...\nb", got: "b\nb\nb", ok: true},
+		// The quickstart's answer: one line or more, then the vendor.
+		{want: "<any>\n...\nfake-a", got: "billing\nfake-a", ok: true},
+		{want: "<any>\n...\nfake-a", got: "billing, since the ticket\nis about a charge\nfake-a", ok: true},
 		// <any> inside a line.
 		{want: "cost <any> USD", got: "cost 0.0001 USD", ok: true},
 		{want: "<any>", got: "anything at all", ok: true},
@@ -195,5 +198,51 @@ func TestRunStopsAtFirstFailure(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "after")); err == nil {
 		t.Error("the block after the failure ran")
+	}
+}
+
+// A process a block leaves running in the background still runs in the next block, and is gone once the
+// page has ended.
+func TestRunStopsBackgroundProcessesWhenThePageEnds(t *testing.T) {
+	dir := t.TempDir()
+	n, f := runPage(t, RunOptions{Dir: dir},
+		"```sh test", "sleep 300 >/dev/null 2>&1 &", `echo "$!" > pid`, "```",
+		"```sh test", `kill -0 "$(cat pid)"`, "```")
+	if f != nil || n != 2 {
+		t.Fatalf("ran %d blocks, failure %v", n, f)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The killed sleep is reparented and reaped by init, which may take a moment.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		err := syscall.Kill(pid, 0)
+		if errors.Is(err, syscall.ESRCH) {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("the background sleep %d still runs after the page ended: %v", pid, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// A block whose own trap on EXIT, or an exec, replaced the trap that saves its environment fails and says
+// why, instead of leaving the next block without what it assigned.
+func TestRunFailsABlockThatDropsTheEnvironment(t *testing.T) {
+	for _, line := range []string{"trap 'echo bye' EXIT", "exec true"} {
+		n, f := runPage(t, RunOptions{},
+			"```sh test", "x=kept", line, "```",
+			"```sh test", `echo "${x-lost}"`, "```", "```text output", "kept", "```")
+		if f == nil || n != 1 || f.Line != 4 || !strings.Contains(f.Message, "trap on EXIT, or an exec") {
+			t.Errorf("%s: ran %d blocks, failure %v", line, n, f)
+		}
 	}
 }
