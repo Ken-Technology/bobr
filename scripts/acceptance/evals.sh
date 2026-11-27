@@ -98,10 +98,11 @@ cleanup() {
 		exit "$code"
 	fi
 	local pid
-	for pid in "${PIDS[@]}"; do
+	# ${PIDS[@]+...}: bash 3.2 (macOS) with set -u calls an empty "${PIDS[@]}" unbound.
+	for pid in ${PIDS[@]+"${PIDS[@]}"}; do
 		kill "$pid" 2>/dev/null || true
 	done
-	for pid in "${PIDS[@]}"; do
+	for pid in ${PIDS[@]+"${PIDS[@]}"}; do
 		wait "$pid" 2>/dev/null || true
 	done
 	if [ -n "$PG_NAME" ]; then
@@ -372,9 +373,18 @@ for port in 9901 9902; do
 	bin/fakevendor -listen "127.0.0.1:$port" -rules examples/evals/fake-rules.json >"$WORK/fake-$port.log" 2>&1 &
 	PIDS+=("$!")
 done
-for port in 9901 9902; do
+# The answer must come while our fake vendor runs: one that failed to bind exits, and another process on
+# its port may answer instead.
+for i in 0 1; do
+	port=$((9901 + i))
+	pid=${PIDS[$i]}
 	start=$SECONDS
-	until curl -fsS -o /dev/null "http://127.0.0.1:$port/_fake/rules" 2>/dev/null; do
+	until kill -0 "$pid" 2>/dev/null && curl -fsS -o /dev/null "http://127.0.0.1:$port/_fake/rules" 2>/dev/null; do
+		if ! kill -0 "$pid" 2>/dev/null; then
+			cat "$WORK/fake-$port.log" >&2
+			echo "evals.sh: the fake vendor on $port exited" >&2
+			exit 1
+		fi
 		if [ $((SECONDS - start)) -ge 30 ]; then
 			cat "$WORK/fake-$port.log" >&2
 			echo "evals.sh: the fake vendor on $port did not answer in 30 seconds" >&2
@@ -390,7 +400,7 @@ HOME=$EVALS_HOME BOBR_DATABASE_URL=$DATABASE_URL BOBR_LISTEN="127.0.0.1:$PORT" B
 BOBR_PID=$!
 PIDS+=("$BOBR_PID")
 start=$SECONDS
-until curl -fsS -o /dev/null "$BOBR/healthz" 2>/dev/null; do
+until kill -0 "$BOBR_PID" 2>/dev/null && curl -fsS -o /dev/null "$BOBR/healthz" 2>/dev/null; do
 	if ! kill -0 "$BOBR_PID" 2>/dev/null; then
 		echo "evals.sh: bobr serve exited; its log:" >&2
 		tail -n 40 "$WORK/bobr.log" >&2
@@ -436,7 +446,8 @@ want_eq "judges" helpful,helpful-pair "$(j '[.[].name] | sort | join(",")')"
 want_exit "bobr get suite support-quality" 0 bobr get suite support-quality --json
 want_eq "support-quality's scorers" regex,judge "$(j '[.spec.scorers[].type] | join(",")')"
 want_exit "bobr set judge stray" 5 bobr set judge stray --spec '{"rubric": "missing", "kind": "classify", "model": "judge-1"}' --reason "eval demo"
-want_eq "set judge stray names the rubric missing" true "$(grep -q missing <<<"$OUT$ERR" && echo true || echo false)"
+want_eq "set judge stray names the rubric missing" true \
+	"$(grep -qF 'judge stray names rubric missing, which does not exist' <<<"$OUT$ERR" && echo true || echo false)"
 want_exit "bobr audit list --kind judge" 0 bobr audit list --kind judge --json
 want_eq "change rows of kind judge after set judge stray" 2 "$(j '.changes | length')"
 want_exit "bobr get judge stray" 5 bobr get judge stray --json
@@ -524,6 +535,14 @@ want_eq "error code" forbidden "$(j .error.code)"
 want_eq "the message says held-out case" true "$(j '.error.message | contains("held-out case")')"
 want_exit "bobr eval show with a change key" 0 bobr eval show "$HOLD_RUN" --json
 want_eq "the held-out run's aggregate score is shown" true "$(j '.summary.candidates[0].score != null')"
+# The held-out run's generation calls keep no capture a change key can read: their requests are the cases.
+gen_calls=$(calls_of "$HOLD_RUN" | jq -r '.[] | select(.operation == "support.reply") | .call_id')
+want_eq "the held-out run's generation calls" 6 "$(grep -c . <<<"$gen_calls")"
+for call in $gen_calls; do
+	status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CHANGE_KEY" "$BOBR/admin/v1/calls/$call/capture")
+	want_eq "the capture of held-out generation call $call with a change key: 404 or 403" true \
+		"$([ "$status" = 404 ] || [ "$status" = 403 ] && echo true || echo "false ($status)")"
+done
 as admin
 passed
 
@@ -563,8 +582,9 @@ want_eq "rescore status" "done" "$(j .status)"
 rows=$(calls_of "$RESCORE_RUN")
 want_eq "rescore: candidate rows" 0 "$(jq '[.[] | select(.operation == "support.reply")] | length' <<<"$rows")"
 want_eq "rescore: judge rows" 34 "$(jq '[.[] | select(.operation == "eval.judge.helpful")] | length' <<<"$rows")"
-want_exit "bobr eval explain c01 of the rescore" 0 bobr eval explain "$RESCORE_RUN" c01 --json
-want_eq "the rescore's judge version" 2 "$(j '[.results[].scores[] | select(.source == "judge") | .judge_version] | unique | join(",")')"
+want_exit "bobr eval results of the rescore" 0 bobr eval results "$RESCORE_RUN" --json
+want_eq "the rescore's cases with a judge score" 34 "$(j '[.results[] | select(any(.scores[]?; .source == "judge"))] | length')"
+want_eq "the rescore's judge versions" 2 "$(j '[.results[].scores[]? | select(.source == "judge") | .judge_version] | unique | join(",")')"
 gate 0 --suite support-quality --candidate variant:concise
 want_eq "gate variant:concise" pass "$(j .answer)"
 has_reason "decided on the code checks"
@@ -602,6 +622,13 @@ want_eq "held-out pairs" 19 "$(j .calibration.metrics.criteria[0].held_out)"
 read -r kappa kappa_low kappa_high <<<"$(j '.calibration.metrics.criteria[0] | "\(.kappa) \(.kappa_lower) \(.kappa_upper)"')"
 want_eq "kappa [low, high], to 2 decimals" "1.00 [1.00, 1.00]" "$(printf '%.2f [%.2f, %.2f]' "$kappa" "$kappa_low" "$kappa_high")"
 want_eq "dev labels: disagreements, grader errors" 1,1 "$(j '.calibration.metrics.dev | "\(.disagreements),\(.grader_errors)"')"
+# The calibration counts its disagreements without naming them: the labelled verdicts are step 8's, so the
+# one case where its judge chose otherwise than labels.csv is the disagreement.
+want_exit "bobr eval results of the rescore" 0 bobr eval results "$RESCORE_RUN" --json
+want_eq "the cases where the judge and labels.csv differ" c14 "$(jq -r -R -s --argjson res "$OUT" '
+	[split("\n")[1:][] | select(. != "") | split(",") | {key: .[0], value: .[1]}] | from_entries as $label |
+	[$res.results[] | .case_id as $c | .scores[]? | select(.source == "judge" and (.choice // "") != "" and .choice != $label[$c]) | $c] |
+	unique | join(",")' examples/evals/labels.csv)"
 want_exit "bobr audit list --kind judge_status" 0 bobr audit list --kind judge_status --json
 want_eq "judge_status rows" 1 "$(j '.changes | length')"
 want_eq "the judge_status row" "uncalibrated gate system" "$(j '.changes[0] | "\(.before.status) \(.after.status) \(.actor_kind)"')"
@@ -768,10 +795,11 @@ make_calls 5
 online_done() {
 	curl -fsS -H "Authorization: Bearer $ADMIN_KEY" "$BOBR/admin/v1/eval/runs?kind=online&suite=support-quality" >"$WORK/online.json" || return 1
 	jq -c '[.runs[] | {status, n: ([.summary.candidates[]?.n] | add // 0), funnel: .summary.funnel}]' "$WORK/online.json"
-	jq -e '[.runs[] | select(.status == "done" and ([.summary.candidates[]?.n] | add // 0) == 5 and
+	jq -e '[.runs[] | select(.kind == "online" and .status == "done" and ([.summary.candidates[]?.n] | add // 0) == 5 and
 		.summary.funnel.sampled == 5 and .summary.funnel.skipped_sampling == 0)] | length > 0' "$WORK/online.json" >/dev/null
 }
-wait_for 180 "an online run of 5 results, sampled 5, skipped_sampling 0" online_done
+# The loop ticks every minute and a window is due 2 minutes after the suite write: 240 seconds leaves a minute over.
+wait_for 240 "an online run of 5 results, sampled 5, skipped_sampling 0" online_done
 passed
 
 # ---- Step 17 ----

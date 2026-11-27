@@ -72,9 +72,10 @@ type evalsAcc struct {
 	a, b   *fakevendor.Vendor
 	root   string
 
-	judgeRun   string   // step 4's run
-	rescoreRun string   // step 8's run
-	prodCalls  []string // step 15's 30 calls
+	judgeRun   string            // step 4's run
+	rescoreRun string            // step 8's run
+	labels     map[string]string // step 9's choice by case id, from labels.csv
+	prodCalls  []string          // step 15's 30 calls
 }
 
 func startEvalsAcceptance(t *testing.T) *evalsAcc {
@@ -147,8 +148,8 @@ func (acc *evalsAcc) file(parts ...string) string {
 	return filepath.Join(append([]string{acc.root}, parts...)...)
 }
 
-// cliJSON runs a command with --json that must exit 0, decodes what it prints into v and answers it.
-func cliJSON(t *testing.T, s *servertest.Server, v any, args ...string) string {
+// evalsCLIJSON runs a command with --json that must exit 0, decodes what it prints into v and answers it.
+func evalsCLIJSON(t *testing.T, s *servertest.Server, v any, args ...string) string {
 	t.Helper()
 	out := s.MustCLI(t, append(args, "--json")...)
 	if v != nil {
@@ -157,20 +158,20 @@ func cliJSON(t *testing.T, s *servertest.Server, v any, args ...string) string {
 	return out
 }
 
-// evalRunOut is what bobr eval run, show and rescore print, in the fields the steps check.
-type evalRunOut struct {
-	ID         string   `json:"id"`
-	Kind       string   `json:"kind"`
-	Status     string   `json:"status"`
-	StopReason string   `json:"stop_reason"`
-	ResumeAt   *string  `json:"resume_at"`
-	Executor   string   `json:"executor"`
-	SpentUSD   float64  `json:"spent_usd"`
-	Summary    *summary `json:"summary"`
+// evalsRunOut is what bobr eval run, show and rescore print, in the fields the steps check.
+type evalsRunOut struct {
+	ID         string        `json:"id"`
+	Kind       string        `json:"kind"`
+	Status     string        `json:"status"`
+	StopReason string        `json:"stop_reason"`
+	ResumeAt   *string       `json:"resume_at"`
+	Executor   string        `json:"executor"`
+	SpentUSD   float64       `json:"spent_usd"`
+	Summary    *evalsSummary `json:"summary"`
 }
 
-type summary struct {
-	Candidates []candSummary `json:"candidates"`
+type evalsSummary struct {
+	Candidates []evalsCandSummary `json:"candidates"`
 	Diffs      []struct {
 		Candidate string   `json:"candidate"`
 		Baseline  string   `json:"baseline"`
@@ -193,7 +194,7 @@ type summary struct {
 	} `json:"funnel"`
 }
 
-type candSummary struct {
+type evalsCandSummary struct {
 	Candidate    string   `json:"candidate"`
 	N            int      `json:"n"`
 	Scored       int      `json:"scored"`
@@ -210,7 +211,7 @@ type candSummary struct {
 }
 
 // only answers the run's one candidate summary.
-func (r evalRunOut) only(t *testing.T) candSummary {
+func (r evalsRunOut) only(t *testing.T) evalsCandSummary {
 	t.Helper()
 	if r.Summary == nil || len(r.Summary.Candidates) != 1 {
 		t.Fatalf("run %s: want a summary of one candidate, got %+v", r.ID, r.Summary)
@@ -218,8 +219,8 @@ func (r evalRunOut) only(t *testing.T) candSummary {
 	return r.Summary.Candidates[0]
 }
 
-// callRow is one ledger row, in the fields the steps check.
-type callRow struct {
+// evalsCallRow is one ledger row, in the fields the steps check.
+type evalsCallRow struct {
 	CallID       string  `json:"call_id"`
 	Operation    string  `json:"operation"`
 	Vendor       string  `json:"vendor"`
@@ -236,10 +237,10 @@ type callRow struct {
 	Run          string  `json:"run"`
 }
 
-// calls lists every ledger row of a run with bobr calls list --run, page by page.
-func calls(t *testing.T, s *servertest.Server, run string) []callRow {
+// evalsCalls lists every ledger row of a run with bobr calls list --run, page by page.
+func evalsCalls(t *testing.T, s *servertest.Server, run string) []evalsCallRow {
 	t.Helper()
-	var rows []callRow
+	var rows []evalsCallRow
 	cursor := ""
 	for {
 		args := []string{"calls", "list", "--run", run, "--limit", "200"}
@@ -247,10 +248,10 @@ func calls(t *testing.T, s *servertest.Server, run string) []callRow {
 			args = append(args, "--cursor", cursor)
 		}
 		var page struct {
-			Calls      []callRow `json:"calls"`
-			NextCursor string    `json:"next_cursor"`
+			Calls      []evalsCallRow `json:"calls"`
+			NextCursor string         `json:"next_cursor"`
 		}
-		cliJSON(t, s, &page, args...)
+		evalsCLIJSON(t, s, &page, args...)
 		rows = append(rows, page.Calls...)
 		if page.NextCursor == "" {
 			return rows
@@ -259,33 +260,33 @@ func calls(t *testing.T, s *servertest.Server, run string) []callRow {
 	}
 }
 
-// byOp splits rows by operation.
-func byOp(rows []callRow) map[string][]callRow {
-	out := map[string][]callRow{}
+// evalsByOp splits rows by operation.
+func evalsByOp(rows []evalsCallRow) map[string][]evalsCallRow {
+	out := map[string][]evalsCallRow{}
 	for _, r := range rows {
 		out[r.Operation] = append(out[r.Operation], r)
 	}
 	return out
 }
 
-// near fails unless got is within tol of want.
-func near(t *testing.T, desc string, want float64, got *float64, tol float64) {
+// evalsNear fails unless got is within tol of want.
+func evalsNear(t *testing.T, desc string, want float64, got *float64, tol float64) {
 	t.Helper()
 	if got == nil || math.Abs(*got-want) > tol {
-		t.Errorf("%s: want %v within %v, got %v", desc, want, tol, show(got))
+		t.Errorf("%s: want %v within %v, got %v", desc, want, tol, evalsShowNum(got))
 	}
 }
 
-// show writes a number that may be missing, for a failure message.
-func show(f *float64) string {
+// evalsShowNum writes a number that may be missing, for a failure message.
+func evalsShowNum(f *float64) string {
 	if f == nil {
 		return "null"
 	}
 	return fmt.Sprint(*f)
 }
 
-// waitFor polls cond every second until it holds or the time is up; it answers what cond last said.
-func waitFor(t *testing.T, limit time.Duration, desc string, cond func() (bool, string)) {
+// evalsWaitFor polls cond every second until it holds or the time is up; it answers what cond last said.
+func evalsWaitFor(t *testing.T, limit time.Duration, desc string, cond func() (bool, string)) {
 	t.Helper()
 	deadline := time.Now().Add(limit)
 	for {
@@ -300,12 +301,12 @@ func waitFor(t *testing.T, limit time.Duration, desc string, cond func() (bool, 
 	}
 }
 
-// waitRun polls bobr eval show until the run is not running, at most 60 seconds.
-func waitRun(t *testing.T, s *servertest.Server, id string) evalRunOut {
+// evalsWaitRun polls bobr eval show until the run is not running, at most 60 seconds.
+func evalsWaitRun(t *testing.T, s *servertest.Server, id string) evalsRunOut {
 	t.Helper()
-	var run evalRunOut
-	waitFor(t, 60*time.Second, "run "+id+" ends", func() (bool, string) {
-		cliJSON(t, s, &run, "eval", "show", id)
+	var run evalsRunOut
+	evalsWaitFor(t, 60*time.Second, "run "+id+" ends", func() (bool, string) {
+		evalsCLIJSON(t, s, &run, "eval", "show", id)
 		return run.Status != "running", run.Status
 	})
 	return run
@@ -318,17 +319,17 @@ func (acc *evalsAcc) step1(t *testing.T) {
 	var status struct {
 		Status string `json:"status"`
 	}
-	cliJSON(t, srv, &status, "judge", "status", "helpful")
+	evalsCLIJSON(t, srv, &status, "judge", "status", "helpful")
 	if status.Status != "uncalibrated" {
 		t.Errorf("judge status helpful: %q, want uncalibrated", status.Status)
 	}
-	if n := auditCount(t, srv, "judge"); n != 2 {
+	if n := evalsAuditCount(t, srv, "judge"); n != 2 {
 		t.Errorf("audit list --kind judge: %d rows, want 2", n)
 	}
 	var judges []struct {
 		Name string `json:"name"`
 	}
-	out := cliJSON(t, srv, &judges, "list", "judge")
+	out := evalsCLIJSON(t, srv, &judges, "list", "judge")
 	var names []string
 	for _, o := range judges {
 		names = append(names, o.Name)
@@ -345,16 +346,16 @@ func (acc *evalsAcc) step1(t *testing.T) {
 			} `json:"scorers"`
 		} `json:"spec"`
 	}
-	cliJSON(t, srv, &suite, "get", "suite", "support-quality")
+	evalsCLIJSON(t, srv, &suite, "get", "suite", "support-quality")
 	if len(suite.Spec.Scorers) != 2 || suite.Spec.Scorers[0].Type != "regex" || suite.Spec.Scorers[1].Type != "judge" {
 		t.Errorf("get suite support-quality: scorers %+v, want regex then judge", suite.Spec.Scorers)
 	}
 
 	_, errOut, code := srv.CLI(t, "set", "judge", "stray", "--spec", `{"rubric": "missing", "kind": "classify", "model": "judge-1"}`, "--reason", "eval demo")
-	if code != 5 || !strings.Contains(errOut, "missing") {
+	if code != 5 || !strings.Contains(errOut, "judge stray names rubric missing, which does not exist") {
 		t.Errorf("set judge stray: exit %d, stderr %q; want 5 naming the rubric missing", code, errOut)
 	}
-	if n := auditCount(t, srv, "judge"); n != 2 {
+	if n := evalsAuditCount(t, srv, "judge"); n != 2 {
 		t.Errorf("after set judge stray: audit list --kind judge has %d rows, want 2", n)
 	}
 	if _, _, code := srv.CLI(t, "get", "judge", "stray"); code != 5 {
@@ -362,13 +363,13 @@ func (acc *evalsAcc) step1(t *testing.T) {
 	}
 }
 
-// auditCount counts the change rows of a kind.
-func auditCount(t *testing.T, s *servertest.Server, kind string) int {
+// evalsAuditCount counts the change rows of a kind.
+func evalsAuditCount(t *testing.T, s *servertest.Server, kind string) int {
 	t.Helper()
 	var out struct {
 		Changes []json.RawMessage `json:"changes"`
 	}
-	cliJSON(t, s, &out, "audit", "list", "--kind", kind, "--limit", "500")
+	evalsCLIJSON(t, s, &out, "audit", "list", "--kind", kind, "--limit", "500")
 	return len(out.Changes)
 }
 
@@ -381,7 +382,7 @@ func (acc *evalsAcc) step2(t *testing.T) {
 		Changed   int `json:"changed"`
 		Unchanged int `json:"unchanged"`
 	}
-	cliJSON(t, srv, &counts, "dataset", "add", "support-gold", "--file", gold)
+	evalsCLIJSON(t, srv, &counts, "dataset", "add", "support-gold", "--file", gold)
 	if counts.Added != 40 || counts.Changed != 0 || counts.Unchanged != 0 {
 		t.Errorf("dataset add: %+v, want 40 added", counts)
 	}
@@ -390,41 +391,41 @@ func (acc *evalsAcc) step2(t *testing.T) {
 		Dev     int `json:"dev"`
 		Holdout int `json:"holdout"`
 	}
-	cliJSON(t, srv, &ds, "dataset", "show", "support-gold")
+	evalsCLIJSON(t, srv, &ds, "dataset", "show", "support-gold")
 	if ds.Cases != 40 || ds.Dev != 34 || ds.Holdout != 6 {
 		t.Errorf("dataset show: %+v, want 40 cases, 34 dev, 6 held out", ds)
 	}
-	before := auditCount(t, srv, "dataset")
-	cliJSON(t, srv, &counts, "dataset", "add", "support-gold", "--file", gold)
+	before := evalsAuditCount(t, srv, "dataset")
+	evalsCLIJSON(t, srv, &counts, "dataset", "add", "support-gold", "--file", gold)
 	if counts.Added != 0 || counts.Changed != 0 || counts.Unchanged != 40 {
 		t.Errorf("dataset add again: %+v, want 40 unchanged", counts)
 	}
-	if after := auditCount(t, srv, "dataset"); after != before {
+	if after := evalsAuditCount(t, srv, "dataset"); after != before {
 		t.Errorf("dataset add again wrote %d change rows, want none", after-before)
 	}
 }
 
-// spendTotals is bobr spend's rows, keyed, as JSON, to compare two readings.
-func spendTotals(t *testing.T, s *servertest.Server, args ...string) string {
+// evalsSpendRows is bobr spend's rows, keyed, as JSON, to compare two readings.
+func evalsSpendRows(t *testing.T, s *servertest.Server, args ...string) json.RawMessage {
 	t.Helper()
 	var out struct {
 		Rows json.RawMessage `json:"rows"`
 	}
-	cliJSON(t, s, &out, append([]string{"spend"}, args...)...)
-	return string(out.Rows)
+	evalsCLIJSON(t, s, &out, append([]string{"spend"}, args...)...)
+	return out.Rows
 }
 
 func (acc *evalsAcc) step3(t *testing.T) {
 	srv := acc.srv
-	prod := spendTotals(t, srv, "--by", "operation", "--source", "gateway", "--tagged=false")
-	var run evalRunOut
-	cliJSON(t, srv, &run, "eval", "run", "--suite", "support-smoke", "--candidate", "variant:default", "--split", "dev")
+	prod := evalsSpendRows(t, srv, "--by", "operation", "--source", "gateway", "--tagged=false")
+	var run evalsRunOut
+	evalsCLIJSON(t, srv, &run, "eval", "run", "--suite", "support-smoke", "--candidate", "variant:default", "--split", "dev")
 	c := run.only(t)
 	if run.Status != "done" || c.N != 34 {
 		t.Errorf("eval run: status %s, %d results; want done and 34", run.Status, c.N)
 	}
-	near(t, "smoke score", 1, c.Score, 0)
-	rows := calls(t, srv, run.ID)
+	evalsNear(t, "smoke score", 1, c.Score, 0)
+	rows := evalsCalls(t, srv, run.ID)
 	if len(rows) != 34 {
 		t.Errorf("calls list --run: %d rows, want 34", len(rows))
 	}
@@ -434,9 +435,8 @@ func (acc *evalsAcc) step3(t *testing.T) {
 			break
 		}
 	}
-	if got := spendTotals(t, srv, "--by", "operation", "--source", "gateway", "--tagged=false"); got != prod {
-		t.Errorf("production spend changed: before %s, after %s", prod, got)
-	}
+	// The production spend is unchanged.
+	assertSameJSON(t, evalsSpendRows(t, srv, "--by", "operation", "--source", "gateway", "--tagged=false"), string(prod))
 	var byRun struct {
 		Rows []struct {
 			Key     string  `json:"key"`
@@ -444,14 +444,14 @@ func (acc *evalsAcc) step3(t *testing.T) {
 			CostUSD float64 `json:"cost_usd"`
 		} `json:"rows"`
 	}
-	out := cliJSON(t, srv, &byRun, "spend", "--by", "run", "--run", run.ID)
+	out := evalsCLIJSON(t, srv, &byRun, "spend", "--by", "run", "--run", run.ID)
 	if len(byRun.Rows) != 1 || byRun.Rows[0].Key != run.ID || byRun.Rows[0].Calls != 34 || byRun.Rows[0].CostUSD <= 0 {
 		t.Errorf("spend --by run --run %s: %s; want one row of 34 calls with a cost", run.ID, out)
 	}
 }
 
-// cliFail runs a command with --json that must exit with code, and answers the error it printed.
-func cliFail(t *testing.T, s *servertest.Server, code int, args ...string) (errCode, message string) {
+// evalsCLIFail runs a command with --json that must exit with code, and answers the error it printed.
+func evalsCLIFail(t *testing.T, s *servertest.Server, code int, args ...string) (errCode, message string) {
 	t.Helper()
 	out, errOut, got := s.CLI(t, append(args, "--json")...)
 	var e struct {
@@ -469,16 +469,16 @@ func cliFail(t *testing.T, s *servertest.Server, code int, args ...string) (errC
 
 func (acc *evalsAcc) step4(t *testing.T) {
 	srv := acc.srv
-	var run evalRunOut
-	cliJSON(t, srv, &run, "eval", "run", "--suite", "support-quality", "--candidate", "variant:default", "--split", "dev")
+	var run evalsRunOut
+	evalsCLIJSON(t, srv, &run, "eval", "run", "--suite", "support-quality", "--candidate", "variant:default", "--split", "dev")
 	acc.judgeRun = run.ID
 	c := run.only(t)
 	if run.Status != "done" || c.N != 34 || c.Scored != 33 || c.GraderErrors != 1 {
 		t.Errorf("eval run: status %s, %d results, %d scored, %d grader errors; want done, 34, 33, 1", run.Status, c.N, c.Scored, c.GraderErrors)
 	}
-	near(t, "score", 0.939, c.Score, 0.0005)
-	near(t, "Wilson low", 0.804, c.Low, 0.0005)
-	near(t, "Wilson high", 0.983, c.High, 0.0005)
+	evalsNear(t, "score", 0.939, c.Score, 0.0005)
+	evalsNear(t, "Wilson low", 0.804, c.Low, 0.0005)
+	evalsNear(t, "Wilson high", 0.983, c.High, 0.0005)
 	if c.Interval != "wilson" {
 		t.Errorf("interval %q, want wilson", c.Interval)
 	}
@@ -493,11 +493,11 @@ func (acc *evalsAcc) step4(t *testing.T) {
 			} `json:"scores"`
 		} `json:"results"`
 	}
-	cliJSON(t, srv, &e, "eval", "explain", run.ID, "c05")
+	evalsCLIJSON(t, srv, &e, "eval", "explain", run.ID, "c05")
 	if len(e.Results) != 1 || e.Results[0].State != "grader_error" {
 		t.Errorf("explain c05: %+v, want one result, a grader error", e.Results)
 	}
-	judge := byOp(calls(t, srv, run.ID))["eval.judge.helpful"]
+	judge := evalsByOp(evalsCalls(t, srv, run.ID))["eval.judge.helpful"]
 	if len(judge) != 34 {
 		t.Errorf("judge rows of the run: %d, want 34", len(judge))
 	}
@@ -511,20 +511,20 @@ func (acc *evalsAcc) step4(t *testing.T) {
 
 func (acc *evalsAcc) step5(t *testing.T) {
 	srv := acc.srv
-	var run evalRunOut
-	cliJSON(t, srv, &run, "eval", "run", "--suite", "support-quality", "--candidate", "variant:default", "--split", "dev")
+	var run evalsRunOut
+	evalsCLIJSON(t, srv, &run, "eval", "run", "--suite", "support-quality", "--candidate", "variant:default", "--split", "dev")
 	c := run.only(t)
 	if c.Reused != 34 || run.SpentUSD != 0 {
 		t.Errorf("eval run again: reused %d, spent_usd %v; want 34 and 0", c.Reused, run.SpentUSD)
 	}
-	near(t, "score", 0.939, c.Score, 0.0005)
-	if rows := calls(t, srv, run.ID); len(rows) != 0 {
+	evalsNear(t, "score", 0.939, c.Score, 0.0005)
+	if rows := evalsCalls(t, srv, run.ID); len(rows) != 0 {
 		t.Errorf("calls list --run %s: %d rows, want none", run.ID, len(rows))
 	}
 }
 
-// explainOut is what bobr eval explain prints, in the fields the steps check.
-type explainOut struct {
+// evalsExplainOut is what bobr eval explain prints, in the fields the steps check.
+type evalsExplainOut struct {
 	Results []struct {
 		Candidate string          `json:"candidate"`
 		DecidedBy string          `json:"decided_by"`
@@ -545,8 +545,8 @@ type explainOut struct {
 
 func (acc *evalsAcc) step6(t *testing.T) {
 	srv := acc.srv
-	var e explainOut
-	cliJSON(t, srv, &e, "eval", "explain", acc.judgeRun, "c12")
+	var e evalsExplainOut
+	evalsCLIJSON(t, srv, &e, "eval", "explain", acc.judgeRun, "c12")
 	if len(e.Results) != 1 {
 		t.Fatalf("explain c12: %d results, want 1", len(e.Results))
 	}
@@ -567,23 +567,34 @@ func (acc *evalsAcc) step6(t *testing.T) {
 		t.Errorf("explain c12: no judge score in %+v", r.Scores)
 	}
 
-	var hold evalRunOut
-	cliJSON(t, srv, &hold, "eval", "run", "--suite", "support-quality", "--candidate", "variant:default", "--split", "holdout")
-	code, msg := cliFail(t, acc.change, 5, "eval", "explain", hold.ID, "c09")
+	var hold evalsRunOut
+	evalsCLIJSON(t, srv, &hold, "eval", "run", "--suite", "support-quality", "--candidate", "variant:default", "--split", "holdout")
+	code, msg := evalsCLIFail(t, acc.change, 5, "eval", "explain", hold.ID, "c09")
 	if code != "forbidden" || !strings.Contains(msg, "held-out case") {
 		t.Errorf("explain c09 with a change key: %s %q, want forbidden, held-out case", code, msg)
 	}
-	var shown evalRunOut
-	cliJSON(t, acc.change, &shown, "eval", "show", hold.ID)
+	var shown evalsRunOut
+	evalsCLIJSON(t, acc.change, &shown, "eval", "show", hold.ID)
 	if c := shown.only(t); c.Score == nil || c.N != 6 {
 		t.Errorf("eval show %s with a change key: %+v, want the aggregate score of 6 results", hold.ID, c)
+	}
+	// The held-out run's generation calls keep no capture a change key can read: their requests are the cases.
+	gen := evalsByOp(evalsCalls(t, acc.change, hold.ID))["support.reply"]
+	if len(gen) != 6 {
+		t.Errorf("calls list --run %s with a change key: %d support.reply rows, want 6", hold.ID, len(gen))
+	}
+	for _, r := range gen {
+		resp, body := acc.change.Do(t, "GET", "/admin/v1/calls/"+r.CallID+"/capture", "")
+		if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusForbidden {
+			t.Errorf("the capture of held-out generation call %s with a change key: %d %s, want 404 or 403", r.CallID, resp.StatusCode, body)
+		}
 	}
 }
 
 func (acc *evalsAcc) step7(t *testing.T) {
 	srv := acc.srv
-	var run evalRunOut
-	cliJSON(t, srv, &run, "eval", "run", "--suite", "support-quality", "--candidate", "variant:default", "--split", "dev", "--fresh", "--cap", "0.05")
+	var run evalsRunOut
+	evalsCLIJSON(t, srv, &run, "eval", "run", "--suite", "support-quality", "--candidate", "variant:default", "--split", "dev", "--fresh", "--cap", "0.05")
 	c := run.only(t)
 	if run.Status != "stopped" || run.StopReason != "budget" || run.SpentUSD > 0.05 {
 		t.Errorf("eval run --cap 0.05: status %s, stop_reason %s, spent_usd %v; want stopped, budget, at most 0.05", run.Status, run.StopReason, run.SpentUSD)
@@ -596,7 +607,7 @@ func (acc *evalsAcc) step7(t *testing.T) {
 			Status string `json:"status"`
 		} `json:"results"`
 	}
-	cliJSON(t, srv, &results, "eval", "results", run.ID)
+	evalsCLIJSON(t, srv, &results, "eval", "results", run.ID)
 	skipped := 0
 	for _, r := range results.Results {
 		if r.Status == "skipped" {
@@ -607,7 +618,7 @@ func (acc *evalsAcc) step7(t *testing.T) {
 		t.Errorf("eval results %s: %d results, %d skipped; want 34 with the unrun ones skipped", run.ID, len(results.Results), skipped)
 	}
 	blocked := false
-	for _, r := range calls(t, srv, run.ID) {
+	for _, r := range evalsCalls(t, srv, run.ID) {
 		if r.ErrorKind == "budget" && r.BudgetAction == "blocked" && r.BudgetName == "run:"+run.ID {
 			blocked = true
 		}
@@ -615,24 +626,53 @@ func (acc *evalsAcc) step7(t *testing.T) {
 	if !blocked {
 		t.Errorf("no ledger row of run %s with error kind budget, budget action blocked and budget name run:%s", run.ID, run.ID)
 	}
-	if code, _ := cliFail(t, acc.change, 5, "eval", "run", "--suite", "support-quality", "--candidate", "variant:default", "--split", "dev", "--cap", "6"); code != "forbidden" {
+	if code, _ := evalsCLIFail(t, acc.change, 5, "eval", "run", "--suite", "support-quality", "--candidate", "variant:default", "--split", "dev", "--cap", "6"); code != "forbidden" {
 		t.Errorf("eval run --cap 6 with a change key: error code %q, want forbidden (403)", code)
 	}
 }
 
-// judgeStatus answers bobr judge status's status and reason.
-func judgeStatus(t *testing.T, s *servertest.Server, name string) (status, reason string) {
+// evalsResultScore is one score of bobr eval results, in the fields the steps check.
+type evalsResultScore struct {
+	Source       string `json:"source"`
+	JudgeVersion int64  `json:"judge_version"`
+	State        string `json:"state"`
+	Choice       string `json:"choice"`
+}
+
+// evalsJudgeScores answers the judge scores of a run's results, by case id, from bobr eval results.
+func evalsJudgeScores(t *testing.T, s *servertest.Server, run string) map[string][]evalsResultScore {
+	t.Helper()
+	var out struct {
+		Results []struct {
+			CaseID string             `json:"case_id"`
+			Scores []evalsResultScore `json:"scores"`
+		} `json:"results"`
+	}
+	evalsCLIJSON(t, s, &out, "eval", "results", run)
+	byCase := map[string][]evalsResultScore{}
+	for _, r := range out.Results {
+		for _, sc := range r.Scores {
+			if sc.Source == "judge" {
+				byCase[r.CaseID] = append(byCase[r.CaseID], sc)
+			}
+		}
+	}
+	return byCase
+}
+
+// evalsJudgeStatus answers bobr judge status's status and reason.
+func evalsJudgeStatus(t *testing.T, s *servertest.Server, name string) (status, reason string) {
 	t.Helper()
 	var out struct {
 		Status string `json:"status"`
 		Reason string `json:"reason"`
 	}
-	cliJSON(t, s, &out, "judge", "status", name)
+	evalsCLIJSON(t, s, &out, "judge", "status", name)
 	return out.Status, out.Reason
 }
 
-// gateOut is what bobr eval gate --json prints.
-type gateOut struct {
+// evalsGateOut is what bobr eval gate --json prints.
+type evalsGateOut struct {
 	RunID   string   `json:"run_id"`
 	Answer  string   `json:"answer"`
 	Reasons []string `json:"reasons"`
@@ -642,15 +682,15 @@ type gateOut struct {
 	} `json:"diff"`
 }
 
-// gate runs bobr eval gate --json, checks its exit code and answers what it printed, stdout and stderr.
-func gate(t *testing.T, s *servertest.Server, code int, args ...string) (gateOut, string) {
+// evalsGate runs bobr eval gate --json, checks its exit code and answers what it printed, stdout and stderr.
+func evalsGate(t *testing.T, s *servertest.Server, code int, args ...string) (evalsGateOut, string) {
 	t.Helper()
 	args = append(append([]string{"eval", "gate"}, args...), "--json")
 	out, errOut, got := s.CLI(t, args...)
 	if got != code {
 		t.Errorf("bobr %s: exit %d, want %d\nstdout: %s\nstderr: %s", strings.Join(args, " "), got, code, out, errOut)
 	}
-	var g gateOut
+	var g evalsGateOut
 	_ = json.Unmarshal([]byte(out), &g)
 	return g, out + errOut
 }
@@ -661,39 +701,41 @@ func (acc *evalsAcc) step8(t *testing.T) {
 	var j struct {
 		Version int64 `json:"version"`
 	}
-	cliJSON(t, srv, &j, "get", "judge", "helpful")
+	evalsCLIJSON(t, srv, &j, "get", "judge", "helpful")
 	if j.Version != 2 {
 		t.Errorf("get judge helpful: version %d, want 2", j.Version)
 	}
-	if st, _ := judgeStatus(t, srv, "helpful"); st != "uncalibrated" {
+	if st, _ := evalsJudgeStatus(t, srv, "helpful"); st != "uncalibrated" {
 		t.Errorf("judge status helpful: %s, want uncalibrated", st)
 	}
 
-	var run evalRunOut
-	cliJSON(t, srv, &run, "eval", "rescore", acc.judgeRun)
+	var run evalsRunOut
+	evalsCLIJSON(t, srv, &run, "eval", "rescore", acc.judgeRun)
 	if run.ID == "" || run.ID == acc.judgeRun {
 		t.Fatalf("eval rescore %s: printed run %q, want a new run", acc.judgeRun, run.ID)
 	}
-	run = waitRun(t, srv, run.ID)
+	run = evalsWaitRun(t, srv, run.ID)
 	acc.rescoreRun = run.ID
 	if run.Status != "done" {
 		t.Errorf("rescore run %s: status %s, want done", run.ID, run.Status)
 	}
-	ops := byOp(calls(t, srv, run.ID))
+	ops := evalsByOp(evalsCalls(t, srv, run.ID))
 	if len(ops["support.reply"]) != 0 || len(ops["eval.judge.helpful"]) != 34 {
 		t.Errorf("rescore run's ledger: %d candidate rows and %d judge rows, want 0 and 34", len(ops["support.reply"]), len(ops["eval.judge.helpful"]))
 	}
-	var e explainOut
-	cliJSON(t, srv, &e, "eval", "explain", run.ID, "c01")
-	for _, r := range e.Results {
-		for _, sc := range r.Scores {
-			if sc.Source == "judge" && sc.JudgeVersion != 2 {
-				t.Errorf("rescore run, case c01: judge score of version %d, want 2", sc.JudgeVersion)
+	judged := evalsJudgeScores(t, srv, run.ID)
+	if len(judged) != 34 {
+		t.Errorf("rescore run: judge scores on %d cases, want 34", len(judged))
+	}
+	for id, scores := range judged {
+		for _, sc := range scores {
+			if sc.JudgeVersion != 2 {
+				t.Errorf("rescore run, case %s: judge score of version %d, want 2", id, sc.JudgeVersion)
 			}
 		}
 	}
 
-	g, out := gate(t, srv, 0, "--suite", "support-quality", "--candidate", "variant:concise")
+	g, out := evalsGate(t, srv, 0, "--suite", "support-quality", "--candidate", "variant:concise")
 	if g.Answer != "pass" || !slices.Contains(g.Reasons, "decided on the code checks") ||
 		!strings.Contains(out, "judge helpful v2 is uncalibrated: its scores are shown, not counted") {
 		t.Errorf("eval gate variant:concise: %s; want pass, decided on the code checks, and the uncalibrated reason", out)
@@ -705,7 +747,7 @@ func (acc *evalsAcc) step9(t *testing.T) {
 	var enq struct {
 		Added int `json:"added"`
 	}
-	cliJSON(t, srv, &enq, "label", "enqueue", "--rubric", "helpful", "--from-run", acc.rescoreRun)
+	evalsCLIJSON(t, srv, &enq, "label", "enqueue", "--rubric", "helpful", "--from-run", acc.rescoreRun)
 	if enq.Added != 34 {
 		t.Errorf("label enqueue: %d items, want 34", enq.Added)
 	}
@@ -723,6 +765,7 @@ func (acc *evalsAcc) step9(t *testing.T) {
 		id, c, _ := strings.Cut(strings.TrimSpace(line), ",")
 		choice[id] = c
 	}
+	acc.labels = choice
 	labelled := 0
 	for range 100 {
 		resp, body := srv.Do(t, "POST", "/admin/v1/eval/labels/next", `{"rubric":"helpful"}`)
@@ -759,21 +802,21 @@ func (acc *evalsAcc) step9(t *testing.T) {
 			Done    int    `json:"done"`
 		} `json:"queues"`
 	}
-	out := cliJSON(t, srv, &queues, "label", "queues")
+	out := evalsCLIJSON(t, srv, &queues, "label", "queues")
 	if len(queues.Queues) != 1 || queues.Queues[0].Rubric != "helpful" || queues.Queues[0].Pending != 0 || queues.Queues[0].Done != 34 {
 		t.Errorf("label queues: %s; want helpful: 0 pending, 34 done", out)
 	}
 	var ds struct {
 		Cases int `json:"cases"`
 	}
-	cliJSON(t, srv, &ds, "dataset", "show", "labels.helpful")
+	evalsCLIJSON(t, srv, &ds, "dataset", "show", "labels.helpful")
 	if ds.Cases != 34 {
 		t.Errorf("dataset show labels.helpful: %d cases, want 34", ds.Cases)
 	}
 }
 
-// calibration is what bobr judge calibrate and judge status print, in the fields the steps check.
-type calibration struct {
+// evalsCalibration is what bobr judge calibrate and judge status print, in the fields the steps check.
+type evalsCalibration struct {
 	Status      string `json:"status"`
 	Reason      string `json:"reason"`
 	Calibration *struct {
@@ -796,7 +839,7 @@ type calibration struct {
 }
 
 // heldOut answers the held-out pairs of the calibration's one criterion.
-func (c calibration) heldOut(t *testing.T) int {
+func (c evalsCalibration) heldOut(t *testing.T) int {
 	t.Helper()
 	if c.Calibration == nil || len(c.Calibration.Metrics.Criteria) != 1 {
 		t.Fatalf("calibration: %+v, want one criterion", c.Calibration)
@@ -805,22 +848,22 @@ func (c calibration) heldOut(t *testing.T) int {
 }
 
 // examples answers the labelled examples the calibration counted: held-out pairs, dev pairs and dev grader errors.
-func (c calibration) examples(t *testing.T) int {
+func (c evalsCalibration) examples(t *testing.T) int {
 	t.Helper()
 	d := c.Calibration.Metrics.Dev
 	return c.heldOut(t) + d.Pairs + d.GraderErrors
 }
 
 // peopleItems answers the examples labelled by two or more people.
-func (c calibration) peopleItems() int {
+func (c evalsCalibration) peopleItems() int {
 	if c.Calibration == nil {
 		return 0
 	}
 	return c.Calibration.Metrics.PeopleItems
 }
 
-// changeRow is one row of bobr audit list.
-type changeRow struct {
+// evalsChangeRow is one row of bobr audit list.
+type evalsChangeRow struct {
 	ID        int64           `json:"id"`
 	Kind      string          `json:"kind"`
 	Name      string          `json:"name"`
@@ -831,8 +874,8 @@ type changeRow struct {
 
 func (acc *evalsAcc) step10(t *testing.T) {
 	srv := acc.srv
-	var cal calibration
-	cliJSON(t, srv, &cal, "judge", "calibrate", "helpful")
+	var cal evalsCalibration
+	evalsCLIJSON(t, srv, &cal, "judge", "calibrate", "helpful")
 	if cal.Status != "gate" {
 		t.Errorf("judge calibrate helpful: status %s (%s), want gate", cal.Status, cal.Reason)
 	}
@@ -852,11 +895,25 @@ func (acc *evalsAcc) step10(t *testing.T) {
 	if d := cal.Calibration.Metrics.Dev; d.Disagreements != 1 || d.GraderErrors != 1 {
 		t.Errorf("dev labels: %+v, want 1 disagreement (c14) and 1 grader error (c05)", d)
 	}
+	// The calibration counts its disagreements without naming them: the labelled verdicts are step 8's, so the
+	// one case where its judge chose otherwise than labels.csv is the disagreement.
+	var differ []string
+	for id, scores := range evalsJudgeScores(t, srv, acc.rescoreRun) {
+		for _, sc := range scores {
+			if sc.Choice != "" && sc.Choice != acc.labels[id] {
+				differ = append(differ, id)
+			}
+		}
+	}
+	slices.Sort(differ)
+	if !slices.Equal(differ, []string{"c14"}) {
+		t.Errorf("the cases where the judge and labels.csv differ: %v, want c14 only", differ)
+	}
 
 	var changes struct {
-		Changes []changeRow `json:"changes"`
+		Changes []evalsChangeRow `json:"changes"`
 	}
-	cliJSON(t, srv, &changes, "audit", "list", "--kind", "judge_status")
+	evalsCLIJSON(t, srv, &changes, "audit", "list", "--kind", "judge_status")
 	if len(changes.Changes) != 1 {
 		t.Fatalf("audit list --kind judge_status: %d rows, want 1", len(changes.Changes))
 	}
@@ -864,7 +921,7 @@ func (acc *evalsAcc) step10(t *testing.T) {
 	if !strings.Contains(string(ch.Before), "uncalibrated") || !strings.Contains(string(ch.After), "gate") || ch.ActorKind != "system" {
 		t.Errorf("the judge_status row: before %s, after %s, actor kind %s; want uncalibrated to gate by system", ch.Before, ch.After, ch.ActorKind)
 	}
-	waitFor(t, 60*time.Second, "the change webhook gets the judge_status row", func() (bool, string) {
+	evalsWaitFor(t, 60*time.Second, "the change webhook gets the judge_status row", func() (bool, string) {
 		var bodies []string
 		for _, r := range acc.a.Requests() {
 			if r.Path != "/hook/changes" {
@@ -883,30 +940,30 @@ func (acc *evalsAcc) step10(t *testing.T) {
 	})
 }
 
-// heldOutID matches a held-out case id of support-gold as a word.
-var heldOutID = regexp.MustCompile(`\bc(09|25|27|28|32|40)\b`)
+// evalsHeldOutID matches a held-out case id of support-gold as a word.
+var evalsHeldOutID = regexp.MustCompile(`\bc(09|25|27|28|32|40)\b`)
 
 func (acc *evalsAcc) step11(t *testing.T) {
 	srv := acc.srv
-	g, out := gate(t, srv, 7, "--suite", "support-quality", "--candidate", "model:small-2", "--baseline", "variant:default")
+	g, out := evalsGate(t, srv, 7, "--suite", "support-quality", "--candidate", "model:small-2", "--baseline", "variant:default")
 	if g.Answer != "regression" || g.N != 6 {
 		t.Errorf("gate model:small-2: answer %s on %d cases, want regression on 6", g.Answer, g.N)
 	}
-	near(t, "gate model:small-2: diff", -0.667, g.Diff.Value, 0.01)
-	if id := heldOutID.FindString(out); id != "" {
+	evalsNear(t, "gate model:small-2: diff", -0.667, g.Diff.Value, 0.01)
+	if id := evalsHeldOutID.FindString(out); id != "" {
 		t.Errorf("gate model:small-2 printed the held-out case id %s:\n%s", id, out)
 	}
-	if g, _ := gate(t, srv, 0, "--suite", "support-quality", "--candidate", "variant:concise", "--baseline", "variant:default"); g.Answer != "pass" {
+	if g, _ := evalsGate(t, srv, 0, "--suite", "support-quality", "--candidate", "variant:concise", "--baseline", "variant:default"); g.Answer != "pass" {
 		t.Errorf("gate variant:concise: %s, want pass", g.Answer)
 	}
 
-	var run evalRunOut
-	cliJSON(t, srv, &run, "eval", "run", "--suite", "support-pairwise", "--candidate", "model:small-2", "--baseline", "variant:default", "--split", "dev")
+	var run evalsRunOut
+	evalsCLIJSON(t, srv, &run, "eval", "run", "--suite", "support-pairwise", "--candidate", "model:small-2", "--baseline", "variant:default", "--split", "dev")
 	if run.Summary == nil || len(run.Summary.Pairwise) != 1 {
 		t.Fatalf("pairwise run %s: summary %+v, want one pairwise comparison", run.ID, run.Summary)
 	}
 	p := run.Summary.Pairwise[0]
-	near(t, "flip_rate", 1, p.FlipRate, 0)
+	evalsNear(t, "flip_rate", 1, p.FlipRate, 0)
 	if p.Pairs == 0 || p.Ties != p.Pairs {
 		t.Errorf("pairwise: %d pairs, %d ties; want every pair a tie", p.Pairs, p.Ties)
 	}
@@ -915,21 +972,21 @@ func (acc *evalsAcc) step11(t *testing.T) {
 func (acc *evalsAcc) step12(t *testing.T) {
 	srv := acc.srv
 	srv.MustCLI(t, "apply", acc.file("examples", "evals", "judge-model-v2.yaml"))
-	waitFor(t, 60*time.Second, "judge helpful demoted to advisory", func() (bool, string) {
-		st, reason := judgeStatus(t, srv, "helpful")
+	evalsWaitFor(t, 60*time.Second, "judge helpful demoted to advisory", func() (bool, string) {
+		st, reason := evalsJudgeStatus(t, srv, "helpful")
 		return st == "advisory" && reason == "model judge-1 changed", st + " " + reason
 	})
-	g, out := gate(t, srv, 0, "--suite", "support-quality", "--candidate", "model:small-2", "--baseline", "variant:default")
+	g, out := evalsGate(t, srv, 0, "--suite", "support-quality", "--candidate", "model:small-2", "--baseline", "variant:default")
 	if g.Answer != "pass" || !slices.Contains(g.Reasons, "decided on the code checks") ||
 		!strings.Contains(out, "judge helpful v2 is advisory (model judge-1 changed): its scores are shown, not counted") {
 		t.Errorf("gate model:small-2 with the judge advisory: %s; want pass on the code checks with the advisory reason", out)
 	}
-	var cal calibration
-	cliJSON(t, srv, &cal, "judge", "calibrate", "helpful")
+	var cal evalsCalibration
+	evalsCLIJSON(t, srv, &cal, "judge", "calibrate", "helpful")
 	if cal.Status != "gate" {
 		t.Errorf("judge calibrate helpful: status %s (%s), want gate", cal.Status, cal.Reason)
 	}
-	if g, _ := gate(t, srv, 7, "--suite", "support-quality", "--candidate", "model:small-2", "--baseline", "variant:default"); g.Answer != "regression" {
+	if g, _ := evalsGate(t, srv, 7, "--suite", "support-quality", "--candidate", "model:small-2", "--baseline", "variant:default"); g.Answer != "regression" {
 		t.Errorf("gate model:small-2 after calibrate: %s, want regression", g.Answer)
 	}
 }
@@ -946,13 +1003,13 @@ func (acc *evalsAcc) step13(t *testing.T) {
 	defer delete(srv.Env, "BOBR_RUNNER_CLAUDE_BIN")
 	args := []string{"eval", "run", "--suite", "support-quality", "--candidate", "runner:claude/haiku", "--split", "dev"}
 
-	var run evalRunOut
-	cliJSON(t, srv, &run, args...)
+	var run evalsRunOut
+	evalsCLIJSON(t, srv, &run, args...)
 	if c := run.only(t); run.Executor != "client" || c.N != 34 {
 		t.Errorf("runner run: executor %s, %d results; want client and 34", run.Executor, c.N)
 	}
 	runner, judge := 0, 0
-	for _, r := range calls(t, srv, run.ID) {
+	for _, r := range evalsCalls(t, srv, run.ID) {
 		switch {
 		case r.Vendor == "runner.claude":
 			runner++
@@ -970,40 +1027,40 @@ func (acc *evalsAcc) step13(t *testing.T) {
 		t.Errorf("runner run's ledger: %d runner rows and %d judge rows; want 34 and some", runner, judge)
 	}
 
-	before := evalRunIDs(t, srv)
+	before := evalsRunIDs(t, srv)
 	t.Setenv("FAKE_RUNNER_API_KEY_SOURCE", "ANTHROPIC_API_KEY")
 	out, errOut, code := srv.CLI(t, append(args, "--json")...)
 	if code != 1 || !strings.Contains(out+errOut, "apiKeySource") {
 		t.Errorf("runner run with an API key: exit %d\nstdout: %s\nstderr: %s; want 1 naming the failed proof", code, out, errOut)
 	}
-	for _, id := range evalRunIDs(t, srv) {
+	for _, id := range evalsRunIDs(t, srv) {
 		if slices.Contains(before, id) {
 			continue
 		}
-		var r evalRunOut
-		cliJSON(t, srv, &r, "eval", "show", id)
+		var r evalsRunOut
+		evalsCLIJSON(t, srv, &r, "eval", "show", id)
 		if r.Summary != nil && len(r.Summary.Candidates) > 0 && r.Summary.Candidates[0].N > 0 {
 			t.Errorf("the failed runner run %s has %d results, want none", id, r.Summary.Candidates[0].N)
 		}
-		if rows := calls(t, srv, id); len(rows) != 0 {
+		if rows := evalsCalls(t, srv, id); len(rows) != 0 {
 			t.Errorf("the failed runner run %s has %d ledger rows, want none", id, len(rows))
 		}
 	}
 	t.Setenv("FAKE_RUNNER_API_KEY_SOURCE", "")
-	if code, _ := cliFail(t, srv, 5, "eval", "start", "--suite", "support-quality", "--candidate", "runner:claude/haiku"); code != "invalid" {
+	if code, _ := evalsCLIFail(t, srv, 5, "eval", "start", "--suite", "support-quality", "--candidate", "runner:claude/haiku"); code != "invalid" {
 		t.Errorf("eval start with a runner candidate: error code %q, want invalid (400)", code)
 	}
 }
 
-// evalRunIDs lists the ids of the project's eval runs.
-func evalRunIDs(t *testing.T, s *servertest.Server) []string {
+// evalsRunIDs lists the ids of the project's eval runs.
+func evalsRunIDs(t *testing.T, s *servertest.Server) []string {
 	t.Helper()
 	var out struct {
 		Runs []struct {
 			ID string `json:"id"`
 		} `json:"runs"`
 	}
-	cliJSON(t, s, &out, "eval", "list")
+	evalsCLIJSON(t, s, &out, "eval", "list")
 	ids := make([]string, len(out.Runs))
 	for i, r := range out.Runs {
 		ids[i] = r.ID
@@ -1035,19 +1092,19 @@ func (acc *evalsAcc) makeCalls(t *testing.T, n int) []string {
 	return ids
 }
 
-// backfill runs bobr eval backfill and waits for its run to end.
-func backfill(t *testing.T, s *servertest.Server, since string) evalRunOut {
+// evalsBackfill runs bobr eval backfill and waits for its run to end.
+func evalsBackfill(t *testing.T, s *servertest.Server, since string) evalsRunOut {
 	t.Helper()
-	var run evalRunOut
-	cliJSON(t, s, &run, "eval", "backfill", "--suite", "support-quality", "--since", since, "--sample", "1")
+	var run evalsRunOut
+	evalsCLIJSON(t, s, &run, "eval", "backfill", "--suite", "support-quality", "--since", since, "--sample", "1")
 	if run.ID == "" {
 		t.Fatalf("eval backfill printed no run")
 	}
-	return waitRun(t, s, run.ID)
+	return evalsWaitRun(t, s, run.ID)
 }
 
 // results answers a run's result count from its summary: the sum over its candidates.
-func (r evalRunOut) results() int {
+func (r evalsRunOut) results() int {
 	n := 0
 	if r.Summary != nil {
 		for _, c := range r.Summary.Candidates {
@@ -1057,20 +1114,20 @@ func (r evalRunOut) results() int {
 	return n
 }
 
-// scoreRow is one row of bobr score list.
-type scoreRow struct {
+// evalsScoreRow is one row of bobr score list.
+type evalsScoreRow struct {
 	Name       string   `json:"name"`
 	Source     string   `json:"source"`
 	Value      *float64 `json:"value"`
 	ExternalID string   `json:"external_id"`
 }
 
-func scoresOf(t *testing.T, s *servertest.Server, call string) []scoreRow {
+func evalsScoresOf(t *testing.T, s *servertest.Server, call string) []evalsScoreRow {
 	t.Helper()
 	var out struct {
-		Scores []scoreRow `json:"scores"`
+		Scores []evalsScoreRow `json:"scores"`
 	}
-	cliJSON(t, s, &out, "score", "list", "--call", call)
+	evalsCLIJSON(t, s, &out, "score", "list", "--call", call)
 	return out.Scores
 }
 
@@ -1082,7 +1139,7 @@ func (acc *evalsAcc) step15(t *testing.T) {
 	var counts struct {
 		Added int `json:"added"`
 	}
-	cliJSON(t, srv, &counts, "dataset", "add", "from-prod", "--from-calls", "--op", "support.reply", "--since", "1h", "--sample", "10")
+	evalsCLIJSON(t, srv, &counts, "dataset", "add", "from-prod", "--from-calls", "--op", "support.reply", "--since", "1h", "--sample", "10")
 	if counts.Added != 10 {
 		t.Errorf("dataset add --from-calls: %d added, want 10", counts.Added)
 	}
@@ -1101,17 +1158,17 @@ func (acc *evalsAcc) step15(t *testing.T) {
 		t.Errorf("dataset export from-prod: %d cases, %d with a recorded output; want 10 and 10", len(lines), recorded)
 	}
 
-	run := backfill(t, srv, "1h")
+	run := evalsBackfill(t, srv, "1h")
 	c := run.only(t)
 	if run.Status != "done" || c.N != 30 || c.Candidate != "recorded" {
 		t.Errorf("backfill: status %s, %d results of candidate %s; want done, 30, recorded", run.Status, c.N, c.Candidate)
 	}
-	ops := byOp(calls(t, srv, run.ID))
+	ops := evalsByOp(evalsCalls(t, srv, run.ID))
 	if len(ops) != 1 || len(ops["eval.judge.helpful"]) != 30 {
-		t.Errorf("backfill's ledger rows by operation: %v; want 30 judge rows and nothing else", opCounts(ops))
+		t.Errorf("backfill's ledger rows by operation: %v; want 30 judge rows and nothing else", evalsOpCounts(ops))
 	}
 	judged := false
-	for _, sc := range scoresOf(t, srv, acc.prodCalls[0]) {
+	for _, sc := range evalsScoresOf(t, srv, acc.prodCalls[0]) {
 		if sc.Name == "helpful" && sc.Source == "judge" {
 			judged = true
 		}
@@ -1125,14 +1182,14 @@ func (acc *evalsAcc) step15(t *testing.T) {
 	mark := time.Now().UTC().Format(time.RFC3339)
 	srv.MustCLI(t, "op", "set", "support.reply", "--sensitive", "--reason", "eval demo")
 	acc.makeCalls(t, 5)
-	run = backfill(t, srv, mark)
+	run = evalsBackfill(t, srv, mark)
 	if n := run.results(); n != 0 || run.Summary == nil || run.Summary.Funnel == nil || run.Summary.Funnel.SkippedNoCapture != 5 {
 		t.Errorf("backfill of the sensitive calls: %d results, summary %+v; want 0 and skipped_no_capture 5", n, run.Summary)
 	}
 	srv.MustCLI(t, "op", "set", "support.reply", "--sensitive=false", "--reason", "eval demo")
 }
 
-func opCounts(ops map[string][]callRow) map[string]int {
+func evalsOpCounts(ops map[string][]evalsCallRow) map[string]int {
 	out := map[string]int{}
 	for op, rows := range ops {
 		out[op] = len(rows)
@@ -1144,17 +1201,17 @@ func (acc *evalsAcc) step16(t *testing.T) {
 	srv := acc.srv
 	srv.MustCLI(t, "apply", acc.file("examples", "evals", "suite-online.yaml"), "--reason", "online")
 	acc.makeCalls(t, 5)
-	waitFor(t, 150*time.Second, "an online run of 5 results, sampled 5, skipped_sampling 0", func() (bool, string) {
+	evalsWaitFor(t, 150*time.Second, "an online run of 5 results, sampled 5, skipped_sampling 0", func() (bool, string) {
 		resp, body := srv.Do(t, "GET", "/admin/v1/eval/runs?kind=online&suite=support-quality", "")
 		if resp.StatusCode != http.StatusOK {
 			return false, fmt.Sprintf("%d %s", resp.StatusCode, body)
 		}
 		var list struct {
-			Runs []evalRunOut `json:"runs"`
+			Runs []evalsRunOut `json:"runs"`
 		}
 		mustJSON(t, string(body), &list)
 		for _, r := range list.Runs {
-			if r.Status == "done" && r.results() == 5 && r.Summary.Funnel != nil &&
+			if r.Kind == "online" && r.Status == "done" && r.results() == 5 && r.Summary.Funnel != nil &&
 				r.Summary.Funnel.Sampled == 5 && r.Summary.Funnel.SkippedSampling == 0 {
 				return true, ""
 			}
@@ -1175,8 +1232,8 @@ func (acc *evalsAcc) step17(t *testing.T) {
 			t.Fatalf("POST /v1/scores value %d: %d %s", v, resp.StatusCode, out)
 		}
 	}
-	var ratings []scoreRow
-	for _, sc := range scoresOf(t, acc.srv, ids) {
+	var ratings []evalsScoreRow
+	for _, sc := range evalsScoresOf(t, acc.srv, ids) {
 		if sc.Name == "user_rating" {
 			ratings = append(ratings, sc)
 		}
@@ -1189,10 +1246,10 @@ func (acc *evalsAcc) step17(t *testing.T) {
 func (acc *evalsAcc) step18(t *testing.T) {
 	srv := acc.srv
 	type importOut struct {
-		Runs    []evalRunOut `json:"runs"`
-		Results int          `json:"results"`
-		Scores  int          `json:"scores"`
-		Labels  int          `json:"labels"`
+		Runs    []evalsRunOut `json:"runs"`
+		Results int           `json:"results"`
+		Scores  int           `json:"scores"`
+		Labels  int           `json:"labels"`
 	}
 	var kitRun string
 	for _, imp := range []struct {
@@ -1204,7 +1261,7 @@ func (acc *evalsAcc) step18(t *testing.T) {
 		{[]string{"--format", "json", "--file", acc.file("examples", "evals", "kit-results.json"), "--map", acc.file("examples", "evals", "kit-map.yaml")}, 8},
 	} {
 		var out importOut
-		cliJSON(t, srv, &out, append([]string{"eval", "import"}, imp.args...)...)
+		evalsCLIJSON(t, srv, &out, append([]string{"eval", "import"}, imp.args...)...)
 		if len(out.Runs) != 1 || out.Runs[0].Kind != "import" || out.Results != imp.results {
 			t.Errorf("eval import %s: %d runs, %d results; want one run of kind import and %d results", imp.args[1], len(out.Runs), out.Results, imp.results)
 			continue
@@ -1217,7 +1274,7 @@ func (acc *evalsAcc) step18(t *testing.T) {
 				} `json:"scores"`
 			} `json:"results"`
 		}
-		cliJSON(t, srv, &res, "eval", "results", run)
+		evalsCLIJSON(t, srv, &res, "eval", "results", run)
 		imported := len(res.Results) == imp.results
 		for _, r := range res.Results {
 			for _, sc := range r.Scores {
@@ -1232,22 +1289,22 @@ func (acc *evalsAcc) step18(t *testing.T) {
 		}
 	}
 	if kitRun != "" {
-		if g, _ := gate(t, srv, 8, "--suite", "support-quality", "--candidate", "variant:default", "--baseline", "recorded:"+kitRun+"/small-1"); g.Answer != "undecided" {
+		if g, _ := evalsGate(t, srv, 8, "--suite", "support-quality", "--candidate", "variant:default", "--baseline", "recorded:"+kitRun+"/small-1"); g.Answer != "undecided" {
 			t.Errorf("gate against an imported baseline: %s, want undecided", g.Answer)
 		}
 	}
 
-	var before calibration
-	cliJSON(t, srv, &before, "judge", "status", "helpful")
+	var before evalsCalibration
+	evalsCLIJSON(t, srv, &before, "judge", "status", "helpful")
 	var out importOut
-	cliJSON(t, srv, &out, "label", "import", "--file", acc.file("examples", "evals", "labels-old.csv"))
+	evalsCLIJSON(t, srv, &out, "label", "import", "--file", acc.file("examples", "evals", "labels-old.csv"))
 	if out.Labels != 12 {
 		t.Errorf("label import: %d labels, want 12", out.Labels)
 	}
 	// An imported label on an example people labelled in step 9 is a second label on it (people_items); one on
 	// an output nobody labelled is a new example (held-out or dev pairs).
-	var after calibration
-	cliJSON(t, srv, &after, "judge", "calibrate", "helpful")
+	var after evalsCalibration
+	evalsCLIJSON(t, srv, &after, "judge", "calibrate", "helpful")
 	if after.peopleItems() <= before.peopleItems() || after.examples(t) <= before.examples(t) {
 		t.Errorf("judge calibrate after the label import: %d examples and %d labelled by two people, before %d and %d; want more of both",
 			after.examples(t), after.peopleItems(), before.examples(t), before.peopleItems())
@@ -1257,10 +1314,10 @@ func (acc *evalsAcc) step18(t *testing.T) {
 func (acc *evalsAcc) step19(t *testing.T) {
 	srv := acc.srv
 	srv.MustCLI(t, "set", "settings", "project", "--patch", `{"tests": {"daily_cap_usd": 0.01}}`, "--reason", "eval demo")
-	var run evalRunOut
-	cliJSON(t, srv, &run, "eval", "start", "--suite", "support-quality", "--candidate", "variant:default", "--split", "dev", "--fresh")
-	waitFor(t, 60*time.Second, "run "+run.ID+" paused by the daily cap", func() (bool, string) {
-		cliJSON(t, srv, &run, "eval", "show", run.ID)
+	var run evalsRunOut
+	evalsCLIJSON(t, srv, &run, "eval", "start", "--suite", "support-quality", "--candidate", "variant:default", "--split", "dev", "--fresh")
+	evalsWaitFor(t, 60*time.Second, "run "+run.ID+" paused by the daily cap", func() (bool, string) {
+		evalsCLIJSON(t, srv, &run, "eval", "show", run.ID)
 		return run.Status == "paused", run.Status
 	})
 	midnight := time.Now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
@@ -1269,7 +1326,7 @@ func (acc *evalsAcc) step19(t *testing.T) {
 		resumeAt, _ = time.Parse(time.RFC3339Nano, *run.ResumeAt)
 	}
 	if run.StopReason != "daily_cap" || !resumeAt.Equal(midnight) || run.results() != 0 {
-		t.Errorf("the paused run: stop_reason %s, resume_at %v, %d results; want daily_cap, %s, 0", run.StopReason, show2(run.ResumeAt), run.results(), midnight.Format(time.RFC3339))
+		t.Errorf("the paused run: stop_reason %s, resume_at %v, %d results; want daily_cap, %s, 0", run.StopReason, evalsShowStr(run.ResumeAt), run.results(), midnight.Format(time.RFC3339))
 	}
 	resp, body, _ := acc.nativeCall(t, 1, "X-Bobr-Run", "try-1")
 	if resp.StatusCode != http.StatusTooManyRequests || !strings.Contains(string(body), "budget_exceeded") ||
@@ -1283,8 +1340,8 @@ func (acc *evalsAcc) step19(t *testing.T) {
 	srv.MustCLI(t, "eval", "stop", run.ID)
 }
 
-// show2 writes a string that may be missing, for a failure message.
-func show2(s *string) string {
+// evalsShowStr writes a string that may be missing, for a failure message.
+func evalsShowStr(s *string) string {
 	if s == nil {
 		return "null"
 	}
@@ -1297,7 +1354,7 @@ func (acc *evalsAcc) step21(t *testing.T) {
 		Kind string `json:"kind"`
 		Name string `json:"name"`
 	}
-	cliJSON(t, srv, &docs, "export")
+	evalsCLIJSON(t, srv, &docs, "export")
 	have := map[string]bool{}
 	for _, d := range docs {
 		have[d.Kind+" "+d.Name] = true
