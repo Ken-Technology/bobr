@@ -9175,7 +9175,10 @@ paths:
       description: |
         Starts the job's clock and its rows. A job that is not a draft
         answers 409 `conflict`; a job whose `max_cost_usd` cannot cover its
-        rows answers 409 `budget_exceeded`.
+        rows answers 409 `budget_exceeded`. When the job's operation says
+        `no_batch` since the create, the start answers 400 `batch_refused`
+        and the draft ends `canceled`; when the operation is no longer
+        registered, 404 and the job stays a draft.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -9187,7 +9190,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/BatchJob"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/BatchInvalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -9205,8 +9208,9 @@ paths:
       tags: [batch]
       summary: Stop an open job from taking rows
       description: |
-        The job keeps running the rows it has. A job that is not open
-        answers 409 `conflict`.
+        The job keeps running the rows it has. A running job that is
+        already closed, or a canceling job, answers 200 with the job as it
+        is; a draft, or a job that ended, answers 409 `conflict`.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -9239,7 +9243,8 @@ paths:
         Its vendor batches are cancelled and its rows that had not finished
         end `canceled`; rows already answered keep their answers. Cancelling
         a job another key created needs the `change` role (403 `forbidden`
-        below it). The body is optional.
+        below it). A job that already ended answers 409 `conflict`. The body
+        is optional; one over 4 KiB answers 413.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -9266,6 +9271,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/BatchConflict"
+        "413":
+          $ref: "#/components/responses/BatchTooLarge"
 
   /v1/batch/jobs/{id}/results:
     parameters:
@@ -9468,7 +9475,8 @@ paths:
       description: |
         One entry per route entry (vendor and lane) of every model, with its
         turnaround, failure and latency numbers, and the vendor batches it
-        has in flight.
+        has in flight. A `model` that is not registered answers 404; a
+        `vendor` with no target answers an empty list.
       x-bobr-role: read
       parameters:
         - name: model
@@ -9494,6 +9502,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/batch/chunks/{id}/repoll:
     parameters:
