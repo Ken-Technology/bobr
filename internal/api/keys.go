@@ -77,14 +77,18 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 	}
 	key := core.APIKey{ID: core.NewID(), Project: p.Project, Name: body.Name, Role: body.Role, Prefix: prefix,
 		Tenant: body.Tenant, Grants: body.Grants}
-	if _, err := a.p.Store.CreateKey(r.Context(), key, sha256Hex, audit); err != nil {
-		a.writeStoreError(w, FormatAdmin, err)
-		return
-	}
-	stored, err := a.p.Store.FindKey(r.Context(), sha256Hex)
+	ch, err := a.p.Store.CreateKey(r.Context(), key, sha256Hex, audit)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
+	}
+	// The key is stored, so it is answered even when reading it back fails: a 500 would lose the only copy.
+	// Its created_at is then its change row's, written in the same transaction.
+	stored, err := a.p.Store.FindKey(r.Context(), sha256Hex)
+	if err != nil {
+		a.p.Log.Warn("key created, but reading it back failed", "project", p.Project, "name", body.Name, "err", err)
+		key.CreatedAt = ch.CreatedAt
+		stored = &key
 	}
 	attrs := []any{"project", p.Project, "name", body.Name, "role", body.Role}
 	if body.Tenant != "" {
