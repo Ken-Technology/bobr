@@ -144,6 +144,26 @@ func (s *fakeStore) AddCacheHits(ctx context.Context, hits []core.CacheHitCount)
 	return nil
 }
 
+// PurgeCacheEntries deletes the project's entries f selects, as the store does, and counts them; a dry run only counts.
+func (s *fakeStore) PurgeCacheEntries(_ context.Context, project string, f core.CachePurgeFilter, dryRun bool, _ core.Audit) (int64, *core.Change, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for k, e := range s.entries {
+		tenant := f.Tenant != "" && (e.Scope == core.CacheScopeOfTenant(f.Tenant) || (e.Scope == core.CacheSharedScope && e.SourceTenant == f.Tenant))
+		if e.Project == project && (f.All || (f.Operation != "" && e.Operation == f.Operation) || tenant) {
+			n++
+			if !dryRun {
+				delete(s.entries, k)
+			}
+		}
+	}
+	if dryRun {
+		return n, nil, nil
+	}
+	return n, &core.Change{ID: 1, Kind: core.KindCache}, nil
+}
+
 // stored returns the entry under key and whether there is one.
 func (s *fakeStore) stored(key []byte) (core.CacheEntry, bool) {
 	s.mu.Lock()
@@ -435,13 +455,31 @@ func TestMaxAge(t *testing.T) {
 	h.clock.Add(61 * time.Second)
 
 	old := again(q)
-	old.Control.MaxAge = 60 * time.Second
+	old.Control = core.ParseCacheControl("max-age=60")
 	l := h.wantMiss(t, old, ReasonTooOld)
 	h.c.Fill(old, l, textAnswer("Hello Ana"), rowOf(old))
 	h.written(t)
 	hit := h.wantHit(t, again(old), "Hello Ana")
 	if hit.SourceCallID != old.CallID {
 		t.Errorf("source %s, want the refilling call %s", hit.SourceCallID, old.CallID)
+	}
+}
+
+// TestMaxAgeZeroIsTooOld: max-age=0 accepts no entry, even one stored this instant, and its answer replaces the entry.
+func TestMaxAgeZeroIsTooOld(t *testing.T) {
+	h := newHarness(t, nil)
+	q := cacheQuery("Say hi to Ana")
+	h.fill(t, q, "Hi Ana")
+	h.written(t)
+	h.wantHit(t, again(q), "Hi Ana")
+
+	zero := again(q)
+	zero.Control = core.ParseCacheControl("max-age=0")
+	l := h.wantMiss(t, zero, ReasonTooOld)
+	h.c.Fill(zero, l, textAnswer("Hello Ana"), rowOf(zero))
+	h.written(t)
+	if hit := h.wantHit(t, again(q), "Hello Ana"); hit.SourceCallID != zero.CallID {
+		t.Errorf("source %s, want the refilling call %s", hit.SourceCallID, zero.CallID)
 	}
 }
 
@@ -883,6 +921,13 @@ func TestSeams(t *testing.T) {
 	h.wantMiss(t, other, ReasonWaitTimeout)
 	w.wait = func(context.Context) (*Entry, bool) { return nil, false }
 	h.wantMiss(t, other, ReasonNotFound)
+	// A leader's entry of another project or scope never answers, though the key pins both.
+	for _, change := range []func(e *Entry){func(e *Entry) { e.Project = "other" }, func(e *Entry) { e.Scope = "t:t2" }} {
+		e := *w.done[0].e
+		change(&e)
+		w.wait = func(context.Context) (*Entry, bool) { return &e, false }
+		h.wantMiss(t, other, ReasonNotFound)
+	}
 	stream := again(other)
 	stream.Request.Stream = true
 	joins := len(w.joined)
@@ -910,5 +955,17 @@ func TestSeams(t *testing.T) {
 	h.wantHit(t, again(b), "slot answer")
 	if slots.picks != 2 {
 		t.Errorf("%d picks, want 2", slots.picks)
+	}
+
+	// A served slot that does not open is deleted and filled again under its own key, never under slot 0.
+	broken := stored
+	broken.Answer = []byte("not sealed")
+	slots.serve = &broken
+	if l := h.wantMiss(t, again(b), ReasonNotFound); l.Key != hex.EncodeToString(slot) {
+		t.Fatalf("key %s, want the broken slot %x", l.Key, slot)
+	}
+	h.written(t)
+	if _, ok := h.st.stored(slot); ok {
+		t.Error("the slot that does not open was not deleted")
 	}
 }

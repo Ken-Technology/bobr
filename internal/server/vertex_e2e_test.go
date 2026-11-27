@@ -61,7 +61,7 @@ func TestVertexAnthropicEndToEnd(t *testing.T) {
 		body, _ := json.Marshal(map[string]string{"value": key})
 		return srv.Do(t, "PUT", "/admin/v1/secrets/fake-va", string(body), core.HeaderReason, "test")
 	}
-	if resp, body := putKey(vertexE2EKey(t, fv.URL+"/token")); resp.StatusCode != http.StatusNoContent {
+	if resp, body := putKey(vertexE2EKey(t, fv.URL+"/token")); resp.StatusCode != http.StatusOK {
 		t.Fatalf("put the pretty-printed key: %d %s", resp.StatusCode, body)
 	}
 

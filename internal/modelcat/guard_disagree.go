@@ -6,6 +6,8 @@ package modelcat
 import (
 	"math"
 	"strings"
+
+	"github.com/Ken-Technology/bobr/internal/store"
 )
 
 func init() {
@@ -15,15 +17,21 @@ func init() {
 // disagreeRatio is how far, as a share of the stored price, another source's price of one offer may be.
 const disagreeRatio = 0.25
 
-// guardDisagree trips when the batch's price of an offer differs by more than disagreeRatio from the stored price
-// another source wrote: always for an attach-only batch, which never writes a price, else when the two prices were
-// read at different source URLs. One problem per offer names every class that differs.
+// guardDisagree finds an offer whose batch price differs by more than disagreeRatio from the stored price another
+// source wrote. When the run keeps the stored price (an attach-only batch never writes one, and an offer whose
+// stored link outranks the batch's keeps its own), the problem only opens its review item: the run still writes.
+// When the run would write the batch's price, the problem stops it, unless both prices were read at one source
+// URL. One problem per offer names every class that differs.
 func guardDisagree(in guardInput) []guardProblem {
 	var problems []guardProblem
 	for _, o := range in.Batch.Offers {
 		key := o.Provider + "/" + o.ProviderModel
 		stored, ok := in.Stored[key]
-		if !ok || (!in.Batch.AttachOnly && o.Price.SourceURL == stored.Price.SourceURL) {
+		if !ok {
+			continue
+		}
+		kept := in.Batch.AttachOnly || store.Outranked(stored, o)
+		if !kept && o.Price.SourceURL == stored.Price.SourceURL {
 			continue
 		}
 		var parts []string
@@ -36,9 +44,12 @@ func guardDisagree(in guardInput) []guardProblem {
 		if len(parts) == 0 {
 			continue
 		}
-		problems = append(problems, guardProblem{Subject: "offer:" + key + " disagree",
-			Text: "offer " + key + ": " + in.Source + "'s price differs from the stored one by more than " + guardNum(disagreeRatio*100) +
-				"% on " + strings.Join(parts, " and ")})
+		text := "offer " + key + ": " + in.Source + "'s price differs from the stored one by more than " + guardNum(disagreeRatio*100) +
+			"% on " + strings.Join(parts, " and ")
+		if kept {
+			text += "; the stored price is kept"
+		}
+		problems = append(problems, guardProblem{Subject: "offer:" + key + " disagree", Text: text, Warn: kept})
 	}
 	return problems
 }

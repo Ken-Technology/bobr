@@ -28,13 +28,14 @@ var cacheStatuses = []core.CacheStatus{core.CacheOff, core.CacheHit, core.CacheM
 type Admin struct {
 	store core.ResponseCacheStore
 	clock core.Clock
+	cache *Cache // this process's cache, whose write-behind buffer a purge clears; nil for none
 }
 
 var _ core.CacheAdmin = (*Admin)(nil)
 
-// NewAdmin builds the service on the store and the clock.
-func NewAdmin(st core.ResponseCacheStore, clock core.Clock) *Admin {
-	return &Admin{store: st, clock: clock}
+// NewAdmin builds the service on the store, the clock and this process's cache (nil for none).
+func NewAdmin(st core.ResponseCacheStore, clock core.Clock, cache *Cache) *Admin {
+	return &Admin{store: st, clock: clock, cache: cache}
 }
 
 // Stats counts each operation's calls in the window from the ledger, and its entries and bytes now from the
@@ -112,7 +113,8 @@ func (a *Admin) Stats(ctx context.Context, in core.CacheStatsInput) (*core.Cache
 }
 
 // Purge deletes the entries the filter selects, or with DryRun counts them. The filter must hold exactly one
-// of an operation name, a tenant and all; anything else is ErrInvalid and reaches no store.
+// of an operation name, a tenant and all; anything else is ErrInvalid and reaches no store. A purge also drops
+// the answers it selects from this process's write-behind buffer, so none is served or written after it.
 func (a *Admin) Purge(ctx context.Context, in core.CachePurgeInput) (*core.CachePurgeResult, error) {
 	f := in.Filter
 	set := 0
@@ -127,7 +129,18 @@ func (a *Admin) Purge(ctx context.Context, in core.CachePurgeInput) (*core.Cache
 	case f.Operation != "" && !core.ValidName(f.Operation):
 		return nil, core.Errorf(core.ErrInvalid, "operation %q is not an operation name", f.Operation)
 	}
-	deleted, ch, err := a.store.PurgeCacheEntries(ctx, in.Project, f, in.DryRun, in.Audit)
+	var deleted int64
+	var ch *core.Change
+	del := func() (err error) {
+		deleted, ch, err = a.store.PurgeCacheEntries(ctx, in.Project, f, in.DryRun, in.Audit)
+		return err
+	}
+	var err error
+	if a.cache != nil && !in.DryRun {
+		err = a.cache.purge(in.Project, f, del)
+	} else {
+		err = del()
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -55,13 +54,12 @@ func keyJSON(k core.APIKey) []byte {
 	return b
 }
 
-// checkKeyBinding refuses a tenant or grants the key may not carry: a tenant over 256 bytes, not valid UTF-8 or
-// with a control character; a grant that is not core.ValidGrant, or one given twice; either on a role other than
-// call or change. The API checks the same rules with the same messages.
+// checkKeyBinding refuses a tenant or grants the key may not carry: a tenant no call can carry (core.ValidTenant);
+// a grant that is not core.ValidGrant, or one given twice; either on a role other than call or change. The API
+// checks the same rules with the same messages.
 func checkKeyBinding(key core.APIKey) error {
-	if len(key.Tenant) > 256 || !utf8.ValidString(key.Tenant) ||
-		strings.ContainsFunc(key.Tenant, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-		return core.Errorf(core.ErrInvalid, "tenant must be at most 256 bytes of plain text")
+	if !core.ValidTenant(key.Tenant) {
+		return core.Errorf(core.ErrInvalid, "tenant must be at most 256 bytes of plain text, with no space at either end")
 	}
 	for i, g := range key.Grants {
 		if !core.ValidGrant(g) {

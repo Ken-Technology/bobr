@@ -327,7 +327,7 @@ bin/fakevendor -listen 127.0.0.1:9902 -cache breakpoints -cache-min 256 -cache-t
 | Flag | Default | Meaning |
 | -- | -- | -- |
 | `-cache` | off | `auto` or `breakpoints`. Without it the cache is off, and any of the six flags below stops the fake with an error |
-| `-cache-block` | `128` | `auto` mode: the tokens in one cached block |
+| `-cache-block` | `128` | `auto` mode: the tokens in one cached block, at most 2147483647 |
 | `-cache-min` | `1024` | the shortest prefix, in tokens, the cache writes or reads |
 | `-cache-ttl` | `5m` | an entry's life, renewed by each read; in `breakpoints` mode, that of a block marked without `"ttl": "1h"` |
 | `-cache-long-ttl` | `1h` | `breakpoints` mode: the life of a block marked `"ttl": "1h"` |
@@ -360,7 +360,7 @@ curl 127.0.0.1:9901/_fake/cache
 
 `requests` counts the answers whose usage the cache gave. The token counts are exactly what those answers reported, and `read_share` is `read_tokens / prompt_tokens`, 0 with no tokens. With the cache off it answers `"mode": "off"` and zeros. `DELETE /_fake/cache` empties the cache, zeroes the totals and answers the zeroed totals; `POST /_fake/reset` does the same and seeds the replica draw again. In Go: `Vendor.CacheStats()` and `Vendor.ClearCache()`.
 
-**What it does not model.** One cache per replica, with no spreading of a busy prefix to other replicas when one overflows, and no size limit. The 20-block lookback counts every block, marked or not. Tokens are bytes divided by 4, not a real tokenizer. A call that answers out of order (it arrived before another but answers after it) reads the cache as the other calls left it, so it can miss an entry another call rewrote meanwhile. Every 1,000 requests the fake drops the entries that have expired.
+**What it does not model.** One cache per replica, with no spreading of a busy prefix to other replicas when one overflows, and no size limit. The 20-block lookback counts every block, marked or not. Tokens are bytes divided by 4, not a real tokenizer. A call that answers out of order (it arrived before another but answers after it) reads the cache as the other calls left it, so it can miss an entry another call rewrote meanwhile. Every 1,000 requests the fake drops the entries that have expired. The totals count every answer whose usage the cache gave, even one that never carried it to the client: an OpenAI stream without `stream_options.include_usage`, or one that `break_after` cut short.
 
 ## Batches
 
@@ -433,6 +433,7 @@ A workstream adds what it emulates as a new file in `internal/fakevendor`, witho
 - **Per-format key check.** By default a format accepts an accepted key bare in any header or as `Authorization: Bearer <key>`. A vendor that sends its key another way sets `carries func(r *http.Request, key string) bool` on its format; the fake calls it for each accepted key. Two helpers in `keys.go` cover the common ways: `tokenAuth("Token")` accepts `Authorization: Token <key>` (the scheme in any case), and `queryKey("key")` accepts the key in the `key` query parameter or bare in any header, as `x-goog-api-key` sends it. For example `addFormat("POST /v1/listen", format{answer: ..., fail: ..., carries: tokenAuth("Token")})`.
 - **Named controls.** `addControl(name, func(v *Vendor, w http.ResponseWriter, r *http.Request))` serves `/_fake/<name>` and everything under it, on every vendor, with no key and no recording. Use it for a feature's own controls, such as a batch's state.
 - **Reset.** `POST /_fake/reset` (and `Vendor.Reset`) clears the built-in state, then calls each func in `Vendor.OnReset`. A feature that keeps state per vendor appends one, before the first request or while it holds the vendor's lock.
+- **Close.** `Vendor.Close` stops the server, then calls each func in `onClose` with the vendor. A feature that keeps state per vendor in a package map appends one in `init()` that drops the vendor's entry, as `cache.go` does.
 - **Command flags.** `addFlags(func(fs *flag.FlagSet) func(v *Vendor) error)`, called in `init()`, defines a feature's flags on the command's flag set and returns the func that applies their parsed values to the vendor (nil when there is nothing to apply). The command calls `DefineFlags(fs)` before it parses its flags and the func it returns once the vendor is made, before it prints its URL; the features' funcs run in the order they were added, and the first error stops the command. `keys.go` (`-keys`) and `rules.go` (`-rules`, `-seed`) are examples.
 - **Usage of a built answer.** `Vendor.UsageFor func(Request) *Usage`, when set, gives the usage of a built answer whose reply has none; returning nil means the default 12 and 5. A scripted or rule's `usage` wins over it. A fake prompt cache fills `Usage.Cached`, `Usage.CacheWrite` and `Usage.CacheWriteLong` through it; the formats report them as [above](#prompt-cache-in-the-usage).
 

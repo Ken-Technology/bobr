@@ -19,9 +19,10 @@ import (
 
 // lockFolder takes dir/up.lock (an exclusive flock, never waited for) and writes this process's pid in it.
 // When another bobr up holds it, the error names that one's pid. The kernel drops the lock when the process
-// ends, so a crash leaves no stale lock. release drops it.
+// ends, so a crash leaves no stale lock. release drops it. A symlink in place of up.lock is refused, so the
+// truncate below never reaches the file it points at.
 func lockFolder(dir string) (release func(), err error) {
-	f, err := os.OpenFile(filepath.Join(dir, "up.lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, "up.lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, err
 	}

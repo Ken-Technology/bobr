@@ -55,36 +55,18 @@ func Transcript(ctx context.Context, st core.Store, rd core.CaptureReader, proje
 // SessionTranscript builds a session's transcript from its traces: a turn for each of its last
 // TranscriptMaxTurns traces, and the steps of its last TranscriptStepTraces.
 func SessionTranscript(ctx context.Context, st core.Store, rd core.CaptureReader, project, sessionID string) (*core.TraceTranscript, error) {
-	var sums []core.TraceSummary
-	f := core.TraceFilter{Where: []core.Filter{{Key: "session", Op: core.FilterEq, Values: []string{sessionID}}}, Limit: 200}
-	for {
-		page, next, err := st.ListTraces(ctx, project, f)
-		if err != nil {
-			return nil, err
-		}
-		if sums = append(sums, page...); len(sums) >= core.FromTracesMaxRead || next == "" {
-			break
-		}
-		f.Cursor = next
+	sums, kept, err := sessionTraces(ctx, st, project, sessionID)
+	if err != nil {
+		return nil, err
 	}
-	sums = sums[:min(len(sums), core.FromTracesMaxRead)]
-	switch {
-	case len(sums) == 0:
-		return nil, core.Errorf(core.ErrNotFound, "session %s is not stored", sessionID)
-	case slices.ContainsFunc(sums, func(s core.TraceSummary) bool { return s.Sensitive }):
-		return nil, &Refused{core.SkipTraceSensitive}
-	}
-	slices.SortFunc(sums, func(a, b core.TraceSummary) int {
-		return cmp.Or(a.StartedAt.Compare(b.StartedAt), strings.Compare(a.TraceID, b.TraceID))
-	})
 	var nanos int64
 	for _, s := range sums {
 		nanos += int64(math.Round(s.CostUSD * 1e9))
 	}
 	last := sums[len(sums)-1]
-	kept := sums[max(0, len(sums)-core.TranscriptMaxTurns):]
 	tr := &core.TraceTranscript{SessionID: sessionID, Name: kept[0].Name, CostUSD: float64(nanos) / 1e9, Steps: []core.TranscriptStep{},
-		DurationMS: last.StartedAt.Add(time.Duration(last.DurationMS) * time.Millisecond).Sub(sums[0].StartedAt).Milliseconds()}
+		DurationMS: last.StartedAt.Add(time.Duration(last.DurationMS) * time.Millisecond).Sub(sums[0].StartedAt).Milliseconds(),
+		Tenant:     sums[0].Tenant}
 	for i, s := range kept {
 		t, err := traceTranscript(ctx, st, rd, project, s.TraceID, i >= len(kept)-core.TranscriptStepTraces)
 		turn := core.TranscriptTurn{TraceID: s.TraceID, Status: s.Status, StartedAt: s.StartedAt}
@@ -112,6 +94,54 @@ func SessionTranscript(ctx context.Context, st core.Store, rd core.CaptureReader
 	return tr, textCheck(tr)
 }
 
+// sessionTraces lists a session's traces, oldest first, and answers them and the last TranscriptMaxTurns of them,
+// the ones its transcript reads. It refuses the session, reading no text, when a trace listed is sensitive or a
+// kept one is refused by loadTrace: a later trace's zero-retention row refuses it before an earlier trace's text
+// is read.
+func sessionTraces(ctx context.Context, st core.Store, project, sessionID string) (sums, kept []core.TraceSummary, err error) {
+	f := core.TraceFilter{Where: []core.Filter{{Key: "session", Op: core.FilterEq, Values: []string{sessionID}}}, Limit: 200}
+	for {
+		page, next, err := st.ListTraces(ctx, project, f)
+		if err != nil {
+			return nil, nil, err
+		}
+		if sums = append(sums, page...); len(sums) >= core.FromTracesMaxRead || next == "" {
+			break
+		}
+		f.Cursor = next
+	}
+	sums = sums[:min(len(sums), core.FromTracesMaxRead)]
+	switch {
+	case len(sums) == 0:
+		return nil, nil, core.Errorf(core.ErrNotFound, "session %s is not stored", sessionID)
+	case slices.ContainsFunc(sums, func(s core.TraceSummary) bool { return s.Sensitive }):
+		return nil, nil, &Refused{core.SkipTraceSensitive}
+	}
+	slices.SortFunc(sums, func(a, b core.TraceSummary) int {
+		return cmp.Or(a.StartedAt.Compare(b.StartedAt), strings.Compare(a.TraceID, b.TraceID))
+	})
+	kept = sums[max(0, len(sums)-core.TranscriptMaxTurns):]
+	for _, s := range kept {
+		if _, err := loadTrace(ctx, st, project, s.TraceID); err != nil && !errors.Is(err, core.ErrNotFound) {
+			return nil, nil, err
+		}
+	}
+	return sums, kept, nil
+}
+
+// CheckTrace answers what Transcript would refuse a trace with before reading its text (a *Refused, or an error
+// wrapping core.ErrNotFound), another error, or nil. It reads no text, and does not check for no_text.
+func CheckTrace(ctx context.Context, st core.Store, project, traceID string) error {
+	_, err := loadTrace(ctx, st, project, traceID)
+	return err
+}
+
+// CheckSession is CheckTrace for SessionTranscript.
+func CheckSession(ctx context.Context, st core.Store, project, sessionID string) error {
+	_, _, err := sessionTraces(ctx, st, project, sessionID)
+	return err
+}
+
 func textCheck(tr *core.TraceTranscript) error {
 	if strings.TrimSpace(tr.Input) == "" || strings.TrimSpace(tr.Output) == "" {
 		return &Refused{core.SkipNoText}
@@ -130,9 +160,16 @@ type item struct {
 
 func (it item) modelCall() bool { return it.node != nil || it.span.CallID != "" }
 
-// traceTranscript loads a trace as getTrace does, refuses a sensitive one before reading any text, and builds its
-// transcript with the caps applied: with no steps unless withSteps, and with no no_text check.
-func traceTranscript(ctx context.Context, st core.Store, rd core.CaptureReader, project, id string, withSteps bool) (*core.TraceTranscript, error) {
+// loaded is a stored trace as loadTrace reads it, with no text.
+type loaded struct {
+	spans []core.SpanRecord
+	rows  []core.CallRow
+	sum   *core.TraceSummary
+	ts    core.TraceSettings
+}
+
+// loadTrace loads a trace as getTrace does and refuses a sensitive one; it reads no text.
+func loadTrace(ctx context.Context, st core.Store, project, id string) (*loaded, error) {
 	spans, err := st.TraceSpans(ctx, project, id)
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return nil, err
@@ -171,8 +208,20 @@ func traceTranscript(ctx context.Context, st core.Store, rd core.CaptureReader, 
 		slices.ContainsFunc(rows, func(r core.CallRow) bool { return r.Sensitive || zeroRetention(r.Privacy) }) {
 		return nil, &Refused{core.SkipTraceSensitive}
 	}
+	return &loaded{spans: spans, rows: rows, sum: sum, ts: ts}, nil
+}
+
+// traceTranscript loads a trace with loadTrace, so a sensitive one is refused before any text is read, and builds
+// its transcript with the caps applied: with no steps unless withSteps, and with no no_text check.
+func traceTranscript(ctx context.Context, st core.Store, rd core.CaptureReader, project, id string, withSteps bool) (*core.TraceTranscript, error) {
+	l, err := loadTrace(ctx, st, project, id)
+	if err != nil {
+		return nil, err
+	}
+	spans, rows, sum, ts := l.spans, l.rows, l.sum, l.ts
 	ordered, depth := Ordered(spans)
-	tr := &core.TraceTranscript{TraceID: id, Name: sum.Name, DurationMS: sum.DurationMS, CostUSD: sum.CostUSD, Steps: []core.TranscriptStep{}}
+	tr := &core.TraceTranscript{TraceID: id, Name: sum.Name, DurationMS: sum.DurationMS, CostUSD: sum.CostUSD, Steps: []core.TranscriptStep{},
+		Tenant: sum.Tenant}
 	if len(ordered) > ts.MaxSpansPerTrace {
 		ordered, depth, tr.Truncated = ordered[:ts.MaxSpansPerTrace], depth[:ts.MaxSpansPerTrace], true
 	}

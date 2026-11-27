@@ -206,7 +206,7 @@ func (r readings) of(s string) Observation {
 func observe(ctx context.Context, st core.Store, project string, spec core.AlertSpec, window time.Duration, now time.Time) (readings, error) {
 	var r readings
 	var err error
-	if r.current, err = read(ctx, st, project, spec, now.Add(-window), now); err != nil {
+	if r.current, err = read(ctx, st, project, spec, now.Add(-window), now, now); err != nil {
 		return readings{}, err
 	}
 	if spec.Compare == "" {
@@ -216,7 +216,7 @@ func observe(ctx context.Context, st core.Store, project string, spec core.Alert
 	if spec.Compare == "week" {
 		shift = 7 * 24 * time.Hour
 	}
-	if r.previous, err = read(ctx, st, project, spec, now.Add(-shift-window), now.Add(-shift)); err != nil {
+	if r.previous, err = read(ctx, st, project, spec, now.Add(-shift-window), now.Add(-shift), now); err != nil {
 		return readings{}, err
 	}
 	return r, nil
@@ -241,10 +241,10 @@ func alertQuery(spec core.AlertSpec, since, until time.Time) core.QuerySpec {
 	return q
 }
 
-// read runs one window's query and returns each series' reading. The folded row is not a series.
-func read(ctx context.Context, st core.Store, project string, spec core.AlertSpec, since, until time.Time) (map[string]Observation, error) {
+// read runs one window's query at now and returns each series' reading. The folded row is not a series.
+func read(ctx context.Context, st core.Store, project string, spec core.AlertSpec, since, until, now time.Time) (map[string]Observation, error) {
 	q := alertQuery(spec, since, until)
-	res, err := st.Query(ctx, project, q)
+	res, err := st.Query(ctx, project, q, now)
 	if err != nil {
 		return nil, err
 	}
