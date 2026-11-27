@@ -161,7 +161,10 @@ export function modelsRun(v: OpView): Set<string> {
 export interface PathChange { path: string; before?: unknown; after?: unknown }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+// stable is JSON with each object's keys sorted: the server's stored copy (Postgres jsonb) orders keys its own way.
+const stable = (v: unknown) =>
+  JSON.stringify(v, (_k, x: unknown) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+const same = (a: unknown, b: unknown) => stable(a) === stable(b);
 
 function walk(before: unknown, after: unknown, at: string, out: PathChange[]): void {
   const b = before === null ? undefined : before;
@@ -179,7 +182,8 @@ function walk(before: unknown, after: unknown, at: string, out: PathChange[]): v
   out.push(c);
 }
 
-// changedPaths is the leaves that differ, in dot form and sorted by path. Arrays compare whole.
+// changedPaths is the leaves that differ, in dot form and sorted by path. Arrays compare whole, with no regard
+// to the key order of the objects in them.
 export function changedPaths(before: unknown, after: unknown): PathChange[] {
   const out: PathChange[] = [];
   walk(before, after, '', out);
