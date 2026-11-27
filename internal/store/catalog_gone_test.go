@@ -260,3 +260,98 @@ func TestMarkGoneOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestClearLedgerGone: only a trusted ok row on the listing's vendor and vendor model after the mark, which no
+// cache answered, clears a ledger mark; a listing mark stays.
+func TestClearLedgerGone(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	if _, err := st.PutListings(ctx, "demo", "fake-a", []core.Listing{{VendorModel: "swift-2", ModelID: "acme/swift-2", MatchedBy: "offer"},
+		{VendorModel: "swift-1", ModelID: "acme/swift-1", MatchedBy: "offer"}}, goneAt); err != nil {
+		t.Fatal(err)
+	}
+	at := goneAt.Add(20 * time.Minute)
+	for id, reason := range map[string]string{"swift-2": "ledger", "swift-1": "listing"} {
+		if ok, err := st.MarkGone(ctx, "demo", "fake-a", id, reason, at); err != nil || !ok {
+			t.Fatalf("mark %s: %v %v", id, ok, err)
+		}
+	}
+	clear := func() []core.Listing {
+		t.Helper()
+		got, err := st.ClearLedgerGone(ctx, "demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	before := goneRow(core.NewID(), at.Add(-time.Minute), "")
+	untrusted := goneRow(core.NewID(), at.Add(time.Minute), "")
+	untrusted.Trusted, untrusted.Source = false, core.SourceIngest
+	hit := goneRow(core.NewID(), at.Add(2*time.Minute), "")
+	hit.CacheStatus = core.CacheHit
+	failed := goneRow(core.NewID(), at.Add(3*time.Minute), core.ErrUnavailable)
+	otherModel := goneRow(core.NewID(), at.Add(4*time.Minute), "")
+	otherModel.VendorModel = "swift-3"
+	otherProject := goneRow(core.NewID(), at.Add(5*time.Minute), "")
+	otherProject.Project = "other"
+	listingGone := goneRow(core.NewID(), at.Add(6*time.Minute), "")
+	listingGone.VendorModel = "swift-1"
+	goneInsert(t, st, before, untrusted, hit, failed, otherModel, otherProject, listingGone)
+	if got := clear(); len(got) != 0 {
+		t.Fatalf("cleared %+v, want none", got)
+	}
+
+	goneInsert(t, st, goneRow(core.NewID(), at.Add(10*time.Minute), ""))
+	got := clear()
+	if len(got) != 1 || got[0].VendorModel != "swift-2" || !got[0].GoneSince.IsZero() || got[0].GoneReason != "" {
+		t.Fatalf("cleared %+v, want swift-2 back", got)
+	}
+	all, err := st.ListListings(ctx, "demo", "fake-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range all {
+		if l.VendorModel == "swift-1" && l.GoneReason != "listing" {
+			t.Errorf("swift-1 %+v, want still gone by listing", l)
+		}
+	}
+	if got := clear(); len(got) != 0 {
+		t.Errorf("a second clear: %+v, want none", got)
+	}
+}
+
+// TestListingGoneReplacesLedger: a vendor that leaves a ledger-gone id out of two lists in a row marks it gone by
+// listing, keeping the mark's time, and a list that has it again brings it back.
+func TestListingGoneReplacesLedger(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	swift2 := []core.Listing{{VendorModel: "swift-2", ModelID: "acme/swift-2", MatchedBy: "offer"}}
+	if _, err := st.PutListings(ctx, "demo", "fake-a", swift2, goneAt); err != nil {
+		t.Fatal(err)
+	}
+	at := goneAt.Add(20 * time.Minute)
+	if ok, err := st.MarkGone(ctx, "demo", "fake-a", "swift-2", "ledger", at); err != nil || !ok {
+		t.Fatalf("mark: %v %v", ok, err)
+	}
+	var gone []core.Listing
+	for i := 1; i <= 2; i++ {
+		var err error
+		if gone, err = st.PutListings(ctx, "demo", "fake-a", []core.Listing{}, goneAt.Add(time.Duration(i)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(gone) != 1 || gone[0].VendorModel != "swift-2" || gone[0].GoneReason != "listing" || !gone[0].GoneSince.Equal(at) {
+		t.Fatalf("gone %+v, want swift-2 gone by listing since %v", gone, at)
+	}
+	if _, err := st.PutListings(ctx, "demo", "fake-a", swift2, goneAt.Add(3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	all, err := st.ListListings(ctx, "demo", "fake-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || !all[0].GoneSince.IsZero() || all[0].GoneReason != "" {
+		t.Fatalf("listings %+v, want swift-2 back", all)
+	}
+}

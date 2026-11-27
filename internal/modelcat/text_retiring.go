@@ -65,12 +65,16 @@ func renderRetiring(n core.Notice) string {
 
 	switch s := d.Successor; {
 	case s == nil && d.CatalogFamily != "":
-		lines = append(lines, fmt.Sprintf("No newer member of %s is served by this model's vendors yet.", d.CatalogFamily))
+		lines = append(lines, fmt.Sprintf("No newer member of %s that keeps this model's capabilities is served by its vendors yet.", d.CatalogFamily))
 	case s == nil:
-		lines = append(lines, "No newer member is served by this model's vendors yet.")
+		lines = append(lines, "No newer member that keeps this model's capabilities is served by its vendors yet.")
 	case s.Model == "":
-		lines = append(lines, fmt.Sprintf("Newest served member: %s; no model of this project is it yet (bobr model import <name> %s --tier <vendor>).",
-			s.Identity, s.Identity))
+		label := "Newest served member"
+		if why := retireRule(d); why != "" {
+			label = strings.ToUpper(why[:1]) + why[1:]
+		}
+		lines = append(lines, fmt.Sprintf("%s: %s; no model of this project is it yet (bobr model import <name> %s --tier <vendor>).",
+			label, s.Identity, s.Identity))
 	default:
 		change := "expected monthly change unknown"
 		if s.DeltaMonthlyUSD != nil && s.Unknown == "" {
@@ -78,9 +82,24 @@ func renderRetiring(n core.Notice) string {
 		} else if why := retireUnknownReason(s.Unknown); why != "" {
 			change += ": " + why
 		}
-		lines = append(lines, fmt.Sprintf("Move to: %s (%s), %s.", s.Model, s.Identity, change))
+		line := fmt.Sprintf("Move to: %s (%s), ", s.Model, s.Identity)
+		if why := retireRule(d); why != "" {
+			line += why + "; "
+		}
+		lines = append(lines, line+change+".")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// retireRule is the rule that picked the successor, as the text says it; "" for data that does not name one.
+func retireRule(d retiringData) string {
+	switch d.SuccessorRule {
+	case "named":
+		return "the successor the catalog names"
+	case "newest":
+		return "the newest served member that keeps " + d.Model + "'s capabilities"
+	}
+	return ""
 }
 
 // retireUnknownReason is why a change is unknown, without the estimator's own "monthly change unknown" in front.

@@ -322,7 +322,7 @@ func TestRetiringSuccessor(t *testing.T) {
 	if m == nil || m.Successor == nil {
 		t.Fatalf("swift-2 %+v, want a successor", m)
 	}
-	want := RetiringSuccessor{Identity: "acme/swift-3", Unknown: "no model of this project is acme/swift-3 yet"}
+	want := RetiringSuccessor{Identity: "acme/swift-3", Unknown: "no model of this project is acme/swift-3 yet", Rule: "newest"}
 	if !reflect.DeepEqual(*m.Successor, want) {
 		t.Errorf("successor without a model %+v, want %+v", *m.Successor, want)
 	}
@@ -358,5 +358,61 @@ func TestRetiringSuccessor(t *testing.T) {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil || string(raw["successor"]) != "null" {
 		t.Errorf("JSON %s, want successor null", data)
+	}
+}
+
+// retireSuccessor is swift-2's successor in project demo's retirement map; the test fails when there is none.
+func retireSuccessor(t *testing.T, e *dbEnv) RetiringSuccessor {
+	t.Helper()
+	m := retireFind(retiring(t, e, 90), "swift-2")
+	if m == nil || m.Successor == nil {
+		t.Fatalf("swift-2 %+v, want a successor", m)
+	}
+	return *m.Successor
+}
+
+// TestRetiringSuccessorUsesTheOffersSuccessor: the successor the retiring offer names wins over a newer served
+// member, and a named successor no route vendor serves falls back to the newest one.
+func TestRetiringSuccessorUsesTheOffersSuccessor(t *testing.T) {
+	e := retireEnv(t)
+	named := retireOffer("demo-a", "swift-2", "acme/swift-2", retireOn)
+	named.Successor = "acme/swift-3"
+	retireBatch(t, e, []core.CatalogModel{retireIdentity("acme/swift-4", "acme/swift", "2026-11-22", "ga")},
+		[]core.Offer{named, retireOffer("demo-a", "swift-4", "acme/swift-4", "")})
+	retireListings(t, e, "fake-a", map[string]string{"swift-2": "acme/swift-2", "swift-3": "acme/swift-3", "swift-4": "acme/swift-4"})
+	retirePut(t, e, core.KindModel, "swift-3", retireModelSpec("acme/swift-3", "swift-3"))
+
+	if got := retireSuccessor(t, e); got.Identity != "acme/swift-3" || got.Model != "swift-3" || got.Rule != "named" {
+		t.Fatalf("successor %+v, want acme/swift-3, which the retiring offer names", got)
+	}
+
+	// swift-3's listing is gone: the named successor is not served, so the newest served member is.
+	if ok, err := e.st.MarkGone(context.Background(), "demo", "fake-a", "swift-3", "ledger", now); err != nil || !ok {
+		t.Fatalf("mark swift-3 gone: %v %v", ok, err)
+	}
+	if got := retireSuccessor(t, e); got.Identity != "acme/swift-4" || got.Rule != "newest" {
+		t.Fatalf("successor %+v, want acme/swift-4 by the newest rule", got)
+	}
+}
+
+// TestRetiringSuccessorKeepsCapabilities: a newer served member whose offer lacks tools the model has is skipped,
+// as gate 50 would hold it.
+func TestRetiringSuccessorKeepsCapabilities(t *testing.T) {
+	e := retireEnv(t)
+	noTools := retireOffer("demo-a", "swift-4", "acme/swift-4", "")
+	noTools.Capabilities = core.Capabilities{Streaming: true}
+	retireBatch(t, e, []core.CatalogModel{retireIdentity("acme/swift-4", "acme/swift", "2026-11-22", "ga")},
+		[]core.Offer{noTools})
+	retireListings(t, e, "fake-a", map[string]string{"swift-2": "acme/swift-2", "swift-3": "acme/swift-3", "swift-4": "acme/swift-4"})
+	var spec map[string]any
+	if err := json.Unmarshal([]byte(retireModelSpec("acme/swift-2", "swift-2")), &spec); err != nil {
+		t.Fatal(err)
+	}
+	spec["capabilities"] = map[string]any{"tools": true}
+	withTools, _ := json.Marshal(spec)
+	retirePut(t, e, core.KindModel, "swift-2", string(withTools))
+
+	if got := retireSuccessor(t, e); got.Identity != "acme/swift-3" || got.Rule != "newest" {
+		t.Fatalf("successor %+v, want acme/swift-3: acme/swift-4 lacks tools", got)
 	}
 }

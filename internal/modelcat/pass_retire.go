@@ -17,11 +17,13 @@ func init() {
 }
 
 // retiringData is a model.retiring notice's data: the model as the retirement map shows it, the threshold the
-// notice is for, and the identity's catalog family, for the line that names it when no newer member is served.
+// notice is for, the identity's catalog family, for the line that names it when no newer member is served, and
+// the rule that picked the successor (RetiringSuccessor.Rule).
 type retiringData struct {
 	RetiringModel
 	ThresholdDays int    `json:"threshold_days"`
 	CatalogFamily string `json:"catalog_family,omitempty"`
+	SuccessorRule string `json:"successor_rule,omitempty"`
 }
 
 // retireThreshold is the smallest of 30, 7 and 1 days that is at least daysLeft (1 when it is past); 0 when
@@ -64,6 +66,9 @@ func retirePass(ctx context.Context, s *Service, project string, rr *RunResult, 
 			continue
 		}
 		d := retiringData{RetiringModel: m, ThresholdDays: key.threshold}
+		if m.Successor != nil {
+			d.SuccessorRule = m.Successor.Rule
+		}
 		if m.Catalog != "" {
 			if ident, err := s.store.GetCatalogModel(ctx, m.Catalog); err == nil {
 				d.CatalogFamily = ident.Family

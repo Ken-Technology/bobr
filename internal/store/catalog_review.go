@@ -37,6 +37,25 @@ func (s *PG) ListReview(ctx context.Context, q core.ReviewQuery) ([]core.ReviewI
 	return items, nil
 }
 
+// CountOpenReview counts the open review items of projects ("" is the server's) opened from from to to, both
+// included, by kind. It reads every such item: ListReview's 500 does not cap it.
+func (s *PG) CountOpenReview(ctx context.Context, projects []string, from, to time.Time) (map[string]int, error) {
+	rows, _ := s.pool.Query(ctx, `SELECT kind, count(*) FROM review_items
+		WHERE project = ANY($1) AND status = 'open' AND opened_at >= $2 AND opened_at <= $3
+		GROUP BY kind`, nonNil(projects), from, to)
+	out := map[string]int{}
+	var kind string
+	var n int
+	_, err := pgx.ForEachRow(rows, []any{&kind, &n}, func() error {
+		out[kind] = n
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ResolveReview closes an open item the project can see with status accepted or rejected, or with status open
 // reopens a rejected unmatched item (opened_at stays; by, reason and at are not stored). Each is one statement,
 // so two people cannot both close one item. An item the project cannot see is ErrNotFound; one in another

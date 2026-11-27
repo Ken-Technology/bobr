@@ -708,8 +708,9 @@ func scanListing(row pgx.Row) (core.Listing, error) {
 }
 
 // PutListings stores what one vendor of a project lists now. Every other id of that vendor counts one more
-// list that left it out; one left out twice in a row is marked gone, reason listing, and returned. An id
-// listed again that a listing had marked gone is back.
+// list that left it out; one left out twice in a row is marked gone, reason listing, and returned. That replaces
+// a ledger mark, which keeps its time: the vendor no longer lists the id, so only a list that has it again clears
+// it. An id listed again that a listing had marked gone is back.
 func (s *PG) PutListings(ctx context.Context, project, vendor string, listed []core.Listing, at time.Time) (gone []core.Listing, err error) {
 	err = pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		batch := &pgx.Batch{}
@@ -731,8 +732,9 @@ func (s *PG) PutListings(ctx context.Context, project, vendor string, listed []c
 		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 			return err
 		}
-		rows, _ := tx.Query(ctx, `UPDATE vendor_listings SET gone_since = $4, gone_reason = 'listing'
-			WHERE project = $1 AND vendor = $2 AND NOT (vendor_model = ANY($3)) AND missed >= 2 AND gone_since IS NULL
+		rows, _ := tx.Query(ctx, `UPDATE vendor_listings SET gone_since = COALESCE(gone_since, $4), gone_reason = 'listing'
+			WHERE project = $1 AND vendor = $2 AND NOT (vendor_model = ANY($3)) AND missed >= 2
+			  AND (gone_since IS NULL OR gone_reason = 'ledger')
 			RETURNING `+listingColumns, project, vendor, ids, at)
 		var err error
 		gone, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.Listing, error) { return scanListing(row) })
