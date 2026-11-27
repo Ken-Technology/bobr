@@ -232,7 +232,7 @@ A family object looks like this:
 error: conflict: model swift: a family named swift exists; a model and a family cannot share a name
 ```
 
-A family still named by settings cannot be deleted. A write whose settings name a family is checked against the family's current model (vendor orders, operation types).
+A family still named by settings cannot be deleted. A write whose settings name a family is checked against the family's current model (vendor orders, operation types). A vendor order on a family stays valid after other writes too: moving the family to a model whose route lacks an ordered vendor, or dropping that vendor from the current model's route, is refused, as for settings that name the model.
 
 **Embeddings never follow.** A write that makes an embedding operation name a family is refused, and such a call answers 400 `invalid`, because vectors from two models do not compare:
 
@@ -263,7 +263,7 @@ After each run that ends `ok`, for each project and each family that follows, on
 2. **Newer.** It was released after the current model's identity. Never a downgrade. A member released the same day is a `tie` item.
 3. **Served.** At least one vendor in the current model's route lists it now. Never another vendor of the project.
 4. **Not moved to before.** The family never moved to it, so after a revert the planner does not move back by itself.
-5. **Capability.** It keeps every call through the family working: each operation type used, tools, JSON schema and streaming the current model has, a context window at least the 30-day 99th percentile of the family's input tokens, and every vendor order that applies names only vendors that serve it. A loss is a `hold` item and a `family.held` notice.
+5. **Capability.** It keeps every call through the family working: each operation type used, tools, JSON schema and streaming the current model has, a context window at least the 30-day 99th percentile of the family's input tokens, and every vendor order that applies names only vendors that serve it, in the route of the model the family would move to. A loss is a `hold` item and a `family.held` notice.
 6. **Probe.** After the model is built, it answers one probe call through the gateway: the fixed text "Reply with OK.", operation `bobr.probe`, run tag `catalog-probe-<UTC date>` (kept out of production spend), at most 16 output tokens, capture off, on the first route vendor that serves it. A call that answers (status `ok`) passes and counts for 24 hours. A probe runs at most once per vendor and model per UTC day, and 20 per project per UTC day. A failure holds the move to the next run; three in a row open a `probe` item. `settings.catalog.probe: false` turns the probe off for a project.
 
 A newer member that is not served yet, or that would lose a capability, shows on `bobr family status <name>` as `waiting` with its reason, with one `family.waiting` or `family.held` notice the first time:
@@ -293,7 +293,7 @@ Prices per vendor:
 **Revert and manual move.**
 
 - `bobr family revert <name>` sets `current` back to the model before the last move, marks the move `reverted` and sends `family.reverted`. The model it leaves is kept.
-- `bobr family move <name> --to <model>` moves now, to a model of the project or a catalog identity. It skips gates 2 to 5 and prints what they would have held. Gate 1 still refuses a member that is not `ga`. It builds the model when needed, keeps the probe, and sends the same message, with trigger `person`.
+- `bobr family move <name> --to <model>` moves now, to a model of the project or a catalog identity. It skips gates 2 to 5 and prints what they would have held. Gate 1 still refuses a member that is not `ga`, and a move whose new model's route lacks a vendor that a vendor order on the family names is refused, because the store refuses that write. It builds the model when needed, keeps the probe, and sends the same message, with trigger `person`.
 - Both need `change`, or `admin` on a locked family, and `--reason`.
 - `bobr revert family <name>` (the generic revert of the last change row) also works, and gate 4 keeps the planner from moving back.
 - A direct write of the family object records no move and sends no notice.
