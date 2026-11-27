@@ -24,8 +24,11 @@ const (
 	ingestMaxRaw    = 4 << 10 // usage.raw
 	ingestMaxText   = 256     // bytes of a text field such as vendor_model, tenant, external_id or run
 	ingestMaxErrMsg = 500     // runes of error_message
-	ingestMaxUSD    = 1e9     // numeric(18,9) holds less than this
 )
+
+// MaxUSD bounds every amount in USD a ledger row holds: its numeric(18,9) columns hold less than this. A
+// gateway call's attempt is held to it too (internal/api), so the attempt's cost always fits its row.
+const MaxUSD = 1e9
 
 // Normalize is the check every posted row goes through: POST /v1/ledger/calls, bobr ledger import and
 // POST /otlp/v1/traces. It checks one row and fills what the server owns: the project, caller, trusted and
@@ -308,10 +311,10 @@ func ingestRouteEntry(model core.ModelSpec, vendor, vendorModel string) core.Rou
 // ingestMoney checks an amount in USD and rounds it to the nine decimals the ledger keeps.
 func ingestMoney(field string, usd float64) (float64, error) {
 	bad := fmt.Errorf("%s must be from 0 to below 1,000,000,000", field)
-	if !(usd >= 0 && usd < ingestMaxUSD) { // NaN fails too
+	if !(usd >= 0 && usd < MaxUSD) { // NaN fails too
 		return 0, bad
 	}
-	if usd = round9(usd); usd >= ingestMaxUSD {
+	if usd = round9(usd); usd >= MaxUSD {
 		return 0, bad
 	}
 	return usd, nil
