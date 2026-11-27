@@ -21,8 +21,10 @@ func init() {
 			[]Arg{{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "operation name, like support.reply"}},
 			settingsArgs,
 			[]Arg{
-				{Name: "vendors", Kind: ArgList, Help: "the vendor order, one per tier of the model's route, like fake-b,fake-a; an empty value clears it"},
-				{Name: "sensitive", Kind: ArgBool, Help: "never store the texts of this operation's calls; --sensitive=false stores them again; needs the admin role"},
+				{Name: "vendors", Kind: ArgList, Help: "the vendor order, one per tier of the model's route, like fake-b,fake-a; " +
+					"an empty value or list clears it"},
+				{Name: "sensitive", Kind: ArgBool, Help: "true: never store the texts of this operation's calls; false stores them again; " +
+					"needs the admin role"},
 			},
 		),
 		Write:       true,

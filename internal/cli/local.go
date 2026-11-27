@@ -154,8 +154,13 @@ func localSend(ctx context.Context, env Env, r localRequest) (status int, body [
 	if p := urlProblem(c.url); p != "" {
 		return 0, nil, configError{errors.New(p)}
 	}
-	// A header HTTP cannot carry is the command's fault, never a reason to retry.
+	// A header HTTP cannot carry is the command's fault, never a reason to retry. Its message names the flags,
+	// as a catalog command's does.
 	if p := headerProblem(r.Header); p != "" {
+		p += ": check --reason, --on-behalf-of, and the name, which a default reason repeats"
+		if lc, _, ok := findLocal(env.Args); ok {
+			p = "bobr " + strings.Join(lc.path, " ") + ": " + p
+		}
 		return 0, nil, usageErr{errors.New(p)}
 	}
 	u := c.url + r.Path

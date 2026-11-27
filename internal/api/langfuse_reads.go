@@ -322,7 +322,8 @@ func (a *API) langfuseListTraces(w http.ResponseWriter, r *http.Request) {
 	}
 	where, _ := traces.ParseWhere(text) // traceWhere parsed it
 	// The count first: the engine refuses a window over 400 days before the walk reads any page.
-	res, err := a.p.Store.Query(ctx, project, core.QuerySpec{Measures: []string{"traces"}, Where: text, Since: l.since, Until: l.until})
+	res, err := a.p.Store.Query(ctx, project, core.QuerySpec{Measures: []string{"traces"}, Where: text, Since: l.since, Until: l.until},
+		a.p.Clock.Now())
 	if err != nil {
 		a.langfuseStoreError(w, err)
 		return

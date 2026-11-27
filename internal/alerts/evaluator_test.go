@@ -86,7 +86,7 @@ func (f *fakeStore) PutAlertStates(ctx context.Context, states []core.AlertState
 	return nil
 }
 
-func (f *fakeStore) Query(_ context.Context, _ string, q core.QuerySpec) (*core.QueryResult, error) {
+func (f *fakeStore) Query(_ context.Context, _ string, q core.QuerySpec, _ time.Time) (*core.QueryResult, error) {
 	f.queries = append(f.queries, q)
 	return f.answer(q)
 }

@@ -113,6 +113,17 @@ func TestSpanTextShape(t *testing.T) {
 	if got := string(marshal(tx.Input)); got != `{"`+long[:maxTextKey]+`":"y"}` {
 		t.Fatalf("a long name: %.200s", got)
 	}
+
+	// A name is measured as JSON writes it: one of control characters, 6 bytes each there, is not read, so 512
+	// of them cannot push a side past maxTextSide.
+	own := Attrs{"bobr.input": "kept"}
+	for i := range maxAttrs {
+		own[fmt.Sprintf("gen_ai.prompt.%d.", i)+strings.Repeat("\x01", 1000)] = "x"
+	}
+	tx, _ = spanText(tspan(Attrs{}, own, nil))
+	if got := string(marshal(tx.Input)); got != `{"bobr.input":"kept"}` {
+		t.Fatalf("names of control characters: %d bytes, %.200s", len(got), got)
+	}
 }
 
 // textSide reads the table and every registered family's sources: a family's system side is input.
@@ -211,7 +222,8 @@ func TestCutSide(t *testing.T) {
 
 	// 512 values of 64 KiB: each value is marshaled about once, never the whole side once per cut. Measured in
 	// bytes allocated, which no other test moves while this one runs: a cut that re-marshals the side each round
-	// allocates over 1,000 times the side here, this one about 2 times.
+	// allocates over 1,000 times the side here, this one about 2 times. TotalAlloc counts the whole process, so
+	// this test must stay sequential: no t.Parallel() here.
 	side = map[string]any{}
 	for i := range 512 {
 		side[fmt.Sprintf("llm.input_messages.%d.message.content", i)] = strings.Repeat("m", 64<<10)
@@ -233,6 +245,28 @@ func TestCutSide(t *testing.T) {
 		side = map[string]any{"x": small}
 		if cutSide(side, limit) || len(side) != 1 || side["x"] != small {
 			t.Fatalf("limit %d: a side that fits was cut", limit)
+		}
+	}
+}
+
+// Keys of a JSON value that become one when their data URIs are replaced keep every value: the later one takes
+// a number. (An attribute name is too short to hold a data URI.)
+func TestMediaKeysDoNotCollide(t *testing.T) {
+	in := New(nil, nil, nil, clockAt(time.Now()), slog.New(slog.DiscardHandler), Options{}) // no media box: no URI is kept
+	a, b := dataURI(t, "image/png", 1536), dataURI(t, "image/png", 1536)
+	obj := map[string]any{"img " + a: "a", "img " + b: "b", "img " + traces.MediaNotKept: "kept"}
+	tx := core.SpanText{Input: map[string]any{"bobr.input": obj}}
+	in.keepMedia(context.Background(), &core.Snapshot{}, &core.SpanRecord{Project: "demo"}, &tx)
+	values := map[any]bool{}
+	for _, v := range obj {
+		values[v] = true
+	}
+	if len(obj) != 3 || !values["a"] || !values["b"] || obj["img "+traces.MediaNotKept] != "kept" {
+		t.Fatalf("keys: %.300s", marshal(obj))
+	}
+	for _, k := range []string{"img " + traces.MediaNotKept + " (2)", "img " + traces.MediaNotKept + " (3)"} {
+		if _, ok := obj[k]; !ok {
+			t.Fatalf("no key %q: %.300s", k, marshal(obj))
 		}
 	}
 }

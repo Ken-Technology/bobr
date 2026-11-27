@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -218,6 +219,11 @@ func (a *API) getUser(w http.ResponseWriter, r *http.Request) {
 	sessions, _, err := a.p.Store.ListSessions(ctx, project, core.ListFilter{
 		Where: []core.Filter{{Key: "user", Op: core.FilterEq, Values: []string{id}}},
 		Since: u.FirstAt, Until: u.LastAt.Add(time.Millisecond), Limit: userSessionCap})
+	if errors.Is(err, core.ErrInvalid) {
+		// This list's only refusal is the statement timeout, whose list message says to narrow a window or a filter
+		// this route does not take.
+		err = core.Errorf(core.ErrInvalid, "user %s took more than 15 seconds to read", id)
+	}
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -321,4 +322,69 @@ func ConfigHash(res *core.Resolved) string {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])
+}
+
+// CallConfigHash is ConfigHash of a copy of res with Dropped nil and its route as it runs on the operator's keys,
+// so a tenant key, or its rotation, never splits a config. An entry on a tenant key (Credential set) is left out
+// when the route also holds the operator entry it was copied from (a fallback key), and else stands as that entry:
+// no credential, and the claims (Privacy) of the matching entry of model, the route of res's model in the snapshot
+// (none when model has no such entry). The tenancy resolver wrapper and the batch lane resolver set ConfigHash with
+// it. It never writes into res.
+func CallConfigHash(res *core.Resolved, model []core.Tier) string {
+	c := *res
+	c.Dropped = nil
+	c.Model.Route = operatorRoute(res.Model.Route, model)
+	return ConfigHash(&c)
+}
+
+// operatorRoute is route as CallConfigHash hashes it: route itself when no entry runs on a tenant key; else new
+// tiers, each tenant-key entry left out or standing as its operator entry, and a tier left with no entry dropped.
+func operatorRoute(route, model []core.Tier) []core.Tier {
+	keyed := slices.ContainsFunc(route, func(t core.Tier) bool {
+		return slices.ContainsFunc(t.Vendors, func(rv core.RouteVendor) bool { return rv.Credential != "" })
+	})
+	if !keyed {
+		return route
+	}
+	var out []core.Tier
+	for _, tier := range route {
+		var kept []core.RouteVendor
+		for _, rv := range tier.Vendors {
+			if rv.Credential != "" {
+				if _, ok := operatorEntry(route, rv, false); ok {
+					continue // a fallback key: the operator's own entry is in the route too
+				}
+				rv.Credential, rv.Privacy = "", nil
+				if op, ok := operatorEntry(model, rv, true); ok {
+					rv.Privacy = op.Privacy
+				}
+			}
+			kept = append(kept, rv)
+		}
+		if len(kept) > 0 {
+			out = append(out, core.Tier{Vendors: kept, Pool: tier.Pool})
+		}
+	}
+	return out
+}
+
+// operatorEntry is the first entry of route on the operator's key that is rv but for its credential and claims,
+// and but for Send when anySend is set (a snapshot's entries have none; the privacy filter sets it on a call's).
+func operatorEntry(route []core.Tier, rv core.RouteVendor, anySend bool) (core.RouteVendor, bool) {
+	bare := func(e core.RouteVendor) core.RouteVendor {
+		e.Credential, e.Privacy = "", nil
+		if anySend {
+			e.Send = nil
+		}
+		return e
+	}
+	want := bare(rv)
+	for _, tier := range route {
+		for _, e := range tier.Vendors {
+			if e.Credential == "" && reflect.DeepEqual(bare(e), want) {
+				return e, true
+			}
+		}
+	}
+	return core.RouteVendor{}, false
 }

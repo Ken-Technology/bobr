@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
@@ -175,6 +176,13 @@ func TestDecodeSpec(t *testing.T) {
 		{"override both targets", KindOverride, `{"tenant":"t1","operation":"op1","group":"g1","settings":{}}`, "at most one"},
 		{"override no target", KindOverride, `{"tenant":"t1","settings":{}}`, ""},
 		{"override no tenant or entity", KindOverride, `{"operation":"op1","settings":{}}`, "tenant"},
+		// A tenant or entity a call can never carry: calls trim X-Bobr-Tenant and X-Bobr-Entity.
+		{"override tenant leading space", KindOverride, `{"tenant":" acme","settings":{}}`, "tenant: must be at most 256 bytes of plain text, with no space at either end"},
+		{"override tenant trailing tab", KindOverride, `{"tenant":"acme\t","settings":{}}`, "tenant: must be at most 256 bytes"},
+		{"override entity trailing space", KindOverride, `{"tenant":"acme","entity":"e1 ","settings":{}}`, "entity: must be at most 256 bytes"},
+		{"override tenant control character", KindOverride, `{"tenant":"a\u0000b","settings":{}}`, "tenant: must be at most 256 bytes"},
+		{"override tenant 257 bytes", KindOverride, `{"tenant":"` + strings.Repeat("t", 257) + `","settings":{}}`, "tenant: must be at most 256 bytes"},
+		{"override tenant inner space", KindOverride, `{"tenant":"acme corp","settings":{}}`, ""},
 
 		// Thinking must be on the ladder or empty, at every level.
 		{"thinking empty", KindOperation, `{"group":"g1","type":"chat","settings":{"thinking":""}}`, ""},
@@ -515,5 +523,26 @@ func TestValidateSettings(t *testing.T) {
 	}
 	if err := ValidateSettings(Settings{Model: "small-2"}); err != nil {
 		t.Fatalf("ValidateSettings(model small-2) = %v", err)
+	}
+}
+
+// A long vendor order is checked in time linear in its length: a change key can send one of about a million
+// names, and a check of each name against the ones before it took minutes of CPU.
+func TestValidateSettingsLongVendorOrder(t *testing.T) {
+	vendors := make([]string, 100_000)
+	for i := range vendors {
+		vendors[i] = fmt.Sprintf("v%d", i)
+	}
+	start := time.Now()
+	err := ValidateSettings(Settings{Vendors: vendors})
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("checking %d vendors took %v", len(vendors), took)
+	}
+	if err != nil {
+		t.Fatalf("ValidateSettings(%d distinct vendors) = %v", len(vendors), err)
+	}
+	err = ValidateSettings(Settings{Vendors: []string{"a", "b", "a"}})
+	if err == nil || err.Error() != "settings.vendors[2]: vendor a is listed twice" {
+		t.Fatalf("ValidateSettings(a, b, a) = %v", err)
 	}
 }

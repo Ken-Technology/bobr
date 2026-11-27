@@ -4,9 +4,12 @@
 package promptcache
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -103,5 +106,76 @@ func TestPlanCacheJob(t *testing.T) {
 	}
 	if got, ok := c.Plan("demo", "support.reply", "default"); !ok || got.ID != 7 || st.calls != 1 {
 		t.Errorf("after Run: %+v %v, %d store calls", got, ok, st.calls)
+	}
+}
+
+// sourceOrderStore holds its first ActiveCachePlans call until release closes, then answers plan 1; every later
+// call answers plan 2 at once. first and second close when the first and the second call start.
+type sourceOrderStore struct {
+	mu                     sync.Mutex
+	calls                  int
+	first, second, release chan struct{}
+}
+
+func (s *sourceOrderStore) ActiveCachePlans(context.Context) ([]core.CachePlanRecord, error) {
+	s.mu.Lock()
+	s.calls++
+	n := s.calls
+	s.mu.Unlock()
+	switch n {
+	case 1:
+		close(s.first)
+		<-s.release
+		return []core.CachePlanRecord{sourceRec(1, "support.reply", "default")}, nil
+	case 2:
+		close(s.second)
+	}
+	return []core.CachePlanRecord{sourceRec(2, "support.reply", "default")}, nil
+}
+
+// TestPlanCacheLoadsInOrder checks a load that starts while another reads waits for it, so the older read never
+// replaces the newer one.
+func TestPlanCacheLoadsInOrder(t *testing.T) {
+	st := &sourceOrderStore{first: make(chan struct{}), second: make(chan struct{}), release: make(chan struct{})}
+	c := NewPlanCache(st, nil)
+	older, newer := make(chan error, 1), make(chan error, 1)
+	go func() { older <- sourceLoad(c) }()
+	<-st.first
+	go func() { newer <- sourceLoad(c) }()
+	select {
+	case <-st.second:
+		t.Error("a second load read the store while the first was still reading")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(st.release)
+	for _, ch := range []chan error{older, newer} {
+		if err := <-ch; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, ok := c.Plan("demo", "support.reply", "default"); !ok || got.ID != 2 {
+		t.Errorf("after both loads: plan %d (%v), want plan 2 from the load that started last", got.ID, ok)
+	}
+}
+
+func TestPlanCacheWarnsOnceAMinute(t *testing.T) {
+	var buf bytes.Buffer
+	st := &sourceFakeStore{err: errors.New("the store is down")}
+	c := NewPlanCache(st, slog.New(slog.NewTextHandler(&buf, nil)))
+	warnings := func() int { return strings.Count(buf.String(), "level=WARN") }
+	for range 3 {
+		if err := sourceLoad(c); err == nil {
+			t.Fatal("Load succeeded on a store that is down")
+		}
+	}
+	if n := warnings(); n != 1 || !strings.Contains(buf.String(), `msg="cache plans" error="the store is down"`) {
+		t.Fatalf("three failed loads in a row logged %d warnings, want 1 naming the error:\n%s", n, buf.String())
+	}
+	c.warnedAt = c.warnedAt.Add(-sourceWarnEvery) // a minute later
+	if err := sourceLoad(c); err == nil {
+		t.Fatal("Load succeeded on a store that is down")
+	}
+	if n := warnings(); n != 2 {
+		t.Errorf("a failed load a minute after the warning: %d warnings in all, want 2", n)
 	}
 }
