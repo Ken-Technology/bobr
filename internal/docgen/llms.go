@@ -16,9 +16,9 @@ import (
 // defaultSummary is llms.txt's summary while docs/index.md does not exist.
 const defaultSummary = "bobr is an open-source, self-hosted control plane for AI calls."
 
-// LLMsFullLimit is the size llms-full.txt stays under, in bytes. Over it, each page under reference/ is cut
-// to a link; still over it, Generate fails. A variable, so tests can lower it.
-var LLMsFullLimit = 400 * 1024
+// LLMsFullLimit is the size llms-full.txt stays under, in bytes: 1 MB. Over it, each page under reference/
+// is cut to a link; still over it, Generate fails. A variable, so tests can lower it.
+var LLMsFullLimit = 1024 * 1024
 
 // llmsPage is one page of nav.yaml that exists.
 type llmsPage struct {
