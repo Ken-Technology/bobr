@@ -859,8 +859,8 @@ export interface paths {
          *     exactly one of `text`, `json` and `parts` (text and image parts). A
          *     question is `boolean`, `choice` (with 2 to 32 `options`) or `score`
          *     (with 2 to 32 `levels`, lowest first). Limits: 1 to 100 items, 1 to 32
-         *     questions, at most 1000 pairs, ids of 1 to 128 characters. `extra` goes
-         *     to the vendor as it is.
+         *     questions, at most 1000 pairs, ids of 1 to 128 characters with no
+         *     control characters. `extra` goes to the vendor as it is.
          *
          *     bobr checks every answer before it accepts the attempt: every pair is
          *     answered exactly once; the kind matches; a choice is one of the
@@ -1098,6 +1098,9 @@ export interface paths {
          *     (for a choice question, the total variation distance between their
          *     two distributions). `shift` and `disagree` count answered verdicts;
          *     `abstain` counts every answer.
+         *
+         *     A report reads at most 10,000 series (question, kind and vendor): an
+         *     operation over that answers 400, and `question` narrows it to one.
          */
         get: operations["getVerdictDrift"];
         put?: never;
@@ -6189,7 +6192,7 @@ export interface components {
         };
         /** @description One item to judge. It has exactly one of `text`, `json` and `parts`. */
         EvalItem: {
-            /** @description Unique among the call's items. */
+            /** @description Unique among the call's items. No control characters. */
             id: string;
             text?: string;
             /** @description Any JSON value. `null` counts as absent. */
@@ -6199,7 +6202,7 @@ export interface components {
         };
         /** @description One question every item is judged on. */
         EvalQuestion: {
-            /** @description Unique among the call's questions. */
+            /** @description Unique among the call's questions. No control characters. */
             id: string;
             /** @enum {string} */
             kind: "boolean" | "choice" | "score";
