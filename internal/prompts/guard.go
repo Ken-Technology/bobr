@@ -14,13 +14,13 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// checkAllKey marks a context whose write CheckMove sends: the guard runs the checks for every label move of the
-// batch, whatever the role and protection, puts the results in the mark and refuses nothing for a failed check.
+// checkAllKey marks a context whose dry run CheckMove sends: the guard runs the checks for every label move of the
+// batch, whatever the role and protection, puts the results in the mark and refuses nothing for a failed check. A
+// batch with a put that writes is guarded as always, mark or not.
 type checkAllKey struct{}
 
-// checkAll is the mark: the results of every check the guard ran for CheckMove's write. ran holds each guard and
-// project whose results are in: a guard inside another runs on the outer guard's dry run and again on its write,
-// and adds its results once.
+// checkAll is the mark: the results of every check the guard ran for CheckMove's dry run. ran holds each guard and
+// project whose results are in, so each adds its results once.
 type checkAll struct {
 	results []core.CheckResult
 	ran     map[checkRun]bool
@@ -32,20 +32,22 @@ type checkRun struct {
 	project string
 }
 
-// guard checks a batch and returns the batch to write: the same puts in the same order, each that had no
-// ExpectedVersion pinned to the version the check read.
+// guard checks a batch and pins it in place: each put that had no ExpectedVersion gets the version the check read.
+// It returns the store beneath's answer to its dry run, which a batch of dry runs answers with.
 //
 // It runs the batch as a dry run on the store beneath it (the store's own rules answer there first), builds each
 // project's state after the whole batch, runs the rules (rules.go), runs the checks on each protected-label move
 // by a caller below admin that is not a revert, and pins every put. A write that lands between the check and the
 // write then fails with a version conflict instead of slipping past the check.
-func (w *store) guard(ctx context.Context, puts []core.PutObject) ([]core.PutObject, error) {
-	changes, err := w.dryRun(ctx, puts)
+func (w *store) guard(ctx context.Context, puts []core.PutObject) (*dryAnswer, error) {
+	dry, err := w.dryRun(ctx, puts)
 	if err != nil {
 		return nil, err
 	}
 	mark, _ := ctx.Value(checkAllKey{}).(*checkAll)
-	out := slices.Clone(puts)
+	if !dryRunOnly(puts) {
+		mark = nil
+	}
 	var projects []string
 	for _, p := range puts {
 		if !slices.Contains(projects, p.Project) {
@@ -59,7 +61,7 @@ func (w *store) guard(ctx context.Context, puts []core.PutObject) ([]core.PutObj
 				b.puts = append(b.puts, p)
 			}
 		}
-		for _, c := range changes {
+		for _, c := range dry.changes {
 			if c.Project == project {
 				b.changes = append(b.changes, c)
 			}
@@ -89,7 +91,7 @@ func (w *store) guard(ctx context.Context, puts []core.PutObject) ([]core.PutObj
 		if err := w.runChecks(ctx, b, mark); err != nil {
 			return nil, err
 		}
-		for i, p := range out {
+		for i, p := range puts {
 			if p.Project != project || p.ExpectedVersion != nil {
 				continue
 			}
@@ -97,36 +99,75 @@ func (w *store) guard(ctx context.Context, puts []core.PutObject) ([]core.PutObj
 			if err != nil {
 				return nil, err
 			}
-			out[i].ExpectedVersion = &v
+			puts[i].ExpectedVersion = &v
 		}
 	}
-	return out, nil
+	return dry, nil
 }
 
-// dryRun runs puts as a dry run on the store beneath and returns the changes they would make. One put goes
-// through Put, so its errors read exactly as an unguarded write's; an unchanged put makes no change.
-func (w *store) dryRun(ctx context.Context, puts []core.PutObject) ([]core.Change, error) {
+// dryAnswer is the store beneath's answer to the guard's dry run.
+type dryAnswer struct {
+	objs    []core.Object
+	changes []core.Change // the changes the batch would make; an unchanged put makes none
+	err     error         // Put's core.ErrNoChange, for a batch of one put that changes nothing
+}
+
+// put is the answer as Put gives it, for a batch of one put.
+func (a *dryAnswer) put() (*core.Object, *core.Change, error) {
+	var obj *core.Object
+	var ch *core.Change
+	if len(a.objs) > 0 {
+		obj = &a.objs[0]
+	}
+	if len(a.changes) > 0 {
+		ch = &a.changes[0]
+	}
+	return obj, ch, a.err
+}
+
+// putMany is the answer as PutMany gives it: an unchanged put is skipped, not an error.
+func (a *dryAnswer) putMany() ([]core.Object, []core.Change, error) {
+	if len(a.changes) == 0 {
+		return []core.Object{}, []core.Change{}, nil
+	}
+	return a.objs, a.changes, nil
+}
+
+// dryRun runs puts as a dry run on the store beneath and returns its answer. One put goes through Put, so its
+// errors read exactly as an unguarded write's.
+func (w *store) dryRun(ctx context.Context, puts []core.PutObject) (*dryAnswer, error) {
 	dry := slices.Clone(puts)
 	for i := range dry {
 		dry[i].DryRun = true
 	}
 	if len(dry) != 1 {
-		_, changes, err := w.Store.PutMany(ctx, dry)
-		return changes, err
+		objs, changes, err := w.Store.PutMany(ctx, dry)
+		if err != nil {
+			return nil, err
+		}
+		return &dryAnswer{objs: objs, changes: changes}, nil
 	}
-	_, ch, err := w.Store.Put(ctx, dry[0])
+	obj, ch, err := w.Store.Put(ctx, dry[0])
+	a := &dryAnswer{}
 	switch {
-	case errors.Is(err, core.ErrNoChange) || err == nil && ch == nil:
-		return nil, nil
+	case errors.Is(err, core.ErrNoChange):
+		a.err = err
 	case err != nil:
 		return nil, err
 	}
-	return []core.Change{*ch}, nil
+	if obj != nil {
+		a.objs = []core.Object{*obj}
+	}
+	if ch != nil {
+		a.changes = []core.Change{*ch}
+	}
+	return a, nil
 }
 
 // runChecks runs the checks on the batch's label moves. With CheckMove's mark it runs them on every move and
 // keeps every result in the mark. Otherwise it runs them on each move of a protected label by a caller below
 // admin that is not a revert, and refuses a move with a failed result that is not advisory, listing every result.
+// A store failure while a check reads (MoveInput.Read) is the answer, not a failed check.
 func (w *store) runChecks(ctx context.Context, b *batch, mark *checkAll) error {
 	if mark != nil {
 		run := checkRun{guard: w, project: b.project}
@@ -142,14 +183,25 @@ func (w *store) runChecks(ctx context.Context, b *batch, mark *checkAll) error {
 		if mark == nil && (!protected(b.after.settings, m.label) || m.put.ActorRole == core.RoleAdmin || m.put.RevertOf != nil) {
 			continue
 		}
+		var readErr error
+		read := func(ctx context.Context, name string, version int64) (core.PromptSpec, *core.ResolvedPrompt, error) {
+			spec, rp, err := b.after.readVersion(ctx, name, version)
+			if err != nil && readErr == nil && !errors.Is(err, core.ErrNotFound) && !errors.Is(err, core.ErrInvalid) {
+				readErr = err
+			}
+			return spec, rp, err
+		}
 		in := MoveInput{Project: b.project, Name: m.name, Label: m.label, From: m.from, To: m.to,
-			Read: b.after.readVersion, Operations: b.after.operationsUsing(m.name, m.label)}
+			Read: read, Operations: b.after.operationsUsing(m.name, m.label)}
 		results := make([]core.CheckResult, 0, len(w.checks))
 		failed := false
 		for _, check := range w.checks {
 			r := check(ctx, in)
 			results = append(results, r)
 			failed = failed || !r.OK && !r.Advisory
+		}
+		if readErr != nil {
+			return readErr
 		}
 		if mark != nil {
 			mark.results = append(mark.results, results...)
@@ -167,7 +219,7 @@ func (w *store) runChecks(ctx context.Context, b *batch, mark *checkAll) error {
 // startVersion is the version put's object had when the dry run read it: the version before its change, 0 for an
 // object that was not live. A put the batch leaves as it was gets its live version, and is a version conflict when
 // its object no longer holds its spec: a write landed between the dry run and the state read, so writing the put
-// would make a change no rule saw.
+// would make a change no rule saw. A kind the state does not hold is read whole, once per batch, into b.before.
 func (w *store) startVersion(ctx context.Context, b *batch, p core.PutObject) (int64, error) {
 	if c := b.change(p.Kind, p.Name); c != nil {
 		if absent(c.Before) {
@@ -175,16 +227,17 @@ func (w *store) startVersion(ctx context.Context, b *batch, p core.PutObject) (i
 		}
 		return c.Version - 1, nil
 	}
-	cur, ok := b.before[p.Kind][p.Name]
 	if _, held := b.before[p.Kind]; !held {
-		obj, err := w.Store.GetObject(ctx, p.Project, p.Kind, p.Name)
-		if err != nil && !errors.Is(err, core.ErrNotFound) {
+		objs, err := w.Store.ListObjects(ctx, p.Project, p.Kind)
+		if err != nil {
 			return 0, err
 		}
-		if ok = err == nil; ok {
-			cur = *obj
+		b.before[p.Kind] = make(map[string]core.Object, len(objs))
+		for _, o := range objs {
+			b.before[p.Kind][o.Name] = o
 		}
 	}
+	cur, ok := b.before[p.Kind][p.Name]
 	if !ok || !sameSpec(p.Kind, p.Spec, cur.Spec) {
 		return 0, core.Errorf(core.ErrVersionConflict, "%s %s changed while this write was checked; send it again", p.Kind, p.Name)
 	}
@@ -226,7 +279,7 @@ func (s *state) readVersion(ctx context.Context, name string, version int64) (co
 // sends a dry-run write of the labels through st with a mark the guard finds however many wrappers sit outside
 // it; the guard runs every check on the move, whatever the role and protection, and refuses nothing for a failed
 // check. Every other rule still answers: a label on a version that does not exist is ErrInvalid. A label already
-// on version gives no results.
+// on version gives no results. The store beneath sees one dry run, so one write transaction.
 func CheckMove(ctx context.Context, st core.Store, project, name, label string, version int64) ([]core.CheckResult, error) {
 	labels := map[string]int64{}
 	var expected int64

@@ -38,7 +38,8 @@ type MoveInput struct {
 	To      int64 // the version the label moves to
 	// Read reads any version of any prompt in the state after the batch: its spec, and the prompt as the
 	// snapshot would serve it. A prompt, label or version that does not exist is an error wrapping
-	// core.ErrNotFound; one that fails to expand returns that error.
+	// core.ErrNotFound; one that fails to expand returns that error (core.ErrInvalid). Any other error is the
+	// store's (it is down, the request ended): the guard then answers with it, whatever the checks return.
 	Read func(ctx context.Context, name string, version int64) (core.PromptSpec, *core.ResolvedPrompt, error)
 	// Operations are the operations whose calls fill this prompt at this label in the state after the batch
 	// (state.operationsUsing), sorted. A prompt that apps fetch and no operation binds has none.
@@ -53,14 +54,19 @@ func guarded(puts []core.PutObject) bool {
 	return slices.ContainsFunc(puts, func(p core.PutObject) bool { return slices.Contains(guardedKinds, p.Kind) })
 }
 
-// Put writes one object, after the guard when it reads the object's kind.
+// Put writes one object, after the guard when it reads the object's kind. A dry run answers with the guard's own
+// dry run, so the store beneath runs it once.
 func (w *store) Put(ctx context.Context, in core.PutObject) (*core.Object, *core.Change, error) {
-	if !guarded([]core.PutObject{in}) {
+	puts := []core.PutObject{in}
+	if !guarded(puts) {
 		return w.Store.Put(ctx, in)
 	}
-	puts, err := w.guard(ctx, []core.PutObject{in})
+	dry, err := w.guard(ctx, puts)
 	if err != nil {
 		return nil, nil, err
+	}
+	if in.DryRun {
+		return dry.put()
 	}
 	return w.Store.Put(ctx, puts[0])
 }
@@ -80,23 +86,38 @@ func Unchecked(ctx context.Context) context.Context {
 // unchecked reports whether ctx carries Unchecked's mark and every put is a dry run.
 func unchecked(ctx context.Context, puts []core.PutObject) bool {
 	marked, _ := ctx.Value(uncheckedKey{}).(bool)
-	return marked && !slices.ContainsFunc(puts, func(p core.PutObject) bool { return !p.DryRun })
+	return marked && dryRunOnly(puts)
+}
+
+// dryRunOnly reports whether every put is a dry run.
+func dryRunOnly(puts []core.PutObject) bool {
+	return !slices.ContainsFunc(puts, func(p core.PutObject) bool { return !p.DryRun })
 }
 
 // PutMany writes a batch, after the guard when it reads any of its kinds and the batch is not an Unchecked dry run.
+// A batch of dry runs answers with the guard's own dry run, so the store beneath runs it once. A batch that mixes
+// dry runs and writes goes to the store beneath, which refuses it.
 func (w *store) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object, []core.Change, error) {
 	if !guarded(puts) || unchecked(ctx, puts) {
 		return w.Store.PutMany(ctx, puts)
 	}
-	puts, err := w.guard(ctx, puts)
+	puts = slices.Clone(puts) // the guard pins its own copy; the caller's slice stays as it was
+	dry, err := w.guard(ctx, puts)
 	if err != nil {
 		return nil, nil, err
+	}
+	if dryRunOnly(puts) {
+		return dry.putMany()
 	}
 	return w.Store.PutMany(ctx, puts)
 }
 
 // LoadSnapshot is the wrapped store's snapshot with the project's prompts filled in: Prompts, PromptLatest and
 // PromptLabels. Nothing else in it changes.
+//
+// The prompts are read after the snapshot beneath, outside its transaction. A write that lands in between can leave
+// them out of step with its bindings for one poll (a label past the newest version is dropped): the write's change
+// id is above the snapshot's LastChangeID, so the next poll loads the project again.
 func (w *store) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, error) {
 	snap, err := w.Store.LoadSnapshot(ctx, project)
 	if err != nil {
