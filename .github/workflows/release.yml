@@ -37,10 +37,14 @@ concurrency:
 jobs:
   # The web app is built in a job of its own that can only read the repo. The
   # npm packages its build runs never see the token that signs and attests, and
-  # cannot change the Go source the release job builds and attests.
+  # cannot change the Go source the release job builds and attests. It always
+  # runs on a hosted runner, which starts fresh for each job: on a runner that
+  # keeps its files between jobs, as BOBR_RELEASE_RUNNER may name, those packages
+  # could leave a Go toolchain in the folder bootstrap-go.sh reuses, and the
+  # release job would build and attest with it.
   release-web:
     name: release-web
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_RELEASE_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
@@ -77,8 +81,9 @@ jobs:
     needs: release-web
     # The repo variable BOBR_RELEASE_RUNNER picks the runner, as a JSON string
     # or label list, like BOBR_CI_RUNNER for CI. Unset means ubuntu-latest. A
-    # pull request from a fork always runs on a hosted runner.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_RELEASE_RUNNER || '"ubuntu-latest"') }}
+    # pull request from another repository, such as a fork, always runs on a
+    # hosted runner.
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_RELEASE_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 45
     permissions:
       contents: write # the GitHub release
@@ -225,7 +230,7 @@ jobs:
           IMAGE: ${{ steps.vars.outputs.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "$IMAGE@$DIGEST"
-      - name: Attest the archives
+      - name: Attest the archives and compose.yaml
         if: env.RELEASE == 'true' && env.PUBLIC == 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
