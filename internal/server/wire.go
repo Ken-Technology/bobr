@@ -158,7 +158,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.Jobs = append(p.Jobs, respCache.HitsJob())
 	p.Closers = append(p.Closers, respCache.Close)
-	p.CacheAdmin = respcache.NewAdmin(p.Store, p.Clock)
+	p.CacheAdmin = respcache.NewAdmin(p.Store, p.Clock, respCache)
 	p.Jobs = append(p.Jobs, respcache.SweepJob())
 	// The plan in force per operation variant, reloaded every minute (cache task 12).
 	cachePlanSource := promptcache.NewPlanCache(p.Store, log)
