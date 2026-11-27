@@ -325,6 +325,11 @@ const (
 	LaneBatch = "batch" // a row of a vendor batch job
 )
 
+// MaxTimeoutMS is the most a write may set a route vendor's timeout_ms to: one hour. The store refuses more when a
+// model is written. The spec's own validation does not check it, so a model stored with more before the bound
+// still loads.
+const MaxTimeoutMS = 3_600_000
+
 // RouteVendor is one vendor in a route tier.
 type RouteVendor struct {
 	Vendor      string               `json:"vendor"`
@@ -339,7 +344,8 @@ type RouteVendor struct {
 	// The pipeline maps the thinking level with it, once per target.
 	Capabilities *Capabilities `json:"capabilities,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
-	// deadline. For a stream it runs up to the first chunk.
+	// deadline. For a stream it runs up to the first chunk. A write sets at
+	// most MaxTimeoutMS.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
 	// PromptCacheRules is how this vendor's own prompt cache behaves; nil means DefaultPromptCacheRules
 	// of the vendor's adapter. It is apart from Capabilities.PromptCache, which only says whether the
@@ -1299,9 +1305,10 @@ var changeRoleKinds = map[Kind]bool{
 }
 
 // NeedsAdmin reports whether a registry write needs the admin role, whatever
-// the route's own role: every vendor, settings, key or secret write, and any
-// write that changes an operation's sensitive flag or a capture setting at any
-// level (a group's, an operation's, a variant's, an override's). before and
+// the route's own role: every write of a kind not in changeRoleKinds, each
+// write a workstream's rule below asks admin for, and any write that changes
+// an operation's sensitive flag or a capture setting at any level (a group's,
+// an operation's, a variant's, an override's). before and
 // after are the object's spec before and after the write; null or empty means
 // the object does not exist on that side. A spec that does not decode needs admin.
 func NeedsAdmin(kind Kind, before, after json.RawMessage) bool {

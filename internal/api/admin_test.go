@@ -188,7 +188,7 @@ func TestCreateProjectWithoutToken(t *testing.T) {
 	}
 	// The project's change log starts with its admin key.
 	changes, err := srv.Store.ListChanges(context.Background(), "demo", "", "", 0, 0)
-	if err != nil || len(changes) != 1 || changes[0].Kind != core.KindKey || changes[0].ActorKind != "bootstrap" {
+	if err != nil || len(changes) != 1 || changes[0].ActorKind != "bootstrap" || changes[0].Kind != core.KindKey {
 		t.Fatalf("changes: %+v %v", changes, err)
 	}
 }
