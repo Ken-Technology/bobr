@@ -76,7 +76,7 @@ func (a *API) getExperimentReport(w http.ResponseWriter, r *http.Request) {
 					stored.Stale = report.Stale(stored, snap.Settings.AB.ReportEvery(), a.p.Clock.Now())
 					// A replay can start or finish after the report was stored: read the newest one now. The
 					// verdict never reads it.
-					if stored.Replay, err = replay.Latest(ctx, a.p.Store, project, name, k); err != nil {
+					if stored.Replay, err = replay.Latest(ctx, a.p.Store, project, name, ph); err != nil {
 						a.writeStoreError(w, FormatAdmin, err)
 						return
 					}

@@ -145,7 +145,7 @@ func Compute(ctx context.Context, env Env, snap *core.Snapshot, experiment strin
 			r.Events = append(r.Events, e)
 		}
 	}
-	if r.Replay, err = replay.Latest(ctx, env.Store, project, experiment, ph.Number); err != nil {
+	if r.Replay, err = replay.Latest(ctx, env.Store, project, experiment, ph); err != nil {
 		return nil, err
 	}
 	r.Verdict = Decide(r)

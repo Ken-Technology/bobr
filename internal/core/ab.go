@@ -790,6 +790,7 @@ type ABStore interface {
 	ScoreSums(ctx context.Context, project string, q SumsQuery, name string) ([]UnitScore, error)
 	// SaveReplay records that run runID replayed a phase (task 18).
 	SaveReplay(ctx context.Context, project, experiment string, phase int, runID, dataset string) error
-	// LatestReplay answers the newest replay of a phase (task 18).
-	LatestReplay(ctx context.Context, project, experiment string, phase int) (*ReplaySummary, error)
+	// LatestReplay answers the newest replay of a phase that started at or after since, the phase's start, so a
+	// replay of an earlier experiment of the same name is not one (task 18).
+	LatestReplay(ctx context.Context, project, experiment string, phase int, since time.Time) (*ReplaySummary, error)
 }
