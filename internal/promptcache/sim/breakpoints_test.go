@@ -138,6 +138,22 @@ func TestAtMostFourBreakpoints(t *testing.T) {
 	}
 }
 
+func TestMaxBreakpointsFromRules(t *testing.T) {
+	v := anthropicV()
+	v.Rules.MaxBreakpoints = 2
+	six := parts(6, 5000, 10)
+	first := bpCall("a", 0, six, map[int]string{0: short, 1: short, 2: short, 3: short, 4: short, 5: short})
+	ends := partEnds(first.Marks)
+	if got, want := sent(first, v), []core.Breakpoint{{Mark: ends[0], TTL: short}, {Mark: ends[5], TTL: short}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("sent %+v, want the first and the last %+v", got, want)
+	}
+	// The fourth part's breakpoint was not sent, so a call that shares four parts reads only the first.
+	later := bpCall("b", 10*time.Second, append(six[:4:4], part{5000, 99}), map[int]string{3: short})
+	if got := run(t, v, []Call{first, later}, Options{}).Calls[1].ReadTokens; got != 1250 {
+		t.Errorf("read %g, want 1250", got)
+	}
+}
+
 func TestLifetimesInOrder(t *testing.T) {
 	two := parts(2, 5000, 10) // part ends at 1,250 and 2,500 tokens
 	for _, tc := range []struct {
@@ -173,12 +189,18 @@ func TestLifetimesInOrder(t *testing.T) {
 // it adds tools tool parts and then others more parts, with a breakpoint on its last part.
 func lookbackRead(t *testing.T, tools, others, toolBlocks int) float64 {
 	t.Helper()
+	return lookbackReadOn(t, anthropicV(), tools, others, toolBlocks)
+}
+
+// lookbackReadOn is lookbackRead on v.
+func lookbackReadOn(t *testing.T, v Vendor, tools, others, toolBlocks int) float64 {
+	t.Helper()
 	first := bpCall("a", 0, []part{seed5000, {400, 2}}, map[int]string{0: short})
 	ps := append([]part{seed5000}, parts(tools, 100, 100)...)
 	ps = append(ps, parts(others, 100, 200)...)
 	later := bpCall("b", 10*time.Second, ps, map[int]string{tools + others: short})
 	later.ToolBlocks = toolBlocks
-	return run(t, anthropicV(), []Call{first, later}, Options{}).Calls[1].ReadTokens
+	return run(t, v, []Call{first, later}, Options{}).Calls[1].ReadTokens
 }
 
 func TestLookbackTwentyBlocks(t *testing.T) {
@@ -187,6 +209,17 @@ func TestLookbackTwentyBlocks(t *testing.T) {
 	}
 	if got := lookbackRead(t, 0, 20, 0); got != 0 {
 		t.Errorf("20 parts added: read %g, want 0", got)
+	}
+}
+
+func TestLookbackFromRules(t *testing.T) {
+	v := anthropicV()
+	v.Rules.LookbackBlocks = 5
+	if got := lookbackReadOn(t, v, 0, 4, 0); got != 1250 {
+		t.Errorf("lookback 5, 4 parts added: read %g, want 1250", got)
+	}
+	if got := lookbackReadOn(t, v, 0, 5, 0); got != 0 {
+		t.Errorf("lookback 5, 5 parts added: read %g, want 0", got)
 	}
 }
 
@@ -227,6 +260,42 @@ func TestLongLifetimeOutlivesGap(t *testing.T) {
 				t.Errorf("%s: call %d read %g, want %g", tc.ttl, i, got, tc.want)
 			}
 		}
+	}
+}
+
+func TestReadRenewsEntry(t *testing.T) {
+	// a writes the seed at 0.3 s, live until 1.3 s. b reads it at 1 s and writes only its own last part, so
+	// only b's read keeps the seed live past 1.3 s, for c at 1.8 s.
+	v := anthropicV()
+	v.Rules.TTLSeconds = 1
+	calls := []Call{
+		bpCall("a", 0, []part{seed5000, {400, 2}}, map[int]string{0: short}),
+		bpCall("b", time.Second, []part{seed5000, {400, 3}}, map[int]string{1: short}),
+		bpCall("c", 1800*time.Millisecond, []part{seed5000, {400, 4}}, map[int]string{1: short}),
+	}
+	r := run(t, v, calls, Options{})
+	for i, want := range []float64{0, 1250, 1250} {
+		if got := r.Calls[i].ReadTokens; got != want {
+			t.Errorf("call %s read %g, want %g", calls[i].ID, got, want)
+		}
+	}
+}
+
+func TestWriteRaisesLifetime(t *testing.T) {
+	// The seed is written at 1 s by a, at 10 s by b and at 1 s again by c, so a read now renews it by 10 s:
+	// d's read at 10.5 s keeps it live for e at 15 s. Had b not raised it, or c lowered it back, a read would
+	// renew it by 1 s, and it would be gone by then.
+	v := anthropicV()
+	v.Rules.TTLSeconds, v.Rules.LongTTLSeconds = 1, 10
+	calls := []Call{
+		bpCall("a", 0, []part{seed5000, {400, 2}}, map[int]string{0: short}),
+		bpCall("b", 500*time.Millisecond, []part{seed5000, {400, 3}}, map[int]string{0: long}),
+		bpCall("c", time.Second, []part{seed5000, {400, 4}}, map[int]string{0: short}),
+		bpCall("d", 10500*time.Millisecond, []part{seed5000, {400, 5}}, map[int]string{1: short}),
+		bpCall("e", 15*time.Second, []part{seed5000, {400, 6}}, map[int]string{1: short}),
+	}
+	if got := run(t, v, calls, Options{}).Calls[4].ReadTokens; got != 1250 {
+		t.Errorf("e read %g, want 1250", got)
 	}
 }
 

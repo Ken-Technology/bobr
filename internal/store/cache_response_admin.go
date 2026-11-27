@@ -21,7 +21,8 @@ const expireBatch = 10000
 
 // purgeWhere is the change row name and the WHERE clause, with its arguments, of the entries f selects in
 // project. f must hold exactly one of operation, tenant and all. A tenant selects its own entries and the
-// project-scope entries whose source call was the tenant's, so none of its text is left.
+// project-scope entries whose source call was the tenant's (source_tenant, kept on the entry, so a source call
+// the ledger has not written yet is no gap), so none of its text is left.
 func purgeWhere(project string, f core.CachePurgeFilter) (name, where string, args []any, err error) {
 	set := 0
 	for _, on := range []bool{f.Operation != "", f.Tenant != "", f.All} {
@@ -35,9 +36,7 @@ func purgeWhere(project string, f core.CachePurgeFilter) (name, where string, ar
 	case f.Operation != "":
 		return "operation:" + f.Operation, `project = $1 AND operation = $2`, []any{project, f.Operation}, nil
 	case f.Tenant != "":
-		// The EXISTS reads calls by call_id (calls_call_id).
-		return "tenant:" + f.Tenant, `project = $1 AND (scope = $2 OR (scope = '` + core.CacheSharedScope + `' AND EXISTS (
-				SELECT 1 FROM calls c WHERE c.call_id = response_cache.source_call_id AND c.project = $1 AND c.tenant = $3)))`,
+		return "tenant:" + f.Tenant, `project = $1 AND (scope = $2 OR (scope = '` + core.CacheSharedScope + `' AND source_tenant = $3))`,
 			[]any{project, core.CacheScopeOfTenant(f.Tenant), f.Tenant}, nil
 	}
 	return "all", `project = $1`, []any{project}, nil
@@ -156,7 +155,8 @@ func (s *PG) CacheEntryStats(ctx context.Context, project, operation string) ([]
 const uuidPattern = `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
 
 // CacheCallStats counts the project's calls that started in [since, until) by operation, cache status and
-// reason, ordered by the three ("" operation means every operation). A call counts once, however many
+// reason, ordered by the three ("" operation means every operation). A call with no operation (refused before
+// it named one) is left out: it has no row to show. A call counts once, however many
 // attempts it has. On hits it sums saved_usd, and the time saved: the latency of the newest ok attempt of the
 // source call minus the hit's own, never below 0 (0 when the source call is not in the ledger).
 func (s *PG) CacheCallStats(ctx context.Context, project, operation string, since, until time.Time) ([]core.CacheCallStat, error) {
@@ -172,7 +172,7 @@ func (s *PG) CacheCallStats(ctx context.Context, project, operation string, sinc
 				AND s.project = c.project AND s.status = 'ok'
 			ORDER BY s.attempt DESC LIMIT 1
 		) s ON c.cache_status = 'hit'
-		WHERE c.project = $1 AND ($2::text = '' OR c.operation = $2) AND c.started_at >= $3 AND c.started_at < $4
+		WHERE c.project = $1 AND c.operation <> '' AND ($2::text = '' OR c.operation = $2) AND c.started_at >= $3 AND c.started_at < $4
 		GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, project, operation, since, until)
 	if err != nil {
 		return nil, err

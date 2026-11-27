@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // tenancy: privacy routing, allowed model picks and tenant vendor keys. The types, constants, helpers and store
@@ -163,6 +164,15 @@ const (
 	MaxPrivacyRegions = 16    // regions per vendor, route entry, key or requirement
 	MaxTenantKeyBytes = 4096  // printable ASCII
 )
+
+// ValidTenant reports whether s is a tenant or an entity a call can carry: at most 256 bytes of valid UTF-8, with no
+// control character (below 0x20, or 0x7f) and no space at either end, since a call trims X-Bobr-Tenant and
+// X-Bobr-Entity. Every write that stores one checks it, so no object is stored for a tenant no call can name.
+// "" is valid (none): each caller says whether one is required.
+func ValidTenant(s string) bool {
+	return len(s) <= 256 && utf8.ValidString(s) && s == strings.TrimSpace(s) &&
+		!strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
+}
 
 // PickKey is the snapshot key of a stored pick: the four values joined with "\x00".
 func PickKey(operation, group, tenant, entity string) string {

@@ -96,6 +96,7 @@ var wantSchema = map[string][]string{
 		"cost_usd numeric NO", "tokens bigint NO", "latency_ms bigint NO",
 		"created_at timestamp with time zone NO", "expires_at timestamp with time zone NO",
 		"hits bigint NO", "last_hit_at timestamp with time zone YES",
+		"source_tenant text NO", // 0101
 	},
 	"call_prefixes": { // 0100
 		"call_id uuid NO", "project text NO", "operation text NO", "variant text NO",

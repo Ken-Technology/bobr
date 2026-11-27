@@ -42,9 +42,6 @@ var (
 		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra}
 	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
 		ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
-	vcat        = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
-	tmpl        = IDTemplate{Labs: []string{"acme"}, Template: "acme-{model}"}
-	catSettings = CatalogSettings{Probe: &yes, Notify: []string{"ops"}, EvalMonthlyCapUSD: 250}
 	expSpec     = ExperimentSpec{Operation: "op1", Control: "default", Unit: UnitTenant, Primary: MetricRef{Metric: "cost_per_call", Better: BetterLower}, Guardrails: []Guardrail{{Metric: "error_rate", MaxWorse: 0.02, Relative: true}}, Metrics: []string{"outcome:reply"}, OutcomeWindowSeconds: 3600, MDE: 0.05, PlannedUnits: 1000, Alpha: 0.05, Mode: ExperimentModeFixed, AutoStop: &yes, State: ExperimentConcluded, StartedAt: &t0, EndedAt: &t1, EndReason: "concluded", Shipped: "concise"}
 	phase       = Phase{Number: 2, Start: t0, End: &t1, ChangeID: 7, Weights: map[string]int{"default": 50, "concise": 50}, Arms: []string{"concise", "default"}, Variants: []Variant{{Name: "default", Weight: 50, Settings: sett}}}
 	event       = PhaseEvent{At: t0, Type: EventModel, Phase: 2, ChangeID: 8, Kind: KindModel, Name: "m1", Detail: "route v1 to v2"}
@@ -792,6 +789,10 @@ var (
 	delivery  = NoticeDelivery{State: "failed", Attempts: 3, LastError: "x", SentAt: t1}
 	since     = VendorSince{Vendor: "v1", Since: t0}
 	priceLine = PriceLine{Vendor: "v1", Old: price, New: price, Unknown: true}
+
+	vcat        = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
+	tmpl        = IDTemplate{Labs: []string{"acme"}, Template: "acme-{model}"}
+	catSettings = CatalogSettings{Probe: &yes, Notify: []string{"ops"}, EvalMonthlyCapUSD: 250}
 )
 
 func TestJSONContract(t *testing.T) {

@@ -11,7 +11,7 @@
           "scope": {"name": "langfuse-sdk"},
           "spans": [
             {
-              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "traceId": "5bf92f3577b34da6a3ce929d0e0e4736",
               "spanId": "5fb397be34d26b51",
               "parentSpanId": "",
               "name": "research-agent",
@@ -33,7 +33,7 @@
               "status": {}
             },
             {
-              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "traceId": "5bf92f3577b34da6a3ce929d0e0e4736",
               "spanId": "5fb397be34d26b52",
               "parentSpanId": "5fb397be34d26b51",
               "name": "web_lookup",
@@ -49,7 +49,7 @@
               "status": {}
             },
             {
-              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "traceId": "5bf92f3577b34da6a3ce929d0e0e4736",
               "spanId": "5fb397be34d26b53",
               "parentSpanId": "5fb397be34d26b51",
               "name": "format_answer",
@@ -66,7 +66,7 @@
               "status": {}
             },
             {
-              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "traceId": "5bf92f3577b34da6a3ce929d0e0e4736",
               "spanId": "5fb397be34d26b54",
               "parentSpanId": "5fb397be34d26b51",
               "name": "summarize",

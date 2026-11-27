@@ -380,7 +380,7 @@ var traceExtraContractCases = []contractCase{
 		always: "id type name count errors total_ms p95_ms cost_usd input_tokens output_tokens subtree_cost_usd first_started_at " +
 			"max_in_parent max_in_a_row loop span_ids"},
 	{name: "GraphEdge", value: evEdge, keys: "from to kind count back failing", always: "from to kind count back failing"},
-	{name: "TraceTranscript", value: evTranscript,
+	{name: "TraceTranscript", value: withTenant(evTranscript), // Tenant is never written
 		keys:   "trace_id session_id name input output duration_ms cost_usd steps turns steps_dropped truncated",
 		always: "input output duration_ms cost_usd steps"},
 	{name: "TranscriptStep", value: evStep,
@@ -401,4 +401,10 @@ var traceExtraContractCases = []contractCase{
 		keys: "trace_ids where since until sample expected", always: ""},
 	{name: "TraceCaseCounts", value: TraceCaseCounts{Added: 1, Changed: 2, Unchanged: 3, Skipped: map[string]int{SkipNoText: 4}},
 		keys: "added changed unchanged skipped", always: "added changed unchanged skipped"},
+}
+
+// withTenant is tr with its tenant set, which JSON never carries.
+func withTenant(tr TraceTranscript) TraceTranscript {
+	tr.Tenant = "acme"
+	return tr
 }

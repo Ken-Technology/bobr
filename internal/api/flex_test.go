@@ -172,6 +172,19 @@ func TestNoSettingRunsSync(t *testing.T) {
 	}
 }
 
+// An operation that names a family plans flex first on the family's current model's route.
+func TestFamilyRunsFlex(t *testing.T) {
+	s := newFlexSetup(t)
+	s.srv.MustCLI(t, "set", "family", "small", "--spec", `{"catalog_family": "acme/small", "current": "small-1", "follow": "latest"}`,
+		"--reason", "test: a family")
+	s.srv.MustCLI(t, "op", "set", "support.reply", "--model", "small", "--reason", "test: the family")
+	resp, out := s.call(t, "support.reply", 600000)
+	wantLane(t, resp, out, http.StatusOK, core.LaneFlex)
+	if rows := s.rows(t, out.CallID); len(rows) != 1 || rows[0].Lane != core.LaneFlex || rows[0].Model != "small-1" || rows[0].Family != "small" {
+		t.Fatalf("rows %+v, want one flex row on small-1 of family small", rows)
+	}
+}
+
 func TestModelWithoutFlexRunsSync(t *testing.T) {
 	s := newFlexSetup(t)
 	s.srv.MustCLI(t, "model", "add", "plain-1", "--tier", "fake-a", "--price-input", "1", "--price-output", "2")

@@ -755,6 +755,8 @@ The second thing is the operation's setting `tenant_keys`, on a project, group, 
 
 Setting `tenant_keys` needs `change`. To require a customer's own key on every call, add an override for that tenant with no operation and `--tenant-keys required`. A pick of an `own_key` model behaves as `required` for that call, whatever the setting and the key's mode. A call for a tenant with a key has `no_direct_fallback`, like a privacy call.
 
+A tenant key never changes a call's config hash: bobr hashes the route as it would run on the operator's keys, so a key, its rotation or its claims never split a config. In a [batch job](cli.md#batch-jobs), a vendor batch runs on the operator's key. So a row whose call runs only on the tenant's own key (an `exclusive` key, or `required`) never goes to a vendor batch: the plan puts it on sync with the note `privacy_unmet`. With every key in the route in `fallback` mode, the row may go to a vendor batch, which the operator pays for.
+
 ```sh
 BOBR_KEY=$CHANGE_KEY bobr op set support.byok --tenant-keys required --reason "support.byok runs only on customer keys"
 ask -H 'X-Bobr-Operation: support.byok' -H 'X-Bobr-Tenant: t1'

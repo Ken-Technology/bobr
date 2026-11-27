@@ -123,13 +123,16 @@ func TestCatalogSourcePrint(t *testing.T) {
 		{"name": "openrouter", "kind": "openrouter", "enabled": false, "every_seconds": 21600, "built_in": true, "version": 2,
 		 "state": {"name": "openrouter", "failures": 0}, "skipped": "disabled"},
 		{"name": "demo", "kind": "file", "location": "demo.yaml", "enabled": true, "every_seconds": 600, "built_in": false, "version": 1,
-		 "state": {"name": "demo", "failures": 2, "last_error": "demo.yaml does not exist"}, "skipped": ""}]}`
+		 "state": {"name": "demo", "failures": 2, "last_error": "demo.yaml does not exist"}, "last_status": "failed", "skipped": ""},
+		{"name": "modelsdev", "kind": "modelsdev", "enabled": true, "every_seconds": 21600, "built_in": true, "version": 0,
+		 "state": {"name": "modelsdev", "last_ok_at": "2026-11-23T14:05:00Z", "failures": 0}, "last_status": "guarded", "skipped": ""}]}`
 	got := render(func(w *bytes.Buffer) error { return printSourceList(w, []byte(list)) })
 	for _, want := range []string{
-		"NAME        KIND        ON   EVERY  BUILT-IN  SKIPPED   LAST GOOD             FAILURES",
-		"litellm     litellm     on   6h     built-in  offline   2026-11-23 14:05 UTC  0",
-		"openrouter  openrouter  off  6h     built-in  disabled  -                     0",
-		"demo        file        on   10m    -         -         -                     2",
+		"NAME        KIND        ON   EVERY  BUILT-IN  SKIPPED   LAST RUN  LAST GOOD             FAILURES",
+		"litellm     litellm     on   6h     built-in  offline   -         2026-11-23 14:05 UTC  0",
+		"openrouter  openrouter  off  6h     built-in  disabled  -         -                     0",
+		"demo        file        on   10m    -         -         failed    -                     2",
+		"modelsdev   modelsdev   on   6h     built-in  -         guarded   2026-11-23 14:05 UTC  0",
 	} {
 		if !strings.Contains(got, want+"\n") {
 			t.Errorf("source list printed:\n%s\nwant a line %q", got, want)
@@ -158,5 +161,25 @@ func TestCatalogSourcePrint(t *testing.T) {
 	}
 	if got := render(func(w *bytes.Buffer) error { return printRuns(w, []byte(`{"runs": [], "next_cursor": ""}`)) }); got != "no catalog runs\n" {
 		t.Errorf("no runs printed %q", got)
+	}
+}
+
+func TestSourceStatusState(t *testing.T) {
+	for _, c := range []struct {
+		in   sourceInfo
+		want string
+	}{
+		{sourceInfo{Skipped: "offline", LastStatus: "guarded", State: core.SourceState{LastRun: 4}}, "skipped: offline"},
+		{sourceInfo{}, "never"},
+		// A guarded run wrote nothing, though the source had a good run before it.
+		{sourceInfo{LastStatus: "guarded", State: core.SourceState{LastRun: 4, LastOKRun: 3}}, "guarded"},
+		{sourceInfo{LastStatus: "guarded", State: core.SourceState{LastRun: 4}}, "guarded"},
+		{sourceInfo{LastStatus: "failed", State: core.SourceState{LastRun: 4, LastOKRun: 3, Failures: 1, LastError: "a\nb"}}, "failed (1 in a row): a b"},
+		{sourceInfo{LastStatus: "dry_run", State: core.SourceState{LastRun: 4}}, "no good run yet"},
+		{sourceInfo{LastStatus: "not_modified", State: core.SourceState{LastRun: 4, LastOKRun: 3}}, "ok"},
+	} {
+		if got := sourceStatusState(c.in); got != c.want {
+			t.Errorf("sourceStatusState(%+v) = %q, want %q", c.in, got, c.want)
+		}
 	}
 }

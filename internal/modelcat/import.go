@@ -60,9 +60,15 @@ func (s *Service) ImportSpec(ctx context.Context, project string, in ImportReque
 	if err != nil {
 		return core.ModelSpec{}, err
 	}
-	listings, err := s.store.ListListings(ctx, project, "")
-	if err != nil {
-		return core.ModelSpec{}, err
+	var listings []core.Listing // the named vendors' listings only: at most importMaxRoute tiers of importMaxRoute vendors
+	for _, names := range in.Tiers {
+		for _, vendor := range names {
+			ls, err := s.store.ListListings(ctx, project, vendor)
+			if err != nil {
+				return core.ModelSpec{}, err
+			}
+			listings = append(listings, ls...)
+		}
 	}
 
 	// The template the builder copies: the requested route, with no id, price or capability of its own.
@@ -81,7 +87,7 @@ func (s *Service) ImportSpec(ctx context.Context, project string, in ImportReque
 		}
 		from.Route = append(from.Route, t)
 	}
-	spec, err := s.buildSpec(ctx, snap, from, m, listed)
+	spec, err := buildSpecFrom(snap, from, m, listed, offers)
 	if err != nil {
 		return core.ModelSpec{}, err
 	}
@@ -170,9 +176,8 @@ func importPrices(spec *core.ModelSpec, snap *core.Snapshot, offers []core.Offer
 	var first *core.Price
 	for _, tier := range spec.Route {
 		for _, rv := range tier.Vendors {
-			vc := snap.Vendors[rv.Vendor].Catalog
-			offer, hasOffer := importOffer(offers, vc, listed[rv.Vendor])
-			p := buildPrice(vc, offer, hasOffer, listed[rv.Vendor], core.ModelSpec{}, core.RouteVendor{})
+			offer, hasOffer := capabilityOffer(snap, offers, rv.Vendor, listed[rv.Vendor]) // the offer the builder read
+			p := buildPrice(snap.Vendors[rv.Vendor].Catalog, offer, hasOffer, listed[rv.Vendor], core.ModelSpec{}, core.RouteVendor{})
 			if p.Source == "carried" { // nothing to carry from: no price
 				continue
 			}
@@ -198,32 +203,4 @@ func importPrices(spec *core.ModelSpec, snap *core.Snapshot, offers []core.Offer
 			}
 		}
 	}
-}
-
-// importOffer is the offer the builder reads for a vendor: its catalog provider's offer at the id its listing
-// matched, else that provider's first offer for the identity.
-func importOffer(offers []core.Offer, vc *core.VendorCatalog, l core.Listing) (core.Offer, bool) {
-	if vc == nil || vc.Provider == "" {
-		return core.Offer{}, false
-	}
-	id := l.BaseID
-	if id == "" {
-		id = l.VendorModel
-	}
-	first := -1
-	for i, o := range offers {
-		if o.Provider != vc.Provider {
-			continue
-		}
-		if o.ProviderModel == id {
-			return o, true
-		}
-		if first < 0 {
-			first = i
-		}
-	}
-	if first >= 0 {
-		return offers[first], true
-	}
-	return core.Offer{}, false
 }

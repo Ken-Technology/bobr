@@ -574,7 +574,7 @@ func cacheControl(cc core.CacheControl) string {
 	if cc.NoStore {
 		parts = append(parts, "no-store")
 	}
-	if cc.MaxAge > 0 {
+	if cc.HasMaxAge {
 		parts = append(parts, "max-age="+strconv.FormatInt(int64(cc.MaxAge/time.Second), 10))
 	}
 	return strings.Join(parts, ", ")
