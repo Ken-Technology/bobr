@@ -4,7 +4,9 @@
 package modelcat
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"sync"
@@ -49,7 +51,7 @@ func (r *FamilyResolver) Resolve(ctx context.Context, snap *core.Snapshot, in co
 	}
 	res, err := r.inner.Resolve(ctx, r.view(snap), in)
 	if err != nil {
-		return nil, err
+		return nil, r.familyError(ctx, snap, in, err)
 	}
 	fam, isFamily := snap.Families[res.ModelName]
 	if _, isModel := snap.Models[res.ModelName]; !isFamily || isModel {
@@ -62,6 +64,58 @@ func (r *FamilyResolver) Resolve(ctx context.Context, snap *core.Snapshot, in co
 	res.ModelName, res.Settings.Model, res.Model.Types = fam.Current, fam.Current, snap.Models[fam.Current].Types
 	res.ConfigHash = registry.ConfigHash(res)
 	return res, nil
+}
+
+// familyError is err as the store says it when the call's model is a family. The inner resolver names the family
+// alone ("model swift does not serve rerank calls"); when the family's current model does not serve the call's type,
+// or its route lacks a vendor of the call's vendor order, this names the model and the family, as the store's write
+// check does: "model swift-2 (family swift) does not serve rerank calls". To read the call's model and vendor order,
+// it resolves the call once more through the inner resolver, registering nothing, on a copy of the view in which
+// each family serves the call's type on a route of every vendor; that runs only for a call refused as invalid. Any
+// other error, and one about anything else, is err as it is.
+func (r *FamilyResolver) familyError(ctx context.Context, snap *core.Snapshot, in core.ResolveInput, err error) error {
+	if !errors.Is(err, core.ErrInvalid) {
+		return err
+	}
+	var every core.Tier
+	for _, v := range slices.Sorted(maps.Keys(snap.Vendors)) {
+		every.Vendors = append(every.Vendors, core.RouteVendor{Vendor: v})
+	}
+	if in.Override != nil {
+		for _, v := range in.Override.Vendors {
+			every.Vendors = append(every.Vendors, core.RouteVendor{Vendor: v})
+		}
+	}
+	loose := *r.view(snap)
+	loose.Models = maps.Clone(loose.Models)
+	for f := range snap.Families {
+		spec, ok := loose.Models[f]
+		if _, isModel := snap.Models[f]; isModel || !ok {
+			continue
+		}
+		spec.Types = append(slices.Clone(spec.Types), cmp.Or(in.Type, core.TypeChat))
+		spec.Route = []core.Tier{every}
+		loose.Models[f] = spec
+	}
+	res, lerr := r.inner.Resolve(registry.WithoutRegistering(ctx), &loose, in)
+	if lerr != nil {
+		return err
+	}
+	fam, isFamily := snap.Families[res.ModelName]
+	if _, isModel := snap.Models[res.ModelName]; !isFamily || isModel {
+		return err
+	}
+	if res.Type == core.TypeEmbedding {
+		return core.Errorf(core.ErrInvalid, "embedding operations name a model, not a family")
+	}
+	cur, label := snap.Models[fam.Current], fam.Current+" (family "+res.ModelName+")"
+	if !slices.Contains(cur.Types, res.Type) {
+		return core.Errorf(core.ErrInvalid, "model %s does not serve %s calls", label, res.Type)
+	}
+	if _, rerr := core.EffectiveRoute(label, cur.Route, res.Settings.Vendors); rerr != nil {
+		return core.Errorf(core.ErrInvalid, "operation %s: %v", in.Operation, rerr)
+	}
+	return err
 }
 
 // ResolveFrom is registry.ResolveFrom with family names resolved as FamilyResolver resolves them. A part that
