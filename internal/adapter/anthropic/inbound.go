@@ -420,10 +420,10 @@ func inUsageOf(u core.Usage) *inUsage {
 }
 
 // EncodeResponse writes resp as an Anthropic Message that names model. It writes text parts, a part's Raw
-// (unless the answer came in another vendor format, whose Raw is not Anthropic's), and thinking that has a
+// (only when the answer came in Anthropic's format: resp.Format "anthropic"), and thinking that has a
 // signature, then one tool_use block per tool call; it leaves out anything else, and every key of resp.Extra.
 func EncodeResponse(resp *core.Response, model string) ([]byte, error) {
-	sameFormat := resp.Format == "" || resp.Format == "anthropic"
+	sameFormat := resp.Format == "anthropic"
 	content := make([]any, 0, len(resp.Content))
 	for _, p := range resp.Content {
 		switch {

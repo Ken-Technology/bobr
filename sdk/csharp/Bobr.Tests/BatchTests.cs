@@ -180,6 +180,42 @@ public class BatchTests
         Assert.Equal("""{"reason":"submit failed"}""", handler.Seen[^1].Body!.ToJsonString());
     }
 
+    // A caller who cancels a submit or an open mid-way still leaves no job behind: the cleanup cancel goes out on a
+    // token of its own, as the TypeScript SDK sends it, and the caller's cancellation is what is thrown.
+    [Theory]
+    [InlineData("submit")]
+    [InlineData("open")]
+    public async Task CallerCancelStillCancelsDraft(string method)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var cancelToken = (bool?)null;
+        var (client, handler) = Make(async (request, token) =>
+        {
+            switch (Route(request))
+            {
+                case "POST /v1/batch/jobs/j1/rows" or "POST /v1/batch/jobs/j1/start":
+                    await caller.CancelAsync(); // the caller gives up while bobr is answering
+                    await Task.Delay(Timeout.Infinite, token);
+                    throw new UnreachableException();
+                case "POST /v1/batch/jobs/j1/cancel":
+                    cancelToken = token.IsCancellationRequested;
+                    return await Jobs(request, token);
+                default:
+                    return await Jobs(request, token);
+            }
+        });
+        using var _ = client;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => method == "submit"
+            ? client.Batch.SubmitAsync(new BatchSubmit { Operation = "support.summarize", Within = "4h", Rows = Rows(1) }, caller.Token)
+            : client.Batch.OpenAsync(new BatchOpen { Operation = "support.summarize", Within = "1h" }, caller.Token));
+
+        var step = method == "submit" ? "POST /v1/batch/jobs/j1/rows" : "POST /v1/batch/jobs/j1/start";
+        Assert.Equal(["POST /v1/batch/jobs", step, "POST /v1/batch/jobs/j1/cancel"], handler.Seen.Select(Route));
+        Assert.Equal($$"""{"reason":"{{method}} failed"}""", handler.Seen[^1].Body!.ToJsonString());
+        Assert.False(cancelToken); // not sent on the caller's cancelled token
+    }
+
     [Fact]
     public async Task WaitPollsUntilEnded()
     {
@@ -213,6 +249,19 @@ public class BatchTests
         Assert.True(reads[1] - reads[0] >= first - slack, $"first delay {reads[1] - reads[0]}");
         Assert.True(reads[2] - reads[1] >= first * 2 - slack, $"second delay {reads[2] - reads[1]}");
         Assert.True(reads[3] - reads[2] >= first * 4 - slack, $"third delay {reads[3] - reads[2]}");
+    }
+
+    // The wait's delays double from the first delay and stop growing at the cap: 30 seconds unless maxDelay is given.
+    [Fact]
+    public void WaitDelaysDoubleUpToTheCap()
+    {
+        static double[] Seconds(TimeSpan? first, TimeSpan? max, int n) => [.. BatchJobHandle.Delays(first, max).Take(n).Select(d => d.TotalSeconds)];
+
+        Assert.Equal([1, 2, 4, 8, 16, 30, 30, 30], Seconds(null, null, 8)); // the defaults: 1 second, capped at 30
+        Assert.Equal([3, 6, 12, 24, 30, 30], Seconds(TimeSpan.FromSeconds(3), null, 6));
+        Assert.Equal([1, 2, 4, 5, 5], Seconds(null, TimeSpan.FromSeconds(5), 5));
+        Assert.Equal([5, 5], Seconds(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5), 2)); // a first delay over the cap waits the cap
+        Assert.Equal([1, 2, 4, 8, 16, 30], Seconds(TimeSpan.FromTicks(1), TimeSpan.Zero, 6)); // under 1 ms is the default
     }
 
     [Fact]
@@ -367,6 +416,42 @@ public class BatchTests
         Assert.Equal("c1", e.CallId);
         Assert.True(e.Retryable);
         Assert.Single(handler.Seen);
+    }
+
+    // A 502, 503 or 504 without X-Bobr-Call-Id whose body carries one of bobr's final codes is bobr's own answer, thrown
+    // as R4 reads it (retryable false), never gateway_unreachable: the batch routes read the body before calling bobr down.
+    [Theory]
+    [InlineData("privacy_unmet")]
+    [InlineData("pick_not_allowed")]
+    [InlineData("tenant_key_required")]
+    [InlineData("tenant_key_rejected")]
+    public async Task FinalCodeWithoutCallIdIsNotDown(string code)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (client, handler) = Make(_ => Error(HttpStatusCode.ServiceUnavailable, code, ("x-should-retry", "true")));
+        using var _ = client;
+
+        var e = await Assert.ThrowsAsync<BobrException>(() =>
+            client.Batch.SubmitAsync(new BatchSubmit { Operation = "support.summarize", Within = "4h", Rows = Rows(1) }, ct));
+
+        Assert.Equal((code, 503, false), (e.Code, e.Status, e.Retryable));
+        Assert.Equal(["POST /v1/batch/jobs"], handler.Seen.Select(Route)); // one request, no fallback
+    }
+
+    // An id of "." or ".." would be dropped from the URI as a dot segment and name another route, so it is refused
+    // before anything is sent.
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    public async Task DotIdIsRefused(string id)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (client, handler) = Make(_ => FakeHandler.Json(Job(id, "running")));
+        using var _ = client;
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.Batch.GetAsync(id, ct));
+
+        Assert.Empty(handler.Seen);
     }
 
     [Fact]

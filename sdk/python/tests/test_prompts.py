@@ -216,7 +216,8 @@ def test_preload_etag_is_sent_by_the_next_refresh() -> None:
         assert client.prompts.get(NAME).version == 1  # from the preload: stale, so refreshed
         client.prompts.idle()
     (refresh,) = world.gets()
-    assert refresh.headers["if-none-match"] == '"h1"'  # the preload's "<hash>"; bobr answered 304
+    # the preload's ETag: the first 16 hex characters of SHA-256 of "<version> <hash>"
+    assert refresh.headers["if-none-match"] == '"' + hashlib.sha256(b"1 h1").hexdigest()[:16] + '"'
 
 
 def test_idle_waits_for_refreshes_and_posts_nothing() -> None:
