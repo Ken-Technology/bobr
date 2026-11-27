@@ -40,7 +40,7 @@ using var bobr = new BobrClient();
 | `ResolveTtl` | 5 minutes | How long a resolved config counts as fresh. |
 | `ConfigPath` | none | A file that keeps the resolved configs, and the queue of rows, across restarts. Without it they live in memory only. |
 
-The client is `IDisposable`: dispose it when your app is done with it. An `HttpClient` you pass in is used as is and never disposed. Give it `Timeout = Timeout.InfiniteTimeSpan`, since the client applies its own timeout, and `AllowAutoRedirect = false`, so a call is sent once and a key header never goes to another host. The client's own `HttpClient` does both.
+The client is `IDisposable`: dispose it when your app is done with it. An `HttpClient` you pass in is used as is and never disposed. Build it on a `SocketsHttpHandler` with `AllowAutoRedirect = false`, so a call is sent once and a key header never goes to another host, and `ActivityHeadersPropagator = null`, so .NET adds no trace headers of its own. Give it `Timeout = Timeout.InfiniteTimeSpan`, since the client applies its own timeout. The client's own `HttpClient` does all three.
 
 ## CallAsync
 
@@ -88,7 +88,7 @@ Every value sent as a header (the operation, the scope, the run, the variant and
 
 ## StreamAsync
 
-`StreamAsync(request, cancellationToken)` takes the same `CallRequest` and returns an `IAsyncEnumerable<StreamEvent>`. Each `StreamEvent(Text, Result)` is either a piece of text as it arrives, or, last, the call's result with `Text` null. A stream's `CostUsd` is null: bobr sends no cost on a stream. The cost is on the call's ledger row.
+`StreamAsync(request, cancellationToken)` takes the same `CallRequest` and returns an `IAsyncEnumerable<StreamEvent>`. Each `StreamEvent(Text, Result)` is either a piece of text as it arrives, or, last, the call's result with `Text` null. A stream through the gateway has `CostUsd` null: bobr sends no cost on a stream, and the cost is on the call's ledger row. A stream that fell back to a direct call has the cost the client computed.
 
 ```cs
 var request = new CallRequest { Operation = "support.triage", Messages = [new Message("user", "I was charged twice this month.")] };
@@ -173,7 +173,7 @@ Every method takes a `CancellationToken`. A cancelled token throws `OperationCan
 
 ## Traces
 
-A call made while an `Activity` is current joins that activity's trace. When you set no `TraceParent`, the client sends the current activity's `traceparent`, and its `tracestate` when that is printable ASCII of at most 512 bytes. Only a W3C activity counts, the .NET default. The client reads `Activity.Current` and needs no package. A `TraceParent` you set wins over the activity.
+A call made while an `Activity` is current joins that activity's trace. When you set no `TraceParent`, the client sends the current activity's `traceparent`, and its `tracestate` when that is printable ASCII of at most 512 bytes. Only a W3C activity counts, the .NET default. The client reads `Activity.Current` and needs no package. A `TraceParent` you set wins over the activity. An `HttpClient` you pass in needs `ActivityHeadersPropagator = null` on its handler, or .NET may add the current activity's `tracestate` beside the `TraceParent` you set.
 
 ## Errors
 

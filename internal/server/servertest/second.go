@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/api"
@@ -36,7 +37,8 @@ func (s *Server) Second(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 		log = slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})).With("process", "second")
 	}
 	cfg := config.Config{MasterKey: s.masterKey, Listen: "127.0.0.1:0", LogLevel: "info"}
-	srv, err := server.Build(cfg, st, withCaptured(log), "test", tweaks...)
+	rounds := &stateRounds{}
+	srv, err := server.Build(cfg, st, withCaptured(log), "test", append(slices.Clone(tweaks), rounds.watch)...)
 	if err != nil {
 		t.Fatalf("servertest: second process: build: %v", err)
 	}
@@ -57,5 +59,6 @@ func (s *Server) Second(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 		Store:     st,
 		Parts:     srv.Parts,
 		masterKey: s.masterKey,
+		rounds:    rounds,
 	}
 }

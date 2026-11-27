@@ -17,8 +17,8 @@ const HASH = `#/traces/t/${AGENT_TRACE}`;
 const FROM = '/admin/v1/eval/datasets/agent-gold/from-traces';
 const ENQUEUE = '/admin/v1/eval/labels/enqueue';
 
-const dataset = (name: string, subject: Dataset['subject']): Dataset => ({
-  name, kind: 'cases', subject, created_at: '2026-11-20T09:00:00Z', cases: 3, dev: 2, holdout: 1,
+const dataset = (name: string, subject: Dataset['subject'], kind: Dataset['kind'] = 'cases'): Dataset => ({
+  name, kind, subject, created_at: '2026-11-20T09:00:00Z', cases: 3, dev: 2, holdout: 1,
 });
 const rubric = (name: string, subject?: string): ApiObject => ({
   project: 'demo', kind: 'rubric', name, version: 1, updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com',
@@ -31,7 +31,9 @@ function routes(): FixtureRoute[] {
   return [
     {
       method: 'GET', path: '/admin/v1/eval/datasets',
-      reply: () => ({ body: { datasets: [dataset('agent-gold', 'trace'), dataset('gold', 'call'), dataset('sess-gold', 'session')] } }),
+      // labels.* are labels datasets, which from-traces always refuses: the pickers leave them out.
+      reply: () => ({ body: { datasets: [dataset('agent-gold', 'trace'), dataset('gold', 'call'), dataset('sess-gold', 'session'),
+        dataset('labels.agent-quality', 'trace', 'labels'), dataset('labels.session-quality', 'session', 'labels')] } }),
     },
     {
       method: 'GET', path: '/admin/v1/objects/rubric',

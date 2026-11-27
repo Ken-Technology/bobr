@@ -7,9 +7,10 @@ name: ci
 # runs first: it lints the whole repo (license headers, workflow runners, OpenAPI
 # enums) and decides from the changed files which jobs the change needs
 # (scripts/ci-changes.sh). The others run only when the change touches something
-# they read, so a docs or web change does not run the SDK cases. A skipped job
-# counts as passed for the required checks ci and web; a failed changes job
-# fails ci.
+# they read, so a docs or web change does not run the SDK cases. Branch
+# protection of main requires ci, web, docs, python, docs-compose, sdk-csharp
+# and sdk-typescript, so a pull request merges only when each of them passed or
+# was skipped (a skipped job counts as passed). A failed changes job fails ci.
 
 on:
   pull_request:
@@ -177,9 +178,9 @@ jobs:
       - name: Shared SDK cases
         run: make sdk-cases DRIVER="node sdk/typescript/dist/test/driver.js"
 
-  # The Python SDK in sdk/python: ruff, pyright strict and its tests, then the
-  # shared SDK cases that sdk/python/cases.txt lists, with Client and AsyncClient,
-  # each also through the official OpenAI client on its http_client().
+  # The Python SDK in sdk/python: ruff, pyright strict and its tests, then every
+  # shared SDK case (scripts/py-cases.sh), with Client and AsyncClient, each also
+  # through the official OpenAI client on its http_client().
   python:
     name: python
     needs: changes

@@ -58,6 +58,8 @@ describe('agents', () => {
     await user.click(button);
     expect(write).toHaveBeenCalledWith(url);
     expect(button.textContent).toBe('Copied');
+    // A screen reader hears what a sighted person sees.
+    expect(button.getAttribute('aria-label')).toBe('Copied the MCP URL');
   });
 
   it('asks the person to copy by hand when the browser refuses', async () => {
@@ -187,6 +189,17 @@ describe('agents', () => {
     await user.paste('\u0007');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(screen.queryByText(/^Use 1 to 128 lowercase letters/)).toBeNull();
+    expect(screen.getByText(/^A request header cannot carry/)).toBeTruthy();
+    expect(posts(calls)).toHaveLength(0);
+  });
+
+  it('a tab in the reason sends nothing, since the server refuses it', async () => {
+    const { calls, user } = renderWithApp({ routes: agentFixtures(), hash: '#/agents' });
+    await user.type(await screen.findByLabelText('Name'), 'agent-1');
+    await user.type(screen.getByLabelText('Reason'), 'line one');
+    (screen.getByLabelText('Reason') as HTMLInputElement).focus();
+    await user.paste('\tline two');
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(screen.getByText(/^A request header cannot carry/)).toBeTruthy();
     expect(posts(calls)).toHaveLength(0);
   });

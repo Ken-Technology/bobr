@@ -23,7 +23,7 @@ const (
 
 var (
 	runKinds = []string{core.RunKindRun, core.RunKindCalibration, core.RunKindBackfill, core.RunKindOnline,
-		core.RunKindRescore, core.RunKindImport}
+		core.RunKindRescore, core.RunKindImport, core.RunKindTraceBackfill, core.RunKindTraceOnline}
 	runStatuses    = []string{core.RunRunning, core.RunPaused, core.RunDone, core.RunStopped, core.RunFailed}
 	resultStatuses = []string{core.ResultOK, core.ResultError, core.ResultReused, core.ResultSkipped}
 )

@@ -123,13 +123,14 @@ const WORDS: Record<Worst, { text: string; tone: Tone }> = {
 };
 
 // stateOf is what the State column shows: Off, Not evaluated and Bad filter come before the
-// series' worst state, and muted adds a Muted pill beside any of them.
+// series' worst state, and muted adds a Muted pill beside any of them. A null states, which a Go
+// nil slice would send, is no series.
 export function stateOf(a: AlertStatus, now: Date): { text: string; tone: Tone; muted: boolean } {
   const muted = isMuted(a.spec, now);
   if (a.spec.disabled) return { text: 'Off', tone: 'none', muted };
   if (a.over_limit) return { text: 'Not evaluated', tone: 'none', muted };
   if (a.where_error) return { text: 'Bad filter', tone: 'warn', muted };
-  return { ...WORDS[worstState(a.states)], muted };
+  return { ...WORDS[worstState(a.states ?? [])], muted };
 }
 
 const TONE_RANK: Record<Tone, number> = { fail: 0, warn: 1, ok: 2, none: 3 };

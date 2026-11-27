@@ -5,14 +5,20 @@ package notify
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -297,7 +303,7 @@ func TestRetries(t *testing.T) {
 	closed.Close()
 	c, waited = setup(closed.URL)
 	_, err = c.Send(ctx, "demo", "hook", testNote)
-	if err == nil || !strings.HasPrefix(err.Error(), "channel hook: ") || !strings.HasSuffix(err.Error(), " after 3 tries") || len(*waited) != 2 {
+	if err == nil || err.Error() != "channel hook: connection refused after 3 tries" || len(*waited) != 2 {
 		t.Fatalf("closed receiver: %v, waits %v", err, *waited)
 	}
 
@@ -355,9 +361,78 @@ func TestErrorsHideURL(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s: no error", channel)
 		}
-		if msg := err.Error(); strings.Contains(msg, "secret-token") || strings.Contains(msg, "/services/") || strings.Contains(msg, "http://") {
+		if msg := err.Error(); strings.Contains(msg, "secret-token") || strings.Contains(msg, "/services/") || strings.Contains(msg, "http://") ||
+			strings.Contains(msg, "127.0.0.1") {
 			t.Errorf("%s: the error shows the URL: %s", channel, msg)
 		}
+	}
+}
+
+// A network error is in fixed words: a dial, lookup or handshake error names the host and port of a URL that
+// can be a secret.
+func TestNetErrorWords(t *testing.T) {
+	const target = "https://hooks.internal.example:8443/services/secret-token"
+	addr := &net.TCPAddr{IP: net.IPv4(10, 1, 2, 3), Port: 8443}
+	dial := func(err error) error {
+		return &url.Error{Op: "Post", URL: target, Err: &net.OpError{Op: "dial", Net: "tcp", Addr: addr, Err: err}}
+	}
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{dial(&os.SyscallError{Syscall: "connect", Err: syscall.ECONNREFUSED}), "connection refused"},
+		{dial(&net.DNSError{Err: "no such host", Name: "hooks.internal.example", IsNotFound: true}), "name not found"},
+		{dial(&net.DNSError{Err: "i/o timeout", Name: "hooks.internal.example", IsTimeout: true}), "timed out"},
+		{&url.Error{Op: "Post", URL: target, Err: context.DeadlineExceeded}, "timed out"},
+		{&url.Error{Op: "Post", URL: target, Err: context.Canceled}, "canceled"},
+		{&url.Error{Op: "Post", URL: target, Err: &tls.CertificateVerificationError{
+			Err: x509.HostnameError{Certificate: &x509.Certificate{}, Host: "hooks.internal.example"}}}, "TLS failed"},
+		{&url.Error{Op: "Post", URL: target, Err: &net.OpError{Op: "remote error", Err: errors.New("tls: handshake failure")}}, "TLS failed"},
+		{dial(errors.New("outbound: 10.1.2.3 is not an address bobr may call")), "network error"},
+	} {
+		got := netError(c.err).Error()
+		if got != c.want {
+			t.Errorf("%v: %q, want %q", c.err, got, c.want)
+		}
+	}
+}
+
+// A try that got no answer keeps the status the try before it got.
+func TestSendKeepsLastStatus(t *testing.T) {
+	st := newFakeStore()
+	st.channels("demo", "", map[string]core.ChannelSpec{"hook": {Type: core.ChannelWebhook, URL: "http://127.0.0.1:1/hook"}})
+	c, _ := newTestNotifier(st)
+	tries := 0
+	c.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		tries++
+		if tries == 1 {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: &os.SyscallError{Syscall: "connect", Err: syscall.ECONNREFUSED}}
+	})}
+	status, err := c.Send(context.Background(), "demo", "hook", testNote)
+	if err == nil || err.Error() != "channel hook: connection refused after 3 tries" || status != http.StatusServiceUnavailable || tries != 3 {
+		t.Fatalf("503 then no answer twice: %d %v (%d tries); want 503 and connection refused after 3 tries", status, err, tries)
+	}
+}
+
+// settingsDown is a store whose settings read fails as a database does.
+type settingsDown struct{ *fakeStore }
+
+func (settingsDown) GetObject(context.Context, string, core.Kind, string) (*core.Object, error) {
+	return nil, errors.New("failed to connect to host=db.internal user=bobr")
+}
+
+// Settings that cannot be read are not the channel's failure: the error wraps ErrSettings, not ErrNotFound, and
+// nothing is counted.
+func TestSendSettingsUnreadable(t *testing.T) {
+	c, _ := newTestNotifier(settingsDown{newFakeStore()})
+	_, err := c.Send(context.Background(), "demo", "hook", testNote)
+	if !errors.Is(err, ErrSettings) || errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("%v, want an error wrapping ErrSettings", err)
+	}
+	if m := c.Metrics(); len(m) != 0 {
+		t.Fatalf("counted %+v", m)
 	}
 }
 

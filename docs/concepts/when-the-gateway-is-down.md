@@ -60,7 +60,7 @@ The config holds no key, neither bobr's nor a vendor's. With a config file, an S
 While the gateway is down, the SDK calls the first vendor of the cached config, `model.route[0].vendors[0]`, with the app's own key for that vendor, and only when every one of these holds:
 
 - it holds a config for the call's operation, tenant, entity and variant;
-- the config does not say `no_direct_fallback`: bobr sets it when a rule could not hold outside the gateway, such as a privacy requirement or a hard budget;
+- the config does not say `no_direct_fallback`: bobr sets it when a rule could not hold outside the gateway: a privacy requirement, an enforced hard budget that can match the call, or a route entry that runs on a tenant's own vendor key;
 - the vendor's base URL is `https`, or `http` to a loopback address (`localhost`, `127.0.0.0/8` or `::1`): a vendor key never travels over plain http to another host;
 - the vendor uses the `openai` adapter;
 - the app holds a key for that vendor.
@@ -105,7 +105,32 @@ res = client.call("support.triage", [{"role": "user", "content": "I was charged 
 print(res.via)  # "gateway", or "direct" while bobr is down
 ```
 
-The TypeScript and C# SDKs make the direct call today. In the Python SDK it is not built yet: until it is, a Python call fails with `gateway_unreachable` while the gateway is down.
+The Python, TypeScript and C# SDKs all make the direct call. This block plays an outage in Python: one client resolves the config while bobr is up and writes it to the config file, then a second client on the same file finds bobr down (nothing listens on port 1) and calls the vendor itself. Its row waits in the queue:
+
+```python test
+import os
+import tempfile
+
+import bobr
+
+config = os.path.join(tempfile.mkdtemp(), "bobr-config.json")
+keys = {"fake-a": "sk-demo"}  # the demo's key for its fake vendor
+messages = [{"role": "user", "content": "I was charged twice this month."}]
+
+with bobr.Client(vendor_keys=keys, config_path=config) as up:
+    print(f"via={up.call('support.triage', messages).via}")
+
+with bobr.Client(url="http://127.0.0.1:1", vendor_keys=keys, config_path=config) as down:
+    res = down.call("support.triage", messages)
+    print(f"via={res.via} vendor={res.vendor} pending={down.flush()}")
+```
+
+```text output
+via=gateway
+via=direct vendor=fake-a pending=1
+```
+
+The [Python SDK](../surfaces/sdk-python.md#when-bobr-is-down) page has the client's options for it.
 
 Give each process its own config path: processes that share one overwrite each other's files. The SDKs' shared test cases prove these rules against a gateway that is down, and the recipe [Survive a gateway outage](../recipes/survive-a-gateway-outage.md) walks through one.
 

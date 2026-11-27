@@ -2,6 +2,7 @@
   "name": "budget_blocked_is_final",
   "description": "A call a hard budget blocks is a final 429 budget_exceeded with its call id and a retry delay: no fallback, no retry, and the vendor never sees it.",
   "steps": [
+    {"wait_budget_state": true},
     {"sdk": {"op": "call", "operation": "support.capped", "messages": [{"role": "user", "content": "Say hi"}]},
      "expect": {"ok": true, "via": "gateway", "budget": "<absent>"}},
     {"sdk": {"op": "call", "operation": "support.capped", "messages": [{"role": "user", "content": "Say hi"}]},

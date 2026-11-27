@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import json
 import time
+import zlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import TYPE_CHECKING, Any, cast
 
@@ -93,10 +94,32 @@ def _str(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _call_from(request: httpx.Request, url: str) -> CallRequest:
+def _uncarried(body: dict[str, Any]) -> str | None:
+    """What in body a direct call cannot carry, or None. The direct call sends each message's role and content,
+    the model, max tokens, temperature and reasoning effort (R8): without the rest, a JSON-mode request would get
+    free text and a tool-calling history a vendor's 400, with no error from bobr."""
+    for field in ("tools", "tool_choice", "functions", "function_call"):
+        if body.get(field) is not None:
+            return field
+    response_format: object = body.get("response_format")
+    if response_format is not None and response_format != {"type": "text"}:  # text is what a direct call gives
+        return "response_format"
+    if body.get("n") not in (None, 1):
+        return "n other than 1"
+    for m in cast(list[dict[str, Any]], body["messages"]):
+        for field in ("tool_calls", "function_call"):
+            if m.get(field):
+                return f"a message with {field}"
+        if m.get("role") in ("tool", "function"):
+            return f"a message with role {m['role']}"
+    return None
+
+
+def _call_from(request: httpx.Request, url: str, *, direct: bool = True) -> CallRequest:
     """The call a chat completion request makes: its X-Bobr-* headers and its JSON body (item 6).
 
-    Raises GatewayUnreachable when it names no operation or its body cannot be read, sending nothing.
+    Raises GatewayUnreachable when it names no operation or its body cannot be read, sending nothing; for a
+    direct call, also when its body uses what a direct call cannot carry.
     """
     h = request.headers  # names in any case
     operation = h.get("x-bobr-operation", "")
@@ -105,6 +128,9 @@ def _call_from(request: httpx.Request, url: str) -> CallRequest:
     body = _body(request)
     if body is None:
         raise _refused(url, "the request's body cannot be read: it is not a JSON object with a messages list")
+    uncarried = _uncarried(body) if direct else None
+    if uncarried is not None:
+        raise _refused(url, f"the request uses {uncarried}, which a direct call cannot carry")
     temperature: object = body.get("temperature")
     if isinstance(temperature, bool) or not isinstance(temperature, (int, float)):
         temperature = None
@@ -144,7 +170,7 @@ def _call_from(request: httpx.Request, url: str) -> CallRequest:
 def _scope(request: httpx.Request, url: str) -> CallRequest | None:
     """The call for the refresh after a success; None when it cannot be read (the post still runs)."""
     try:
-        return _call_from(request, url)
+        return _call_from(request, url, direct=False)  # bobr carried the whole body: its scope is all R7 needs
     except Error:
         return None
 
@@ -266,12 +292,27 @@ def _unsendable(request: httpx.Request, name: str) -> httpx.LocalProtocolError:
     return httpx.LocalProtocolError(f"the request could not be sent as given ({name})", request=request)
 
 
+_INFLATE = {"gzip": zlib.MAX_WBITS | 16, "deflate": zlib.MAX_WBITS}
+"""The zlib window bits of each Content-Encoding the transport reads an event stream through, as httpx reads it."""
+
+
 class _Ending:
     """Whether a 200 body from bobr ended as a success: read to its end, or for an event stream up to its
-    data: [DONE] line with no error chunk before it (R3). The official client stops reading at [DONE]."""
+    data: [DONE] line with no error chunk before it (R3). The official client stops reading at [DONE].
+
+    The body comes as sent, before httpx decodes it for the app. An event stream a proxy gzipped or deflated
+    is read through zlib; under any other encoding it is read like any other body, to its end.
+    """
 
     def __init__(self, response: httpx.Response) -> None:
         sse = response.headers.get("content-type", "").startswith("text/event-stream")
+        encoding = response.headers.get("content-encoding", "").strip().lower()
+        if encoding in ("", "identity"):
+            self._inflate = None
+        elif encoding in _INFLATE:
+            self._inflate = zlib.decompressobj(_INFLATE[encoding])
+        else:
+            self._inflate, sse = None, False
         self._decoder = SSEDecoder() if sse else None
         self._done = False
         self._failed = False
@@ -285,8 +326,10 @@ class _Ending:
         if self._decoder is None or self._done or self._failed:
             return
         try:
+            if self._inflate is not None:
+                chunk = self._inflate.decompress(chunk)
             self._payloads(self._decoder.feed(chunk))
-        except Error:  # a line longer than the decoder takes
+        except (Error, zlib.error):  # a line longer than the decoder takes, or a body zlib cannot read
             self._failed = True
 
     def end(self) -> None:
@@ -294,7 +337,12 @@ class _Ending:
         if self._decoder is None:
             self._done = True
         elif not (self._done or self._failed):
-            self._payloads(self._decoder.end())  # an event stream that ends before [DONE] is no success
+            try:
+                tail = self._decoder.feed(self._inflate.flush()) if self._inflate is not None else []
+            except (Error, zlib.error):
+                self._failed = True
+                return
+            self._payloads(tail + self._decoder.end())  # an event stream that ends before [DONE] is no success
 
     def _payloads(self, payloads: list[str]) -> None:
         for payload in payloads:

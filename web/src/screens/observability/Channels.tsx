@@ -92,7 +92,7 @@ function ChannelPanel({ o, name: editing, onClose }: { o: Obs; name?: string; on
     let nameError: string | undefined;
     if (editing === undefined) {
       if (!NAME.test(name)) nameError = BAD_NAME;
-      else if (o.obs.channels?.[name]) nameError = `There is a channel named ${name} already.`;
+      else if (Object.hasOwn(o.obs.channels ?? {}, name)) nameError = `There is a channel named ${name} already.`;
     }
     setErrors({ ...out.errors, name: nameError });
     const spec = out.spec;

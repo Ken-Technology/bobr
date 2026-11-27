@@ -54,10 +54,11 @@ function seed(): Record<string, Prompt> {
 const problem = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
 const opaque = (v: unknown) => v as ApiObject['spec'];
 
-// prefixOf is how the demo counts the cacheable prefix: the characters before the first "{{" of a
+// prefixOf is how the demo counts the cacheable prefix: the UTF-8 bytes before the first "{{" of a
 // text prompt, or of a chat prompt's messages joined with "\n" up to its first placeholder. The
 // server counts the expanded template; this is enough to see the number move.
 function prefixOf(spec: PromptSpec): { prefix: number; shown: string } {
+  const bytes = (s: string) => new TextEncoder().encode(s).length;
   let shown = spec.text ?? '';
   if (spec.type === 'chat') {
     const messages = spec.messages ?? [];
@@ -65,10 +66,10 @@ function prefixOf(spec: PromptSpec): { prefix: number; shown: string } {
     const before = (cut < 0 ? messages : messages.slice(0, cut)).map((m) => m.content ?? '').join('\n');
     shown = messages.filter((m) => m.placeholder === undefined).map((m) => m.content ?? '').join('\n');
     const i = before.indexOf('{{');
-    return { prefix: i < 0 ? before.length : i, shown };
+    return { prefix: bytes(i < 0 ? before : before.slice(0, i)), shown };
   }
   const i = shown.indexOf('{{');
-  return { prefix: i < 0 ? shown.length : i, shown };
+  return { prefix: bytes(i < 0 ? shown : shown.slice(0, i)), shown };
 }
 
 // renderRoute answers a draft's render: a chat draft with no messages, or a text draft with no
