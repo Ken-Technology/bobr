@@ -5,6 +5,7 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -113,5 +114,31 @@ func TestListCallsWherePages(t *testing.T) {
 	}
 	if want := whereIDs(ids, "r1", "r4", "r5"); !slices.Equal(got, want) {
 		t.Fatalf("pages = %v, want %v", got, want)
+	}
+}
+
+// TestListCallsWhereTimeout: a page with q reads under the statement timeout, so a page held up past it answers
+// an ErrInvalid that says so instead of waiting.
+func TestListCallsWhereTimeout(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	store.SetQueryTimeout(t, 100*time.Millisecond)
+	where, err := analytics.ParseWhere("operation:zz*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "LOCK TABLE calls IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second) // without the timeout the page waits for the lock
+	defer cancel()
+	_, _, err = st.ListCalls(wait, "where-p1", core.CallFilter{Where: where})
+	if !errors.Is(err, core.ErrInvalid) || err.Error() != "the call list ran past 15 seconds; narrow the window or the filter" {
+		t.Fatalf("a page with q held up by a lock: %v", err)
 	}
 }

@@ -45,7 +45,7 @@ func queryInsert(t *testing.T, st *store.PG, rows ...core.CallRow) {
 
 func queryRun(t *testing.T, st *store.PG, q core.QuerySpec) *core.QueryResult {
 	t.Helper()
-	res, err := st.Query(context.Background(), ledgerProject, q)
+	res, err := st.Query(context.Background(), ledgerProject, q, time.Now())
 	if err != nil {
 		t.Fatalf("query %+v: %v", q, err)
 	}
@@ -322,7 +322,7 @@ func TestQuerySnapshot(t *testing.T) {
 
 func TestQueryRefusedTouchesNoDatabase(t *testing.T) {
 	// A store with no pool: a query Run refuses answers its 400 error without beginning a transaction.
-	_, err := new(store.PG).Query(context.Background(), ledgerProject, core.QuerySpec{Measures: []string{"calls"}, Limit: 51})
+	_, err := new(store.PG).Query(context.Background(), ledgerProject, core.QuerySpec{Measures: []string{"calls"}, Limit: 51}, time.Now())
 	if !errors.Is(err, core.ErrInvalid) || err.Error() != "limit must be from 1 to 50, got 51" {
 		t.Fatalf("got %v, want the ErrInvalid of the limit", err)
 	}
@@ -531,7 +531,7 @@ func TestQueryGrainMismatch(t *testing.T) {
 		{core.QuerySpec{Grain: core.GrainAttempts, Measures: []string{"error_rate"}}, "error_rate reads calls: use grain calls (bobr query --calls)"},
 		{core.QuerySpec{Measures: []string{"error_rate", "attempts"}}, "error_rate reads calls and attempts reads attempts: ask for them in two queries"},
 	} {
-		_, err := st.Query(context.Background(), ledgerProject, queryWindow(c.q))
+		_, err := st.Query(context.Background(), ledgerProject, queryWindow(c.q), time.Now())
 		if !errors.Is(err, core.ErrInvalid) || err.Error() != c.msg {
 			t.Errorf("%+v: %v, want %q", c.q, err, c.msg)
 		}
@@ -686,7 +686,7 @@ func TestQueryEchoesFilters(t *testing.T) {
 		t.Fatalf("rows %+v totals %v, want the 2 failed support rows", res.Rows, *res.Totals.Values[0])
 	}
 	// An unknown key is refused with the keys.
-	_, err = st.Query(context.Background(), ledgerProject, queryWindow(core.QuerySpec{Measures: []string{"calls"}, Where: "nope:1"}))
+	_, err = st.Query(context.Background(), ledgerProject, queryWindow(core.QuerySpec{Measures: []string{"calls"}, Where: "nope:1"}), time.Now())
 	if !errors.Is(err, core.ErrInvalid) || !strings.HasPrefix(err.Error(), "unknown key nope; the keys are ") {
 		t.Fatalf("nope:1: %v", err)
 	}
@@ -706,7 +706,7 @@ func TestQueryFilterEveryKey(t *testing.T) {
 			for _, grain := range []string{core.GrainAttempts, core.GrainCalls} {
 				where := d.Name + ":" + v
 				q := queryWindow(core.QuerySpec{Grain: grain, Measures: []string{"calls"}, By: []string{"vendor"}, Where: where})
-				if _, err := st.Query(ctx, ledgerProject, q); err != nil && !errors.Is(err, core.ErrInvalid) {
+				if _, err := st.Query(ctx, ledgerProject, q, time.Now()); err != nil && !errors.Is(err, core.ErrInvalid) {
 					t.Errorf("%q at %s: %v, want rows or an ErrInvalid", where, grain, err)
 				}
 			}
@@ -723,7 +723,7 @@ func TestQueryFilterEveryKey(t *testing.T) {
 		"model_version:1*":  "model_version takes no prefix",
 		"tenant:a\x00b":     "a filter holds a NUL byte or text that is not UTF-8",
 	} {
-		_, err := st.Query(ctx, ledgerProject, queryWindow(core.QuerySpec{Measures: []string{"calls"}, Where: where}))
+		_, err := st.Query(ctx, ledgerProject, queryWindow(core.QuerySpec{Measures: []string{"calls"}, Where: where}), time.Now())
 		if !errors.Is(err, core.ErrInvalid) || err.Error() != want {
 			t.Errorf("%q: %v, want an ErrInvalid %q", where, err, want)
 		}
@@ -832,14 +832,14 @@ func TestQueryBusy(t *testing.T) {
 		leaves = append(leaves, leave)
 	}
 	q := core.QuerySpec{Measures: []string{"calls"}}
-	if _, err := st.Query(ctx, "demo", q); !errors.Is(err, analytics.ErrBusy) {
+	if _, err := st.Query(ctx, "demo", q, time.Now()); !errors.Is(err, analytics.ErrBusy) {
 		t.Fatalf("a fifth query: %v, want ErrBusy", err)
 	}
-	if _, err := st.Query(ctx, "other", q); err != nil {
+	if _, err := st.Query(ctx, "other", q, time.Now()); err != nil {
 		t.Fatalf("another project: %v", err)
 	}
 	leaves[0]()
-	if _, err := st.Query(ctx, "demo", q); err != nil {
+	if _, err := st.Query(ctx, "demo", q, time.Now()); err != nil {
 		t.Fatalf("after a query ended: %v", err)
 	}
 }

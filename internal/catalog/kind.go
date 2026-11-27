@@ -63,8 +63,10 @@ func init() {
 		Path:    []string{"set"},
 		Summary: "Change a registry object of any kind: merge a JSON patch into it, or write its whole spec",
 		Args: []Arg{kindArg, nameArg,
-			{Name: "patch", Kind: ArgString, Help: `a JSON merge patch, as an object: {"price":{"input":2}}; null removes a field; give this or --spec`},
-			{Name: "spec", Kind: ArgString, Help: "the whole spec, as a JSON object; creates the object when it does not exist; give this or --patch"},
+			{Name: "patch", Kind: ArgString, Help: `a JSON merge patch: one JSON object, given as text, like {"price":{"input":2}}; ` +
+				`null removes a field; give this or --spec`},
+			{Name: "spec", Kind: ArgString, Help: "the whole spec: one JSON object, given as text; creates the object when it does not exist; " +
+				"give this or --patch"},
 			expectedVersionArg,
 		},
 		Write:       true,
@@ -165,8 +167,8 @@ func jsonObject(s string) (json.RawMessage, error) {
 	return json.RawMessage(s), nil
 }
 
-// printGot is printObject, except for the settings object before its first write, which bobr answers as
-// version 0 with an empty spec, and no author or time.
+// printGot is printObject, except for the settings object when none is stored (before its first write, or after
+// a delete), which bobr answers as version 0 with an empty spec, and no author or time.
 func printGot(w io.Writer, body []byte) error {
 	var o core.Object
 	if err := json.Unmarshal(body, &o); err != nil {
@@ -182,7 +184,7 @@ func printGot(w io.Writer, body []byte) error {
 	if err := json.Indent(&spec, o.Spec, "", "  "); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintf(w, "%s %s, version 0: never written\n%s\n", o.Kind, o.Name, spec.String())
+	_, err := fmt.Fprintf(w, "%s %s, version 0: not stored (never written, or deleted)\n%s\n", o.Kind, o.Name, spec.String())
 	return err
 }
 

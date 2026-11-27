@@ -126,7 +126,7 @@ bobr get settings project
 ```
 
 ```text output
-settings project, version 0: never written
+settings project, version 0: not stored (never written, or deleted)
 {}
 ```
 

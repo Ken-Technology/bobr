@@ -148,10 +148,10 @@ func TestPhases(t *testing.T) {
 		t.Fatalf("phase 3 variants = %+v", ps[2].Variants)
 	}
 
-	// A settings change on a drained variant, and one on the operation's own settings, start nothing.
+	// A settings change on a drained variant, and the operation's eval_gate, which no call reads, start nothing.
 	w.one(core.KindOperation, "support.draft", operation(`{"model":"small-1"}`,
 		`[{"name":"default","weight":50},{"name":"concise","weight":50,"settings":{"max_tokens":256,"model":"small-2"}},{"name":"extra","weight":0,"settings":{"max_tokens":9}}]`))
-	w.one(core.KindOperation, "support.draft", operation(`{"model":"small-1","max_tokens":700}`,
+	w.one(core.KindOperation, "support.draft", operation(`{"model":"small-1","eval_gate":"advisory"}`,
 		`[{"name":"default","weight":50},{"name":"concise","weight":50,"settings":{"max_tokens":256,"model":"small-2"}},{"name":"extra","weight":0,"settings":{"max_tokens":9}}]`))
 	if ps := w.phases("draft-concise"); len(ps) != 3 {
 		t.Fatalf("after changes that start nothing: %d phases, want 3", len(ps))
@@ -212,4 +212,43 @@ func TestPhasesNoVariants(t *testing.T) {
 		t.Fatalf("%d phases, want 1: %+v", len(ps), ps)
 	}
 	wantPhase(t, ps[0], 1, start, nil, map[string]int{"default": 100}, "default")
+}
+
+// TestPhasesOperationSettings: a change of the operation's own settings starts a phase when a live arm inherits it,
+// and not when only a drained arm does.
+func TestPhasesOperationSettings(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	w := writer{t: t, st: srv.Parts.Store}
+	w.one(core.KindOperation, "support.draft", operation(`{"model":"small-1"}`,
+		`[{"name":"default","weight":100},{"name":"concise","weight":0,"settings":{"max_tokens":256}}]`))
+	w.one(core.KindExperiment, "draft-concise", draft)
+	start := w.many(
+		w.put(core.KindOperation, "support.draft", operation(`{"model":"small-1"}`,
+			`[{"name":"default","weight":90},{"name":"concise","weight":10,"settings":{"max_tokens":256}}]`)),
+		w.put(core.KindExperiment, "draft-concise", started),
+	)[1]
+
+	// The control has no settings of its own, so it runs the operation's max_tokens: phase 2.
+	maxTokens := w.one(core.KindOperation, "support.draft", operation(`{"model":"small-1","max_tokens":512}`,
+		`[{"name":"default","weight":90},{"name":"concise","weight":10,"settings":{"max_tokens":256}}]`))
+	ps := w.phases("draft-concise")
+	if len(ps) != 2 {
+		t.Fatalf("after the operation's max_tokens: %d phases, want 2", len(ps))
+	}
+	w9010 := map[string]int{"default": 90, "concise": 10}
+	wantPhase(t, ps[0], 1, start, &maxTokens.CreatedAt, w9010, "concise", "default")
+	wantPhase(t, ps[1], 2, maxTokens, nil, w9010, "concise", "default")
+
+	// Drain the control (phase 3). concise sets its own max_tokens, so a change only the drained control inherits
+	// starts nothing.
+	drain := w.one(core.KindOperation, "support.draft", operation(`{"model":"small-1","max_tokens":512}`,
+		`[{"name":"default","weight":0},{"name":"concise","weight":100,"settings":{"max_tokens":256}}]`))
+	w.one(core.KindOperation, "support.draft", operation(`{"model":"small-1","max_tokens":600}`,
+		`[{"name":"default","weight":0},{"name":"concise","weight":100,"settings":{"max_tokens":256}}]`))
+	ps = w.phases("draft-concise")
+	if len(ps) != 3 {
+		t.Fatalf("after a change only the drained arm inherits: %d phases, want 3", len(ps))
+	}
+	wantPhase(t, ps[2], 3, drain, nil, map[string]int{"default": 0, "concise": 100}, "concise")
 }

@@ -16,7 +16,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
-	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 )
 
 // Plans (cache spec 4.6): every hour, for each chat operation variant with enough traffic, the planner puts in
@@ -201,7 +201,7 @@ func planVariants(snap *core.Snapshot, project, operation string) ([]string, err
 		}
 		return out, nil
 	}
-	rs, err := registry.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: operation, Type: op.Type, Fallback: true})
+	rs, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: operation, Type: op.Type, Fallback: true})
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func (pl *Planner) planStepTimed(ctx context.Context, n core.Notifier, snap *cor
 // otherwise puts the cheapest plan in force when it passes the bar. asked (compute) ignores the quiet days.
 func (pl *Planner) planStep(ctx context.Context, n core.Notifier, snap *core.Snapshot, project, operation, variant string, asked bool) error {
 	now := pl.clock.Now().UTC()
-	rs, err := registry.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: operation,
+	rs, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: operation,
 		Type: snap.Operations[operation].Type, Variant: variant})
 	if err != nil {
 		return err

@@ -145,7 +145,7 @@ func Compute(ctx context.Context, env Env, snap *core.Snapshot, experiment strin
 			r.Events = append(r.Events, e)
 		}
 	}
-	if r.Replay, err = replay.Latest(ctx, env.Store, project, experiment, ph.Number); err != nil {
+	if r.Replay, err = replay.Latest(ctx, env.Store, project, experiment, ph); err != nil {
 		return nil, err
 	}
 	r.Verdict = Decide(r)
@@ -398,6 +398,7 @@ func (c *computation) metric(name string) (core.MetricResult, error) {
 	}
 
 	control := c.sp.Control
+	var wait string // judge's note when fixed mode holds a comparison back
 	for _, t := range c.treatments {
 		cmpn := core.Comparison{Variant: t, Verdict: core.VerdictUndecided, Alpha: c.alpha}
 		d, ok := stats.Compare(ratios[t], ratios[control])
@@ -416,11 +417,21 @@ func (c *computation) metric(name string) (core.MetricResult, error) {
 			}
 			c.diffs[name][t] = d
 		}
-		judge(c.sp, m, better, d, &cmpn, min(c.units[t], c.units[control]), c.alpha, c.nStar)
+		if note := judge(c.sp, m, better, d, &cmpn, min(c.units[t], c.units[control]), c.alpha, c.nStar); note != "" {
+			wait = note
+		}
 		if mr.Role == core.MetricAdvisory {
 			cmpn.Verdict = core.VerdictUndecided // an advisory metric never decides
 		}
 		mr.Comparisons = append(mr.Comparisons, cmpn)
+	}
+	// Fixed mode before its planned size: the metric says why it waits, after any note of its own.
+	switch {
+	case wait == "":
+	case mr.Note == "":
+		mr.Note = wait
+	default:
+		mr.Note += "; " + wait
 	}
 	return mr, nil
 }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { crBytes, crDays, crHours, crRows, crTotals, crWindow, windowOf } from './data';
+import { crBytes, crDays, crHours, crRow, crRows, crTotals, crWindow, windowOf } from './data';
 import type { CacheOperationStats, CacheStats } from './types';
 
 function op(operation: string, o: Partial<CacheOperationStats> = {}): CacheOperationStats {
@@ -94,7 +94,7 @@ describe('crRows', () => {
   });
 
   it('has no hit rate and no top reason when nothing counts', () => {
-    const [r] = crRows(stats(op('agents.plan', { calls: 3, statuses: { off: 3 } })));
+    const [r] = crRows(stats(op('agents.plan', { calls: 3, statuses: { off: 2, partial: 1 } })));
     expect(r.hitRate).toBeNull();
     expect(r.topReason).toBeUndefined();
   });
@@ -102,6 +102,24 @@ describe('crRows', () => {
   it('leaves out an operation with no calls and no entries, and keeps one with entries only', () => {
     const rows = crRows(stats(op('gone.op'), op('kept.op', { entries: 4, bytes: 900 })));
     expect(rows.map((r) => r.operation)).toEqual(['kept.op']);
+  });
+
+  it('leaves out an operation whose every call was off, and keeps one with a single call that was not', () => {
+    const rows = crRows(stats(
+      op('all.off', { calls: 10, statuses: { off: 10 } }),
+      op('one.bypass', { calls: 11, statuses: { off: 10, bypass: 1 }, bypass_reasons: { tools: 1 } }),
+      op('off.stored', { calls: 10, statuses: { off: 10 }, entries: 2, bytes: 300 }),
+    ));
+    expect(rows.map((r) => r.operation)).toEqual(['off.stored', 'one.bypass']);
+  });
+});
+
+describe('crRow', () => {
+  it("gives an operation's row whether or not it used the cache, and none with no calls and no entries", () => {
+    const s = stats(op('all.off', { calls: 10, statuses: { off: 10 } }), op('gone.op'));
+    expect(crRow(s, 'all.off')).toMatchObject({ operation: 'all.off', calls: 10, others: 10, hitRate: null });
+    expect(crRow(s, 'gone.op')).toBeUndefined();
+    expect(crRow(s, 'never.seen')).toBeUndefined();
   });
 });
 
