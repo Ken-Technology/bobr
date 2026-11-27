@@ -34,8 +34,10 @@ export function blind(item: Item): Item {
 }
 
 // progress is where the person is in a rubric's queue: item n of total, with left still pending.
+// Once the last item is in, done is the total, and n stays at the last item.
 export function progress(queue: Pick<Queue, 'pending' | 'done'>): { n: number; total: number; left: number } {
-  return { n: queue.done + 1, total: queue.done + queue.pending, left: queue.pending };
+  const total = queue.done + queue.pending;
+  return { n: Math.min(queue.done + 1, Math.max(total, 1)), total, left: queue.pending };
 }
 
 // choiceForKey is the choice a number key picks: "1" the first, up to "9". Any other key, or a
@@ -45,12 +47,18 @@ export function choiceForKey(criterion: Pick<Criterion, 'choices'>, key: string)
   return criterion.choices[Number(key) - 1]?.key;
 }
 
+// judgeChoice is the judge's choice on a criterion, undefined when it gave none. hasOwn, not an
+// index: a criterion named constructor is not a choice every object inherits.
+export function judgeChoice(judge: Marks | null | undefined, name: string): string | undefined {
+  return judge && Object.hasOwn(judge, name) ? judge[name] : undefined;
+}
+
 // tally adds one submit to the session's agreement: each criterion the judge answered counts once,
 // and agrees when the judge picked the person's choice. A criterion the judge left out is not counted.
 export function tally(prev: Tally, mine: Marks, judge: Marks | null | undefined): Tally {
   let { agreed, compared } = prev;
   for (const [name, choice] of Object.entries(mine)) {
-    const theirs = judge?.[name];
+    const theirs = judgeChoice(judge, name);
     if (!theirs) continue;
     compared++;
     if (theirs === choice) agreed++;
@@ -73,7 +81,7 @@ const REASONS: Record<string, string> = {
 
 // reasonText says in words why an item came into the queue; an unknown reason shows as it is.
 export function reasonText(reason: string): string {
-  return REASONS[reason] ?? reason;
+  return Object.hasOwn(REASONS, reason) ? REASONS[reason] : reason;
 }
 
 // isTyping is whether a key went to a field the person types in, where the queue's keys stay out.
