@@ -364,7 +364,7 @@ curl 127.0.0.1:9901/_fake/cache
 
 ## Batches
 
-The fake runs vendor batches the way a vendor's batch API does, so a test of bobr's batch scheduler makes no paid call. Each vendor keeps its own batch state: the scripts queued for the next batches, every batch it received and the files it holds. OpenAI's file and batch endpoints are below; other batch formats share the same state and scripts.
+The fake runs vendor batches the way a vendor's batch API does, so a test of bobr's batch scheduler makes no paid call. Each vendor keeps its own batch state: the scripts queued for the next batches, every batch it received and the files it holds. OpenAI's file and batch endpoints and Anthropic's message batch endpoints are below; both formats share the same state and scripts.
 
 A batch runs on the wall clock. Each batch takes the oldest queued script when it is created; with none queued it ends at once, every row answered, so its first status read finds it ended. Each answered row gets the fake's own answer for the row's `url` and `body`, as if it had been sent alone: a chat row the chat answer, an embeddings row the embeddings answer, a model `PUT /_fake/missing` names its 404, and a url the fake does not serve a 404. A row's usage is the vendor's (`Vendor.UsageFor`, the [prompt cache](#prompt-cache)); scripted replies and rules do not answer rows.
 
@@ -388,7 +388,7 @@ A script has six fields, each optional:
 
 A cancel that reaches a batch after it ended only counts. A script with another `fail`, or a number below 0 or above 2592000 (30 days), answers 400.
 
-A record lists one batch as the fake received it: `id`, `format` (`openai`), `endpoint`, `completion_window`, `metadata`, `rows`, `custom_ids`, `urls` and `bodies` (each row's, in the order received), `status` (its state now: `running`, `canceling`, `ended`, `canceled`, `expired` or `failed`), `cancels` (cancel requests received), `deleted_files` (the ids of its files deleted) and `created_at`.
+A record lists one batch as the fake received it: `id`, `format` (`openai` or `anthropic`), `endpoint`, `completion_window` and `metadata` (OpenAI's only), `rows`, `custom_ids`, `urls` and `bodies` (each row's, in the order received), `status` (its state now: `running`, `canceling`, `ended`, `canceled`, `expired` or `failed`), `cancels` (cancel requests received), `deleted_files` (the ids of its files deleted) and `created_at`.
 
 ```sh
 curl -X POST 127.0.0.1:9901/_fake/batch -d '{"delay_s": 2, "expire": 1}'
@@ -409,6 +409,19 @@ curl 127.0.0.1:9901/_fake/batch
 | `POST /v1/batches/{id}/cancel` | counts the cancel; the batch object |
 
 The batch object has `id`, `object` `batch`, `endpoint`, `input_file_id`, `completion_window`, `status` (`in_progress` while it runs, `cancelling`, `completed` when it ended, `cancelled`, `expired`, `failed`), `output_file_id`, `error_file_id`, `request_counts` (`total`, `completed`, `failed`), `metadata`, `created_at` and `errors` (`{"data": [{"code": "server_error", "message": "the fake batch failed"}]}` when it failed). Once the batch ended, expired or was canceled, the output file holds a line for each row answered 200 and the error file one for each other row; each id is null while its file would be empty. An answered line is `{"id": "batch_req_<n>", "custom_id", "response": {"status_code", "request_id", "body"}, "error": null}`; an expired or canceled row's line is `{"id", "custom_id", "response": null, "error": {"code": "batch_expired" | "batch_cancelled", "message"}}`.
+
+**Anthropic's endpoints.** Each checks the key, is recorded and answers in Anthropic's shapes, errors included:
+
+| Path | Answer |
+| -- | -- |
+| `POST /v1/messages/batches` | `{"requests": [{"custom_id", "params"}]}`: 1 to 100,000 requests, each `custom_id` 1 to 64 of `a-z`, `A-Z`, `0-9`, `_` and `-` and used once, each `params` a Messages API body, else 400. Makes a batch `msgbatch_fake_<n>` with the next script and answers its object, `in_progress`. A script's `create_500` answers 500 |
+| `GET /v1/messages/batches` | `limit` (1 to 100, default 20) and `after_id` (a batch id); newest first; `{data, has_more, first_id, last_id}` |
+| `GET /v1/messages/batches/{id}` | the batch object, or 404 |
+| `POST /v1/messages/batches/{id}/cancel` | counts the cancel; the batch object |
+| `GET /v1/messages/batches/{id}/results` | once the batch has ended, one JSONL line per row, `{"custom_id", "result"}`, in reverse request order, so a reader that assumes request order fails; 400 while it is still processing |
+| `DELETE /v1/messages/batches/{id}` | once the batch has ended, `{id, type: "message_batch_deleted"}`, and the batch's own id is added to its record's `deleted_files` (a message batch has no files); after that the batch answers 404 and is left out of the list. 400 before it has ended |
+
+The batch object has `id`, `type` `message_batch`, `processing_status` (`in_progress`, `canceling`, or `ended`, which a batch that expired, failed or was canceled is too), `request_counts` (`processing`, `succeeded`, `errored`, `canceled`, `expired`), `created_at`, `expires_at` (24 hours after the create), `ended_at`, `cancel_initiated_at`, `archived_at` (always null) and `results_url`, null until the batch has ended. A row's `result` is `{"type": "succeeded", "message": <the messages answer>}`, `{"type": "errored", "error": <the error answer>}`, `{"type": "expired"}` or `{"type": "canceled"}`. A batch whose script says `failed` has every row errored with an `api_error`. In the record, each row's `url` is `/v1/messages`.
 
 **Queued replies.** The file and batch endpoints are vendor paths: each takes the next queued reply for its path, else the first [rule](#rules) it matches, as chat does. While a test runs batches, queue each reply with a `path`, so a reply meant for a chat call is not taken by a batch request; a reply with a `body` or a status other than 200 answers a batch endpoint in its place.
 

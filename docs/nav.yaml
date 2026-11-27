@@ -62,6 +62,7 @@ pages:
   - {path: recipes/run-an-eval.md, section: Recipes, title: Run an eval, owner: surfaces 21}
   - {path: recipes/hill-climb-an-operation.md, section: Recipes, title: Hill climb an operation, owner: surfaces 22}
   - {path: recipes/calibrate-a-judge.md, section: Recipes, title: Calibrate a judge, owner: surfaces 23}
+  - {path: recipes/run-a-batch-job.md, section: Recipes, title: Run a batch job, owner: batch}
 
   - {path: reference/cli.md, section: Reference, title: CLI reference, owner: surfaces 08}
   - {path: reference/mcp-tools.md, section: Reference, title: MCP tools, owner: surfaces 08}
@@ -96,3 +97,4 @@ pages:
   - {path: budgets.md, section: Concepts, title: Budgets, owner: budgets 20}
   - {path: capacity.md, section: Concepts, title: "Capacity: pools, learned limits and holds", owner: budgets 20}
   - {path: evals.md, section: Concepts, title: Evals, owner: evals 28}
+  - {path: batch.md, section: Concepts, title: Batch jobs, owner: batch}

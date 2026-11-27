@@ -64,6 +64,24 @@ func (r *FamilyResolver) Resolve(ctx context.Context, snap *core.Snapshot, in co
 	return res, nil
 }
 
+// ResolveFrom is registry.ResolveFrom with family names resolved as FamilyResolver resolves them. A part that
+// reads an operation's config without the resolver chain (cache plans, the flex plan, picks, batch files) calls
+// it instead of registry.ResolveFrom, so an operation that names a family resolves there to the family's current
+// model, as its calls do. Like registry.ResolveFrom it writes nothing and registers nothing.
+func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
+	return direct.Resolve(context.Background(), snap, in)
+}
+
+// direct is the family resolver ResolveFrom uses. It keeps the last view per project, as the server's does.
+var direct = NewFamilyResolver(resolveFrom{})
+
+// resolveFrom is registry.ResolveFrom as a core.Resolver.
+type resolveFrom struct{}
+
+func (resolveFrom) Resolve(_ context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
+	return registry.ResolveFrom(snap, in)
+}
+
 // view returns the view of snap: the one built for this same snapshot, else a new one, kept for the next call.
 // The registry hands out one snapshot per project until it reloads, so a view is built once per snapshot.
 func (r *FamilyResolver) view(snap *core.Snapshot) *core.Snapshot {

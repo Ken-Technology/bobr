@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"math"
@@ -366,7 +367,8 @@ func runPriceImport(ctx context.Context, env Env, args []string) int {
 		} else {
 			code = localFail(env, *jsonOut, status, body)
 		}
-		if !*jsonOut {
+		// A usage error, like a reason with a line break, fails every write the same way: running again does not help.
+		if !*jsonOut && !errors.As(err, new(usageErr)) {
 			written := len(changed)
 			if *dryRun {
 				written = 0

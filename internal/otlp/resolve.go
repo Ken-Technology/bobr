@@ -19,7 +19,8 @@ import (
 // and never writes it.
 
 const (
-	// maxNewOperations is how many operation names the registry does not hold one project may use in a UTC day.
+	// maxNewOperations is how many operation names the registry does not hold one project may use in a UTC day,
+	// in each process: newOps counts them in memory.
 	maxNewOperations = 1000
 	// overflowOperation is the operation of a span past that cap, so a bad app cannot flood the dashboard.
 	overflowOperation = "unsorted.overflow"

@@ -21,8 +21,8 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/promptcache/sim"
-	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/store"
 )
 
@@ -222,7 +222,7 @@ func predictMajorModel(calls []core.PrefixCall, vendor string) string {
 // calls ran on, else 1 and 1 with id 0. A vendor missing from the snapshot is left out, so its calls drop. An
 // error means the variant does not resolve.
 func predictVendors(snap *core.Snapshot, op, variant string, calls []core.PrefixCall, fits []core.CacheCalibration) (map[string]sim.Vendor, map[string]int64, time.Duration, error) {
-	res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: snap.Project, Operation: op, Variant: variant})
+	res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: snap.Project, Operation: op, Variant: variant})
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -477,7 +477,7 @@ func predictRouteNone(snap *core.Snapshot, op string) bool {
 	}
 	seen := false
 	for _, variant := range variants {
-		res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: snap.Project, Operation: op, Variant: variant})
+		res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: snap.Project, Operation: op, Variant: variant})
 		if err != nil {
 			continue
 		}

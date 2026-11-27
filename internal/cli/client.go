@@ -43,6 +43,10 @@ func configPath(getenv func(string) string) string {
 	return filepath.Join(home, ".config", "bobr", "config.json")
 }
 
+// errKeyControl is connection's error for a key HTTP cannot carry. connection returns the URL it read along
+// with it, so init, which sends no key, still reaches the saved server.
+var errKeyControl = errors.New("the bobr key (BOBR_KEY or the config file) cannot hold a line break or another control character")
+
 // connection reads BOBR_URL and BOBR_KEY, and fills whatever is unset from the
 // config file. The saved key goes only to the saved URL: it is used when the URL
 // also comes from the file, or BOBR_URL equals the file's URL. A BOBR_URL to
@@ -78,7 +82,7 @@ func connection(getenv func(string) string) (conn, error) {
 	}
 	// The key goes into the Authorization header, which cannot carry a control character.
 	if headerProblem(map[string]string{"Authorization": c.key}) != "" {
-		return conn{}, errors.New("the bobr key (BOBR_KEY or the config file) cannot hold a line break or another control character")
+		return conn{url: c.url}, errKeyControl
 	}
 	return c, nil
 }

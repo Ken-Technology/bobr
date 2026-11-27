@@ -178,14 +178,16 @@ func (s *Service) resumeClient(ctx context.Context, run *core.EvalRun) error {
 	if from == core.RunRunning {
 		return nil
 	}
-	run.Status, run.StopReason, run.ResumeAt, run.FinishedAt = core.RunRunning, "", nil, nil
-	if err := s.store.UpdateRun(ctx, run, from); err != nil {
-		return err
-	}
+	// The counter opens before the run is running: a retry after a failed open finds the run still
+	// stopped and opens it again. A run another writer took meanwhile keeps an open counter, which is harmless.
 	if from == core.RunStopped {
 		if err := s.store.OpenTestRun(ctx, run.Project, run.ID, run.CapUSD); err != nil {
 			return err
 		}
+	}
+	run.Status, run.StopReason, run.ResumeAt, run.FinishedAt = core.RunRunning, "", nil, nil
+	if err := s.store.UpdateRun(ctx, run, from); err != nil {
+		return err
 	}
 	_, err := s.store.HeartbeatRun(ctx, run.Project, run.ID, run.Owner)
 	return err
@@ -467,6 +469,17 @@ func (s *Service) reusable(ctx context.Context, p core.Principal, run *core.Eval
 	return out, nil
 }
 
+// firstRunes is s cut to its first n runes, read in place: a long s is never copied whole.
+func firstRunes(s string, n int) string {
+	for i := range s {
+		if n == 0 {
+			return s[:i]
+		}
+		n--
+	}
+	return s
+}
+
 // FinishClient ends a running client run as its client says: done, failed, stopped (with a reason) or
 // paused (with a reason and a resume time in the future).
 func (s *Service) FinishClient(ctx context.Context, p core.Principal, runID, status, reason string, resumeAt *time.Time) (*core.EvalRun, error) {
@@ -477,9 +490,7 @@ func (s *Service) FinishClient(ctx context.Context, p core.Principal, runID, sta
 	if strings.ContainsRune(reason, 0) {
 		return nil, core.Errorf(core.ErrInvalid, "a stop_reason holds no NUL")
 	}
-	if r := []rune(reason); len(r) > maxStopReason {
-		reason = string(r[:maxStopReason])
-	}
+	reason = firstRunes(reason, maxStopReason)
 	switch status {
 	case core.RunDone:
 		if reason != core.StopPrecision { // a done run's only reason: the precision stop rule ended it

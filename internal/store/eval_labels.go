@@ -101,7 +101,8 @@ func (s *PG) EnqueueLabels(ctx context.Context, items []core.LabelItem) (added i
 
 // NextLabel answers the item person holds a valid lock on, else locks the first free pending item
 // (no lock, or an expired one) in queue order that person has not labelled, until now plus lock.
-// Items another transaction is taking are skipped, so two people never get the same one.
+// Items another transaction is taking are skipped, so two people never get the same one. One person's
+// calls on one rubric take turns, so two at once (a double click) answer the same item, not two.
 func (s *PG) NextLabel(ctx context.Context, project, rubric, person string, lock time.Duration) (*core.LabelItem, error) {
 	if person == "" {
 		return nil, core.Errorf(core.ErrInvalid, "a label needs a person")
@@ -109,6 +110,10 @@ func (s *PG) NextLabel(ctx context.Context, project, rubric, person string, lock
 	var out *core.LabelItem
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
 		out = nil
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('bobr.label_next'), hashtext(jsonb_build_array($1::text, $2::text, $3::text)::text))`,
+			project, rubric, person); err != nil {
+			return err
+		}
 		it, err := scanLabelItem(tx.QueryRow(ctx, `SELECT `+labelColumns+` FROM eval_label_items
 			WHERE project = $1 AND rubric = $2 AND status = 'pending' AND locked_by = $3 AND locked_until > now()
 			`+labelOrder+` LIMIT 1 FOR UPDATE`, project, rubric, person))
@@ -202,7 +207,7 @@ func (s *PG) SubmitLabel(ctx context.Context, k core.EvalKeys, project, itemID s
 }
 
 // putLabelExample creates the labels dataset of rubric when it is missing (or revives a deleted one)
-// and upserts example into it as PutCases does, in tx, with one change row from before to after. The
+// and upserts example into it with PutCases' writeCases, in tx, with one change row from before to after. The
 // dataset's subject is the example's: trace for a case with a transcript of a trace, session for one of a
 // session, else call.
 func putLabelExample(ctx context.Context, tx pgx.Tx, k core.EvalKeys, project, rubric string, example *core.Case, a core.Audit) error {
@@ -237,37 +242,11 @@ func putLabelExample(ctx context.Context, tx pgx.Tx, k core.EvalKeys, project, r
 	if err != nil {
 		return err
 	}
-	p := batch[0]
-	now, err := txNow(ctx, tx)
-	if err != nil {
-		return err
-	}
-	var have string
-	err = tx.QueryRow(ctx, `SELECT content_mac FROM eval_cases WHERE project = $1 AND dataset = $2 AND id = $3 AND valid_to IS NULL`,
-		project, name, p.id).Scan(&have)
+	_, err = writeCases(ctx, tx, k, project, name, core.DatasetLabels, subject, batch)
 	switch {
-	case err == nil && have == p.mac:
+	case errors.Is(err, errNoCaseChange):
 		return nil // the same example is kept already
-	case err == nil:
-		if _, err := tx.Exec(ctx, `UPDATE eval_cases SET valid_to = $4 WHERE project = $1 AND dataset = $2 AND id = $3 AND valid_to IS NULL`,
-			project, name, p.id, now); err != nil {
-			return err
-		}
-	case !errors.Is(err, pgx.ErrNoRows):
-		return err
-	}
-	sealed := make([][]byte, 4)
-	for i, f := range []struct {
-		field core.EvalField
-		plain []byte
-	}{{core.FieldCaseInput, p.in}, {core.FieldCaseExpected, p.exp}, {core.FieldCaseRecorded, p.rec}, {core.FieldCaseTrace, p.tr}} {
-		if sealed[i], err = k.Seal(project, f.field, f.plain); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO eval_cases (project, dataset, id, valid_from, split, content_mac, input, expected, recorded, meta, trace)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		project, name, p.id, now, core.LabelSplit(p.sourceForLabel), p.mac, sealed[0], sealed[1], sealed[2], string(p.meta), sealed[3]); err != nil {
+	case err != nil:
 		return err
 	}
 	after, err := snapshotDataset(ctx, tx, project, name)
