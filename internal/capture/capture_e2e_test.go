@@ -129,6 +129,15 @@ func TestCaptureEndToEnd(t *testing.T) {
 		t.Fatalf("capture found %v, lives %v, want 3 days", found, life)
 	}
 
+	// Expired captures are removed: both earlier captures have expired 31 days from now. This runs before step 11,
+	// whose write marking support.reply sensitive deletes its captures itself.
+	if n, err := srv.Store.DeleteExpiredCaptures(context.Background(), time.Now().Add(31*24*time.Hour)); err != nil || n != 2 {
+		t.Fatalf("removed %d, %v; want 2", n, err)
+	}
+	if resp, _ := srv.Do(t, "GET", "/admin/v1/calls/"+first+"/capture", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("capture route after removal: %d", resp.StatusCode)
+	}
+
 	// Acceptance step 11: mark support.reply sensitive and call it.
 	_, body = srv.Do(t, "GET", "/admin/v1/objects/operation/support.reply", "")
 	var op struct {
@@ -153,14 +162,6 @@ func TestCaptureEndToEnd(t *testing.T) {
 	}
 	if resp, _ := srv.Do(t, "GET", "/admin/v1/calls/"+secret+"/capture", ""); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("capture route for a sensitive call: %d", resp.StatusCode)
-	}
-
-	// Expired captures are removed: both earlier captures have expired 31 days from now.
-	if n, err := srv.Store.DeleteExpiredCaptures(context.Background(), time.Now().Add(31*24*time.Hour)); err != nil || n != 2 {
-		t.Fatalf("removed %d, %v; want 2", n, err)
-	}
-	if resp, _ := srv.Do(t, "GET", "/admin/v1/calls/"+first+"/capture", ""); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("capture route after removal: %d", resp.StatusCode)
 	}
 }
 
