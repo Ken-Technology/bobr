@@ -447,27 +447,33 @@ func decodeAnswer(status int, h http.Header, raw []byte, t core.Target) (*core.R
 		}
 	}
 	calls := len(out.ToolCalls) > 0
-	switch in.StopReason {
-	case "max_tokens", "model_context_window_exceeded":
-		out.FinishReason = "length"
-	case "guardrail_intervened", "content_filtered":
-		out.FinishReason = "content_filter"
+	if out.FinishReason = finishReason(in.StopReason, calls, jsonText); out.FinishReason == "content_filter" {
 		return out, bad(core.ErrRefused, "the vendor refused to answer: "+in.StopReason)
-	case "tool_use":
-		out.FinishReason = "tool_calls"
-		if !calls && jsonText {
-			out.FinishReason = "stop" // the forced output tool is the answer's text, not a call to make
-		}
-	default: // end_turn, stop_sequence and any value added later
-		out.FinishReason = "stop"
-		if calls {
-			out.FinishReason = "tool_calls"
-		}
 	}
 	if !text && !calls {
 		return out, bad(core.ErrEmptyOutput, "the vendor's answer has no text")
 	}
 	return out, nil
+}
+
+// finishReason is the finish reason of a Converse stop reason, by Chat's table, for an answer that makes tool
+// calls (calls) or whose text is the forced output tool's input (jsonText). Chat and the stream both use it.
+func finishReason(stop string, calls, jsonText bool) string {
+	switch stop {
+	case "max_tokens", "model_context_window_exceeded":
+		return "length"
+	case "guardrail_intervened", "content_filtered":
+		return "content_filter"
+	case "tool_use":
+		if !calls && jsonText {
+			return "stop" // the forced output tool is the answer's text, not a call to make
+		}
+		return "tool_calls"
+	}
+	if calls {
+		return "tool_calls"
+	}
+	return "stop" // end_turn, stop_sequence and any value added later
 }
 
 // wireUsage is Converse's usage object. inputTokens leaves out the cache reads and writes, which Bedrock counts
