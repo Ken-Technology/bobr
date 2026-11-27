@@ -100,6 +100,15 @@ def test_parse_budget_header_unescapes() -> None:
     assert mark == BudgetMark("x, y", "tenant=a,b", 0.5, 1.0, None, "over")
 
 
+def test_parse_budget_header_skips_an_unknown_key_whatever_follows_it() -> None:
+    for value in (
+        'name="b", fresh, used=1, remaining=0, action=over',  # a flag, with no =
+        'name="b", used=1, remaining=0, action=over, x=1;a=2, y;b="c, d"',  # parameters
+        'name="b", x=(1 "a, b" c);p, used=1, remaining=0, action=over',  # a list in parentheses
+    ):
+        assert parse_budget_header(value) == BudgetMark("b", "", 1.0, 0.0, None, "over"), value
+
+
 def test_bad_budget_header_is_none() -> None:
     for value in (
         None,
@@ -124,6 +133,10 @@ def test_bad_budget_header_is_none() -> None:
         'Name="b", used=1, remaining=0, action=over',  # a key that is not lower case
         "name, used=1, remaining=0, action=over",  # a member with no =
         'name="b", used=1., remaining=0, action=over',  # a number with no fraction digits
+        'name="b", used=1, remaining=0, action',  # a known key as a flag
+        'name="b";p=1, used=1, remaining=0, action=over',  # parameters on a known key
+        'name="b", used=1;p, remaining=0, action=over',
+        'name="b", X=1, used=1, remaining=0, action=over',  # not a key
     ):
         assert parse_budget_header(value) is None, value
 

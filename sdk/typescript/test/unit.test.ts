@@ -1451,6 +1451,25 @@ test("R17: a budget header that does not parse is null; escapes, a quoted action
   assert.equal(parseBudgetHeader(null), null);
 });
 
+test("R17: a key the SDK does not know is skipped whatever follows it; the six it knows stay strict", () => {
+  const want = { name: "b1", bucket: "", used: 1, remaining: 2, resets: null, action: "over" };
+  for (const h of [
+    'name="b1", fresh, used=1, remaining=2, action=over', // a flag, with no =
+    'name="b1", used=1, remaining=2, action=over, x=1;a=2, y;b="c, d"', // parameters
+    'name="b1", x=(1 "a, b" c);p, used=1, remaining=2, action=over', // a list in parentheses
+  ]) {
+    assert.deepEqual(parseBudgetHeader(h), want, h);
+  }
+  for (const bad of [
+    'name="b1", used=1, remaining=2, action', // a known key as a flag
+    'name="b1";p=1, used=1, remaining=2, action=over', // parameters on a known key
+    'name="b1", used=1;p, remaining=2, action=over',
+    'name="b1", X=1, used=1, remaining=2, action=over', // not a key
+  ]) {
+    assert.equal(parseBudgetHeader(bad), null, bad);
+  }
+});
+
 test("R17: checkBudgets sends operation, tenant and entity and returns the answer as sent; an error is R4's", async () => {
   const answer = {
     operation: "support.capped", tenant: "t 1", would_admit: false, switch_to: "small-0", later: { kept: true },

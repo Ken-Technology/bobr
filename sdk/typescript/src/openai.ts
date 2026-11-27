@@ -124,6 +124,8 @@ const sfBare = /^[!#-~]+$/;
 const sfToken = /^[A-Za-z*][!#$%&'*+.^_`|~0-9A-Za-z:/-]*$/;
 const sfNumber = /^-?[0-9]+(\.[0-9]+)?$/;
 const sfWhole = /^-?[0-9]{1,15}$/;
+// The keys of a BudgetMark: R17 reads only these, and skips any other key whatever follows it.
+const budgetKeys = ["name", "bucket", "used", "remaining", "resets", "action"];
 
 // sfMembers splits a header value into its members on the commas outside double quotes, each trimmed of spaces
 // and tabs. An empty member or a quote left open does not parse: null.
@@ -168,15 +170,16 @@ function sfValue(v: string): { s: string; quoted: boolean } | null {
 
 // parseBudgetHeader is R17: X-Bobr-Budget as a BudgetMark. No header, or one that does not parse, is null, never an
 // error: name and bucket are strings, action a token or a string, used and remaining numbers, resets a whole number,
-// and a key the SDK does not know is ignored (R14).
+// and a key the SDK does not know is skipped whatever follows it: a flag, parameters or a list (R14).
 export function parseBudgetHeader(v: string | null): BudgetMark | null {
   const members = v === null ? null : sfMembers(v);
   if (!members) return null;
   const mark: Partial<BudgetMark> = { bucket: "", resets: null };
   for (const m of members) {
-    const eq = m.indexOf("=");
-    const key = m.slice(0, eq);
-    const val = eq < 0 || !sfKey.test(key) ? null : sfValue(m.slice(eq + 1));
+    const key = m.split(/[=;]/, 1)[0]; // up to its value or its first parameter
+    if (!sfKey.test(key)) return null;
+    if (!budgetKeys.includes(key)) continue;
+    const val = m[key.length] === "=" ? sfValue(m.slice(key.length + 1)) : null;
     if (!val) return null;
     switch (key) {
       case "name":
