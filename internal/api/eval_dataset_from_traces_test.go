@@ -21,10 +21,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-// The traces the from-traces tests post: examples/traces/agent-loop.json ($L), agent-secret.json ($S), and a
-// trace with no text.
+// The traces the from-traces tests post besides $T and $L (loopTrace, examples/traces/agent-loop.json):
+// agent-secret.json ($S), and a trace with no text.
 const (
-	loopTrace   = "4bf92f3577b34da6a3ce929d0e0e4736"
 	secretTrace = "3c4d5e6f708192a3b4c5d6e7f8091a2b"
 	quietTrace  = "6af7651916cd43dd8448eb211c80319c"
 )

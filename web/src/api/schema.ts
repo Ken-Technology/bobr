@@ -12543,6 +12543,19 @@ export interface components {
         LangfuseScoreResult: {
             id: string;
         };
+        LangfuseAccepted: {
+            /** @description `Accepted`. */
+            message: string;
+        };
+        /** @description A list of scores of which some were refused. */
+        LangfuseScoreBatchResult: {
+            accepted: number;
+            rejected: number;
+            errors: {
+                /** @description `scores[<i>]: <problem>`. */
+                message: string;
+            }[];
+        };
         /** @description A Langfuse ingestion batch. */
         LangfuseIngestion: {
             batch: {
@@ -12590,6 +12603,8 @@ export interface components {
             uploadedAt: string;
             uploadHttpStatus: number;
             uploadHttpError?: string | null;
+            /** Format: int64 */
+            uploadTimeMs?: number | null;
         };
         SkillSummary: {
             /** @description The skill's folder name. */
@@ -20118,7 +20133,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The score was stored. */
+            /** @description One score object was stored. `id` is the score's own id, else the stored score's. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -20127,27 +20142,28 @@ export interface operations {
                     "application/json": components["schemas"]["LangfuseScoreResult"];
                 };
             };
-            /** @description The score was taken in and is stored after the answer. */
+            /** @description A list of scores, every one stored. */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LangfuseScoreResult"];
+                    "application/json": components["schemas"]["LangfuseAccepted"];
                 };
             };
-            /** @description A list of scores, with what happened to each. */
+            /** @description A list of scores, some refused; the valid ones were stored. */
             207: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LangfuseIngestionResult"];
+                    "application/json": components["schemas"]["LangfuseScoreBatchResult"];
                 };
             };
             400: components["responses"]["LangfuseFailed"];
             401: components["responses"]["LangfuseFailed"];
             403: components["responses"]["LangfuseFailed"];
+            413: components["responses"]["LangfuseFailed"];
         };
     };
     langfuseIngestion: {
@@ -20175,6 +20191,7 @@ export interface operations {
             400: components["responses"]["LangfuseFailed"];
             401: components["responses"]["LangfuseFailed"];
             403: components["responses"]["LangfuseFailed"];
+            413: components["responses"]["LangfuseFailed"];
         };
     };
     langfuseMediaStart: {
@@ -20202,6 +20219,8 @@ export interface operations {
             400: components["responses"]["LangfuseFailed"];
             401: components["responses"]["LangfuseFailed"];
             403: components["responses"]["LangfuseFailed"];
+            404: components["responses"]["LangfuseFailed"];
+            413: components["responses"]["LangfuseFailed"];
         };
     };
     langfuseMediaUpload: {
@@ -20262,6 +20281,7 @@ export interface operations {
             401: components["responses"]["LangfuseFailed"];
             403: components["responses"]["LangfuseFailed"];
             404: components["responses"]["LangfuseFailed"];
+            413: components["responses"]["LangfuseFailed"];
         };
     };
     getCacheStats: {

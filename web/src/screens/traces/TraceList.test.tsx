@@ -244,4 +244,40 @@ describe('trace list', () => {
     const menu = screen.getByRole('dialog', { name: 'Views' });
     expect(within(menu).queryByRole('button', { name: 'Delete slow-runs' })).toBeNull();
   });
+
+  // Acceptance step 42's search part: a row with text matches shows one chip per step that opens the trace there.
+  it('shows the steps a text term matched as chips that open the trace at that step', async () => {
+    const trace = '0af7651916cd43dd8448eb211c80319c';
+    const step = (i: number) => ({ span_id: `00f067aa0ba9030${i}`, name: `step ${i}`, side: 'input' as const });
+    const hit = summary(4, {
+      trace_id: trace, name: 'invoke_agent support-bot',
+      matches: [{ span_id: '00f067aa0ba90202', name: 'execute_tool lookup_order', side: 'output' },
+        { call_id: '0190a000-0000-7000-8000-0000000000b1', name: 'support.reply', side: 'input' }],
+    });
+    const many = summary(5, { name: 'invoke_agent loop-bot', matches: [1, 2, 3, 4, 5, 6, 7].map(step) });
+    const searched: FixtureRoute = { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [hit, many] } }) };
+    renderWithApp({ routes: [searched, viewsRoute()], hash: '#/traces?q=output%3Ashipped' });
+    await screen.findByRole('table', { name: 'Traces' });
+    const [first, second] = within(table()).getAllByRole('row').slice(1);
+    const chip = within(first).getByRole('link', { name: 'open execute_tool lookup_order, output matched' });
+    expect(chip.textContent).toBe('execute_tool lookup_order · output');
+    expect(chip.getAttribute('href')).toBe(`#/traces/t/${trace}?span=00f067aa0ba90202`);
+    expect(within(first).getByRole('link', { name: 'open support.reply, input matched' }).getAttribute('href'))
+      .toBe(`#/traces/t/${trace}?span=0190a000-0000-7000-8000-0000000000b1`);
+    const chips = within(second).getAllByRole('link', { name: /^open step \d, input matched$/ });
+    expect(chips.map((c) => c.textContent)).toEqual(['step 1 · input', 'step 2 · input', 'step 3 · input', 'step 4 · input', 'step 5 · input']);
+    expect(within(second).getByText('+2')).toBeTruthy();
+  });
+
+  it('a text key while search is off shows the server\'s message under the filter bar', async () => {
+    const off = 'full-text search is off for project demo: turn on observability.traces.search_text';
+    const refuse: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/traces',
+      reply: (req) => (req.query.get('q') ? { status: 400, body: { error: { code: 'invalid', message: off } } } : { body: { traces: [T1] } }),
+    };
+    const { user } = renderWithApp({ routes: [refuse, viewsRoute()], hash: '#/traces' });
+    await screen.findByRole('table', { name: 'Traces' });
+    await user.type(screen.getByRole('textbox', { name: 'Filter' }), 'text:shipped{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe(off);
+  });
 });

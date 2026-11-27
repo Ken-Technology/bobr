@@ -4,6 +4,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -27,12 +28,24 @@ func (a *API) listTraces(w http.ResponseWriter, r *http.Request) {
 		bad("q takes at most 2048 bytes")
 		return
 	}
-	where, err := traces.ParseWhere(s)
+	where, err := traces.ParseListWhere(s)
 	if err != nil {
 		bad(err.Error())
 		return
 	}
 	f.Where = where
+	project := principal(r).Project
+	if traces.HasText(where) { // task 73: the text keys answer only while the project's search is on
+		ts, err := traces.ProjectSettings(r.Context(), a.p.Store, project)
+		if err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
+		}
+		if !ts.SearchText {
+			bad(traces.SearchOff(project).Error())
+			return
+		}
+	}
 	for _, p := range []struct {
 		name string
 		dst  *time.Time
@@ -58,7 +71,11 @@ func (a *API) listTraces(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Limit = n
 	}
-	list, next, err := a.p.Store.ListTraces(r.Context(), principal(r).Project, f)
+	list, next, err := a.p.Store.ListTraces(r.Context(), project, f)
+	if errors.Is(err, core.ErrTextSearchSlow) {
+		writeError(w, FormatAdmin, http.StatusServiceUnavailable, "unavailable", err.Error())
+		return
+	}
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return

@@ -5,12 +5,15 @@ package store
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/langfuse"
 )
 
 // Trace media: the sealed media items of spans' text (observability task 44), one copy per project by SHA-256.
@@ -46,21 +49,35 @@ func (s *PG) PutMedia(ctx context.Context, m core.TraceMedia, sealed []byte) (id
 }
 
 // GetMedia answers a media item of the project that has not expired, and its sealed bytes (nil before its
-// upload). Another project's item, an expired one and an id that is not a UUID are core.ErrNotFound.
+// upload). id is the item's UUID or its Langfuse media id (langfuse.MediaID of its SHA-256, task 53). Another
+// project's item, an expired one and an id that is neither are core.ErrNotFound.
 func (s *PG) GetMedia(ctx context.Context, project, id string) (core.TraceMedia, []byte, error) {
 	notFound := "media " + id + " does not exist"
+	where, args := "id = $2", []any{project, id}
 	if !core.ValidID(id) {
-		return core.TraceMedia{}, nil, core.Errorf(core.ErrNotFound, "%s", notFound)
+		prefix, err := langfuse.MediaIDPrefix(id)
+		if err != nil {
+			return core.TraceMedia{}, nil, core.Errorf(core.ErrNotFound, "%s", notFound)
+		}
+		// The rows whose hex SHA-256 starts with the id's 16 bytes, as a range the (project, sha256) index serves.
+		p := hex.EncodeToString(prefix)
+		where, args = "sha256 >= $2 AND sha256 <= $3", []any{project, p + strings.Repeat("0", 32), p + strings.Repeat("f", 32)}
 	}
 	m := core.TraceMedia{Project: project}
 	var sealed []byte
 	err := s.pool.QueryRow(ctx, `
 		SELECT id::text, trace_id, span_id, content_type, size, sha256, source, data, created_at, uploaded_at, expires_at
-		FROM trace_media WHERE project = $1 AND id = $2 AND expires_at > now()`, project, id).
+		FROM trace_media WHERE project = $1 AND `+where+` AND expires_at > now() LIMIT 1`, args...).
 		Scan(&m.ID, &m.TraceID, &m.SpanID, &m.ContentType, &m.Size, &m.SHA256, &m.Source, &sealed, &m.CreatedAt,
 			&m.UploadedAt, &m.ExpiresAt)
 	if err != nil {
 		return core.TraceMedia{}, nil, pgError(err, notFound, "")
+	}
+	if !core.ValidID(id) { // the whole id, past its first 16 bytes
+		sum, err := hex.DecodeString(m.SHA256)
+		if err != nil || len(sum) != 32 || langfuse.MediaID([32]byte(sum)) != id {
+			return core.TraceMedia{}, nil, core.Errorf(core.ErrNotFound, "%s", notFound)
+		}
 	}
 	return m, sealed, nil
 }

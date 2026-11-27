@@ -39,13 +39,47 @@ func TestTracesSettingsBuild(t *testing.T) {
 		v    Values
 		want string
 	}{
-		{Values{"reason": "r"}, "give at least one of --keep-days, --sample, --max-spans, --disable or --enable"},
+		{Values{"reason": "r"}, "give at least one of --keep-days, --sample, --max-spans, --disable, --enable or --search-text"},
 		{Values{"disable": false, "reason": "r"}, "give at least one of"},
 		{Values{"disable": true, "enable": true, "reason": "r"}, "--disable and --enable cannot both be set"},
 		{Values{"sample": 0.5}, "--reason is required"},
 	} {
 		if _, err := cmd.Prepare(c.v); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: %v, want an error holding %q", c.v, err, c.want)
+		}
+	}
+}
+
+// --search-text on writes search_text true, off removes it, any other value is refused; its help says what
+// turning it on weakens.
+func TestTracesSettingsSearchText(t *testing.T) {
+	cmd := mustFind(t, "traces", "settings")
+	for v, want := range map[string]string{
+		"on":  `{"patch":{"observability":{"traces":{"search_text":true}}}}`,
+		"off": `{"patch":{"observability":{"traces":{"search_text":null}}}}`,
+	} {
+		req, err := cmd.Prepare(Values{"search-text": v, "reason": "r"})
+		if err != nil || bodyOf(t, req) != want {
+			t.Errorf("--search-text %s: %v %s, want %s", v, err, bodyOf(t, req), want)
+		}
+	}
+	for _, v := range []string{"maybe", "", "ON"} {
+		if _, err := cmd.Prepare(Values{"search-text": v, "reason": "r"}); err == nil || err.Error() != "--search-text takes on or off" {
+			t.Errorf("--search-text %q: %v", v, err)
+		}
+	}
+	if _, err := cmd.Prepare(Values{"reason": "r"}); err == nil || !strings.Contains(err.Error(), "--enable or --search-text") {
+		t.Errorf("no flag: %v", err)
+	}
+	var help string
+	for _, a := range cmd.Args {
+		if a.Name == "search-text" {
+			help = a.Help
+		}
+	}
+	for _, w := range []string{"unsealed", "backups", "redactor", "Sensitive text is never indexed"} {
+		if !strings.Contains(help, w) {
+			t.Errorf("--search-text's help %q does not name %q", help, w)
 		}
 	}
 }

@@ -20,18 +20,6 @@ func TestTraceExtraRoutesNotBuilt(t *testing.T) {
 	keys := rolesKeys(t, srv)
 	const trace = "0af7651916cd43dd8448eb211c80319c"
 
-	var admin struct {
-		Error struct{ Code, Message string } `json:"error"`
-	}
-	for _, c := range []struct{ method, path, pattern string }{
-		{"GET", "/admin/v1/traces/" + trace + "/graph", "GET /admin/v1/traces/{trace_id}/graph"},
-	} {
-		resp, body := srv.Do(t, c.method, c.path, "{}", core.HeaderReason, "test")
-		if err := json.Unmarshal(body, &admin); resp.StatusCode != http.StatusNotFound || err != nil ||
-			admin.Error.Code != "not_found" || admin.Error.Message != c.pattern+" is not built yet" {
-			t.Errorf("%s %s: %d %s, want 404 not_found %q", c.method, c.path, resp.StatusCode, body, c.pattern+" is not built yet")
-		}
-	}
 	resp, body := srv.Do(t, "POST", "/admin/v1/eval/datasets/d/from-traces", "{}", core.HeaderReason, "test",
 		"Authorization", "Bearer "+keys[core.RoleRead])
 	if resp.StatusCode != http.StatusForbidden {

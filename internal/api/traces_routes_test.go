@@ -132,19 +132,17 @@ func TestTraceRoutesNotBuilt(t *testing.T) {
 }
 
 // The Langfuse-shaped trace routes answer in their own format; the upload takes no key; /api/public is the API's.
+// Task 53 built the routes: langfuse_traces_test.go.
 func TestLangfuseTraceRoutes(t *testing.T) {
 	srv := servertest.Start(t, func(p *api.Parts) {
 		p.Web = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<!doctype html>web app")) })
 	})
-	keys := rolesKeys(t, srv)
-	for _, pattern := range traceLangfuseRoutes {
-		resp, body := doPattern(t, srv, pattern, "Authorization", "Bearer "+keys[core.RoleCall])
-		wantLangfuseNotBuilt(t, resp, body, pattern)
-	}
 
 	// The upload is signed by its query, not a key: with no key it reaches its handler, not 401.
 	resp, body := srv.Do(t, "PUT", "/api/public/media/x/upload", "", "Authorization", "")
-	wantLangfuseNotBuilt(t, resp, body, "PUT /api/public/media/{id}/upload")
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), `"the upload link is not valid"`) {
+		t.Errorf("PUT an upload with no key and no token: %d %s, want 403 from its handler", resp.StatusCode, body)
+	}
 	resp, body = srv.Do(t, "GET", "/api/public/projects", "", "Authorization", "")
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("GET /api/public/projects with no key: %d %s, want 401", resp.StatusCode, body)
