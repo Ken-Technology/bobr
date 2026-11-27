@@ -6,9 +6,11 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,14 +88,12 @@ func TestBoundQuery(t *testing.T) {
 		return r, w, boundQuery(w, r, rt, p)
 	}
 
-	patterns := []string{"GET /admin/v1/resolve", "GET /admin/v1/picks", "DELETE /admin/v1/picks"}
-	if len(patterns) != len(tenantQueryPatterns) {
-		t.Fatalf("tenantQueryPatterns has %d routes, the test covers %d", len(tenantQueryPatterns), len(patterns))
-	}
-	for _, pattern := range patterns {
+	for _, pattern := range []string{"GET /admin/v1/resolve", "GET /admin/v1/picks", "DELETE /admin/v1/picks"} {
 		if !tenantQueryPatterns[pattern] {
 			t.Fatalf("%s is not in tenantQueryPatterns", pattern)
 		}
+	}
+	for _, pattern := range slices.Sorted(maps.Keys(tenantQueryPatterns)) {
 		rt := Route{Pattern: pattern, Role: core.RoleCall, Format: FormatAdmin}
 		// No tenant: the key's is added, the other values kept.
 		r, w, ok := do(rt, bound, "operation=support.reply&entity=t-7")
