@@ -18,7 +18,7 @@ export function specValue(v: unknown): string {
 }
 
 // SettingsRows lists every Settings field: its value as in the spec, or "Not set", and, when
-// given effective values, the level each one comes from.
+// given effective values, the level each one comes from. An eval_gate no level sets is off.
 export function SettingsRows({ settings, effective }: { settings?: SettingsT; effective?: Partial<Record<SettingKey, Effective>> }) {
   return (
     <dl className="kv rg-set">
@@ -27,7 +27,7 @@ export function SettingsRows({ settings, effective }: { settings?: SettingsT; ef
         return (
           <div key={k} className="rg-kvr">
             <dt className="mono">{k}</dt>
-            <dd className={e ? 'mono' : 'faint'}>{e ? specValue(e.value) : 'Not set'}</dd>
+            <dd className={e ? 'mono' : 'faint'}>{e ? specValue(e.value) : k === 'eval_gate' ? 'Not set (off)' : 'Not set'}</dd>
             <dd className="d muted">{e && effective ? (FROM_LABEL[e.source] ?? '') : ''}</dd>
           </div>
         );

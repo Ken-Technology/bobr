@@ -44,6 +44,16 @@ describe('effectiveSettings', () => {
     expect(s.capture).toEqual({ value: false, source: 'operation' });
   });
 
+  it('reads the eval_gate from the operation, its group or the project, never a variant', () => {
+    const gated: GroupSpec = { settings: { eval_gate: 'required' } };
+    const op: OperationSpec = { group: 'support', type: 'chat' };
+    const only: Variant = { name: 'only', weight: 1, settings: { eval_gate: 'off' } };
+    expect(effectiveSettings(op, gated, project, only).eval_gate).toEqual({ value: 'required', source: 'group' });
+    const own: OperationSpec = { ...op, settings: { eval_gate: 'off' } };
+    expect(effectiveSettings(own, gated, project, only).eval_gate).toEqual({ value: 'off', source: 'operation' });
+    expect(effectiveSettings(op, undefined, { defaults: { eval_gate: 'advisory' } }).eval_gate).toEqual({ value: 'advisory', source: 'project' });
+  });
+
   it('drops an inherited vendor order when a level sets another model and no vendors', () => {
     const withOrder: GroupSpec = { settings: { model: 'large-1', vendors: ['fake-c', 'fake-a'] } };
     const other: OperationSpec = { group: 'g', type: 'chat', settings: { model: 'small-1' } };

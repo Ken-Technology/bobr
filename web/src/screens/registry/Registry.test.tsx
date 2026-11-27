@@ -85,6 +85,27 @@ describe('registry', () => {
     expect(screen.queryByText('A/B test')).toBeNull();
   });
 
+  it('shows the eval gate on the Settings card: from the group, set off by the operation, and off when no level sets it', async () => {
+    const gated: Objects = {
+      ...OBJECTS,
+      operation: [
+        ...OBJECTS.operation,
+        obj('operation', 'support.loose', { group: 'support', type: 'chat', settings: { eval_gate: 'off' } }),
+        obj('operation', 'search.embed', { group: 'search', type: 'embedding' }),
+      ],
+      group: [obj('group', 'support', { settings: { model: 'small-1', eval_gate: 'required' } })],
+    };
+    const gateRow = async () => (await screen.findByText('eval_gate', { selector: 'dt' })).parentElement?.textContent;
+    renderWithApp({ routes: routes([], gated), hash: '#/operations/support.classify' });
+    expect(await gateRow()).toBe('eval_gate"required"from group');
+    cleanup();
+    renderWithApp({ routes: routes([], gated), hash: '#/operations/support.loose' });
+    expect(await gateRow()).toBe('eval_gate"off"');
+    cleanup();
+    renderWithApp({ routes: routes([], gated), hash: '#/operations/search.embed' });
+    expect(await gateRow()).toBe('eval_gateNot set (off)');
+  });
+
   it('draws the route in the vendor order the operation sets, with timeouts and own capabilities', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/support.draft/route' });
     expect(await screen.findByText('Vendor order from the operation: fake-c, fake-a')).toBeTruthy();
@@ -199,6 +220,8 @@ describe('registry: screens', () => {
     const members = [...document.querySelectorAll('.rg-member')].map((m) => m.textContent);
     expect(members).toEqual(['ana@example.comadmin', 'bo@example.comread']);
     expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
+    const defaults = screen.getByText('Defaults').closest('.card') as HTMLElement;
+    expect(within(defaults).getByText('eval_gate', { selector: 'dt' }).parentElement?.textContent).toBe('eval_gateNot set (off)');
   });
 
   it('says no one can sign in without members, and Edit creates the settings object when there is none', async () => {
