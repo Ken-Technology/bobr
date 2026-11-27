@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -229,6 +230,13 @@ func TestResolveFrom(t *testing.T) {
 		if _, err := registry.ResolveFrom(snap, c.in); !errors.Is(err, c.want) {
 			t.Errorf("%+v: error %v, want %v", c.in, err, c.want)
 		}
+	}
+	// A bad operation name is refused naming the operation, not the header: a route's query or the native
+	// body may carry it.
+	_, err = registry.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: " bad name", RequestedModel: "small-1"})
+	if msg := fmt.Sprint(err); !strings.HasPrefix(msg, "operation must be 1-128 characters of a-z") ||
+		strings.Contains(msg, core.HeaderOperation) {
+		t.Errorf("a bad operation name: %v, want the rule naming operation and no header", err)
 	}
 }
 

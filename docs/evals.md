@@ -664,7 +664,7 @@ A budget whose `switch_to` names a family switches to the family's current model
 
 ### When it counts
 
-Every bobr process asks once a minute, for each operation a budget can switch and each model it can switch to, and keeps the answers. A new run counts within a minute, and so does a new budget or switch model: until bobr has asked about a pair, even on an operation with no floor, the model counts as not cleared. A read that fails counts as not cleared too. A call whose model does not clear does what it would do with no switch.
+Every bobr process asks once a minute, for each operation a budget can switch and each model it can switch to, and keeps the answers. A new run counts within a minute. A new budget or switch model is asked about within 2 seconds: until bobr has asked about a pair, even on an operation with no floor, the model counts as not cleared. A read that fails counts as not cleared too. A call whose model does not clear does what it would do with no switch.
 
 ## Runners
 
