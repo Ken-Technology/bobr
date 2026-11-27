@@ -768,12 +768,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Anthropic-compatible messages, with streaming
+         * Anthropic-compatible messages
          * @description Takes the Anthropic messages format. The key may come in `x-api-key`
          *     instead of `Authorization`. The operation comes from `X-Bobr-Operation`;
          *     when the registry does not know it or none is given, the body's `model`
          *     is used. Fields bobr does not model are passed through to
-         *     Anthropic-format vendors.
+         *     Anthropic-format vendors. The route does not stream yet:
+         *     `"stream": true` answers 400 `invalid_request_error`.
          */
         post: operations["messages"];
         delete?: never;
@@ -3438,7 +3439,9 @@ export interface paths {
          * Export a window of stored calls again to one exporter
          * @description With `dry_run`, answers how many calls and spans would be sent and
          *     sends nothing. Otherwise answers 202 and goes on sending after the
-         *     answer.
+         *     answer, until the window is done or bobr stops. Each bobr process
+         *     sends one replay to an exporter at a time: another to the same
+         *     exporter answers 409 until the first ends.
          */
         post: operations["otelReplay"];
         delete?: never;
@@ -10507,7 +10510,7 @@ export interface components {
         PushPromptResult: {
             name: string;
             /** @enum {string} */
-            status: "created" | "updated" | "unchanged" | "deleted" | "conflict";
+            status: "created" | "updated" | "unchanged" | "deleted";
             /** Format: int64 */
             version?: number;
             /** Format: int64 */
@@ -11902,7 +11905,10 @@ export interface components {
             /**
              * @description By outcome: accepted, duplicate, skipped_gateway,
              *     skipped_not_model, skipped_outer_span, text_dropped_sensitive,
-             *     rejected_invalid, rejected_limit.
+             *     rejected_invalid, rejected_limit, and the trace store's
+             *     span_stored, span_duplicate, span_dropped_sampled,
+             *     span_dropped_limit, span_dropped_time,
+             *     span_text_dropped_sensitive and score_imported.
              */
             counts: {
                 [key: string]: number;
@@ -14866,11 +14872,7 @@ export interface operations {
             };
         };
         responses: {
-            /**
-             * @description The message. With `"stream": true`, a `text/event-stream` of
-             *     Anthropic stream events, and no `X-Bobr-Cost` header: a stream's
-             *     headers go out before its cost is known.
-             */
+            /** @description The message. */
             200: {
                 headers: {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
@@ -14892,7 +14894,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnthropicMessage"];
-                    "text/event-stream": string;
                 };
             };
             default: components["responses"]["AnthropicError"];
@@ -19457,6 +19458,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     rebuildAnalytics: {

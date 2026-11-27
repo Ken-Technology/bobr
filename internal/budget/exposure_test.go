@@ -27,7 +27,7 @@ func TestFlightFIFO(t *testing.T) {
 	if _, in := e.amount("demo", testBucket, now); in != 3 {
 		t.Fatalf("in flight %g, want 3", in)
 	}
-	e.counted([]core.CallRow{{CallID: "c1", Vendor: "fake-a", Project: "demo"}}, func(string) map[string]core.BudgetSpec { return nil })
+	e.counted([]core.CallRow{{CallID: "c1", Vendor: "fake-a", Project: "demo", Trusted: true}}, func(string) map[string]core.BudgetSpec { return nil })
 	if _, in := e.amount("demo", testBucket, now); in != 2 {
 		t.Fatalf("in flight after one row %g, want 2: the older flight goes first", in)
 	}
@@ -35,11 +35,12 @@ func TestFlightFIFO(t *testing.T) {
 		t.Fatalf("flights %v, want the newer one", fs)
 	}
 	// A row of another vendor or call ends nothing.
-	e.counted([]core.CallRow{{CallID: "c1", Vendor: "fake-b", Project: "demo"}, {CallID: "c2", Vendor: "fake-a", Project: "demo"}}, func(string) map[string]core.BudgetSpec { return nil })
+	e.counted([]core.CallRow{{CallID: "c1", Vendor: "fake-b", Project: "demo", Trusted: true}, {CallID: "c2", Vendor: "fake-a", Project: "demo", Trusted: true}},
+		func(string) map[string]core.BudgetSpec { return nil })
 	if _, in := e.amount("demo", testBucket, now); in != 2 {
 		t.Fatalf("in flight %g, want 2", in)
 	}
-	e.counted([]core.CallRow{{CallID: "c1", Vendor: "fake-a", Project: "demo"}}, func(string) map[string]core.BudgetSpec { return nil })
+	e.counted([]core.CallRow{{CallID: "c1", Vendor: "fake-a", Project: "demo", Trusted: true}}, func(string) map[string]core.BudgetSpec { return nil })
 	if _, in := e.amount("demo", testBucket, now); in != 0 || len(e.flights) != 0 || len(e.sums) != 0 {
 		t.Fatalf("in flight %g, flights %v, sums %v: want none left", in, e.flights, e.sums)
 	}
@@ -137,5 +138,102 @@ func TestRefreshedDropsBySeq(t *testing.T) {
 	e.refreshed("demo", 3)
 	if own, _ := e.amount("demo", k, at); own != 0 || len(e.sums) != 0 {
 		t.Fatalf("own after refreshed(3) %g, sums %v; want none", own, e.sums)
+	}
+}
+
+func TestUntrustedRowKeepsFlight(t *testing.T) {
+	// Soft or hard, an enforced budget holds the same money in flight; calls holds 1 with no price data.
+	e := newEnv(t, map[string]string{"cap": `{"metric":"calls","limit":10}`})
+	snap := e.snap(t)
+	e.spend(t, "cap", map[string]float64{})
+	r := &core.Resolved{Operation: "support.reply", Group: "support", ModelName: "small-1", Model: snap.Models["small-1"]}
+	tgt := core.Target{Project: "demo", Vendor: "fake-a", Route: core.RouteVendor{Vendor: "fake-a"}}
+	adm := e.s.Admitter().Admit(context.Background(), core.AdmitInput{CallID: "c1", Project: "demo", Resolved: r, Target: tgt})
+	if adm.Refused != nil {
+		t.Fatalf("admission refused: %v", adm.Refused)
+	}
+	now := e.clock.Now()
+	k := bucketKey{budget: "cap", hash: snap.Budgets["cap"].CountHash(), window: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}
+	_, held := e.s.exp.amount("demo", k, now)
+	if held != 1 {
+		t.Fatalf("in flight %g after Admit, want the hold of 1", held)
+	}
+	// Any call key may post a row with a live call's id: an untrusted row ends no flight.
+	row := core.CallRow{ID: "r1", CallID: "c1", Project: "demo", Vendor: "fake-a", Operation: "support.reply", Model: "small-1",
+		Status: "ok", CostUSD: 0.01, StartedAt: now, Source: core.SourceIngest}
+	e.s.counted([]core.CallRow{row})
+	if own, in := e.s.exp.amount("demo", k, now); in != held || own != 0 {
+		t.Fatalf("after an untrusted row: own %g, in flight %g; want 0 and the hold %g", own, in, held)
+	}
+	// The gateway's trusted row ends it.
+	row.ID, row.Trusted, row.Source = "r2", true, core.SourceGateway
+	e.s.counted([]core.CallRow{row})
+	if own, in := e.s.exp.amount("demo", k, now); in != 0 || own != 1 {
+		t.Fatalf("after the trusted row: own %g, in flight %g; want 1 and 0", own, in)
+	}
+}
+
+func TestSeqAfterHookPanic(t *testing.T) {
+	e := newExposure()
+	at := time.Date(2026, 3, 11, 12, 0, 0, 0, time.UTC)
+	spec := core.BudgetSpec{Limit: 10}.Defaults()
+	k := bucketKey{budget: "b", hash: spec.CountHash(), window: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}
+	row := core.CallRow{CallID: "c1", Project: "demo", Vendor: "fake-a", Status: "ok", Trusted: true, CostUSD: 1, StartedAt: at}
+	// Hook call 1 panics in the budget lookup. The store recovers it and has counted the call in its seq.
+	func() {
+		defer func() { _ = recover() }()
+		e.counted([]core.CallRow{row}, func(string) map[string]core.BudgetSpec { panic("registry") })
+	}()
+	row.CallID = "c2"
+	e.counted([]core.CallRow{row}, func(string) map[string]core.BudgetSpec { return map[string]core.BudgetSpec{"b": spec} })
+	// A refresh that read at seq 1 does not hold call 2's row.
+	e.refreshed("demo", 1)
+	if own, _ := e.amount("demo", k, at); own != 1 || len(e.own) != 1 || e.own[0].seq != 2 {
+		t.Fatalf("own after refreshed(1) %g, entries %+v; want call 2's 1 at seq 2", own, e.own)
+	}
+	e.refreshed("demo", 2)
+	if own, _ := e.amount("demo", k, at); own != 0 {
+		t.Fatalf("own after refreshed(2) %g, want 0", own)
+	}
+}
+
+// unlisted is a stateStore whose ListProjects answers no project.
+type unlisted struct{ *stateStore }
+
+func (unlisted) ListProjects(ctx context.Context) ([]string, error) { return nil, nil }
+
+func TestForgetOwnEntries(t *testing.T) {
+	e := newEnv(t, map[string]string{"b": `{"limit":10}`})
+	e.spend(t, "b", map[string]float64{})
+	count := func() {
+		t.Helper()
+		id := core.NewID()
+		e.s.counted([]core.CallRow{{ID: id, CallID: id, Project: "demo", Vendor: "fake-a", Operation: "support.reply", Model: "small-1",
+			Status: "ok", Trusted: true, CostUSD: 1, StartedAt: e.clock.Now()}})
+		if len(e.s.exp.own) != 1 {
+			t.Fatalf("own entries %+v, want one", e.s.exp.own)
+		}
+	}
+
+	// A project the refresh no longer lists.
+	count()
+	e.s.store = unlisted{e.st}
+	if err := e.s.refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.s.exp.own) != 0 || len(e.s.exp.sums) != 0 {
+		t.Fatalf("project not listed: own %+v, sums %v; want none", e.s.exp.own, e.s.exp.sums)
+	}
+
+	// A project with no budget left.
+	e.s.store = e.st
+	e.spend(t, "b", map[string]float64{})
+	count()
+	e.setBudgets(t, map[string]string{})
+	if err := e.s.refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.s.exp.own) != 0 || len(e.s.exp.sums) != 0 {
+		t.Fatalf("no budget left: own %+v, sums %v; want none", e.s.exp.own, e.s.exp.sums)
 	}
 }

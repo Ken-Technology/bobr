@@ -22,12 +22,23 @@ const (
 	bodyStep    = 1 << 20   // a body takes its share of the budget in steps of this many bytes, as they arrive
 )
 
+// bodySeconds is how long a whole body of up to 32 MiB may take to arrive, in seconds.
+const bodySeconds = 60
+
 // bodyWait is how long each step of a body waits for room in the budget, and
-// bodyTimeout how long a whole body may take to arrive. Variables so a test can shorten them.
+// bodyTimeout how long a whole body of up to 32 MiB may take to arrive. Variables so a test can shorten them.
 var (
 	bodyWait    = 5 * time.Second
-	bodyTimeout = 60 * time.Second
+	bodyTimeout = bodySeconds * time.Second
 )
+
+// bodyDeadline is how long a body read with a limit of limit bytes may take to arrive: bodyTimeout for each 32 MiB
+// of the limit, rounded up, so 60 seconds for a call body and 4 minutes for a 100 MiB media body. secs is that time
+// as the 400 answer names it.
+func bodyDeadline(limit int64) (d time.Duration, secs int64) {
+	n := max(1, (limit-1)/maxCallBody+1)
+	return time.Duration(n) * bodyTimeout, n * bodySeconds
+}
 
 // readCallBody reads the body of a call route whose operation type is typ.
 // Every call route reads its body through it and nowhere else. A body is at
@@ -82,7 +93,9 @@ func sizeText(n int64) string {
 
 // readCallBodyLimit is readCallBody with its own size limit, for the media routes. The body still takes its
 // share of the shared body budget in 1 MiB steps, and answers as readCallBody does: 413 over the limit,
-// 400 unreadable or too slow, 503 limited when the budget has no room, 499 for a caller that went away.
+// 400 unreadable or too slow, 503 limited when the budget has no room, 499 for a caller that went away. It
+// has 60 seconds to arrive for each 32 MiB of the limit (bodyDeadline), so a body near a large limit does not
+// need a fast link.
 func (a *API) readCallBodyLimit(w http.ResponseWriter, r *http.Request, f ErrorFormat, typ core.OperationType, limit int64) ([]byte, bool) {
 	var held int64 // the bytes of the budget this body holds
 	refuse := func(status int, code, msg string) ([]byte, bool) {
@@ -101,7 +114,8 @@ func (a *API) readCallBodyLimit(w http.ResponseWriter, r *http.Request, f ErrorF
 	// refused body keeps it, so the server's own read of what is left of that
 	// body cannot hold the connection either.
 	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(bodyTimeout))
+	deadline, secs := bodyDeadline(limit)
+	_ = rc.SetReadDeadline(time.Now().Add(deadline))
 
 	src := http.MaxBytesReader(w, r.Body, limit)
 	var body bytes.Buffer
@@ -131,7 +145,7 @@ func (a *API) readCallBodyLimit(w http.ResponseWriter, r *http.Request, f ErrorF
 			case errors.As(err, &mbe):
 				return refuse(http.StatusRequestEntityTooLarge, "invalid", tooLarge)
 			case errors.Is(err, os.ErrDeadlineExceeded): // before the context: a failed read cancels it too
-				return refuse(http.StatusBadRequest, "invalid", "the body did not arrive within 60 seconds")
+				return refuse(http.StatusBadRequest, "invalid", "the body did not arrive within "+strconv.FormatInt(secs, 10)+" seconds")
 			case r.Context().Err() != nil:
 				return refuse(499, "canceled", "the request was canceled")
 			}
