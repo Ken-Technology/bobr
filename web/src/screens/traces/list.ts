@@ -9,7 +9,7 @@ import { api, type Query } from '../../api/client';
 import type { components } from '../../api/schema';
 import { dateShort, timeOfDay } from '../../lib/format';
 import { href } from '../../shell/route';
-import { type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
+import { BYS, type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
 
 type S = components['schemas'];
 export type TraceSummary = S['TraceSummary'];
@@ -45,10 +45,16 @@ export function rangeSince(range: string | null, now: Date): string {
   return iso(now.getTime() - (RANGES.find((r) => r.value === range) ?? RANGES[1]).hours * HOUR);
 }
 
+// timeOf is the address's since or until, left out when Date.parse cannot read it.
+export function timeOf(query: URLSearchParams, key: 'since' | 'until'): string | undefined {
+  const v = query.get(key);
+  return v && !Number.isNaN(Date.parse(v)) ? v : undefined;
+}
+
 // listQuery is the list request of an address: since and until when it has either, else the range's
 // since; the order (newest first by default) and the filter as q.
 export function listQuery(query: URLSearchParams, now: Date): Query {
-  const [since, until] = [query.get('since') || undefined, query.get('until') || undefined];
+  const [since, until] = [timeOf(query, 'since'), timeOf(query, 'until')];
   const order = ORDERS.find((o) => o.value === query.get('order'))?.value ?? '-started_at';
   const window = since || until ? { since, until } : { since: rangeSince(query.get('range'), now) };
   return { q: query.get('q') || undefined, ...window, order, limit: PAGE };
@@ -73,7 +79,8 @@ export const at = (t: string) => `${dateShort(t)}, ${timeOfDay(t).slice(0, 5)}`;
 export const when = (t: string, now: Date) => (new Date(t).toDateString() === now.toDateString() ? timeOfDay(t) : at(t));
 
 // usePaged reads a list route's pages: the first for a new query (the rows shown stay until it
-// answers, and stay when it is refused), the next on more(). An answer to an older request is dropped.
+// answers, and stay when it is refused, with no next page: theirs belongs to the old query), the next
+// on more(). An answer to an older request is dropped.
 export function usePaged<T>(path: string, query: Query, field: string) {
   const key = JSON.stringify([path, query]);
   const [page, setPage] = useState<{ rows: T[]; next: string; loading: boolean; error?: unknown; failed?: string }>(
@@ -86,7 +93,7 @@ export function usePaged<T>(path: string, query: Query, field: string) {
       (a) => seq.current === id && setPage((p) => ({
         rows: [...(cursor ? p.rows : []), ...((a[field] as T[] | undefined) ?? [])], next: String(a.next_cursor ?? ''), loading: false,
       })),
-      (error: unknown) => seq.current === id && setPage((p) => ({ ...p, loading: false, error, failed: cursor })),
+      (error: unknown) => seq.current === id && setPage((p) => ({ ...p, next: cursor ? p.next : '', loading: false, error, failed: cursor })),
     );
     // key holds path and query, so a new load comes only when one of them changes.
   }, [key]);
@@ -121,10 +128,11 @@ export const TRACE_BYS = (['traces', 'spans'] as const).flatMap((grain) =>
 export const traceMeasure = (name: string) => TRACE_MEASURES.find((m) => m.name === name);
 
 // byFor is the dimension a measure keeps: by when the measure's grain has it, else the grain's first.
-// A measure of task 20's keeps by.
+// A measure of task 20's keeps a by of task 20's, and goes back to the first for a trace dimension.
 export function byFor(measure: string, by: string): string {
   const g = traceMeasure(measure)?.grain;
-  return !g || DIMS[g].includes(by) ? by : DIMS[g][0];
+  const dims = g ? DIMS[g] : BYS.map((b) => b.name);
+  return dims.includes(by) ? by : dims[0];
 }
 
 // bysOf is the dimensions of a trace or span measure's grain; undefined for a measure of task 20's.

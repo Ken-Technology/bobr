@@ -48,7 +48,11 @@ func init() {
 		},
 		Write: true, // carries no key, so it is the MCP tool tenant_key_mode
 		Build: func(v Values) (Request, error) {
-			return Request{Method: "PATCH", Path: tenantKeyPath(v), Body: map[string]string{"mode": v.String("mode")}}, nil
+			path, err := tenantKeyPath(v)
+			if err != nil {
+				return Request{}, err
+			}
+			return Request{Method: "PATCH", Path: path, Body: map[string]string{"mode": v.String("mode")}}, nil
 		},
 		Print: printTenantKeyMode,
 	})
@@ -73,7 +77,11 @@ func init() {
 			}
 			path := "/admin/v1/tenant-keys"
 			if t := v.String("tenant"); t != "" {
-				path = "/admin/v1/tenants/" + url.PathEscape(t) + "/keys"
+				seg, err := pathSegment("tenant", t)
+				if err != nil {
+					return Request{}, err
+				}
+				path = "/admin/v1/tenants/" + seg + "/keys"
 			}
 			return Request{Method: "GET", Path: path, Query: q}, nil
 		},
@@ -88,15 +96,37 @@ func init() {
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {
-			return Request{Method: "DELETE", Path: tenantKeyPath(v)}, nil
+			path, err := tenantKeyPath(v)
+			if err != nil {
+				return Request{}, err
+			}
+			return Request{Method: "DELETE", Path: path}, nil
 		},
 		Print: printTenantKeyWrite,
 	})
 }
 
 // tenantKeyPath is the route of one tenant's key for one vendor, each part path-escaped: a tenant may hold a slash.
-func tenantKeyPath(v Values) string {
-	return "/admin/v1/tenants/" + url.PathEscape(v.String("tenant")) + "/keys/" + url.PathEscape(v.String("vendor"))
+func tenantKeyPath(v Values) (string, error) {
+	tenant, err := pathSegment("tenant", v.String("tenant"))
+	if err != nil {
+		return "", err
+	}
+	vendor, err := pathSegment("vendor", v.String("vendor"))
+	if err != nil {
+		return "", err
+	}
+	return "/admin/v1/tenants/" + tenant + "/keys/" + vendor, nil
+}
+
+// pathSegment is name path-escaped as one segment. An empty name, "." or ".." is refused: Go's server cleans a dot
+// segment out of the path and redirects there, so the request would reach another route (/admin/v1/tenants/../keys
+// is /admin/v1/keys, the API keys). Escaping the dots does not help: the URL standard reads %2e%2e as "..".
+func pathSegment(what, name string) (string, error) {
+	if name == "" || name == "." || name == ".." {
+		return "", fmt.Errorf("%s must not be empty, . or ..", what)
+	}
+	return url.PathEscape(name), nil
 }
 
 // buildTenantKeySet builds the PUT: the key and verify, the mode only when --mode is given, and the privacy claims
@@ -118,7 +148,11 @@ func buildTenantKeySet(v Values) (Request, error) {
 	if len(privacy) > 0 {
 		body["privacy"] = privacy
 	}
-	return Request{Method: "PUT", Path: tenantKeyPath(v), Body: body}, nil
+	path, err := tenantKeyPath(v)
+	if err != nil {
+		return Request{}, err
+	}
+	return Request{Method: "PUT", Path: path, Body: body}, nil
 }
 
 // tenantKeyAnswer is the answer of a set, a mode change or a revoke.
