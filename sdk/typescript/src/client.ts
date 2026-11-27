@@ -471,6 +471,14 @@ export class Bobr {
     }
     const cached = this.cache.get(callKey(req));
     const plan = planDirect(cached?.resolved, this.vendorKeys, req, why);
+    // P8: a binding with no prompt is one bobr could not serve, which the gateway refuses with not_found; so does
+    // this, before anything is sent or queued.
+    const binding: unknown = plan.config.settings?.prompt;
+    if (!plan.config.prompt && isObject(binding)) {
+      const { name, label, version } = binding;
+      const ref = typeof version === "number" && version > 0 ? `${name}@v${version}` : `${name}@${typeof label === "string" && label ? label : "production"}`;
+      throw new BobrError("not_found", `${why}, and operation ${JSON.stringify(req.operation)} binds prompt ${ref}, which bobr could not serve when the config was cached`, 0);
+    }
     // P8: the bound prompt rendered as the fill step does; a render error throws before anything is sent or queued.
     const messages = plan.config.prompt ? fillMessages(plan.config.prompt, req.variables ?? {}, req.messages) : req.messages;
     const out = await callDirect(plan, { ...req, messages }, (url, init) => this.send(url, init, req.signal));
