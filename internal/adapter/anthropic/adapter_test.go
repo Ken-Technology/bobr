@@ -110,6 +110,7 @@ const modelGone = `{"type":"error","error":{"type":"not_found_error","message":"
 const noDisabled = `{"type":"error","error":{"type":"invalid_request_error","message":"\"thinking.type.disabled\" is not supported for this model. Use \"thinking.type.adaptive\" and \"output_config.effort\" to control thinking behavior."}}`
 
 func TestChatFailures(t *testing.T) {
+	huge := `{"error":{"message":"` + strings.Repeat("x", 32<<20) + `"}}` // over the 32 MiB an answer may hold
 	cases := []struct {
 		name      string
 		reply     fakevendor.Reply
@@ -122,6 +123,8 @@ func TestChatFailures(t *testing.T) {
 		withUsage bool   // the response comes back too, with input tokens 3
 	}{
 		{name: "rate limit", reply: fakevendor.Reply{Status: 429, RetryAfter: "2"}, kind: core.ErrRateLimit, status: 429, retry: 2 * time.Second},
+		{name: "huge rate limit", reply: fakevendor.Reply{Status: 429, RetryAfter: "2", Body: huge}, kind: core.ErrRateLimit, status: 429, retry: 2 * time.Second},
+		{name: "huge answer", reply: fakevendor.Reply{Body: huge}, kind: core.ErrBadOutput, status: 200},
 		{name: "overloaded", reply: fakevendor.Reply{Status: 529}, kind: core.ErrServer, status: 529},
 		{name: "auth", reply: fakevendor.Reply{Status: 401}, kind: core.ErrAuth, status: 401},
 		{name: "billing", reply: fakevendor.Reply{Status: 402}, kind: core.ErrBilling, status: 402},
