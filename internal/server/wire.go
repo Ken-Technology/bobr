@@ -410,6 +410,14 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 			Run: func(ctx context.Context, a *api.API) error {
 				return traces.RetentionRound(ctx, a.Parts().Store, a.Parts().Clock.Now(), a.Parts().Log)
 			}})
+	// observability task 73: the full-text index of trace text, every 5 seconds (locked).
+	search := traces.NewSearcher()
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.trace_search", Every: 5 * time.Second,
+		Run: func(ctx context.Context, a *api.API) error {
+			pp := a.Parts()
+			rd, _ := pp.Capturer.(core.CaptureReader)
+			return search.Round(ctx, traces.SearchDeps{Store: pp.Store, Snapshots: pp.Registry, Reader: rd, Now: pp.Clock.Now, Log: pp.Log})
+		}})
 
 	// observability task 51: the box that seals comments on traces and sessions.
 	commentBox, err := secretbox.New(cfg.MasterKey, "trace_comments")
