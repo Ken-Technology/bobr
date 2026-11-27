@@ -58,7 +58,7 @@ Every exporter URL goes through bobr's outbound URL check, the one vendor and we
 - **`none`**: no text and no link.
 - **`full`**: the captured text itself, in the GenAI message shape: `gen_ai.input.messages`, `gen_ai.output.messages` and, when there is one, `gen_ai.system_instructions`. One attribute holds at most 256 KiB; a longer value is cut and the span gets `bobr.content.truncated`.
 
-Text and links come only from a capture, so a call whose capture is off, and every sensitive call, sends neither.
+Text and links come only from a capture, so a call whose capture is off, and every sensitive call, sends neither. Nor does any call an eval run makes: eval text never reaches a span.
 
 ### Sampling and filters
 
