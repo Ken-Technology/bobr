@@ -259,6 +259,60 @@ func TestPriceSetHelp(t *testing.T) {
 	}
 }
 
+// priceSetLaneModel is img-x with vendor fake-a in two lanes: sync at the model's price, and flex at a price of its own.
+const priceSetLaneModel = `{"version": 3, "spec": {"types": ["chat"], "price": {"input": 1, "output": 2},
+	"route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "m"},
+		{"vendor": "fake-a", "vendor_model": "m", "lane": "flex", "price": {"input": 0.5, "output": 1}}]}]}}`
+
+// --lane changes only the vendor's entry in that lane; without it, every lane's entry of the vendor changes.
+func TestPriceSetVendorLane(t *testing.T) {
+	s := priceSetStart(t, priceSetLaneModel)
+	if out, errOut, code := s.run(t, "--vendor", "fake-a", "--lane", "flex", "--input", "0.4"); code != cli.ExitOK {
+		t.Fatalf("--lane flex: exit %d\n%s%s", code, out, errOut)
+	}
+	_, p := s.put(t)
+	if vs := p.Spec.Route[0].Vendors; vs[0].Price != nil || !reflect.DeepEqual(vs[1].Price, &core.Price{Input: 0.4, Output: 1}) {
+		t.Fatalf("--lane flex: sync price %+v, flex price %+v; want the sync entry left alone and flex input 0.4", vs[0].Price, vs[1].Price)
+	}
+	if out, errOut, code := s.run(t, "--vendor", "fake-a", "--lane", "sync", "--output", "3"); code != cli.ExitOK {
+		t.Fatalf("--lane sync: exit %d\n%s%s", code, out, errOut)
+	}
+	_, p = s.put(t)
+	if vs := p.Spec.Route[0].Vendors; !reflect.DeepEqual(vs[0].Price, &core.Price{Input: 1, Output: 3}) ||
+		!reflect.DeepEqual(vs[1].Price, &core.Price{Input: 0.5, Output: 1}) {
+		t.Fatalf("--lane sync: sync price %+v, flex price %+v; want sync output 3 and flex left alone", vs[0].Price, vs[1].Price)
+	}
+	if out, errOut, code := s.run(t, "--vendor", "fake-a", "--output", "3"); code != cli.ExitOK {
+		t.Fatalf("no --lane: exit %d\n%s%s", code, out, errOut)
+	}
+	_, p = s.put(t)
+	if vs := p.Spec.Route[0].Vendors; !reflect.DeepEqual(vs[0].Price, &core.Price{Input: 1, Output: 3}) ||
+		!reflect.DeepEqual(vs[1].Price, &core.Price{Input: 0.5, Output: 3}) {
+		t.Fatalf("no --lane: sync price %+v, flex price %+v; want output 3 on both", vs[0].Price, vs[1].Price)
+	}
+
+	n, _ := s.put(t)
+	_, errOut, code := s.run(t, "--vendor", "fake-a", "--lane", "batch", "--input", "1")
+	if code != cli.ExitError || errOut != "error: vendor fake-a has no batch entry in the route of model img-x\n" {
+		t.Fatalf("--lane batch: exit %d, stderr %q", code, errOut)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--lane", "flex", "--input", "1"}, "--lane picks one of a route vendor's entries: give --vendor too"},
+		{[]string{"--vendor", "fake-a", "--lane", "fast", "--input", "1"}, `--lane must be sync, flex or batch, got "fast"`},
+	} {
+		_, errOut, code := s.run(t, c.args...)
+		if code != cli.ExitUsage || !strings.Contains(errOut, c.want) {
+			t.Errorf("price set %s: exit %d, stderr %q; want 2 and %q", strings.Join(c.args, " "), code, errOut, c.want)
+		}
+	}
+	if after, _ := s.put(t); after != n {
+		t.Fatalf("a refusal wrote: %d PUTs, want %d", after, n)
+	}
+}
+
 // TestPriceReasonWithALineBreak checks that a reason HTTP cannot carry is a usage error that names the command
 // and the flags, as a catalog command's is, and that price import then does not say running it again finishes it.
 func TestPriceReasonWithALineBreak(t *testing.T) {

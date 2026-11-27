@@ -71,8 +71,18 @@ func findLocal(args []string) (localCommand, []string, bool) {
 func printLocalUsage(w io.Writer) {
 	for _, c := range locals {
 		words, _, _ := strings.Cut(c.usage, " [")
-		fmt.Fprintf(w, "  %-24s %s\n", words, c.summary)
+		helpLine(w, words, c.summary)
 	}
+}
+
+// helpLine prints one command of bobr help: its words in a 24-character column, then its summary. Words that
+// fill the column get two spaces before the summary, so the two never run together.
+func helpLine(w io.Writer, words, summary string) {
+	if len(words) >= 24 {
+		fmt.Fprintf(w, "  %s  %s\n", words, summary)
+		return
+	}
+	fmt.Fprintf(w, "  %-24s %s\n", words, summary)
 }
 
 // localParse reads a local command's arguments: the words before the first flag ("-" counts

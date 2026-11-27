@@ -248,8 +248,12 @@ func TestRoundSubmitsBatchChunk(t *testing.T) {
 	}
 
 	planned := h.eventOf(t, job.ID, "planned")
-	if planned.Rows != 5 || planned.Node != batch.NodeOf(h.srv.Parts.Batch) || !jsonEqual(planned.Detail,
-		fmt.Sprintf(`{"chunks":[{"chunk_id":%q,"target":"fake-a@batch","rows":5}]}`, c.ID)) {
+	plan := planEventOf(t, planned)
+	onBatch := core.TargetKey{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneBatch}
+	if planned.Rows != 5 || planned.Node != batch.NodeOf(h.srv.Parts.Batch) ||
+		!jsonEqual(plan.Chunks, fmt.Sprintf(`[{"chunk_id":%q,"target":"fake-a@batch","rows":5}]`, c.ID)) ||
+		len(plan.Targets) != 1 || plan.Targets[0].Target != onBatch || plan.Targets[0].Rows != 5 || plan.Targets[0].EstUSD != c.EstUSD ||
+		plan.EstUSD != c.EstUSD || plan.StatsSource != "prior" || plan.Notes == nil {
 		t.Fatalf("planned event %+v %s", planned, planned.Detail)
 	}
 	submitted := h.eventOf(t, job.ID, "submitted")
