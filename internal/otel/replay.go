@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/core"
 	tracepb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/trace/v1"
 )
@@ -64,53 +65,121 @@ func replayable(source string) bool {
 	return false
 }
 
-// replay rebuilds every call of the window from stored rows and sends its spans to one exporter, or
-// counts them on a dry run. It returns when the window is done or ctx ends.
+// replay is Replay. A dry run counts the window and returns the counts. A run that sends is checked, then
+// started in the background (replayStart), and returns at once with the window and no counts.
+func (e *Exporter) replay(ctx context.Context, project string, in core.ReplayInput) (core.ReplayResult, error) {
+	if in.DryRun {
+		return e.replayPaced(ctx, project, in, newReplayPacer())
+	}
+	p, err := e.replayCheck(project, in)
+	if err != nil {
+		return p.res, err
+	}
+	return e.replayStart(project, p)
+}
+
+// replayPaced checks a replay and runs it to the end with its pacer given, so a test can count the waits of a run.
+func (e *Exporter) replayPaced(ctx context.Context, project string, in core.ReplayInput, pace *pacer) (core.ReplayResult, error) {
+	p, err := e.replayCheck(project, in)
+	if err != nil {
+		return p.res, err
+	}
+	return e.replayRun(ctx, project, p, pace)
+}
+
+// replayPlan is a checked replay: its result so far, the exporter it sends to and the filter's terms.
+type replayPlan struct {
+	in    core.ReplayInput
+	res   core.ReplayResult
+	t     target
+	snap  *core.Snapshot
+	where []core.Filter
+}
+
+// replayCheck checks the window, the exporter and the filter. The filter is the call list's grammar.
+func (e *Exporter) replayCheck(project string, in core.ReplayInput) (replayPlan, error) {
+	until := in.Until
+	if until.IsZero() {
+		until = e.d.Clock.Now()
+	}
+	p := replayPlan{in: in, res: core.ReplayResult{Exporter: in.Exporter, Since: in.Since, Until: until, DryRun: in.DryRun}}
+	switch {
+	case in.Since.IsZero():
+		return p, core.Errorf(core.ErrInvalid, "since is required")
+	case !in.Since.Before(until):
+		return p, core.Errorf(core.ErrInvalid, "since must be before until")
+	case until.Sub(in.Since) > replayMaxWindow:
+		return p, core.Errorf(core.ErrInvalid, "a replay covers at most 31 days; this window is %.1f days", until.Sub(in.Since).Hours()/24)
+	case in.Exporter == "":
+		return p, core.Errorf(core.ErrInvalid, "exporter is required")
+	}
+	ts, snap, err := e.targets(project, true)
+	if err != nil {
+		return p, err
+	}
+	i := slices.IndexFunc(ts, func(t target) bool { return t.Name == in.Exporter })
+	if i < 0 {
+		return p, core.Errorf(core.ErrNotFound, "exporter %q does not exist", in.Exporter)
+	}
+	p.t, p.snap = ts[i], snap
+	switch {
+	case p.t.Spec.Disabled:
+		return p, core.Errorf(core.ErrInvalid, "exporter %q is disabled; enable it with bobr otel exporter set first", p.t.Name)
+	case p.t.HeadersErr != nil:
+		return p, core.Errorf(core.ErrInvalid, "exporter %q: %v", p.t.Name, p.t.HeadersErr)
+	}
+	if p.where, err = analytics.ParseWhere(in.Where); err != nil {
+		return p, err
+	}
+	return p, nil
+}
+
+// replayStart runs a checked replay that sends in the background and returns at once. The run goes on under
+// the exporter's own lifetime, not the request's: Drain cancels it and waits for it. One replay sends to an
+// exporter of a project at a time; another is refused while it runs.
+func (e *Exporter) replayStart(project string, p replayPlan) (core.ReplayResult, error) {
+	q, k := e.q, laneKey{Project: project, Exporter: p.t.Name}
+	q.mu.Lock()
+	switch {
+	case q.closed:
+		q.mu.Unlock()
+		return p.res, core.Errorf(core.ErrConflict, "bobr is stopping; replay again once it is back")
+	case q.replays[k]:
+		q.mu.Unlock()
+		return p.res, core.Errorf(core.ErrConflict, "a replay to exporter %q is already running; wait for it to finish", k.Exporter)
+	}
+	if q.replays == nil {
+		q.replays = map[laneKey]bool{}
+	}
+	q.replays[k] = true
+	q.wg.Add(1) // before Drain's Wait: Drain sets closed under q.mu first
+	q.mu.Unlock()
+	go func() {
+		defer q.wg.Done()
+		defer func() {
+			q.mu.Lock()
+			delete(q.replays, k)
+			q.mu.Unlock()
+		}()
+		res, err := e.replayRun(q.ctx, project, p, newReplayPacer())
+		if err != nil {
+			e.d.Log.Warn("otel replay stopped", "project", project, "exporter", k.Exporter, "err", err)
+			return
+		}
+		e.d.Log.Info("otel replay finished", "project", project, "exporter", k.Exporter, "calls", res.Calls, "spans", res.Spans)
+	}()
+	return p.res, nil
+}
+
+// replayRun rebuilds every call of a checked replay's window that has a row matching its filter, and sends the
+// call's spans to the exporter, or counts them on a dry run. It returns when the window is done or ctx ends.
 //
 // It pages through the window newest first and handles each (call id, lane) group at the first of its rows
 // the listing reaches. A batch row is a call of its own. Any other row reads its whole group, which is built
 // when the group's first attempt started in the window, and is remembered in seen until the listing has gone
 // past that first attempt, so no row of the group builds it twice.
-func (e *Exporter) replay(ctx context.Context, project string, in core.ReplayInput) (core.ReplayResult, error) {
-	return e.replayPaced(ctx, project, in, &pacer{perSecond: replayPerSecond, now: time.Now, sleep: replaySleep})
-}
-
-// replayPaced is replay with its pacer given, so a test can count the waits of a run.
-func (e *Exporter) replayPaced(ctx context.Context, project string, in core.ReplayInput, pace *pacer) (core.ReplayResult, error) {
-	until := in.Until
-	if until.IsZero() {
-		until = e.d.Clock.Now()
-	}
-	res := core.ReplayResult{Exporter: in.Exporter, Since: in.Since, Until: until, DryRun: in.DryRun}
-	switch {
-	case in.Since.IsZero():
-		return res, core.Errorf(core.ErrInvalid, "since is required")
-	case !in.Since.Before(until):
-		return res, core.Errorf(core.ErrInvalid, "since must be before until")
-	case until.Sub(in.Since) > replayMaxWindow:
-		return res, core.Errorf(core.ErrInvalid, "a replay covers at most 31 days; this window is %.1f days", until.Sub(in.Since).Hours()/24)
-	case in.Exporter == "":
-		return res, core.Errorf(core.ErrInvalid, "exporter is required")
-	}
-	ts, snap, err := e.targets(project, true)
-	if err != nil {
-		return res, err
-	}
-	i := slices.IndexFunc(ts, func(t target) bool { return t.Name == in.Exporter })
-	if i < 0 {
-		return res, core.Errorf(core.ErrNotFound, "exporter %q does not exist", in.Exporter)
-	}
-	t := ts[i]
-	switch {
-	case t.Spec.Disabled:
-		return res, core.Errorf(core.ErrInvalid, "exporter %q is disabled; enable it with bobr otel exporter set first", t.Name)
-	case t.HeadersErr != nil:
-		return res, core.Errorf(core.ErrInvalid, "exporter %q: %v", t.Name, t.HeadersErr)
-	}
-	if in.Where != "" {
-		return res, core.Errorf(core.ErrInvalid, "where is not built yet: replay with a filter needs the filter grammar (observability tasks 11 and 14)")
-	}
-
+func (e *Exporter) replayRun(ctx context.Context, project string, p replayPlan, pace *pacer) (core.ReplayResult, error) {
+	in, res, t, snap, until := p.in, p.res, p.t, p.snap, p.res.Until
 	var pending []*tracepb.Span
 	var failed int64
 	send := func(batch []*tracepb.Span) {
@@ -154,7 +223,8 @@ func (e *Exporter) replayPaced(ctx context.Context, project string, in core.Repl
 	seen := map[groupKey]time.Time{} // each group read so far -> its first attempt's start
 	cursor := ""
 	for {
-		page, next, err := e.d.Store.ListCalls(ctx, project, core.CallFilter{Since: in.Since, Until: until, Limit: replayPage, Cursor: cursor})
+		page, next, err := e.d.Store.ListCalls(ctx, project, core.CallFilter{Since: in.Since, Until: until, Where: p.where,
+			Limit: replayPage, Cursor: cursor})
 		if err != nil {
 			if ctx.Err() != nil {
 				return res, ctx.Err()
@@ -266,6 +336,11 @@ func (p *pacer) take(ctx context.Context) error {
 		return p.sleep(ctx, d)
 	}
 	return nil
+}
+
+// newReplayPacer is the pacer of a replay: replayPerSecond calls a second.
+func newReplayPacer() *pacer {
+	return &pacer{perSecond: replayPerSecond, now: time.Now, sleep: replaySleep}
 }
 
 // replaySleep waits d, or until ctx ends.

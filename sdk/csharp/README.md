@@ -1,6 +1,6 @@
 # bobr for C#
 
-A thin C# client for a bobr gateway. It has the seven methods every bobr SDK has: call, stream, resolve, report, flush, outcome and check budgets, plus evaluate and OCR. When the gateway is down, a call or stream goes to the operation's first vendor directly with the last config it resolved; evaluate and OCR never do. It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework.
+A thin C# client for a bobr gateway. It has the eight methods every bobr SDK has: call, stream, resolve, report, flush, outcome, score and check budgets, plus evaluate and OCR. When the gateway is down, a call or stream goes to the operation's first vendor directly with the last config it resolved; evaluate and OCR never do. It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework.
 
 It is not on NuGet yet. Reference the project from your app:
 

@@ -7,15 +7,16 @@
 #
 #   unit variant call_id started_at
 #
-# The score's value is 1 for a call in default. For a call in any other variant it is 1 when the unit's number
-# (the digits of uNNNN) is odd, else 0. Its external id is thumbs-<unit>, so running it again replaces the
-# scores instead of adding to them. It posts 100 scores at a time to /v1/scores and prints the totals of the
-# answers:
+# It skips the line of a failed call, "<unit> error - -", which has no call id. The score's value is 1 for a
+# call in default. For a call in any other variant it is 1 when the unit's number (the digits of uNNNN) is odd,
+# else 0. Its external id is thumbs-<unit>, so running it again replaces the scores instead of adding to them.
+# It posts 100 scores at a time to /v1/scores and prints the totals of the answers:
 #
 #   {"requests":N,"scores":M}
 #
-# An answer that is not 2xx is printed to stderr, and the script exits 1. With --print, it prints each request
-# body, one per line, instead of posting it, and needs neither variable below.
+# An answer that is not 2xx is printed to stderr, and the script exits 1; so does a request with no answer
+# within 60 seconds. With --print, it prints each request body, one per line, instead of posting it, and needs
+# neither variable below.
 #
 #   BOBR      bobr's URL, such as http://127.0.0.1:8080
 #   CALL_KEY  a key with the role call
@@ -43,7 +44,7 @@ fi
 
 # One POST body per line, each with up to 100 scores.
 bodies=$(jq -R -s -c '
-	[split("\n")[] | [splits("[ \t]+")] | map(select(length > 0)) | select(length == 4)
+	[split("\n")[] | [splits("[ \t]+")] | map(select(length > 0)) | select(length == 4 and .[1] != "error")
 		| {unit: .[0], variant: .[1], call_id: .[2]}
 		| (.unit | ltrimstr("u") | tonumber? // null) as $n
 		| {call_id, name: "thumbs",
@@ -63,8 +64,11 @@ requests=0
 scores=0
 while IFS= read -r body; do
 	[ -n "$body" ] || continue
-	answer=$(curl -sS -X POST "$BOBR/v1/scores" -H "Authorization: Bearer $CALL_KEY" \
-		-H 'Content-Type: application/json' --data-binary @- -w '\n%{http_code}' <<<"$body")
+	if ! answer=$(curl -sS --max-time 60 -X POST "$BOBR/v1/scores" -H "Authorization: Bearer $CALL_KEY" \
+		-H 'Content-Type: application/json' --data-binary @- -w '\n%{http_code}' <<<"$body"); then
+		echo "ab-scores.sh: POST /v1/scores got no answer, above" >&2
+		exit 1
+	fi
 	code=${answer##*$'\n'}
 	answer=${answer%$'\n'*}
 	case $code in
