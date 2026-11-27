@@ -44,7 +44,8 @@ func (s *PG) MarkRollupsDirty(ctx context.Context, project string, since, until 
 // many it recomputed. Each hour it picks counts toward limit. An hour a ledger insert or another refresh holds stays
 // dirty for a later call, and so does an hour whose refresh fails: the call goes on with the next hour and returns
 // the first error, so one hour that always fails never stops the others. It stops early when no dirty hour is left
-// that it has not tried and another refresh is not already recomputing.
+// that it has not tried and another refresh is not already recomputing, and then analyzes calls_hourly_dirty when
+// its statistics are stale (analyzeDirty).
 func (s *PG) RefreshRollups(ctx context.Context, limit int) (hours int, err error) {
 	var skipProjects []string
 	var skipHours []time.Time
@@ -55,6 +56,9 @@ func (s *PG) RefreshRollups(ctx context.Context, limit int) (hours int, err erro
 		}
 		switch res {
 		case hourNone:
+			if err == nil {
+				err = s.analyzeDirty(ctx)
+			}
 			return hours, err
 		case hourDone:
 			hours++
@@ -63,6 +67,19 @@ func (s *PG) RefreshRollups(ctx context.Context, limit int) (hours int, err erro
 		}
 	}
 	return hours, err
+}
+
+// analyzeDirty runs ANALYZE on calls_hourly_dirty when its statistics count more than analytics.RefreshBatch hours,
+// or were never taken, once no dirty hour is left to refresh. After a rebuild's hours are drained, the planner would
+// otherwise go on costing the rollup read by the hours just emptied until autovacuum next analyzes the table.
+func (s *PG) analyzeDirty(ctx context.Context) error {
+	var stale bool
+	if err := s.pool.QueryRow(ctx, `SELECT reltuples < 0 OR reltuples > $1::int FROM pg_class
+		WHERE oid = 'calls_hourly_dirty'::regclass`, analytics.RefreshBatch).Scan(&stale); err != nil || !stale {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `ANALYZE calls_hourly_dirty`)
+	return err
 }
 
 // hourResult is what refreshHour did.

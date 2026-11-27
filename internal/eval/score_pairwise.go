@@ -61,7 +61,7 @@ func newPairwiseScorer(x *Exec, spec core.ScorerSpec) (PairScorer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("scorer %s: %w", spec.Name, err)
 	}
-	m, ok := snap.Models[rj.Spec.Model]
+	m, ok := judgeModelSpec(snap, rj.Spec.Model)
 	if !ok {
 		return nil, fmt.Errorf("scorer %s: model %s does not exist", spec.Name, rj.Spec.Model)
 	}
@@ -73,15 +73,19 @@ func newPairwiseScorer(x *Exec, spec core.ScorerSpec) (PairScorer, error) {
 }
 
 // ScorePair asks the judge twice, the candidate's output as reply A then as reply B, and answers one
-// score per criterion for the candidate's result.
+// score per criterion for the candidate's result. A pair cut short by the run's end is not a judge
+// failure: it answers the context's error and no scores.
 func (s *pairwiseScorer) ScorePair(ctx context.Context, x *Exec, a, b *Item, outA, outB *core.Response) (PairScored, error) {
 	cand, base := outputText(outA), outputText(outB)
 	first, firstFailure, cost1, budget1 := s.ask(ctx, x, a, cand, base)
-	second, secondFailure, cost2, budget2 := s.ask(ctx, x, a, base, cand)
-	budget := budget1
-	if budget2 != nil {
-		budget = budget2
+	if err := ctx.Err(); err != nil {
+		return PairScored{}, err
 	}
+	second, secondFailure, cost2, budget2 := s.ask(ctx, x, a, base, cand)
+	if err := ctx.Err(); err != nil {
+		return PairScored{}, err
+	}
+	budget := keepBudget(budget1, budget2)
 	noReason := a.NoStore || b.NoStore || s.sensitive(x)
 
 	var scores []core.Score
@@ -188,16 +192,34 @@ const pairTieWithin = 1e-9
 
 // pairwiseSummaryHook puts in the run's summary one entry per pairwise scorer of the suite (in suite
 // order) and candidate other than the baseline (in run order), counted from the pair scores on the
-// finished results. A pair is counted when every criterion is scored: a win when the weighted mean of
-// its values is above 0.5, a loss below, else a tie, and a flip when any criterion flipped. A pair with
-// any grader error counts only as a grader error.
-func pairwiseSummaryHook(_ context.Context, x *Exec) error {
+// finished results. A result kept from before a resume holds no scores in memory: its pair scores are
+// read from the store, once. A pair is counted when every criterion is scored: a win when the weighted
+// mean of its values is above 0.5, a loss below, else a tie, and a flip when any criterion flipped. A
+// pair with any grader error counts only as a grader error.
+func pairwiseSummaryHook(ctx context.Context, x *Exec) error {
 	run := x.Run
 	suite := run.Specs.Suite
 	if run.Baseline == "" || suite == nil || !slices.ContainsFunc(suite.Scorers, func(sc core.ScorerSpec) bool { return sc.Type == core.ScorerPairwise }) {
 		return nil
 	}
 	finished := x.Finished()
+	var stored map[string][]core.Score // the judge scores in the store, by result id; read when first needed
+	scoresOf := func(r core.EvalResult) ([]core.Score, error) {
+		if len(r.Scores) > 0 || (r.Status != core.ResultOK && r.Status != core.ResultReused) {
+			return r.Scores, nil
+		}
+		if stored == nil {
+			scores, err := x.Svc.store.ListScores(ctx, x.Svc.keys, run.Project, core.ScoreFilter{RunID: run.ID, Source: core.ScoreSourceJudge})
+			if err != nil {
+				return nil, err
+			}
+			stored = map[string][]core.Score{}
+			for _, sc := range scores {
+				stored[sc.ResultID] = append(stored[sc.ResultID], sc)
+			}
+		}
+		return stored[r.ID], nil
+	}
 	var entries []core.PairwiseSummary
 	for _, spec := range suite.Scorers {
 		if spec.Type != core.ScorerPairwise {
@@ -213,8 +235,12 @@ func pairwiseSummaryHook(_ context.Context, x *Exec) error {
 				if o.Result.Candidate != c.Raw {
 					continue
 				}
+				scores, err := scoresOf(o.Result)
+				if err != nil {
+					return err
+				}
 				var mine []core.Score
-				for _, sc := range o.Result.Scores {
+				for _, sc := range scores {
 					if sc.Name == spec.Name {
 						mine = append(mine, sc)
 					}

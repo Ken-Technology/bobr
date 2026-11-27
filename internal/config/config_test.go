@@ -219,6 +219,13 @@ func TestLoadOIDC(t *testing.T) {
 		{"public url on plain http", oidcWith("http://10.0.0.5:8080"), publicURLSignIn},
 		{"public url on plain http to a name", oidcWith("http://bobr.example.com"), publicURLSignIn},
 		{"public url with a path, no slash", oidcWith("https://host/bobr"), publicURLSignIn},
+		// The redirect URI is the URL + "/auth/callback": https://host/?a=b/auth/callback is no callback.
+		{"public url with a query", oidcWith("https://host/?a=b"), publicURLSignIn},
+		{"public url with a query, no slash", oidcWith("https://host?a=b"), publicURLSignIn},
+		{"public url with an empty query", oidcWith("https://host/?"), publicURLSignIn},
+		{"public url with a fragment", oidcWith("https://host/#app"), publicURLSignIn},
+		{"public url with an empty fragment", oidcWith("https://host/#"), publicURLSignIn},
+		{"public url on localhost with a query", oidcWith("http://localhost:8080/?a=b"), publicURLSignIn},
 		{"public url https", oidcWith("https://host"), ""},
 		{"public url https with a slash", oidcWith("https://host/"), ""},
 		{"public url http on localhost", oidcWith("http://localhost:8080"), ""},
