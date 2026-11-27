@@ -48,6 +48,20 @@ func TestMCPToolsAreTheServersTools(t *testing.T) {
 	if slices.Contains(got, "vendor_key_set") {
 		t.Fatal("vendor_key_set, a CLI-only command, is a section")
 	}
+	audited, writes := 0, 0
+	for _, line := range strings.Split(string(files[0].Content), "\n") {
+		if line == "An audited write." {
+			audited++
+		}
+	}
+	for _, c := range schemaFromCatalog().Commands {
+		if c.MCP && c.Write {
+			writes++
+		}
+	}
+	if writes == 0 || audited != writes {
+		t.Errorf("%d tools are an audited write on the page, want the %d MCP commands that are a write", audited, writes)
+	}
 }
 
 func TestMCPToolSection(t *testing.T) {
@@ -63,10 +77,12 @@ func TestMCPToolSection(t *testing.T) {
 			Annotations: mcp.ToolAnnotations{DestructiveHint: true}},
 		{Name: "op_show", Title: "bobr op show", Description: "Show an operation", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			Annotations: mcp.ToolAnnotations{ReadOnlyHint: true}},
+		{Name: "outcome_add", Title: "bobr outcome add", Description: "Record an outcome", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}}},
 	}
 	schema := Schema{Commands: []SchemaCommand{
 		{Words: []string{"op", "show"}, MCP: true},
 		{Words: []string{"op", "set"}, MCP: true, Write: true},
+		{Words: []string{"outcome", "add"}, MCP: true},
 		{Words: []string{"init"}, Usage: "bobr init"},
 	}}
 	files, err := mcpPage(tools, schema)
@@ -89,6 +105,9 @@ func TestMCPToolSection(t *testing.T) {
 	show := section(t, page, "## op_show")
 	if !strings.Contains(show, "The CLI command `bobr op show`.") || !strings.Contains(show, "Read-only.") || strings.Contains(show, "| Argument |") {
 		t.Errorf("op_show:\n%s", show)
+	}
+	if add := section(t, page, "## outcome_add"); !strings.Contains(add, "\nChanges data; not an audited write.\n") || strings.Contains(add, "Read-only.") {
+		t.Errorf("outcome_add, neither read-only nor an audited write:\n%s", add)
 	}
 	if strings.Index(page, "## op_set") > strings.Index(page, "## op_show") {
 		t.Error("the sections are not in the order of the tools")
