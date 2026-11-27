@@ -374,6 +374,10 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	onAttempt := func(att core.Attempt) {
 		attempts++
 		row := a.attemptRow(res, in, attempts, att, asked)
+		// Every attempt says how its JSON output request was sent, a failed or streamed one too.
+		if sm, ok := core.AdapterAs[core.SchemaModer](a.p.Adapters[att.Target.Adapter]); ok && sent != nil {
+			row.SchemaMode = sm.SchemaMode(sent, att.Target)
+		}
 		// A failed attempt the vendor billed is priced too: the ledger records what was charged.
 		if hasUsage(att.Usage) {
 			cost, src := a.p.Pricer.Cost(rs.Model, att.Target.Route, att.Usage)
@@ -387,7 +391,10 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if att.Err == nil {
 			succeeded = true
 			if resp != nil {
-				row.FinishReason, row.SchemaMode, kept = resp.FinishReason, resp.SchemaMode, resp
+				row.FinishReason, kept = resp.FinishReason, resp
+				if resp.SchemaMode != "" {
+					row.SchemaMode = resp.SchemaMode
+				}
 				if rs.CaptureOn() {
 					reqJSON, _ := json.Marshal(sent)
 					respJSON, _ := json.Marshal(resp)

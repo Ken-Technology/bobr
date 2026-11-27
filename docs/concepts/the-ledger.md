@@ -13,8 +13,9 @@ A call that needed two vendors leaves two rows with one `call_id`. A row holds:
 - ids: `id` (one per attempt), `call_id` (shared by the attempts of one call, and the value of `X-Bobr-Call-Id`), `attempt`;
 - what ran: `operation`, `group`, `variant` and `variant_forced` (true when the caller named the variant), `model`, `model_version`, `vendor`, `vendor_model`, `tier`;
 - how it went: `status` (`ok`, `error` or `refused`), `error_kind`, `http_status`, `finish_reason`;
+- `schema_mode`: how a JSON output request was sent to the vendor, `json_schema` (the vendor's own JSON schema), `json_object` or `tool` (a forced tool). Every attempt has it, a failed or streamed one too; it is empty when no JSON output was asked;
 - `usage` in six disjoint counts, so a token is in exactly one: `input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_long_tokens`, `reasoning_tokens` and `output_tokens`;
-- `cost_usd` and `cost_source`: `price_table` (bobr's price), `vendor_reported` (the vendor sent its cost), `estimate` (a token class had no price of its own), `none` (nothing to price) or `subscription` (billed to a flat plan, recorded at 0);
+- `cost_usd` and `cost_source`: `price_table` (bobr's price), `vendor_reported` (the vendor sent its cost), `estimate` (a token class had no price of its own, or bobr counted tokens the vendor did not report), `none` (nothing to price) or `subscription` (billed to a flat plan, recorded at 0). A stream that breaks after its first chunk was billed, but an OpenAI-format vendor reports usage only in its last chunk: bobr then counts the request's text and what was streamed, 4 bytes to a token, and the cost is an `estimate`;
 - `latency_ms`;
 - who it was for: `tenant`, `entity`, `unit_key`, and `run` for test and eval calls;
 - `trace_id`, from the caller's `traceparent` or else the call id;
