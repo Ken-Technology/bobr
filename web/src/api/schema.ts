@@ -11382,6 +11382,13 @@ export interface components {
             /** @description The run's id, so a client can name the run in its next step. Always set. */
             run_id?: string;
             diffs: components["schemas"]["PairedDiff"][];
+            /**
+             * @description The same pairs on the code score, which the gate reads while a
+             *     judge of the suite is below `gate`. Empty when the suite has no
+             *     code scorer. Held-out flips are listed to people and admin keys
+             *     only, as in `diffs`.
+             */
+            code_diffs: components["schemas"]["PairedDiff"][];
             pairwise: components["schemas"]["PairwiseSummary"][];
         };
         RescoreRequest: {
@@ -16271,7 +16278,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The paired diffs and the pairwise judges' comparisons. */
+            /** @description The paired diffs on the score and on the code score, and the pairwise judges' comparisons. */
             200: {
                 headers: {
                     [name: string]: unknown;

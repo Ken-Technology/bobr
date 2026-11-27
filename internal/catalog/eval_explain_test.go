@@ -79,6 +79,9 @@ func TestEvalExplainAndDiffCommands(t *testing.T) {
 	if strings.Contains(out, "c09") || !strings.HasSuffix(out, "next: bobr eval show "+held.ID+"\n") {
 		t.Fatalf("eval diff with a change key printed:\n%s\nwant no held-out case and the next step eval show", out)
 	}
+	if !strings.Contains(out, "\n  code score: diff -0.667 [") || strings.Count(out, "4 held-out flips not shown\n") != 2 {
+		t.Fatalf("eval diff with a change key printed:\n%s\nwant the code score's diff with its 4 held-out flips not shown", out)
+	}
 	out, errOut, code = srv.CLI(t, "eval", "explain", held.ID, "c09")
 	if code != 5 || !strings.Contains(errOut, "forbidden") || !strings.Contains(errOut, "held-out case") || strings.Contains(out, "reply") {
 		t.Fatalf("eval explain of a held-out case with a change key: exit %d\nstdout: %s\nstderr: %s\nwant exit 5, forbidden", code, out, errOut)
@@ -87,8 +90,11 @@ func TestEvalExplainAndDiffCommands(t *testing.T) {
 	srv.Env["BOBR_KEY"] = admin
 	out = srv.MustCLI(t, "eval", "diff", held.ID)
 	for _, c := range []string{"c09", "c25", "c27", "c28"} {
-		if !strings.Contains(out, "  "+c+" (holdout): variant:default passes\n") {
+		if !strings.Contains(out, "\n  "+c+" (holdout): variant:default passes\n") {
 			t.Fatalf("eval diff with the admin key printed:\n%s\nwant flip %s", out, c)
+		}
+		if !strings.Contains(out, "\n    "+c+" (holdout): variant:default passes\n") {
+			t.Fatalf("eval diff with the admin key printed:\n%s\nwant code score flip %s", out, c)
 		}
 	}
 	if strings.Contains(out, "not shown") || !strings.HasSuffix(out, "next: bobr eval explain "+held.ID+" c09\n") {
@@ -180,5 +186,22 @@ func TestEvalExplainAndDiffPrint(t *testing.T) {
 	}
 	if got := out.String(); got != "no diff: the run has one candidate or no summary yet\nnext: bobr eval show r1\n" {
 		t.Fatalf("an empty diff printed %q", got)
+	}
+
+	// The code diff, which the gate reads while a judge is below gate, prints under its pair with its own flips.
+	out.Reset()
+	if err := diff.Print(&out, []byte(`{"run_id":"r1","diffs":[{"candidate":"model:small-2","baseline":"variant:default","n":6,`+
+		`"diff":-0.25,"low":-0.5,"high":0,"holdout_flips":1}],"code_diffs":[{"candidate":"model:small-2","baseline":"variant:default",`+
+		`"n":6,"diff":-0.5,"low":-0.75,"high":-0.25,"flips":[{"case_id":"c02","split":"dev","passes":"variant:default"}],`+
+		`"holdout_flips":2}],"pairwise":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "model:small-2 vs variant:default: diff -0.250 [-0.500, 0.000] on 6 cases\n"+
+		"  1 held-out flip not shown\n"+
+		"  code score: diff -0.500 [-0.750, -0.250] on 6 cases\n"+
+		"    c02 (dev): variant:default passes\n"+
+		"    2 held-out flips not shown\n"+
+		"\nnext: bobr eval explain r1 c02\n"; got != want {
+		t.Fatalf("a diff with a code diff printed\n%s\nwant\n%s", got, want)
 	}
 }

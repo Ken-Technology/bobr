@@ -15,7 +15,7 @@ import (
 
 // A case's explanation and a run's diff. Held-out detail (a held-out case's results, held-out flips) is
 // for callers that core.SeesHoldout only. This package never imports internal/eval, so diffRun repeats
-// the one rule of the summary it needs: which held-out cases flip.
+// the one rule of the summary it needs: which held-out cases flip, on the score and on the code score.
 
 // caseExplain is explainResult's answer.
 type caseExplain struct {
@@ -23,11 +23,13 @@ type caseExplain struct {
 	Results []core.EvalResult `json:"results"`
 }
 
-// runDiff is diffRun's answer.
+// runDiff is diffRun's answer. CodeDiffs are the same pairs on the code score, which the gate reads while
+// a judge of the suite is below gate; empty when the suite has no code scorer.
 type runDiff struct {
-	RunID    string                 `json:"run_id"`
-	Diffs    []core.PairedDiff      `json:"diffs"`
-	Pairwise []core.PairwiseSummary `json:"pairwise"`
+	RunID     string                 `json:"run_id"`
+	Diffs     []core.PairedDiff      `json:"diffs"`
+	CodeDiffs []core.PairedDiff      `json:"code_diffs"`
+	Pairwise  []core.PairwiseSummary `json:"pairwise"`
 }
 
 func (a *API) explainResult(w http.ResponseWriter, r *http.Request) {
@@ -112,18 +114,21 @@ func (a *API) diffRun(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	}
-	ans := runDiff{RunID: run.ID, Diffs: []core.PairedDiff{}, Pairwise: []core.PairwiseSummary{}}
+	ans := runDiff{RunID: run.ID, Diffs: []core.PairedDiff{}, CodeDiffs: []core.PairedDiff{}, Pairwise: []core.PairwiseSummary{}}
 	if run.Summary != nil {
 		redactRun(run, p) // the stored diffs list no held-out flip; this keeps it so for a summary that did
 		if len(run.Summary.Diffs) > 0 {
 			ans.Diffs = run.Summary.Diffs
 		}
+		if len(run.Summary.CodeDiffs) > 0 {
+			ans.CodeDiffs = run.Summary.CodeDiffs
+		}
 		if len(run.Summary.Pairwise) > 0 {
 			ans.Pairwise = run.Summary.Pairwise
 		}
 	}
-	if core.SeesHoldout(p) && len(ans.Diffs) > 0 {
-		if err := a.addHoldoutFlips(r.Context(), run, ans.Diffs); err != nil {
+	if core.SeesHoldout(p) && len(ans.Diffs)+len(ans.CodeDiffs) > 0 {
+		if err := a.addHoldoutFlips(r.Context(), run, ans.Diffs, ans.CodeDiffs); err != nil {
 			a.writeEvalError(w, err)
 			return
 		}
@@ -131,11 +136,17 @@ func (a *API) diffRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ans)
 }
 
-// addHoldoutFlips lists each diff's held-out flips, read from the run's held-out results by the summary's
-// rule: a case's score is the mean of its scored repeats, a side passes at the suite's item_pass or above,
-// and a case both sides scored flips when one side passes and the other does not. The flips end in case
-// id order.
-func (a *API) addHoldoutFlips(ctx context.Context, run *core.EvalRun, diffs []core.PairedDiff) error {
+// holdoutScore is the sum and count of one case's repeats, on one candidate.
+type holdoutScore struct {
+	total float64
+	n     int
+}
+
+// addHoldoutFlips lists each diff's and code diff's held-out flips, read from the run's held-out results by
+// the summary's rule: a case's score is the mean of its scored repeats (its code score the mean of its
+// repeats with a code score), a side passes at the suite's item_pass or above, and a case both sides scored
+// flips when one side passes and the other does not. The flips end in case id order.
+func (a *API) addHoldoutFlips(ctx context.Context, run *core.EvalRun, diffs, codeDiffs []core.PairedDiff) error {
 	results, _, err := a.p.Store.ListResults(ctx, run.Project, core.EvalResultFilter{RunID: run.ID, Split: core.SplitHoldout})
 	if err != nil {
 		return err
@@ -144,28 +155,41 @@ func (a *API) addHoldoutFlips(ctx context.Context, run *core.EvalRun, diffs []co
 	if run.Specs.Suite != nil {
 		itemPass = run.Specs.Suite.ItemPassOrDefault()
 	}
-	type sum struct {
-		total float64
-		n     int
-	}
-	scores := map[string]map[string]*sum{} // candidate, then case id
+	scores, codeScores := map[string]map[string]*holdoutScore{}, map[string]map[string]*holdoutScore{} // candidate, then case id
 	for _, res := range results {
-		if res.State != core.StateScored || res.Score == nil {
+		if res.Status == core.ResultSkipped || res.Status == core.ResultError {
 			continue
 		}
-		byCase := scores[res.Candidate]
-		if byCase == nil {
-			byCase = map[string]*sum{}
-			scores[res.Candidate] = byCase
+		if res.State == core.StateScored && res.Score != nil {
+			addHoldoutScore(scores, res, *res.Score)
 		}
-		s := byCase[res.CaseID]
-		if s == nil {
-			s = &sum{}
-			byCase[res.CaseID] = s
+		if res.CodeScore != nil {
+			addHoldoutScore(codeScores, res, *res.CodeScore)
 		}
-		s.total += *res.Score
-		s.n++
 	}
+	listHoldoutFlips(diffs, scores, itemPass)
+	listHoldoutFlips(codeDiffs, codeScores, itemPass)
+	return nil
+}
+
+// addHoldoutScore adds v to the result's case under its candidate.
+func addHoldoutScore(scores map[string]map[string]*holdoutScore, res core.EvalResult, v float64) {
+	byCase := scores[res.Candidate]
+	if byCase == nil {
+		byCase = map[string]*holdoutScore{}
+		scores[res.Candidate] = byCase
+	}
+	s := byCase[res.CaseID]
+	if s == nil {
+		s = &holdoutScore{}
+		byCase[res.CaseID] = s
+	}
+	s.total += v
+	s.n++
+}
+
+// listHoldoutFlips adds to each diff the held-out cases that flip on scores and it does not list yet.
+func listHoldoutFlips(diffs []core.PairedDiff, scores map[string]map[string]*holdoutScore, itemPass float64) {
 	for i := range diffs {
 		d := &diffs[i]
 		listed := map[string]bool{}
@@ -190,5 +214,4 @@ func (a *API) addHoldoutFlips(ctx context.Context, run *core.EvalRun, diffs []co
 		}
 		slices.SortStableFunc(d.Flips, func(x, y core.Flip) int { return strings.Compare(x.CaseID, y.CaseID) })
 	}
-	return nil
 }

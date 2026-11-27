@@ -50,8 +50,8 @@ export function seesHoldout(principal: Principal | undefined): boolean {
   return !!principal && (principal.kind === 'user' || principal.role === 'admin');
 }
 
-// codeDiffOf is the summary's code-score diff for the same candidate and baseline as diff.
-export function codeDiffOf(summary: RunSummary | null | undefined, diff: PairedDiff): PairedDiff | undefined {
+// codeDiffOf is the code-score diff of a summary or a diff answer for the same candidate and baseline as diff.
+export function codeDiffOf(summary: RunSummary | RunDiff | null | undefined, diff: PairedDiff): PairedDiff | undefined {
   return summary?.code_diffs?.find((d) => d.candidate === diff.candidate && d.baseline === diff.baseline);
 }
 
