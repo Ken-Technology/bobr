@@ -218,14 +218,18 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 	if status >= 400 {
 		return answerError(env, asJSON, status, body)
 	}
-	if asJSON || cmd.Print == nil {
+	printer := cmd.Print
+	if cmd.PrintArgs != nil {
+		printer = func(w io.Writer, b []byte) error { return cmd.PrintArgs(w, v, b) }
+	}
+	if asJSON || printer == nil {
 		if err := answerJSONError(body); asJSON && err != nil {
 			return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("cannot read the answer: %v", err), "")
 		}
 		printJSON(env.Stdout, body)
 		return answerExit(cmd, body)
 	}
-	if err := cmd.Print(env.Stdout, body); err != nil {
+	if err := printer(env.Stdout, body); err != nil {
 		return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("cannot read the answer: %v", err), "")
 	}
 	return answerExit(cmd, body)
