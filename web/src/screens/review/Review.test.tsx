@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { findScreen, navEntries } from '../../shell/screens';
@@ -54,6 +54,8 @@ describe('review screen', () => {
     expect(within(itemOf('family:swift:acme/swift-4')).getByText('acme/swift-4 lacks tools, which swift-3 has')).toBeTruthy();
     expect(within(itemOf('demo:offer:demo-a/swift-3 price.input')).getByText(GUARD_PRICE)).toBeTruthy();
     expect(within(itemOf('demo:size')).getByText(GUARD_SHRINK)).toBeTruthy();
+    expect(within(itemOf('offer:demo-a/swift-3')).getByText('server').getAttribute('title')).toBe('An item about the shared catalog');
+    expect(screen.getAllByText('server')).toHaveLength(1);
     expect(screen.queryByText('fake-b/swift-x')).toBeNull();
     expect(screen.getByRole('group', { name: 'Status' })).toBeTruthy();
 
@@ -194,6 +196,7 @@ describe('review screen', () => {
     expect(writes).toHaveLength(0);
 
     await user.type(within(row).getByLabelText('Reason'), 'an alias, not a model');
+    await user.type(within(row).getByLabelText('On behalf of'), 'TICKET-7');
     const before = lists(calls);
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
     await waitFor(() => expect(lists(calls)).toBe(before + 1));
@@ -201,6 +204,75 @@ describe('review screen', () => {
     expect(writes[0].path).toBe('/admin/v1/catalog/review/11/reject');
     expect(writes[0].body).toBeUndefined();
     expect(writes[0].headers['X-Bobr-Reason']).toBe('an alias, not a model');
+    expect(writes[0].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-7');
+  });
+
+  it('refuses a control character in Reason or On behalf of', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ hash: '#/review', routes: [signedInAs('change'), ...reviewRoutes({ writes })] });
+    const row = await findItem('fake-a/swift-latest');
+    await user.click(within(row).getByRole('button', { name: 'Reject' }));
+    const refused = 'A request header cannot carry "\u0007". Use plain letters, digits and punctuation.';
+    fireEvent.change(within(row).getByLabelText('Reason'), { target: { value: 'an alias\u0007' } });
+    await user.click(within(row).getByRole('button', { name: 'Reject' }));
+    expect(within(row).getByText(refused).previousElementSibling).toBe(within(row).getByLabelText('Reason'));
+
+    fireEvent.change(within(row).getByLabelText('Reason'), { target: { value: 'an alias' } });
+    fireEvent.change(within(row).getByLabelText('On behalf of'), { target: { value: 'TICKET\u0007' } });
+    await user.click(within(row).getByRole('button', { name: 'Reject' }));
+    expect(within(row).getByText(refused).previousElementSibling).toBe(within(row).getByLabelText('On behalf of'));
+    expect(writes).toHaveLength(0);
+  });
+
+  it('disables the button while the request runs', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const slow: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/catalog/review/11/reject', reply: async () => {
+        await held;
+        return { body: { item: null, change: null, run: null } };
+      },
+    };
+    const { user } = renderWithApp({ hash: '#/review', routes: [slow, ...reviewRoutes()] });
+    const row = await findItem('fake-a/swift-latest');
+    await user.click(within(row).getByRole('button', { name: 'Reject' }));
+    await user.type(within(row).getByLabelText('Reason'), 'an alias');
+    const button = within(row).getByRole('button', { name: 'Reject' }) as HTMLButtonElement;
+    await user.click(button);
+    await waitFor(() => expect(button.disabled).toBe(true));
+    release();
+    await waitFor(() => expect(within(row).queryByLabelText('Reason')).toBeNull());
+  });
+
+  it('keeps the picked suggestion when tabbing past the typed identity', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ writes }) });
+    const row = await findItem('fake-a/Swift-2');
+    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    const picked = within(row).getByRole('radio', { name: 'acme/swift-2' }) as HTMLInputElement;
+    picked.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(within(row).getByPlaceholderText('lab/model'));
+    await user.tab();
+    expect(document.activeElement).toBe(within(row).getByLabelText('Reason'));
+    expect(picked.checked).toBe(true);
+    await user.keyboard('same model, other case');
+    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(JSON.parse(writes[0].body!)).toEqual({ identity: 'acme/swift-2' });
+  });
+
+  it('says what accepting a guard does when it names no source', async () => {
+    const guard = { id: 33, project: 'demo', kind: 'guard', subject: 'demo:churn', details: { guard: 'churn', text: 'too many changes' }, status: 'open', opened_at: '2026-11-24T09:00:00Z' };
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [guard as unknown as ReviewItem] }) });
+    const row = await findItem('demo:churn');
+    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    expect(row.querySelector('.rv-form p')?.textContent).toBe(
+      'Accepting runs its source again with its guards skipped. Every other open guard item of this source is accepted with it. ' +
+        'If the run does not finish, the item stays open.',
+    );
   });
 
   it("shows the server's refusal", async () => {
@@ -283,6 +355,15 @@ describe('review screen', () => {
     await waitFor(() => expect(retiringAsks(calls)).toContain('30'));
     await waitFor(() => expect(screen.queryByRole('link', { name: 'swift-2' })).toBeNull());
     expect(models()).toEqual(['tiny-1']);
+  });
+
+  it('says unknown for a successor with no monthly change, and - with no successor', async () => {
+    const rows = retiringRows().map((r) => (r.model === 'swift-2' ? { ...r, successor: { identity: 'acme/swift-3', delta_monthly_usd: null } } : r));
+    renderWithApp({ hash: '#/review?view=retiring', routes: reviewRoutes({ rows }) });
+    await screen.findByRole('link', { name: 'swift-2' });
+    expect(within(rowOf('swift-2')).getByText('unknown')).toBeTruthy();
+    expect(linkIn(rowOf('swift-2'), 'acme/swift-3')).toBe('#/catalog/acme/swift-3');
+    expect(rowOf('tiny-1').lastElementChild?.textContent).toBe('-');
   });
 
   it('says when nothing retires in the window', async () => {
