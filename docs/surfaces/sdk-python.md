@@ -316,11 +316,11 @@ except bobr.Error as e:
 ## Scores and outcomes
 
 ```python
-client.score(call_id, *, name, value=None, choice=None, comment=None, external_id=None) -> bobr.ScoreResult
+client.score(call_id=None, *, name, value=None, choice=None, comment=None, external_id=None, trace_id=None, span_id=None, session_id=None) -> bobr.ScoreResult
 client.outcome(name, *, unit=None, tenant=None, entity=None, call_id=None, value=None, at=None, external_id=None) -> bobr.OutcomeResult
 ```
 
-`score` posts one score on a call: a `value` or a `choice`, and a `comment` the SDK never logs. A repeat with the same `external_id` replaces it. `ScoreResult` has `ok`, `score` (bobr's `Score` dict) and `error`. `outcome` posts one business result for a unit, a tenant, an entity or a call; retry with the same `external_id` and bobr stores it once. `OutcomeResult` has `inserted`, `duplicates` and `error`. Neither method raises: a failure is the result's `error`, with one warning on the logger `bobr`.
+`score` posts one score on a call, or with `trace_id`, `span_id` or `session_id` on a trace, a span or a session: a `value` or a `choice`, and a `comment` the SDK never logs. A repeat with the same `external_id` replaces it. `ScoreResult` has `ok`, `score` (bobr's `Score` dict) and `error`. `outcome` posts one business result for a unit, a tenant, an entity or a call; retry with the same `external_id` and bobr stores it once. `OutcomeResult` has `inserted`, `duplicates` and `error`. Neither method raises: a failure is the result's `error`, with one warning on the logger `bobr`.
 
 ```python
 result = client.call("support.triage", messages, unit="ticket-1001")
@@ -328,7 +328,22 @@ client.score(result.call_id, name="helpful", value=1.0)
 client.outcome("ticket_resolved", unit="ticket-1001", value=1.0, external_id="ticket-1001-resolved")
 ```
 
-A call made inside an OpenTelemetry span joins that span's trace, and `result.trace_id` names the trace. Agent traces belong to the observability docs, not to this SDK.
+A call made inside an OpenTelemetry span joins that span's trace, and `result.trace_id` names the trace.
+
+## Tracing
+
+```python
+bobr.trace(name, *, type="agent", session=None, user=None, tags=None, metadata=None, environment=None, release=None, input=None, sensitive=False) -> bobr.TraceHandle
+bobr.span(name, *, type="span", input=None, sensitive=False) -> bobr.TraceHandle
+bobr.tool(name, args, fn, *, sensitive=False)
+bobr.retrieval(query, fn, *, source=None, sensitive=False)
+@bobr.observe(type="span", *, name=None, sensitive=False)
+client.otlp_config() -> bobr.OtlpConfig
+```
+
+The helpers record an agent's work as OpenTelemetry spans with the attributes bobr reads. They write through your app's own OpenTelemetry setup: the SDK adds no exporter and no dependency, and without OpenTelemetry they run your code and record nothing. `trace` and `span` are context managers (`with` or `async with`) whose handle has `trace_id`, `span_id` and `output(value)`. `tool` and `retrieval` run `fn` inside a span and return its result; given a function that returns an awaitable, they return one to await. `@bobr.observe()` records each call of a plain or async function, its arguments as the input and its return value as the output.
+
+A call or stream inside a trace sends the active span as its `traceparent` and the trace's session as its session, unless the call sets its own. `client.otlp_config()` answers the URL of bobr's `/otlp/v1/traces` and the `Authorization` header for your app's OTLP exporter. `sensitive=True` records no text on that span or any span under it. The [README](../../sdk/python/README.md) has a full example, and [Traces](../traces.md) covers what bobr does with the spans.
 
 ## Cache and budgets
 
