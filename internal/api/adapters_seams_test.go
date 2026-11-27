@@ -49,8 +49,8 @@ func TestAdaptersIngest(t *testing.T) {
 	}
 }
 
-// Every adapters route the contract task stubbed is built now; the vendor test route still refuses a read key.
-func TestAdaptersStubRoutes(t *testing.T) {
+// The vendor test route needs the admin role: a read key gets 403.
+func TestAdaptersVendorTestRole(t *testing.T) {
 	srv, _ := embedSetup(t)
 	keys := rolesKeys(t, srv)
 	resp, body := srv.Do(t, "POST", "/admin/v1/vendors/fake-a/test", "{}", "Authorization", "Bearer "+keys[core.RoleRead])
@@ -94,7 +94,7 @@ func TestAdaptersPutSecretModes(t *testing.T) {
 	pretty := "{\n  \"type\": \"service_account\",\n  \"client\": \"c-1\"\n}\n"
 	value, _ := json.Marshal(map[string]string{"value": pretty})
 	resp, body = srv.Do(t, "PUT", "/admin/v1/secrets/judge-sa", string(value), core.HeaderReason, "test")
-	if resp.StatusCode != http.StatusNoContent {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("pretty JSON: %d %s", resp.StatusCode, body)
 	}
 	sealed, err := srv.Store.GetSecret(ctx, "demo", "judge-sa")

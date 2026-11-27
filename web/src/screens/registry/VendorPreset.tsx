@@ -188,7 +188,7 @@ function PresetFields({ presets, adapters, onSaved }: { presets: Preset[]; adapt
         The key is set from the CLI only: <span className="mono">bobr vendor key set {name || '<name>'} --value -</span>. The vendor's key_ref
         is its name, as <span className="mono">bobr vendor add</span> sets it.
       </p>
-      <SaveBar name={name} version={0} before={null} build={() => buildSpec(name, { ...form, dialect: info?.dialects ? form.dialect : undefined }, preset.dialect)} onSaved={onSaved} />
+      <SaveBar name={name} version={0} before={null} built={buildSpec(name, { ...form, dialect: info?.dialects ? form.dialect : undefined }, preset.dialect)} onSaved={onSaved} />
     </div>
   );
 }

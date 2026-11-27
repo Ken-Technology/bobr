@@ -50,7 +50,18 @@ func (a *Adapter) Name() string { return "gemini" }
 
 func init() {
 	core.RegisterAdapter(core.AdapterInfo{Name: "gemini", Types: []core.OperationType{core.TypeChat},
-		Auth: []string{"header", "google_service_account"}, KeyHeader: "x-goog-api-key", Check: checkSpec})
+		Auth: []string{"header", "google_service_account"}, KeyHeader: "x-goog-api-key", Check: checkSpec, Served: served})
+}
+
+// served is the types a gemini vendor serves: the adapter's types, but embedding on the vertex platform, where
+// Embed answers unavailable (Vertex embeds through predict, which this adapter does not speak). So a model
+// write that routes embeddings to a Vertex vendor is refused, not each call.
+func served(s core.VendorSpec) []core.OperationType {
+	info, _ := core.LookupAdapter("gemini")
+	if s.Platform != platformVertex {
+		return info.Types
+	}
+	return slices.DeleteFunc(info.Types, func(t core.OperationType) bool { return t == core.TypeEmbedding })
 }
 
 // maxAnswer is the most of a vendor's answer the adapter reads. A variable so a test can lower it.

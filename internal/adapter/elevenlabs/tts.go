@@ -42,7 +42,7 @@ type voiceSettings struct {
 // req.MaxBytes. It bills the characters ElevenLabs reports in character-cost, else the input's characters,
 // counted. instructions is not sent: ElevenLabs takes none.
 func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakRequest) (*core.SpeakResponse, error) {
-	if req.Voice == "" {
+	if req.Voice == "" || req.Voice == "." || req.Voice == ".." { // a dot segment would change the vendor path
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: elevenlabs needs a voice id in voice"}
 	}
 	f, ok := outputFormats[req.ResponseFormat]

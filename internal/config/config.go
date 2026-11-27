@@ -298,10 +298,11 @@ func httpURL(s string) bool {
 
 // signInURL reports whether the sign-in cookies work under the public URL s. They are Secure, which a
 // browser drops on plain http except to localhost, and scoped to the path /auth/, which a callback
-// under another path (/bobr/auth/callback) does not match.
+// under another path (/bobr/auth/callback) does not match. A query or fragment, even an empty one, would end
+// up in front of /auth/callback in the redirect URI.
 func signInURL(s string) bool {
 	u, err := url.Parse(s)
-	if err != nil || (u.Path != "" && u.Path != "/") {
+	if err != nil || (u.Path != "" && u.Path != "/") || strings.ContainsAny(s, "?#") {
 		return false
 	}
 	switch strings.ToLower(u.Hostname()) {

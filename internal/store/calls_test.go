@@ -144,14 +144,15 @@ func TestCallsLedger(t *testing.T) {
 		t.Fatalf("get from another project: %v", err)
 	}
 
-	// external_id: unique per project when set, NULL (and read back as "") when empty.
+	// external_id: unique per project when set, NULL (and read back as "") when empty. A trusted row with it takes
+	// an untrusted row's place (TestTrustedRowReplacesUntrustedTwin); another untrusted row is skipped.
 	e1 := callRow(core.NewID(), 1, "support.ingest", t0)
 	e1.ExternalID, e1.Source, e1.Trusted = "ext-1", "ingest", false
 	if n, err := st.InsertCalls(ctx, []core.CallRow{e1}); err != nil || n != 1 {
 		t.Fatalf("insert ext-1: %d %v", n, err)
 	}
 	e2 := callRow(core.NewID(), 1, "support.ingest", t0)
-	e2.ExternalID = "ext-1"
+	e2.ExternalID, e2.Source, e2.Trusted = "ext-1", "ingest", false
 	if n, err := st.InsertCalls(ctx, []core.CallRow{e2}); err != nil || n != 0 {
 		t.Fatalf("insert ext-1 again: %d %v", n, err)
 	}

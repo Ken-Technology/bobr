@@ -33,9 +33,9 @@ Each role includes the one before it:
 
 | Role | What it may do |
 | -- | -- |
-| `call` | gateway calls only, plus the two things an SDK needs: reporting calls to the ledger and reading the config it keeps for an outage |
+| `call` | gateway calls, plus what an app and its SDK need: reporting calls to the ledger, reading the config it keeps for an outage, fetching prompts, posting outcomes, traces and evaluations, and setting picks (and with the `tenant_keys` grant, a tenant's own vendor keys) |
 | `read` | also every admin read: the registry, the ledger, spend and the audit trail; listing keys and secrets needs `admin` |
-| `change` | also writes to models, groups, operations and overrides (and prompts, experiments, eval suites and alerts), except capture and sensitive settings |
+| `change` | also writes to models, model families, groups, operations and overrides (and prompts, experiments, eval suites and alerts), except capture and sensitive settings |
 | `admin` | everything: vendors, vendor keys, API keys, secrets, project settings, members, and capture and sensitive settings |
 
 The server checks the role on every request, so the CLI, the MCP server and the web app get the same answer. A `change` key whose write would change a capture setting or the sensitive flag gets 403 `forbidden`: see [Capture, sensitive and zero-retention calls](capture-and-sensitive-calls.md). `bobr whoami` itself needs `read`, so a `call` key gets `forbidden` there too.

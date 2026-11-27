@@ -30,7 +30,8 @@ var _ core.PromptFiller = Filler{}
 // req.Variables or from bobr_variables in req.Extra, never both; bobr_variables always leaves req.Extra, so no
 // vendor receives it. A text prompt becomes the first system part. A missing required variable or a bad value is
 // an error wrapping core.ErrInvalid, returned with the prompt's use so the refused row names it. A bound prompt
-// the snapshot lacks is an error wrapping core.ErrNotFound. With no prompt, X-Bobr-Prompt (reported) may name
+// the snapshot lacks is an error wrapping core.ErrNotFound, naming the call's settings when they bind it
+// (r.PromptFromOverride), else the operation. With no prompt, X-Bobr-Prompt (reported) may name
 // the version the app rendered itself; a header that does not match is ignored. A call that is not a chat
 // (req nil) ignores any binding.
 //
@@ -51,6 +52,11 @@ func (Filler) Fill(ctx context.Context, r *core.Resolved, req *core.Request, rep
 	}
 	if p == nil {
 		if ref := r.Settings.Prompt; ref != nil {
+			if r.PromptFromOverride { // the snapshot holds only labelled, newest and bound versions
+				return core.PromptUse{}, core.Errorf(core.ErrNotFound,
+					"the call's settings bind prompt %s, which this server cannot serve: it does not exist, failed to load, "+
+						"or is an older version that no label or binding holds", core.PromptKey(*ref))
+			}
 			return core.PromptUse{}, core.Errorf(core.ErrNotFound,
 				"operation %s binds prompt %s, which this server cannot serve: it does not exist or failed to load",
 				r.Operation, core.PromptKey(*ref))

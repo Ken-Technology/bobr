@@ -9,6 +9,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures, SCORED } from '../calls/fixtures';
 import { headerProblem } from '../registry/registry';
+import type { Case } from './Dataset';
 import { fixtures } from './fixtures';
 
 type Role = 'read' | 'change' | 'admin';
@@ -56,6 +57,7 @@ describe('dataset page', () => {
     expect(within(rowOf('c09')).getByText('held out')).toBeTruthy();
     expect(within(rowOf('c01')).getByText('dev')).toBeTruthy();
     expect(rowOf('c01').textContent).toContain('[q01]');
+    expect(within(rowOf('c01')).getByText('Answer 01: point to the help page.')).toBeTruthy();
     expect(caseRows()).toHaveLength(25);
     expect(screen.queryByText(/held-out cases are hidden/)).toBeNull();
 
@@ -63,6 +65,22 @@ describe('dataset page', () => {
     await waitFor(() => expect(caseRows()).toHaveLength(40));
     expect(caseReads(calls).at(-1)!.query.get('cursor')).toBe('c25');
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('shows a case on one line: the input cut at 120 characters, the expected answer as text, JSON or "-"', async () => {
+    const ask = (text: string): Case['input'] => ({ messages: [{ role: 'user', content: [{ type: 'text', text }] }] });
+    // The emoji is the 120th character but takes two UTF-16 units: the cut keeps it whole.
+    const cases: Case[] = [
+      { id: 'x1', split: 'dev', input: ask(`${'a'.repeat(119)}\u{1F600}${'b'.repeat(10)}`), expected: { best: 'doc-2' } },
+      { id: 'x2', split: 'dev', input: ask('Hi,\n  where is it?') },
+    ];
+    renderWithApp({ routes: [{ method: 'GET', path: `${GOLD}/cases`, reply: () => ({ body: { cases } }) }, ...fixtures], hash: '#/datasets/support-gold' });
+    await screen.findByText('x1');
+    const cell = (id: string, part: string) => rowOf(id).querySelector(part)!.textContent;
+    expect(cell('x1', '.ds-in')).toBe(`${'a'.repeat(119)}\u{1F600}...`);
+    expect(cell('x1', '.ds-ex')).toBe('{"best":"doc-2"}');
+    expect(cell('x2', '.ds-in')).toBe('Hi, where is it?');
+    expect(cell('x2', '.ds-ex')).toBe('-');
   });
 
   it('filters by side', async () => {
@@ -97,6 +115,7 @@ describe('dataset page', () => {
     const form = await openAddForm(user);
     await user.upload(within(form).getByLabelText('File'), fileOf(TWO));
     await user.type(within(form).getByLabelText('Reason'), 'seed');
+    await user.type(within(form).getByLabelText(/On behalf of/), 'issue 12');
     await user.click(within(form).getByRole('button', { name: 'Check' }));
     expect(await within(form).findByText('2 to add, 0 to change, 0 unchanged')).toBeTruthy();
 
@@ -105,9 +124,11 @@ describe('dataset page', () => {
     expect(check.query.get('dry_run')).toBe('true');
     expect(check.headers['Content-Type']).toBe('application/x-ndjson');
     expect(check.headers['X-Bobr-Reason']).toBe('seed');
+    expect(check.headers['X-Bobr-On-Behalf-Of']).toBe('issue 12');
     expect(check.body).toBe(TWO);
 
     const reads = calls.filter((c) => c.path === GOLD).length;
+    const caseReadsBefore = caseReads(calls).length;
     await user.click(within(form).getByRole('button', { name: 'Add' }));
     expect(await within(form).findByText('Added 2, changed 0, 0 unchanged')).toBeTruthy();
     const add = posts(calls)[1];
@@ -117,6 +138,7 @@ describe('dataset page', () => {
     expect(add.headers['X-Bobr-Reason']).toBe('seed');
     expect(add.body).toBe(TWO);
     await waitFor(() => expect(calls.filter((c) => c.path === GOLD).length).toBeGreaterThan(reads));
+    await waitFor(() => expect(caseReads(calls).length).toBeGreaterThan(caseReadsBefore));
   });
 
   it('asks for a file and a reason first', async () => {
@@ -163,6 +185,20 @@ describe('dataset page', () => {
     expect(screen.queryByRole('button', { name: 'Add from a file' })).toBeNull();
   });
 
+  it('shows a failed read with a retry', async () => {
+    let fail = true;
+    const info = fixtures.find((r) => r.method === 'GET' && r.path instanceof RegExp && r.path.test(GOLD))!;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: GOLD,
+      reply: (req) => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } } : info.reply(req, req.path.match(info.path))),
+    };
+    const { user } = renderWithApp({ routes: [flaky, ...fixtures], hash: '#/datasets/support-gold' });
+    expect(await screen.findByText('the store is down')).toBeTruthy();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('40 cases, 34 dev, 6 held out')).toBeTruthy();
+  });
+
   it('says when there is no such dataset', async () => {
     renderWithApp({ routes: fixtures, hash: '#/datasets/nope' });
     expect(await screen.findByText('No dataset named nope')).toBeTruthy();
@@ -181,7 +217,7 @@ const REQUEST = {
   max_tokens: 300,
 };
 const RESPONSE = { id: 'r1', vendor_model: 'fake-a/large-1', content: [{ type: 'text', text: 'Order 1042 left today.' }], finish_reason: 'stop', usage: NO_TOKENS };
-const CAPTURE: CaptureText & { truncated: boolean } = { request: JSON.stringify(REQUEST), response: JSON.stringify(RESPONSE), truncated: false };
+const CAPTURE: CaptureText = { request: JSON.stringify(REQUEST), response: JSON.stringify(RESPONSE), truncated: false };
 
 function callRow(over: Partial<CallRow> = {}): CallRow {
   return {
@@ -224,6 +260,19 @@ describe('call viewer: scores and Add to dataset', () => {
     expect(within(rating).getByText('0.00')).toBeTruthy();
     expect(within(rating).getByText('feedback')).toBeTruthy();
     expect(within(rating).getByText('Too short')).toBeTruthy();
+  });
+
+  it("shows a score's criterion and a grader error", async () => {
+    const score = {
+      id: 'sc-9', call_id: CALL, name: 'tone', criterion: 'warmth', source: 'judge', judge: 'tone', judge_version: 1,
+      state: 'grader_error', created_at: '2026-11-23T12:00:00Z',
+    };
+    const scores: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${CALL}/scores`, reply: () => ({ body: { scores: [score] } }) };
+    renderWithApp({ routes: [scores, ...callRoutes([callRow()]), ...fixtures], hash: `#/calls/${CALL}` });
+    const row = (await screen.findByText('tone', { selector: '.ds-sc .mono' })).closest('.ds-sc') as HTMLElement;
+    expect(within(row).getByText('warmth')).toBeTruthy();
+    expect(within(row).getByText('grader error').className).toContain('warn');
+    expect(within(row).getByText('judge tone v1')).toBeTruthy();
   });
 
   it('says when a call has no scores', async () => {
@@ -298,6 +347,27 @@ describe('call viewer: scores and Add to dataset', () => {
     const line = JSON.parse(posts(calls)[0].body!.trim()) as { id: string; meta: unknown };
     expect(line.id).toBe(CALL);
     expect(line.meta).toEqual({ call_id: CALL, tenant: 'tenant-a' });
+  });
+
+  it('leaves out the recorded output when the response is not a JSON object', async () => {
+    const { calls, user } = renderWithApp({
+      routes: [asKey('change'), answer({ added: 1, changed: 0, unchanged: 0 }), ...callRoutes([callRow()], { ...CAPTURE, response: 'plain text' }), ...fixtures],
+      hash: `#/calls/${CALL}`,
+    });
+    const { form } = await addToDataset(user);
+    expect(await within(form).findByText('Added to support-gold.')).toBeTruthy();
+    const line = JSON.parse(posts(calls)[0].body!.trim()) as Record<string, unknown>;
+    expect(line.input).toEqual(REQUEST);
+    expect('recorded' in line).toBe(false);
+  });
+
+  it('says when the call was there and changed', async () => {
+    const { user } = renderWithApp({
+      routes: [asKey('change'), answer({ added: 0, changed: 1, unchanged: 0 }), ...callRoutes([callRow()]), ...fixtures],
+      hash: `#/calls/${CALL}`,
+    });
+    const { form } = await addToDataset(user);
+    expect(await within(form).findByText('Updated in support-gold.')).toBeTruthy();
   });
 
   it('does not offer calls that cannot become cases', async () => {

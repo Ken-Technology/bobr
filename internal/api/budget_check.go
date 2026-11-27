@@ -19,12 +19,15 @@ import (
 // app asks it before it queues work. It resolves the operation as /admin/v1/resolve does, through every
 // resolver wrapper, then lists the bucket of each budget the call would add to on each entry of its route,
 // with what is left, from the counted state: money in flight is not in it, so it can admit a call that a
-// hard budget's hold then refuses. It holds no money and writes nothing.
+// hard budget's hold then refuses. It holds no money and writes nothing, and it reads the counters without
+// the budgets lock, so it never waits on ledger batches.
 //
 // The math is here, not in internal/budget, because that package imports this one. It follows the budget
-// router: an entry is dropped when an enforced hard budget with nothing left covers it, and the call is
-// refused only when no entry is left. A budget the resolver switched the call for never refuses it, and
-// a budget that exempts the call's model now is not listed: it lets the call through without counting it.
+// router: an entry is dropped when an enforced hard budget with nothing left covers it, or when the call's
+// values name no bucket of an enforced hard budget (its row then has bucket "" and would_admit false), and
+// the call is refused only when no entry is left. A budget the resolver switched the call for never refuses
+// it, and a budget that exempts the call's model now is not listed: it lets the call through without
+// counting it.
 func (a *API) checkBudgets(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if msg := textFilters(q, "operation", "tenant", "entity"); msg != "" {
@@ -72,6 +75,7 @@ func (a *API) checkBudgets(w http.ResponseWriter, r *http.Request) {
 	type noted struct {
 		name, bucket string
 		spec         core.BudgetSpec
+		unbucketed   bool // the call's values name no bucket of this hard budget, so it refuses the entry
 	}
 	var notes []noted
 	covers := make([][]int, len(entries)) // the index in notes of each (budget, bucket) covering the entry
@@ -89,13 +93,13 @@ func (a *API) checkBudgets(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			bucket, ok := spec.BucketOf(scope, rv.Vendor)
-			if !ok {
-				continue // a value that fits no bucket: the call adds to none of this budget
+			if !ok && !(spec.Hard && spec.Mode == core.BudgetEnforce) {
+				continue // a value that fits no bucket: the call adds to none of this soft or observed budget
 			}
-			n := slices.IndexFunc(notes, func(x noted) bool { return x.name == name && x.bucket == bucket })
+			n := slices.IndexFunc(notes, func(x noted) bool { return x.name == name && x.bucket == bucket && x.unbucketed == !ok })
 			if n < 0 {
 				n = len(notes)
-				notes = append(notes, noted{name: name, bucket: bucket, spec: spec})
+				notes = append(notes, noted{name: name, bucket: bucket, spec: spec, unbucketed: !ok})
 			}
 			covers[i] = append(covers[i], n)
 			if !listed {
@@ -107,7 +111,7 @@ func (a *API) checkBudgets(w http.ResponseWriter, r *http.Request) {
 	}
 	spent := map[string]map[string]float64{} // by budget, then bucket
 	if len(keys) > 0 {
-		counts, _, err := a.p.Store.BudgetState(r.Context(), project, keys)
+		counts, err := a.p.Store.BudgetSpend(r.Context(), project, keys)
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err) // the check never guesses
 			return
@@ -122,6 +126,9 @@ func (a *API) checkBudgets(w http.ResponseWriter, r *http.Request) {
 		row := core.BudgetCheckRow{Budget: n.name, Bucket: n.bucket, Metric: n.spec.Metric, Spent: spent[n.name][n.bucket],
 			Limit: n.spec.LimitFor(n.bucket), Hard: n.spec.Hard, Mode: n.spec.Mode}
 		row.Remaining = max(0, row.Limit-row.Spent)
+		if n.unbucketed {
+			row.Spent, row.Remaining = 0, 0
+		}
 		row.WouldAdmit = !(row.Hard && row.Mode == core.BudgetEnforce && row.Remaining <= 0)
 		if _, end := n.spec.WindowAt(now); !end.IsZero() {
 			row.ResetsAt = &end

@@ -156,11 +156,11 @@ func (o batchObject) total() int {
 
 // batchStatusOf maps a batch object onto bobr's state: in_progress is running, canceling canceling, ended
 // ended, or canceled once a cancel was initiated. A status bobr does not know reads ending: the next poll reads
-// it again. Done counts the rows no longer processing, Failed those that errored, were canceled or expired.
+// it again. Done counts the rows that succeeded (the scheduler reads it so, as the OpenAI adapter's completed
+// rows), Failed those that errored, were canceled or expired.
 func batchStatusOf(o batchObject) core.VendorBatchStatus {
 	c := o.RequestCounts
-	total := o.total()
-	st := core.VendorBatchStatus{Total: total, Done: total - c.Processing, Failed: c.Errored + c.Canceled + c.Expired}
+	st := core.VendorBatchStatus{Total: o.total(), Done: c.Succeeded, Failed: c.Errored + c.Canceled + c.Expired}
 	switch o.ProcessingStatus {
 	case "in_progress":
 		st.State = "running"
@@ -199,7 +199,7 @@ func (b *Batch) Results(ctx context.Context, t core.Target, ref core.VendorBatch
 	if err != nil {
 		return err
 	}
-	resp, err := b.do(ctx, t, http.MethodGet, path, nil)
+	resp, err := b.do(ctx, t, http.MethodGet, path, acceptResults, nil)
 	if err != nil {
 		return err
 	}
@@ -232,6 +232,10 @@ func (b *Batch) Results(ctx context.Context, t core.Target, ref core.VendorBatch
 		}
 	}
 }
+
+// acceptResults is the Accept header of the results request, whose answer is JSONL, not JSON: what Anthropic's
+// own SDKs send there.
+const acceptResults = "application/binary"
 
 // errLineTooLong is batchLine's error for a line over wireMaxAnswer.
 var errLineTooLong = errors.New("the line is too long")
@@ -339,13 +343,16 @@ func asVendorError(err error) *core.VendorError {
 	return &core.VendorError{Kind: core.ErrBadOutput, Message: "the vendor's answer is not an Anthropic message"}
 }
 
-// Cancel posts /v1/messages/batches/{id}/cancel.
+// Cancel posts /v1/messages/batches/{id}/cancel. The vendor answers the batch object; a 200 answer that is not
+// one is bad_output, as for every other call: something other than the vendor's API may have answered, so the
+// cancel is not taken and the scheduler asks again next round.
 func (b *Batch) Cancel(ctx context.Context, t core.Target, ref core.VendorBatchRef) error {
 	path, err := batchPath(ref.ID, "/cancel")
 	if err != nil {
 		return err
 	}
-	return b.call(ctx, t, http.MethodPost, path, nil, nil)
+	var obj batchObject
+	return b.call(ctx, t, http.MethodPost, path, nil, &obj)
 }
 
 // Delete deletes the batch: DELETE /v1/messages/batches/{id}. A batch the vendor does not know (404) is done.
@@ -426,9 +433,9 @@ func batchPath(id, suffix string) (string, error) {
 }
 
 // do sends one request to t.BaseURL (trailing "/" trimmed) + path with wirePost's headers, in its order:
-// Content-Type, Accept, anthropic-version, the key, then t.Headers. A vendor with a platform is refused: the
-// Message Batches API is Anthropic's own. Its error is a *core.VendorError.
-func (b *Batch) do(ctx context.Context, t core.Target, method, path string, body []byte) (*http.Response, error) {
+// Content-Type, Accept (accept), anthropic-version, the key, then t.Headers. A vendor with a platform is refused:
+// the Message Batches API is Anthropic's own. Its error is a *core.VendorError.
+func (b *Batch) do(ctx context.Context, t core.Target, method, path, accept string, body []byte) (*http.Response, error) {
 	if t.VendorSpec.Platform != "" {
 		return nil, badRequest("bobr: the anthropic batch API is not served on platform " + wireCut(t.VendorSpec.Platform, 40))
 	}
@@ -441,7 +448,7 @@ func (b *Batch) do(ctx context.Context, t core.Target, method, path string, body
 		return nil, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the vendor's base URL is not valid"}
 	}
 	hr.Header.Set("Content-Type", "application/json")
-	hr.Header.Set("Accept", "application/json")
+	hr.Header.Set("Accept", accept)
 	hr.Header.Set("anthropic-version", Version)
 	if t.APIKey != "" {
 		if t.KeyHeader != "" {
@@ -463,7 +470,7 @@ func (b *Batch) do(ctx context.Context, t core.Target, method, path string, body
 // call makes one request and reads its 200 JSON answer, at most 4 MiB, into out when out is set. Any other
 // answer is wireClassify's error.
 func (b *Batch) call(ctx context.Context, t core.Target, method, path string, body []byte, out any) error {
-	resp, err := b.do(ctx, t, method, path, body)
+	resp, err := b.do(ctx, t, method, path, "application/json", body)
 	if err != nil {
 		return err
 	}

@@ -27,6 +27,7 @@ type Options struct {
 	Node      string
 	Estimator Estimator // nil: NewEstimator()
 	Alerter   Alerter   // nil: NewAlerter()
+	Version   string    // the binary's version, saved with the node's heartbeat; "": the build info's
 }
 
 // Service is the budget tracker of one process.
@@ -36,6 +37,7 @@ type Service struct {
 	clock   core.Clock
 	log     *slog.Logger
 	node    string
+	version string
 	est     Estimator
 	alerter Alerter
 	adm     *admitter
@@ -52,7 +54,7 @@ type Service struct {
 // New fills the defaults, builds the admitter and, when the store is set, sets the store's count
 // hook. It starts nothing.
 func New(o Options) *Service {
-	s := &Service{store: o.Store, reg: o.Registry, clock: o.Clock, log: o.Log, node: o.Node, est: o.Estimator, alerter: o.Alerter}
+	s := &Service{store: o.Store, reg: o.Registry, clock: o.Clock, log: o.Log, node: o.Node, version: o.Version, est: o.Estimator, alerter: o.Alerter}
 	if s.clock == nil {
 		s.clock = utcClock{}
 	}
@@ -122,22 +124,18 @@ type firedSet struct {
 	seen map[fireKey]time.Time
 }
 
-// fire is Fire with the end of the alert's window known. Adding an alert drops the ones whose window ended.
+// fire is Fire with the end of the alert's window known. The alerts round drops the keys whose window
+// ended (pruneSeen), so adding one costs a map lookup.
 func (s *Service) fire(a core.BudgetAlert, end time.Time) {
 	now := s.clock.Now()
 	if a.FiredAt.IsZero() {
 		a.FiredAt = now
 	}
-	k := fireKey{a.Kind, a.Project, a.Budget, a.DefHash, a.Bucket, a.WindowStart.UTC(), a.Fraction}
+	k := keyOf(a)
 	s.fired.mu.Lock()
 	if _, ok := s.fired.seen[k]; ok {
 		s.fired.mu.Unlock()
 		return
-	}
-	for old, oldEnd := range s.fired.seen {
-		if !oldEnd.IsZero() && !now.Before(oldEnd) {
-			delete(s.fired.seen, old)
-		}
 	}
 	s.fired.seen[k] = end
 	s.fired.mu.Unlock()

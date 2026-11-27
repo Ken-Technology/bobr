@@ -71,7 +71,7 @@ export function PromptCache({ open, query }: { open?: string; query: URLSearchPa
       groups.map((g) => (
         <section key={g.tier} className="pc-group" aria-label={TIER[g.tier].label}>
           <h2 className="pc-gh">
-            <span className={`pc-tier ${g.tier}`} />
+            <span className={`pc-tier pc-tier-${g.tier}`} />
             {TIER[g.tier].label}
             <span className="pc-n">{g.operations.length}</span>
             <span className="pc-hint">{TIER[g.tier].hint}</span>
@@ -96,7 +96,7 @@ export function PromptCache({ open, query }: { open?: string; query: URLSearchPa
         icon="layers"
         title="Cache"
         tabs={<Tabs className="hide-phone" value="prompt" tabs={CACHE_TABS} />}
-        actions={<Segmented<PcWindow> label="Window" value={win} options={WINDOWS} onChange={(w) => navigate(pcLink(w, open))} />}
+        actions={<Segmented<PcWindow> className="pc-win" label="Window" value={win} options={WINDOWS} onChange={(w) => navigate(pcLink(w, open))} />}
       />
       <Tabs className="pc-subtabs" value="prompt" tabs={CACHE_TABS} />
       <div className="scroll">
@@ -179,7 +179,7 @@ function Line({ r, variant }: { r: CacheReportRow; variant?: string }) {
 
 function Share({ kind, value }: { kind: 'pred' | 'ach'; value: number | null }) {
   return (
-    <span className={`pc-share ${kind}`}>
+    <span className={`pc-share pc-${kind}`}>
       <span className="pc-bar"><i style={value === null ? undefined : { width: `${Math.min(100, Math.max(0, value * 100))}%` }} /></span>
       <span className="pc-pct">{value === null ? '-' : percent(value)}</span>
     </span>

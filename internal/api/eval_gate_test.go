@@ -97,7 +97,7 @@ func TestEvalGateInheritedNeedsAdmin(t *testing.T) {
 		}
 	}
 	apply := `[{"kind":"operation","name":"support.new","spec":{"group":"support","type":"chat","settings":{"model":"small-1","eval_gate":"off"}}}]`
-	resp, body := srv.Do(t, "POST", "/admin/v1/apply", apply, "Authorization", "Bearer "+change, core.HeaderReason, "test",
+	resp, body := srv.Do(t, "POST", "/admin/v1/apply", apply, "Authorization", "Bearer "+change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1",
 		"Content-Type", "application/json")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "this change to operation support.new needs the admin role")
 

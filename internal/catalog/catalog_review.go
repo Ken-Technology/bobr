@@ -49,7 +49,7 @@ func init() {
 			}
 			return req, nil
 		},
-		Print: printReviewAccept,
+		PrintArgs: printReviewAccept,
 	})
 	register(Command{
 		Path:    []string{"catalog", "review", "reject"},
@@ -66,7 +66,7 @@ func init() {
 			}
 			return req, nil
 		},
-		Print: printReviewReject,
+		PrintArgs: printReviewReject,
 	})
 }
 
@@ -118,13 +118,20 @@ type reviewResult struct {
 	Run    *core.CatalogRun `json:"run"`
 }
 
-// printReviewAccept prints "accepted review item <id>", then the map entry the change wrote or the run it made.
-func printReviewAccept(w io.Writer, body []byte) error {
+// printReviewAccept prints "accepted review item <id>", then the map entry the change wrote or the run it made. A
+// dry run says what would be done and that nothing was written.
+func printReviewAccept(w io.Writer, v Values, body []byte) error {
 	var ans reviewResult
 	if err := json.Unmarshal(body, &ans); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "accepted review item %d\n", ans.Item.ID); err != nil {
+	dry := v.Bool("dry-run")
+	head, mapped, ran := "accepted review item %d\n", "vendor %s now maps %s to %s\n", "ran %s again: run %d %s\n"
+	if dry {
+		head, mapped, ran = "dry run: review item %d would be accepted; nothing was written\n", "vendor %s would map %s to %s\n",
+			"ran %s again as a dry run: run %d %s\n"
+	}
+	if _, err := fmt.Fprintf(w, head, ans.Item.ID); err != nil {
 		return err
 	}
 	switch {
@@ -132,12 +139,12 @@ func printReviewAccept(w io.Writer, body []byte) error {
 		before, after := catalogMap(ans.Change.Before), catalogMap(ans.Change.After)
 		for _, id := range slices.Sorted(maps.Keys(after)) {
 			if after[id] != before[id] {
-				_, err := fmt.Fprintf(w, "vendor %s now maps %s to %s\n", ans.Change.Name, id, after[id])
+				_, err := fmt.Fprintf(w, mapped, ans.Change.Name, id, after[id])
 				return err
 			}
 		}
 	case ans.Run != nil:
-		_, err := fmt.Fprintf(w, "ran %s again: run %d %s\n", ans.Run.Source, ans.Run.ID, ans.Run.Status)
+		_, err := fmt.Fprintf(w, ran, ans.Run.Source, ans.Run.ID, ans.Run.Status)
 		return err
 	}
 	return nil
@@ -152,8 +159,9 @@ func catalogMap(spec json.RawMessage) map[string]string {
 	return v.Catalog.Map
 }
 
-// printReviewReject prints "rejected review item <id>", or "reopened review item <id>" for an undo.
-func printReviewReject(w io.Writer, body []byte) error {
+// printReviewReject prints "rejected review item <id>", or "reopened review item <id>" for an undo. A dry run says
+// what would be done and that nothing was written.
+func printReviewReject(w io.Writer, v Values, body []byte) error {
 	var ans reviewResult
 	if err := json.Unmarshal(body, &ans); err != nil {
 		return err
@@ -161,6 +169,10 @@ func printReviewReject(w io.Writer, body []byte) error {
 	verb := "rejected"
 	if ans.Item.Status == "open" {
 		verb = "reopened"
+	}
+	if v.Bool("dry-run") {
+		_, err := fmt.Fprintf(w, "dry run: review item %d would be %s; nothing was written\n", ans.Item.ID, verb)
+		return err
 	}
 	_, err := fmt.Fprintf(w, "%s review item %d\n", verb, ans.Item.ID)
 	return err

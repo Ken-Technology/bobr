@@ -97,6 +97,25 @@ func TestBridgeOCRImagePart(t *testing.T) {
 	if _, ok := answer.Usage.Facts[core.FactBridge]; ok {
 		t.Fatal("the bridge fact was written into the adapter's facts map")
 	}
+
+	// Every other part of the chat usage is kept as it is: cache, reasoning and modality tokens, the vendor's
+	// cost, its raw usage and UnitsCounted. Only the units, their kind and the bridge fact are set.
+	cost := 0.0042
+	full := core.Usage{InputTokens: 300, CacheReadTokens: 40, CacheWriteTokens: 30, CacheWriteLongTokens: 20, ReasoningTokens: 15,
+		OutputTokens: 50, VendorCostUSD: &cost, Raw: json.RawMessage(`{"prompt_tokens":390}`), AudioInputTokens: 3,
+		ImageInputTokens: 258, AudioOutputTokens: 2, ImageOutputTokens: 1, UnitsCounted: true,
+		Facts: map[string]string{core.FactQuality: "high"}}
+	answer = ocrReply(ocrTwoPages)
+	answer.Usage = full
+	if out, err = OCR(context.Background(), &chatFake{resp: answer}, target, ocrImageRequest()); err != nil {
+		t.Fatal(err)
+	}
+	kept := full
+	kept.Units, kept.UnitKind = 2, core.UnitPage
+	kept.Facts = map[string]string{core.FactQuality: "high", core.FactBridge: OCRTemplate}
+	if g, w := mustJSON(t, out.Usage), mustJSON(t, kept); g != w {
+		t.Fatalf("usage:\n got %s\nwant %s", g, w)
+	}
 }
 
 func TestBridgeOCRSchema(t *testing.T) {
@@ -201,17 +220,24 @@ func TestBridgeOCRPagesAsked(t *testing.T) {
 }
 
 func TestBridgeOCRSortsPages(t *testing.T) {
+	// include_image_base64 is ignored: the chat request is the one without it, and no page has images.
 	fake := &chatFake{resp: ocrReply(`{"pages":[{"index":2,"markdown":"c"},{"index":0,"markdown":"a"},{"index":1,"markdown":""}]}`)}
-	out, err := OCR(context.Background(), fake, core.Target{Via: core.TypeChat}, ocrImageRequest())
+	req := ocrImageRequest()
+	req.IncludeImageBase64 = true
+	out, err := OCR(context.Background(), fake, core.Target{Via: core.TypeChat}, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []core.OCRPage{
+	want := ocrChatRequest(core.ContentPart{Type: core.PartImage, ImageURL: ocrImage}, "Return every page of this document.")
+	if g, w := mustJSON(t, fake.got), mustJSON(t, want); g != w {
+		t.Fatalf("chat request with include_image_base64:\n got %s\nwant %s", g, w)
+	}
+	wantPages := []core.OCRPage{
 		{Index: 0, Markdown: "a", Images: json.RawMessage("[]")},
 		{Index: 1, Markdown: "", Images: json.RawMessage("[]")},
 		{Index: 2, Markdown: "c", Images: json.RawMessage("[]")},
 	}
-	if g, w := mustJSON(t, out.Pages), mustJSON(t, want); g != w {
+	if g, w := mustJSON(t, out.Pages), mustJSON(t, wantPages); g != w {
 		t.Fatalf("pages:\n got %s\nwant %s", g, w)
 	}
 	for _, p := range out.Pages {

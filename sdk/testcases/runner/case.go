@@ -53,6 +53,9 @@ type Step struct {
 	ExpectScores  *ScoresExpect     `json:"expect_scores,omitempty"`
 	ExpectTrace   *TraceExpect      `json:"expect_trace,omitempty"`
 	ExpectOTLP    *OTLPExpect       `json:"expect_otlp,omitempty"`
+	// WaitBudgetState waits until bobr's budget state holds a refresh that began after the step did, so a
+	// later call under a hard budget is not refused because the state is unavailable on a slow host.
+	WaitBudgetState bool `json:"wait_budget_state,omitempty"`
 }
 
 // AdminStep is one request the runner sends to bobr itself with the project's admin key and X-Bobr-Reason,
@@ -133,6 +136,7 @@ func (s Step) Kind() (kind string, n int) {
 		{"expect_gateway", s.ExpectGateway != nil}, {"expect_ledger", s.ExpectLedger != nil},
 		{"admin", s.Admin != nil}, {"expect_scores", s.ExpectScores != nil},
 		{"expect_trace", s.ExpectTrace != nil}, {"expect_otlp", s.ExpectOTLP != nil},
+		{"wait_budget_state", s.WaitBudgetState},
 	} {
 		if k.set {
 			kind, n = k.name, n+1
@@ -215,7 +219,8 @@ func loadFile(path string) (Case, error) {
 		kind, n := s.Kind()
 		if n != 1 {
 			return c, fmt.Errorf("step %d sets %d kinds; a step is exactly one of sdk, gateway, sdk_restart, sdk_key, "+
-				"vendor_script, expect_vendor, expect_gateway, expect_ledger, admin, expect_scores, expect_trace, expect_otlp", i+1, n)
+				"vendor_script, expect_vendor, expect_gateway, expect_ledger, admin, expect_scores, expect_trace, expect_otlp, "+
+				"wait_budget_state", i+1, n)
 		}
 		if s.Expect != nil && kind != "sdk" {
 			return c, fmt.Errorf("step %d: expect goes only beside sdk", i+1)

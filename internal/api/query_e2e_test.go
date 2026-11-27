@@ -105,8 +105,35 @@ func TestQueryMatchesCallList(t *testing.T) {
 // busyStore answers every query as a project that already runs four.
 type busyStore struct{ core.Store }
 
-func (busyStore) Query(context.Context, string, core.QuerySpec) (*core.QueryResult, error) {
+func (busyStore) Query(context.Context, string, core.QuerySpec, time.Time) (*core.QueryResult, error) {
 	return nil, analytics.ErrBusy
+}
+
+// stoppedClock is a clock that reads one instant.
+type stoppedClock struct{ at time.Time }
+
+func (c stoppedClock) Now() time.Time { return c.at }
+
+// TestQueryPlansOnTheAPIClock: the planner's current hour is the API clock's, not the wall clock's. With the clock
+// at half past a past hour H, a window to H+1h reads [H, H+1h) raw, as an open hour (mixed), and a window to H
+// reads every hour from the rollup.
+func TestQueryPlansOnTheAPIClock(t *testing.T) {
+	h := time.Now().UTC().Truncate(time.Hour).Add(-48 * time.Hour)
+	srv := servertest.Start(t, func(p *api.Parts) { p.Clock = stoppedClock{h.Add(30 * time.Minute)} })
+	for _, c := range []struct {
+		until time.Time
+		want  string
+	}{{h.Add(time.Hour), "mixed"}, {h, "rollup"}} {
+		resp, body := srv.Do(t, "POST", "/admin/v1/query", fmt.Sprintf(`{"measures":["calls"],"since":%q,"until":%q}`,
+			h.Add(-3*time.Hour).Format(time.RFC3339), c.until.Format(time.RFC3339)))
+		var res core.QueryResult
+		if err := json.Unmarshal(body, &res); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("until %s: %d %s", c.until, resp.StatusCode, body)
+		}
+		if res.Source != c.want {
+			t.Errorf("until %s, the clock at %s: source %q, want %q", c.until, h.Add(30*time.Minute), res.Source, c.want)
+		}
+	}
 }
 
 // TestQueryRouteRefusals: each limit and a bad filter is 400 invalid with its message; a busy project is 429.

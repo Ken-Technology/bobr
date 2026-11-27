@@ -127,10 +127,7 @@ func (a *API) storeScores(ctx context.Context, project string, in []scoreInput, 
 			target := scoreInput{CallID: s.CallID, TraceID: s.TraceID, SpanID: s.SpanID, SessionID: s.SessionID}
 			ok, seen := keep[target]
 			if !seen {
-				var err error
-				if ok, err = a.targetKeepsComment(ctx, project, target, t.spans, t.rows); err != nil {
-					return nil, err
-				}
+				ok = a.targetKeepsComment(ctx, project, target, t.spans, t.rows)
 				keep[target] = ok
 			}
 			if ok {
@@ -146,7 +143,8 @@ func (a *API) storeScores(ctx context.Context, project string, in []scoreInput, 
 }
 
 // targetKeepsComment reports whether a comment on in's target may be stored. spans and rows are what
-// bobr holds of in's trace. Anything unknown keeps no comment.
+// bobr holds of in's trace. Anything unknown keeps no comment: a registry snapshot or a read that fails
+// drops the comment and never refuses the score.
 //   - A call: it has rows in project, none sensitive or zero retention, and its operation is not
 //     sensitive in the live snapshot.
 //   - A span: it is stored and not sensitive, and when it became a row, its call passes the call rule.
@@ -154,63 +152,58 @@ func (a *API) storeScores(ctx context.Context, project string, in []scoreInput, 
 //     row rule and number fewer than 500.
 //   - A session: GetSession finds it, none of its traces is sensitive, and its rows (read with the
 //     session_id filter, at most 500) pass the row rule and number fewer than 500.
-func (a *API) targetKeepsComment(ctx context.Context, project string, in scoreInput, spans []core.SpanRecord, rows []core.CallRow) (bool, error) {
-	snap := a.ingestSnapshot(project)
+func (a *API) targetKeepsComment(ctx context.Context, project string, in scoreInput, spans []core.SpanRecord, rows []core.CallRow) bool {
+	snap, ok := a.readSnapshot(project)
+	if !ok { // an empty snapshot would mark no operation sensitive
+		return false
+	}
 	switch {
 	case in.SessionID != "":
 		_, ts, err := a.p.Store.GetSession(ctx, project, in.SessionID)
-		if errors.Is(err, core.ErrNotFound) {
-			return false, nil
-		} else if err != nil {
-			return false, err
+		if err != nil {
+			return false
 		}
 		for _, t := range ts {
 			if t.Sensitive {
-				return false, nil
+				return false
 			}
 		}
 		rows, _, err := a.p.Store.ListCalls(ctx, project, core.CallFilter{Limit: commentRows,
 			Where: []core.Filter{{Key: "session_id", Op: core.FilterEq, Values: []string{in.SessionID}}}})
-		if err != nil {
-			return false, err
-		}
-		return len(rows) < commentRows && rowsKeepComment(rows, snap), nil
+		return err == nil && len(rows) < commentRows && rowsKeepComment(rows, snap)
 	case in.SpanID != "":
 		for _, s := range spans {
 			if s.SpanID != in.SpanID {
 				continue
 			}
 			if s.Sensitive {
-				return false, nil
+				return false
 			}
 			if s.CallID == "" {
-				return true, nil
+				return true
 			}
 			return a.callKeepsComment(ctx, project, snap, traceRead{spans, rows}.spanCall(in.SpanID))
 		}
-		return false, nil
+		return false
 	case in.TraceID != "":
 		if len(spans) >= traceSpansRead { // a sensitive span past what TraceSpans answers would be missed
-			return false, nil
+			return false
 		}
 		for _, s := range spans {
 			if s.Sensitive {
-				return false, nil
+				return false
 			}
 		}
-		return (len(spans) > 0 || len(rows) > 0) && len(rows) < commentRows && rowsKeepComment(rows, snap), nil
+		return (len(spans) > 0 || len(rows) > 0) && len(rows) < commentRows && rowsKeepComment(rows, snap)
 	}
 	return a.callKeepsComment(ctx, project, snap, in.CallID)
 }
 
 // callKeepsComment is the comment rule of a call: it has rows in project, and they pass the row rule.
-// A call with no rows yet may have been sensitive, so it keeps no comment.
-func (a *API) callKeepsComment(ctx context.Context, project string, snap *core.Snapshot, callID string) (bool, error) {
+// A call with no rows yet, or whose rows cannot be read, may have been sensitive, so it keeps no comment.
+func (a *API) callKeepsComment(ctx context.Context, project string, snap *core.Snapshot, callID string) bool {
 	rows, _, err := a.p.Store.ListCalls(ctx, project, core.CallFilter{CallID: callID, Limit: 10})
-	if err != nil {
-		return false, err
-	}
-	return len(rows) > 0 && rowsKeepComment(rows, snap), nil
+	return err == nil && len(rows) > 0 && rowsKeepComment(rows, snap)
 }
 
 // rowsKeepComment reports whether no row is sensitive, has zero retention (or a privacy that does not

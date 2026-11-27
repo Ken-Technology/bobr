@@ -70,6 +70,10 @@ func TestCodeScorers(t *testing.T) {
 	fence := "```json\n{\"a\": 1}\n```"
 	recorded := `{"id": "r1", "vendor_model": "small-1", "content": [{"type": "text", "text": "GOOD "}, {"type": "text", "text": "reply"}], "finish_reason": "stop", "usage": {"input_tokens": 3, "cache_read_tokens": 0, "cache_write_tokens": 0, "cache_write_long_tokens": 0, "reasoning_tokens": 0, "output_tokens": 2}}`
 	toolCall := &core.Response{ToolCalls: []core.ToolCall{{ID: "t1", Name: "total", Arguments: json.RawMessage(`{"total": 3}`)}}}
+	fencedExp, err := json.Marshal(fence) // a recorded answer that fenced its JSON, as a JSON string
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	rows := []struct {
 		name   string
@@ -87,11 +91,15 @@ func TestCodeScorers(t *testing.T) {
 		{name: "exact on a recorded answer", spec: exactExpected, exp: recorded, out: textOut("GOOD reply"), value: 1},
 		{name: "exact on an expected object", spec: exactExpected, exp: `{"a": 1}`, out: textOut(`{"a": 1}`), value: 1},
 		{name: "exact with no expected answer", spec: exactExpected, out: textOut("GOOD reply"), state: core.StateUnscored},
+		{name: "exact with an empty expected answer", spec: exactExpected, exp: `""`, out: textOut(""), state: core.StateUnscored,
+			reason: "the expected answer is empty"},
 		{name: "contains", spec: contains, out: textOut("GOOD reply"), value: 1},
 		{name: "contains not", spec: contains, out: textOut("GOOD answer"), value: 0},
 		{name: "contains is case-sensitive", spec: contains, out: textOut("GOOD REPLY"), value: 0},
 		{name: "contains the expected answer", spec: containsExpected, exp: `"GOOD"`, out: textOut("GOOD reply"), value: 1},
 		{name: "contains with no expected answer", spec: containsExpected, out: textOut("GOOD reply"), state: core.StateUnscored},
+		{name: "contains with an empty expected answer", spec: containsExpected, exp: `""`, out: textOut("GOOD reply"), state: core.StateUnscored,
+			reason: "the expected answer is empty"},
 		{name: "json_valid object", spec: valid, out: textOut(`{"a": 1}`), value: 1},
 		{name: "json_valid in a fence", spec: valid, out: textOut(fence), value: 1},
 		{name: "json_valid cut short", spec: valid, out: textOut(`{"a": 1`), value: 0, reason: "not valid JSON"},
@@ -115,6 +123,7 @@ func TestCodeScorers(t *testing.T) {
 		{name: "json_fields an empty object", spec: fields, exp: `{}`, out: textOut("anything"), value: 1},
 		{name: "json_fields a string expected", spec: fields, exp: `"GOOD"`, out: textOut(`{"a": 1}`), state: core.StateUnscored},
 		{name: "json_fields an object in a string", spec: fields, exp: `"{\"a\": 1}"`, out: textOut(`{"a": 1}`), value: 1},
+		{name: "json_fields a fenced expected answer", spec: fields, exp: string(fencedExp), out: textOut(`{"a": 1}`), value: 1},
 		{name: "json_fields no expected answer", spec: fields, out: textOut(`{"a": 1}`), state: core.StateUnscored},
 		{name: "numeric in range", spec: numeric, out: textOut(" 3 "), value: 1},
 		{name: "numeric above", spec: numeric, out: textOut("7"), value: 0},

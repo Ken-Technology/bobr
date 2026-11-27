@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/promptcache/sim"
-	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/store"
 )
 
@@ -264,7 +264,7 @@ type leversWindow struct {
 	route   []core.PromptCacheRules
 	hold    time.Duration // the operation's hold_ms
 	scale   float64       // total / kept: a run's cost stands for the whole window
-	days    float64       // the days the window spans: at least 1, or at least an hour when the read was cut
+	days    float64       // the days the window spans: from its oldest counted call to its end, at least 1
 }
 
 // leversLoad checks the window, reads its calls and builds what the runs need.
@@ -288,7 +288,7 @@ func (l *Levers) leversLoad(ctx context.Context, project, operation, variant str
 	if _, ok := snap.Operations[operation]; !ok {
 		return leversWindow{}, core.Errorf(core.ErrNotFound, "no operation %s", operation)
 	}
-	w := leversWindow{variant: variant, scale: 1, days: max(1, until.Sub(since).Hours()/24)}
+	w := leversWindow{variant: variant, scale: 1, days: 1}
 	read := func(variant string) ([]core.PrefixCall, error) {
 		return l.store.PrefixCalls(ctx, core.PrefixQuery{Project: project, Operation: operation, Variant: variant,
 			Since: since, Until: until, Limit: leversReadLimit})
@@ -315,7 +315,6 @@ func (l *Levers) leversLoad(ctx context.Context, project, operation, variant str
 	if len(pcs) >= leversReadLimit {
 		start := leversReadStart(pcs, until)
 		pcs = slices.DeleteFunc(pcs, func(pc core.PrefixCall) bool { return pc.StartedAt.Before(start) })
-		w.days = max(1.0/24, until.Sub(start).Hours()/24)
 	}
 	// A row the simulator refuses would fail every run of the window: it is left out and counted.
 	refused := 0
@@ -336,7 +335,7 @@ func (l *Levers) leversLoad(ctx context.Context, project, operation, variant str
 	if len(pcs) == 0 {
 		return w, nil
 	}
-	res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: operation, Variant: w.variant})
+	res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: operation, Variant: w.variant})
 	if err != nil {
 		return leversWindow{}, err
 	}
@@ -351,6 +350,10 @@ func (l *Levers) leversLoad(ctx context.Context, project, operation, variant str
 
 	slices.SortStableFunc(pcs, func(a, b core.PrefixCall) int { return a.AttemptAt.Compare(b.AttemptAt) })
 	w.total = int64(len(pcs))
+	// The cost a day is over the days the calls span (spec 4.6), from the oldest to the window's end and at least
+	// one: an operation with an hour of traffic in a 7-day window is not charged a seventh of it a day.
+	oldest := slices.MinFunc(pcs, func(a, b core.PrefixCall) int { return a.StartedAt.Compare(b.StartedAt) }).StartedAt
+	w.days = max(1, until.Sub(oldest).Hours()/24)
 	if len(pcs) > leversMaxCalls {
 		pcs = pcs[len(pcs)-leversMaxCalls:]
 	}

@@ -138,22 +138,21 @@ func traceLoops(spec core.ScorerSpec, tr *core.TraceTranscript) (bool, string) {
 		nameOf[s.SpanID] = s.Name
 	}
 	type group struct {
-		keys          []string // in the order they first appear
 		count, maxRow map[string]int
 		last          string
 		row           int
 	}
-	groups, parents := map[string]*group{}, []string{}
+	groups := map[string]*group{}
+	var seen [][2]string // (parent, key), in the order the keys first appear
 	for _, s := range tr.Steps {
 		g := groups[s.ParentSpanID]
 		if g == nil {
 			g = &group{count: map[string]int{}, maxRow: map[string]int{}}
 			groups[s.ParentSpanID] = g
-			parents = append(parents, s.ParentSpanID)
 		}
 		key := s.Type + ":" + s.Name
 		if g.count[key] == 0 {
-			g.keys = append(g.keys, key)
+			seen = append(seen, [2]string{s.ParentSpanID, key})
 		}
 		g.count[key]++
 		if key == g.last {
@@ -164,15 +163,13 @@ func traceLoops(spec core.ScorerSpec, tr *core.TraceTranscript) (bool, string) {
 		g.maxRow[key] = max(g.maxRow[key], g.row)
 	}
 	var fails []string
-	for _, p := range parents {
-		g, parent := groups[p], firstOf(nameOf[p], tr.Name)
-		for _, key := range g.keys {
-			_, name, _ := strings.Cut(key, ":")
-			if n := g.count[key]; n > inParent {
-				fails = append(fails, fmt.Sprintf("%s ran %d times under %s", name, n, parent))
-			} else if n := g.maxRow[key]; n > inARow {
-				fails = append(fails, fmt.Sprintf("%s ran %d times in a row under %s", name, n, parent))
-			}
+	for _, pk := range seen {
+		g, parent, key := groups[pk[0]], firstOf(nameOf[pk[0]], tr.Name), pk[1]
+		_, name, _ := strings.Cut(key, ":")
+		if n := g.count[key]; n > inParent {
+			fails = append(fails, fmt.Sprintf("%s ran %d times under %s", name, n, parent))
+		} else if n := g.maxRow[key]; n > inARow {
+			fails = append(fails, fmt.Sprintf("%s ran %d times in a row under %s", name, n, parent))
 		}
 	}
 	if len(fails) > 0 {

@@ -34,7 +34,7 @@ func init() {
 	})
 }
 
-// evalPoll is how long bobr eval run waits between two reads of the run. Tests set it shorter.
+// evalPoll is how long bobr eval run waits between two reads of the run.
 var evalPoll = time.Second
 
 // evalListFlag is a repeatable flag: each value, in the order given, never split on commas.

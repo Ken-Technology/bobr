@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,12 +35,15 @@ type Server struct {
 	Store    *store.PG
 	Parts    api.Parts // the parts the handler runs with, after the tweaks
 
-	masterKey []byte // the master key StartEmpty built with, for Second (second.go)
+	masterKey []byte       // the master key StartEmpty built with, for Second (second.go)
+	rounds    *stateRounds // the budget state job's rounds, for WaitBudgetState (budget_state.go)
 }
 
 // StartEmpty boots bobr in-process on testdb.Store(t) with a random master key, the registry poll running,
-// behind an httptest server, and stops it all when the test ends. No project exists yet.
-// Logs go nowhere unless BOBR_TEST_LOG is set, then to stderr.
+// behind an httptest server, and stops it all when the test ends. No project exists yet. After the tweaks it
+// wraps the job budget.state, for WaitBudgetState. Logs go nowhere unless BOBR_TEST_LOG is set, then to stderr.
+// No test reaches the internet: the catalog is offline (BOBR_CATALOG_OFFLINE) and the server runs no catalog.fetch
+// job, so a test that lives past a minute fetches nothing; one that needs a round calls the catalog's FetchDue.
 func StartEmpty(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 	t.Helper()
 	return startEmpty(t, false, tweaks)
@@ -52,8 +56,8 @@ func startEmpty(t testing.TB, keepLog bool, tweaks []func(*api.Parts)) *Server {
 	st := testdb.Store(t)
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
-	cfg := config.Config{MasterKey: key, Listen: "127.0.0.1:0", LogLevel: "info"}
-	srv, err := server.Build(cfg, st, log, "test", tweaks...)
+	rounds := &stateRounds{}
+	srv, err := server.Build(testConfig(key), st, log, "test", serverTweaks(tweaks, rounds)...)
 	if err != nil {
 		t.Fatalf("servertest: build: %v", err)
 	}
@@ -72,7 +76,22 @@ func startEmpty(t testing.TB, keepLog bool, tweaks []func(*api.Parts)) *Server {
 		Parts: srv.Parts,
 
 		masterKey: key,
+		rounds:    rounds,
 	}
+}
+
+// testConfig is the config of a test server: its catalog never fetches a public source.
+func testConfig(masterKey []byte) config.Config {
+	return config.Config{MasterKey: masterKey, Listen: "127.0.0.1:0", LogLevel: "info", CatalogOffline: true}
+}
+
+// serverTweaks is the tweaks a test server builds with: no catalog.fetch job first, then the test's tweaks, then
+// rounds.watch last.
+func serverTweaks(tweaks []func(*api.Parts), rounds *stateRounds) []func(*api.Parts) {
+	noFetch := func(p *api.Parts) {
+		p.Jobs = slices.DeleteFunc(slices.Clone(p.Jobs), func(j api.Job) bool { return j.Name == "catalog.fetch" })
+	}
+	return append(append([]func(*api.Parts){noFetch}, tweaks...), rounds.watch)
 }
 
 // Start is StartEmpty, then POST /admin/v1/projects {"name":"demo"}. It fills Project and AdminKey and sets Env["BOBR_KEY"].

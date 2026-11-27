@@ -130,7 +130,7 @@ func (s *PG) DeleteDraftJob(ctx context.Context, project, jobID string) error {
 	})
 }
 
-func (s *PG) UpdateDraftJob(ctx context.Context, project string, job core.BatchJob) error {
+func (s *PG) UpdateDraftJob(ctx context.Context, project string, read, job core.BatchJob) error {
 	spec, err := json.Marshal(job.Spec)
 	if err != nil {
 		return err
@@ -139,10 +139,14 @@ func (s *PG) UpdateDraftJob(ctx context.Context, project string, job core.BatchJ
 		if err := lockDraft(ctx, tx, project, job.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE batch_jobs SET operation = $3, spec = $4, deadline_at = $5, sensitive = $6
-			WHERE project = $1 AND id = $2 AND state = 'draft'`,
-			project, job.ID, job.Operation, spec, job.DeadlineAt, job.Sensitive); err != nil {
+		tag, err := tx.Exec(ctx, `UPDATE batch_jobs SET operation = $3, spec = $4, deadline_at = $5, sensitive = $6
+			WHERE project = $1 AND id = $2 AND state = 'draft' AND operation = $7 AND deadline_at IS NOT DISTINCT FROM $8`,
+			project, job.ID, job.Operation, spec, job.DeadlineAt, job.Sensitive, read.Operation, read.DeadlineAt)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return core.Errorf(core.ErrConflict, "batch job %s was changed by another write since it was read", job.ID)
 		}
 		if job.Sensitive {
 			if _, err := tx.Exec(ctx, `UPDATE batch_rows SET sensitive = true WHERE job_id = $1 AND NOT sensitive`, job.ID); err != nil {
@@ -156,11 +160,17 @@ func (s *PG) UpdateDraftJob(ctx context.Context, project string, job core.BatchJ
 // defaultOpenAIJobs is the page ListOpenAIJobs answers when its limit is 0 or less: OpenAI's default.
 const defaultOpenAIJobs = 20
 
-func (s *PG) ListOpenAIJobs(ctx context.Context, project, createdBy, createdByKind, after string, limit int) ([]core.BatchJob, error) {
+func (s *PG) ListOpenAIJobs(ctx context.Context, project, createdBy, createdByKind, after string, limit int) ([]core.OpenAIJob, error) {
 	if limit <= 0 {
 		limit = defaultOpenAIJobs
 	}
-	q := `SELECT ` + jobColumns + ` FROM batch_jobs
+	// The file and the expired flag are BatchFileByJob's and JobHasExpiredRows's queries, per listed job.
+	q := `SELECT ` + jobColumns + `,
+			coalesce((SELECT f.id FROM batch_files f WHERE f.project = j.project AND f.job_id = j.id
+				ORDER BY f.created_at DESC, f.id LIMIT 1), ''),
+			j.state = 'completed' AND EXISTS (SELECT 1 FROM batch_rows r
+				WHERE r.job_id = j.id AND r.state = 'failed' AND r.error_kind = 'expired')
+		FROM batch_jobs j
 		WHERE project = $1 AND source = 'openai' AND state <> 'draft'
 			AND ($2 = '' AND $3 = '' OR created_by = $2 AND created_by_kind = $3)
 			AND ($4::uuid IS NULL OR id < $4::uuid)
@@ -177,16 +187,27 @@ func (s *PG) ListOpenAIJobs(ctx context.Context, project, createdBy, createdByKi
 		return nil, err
 	}
 	defer rows.Close()
-	out := []core.BatchJob{}
+	out := []core.OpenAIJob{}
 	for rows.Next() {
-		j, err := scanJob(rows)
+		var o core.OpenAIJob
+		j, err := scanJob(extraScan{rows, []any{&o.InputFileID, &o.Expired}})
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, *j)
+		o.Job = *j
+		out = append(out, o)
 	}
 	return out, rows.Err()
 }
+
+// extraScan is a row whose Scan fills extra after the destinations it is given: the columns a query adds after
+// jobColumns.
+type extraScan struct {
+	pgx.Row
+	extra []any
+}
+
+func (e extraScan) Scan(dest ...any) error { return e.Row.Scan(append(dest, e.extra...)...) }
 
 func (s *PG) JobHasExpiredRows(ctx context.Context, project, jobID string) (bool, error) {
 	if !isUUID(jobID) {

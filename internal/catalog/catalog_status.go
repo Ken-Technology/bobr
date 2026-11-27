@@ -56,14 +56,17 @@ func sourceStatusPrint(w io.Writer, body []byte) error {
 }
 
 // sourceStatusState is one source's state: skipped: <reason> when it does not run; never when it never ran;
-// failed (<n> in a row): <last error> while its last runs failed; no good run yet when it ran but never wrote
-// (only dry or guarded runs); else ok, a run that found nothing new (304) included.
+// guarded when its last run tripped a guard and wrote nothing; failed (<n> in a row): <last error> while its last
+// runs failed; no good run yet when it ran but never wrote (only dry runs); else ok, a run that found nothing new
+// (304) included.
 func sourceStatusState(s sourceInfo) string {
 	switch st := s.State; {
 	case s.Skipped != "":
 		return "skipped: " + s.Skipped
 	case st.LastRun == 0:
 		return "never"
+	case s.LastStatus == "guarded":
+		return "guarded"
 	case st.Failures > 0:
 		return fmt.Sprintf("failed (%d in a row): %s", st.Failures, cutRunes(oneLine(st.LastError), maxRunError))
 	case st.LastOKRun == 0:

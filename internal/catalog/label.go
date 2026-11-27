@@ -31,7 +31,7 @@ func init() {
 			{Name: "where", Kind: ArgString, Help: "the trace filter that picks the traces, with --since"},
 			{Name: "since", Kind: ArgString, Help: "with --from-calls or --where: calls or traces since then: 7d, a duration back from now (24h) or an RFC 3339 time"},
 			{Name: "until", Kind: ArgString, Help: "with --from-calls or --where: calls or traces until then, written as --since (default now)"},
-			{Name: "n", Kind: ArgInt, Help: "with --from-calls or --from-traces: how many calls or traces to queue, 1 to 1000 (default 50)"},
+			{Name: "n", Kind: ArgInt, Help: "with --from-calls or --from-traces: how many calls or traces to queue, 1 to 1000 (default 50, or every --trace given)"},
 		},
 		Mutates: true,
 		Build:   func(v Values) (Request, error) { return labelEnqueueRequest(v, time.Now()) },
@@ -72,6 +72,9 @@ func labelEnqueueRequest(v Values, now time.Time) (Request, error) {
 	switch {
 	case sources != 1:
 		return Request{}, fmt.Errorf("name one source: --from-run, --from-calls or --from-traces")
+	case v.Has("n") && (v.Int("n") < 1 || v.Int("n") > 1000):
+		// The server reads n 0 as its default of 50, so --n 0 would queue 50.
+		return Request{}, fmt.Errorf("--n must be 1 to 1000")
 	case !fromTraces && (v.Has("trace") || v.Has("where")):
 		return Request{}, fmt.Errorf("--trace and --where go with --from-traces")
 	case !fromCalls && v.Has("op"):

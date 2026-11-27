@@ -5,6 +5,7 @@ package modelcat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -73,20 +74,27 @@ func TestIsDue(t *testing.T) {
 }
 
 func TestIsStale(t *testing.T) {
+	day := 24 * time.Hour
 	for _, c := range []struct {
-		name string
-		st   core.SourceState
-		want bool
+		name  string
+		st    core.SourceState
+		every time.Duration
+		want  bool
 	}{
-		{"3 failures", core.SourceState{Failures: 3, LastOKAt: now.Add(-time.Hour)}, true},
-		{"2 failures", core.SourceState{Failures: 2, LastOKAt: now.Add(-time.Hour)}, false},
-		{"good 24 hours ago", core.SourceState{LastOKAt: now.Add(-24 * time.Hour)}, true},
-		{"good 23 hours 59 minutes ago", core.SourceState{Failures: 1, LastOKAt: now.Add(-23*time.Hour - 59*time.Minute)}, false},
-		{"no good run, 2 failures", core.SourceState{Failures: 2}, false},
-		{"no good run, 3 failures", core.SourceState{Failures: 3}, true},
-		{"never run", core.SourceState{}, false},
+		{"3 failures", core.SourceState{Failures: 3, LastOKAt: now.Add(-time.Hour)}, time.Hour, true},
+		{"2 failures", core.SourceState{Failures: 2, LastOKAt: now.Add(-time.Hour)}, time.Hour, false},
+		{"good 24 hours ago", core.SourceState{LastOKAt: now.Add(-day)}, 6 * time.Hour, true},
+		{"good 23 hours 59 minutes ago", core.SourceState{Failures: 1, LastOKAt: now.Add(-day + time.Minute)}, 6 * time.Hour, false},
+		// A daily source runs again 24 hours and its jitter after its last start: not stale while that run waits.
+		{"daily, good 25 hours ago", core.SourceState{LastOKAt: now.Add(-25 * time.Hour)}, day, false},
+		{"daily, good 48 hours ago", core.SourceState{LastOKAt: now.Add(-2 * day)}, day, true},
+		{"daily, 3 failures", core.SourceState{Failures: 3, LastOKAt: now.Add(-time.Hour)}, day, true},
+		{"weekly, good 13 days ago", core.SourceState{LastOKAt: now.Add(-13 * day)}, 7 * day, false},
+		{"no good run, 2 failures", core.SourceState{Failures: 2}, time.Hour, false},
+		{"no good run, 3 failures", core.SourceState{Failures: 3}, time.Hour, true},
+		{"never run", core.SourceState{}, time.Hour, false},
 	} {
-		if got := isStale(c.st, now); got != c.want {
+		if got := isStale(c.st, now, c.every); got != c.want {
 			t.Errorf("%s: stale %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -341,6 +349,64 @@ func TestFetchDueStaleAfter24Hours(t *testing.T) {
 		if n.Subject == "source:vendors" {
 			t.Errorf("a catalog.stale notice about vendors: %s", n.Text)
 		}
+	}
+}
+
+// A project's vendors that go stale send their catalog.stale to that project, never to the catalog admin project.
+func TestFetchDueStaleVendorsGoToTheirProject(t *testing.T) {
+	e := fetchEnv(t, false)
+	createProject(t, e.st, "other")
+	if _, _, err := e.st.Put(context.Background(), core.PutObject{Project: "other", Kind: core.KindVendor, Name: "v1",
+		Spec:   json.RawMessage(`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a","list":"nolister"}}`),
+		Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		e.round(t)
+		e.clock.Add(7 * time.Hour)
+	}
+	if n, status := e.runs(t, "vendors", "other"); n != 3 || status != "failed" {
+		t.Fatalf("other's vendors: %d runs, the newest %s; want 3, failed", n, status)
+	}
+	other := e.staleNotices(t, "other")
+	if len(other) != 1 || other[0].Subject != "source:vendors" ||
+		!strings.HasPrefix(other[0].Text, "Catalog source vendors in project other is stale: 3 failed runs in a row") {
+		t.Fatalf("other's catalog.stale notices %+v, want one about its vendors", other)
+	}
+	if demo := e.staleNotices(t, "demo"); len(demo) != 0 {
+		t.Errorf("the catalog admin project demo got %+v, want none", demo)
+	}
+}
+
+// A dry run is not a start, and a run still running is.
+func TestFetchDueLastStart(t *testing.T) {
+	e := fetchEnv(t, false)
+	ctx := context.Background()
+	e.put(t, "demo", "demo", `{"kind":"file","location":"demo.yaml","every_seconds":600}`)
+	e.round(t)
+	e.wantRuns(t, "T0", map[string]int{"demo": 1})
+
+	e.clock.Add(11 * time.Minute)
+	dry, err := e.st.StartRun(ctx, "demo", "", e.clock.Now().Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dry.Status, dry.FinishedAt = "dry_run", e.clock.Now()
+	if err := e.st.FinishRun(ctx, dry); err != nil {
+		t.Fatal(err)
+	}
+	e.round(t)
+	if n, status := e.runs(t, "demo", ""); n != 3 || status == "dry_run" {
+		t.Fatalf("after a dry run a minute ago: %d runs, the newest %s; want a third run: a dry run is not a start", n, status)
+	}
+
+	e.clock.Add(11 * time.Minute)
+	if _, err := e.st.StartRun(ctx, "demo", "", e.clock.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	e.round(t)
+	if n, status := e.runs(t, "demo", ""); n != 4 || status != "running" {
+		t.Fatalf("after a run started a minute ago and still running: %d runs, the newest %s; want 4, running: it counts as a start", n, status)
 	}
 }
 

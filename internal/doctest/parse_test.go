@@ -25,6 +25,12 @@ func TestParseFrontMatter(t *testing.T) {
 	if err != nil || p.Test != "none" || p.FakeVendor != nil {
 		t.Errorf("test: none: got %+v, %v", p, err)
 	}
+	// A UTF-8 byte order mark before the first --- is not a page without front matter, which the harness
+	// would skip.
+	p, err = Parse("docs/c.md", page("\ufeff---", "test: demo", "---", "# C"))
+	if err != nil || p.Test != "demo" || p.Title != "C" {
+		t.Errorf("a page that starts with a byte order mark: got %+v, %v", p, err)
+	}
 
 	for name, data := range map[string][]byte{
 		"no front matter":   page("# A", "", "text"),

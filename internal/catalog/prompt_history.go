@@ -68,11 +68,15 @@ func init() {
 	})
 }
 
-// promptSince turns a --since value into RFC 3339: a whole number of days (7d) or a Go duration (24h, 90m) back
-// from now, a date (midnight UTC) or an RFC 3339 time, as spendTime reads the last two.
+// maxSinceDays is the most days a --since of <n>d goes back, as on the stats route: more would give a time
+// outside RFC 3339, which the server refuses.
+const maxSinceDays = 100000
+
+// promptSince turns a --since value into RFC 3339: a whole number of days (7d, at most maxSinceDays) or a Go
+// duration (24h, 90m) back from now, a date (midnight UTC) or an RFC 3339 time, as spendTime reads the last two.
 func promptSince(value string, now time.Time) (string, error) {
 	if days, ok := strings.CutSuffix(value, "d"); ok && days != "" && strings.Trim(days, "0123456789") == "" {
-		if n, err := strconv.Atoi(days); err == nil {
+		if n, err := strconv.Atoi(days); err == nil && n <= maxSinceDays {
 			return now.AddDate(0, 0, -n).UTC().Format(time.RFC3339), nil
 		}
 	}

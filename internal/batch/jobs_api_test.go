@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -291,10 +292,59 @@ func TestCreateSensitive(t *testing.T) {
 	if n := sqlInt(t, srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND (request IS NOT NULL OR result IS NOT NULL)`, job.ID); n != 0 {
 		t.Errorf("%d sensitive rows keep text after the first read", n)
 	}
+	// The deleted text no longer counts toward batch.max_stored_bytes.
+	if s, b := call(t, srv, "", "GET", "/v1/batch/jobs/"+job.ID, ""); jobOf(t, s, b, http.StatusOK).Bytes != 0 {
+		t.Errorf("the job still counts its deleted text: %s", b)
+	}
 	for _, r := range results().Results {
 		if r.Response != nil || r.Embedding != nil || !r.TextDeleted {
 			t.Errorf("second read of %s: %+v", r.CustomID, r)
 		}
+	}
+}
+
+// A results read whose page holds an answer that does not open fails and deletes no sensitive text: the next
+// read still answers every row it did not reach. A security rule: a sensitive answer goes only with a read that
+// returned it.
+func TestResultsOpenFailureKeepsText(t *testing.T) {
+	env := batch.KeepEnv(t)
+	srv := jobsServer(t)
+	srv.MustCLI(t, "set", "operation", "support.reply", "--patch", `{"sensitive":true}`, "--reason", "r")
+	job := create(t, srv, "", createBody(replySpec, chatRows("good", "bad")...))
+	ids := map[string]string{}
+	rows, err := srv.Store.Pool().Query(context.Background(), `SELECT custom_id, id::text FROM batch_rows WHERE job_id = $1`, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var custom, id string
+		if err := rows.Scan(&custom, &id); err != nil {
+			t.Fatal(err)
+		}
+		ids[custom] = id
+	}
+	rows.Close()
+	// Both answers are sealed for row good: row bad's does not open.
+	sealed, err := env().SealAnswer(job.ID, ids["good"], batch.RowAnswer{Response: &core.Response{ID: "resp", FinishReason: "stop",
+		Content: []core.ContentPart{{Type: core.PartText, Text: "the good answer"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlExec(t, srv, `UPDATE batch_rows SET state = 'succeeded', result = $2 WHERE job_id = $1`, job.ID, sealed)
+
+	if s, b := call(t, srv, "", "GET", "/v1/batch/jobs/"+job.ID+"/results", ""); s != http.StatusInternalServerError {
+		t.Fatalf("a page with an answer that does not open: %d %s", s, b)
+	}
+	if n := sqlInt(t, srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND request IS NOT NULL AND result IS NOT NULL`, job.ID); n != 2 {
+		t.Fatalf("the failed read deleted text: %d of 2 rows keep it", n)
+	}
+	s, b := call(t, srv, "", "GET", "/v1/batch/jobs/"+job.ID+"/results?limit=1", "")
+	var page core.BatchResultPage
+	if s != http.StatusOK || json.Unmarshal(b, &page) != nil || len(page.Results) != 1 {
+		t.Fatalf("the next read: %d %s", s, b)
+	}
+	if r := page.Results[0]; r.CustomID != "good" || r.TextDeleted || r.Response == nil || r.Response.Content[0].Text != "the good answer" {
+		t.Fatalf("the next read of row good: %+v", r)
 	}
 }
 
@@ -343,22 +393,28 @@ func TestCreateChecks(t *testing.T) {
 	}
 }
 
-// An add of more than 10,000 rows is 400, a body over 32 MiB is 413, and neither stores a row.
+// An add of more than 10,000 rows is 400, a create's or an add's body over 32 MiB is 413, and none stores a row.
 func TestAddRowsLimits(t *testing.T) {
 	srv := jobsServer(t)
 	job := create(t, srv, "", createBody(replySpec, chatRows("a")...))
 	path := "/v1/batch/jobs/" + job.ID + "/rows"
 
+	bigRow := `{"custom_id":"big","request":{"messages":[{"role":"user","content":[{"type":"text","text":"` +
+		strings.Repeat("x", 33<<20) + `"}]}]}}`
+	s, b := call(t, srv, "", "POST", "/v1/batch/jobs", createBody(replySpec, bigRow))
+	wantErr(t, "a 33 MiB create", s, b, http.StatusRequestEntityTooLarge, "invalid", "the body is larger than 33554432 bytes")
+	if n := sqlInt(t, srv, `SELECT count(*) FROM batch_jobs`); n != 1 {
+		t.Fatalf("a refused create stored a job: %d jobs", n)
+	}
+
 	many := make([]string, 10001)
 	for i := range many {
 		many[i] = chatRow(fmt.Sprintf("r%d", i))
 	}
-	s, b := call(t, srv, "", "POST", path, `{"rows":[`+strings.Join(many, ",")+`]}`)
+	s, b = call(t, srv, "", "POST", path, `{"rows":[`+strings.Join(many, ",")+`]}`)
 	wantErr(t, "10001 rows", s, b, http.StatusBadRequest, "invalid", "an add takes at most 10000 rows")
 
-	big := `{"rows":[{"custom_id":"big","request":{"messages":[{"role":"user","content":[{"type":"text","text":"` +
-		strings.Repeat("x", 33<<20) + `"}]}]}}]}`
-	s, b = call(t, srv, "", "POST", path, big)
+	s, b = call(t, srv, "", "POST", path, `{"rows":[`+bigRow+`]}`)
 	wantErr(t, "33 MiB", s, b, http.StatusRequestEntityTooLarge, "invalid", "the body is larger than 33554432 bytes")
 
 	if n := sqlInt(t, srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1`, job.ID); n != 1 {
@@ -468,6 +524,15 @@ func TestStartCloseFlow(t *testing.T) {
 		t.Fatalf("second close: %+v", again)
 	}
 
+	// Each start and each close that closed appends one event; the start's names its deadline.
+	events := jobEvents(t, srv, open.ID)
+	if kinds := eventKinds(events); !slices.Equal(kinds, []string{"created", "started", "closed"}) {
+		t.Fatalf("events %v, want created, started, closed", kinds)
+	}
+	if want := `{"deadline_at":"` + started.DeadlineAt.Format(time.RFC3339) + `"}`; !jsonEqual(events[1].Detail, want) {
+		t.Errorf("started detail %s, want %s", events[1].Detail, want)
+	}
+
 	empty := create(t, srv, "", createBody(replySpec))
 	s, b = call(t, srv, "", "POST", "/v1/batch/jobs/"+empty.ID+"/start", "")
 	wantErr(t, "start with no rows", s, b, http.StatusBadRequest, "invalid",
@@ -488,7 +553,7 @@ func TestStartCancelsJobTurnedNoBatch(t *testing.T) {
 	s, b = call(t, srv, "", "GET", "/v1/batch/jobs/"+job.ID, "")
 	got := jobOf(t, s, b, http.StatusOK)
 	if got.State != core.JobCanceled || got.CancelReason != "batch_refused" || got.Counts.Canceled != 2 || got.Bytes != 0 ||
-		got.EndedAt == nil || got.ResultsExpireAt == nil {
+		got.EndedAt == nil || got.ResultsExpireAt == nil || got.Open {
 		t.Fatalf("job after the refused start: %+v", got)
 	}
 	if n := sqlInt(t, srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND (request IS NOT NULL OR state <> 'canceled')`, job.ID); n != 0 {
@@ -503,7 +568,7 @@ func TestCancelDraftAtOnce(t *testing.T) {
 	s, b := call(t, srv, "", "POST", "/v1/batch/jobs/"+job.ID+"/cancel", `{"reason":"test"}`)
 	got := jobOf(t, s, b, http.StatusOK)
 	if got.State != core.JobCanceled || got.CancelReason != "test" || got.EndedAt == nil || got.ResultsExpireAt == nil ||
-		!got.ResultsExpireAt.Equal(got.EndedAt.AddDate(0, 0, 7)) || got.Counts.Canceled != 3 || got.Counts.Queued != 0 {
+		!got.ResultsExpireAt.Equal(got.EndedAt.AddDate(0, 0, 7)) || got.Counts.Canceled != 3 || got.Counts.Queued != 0 || got.Open {
 		t.Fatalf("canceled: %+v", got)
 	}
 	s, b = call(t, srv, "", "GET", "/v1/batch/jobs/"+job.ID+"/results", "")
@@ -570,6 +635,75 @@ func TestCancelRunning(t *testing.T) {
 	wantErr(t, "a long reason", s, b, http.StatusBadRequest, "invalid", "reason must be at most 256 characters of text")
 }
 
+// A running open job's cancel ends its open, and a canceling job's close answers it as it is, with no event.
+func TestCloseCanceling(t *testing.T) {
+	srv := jobsServer(t)
+	job := create(t, srv, "", createBody(`{"operation":"support.reply","open":true}`))
+	base := "/v1/batch/jobs/" + job.ID
+	if s, b := call(t, srv, "", "POST", base+"/start", ""); s != http.StatusOK {
+		t.Fatalf("start: %d %s", s, b)
+	}
+	s, b := call(t, srv, "", "POST", base+"/cancel", "")
+	if got := jobOf(t, s, b, http.StatusOK); got.State != core.JobCanceling || got.Open {
+		t.Fatalf("cancel: %+v", got)
+	}
+	// Kept canceling: the scheduler's next round would end it.
+	sqlExec(t, srv, `UPDATE batch_jobs SET state = 'canceling', next_tick_at = now() + interval '1 day' WHERE id = $1`, job.ID)
+	s, b = call(t, srv, "", "POST", base+"/close", "")
+	if got := jobOf(t, s, b, http.StatusOK); got.State != core.JobCanceling || got.Open {
+		t.Fatalf("close of a canceling job: %+v", got)
+	}
+	if kinds := eventKinds(jobEvents(t, srv, job.ID)); slices.Contains(kinds, "closed") {
+		t.Fatalf("the close of a canceling job appended an event: %v", kinds)
+	}
+}
+
+// A start checks the job again: an operation deleted since the create is 404, and a deadline now less than 5
+// minutes away is 400. Either way the job stays a draft.
+func TestStartChecksAgain(t *testing.T) {
+	srv := jobsServer(t)
+	srv.MustCLI(t, "op", "add", "support.gone", "--group", "support", "--model", "small-1")
+	gone := create(t, srv, "", createBody(`{"operation":"support.gone"}`, chatRows("a")...))
+	srv.MustCLI(t, "delete", "operation", "support.gone", "--reason", "gone")
+	s, b := call(t, srv, "", "POST", "/v1/batch/jobs/"+gone.ID+"/start", "")
+	wantErr(t, "start after the delete", s, b, http.StatusNotFound, "not_found",
+		"operation support.gone does not exist: a job's operation must be registered")
+
+	soon := create(t, srv, "", createBody(`{"operation":"support.reply","deadline":"`+
+		time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`"}`, chatRows("a")...))
+	deadline := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
+	sqlExec(t, srv, `UPDATE batch_jobs SET spec = jsonb_set(spec, '{deadline}', to_jsonb($2::text)) WHERE id = $1`, soon.ID, deadline)
+	s, b = call(t, srv, "", "POST", "/v1/batch/jobs/"+soon.ID+"/start", "")
+	wantErr(t, "start 1 minute before the deadline", s, b, http.StatusBadRequest, "invalid",
+		"spec.deadline "+deadline+" is less than 5 minutes away; cancel this job and create another")
+
+	for _, id := range []string{gone.ID, soon.ID} {
+		s, b := call(t, srv, "", "GET", "/v1/batch/jobs/"+id, "")
+		if got := jobOf(t, s, b, http.StatusOK); got.State != core.JobDraft || got.StartedAt != nil {
+			t.Errorf("job %s after a refused start: %+v", id, got)
+		}
+	}
+}
+
+// jobEvents answers a job's events.
+func jobEvents(t *testing.T, srv *servertest.Server, jobID string) []core.BatchEvent {
+	t.Helper()
+	events, err := srv.Store.ListBatchEvents(context.Background(), srv.Project, jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return events
+}
+
+// eventKinds answers the kinds of events, in order.
+func eventKinds(events []core.BatchEvent) []string {
+	kinds := make([]string, len(events))
+	for i, e := range events {
+		kinds[i] = e.Kind
+	}
+	return kinds
+}
+
 // The project's caps on jobs in draft or running and on stored row text refuse a create with 409, and the
 // refused create stores nothing. A money rule.
 func TestProjectCaps(t *testing.T) {
@@ -589,6 +723,24 @@ func TestProjectCaps(t *testing.T) {
 		"project demo stores 0 bytes of batch row text; these rows would pass batch.max_stored_bytes (100)")
 	if n := sqlInt(t, srv, `SELECT (SELECT count(*) FROM batch_jobs) + (SELECT count(*) FROM batch_rows)`); n != 1 {
 		t.Fatalf("the refused create stored something: %d jobs and rows, want the 1 canceled job", n)
+	}
+
+	// The stored-bytes cap on an add counts only the rows it keeps: at the cap, a retried add of the same rows
+	// skips them, and a new row is refused.
+	srv.MustCLI(t, "set", "settings", "--patch", `{"batch":{"max_stored_bytes":1000000}}`, "--reason", "r")
+	job := create(t, srv, "", createBody(replySpec, chatRows("a", "b")...))
+	full := strconv.FormatInt(job.Bytes, 10)
+	srv.MustCLI(t, "set", "settings", "--patch", `{"batch":{"max_stored_bytes":`+full+`}}`, "--reason", "r")
+	path := "/v1/batch/jobs/" + job.ID + "/rows"
+	if s, b := call(t, srv, "", "POST", path, `{"rows":[`+strings.Join(chatRows("a", "b"), ",")+`]}`); s != http.StatusOK ||
+		!jsonEqual(b, `{"added":0,"skipped":2}`) {
+		t.Fatalf("a retried add at the cap: %d %s", s, b)
+	}
+	s, b = call(t, srv, "", "POST", path, `{"rows":[`+strings.Join(chatRows("a", "c"), ",")+`]}`)
+	wantErr(t, "an add past the stored bytes", s, b, http.StatusConflict, "conflict",
+		"project demo stores "+full+" bytes of batch row text; these rows would pass batch.max_stored_bytes ("+full+")")
+	if n := sqlInt(t, srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1`, job.ID); n != 2 {
+		t.Fatalf("the refused add stored rows: %d, want 2", n)
 	}
 }
 

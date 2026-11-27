@@ -84,6 +84,44 @@ func TestTenantKeyCommands(t *testing.T) {
 	}
 }
 
+// TestTenantKeyDotSegments: a tenant or vendor that is empty, "." or ".." is refused before a request is built. Go's
+// server cleans a dot segment out of the path and redirects there, so ".." would reach another route
+// (/admin/v1/tenants/../keys is /admin/v1/keys, the API keys). A dot inside a name is no dot segment.
+func TestTenantKeyDotSegments(t *testing.T) {
+	for _, name := range []string{"", ".", ".."} {
+		for _, c := range []struct {
+			words []string
+			v     Values
+			what  string
+		}{
+			{[]string{"set"}, Values{"tenant": name, "vendor": "fake-a", "value": "acme-1"}, "tenant"},
+			{[]string{"set"}, Values{"tenant": "acme", "vendor": name, "value": "acme-1"}, "vendor"},
+			{[]string{"mode"}, Values{"tenant": name, "vendor": "fake-a", "mode": "fallback"}, "tenant"},
+			{[]string{"mode"}, Values{"tenant": "acme", "vendor": name, "mode": "fallback"}, "vendor"},
+			{[]string{"revoke"}, Values{"tenant": name, "vendor": "fake-a"}, "tenant"},
+			{[]string{"revoke"}, Values{"tenant": "acme", "vendor": name}, "vendor"},
+		} {
+			_, err := mustFind(t, append([]string{"tenant-key"}, c.words...)...).Prepare(c.v)
+			if want := c.what + " must not be empty, . or .."; err == nil || err.Error() != want {
+				t.Errorf("tenant-key %s %v: %v, want %q", c.words[0], c.v, err, want)
+			}
+		}
+	}
+	list := mustFind(t, "tenant-key", "list")
+	for _, name := range []string{".", ".."} {
+		if _, err := list.Prepare(Values{"tenant": name}); err == nil || err.Error() != "tenant must not be empty, . or .." {
+			t.Errorf("tenant-key list %q: %v", name, err)
+		}
+	}
+	if req, err := list.Prepare(Values{"tenant": "a/.."}); err != nil || req.Path != "/admin/v1/tenants/a%2F../keys" {
+		t.Errorf("tenant-key list a/..: %s, %v", req.Path, err)
+	}
+	if req, err := mustFind(t, "tenant-key", "revoke").Prepare(Values{"tenant": "...", "vendor": "fake.a"}); err != nil ||
+		req.Path != "/admin/v1/tenants/.../keys/fake.a" {
+		t.Errorf("tenant-key revoke ... fake.a: %s, %v", req.Path, err)
+	}
+}
+
 // TestTenantKeyPrinters: the lines each answer prints.
 func TestTenantKeyPrinters(t *testing.T) {
 	const key = `{"id":"tk_abc","project":"demo","tenant":"acme","vendor":"fake-a","hint":"me-1","verified":"ok","mode":"fallback",` +

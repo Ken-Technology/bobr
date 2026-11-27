@@ -61,14 +61,14 @@ bobr op set support.triage --sensitive --reason "triage tickets hold card number
 ```
 
 ```text output
-operation support.triage is now version 3 (change <any>)
+operation support.triage is now version <any> (change <any>)
 ```
 
 Sensitive wins over every other setting. For a sensitive operation bobr keeps no capture, stores no answer in its response cache, and puts no text in its logs or trace spans, even where capture is on, as it is here. The call still leaves its row, with its tokens and cost and no error text from the vendor.
 
 ## 4. Make a call and read its row
 
-The same call as in step 2, after the switch:
+The same call as in step 2, after the switch. A capture would land a moment after the row, so once the row exists this waits one second more and reads the row again:
 
 ```sh test
 call=$(curl -sS -o /dev/null -w '%header{x-bobr-call-id}' "$BOBR_URL/v1/chat/completions" \
@@ -76,10 +76,11 @@ call=$(curl -sS -o /dev/null -w '%header{x-bobr-call-id}' "$BOBR_URL/v1/chat/com
   -H "X-Bobr-Operation: support.triage" \
   -d '{"model": "small-1", "messages": [{"role": "user", "content": "I was charged twice this month."}]}')
 for i in $(seq 20); do
-  row=$(bobr calls show "$call" --json 2>/dev/null) && break
+  bobr calls show "$call" --json >/dev/null 2>&1 && break
   sleep 0.5
 done
-echo "$row" | jq -r '.attempts[0] | "sensitive=\(.sensitive // false) has_capture=\(.has_capture // false)"'
+sleep 1
+bobr calls show "$call" --json | jq -r '.attempts[0] | "sensitive=\(.sensitive // false) has_capture=\(.has_capture // false)"'
 ```
 
 ```text output
@@ -119,7 +120,7 @@ bobr op show support.triage --json | jq -c .spec
 ```
 
 ```text output
-operation support.triage is now version 4 (change <any>)
+operation support.triage is now version <any> (change <any>)
 {"group":"support","type":"chat","settings":{"model":"small-1","thinking":"low"}}
 ```
 

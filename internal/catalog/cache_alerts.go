@@ -36,9 +36,9 @@ func init() {
 				if err != nil {
 					return Request{}, err
 				}
-				// cacheTime passes an RFC 3339 value through as given: send it in UTC.
+				// cacheTime passes an RFC 3339 value through as given: send it in UTC, keeping any fraction of a second.
 				if parsed, err := time.Parse(time.RFC3339, t); err == nil {
-					t = parsed.UTC().Format(time.RFC3339)
+					t = parsed.UTC().Format(time.RFC3339Nano)
 				}
 				q.Set("since", t)
 			}

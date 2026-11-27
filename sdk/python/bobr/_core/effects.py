@@ -19,6 +19,7 @@ class HTTPRequest:
     headers: dict[str, str]
     body: bytes | None = None
     stream: bool = False  # True: answer with the status and headers, and keep the body open for ReadBody
+    whole: bool = False  # True: the timeout bounds the whole request, its body included (P2's refresh)
 
 
 @dataclass(frozen=True)
@@ -76,10 +77,15 @@ class WaitBackground:
 
 @dataclass(frozen=True)
 class WriteFile:
-    """Write data to path with _configfile.write (the async loop in a worker thread). Answer: None. Never fails."""
+    """Write data to path with _configfile.write (the async loop in a worker thread). Answer: None. Never fails.
+
+    A write with a seq is a snapshot: the loop skips it when it already wrote a later snapshot (a higher seq) to path,
+    so two writers racing never leave the older one on disk.
+    """
 
     path: str
     data: bytes
+    seq: int = 0  # State.file_seq when the snapshot was taken; 0 always writes
 
 
 Effect = HTTPRequest | ReadBody | CloseBody | TextEvent | Spawn | WaitBackground | WriteFile
