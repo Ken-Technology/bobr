@@ -74,9 +74,11 @@ func (a *API) getExperimentReport(w http.ResponseWriter, r *http.Request) {
 				// Not one of an earlier experiment of the same name, and computed after the phase's end when it has one.
 				if stored.Start.Equal(ph.Start) && (ph.End == nil || stored.End != nil) {
 					stored.Stale = report.Stale(stored, snap.Settings.AB.ReportEvery(), a.p.Clock.Now())
+					// The experiment can have moved on since: its phase count and state are read now.
+					stored.Phases, stored.State = len(phases), spec.WithDefaults().State
 					// A replay can start or finish after the report was stored: read the newest one now. The
 					// verdict never reads it.
-					if stored.Replay, err = replay.Latest(ctx, a.p.Store, project, name, k); err != nil {
+					if stored.Replay, err = replay.Latest(ctx, a.p.Store, project, name, ph); err != nil {
 						a.writeStoreError(w, FormatAdmin, err)
 						return
 					}

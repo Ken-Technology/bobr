@@ -242,8 +242,12 @@ func TestReconcileBills(t *testing.T) {
 	d := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
 	untrusted := spendRow("bills-p1", core.NewID(), 1, d.Add(3*time.Hour), "support.reply", "support", "fake-c", "ok", 0.5, core.Usage{})
 	untrusted.Trusted, untrusted.Source = false, core.SourceIngest
+	// A call made with a tenant's own vendor key is on the tenant's bill, not the operator's: never counted.
+	tenantPaid := spendRow("bills-p1", core.NewID(), 1, d.Add(4*time.Hour), "support.reply", "support", "fake-a", "ok", 0.5, core.Usage{})
+	tenantPaid.Payer, tenantPaid.Tenant, tenantPaid.TenantKeyID = core.PayerTenant, "t1", "tk_1"
 	calls := []core.CallRow{
 		spendRow("bills-p1", core.NewID(), 1, d.Add(time.Hour), "support.reply", "support", "fake-a", "ok", 1, core.Usage{}),
+		tenantPaid,
 		spendRow("bills-p1", core.NewID(), 1, d.Add(2*time.Hour), "support.reply", "support", "fake-c", "ok", 2, core.Usage{}),
 		untrusted,
 		spendRow("bills-p1", core.NewID(), 1, d.Add(25*time.Hour), "support.reply", "support", "fake-a", "ok", 3, core.Usage{}),
@@ -340,5 +344,25 @@ func TestReconcileBills(t *testing.T) {
 	// 366 days is allowed.
 	if _, err := st.ReconcileBills(ctx, core.BillFilter{Project: "bills-p1", Since: d, Until: d.AddDate(0, 0, 366)}); err != nil {
 		t.Errorf("366 days: %v", err)
+	}
+
+	// A bill copied from the ledger's own number is stored with 6 decimals, the ledger has 9: the difference is
+	// taken with the ledger at 6 decimals too, so the copy differs by 0 and is not flagged.
+	small := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+	ledger := 0.0000095
+	if n, err := st.InsertCalls(ctx, []core.CallRow{
+		spendRow("bills-p1", core.NewID(), 1, small.Add(time.Hour), "support.reply", "support", "fake-e", "ok", ledger, core.Usage{}),
+	}); err != nil || n != 1 {
+		t.Fatalf("InsertCalls: %d rows, %v", n, err)
+	}
+	if _, err := st.PutBills(ctx, "bills-p1", []core.VendorBill{{Vendor: "fake-e", Day: "2026-10-20", AmountUSD: ledger}}, billsAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = st.ReconcileBills(ctx, core.BillFilter{Project: "bills-p1", Since: small, Until: small.AddDate(0, 0, 1), Tolerance: 0.05})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("a bill copied from the ledger: %v %+v", err, rows)
+	}
+	if r := rows[0]; r.Vendor != "fake-e" || !near(r.LedgerUSD, ledger) || r.BilledUSD == nil || r.Diff != 0 || r.DiffPct != 0 || r.Flag {
+		t.Errorf("a bill copied from the ledger: %+v", r)
 	}
 }

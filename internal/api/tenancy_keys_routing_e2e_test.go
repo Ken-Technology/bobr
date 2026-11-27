@@ -201,7 +201,7 @@ func TestCallRunsOnTenantKey(t *testing.T) {
 		t.Errorf("acme: Authorization %q, %s %q", auth, core.HeaderPayer, resp.Header.Get(core.HeaderPayer))
 	}
 	resp, auth = call("t1")
-	if auth != "Bearer sk-fake-a" || resp.Header.Get(core.HeaderPayer) == core.PayerTenant {
+	if auth != "Bearer sk-fake-a" || resp.Header.Get(core.HeaderPayer) != core.PayerOperator {
 		t.Errorf("t1: Authorization %q, %s %q", auth, core.HeaderPayer, resp.Header.Get(core.HeaderPayer))
 	}
 }

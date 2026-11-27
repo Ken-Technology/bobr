@@ -43,6 +43,12 @@ func TestCacheStatsCommand(t *testing.T) {
 	if req.Query.Has("until") || req.Query.Has("operation") {
 		t.Fatalf("default query %s", req.Query.Encode())
 	}
+	// --until alone sends no since, so the server takes the 7 days before it: a since of 7 days before now
+	// would come after an older until.
+	req, err = c.Prepare(Values{"until": "2026-10-01"})
+	if err != nil || req.Query.Encode() != "until=2026-10-01T00%3A00%3A00Z" {
+		t.Fatalf("--until alone: %s %v, want until only", req.Query.Encode(), err)
+	}
 
 	for _, flag := range []string{"since", "until"} {
 		if _, err := c.Prepare(Values{flag: "soon"}); err == nil || !strings.Contains(err.Error(), "--"+flag) {

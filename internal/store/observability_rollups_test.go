@@ -672,3 +672,93 @@ func TestRefreshRollupsLimit(t *testing.T) {
 		t.Fatalf("dirty after the refresh: %v, want %v", got, want)
 	}
 }
+
+// rollupPlans runs q as the store does, after the settings set, and returns the EXPLAIN of each of its statements,
+// joined, and its source.
+func rollupPlans(t *testing.T, st *store.PG, q core.QuerySpec, set ...string) (string, string) {
+	t.Helper()
+	ctx := context.Background()
+	run, done := store.QueryRunner(ctx, st)
+	defer done()
+	for _, s := range set {
+		if _, err := run(ctx, "SET LOCAL "+s, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var plans []string
+	explain := func(ctx context.Context, sql string, args []any) ([][]any, error) {
+		if !strings.Contains(sql, "set_config") {
+			rows, err := run(ctx, "EXPLAIN "+sql, args)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range rows {
+				plans = append(plans, fmt.Sprint(r[0]))
+			}
+		}
+		return run(ctx, sql, args)
+	}
+	res, err := analytics.Run(ctx, ledgerProject, q, time.Now().UTC(), explain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(plans, "\n"), res.Source
+}
+
+// TestRollupReadDirtyHoursByIndex: the rollup read finds the ledger rows of the dirty hours with an index range
+// scan per hour, never a scan of the project's whole ledger, even while the statistics of calls_hourly_dirty still
+// count hours it no longer holds (the state a drain leaves until the table is next analyzed). Read as a join, each
+// dirty hour is costed at a ninth of the ledger, so a ledger too big for the cache was scanned whole.
+func TestRollupReadDirtyHoursByIndex(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	h := time.Now().UTC().Truncate(time.Hour).Add(-50 * time.Hour)
+	rollupData(t, st, h, 48, 200)
+	rollupRefresh(t, st)
+	if err := st.MarkRollupsDirty(ctx, ledgerProject, h, h.Add(48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{`ANALYZE calls_hourly_dirty`, `DELETE FROM calls_hourly_dirty`} {
+		if _, err := st.Pool().Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []core.QuerySpec{
+		{Measures: []string{"attempts", "cost_usd", "latency_p95_ms"}, By: []string{"operation"}},
+		{Grain: core.GrainCalls, Measures: []string{"calls", "error_rate"}},
+	} {
+		q.Since, q.Until = h, h.Add(48*time.Hour)
+		// The test's ledger is small: a small effective_cache_size makes the planner cost it as one of millions of rows.
+		plan, source := rollupPlans(t, st, q, "effective_cache_size = '64kB'")
+		if source != "rollup" {
+			t.Fatalf("%v: source %s, want rollup", q.Measures, source)
+		}
+		if strings.Contains(plan, "Seq Scan on calls ") {
+			t.Errorf("%v: the plan scans the whole ledger:\n%s", q.Measures, plan)
+		}
+	}
+}
+
+// TestRefreshRollupsAnalyzesDirty: a refresh that drains the dirty hours analyzes calls_hourly_dirty when its
+// statistics still count more than a batch of hours, so the planner stops costing reads by the hours just emptied.
+func TestRefreshRollupsAnalyzesDirty(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	h := rollupHour()
+	if err := st.MarkRollupsDirty(ctx, ledgerProject, h.Add(-3*24*time.Hour), h); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `ANALYZE calls_hourly_dirty`); err != nil {
+		t.Fatal(err)
+	}
+	if n := rollupRefresh(t, st); n != 72 {
+		t.Fatalf("refreshed %d hours, want 72", n)
+	}
+	var tuples float64
+	if err := st.Pool().QueryRow(ctx, `SELECT reltuples FROM pg_class WHERE oid = 'calls_hourly_dirty'::regclass`).Scan(&tuples); err != nil {
+		t.Fatal(err)
+	}
+	if tuples != 0 {
+		t.Fatalf("the statistics count %v dirty hours after the drain, want 0", tuples)
+	}
+}

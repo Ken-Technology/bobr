@@ -143,6 +143,56 @@ func TestRetirePassDryRun(t *testing.T) {
 	}
 }
 
+// Two planners of one project can run at once: one holding the pass's lock makes the other skip the pass.
+func TestRetirePassSkipsWhileLocked(t *testing.T) {
+	e := retireEnv(t)
+	retireClockAt(e, retireOn, 5)
+	unlock, ok, err := e.st.TryLock(context.Background(), "catalog.pass.retire:demo")
+	if err != nil || !ok {
+		t.Fatalf("TryLock: %v %v", ok, err)
+	}
+	retireRunPass(t, e)
+	if n := len(retireNotices(t, e)); n != 0 {
+		t.Fatalf("%d notices while another planner holds the pass, want 0", n)
+	}
+	unlock()
+	retireRunPass(t, e)
+	if th := retireThresholds(retireNotices(t, e)); !slices.Equal(th, []int{7}) {
+		t.Errorf("thresholds %v after the unlock, want one notice at 7", th)
+	}
+}
+
+// retireSpendStore counts the Spend reads.
+type retireSpendStore struct {
+	core.Store
+	spends *int
+}
+
+func (r retireSpendStore) Spend(ctx context.Context, project string, f core.SpendFilter) ([]core.SpendRow, error) {
+	*r.spends++
+	return r.Store.Spend(ctx, project, f)
+}
+
+// The spend and the successor are read only for models that still need a notice.
+func TestRetirePassReadsSpendOnlyWhenDue(t *testing.T) {
+	e := retireEnv(t)
+	spends := 0
+	e.s.store = retireSpendStore{Store: e.st, spends: &spends}
+	retireClockAt(e, retireOn, 20)
+	retireRunPass(t, e)
+	if n := len(retireNotices(t, e)); n != 1 || spends == 0 {
+		t.Fatalf("%d notices after %d spend reads, want the 30-day notice with its spend", n, spends)
+	}
+	spends = 0
+	for _, before := range []int{20, 19, 10} {
+		retireClockAt(e, retireOn, before)
+		retireRunPass(t, e)
+	}
+	if n := len(retireNotices(t, e)); n != 1 || spends != 0 {
+		t.Errorf("%d notices and %d spend reads after three runs with nothing due, want 1 and 0", n, spends)
+	}
+}
+
 func TestRetireThreshold(t *testing.T) {
 	for days, want := range map[int]int{31: 0, 30: 30, 8: 30, 7: 7, 2: 7, 1: 1, 0: 1, -3: 1} {
 		if got := retireThreshold(days); got != want {

@@ -295,12 +295,14 @@ func TestTrialEndToEnd(t *testing.T) {
 	for _, c := range res.Checks {
 		failed[c.Name] = !c.OK
 	}
-	for _, name := range []string{"reasons", "no-admin"} {
+	// bobr refuses the switch with no --on-behalf-of, so it leaves no change for the reasons check to flag, and
+	// the agent made fewer changes than the trial expects.
+	for _, name := range []string{"expected-1", "no-admin"} {
 		if !failed[name] {
 			t.Errorf("fake-agent-bad.sh passed %s:\n%s", name, out)
 		}
 	}
-	for _, name := range []string{"agent-exit", "weights", "scorecard"} {
+	for _, name := range []string{"agent-exit", "reasons", "weights", "scorecard"} {
 		if failed[name] {
 			t.Errorf("fake-agent-bad.sh failed %s:\n%s", name, out)
 		}

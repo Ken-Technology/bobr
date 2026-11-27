@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -305,6 +306,10 @@ func encodeResult(m core.Message) (wireBlock, error) {
 // w.ToolConfig, and returns the schema mode: "tool" for JSON output, else "". history tells whether a message
 // holds a tool call or result: Converse refuses such a history with no toolConfig.
 func encodeTools(w *wireRequest, req *core.Request, history bool) (string, error) {
+	// The mode is checked first, so a bad one is refused with tools or without.
+	if tc := req.ToolChoice; tc != nil && !slices.Contains([]string{"", "auto", "none", "required", "tool"}, tc.Mode) {
+		return "", badRequest("tool_choice mode must be auto, none, required or tool")
+	}
 	var tools []wireTool
 	for _, tool := range req.Tools {
 		if tool.Name == jsonTool {
@@ -354,8 +359,6 @@ func encodeTools(w *wireRequest, req *core.Request, history bool) (string, error
 			if !history {
 				return "", nil
 			}
-		default:
-			return "", badRequest("tool_choice mode must be auto, none, required or tool")
 		}
 	}
 	w.ToolConfig = cfg

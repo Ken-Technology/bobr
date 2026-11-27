@@ -390,3 +390,37 @@ func TestResolverKeepsThePool(t *testing.T) {
 		t.Errorf("with zdr required, tier = %+v, want fake-z alone, still the pool", res.Model.Route[0])
 	}
 }
+
+// A tenant key never splits a config: support.byok for acme, on a fallback key, hashes as for gamma, which has no
+// key. So does support.k on an exclusive key alone, whatever claims the key carries and with the route entry's own
+// claims, so a rotation that changes the key's claims does not split it either.
+func TestResolverHashIgnoresTenantKey(t *testing.T) {
+	opensKeys(t, true)
+	resolve := func(snap *core.Snapshot, operation, tenant string) *core.Resolved {
+		t.Helper()
+		res, err := New(&recorder{}).Resolve(context.Background(), snap, keysCall(operation, tenant, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	snap := keysSnap(core.KeyModeFallback, nil)
+	keyed, plain := resolve(snap, "support.byok", "acme"), resolve(snap, "support.byok", "gamma")
+	if got := credentials(keyed.Model.Route); !reflect.DeepEqual(got, [][]string{{"fake-k/tk_1"}, {"fake-k/"}, {"fake-a/"}}) {
+		t.Fatalf("acme's route %v", got)
+	}
+	if keyed.ConfigHash == "" || keyed.ConfigHash != plain.ConfigHash {
+		t.Errorf("a fallback key split the config: %s, %s with no key", keyed.ConfigHash, plain.ConfigHash)
+	}
+	for _, claims := range []*core.VendorPrivacy{nil, {ZDR: core.PrivacyAccount, Evidence: "the tenant's DPA"}} {
+		snap := keysSnap(core.KeyModeExclusive, claims)
+		snap.Models["konly-1"].Route[0].Vendors[0].Privacy = &core.VendorPrivacy{NoTraining: core.PrivacyAccount, Evidence: "the entry's"}
+		keyed, plain := resolve(snap, "support.k", "acme"), resolve(snap, "support.k", "gamma")
+		if got := credentials(keyed.Model.Route); !reflect.DeepEqual(got, [][]string{{"fake-k/tk_1"}}) {
+			t.Fatalf("acme's route %v", got)
+		}
+		if keyed.ConfigHash != plain.ConfigHash {
+			t.Errorf("an exclusive key with claims %+v split the config: %s, %s with no key", claims, keyed.ConfigHash, plain.ConfigHash)
+		}
+	}
+}

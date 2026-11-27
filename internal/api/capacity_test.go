@@ -161,6 +161,48 @@ func TestCapacityListPool(t *testing.T) {
 	}
 }
 
+// A member with nothing saved shows where a pool starts it; a tier's flex entry is no member.
+func TestCapacityListDefaultsAndLanes(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), fakevendor.Start(t))
+
+	// No initial: 4, held to fake-a's ceiling of 2. rpm and tpm come from the entry's limits. The tier has no
+	// tries in the last hour, so each share is 0.
+	srv.MustCLI(t, "set", "model", "small-1", "--reason", "pool", "--patch", `{"route":[{"pool":{},"vendors":[`+
+		`{"vendor":"fake-a","vendor_model":"small-1","limits":{"concurrency":2,"rpm":60,"tpm":1000}},`+
+		`{"vendor":"fake-b","vendor_model":"small-1"}]}]}`)
+	list, _ := capacityList(t, srv, "--model", "small-1")
+	if len(list.Members) != 2 {
+		t.Fatalf("members %+v, want fake-a and fake-b", list.Members)
+	}
+	if a := list.Members[0]; a.Vendor != "fake-a" || a.Concurrency != 2 || a.Ceiling != 2 || a.RPM != 60 || a.TPM != 1000 ||
+		a.LimitsSource != "config" || a.ShareLastHour != 0 || a.SavedAt != nil {
+		t.Errorf("fake-a %+v, want 2 of 2 (4 held to the ceiling), 60 rpm, 1000 tpm from config, share 0, not saved", a)
+	}
+	if b := list.Members[1]; b.Vendor != "fake-b" || b.Concurrency != 4 || b.Ceiling != 256 || b.ShareLastHour != 0 {
+		t.Errorf("fake-b %+v, want 4 of 256, share 0", b)
+	}
+
+	// fake-a also on the flex lane in the same tier: the pool runs only the sync entries, so fake-a is listed
+	// once and its tries count once in the tier's total.
+	srv.MustCLI(t, "set", "model", "small-1", "--reason", "flex", "--patch", `{"route":[{"pool":{},"vendors":[`+
+		`{"vendor":"fake-a","vendor_model":"small-1"},`+
+		`{"vendor":"fake-a","vendor_model":"small-1","lane":"flex","service_tier":"flex"},`+
+		`{"vendor":"fake-b","vendor_model":"small-1"}]}]}`)
+	if _, err := srv.Store.InsertCalls(ctx, []core.CallRow{
+		capacityCall("fake-a", "", time.Minute), capacityCall("fake-a", "", 2*time.Minute),
+		capacityCall("fake-a", "", 3*time.Minute), capacityCall("fake-b", "", 4*time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = capacityList(t, srv, "--model", "small-1")
+	if len(list.Members) != 2 || list.Members[0].Vendor != "fake-a" || list.Members[1].Vendor != "fake-b" ||
+		list.Members[0].ShareLastHour != 0.75 || list.Members[1].ShareLastHour != 0.25 {
+		t.Errorf("members %+v, want fake-a at share 0.75 then fake-b at 0.25, no flex member", list.Members)
+	}
+}
+
 // holdsStore answers Holds with holds and err, and passes every other call through.
 type holdsStore struct {
 	core.Store

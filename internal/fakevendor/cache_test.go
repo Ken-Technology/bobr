@@ -549,6 +549,8 @@ func TestCacheFlags(t *testing.T) {
 		{[]string{"-cache", "sometimes"}, `fakevendor: cache mode must be auto or breakpoints, got "sometimes"`},
 		{[]string{"-cache", "auto", "-affinity", "nearest"}, `fakevendor: affinity must be sticky or random, got "nearest"`},
 		{[]string{"-cache", "auto", "-replicas", "-1"}, "fakevendor: cache Replicas cannot be negative"},
+		// Its bytes would overflow the block loop and grow it until memory runs out.
+		{[]string{"-cache", "auto", "-cache-block", "4611686018427387904"}, "fakevendor: cache BlockTokens 4611686018427387904 is too large"},
 	} {
 		v := Start(t)
 		if err := defineAndParse(t, c.args...)(v); err == nil || err.Error() != c.err {
@@ -563,5 +565,75 @@ func TestCacheFlags(t *testing.T) {
 	v = Start(t)
 	if err := defineAndParse(t)(v); err != nil || v.CacheStats().Mode != "off" {
 		t.Fatalf("err %v, %+v", err, v.CacheStats())
+	}
+}
+
+func TestCacheUsageFallsBack(t *testing.T) {
+	v := &Vendor{UsageFor: func(Request) *Usage { return &Usage{Prompt: 1, Completion: 9, Reasoning: 2} }}
+	setCache(t, v, CacheConfig{Mode: "auto", BlockTokens: 64, MinTokens: 256})
+	t.Cleanup(func() { caches.Delete(v) })
+
+	// A chat call: the cache gives the prompt counts, the earlier UsageFor the rest.
+	sys := cacheWords("system", 2000)
+	u := cacheAt(t, v, "/v1/chat/completions", chatBody(sys, "hi"), t0, t0)
+	if want := ceil4(chatBlockLen("system", sys) + chatBlockLen("user", "hi")); u.Prompt != want ||
+		u.Completion != 9 || u.Reasoning != 2 {
+		t.Fatalf("chat usage %+v, want prompt %d, completion 9 and reasoning 2", u, want)
+	}
+
+	// Another route, and a body that is not JSON: the earlier UsageFor alone, and the cache counts nothing.
+	for _, c := range []struct{ pattern, body string }{
+		{"/v1/embeddings", `{"model":"e-1","input":"` + sys + `"}`},
+		{"/v1/chat/completions", "not json{"},
+	} {
+		got := v.UsageFor(Request{Method: "POST", Path: c.pattern, Pattern: c.pattern, Header: http.Header{},
+			Body: []byte(c.body), ReceivedAt: t0})
+		if got == nil || *got != (Usage{Prompt: 1, Completion: 9, Reasoning: 2}) {
+			t.Fatalf("%s %q: usage %+v, want the earlier UsageFor's", c.pattern, c.body, got)
+		}
+	}
+	if st := v.CacheStats(); st.Requests != 1 {
+		t.Fatalf("the cache counted %d requests, want the chat call's 1", st.Requests)
+	}
+}
+
+func TestCacheSweepsExpiredEntries(t *testing.T) {
+	v := cacheVendor(t, CacheConfig{Mode: "auto", BlockTokens: 64, MinTokens: 256, TTL: time.Minute})
+	const path = "/v1/chat/completions"
+	entries := func() int {
+		pc := cacheOf(v)
+		pc.mu.Lock()
+		defer pc.mu.Unlock()
+		return len(pc.replicas[0])
+	}
+	cacheAt(t, v, path, chatBody(cacheWords("system", 2000), "hi"), t0, t0)
+	written := entries()
+	if written == 0 {
+		t.Fatal("the first call wrote nothing")
+	}
+	// Calls below the minimum, after every entry expired: they neither read nor write. The sweep comes with
+	// the 1,000th request.
+	small := chatBody("s", "hi")
+	for range sweepEvery - 2 {
+		cacheAt(t, v, path, small, at(2*time.Minute), at(2*time.Minute))
+	}
+	if n := entries(); n != written {
+		t.Fatalf("%d entries after 999 requests, want the %d expired ones still there", n, written)
+	}
+	cacheAt(t, v, path, small, at(2*time.Minute), at(2*time.Minute))
+	if n := entries(); n != 0 {
+		t.Fatalf("%d entries after the 1,000th request, want the sweep to drop every expired one", n)
+	}
+}
+
+func TestCloseDropsTheCache(t *testing.T) {
+	v, err := New("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setCache(t, v, CacheConfig{Mode: "auto"})
+	v.Close()
+	if _, held := caches.Load(v); held {
+		t.Fatal("caches still holds a closed vendor")
 	}
 }

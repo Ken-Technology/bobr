@@ -89,10 +89,12 @@ func TestPresetsVendorAddOverrides(t *testing.T) {
 		"preset bedrock needs --region: its base URL is https://bedrock-runtime.{region}.amazonaws.com" {
 		t.Fatalf("bedrock without --region: %s", msg)
 	}
-	// A --base-url without {region} needs no region.
-	got = presetsAddSpec(t, Values{"name": "my-vertex", "preset": "vertex-anthropic", "base-url": "https://aiplatform.googleapis.com"})
-	if got.BaseURL != "https://aiplatform.googleapis.com" || got.Region != "" || got.Platform != "vertex" {
-		t.Fatalf("vertex-anthropic with --base-url: %+v", got)
+	// A --base-url without {region} is kept as given, and --region still sets the region: the Vertex `global`
+	// location, as the preset note gives it. The region goes into the Vertex path, and a Vertex vendor needs one.
+	got = presetsAddSpec(t, Values{"name": "my-vertex", "preset": "vertex-anthropic", "region": "global",
+		"base-url": "https://aiplatform.googleapis.com"})
+	if got.BaseURL != "https://aiplatform.googleapis.com" || got.Region != "global" || got.Platform != "vertex" {
+		t.Fatalf("vertex-anthropic with --region global --base-url: %+v", got)
 	}
 
 	// azure-openai has no base URL: --base-url is required, and the preset's key header stays.

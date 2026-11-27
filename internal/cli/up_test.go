@@ -10,6 +10,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net"
@@ -122,13 +124,19 @@ func (r *upRun) stop(t *testing.T) {
 // fakePostgres is a postgresRunner on the shared test Postgres: one empty database per container name,
 // made on its first Start.
 type fakePostgres struct {
-	t             *testing.T
-	mu            sync.Mutex
-	dbs           map[string]string
-	starts, stops int
+	t                     *testing.T
+	onStart               func(ctx context.Context) error // when set, Start runs it first and fails with its error
+	mu                    sync.Mutex
+	dbs                   map[string]string
+	checks, starts, stops int
 }
 
-func (f *fakePostgres) Check(context.Context) error { return nil }
+func (f *fakePostgres) Check(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checks++
+	return nil
+}
 
 func (f *fakePostgres) Exists(_ context.Context, container, _ string) (bool, error) {
 	f.mu.Lock()
@@ -137,7 +145,12 @@ func (f *fakePostgres) Exists(_ context.Context, container, _ string) (bool, err
 	return ok, nil
 }
 
-func (f *fakePostgres) Start(_ context.Context, container, _, _ string) (string, error) {
+func (f *fakePostgres) Start(ctx context.Context, container, _, _ string) (string, error) {
+	if f.onStart != nil {
+		if err := f.onStart(ctx); err != nil {
+			return "", err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.starts++
@@ -160,6 +173,12 @@ func (f *fakePostgres) counts() (starts, stops int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.starts, f.stops
+}
+
+func (f *fakePostgres) checked() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.checks
 }
 
 // useFakePostgres puts a fakePostgres in place of Docker until the test ends.
@@ -459,8 +478,9 @@ func TestUpSecondProcessExits(t *testing.T) {
 	if want := "already running (pid " + strconv.Itoa(os.Getpid()) + ")"; !strings.Contains(second.stderr.String(), want) {
 		t.Fatalf("second bobr up's stderr has no %q:\n%s", want, second.stderr)
 	}
-	if starts, _ := pg.counts(); starts != 1 {
-		t.Fatalf("Start ran %d times, want 1", starts)
+	// It stopped before it touched Docker.
+	if starts, _ := pg.counts(); starts != 1 || pg.checked() != 1 {
+		t.Fatalf("Start ran %d times and Check %d times, want 1 and 1", starts, pg.checked())
 	}
 	first.stop(t)
 }
@@ -646,8 +666,9 @@ func TestUpNoFakevendor(t *testing.T) {
 	if want := "--fake needs the fakevendor binary next to bobr or on PATH; it ships in every release archive"; !strings.Contains(r.stderr.String(), want) {
 		t.Fatalf("stderr has no %q:\n%s", want, r.stderr)
 	}
-	if starts, _ := pg.counts(); starts != 0 {
-		t.Fatalf("Start ran %d times, want 0", starts)
+	// It stopped before it asked Docker anything.
+	if starts, _ := pg.counts(); starts != 0 || pg.checked() != 0 {
+		t.Fatalf("Start ran %d times and Check %d times, want 0 and 0", starts, pg.checked())
 	}
 	noKeyFiles(t, f.dir)
 }
@@ -667,6 +688,152 @@ func TestUpNoDocker(t *testing.T) {
 		}
 	}
 	noKeyFiles(t, f.dir)
+}
+
+// stubFakevendorOnPath puts a fakevendor first on the PATH that is the sh script body: a stand-in that
+// fails, or prints an address no call is made to.
+func stubFakevendorOnPath(t *testing.T, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "fakevendor")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return path
+}
+
+// An exit after the project is made still shows its admin key, on stderr: here the config file exists, so
+// the key is saved nowhere, and the apply of --fake fails.
+func TestUpKeyShownOnFailure(t *testing.T) {
+	// The apply refuses a link-local base_url.
+	stubFakevendorOnPath(t, "echo 'fake vendor at http://169.254.169.254'; exec sleep 60")
+	useFakePostgres(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	cfgPath := filepath.Join(f.home, ".config", "bobr", "config.json")
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"url": "http://other.example:8080", "key": "bobr_other"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := startUp(t, f.vars, f.args("--no-open", "--fake")...)
+	if code := r.exit(t, time.Minute); code != ExitAPI {
+		t.Fatalf("exit %d, want 5\nstdout: %s\nstderr: %s", code, r.stdout, r.stderr)
+	}
+	if r.stdout.String() != "" {
+		t.Fatalf("stdout %q, want nothing", r.stdout)
+	}
+	key, note := upKey(t, r.stderr.String())
+	if note != "not saved, because ~/.config/bobr/config.json exists" {
+		t.Fatalf("key line note %q", note)
+	}
+
+	// The key is the database's admin key.
+	r, _ = f.up(t)
+	if status, body := upRequest(t, http.MethodGet, f.base()+"/admin/v1/status", key, ""); status != http.StatusOK {
+		t.Fatalf("GET /admin/v1/status with the key shown: %d %s", status, body)
+	}
+	r.stop(t)
+}
+
+// A fakevendor that does not start stops bobr up before the project is made, so the next start still
+// makes it and shows its key.
+func TestUpFakevendorFailsBeforeProject(t *testing.T) {
+	stubFakevendorOnPath(t, "exit 1")
+	useFakePostgres(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	r := startUp(t, f.vars, f.args("--no-open", "--fake")...)
+	if code := r.exit(t, time.Minute); code != ExitError || !strings.Contains(r.stderr.String(), "fakevendor did not start") {
+		t.Fatalf("exit %d, want 1 and fakevendor did not start\nstderr: %s", code, r.stderr)
+	}
+	if strings.Contains(r.stderr.String(), "Admin key") {
+		t.Fatalf("a key was made:\n%s", r.stderr)
+	}
+	r, out := f.up(t)
+	upKey(t, out)
+	r.stop(t)
+}
+
+// A restart with --fake and no admin key that works for the URL warns that vendor fake keeps its old address,
+// and runs.
+func TestUpRestartWithNoAdminKey(t *testing.T) {
+	stubFakevendorOnPath(t, "echo 'fake vendor at http://127.0.0.1:1'; exec sleep 60")
+	useFakePostgres(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	r, _ := f.up(t)
+	r.stop(t)
+	if err := os.Remove(filepath.Join(f.home, ".config", "bobr", "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("bobr up: no admin key for http://localhost:%d in ~/.config/bobr/config.json or BOBR_KEY, "+
+		"so vendor fake still has its old address; set BOBR_KEY and run bobr up again\n", f.port)
+	for _, key := range []string{"", "bobr_not_a_key"} { // no key, then a key bobr refuses
+		f.vars = map[string]string{"HOME": f.home, "BOBR_KEY": key}
+		r, out := f.up(t, "--fake")
+		r.stop(t)
+		if !strings.Contains(r.stderr.String(), want) || strings.Contains(out, "Admin key") {
+			t.Fatalf("BOBR_KEY %q: stdout:\n%s\nstderr:\n%s\nwant no key line and the warning %q", key, out, r.stderr, want)
+		}
+	}
+}
+
+// Ctrl-C while Postgres starts, during the first pull or the wait, exits 0.
+func TestUpStoppedWhilePostgresStarts(t *testing.T) {
+	pg := useFakePostgres(t)
+	recordBrowser(t)
+	entered := make(chan struct{})
+	pg.onStart = func(ctx context.Context) error {
+		close(entered)
+		<-ctx.Done()
+		return errors.New("docker pull: signal: killed") // as a docker command the context kills fails
+	}
+	f := newUpFixture(t)
+	r := startUp(t, f.vars, f.args("--no-open")...)
+	select {
+	case <-entered:
+	case <-r.done:
+		t.Fatalf("bobr up exited %d before Start\nstderr: %s", r.code, r.stderr)
+	case <-time.After(10 * time.Second):
+		t.Fatalf("Start did not run within 10 seconds\nstderr: %s", r.stderr)
+	}
+	r.stop(t)
+	if r.stdout.String() != "" || strings.Contains(r.stderr.String(), "error") {
+		t.Fatalf("stdout: %s\nstderr: %s\nwant neither to show an error", r.stdout, r.stderr)
+	}
+}
+
+// A docker start or docker run that fails, as one a Ctrl-C kills does, is followed by docker stop: either can
+// leave the container running.
+func TestDockerStartStopsAfterFailure(t *testing.T) {
+	for _, step := range []string{"start", "run"} {
+		t.Run(step, func(t *testing.T) {
+			dir := t.TempDir()
+			logPath := filepath.Join(dir, "docker.log")
+			inspect := "echo 'Error: No such container: bobr-up-test' >&2; exit 1" // so it runs one
+			if step == "start" {
+				inspect = "echo id" // so it starts the one there
+			}
+			script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%s'\ncase \"$1\" in\ncontainer) %s ;;\nimage) echo id ;;\n"+
+				"start|run) echo 'signal: killed' >&2; exit 1 ;;\nstop) echo \"$2\" ;;\n*) exit 1 ;;\nesac\n", logPath, inspect)
+			if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			_, err := dockerPostgres{stderr: io.Discard}.Start(context.Background(), "bobr-up-test", "bobr-up-test-data", "pw")
+			if err == nil || !strings.HasPrefix(err.Error(), "docker "+step+" bobr-up-test: ") {
+				t.Fatalf("Start: %v, want the docker %s error", err, step)
+			}
+			calls, _ := os.ReadFile(logPath)
+			lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
+			if lines[len(lines)-1] != "stop bobr-up-test" {
+				t.Fatalf("docker ran:\n%s\nwant docker stop bobr-up-test last", calls)
+			}
+		})
+	}
 }
 
 // postgresImage is the image the postgres service of compose.yaml pins.

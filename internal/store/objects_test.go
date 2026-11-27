@@ -367,6 +367,38 @@ func TestLoadSnapshotSkipsWhatDoesNotDecode(t *testing.T) {
 	}
 }
 
+// tenancy: a skipped group, override or settings object keeps its privacy requirement, read on its own, in
+// SkippedPrivacy, so the resolver still narrows the calls it reaches. Other kinds add nothing there.
+func TestLoadSnapshotKeepsSkippedPrivacy(t *testing.T) {
+	ctx := context.Background()
+	st := refsStore(t)
+	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindOverride, Name: "eu-tenant",
+		Spec: json.RawMessage(`{"tenant":"t-eu","settings":{"privacy":{"regions":["eu"]}}}`), Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := st.LoadSnapshot(ctx, "demo"); err != nil || snap.SkippedPrivacy != nil || len(snap.Overrides) != 1 {
+		t.Fatalf("a clean snapshot: skipped privacy %+v, overrides %+v, %v", snap.SkippedPrivacy, snap.Overrides, err)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = spec || '{"field_from_a_newer_bobr":"x"}'
+		WHERE project = 'demo' AND (kind, name) IN (('override', 'eu-tenant'), ('group', 'support'), ('vendor', 'fake-a'))`); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := st.LoadSnapshot(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Overrides) != 0 || len(snap.Skipped) != 3 {
+		t.Fatalf("overrides %+v, skipped %q: want eu-tenant skipped with two more", snap.Overrides, snap.Skipped)
+	}
+	want := []core.SkippedPrivacy{
+		{Kind: core.KindGroup, Name: "support"},
+		{Kind: core.KindOverride, Name: "eu-tenant", Match: core.OverrideSpec{Tenant: "t-eu"}, Need: &core.PrivacyNeed{Regions: []string{"eu"}}},
+	}
+	if !reflect.DeepEqual(snap.SkippedPrivacy, want) {
+		t.Errorf("skipped privacy:\n got %+v\nwant %+v", snap.SkippedPrivacy, want)
+	}
+}
+
 func TestLoadSnapshotExperiments(t *testing.T) {
 	ctx := context.Background()
 	st := abStore(t)

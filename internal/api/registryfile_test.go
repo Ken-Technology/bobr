@@ -449,7 +449,7 @@ func TestApplyNeedsAdmin(t *testing.T) {
 	if err := srv.Parts.Registry.Refresh(ctx, "demo"); err != nil {
 		t.Fatal(err)
 	}
-	auth := []string{"Authorization", "Bearer " + plain}
+	auth := rolesAs(plain)
 	docs := registryfileExportJSON(t, srv)
 	before := registryfileCount(t, srv)
 

@@ -40,7 +40,7 @@ func TestProjectIsolation(t *testing.T) {
 			t.Fatalf("b puts %s: %d %s", name, resp.StatusCode, body)
 		}
 	}
-	if resp, body := as("b", "PUT", "/admin/v1/secrets/vk", `{"value":"sk-b"}`, reason...); resp.StatusCode != 204 {
+	if resp, body := as("b", "PUT", "/admin/v1/secrets/vk", `{"value":"sk-b"}`, reason...); resp.StatusCode != 200 {
 		t.Fatalf("b puts its secret: %d %s", resp.StatusCode, body)
 	}
 	lastB, _ := srv.Store.LastChangeID(ctx, "b")
@@ -62,7 +62,7 @@ func TestProjectIsolation(t *testing.T) {
 	if v := decode(t, body); resp.StatusCode != 200 || at(v, "object", "project") != "a" || at(v, "object", "version") != 1.0 {
 		t.Fatalf("a puts shared: %d %s", resp.StatusCode, body)
 	}
-	if resp, body := as("a", "PUT", "/admin/v1/secrets/vk", `{"value":"sk-a"}`, reason...); resp.StatusCode != 204 {
+	if resp, body := as("a", "PUT", "/admin/v1/secrets/vk", `{"value":"sk-a"}`, reason...); resp.StatusCode != 200 {
 		t.Fatalf("a puts vk: %d %s", resp.StatusCode, body)
 	}
 	for _, name := range []string{"only-b", "shared"} {

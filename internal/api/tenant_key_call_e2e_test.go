@@ -82,14 +82,20 @@ func (s *byokSlice) use(cred string, onlyK bool) {
 // putKey stores tenant's key id for fake-k, sealed from value as the store seals it, and reloads the snapshot.
 func (s *byokSlice) putKey(t *testing.T, id, tenant, value string) {
 	t.Helper()
-	sealed, err := s.box.Seal([]byte(value), secretbox.TenantKeyAAD("demo", tenant, "fake-k", id))
+	s.putVendorKey(t, id, tenant, "fake-k", value)
+}
+
+// putVendorKey stores tenant's key id for vendor, sealed from value as the store seals it, and reloads the snapshot.
+func (s *byokSlice) putVendorKey(t *testing.T, id, tenant, vendor, value string) {
+	t.Helper()
+	sealed, err := s.box.Seal([]byte(value), secretbox.TenantKeyAAD("demo", tenant, vendor, id))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.srv.Store.Pool().Exec(context.Background(), `INSERT INTO tenant_keys
 		(id, project, tenant, vendor, sealed, hint, verified, mode, created_by)
-		VALUES ($1, 'demo', $2, 'fake-k', $3, $4, 'unverified', 'exclusive', 'test')`,
-		id, tenant, sealed, value[len(value)-4:]); err != nil {
+		VALUES ($1, 'demo', $2, $3, $4, $5, 'unverified', 'exclusive', 'test')`,
+		id, tenant, vendor, sealed, value[max(len(value)-4, 0):]); err != nil {
 		t.Fatal(err)
 	}
 	s.reload(t)
@@ -375,6 +381,26 @@ func TestTenantKeyUnreadable(t *testing.T) {
 	wantUnreadable(t, nb, resp, body, byokKeyAcme)
 	if n := len(nb.k.Requests()); n != 0 {
 		t.Fatalf("no box: fake-k got %d requests", n)
+	}
+}
+
+// TestTenantKeyWrongVendorOrEmpty: a key filed under another vendor never goes to this one, even one this vendor
+// would accept, and a key that opens empty is no key. Each fails its attempt as unreadable and sends nothing.
+func TestTenantKeyWrongVendorOrEmpty(t *testing.T) {
+	s := newByokSlice(t, false)
+	s.putVendorKey(t, byokKeyBeta, "acme", "fake-a", "acme-1") // fake-k accepts acme-1, but this key is fake-a's
+	s.putVendorKey(t, byokKeyGamma, "acme", "fake-k", "")
+	for _, id := range []string{byokKeyBeta, byokKeyGamma} {
+		s.use(id, true)
+		seenK := len(s.k.Requests())
+		resp, body := s.call(t)
+		wantUnreadable(t, s, resp, body, id)
+		if got := len(s.k.Requests()); got != seenK {
+			t.Fatalf("%s: fake-k got %d requests", id, got-seenK)
+		}
+	}
+	if logs := s.logs.String(); strings.Contains(logs, "acme-1") {
+		t.Fatal("the log holds the tenant's key")
 	}
 }
 

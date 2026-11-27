@@ -37,11 +37,13 @@ func laneSnap() *core.Snapshot {
 
 // syncNext resolves as the registry does: the model's sync route, its vendors' endpoints and the hash. privacy,
 // when set, is the requirement tenancy would put on the result; vendors, the operation's Settings.Vendors;
-// credential, the tenant key id tenancy would put on the route's first entry.
+// credential, the tenant key id tenancy would put on the route's first entry, or on every entry with keysOnly (and
+// then an operator entry dropped, as for an exclusive key).
 type syncNext struct {
 	privacy    *core.PrivacyNeed
 	vendors    []string
 	credential string
+	keysOnly   bool
 }
 
 func (n syncNext) Resolve(_ context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
@@ -50,13 +52,20 @@ func (n syncNext) Resolve(_ context.Context, snap *core.Snapshot, in core.Resolv
 	if err != nil {
 		return nil, err
 	}
-	if n.credential != "" {
-		route[0].Vendors[0].Credential = n.credential
+	for ti, tier := range route {
+		for i := range tier.Vendors {
+			if n.credential != "" && (n.keysOnly || ti == 0 && i == 0) {
+				tier.Vendors[i].Credential = n.credential
+			}
+		}
 	}
 	spec.Route = route
 	res := &core.Resolved{Operation: in.Operation, ModelName: "small-1", Model: spec, Privacy: n.privacy,
 		Vendors: map[string]core.VendorEndpoint{"vendor-a": {Adapter: "openai"}, "vendor-b": {Adapter: "anthropic"}}}
 	res.Settings.Vendors = n.vendors
+	if n.keysOnly {
+		res.Dropped = []core.RouteDrop{{Vendor: "vendor-a", Reason: "operator key not used: tenant has its own key"}}
+	}
 	res.ConfigHash = registry.ConfigHash(res)
 	return res, nil
 }
@@ -150,6 +159,43 @@ func TestLaneResolverTenantKey(t *testing.T) {
 	res, err := l.Resolve(context.Background(), laneSnap(), core.ResolveInput{Lane: core.LaneSync})
 	if err != nil || res.Model.Route[0].Vendors[0].Credential != "tk_1" {
 		t.Fatalf("sync: %v %+v", err, res)
+	}
+}
+
+// A config whose every entry runs on a tenant's own key (an exclusive key, or tenant_keys required) is refused on
+// batch with kind privacy, since the batch entries run on the operator's key; a fallback key's config, whose route
+// keeps the operator's entries, gets the batch route. A security rule.
+func TestLaneResolverTenantKeysOnly(t *testing.T) {
+	l := LaneResolver{Next: syncNext{credential: "tk_1", keysOnly: true}}
+	_, err := l.Resolve(context.Background(), laneSnap(), core.ResolveInput{Lane: core.LaneBatch})
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy ||
+		ve.Message != "lane batch runs on the operator's key: this call runs on the tenant's own key only" {
+		t.Fatalf("batch: %v", err)
+	}
+	res, err := LaneResolver{Next: syncNext{credential: "tk_1"}}.Resolve(context.Background(), laneSnap(), core.ResolveInput{Lane: core.LaneBatch})
+	if err != nil || routeOf(res.Model.Route) != "[vendor-a@batch] [vendor-b@batch]" {
+		t.Fatalf("batch with a fallback key: %v %+v", err, res)
+	}
+}
+
+// A row's route hint on a route with a tenant key gives the config hash of the same call with no key: the key's
+// id, or its rotation, never splits the config, and neither does what tenancy dropped.
+func TestRouteHintHashIgnoresTenantKey(t *testing.T) {
+	hash := func(next syncNext) string {
+		t.Helper()
+		ctx := WithRouteHint(context.Background(), "vendor-b", nil)
+		res, err := LaneResolver{Next: next}.Resolve(ctx, laneSnap(), core.ResolveInput{Lane: core.LaneSync})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.ConfigHash
+	}
+	plain := hash(syncNext{})
+	for _, next := range []syncNext{{credential: "tk_1"}, {credential: "tk_2"}, {credential: "tk_1", keysOnly: true}} {
+		if got := hash(next); got != plain {
+			t.Errorf("%+v: hash %s, %s with no key", next, got, plain)
+		}
 	}
 }
 

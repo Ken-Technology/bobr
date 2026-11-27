@@ -12,9 +12,9 @@ A key or a member has one of four roles, each including the one before it ([Proj
 
 | Role | What it may write |
 | -- | -- |
-| `call` | nothing: gateway calls and ledger reports only |
+| `call` | a model pick for a tenant or an entity, among the models the operation allows, and with the `tenant_keys` grant a tenant's own vendor keys; otherwise only the app's routes: gateway calls, ledger reports, outcomes, traces and evaluations, prompt fetches and the config an SDK keeps for an outage |
 | `read` | nothing: it reads the registry, the ledger, spend and the trail |
-| `change` | models, groups, operations, overrides, prompts, experiments, eval suites and alerts, and reverts of those |
+| `change` | models, model families, groups, operations, overrides, prompts, experiments, eval suites and alerts, and reverts of those |
 | `admin` | everything: also vendors, vendor keys, API keys, secrets, project settings and members, capture settings, the sensitive flag and privacy claims |
 
 The server decides from the object before and after the write, so a `change` key may set an operation's model but not, in the same write or another, its capture setting or sensitive flag ([Capture, sensitive and zero-retention calls](capture-and-sensitive-calls.md)).
@@ -27,7 +27,7 @@ Every write is a change row, whichever way it came: the CLI, the MCP server, the
 - its version before and after, and the spec before and after;
 - who: the key's name or the member's email (or `gateway` when bobr wrote it itself), and which of those it was;
 - the reason, from `--reason`;
-- who the change is made for, from `--on-behalf-of`: an issue or a person an agent acts for;
+- who the change is made for, from `--on-behalf-of`: an issue or a person. A `change` key must give it, or bobr refuses the write with `invalid`; a member signed in to the web app who gives none makes the change for themselves;
 - the time.
 
 API keys and secrets leave change rows too, holding only the key's name and role or the secret's name, never a key or a secret value.

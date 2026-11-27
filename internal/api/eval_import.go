@@ -6,7 +6,9 @@ package api
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +35,9 @@ const (
 	maxImportRuns     = 100      // the most runs one file makes
 	maxImportResults  = 100_000  // the most results one file holds
 	maxImportRepeat   = 9_999    // the highest repeat an imported result has
+	maxImportCodes    = 128      // the most codes an imported score has
+	maxImportText     = 256      // the longest imported score name, criterion, choice, code or judge, error kind or decided_by
+	importResamples   = 2_000    // the resamples of an imported score's bootstrap interval, as a server run's
 	maxLabelerLen     = 128      // in characters
 	labelExampleBatch = 5_000    // the most examples one PutCases takes
 	labelImportReason = "bobr label import"
@@ -59,7 +64,7 @@ type importResult struct {
 // the body is not one.
 func readImport(w http.ResponseWriter, r *http.Request) (in importRequest, file []byte, ok bool) {
 	if err := readJSON(w, r, maxImportBody, &in); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return in, nil, false
 	}
 	switch in.Encoding {
@@ -68,12 +73,12 @@ func readImport(w http.ResponseWriter, r *http.Request) (in importRequest, file 
 	case "base64":
 		b, err := base64.StdEncoding.DecodeString(in.File)
 		if err != nil {
-			badRequest(w, "file is not base64")
+			adminBadRequest(w, "file is not base64")
 			return in, nil, false
 		}
 		return in, b, true
 	}
-	badRequest(w, `encoding must be "" or base64`)
+	adminBadRequest(w, `encoding must be "" or base64`)
 	return in, nil, false
 }
 
@@ -193,7 +198,7 @@ func (a *API) importResults(w http.ResponseWriter, r *http.Request) {
 	format := r.URL.Query().Get("format")
 	im, ok := importers.Get(format)
 	if !ok {
-		badRequest(w, fmt.Sprintf("unknown format %q; this server reads: %s", format, strings.Join(importers.Formats(), ", ")))
+		adminBadRequest(w, fmt.Sprintf("unknown format %q; this server reads: %s", format, strings.Join(importers.Formats(), ", ")))
 		return
 	}
 	in, file, ok := readImport(w, r)
@@ -202,10 +207,10 @@ func (a *API) importResults(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case format == "json" && in.Map == "":
-		badRequest(w, "the json format needs a mapping: send map, the mapping YAML (bobr eval import --map)")
+		adminBadRequest(w, "the json format needs a mapping: send map, the mapping YAML (bobr eval import --map)")
 		return
 	case format != "json" && in.Map != "":
-		badRequest(w, "map is for the json format only")
+		adminBadRequest(w, "map is for the json format only")
 		return
 	}
 	var mapping []byte
@@ -214,11 +219,11 @@ func (a *API) importResults(w http.ResponseWriter, r *http.Request) {
 	}
 	batch, err := im.Read(r.Context(), importers.Input{File: file, Map: mapping})
 	if err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	if len(batch.Labels) > 0 {
-		badRequest(w, "this file holds labels: import it with bobr label import")
+		adminBadRequest(w, "this file holds labels: import it with bobr label import")
 		return
 	}
 	total := 0
@@ -227,10 +232,10 @@ func (a *API) importResults(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case len(batch.Runs) > maxImportRuns:
-		badRequest(w, fmt.Sprintf("the file holds %d runs; an import takes at most %d", len(batch.Runs), maxImportRuns))
+		adminBadRequest(w, fmt.Sprintf("the file holds %d runs; an import takes at most %d", len(batch.Runs), maxImportRuns))
 		return
 	case total > maxImportResults:
-		badRequest(w, fmt.Sprintf("the file holds %d results; an import takes at most %d", total, maxImportResults))
+		adminBadRequest(w, fmt.Sprintf("the file holds %d results; an import takes at most %d", total, maxImportResults))
 		return
 	}
 	// Every run is checked before the first is written, so a bad run writes nothing.
@@ -266,6 +271,15 @@ func importID(s string) bool {
 	return s != "" && len(s) <= 128 && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
+// badImportText says what the other imported text of a result and its scores must be.
+var badImportText = fmt.Sprintf("must be at most %d bytes of text with no control characters", maxImportText)
+
+// importText reports whether s may be an imported score's name, criterion, choice, code or judge, or a
+// result's error kind or decided_by: "" or at most maxImportText bytes of valid UTF-8 with no control characters.
+func importText(s string) bool {
+	return len(s) <= maxImportText && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
+}
+
 // checkImportedRun checks what an importer read. Its errors wrap core.ErrInvalid and name a result by its
 // place in the run, never a value from the file.
 func checkImportedRun(r importers.Run) error {
@@ -289,6 +303,23 @@ func checkImportedRun(r importers.Run) error {
 			return bad("state must be " + evalJoinOr(scoreStates))
 		case res.CostUSD < 0 || res.CostUSD >= 1e9:
 			return bad("cost_usd must be 0 or more and below 1e9")
+		case !importText(res.ErrorKind):
+			return bad("its error_kind " + badImportText)
+		case !importText(res.DecidedBy):
+			return bad("its decided_by " + badImportText)
+		}
+		for j, sc := range res.Scores {
+			if len(sc.Codes) > maxImportCodes {
+				return bad(fmt.Sprintf("score %d: at most %d codes", j, maxImportCodes))
+			}
+			for _, f := range []struct{ name, v string }{{"name", sc.Name}, {"criterion", sc.Criterion}, {"choice", sc.Choice}, {"judge", sc.Judge}} {
+				if !importText(f.v) {
+					return bad(fmt.Sprintf("score %d: its %s %s", j, f.name, badImportText))
+				}
+			}
+			if slices.ContainsFunc(sc.Codes, func(c string) bool { return !importText(c) }) {
+				return bad(fmt.Sprintf("score %d: a code %s", j, badImportText))
+			}
 		}
 	}
 	return nil
@@ -370,7 +401,7 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 		scores += len(res.Scores)
 		stored = append(stored, res)
 	}
-	run.Summary = importSummary(run.Candidates, stored)
+	run.Summary = importSummary(run.ID, run.Candidates, stored)
 	for _, f := range adjust {
 		f(run)
 	}
@@ -405,14 +436,15 @@ func (a *API) outputDays(ctx context.Context, project string) (int, error) {
 }
 
 // importSummary is an imported run's summary, by the rules of a server run's (summarize in internal/eval): a
-// scored result passes at a score of 0.5 or more; score is the mean over scored results, with the Wilson
-// interval of passed in scored; the latencies are the nearest-rank p50 and p95 of the ok results.
-func importSummary(candidates []core.Candidate, results []core.EvalResult) *core.RunSummary {
+// scored result passes at a score of 0.5 or more; score is the mean over scored results, with its 95% interval:
+// Wilson's when every score is 0 or 1, else a bootstrap seeded by the run id; the latencies are the
+// nearest-rank p50 and p95 of the ok results.
+func importSummary(runID string, candidates []core.Candidate, results []core.EvalResult) *core.RunSummary {
 	sum := &core.RunSummary{Candidates: make([]core.CandidateSummary, 0, len(candidates))}
+	seed := sha256.Sum256([]byte(runID)) // a server run's seed: the first 8 bytes, big-endian
 	for _, c := range candidates {
 		cs := core.CandidateSummary{Candidate: c.Raw}
-		var total float64
-		var values int
+		var values []float64
 		var latencies []int64
 		for _, r := range results {
 			if r.Candidate != c.Raw {
@@ -436,8 +468,7 @@ func importSummary(candidates []core.Candidate, results []core.EvalResult) *core
 			case core.StateScored:
 				cs.Scored++
 				if r.Score != nil {
-					total += *r.Score
-					values++
+					values = append(values, *r.Score)
 					if *r.Score >= 0.5 {
 						cs.Passed++
 					}
@@ -448,10 +479,22 @@ func importSummary(candidates []core.Candidate, results []core.EvalResult) *core
 				cs.Unscored++
 			}
 		}
-		if values > 0 {
-			mean := total / float64(values)
-			lo, hi := stats.Wilson(cs.Passed, values)
+		if len(values) > 0 {
+			var total float64
+			ones := 0
+			for _, v := range values {
+				total += v
+				if v == 1 {
+					ones++
+				}
+			}
+			mean := total / float64(len(values))
+			lo, hi := stats.Wilson(ones, len(values))
 			cs.Score, cs.Low, cs.High, cs.Interval = &mean, &lo, &hi, "wilson"
+			if slices.ContainsFunc(values, func(v float64) bool { return v != 0 && v != 1 }) {
+				lo, hi = stats.Bootstrap(values, importResamples, binary.BigEndian.Uint64(seed[:8]))
+				cs.Interval = "bootstrap"
+			}
 		}
 		if len(latencies) > 0 {
 			slices.Sort(latencies)
@@ -498,7 +541,7 @@ func (a *API) importLabels(w http.ResponseWriter, r *http.Request) {
 	}
 	format := cmp.Or(r.URL.Query().Get("format"), "csv")
 	if format != "csv" && format != "ndjson" {
-		badRequest(w, "format must be csv or ndjson")
+		adminBadRequest(w, "format must be csv or ndjson")
 		return
 	}
 	in, file, ok := readImport(w, r)
@@ -506,12 +549,12 @@ func (a *API) importLabels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Map != "" {
-		badRequest(w, "map is for bobr eval import --format json only")
+		adminBadRequest(w, "map is for bobr eval import --format json only")
 		return
 	}
 	labels, err := importers.ReadLabels(format, file)
 	if err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	ctx, p := r.Context(), principal(r)
@@ -817,31 +860,14 @@ func (a *API) writeLabelExamples(ctx context.Context, p core.Principal, placed [
 	return examples, nil
 }
 
-// putLabelExamples merges a batch of examples with the ones stored under their ids and writes them.
+// putLabelExamples writes a batch of examples with their labels. PutCases merges each one's labels into
+// the ones stored under its id, in its own transaction, so two imports at once both keep theirs.
 func (a *API) putLabelExamples(ctx context.Context, project, dataset string, batch []*labelExample, audit core.Audit) (int, error) {
-	ids := make([]string, len(batch))
-	for i, ex := range batch {
-		ids[i] = ex.c.ID
-	}
-	stored, _, err := a.p.Store.ListCases(ctx, a.p.EvalKeys, project, dataset, core.CaseFilter{IDs: ids})
-	if err != nil {
-		return 0, err
-	}
-	have := map[string][]core.CaseLabel{}
-	for _, c := range stored {
-		var labels []core.CaseLabel
-		if json.Unmarshal(c.Expected, &labels) == nil { // a stored answer that is not labels is replaced
-			have[c.ID] = labels
-		}
-	}
 	cases := make([]core.Case, len(batch))
 	for i, ex := range batch {
-		labels := have[ex.c.ID]
-		for _, l := range ex.labels {
-			labels = mergeCaseLabel(labels, l)
-		}
 		cases[i] = ex.c
-		if cases[i].Expected, err = json.Marshal(labels); err != nil {
+		var err error
+		if cases[i].Expected, err = json.Marshal(ex.labels); err != nil {
 			return 0, err
 		}
 	}

@@ -228,7 +228,7 @@ func TestPromptPushDryRunAndConflict(t *testing.T) {
 
 	admin := srv.Env["BOBR_KEY"]
 	srv.Env["BOBR_KEY"] = promptKey(t, srv, "agent", core.RoleChange)
-	_, errOut = wantCLI(t, srv, 5, "", "prompt", "push", "--dir", d, "--reason", "force", "--force")
+	_, errOut = wantCLI(t, srv, 5, "", "prompt", "push", "--dir", d, "--reason", "force", "--on-behalf-of", "OPS-1", "--force")
 	if !strings.Contains(errOut, "forbidden") {
 		t.Fatalf("--force with a change key: %s", errOut)
 	}

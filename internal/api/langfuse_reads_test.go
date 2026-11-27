@@ -30,7 +30,7 @@ import (
 // The traces of the Langfuse read tests besides agentTrace ($T) and agentTrace2.
 const (
 	lfSecretTrace = "3c4d5e6f708192a3b4c5d6e7f8091a2b" // agent-secret.json ($S): sensitive
-	lfAgentTrace  = "4bf92f3577b34da6a3ce929d0e0e4736" // langfuse-agent.json: sess-50, production
+	lfAgentTrace  = "5bf92f3577b34da6a3ce929d0e0e4736" // langfuse-agent.json: sess-50, production
 	lfRun3Trace   = "5af7651916cd43dd8448eb211c80319c" // user-7's third run, a day later: sess-70
 	lfLoopTrace   = "6af7651916cd43dd8448eb211c80319c" // an agent loop: sess-60
 	lfWindow      = "fromTimestamp=2025-12-31T00:00:00Z&toTimestamp=2026-01-03T00:00:00Z"
