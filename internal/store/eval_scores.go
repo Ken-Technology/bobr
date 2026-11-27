@@ -6,7 +6,10 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,13 +19,16 @@ import (
 
 // Scores apps post on calls, traces, spans and sessions. A score with an external id replaces the
 // score its project already holds under that id, so an app that sends a score twice stores it once.
+// Only an app's own score is replaced: an imported score or one on a run result that holds the id is
+// ErrConflict.
 
 // maxTargetScores is the most scores ListTargetScores answers.
 const maxTargetScores = 1000
 
 // UpsertCallScores writes scores in one transaction, each with its reason and comment sealed. A
-// score whose external id the project already holds replaces that score whole and keeps its id;
-// inside one call the last score with an external id wins. It writes each score's stored ID and
+// score whose external id the project already holds on a feedback score with no result replaces
+// that score whole and keeps its id; any other score holding the id makes the batch ErrConflict.
+// Inside one call the last score with an external id wins. It writes each score's stored ID and
 // CreatedAt back into scores and answers how many rows it wrote. A score that names no call, trace
 // or session, or a span without its trace, is ErrInvalid. Keys that are not set refuse only a
 // score with a reason or a comment.
@@ -50,13 +56,20 @@ func (s *PG) UpsertCallScores(ctx context.Context, k core.EvalKeys, scores []cor
 			last[sc.ExternalID] = i
 		}
 	}
+	// Write the kept scores in external id order, so two batches that share ids lock their rows in
+	// the same order and cannot deadlock. Each answer is written back by index: the order of scores
+	// does not change.
+	order := make([]int, 0, len(scores))
+	for i, sc := range scores {
+		if sc.ExternalID == "" || last[sc.ExternalID] == i {
+			order = append(order, i)
+		}
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return strings.Compare(scores[a].ExternalID, scores[b].ExternalID) })
 	err = s.writeTx(ctx, nil, func(tx pgx.Tx) error {
 		upserted = 0
-		for i := range scores {
+		for _, i := range order {
 			sc := &scores[i]
-			if sc.ExternalID != "" && last[sc.ExternalID] != i {
-				continue
-			}
 			if err := upsertCallScore(ctx, tx, k, sc); err != nil {
 				return err
 			}
@@ -75,7 +88,9 @@ func (s *PG) UpsertCallScores(ctx context.Context, k core.EvalKeys, scores []cor
 	return upserted, nil
 }
 
-// upsertCallScore writes one score in tx and sets its stored id and created time.
+// upsertCallScore writes one score in tx and sets its stored id and created time. It replaces only a
+// feedback score with no result: an imported score, or one on a run result, under the same external id
+// is ErrConflict, so a posted score cannot take it from its run.
 func upsertCallScore(ctx context.Context, tx pgx.Tx, k core.EvalKeys, sc *core.Score) error {
 	id := sc.ID
 	if id == "" {
@@ -115,11 +130,15 @@ func upsertCallScore(ctx context.Context, tx pgx.Tx, k core.EvalKeys, sc *core.S
 			judge_model_version = EXCLUDED.judge_model_version, labeler = EXCLUDED.labeler, state = EXCLUDED.state,
 			choice = EXCLUDED.choice, codes = EXCLUDED.codes, value = EXCLUDED.value, reason = EXCLUDED.reason,
 			comment = EXCLUDED.comment, output_mac = EXCLUDED.output_mac, created_at = EXCLUDED.created_at
+			WHERE eval_scores.source = 'feedback' AND eval_scores.result_id IS NULL
 		RETURNING id, created_at`,
 		id, sc.Project, nullID(sc.ResultID), nullID(sc.CallID), nullID(sc.RunID), sc.Name, sc.Criterion, sc.Source,
 		sc.Rubric, sc.RubricVersion, sc.Judge, sc.JudgeVersion, sc.JudgeModelVersion, sc.Labeler, sc.State, sc.Choice,
 		codesJSON, sc.Value, reason, comment, sc.OutputMAC, nullText(sc.ExternalID),
 		nullText(sc.TraceID), nullText(sc.SpanID), nullText(sc.SessionID)).Scan(&sc.ID, &createdAt)
+	if errors.Is(err, pgx.ErrNoRows) { // the DO UPDATE's WHERE kept the row as it was
+		return core.Errorf(core.ErrConflict, "external_id %q belongs to an imported score or one on a run result, which a posted score cannot replace", sc.ExternalID)
+	}
 	if err != nil {
 		return pgError(err, "", "score "+id+" already exists")
 	}

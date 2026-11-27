@@ -3735,6 +3735,15 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            A score's `external_id` belongs to an imported score or a score on
+            a run result, which a posted score cannot replace. Nothing of the
+            request is stored. Code `conflict`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /admin/v1/calls/{id}/scores:
     parameters:
@@ -7678,6 +7687,16 @@ paths:
           $ref: "#/components/responses/LangfuseFailed"
         "403":
           $ref: "#/components/responses/LangfuseFailed"
+        "409":
+          description: |
+            A score's id, as external id `langfuse:<id>`, belongs to an
+            imported score or a score on a run result, which a posted score
+            cannot replace. Nothing of the request is stored. In Langfuse's
+            format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseError"
         "413":
           $ref: "#/components/responses/LangfuseFailed"
     get:
@@ -22051,6 +22070,10 @@ components:
           type: string
         external_id:
           type: string
+          description: |
+            A repeat with the same `external_id` replaces the app's score that
+            holds it. An imported score or a score on a run result that holds
+            it is never replaced: the request answers 409.
     ScoreList:
       type: object
       required: [scores]

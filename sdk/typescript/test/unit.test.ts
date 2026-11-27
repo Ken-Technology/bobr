@@ -1590,3 +1590,13 @@ test("score returns bobr's error, and a failure before sending as local", async 
   assert.deepEqual(!failed.ok && [failed.error.code, failed.error.status], ["local", 0]);
   assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")), ["bobr: score failed: invalid (400)", "bobr: score failed: local (0)"]);
 });
+
+test("score refuses a value that is not finite before sending", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const r = rig({ gateway: (url) => (url.endsWith("/v1/scores") ? Response.json({ scores: [{ id: "s1" }] }) : undefined) });
+  for (const value of [NaN, Infinity, -Infinity]) { // JSON has no NaN: it would go as null, and a choice beside it stored alone
+    const out = await r.client.score("c", { name: "n", value, choice: "good" });
+    assert.deepEqual(!out.ok && [out.error.code, out.error.status, out.error.message], ["local", 0, "value must be a finite number"], String(value));
+  }
+  assert.equal(r.seen.length, 0);
+});

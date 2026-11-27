@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -122,5 +124,72 @@ func TestUpsertCallScoresNeedsCall(t *testing.T) {
 	sc := callScore("", "user_rating", 1, "", "")
 	if _, err := st.UpsertCallScores(context.Background(), keys, []core.Score{sc}); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("a score with no call: %v, want ErrInvalid", err)
+	}
+}
+
+// A posted score never replaces an imported score that holds its external id: the batch is ErrConflict,
+// nothing of it is stored, and the imported score keeps its run, result, source and value.
+func TestUpsertCallScoresKeepsImportedScore(t *testing.T) {
+	ctx := context.Background()
+	st, keys := dsSetup(t)
+	run, result := core.NewID(), core.NewID()
+	imported := core.Score{Project: "demo", ResultID: result, RunID: run, Name: "accuracy", Source: core.ScoreSourceImported,
+		Judge: "imported:langfuse:api", State: core.StateScored, Value: fptr(0.8), ExternalID: "langfuse:x"}
+	if err := st.PutScores(ctx, keys, []core.Score{imported}); err != nil {
+		t.Fatal(err)
+	}
+	call := core.NewID()
+	batch := []core.Score{callScore(call, "user_rating", 1, "", "fb-new"), callScore(call, "user_rating", 0, "", "langfuse:x")}
+	if n, err := st.UpsertCallScores(ctx, keys, batch); !errors.Is(err, core.ErrConflict) || n != 0 {
+		t.Fatalf("a posted score on an imported score's external id: %d, %v, want ErrConflict", n, err)
+	}
+	var source string
+	var resultID, runID, callID *string
+	var value *float64
+	if err := st.Pool().QueryRow(ctx, `SELECT source, result_id::text, run_id::text, call_id::text, value FROM eval_scores
+		WHERE project = 'demo' AND external_id = 'langfuse:x'`).Scan(&source, &resultID, &runID, &callID, &value); err != nil {
+		t.Fatal(err)
+	}
+	if source != core.ScoreSourceImported || resultID == nil || *resultID != result || runID == nil || *runID != run ||
+		callID != nil || value == nil || *value != 0.8 {
+		t.Fatalf("the imported score after the post: source %s, result %v, run %v, call %v, value %v", source, resultID, runID, callID, value)
+	}
+	if got, err := st.ListCallScores(ctx, keys, "demo", call); err != nil || len(got) != 0 {
+		t.Fatalf("the refused batch stored %+v, %v", got, err)
+	}
+}
+
+// Two batches that share external ids in opposite orders both store: each writes its rows in external id
+// order, so neither waits on a row the other locked after one it waits for. Before, about every pair of
+// 60-score batches deadlocked. The ids come back in request order.
+func TestUpsertCallScoresOppositeOrders(t *testing.T) {
+	ctx := context.Background()
+	st, keys := dsSetup(t)
+	call := core.NewID()
+	for round := range 5 {
+		up, down := make([]core.Score, 60), make([]core.Score, 60)
+		for i := range up {
+			up[i] = callScore(call, "user_rating", float64(round), "", fmt.Sprintf("r%d-%02d", round, i))
+			down[len(down)-1-i] = callScore(call, "user_rating", float64(round), "", fmt.Sprintf("r%d-%02d", round, i))
+		}
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		start := make(chan struct{})
+		for j, batch := range [][]core.Score{up, down} {
+			wg.Go(func() {
+				<-start
+				_, errs[j] = st.UpsertCallScores(ctx, keys, batch)
+			})
+		}
+		close(start)
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		for i := range up {
+			if up[i].ID == "" || up[i].ID != down[len(down)-1-i].ID {
+				t.Fatalf("round %d: %s has id %q in one batch and %q in the other", round, up[i].ExternalID, up[i].ID, down[len(down)-1-i].ID)
+			}
+		}
 	}
 }
