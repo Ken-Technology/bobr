@@ -177,6 +177,7 @@ func (p *promotion) counting(ctx context.Context, suite string) (*core.EvalRun, 
 // one with none is not proven, so the candidate does not count: following reused_from needs GetResult, which opens
 // the result's sealed output and so needs the eval keys, which the check does not hold.
 func (p *promotion) onVersion(ctx context.Context, run *core.EvalRun, candidate string) (bool, error) {
+	// No limit: proving every result needs all of them. The run's size bounds them, and no output is read.
 	results, _, err := p.st.ListResults(ctx, p.in.Project, core.EvalResultFilter{RunID: run.ID, Candidate: candidate})
 	if err != nil {
 		return false, err
@@ -189,7 +190,13 @@ func (p *promotion) onVersion(ctx context.Context, run *core.EvalRun, candidate 
 		case r.GenCallID == "":
 			continue
 		}
-		row, err := p.call(ctx, run.ID, r.GenCallID)
+		// The first call is read alone, so a run on another version is passed over without paging its ledger.
+		var row *core.CallRow
+		if generated {
+			row, err = p.call(ctx, run.ID, r.GenCallID)
+		} else {
+			row, err = p.one(ctx, r.GenCallID)
+		}
 		if err != nil {
 			return false, err
 		}
@@ -223,6 +230,12 @@ func (p *promotion) call(ctx context.Context, runID, id string) (*core.CallRow, 
 			f.Cursor = next
 		}
 	}
+	return p.one(ctx, id)
+}
+
+// one answers the ledger row of call id from the rows read so far, else reads it alone: a call's first attempt has
+// the call id as its row id, and every attempt carries the same prompt. nil: the call has no row.
+func (p *promotion) one(ctx context.Context, id string) (*core.CallRow, error) {
 	if row, ok := p.calls[id]; ok {
 		return row, nil
 	}

@@ -84,7 +84,7 @@ func promoPutSuite(t *testing.T, srv *servertest.Server, name string, promotes .
 }
 
 // promoResult is one result of the candidate: generated on prompt version (written in its run's ledger), or, with
-// version 0, carrying genCallID and reusedFrom as given.
+// version 0, carrying genCallID and reusedFrom as given. The zero value is a skipped result with no generation call.
 type promoResult struct {
 	version    int64
 	genCallID  string
@@ -163,8 +163,11 @@ func promoSeed(t *testing.T, srv *servertest.Server, r promoRun) (*core.EvalRun,
 		er := core.EvalResult{ID: core.ResultID(run.ID, c, promoCand, 0), RunID: run.ID, Project: run.Project, CaseID: c,
 			Candidate: promoCand, Split: core.SplitHoldout, Status: core.ResultOK, State: core.StateScored, Score: &one, CodeScore: &one,
 			GenCallID: res.genCallID, ReusedFrom: res.reusedFrom}
-		if res.reusedFrom != "" {
+		switch {
+		case res.reusedFrom != "":
 			er.Status = core.ResultReused
+		case res.version == 0 && res.genCallID == "":
+			er.Status, er.State, er.Score, er.CodeScore = core.ResultSkipped, core.StateUnscored, nil, nil
 		}
 		if res.version > 0 {
 			er.GenCallID = core.NewID()
@@ -239,10 +242,10 @@ func promoLabel(t *testing.T, srv *servertest.Server, prompt string, version int
 	}
 }
 
-// promoCheck calls the check directly on moving production of promoPrompt from v1 to v2.
-func promoCheck(t *testing.T, st core.Store, operations ...string) core.CheckResult {
+// promoCheck calls the check directly on moving production of promoPrompt from v1 to v2 in project.
+func promoCheck(t *testing.T, project string, st core.Store, operations ...string) core.CheckResult {
 	t.Helper()
-	return eval.PromotionCheck(st)(context.Background(), prompts.MoveInput{Project: "demo", Name: promoPrompt, Label: "production",
+	return eval.PromotionCheck(st)(context.Background(), prompts.MoveInput{Project: project, Name: promoPrompt, Label: "production",
 		From: 1, To: 2, Operations: operations})
 }
 
@@ -264,7 +267,8 @@ func TestPromotionNoRunFails(t *testing.T) {
 
 func TestPromotionPassingRunPasses(t *testing.T) {
 	srv := promoSetup(t, core.EvalGateRequired, promoSuite)
-	promoSeed(t, srv, promoRun{pass: true, results: promoOn(2, 6)})
+	// A skipped result has no generation call and is left out.
+	promoSeed(t, srv, promoRun{pass: true, results: append([]promoResult{{}}, promoOn(2, 6)...)})
 	promoMove(t, promoChangeKey(t, srv), promoPrompt, cli.ExitOK)
 	promoLabel(t, srv, promoPrompt, 2)
 }
@@ -313,7 +317,7 @@ func TestPromotionAdvisoryLetsTheMoveThrough(t *testing.T) {
 	promoLabel(t, srv, "support/greeting", 2)
 
 	// The failure is still shown: advisory, not OK.
-	if r := promoCheck(t, srv.Store); r.OK || !r.Advisory || r.Name != "eval_gate" || r.Message != promoNoRun {
+	if r := promoCheck(t, srv.Project, srv.Store); r.OK || !r.Advisory || r.Name != "eval_gate" || r.Message != promoNoRun {
 		t.Fatalf("advisory check: %+v", r)
 	}
 }
@@ -322,7 +326,7 @@ func TestPromotionNewestRunDecides(t *testing.T) {
 	srv := promoSetup(t, core.EvalGateRequired, promoSuite)
 	promoSeed(t, srv, promoRun{pass: true, results: promoOn(2, 6)})
 	newer, _ := promoSeed(t, srv, promoRun{results: promoOn(2, 6)})
-	r := promoCheck(t, srv.Store)
+	r := promoCheck(t, srv.Project, srv.Store)
 	if r.OK || r.Advisory || !strings.HasPrefix(r.Message, "suite reply-quality: the gate answered regression on run "+newer.ID+": ") {
 		t.Fatalf("check: %+v, want the regression of run %s", r, newer.ID)
 	}
@@ -333,7 +337,7 @@ func TestPromotionSkipsUnfinishedRuns(t *testing.T) {
 	done, _ := promoSeed(t, srv, promoRun{pass: true, results: promoOn(2, 6)})
 	promoSeed(t, srv, promoRun{status: core.RunRunning, results: promoOn(2, 6)})
 	promoSeed(t, srv, promoRun{status: core.RunPaused, results: promoOn(2, 6)})
-	if r := promoCheck(t, srv.Store); !r.OK || r.Message != "suite reply-quality passed on run "+done.ID {
+	if r := promoCheck(t, srv.Project, srv.Store); !r.OK || r.Message != "suite reply-quality passed on run "+done.ID {
 		t.Fatalf("check: %+v, want a pass on run %s", r, done.ID)
 	}
 }
@@ -349,14 +353,14 @@ func TestPromotionFollowsReusedFrom(t *testing.T) {
 		reused[i] = promoResult{genCallID: o.GenCallID, reusedFrom: o.ID}
 	}
 	rescore, _ := promoSeed(t, srv, promoRun{kind: core.RunKindRescore, pass: true, results: reused})
-	if r := promoCheck(t, srv.Store); !r.OK || r.Message != "suite reply-quality passed on run "+rescore.ID {
+	if r := promoCheck(t, srv.Project, srv.Store); !r.OK || r.Message != "suite reply-quality passed on run "+rescore.ID {
 		t.Fatalf("check: %+v, want a pass on rescore run %s", r, rescore.ID)
 	}
 
 	// A newer regressing rescore with one result of its own on v2 and one reused result with no gen_call_id: not
 	// proven, so it is passed over and the rescore before it still decides.
 	promoSeed(t, srv, promoRun{kind: core.RunKindRescore, results: []promoResult{{version: 2}, {reusedFrom: origin[1].ID}}})
-	if r := promoCheck(t, srv.Store); !r.OK || r.Message != "suite reply-quality passed on run "+rescore.ID {
+	if r := promoCheck(t, srv.Project, srv.Store); !r.OK || r.Message != "suite reply-quality passed on run "+rescore.ID {
 		t.Fatalf("check after an unproven rescore: %+v, want a pass on run %s", r, rescore.ID)
 	}
 }
@@ -364,7 +368,7 @@ func TestPromotionFollowsReusedFrom(t *testing.T) {
 func TestPromotionMixedVersionsDoNotCount(t *testing.T) {
 	srv := promoSetup(t, core.EvalGateRequired, promoSuite)
 	promoSeed(t, srv, promoRun{pass: true, results: append(promoOn(2, 5), promoResult{version: 1})})
-	if r := promoCheck(t, srv.Store); r.OK || r.Message != promoNoRun {
+	if r := promoCheck(t, srv.Project, srv.Store); r.OK || r.Message != promoNoRun {
 		t.Fatalf("check: %+v, want %q", r, promoNoRun)
 	}
 }
@@ -372,12 +376,12 @@ func TestPromotionMixedVersionsDoNotCount(t *testing.T) {
 func TestPromotionEverySuiteMustPass(t *testing.T) {
 	srv := promoSetup(t, core.EvalGateRequired, "a-suite", "b-suite")
 	run, _ := promoSeed(t, srv, promoRun{suite: "a-suite", pass: true, results: promoOn(2, 6)})
-	if r := promoCheck(t, srv.Store); r.OK || r.Message != "suite b-suite has no finished server run on support/reply-system v2" ||
+	if r := promoCheck(t, srv.Project, srv.Store); r.OK || r.Message != "suite b-suite has no finished server run on support/reply-system v2" ||
 		strings.Contains(r.Message, "a-suite") {
 		t.Fatalf("check: %+v, want only b-suite named", r)
 	}
 	promoSeed(t, srv, promoRun{suite: "b-suite", pass: true, results: promoOn(2, 6)})
-	r := promoCheck(t, srv.Store)
+	r := promoCheck(t, srv.Project, srv.Store)
 	if !r.OK || !strings.HasPrefix(r.Message, "suite a-suite passed on run "+run.ID+"; suite b-suite passed on run ") {
 		t.Fatalf("check with both suites passing: %+v", r)
 	}
@@ -388,14 +392,14 @@ func TestPromotionModeFromOperations(t *testing.T) {
 	srv.RegisterSlice(t, fakevendor.Start(t), fakevendor.Start(t))
 	srv.MustCLI(t, "set", "group", "support", "--patch", `{"settings": {"eval_gate": "advisory"}}`, "--reason", "gate")
 
-	if r := promoCheck(t, srv.Store, "support.reply"); r.OK || !r.Advisory || r.Message != promoNoRun {
+	if r := promoCheck(t, srv.Project, srv.Store, "support.reply"); r.OK || !r.Advisory || r.Message != promoNoRun {
 		t.Fatalf("support.reply under its group's advisory: %+v", r)
 	}
-	if r := promoCheck(t, srv.Store, "support.reply", "other.op"); r.OK || r.Advisory || r.Message != promoNoRun {
+	if r := promoCheck(t, srv.Project, srv.Store, "support.reply", "other.op"); r.OK || r.Advisory || r.Message != promoNoRun {
 		t.Fatalf("support.reply and other.op, which reads the defaults' required: %+v", r)
 	}
 	srv.MustCLI(t, "set", "group", "support", "--patch", `{"settings": {"eval_gate": "off"}}`, "--reason", "gate")
-	if r := promoCheck(t, srv.Store, "support.reply"); !r.OK || r.Advisory || r.Message != "the eval gate is off for support/reply-system" {
+	if r := promoCheck(t, srv.Project, srv.Store, "support.reply"); !r.OK || r.Advisory || r.Message != "the eval gate is off for support/reply-system" {
 		t.Fatalf("support.reply under its group's off: %+v", r)
 	}
 }
@@ -414,14 +418,36 @@ func (promoBrokenSnapshot) LoadSnapshot(context.Context, string) (*core.Snapshot
 	return nil, errors.New("connection reset")
 }
 
+// promoCountedCalls is a store that counts its ListCalls reads.
+type promoCountedCalls struct {
+	core.Store
+	pages int
+}
+
+func (s *promoCountedCalls) ListCalls(ctx context.Context, project string, f core.CallFilter) ([]core.CallRow, string, error) {
+	s.pages++
+	return s.Store.ListCalls(ctx, project, f)
+}
+
+// TestPromotionOtherVersionReadsNoLedger: a run on another version is passed over on its first call, read alone,
+// without paging the run's ledger rows.
+func TestPromotionOtherVersionReadsNoLedger(t *testing.T) {
+	srv := promoSetup(t, core.EvalGateRequired, promoSuite)
+	promoSeed(t, srv, promoRun{pass: true, results: promoOn(1, 6)})
+	st := &promoCountedCalls{Store: srv.Store}
+	if r := promoCheck(t, srv.Project, st); r.OK || r.Message != promoNoRun || st.pages != 0 {
+		t.Fatalf("check: %+v after %d ListCalls reads, want %q after none", r, st.pages, promoNoRun)
+	}
+}
+
 func TestPromotionReadErrorFailsClosed(t *testing.T) {
 	srv := promoSetup(t, core.EvalGateAdvisory, promoSuite)
 	promoSeed(t, srv, promoRun{pass: true, results: promoOn(2, 6)})
-	if r := promoCheck(t, promoBrokenRuns{srv.Store}); r.OK || !r.Advisory || r.Message != "suite reply-quality: cannot read its runs: connection reset" {
+	if r := promoCheck(t, srv.Project, promoBrokenRuns{srv.Store}); r.OK || !r.Advisory || r.Message != "suite reply-quality: cannot read its runs: connection reset" {
 		t.Fatalf("check with runs that fail to read: %+v", r)
 	}
 	// The mode is unknown: the result counts.
-	if r := promoCheck(t, promoBrokenSnapshot{srv.Store}); r.OK || r.Advisory || r.Message != "cannot read the eval gate setting: connection reset" {
+	if r := promoCheck(t, srv.Project, promoBrokenSnapshot{srv.Store}); r.OK || r.Advisory || r.Message != "cannot read the eval gate setting: connection reset" {
 		t.Fatalf("check with a snapshot that fails to read: %+v", r)
 	}
 }
