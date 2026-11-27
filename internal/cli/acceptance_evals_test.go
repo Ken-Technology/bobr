@@ -639,21 +639,26 @@ type evalsResultScore struct {
 	Choice       string `json:"choice"`
 }
 
-// evalsJudgeScores answers the judge scores of a run's results, by case id, from bobr eval results.
+// evalsJudgeScores answers the judge scores of a run's results, by case id, from bobr eval export, whose results
+// carry their scores (bobr eval results lists results without them).
 func evalsJudgeScores(t *testing.T, s *servertest.Server, run string) map[string][]evalsResultScore {
 	t.Helper()
-	var out struct {
-		Results []struct {
+	var lines []struct {
+		Type   string `json:"type"`
+		Result *struct {
 			CaseID string             `json:"case_id"`
 			Scores []evalsResultScore `json:"scores"`
-		} `json:"results"`
+		} `json:"result"`
 	}
-	evalsCLIJSON(t, s, &out, "eval", "results", run)
+	evalsCLIJSON(t, s, &lines, "eval", "export", run)
 	byCase := map[string][]evalsResultScore{}
-	for _, r := range out.Results {
-		for _, sc := range r.Scores {
+	for _, l := range lines {
+		if l.Type != "result" || l.Result == nil {
+			continue
+		}
+		for _, sc := range l.Result.Scores {
 			if sc.Source == "judge" {
-				byCase[r.CaseID] = append(byCase[r.CaseID], sc)
+				byCase[l.Result.CaseID] = append(byCase[l.Result.CaseID], sc)
 			}
 		}
 	}

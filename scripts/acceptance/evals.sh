@@ -582,9 +582,10 @@ want_eq "rescore status" "done" "$(j .status)"
 rows=$(calls_of "$RESCORE_RUN")
 want_eq "rescore: candidate rows" 0 "$(jq '[.[] | select(.operation == "support.reply")] | length' <<<"$rows")"
 want_eq "rescore: judge rows" 34 "$(jq '[.[] | select(.operation == "eval.judge.helpful")] | length' <<<"$rows")"
-want_exit "bobr eval results of the rescore" 0 bobr eval results "$RESCORE_RUN" --json
-want_eq "the rescore's cases with a judge score" 34 "$(j '[.results[] | select(any(.scores[]?; .source == "judge"))] | length')"
-want_eq "the rescore's judge versions" 2 "$(j '[.results[].scores[]? | select(.source == "judge") | .judge_version] | unique | join(",")')"
+# bobr eval export's results carry their scores; bobr eval results lists results without them.
+want_exit "bobr eval export of the rescore" 0 bobr eval export "$RESCORE_RUN" --json
+want_eq "the rescore's cases with a judge score" 34 "$(j '[.[] | select(.type == "result") | .result | select(any(.scores[]?; .source == "judge"))] | length')"
+want_eq "the rescore's judge versions" 2 "$(j '[.[] | select(.type == "result") | .result.scores[]? | select(.source == "judge") | .judge_version] | unique | join(",")')"
 gate 0 --suite support-quality --candidate variant:concise
 want_eq "gate variant:concise" pass "$(j .answer)"
 has_reason "decided on the code checks"
@@ -624,10 +625,11 @@ want_eq "kappa [low, high], to 2 decimals" "1.00 [1.00, 1.00]" "$(printf '%.2f [
 want_eq "dev labels: disagreements, grader errors" 1,1 "$(j '.calibration.metrics.dev | "\(.disagreements),\(.grader_errors)"')"
 # The calibration counts its disagreements without naming them: the labelled verdicts are step 8's, so the
 # one case where its judge chose otherwise than labels.csv is the disagreement.
-want_exit "bobr eval results of the rescore" 0 bobr eval results "$RESCORE_RUN" --json
+want_exit "bobr eval export of the rescore" 0 bobr eval export "$RESCORE_RUN" --json
 want_eq "the cases where the judge and labels.csv differ" c14 "$(jq -r -R -s --argjson res "$OUT" '
 	[split("\n")[1:][] | select(. != "") | split(",") | {key: .[0], value: .[1]}] | from_entries as $label |
-	[$res.results[] | .case_id as $c | .scores[]? | select(.source == "judge" and (.choice // "") != "" and .choice != $label[$c]) | $c] |
+	[$res[] | select(.type == "result") | .result | .case_id as $c | .scores[]? |
+		select(.source == "judge" and (.choice // "") != "" and .choice != $label[$c]) | $c] |
 	unique | join(",")' examples/evals/labels.csv)"
 want_exit "bobr audit list --kind judge_status" 0 bobr audit list --kind judge_status --json
 want_eq "judge_status rows" 1 "$(j '.changes | length')"
