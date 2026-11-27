@@ -455,9 +455,11 @@ func inputTokens(req *core.Request) int {
 }
 
 // attempt makes one attempt at t through do: it finds the adapter, opens the
-// vendor's key from the snapshot, sets X-Bobr-Hop, and turns every failure
-// into a *core.VendorError whose message never holds the key. The usage comes
-// back with an error too, when the vendor billed an answer bobr refused.
+// key from the snapshot (the tenant key t's route entry names, which must be
+// filed under t's vendor, else the vendor's own key), sets X-Bobr-Hop, and
+// turns every failure into a *core.VendorError whose message never holds the
+// key. The usage comes back with an error too, when the vendor billed an
+// answer bobr refused.
 func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, hop int,
 	do func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error)) (core.Usage, *core.VendorError) {
 	if err := ctx.Err(); err != nil {

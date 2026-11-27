@@ -183,7 +183,7 @@ func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create
 		return nil, err
 	}
 	name, role := key.Name, key.Role
-	nameRole, _ := json.Marshal(struct {
+	keyFields, _ := json.Marshal(struct {
 		Name   string        `json:"name"`
 		Role   core.Role4Key `json:"role"`
 		Tenant string        `json:"tenant,omitempty"`
@@ -196,7 +196,7 @@ func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create
 		if slices.ContainsFunc(keys, func(k core.APIKey) bool { return k.Name == name }) {
 			return nil, core.Errorf(core.ErrExists, "key %s already exists", name)
 		}
-		ch.After = nameRole
+		ch.After = keyFields
 		return ch, nil
 	}
 	otherAdmin := slices.ContainsFunc(keys, func(k core.APIKey) bool {
@@ -212,6 +212,6 @@ func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create
 	if len(prev) > 0 {
 		ch.Version = prev[0].Version + 1
 	}
-	ch.Before = nameRole
+	ch.Before = keyFields
 	return ch, nil
 }

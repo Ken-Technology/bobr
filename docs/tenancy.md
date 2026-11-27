@@ -740,7 +740,7 @@ bobr calls list --op support.byok --tenant acme --limit 2 --json | jq -c '.calls
 ```
 
 ```text
-error: forbidden: setting or revoking a tenant key needs the admin role or the tenant_keys grant
+error: forbidden: setting a tenant key, changing its mode or revoking it needs the admin role or the tenant_keys grant
 Tenant key tk_s2ls377gixfbfwtmeykezrzlsq for acme on fake-k is now in mode fallback.
 HTTP/1.1 200 OK
 X-Bobr-Fell-Back: true
