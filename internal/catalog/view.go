@@ -17,6 +17,7 @@ import (
 
 // The view commands keep named analytics queries: personal ones, shared ones (which need the change role) and the
 // built-in presets. A view is not config: saving or deleting one changes no call and has no audit row or dry run.
+// Saving one still stores data and deleting one removes it, so MCP lists neither as read-only.
 
 var viewNameArg = Arg{Name: "name", Kind: ArgString, Positional: true, Required: true,
 	Help: "the view's name: a-z, 0-9, '.', '_' and '-', like errs"}
@@ -47,16 +48,17 @@ func init() {
 			{Name: "by", Kind: ArgString, Help: "up to two dimensions to break the measures down by, separated by commas, like vendor or operation,model"},
 			{Name: "where", Kind: ArgString, Help: "only the calls this filter keeps, like 'operation:support.* -status:ok'"},
 			{Name: "since", Kind: ArgString, Help: "the start of the window: an RFC 3339 time, or a duration like 1h or 7d that the view keeps relative to now (default: 24 hours before --until)"},
-			{Name: "until", Kind: ArgString, Help: "the end of the window: an RFC 3339 time or a duration back from now like 1h or 7d, saved as a fixed time (default: now)"},
+			{Name: "until", Kind: ArgString, Help: "the end of the window: an RFC 3339 time or a duration back from now like 1h or 7d, saved as a fixed time (default: now); needs an RFC 3339 --since"},
 			{Name: "interval", Kind: ArgString, Help: "also split the window into UTC buckets: hour, day or week"},
 			{Name: "compare", Kind: ArgString, Help: "also answer an earlier window and the change: previous or week"},
 			{Name: "order", Kind: ArgString, Help: "what ranks the keys: a measure for lowest first, -measure for highest first, delta:measure for most grown (default: -the first measure)"},
 			{Name: "limit", Kind: ArgInt, Help: "the top keys kept, 1 to 50 (default 10); the rest is one _other row"},
 			{Name: "calls", Kind: ArgBool, Help: "count one row per call (its last attempt) instead of one row per attempt"},
-			{Name: "page", Kind: ArgString, Default: "analytics", Help: "the page the view opens in the web app: analytics or calls"},
+			{Name: "page", Kind: ArgString, Default: "analytics", Help: "the page the view opens in the web app: analytics, calls or traces"},
 			{Name: "shared", Kind: ArgBool, Help: "save it for the whole project, not only you; needs the change role"},
 		},
-		Build: buildViewSave,
+		Build:   buildViewSave,
+		Mutates: true,
 		Print: func(w io.Writer, body []byte) error {
 			var v core.View
 			if err := json.Unmarshal(body, &v); err != nil {
@@ -74,6 +76,7 @@ func init() {
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "DELETE", Path: viewPath(v), Query: viewShared(v)}, nil
 		},
+		Destructive: true,
 		Print: func(w io.Writer, body []byte) error {
 			var out struct {
 				Name string `json:"name"`
@@ -101,7 +104,8 @@ func viewShared(v Values) url.Values {
 }
 
 // buildViewSave builds the PUT of a view from the flags given: a --since that is a duration is sent as the view's
-// window, so the view keeps covering that long back from now; an RFC 3339 --since is sent as a fixed since.
+// window, so the view keeps covering that long back from now; an RFC 3339 --since is sent as a fixed since. --until
+// is sent as a fixed time, so it is refused beside a duration --since: the window would move past it.
 func buildViewSave(v Values) (Request, error) {
 	q := core.QuerySpec{
 		Measures: commaList(v.String("measure")),
@@ -130,6 +134,9 @@ func buildViewSave(v Values) (Request, error) {
 		}
 	}
 	if v.Has("until") {
+		if q.Window != "" {
+			return Request{}, fmt.Errorf("--until needs an RFC 3339 --since: a view with --since %s keeps the last %s up to now", q.Window, q.Window)
+		}
 		until, err := queryTime("until", v.String("until"), now)
 		if err != nil {
 			return Request{}, err

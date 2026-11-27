@@ -4,7 +4,10 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -72,4 +75,27 @@ func (s *PG) MarkGone(ctx context.Context, project, vendor, vendorModel, reason 
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// ClearLedgerGone clears each of the project's ledger gone marks that a call on its vendor and vendor model has
+// answered ok since the mark, and returns the listings it cleared, by vendor, then vendor model. Only rows bobr
+// wrote count, and a response cache hit does not, because no vendor answered it. A listing gone by the listing
+// rule stays gone: the vendor's next list that has the id again clears it.
+func (s *PG) ClearLedgerGone(ctx context.Context, project string) ([]core.Listing, error) {
+	rows, _ := s.pool.Query(ctx, `UPDATE vendor_listings l SET gone_since = NULL, gone_reason = ''
+		WHERE l.project = $1 AND l.gone_reason = 'ledger' AND l.gone_since IS NOT NULL AND EXISTS (
+			SELECT 1 FROM calls c WHERE c.project = l.project AND c.vendor = l.vendor AND c.vendor_model = l.vendor_model
+			  AND c.started_at > l.gone_since AND c.trusted AND c.status = 'ok' AND c.cache_status <> 'hit')
+		RETURNING `+listingColumns, project)
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.Listing, error) { return scanListing(row) })
+	if err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []core.Listing{}
+	}
+	slices.SortFunc(out, func(a, b core.Listing) int {
+		return cmp.Or(strings.Compare(a.Vendor, b.Vendor), strings.Compare(a.VendorModel, b.VendorModel))
+	})
+	return out, nil
 }

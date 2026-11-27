@@ -12,6 +12,13 @@ describe('format', () => {
     expect(money(0.00001)).toBe('$0.000010');
     expect(money(-0.000022)).toBe('-$0.000022');
     expect(money(0.5)).toBe('$0.5000');
+    // The format follows the value as it rounds: a cost that rounds up to $0.01 or $1 reads as those do.
+    expect(money(0.01)).toBe('$0.0100');
+    expect(money(0.009999)).toBe('$0.0100');
+    expect(money(-0.009999)).toBe('-$0.0100');
+    expect(money(0.0099)).toBe('$0.0099');
+    expect(money(0.99999)).toBe('$1.00');
+    expect(money(0.9999)).toBe('$0.9999');
     expect(money(0)).toBe('$0.00');
     expect(money(-3.5)).toBe('-$3.50');
     expect(moneyShort(24180.2)).toBe('$24,180');

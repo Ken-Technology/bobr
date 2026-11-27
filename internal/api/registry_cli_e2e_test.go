@@ -115,7 +115,7 @@ func TestRegistryCLI(t *testing.T) {
 	// The change role's weight switch: two weighted variants in one patch.
 	srv.Env["BOBR_KEY"] = registryChangeKey(t, srv)
 	srv.MustCLI(t, "set", "operation", "support.reply", "--patch",
-		`{"variants":[{"name":"a","weight":90},{"name":"b","weight":10,"settings":{"max_tokens":256}}]}`, "--reason", "r")
+		`{"variants":[{"name":"a","weight":90},{"name":"b","weight":10,"settings":{"max_tokens":256}}]}`, "--reason", "r", "--on-behalf-of", "OPS-1")
 	srv.Env["BOBR_KEY"] = srv.AdminKey
 	var op core.OperationSpec
 	if err := json.Unmarshal(registryGet(t, srv, "operation", "support.reply").Spec, &op); err != nil || len(op.Variants) != 2 ||
@@ -189,7 +189,7 @@ func TestOpSetSensitiveAndVendors(t *testing.T) {
 	}
 
 	srv.Env["BOBR_KEY"] = registryChangeKey(t, srv)
-	stdout, _, code := srv.CLI(t, "op", "set", "support.reply", "--sensitive", "--reason", "r", "--json")
+	stdout, _, code := srv.CLI(t, "op", "set", "support.reply", "--sensitive", "--reason", "r", "--on-behalf-of", "OPS-1", "--json")
 	srv.Env["BOBR_KEY"] = srv.AdminKey
 	if code != 5 || at(decode(t, []byte(stdout)), "error", "code") != "forbidden" {
 		t.Errorf("op set --sensitive with a change key: exit %d, stdout %q", code, stdout)

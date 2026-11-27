@@ -66,6 +66,15 @@ const (
 	KeyModeExclusive TenantKeyMode = "exclusive" // the tenant's key or an error
 )
 
+// CheckKeyMode refuses, with ErrInvalid, a mode other than fallback and exclusive (and "" unless allowEmpty). The
+// tenant key routes and the store both check a mode with it.
+func CheckKeyMode(m TenantKeyMode, allowEmpty bool) error {
+	if m == KeyModeFallback || m == KeyModeExclusive || (allowEmpty && m == "") {
+		return nil
+	}
+	return Errorf(ErrInvalid, "mode must be fallback or exclusive, not %q", cutBytes(string(m), 64))
+}
+
 // TenantKeyUse is the tenant_keys setting: whether an operation uses tenant keys. "" means TenantKeysUse.
 type TenantKeyUse string
 
@@ -89,6 +98,21 @@ type TenantKey struct {
 	CreatedBy string         `json:"created_by"`
 	RevokedAt *time.Time     `json:"revoked_at,omitempty"`
 	Sealed    []byte         `json:"-"`
+}
+
+// TenantKeyChangeJSON is what a tenant key's change row holds: never the key or its sealed bytes. The store writes
+// it, and a dry run answers the change it would write with it.
+func TenantKeyChangeJSON(k TenantKey) []byte {
+	b, _ := json.Marshal(struct {
+		ID       string         `json:"id"`
+		Tenant   string         `json:"tenant"`
+		Vendor   string         `json:"vendor"`
+		Hint     string         `json:"hint"`
+		Verified string         `json:"verified"`
+		Mode     TenantKeyMode  `json:"mode"`
+		Privacy  *VendorPrivacy `json:"privacy,omitempty"`
+	}{k.ID, k.Tenant, k.Vendor, k.Hint, k.Verified, k.Mode, k.Privacy})
+	return b
 }
 
 // KeyHealth is what the ledger says about one tenant key.

@@ -177,7 +177,7 @@ func TestRolesEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	asAgent := func(header ...string) []string {
-		return append([]string{"Authorization", "Bearer " + created.Key}, header...)
+		return rolesAs(created.Key, header...)
 	}
 
 	// The switch works.

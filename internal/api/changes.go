@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -24,17 +25,17 @@ func (a *API) listChanges(w http.ResponseWriter, r *http.Request) {
 	}
 	limit := 50
 	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 500 {
+		n, ok := positiveID(v)
+		if !ok || n > 500 {
 			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "limit must be a number from 1 to 500")
 			return
 		}
-		limit = n
+		limit = int(n)
 	}
 	var before int64
 	if v := q.Get("cursor"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || n < 1 {
+		n, ok := positiveID(v)
+		if !ok {
 			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "cursor is not valid")
 			return
 		}
@@ -58,10 +59,19 @@ func (a *API) listChanges(w http.ResponseWriter, r *http.Request) {
 	}{changes, next})
 }
 
+// positiveID parses v as a whole number of 1 or more, written in decimal digits only: no sign, no spaces.
+func positiveID(v string) (int64, bool) {
+	if v == "" || strings.Trim(v, "0123456789") != "" {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	return n, err == nil && n >= 1
+}
+
 // revertChange writes a change's before back: POST /admin/v1/changes/{id}/revert.
 func (a *API) revertChange(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id < 1 {
+	id, ok := positiveID(r.PathValue("id"))
+	if !ok {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "change id must be a positive number")
 		return
 	}
@@ -121,14 +131,28 @@ func (a *API) revertTo(w http.ResponseWriter, r *http.Request, in core.PutObject
 		in.Spec = ch.Before
 	}
 	if in.Delete && live == nil {
-		// The no-change body writeObject writes, for an object that is already gone.
+		// The role check runs first, as it does for every revert that writes.
+		if _, ok := a.checkAdmin(w, r, in); !ok {
+			return
+		}
+		// The no-change body writeObject writes, for an object that is already gone, at the version it was
+		// deleted at: every write's change has the object's new version, so that is the newest change's.
+		version := ch.Version
+		newest, err := a.p.Store.ListChanges(r.Context(), in.Project, in.Kind, in.Name, 0, 1)
+		if err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
+		}
+		if len(newest) > 0 {
+			version = newest[0].Version
+		}
 		writeJSON(w, http.StatusOK, struct {
 			Error   errorDetail    `json:"error"`
 			Changed bool           `json:"changed"`
 			Object  map[string]any `json:"object"`
 		}{
 			Error:  errorDetail{Code: "no_change", Message: fmt.Sprintf("%s %s is already deleted", in.Kind, in.Name)},
-			Object: map[string]any{"project": in.Project, "kind": in.Kind, "name": in.Name, "version": ch.Version, "deleted": true},
+			Object: map[string]any{"project": in.Project, "kind": in.Kind, "name": in.Name, "version": version, "deleted": true},
 		})
 		return
 	}

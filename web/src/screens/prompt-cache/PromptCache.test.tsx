@@ -72,7 +72,8 @@ const history: FixtureRoute = {
 };
 
 const alert: CacheAlert = {
-  id: 1, project: 'demo', type: 'cache.below_prediction', operation: 'support.classify', variant: 'default', day: '2026-11-22T00:00:00Z',
+  id: 1, project: 'demo', type: 'cache.below_prediction', operation: 'support.classify', variant: 'default', vendor: 'fake-a',
+  day: '2026-11-22T00:00:00Z',
   body: { predicted: 0.2, achieved: 0.05 }, created_at: '2026-11-23T00:10:00Z', delivered: {},
 };
 const alerts: FixtureRoute = { method: 'GET', path: '/admin/v1/cache/alerts', reply: () => ({ body: { alerts: [alert] } }) };

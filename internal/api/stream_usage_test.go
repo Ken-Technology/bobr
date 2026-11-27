@@ -43,7 +43,8 @@ func usageSlice(t *testing.T) (*servertest.Server, *fakevendor.Vendor) {
 }
 
 // TestStreamBrokenKeepsInputUsage is the regression test of a stream that ends early: Anthropic reports the
-// input tokens at message_start and bills them, so the row keeps them and is priced.
+// input tokens at message_start and bills them, so the row keeps them and is priced. It reports no output before
+// the end, so bobr counts the text it streamed, and the cost is an estimate.
 func TestStreamBrokenKeepsInputUsage(t *testing.T) {
 	srv, fakeB := usageSlice(t)
 	// One piece of text, then the body ends: the connection broke before message_stop.
@@ -67,7 +68,7 @@ func TestStreamBrokenKeepsInputUsage(t *testing.T) {
 	}
 	row := rows[0]
 	if row.Status != "error" || row.Vendor != "fake-b" || !row.Stream || row.Usage.InputTokens != 1000 ||
-		row.Usage.OutputTokens != 0 || row.CostSource != core.CostPriceTable || row.CostUSD <= 0 {
+		row.Usage.OutputTokens != 1 || row.CostSource != core.CostEstimate || row.CostUSD <= 0 {
 		t.Fatalf("row = %+v", row)
 	}
 }

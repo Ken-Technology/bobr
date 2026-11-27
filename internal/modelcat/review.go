@@ -102,6 +102,8 @@ func (s *Service) AcceptGuard(ctx context.Context, act ReviewAction, item core.R
 		return core.CatalogRun{}, core.ReviewItem{}, err
 	}
 	run := rr.Run
+	// The run is written: what it accepts is written too, even when the caller has gone.
+	ctx = context.WithoutCancel(ctx)
 	if run.Status != "ok" && run.Status != "not_modified" && run.Status != "dry_run" {
 		return run, core.ReviewItem{}, core.Errorf(core.ErrConflict, "run %d of source %s ended %s: %s; the item stays open",
 			run.ID, source, run.Status, run.Error)
@@ -128,35 +130,29 @@ func init() {
 	registerAfterRun(90, "review.opened", reviewOpened)
 }
 
-// reviewOpened sends one review.opened notice for a run that opened review items: a vendors run's to its
-// project, a server run's to the catalog admin project. The runner calls it once per project, so for a server
-// run it acts only in the admin project's call. It never fails the run: a notice that cannot be stored is logged.
+// reviewOpened sends one review.opened notice to a project for a run that opened review items there: a vendors
+// run's items are its project's. The runner calls it once per project, so a server run sends one to each project
+// whose items it opened (the planner opens hold, tie and probe items in every project), and the catalog admin
+// project's notice counts the server's items too. It never fails the run: a notice that cannot be stored is logged.
 func reviewOpened(ctx context.Context, s *Service, project string, rr *RunResult, _ RunOptions) error {
-	scope := project
+	scopes := []string{project}
 	if rr.Run.Project == "" {
 		admin, err := s.AdminProject(ctx)
-		if err != nil {
-			s.log.Warn("review.opened notice not sent: no catalog admin project", "run", rr.Run.ID, "err", err)
-			return nil
+		switch {
+		case err != nil:
+			s.log.Warn("review.opened notice without the server's items: no catalog admin project", "run", rr.Run.ID, "err", err)
+		case project == admin:
+			scopes = append(scopes, "")
 		}
-		if project != admin {
-			return nil
-		}
-		scope = ""
 	}
-	items, err := s.store.ListReview(ctx, core.ReviewQuery{Project: project, Status: "open"})
+	kinds, err := s.store.CountOpenReview(ctx, scopes, rr.Run.StartedAt, s.clock.Now())
 	if err != nil {
-		s.log.Warn("review.opened notice not sent: review items not read", "run", rr.Run.ID, "project", project, "err", err)
+		s.log.Warn("review.opened notice not sent: review items not counted", "run", rr.Run.ID, "project", project, "err", err)
 		return nil
 	}
-	from, to := rr.Run.StartedAt, s.clock.Now()
-	kinds := map[string]int{}
 	opened := 0
-	for _, it := range items {
-		if it.Project == scope && !it.OpenedAt.Before(from) && !it.OpenedAt.After(to) {
-			kinds[it.Kind]++
-			opened++
-		}
+	for _, n := range kinds {
+		opened += n
 	}
 	if opened == 0 {
 		return nil

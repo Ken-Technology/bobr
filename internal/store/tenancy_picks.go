@@ -236,11 +236,12 @@ func (s *PG) ListPicks(ctx context.Context, project string, f core.PickFilter) (
 	return picks, next, nil
 }
 
-// decodePickCursor reads a cursor ListPicks gave: the four values of the last pick of the page before.
+// decodePickCursor reads a cursor ListPicks gave: the four values of the last pick of the page before. A
+// forged cursor that is not UTF-8 is refused here: Postgres would refuse it as text, a 500, not this 400.
 func decodePickCursor(c string) ([]string, error) {
 	b, err := base64.RawURLEncoding.DecodeString(c)
 	parts := strings.Split(string(b), "\x00")
-	if err != nil || len(parts) != 4 {
+	if err != nil || len(parts) != 4 || !utf8.Valid(b) {
 		return nil, core.Errorf(core.ErrInvalid, "the cursor is not one this route gave")
 	}
 	return parts, nil

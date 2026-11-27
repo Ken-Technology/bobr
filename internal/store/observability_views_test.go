@@ -51,6 +51,26 @@ func TestViewsStore(t *testing.T) {
 		t.Fatalf("the shared list %q, want %q", got, want)
 	}
 
+	// Names sort by byte ('-' < '.' < '0' < '_' < 'l'), whatever the database's collation: a locale collation that
+	// skips punctuation would put a0 first.
+	for _, name := range []string{"a_b", "a0", "a.b", "a-b"} {
+		if err := st.PutView(ctx, core.View{Project: "views-p3", Owner: "ana", Name: name, Page: "analytics", Query: calls,
+			UpdatedAt: at, UpdatedBy: "ana"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sorted, err := st.ListViews(ctx, "views-p3", "ana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, v := range sorted {
+		got = append(got, v.Name)
+	}
+	if want := []string{"a-b", "a.b", "a0", "a_b"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the names sort %q, want %q", got, want)
+	}
+
 	// Putting an existing key replaces its page and query; the query comes back as written.
 	since := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	q := core.QuerySpec{Measures: []string{"errors", "calls"}, By: []string{"operation", "model"}, Where: "vendor:fake-a",

@@ -17,7 +17,8 @@ import (
 
 // Pass 40: a vendor that answers "model not found" again and again no longer serves the model. The pass marks
 // its listing gone, reason ledger, and sends model.gone. It changes no route and moves nothing: a followed
-// family whose current model is gone everywhere moves at the next run when a newer member is served.
+// family whose current model is gone everywhere moves at the next run when a newer member is served. A vendor
+// that answers a call on that model ok after the mark serves it again: the pass clears the mark first.
 
 // goneWindow is how far back the pass reads the ledger.
 const goneWindow = 24 * time.Hour
@@ -44,12 +45,24 @@ type goneModel struct {
 	NamedBy []RetiringRef `json:"named_by"`
 }
 
-// gonePass marks the listing of each unavailable streak of the last 24 hours gone, and sends one model.gone for
-// each listing it marked. A listing gone already, or none, is skipped. An error on one streak is logged, and the
-// next goes on.
+// gonePass clears each ledger mark a later ok call answers, then marks the listing of each unavailable streak of
+// the last 24 hours gone, and sends one model.gone for each listing it marked. Clearing first lets a streak after
+// the ok call mark the listing again. A listing gone already, or none, is skipped. An error on one streak is
+// logged, and the next goes on.
 func gonePass(ctx context.Context, s *Service, project string, rr *RunResult, opts RunOptions) error {
 	if opts.DryRun {
 		return nil
+	}
+	cleared, err := s.store.ClearLedgerGone(ctx, project)
+	switch {
+	case errors.Is(err, store.ErrNotBuilt):
+		return err
+	case err != nil:
+		s.log.Warn("ledger gone marks not cleared", "project", project, "err", err)
+	}
+	for _, l := range cleared {
+		s.log.Info("listing back: a call answered ok after it was marked gone", "project", project, "vendor", l.Vendor,
+			"vendor_model", l.VendorModel)
 	}
 	now := s.clock.Now().UTC()
 	streaks, err := s.store.UnavailableStreaks(ctx, project, now.Add(-goneWindow))

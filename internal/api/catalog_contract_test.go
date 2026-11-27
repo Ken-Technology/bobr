@@ -92,16 +92,16 @@ func TestLockedFamilyNeedsAdmin(t *testing.T) {
 	locked := `{"catalog_family":"acme/swift","current":"small-1","locked":true}`
 
 	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/family/swift", `{"spec":`+familySwift+`}`,
-		"Authorization", change, core.HeaderReason, "r"); resp.StatusCode != http.StatusOK {
+		"Authorization", change, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("change key, unlocked family: %d %s", resp.StatusCode, body)
 	}
-	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/family/swift", `{"spec":`+locked+`}`, "Authorization", change, core.HeaderReason, "r")
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/family/swift", `{"spec":`+locked+`}`, "Authorization", change, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 
 	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/family/swift", `{"spec":`+locked+`}`, core.HeaderReason, "r"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("admin, locked family: %d %s", resp.StatusCode, body)
 	}
-	resp, body = srv.Do(t, "PATCH", "/admin/v1/objects/family/swift", `{"patch":{"locked":false}}`, "Authorization", change, core.HeaderReason, "r")
+	resp, body = srv.Do(t, "PATCH", "/admin/v1/objects/family/swift", `{"patch":{"locked":false}}`, "Authorization", change, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 }
 
@@ -111,7 +111,7 @@ func TestCatalogSourceNeedsAdmin(t *testing.T) {
 	change := "Bearer " + registryChangeKey(t, srv)
 	spec := `{"spec":{"kind":"file","location":"demo.yaml"}}`
 
-	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/catalog_source/demo", spec, "Authorization", change, core.HeaderReason, "r")
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/catalog_source/demo", spec, "Authorization", change, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/catalog_source/demo", spec, core.HeaderReason, "r"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("admin: %d %s", resp.StatusCode, body)
@@ -140,7 +140,7 @@ func TestVendorCatalogBinding(t *testing.T) {
 	change := "Bearer " + registryChangeKey(t, srv)
 
 	resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/vendor/fake-a", `{"patch":{"catalog":{"provider":"demo-a"}}}`,
-		"Authorization", change, core.HeaderReason, "r")
+		"Authorization", change, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 
 	srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"catalog": {"provider": "demo-a"}}`, "--reason", "r")

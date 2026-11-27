@@ -24,7 +24,7 @@ A `NavEntry` has:
 - `order` - its place in the sidebar, smallest first. It is unique across the app: take it from the table below.
 - `bar` - also on the phone's bottom bar.
 
-Settings is not an entry: it is the fixed link at the foot of the sidebar, and the last line of the phone's More sheet.
+Settings is not an entry: it is the fixed link at the foot of the sidebar, and the last link in the phone's More sheet.
 
 ## A screen that is not its own entry
 

@@ -150,6 +150,7 @@ type ListedModel struct {
 	DeprecatedAt string // YYYY-MM-DD
 	RetiresAt    string // YYYY-MM-DD
 	Successor    string // the vendor's id of its successor
+	Canonical    string // the vendor's own canonical id of the entry, when it is an identity (<lab>/<model>)
 }
 
 // Listing is one id a vendor of the project lists, and the identity it matched.
@@ -433,8 +434,10 @@ type CatalogStore interface {
 	PutListings(ctx context.Context, project, vendor string, listed []Listing, at time.Time) (gone []Listing, err error)
 	ListListings(ctx context.Context, project, vendor string) ([]Listing, error) // vendor "" means every vendor
 	MarkGone(ctx context.Context, project, vendor, vendorModel, reason string, at time.Time) (bool, error)
+	ClearLedgerGone(ctx context.Context, project string) ([]Listing, error) // the ledger marks a later ok call answers, cleared
 	AddReview(ctx context.Context, it ReviewItem) (ReviewItem, bool, error) // false: an open item with that project, kind and subject exists, or for kind unmatched a rejected one, and is returned
 	ListReview(ctx context.Context, q ReviewQuery) ([]ReviewItem, error)
+	CountOpenReview(ctx context.Context, projects []string, from, to time.Time) (map[string]int, error) // by kind; "" is the server
 	ResolveReview(ctx context.Context, project string, id int64, status, by, reason string, at time.Time) (ReviewItem, error)
 	AddMove(ctx context.Context, m Move) (Move, error)
 	ListMoves(ctx context.Context, project, family string) ([]Move, error) // newest first

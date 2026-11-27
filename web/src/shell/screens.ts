@@ -14,7 +14,7 @@ export interface ScreenDef {
 
 // NavEntry is one line in the sidebar. A screen folder's index.tsx exports nav: NavEntry[]
 // next to screens; the shell sorts every folder's entries by order. docs/web.md holds the table
-// of the orders taken so far: take a free number there and add its row.
+// of the orders taken so far: take your number from it; add a row only for an entry the table lacks.
 export interface NavEntry {
   path: string; // the section it opens: #/<path>; a screen with this path must exist
   label: string; // the text in the sidebar
@@ -24,7 +24,8 @@ export interface NavEntry {
 }
 
 const modules = import.meta.glob<{ screens?: ScreenDef[]; nav?: NavEntry[] }>('../screens/*/index.tsx', { eager: true });
-const all: ScreenDef[] = Object.values(modules).flatMap((m) => m.screens ?? []);
+// allScreens is every folder's screens.
+export const allScreens: ScreenDef[] = Object.values(modules).flatMap((m) => m.screens ?? []);
 
 // navEntries is every folder's entries, sorted by order.
 export const navEntries: NavEntry[] = Object.values(modules)
@@ -32,5 +33,5 @@ export const navEntries: NavEntry[] = Object.values(modules)
   .sort((a, b) => a.order - b.order);
 
 export function findScreen(path: string): ScreenDef | undefined {
-  return all.find((s) => s.path === path);
+  return allScreens.find((s) => s.path === path);
 }

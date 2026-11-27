@@ -125,6 +125,8 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
 
 // TUNED_WHY is the reason of the last edit where the default one does not fit what it changed. An
 // operation's last edit leaves thinking alone: support.reply's experiment compares thinking levels.
+// The default names no effect, as the edit it sits on raises a cost for some objects (large-1's
+// input price) and lowers it for others.
 const TUNED_WHY: Partial<Record<ObjectKind, string>> = { operation: 'The eval scored the default temperature higher' };
 
 interface Stored { kind: ObjectKind; name: string; version: number; spec: unknown; updated_at: string; updated_by: string }
@@ -158,7 +160,7 @@ function history(kind: ObjectKind, name: string, spec: unknown): Change[] {
       created_at: at(72),
     }),
     change({
-      ...base, version: 4, before: s3 as never, after: clone(spec) as never, reason: TUNED_WHY[kind] ?? 'Same eval score at a lower cost', actor: 'ops-agent', actor_kind: 'key',
+      ...base, version: 4, before: s3 as never, after: clone(spec) as never, reason: TUNED_WHY[kind] ?? 'Agreed in the weekly model review', actor: 'ops-agent', actor_kind: 'key',
       on_behalf_of: 'TASK-7', created_at: at(5),
     }),
   ];

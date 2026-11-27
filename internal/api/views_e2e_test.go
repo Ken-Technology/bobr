@@ -197,8 +197,8 @@ func TestViewsChecks(t *testing.T) {
 		{reader, "PUT", "/admin/v1/views/Errs", query(`{"measures":["calls"]}`), 400, "invalid", nameRule},
 		{reader, "PUT", "/admin/v1/views/-errs", query(`{"measures":["calls"]}`), 400, "invalid", nameRule},
 		{reader, "GET", "/admin/v1/views/" + strings.Repeat("a", 129), "", 400, "invalid", nameRule},
-		{reader, "PUT", "/admin/v1/views/errs", `{"page":"charts","query":{"measures":["calls"]}}`, 400, "invalid", "page must be analytics or calls"},
-		{reader, "PUT", "/admin/v1/views/errs", `{"query":{"measures":["calls"]}}`, 400, "invalid", "page must be analytics or calls"},
+		{reader, "PUT", "/admin/v1/views/errs", `{"page":"charts","query":{"measures":["calls"]}}`, 400, "invalid", "page must be analytics, calls or traces"},
+		{reader, "PUT", "/admin/v1/views/errs", `{"query":{"measures":["calls"]}}`, 400, "invalid", "page must be analytics, calls or traces"},
 		{reader, "PUT", "/admin/v1/views/errs", query(`{}`), 400, "invalid", "query.measures needs at least one measure"},
 		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls","nope"]}`), 400, "invalid", "unknown measure nope"},
 		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"by":["vendor","model","operation"]}`), 400, "invalid",
@@ -213,6 +213,12 @@ func TestViewsChecks(t *testing.T) {
 			"query.window takes a duration like 1h or 7d"},
 		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"window":"24h","since":"2026-11-01T00:00:00Z"}`), 400, "invalid",
 			"a view takes window or since, not both"},
+		// A fixed until beside a window would fall behind the window's start as time passes.
+		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"window":"24h","until":"2026-11-01T00:00:00Z"}`), 400, "invalid",
+			"a view takes window or until, not both"},
+		// Postgres refuses a NUL in a jsonb string: that is the caller's body, not a server fault.
+		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"where":"operation:a\u0000b"}`), 400, "invalid",
+			`the request holds a character that cannot be stored, like a NUL (\u0000)`},
 		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"nope":1}`), 400, "invalid",
 			`the body is not the JSON this route takes: json: unknown field "nope"`},
 		{reader, "PUT", "/admin/v1/views/errs?shared=yes", query(`{"measures":["calls"]}`), 400, "invalid", "shared must be true or false"},
@@ -235,6 +241,11 @@ func TestViewsChecks(t *testing.T) {
 
 	// Two by dimensions are the most a view takes, and 64 KiB the most a body holds.
 	viewDo(t, srv, reader, "PUT", "/admin/v1/views/two", query(`{"measures":["calls"],"by":["vendor","model"],"window":"7d"}`))
+	// The Traces page saves views too, with the body its Save view sends.
+	slow := `{"page":"traces","query":{"measures":["traces"],"where":"duration:>=5000","order":"-started_at"}}`
+	if v := viewDo(t, srv, reader, "PUT", "/admin/v1/views/slow-traces", slow); v.Page != "traces" {
+		t.Fatalf("the traces view: page %q, want traces", v.Page)
+	}
 	padded := func(size int) string {
 		body := query(`{"measures":["calls"],"where":"operation:x"}`)
 		return strings.Replace(body, "operation:x", "operation:"+strings.Repeat("x", size-len(body)+1), 1)
@@ -242,7 +253,7 @@ func TestViewsChecks(t *testing.T) {
 	viewDo(t, srv, reader, "PUT", "/admin/v1/views/big", padded(64<<10))
 	resp, body := viewsAs(t, srv, reader, "PUT", "/admin/v1/views/bigger", padded(64<<10+1))
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "the body is larger than 65536 bytes")
-	if got, want := viewsList(t, srv, reader), append(presetNames(), "reader/big", "reader/two"); !reflect.DeepEqual(got, want) {
+	if got, want := viewsList(t, srv, reader), append(presetNames(), "reader/big", "reader/slow-traces", "reader/two"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after the checks the list is %q, want %q", got, want)
 	}
 }
@@ -465,6 +476,11 @@ func TestViewCLI(t *testing.T) {
 	if code != cli.ExitUsage || !strings.Contains(errOut, "--since takes an RFC 3339 time or a duration like 1h or 7d") {
 		t.Fatalf("view save --since 1w: exit %d, stderr %q", code, errOut)
 	}
+	// A duration --since keeps moving with now, so a fixed --until beside it is refused before anything is sent.
+	_, errOut, code = srv.CLI(t, "view", "save", "inverted", "--measure", "calls", "--since", "24h", "--until", "1h")
+	if code != cli.ExitUsage || !strings.Contains(errOut, "--until needs an RFC 3339 --since: a view with --since 24h keeps the last 24h up to now") {
+		t.Fatalf("view save --since 24h --until 1h: exit %d, stderr %q", code, errOut)
+	}
 
 	// A read key may not save a shared view; the admin key may.
 	var created struct {
@@ -482,6 +498,22 @@ func TestViewCLI(t *testing.T) {
 	}
 	if out := srv.MustCLI(t, "view", "save", "team", "--shared", "--measure", "calls"); out != "saved view team (shared)\n" {
 		t.Fatalf("view save team --shared printed %q", out)
+	}
+	// With a personal team beside the shared one, view show finds the personal one and --shared the shared one.
+	srv.MustCLI(t, "view", "save", "team", "--measure", "errors")
+	for _, c := range []struct {
+		args    []string
+		owner   string
+		measure string
+	}{
+		{[]string{"view", "show", "team", "--json"}, "admin", "errors"},
+		{[]string{"view", "show", "team", "--shared", "--json"}, "", "calls"},
+	} {
+		var v core.View
+		out := srv.MustCLI(t, c.args...)
+		if err := json.Unmarshal([]byte(out), &v); err != nil || v.Owner != c.owner || !reflect.DeepEqual(v.Query.Measures, []string{c.measure}) {
+			t.Fatalf("%s: %v %s, want owner %q and the measure %s", strings.Join(c.args, " "), err, out, c.owner, c.measure)
+		}
 	}
 
 	if out := srv.MustCLI(t, "view", "delete", "errs"); out != "deleted view errs\n" {

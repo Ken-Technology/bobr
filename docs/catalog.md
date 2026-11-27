@@ -207,7 +207,7 @@ There is at most one open item per kind and subject. An item is `open`, `accepte
 - `bobr catalog review reject <id>` (`change`) closes an item and changes nothing else.
 - An item about shared data (`conflict`, `guard`) needs `admin` in the catalog admin project to accept or reject.
 
-A run that opened items sends one `review.opened` notice, never one per item: a vendors run's to its project, a shared source's to the catalog admin project. A guarded run sends `catalog.guarded` instead.
+A run that opened items sends one `review.opened` notice per project, never one per item: a vendors run's to its project; a shared source's to each project whose items it opened (the family planner opens `hold`, `tie` and `probe` items in every project), and the catalog admin project's also counts the server's items. A guarded run sends `catalog.guarded` instead.
 
 ```text
 Run 3 of source vendors opened 3 review items: 3 unmatched.
@@ -236,7 +236,7 @@ A family object looks like this:
 error: conflict: model swift: a family named swift exists; a model and a family cannot share a name
 ```
 
-A family still named by settings cannot be deleted. A write whose settings name a family is checked against the family's current model (vendor orders, operation types).
+A family still named by settings cannot be deleted. A write whose settings name a family is checked against the family's current model (vendor orders, operation types). A vendor order on a family stays valid after other writes too: moving the family to a model whose route lacks an ordered vendor, or dropping that vendor from the current model's route, is refused, as for settings that name the model.
 
 **Embeddings never follow.** A write that makes an embedding operation name a family is refused, and such a call answers 400 `invalid`, because vectors from two models do not compare:
 
@@ -267,7 +267,7 @@ After each run that ends `ok`, for each project and each family that follows, on
 2. **Newer.** It was released after the current model's identity. Never a downgrade. A member released the same day is a `tie` item.
 3. **Served.** At least one vendor in the current model's route lists it now. Never another vendor of the project.
 4. **Not moved to before.** The family never moved to it, so after a revert the planner does not move back by itself.
-5. **Capability.** It keeps every call through the family working: each operation type used, tools, JSON schema and streaming the current model has, a context window at least the 30-day 99th percentile of the family's input tokens, and every vendor order that applies names only vendors that serve it. A loss is a `hold` item and a `family.held` notice.
+5. **Capability.** It keeps every call through the family working: each operation type used, tools, JSON schema and streaming the current model has, a context window at least the 30-day 99th percentile of the family's input tokens, and every vendor order that applies names only vendors that serve it, in the route of the model the family would move to. A loss is a `hold` item and a `family.held` notice.
 6. **Probe.** After the model is built, it answers one probe call through the gateway: the fixed text "Reply with OK.", operation `bobr.probe`, run tag `catalog-probe-<UTC date>` (kept out of production spend), at most 16 output tokens, capture off, on the first route vendor that serves it. A call that answers (status `ok`) passes and counts for 24 hours. A probe runs at most once per vendor and model per UTC day, and 20 per project per UTC day. A failure holds the move to the next run; three in a row open a `probe` item. `settings.catalog.probe: false` turns the probe off for a project.
 
 A newer member that is not served yet, or that would lose a capability, shows on `bobr family status <name>` as `waiting` with its reason, with one `family.waiting` or `family.held` notice the first time:
@@ -297,7 +297,7 @@ Prices per vendor:
 **Revert and manual move.**
 
 - `bobr family revert <name>` sets `current` back to the model before the last move, marks the move `reverted` and sends `family.reverted`. The model it leaves is kept.
-- `bobr family move <name> --to <model>` moves now, to a model of the project or a catalog identity. It skips gates 2 to 5 and prints what they would have held. Gate 1 still refuses a member that is not `ga`. It builds the model when needed, keeps the probe, and sends the same message, with trigger `person`.
+- `bobr family move <name> --to <model>` moves now, to a model of the project or a catalog identity. It skips gates 2 to 5 and prints what they would have held. Gate 1 still refuses a member that is not `ga`, and a move whose new model's route lacks a vendor that a vendor order on the family names is refused, because the store refuses that write. It builds the model when needed, keeps the probe, and sends the same message, with trigger `person`.
 - Both need `change`, or `admin` on a locked family, and `--reason`.
 - `bobr revert family <name>` (the generic revert of the last change row) also works, and gate 4 keeps the planner from moving back.
 - A direct write of the family object records no move and sends no notice.
@@ -439,13 +439,13 @@ This section covers models that are about to stop working, ones that already did
 
 Every offer carries `status`, `deprecated_at`, `retires_at`, `successor` and `source_url`.
 
-**Retiring.** `bobr catalog retiring` (`--within-days N`, 1 to 3650, default 90) lists each registry model whose identity, or an offer of it at a route vendor's provider, retires within N days. For each: the date and days left, every object that names it, its 30-day calls and spend, and its catalog family's newest `ga` member a route vendor serves, with the expected monthly change. `model.retiring` goes out at 30, 7 and 1 days, once each per retire date.
+**Retiring.** `bobr catalog retiring` (`--within-days N`, 1 to 3650, default 90) lists each registry model whose identity, or an offer of it at a route vendor's provider, retires within N days. For each: the date and days left, every object that names it, its 30-day calls and spend, and the member of its catalog family to move to, with the expected monthly change. That member is the `successor` an offer of the retiring identity names, when a route vendor serves it; else the family's newest `ga` member a route vendor serves that keeps the model's capabilities as the capability hold checks them. The `model.retiring` text says which rule picked it. `model.retiring` goes out at 30, 7 and 1 days, once each per retire date.
 
 ```text
 no model retires within 90 days
 ```
 
-**Gone.** Within the last 24 hours, five attempts in a row with error kind `unavailable` on one vendor and vendor model, across at least two calls and ten minutes, mark the listing gone (reason `ledger`) and send `model.gone`. Only rows bobr wrote count. Nothing else changes: a followed family whose current model is gone everywhere moves at the next run if a newer member is served.
+**Gone.** Within the last 24 hours, five attempts in a row with error kind `unavailable` on one vendor and vendor model, across at least two calls and ten minutes, mark the listing gone (reason `ledger`) and send `model.gone`. Only rows bobr wrote count. Nothing else changes: a followed family whose current model is gone everywhere moves at the next run if a newer member is served. A call bobr makes on that vendor and vendor model that ends `ok` after the mark clears it at the next run. When the vendor's list leaves the id out twice in a row, reason `listing` replaces `ledger`, and only a list that has the id again clears it.
 
 **Drift.** `bobr catalog drift` (`--days N`, 1 to 90, default 7) compares the cost a vendor reported with the cost at the row's price, per vendor, model and model version, over production rows. A ratio outside 0.9 to 1.1 over at least 10 calls sends `price.drift`, at most weekly per vendor and model. Drift reads costs and token sums only and never writes a price.
 

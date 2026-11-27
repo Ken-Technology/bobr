@@ -18,7 +18,7 @@ import (
 )
 
 // The retirement map: each model of a project whose identity or route offer retires soon, what names it, what it
-// cost in the last 30 days, and the newest member of its catalog family a route vendor serves.
+// cost in the last 30 days, and the member of its catalog family a route vendor serves that it should move to.
 
 // Retiring is the answer of GET /admin/v1/catalog/retiring.
 type Retiring struct {
@@ -36,7 +36,7 @@ type RetiringModel struct {
 	NamedBy   []RetiringRef      `json:"named_by"`
 	Calls     int64              `json:"calls"` // the model's calls in the last 30 days
 	SpendUSD  float64            `json:"spend_usd"`
-	Successor *RetiringSuccessor `json:"successor"` // null when no newer member is served
+	Successor *RetiringSuccessor `json:"successor"` // null when no member to move to is served
 }
 
 // RetiringRef is one registry object that names a model.
@@ -47,12 +47,17 @@ type RetiringRef struct {
 	SpendUSD *float64 `json:"spend_usd,omitempty"` // operations only
 }
 
-// RetiringSuccessor is the newest member of the retiring identity's catalog family that a route vendor serves.
+// RetiringSuccessor is the member of the retiring identity's catalog family a route vendor serves that the model
+// should move to: the successor the catalog names, else the newest one that keeps the model's capabilities.
 type RetiringSuccessor struct {
 	Identity        string   `json:"identity"`
 	Model           string   `json:"model"`             // the project's model that is it, "" when none
 	DeltaMonthlyUSD *float64 `json:"delta_monthly_usd"` // null when unknown
 	Unknown         string   `json:"unknown,omitempty"` // why it is unknown
+	// Rule is the rule that picked it, for the model.retiring text: "named" (an offer of the retiring identity names
+	// it as its successor) or "newest" (the newest served ga member that keeps the model's capabilities). The
+	// retirement map does not show it.
+	Rule string `json:"-"`
 }
 
 // retiringDays is how far back a model's and an operation's calls and spend are read.
@@ -115,7 +120,7 @@ func (s *Service) retiring(ctx context.Context, project string, withinDays int, 
 			continue
 		}
 		m.NamedBy = retireNamedBy(snap, overrides, name)
-		if m.Successor, err = r.successor(ctx, project, name, spec, identity); err != nil {
+		if m.Successor, err = r.successor(ctx, project, name, spec, identity, source); err != nil {
 			return Retiring{}, err
 		}
 		out.Models = append(out.Models, m)
@@ -332,15 +337,18 @@ func (r *retiringRead) retireDate(ctx context.Context, spec core.ModelSpec) (at 
 	return at, identity, source, nil
 }
 
-// successor is the newest ga member of identity's catalog family released after it that a vendor in spec's route
-// lists and that is not gone; nil when there is none. Its model is the project's model that is it, and the
-// monthly change is the estimate of moving model's calls to that model.
-func (r *retiringRead) successor(ctx context.Context, project, model string, spec core.ModelSpec, identity string) (*RetiringSuccessor, error) {
+// successor is the member of identity's catalog family that model should move to; nil when there is none. Served
+// means a vendor in spec's route lists it and the listing is not gone. The first served member a successor field of
+// one of identity's offers at a route vendor's provider names wins, the retiring offer's (source) first: rule
+// named. Else it is the newest ga member released after identity that is served and keeps the model's
+// capabilities as gate 50 checks them: rule newest. Its model is the project's model that is it, and the monthly
+// change is the estimate of moving model's calls to that model.
+func (r *retiringRead) successor(ctx context.Context, project, model string, spec core.ModelSpec, identity, source string) (*RetiringSuccessor, error) {
 	if identity == "" {
 		return nil, nil
 	}
 	ident, err := r.identity(ctx, identity)
-	if err != nil || ident == nil || ident.Family == "" || ident.ReleaseDate == "" {
+	if err != nil || ident == nil || ident.Family == "" {
 		return nil, err
 	}
 	members, ok := r.members[ident.Family]
@@ -351,30 +359,47 @@ func (r *retiringRead) successor(ctx context.Context, project, model string, spe
 		r.members[ident.Family] = members
 	}
 	vendors := retiringRouteVendors(spec)
-	var newest *core.CatalogModel
-	for i, m := range members {
-		if m.Status != "ga" || m.ReleaseDate == "" || m.ReleaseDate <= ident.ReleaseDate || m.ID == ident.ID {
-			continue
-		}
-		if !slices.ContainsFunc(r.all, func(l core.Listing) bool { return l.ModelID == m.ID && l.GoneSince.IsZero() && vendors[l.Vendor] }) {
-			continue
-		}
-		if newest == nil || m.ReleaseDate >= newest.ReleaseDate {
-			newest = &members[i]
+	served := func(id string) bool {
+		return id != ident.ID && slices.ContainsFunc(r.all, func(l core.Listing) bool { return l.ModelID == id && l.GoneSince.IsZero() && vendors[l.Vendor] })
+	}
+	var pick *core.CatalogModel
+	rule := "named"
+	for _, id := range r.namedSuccessors(spec, identity, source) {
+		if i := slices.IndexFunc(members, func(m core.CatalogModel) bool { return m.ID == id }); i >= 0 && served(id) {
+			pick = &members[i]
+			break
 		}
 	}
-	if newest == nil {
+	if pick == nil && ident.ReleaseDate != "" {
+		rule = "newest"
+		// Members come oldest release first, then by id: the last one that passes is the newest.
+		for i := len(members) - 1; i >= 0; i-- {
+			m := members[i]
+			if m.Status != "ga" || m.ReleaseDate == "" || m.ReleaseDate <= ident.ReleaseDate || !served(m.ID) {
+				continue
+			}
+			keeps, err := r.keepsCapabilities(ctx, spec, identity, m)
+			if err != nil {
+				return nil, err
+			}
+			if keeps {
+				pick = &members[i]
+				break
+			}
+		}
+	}
+	if pick == nil {
 		return nil, nil
 	}
-	succ := &RetiringSuccessor{Identity: newest.ID}
+	succ := &RetiringSuccessor{Identity: pick.ID, Rule: rule}
 	for _, name := range slices.Sorted(maps.Keys(r.snap.Models)) {
-		if r.snap.Models[name].Catalog == newest.ID {
+		if r.snap.Models[name].Catalog == pick.ID {
 			succ.Model = name
 			break
 		}
 	}
 	if succ.Model == "" {
-		succ.Unknown = fmt.Sprintf("no model of this project is %s yet", newest.ID)
+		succ.Unknown = fmt.Sprintf("no model of this project is %s yet", pick.ID)
 		return succ, nil
 	}
 	est, err := r.s.Estimator.Estimate(ctx, core.EstimateQuery{Project: project, From: model, To: succ.Model})
@@ -387,4 +412,91 @@ func (r *retiringRead) successor(ctx context.Context, project, model string, spe
 	}
 	succ.DeltaMonthlyUSD = est.DeltaMonthlyUSD
 	return succ, nil
+}
+
+// namedSuccessors are the successors identity's offers at the catalog provider of a vendor in spec's route name, the
+// offer source names first ("offer <provider>/<provider model>", where the retire date was read).
+func (r *retiringRead) namedSuccessors(spec core.ModelSpec, identity, source string) []string {
+	providers := r.routeProviders(spec)
+	var out []string
+	for _, o := range r.offers[identity] {
+		if o.Successor == "" || !providers[o.Provider] || slices.Contains(out, o.Successor) {
+			continue
+		}
+		if source == "offer "+o.Provider+"/"+o.ProviderModel {
+			out = slices.Insert(out, 0, o.Successor)
+		} else {
+			out = append(out, o.Successor)
+		}
+	}
+	return out
+}
+
+// routeProviders is the set of catalog providers of the vendors in spec's route.
+func (r *retiringRead) routeProviders(spec core.ModelSpec) map[string]bool {
+	out := map[string]bool{}
+	for vendor := range retiringRouteVendors(spec) {
+		if v, ok := r.snap.Vendors[vendor]; ok && v.Catalog != nil && v.Catalog.Provider != "" {
+			out[v.Catalog.Provider] = true
+		}
+	}
+	return out
+}
+
+// keepsCapabilities reports whether member m keeps what gate 50 checks, against the model whose spec is spec and
+// whose identity is identity: the modality each of its operation types needs, then tools, JSON schema and streaming
+// when spec declares them or an offer of identity at a route vendor has them, read from the offers of the route
+// vendors that serve m. A capability no such offer of m states is unknown, and kept.
+func (r *retiringRead) keepsCapabilities(ctx context.Context, spec core.ModelSpec, identity string, m core.CatalogModel) (bool, error) {
+	for _, typ := range spec.Types {
+		need, ok := capabilityNeeds[typ]
+		if !ok {
+			continue
+		}
+		mods := m.OutputModalities
+		if need.side == "input" {
+			mods = m.InputModalities
+		}
+		if len(mods) > 0 && !slices.Contains(mods, need.modality) {
+			return false, nil
+		}
+	}
+	all, ok := r.offers[m.ID]
+	if !ok {
+		var err error
+		if all, err = r.s.store.OffersFor(ctx, "", m.ID); err != nil {
+			return false, err
+		}
+		r.offers[m.ID] = all
+	}
+	vendors := retiringRouteVendors(spec)
+	var offers []core.Offer
+	for _, l := range r.all {
+		if l.ModelID != m.ID || !l.GoneSince.IsZero() || !vendors[l.Vendor] {
+			continue
+		}
+		if o, ok := capabilityOffer(r.snap, all, l.Vendor, l); ok {
+			offers = append(offers, o)
+		}
+	}
+	// What the model has: what it declares, and what the catalog says its identity has on its route's vendors, as
+	// gate 50 reads the current model. A model added by hand declares nothing.
+	var from []core.Offer
+	for _, tier := range spec.Route {
+		for _, rv := range tier.Vendors {
+			l, ok := r.listings[rv.Vendor+"\x00"+rv.VendorModel]
+			if !ok {
+				l = core.Listing{VendorModel: rv.VendorModel}
+			}
+			if o, ok := capabilityOffer(r.snap, r.offers[identity], rv.Vendor, l); ok {
+				from = append(from, o)
+			}
+		}
+	}
+	for _, c := range capabilityFlags {
+		if (c.has(spec.Capabilities) || capabilityHas(from, c.has)) && capabilityLacks(offers, c.has) {
+			return false, nil
+		}
+	}
+	return true, nil
 }

@@ -71,7 +71,7 @@ Move to: swift-3 (acme/swift-3), expected monthly change +$0.0012.`
 
 	d = retireExample()
 	d.Successor = nil
-	if got := line(d, 3); got != "No newer member of acme/swift is served by this model's vendors yet." {
+	if got := line(d, 3); got != "No newer member of acme/swift that keeps this model's capabilities is served by its vendors yet." {
 		t.Errorf("no successor: %q", got)
 	}
 
@@ -90,6 +90,24 @@ Move to: swift-3 (acme/swift-3), expected monthly change +$0.0012.`
 	d.Successor.Unknown = "monthly change unknown"
 	if got := line(d, 3); got != "Move to: swift-3 (acme/swift-3), expected monthly change unknown." {
 		t.Errorf("unknown change with no reason: %q", got)
+	}
+
+	// The rule that picked the successor, when the data names one.
+	d = retireExample()
+	d.SuccessorRule = "named"
+	if got := line(d, 3); got != "Move to: swift-3 (acme/swift-3), the successor the catalog names; expected monthly change +$0.0012." {
+		t.Errorf("named rule: %q", got)
+	}
+	d.SuccessorRule = "newest"
+	if got := line(d, 3); got != "Move to: swift-3 (acme/swift-3), the newest served member that keeps swift-2's capabilities; "+
+		"expected monthly change +$0.0012." {
+		t.Errorf("newest rule: %q", got)
+	}
+	d.Successor = &RetiringSuccessor{Identity: "acme/swift-3", Unknown: "no model of this project is acme/swift-3 yet"}
+	d.SuccessorRule = "named"
+	if got := line(d, 3); got != "The successor the catalog names: acme/swift-3; no model of this project is it yet "+
+		"(bobr model import <name> acme/swift-3 --tier <vendor>)." {
+		t.Errorf("named rule without a model: %q", got)
 	}
 
 	if got := texts["model.retiring"](core.Notice{Type: "model.retiring", Subject: "model:swift-2", Data: json.RawMessage(`[]`)}); got != "model.retiring: model:swift-2" {

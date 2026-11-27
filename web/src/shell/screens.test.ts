@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { findScreen, type NavEntry, navEntries } from './screens';
+import { allScreens, findScreen, type NavEntry, navEntries, type ScreenDef } from './screens';
 
 // clashes names every pair of entries that share a value of key, so a screen that picks a taken
 // order or path sees which entry already holds it.
@@ -18,6 +18,13 @@ function clashes(entries: NavEntry[], key: 'order' | 'path'): string[] {
 
 const entry = (path: string, label: string, order: number): NavEntry => ({ path, label, icon: 'spend', order });
 
+// lostHighlights names every screen whose nav is neither an entry's path nor settings, the fixed
+// link the shell adds: a typo there loses the sidebar's highlight with no error.
+function lostHighlights(screens: ScreenDef[], entries: NavEntry[]): string[] {
+  const paths = new Set([...entries.map((e) => e.path), 'settings']);
+  return screens.filter((s) => s.nav !== undefined && !paths.has(s.nav)).map((s) => `#/${s.path} highlights ${s.nav}, which no entry has`);
+}
+
 describe('nav entries', () => {
   it('give every entry its own order', () => {
     expect(clashes(navEntries, 'order')).toEqual([]);
@@ -26,6 +33,13 @@ describe('nav entries', () => {
   it('give every entry its own path, and each path has a screen', () => {
     expect(clashes(navEntries, 'path')).toEqual([]);
     expect(navEntries.filter((e) => !findScreen(e.path)).map((e) => `${e.label} (#/${e.path}) has no screen`)).toEqual([]);
+  });
+
+  it('let a screen highlight only an entry that exists, or settings', () => {
+    expect(lostHighlights(allScreens, navEntries)).toEqual([]);
+    const screen = (path: string, nav?: string): ScreenDef => ({ path, nav, render: () => null });
+    const list = [screen('drift', 'vendors'), screen('budget', 'budgest'), screen('settings-x', 'settings'), screen('calls')];
+    expect(lostHighlights(list, [entry('vendors', 'Vendors', 40)])).toEqual(['#/budget highlights budgest, which no entry has']);
   });
 
   it('put at most four entries on the phone bar', () => {

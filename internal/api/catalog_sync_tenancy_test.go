@@ -67,7 +67,7 @@ func TestSyncAnswersOnlyTheCallersProject(t *testing.T) {
 
 	srv.writeDemo(t, "demo-v3.yaml")
 	srv.clock.Add(time.Minute)
-	resp, body = srv.Do(t, "POST", "/admin/v1/catalog/sync?source=demo", "", "Authorization", "Bearer "+otherChange, core.HeaderReason, "r")
+	resp, body = srv.Do(t, "POST", "/admin/v1/catalog/sync?source=demo", "", "Authorization", "Bearer "+otherChange, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	var res syncResult
 	if err := json.Unmarshal(body, &res); err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("other's sync: %d %s", resp.StatusCode, body)

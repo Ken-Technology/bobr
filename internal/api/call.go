@@ -374,6 +374,10 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	onAttempt := func(att core.Attempt) {
 		attempts++
 		row := a.attemptRow(res, in, attempts, att, asked)
+		// Every attempt says how its JSON output request was sent, a failed or streamed one too.
+		if sm, ok := core.AdapterAs[core.SchemaModer](a.p.Adapters[att.Target.Adapter]); ok && sent != nil {
+			row.SchemaMode = sm.SchemaMode(sent, att.Target)
+		}
 		// A failed attempt the vendor billed is priced too: the ledger records what was charged.
 		if hasUsage(att.Usage) {
 			cost, src := a.p.Pricer.Cost(rs.Model, att.Target.Route, att.Usage)
@@ -387,7 +391,10 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if att.Err == nil {
 			succeeded = true
 			if resp != nil {
-				row.FinishReason, row.SchemaMode, kept = resp.FinishReason, resp.SchemaMode, resp
+				row.FinishReason, kept = resp.FinishReason, resp
+				if resp.SchemaMode != "" {
+					row.SchemaMode = resp.SchemaMode
+				}
 				if rs.CaptureOn() {
 					reqJSON, _ := json.Marshal(sent)
 					respJSON, _ := json.Marshal(resp)
@@ -455,9 +462,11 @@ func inputTokens(req *core.Request) int {
 }
 
 // attempt makes one attempt at t through do: it finds the adapter, opens the
-// vendor's key from the snapshot, sets X-Bobr-Hop, and turns every failure
-// into a *core.VendorError whose message never holds the key. The usage comes
-// back with an error too, when the vendor billed an answer bobr refused.
+// key from the snapshot (the tenant key t's route entry names, which must be
+// filed under t's vendor, else the vendor's own key), sets X-Bobr-Hop, and
+// turns every failure into a *core.VendorError whose message never holds the
+// key. The usage comes back with an error too, when the vendor billed an
+// answer bobr refused.
 func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, hop int,
 	do func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error)) (core.Usage, *core.VendorError) {
 	if err := ctx.Err(); err != nil {

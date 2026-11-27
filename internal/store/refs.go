@@ -109,6 +109,8 @@ type refRegistry struct {
 	settings  bool // the settings object exists and decodes
 
 	budgets map[string]*core.BudgetSpec // budgets: decoded here once for budgetRefsRule
+
+	families map[string]*core.FamilySpec // catalog: decoded here once for vendorOrderRule
 }
 
 // decoding holds, while refProblems runs, the registry it decoded for its objects, by the address of their map.
@@ -122,7 +124,8 @@ func registryOf(objs map[objKey]json.RawMessage) *refRegistry {
 	return decodeRegistry(objs)
 }
 
-// decodeRegistry decodes the objects of the foundation's kinds and budgets; one that does not decode is left out.
+// decodeRegistry decodes the objects of the foundation's kinds, budgets and families; one that does not decode is
+// left out.
 func decodeRegistry(objs map[objKey]json.RawMessage) *refRegistry {
 	r := &refRegistry{objs: objs, models: map[string]*core.ModelSpec{}, groups: map[string]*core.GroupSpec{},
 		ops: map[string]*core.OperationSpec{}, overrides: map[string]*core.OverrideSpec{}}
@@ -147,6 +150,11 @@ func decodeRegistry(objs map[objKey]json.RawMessage) *refRegistry {
 				r.budgets = map[string]*core.BudgetSpec{}
 			}
 			r.budgets[k.Name] = v
+		case *core.FamilySpec:
+			if r.families == nil {
+				r.families = map[string]*core.FamilySpec{}
+			}
+			r.families[k.Name] = v
 		}
 	}
 	return r
@@ -232,7 +240,8 @@ func settingsModelRule(objs map[objKey]json.RawMessage) []refProblem {
 // outwards. checkVendors refuses it on the object written; this catches an object the write leaves alone, such as
 // an operation whose model loses a vendor. As in checkVendors, a block of an operation in group unsorted, or of an
 // override that names one, is not checked when its nearest model is the group's or the project defaults': a call
-// that names a model runs its own.
+// that names a model runs its own. A family name stands for the family's current model, as in checkVendors, so a
+// family that moves to a model without the vendor is refused too.
 func vendorOrderRule(objs map[objKey]json.RawMessage) []refProblem {
 	r := registryOf(objs)
 	var out []refProblem
@@ -252,9 +261,13 @@ func vendorOrderRule(objs map[objKey]json.RawMessage) []refProblem {
 		if r.unsorted(from) && at >= len(levels)-2 {
 			return
 		}
-		if m := r.models[model]; m != nil {
-			if _, err := core.EffectiveRoute(model, m.Route, s.Vendors); err != nil {
-				out = append(out, refProblem{from, objKey{core.KindModel, model}, fmt.Sprintf("%s: %v", from, err)})
+		to, label, m := model, model, r.models[model]
+		if m == nil {
+			to, label, m = r.familyModel(model) // catalog: a family name
+		}
+		if m != nil {
+			if _, err := core.EffectiveRoute(label, m.Route, s.Vendors); err != nil {
+				out = append(out, refProblem{from, objKey{core.KindModel, to}, fmt.Sprintf("%s: %v", from, err)})
 			}
 		}
 	})

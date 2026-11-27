@@ -165,7 +165,7 @@ next page: --cursor 17
 ```sh
 bobr get model mixed-1 --json | jq -c .spec.route
 P='{"route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "mixed-1", "privacy": {"regions": ["eu-central-1"]}}]}, {"vendors": [{"vendor": "fake-r", "vendor_model": "mixed-1"}]}]}'
-BOBR_KEY=$CHANGE_KEY bobr set model mixed-1 --patch "$P" --reason "fake-a serves mixed-1 from its EU deployment"
+BOBR_KEY=$CHANGE_KEY bobr set model mixed-1 --patch "$P" --reason "fake-a serves mixed-1 from its EU deployment" --on-behalf-of OPS-4
 bobr set model mixed-1 --patch "$P" --reason "fake-a serves mixed-1 from its EU deployment"
 bobr resolve --op support.mixed --privacy region=eu | tail -2
 ```
@@ -264,7 +264,7 @@ So an override cannot drop an operation's `zdr`. To loosen a requirement, an adm
 **Who may.** A `change` key may add or narrow a requirement. Removing or widening one needs `admin`; below it, the write is 403 `forbidden` (CLI exit 5):
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy none --reason "drop zdr"
+BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy none --reason "drop zdr" --on-behalf-of OPS-4
 ```
 
 ```text
@@ -551,7 +551,7 @@ X-Bobr-Vendor: fake-a
 Which pick wins: the per-call pick, else the narrowest stored pick (tenant and entity, then entity, then tenant; at each, an operation over a group). Picks apply after overrides. When the list drops the stored model, the pick goes stale: the operation's model serves, the call never fails, and the row shows `picked` different from `model`:
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick own-1=own-key --reason "alt-1 leaves the list"
+BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick own-1=own-key --reason "alt-1 leaves the list" --on-behalf-of OPS-4
 ask -H 'X-Bobr-Operation: support.pickable' -H 'X-Bobr-Tenant: t2'
 sleep 1
 bobr calls list --op support.pickable --tenant t2 --limit 1 --json | jq -c '.calls[0] | {model, picked}'
@@ -582,7 +582,7 @@ error: invalid: a pick change cannot be reverted
 Put `alt-1` back on the list, and `t2`'s pick serves again:
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick alt-1 --pick own-1=own-key --reason "alt-1 is back"
+BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick alt-1 --pick own-1=own-key --reason "alt-1 is back" --on-behalf-of OPS-4
 ```
 
 ### Forcing a model
@@ -732,7 +732,7 @@ acme    fake-k  tk_s2ls377gixfbfwtmeykezrzlsq  dead  unverified  exclusive  2026
 The mode is the tenant's choice, so a `change` key cannot switch it. As admin, switch it to `fallback`: the next call skips the open circuit and runs on the operator's key, marked as fallen back:
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr tenant-key mode acme fake-k fallback --reason "acme turned fallback on"
+BOBR_KEY=$CHANGE_KEY bobr tenant-key mode acme fake-k fallback --reason "acme turned fallback on" --on-behalf-of OPS-4
 bobr tenant-key mode acme fake-k fallback --reason "acme turned fallback on"
 ask -H 'X-Bobr-Operation: support.byok' -H 'X-Bobr-Tenant: acme'
 sleep 1
@@ -740,7 +740,7 @@ bobr calls list --op support.byok --tenant acme --limit 2 --json | jq -c '.calls
 ```
 
 ```text
-error: forbidden: setting or revoking a tenant key needs the admin role or the tenant_keys grant
+error: forbidden: setting a tenant key, changing its mode or revoking it needs the admin role or the tenant_keys grant
 Tenant key tk_s2ls377gixfbfwtmeykezrzlsq for acme on fake-k is now in mode fallback.
 HTTP/1.1 200 OK
 X-Bobr-Fell-Back: true
@@ -764,7 +764,7 @@ Setting `tenant_keys` needs `change`. To require a customer's own key on every c
 A tenant key never changes a call's config hash: bobr hashes the route as it would run on the operator's keys, so a key, its rotation or its claims never split a config. In a [batch job](cli.md#batch-jobs), a vendor batch runs on the operator's key. So a row whose call runs only on the tenant's own key (an `exclusive` key, or `required`) never goes to a vendor batch: the plan puts it on sync with the note `privacy_unmet`. With every key in the route in `fallback` mode, the row may go to a vendor batch, which the operator pays for.
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.byok --tenant-keys required --reason "support.byok runs only on customer keys"
+BOBR_KEY=$CHANGE_KEY bobr op set support.byok --tenant-keys required --reason "support.byok runs only on customer keys" --on-behalf-of OPS-4
 ask -H 'X-Bobr-Operation: support.byok' -H 'X-Bobr-Tenant: t1'
 bobr resolve --op support.byok --tenant acme | tail -3
 ```
@@ -897,10 +897,10 @@ Below `admin`, a write (put, patch, delete, revert, and each object of `bobr app
 - while the list is not empty, any override that names no operation and no group, since it applies to every operation.
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy zdr,no-training --reason "add no-training"
-BOBR_KEY=$CHANGE_KEY bobr override add t3-small --tenant t3 --model small-1 --reason "t3 runs small-1"
-BOBR_KEY=$CHANGE_KEY bobr override add t3-support --tenant t3 --group support --model small-1 --reason "t3 runs small-1"
-BOBR_KEY=$CHANGE_KEY bobr op set support.mixed --privacy no-training --reason "support.mixed never trains"
+BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy zdr,no-training --reason "add no-training" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr override add t3-small --tenant t3 --model small-1 --reason "t3 runs small-1" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr override add t3-support --tenant t3 --group support --model small-1 --reason "t3 runs small-1" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr op set support.mixed --privacy no-training --reason "support.mixed never trains" --on-behalf-of OPS-4
 ```
 
 ```text

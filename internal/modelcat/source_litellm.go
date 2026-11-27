@@ -13,6 +13,8 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"maps"
 	"math"
 	"net/url"
@@ -124,8 +126,8 @@ var llProviders = map[string]llProvider{
 // counts as missing.
 type llRow struct {
 	Provider          *string  `json:"litellm_provider"`
-	MaxInput          *int     `json:"max_input_tokens"`
-	MaxOutput         *int     `json:"max_output_tokens"`
+	MaxInput          *float64 `json:"max_input_tokens"` // a whole number, which a file may write as 1e6 or 128000.0
+	MaxOutput         *float64 `json:"max_output_tokens"`
 	InputCost         *float64 `json:"input_cost_per_token"`
 	OutputCost        *float64 `json:"output_cost_per_token"`
 	CacheReadCost     *float64 `json:"cache_read_input_token_cost"`
@@ -153,12 +155,25 @@ func parseLiteLLM(data []byte) (core.SourceBatch, map[string]int, error) {
 	if len(data) == 0 || data[0] != '{' {
 		return core.SourceBatch{}, nil, core.Errorf(core.ErrInvalid, "litellm: the file is not a JSON object")
 	}
-	var rows map[string]json.RawMessage
-	if err := json.Unmarshal(data, &rows); err != nil {
-		return core.SourceBatch{}, nil, core.Errorf(core.ErrInvalid, "litellm: the file is not valid JSON: %v", err)
+	// The rows are read one key at a time, so a file with too many keys is refused at key 100,001, before the
+	// rest is decoded.
+	rows := map[string]json.RawMessage{}
+	errTooMany := core.Errorf(core.ErrInvalid, "litellm: the file has more than %d keys", maxLiteLLMKeys)
+	err := eachKey(data, func(key string, dec *json.Decoder) error {
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return err
+		}
+		if rows[key] = raw; len(rows) > maxLiteLLMKeys {
+			return errTooMany
+		}
+		return nil
+	})
+	if errors.Is(err, errTooMany) {
+		return core.SourceBatch{}, nil, err
 	}
-	if len(rows) > maxLiteLLMKeys {
-		return core.SourceBatch{}, nil, core.Errorf(core.ErrInvalid, "litellm: the file has %d keys; at most %d", len(rows), maxLiteLLMKeys)
+	if err != nil {
+		return core.SourceBatch{}, nil, core.Errorf(core.ErrInvalid, "litellm: the file is not valid JSON: %v", err)
 	}
 	skips := map[string]int{llInvalid: 0, llUnmappedProvider: 0, llMovingAlias: 0, llDuplicate: 0}
 	b := core.SourceBatch{AttachOnly: true}
@@ -216,16 +231,16 @@ func liteLLMOffer(key string, raw json.RawMessage) (core.Offer, string) {
 	o := core.Offer{Provider: p.Provider, ProviderModel: id, RetiresAt: llDate(row.DeprecationDate),
 		SourceURL: llURL(row.DeprecationSource, row.Source)}
 	for _, l := range []struct {
-		v   *int
+		v   *float64
 		dst *int
 	}{{row.MaxInput, &o.ContextWindow}, {row.MaxOutput, &o.MaxOutput}} {
 		if l.v == nil {
 			continue
 		}
-		if *l.v < 0 || *l.v > maxLiteLLMLimit {
+		if *l.v != math.Trunc(*l.v) || *l.v < 0 || *l.v > maxLiteLLMLimit {
 			return core.Offer{}, llInvalid
 		}
-		*l.dst = *l.v
+		*l.dst = int(*l.v)
 	}
 	for _, c := range []struct {
 		v   *float64
@@ -279,4 +294,34 @@ func llURL(urls ...*string) string {
 		}
 	}
 	return ""
+}
+
+// eachKey reads the JSON object data one top-level key at a time: fn gets each key and the decoder, and reads
+// the key's value from it. Nothing after the key where fn fails is read, so a cap fn checks holds before the rest
+// is decoded. Data that is not one JSON object, with nothing after it, is an error.
+func eachKey(data []byte, fn func(key string, dec *json.Decoder) error) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return cmp.Or(err, errors.New("not a JSON object"))
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, _ := t.(string) // the decoder gives an object's keys as strings, or an error
+		if err := fn(key, dec); err != nil {
+			return err
+		}
+	}
+	if _, err := dec.Token(); err != nil { // the closing brace
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return cmp.Or(err, errors.New("data after the object"))
+	}
+	return nil
 }

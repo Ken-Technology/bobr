@@ -120,9 +120,9 @@ export interface paths {
          *     without `expected_version`; retry it. With `dry_run=true`, nothing is
          *     written and the answer holds the object and change as they would be,
          *     with change `id` 0. An unknown `kind` answers `not_found` (404).
-         *     Below `admin`, a write that sends no expected version is pinned to the
-         *     version the role check read, so a write that lands in between answers
-         *     `conflict`.
+         *     Below `admin`, the write is pinned to the version the role check read:
+         *     an `expected_version` other than that one, or a write that lands in
+         *     between, answers `conflict`.
          *     A write whose result names an object that does not exist answers 400
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
@@ -137,9 +137,9 @@ export interface paths {
          *     The object is kept as a deleted version, so the delete can be reverted.
          *     With `dry_run=true`, nothing is written. With `expected_version`, the
          *     delete fails with `conflict` unless the stored version matches.
-         *     Below `admin`, a write that sends no expected version is pinned to the
-         *     version the role check read, so a write that lands in between answers
-         *     `conflict`.
+         *     Below `admin`, the write is pinned to the version the role check read:
+         *     an `expected_version` other than that one, or a write that lands in
+         *     between, answers `conflict`.
          *     A write whose result names an object that does not exist answers 400
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
@@ -155,9 +155,10 @@ export interface paths {
          *     replaces the stored value. The result is validated for its kind and
          *     written as a new version, as a PUT is. Without `expected_version`, the
          *     write expects the version it read, so a write that lands in between
-         *     answers `conflict`. Needs the `change` role, or `admin` for any vendor
-         *     or settings write and any write that changes `sensitive` or a capture
-         *     setting. An object that does not exist answers `not_found`, except the
+         *     answers `conflict`. Below `admin`, an `expected_version` other than the
+         *     version the role check read answers `conflict` too. Needs the `change`
+         *     role, or `admin` for any vendor or settings write and any write that
+         *     changes `sensitive` or a capture setting. An object that does not exist answers `not_found`, except the
          *     settings object (`settings/project`): before its first write it reads as
          *     version 0 with the spec `{}`, so the patch applies to `{}` and creates
          *     it, with `expected_version` 0. With `dry_run=true`, nothing is written and the answer
@@ -193,9 +194,8 @@ export interface paths {
          *     or settings write and any write that changes `sensitive` or a capture
          *     setting. An object with no change answers `not_found`.
          *     With `dry_run=true`, nothing is written.
-         *     Below `admin`, a write that sends no expected version is pinned to the
-         *     version the role check read, so a write that lands in between answers
-         *     `conflict`.
+         *     Below `admin`, the write is pinned to the version the role check read,
+         *     so a write that lands in between answers `conflict`.
          *     A write whose result names an object that does not exist answers 400
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
@@ -248,9 +248,8 @@ export interface paths {
          *     `sensitive` or a capture setting. A change of kind
          *     `key` or `secret` cannot be reverted (`invalid`). With `dry_run=true`,
          *     nothing is written.
-         *     Below `admin`, a write that sends no expected version is pinned to the
-         *     version the role check read, so a write that lands in between answers
-         *     `conflict`.
+         *     Below `admin`, the write is pinned to the version the role check read,
+         *     so a write that lands in between answers `conflict`.
          *     A write whose result names an object that does not exist answers 400
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
@@ -341,8 +340,9 @@ export interface paths {
         put?: never;
         /**
          * Create an API key
-         * @description Writes a change of kind `key` whose `after` holds only the key's name
-         *     and role. A key's name is never reused in the project, revoked keys
+         * @description Writes a change of kind `key` whose `after` holds the key's name and
+         *     role, and its `tenant` and `grants` when it has them, never the
+         *     secret. A key's name is never reused in the project, revoked keys
          *     included: a taken name answers 409. With `dry_run=true`, the request is
          *     checked the same way, no key is minted, nothing is stored, and the
          *     answer is 200 with the change the write would make, with `id` 0.
@@ -368,8 +368,9 @@ export interface paths {
         post?: never;
         /**
          * Revoke an API key
-         * @description Writes a change of kind `key` whose `before` holds only the key's name
-         *     and role. Revoking a revoked key writes nothing and answers the key as
+         * @description Writes a change of kind `key` whose `before` holds the key's name and
+         *     role, and its `tenant` and `grants` when it has them, never the
+         *     secret. Revoking a revoked key writes nothing and answers the key as
          *     it is, with or without `dry_run`. With `dry_run=true`, nothing is
          *     written and the answer is the change the revoke would make, with `id`
          *     0.
@@ -733,8 +734,9 @@ export interface paths {
          * Rerank documents, answered in Cohere's v2 format
          * @description The body is read as `/v1/rerank` reads it; other fields, such as
          *     `max_tokens_per_doc`, are ignored. `id` is the call id.
-         *     `meta.billed_units.search_units` is set when the vendor reported search
-         *     units. Errors use bobr's admin format.
+         *     `meta.billed_units.search_units` is the call's units, set when above 0;
+         *     the OpenAI-format adapter counts a call as 1 when the vendor reports
+         *     none. Errors use bobr's admin format.
          */
         post: operations["cohereRerank"];
         delete?: never;
@@ -827,7 +829,8 @@ export interface paths {
          * @description Rows are stored with `trusted=false`, `source="ingest"` and `caller`
          *     set to the key's name, whatever the body says, in the key's project,
          *     and never count toward a budget or a limit. A row whose `external_id` already exists in the project is
-         *     skipped. Rows posted here are stored untrusted, and bobr prices each
+         *     skipped. A trusted row with the same `external_id`, such as an
+         *     import's, later takes the posted row's place. Rows posted here are stored untrusted, and bobr prices each
          *     from its price table: `cost_usd`, `cost_source` and
          *     `usage.vendor_cost_usd` are not used for the cost. An import keeps
          *     them. Usage buckets do not overlap: an
@@ -1126,7 +1129,10 @@ export interface paths {
          * Import call rows as NDJSON
          * @description One CallRow JSON object per line, LF or CRLF, blank lines skipped. Every
          *     line needs `external_id`, so an import can run again: a row whose
-         *     `external_id` already exists in the project is skipped. Rows are stored
+         *     `external_id` the project already holds in a trusted row is skipped.
+         *     An untrusted row with that `external_id`, posted to
+         *     `POST /v1/ledger/calls`, is the same call: the imported row replaces
+         *     it and counts as inserted. Rows are stored
          *     with `trusted=true` and `source="import"`; `caller` is kept from the
          *     row, or set to the name of the key or person importing when the row
          *     has none. Rows go in the key's project, by the same rules as
@@ -5502,7 +5508,10 @@ export interface components {
             project: string;
             kind: components["schemas"]["ObjectKind"];
             name: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The version the object was deleted at.
+             */
             version: number;
             /** @constant */
             deleted: true;
@@ -8206,7 +8215,7 @@ export interface components {
             /** @description The batch factor is the 0.5 default. */
             estimate: boolean;
         };
-        /** @description One cache alert event, at most one per project, type, operation, variant and day. */
+        /** @description One cache alert event, at most one per project, type, operation, variant, vendor and day. */
         CacheAlert: {
             /** Format: int64 */
             id: number;
@@ -8214,6 +8223,8 @@ export interface components {
             type: components["schemas"]["CacheAlertType"];
             operation: string;
             variant: string;
+            /** @description The vendor the event is about, empty for an event that is not per vendor, such as cache.tier_changed. */
+            vendor: string;
             /**
              * Format: date-time
              * @description The UTC day, at midnight.
@@ -8809,9 +8820,12 @@ export interface components {
                 relevance_score: number;
             }[];
             meta: {
-                /** @description Set when the vendor reported search units. */
+                /**
+                 * @description Set when the call's units are above 0. The OpenAI-format adapter counts a call as 1 when the
+                 *     vendor reports none.
+                 */
                 billed_units?: {
-                    search_units?: number;
+                    search_units: number;
                 };
             };
         };
@@ -11830,7 +11844,7 @@ export interface components {
             since?: string;
             /** Format: date-time */
             until?: string;
-            /** @description Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view takes window or since, not both. POST /admin/v1/query refuses it in its body. */
+            /** @description Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view with a window takes no since or until. POST /admin/v1/query refuses it in its body. */
             window?: string;
             /**
              * @description A series over time, in UTC buckets. Absent means one row per key.
@@ -13180,7 +13194,11 @@ export interface components {
         Until: string;
         /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
         Reason: string;
-        /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+        /**
+         * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+         *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+         *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+         */
         OnBehalfOf: string;
         /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
         OperationHeader: string;
@@ -13515,7 +13533,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -13558,7 +13580,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -13608,7 +13634,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -13649,7 +13679,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -13716,7 +13750,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -13775,7 +13813,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path?: never;
@@ -13834,7 +13876,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path?: never;
@@ -13879,7 +13925,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -13947,7 +13997,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -13985,7 +14039,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -14146,7 +14204,7 @@ export interface operations {
     getSpend: {
         parameters: {
             query?: {
-                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. */
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment` and `tenant`, rows without one sum under an empty key. */
                 by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
@@ -14195,7 +14253,11 @@ export interface operations {
         parameters: {
             query?: {
                 operation?: string;
-                /** @description The model in the request body, used when the registry does not know the operation. */
+                /**
+                 * @description The model in the request body. It is used when the call names no operation, one the registry does
+                 *     not know, or one still in group `unsorted`: there it beats the project defaults and the group, and
+                 *     a model set on the operation, a variant or an override beats it.
+                 */
                 model?: string;
                 /** @description The kind of call, as the call's route would give it. */
                 type?: components["schemas"]["OperationType"];
@@ -15864,7 +15926,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -15904,7 +15970,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -15975,7 +16045,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -16015,7 +16089,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -16052,7 +16130,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -16091,7 +16173,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -16912,7 +16998,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -16952,7 +17042,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -16992,7 +17086,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -17028,7 +17126,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -17140,7 +17242,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -17221,7 +17327,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -17261,7 +17371,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -17299,7 +17413,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -17473,7 +17591,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -17515,7 +17637,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -17552,7 +17678,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -17656,8 +17786,8 @@ export interface operations {
                 entity?: string;
                 operation?: string;
                 group?: string;
-                /** @description Page size. Default 50, max 500. */
-                limit?: components["parameters"]["Limit"];
+                /** @description Picks per page. Default 100, max 500. */
+                limit?: number;
                 /** @description Opaque, the `next_cursor` of the previous page. */
                 cursor?: string;
             };
@@ -17691,7 +17821,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path?: never;
@@ -17732,7 +17866,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path?: never;
@@ -17880,7 +18018,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -17975,7 +18117,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -18017,7 +18163,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path?: never;
@@ -18202,7 +18352,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -18243,7 +18397,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -18415,7 +18573,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -18455,7 +18617,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -18709,7 +18875,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -18751,7 +18921,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -18848,7 +19022,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path?: never;
@@ -18885,7 +19063,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -19666,7 +19848,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -20423,7 +20609,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path?: never;
@@ -20669,7 +20859,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path?: never;
@@ -20940,7 +21134,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -21094,7 +21292,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path?: never;
@@ -21131,7 +21333,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path?: never;
@@ -21168,7 +21374,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path?: never;
@@ -21645,7 +21855,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {
@@ -21922,7 +22136,11 @@ export interface operations {
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
                 "X-Bobr-Reason": components["parameters"]["Reason"];
-                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
             };
             path: {

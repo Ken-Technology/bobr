@@ -21,11 +21,11 @@ import (
 )
 
 const (
-	alertKind          = "cache"          // the notification's Kind
-	alertLink          = "#/prompt-cache" // the Prompt cache screen
-	alertNotifyTimeout = 10 * time.Second // one channel's send
-	alertStoreTimeout  = 5 * time.Second  // storing the answers, past a stopping round
-	alertMaxError      = 500              // bytes of a channel's error kept on the event
+	alertKind          = "cache"            // the notification's Kind
+	alertLink          = "#/prompt-cache"   // the Prompt cache screen
+	alertNotifyTimeout = core.NotifyTimeout // one channel's send, its own tries included
+	alertStoreTimeout  = 5 * time.Second    // storing the answers, past a stopping round
+	alertMaxError      = 500                // bytes of a channel's error kept on the event
 	alertListDefault   = 100
 	alertListMax       = 1000
 	alertNoNotifier    = "this server has no notifier"
@@ -65,7 +65,7 @@ var alertSeverity = map[core.CacheAlertType]string{
 	core.AlertPlanReverted:    "warning",
 }
 
-// Raise keeps ev once per (project, type, operation, variant, day) and, when this call claimed it, sends
+// Raise keeps ev once per (project, type, operation, variant, vendor, day) and, when this call claimed it, sends
 // it to each cache_notify channel through n and stores what each answered. claimed reports that this call
 // claimed it, also when storing the answers then failed. It returns an error only when it could not read
 // the settings, claim the event or store the answers; a channel that fails is kept on the event, never

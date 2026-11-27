@@ -39,9 +39,10 @@ func rolesNewKey(t *testing.T, srv *servertest.Server, name string, role core.Ro
 	return out.Key, out.APIKey
 }
 
-// rolesAs is the Authorization header of key, followed by header.
+// rolesAs is the Authorization header of key and X-Bobr-On-Behalf-Of OPS-1, which a change key's write must send,
+// followed by header.
 func rolesAs(key string, header ...string) []string {
-	return append([]string{"Authorization", "Bearer " + key}, header...)
+	return append([]string{"Authorization", "Bearer " + key, core.HeaderOnBehalf, "OPS-1"}, header...)
 }
 
 // rolesKeyChanges returns the change rows of key name in project demo, newest first.

@@ -28,15 +28,20 @@ import (
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-// tkVerifier is the fake KeyVerifier: it refuses wrong-key, accepts acme-1 and acme-2, answers unverified for
-// anything else, and counts its calls.
+// tkVerifier is the fake KeyVerifier: it refuses wrong-key, accepts acme-1 and acme-2, fails with a plain error
+// (the vendor could not be reached) for unreachable-key, answers unverified for anything else, and counts its calls.
 type tkVerifier struct{ calls atomic.Int64 }
+
+// tkUnreachable is the plain error tkVerifier answers for unreachable-key.
+const tkUnreachable = "fake-a did not answer the key check in time"
 
 func (v *tkVerifier) Verify(ctx context.Context, vendor core.VendorSpec, key string) (string, error) {
 	v.calls.Add(1)
 	switch key {
 	case "wrong-key":
 		return "", core.Errorf(core.ErrInvalid, "refused this key (401)")
+	case "unreachable-key":
+		return "", errors.New(tkUnreachable)
 	case "acme-1", "acme-2":
 		return "ok", nil
 	}
@@ -202,13 +207,13 @@ func TestTenantKeyAccess(t *testing.T) {
 	read := "Bearer " + tenancyKey(t, srv, "viewer-1", core.RoleRead)
 	tkSet(t, srv, "acme", "fake-a", "acme-1")
 
-	const writer = "setting or revoking a tenant key needs the admin role or the tenant_keys grant"
+	const writer = "setting a tenant key, changing its mode or revoking it needs the admin role or the tenant_keys grant"
 	for _, key := range []string{change, call} {
-		resp, body := tkDo(t, srv, "PUT", tkPath("acme", "fake-a"), `{"key":"acme-2"}`, "Authorization", key)
+		resp, body := tkDo(t, srv, "PUT", tkPath("acme", "fake-a"), `{"key":"acme-2"}`, "Authorization", key, core.HeaderOnBehalf, "OPS-1")
 		wantError(t, resp, body, http.StatusForbidden, "forbidden", writer)
-		resp, body = tkDo(t, srv, "PATCH", tkPath("acme", "fake-a"), `{"mode":"exclusive"}`, "Authorization", key)
+		resp, body = tkDo(t, srv, "PATCH", tkPath("acme", "fake-a"), `{"mode":"exclusive"}`, "Authorization", key, core.HeaderOnBehalf, "OPS-1")
 		wantError(t, resp, body, http.StatusForbidden, "forbidden", writer)
-		resp, body = tkDo(t, srv, "DELETE", tkPath("acme", "fake-a"), "", "Authorization", key)
+		resp, body = tkDo(t, srv, "DELETE", tkPath("acme", "fake-a"), "", "Authorization", key, core.HeaderOnBehalf, "OPS-1")
 		wantError(t, resp, body, http.StatusForbidden, "forbidden", writer)
 	}
 	if list, _ := tkListOf(t, srv, "acme"); len(list.Keys) != 1 || list.Keys[0].Hint != "me-1" || list.Keys[0].Mode != core.KeyModeFallback {
@@ -423,6 +428,32 @@ func TestTenantKeyUnverifiedIsStored(t *testing.T) {
 	}
 }
 
+// TestTenantKeyVerifierErrorStoresUnverified: when the check itself fails (the verifier's plain error, not a
+// refusal), the key is stored unverified and the failure is logged as a warning, without the key.
+func TestTenantKeyVerifierErrorStoresUnverified(t *testing.T) {
+	var logs tkLog
+	srv, v := tkStart(t, func(p *api.Parts) {
+		p.Log = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	})
+	w := tkSet(t, srv, "acme", "fake-a", "unreachable-key")
+	if w.TenantKey.Verified != "unverified" || w.Change == nil || v.calls.Load() != 1 {
+		t.Errorf("a key whose check failed: %+v, change %v, %d checks", w.TenantKey, w.Change, v.calls.Load())
+	}
+	if list, _ := tkListOf(t, srv, "acme"); len(list.Keys) != 1 || list.Keys[0].Verified != "unverified" {
+		t.Errorf("listed %+v", list.Keys)
+	}
+	var warned bool
+	for line := range strings.Lines(logs.String()) {
+		var rec struct{ Level, Msg, Vendor, Err string }
+		if json.Unmarshal([]byte(line), &rec) == nil && rec.Msg == "tenant key check failed" {
+			warned = rec.Level == "WARN" && rec.Vendor == "fake-a" && rec.Err == tkUnreachable
+		}
+	}
+	if out := logs.String(); !warned || strings.Contains(out, "unreachable-key") {
+		t.Errorf("want one warning naming the vendor and the error, never the key:\n%s", out)
+	}
+}
+
 // TestTenantKeyClaimsStored: a key's own claims are answered and listed as given.
 func TestTenantKeyClaimsStored(t *testing.T) {
 	srv, _ := tkStart(t)
@@ -604,11 +635,11 @@ func TestTenantKeyCLI(t *testing.T) {
 	id := list.Keys[0].ID
 
 	srv.Env["BOBR_KEY"] = change
-	_, errOut, code = tkCLIStdin(t, srv, "acme-x", "tenant-key", "set", "acme", "fake-a", "--value", "-")
+	_, errOut, code = tkCLIStdin(t, srv, "acme-x", "tenant-key", "set", "acme", "fake-a", "--value", "-", "--on-behalf-of", "OPS-1")
 	if code != cli.ExitAPI || !strings.Contains(errOut, "error: forbidden") {
 		t.Errorf("set with a change key: exit %d, stderr %q", code, errOut)
 	}
-	_, errOut, code = srv.CLI(t, "tenant-key", "mode", "acme", "fake-a", "fallback", "--reason", "test")
+	_, errOut, code = srv.CLI(t, "tenant-key", "mode", "acme", "fake-a", "fallback", "--reason", "test", "--on-behalf-of", "OPS-1")
 	if code != cli.ExitAPI || !strings.Contains(errOut, "error: forbidden") {
 		t.Errorf("mode with a change key: exit %d, stderr %q", code, errOut)
 	}
@@ -685,7 +716,7 @@ func TestTenantKeyNotAnMCPTool(t *testing.T) {
 
 	change := "Bearer " + tenancyKey(t, srv, "ops-1", core.RoleChange)
 	status, out = mcpSend(t, srv, "tools/call", map[string]any{"name": "tenant_key_mode",
-		"arguments": map[string]any{"tenant": "acme", "vendor": "fake-a", "mode": "fallback", "reason": "test"}}, "Authorization", change)
+		"arguments": map[string]any{"tenant": "acme", "vendor": "fake-a", "mode": "fallback", "reason": "test", "on-behalf-of": "OPS-1"}}, "Authorization", change)
 	res, _ = out["result"].(map[string]any)
 	if status != http.StatusOK || res["isError"] != true || !strings.Contains(mcpText(res), "forbidden") {
 		t.Errorf("tenant_key_mode with a change key: status %d, answer %v", status, out)

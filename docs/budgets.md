@@ -72,7 +72,7 @@ It applies to any mix of vendor, model, group, operation, tenant and payer. `mat
 **What happens as a bucket fills.**
 
 - At 80% of its limit, or at each fraction in `alert_at` (at most 5), it alerts.
-- When it is spent, a call moves to the next vendor of its route that the budget leaves open.
+- When it is spent, a call moves to the next vendor of its route that the budget leaves open. A vendor a soft budget has spent is not dropped: it moves to the end of the route, so a call whose other vendors all fail still goes there, marked `over`.
 - With no vendor left, the call runs on the cheaper model the budget or the operation names ([The cheaper model at 100%](#the-cheaper-model-at-100)).
 - With no cheaper model, the call goes ahead and an alert is sent. Only a budget marked `hard: true` blocks it instead.
 
@@ -95,7 +95,7 @@ spec:
   # starts_at: 2026-11-01T00:00:00Z  # window total only, and required there
   alert_at: [0.5, 0.8]               # fractions in (0, 1], low to high, at most 5; empty means [0.8]
   notify: [ops-hook]                 # channel names, at most 5; empty: alerts are kept and shown only
-  hard: false                        # true: block a call when its bucket is spent
+  hard: false                        # true: block a call when its bucket is spent; not with mode observe
   mode: enforce                      # enforce (default) | observe: alerts only, never changes a call
   fail: ""                           # "" means open for soft, closed for hard; or open | closed
   switch_to: ""                      # a model; when spent with no vendor left, calls run on it
@@ -132,7 +132,7 @@ bobr revert budget support-tenants --reason "t1 stays on the plan for now"
 **Who may write.** Every write needs the `admin` role. A `change` key, which agents hold, can read, explain, preview, check and list alerts, and is refused on every write with 403 `forbidden` (exit 5):
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr set budget support-tenants --patch '{"limit": 1000}' --reason "more room"
+BOBR_KEY=$CHANGE_KEY bobr set budget support-tenants --patch '{"limit": 1000}' --reason "more room" --on-behalf-of OPS-4
 ```
 
 ```text
@@ -166,7 +166,7 @@ untrusted spend: 0 usd from rows apps posted, which never count
 
 The new budget reads `counting` for its first seconds, until it has counted the window so far.
 
-**When a change applies.** A change to `limit`, `bucket_limits`, `alert_at`, `notify`, `hard`, `mode`, `fail`, `switch_to` or `note` applies at once and keeps the count. A change to `match`, `exclude`, `split_by`, `metric`, `window`, `timezone`, `starts_at` or `exempt` starts a recount: the budget reads `counting` for a few seconds, then holds the whole window so far. So a budget created mid-month counts the month so far.
+**When a change applies.** A change to `limit`, `bucket_limits`, `alert_at`, `notify`, `hard`, `mode`, `fail`, `switch_to` or `note` applies at once and keeps the count, with no recount. A change to `match`, `exclude`, `split_by`, `metric`, `window`, `timezone`, `starts_at` or `exempt` starts a recount: the budget reads `counting` for a few seconds, then holds the whole window so far. So a budget created mid-month counts the month so far.
 
 ## What counts
 
@@ -217,7 +217,7 @@ bobr set budget tenant-paid --spec '{"match": {"payer": ["tenant"]}, "split_by":
 | `tokens` | its input, cache read, cache write, long cache write, reasoning and output tokens |
 | `calls` | 1 for each attempt sent to a vendor |
 
-**Names that must exist.** Every vendor, model, group and operation a budget names must exist, except the group `unsorted`. So must the model in a budget's `switch_to` and in an operation's `budget_model`. A write that names a missing one is refused, naming it, and deleting an object a budget names is refused, naming the budget. Tenant and payer values are not checked, and neither are the channel names in `notify`.
+**Names that must exist.** Every vendor, model, group and operation a budget names must exist, except the group `unsorted`. So must the model in a budget's `switch_to` and in an operation's `budget_model`. A write that names a missing one is refused, naming it, and deleting an object a budget names is refused, naming the budget. Tenant and payer values are not checked against anything that exists (a tenant value is at most 128 printable characters with no comma, and a payer is `operator` or `tenant`), and neither are the channel names in `notify`.
 
 ```sh
 bobr delete model promo-1 --reason "the promotion is over"
@@ -242,6 +242,8 @@ X-Bobr-Vendor: fake-a
 
 Each model of an entry must exist, and `until` must be in the future when the entry is written. After `until` the model counts again, and `bobr get budget` marks the entry `(expired)`. Adding an entry also takes back the window's earlier rows on those models: the budget recounts. Set the list with `--patch '{"exempt": [...]}'`, which replaces it whole, and clear it with `--patch '{"exempt": null}'`.
 
+Removing an entry, or clearing the list, recounts as well: the window's rows on those models from before `until` count again, which can spend a hard budget at once. An expired entry still keeps those rows out, so when a trial ends, leave its entry in place until the window has reset.
+
 ## Pair a split budget with an unsplit one
 
 A split budget caps each value, not the total. 300 per tenant with 50 tenants is up to 15,000. To cap the total too, add a budget with no split over the same calls:
@@ -259,7 +261,7 @@ support-tenants  ok        0.066  400    usd     month   enforce  2
 tenant-paid      counting  0      100    usd     month   observe  0
 ```
 
-A bucket value is at most 128 printable characters, with no comma. A call with a longer or odd value falls in no bucket of that budget, and the budget sends one `unbucketed` alert. A budget keeps at most 100,000 buckets per window. Past that, a new value counts in no bucket: a soft budget alerts once, and a hard budget refuses the call, so spraying new tenant ids cannot dodge a per-tenant cap.
+A bucket value is at most 128 printable characters, with no comma, though `X-Bobr-Tenant` takes up to 256 bytes. A call with a longer or odd value falls in no bucket of that budget: a soft budget counts nothing for it and sends one `unbucketed` alert, and a hard budget refuses the call, with the same alert, and `bobr budget check` answers `would admit: no` for it. A budget keeps at most 100,000 buckets per window. Past that, a new value counts in no bucket, and the same rule applies: a soft budget alerts once, and a hard budget refuses the call. So neither a long tenant id nor spraying new ones can dodge a per-tenant cap.
 
 ## Hard budgets
 
@@ -304,7 +306,7 @@ X-Bobr-Budget: name="trial-calls", bucket="tenant=trial-1", used=1.0, remaining=
 | `resets` | when the window resets, in Unix seconds; left out for `total` |
 | `action` | `rerouted` (moved to another vendor), `switched` (run on a cheaper model), `over` (went ahead past a soft limit), `blocked` or `exempt` |
 
-**Holds and leases.** Before it sends a try, a hard budget holds what the try is expected to cost: the 95th percentile of what the last similar tries cost or, while fewer than 5 are known, the price table's worst case (the request's input tokens at the input price, plus its max tokens at the output price, 4,096 when nothing sets a maximum). A try whose hold does not fit in what is left is refused. So a hard bucket can refuse a little before it reaches its limit, and a hard dollar budget whose limit is below one call's worst case refuses its first calls. With `metric: calls` each try holds exactly 1.
+**Holds and leases.** Before it sends a try, a hard budget holds what the try is expected to cost: the 95th percentile of what the last similar tries cost or, while fewer than 5 are known, the price table's worst case (the request's input tokens at the input price, plus its max tokens at the output price, 4,096 when nothing sets a maximum). A try whose hold does not fit in what is left is refused. So a hard bucket can refuse a little before it reaches its limit, and a hard dollar budget whose limit is below one call's worst case refuses its first calls. With `metric: calls` each try holds exactly 1. These holds reserve part of a budget; they are not the [billing holds](capacity.md#holds) that take a vendor key out of use when its account runs out of money.
 
 The holds come from leases, so a call rarely waits on the database. Each bobr process holds a lease on each hard bucket it uses: a slice of what is left, which it renews every 10 seconds. Two processes can therefore miss the limit a little either way, and `bobr budget show` prints both bounds for a hard budget:
 
@@ -321,7 +323,7 @@ bobr budget show trial-calls --json | jq .bounds
 ```
 
 - `overshoot_estimate`: how far over the limit the bucket may go. It is the tries in flight across the processes times the spread of what tries cost (the 99th less the 95th percentile of the last 200).
-- `early_refusal_max`: the most that unused leases hold on one bucket. A process can refuse a call early by up to that much, because other processes hold it.
+- `early_refusal_max`: the largest sum of unused live leases on one bucket, this process's own included, as each lease last renewed. A process can refuse a call early by up to that much.
 
 **When the state cannot be read.** A hard budget fails closed by default: while bobr cannot read its state, it refuses the calls it covers. Set `fail: open` on a hard budget whose outage would cost more than an overspend.
 
@@ -392,7 +394,7 @@ X-Bobr-Model: tiny-1
 X-Bobr-Vendor: fake-a
 ```
 
-The switch reads the counted spend: it starts once a bucket's counted spend reaches its limit. The counted spend trails the calls by a second or two, and a hard budget refuses a try whose hold does not fit in what is left ([Hard budgets](#hard-budgets)). So a call in that gap is blocked rather than switched, and a hard `usd` bucket usually blocks its last calls before its counted spend reaches the limit, so it never switches. Give a hard budget that switches `metric: calls`, as here, or make it soft.
+The switch reads the counted spend: it starts once a bucket's counted spend reaches its limit. The counted spend trails the calls by a second or two, and a hard budget refuses a try whose hold does not fit in what is left ([Hard budgets](#hard-budgets)). So a call in that gap can be blocked rather than switched, and a hard `usd` bucket usually blocks its last calls before its counted spend reaches the limit, so it never switches. Give a hard budget that switches `metric: calls`, as here, or make it soft.
 
 ## Alerts
 
@@ -411,7 +413,7 @@ Each alert fires once per crossing: per bucket, window and fraction. It is claim
 
 **Delivery.** An alert goes to the project's notification channels that its budget names in `notify`, each once. With none named, it is kept and shown in the app and by `bobr budget alerts`. A `vendor_billing` alert belongs to no budget: it goes to every channel that any budget of the project names, each once. A send that fails is recorded on the alert (`delivery_error`) and not retried by budgets: the channel retries on its own.
 
-Channels are a project setting, which an admin sets with `bobr channel set` (`--type webhook` or `slack`), lists with `bobr channel list` and tries with `bobr channel test`. A webhook channel can sign each post with `--secret`. A name in `notify` that no channel has fails each send with a `delivery_error` naming the missing channel.
+Channels are a project setting, which an admin sets with [`bobr channel set`](reference/cli.md#bobr-channel-set) (`--type webhook` or `slack`), lists with `bobr channel list` and tries with `bobr channel test` ([Channels](observability.md#channels)). A webhook channel can sign each post with `--secret <name>`, which names a secret stored first with `bobr secret set <name> --value -`, not the secret's value. While that secret cannot be read, each send fails with a `delivery_error` that says so. A name in `notify` that no channel has fails each send with a `delivery_error` naming the missing channel.
 
 ```sh
 sleep 5   # the alerts job runs every 5 seconds
@@ -587,7 +589,7 @@ fake-b  2026-11-26  0.000000          0.000000  0.050000  0.050000   100.00%  !
 2 of 2 days differ by more than 5%
 ```
 
-Here the row the other app posted is in `LEDGER` but not in `LEDGER (TRUSTED)`. `bobr bills reconcile` compares, per vendor and UTC day, the ledger's trusted cost, all of its cost and the billed amount, and flags a day whose difference is over the tolerance. The difference is the bill less the cost of every ledger row, trusted or not: the vendor bills every call made with its key, including the direct calls an SDK made while bobr was down, whose rows arrive untrusted. The share is the difference over the larger of the two. A day with ledger rows and no bill is not flagged. By default it covers the 31 days up to today; `--since` and `--until` (UTC days, `YYYY-MM-DD`) change that, `--vendor` keeps one vendor, and `--tolerance` sets the share a difference may reach before it is flagged (default `0.05`).
+Here the row the other app posted is in `LEDGER` but not in `LEDGER (TRUSTED)`. `bobr bills reconcile` compares, per vendor and UTC day, the ledger's trusted cost, all of its cost and the billed amount, and flags a day whose difference is over the tolerance. The difference is the bill less the cost of every ledger row the operator paid for, trusted or not: the vendor bills every call made with its key, including the direct calls an SDK made while bobr was down, whose rows arrive untrusted. A call made with a tenant's own vendor key (payer `tenant`) is on the tenant's bill from that vendor, not yours, so neither ledger column counts it. The share is the difference over the larger of the two. A day with ledger rows and no bill is not flagged. By default it covers the 31 days up to today; `--since` and `--until` (UTC days, `YYYY-MM-DD`) change that, `--vendor` keeps one vendor, and `--tolerance` sets the share a difference may reach before it is flagged (default `0.05`).
 
 ## In the app
 

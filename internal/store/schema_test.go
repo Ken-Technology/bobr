@@ -128,6 +128,7 @@ var wantSchema = map[string][]string{
 		"id bigint NO", "project text NO", "type text NO", "operation text NO",
 		"variant text NO", "day date NO", "body jsonb NO",
 		"created_at timestamp with time zone NO", "delivered jsonb NO",
+		"vendor text NO", // 0102
 	},
 
 	// budgets: 0300

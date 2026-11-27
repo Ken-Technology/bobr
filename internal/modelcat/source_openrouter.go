@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -107,11 +108,50 @@ func parseGateway(source string, data []byte, list bool, entry func(raw json.Raw
 	if len(data) == 0 || data[0] != '{' {
 		return core.SourceBatch{}, nil, core.Errorf(core.ErrInvalid, "%s: the list is not a JSON object", source)
 	}
+	// data is read one entry at a time, so a list with too many entries is refused at entry 50,001, before the
+	// rest is decoded.
 	var top struct {
-		Object json.RawMessage   `json:"object"`
-		Data   []json.RawMessage `json:"data"`
+		Object json.RawMessage
+		Data   []json.RawMessage
 	}
-	if err := json.Unmarshal(data, &top); err != nil {
+	errTooMany := core.Errorf(core.ErrInvalid, "%s: the list has more than %d entries", source, maxGatewayEntries)
+	err := eachKey(data, func(key string, dec *json.Decoder) error {
+		if key != "data" {
+			var raw json.RawMessage
+			if err := dec.Decode(&raw); err != nil {
+				return err
+			}
+			if key == "object" {
+				top.Object = raw
+			}
+			return nil
+		}
+		switch t, err := dec.Token(); {
+		case err != nil:
+			return err
+		case t == nil: // null
+			top.Data = nil
+			return nil
+		case t != json.Delim('['):
+			return errors.New("data is not an array")
+		}
+		top.Data = []json.RawMessage{}
+		for dec.More() {
+			var raw json.RawMessage
+			if err := dec.Decode(&raw); err != nil {
+				return err
+			}
+			if top.Data = append(top.Data, raw); len(top.Data) > maxGatewayEntries {
+				return errTooMany
+			}
+		}
+		_, err := dec.Token() // the closing bracket
+		return err
+	})
+	if errors.Is(err, errTooMany) {
+		return core.SourceBatch{}, nil, err
+	}
+	if err != nil {
 		return core.SourceBatch{}, nil, core.Errorf(core.ErrInvalid, "%s: the list does not decode: %v", source, err)
 	}
 	var object string
@@ -120,9 +160,6 @@ func parseGateway(source string, data []byte, list bool, entry func(raw json.Raw
 	}
 	if top.Data == nil {
 		return core.SourceBatch{}, nil, core.Errorf(core.ErrInvalid, "%s: the list has no data array", source)
-	}
-	if len(top.Data) > maxGatewayEntries {
-		return core.SourceBatch{}, nil, core.Errorf(core.ErrInvalid, "%s: the list has %d entries; at most %d", source, len(top.Data), maxGatewayEntries)
 	}
 	skips := map[string]int{llMovingAlias: 0, llInvalid: 0, llDuplicate: 0}
 	b := core.SourceBatch{AttachOnly: true}

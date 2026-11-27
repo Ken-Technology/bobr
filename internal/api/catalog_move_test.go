@@ -44,7 +44,7 @@ func TestFamilyMoveAndRevertInput(t *testing.T) {
 	change, _ := rolesNewKey(t, m.Server, "mover", core.RoleChange)
 	post := func(path, body string) (*http.Response, []byte) {
 		t.Helper()
-		return m.Do(t, "POST", path, body, "Authorization", "Bearer "+change, core.HeaderReason, "test")
+		return m.Do(t, "POST", path, body, "Authorization", "Bearer "+change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1")
 	}
 
 	resp, body := post("/admin/v1/families/swift/move", `{"to": "swi\u0000ft"}`)
