@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/ledger"
 )
 
 // Attributes the engine reads outside the families' tables.
@@ -134,23 +135,6 @@ func errorKind(errorType string) core.ErrorKind {
 	return core.ErrServer
 }
 
-// finishReason maps a vendor's finish reason: stop, end_turn and STOP are stop; length, max_tokens and
-// MAX_TOKENS are length; tool_calls and tool_use are tool_calls; content_filter and SAFETY are
-// content_filter; anything else is "". Case does not matter.
-func finishReason(s string) string {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "stop", "end_turn":
-		return "stop"
-	case "length", "max_tokens":
-		return "length"
-	case "tool_calls", "tool_use":
-		return "tool_calls"
-	case "content_filter", "safety":
-		return "content_filter"
-	}
-	return ""
-}
-
 // buildRow fills a row from a mapped span. It sets no cost, group, caller, trust or source: those are
 // ledger.Normalize's.
 func buildRow(project string, m *mapped) core.CallRow {
@@ -176,7 +160,7 @@ func buildRow(project string, m *mapped) core.CallRow {
 	if s.Error {
 		row.Status, row.ErrorKind = "error", errorKind(m.str(FieldErrorType))
 	} else {
-		row.FinishReason = finishReason(m.str(FieldFinishReason))
+		row.FinishReason = ledger.FinishReason(m.str(FieldFinishReason))
 	}
 	if v, err := strconv.ParseInt(strings.TrimSpace(m.str(FieldPromptVersion)), 10, 64); err == nil && v > 0 {
 		row.PromptVersion = v

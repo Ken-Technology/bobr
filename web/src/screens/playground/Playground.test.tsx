@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
@@ -9,7 +9,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { navEntries } from '../../shell/screens';
 import { renderWithApp } from '../../test/render';
-import { CAPTURED, type ColumnError, NAME, playgroundFixtures, SENSITIVE, TRIAGE, V2 } from './fixtures';
+import { CAPTURED, type ColumnError, GREETING, NAME, playgroundFixtures, SENSITIVE, SENSITIVE_CAPTURED, TRIAGE, V2 } from './fixtures';
 import type { RunRequest } from './run';
 
 // jsdom has no layout: CodeMirror measures text through ranges, so they answer empty rects.
@@ -17,6 +17,9 @@ beforeAll(() => {
   const none = () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) }) as DOMRect;
   Range.prototype.getBoundingClientRect = none;
   Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 const REPLY = '#/playground?prompt=support%2Freply-system&version=1&op=support.reply';
@@ -72,6 +75,33 @@ const signedInAs = (role: 'read' | 'change'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 
+// never is a route that never answers.
+const never = (method: string, path: string): FixtureRoute => ({ method, path, reply: () => new Promise(() => {}) });
+
+// failingOnce answers the first read of version with a 500, and every other request as routes do.
+function failingOnce(routes: FixtureRoute[], version: string): FixtureRoute[] {
+  let failed = false;
+  return routes.map((r): FixtureRoute => {
+    if (r.method !== 'GET' || typeof r.path === 'string' || !r.path.test('/admin/v1/prompts/x')) return r;
+    return {
+      ...r,
+      reply: (req, m) => {
+        if (failed || req.query.get('version') !== version) return r.reply(req, m);
+        failed = true;
+        return { status: 500, body: { error: { code: 'internal', message: 'the store did not answer' } } };
+      },
+    };
+  });
+}
+
+// saveDraft saves column n's draft as the next version, with message.
+async function saveDraft(user: UserEvent, n: number, next: number, message: string) {
+  await user.click(button('Save as version', column(n)));
+  const dialog = await screen.findByRole('complementary', { name: `Save ${NAME} as v${next}` });
+  await user.type(within(dialog).getByLabelText('Message'), message);
+  await user.click(button('Save', dialog));
+}
+
 describe('playground', () => {
   it('opens on the query', async () => {
     await opened(playgroundFixtures());
@@ -96,6 +126,14 @@ describe('playground', () => {
     expect(field('Operation', col).value).toBe('');
     const read = calls.find((c) => c.path === '/admin/v1/prompts/support%2Freply-system')!;
     expect(read.query.get('label')).toBe('production');
+    expect(read.query.get('resolve')).toBe('true');
+  });
+
+  it("lists the variables of a version's includes", async () => {
+    renderWithApp({ routes: playgroundFixtures(), hash: `#/playground?${new URLSearchParams({ prompt: GREETING, version: '1', op: 'support.reply' })}` });
+    // product comes only from support/reply-system v1, which the greeting includes.
+    await screen.findByLabelText('product');
+    expect(formNames()).toEqual(['customer_name', 'product']);
   });
 
   it('opens with one empty column with no query', async () => {
@@ -117,6 +155,8 @@ describe('playground', () => {
     expect(items[0].textContent).toContain(CAPTURED);
     expect(items[0].textContent).toContain('h ago');
     expect(panel.textContent).not.toContain(SENSITIVE);
+    // A sensitive call is never offered, even when its row claims a capture.
+    expect(panel.textContent).not.toContain(SENSITIVE_CAPTURED);
     const list = calls.find((c) => c.path === '/admin/v1/calls')!;
     expect(Object.fromEntries(list.query)).toEqual({ operation: 'support.reply', limit: '20' });
 
@@ -164,11 +204,13 @@ describe('playground', () => {
   });
 
   it('runs two versions side by side', async () => {
-    const { user, calls } = await opened(playgroundFixtures());
+    const { user, calls } = await opened(playgroundFixtures({ variants: { 1: 'b' } }));
     await loadFromCall(user);
     await user.type(field('Message 1'), 'Hi');
     await user.click(button('Add column'));
     await setVersion(user, 2, '2');
+    // Nothing of the run is kept in the browser's storage.
+    const stored = vi.spyOn(Storage.prototype, 'setItem');
     await user.click(button('Run'));
 
     await waitFor(() => expect(runs(calls)).toHaveLength(1));
@@ -184,7 +226,9 @@ describe('playground', () => {
     for (const n of [1, 2]) {
       const col = column(n);
       expect(await within(col).findByText(`Answer from v${n}.`)).toBeTruthy();
-      for (const text of ['small-fast via fake-a', '12 in', '5 out', '$0.000022', '840 ms', `v${n}`]) expect(within(col).getByText(text)).toBeTruthy();
+      // Only a variant other than default is named.
+      const model = n === 1 ? 'small-fast via fake-a' : 'small-fast via fake-a, variant b';
+      for (const text of [model, '12 in', '5 out', '$0.000022', '840 ms', `v${n}`]) expect(within(col).getByText(text)).toBeTruthy();
       expect(within(col).getByRole('link', { name: `0193f0b7-2a10-7e55-8c3d-00000000000${n}` }).getAttribute('href')).toBe(`#/calls/0193f0b7-2a10-7e55-8c3d-00000000000${n}`);
     }
     // The request after the fill.
@@ -192,6 +236,66 @@ describe('playground', () => {
     expect(within(column(1)).getByText(/You answer for Widget\. The customer is Ana\./)).toBeTruthy();
     // The run tag opens its calls.
     expect(screen.getByRole('link', { name: RUN_TAG }).getAttribute('href')).toBe(`#/calls?q=run%3A${RUN_TAG}`);
+    expect(stored).not.toHaveBeenCalled();
+  });
+
+  it('runs a column only as it shows', async () => {
+    const { user, calls } = await opened(playgroundFixtures());
+    const col = column(1);
+    // A version column with no version would run the production label.
+    await user.clear(field('Version', col));
+    expect(within(col).getByText('Set a version')).toBeTruthy();
+    expect(button('Run').disabled).toBe(true);
+    await setVersion(user, 1, '2');
+    expect(within(col).queryByText('Set a version')).toBeNull();
+    expect(button('Run').disabled).toBe(false);
+
+    await user.type(field('Max tokens', col), '0');
+    expect(within(col).getByText('Set a whole number above 0')).toBeTruthy();
+    expect(button('Run').disabled).toBe(true);
+    await user.clear(field('Max tokens', col));
+    expect(button('Run').disabled).toBe(false);
+
+    // A label column with no prompt would run the operation's own prompt.
+    await user.click(button('None', col));
+    await user.click(button('Label', col));
+    expect(within(col).getByText('Pick a prompt, or set the source to None')).toBeTruthy();
+    expect(button('Run').disabled).toBe(true);
+    await user.click(button('Run'));
+    expect(runs(calls)).toHaveLength(0);
+    await user.selectOptions(field<HTMLSelectElement>('Prompt', col), NAME);
+    expect(within(col).queryByText('Pick a prompt, or set the source to None')).toBeNull();
+    expect(button('Run').disabled).toBe(false);
+  });
+
+  it('disables Run while a run is in flight', async () => {
+    const { user, calls } = await opened([never('POST', '/admin/v1/playground/runs'), ...playgroundFixtures()]);
+    await user.click(button('Run'));
+    const running = button('Running');
+    expect(running.disabled).toBe(true);
+    await user.click(running);
+    expect(runs(calls)).toHaveLength(1);
+  });
+
+  it('shows a refused run', async () => {
+    const forbidden: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/playground/runs',
+      reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'running the playground needs the change or admin role' } } }),
+    };
+    const { user } = await opened([forbidden, ...playgroundFixtures()]);
+    await user.click(button('Run'));
+    expect((await screen.findByRole('alert')).textContent).toBe('running the playground needs the change or admin role');
+    expect(within(column(1)).queryByText(/Answer from/)).toBeNull();
+    expect(button('Run').disabled).toBe(false);
+  });
+
+  it('reads a version again after a failed read', async () => {
+    const { user } = await opened(failingOnce(playgroundFixtures(), '2'));
+    await setVersion(user, 1, '2');
+    expect(await within(column(1)).findByText('the store did not answer')).toBeTruthy();
+    await setVersion(user, 1, '1');
+    await setVersion(user, 1, '2');
+    await waitFor(() => expect(within(column(1)).queryByText('the store did not answer')).toBeNull());
   });
 
   it('shows a refusal per column', async () => {
@@ -251,6 +355,30 @@ describe('playground', () => {
     expect(await within(column(2)).findByText('The newest is v3')).toBeTruthy();
   });
 
+  it('reads a label column again after a draft is saved', async () => {
+    const { user, calls } = renderWithApp({ routes: playgroundFixtures(), hash: '#/playground?prompt=support%2Freply-system&label=latest' });
+    await screen.findByLabelText('product');
+    const latest = () => calls.filter((c) => c.path === '/admin/v1/prompts/support%2Freply-system' && c.query.get('label') === 'latest');
+    await user.click(button('Add column'));
+    await user.click(button('Draft', column(2)));
+    await editorOf('Column 2 draft');
+    expect(latest()).toHaveLength(1);
+    await saveDraft(user, 2, 3, 'Same again');
+    // latest moved to v3, so column 1 reads it again.
+    await waitFor(() => expect(latest()).toHaveLength(2));
+  });
+
+  it('saves a draft before the prompt list loads', async () => {
+    const { user, calls } = await opened([never('GET', '/admin/v1/prompts'), ...playgroundFixtures()]);
+    await user.click(button('Draft', column(1)));
+    await editorOf('Column 1 draft');
+    // The version read names v2 the newest, so the save expects v2 and writes v3.
+    await saveDraft(user, 1, 3, 'Same again');
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    expect((JSON.parse(calls.find((c) => c.method === 'PUT')!.body!) as { expected_version: number }).expected_version).toBe(2);
+    await waitFor(() => expect(field('Version', column(1)).value).toBe('3'));
+  });
+
   it('refuses a chat draft whose messages are not JSON', async () => {
     const { user } = renderWithApp({ routes: playgroundFixtures(), hash: `#/playground?${new URLSearchParams({ prompt: TRIAGE, version: '1', op: 'support.triage' })}` });
     await screen.findByLabelText('message');
@@ -264,6 +392,10 @@ describe('playground', () => {
     expect(await within(column(1)).findByText('The messages are not valid JSON')).toBeTruthy();
     expect(button('Run').disabled).toBe(true);
     expect(button('Save as version', column(1)).disabled).toBe(true);
+    // A copy starts from the last messages that parsed, so it is valid.
+    await user.click(button('Add column'));
+    expect(within(column(2)).queryByText('The messages are not valid JSON')).toBeNull();
+    expect(button('Save as version', column(2)).disabled).toBe(false);
     act(() => view.dispatch({ changes: { from: 0, to: 1, insert: '[' } }));
     await waitFor(() => expect(button('Run').disabled).toBe(false));
     expect(within(column(1)).queryByText('The messages are not valid JSON')).toBeNull();

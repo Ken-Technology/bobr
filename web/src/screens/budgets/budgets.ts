@@ -35,10 +35,21 @@ export function scopeWords(spec: BudgetSpec): string {
   return parts.length ? parts.join(', ') : 'everything';
 }
 
+// dayIn is the date iso falls on in timeZone, "Nov 1". A budget's windows start at 00:00 in its own
+// time zone, so their dates read there, not in the viewer's; a zone the browser does not know reads as UTC.
+export function dayIn(iso: string, timeZone: string | undefined): string {
+  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+  try {
+    return new Intl.DateTimeFormat('en-US', { ...opts, timeZone: timeZone || 'UTC' }).format(new Date(iso));
+  } catch {
+    return new Intl.DateTimeFormat('en-US', { ...opts, timeZone: 'UTC' }).format(new Date(iso));
+  }
+}
+
 // windowWords is "day", "week", "month" or "total since Nov 1", with the time zone when it is not UTC.
 export function windowWords(spec: BudgetSpec): string {
   const w = spec.window || 'month';
-  const words = w === 'total' ? (spec.starts_at ? `total since ${dateShort(spec.starts_at)}` : 'total') : w;
+  const words = w === 'total' ? (spec.starts_at ? `total since ${dayIn(spec.starts_at, spec.timezone)}` : 'total') : w;
   return spec.timezone && spec.timezone !== 'UTC' ? `${words}, ${spec.timezone}` : words;
 }
 
@@ -124,11 +135,12 @@ const CURRENT: Record<string, [string, string]> = {
 };
 
 // windowTitle names a preview window: the current one first, then the previous one; a total
-// window, which has no name, by its dates.
+// window, which has no name, by its dates in the budget's time zone.
 export function windowTitle(spec: BudgetSpec, w: BudgetPreviewWindow, index: number): string {
   const names = CURRENT[spec.window || 'month'];
   if (names && index < 2) return names[index];
-  return w.end ? `${dateShort(w.start)} - ${dateShort(w.end)}` : `Since ${dateShort(w.start)}`;
+  const tz = spec.timezone;
+  return w.end ? `${dayIn(w.start, tz)} - ${dayIn(w.end, tz)}` : `Since ${dayIn(w.start, tz)}`;
 }
 
 // dateTime is "Nov 23, 14:03", in local time.

@@ -3,7 +3,7 @@
 
 // One family: where it stands now, the timeline of its moves with the messages each sent, and
 // Move and Revert.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { ago } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -23,11 +23,13 @@ const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Somethin
 interface Pages { notices: Notice[]; next: string; error?: unknown; more?: unknown }
 
 // useNotices reads the project's notices a page at a time; more appends the next page while the
-// server gives a next_cursor. reload starts again from the newest.
+// server gives a next_cursor. reload starts again from the newest, and drops the answer of a more
+// it started before.
 function useNotices(): { pages: Pages | null; busy: boolean; more(): void; reload(): void } {
   const [pages, setPages] = useState<Pages | null>(null);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
+  const generation = useRef(0);
   useEffect(() => {
     let live = true;
     api.get<NoticeList>('/admin/v1/notices', { limit: PAGE }).then(
@@ -40,17 +42,23 @@ function useNotices(): { pages: Pages | null; busy: boolean; more(): void; reloa
   }, [tick]);
   const more = async () => {
     if (!pages?.next) return;
+    const asked = generation.current;
     setBusy(true);
     try {
       const l = await api.get<NoticeList>('/admin/v1/notices', { limit: PAGE, cursor: pages.next });
+      if (asked !== generation.current) return;
       setPages((p) => p && { ...p, notices: [...p.notices, ...(l.notices ?? [])], next: l.next_cursor ?? '', more: undefined });
     } catch (e) {
-      setPages((p) => p && { ...p, more: e });
+      if (asked === generation.current) setPages((p) => p && { ...p, more: e });
     } finally {
       setBusy(false);
     }
   };
-  return { pages, busy, more: () => void more(), reload: () => setTick((t) => t + 1) };
+  const reload = () => {
+    generation.current++;
+    setTick((t) => t + 1);
+  };
+  return { pages, busy, more: () => void more(), reload };
 }
 
 // Message is one notice: its type, when, and its plain text as it was sent.
@@ -118,7 +126,9 @@ export function FamilyPage({ name }: { name: string }) {
     moves.reload();
     notices.reload();
   };
+  const failed = object.error ?? status.error;
 
+  // While the page shows an error it draws no panel, so it offers no button that opens one.
   const header = (
     <PageHeader
       icon="book"
@@ -126,7 +136,7 @@ export function FamilyPage({ name }: { name: string }) {
       crumbs={[{ label: 'Families', href: href('families') }]}
       title={<span className="mono">{name}</span>}
       tabs={<Tabs value="families" tabs={CATALOG_TABS} />}
-      actions={editor && (
+      actions={!failed && editor && (
         <>
           <Button size="sm" onClick={() => setOpen({ what: 'move' })}>Move</Button>
           {last?.status === 'moved' && <Button size="sm" icon="undo" onClick={() => setOpen({ what: 'revert', last })}>Revert</Button>}
@@ -134,7 +144,6 @@ export function FamilyPage({ name }: { name: string }) {
       )}
     />
   );
-  const failed = object.error ?? status.error;
   if (failed) return <>{header}<ErrorState error={failed} onRetry={reloadAll} /></>;
   const s = status.data;
   if (!o || !spec || !s) return header;

@@ -285,6 +285,58 @@ test("get: a cold cache with bobr down gives the fallback with isFallback; witho
   await assert.rejects(slow.client.prompts.get(name, { fallback: "Default." }), isError("timeout", 0), "a timeout is never down");
 });
 
+test("get: a fallback of null is no fallback: a cold cache with bobr down is gateway_unreachable", async () => {
+  const r = rig();
+  r.state.up = false;
+  await assert.rejects(r.client.prompts.get(name, { fallback: null as unknown as string }), isError("gateway_unreachable", 0));
+});
+
+test("get: a returned prompt shares no array or object with the cache", async () => {
+  const chat: ResolvedPrompt = {
+    name, version: 4, label: "production", type: "chat", hash: "c4", variables: [{ name: "product", default: "Widget" }],
+    messages: [{ role: "system", content: "Sort for {{product}}." }, { placeholder: "messages" }],
+  };
+  const r = rig({ bobr: (url, init) => (url.pathname.startsWith("/v1/prompts/") ? served(chat, init) : undefined) });
+  const p = await r.client.prompts.get(name);
+  p.messages[0].content = "Changed.";
+  p.variables.push({ name: "extra" });
+  p.variables[0].default = "Other";
+  p.raw!.hash = "x";
+  p.raw!.messages!.pop();
+  const q = await r.client.prompts.get(name);
+  assert.deepEqual(q.raw, chat, "the cached copy is as bobr sent it");
+  assert.deepEqual([q.messages, q.variables, q.hash], [chat.messages, chat.variables, "c4"]);
+  assert.equal(r.gets().length, 1, "both gets came from the cache");
+});
+
+test("get: the client's timeout bounds a whole refresh, its body included: flush returns and the copy is kept", async () => {
+  let stalled = 0;
+  const r = rig({
+    options: { promptTtlMs: 0, timeoutMs: 100 },
+    bobr: (url, init) => {
+      if (!url.pathname.startsWith("/v1/prompts/") || !new Headers(init.headers).has("if-none-match")) return undefined;
+      stalled++;
+      // A 200 at once, then a body that never ends: only the refresh's own timeout stops the read.
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"name":'));
+          init.signal?.addEventListener("abort", () => c.error(init.signal!.reason));
+        },
+      });
+      return new Response(body, { headers: { "Content-Type": "application/json" } });
+    },
+  });
+  await r.client.prompts.get(name);
+  assert.equal((await r.client.prompts.get(name)).version, 1);
+  const started = Date.now();
+  await r.client.flush();
+  assert.ok(Date.now() - started < 5000, "flush waited on a stalled refresh");
+  assert.equal(stalled, 1);
+  assert.equal((await r.client.prompts.get(name)).version, 1, "the timed-out refresh kept the copy");
+  await r.client.flush();
+  assert.equal(stalled, 2, "the next get starts a new refresh");
+});
+
 test("get: no label asks for production and shares its cache entry; label and version together are invalid and send nothing", async () => {
   const r = rig();
   await r.client.prompts.get(name);
@@ -384,7 +436,8 @@ test("preload: one request fills every prompt at its label", async () => {
   await r.client.prompts.get("support/tone");
   await r.client.flush();
   const tones = r.gets().filter((s) => s.url.includes("support%2Ftone?"));
-  assert.equal(tones.at(-1)!.headers.get("if-none-match"), '"t3"', "a preloaded copy revalidates with its hash as the ETag");
+  const tag = `"${createHash("sha256").update("3 t3").digest("hex").slice(0, 16)}"`; // 16 hex of SHA-256 of "<version> <hash>"
+  assert.equal(tones.at(-1)!.headers.get("if-none-match"), tag, "a preloaded copy revalidates with the ETag bobr sends for it alone");
 
   const staging = rig({ bobr: (url) => (url.pathname === "/v1/prompts" ? list() : undefined) });
   list = () => Response.json({ label: "staging", prompts: [{ ...tone, label: "staging" }] });
@@ -502,4 +555,39 @@ test("direct: a missing variable is invalid before anything is sent, and queues 
   await assert.rejects(r.client.call({ ...ask, variables: { customer_name: "Ana", plan: { tier: 1 } as unknown as string } }), isError("invalid", 0));
   assert.equal(r.vendor().length, 0, "the vendor saw no request");
   assert.equal(await r.client.flush(), 0, "no row is queued");
+});
+
+test("direct: a fetched prompt names its version on the direct row; a fallback prompt names none", async () => {
+  const r = rig();
+  await r.client.resolve({ operation: "support.reply" });
+  const fetched = await r.client.prompts.get(name);
+  r.state.up = false;
+  const fallback = await r.client.prompts.get("support/other", { fallback: "Default." });
+  const messages: Message[] = [{ role: "user", content: "Hi" }];
+  assert.equal((await r.client.call({ operation: "support.reply", messages, prompt: fetched })).via, "direct");
+  await r.client.call({ operation: "support.reply", messages, prompt: fallback });
+  await r.client.call({ operation: "support.reply", messages });
+  r.state.up = true;
+  assert.equal(await r.client.flush(), 0);
+  const rows = r.posts().flatMap((s) => s.body.calls);
+  assert.deepEqual(rows.map((row) => [row.prompt_name, row.prompt_version]), [[name, 1], [undefined, undefined], [undefined, undefined]]);
+});
+
+test("direct: a binding the cached config holds no prompt for is not_found: nothing is sent and no row is queued", async () => {
+  for (const [binding, ref] of [
+    [{ name, version: 2 }, `${name}@v2`],
+    [{ name, label: "staging" }, `${name}@staging`],
+    [{ name }, `${name}@production`],
+  ] as const) {
+    const r = rig({ config: { ...config, settings: { ...config.settings, prompt: binding } } });
+    await r.client.resolve({ operation: "support.reply" });
+    r.state.up = false;
+    const ask = { operation: "support.reply", messages: [{ role: "user" as const, content: "Hi" }], variables: { product: "Widget" } };
+    await assert.rejects(r.client.call(ask), isError("not_found", 0, (e) => e.message.includes(`binds prompt ${ref}, which bobr could not serve`)));
+    await assert.rejects(collect(r.client.stream(ask)), isError("not_found", 0));
+    assert.equal(r.vendor().length, 0, "the vendor saw no request");
+    r.state.up = true;
+    assert.equal(await r.client.flush(), 0);
+    assert.equal(r.posts().length, 0, "no row is queued");
+  }
 });

@@ -12,13 +12,14 @@ import { type AlertList, type AlertStatus, lastChange, ruleText, sortAlerts, val
 import './alerts.css';
 
 // cells are what a line shows past the state: the worst series' value, "<n> series" when there
-// are more, and the last change.
+// are more, and the last change. A null states is no series.
 function cells(a: AlertStatus, now: Date) {
-  const worst = worstSeries(a.states);
-  const last = lastChange(a.states);
+  const states = a.states ?? [];
+  const worst = worstSeries(states);
+  const last = lastChange(states);
   return {
     value: worst ? valueText(worst.value, a.spec) : '-',
-    series: a.states.length > 1 ? `${a.states.length} series` : '',
+    series: states.length > 1 ? `${states.length} series` : '',
     last: last ? ago(last, now) : '-',
   };
 }

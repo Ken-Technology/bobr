@@ -83,7 +83,13 @@ def check_limit(limit: int) -> None:
 
 
 def spec(operation: str, **fields: Any) -> dict[str, Any]:
-    """A job spec on the wire: operation, then each field that is not None, in snake_case as given."""
+    """A job spec on the wire: operation, then each field that is not None, in snake_case as given.
+
+    Raises InvalidOption (a ValueError) when lanes is a string: it is a list of lane names, and a string would go
+    out as its letters.
+    """
+    if isinstance(fields.get("lanes"), str):
+        raise InvalidOption("invalid", "lanes is a list of lane names, such as ['sync', 'flex']")
     out: dict[str, Any] = {"operation": operation}
     for name, value in fields.items():
         if value is not None:
@@ -102,12 +108,15 @@ def _request(
     path: str,
     body: dict[str, Any] | None = None,
     query: Sequence[tuple[str, str]] = (),
+    *,
+    job: bool = False,
 ) -> Generator[Effect, Any, dict[str, Any]]:
     """One request to a job route with the bobr key, sent once (R13); returns bobr's JSON object.
 
     No answer, or an answer R5 counts as the gateway down, raises gateway_unreachable with status 0: there is no
     fallback. A timeout raises timeout (R6). Any status but 200 and 201 raises R4's error, and a success that is
-    not a JSON object raises bad_response.
+    not a JSON object, or with job not a batch job (a non-empty string id and a string state), raises bad_response
+    with the answer's status and call id.
     """
     headers = {"Authorization": f"Bearer {state.key}", "Accept": "application/json"}
     if body is not None:
@@ -125,19 +134,22 @@ def _request(
         parsed: object = json.loads(answer.body)
     except (ValueError, RecursionError):  # UnicodeDecodeError is a ValueError
         parsed = None
-    if not isinstance(parsed, dict):
+    if not isinstance(parsed, dict) or (job and not _is_job(cast(dict[str, Any], parsed))):
         call_id = answer.headers.get("x-bobr-call-id", "")
-        raise BadResponse("bad_response", "bobr's answer is not a JSON object", status=answer.status, call_id=call_id)
+        what = "a batch job" if job else "a JSON object"
+        raise BadResponse("bad_response", f"bobr's answer is not {what}", status=answer.status, call_id=call_id)
     return cast(dict[str, Any], parsed)
 
 
-def _job(answer: dict[str, Any]) -> BatchJob:
-    """answer as a job: it must hold a non-empty string id and a string state."""
+def _is_job(answer: dict[str, Any]) -> bool:
+    """Whether answer is a job: it holds a non-empty string id and a string state."""
     job_id: object = answer.get("id")
-    state: object = answer.get("state")
-    if not isinstance(job_id, str) or not job_id or not isinstance(state, str):
-        raise BadResponse("bad_response", "bobr's answer is not a batch job", status=200)
-    return cast(BatchJob, answer)
+    return isinstance(job_id, str) and bool(job_id) and isinstance(answer.get("state"), str)
+
+
+def _job(state: State, method: str, path: str, body: dict[str, Any] | None = None) -> Generator[Effect, Any, BatchJob]:
+    """One request to a job route whose answer is a job (_request with job)."""
+    return cast(BatchJob, (yield from _request(state, method, path, body, job=True)))
 
 
 def _count(value: object) -> int:
@@ -147,7 +159,7 @@ def _count(value: object) -> int:
 
 def create(state: State, job_spec: dict[str, Any]) -> Generator[Effect, Any, BatchJob]:
     """POST /v1/batch/jobs with {"spec": job_spec} and no rows: the draft job."""
-    return _job((yield from _request(state, "POST", "/v1/batch/jobs", {"spec": job_spec})))
+    return (yield from _job(state, "POST", "/v1/batch/jobs", {"spec": job_spec}))
 
 
 def add_pages(state: State, job_id: str, cut: Sequence[Sequence[BatchRow]]) -> Generator[Effect, Any, BatchAdded]:
@@ -170,23 +182,23 @@ def add(
 
 def start(state: State, job_id: str) -> Generator[Effect, Any, BatchJob]:
     """POST /v1/batch/jobs/{id}/start."""
-    return _job((yield from _request(state, "POST", _path(job_id, "start"))))
+    return (yield from _job(state, "POST", _path(job_id, "start")))
 
 
 def close(state: State, job_id: str) -> Generator[Effect, Any, BatchJob]:
     """POST /v1/batch/jobs/{id}/close: an open job takes no more rows, and runs the ones it has."""
-    return _job((yield from _request(state, "POST", _path(job_id, "close"))))
+    return (yield from _job(state, "POST", _path(job_id, "close")))
 
 
 def cancel(state: State, job_id: str, reason: str | None = None) -> Generator[Effect, Any, BatchJob]:
     """POST /v1/batch/jobs/{id}/cancel with {"reason"} when one is given, else {}."""
     body = {"reason": reason} if reason is not None else {}
-    return _job((yield from _request(state, "POST", _path(job_id, "cancel"), body)))
+    return (yield from _job(state, "POST", _path(job_id, "cancel"), body))
 
 
 def get(state: State, job_id: str) -> Generator[Effect, Any, BatchJob]:
     """GET /v1/batch/jobs/{id}."""
-    return _job((yield from _request(state, "GET", _path(job_id))))
+    return (yield from _job(state, "GET", _path(job_id)))
 
 
 def results_page(
