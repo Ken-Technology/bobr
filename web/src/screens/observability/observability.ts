@@ -168,7 +168,7 @@ export function reasonProblem(reason: string): string | undefined {
   if (!reason.trim()) return 'Say why you make this change.';
   const bad = [...reason].find((c) => {
     const n = c.codePointAt(0)!;
-    return n === 0x7f || (n < 0x20 && n !== 0x09);
+    return n === 0x7f || n < 0x20; // a tab too: the server refuses every control character
   });
   return bad === undefined ? undefined : `A request header cannot carry "${bad}". Use plain letters, digits and punctuation.`;
 }
