@@ -4,13 +4,10 @@
 package fakevendor
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 )
@@ -24,16 +21,13 @@ func init() {
 
 // bedrockStreamAnswer writes a ConverseStream answer: messageStart, one contentBlockDelta per piece of the text
 // (StreamReply.Pieces; nil splits the reply's text, else "hello", before each space), contentBlockStop,
-// messageStop and metadata with the reply's usage, else 12 and 5, as the converse path counts them. BreakAfter
-// ends the body after that many pieces, with no messageStop or metadata; Raw is written as the body. A
-// SigV4-signed request whose X-Amz-Content-Sha256 is not the SHA-256 of the body answers 403, as on converse.
+// messageStop and metadata, with the stop reason and usage of the converse path (bedrockStop, bedrockUsage).
+// BreakAfter ends the body after that many pieces, with no messageStop or metadata; Raw is written as the body.
+// A request whose body is not the one it was signed for (bedrockBodySigned) answers 403, as on converse.
 func bedrockStreamAnswer(w http.ResponseWriter, req Request, r Reply) {
-	if strings.HasPrefix(req.Header.Get("Authorization"), bedrockSigV4) {
-		sum := sha256.Sum256(req.Body)
-		if req.Header.Get("X-Amz-Content-Sha256") != hex.EncodeToString(sum[:]) {
-			bedrockFail(w, http.StatusUnauthorized)
-			return
-		}
+	if !bedrockBodySigned(req) {
+		bedrockFail(w, http.StatusUnauthorized)
+		return
 	}
 	var sr StreamReply
 	if r.Stream != nil {
@@ -88,23 +82,9 @@ func bedrockStreamAnswer(w http.ResponseWriter, req Request, r Reply) {
 	if sr.BreakAfter > 0 {
 		return
 	}
-	stop := "end_turn"
-	switch r.FinishReason {
-	case "length":
-		stop = "max_tokens"
-	case "content_filter":
-		stop = "content_filtered"
-	}
-	in, out, cached := 12, 5, 0
-	if u := r.Usage; u != nil {
-		in, out, cached = u.Prompt-u.Cached, u.Completion, u.Cached
-	}
-	if !send("contentBlockStop", map[string]any{"contentBlockIndex": 0}) || !send("messageStop", map[string]any{"stopReason": stop}) {
+	if !send("contentBlockStop", map[string]any{"contentBlockIndex": 0}) ||
+		!send("messageStop", map[string]any{"stopReason": bedrockStop(r.FinishReason)}) {
 		return
 	}
-	send("metadata", map[string]any{
-		"usage": map[string]any{"inputTokens": in, "outputTokens": out, "totalTokens": in + out + cached,
-			"cacheReadInputTokens": cached, "cacheWriteInputTokens": 0},
-		"metrics": map[string]any{"latencyMs": 1},
-	})
+	send("metadata", map[string]any{"usage": bedrockUsage(r.Usage), "metrics": map[string]any{"latencyMs": 1}})
 }

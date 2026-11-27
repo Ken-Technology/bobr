@@ -38,12 +38,12 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "doclint: %v\n", err)
 		return 2
 	}
-	headers, err := os.ReadFile(filepath.Join(*root, "internal", "core", "headers.go"))
+	headers, err := doclint.ReadHeaders(*root)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "doclint: %v\n", err)
 		return 2
 	}
-	problems, pages, skills, err := doclint.Lint(doclint.Options{Root: *root, Schema: schema, Headers: doclint.HeadersFrom(headers)})
+	problems, pages, skills, err := doclint.Lint(doclint.Options{Root: *root, Schema: schema, Headers: headers})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "doclint: %v\n", err)
 		return 2

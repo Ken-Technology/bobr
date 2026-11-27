@@ -16,30 +16,30 @@ import (
 
 // The "openai audio" format: OpenAI's transcription and speech paths.
 func init() {
-	addFormat("POST /v1/audio/transcriptions", format{answer: transcribeAnswer, fail: openAIFail})
-	addFormat("POST /v1/audio/speech", format{answer: speechAnswer, fail: openAIFail})
+	addFormat("POST /v1/audio/transcriptions", format{answer: openAIAudioTranscribe, fail: openAIFail})
+	addFormat("POST /v1/audio/speech", format{answer: openAIAudioSpeech, fail: openAIFail})
 }
 
-// speechBytes is the audio every speech answer holds: 1,024 bytes of a fixed pattern.
-var speechBytes = bytes.Repeat([]byte{0xFF, 0xF3}, 512)
+// openAIAudioSpeechBytes is the audio every speech answer holds: 1,024 bytes of a fixed pattern.
+var openAIAudioSpeechBytes = bytes.Repeat([]byte{0xFF, 0xF3}, 512)
 
-// transcribeAnswer reads a multipart transcription body, which must hold file and model, and answers "hello
+// openAIAudioTranscribe reads a multipart transcription body, which must hold file and model, and answers "hello
 // world" in the response_format asked: json (or none) with a 12.5-second duration usage, verbose_json with the
 // duration, one segment and, when timestamp_granularities[] holds word, two words, or text as text/plain.
-func transcribeAnswer(w http.ResponseWriter, req Request, _ Reply) {
-	values, hasFile, err := readAudioForm(req)
+func openAIAudioTranscribe(w http.ResponseWriter, req Request, _ Reply) {
+	values, hasFile, err := openAIAudioReadForm(req)
 	switch {
 	case err != nil:
-		openAIInvalid(w, "the body must be multipart/form-data")
+		openAIAudioInvalid(w, "the body must be multipart/form-data")
 		return
 	case !hasFile:
-		openAIInvalid(w, "file is required")
+		openAIAudioInvalid(w, "file is required")
 		return
-	case first(values["model"]) == "":
-		openAIInvalid(w, "model is required")
+	case openAIAudioFirst(values["model"]) == "":
+		openAIAudioInvalid(w, "model is required")
 		return
 	}
-	switch first(values["response_format"]) {
+	switch openAIAudioFirst(values["response_format"]) {
 	case "", "json":
 		writeJSON(w, http.StatusOK, map[string]any{"text": "hello world", "usage": map[string]any{"type": "duration", "seconds": 12.5}})
 	case "verbose_json":
@@ -54,12 +54,12 @@ func transcribeAnswer(w http.ResponseWriter, req Request, _ Reply) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "hello world")
 	default:
-		openAIInvalid(w, "response_format must be json, text or verbose_json")
+		openAIAudioInvalid(w, "response_format must be json, text or verbose_json")
 	}
 }
 
-// readAudioForm reads a multipart body: its text fields, and whether it holds a file part.
-func readAudioForm(req Request) (map[string][]string, bool, error) {
+// openAIAudioReadForm reads a multipart body: its text fields, and whether it holds a file part.
+func openAIAudioReadForm(req Request) (map[string][]string, bool, error) {
 	mt, params, err := mime.ParseMediaType(req.Header.Get("Content-Type"))
 	if err != nil || mt != "multipart/form-data" || params["boundary"] == "" {
 		return nil, false, errors.New("not multipart")
@@ -87,9 +87,9 @@ func readAudioForm(req Request) (map[string][]string, bool, error) {
 	}
 }
 
-// speechAnswer reads a JSON speech body, which must hold model, input and voice, and answers speechBytes with
-// the Content-Type of its response_format.
-func speechAnswer(w http.ResponseWriter, req Request, _ Reply) {
+// openAIAudioSpeech reads a JSON speech body, which must hold model, input and voice, and answers
+// openAIAudioSpeechBytes with the Content-Type of its response_format.
+func openAIAudioSpeech(w http.ResponseWriter, req Request, _ Reply) {
 	var in struct {
 		Model          string `json:"model"`
 		Input          string `json:"input"`
@@ -97,22 +97,22 @@ func speechAnswer(w http.ResponseWriter, req Request, _ Reply) {
 		ResponseFormat string `json:"response_format"`
 	}
 	if json.Unmarshal(req.Body, &in) != nil {
-		openAIInvalid(w, "the body must be a JSON object")
+		openAIAudioInvalid(w, "the body must be a JSON object")
 		return
 	}
 	for _, f := range []struct{ name, value string }{{"model", in.Model}, {"input", in.Input}, {"voice", in.Voice}} {
 		if f.value == "" {
-			openAIInvalid(w, f.name+" is required")
+			openAIAudioInvalid(w, f.name+" is required")
 			return
 		}
 	}
-	w.Header().Set("Content-Type", speechContentType(in.ResponseFormat))
+	w.Header().Set("Content-Type", openAIAudioContentType(in.ResponseFormat))
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(speechBytes)
+	_, _ = w.Write(openAIAudioSpeechBytes)
 }
 
-// speechContentType is the Content-Type of a speech format, as OpenAI sends it.
-func speechContentType(format string) string {
+// openAIAudioContentType is the Content-Type of a speech format, as OpenAI sends it.
+func openAIAudioContentType(format string) string {
 	switch format {
 	case "", "mp3":
 		return "audio/mpeg"
@@ -122,15 +122,15 @@ func speechContentType(format string) string {
 	return "application/octet-stream"
 }
 
-// openAIInvalid writes OpenAI's 400 for a request it refuses.
-func openAIInvalid(w http.ResponseWriter, msg string) {
+// openAIAudioInvalid writes OpenAI's 400 for a request it refuses.
+func openAIAudioInvalid(w http.ResponseWriter, msg string) {
 	writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{
 		"message": msg, "type": "invalid_request_error", "param": nil, "code": nil,
 	}})
 }
 
-// first is the first of values, or "".
-func first(values []string) string {
+// openAIAudioFirst is the first of values, or "".
+func openAIAudioFirst(values []string) string {
 	if len(values) == 0 {
 		return ""
 	}
