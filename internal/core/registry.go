@@ -1075,12 +1075,14 @@ func (s *SettingsSpec) validate(p *problems) {
 	}
 
 	// tenancy: admin_only.
+	// Names are checked one by one only within the cap, so a long list of bad names gives one problem, not one each.
 	if len(s.AdminOnly) > MaxAdminOnly {
 		p.add("admin_only", "lists at most %d names, got %d", MaxAdminOnly, len(s.AdminOnly))
-	}
-	for i, n := range s.AdminOnly {
-		if !ValidName(n) {
-			p.add(fmt.Sprintf("admin_only[%d]", i), "must be an operation or group name, got %q", n)
+	} else {
+		for i, n := range s.AdminOnly {
+			if !ValidName(n) {
+				p.add(fmt.Sprintf("admin_only[%d]", i), "must be an operation or group name, got %q", n)
+			}
 		}
 	}
 }

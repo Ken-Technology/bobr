@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"runtime/debug"
 	"slices"
 	"time"
 
@@ -24,13 +25,16 @@ import (
 // experiment, and the final report of each ended one that has none yet. It calls hooks, in order, with each report
 // it computes, then stores the report.
 func Job(hooks ...ab.ReportHook) api.Job {
-	j := &run{hooks: hooks, hourly: map[expKey]time.Time{}, final: map[finalKey]bool{}}
+	j := &run{hooks: hooks, lastRound: map[string]time.Time{}, hourly: map[expKey]time.Time{}, final: map[finalKey]bool{}}
 	return api.Job{Name: "ab.report", Every: 10 * time.Second, Run: j.round}
 }
 
 // run is the job's state. Only the job's own goroutine uses it, one round at a time, so it has no mutex.
 type run struct {
 	hooks []ab.ReportHook
+	// lastRound holds, by project, when this process last reported it, or the newest stored report it read in
+	// place of that.
+	lastRound map[string]time.Time
 	// hourly holds the earliest time of the next computation of an experiment whose report timed out.
 	hourly map[expKey]time.Time
 	// final holds the ended experiments whose final report is done, so they are not read again.
@@ -62,9 +66,10 @@ func (j *run) round(ctx context.Context, a *api.API) error {
 	return nil
 }
 
-// project reports the experiments of one project when its newest stored report is at least one report interval
-// old. The newest computed_at comes from the store, so a restart, or another process that takes the lock,
-// carries on where the last round stopped.
+// project reports the experiments of one project when this process's last round of it is at least one report
+// interval old. A report a person reads with fresh=true is stored too, so the store's newest computed_at is not
+// the job's clock: it is read only when this process has no round of the project yet, so a restart, or another
+// process that takes the lock, carries on where the last round stopped.
 func (j *run) project(ctx context.Context, p api.Parts, project string, now time.Time) {
 	snap, err := p.Registry.Snapshot(project)
 	if err != nil {
@@ -74,17 +79,23 @@ func (j *run) project(ctx context.Context, p api.Parts, project string, now time
 	if len(snap.Experiments) == 0 {
 		return
 	}
-	last, err := p.Store.LatestReport(ctx, project, "", 0)
-	switch {
-	case err == nil:
-		if now.Sub(last.ComputedAt) < snap.Settings.AB.ReportEvery() {
+	lastRound, ok := j.lastRound[project]
+	if !ok {
+		last, err := p.Store.LatestReport(ctx, project, "", 0)
+		switch {
+		case err == nil:
+			lastRound = last.ComputedAt
+		case errors.Is(err, core.ErrNotFound):
+		default:
+			p.Log.Warn("ab report: reading the newest report failed", "project", project, "err", err)
 			return
 		}
-	case errors.Is(err, core.ErrNotFound):
-	default:
-		p.Log.Warn("ab report: reading the newest report failed", "project", project, "err", err)
+	}
+	if !lastRound.IsZero() && now.Sub(lastRound) < snap.Settings.AB.ReportEvery() {
+		j.lastRound[project] = lastRound
 		return
 	}
+	j.lastRound[project] = now
 
 	env := report.Env{Store: p.Store, Phases: phase.New(p.Store), Metrics: metrics.Default, Now: p.Clock.Now}
 	hook := ab.HookEnv{Store: p.Store, Notifier: p.Notifier, Refresh: p.Registry.Refresh, Now: p.Clock.Now}
@@ -107,7 +118,9 @@ func (j *run) project(ctx context.Context, p api.Parts, project string, now time
 			last, err := p.Store.LatestReport(ctx, project, name, 0)
 			switch {
 			case err == nil:
-				if belongs(last, spec) && last.End != nil {
+				// Only the last phase's report is the final one: a read of an earlier phase after the stop stores
+				// that phase's report, with its end, after it.
+				if belongs(last, spec) && last.End != nil && last.Phase == last.Phases {
 					j.final[key] = true // the final report exists
 					continue
 				}
@@ -167,15 +180,30 @@ func (j *run) report(ctx context.Context, p api.Parts, env report.Env, hook ab.H
 		return false
 	}
 	for _, h := range j.hooks {
-		if err := h.AfterReport(ctx, hook, rep); err != nil {
-			p.Log.Warn("ab report hook failed", "project", project, "experiment", name, "hook", fmt.Sprintf("%T", h), "err", err)
-		}
+		afterReport(ctx, p, hook, h, rep)
 	}
-	if err := p.Store.SaveReport(ctx, project, rep); err != nil {
+	// The hooks may have sent alerts: store their record even when the server is stopping, or the next round
+	// sends them again.
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := p.Store.SaveReport(sctx, project, rep); err != nil {
 		p.Log.Warn("ab report: storing the report failed", "project", project, "experiment", name, "err", err)
 		return false
 	}
 	return true
+}
+
+// afterReport calls h with rep. Its error or panic is logged, so one hook never stops the next one or the round.
+func afterReport(ctx context.Context, p api.Parts, env ab.HookEnv, h ab.ReportHook, rep *core.Report) {
+	defer func() {
+		if recover() != nil { // the stack only: the value might hold report data
+			p.Log.Error("ab report hook panicked", "project", rep.Project, "experiment", rep.Experiment, "hook", fmt.Sprintf("%T", h),
+				"stack", string(debug.Stack()))
+		}
+	}()
+	if err := h.AfterReport(ctx, env, rep); err != nil {
+		p.Log.Warn("ab report hook failed", "project", rep.Project, "experiment", rep.Experiment, "hook", fmt.Sprintf("%T", h), "err", err)
+	}
 }
 
 // markHourly marks the newest stored report of name, when it is of this run of it, as computed once an hour. It

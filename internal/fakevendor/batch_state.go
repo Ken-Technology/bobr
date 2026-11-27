@@ -323,7 +323,12 @@ func answerLine(v *Vendor, url string, body []byte) (status int, answer []byte) 
 		}
 	}
 	req := Request{Method: http.MethodPost, Path: url, Pattern: url, Header: http.Header{}, Body: body, ReceivedAt: time.Now().UTC(), v: v}
-	f.answer(rec, req, Reply{Usage: v.usage(req, nil)})
+	u := v.usage(req, nil)
+	if u != nil && u.check() != nil { // as serveFormat: a usage the routes would refuse answers 500
+		f.fail(rec, http.StatusInternalServerError)
+		return rec.Code, rec.Body.Bytes()
+	}
+	f.answer(rec, req, Reply{Usage: u})
 	return rec.Code, rec.Body.Bytes()
 }
 
