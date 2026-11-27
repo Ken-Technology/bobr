@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -230,6 +231,30 @@ func TestResultTextSealed(t *testing.T) {
 	}
 	if got, _ = st.GetResult(ctx, keys, "demo", res.ID); len(got.Scores) != 2 || got.Scores[1].Name != "cmp" {
 		t.Fatalf("after PutScores: %+v", got.Scores)
+	}
+}
+
+// A limit reads only the oldest scores; 0 reads them all.
+func TestListScoresLimit(t *testing.T) {
+	ctx := context.Background()
+	st, keys := dsSetup(t)
+	r := runFixture(t, st)
+	one := 1.0
+	for _, name := range []string{"first", "second", "third"} {
+		if err := st.PutScores(ctx, keys, []core.Score{{Project: "demo", CallID: core.NewID(), RunID: r.ID, Name: name,
+			Source: core.ScoreSourceCode, State: core.StateScored, Value: &one}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for limit, want := range map[int][]string{2: {"first", "second"}, 0: {"first", "second", "third"}} {
+		scores, err := st.ListScores(ctx, keys, "demo", core.ScoreFilter{RunID: r.ID, Limit: limit})
+		names := []string{}
+		for _, s := range scores {
+			names = append(names, s.Name)
+		}
+		if err != nil || !slices.Equal(names, want) {
+			t.Errorf("limit %d: %v %v, want %v", limit, names, err, want)
+		}
 	}
 }
 

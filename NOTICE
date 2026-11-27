@@ -58,8 +58,8 @@ https://github.com/langfuse/langfuse
 MIT License, Copyright (c) 2023-2026 ClickHouse, Inc.
 Files: internal/eval/stats/kappa.go, internal/eval/fromcalls/fromcalls.go
 API field names and types from fern/apis/server/definition/ at commit
-4ca201226d3c4de3614588cd1337ae178f63e74b, in internal/langfuse/reads.go and
-internal/langfuse/testdata/.
+4ca201226d3c4de3614588cd1337ae178f63e74b, in internal/langfuse/reads.go,
+internal/langfuse/reads_current.go and internal/langfuse/testdata/.
 
 LiteLLM
 https://github.com/BerriAI/litellm

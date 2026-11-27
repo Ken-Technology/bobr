@@ -814,6 +814,7 @@ type EvalResultFilter struct {
 // ScoreFilter picks scores. At least one of RunID, ResultID and CallID is set.
 type ScoreFilter struct {
 	RunID, ResultID, CallID, Source string
+	Limit                           int // the oldest Limit scores; 0 means all
 }
 
 // ReuseKey finds an earlier output: same case version, candidate config hash and repeat.

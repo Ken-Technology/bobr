@@ -490,8 +490,9 @@ func (s *PG) PutScores(ctx context.Context, k core.EvalKeys, scores []core.Score
 	return s.writeTx(ctx, nil, func(tx pgx.Tx) error { return insertScores(ctx, tx, k, scores) })
 }
 
-// ListScores answers scores by run, result or call, oldest first, with their reasons and comments
-// opened. A text that does not open is named by its field and the score's id only.
+// ListScores answers scores by run, result or call, oldest first (the oldest f.Limit when it is set),
+// with their reasons and comments opened. A text that does not open is named by its field and the score's
+// id only.
 func (s *PG) ListScores(ctx context.Context, k core.EvalKeys, project string, f core.ScoreFilter) ([]core.Score, error) {
 	if f.RunID == "" && f.ResultID == "" && f.CallID == "" {
 		return nil, core.Errorf(core.ErrInvalid, "a score filter needs a run, result or call")
@@ -517,7 +518,11 @@ func (s *PG) ListScores(ctx context.Context, k core.EvalKeys, project string, f 
 	if f.Source != "" {
 		where += ` AND source = ` + arg(f.Source)
 	}
-	return s.queryScores(ctx, k, project, where+` ORDER BY created_at, id`, args...)
+	where += ` ORDER BY created_at, id`
+	if f.Limit > 0 {
+		where += ` LIMIT ` + arg(f.Limit)
+	}
+	return s.queryScores(ctx, k, project, where, args...)
 }
 
 // queryScores answers the scores of project that the WHERE clause tail picks, in its order, with their
