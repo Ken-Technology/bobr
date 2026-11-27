@@ -99,7 +99,7 @@ func DecideCandidate(ctx context.Context, st core.Store, run *core.EvalRun, cand
 		return core.GateDecision{}, err
 	}
 	reasons = append(reasons, judgeReasons...)
-	codeRead, noScore := !count && hasCodeScorer(suite), !count && !hasCodeScorer(suite)
+	codeRead, noScore := !count && HasCodeScorer(suite), !count && !HasCodeScorer(suite)
 	if noScore {
 		fail("no score counts: the judges are not at status gate and the suite has no code scorer")
 	}
@@ -283,8 +283,9 @@ func candidateOf(run *core.EvalRun, raw string) core.Candidate {
 	return c
 }
 
-// hasCodeScorer reports whether the suite has a scorer whose score is a code score: any but judge and pairwise.
-func hasCodeScorer(suite core.SuiteSpec) bool {
+// HasCodeScorer reports whether the suite has a scorer whose score is a code score: any but judge and pairwise.
+// When the judges do not count, the gate reads the code score of a suite that has one.
+func HasCodeScorer(suite core.SuiteSpec) bool {
 	for _, sc := range suite.Scorers {
 		if sc.Type != core.ScorerJudge && sc.Type != core.ScorerPairwise {
 			return true

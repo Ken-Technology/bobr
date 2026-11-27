@@ -4063,10 +4063,19 @@ paths:
       tags: [admin]
       summary: Replay a phase's arms on an eval suite
       description: |
-        Starts an eval run of the phase's arms on a sample of the suite's
-        dataset, under the project's replay spend cap. A replay writes no
-        registry object: this takes no `X-Bobr-Reason` and has no dry run.
+        Builds a dataset `ab.<experiment>.p<phase>-<unix seconds>` from the
+        phase's captured calls, a share of the sample per arm, and starts an
+        eval run of the suite on it: the control as the baseline and each
+        other arm as a candidate, each run as the registry holds it now. The
+        run's cap is the smaller of the project's `ab.replay_cap_usd` and
+        `tests.run_cap_usd`. The dataset is written with the request's
+        reason. With `dry_run=true`, nothing is written and the answer says
+        what the replay would do, with an empty `run_id`.
       x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
       requestBody:
         required: true
         content:
@@ -14492,12 +14501,39 @@ components:
           format: int64
     ReplayResponse:
       type: object
-      required: [run_id, dataset]
+      required: [run_id, dataset, phase, cases, baseline, candidates, changed, cap_usd]
       properties:
         run_id:
           type: string
+          description: The eval run; empty on a dry run.
         dataset:
           type: string
+        phase:
+          type: integer
+          description: The phase replayed.
+        cases:
+          type: object
+          description: The cases added per arm; each arm's share on a dry run.
+          additionalProperties:
+            type: integer
+        baseline:
+          type: string
+          description: The control, as `variant:<name>`.
+        candidates:
+          type: array
+          description: Each arm as `variant:<name>`, the control first.
+          items:
+            type: string
+        changed:
+          type: array
+          description: |
+            The arms whose settings changed since the phase. The run ran their
+            current settings.
+          items:
+            type: string
+        cap_usd:
+          type: number
+          description: The run's spend cap in USD.
     ABWriteResult:
       type: object
       description: The objects an A/B write wrote and their changes, in one transaction.
@@ -20775,6 +20811,11 @@ components:
           $ref: "#/components/schemas/RunKind"
         suite:
           type: string
+        dataset:
+          type: string
+          description: |
+            A run's dataset, on the suite's operation. Absent or empty means
+            the suite's own dataset. Only a run of kind `run` takes it.
         judge:
           type: string
           description: A calibration run's judge.
@@ -23465,8 +23506,16 @@ components:
     TraceSendResult:
       type: object
       description: What a send sent, or on a dry run would send.
-      required: [traces, spans, dry_run]
+      required: [exporter, since, until, traces, spans, dry_run]
       properties:
+        exporter:
+          type: string
+        since:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
         traces:
           type: integer
           format: int64
