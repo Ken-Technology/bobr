@@ -11,7 +11,7 @@ import { navigate } from '../../shell/route';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Status, Tabs } from '../../ui/kit';
-import { CATALOG_TABS, changeText, identityHref, notBuilt, statusTone, subjectText } from './catalog';
+import { CATALOG_TABS, changeText, identityHref, notBuilt, retryable, statusTone, subjectText } from './catalog';
 import type { CatalogDiff, CatalogModel, CatalogModelList } from './types';
 
 const PATH = '/admin/v1/catalog/models';
@@ -108,7 +108,11 @@ export function CatalogList({ query }: { query: URLSearchParams }) {
 
   let body: ReactNode = null;
   if (first.error) {
-    body = <ErrorState error={first.error} onRetry={() => { setMore(null); first.reload(); }} />;
+    const retry = () => {
+      setMore(null);
+      first.reload();
+    };
+    body = <ErrorState error={first.error} onRetry={retryable(first.error) ? retry : undefined} />;
   } else if (first.data && !models.length) {
     body = q || Object.keys(filters).length
       ? <EmptyState title="Nothing in the catalog matches." />

@@ -4,9 +4,13 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
@@ -89,6 +93,38 @@ func TestRunRoutes(t *testing.T) {
 	dsWant(t, "stop a done run", resp, body, http.StatusConflict, "is already done")
 }
 
+// TestListRunsEveryContractKind lists runs by each kind the contract's listRuns offers, the trace kinds
+// included: each answers 200, and only kind run finds the one run started here.
+func TestListRunsEveryContractKind(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromFile("../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []any
+	for _, p := range doc.Paths.Value("/admin/v1/eval/runs").Get.Parameters {
+		if p.Value.In == "query" && p.Value.Name == "kind" {
+			kinds = p.Value.Schema.Value.Enum
+		}
+	}
+	if len(kinds) == 0 {
+		t.Fatal("api/openapi.yaml: listRuns has no kind enum")
+	}
+	e := rtEnv(t, 1)
+	e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	for _, k := range kinds {
+		kind := fmt.Sprint(k)
+		resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs?kind="+kind, "")
+		dsWant(t, "list kind="+kind, resp, body, http.StatusOK)
+		want := 0
+		if kind == core.RunKindRun {
+			want = 1
+		}
+		if n := len(dsDecode[rtRuns](t, body).Runs); n != want {
+			t.Errorf("list kind=%s: %d runs, want %d", kind, n, want)
+		}
+	}
+}
+
 func TestListResultsHoldout(t *testing.T) {
 	e := rtEnv(t, 20)
 	var created struct {
@@ -128,5 +164,46 @@ func TestListResultsHoldout(t *testing.T) {
 	dsWant(t, "an admin key's held-out results", resp, body, http.StatusOK)
 	if n := len(dsDecode[rtResults](t, body).Results); n != holdout {
 		t.Fatalf("an admin key sees %d held-out results, want %d", n, holdout)
+	}
+}
+
+// With no limit, a run's results come a page of 1,000 at a time, never the whole run at once.
+func TestListResultsDefaultPage(t *testing.T) {
+	e := rtEnv(t, 1)
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	more := make([]core.EvalResult, 1000)
+	for i := range more {
+		id := fmt.Sprintf("x%04d", i)
+		more[i] = core.EvalResult{ID: core.ResultID(run.ID, id, "variant:default", 0), RunID: run.ID, Project: e.Srv.Project,
+			CaseID: id, Candidate: "variant:default", Split: core.CaseSplit(id), Status: core.ResultOK, State: core.StateUnscored}
+	}
+	if n, err := e.Srv.Store.PutResults(context.Background(), e.Keys(), more); err != nil || n != 1000 {
+		t.Fatalf("put 1000 results: %d %v", n, err)
+	}
+	path := "/admin/v1/eval/runs/" + run.ID + "/results"
+	resp, body := e.Srv.Do(t, "GET", path, "")
+	dsWant(t, "results with no limit", resp, body, http.StatusOK)
+	page := dsDecode[rtResults](t, body)
+	if len(page.Results) != 1000 || page.NextCursor == "" {
+		t.Fatalf("no limit answered %d results and cursor %q, want 1000 and a cursor", len(page.Results), page.NextCursor)
+	}
+	resp, body = e.Srv.Do(t, "GET", path+"?cursor="+page.NextCursor, "")
+	dsWant(t, "the next page", resp, body, http.StatusOK)
+	if rest := dsDecode[rtResults](t, body); len(rest.Results) != 1 || rest.NextCursor != "" {
+		t.Fatalf("the next page: %d results, cursor %q, want 1 and none", len(rest.Results), rest.NextCursor)
+	}
+	resp, body = e.Srv.Do(t, "GET", path+"?limit=1001", "")
+	dsWant(t, "limit 1001", resp, body, http.StatusBadRequest, "limit must be 1 to 1000")
+}
+
+// A run's cap is at most 1,000,000 USD: a larger one is refused before the run is created.
+func TestStartRunCapBound(t *testing.T) {
+	e := rtEnv(t, 1)
+	resp, body := e.Srv.Do(t, "POST", "/admin/v1/eval/runs", `{"suite":"smoke","candidates":["variant:default"],"cap_usd":1000001}`)
+	dsWant(t, "a cap above 1000000", resp, body, http.StatusBadRequest, "cap_usd must be between 0 and 1000000")
+	resp, body = e.Srv.Do(t, "GET", "/admin/v1/eval/runs", "")
+	dsWant(t, "list", resp, body, http.StatusOK)
+	if runs := dsDecode[rtRuns](t, body).Runs; len(runs) != 0 {
+		t.Fatalf("the refused start made runs: %+v", runs)
 	}
 }

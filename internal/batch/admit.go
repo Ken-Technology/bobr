@@ -6,6 +6,8 @@ package batch
 import (
 	"cmp"
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -41,7 +43,7 @@ func admitRow(ctx context.Context, tk *Tick, job *core.BatchJob, res *core.Resol
 // admitted is what the book keeps of one admitted row until its chunk is ingested. It never holds row text.
 type admitted struct {
 	Settle   func(float64)    // nil for none
-	Budget   *core.BudgetMark // the admission's mark
+	Budget   *core.BudgetMark // the admission's mark, else exemptMark's
 	Res      *core.Resolved   // the resolve the row was prepared and admitted under; its ledger row is recorded under it
 	Prepared prepared         // its Row and Item cleared
 }
@@ -149,8 +151,35 @@ func (rc *recorder) admit(ctx context.Context, vb core.VendorBatch, rows []core.
 			refused = append(refused, a)
 			continue
 		}
-		book.put(rc.c.ID, r.Seq, admitted{Settle: adm.Settle, Budget: adm.Budget, Res: res, Prepared: p})
+		mark := adm.Budget
+		if mark == nil {
+			mark = exemptMark(rc.snap, rc.job.Project, res, rc.tg, r.Tenant, rc.started)
+		}
+		book.put(rc.c.ID, r.Seq, admitted{Settle: adm.Settle, Budget: mark, Res: res, Prepared: p})
 		sends = append(sends, p)
 	}
 	return sends, rc.record(ctx, refused, nil)
+}
+
+// exemptMark is the mark of an admitted row no budget acted on, as the router wrapper marks a call (a batch
+// row goes through the admitter only, never the router): exempt, naming the first enforced budget by name
+// that exempts the row's model at its start and matches the row on the chunk's vendor, with its bucket. A
+// budget the resolver switched the row for counts it, so it never exempts it. nil when no budget exempts it.
+func exemptMark(snap *core.Snapshot, project string, res *core.Resolved, t core.Target, tenant string, at time.Time) *core.BudgetMark {
+	if snap == nil || res == nil {
+		return nil
+	}
+	scope := core.CallScope{Project: project, Group: res.Group, Operation: res.Operation, Variant: res.Variant, Model: res.ModelName, Tenant: tenant}
+	payer, _ := core.PayerOf(t.Route)
+	for _, name := range slices.Sorted(maps.Keys(snap.Budgets)) {
+		spec := snap.Budgets[name]
+		if spec.Mode == core.BudgetObserve || (res.BudgetSwitch != nil && slices.Contains(res.BudgetSwitch.Budgets, name)) ||
+			!spec.ExemptAt(res.ModelName, at) || !spec.MatchesCall(scope, t.Vendor, payer) {
+			continue
+		}
+		if bucket, ok := spec.BucketOf(scope, t.Vendor); ok {
+			return &core.BudgetMark{Action: core.BudgetExempt, Budget: name, Bucket: bucket}
+		}
+	}
+	return nil
 }

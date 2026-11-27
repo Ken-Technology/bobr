@@ -105,7 +105,7 @@ An evaluation judges items against questions and answers one verdict per pair.
 
 A question may add `criteria`. `context` is text every item is judged in. `allow_abstain: true` lets the vendor decline a pair. `extra` is a JSON object that goes as it is to a `wire` or `mapped` vendor. `model` picks a model, as in the rerank body.
 
-**The limits.** 1 to 100 items, 1 to 32 questions, at most 1,000 pairs (items times questions), and ids of 1 to 128 characters. A request over them answers 400 and calls no vendor.
+**The limits.** 1 to 100 items, 1 to 32 questions, at most 1,000 pairs (items times questions), and ids of 1 to 128 characters with no control characters. A request over them answers 400 and calls no vendor.
 
 **The answer.** Each answer has `question` and `kind`, then the fields of its kind:
 
@@ -140,7 +140,7 @@ lead-1  fit       boolean  1      0.8          -           false      vendor
 lead-2  fit       boolean  1      0.8          -           false      vendor
 ```
 
-**Drift.** `bobr verdicts drift --op lead.fit` shows, per question, vendor and day, how each vendor's answers moved. A day's value is the share of true for a boolean question, the mean level index for a score question, and for a choice question the total variation distance from the baseline's distribution. Each day is compared with the 14 days before it, pooled, and with the other vendors of the same question on the same day.
+**Drift.** `bobr verdicts drift --op lead.fit` shows, per question, vendor and day, how each vendor's answers moved. A day's value is the share of true for a boolean question, the mean level index for a score question, and for a choice question the total variation distance from the baseline's distribution. Each day is compared with the 14 days before it, pooled, and with the other vendors of the same question on the same day. A report reads at most 10,000 question, kind and vendor series: an operation with more answers 400, and `--question` narrows it to one question.
 
 | Flag | Default | Rule |
 | -- | -- | -- |
@@ -178,13 +178,13 @@ error: invalid: model judge-chat: vendor fake-a: via chat needs json_schema in t
 
 **Evaluation through chat** sends one chat request built from the template `eval/v1`, at temperature 0, and asks for JSON that follows a schema built from the questions. The answer goes through the same checks. Its probabilities are `stated`: the model wrote them, they were not computed from it. The call is billed by tokens at the model's chat price, and its usage carries the fact `bridge=eval/v1`.
 
-**OCR through chat** sends one chat request built from the template `ocr/v1`. A `document_url` goes as a document part and an `image_url` as an image part, each with the caller's URL or data URI unchanged. The units are the pages the model returned, kind `page`, but the call is billed by its tokens, and its usage carries the fact `bridge=ocr/v1`.
+**OCR through chat** sends one chat request built from the template `ocr/v1`. A `document_url` goes as a document part and an `image_url` as an image part, each with the caller's URL or data URI unchanged. The units are the pages the model returned, kind `page`, but the call is billed by its tokens, and its usage carries the fact `bridge=ocr/v1`. A per-page price is never applied to a bridged call: on a price with no token rates it costs 0, as an `estimate`. When the model is priced per page only, give its `via: chat` route vendor a `price` with token rates.
 
-**Which chat adapters take a document part.** Today `gemini` does: a data URI goes inline and an http or https URL as a file URI. `openai`, `anthropic` and `bedrock` refuse a document part with `bad_request` ("a document part cannot be sent to an OpenAI-format vendor"), which stops the call. All of them take an image part, so an `image_url` OCR works through any of them (`bedrock` only takes a base64 data URI).
+**Which chat adapters take a document part.** Today `gemini` does: a data URI goes inline and an http or https URL as a file URI. `openai`, `anthropic` and `bedrock` refuse a document part with `bad_request` (`openai` says "a document part cannot be sent to an OpenAI-format vendor"), which stops the call. All of them take an image part, so an `image_url` OCR works through any of them (`bedrock` only takes a base64 data URI).
 
 ## Media
 
-**Input.** A transcription takes its audio by multipart (`file`), or as JSON with `url` or `data` (standard base64, or a base64 data URI); `mime` names its type. A URL goes to the vendor as it is when the vendor takes URLs (`deepgram`, `elevenlabs`, `wire`, and `mapped`, which passes it in `req.url`). Otherwise bobr fetches it through the outbound client: no redirects, and never from a private, loopback or link-local address.
+**Input.** A transcription takes its audio by multipart (`file`), or as JSON with `url` or `data` (standard base64, or a base64 data URI); `mime` names its type. A URL goes to the vendor as it is when the vendor takes URLs (`deepgram`, `elevenlabs` for an `https` URL only, `wire`, and `mapped`, which passes it in `req.url`). `deepgram` refuses with `bad_request` a URL that names `localhost` or a private, loopback or link-local IP address, so a self-hosted Deepgram never fetches one for a caller. Otherwise bobr fetches it through the outbound client: no redirects, and never from a private, loopback or link-local address.
 
 | Setting | Default | What it does |
 | -- | -- | -- |

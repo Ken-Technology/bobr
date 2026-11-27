@@ -323,12 +323,16 @@ static partial class OpenAi
         }
     }
 
+    // MaxLine is the longest stream line ReadSse reads, in characters: the reference driver's 16 MiB.
+    internal const int MaxLine = 16 << 20;
+
     // ReadSse is R3's reader: each data: line that holds JSON is one chunk, until data: [DONE].
     // Any other line is skipped. A body that ends before [DONE] is a stream_error, and so is one whose
-    // connection breaks, with the transport error's type and text in the message.
+    // connection breaks, with the transport error's type and text in the message, and one with a line
+    // longer than MaxLine, so a body with no line break never grows a buffer without end.
     internal static async IAsyncEnumerable<JsonElement> ReadSse(Stream body, string callId, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        using var reader = new StreamReader(body, Encoding.UTF8);
+        using var reader = new LineReader(body);
         while (true)
         {
             string? line;
@@ -339,6 +343,10 @@ static partial class OpenAi
             catch (Exception e) when (e is IOException or HttpRequestException)
             {
                 throw new BobrException("stream_error", $"the stream broke before data: [DONE]: {e.GetType().Name}: {e.Message}", 200, callId: callId);
+            }
+            catch (InvalidDataException)
+            {
+                throw new BobrException("stream_error", "a stream line is longer than 16 MiB", 200, callId: callId);
             }
             if (line is null)
             {
@@ -365,6 +373,59 @@ static partial class OpenAi
             yield return chunk;
         }
         throw new BobrException("stream_error", "the stream ended before data: [DONE]", 200, callId: callId);
+    }
+
+    // LineReader reads a body's lines as StreamReader.ReadLineAsync does (a line ends at \n, \r\n or \r), but
+    // throws InvalidDataException for a line longer than MaxLine instead of holding all of it.
+    sealed class LineReader(Stream body) : IDisposable
+    {
+        readonly StreamReader _reader = new(body, Encoding.UTF8);
+        readonly char[] _buffer = new char[64 << 10];
+        readonly StringBuilder _line = new();
+        int _next, _end;
+        bool _afterCr; // the last line ended at \r, so a \n right after it ends no line
+
+        // ReadLineAsync is the next line without its line break, or null at the end of the body.
+        public async Task<string?> ReadLineAsync(CancellationToken cancellationToken)
+        {
+            _line.Clear();
+            while (true)
+            {
+                if (_next == _end)
+                {
+                    (_next, _end) = (0, await _reader.ReadAsync(_buffer, cancellationToken));
+                    if (_end == 0)
+                    {
+                        return _line.Length > 0 ? _line.ToString() : null;
+                    }
+                }
+                if (_afterCr)
+                {
+                    _afterCr = false;
+                    if (_buffer[_next] == '\n')
+                    {
+                        _next++;
+                        continue;
+                    }
+                }
+                var rest = _buffer.AsSpan(_next, _end - _next);
+                var stop = rest.IndexOfAny('\r', '\n');
+                var take = stop < 0 ? rest.Length : stop;
+                if (_line.Length + take > MaxLine)
+                {
+                    throw new InvalidDataException("a stream line is longer than MaxLine");
+                }
+                _line.Append(rest[..take]);
+                _next += take;
+                if (stop >= 0)
+                {
+                    _afterCr = _buffer[_next++] == '\r';
+                    return _line.ToString();
+                }
+            }
+        }
+
+        public void Dispose() => _reader.Dispose();
     }
 
     internal static string Header(HttpResponseHeaders? headers, string name) =>

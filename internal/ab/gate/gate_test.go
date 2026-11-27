@@ -6,10 +6,13 @@ package gate_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/ab"
 	"github.com/Ken-Technology/bobr/internal/ab/gate"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
@@ -46,6 +49,14 @@ func TestRaised(t *testing.T) {
 		{"default at 0 is not stable", ptr(two(0, 100)), two(50, 100), []string{"default"}},
 		{"in name order", ptr(op("support", "", vr("default", 100), vr("b", 0), vr("a", 0))),
 			op("support", "", vr("default", 80), vr("b", 10), vr("a", 10)), []string{"a", "b"}},
+		{"default 90 to 0 drains the stable variant", ptr(two(90, 10)), two(0, 10), []string{"concise"}},
+		{"the stable variant removed", ptr(two(90, 10)), op("support", "", vr("concise", 10)), []string{"concise"}},
+		{"concise 10 to 0 leaves the stable variant", ptr(two(90, 10)), two(90, 0), nil},
+		{"a drain names only the variants left above 0", ptr(op("support", "", vr("default", 80), vr("a", 10), vr("b", 10))),
+			op("support", "", vr("default", 0), vr("a", 10), vr("b", 0)), []string{"a"}},
+		{"a drain that leaves nothing live", ptr(two(90, 10)), two(0, 0), nil},
+		{"default at 0 before drains nothing", ptr(two(0, 100)), two(0, 100), nil},
+		{"no variants is default at 100, drained", ptr(op("support", "")), op("support", "", vr("default", 0), vr("concise", 10)), []string{"concise"}},
 	}
 	for _, c := range cases {
 		if got := gate.Raised(c.before, c.after); !reflect.DeepEqual(got, c.want) {
@@ -287,4 +298,73 @@ func TestCheckSettingsInTheWrite(t *testing.T) {
 	after := op("support", "", vr("default", 90), core.Variant{Name: "concise", Weight: 10, Settings: core.Settings{Model: "small-2", MaxTokens: 256}})
 	wantFailed(t, gate.Check(e.ctx, e.st, "demo", draft, &before, after, []string{"concise"}),
 		"variant concise of support.draft: this write also changes its settings; change them at its current weight, run the eval, then raise it")
+}
+
+// drainEnv is draftEnv with support.draft under a required gate at default and concise weights, concise keeping
+// its settings, and no run of concise.
+func drainEnv(t *testing.T) *env {
+	t.Helper()
+	e := draftEnv(t, true)
+	e.put(t, core.KindOperation, draft, drainSpec(90, 10))
+	return e
+}
+
+// drainSpec is support.draft under a required gate with default and concise at the weights.
+func drainSpec(def, concise int) string {
+	return `{"group":"support","type":"chat","settings":{"model":"small-1","eval_gate":"required"},"variants":[` +
+		`{"name":"default","weight":` + strconv.Itoa(def) + `},{"name":"concise","weight":` + strconv.Itoa(concise) + `,"settings":{"max_tokens":256}}]}`
+}
+
+// guardPut writes support.draft at the weights through the A/B guard, as role writes it.
+func (e *env) guardPut(role core.Role4Key, def, concise int) error {
+	_, _, err := ab.Guard(e.st).Put(e.ctx, core.PutObject{Project: "demo", Kind: core.KindOperation, Name: draft,
+		Spec: json.RawMessage(drainSpec(def, concise)), Reason: "test", Actor: "agent", ActorKind: "key", ActorRole: role})
+	return err
+}
+
+// wantRefused checks that err is a refusal by the eval gate (409 check_failed) with the one message msg.
+func wantRefused(t *testing.T, what string, err error, msg string) {
+	t.Helper()
+	var ce *core.CheckError
+	if !errors.Is(err, core.ErrCheckFailed) || !errors.As(err, &ce) {
+		t.Fatalf("%s: %v, want a refusal by the eval gate", what, err)
+	}
+	wantFailed(t, ce.Checks, msg)
+}
+
+// Draining the stable variant under a required gate moves all of the traffic to the variants left above 0, so
+// each needs a passing eval (finding 12).
+func TestGateDrainingTheStableVariant(t *testing.T) {
+	e := drainEnv(t)
+	wantRefused(t, "a change key lowering default 90 to 0", e.guardPut(core.RoleChange, 0, 10), noRunMsg)
+	if err := e.guardPut(core.RoleChange, 90, 0); err != nil {
+		t.Fatalf("a change key lowering concise 10 to 0: %v, want it written", err)
+	}
+	e.put(t, core.KindOperation, draft, drainSpec(90, 10))
+	if err := e.guardPut(core.RoleAdmin, 0, 10); err != nil {
+		t.Fatalf("an admin lowering default 90 to 0: %v, want it written", err)
+	}
+}
+
+// Pulling a stable variant that is a treatment arm of a running test always passes, as auto-stop's drain must;
+// draining the test's control does not.
+func TestGateDrainingAnArm(t *testing.T) {
+	e := drainEnv(t)
+	experiment := func(control string) {
+		e.put(t, core.KindExperiment, "draft-concise", `{"operation":"support.draft","control":"`+control+`",`+
+			`"primary":{"metric":"cost_per_call"},"state":"running","started_at":"2026-11-24T10:00:00Z"}`)
+	}
+	experiment("default")
+	wantRefused(t, "draining default, the test's control", e.guardPut(core.RoleChange, 0, 10), noRunMsg)
+	experiment("concise")
+	if err := e.guardPut(core.RoleChange, 0, 10); err != nil {
+		t.Fatalf("draining default, a treatment arm: %v, want it written", err)
+	}
+	e.put(t, core.KindOperation, draft, drainSpec(90, 10))
+	if err := e.guardPut("", 0, 10); err != nil {
+		t.Fatalf("draining default, a treatment arm, as bobr itself (auto-stop): %v, want it written", err)
+	}
+	// A raise of a variant's own weight is checked as before, test or not.
+	e.put(t, core.KindOperation, draft, drainSpec(90, 10))
+	wantRefused(t, "draining default and raising concise", e.guardPut(core.RoleChange, 0, 100), noRunMsg)
 }

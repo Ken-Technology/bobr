@@ -46,7 +46,7 @@ type fromCallsResult struct {
 func (a *API) addCasesFromCalls(w http.ResponseWriter, r *http.Request) {
 	audit, dryRun, err := datasetAudit(r)
 	if err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	var body struct {
@@ -63,38 +63,38 @@ func (a *API) addCasesFromCalls(w http.ResponseWriter, r *http.Request) {
 		TraceWhere string `json:"trace_where,omitempty"`
 	}
 	if err := readJSON(w, r, 64<<10, &body); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	switch {
 	case body.Trace != "" && body.TraceWhere != "":
-		badRequest(w, "set trace or trace_where, not both")
+		adminBadRequest(w, "set trace or trace_where, not both")
 		return
 	case body.Trace != "" && !traces.ValidTraceID(body.Trace):
-		badRequest(w, "trace must be 32 lowercase hex characters, not all zeros")
+		adminBadRequest(w, "trace must be 32 lowercase hex characters, not all zeros")
 		return
 	case body.Since == "" && body.Trace == "":
-		badRequest(w, "since is required")
+		adminBadRequest(w, "since is required")
 		return
 	}
 	var since time.Time
 	if body.Since != "" {
 		if since, err = time.Parse(time.RFC3339, body.Since); err != nil {
-			badRequest(w, "since must be an RFC 3339 time")
+			adminBadRequest(w, "since must be an RFC 3339 time")
 			return
 		}
 	}
 	var where []core.Filter
 	if body.TraceWhere != "" {
 		if where, err = traces.ParseWhere(body.TraceWhere); err != nil {
-			badRequest(w, err.Error())
+			adminBadRequest(w, err.Error())
 			return
 		}
 	}
 	until := time.Now()
 	if body.Until != "" {
 		if until, err = time.Parse(time.RFC3339, body.Until); err != nil {
-			badRequest(w, "until must be an RFC 3339 time")
+			adminBadRequest(w, "until must be an RFC 3339 time")
 			return
 		}
 	}
@@ -321,20 +321,20 @@ func (c openedCaptures) Read(ctx context.Context, project, callID string) ([]byt
 func (a *API) revertDataset(w http.ResponseWriter, r *http.Request) {
 	audit, dryRun, err := datasetAudit(r)
 	if err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	var body struct {
 		To string `json:"to"`
 	}
 	if err := readJSON(w, r, 64<<10, &body); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	var to time.Time
 	if body.To != "" {
 		if to, err = time.Parse(time.RFC3339, body.To); err != nil {
-			badRequest(w, "to must be an RFC 3339 time")
+			adminBadRequest(w, "to must be an RFC 3339 time")
 			return
 		}
 	}

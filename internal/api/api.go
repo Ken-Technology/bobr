@@ -115,6 +115,7 @@ type Parts struct {
 	TraceComments core.SecretBox // seals comment bodies (secretbox purpose "trace_comments"); nil answers the comment routes as not built
 
 	MediaUploadKey []byte // signs Langfuse media upload links (secretbox purpose "trace_media_upload"); nil answers the media routes as not built
+	PublicURL      string // BOBR_PUBLIC_URL: the base of those links; "" uses the host the media start came to
 
 	// tenancy: the tenants' parts.
 	TenantKeyBox core.SecretBox   // the box that seals tenant keys, of purpose secretbox.PurposeTenantKeys
@@ -127,7 +128,7 @@ type Parts struct {
 type API struct {
 	p      Parts
 	bodies *semaphore.Weighted // the bytes of call bodies being held; see readCallBody
-	otlp   *semaphore.Weighted // the OTLP requests being unzipped and ingested; see otlpTraces
+	otlp   *semaphore.Weighted // the OTLP requests being read, unzipped and ingested; see otlpTraces
 }
 
 // New returns the API on p. Each call hook and the notifier left nil is its no-op from internal/simple,

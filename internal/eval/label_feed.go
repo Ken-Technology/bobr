@@ -332,40 +332,51 @@ func newestVerdict(scores []core.Score, rubric string, keep func(core.Score) boo
 	})
 }
 
-// callRows answers the production rows of an enqueue from calls, grouped by call id in the order
-// the ledger answers them.
-func (s *Service) callRows(ctx context.Context, project string, in api.EnqueueCalls) ([]string, map[string][]core.CallRow, error) {
+// callRows answers the calls of an enqueue from calls in the order the ledger answers them, and which of
+// them may be labelled (labelledRow holds for one of their rows). Only ids are kept, not the rows.
+func (s *Service) callRows(ctx context.Context, project string, in api.EnqueueCalls) ([]string, map[string]bool, error) {
 	untagged := false
 	f := core.CallFilter{Operation: in.Operation, Since: in.Since, Until: in.Until, Source: core.SourceGateway, Tagged: &untagged, Limit: labelCallsPage}
 	var order []string
-	byCall := map[string][]core.CallRow{}
+	labelled := map[string]bool{}
 	for {
 		rows, next, err := s.store.ListCalls(ctx, project, f)
 		if err != nil {
 			return nil, nil, err
 		}
 		for _, r := range rows {
-			if _, seen := byCall[r.CallID]; !seen {
+			ok, seen := labelled[r.CallID]
+			if !seen {
 				order = append(order, r.CallID)
 			}
-			byCall[r.CallID] = append(byCall[r.CallID], r)
+			labelled[r.CallID] = ok || labelledRow(r)
 		}
 		if next == "" || len(rows) == 0 {
-			return order, byCall, nil
+			return order, labelled, nil
 		}
 		f.Cursor = next
 	}
 }
 
-// labelledRow answers the row of a call that may be labelled: status ok, a capture, not sensitive and
-// not zero retention.
-func labelledRow(rows []core.CallRow) (core.CallRow, bool) {
-	for _, r := range rows {
-		if r.Status == "ok" && r.HasCapture && !r.Sensitive && r.Privacy != "zdr" {
-			return r, true
+// labelledRow reports whether a call's row may be labelled: status ok, a capture, not sensitive and not
+// zero retention.
+func labelledRow(r core.CallRow) bool {
+	return r.Status == "ok" && r.HasCapture && !r.Sensitive && r.Privacy != "zdr"
+}
+
+// callScores answers the scores on each of the calls ids, oldest first, read labelCallsPage calls at a time.
+func (s *Service) callScores(ctx context.Context, project string, ids []string) (map[string][]core.Score, error) {
+	out := make(map[string][]core.Score, len(ids))
+	for page := range slices.Chunk(ids, labelCallsPage) {
+		scores, err := s.store.ListScores(ctx, s.keys, project, core.ScoreFilter{CallIDs: page})
+		if err != nil {
+			return nil, err
+		}
+		for _, sc := range scores {
+			out[sc.CallID] = append(out[sc.CallID], sc)
 		}
 	}
-	return core.CallRow{}, false
+	return out, nil
 }
 
 // callCandidates answers the n items of a sample of production calls: those with a reason first, then
@@ -388,21 +399,26 @@ func (s *Service) callCandidates(ctx context.Context, project, rubric string, sp
 	if op, ok := snap.Operations[in.Operation]; ok && op.Sensitive {
 		return nil, 0, core.Errorf(core.ErrInvalid, "operation %s is sensitive: its calls are never labelled", in.Operation)
 	}
-	order, byCall, err := s.callRows(ctx, project, in)
+	order, labelled, err := s.callRows(ctx, project, in)
 	if err != nil {
 		return nil, 0, err
 	}
 	skipped := 0
-	var picks []labelCandidate
+	var ids []string
 	for _, id := range order {
-		if _, ok := labelledRow(byCall[id]); !ok {
+		if !labelled[id] {
 			skipped++
 			continue
 		}
-		onCall, err := s.store.ListScores(ctx, s.keys, project, core.ScoreFilter{CallID: id})
-		if err != nil {
-			return nil, 0, err
-		}
+		ids = append(ids, id)
+	}
+	byCall, err := s.callScores(ctx, project, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	var picks []labelCandidate
+	for _, id := range ids {
+		onCall := byCall[id]
 		reason := labelReason(onCall, onCall, rubric)
 		picks = append(picks, labelCandidate{item: core.LabelItem{CallID: id, Reason: reason, Priority: reasonPriority[reason]}, sample: sampleKey(id)})
 	}
@@ -429,10 +445,11 @@ func (s *Service) callCandidates(ctx context.Context, project, rubric string, sp
 	return cands, skipped, nil
 }
 
-// traceCandidates checks a trace source and answers its n items: the stored traces it names or its where picks
-// (at most core.FromTracesMaxRead, newest first), or on a session rubric their sessions, the smallest by
-// sampleKey. A trace not stored or sensitive, a trace with no session on a session rubric and a session with a
-// sensitive trace count in skipped.
+// traceCandidates checks a trace source and answers its n items (n defaults to 50, or to the number of ids named):
+// the stored traces it names or its where picks (at most core.FromTracesMaxRead, newest first), or on a session
+// rubric their sessions, the smallest by sampleKey that their transcripts would not refuse. A trace not stored or
+// sensitive, or with a zero-retention call, a trace with no session on a session rubric and a session with such
+// a trace count in skipped, each once; those past the first n kept are not checked.
 func (s *Service) traceCandidates(ctx context.Context, project, rubric string, spec core.RubricSpec, in core.TraceLabelSource) ([]labelCandidate, int, error) {
 	switch {
 	case len(in.TraceIDs) > 0 && in.Where != "":
@@ -489,37 +506,45 @@ func (s *Service) traceCandidates(ctx context.Context, project, rubric string, s
 	var ids []string
 	for _, sum := range sums {
 		switch {
-		case sum.Sensitive, session && sum.SessionID == "":
+		case session && sum.SessionID == "":
 			skipped++
-		case session:
+		case session: // a session with a sensitive trace is refused by its check below, once
 			ids = append(ids, sum.SessionID)
+		case sum.Sensitive:
+			skipped++
 		default:
 			ids = append(ids, sum.TraceID)
 		}
 	}
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
-	if session {
-		kept := ids[:0]
-		for _, id := range ids {
-			_, list, err := s.store.GetSession(ctx, project, id)
-			if err != nil && !errors.Is(err, core.ErrNotFound) {
-				return nil, 0, err
-			}
-			if err != nil || slices.ContainsFunc(list, func(t core.TraceSummary) bool { return t.Sensitive }) {
-				skipped++
-				continue
-			}
-			kept = append(kept, id)
-		}
-		ids = kept
-	}
 	slices.SortFunc(ids, func(a, b string) int {
 		ka, kb := sampleKey(a), sampleKey(b)
 		return bytes.Compare(ka[:], kb[:])
 	})
+	n := cmp.Or(in.N, defaultLabelCalls)
+	if in.N == 0 && len(in.TraceIDs) > 0 {
+		n = len(in.TraceIDs) // every id named
+	}
+	// Checked in sample order until n are kept, as their transcripts will be: a sensitive span, a sensitive or
+	// zero-retention row, or on a session any sensitive trace, counts in skipped. No text is read.
+	check := traces.CheckTrace
+	if session {
+		check = traces.CheckSession
+	}
 	var cands []labelCandidate
-	for _, id := range ids[:min(len(ids), cmp.Or(in.N, defaultLabelCalls))] {
+	for _, id := range ids {
+		if len(cands) == n {
+			break
+		}
+		err := check(ctx, s.store, project, id)
+		if _, refused := traces.RefusalReason(err); refused {
+			skipped++
+			continue
+		}
+		if err != nil {
+			return nil, 0, err
+		}
 		c := keyedCandidate(project, rubric, spec, traceKey(session, id), "", "", reasonSample)
 		if session {
 			c.item.SessionID = id
@@ -593,8 +618,8 @@ func (s *Service) callRow(ctx context.Context, project, callID string) (*core.Ca
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	if r, ok := labelledRow(rows); ok {
-		return &r, nil
+	if i := slices.IndexFunc(rows, labelledRow); i >= 0 {
+		return &rows[i], nil
 	}
 	for _, r := range rows {
 		if r.Status == "ok" {
@@ -605,7 +630,8 @@ func (s *Service) callRow(ctx context.Context, project, callID string) (*core.Ca
 }
 
 // openTrace opens a trace or session item: its transcript, built now, as a case from traces holds it, and the
-// result and run it came from when it has them. Any error building the transcript answers errTextGone.
+// result and run it came from when it has them. A transcript refused or not found answers errTextGone; any other
+// error is answered as it is, so a passing failure does not expire the item.
 func (s *Service) openTrace(ctx context.Context, project string, it *core.LabelItem) (*labelText, error) {
 	var rd core.CaptureReader // nil when captures are off: the transcript then has no text
 	if a := s.API(); a != nil {
@@ -616,8 +642,11 @@ func (s *Service) openTrace(ctx context.Context, project string, it *core.LabelI
 		id, build = it.SessionID, traces.SessionTranscript
 	}
 	tr, err := build(ctx, s.store, rd, project, id)
-	if err != nil {
+	if _, gone := traces.RefusalReason(err); gone {
 		return nil, errTextGone
+	}
+	if err != nil {
+		return nil, err
 	}
 	c := traceCase(session, id, "", tr)
 	t := &labelText{input: c.Input, output: c.Recorded, trace: tr, callID: it.CallID}
@@ -790,7 +819,7 @@ func checkLabel(rubric string, spec core.RubricSpec, in api.SubmitLabelRequest) 
 
 // SubmitLabel writes person p's label of an item: a human score per criterion, the label counted on
 // the item and the labelled example in labels.<rubric>, in one transaction. Then it answers the
-// newest judge verdict's choices on the same output, or nil when there is none.
+// newest judge verdict's choices on the same output, or nil when there is none or it cannot be read.
 func (s *Service) SubmitLabel(ctx context.Context, p core.Principal, itemID string, in api.SubmitLabelRequest) (*api.JudgeChoice, error) {
 	project := p.Project
 	it, err := s.store.GetLabelItem(ctx, project, itemID)
@@ -878,7 +907,9 @@ func (s *Service) SubmitLabel(ctx context.Context, p core.Principal, itemID stri
 		judged, err = s.store.ListScores(ctx, s.keys, project, core.ScoreFilter{CallID: it.CallID, Source: core.ScoreSourceJudge})
 	}
 	if err != nil {
-		return nil, err
+		// The label is saved: an error here would make the person label again and get a conflict.
+		s.log.Warn("eval: the judge's choice could not be read after a label", "item", itemID, "err", err)
+		return nil, nil
 	}
 	verdict := newestVerdict(judged, it.Rubric, func(sc core.Score) bool { return sc.Choice != "" })
 	if len(verdict) == 0 {

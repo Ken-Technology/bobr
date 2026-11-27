@@ -26,6 +26,14 @@ const DefaultTokensPerByte = 0.25
 // DefaultSeeds is how many runs Run averages when Options.Seeds is 0.
 const DefaultSeeds = 10
 
+// The largest input Run accepts, far above any real one: past them a run would take too long, run out of
+// memory or overflow its token counts.
+const (
+	maxSeeds        = 100
+	maxReplicas     = 1024
+	maxPromptTokens = 1 << 40 // a call's prompt bytes times its tokens per byte
+)
+
 const (
 	ModeReplay   = "replay"   // each call starts at its recorded Start (the default)
 	ModeSchedule = "schedule" // calls start in input order as slots free up
@@ -35,7 +43,7 @@ const (
 type Vendor struct {
 	Adapter    string                // "anthropic" adds the automatic breakpoint of a keyed call with none
 	Rules      core.PromptCacheRules // what the vendor really keeps
-	Replicas   int                   // separate caches; 0 means 1
+	Replicas   int                   // separate caches; 0 means 1, at most 1,024
 	Stickiness float64               // 0 to 1: the share of keyed calls that reach their key's replica
 	Price      core.Price            // USD per million tokens
 }
@@ -44,7 +52,7 @@ type Vendor struct {
 type Call struct {
 	ID            string
 	Vendor        string        // a key of Input.Vendors
-	Start         time.Time     // when it was sent; replay mode starts it then
+	Start         time.Time     // when it was sent; replay mode starts it then, so it must be set there
 	Latency       time.Duration // from send to the end of the answer
 	FirstByte     time.Duration // from send to the first byte; 0 means Latency
 	PromptBytes   int
@@ -59,10 +67,10 @@ type Call struct {
 // Options says how to run.
 type Options struct {
 	Mode      string        // ModeReplay ("" too) or ModeSchedule
-	Slots     int           // schedule mode: calls in flight at once; 0 means 1
+	Slots     int           // schedule mode: calls in flight at once; 0 means 1, more than the calls means all of them
 	WarmFirst bool          // hold calls behind the first in flight of their key
 	Hold      time.Duration // warm first: the longest wait; 0 means until the first call ends
-	Seeds     int           // runs averaged; 0 means DefaultSeeds
+	Seeds     int           // runs averaged; 0 means DefaultSeeds, at most 100
 	Seed      uint64        // the first run's seed; the runs use Seed, Seed+1, ...
 }
 
@@ -176,8 +184,8 @@ func check(in Input) error {
 	switch {
 	case o.Slots < 0:
 		return fmt.Errorf("sim: slots must be >= 0, got %d", o.Slots)
-	case o.Seeds < 0:
-		return fmt.Errorf("sim: seeds must be >= 0, got %d", o.Seeds)
+	case o.Seeds < 0 || o.Seeds > maxSeeds:
+		return fmt.Errorf("sim: seeds must be 0 to %d, got %d", maxSeeds, o.Seeds)
 	case o.Hold < 0:
 		return fmt.Errorf("sim: hold must be >= 0, got %s", o.Hold)
 	}
@@ -191,27 +199,29 @@ func check(in Input) error {
 		if err := v.Rules.Validate(); err != nil {
 			return fmt.Errorf("sim: vendor %s: %v", name, err)
 		}
-		if v.Replicas < 0 {
-			return fmt.Errorf("sim: vendor %s: replicas must be >= 0, got %d", name, v.Replicas)
+		if v.Replicas < 0 || v.Replicas > maxReplicas {
+			return fmt.Errorf("sim: vendor %s: replicas must be 0 to %d, got %d", name, maxReplicas, v.Replicas)
 		}
 		if !(v.Stickiness >= 0 && v.Stickiness <= 1) {
 			return fmt.Errorf("sim: vendor %s: stickiness must be 0 to 1, got %g", name, v.Stickiness)
 		}
 	}
 	for i, c := range in.Calls {
-		if err := checkCall(c, in.Vendors); err != nil {
+		if err := checkCall(c, in.Vendors, o.Mode != ModeSchedule); err != nil {
 			return fmt.Errorf("sim: call %d (%s): %v", i, c.ID, err)
 		}
 	}
 	return nil
 }
 
-// checkCall is check for one call; the caller names the call.
-func checkCall(c Call, vendors map[string]Vendor) error {
+// checkCall is check for one call, in replay mode when replay is set; the caller names the call.
+func checkCall(c Call, vendors map[string]Vendor, replay bool) error {
 	if _, ok := vendors[c.Vendor]; !ok {
 		return fmt.Errorf("vendor %q is not in the input", c.Vendor)
 	}
 	switch {
+	case replay && c.Start.IsZero():
+		return fmt.Errorf("start must be set in replay mode")
 	case c.Latency < 0:
 		return fmt.Errorf("latency must be >= 0, got %s", c.Latency)
 	case c.FirstByte < 0:
@@ -220,6 +230,9 @@ func checkCall(c Call, vendors map[string]Vendor) error {
 		return fmt.Errorf("prompt bytes must be >= 0, got %d", c.PromptBytes)
 	case !(c.TokensPerByte >= 0) || math.IsInf(c.TokensPerByte, 1):
 		return fmt.Errorf("tokens per byte must be a number >= 0, got %g", c.TokensPerByte)
+	case float64(c.PromptBytes)*or(c.TokensPerByte, DefaultTokensPerByte) > maxPromptTokens:
+		return fmt.Errorf("prompt tokens (prompt bytes times tokens per byte) must be at most %d, got %g",
+			maxPromptTokens, float64(c.PromptBytes)*or(c.TokensPerByte, DefaultTokensPerByte))
 	case c.ToolBlocks < 0:
 		return fmt.Errorf("tool blocks must be >= 0, got %d", c.ToolBlocks)
 	}
@@ -272,7 +285,7 @@ func times(in Input, base time.Time) []span {
 		spans[i] = sp
 	}
 	if o.Mode == ModeSchedule {
-		slots := make([]int64, max(o.Slots, 1)) // a min-heap of free times, all at the earliest Start
+		slots := make([]int64, min(max(o.Slots, 1), len(in.Calls))) // a min-heap of free times, all at the earliest Start
 		for i := range in.Calls {
 			place(i, slots[0])
 			slots[0] = spans[i].end // a held call keeps its slot while it waits

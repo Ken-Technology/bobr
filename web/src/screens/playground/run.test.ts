@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { PromptSpec } from '../prompts/shared/types';
-import { type ColumnState, runBody, type RunRequest, variablesFromCapture, variablesOf } from './run';
+import { columnProblem, type ColumnState, columnVariables, runBody, type RunRequest, variablesFromCapture, variablesOf } from './run';
 
 const NAME = 'support/reply-system';
 const none: ColumnState = { source: 'none', prompt: '', operation: '', model: '', thinking: '' };
@@ -50,11 +50,52 @@ describe('runBody', () => {
   });
 });
 
+describe('columnProblem', () => {
+  const version: ColumnState = { ...none, source: 'version', prompt: NAME, version: 2 };
+
+  it('passes a column that runs what it shows', () => {
+    expect(columnProblem(none)).toBeUndefined();
+    expect(columnProblem({ ...none, model: 'small-fast', maxTokens: 200 })).toBeUndefined();
+    expect(columnProblem(version)).toBeUndefined();
+    expect(columnProblem({ ...none, source: 'label', prompt: NAME, label: 'production' })).toBeUndefined();
+  });
+
+  it('asks for a prompt on a column with a source', () => {
+    for (const source of ['version', 'label', 'draft'] as const) {
+      expect(columnProblem({ ...none, source, operation: 'support.reply' })).toEqual({ field: 'prompt', message: 'Pick a prompt, or set the source to None' });
+    }
+  });
+
+  it('asks for a whole version above 0', () => {
+    for (const v of [undefined, 0, -1, 1.5]) expect(columnProblem({ ...version, version: v })).toEqual({ field: 'version', message: 'Set a version' });
+  });
+
+  it('asks for whole max tokens above 0', () => {
+    for (const m of [0, -5, 1.5]) expect(columnProblem({ ...version, maxTokens: m })?.field).toBe('maxTokens');
+  });
+});
+
+describe('columnVariables', () => {
+  const spec: PromptSpec = { type: 'text', text: 'Greet {{customer_name}}. {{> support/reply-system@v1}}' };
+  const resolved = { name: 'support/greeting', version: 1, type: 'text' as const, hash: '0', variables: [{ name: 'customer_name' }, { name: 'product' }] };
+
+  it("takes a saved version's variables from its resolved template, includes and all", () => {
+    expect(columnVariables({ ...none, source: 'version', prompt: 'support/greeting', version: 1 }, spec, resolved)).toEqual(resolved.variables);
+    expect(columnVariables({ ...none, source: 'label', prompt: 'support/greeting', label: 'latest' }, spec, resolved)).toEqual(resolved.variables);
+  });
+
+  it("takes a draft's own variables, and a spec's before it resolves", () => {
+    expect(columnVariables({ ...none, source: 'draft', prompt: 'support/greeting' }, spec, resolved)).toEqual([{ name: 'customer_name', required: true }]);
+    expect(columnVariables({ ...none, source: 'version', prompt: 'support/greeting', version: 1 }, spec)).toEqual([{ name: 'customer_name', required: true }]);
+    expect(columnVariables(none)).toEqual([]);
+  });
+});
+
 describe('variablesOf', () => {
   it('merges the columns in order, each name once, the first one winning', () => {
-    const a: PromptSpec = { type: 'text', text: '', variables: [{ name: 'product', description: 'first' }, { name: 'customer_name' }] };
-    const b: PromptSpec = { type: 'text', text: 'Plan {{plan}} for {{product}}' };
-    expect(variablesOf([a, undefined, b])).toEqual([
+    const a = [{ name: 'product', description: 'first' }, { name: 'customer_name' }];
+    const b = [{ name: 'plan', required: true }, { name: 'product' }];
+    expect(variablesOf([a, [], b])).toEqual([
       { name: 'product', description: 'first' },
       { name: 'customer_name' },
       { name: 'plan', required: true },

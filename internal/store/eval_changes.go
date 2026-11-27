@@ -16,6 +16,7 @@ import (
 
 // evalChange writes the change row of an eval write (kinds dataset and judge_status) in tx. It checks
 // a with checkAudit, marshals before and after to JSON (a nil one stays SQL NULL) and calls auditedChange.
+// The row is dated with the write's time (txNow), the time of the rows the write dated.
 func evalChange(ctx context.Context, tx pgx.Tx, project string, kind core.Kind, name string, before, after any, a core.Audit) (*core.Change, error) {
 	if err := checkAudit(a); err != nil {
 		return nil, err
@@ -28,7 +29,19 @@ func evalChange(ctx context.Context, tx pgx.Tx, project string, kind core.Kind, 
 	if err != nil {
 		return nil, err
 	}
-	return auditedChange(ctx, tx, project, kind, name, b, af, a)
+	ch, err := auditedChange(ctx, tx, project, kind, name, b, af, a)
+	if err != nil {
+		return nil, err
+	}
+	at, err := txNow(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE registry_changes SET created_at = $2 WHERE id = $1`, ch.ID, at); err != nil {
+		return nil, err
+	}
+	ch.CreatedAt = at.UTC()
+	return ch, nil
 }
 
 // changeJSON is v as JSON, or nil for a nil v (a nil pointer included), so the column stays SQL NULL.

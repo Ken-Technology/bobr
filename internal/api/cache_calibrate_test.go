@@ -8,15 +8,42 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-// cacheCalibrationsList is GET /admin/v1/cache/calibrations, checked to answer 200 with a list that is not null.
-func cacheCalibrationsList(t *testing.T, srv *servertest.Server) []core.CacheCalibration {
+// cacheCalibrateRecorder is the server's calibrator, recording the input of each fit it is asked for.
+type cacheCalibrateRecorder struct {
+	core.CacheCalibrator
+	mu  sync.Mutex
+	ins []core.CacheCalibrateInput
+}
+
+func (r *cacheCalibrateRecorder) Calibrate(ctx context.Context, in core.CacheCalibrateInput) ([]core.CacheCalibration, error) {
+	r.mu.Lock()
+	r.ins = append(r.ins, in)
+	r.mu.Unlock()
+	return r.CacheCalibrator.Calibrate(ctx, in)
+}
+
+// last is the input of the newest fit.
+func (r *cacheCalibrateRecorder) last(t *testing.T) core.CacheCalibrateInput {
+	t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.ins) == 0 {
+		t.Fatal("the calibrator was never asked for a fit")
+	}
+	return r.ins[len(r.ins)-1]
+}
+
+// cacheCalibrateList is GET /admin/v1/cache/calibrations, checked to answer 200 with a list that is not null.
+func cacheCalibrateList(t *testing.T, srv *servertest.Server) []core.CacheCalibration {
 	t.Helper()
 	resp, body := srv.Do(t, "GET", "/admin/v1/cache/calibrations", "")
 	if resp.StatusCode != http.StatusOK {
@@ -55,7 +82,7 @@ func TestCacheCalibrationsRoute(t *testing.T) {
 	b := put("demo", "fake-b", 8, when)
 	put("other", "fake-a", 16, when.Add(2*time.Hour))
 
-	got := cacheCalibrationsList(t, srv)
+	got := cacheCalibrateList(t, srv)
 	if len(got) != 2 || got[0].ID != newest || got[0].Replicas != 4 || got[0].Vendor != "fake-a" ||
 		got[1].ID != b || got[1].Vendor != "fake-b" || got[1].Project != "demo" || !got[0].ComputedAt.Equal(when.Add(time.Hour)) {
 		t.Fatalf("fits %+v, want fake-a's newest (%d) then fake-b's (%d)", got, newest, b)
@@ -63,7 +90,8 @@ func TestCacheCalibrationsRoute(t *testing.T) {
 }
 
 func TestCacheCalibrateRoute(t *testing.T) {
-	srv := servertest.Start(t)
+	rec := &cacheCalibrateRecorder{}
+	srv := servertest.Start(t, func(p *api.Parts) { rec.CacheCalibrator = p.CacheCalibrator; p.CacheCalibrator = rec })
 	keys := rolesKeys(t, srv)
 	const path = "/admin/v1/cache/calibrate"
 
@@ -79,9 +107,13 @@ func TestCacheCalibrateRoute(t *testing.T) {
 		t.Fatalf("empty body: %d %s, want 200 {\"calibrations\":[]}", resp.StatusCode, body)
 	}
 	resp, body = srv.Do(t, "POST", path, `{"since":"2026-11-01T00:00:00Z","until":"2026-11-08T00:00:00Z"}`,
-		"Authorization", "Bearer "+keys[core.RoleChange], core.HeaderReason, "test")
+		"Authorization", "Bearer "+keys[core.RoleChange], core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("a window with a change key: %d %s", resp.StatusCode, body)
+	}
+	if in := rec.last(t); in.DryRun || in.Project != srv.Project || !in.Since.Equal(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)) ||
+		!in.Until.Equal(time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("a window with a change key: the calibrator got %+v, want demo's fit over the window, stored", in)
 	}
 
 	for _, tc := range []struct{ body, message string }{
@@ -101,7 +133,11 @@ func TestCacheCalibrateRoute(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"calibrations":[]}` {
 		t.Fatalf("dry run: %d %s", resp.StatusCode, body)
 	}
-	if got := cacheCalibrationsList(t, srv); len(got) != 0 {
+	// The project has no calls to fit, so the body is the same either way: the input shows the dry run got through.
+	if in := rec.last(t); !in.DryRun || in.Project != srv.Project {
+		t.Fatalf("dry run: the calibrator got %+v, want demo's fit as a dry run", in)
+	}
+	if got := cacheCalibrateList(t, srv); len(got) != 0 {
 		t.Fatalf("after a dry run: %+v, want no fits", got)
 	}
 }

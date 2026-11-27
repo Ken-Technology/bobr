@@ -195,7 +195,10 @@ func TestOutcomeExpiredRowsRequeued(t *testing.T) {
 		t.Fatalf("fake-b's chunk %+v", second)
 	}
 	planned := h.eventsOfKind(t, job.ID, "planned")
-	if len(planned) != 2 || !jsonEqual(planned[1].Detail, fmt.Sprintf(`{"chunks":[{"chunk_id":%q,"target":"fake-b@batch","rows":30}]}`, second.ID)) {
+	if len(planned) != 2 || !jsonEqual(planEventOf(t, planned[1]).Chunks, fmt.Sprintf(`[{"chunk_id":%q,"target":"fake-b@batch","rows":30}]`, second.ID)) ||
+		!slices.ContainsFunc(planEventOf(t, planned[1]).Notes, func(n core.PlanNote) bool {
+			return n.Code == "excluded" && n.Target != nil && n.Target.String() == "fake-a@batch" && n.Rows == 30
+		}) {
 		t.Fatalf("planned events %+v", planned)
 	}
 	sent := h.mem.submitted()

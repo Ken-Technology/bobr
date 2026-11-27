@@ -37,6 +37,7 @@ var batchRoutes = []struct {
 	{"GET /v1/batch/jobs/{id}/results", core.RoleCall, false},
 	{"POST /v1/batch/plan", core.RoleCall, false},
 	{"GET /admin/v1/batch/jobs", core.RoleRead, false},
+	{"GET /admin/v1/batch/jobs/{id}", core.RoleRead, false},
 	{"GET /admin/v1/batch/jobs/{id}/explain", core.RoleRead, false},
 	{"GET /admin/v1/batch/targets", core.RoleRead, false},
 	{"POST /admin/v1/batch/chunks/{id}/repoll", core.RoleChange, false},
@@ -68,6 +69,8 @@ var batchBuilt = map[string]bool{
 	"POST /v1/batch/jobs": true, "GET /v1/batch/jobs": true, "GET /v1/batch/jobs/{id}": true,
 	"POST /v1/batch/jobs/{id}/rows": true, "POST /v1/batch/jobs/{id}/start": true, "POST /v1/batch/jobs/{id}/close": true,
 	"POST /v1/batch/jobs/{id}/cancel": true, "GET /v1/batch/jobs/{id}/results": true, "GET /admin/v1/batch/jobs": true,
+	// the admin job read (task 27).
+	"GET /admin/v1/batch/jobs/{id}": true,
 	// target stats (task 09).
 	"GET /admin/v1/batch/targets": true,
 	// OpenAI files (task 14): the four file routes.
@@ -125,8 +128,8 @@ func TestBatchRoutesCheckRoleFirst(t *testing.T) {
 		wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 		checked++
 	}
-	if checked != 4 {
-		t.Fatalf("checked %d routes above call, want 4", checked)
+	if checked != 5 {
+		t.Fatalf("checked %d routes above call, want 5", checked)
 	}
 	resp, body := batchRequest(t, srv, "GET /admin/v1/batch/targets", keys[core.RoleCall])
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
@@ -311,5 +314,45 @@ func TestBatchOpenAPIHeaders(t *testing.T) {
 	codes := doc.Components.Schemas["Error"].Value.Properties["error"].Value.Properties["code"].Value.Enum
 	if !slices.Contains(codes, any("batch_refused")) {
 		t.Errorf("the error codes %v do not hold batch_refused", codes)
+	}
+}
+
+// The OpenAPI file lists each error status the batch job and target routes answer, with the code it carries:
+// start's 400 batch_refused (its operation said no_batch after the create), cancel's 413 (a body over 4 KiB),
+// the targets' 404 (an unknown model), and close's 200 for a job that already takes no rows.
+func TestBatchOpenAPIStatuses(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromFile("../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		method, path string
+		status       int
+		text         string // in the response's description, or the route's when the status is 200
+	}{
+		{http.MethodPost, "/v1/batch/jobs/{id}/start", 400, "batch_refused"},
+		{http.MethodPost, "/v1/batch/jobs/{id}/start", 404, ""},
+		{http.MethodPost, "/v1/batch/jobs/{id}/close", 200, "already closed, or a canceling job, answers 200"},
+		{http.MethodPost, "/v1/batch/jobs/{id}/close", 409, "conflict"},
+		{http.MethodPost, "/v1/batch/jobs/{id}/cancel", 413, "size limit"},
+		{http.MethodGet, "/admin/v1/batch/targets", 404, "not_found"},
+	} {
+		item := doc.Paths.Value(c.path)
+		if item == nil || item.GetOperation(c.method) == nil {
+			t.Fatalf("api/openapi.yaml has no %s %s", c.method, c.path)
+		}
+		op := item.GetOperation(c.method)
+		resp := op.Responses.Status(c.status)
+		if resp == nil || resp.Value == nil || resp.Value.Description == nil {
+			t.Errorf("%s %s lists no %d", c.method, c.path, c.status)
+			continue
+		}
+		text := *resp.Value.Description
+		if c.status == http.StatusOK {
+			text = op.Description
+		}
+		if !strings.Contains(strings.Join(strings.Fields(text), " "), c.text) {
+			t.Errorf("%s %s %d: %q does not say %q", c.method, c.path, c.status, text, c.text)
+		}
 	}
 }

@@ -20,8 +20,8 @@ import (
 )
 
 // The alerts job: every process notices the threshold and exhausted crossings in its own budget state,
-// takes what Fire queued, claims each alert in budget_alerts and sends the ones it claimed. Only the
-// claimer sends, so each crossing is sent once across every process, and never again.
+// takes what Fire queued, claims each alert in budget_alerts and sends each one it claimed right away. Only
+// the claimer sends, so each crossing is sent once across every process, and never again.
 
 func init() {
 	register("alerts", 5*time.Second, true, func(ctx context.Context, s *Service, a *api.API) error {
@@ -32,10 +32,16 @@ func init() {
 // notifyTimeout is how long one channel may take to accept one notification.
 const notifyTimeout = 10 * time.Second
 
-// candidate is an alert a round may claim, with the end of its window (zero for total).
+// markTimeout is how long recording one delivery may take. It runs past the round's end, so a send that
+// a stop cut short is still recorded.
+const markTimeout = 5 * time.Second
+
+// candidate is an alert a round may claim. A crossing the round noticed carries the end of its window
+// (zero for total); a queued alert is already in the seen set, where Fire put it.
 type candidate struct {
-	alert core.BudgetAlert
-	end   time.Time
+	alert  core.BudgetAlert
+	end    time.Time
+	queued bool
 }
 
 // keyOf is the alert's key in the seen set: the same fields as the unique key of budget_alerts.
@@ -43,11 +49,13 @@ func keyOf(a core.BudgetAlert) fireKey {
 	return fireKey{a.Kind, a.Project, a.Budget, a.DefHash, a.Bucket, a.WindowStart.UTC(), a.Fraction}
 }
 
-// alertRound notices crossings, takes what Fire queued, claims each and sends what it claimed.
+// alertRound notices crossings, takes what Fire queued, and claims each, sending it right after its claim
+// when the claim is this process's. A stop then cuts short at most the one send under way.
 //
 // The seen set is s.fired, which Fire fills with what it queued: a crossing this process noticed and
 // then claimed or lost joins it too, so a later round makes no database write for it. A claim that
-// fails stays out of the set, and the next round notices the crossing again.
+// fails leaves the alert out of the set, so the next round notices the crossing again, and the call
+// path's next Fire of a queued one queues it again.
 func (s *Service) alertRound(ctx context.Context, n core.Notifier) error {
 	if s.store == nil {
 		return nil
@@ -68,10 +76,9 @@ func (s *Service) alertRound(ctx context.Context, n core.Notifier) error {
 		if a.FiredAt.IsZero() {
 			a.FiredAt = now
 		}
-		cands = append(cands, candidate{alert: a, end: s.alertEnd(a)})
+		cands = append(cands, candidate{alert: a, queued: true})
 	}
 
-	var claimed []core.BudgetAlert
 	for _, c := range cands {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -79,16 +86,16 @@ func (s *Service) alertRound(ctx context.Context, n core.Notifier) error {
 		id, ok, err := s.store.ClaimAlert(ctx, c.alert)
 		if err != nil {
 			s.log.Warn("budget: claim alert", "budget", c.alert.Budget, "kind", c.alert.Kind, "err", err)
+			s.unsee(keyOf(c.alert))
 			continue
 		}
-		s.markSeen(keyOf(c.alert), c.end)
+		if !c.queued {
+			s.markSeen(keyOf(c.alert), c.end)
+		}
 		if ok {
 			c.alert.ID = id
-			claimed = append(claimed, c.alert)
+			s.send(ctx, n, c.alert)
 		}
-	}
-	for _, a := range claimed {
-		s.send(ctx, n, a)
 	}
 	return nil
 }
@@ -139,7 +146,15 @@ func (s *Service) markSeen(k fireKey, end time.Time) {
 	}
 }
 
-// pruneSeen drops the keys whose window ended.
+// unsee takes the key out of the seen set.
+func (s *Service) unsee(k fireKey) {
+	s.fired.mu.Lock()
+	defer s.fired.mu.Unlock()
+	delete(s.fired.seen, k)
+}
+
+// pruneSeen drops the keys whose window ended. Only the alerts round prunes, every 5 seconds, so Fire
+// stays cheap on the call path.
 func (s *Service) pruneSeen(now time.Time) {
 	s.fired.mu.Lock()
 	defer s.fired.mu.Unlock()
@@ -148,21 +163,6 @@ func (s *Service) pruneSeen(now time.Time) {
 			delete(s.fired.seen, k)
 		}
 	}
-}
-
-// alertEnd answers the end of a queued alert's window, as Fire reads it: the end of its budget's window,
-// the end of the hour for vendor_billing, and else 32 days after the start, past any window that starts there.
-func (s *Service) alertEnd(a core.BudgetAlert) time.Time {
-	if a.Kind == core.BudgetAlertVendorBilling {
-		return a.WindowStart.Add(time.Hour)
-	}
-	if a.Budget != "" {
-		if spec, ok := s.budgetsOf(a.Project)[a.Budget]; ok {
-			_, end := spec.WindowAt(a.WindowStart)
-			return end
-		}
-	}
-	return a.WindowStart.AddDate(0, 0, 32)
 }
 
 // send sends one claimed alert to its channels, each once, and records how that ended. It never sends the
@@ -202,8 +202,11 @@ func (s *Service) send(ctx context.Context, n core.Notifier, a core.BudgetAlert)
 	s.markDelivered(ctx, a, deliveredAt, strings.Join(failures, "; "))
 }
 
-// markDelivered records the delivery; an error is logged at Warn.
+// markDelivered records the delivery, also when ctx has ended: a send a stop cut short records
+// "<channel>: context canceled". An error is logged at Warn.
 func (s *Service) markDelivered(ctx context.Context, a core.BudgetAlert, at *time.Time, errText string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), markTimeout)
+	defer cancel()
 	if err := s.store.MarkAlertDelivered(ctx, a.ID, at, errText); err != nil {
 		s.log.Warn("budget: record alert delivery", "id", a.ID, "budget", a.Budget, "kind", a.Kind, "err", err)
 	}

@@ -21,9 +21,10 @@ import (
 const maxRows = 2000
 
 // Events lists what happened during an experiment that the report shows on its timeline (spec section 5): model,
-// family and label changes on what an arm ran, drains, the stop, the conclude, and "not in force". It reads only
-// change rows from phase 1's start to the experiment's end, plus the stop and conclude and the operation's rows
-// in the stop's write, which come after the end. It returns an empty list, not nil, when there are none.
+// family and label changes on what an arm ran at the time, drains, the stop, the conclude, and "not in force". It
+// reads only change rows from phase 1's start to the experiment's end, plus the stop and conclude and the
+// operation's rows in the stop's write, which come after the end. The operation's rows in the conclude's write
+// never count, whichever clock ran ahead. It returns an empty list, not nil, when there are none.
 func Events(ctx context.Context, st core.Store, project, experiment string, spec core.ExperimentSpec, phases []core.Phase) ([]core.PhaseEvent, error) {
 	if len(phases) == 0 {
 		return []core.PhaseEvent{}, nil
@@ -65,7 +66,7 @@ func events(ctx context.Context, st core.Store, snap *core.Snapshot, experiment 
 	if err != nil {
 		return nil, err
 	}
-	var stopAt time.Time
+	var stopAt, concludeAt time.Time
 	guardrail := ""
 	for _, c := range exps {
 		if c.CreatedAt.Before(start) {
@@ -76,7 +77,7 @@ func events(ctx context.Context, st core.Store, snap *core.Snapshot, experiment 
 		case after == core.ExperimentStopped && before != core.ExperimentStopped:
 			typ, stopAt, guardrail = core.EventStop, c.CreatedAt, guardrailOf(c.After)
 		case after == core.ExperimentConcluded && before != core.ExperimentConcluded:
-			typ = core.EventConclude
+			typ, concludeAt = core.EventConclude, c.CreatedAt
 		default:
 			continue
 		}
@@ -84,14 +85,17 @@ func events(ctx context.Context, st core.Store, snap *core.Snapshot, experiment 
 	}
 
 	// Drains: a variant's weight from above 0 to 0. A row in the stop's write is kept after the end, in the last
-	// phase. A row in the start's write sets the first weights and drains no arm.
+	// phase. A row in the start's write sets the first weights and drains no arm. A row in the conclude's write is
+	// left out: the conclude sets ended_at from the app's clock before its write, so the database's time on the
+	// row can fall on either side of the end.
 	ops, err := rd.changes(core.KindOperation, spec.Operation)
 	if err != nil {
 		return nil, err
 	}
 	for _, c := range ops {
 		inStop := !stopAt.IsZero() && c.CreatedAt.Equal(stopAt)
-		if !(inTime(c) || inStop) || c.CreatedAt.Equal(start) || isNull(c.Before) || isNull(c.After) {
+		inConclude := !concludeAt.IsZero() && c.CreatedAt.Equal(concludeAt)
+		if !(inTime(c) || inStop) || inConclude || c.CreatedAt.Equal(start) || isNull(c.Before) || isNull(c.After) {
 			continue
 		}
 		n, detail := phaseAt(phases, c.CreatedAt), ""
@@ -110,26 +114,25 @@ func events(ctx context.Context, st core.Store, snap *core.Snapshot, experiment 
 		}
 	}
 
-	// What each arm ran in each phase, and from that the model, family and label events.
+	// What each arm ran in each phase and from when, and from that the model, family and label events: a row
+	// names an arm only when the arm ran what the row changed at the row's time.
 	runs := armRuns(snap, spec.Operation, ops, phases)
 	at := func(t time.Time) (int, []run) {
 		i := phaseIndex(phases, t)
-		return phases[i].Number, runs[i]
-	}
-	ran := make([]map[string]map[string]bool, len(phases)) // per phase: model name to the arms that ran it
-	for i, rs := range runs {
-		ran[i] = map[string]map[string]bool{}
-		for _, r := range rs {
-			addRan(ran[i], r.model, r.arm)
-		}
+		return phases[i].Number, runsAt(runs[i], t)
 	}
 
+	// Every model an arm may have run (each name its settings gave, and the models a family it named pointed at),
+	// and the rows of each name its settings gave, read as a family.
+	models, fams := map[string]bool{}, map[string][]core.Change{}
 	for _, name := range sortedNames(runs, func(r run) string { return r.model }) {
-		fams, err := rd.changes(core.KindFamily, name)
+		models[name] = true
+		rows, err := rd.changes(core.KindFamily, name)
 		if err != nil {
 			return nil, err
 		}
-		for _, c := range fams {
+		fams[name] = rows
+		for _, c := range rows {
 			from, to := currentOf(c.Before), currentOf(c.After)
 			if !inTime(c) || from == "" || to == "" || from == to {
 				continue
@@ -142,28 +145,20 @@ func events(ctx context.Context, st core.Store, snap *core.Snapshot, experiment 
 				}
 			}
 		}
-		// An arm that names a family runs its current model: the one at each phase's start, and each it moved to.
+		// In a phase where an arm names the family: the model it pointed at the phase's start, and each it moved to.
 		for i, p := range phases {
-			currents := []string{currentOf(afterAt(fams, p.Start))}
-			for _, c := range within(fams, p) {
-				currents = append(currents, currentOf(c.After))
+			if !slices.ContainsFunc(runs[i], func(r run) bool { return r.model == name }) {
+				continue
 			}
-			for _, r := range runs[i] {
-				for _, cur := range currents {
-					if r.model == name {
-						addRan(ran[i], cur, r.arm)
-					}
-				}
+			models[currentOf(afterAt(rows, p.Start))] = true
+			for _, c := range within(rows, p) {
+				models[currentOf(c.After)] = true
 			}
 		}
 	}
+	delete(models, "")
 
-	models := map[string]bool{}
-	for _, m := range ran {
-		for name := range m {
-			models[name] = true
-		}
-	}
+	// An arm runs the model its settings name, or the current model of the family they name, at the time.
 	for _, name := range slices.Sorted(maps.Keys(models)) {
 		rows, err := rd.changes(core.KindModel, name)
 		if err != nil {
@@ -173,10 +168,12 @@ func events(ctx context.Context, st core.Store, snap *core.Snapshot, experiment 
 			if !inTime(c) {
 				continue
 			}
-			i := phaseIndex(phases, c.CreatedAt)
-			for _, arm := range slices.Sorted(maps.Keys(ran[i][name])) {
-				add(core.PhaseEvent{At: c.CreatedAt, Type: core.EventModel, Phase: phases[i].Number, ChangeID: c.ID, Kind: core.KindModel,
-					Name: name, Detail: "arm=" + arm})
+			n, rs := at(c.CreatedAt)
+			for _, r := range rs {
+				if r.model == name || currentOf(afterAt(fams[r.model], c.CreatedAt)) == name {
+					add(core.PhaseEvent{At: c.CreatedAt, Type: core.EventModel, Phase: n, ChangeID: c.ID, Kind: core.KindModel,
+						Name: name, Detail: "arm=" + r.arm})
+				}
 			}
 		}
 	}
@@ -195,7 +192,7 @@ func events(ctx context.Context, st core.Store, snap *core.Snapshot, experiment 
 			for _, r := range rs {
 				if r.prompt == name && before[r.label] != after[r.label] {
 					add(core.PhaseEvent{At: c.CreatedAt, Type: core.EventLabel, Phase: n, ChangeID: c.ID, Kind: core.KindPromptLabels, Name: name,
-						Detail: fmt.Sprintf("arm=%s label=%s from=%d to=%d", r.arm, r.label, before[r.label], after[r.label])})
+						Detail: labelDetail(r, before, after)})
 				}
 			}
 		}
@@ -218,53 +215,73 @@ func events(ctx context.Context, st core.Store, snap *core.Snapshot, experiment 
 	return out, nil
 }
 
-// run is what one arm ran in one phase: the name its settings gave as the model (a model or a family), and the
-// prompt it follows by label. prompt is "" when the arm has no prompt or pins a version.
+// run is what one arm ran in one phase from a time on, until the arm's next run in the phase: the name its
+// settings gave as the model (a model or a family), and the prompt it follows by label. prompt is "" when the arm
+// has no prompt or pins a version.
 type run struct {
 	arm, model, prompt, label string
+	from                      time.Time
 }
 
-// armRuns lists, for each phase, what each of its arms ran, sorted. An arm's settings are its variant's in the
-// phase, over the operation's as the change rows hold them through the phase (as the phase found it, and each
-// write during it), over the group's and the project's defaults from snap. When no row holds the operation as the
-// phase found it, snap's operation stands in.
+// armRuns lists, for each phase, what each of its arms ran and from when, by arm and then oldest first. An arm's
+// settings are its variant's in the phase, over the operation's as the change rows hold them through the phase (as
+// the phase found it, from its start, and each write during it, from that write), over the group's and the
+// project's defaults from snap. When no row holds the operation as the phase found it, snap's operation stands in.
 func armRuns(snap *core.Snapshot, operation string, ops []core.Change, phases []core.Phase) [][]run {
 	out := make([][]run, len(phases))
 	for i, p := range phases {
-		var specs []core.OperationSpec
+		type spec struct {
+			from time.Time
+			op   core.OperationSpec
+		}
+		var specs []spec
 		if raw := afterAt(ops, p.Start); !isNull(raw) {
-			specs = append(specs, operationOf(raw))
+			specs = append(specs, spec{p.Start, operationOf(raw)})
 		} else if op, ok := snap.Operations[operation]; ok {
-			specs = append(specs, op)
+			specs = append(specs, spec{p.Start, op})
 		}
 		for _, c := range within(ops, p) {
 			if !isNull(c.After) {
-				specs = append(specs, operationOf(c.After))
+				specs = append(specs, spec{c.CreatedAt, operationOf(c.After)})
 			}
 		}
-		set := map[run]bool{}
-		for _, op := range specs {
+		var rs []run
+		for _, sp := range specs {
 			base := snap.Settings.Defaults
-			if g, ok := snap.Groups[op.Group]; ok {
+			if g, ok := snap.Groups[sp.op.Group]; ok {
 				base = core.MergeSettings(base, g.Settings)
 			}
-			base = core.MergeSettings(base, op.Settings)
+			base = core.MergeSettings(base, sp.op.Settings)
 			for _, v := range p.Variants {
 				if v.Weight <= 0 {
 					continue
 				}
 				s := core.MergeSettings(base, v.Settings)
-				r := run{arm: v.Name, model: s.Model}
+				r := run{arm: v.Name, model: s.Model, from: sp.from}
 				if s.Prompt != nil && s.Prompt.Name != "" && s.Prompt.Version == 0 {
 					r.prompt, r.label = s.Prompt.Name, cmp.Or(s.Prompt.Label, "production")
 				}
-				set[r] = true
+				rs = append(rs, r)
 			}
 		}
-		out[i] = slices.SortedFunc(maps.Keys(set), func(a, b run) int {
-			return cmp.Or(strings.Compare(a.arm, b.arm), strings.Compare(a.model, b.model), strings.Compare(a.prompt, b.prompt),
-				strings.Compare(a.label, b.label))
-		})
+		slices.SortStableFunc(rs, func(a, b run) int { return strings.Compare(a.arm, b.arm) })
+		out[i] = rs
+	}
+	return out
+}
+
+// runsAt is what each arm ran at t, by arm: of one phase's runs as armRuns lists them, each arm's newest that
+// started at or before t.
+func runsAt(rs []run, t time.Time) []run {
+	var out []run
+	for _, r := range rs {
+		switch n := len(out); {
+		case r.from.After(t):
+		case n > 0 && out[n-1].arm == r.arm:
+			out[n-1] = r
+		default:
+			out = append(out, r)
+		}
 	}
 	return out
 }
@@ -352,17 +369,6 @@ func phaseIndex(phases []core.Phase, t time.Time) int {
 // phaseAt is the number of the phase that holds t.
 func phaseAt(phases []core.Phase, t time.Time) int { return phases[phaseIndex(phases, t)].Number }
 
-// addRan records that arm ran model in a phase. An empty model is no model.
-func addRan(ran map[string]map[string]bool, model, arm string) {
-	if model == "" {
-		return
-	}
-	if ran[model] == nil {
-		ran[model] = map[string]bool{}
-	}
-	ran[model][arm] = true
-}
-
 // sortedNames is the distinct names of runs under field, sorted, with "" left out.
 func sortedNames(runs [][]run, field func(run) string) []string {
 	set := map[string]bool{}
@@ -401,6 +407,19 @@ func currentOf(spec json.RawMessage) string {
 		return ""
 	}
 	return f.Current
+}
+
+// labelDetail is a label event's detail for run r: the arm, the label, and its version before and after the row. A
+// side where the label does not exist leaves its version out, so a new label has no from and a removed one no to.
+func labelDetail(r run, before, after map[string]int64) string {
+	d := "arm=" + r.arm + " label=" + r.label
+	if v, ok := before[r.label]; ok {
+		d += fmt.Sprintf(" from=%d", v)
+	}
+	if v, ok := after[r.label]; ok {
+		d += fmt.Sprintf(" to=%d", v)
+	}
+	return d
 }
 
 // labelsOf is the label versions of a prompt_labels spec, empty for a null side.

@@ -5,7 +5,7 @@ test: none
 
 The fake vendor stands in for real AI vendors in every test, so no test makes a paid call. It speaks the OpenAI chat, embeddings and models formats, the Anthropic messages and models formats, and a rerank format. It answers with replies a test scripts and records every request it gets.
 
-A Go test starts one in-process with `fakevendor.Start(t)` and scripts it with `Script`, `SetDefault`, `SetRules` and `Requests` (code in `internal/fakevendor`). A test in another process or container, a shell script or a person runs the command `bin/fakevendor` and scripts it over HTTP with the control routes under `/_fake/`. Both change the same state: the routes are thin wrappers over the Go methods.
+A Go test starts one in-process with `fakevendor.Start(t)` and scripts it with `Script`, `SetDefault`, `SetRules` and `Requests` (code in `internal/fakevendor`). A Go program that sets the `Vendor` fields before any request is answered uses `fakevendor.Listen(addr)`, sets them, then calls `Serve`: a request that comes in before `Serve` waits. `New` is `Listen` then `Serve`. A test in another process or container, a shell script or a person runs the command `bin/fakevendor` and scripts it over HTTP with the control routes under `/_fake/`. Both change the same state: the routes are thin wrappers over the Go methods.
 
 ## Start it
 
@@ -24,14 +24,16 @@ The release archives hold `fakevendor` next to `bobr`, and the bobr image holds 
 | `-listen` | `127.0.0.1:9901` | the address to listen on |
 | `-key` | none | the key every vendor-path request must carry, as `Authorization: Bearer <key>` or bare in any header (`x-api-key`, `api-key`). A request that carries neither it nor one of `-keys` gets a 401 in the format's error shape. With `-key` and `-keys` both empty, no key is checked. |
 | `-keys` | none | more keys, comma-separated, that a request may carry instead of `-key`, such as `-keys tk-acme,tk-globex`. See [Keys](#keys) |
-| `-delay` | `0` | the default answer's delay, a Go duration such as `300ms` |
+| `-delay` | `0` | the default answer's delay, a Go duration such as `300ms`. `POST /_fake/reset` keeps it |
 | `-max-inflight` | `0` | above 0: a chat, messages, embeddings or rerank request that would make more than this many in flight gets a 429 with `Retry-After: 1` |
 | `-ratelimit-requests` | `0` | above 0: OpenAI-format answers carry the `x-ratelimit-*-requests` headers for this many requests a minute |
 | `-ratelimit-tokens` | `0` | above 0: OpenAI-format answers carry the `x-ratelimit-*-tokens` headers for this many tokens a minute |
 | `-rules` | none | a JSON file of [rules](#rules), loaded at start. `POST /_fake/reset` brings them back |
-| `-seed` | `1` | seeds the random source that picks which answers of a rule with a `flip` use its other text |
+| `-seed` | `1` | seeds the random source that picks which answers of a rule with a `flip` use its other text; 0 means 1 |
 
-`-delay` sets the starting default answer. `PUT /_fake/default` with `{}` and `POST /_fake/reset` bring back the built-in default, which has no delay.
+`-delay` sets the starting default answer, and `POST /_fake/reset` brings it back. `PUT /_fake/default` with `{}` brings back the built-in default, which has no delay.
+
+The command sets every flag before it answers its first request, and prints its URL after.
 
 ## Vendor paths
 
@@ -49,7 +51,7 @@ The release archives hold `fakevendor` next to `bobr`, and the bobr image holds 
 | `GET /v1/models` | OpenAI or Anthropic | the list `PUT /_fake/models` set; see below |
 | `/hook`, `/hook/...` | none | the webhook receiver; see below |
 
-The built-in answer says `Hello from the fake vendor.`, finishes with `stop` and reports 12 prompt and 5 completion tokens. Each vendor-path request takes the next queued reply; when the queue has none for its path, the first [rule](#rules) it matches answers, else the default. A path the fake does not know also takes the next queued reply or the first rule it matches: one with a `body` answers it, otherwise it gets a 404.
+The built-in answer says `Hello from the fake vendor.`, finishes with `stop` and reports 12 prompt and 5 completion tokens. Each vendor-path request takes the next queued reply; when the queue has none for its path, the first [rule](#rules) it matches answers, else the default. A path the fake does not know also takes the next queued reply or the first rule it matches: one with a `body` answers it, otherwise it gets a 404. A path not in clean form, such as `//v1/chat/completions`, `/v1/chat//completions` or one with a `.` or `..` element, is a path the fake does not know: it is logged as sent, not redirected to the clean path.
 
 ```sh
 curl 127.0.0.1:9901/v1/chat/completions -H 'Authorization: Bearer sk-fake-a' \
@@ -65,7 +67,7 @@ The routes under `/_fake/` take no key, are not recorded and never take a script
 | `POST /_fake/script` | a JSON array of entries | appends the entries to the reply queue; answers `{"queued": <queue length>}` |
 | `PUT /_fake/default` | one entry | replaces the default answer for every request the queue does not answer; `{}` restores the built-in default |
 | `GET /_fake/requests` | none; optional `?path=<exact path>` | answers `{"count": <n>, "requests": [<request>, ...]}`, oldest first, only that path when given |
-| `POST /_fake/reset` | none | clears the queue, the default, the request log, the model list, the missing models and the rate-limit counts; brings back the keys and the rules the fake started with, and seeds the rules' random source again |
+| `POST /_fake/reset` | none | clears the queue, the default, the request log, the model list, the missing models and the rate-limit counts; brings back the keys, the rules and the `-delay` default the fake started with, and seeds the rules' random source again |
 | `PUT /_fake/models` | a JSON array of models | sets the list `GET /v1/models` answers |
 | `PUT /_fake/missing` | a JSON array of model ids | every chat, messages and embeddings request naming one of them answers 404 model not found; `[]` clears it |
 | `PUT /_fake/keys` | a JSON array of keys | replaces the accepted keys (`-key` and `-keys` together); `[]` turns the key check off. Answers `{"keys": <count>}` |
@@ -111,7 +113,7 @@ Each request in the list:
 | `path` | the path, without the query |
 | `query` | the raw query string, `""` for none |
 | `headers` | an object of each header's canonical name to its values joined with `", "`, the `Authorization` value included |
-| `body` | the body as a JSON value when it is JSON, else as text, `""` when empty |
+| `body` | the body as a JSON value when it is JSON in valid UTF-8, else as text with U+FFFD for each byte that is not valid UTF-8, `""` when empty |
 | `received_at` | when it arrived, RFC 3339 with nanoseconds, UTC |
 | `answered_at` | when its answer was written, in the same form; absent while the answer is still being written |
 
@@ -173,8 +175,8 @@ An entry is one answer, for `POST /_fake/script` and `PUT /_fake/default`. Every
 | `body` | string | sent as is, with `status` and `Content-Type: application/json`, instead of a built answer |
 | `text` | string | the built answer's text |
 | `finish_reason` | string | the built answer's finish reason, in OpenAI's terms (`stop`, `length`, `tool_calls`, `content_filter`); Anthropic answers map it to their `stop_reason` |
-| `usage` | object: `prompt`, `completion`, `cached`, `reasoning`, `cache_write`, `cache_write_long` (numbers), `cost` (number), `completion_span` (number) | the built answer's usage, in OpenAI's terms: `prompt` includes `cached`, `cache_write` and `cache_write_long`, and `completion` includes `reasoning`. `cached` is the prompt tokens read from the vendor's prompt cache; `cache_write` and `cache_write_long` are the prompt tokens written to it at the short and at the long lifetime (Anthropic's 5 minutes and 1 hour). A negative count, or `cached + cache_write + cache_write_long` above `prompt`, answers 400. See [Prompt cache in the usage](#prompt-cache-in-the-usage). `cost` adds a `cost` field to the OpenAI usage object, the way OpenRouter reports one. `completion_span` above 0 makes the completion tokens `completion + (h mod completion_span)`, where `h` is the first 4 bytes of the SHA-256 of the last user message's text as a big-endian number, so answers to different prompts cost different amounts |
-| `stream` | object: `pieces` (array of strings), `gap` (duration string), `break_after` (number) | shapes a streamed OpenAI chat answer: one chunk per piece (absent splits the text before each space), `gap` before each piece after the first. `break_after` above 0 ends the stream after that many pieces with no finish chunk, no usage and no `[DONE]` |
+| `usage` | object: `prompt`, `completion`, `cached`, `reasoning`, `cache_write`, `cache_write_long` (numbers), `cost` (number), `completion_span` (number) | the built answer's usage, in OpenAI's terms: `prompt` includes `cached`, `cache_write` and `cache_write_long`, and `completion` includes `reasoning`. `cached` is the prompt tokens read from the vendor's prompt cache; `cache_write` and `cache_write_long` are the prompt tokens written to it at the short and at the long lifetime (Anthropic's 5 minutes and 1 hour). A negative count, or `cached + cache_write + cache_write_long` above `prompt`, answers 400. In Go, a `Reply.Usage` or a `Vendor.UsageFor` result like that makes the vendor-path request answer the format's 500, so the test fails instead of reading a negative count. See [Prompt cache in the usage](#prompt-cache-in-the-usage). `cost` adds a `cost` field to the OpenAI usage object, the way OpenRouter reports one. `completion_span` above 0 makes the completion tokens `completion + (h mod completion_span)`, where `h` is the first 4 bytes of the SHA-256 of the last user message's text as a big-endian number, so answers to different prompts cost different amounts |
+| `stream` | object: `pieces` (array of strings), `gap` (duration string), `break_after` (number) | shapes a streamed OpenAI chat answer: one chunk per piece (absent splits the text before each space), `gap` before each piece after the first (a client that leaves during a gap ends the answer, and its `-max-inflight` slot is free at once). `break_after` above 0 ends the stream after that many pieces with no finish chunk, no usage and no `[DONE]` |
 | `count` | number, 1 to 10000 | `/_fake/script` only: queue the entry this many times; absent is 1 |
 | `path` | string | `/_fake/script` only: only a request on this exact path takes the entry; a request on another path passes it by and takes the first entry it matches |
 
@@ -232,7 +234,7 @@ A rule is a standing answer: it answers every request it matches, for as long as
 | `path` | the request's path is exactly this |
 | `model` | the JSON body's `model` field is exactly this |
 | `contains` | any string value anywhere in the JSON body contains this text, case-sensitive (a field's name is not a value); for a body that is not JSON, the body's text does |
-| `fields` | an object of top-level body field to value, such as `{"reasoning_effort": "high"}`: each named field is present and, read as text, equals the value. A JSON string reads as its value, anything else as its JSON, in the rule and in the body: `{"n": 2}` matches `"n": 2` and `"n": "2"` |
+| `fields` | an object of top-level body field to value, such as `{"reasoning_effort": "high"}`: each named field is present and, read as text, equals the value. A JSON string reads as its value, anything else as its compact JSON with an object's keys sorted and numbers as written, in the rule and in the body: `{"n": 2}` matches `"n": 2` and `"n": "2"`, not `"n": 2.0` |
 
 A rule matches when every condition it sets holds. A rule with no condition matches every request.
 
@@ -306,7 +308,7 @@ bin/fakevendor -listen 127.0.0.1:9901 -max-inflight 1 -delay 300ms &
 for i in 1 2; do curl -s -o /dev/null -w '%{http_code}\n' 127.0.0.1:9901/v1/chat/completions -d '{"model":"m-1"}' & done; wait
 ```
 
-**Rate-limit headers** (`-ratelimit-requests` and `-ratelimit-tokens`, `Vendor.RateLimit`): above 0, every answer on an OpenAI-format path (chat and embeddings) carries `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests` and `x-ratelimit-reset-requests`, and the same three for `-tokens`. Remaining is the limit minus the requests, or the prompt plus completion tokens answered, in the current UTC minute, never below 0. Reset is the seconds left in that minute with an `s` suffix, like `42s`. The fake only reports the limits; it does not refuse a request over them (script a 429 for that).
+**Rate-limit headers** (`-ratelimit-requests` and `-ratelimit-tokens`, `Vendor.RateLimit`): above 0, every answer on an OpenAI-format path (chat and embeddings) carries `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests` and `x-ratelimit-reset-requests`, and the same three for `-tokens`. Remaining is the limit minus the requests, or the prompt plus completion tokens answered, in the current UTC minute, never below 0. Reset is the seconds left in that minute with an `s` suffix, like `42s`. A request refused for its key gets none of these headers and is not counted. The fake only reports the limits; it does not refuse a request over them (script a 429 for that).
 
 ```sh
 bin/fakevendor -listen 127.0.0.1:9901 -ratelimit-requests 3 -ratelimit-tokens 1000 &
@@ -325,7 +327,7 @@ bin/fakevendor -listen 127.0.0.1:9902 -cache breakpoints -cache-min 256 -cache-t
 | Flag | Default | Meaning |
 | -- | -- | -- |
 | `-cache` | off | `auto` or `breakpoints`. Without it the cache is off, and any of the six flags below stops the fake with an error |
-| `-cache-block` | `128` | `auto` mode: the tokens in one cached block |
+| `-cache-block` | `128` | `auto` mode: the tokens in one cached block, at most 2147483647 |
 | `-cache-min` | `1024` | the shortest prefix, in tokens, the cache writes or reads |
 | `-cache-ttl` | `5m` | an entry's life, renewed by each read; in `breakpoints` mode, that of a block marked without `"ttl": "1h"` |
 | `-cache-long-ttl` | `1h` | `breakpoints` mode: the life of a block marked `"ttl": "1h"` |
@@ -358,11 +360,11 @@ curl 127.0.0.1:9901/_fake/cache
 
 `requests` counts the answers whose usage the cache gave. The token counts are exactly what those answers reported, and `read_share` is `read_tokens / prompt_tokens`, 0 with no tokens. With the cache off it answers `"mode": "off"` and zeros. `DELETE /_fake/cache` empties the cache, zeroes the totals and answers the zeroed totals; `POST /_fake/reset` does the same and seeds the replica draw again. In Go: `Vendor.CacheStats()` and `Vendor.ClearCache()`.
 
-**What it does not model.** One cache per replica, with no spreading of a busy prefix to other replicas when one overflows, and no size limit. The 20-block lookback counts every block, marked or not. Tokens are bytes divided by 4, not a real tokenizer. A call that answers out of order (it arrived before another but answers after it) reads the cache as the other calls left it, so it can miss an entry another call rewrote meanwhile. Every 1,000 requests the fake drops the entries that have expired.
+**What it does not model.** One cache per replica, with no spreading of a busy prefix to other replicas when one overflows, and no size limit. The 20-block lookback counts every block, marked or not. Tokens are bytes divided by 4, not a real tokenizer. A call that answers out of order (it arrived before another but answers after it) reads the cache as the other calls left it, so it can miss an entry another call rewrote meanwhile. Every 1,000 requests the fake drops the entries that have expired. The totals count every answer whose usage the cache gave, even one that never carried it to the client: an OpenAI stream without `stream_options.include_usage`, or one that `break_after` cut short.
 
 ## Batches
 
-The fake runs vendor batches the way a vendor's batch API does, so a test of bobr's batch scheduler makes no paid call. Each vendor keeps its own batch state: the scripts queued for the next batches, every batch it received and the files it holds. OpenAI's file and batch endpoints are below; other batch formats share the same state and scripts.
+The fake runs vendor batches the way a vendor's batch API does, so a test of bobr's batch scheduler makes no paid call. Each vendor keeps its own batch state: the scripts queued for the next batches, every batch it received and the files it holds. OpenAI's file and batch endpoints and Anthropic's message batch endpoints are below; both formats share the same state and scripts.
 
 A batch runs on the wall clock. Each batch takes the oldest queued script when it is created; with none queued it ends at once, every row answered, so its first status read finds it ended. Each answered row gets the fake's own answer for the row's `url` and `body`, as if it had been sent alone: a chat row the chat answer, an embeddings row the embeddings answer, a model `PUT /_fake/missing` names its 404, and a url the fake does not serve a 404. A row's usage is the vendor's (`Vendor.UsageFor`, the [prompt cache](#prompt-cache)); scripted replies and rules do not answer rows.
 
@@ -386,7 +388,7 @@ A script has six fields, each optional:
 
 A cancel that reaches a batch after it ended only counts. A script with another `fail`, or a number below 0 or above 2592000 (30 days), answers 400.
 
-A record lists one batch as the fake received it: `id`, `format` (`openai`), `endpoint`, `completion_window`, `metadata`, `rows`, `custom_ids`, `urls` and `bodies` (each row's, in the order received), `status` (its state now: `running`, `canceling`, `ended`, `canceled`, `expired` or `failed`), `cancels` (cancel requests received), `deleted_files` (the ids of its files deleted) and `created_at`.
+A record lists one batch as the fake received it: `id`, `format` (`openai` or `anthropic`), `endpoint`, `completion_window` and `metadata` (OpenAI's only), `rows`, `custom_ids`, `urls` and `bodies` (each row's, in the order received), `status` (its state now: `running`, `canceling`, `ended`, `canceled`, `expired` or `failed`), `cancels` (cancel requests received), `deleted_files` (the ids of its files deleted) and `created_at`.
 
 ```sh
 curl -X POST 127.0.0.1:9901/_fake/batch -d '{"delay_s": 2, "expire": 1}'
@@ -408,6 +410,19 @@ curl 127.0.0.1:9901/_fake/batch
 
 The batch object has `id`, `object` `batch`, `endpoint`, `input_file_id`, `completion_window`, `status` (`in_progress` while it runs, `cancelling`, `completed` when it ended, `cancelled`, `expired`, `failed`), `output_file_id`, `error_file_id`, `request_counts` (`total`, `completed`, `failed`), `metadata`, `created_at` and `errors` (`{"data": [{"code": "server_error", "message": "the fake batch failed"}]}` when it failed). Once the batch ended, expired or was canceled, the output file holds a line for each row answered 200 and the error file one for each other row; each id is null while its file would be empty. An answered line is `{"id": "batch_req_<n>", "custom_id", "response": {"status_code", "request_id", "body"}, "error": null}`; an expired or canceled row's line is `{"id", "custom_id", "response": null, "error": {"code": "batch_expired" | "batch_cancelled", "message"}}`.
 
+**Anthropic's endpoints.** Each checks the key, is recorded and answers in Anthropic's shapes, errors included:
+
+| Path | Answer |
+| -- | -- |
+| `POST /v1/messages/batches` | `{"requests": [{"custom_id", "params"}]}`: 1 to 100,000 requests, each `custom_id` 1 to 64 of `a-z`, `A-Z`, `0-9`, `_` and `-` and used once, each `params` a Messages API body, else 400. Makes a batch `msgbatch_fake_<n>` with the next script and answers its object, `in_progress`. A script's `create_500` answers 500 |
+| `GET /v1/messages/batches` | `limit` (1 to 100, default 20) and `after_id` (a batch id); newest first; `{data, has_more, first_id, last_id}` |
+| `GET /v1/messages/batches/{id}` | the batch object, or 404 |
+| `POST /v1/messages/batches/{id}/cancel` | counts the cancel; the batch object |
+| `GET /v1/messages/batches/{id}/results` | once the batch has ended, one JSONL line per row, `{"custom_id", "result"}`, in reverse request order, so a reader that assumes request order fails; 400 while it is still processing |
+| `DELETE /v1/messages/batches/{id}` | once the batch has ended, `{id, type: "message_batch_deleted"}`, and the batch's own id is added to its record's `deleted_files` (a message batch has no files); after that the batch answers 404 and is left out of the list. 400 before it has ended |
+
+The batch object has `id`, `type` `message_batch`, `processing_status` (`in_progress`, `canceling`, or `ended`, which a batch that expired, failed or was canceled is too), `request_counts` (`processing`, `succeeded`, `errored`, `canceled`, `expired`), `created_at`, `expires_at` (24 hours after the create), `ended_at`, `cancel_initiated_at`, `archived_at` (always null) and `results_url`, null until the batch has ended. A row's `result` is `{"type": "succeeded", "message": <the messages answer>}`, `{"type": "errored", "error": <the error answer>}`, `{"type": "expired"}` or `{"type": "canceled"}`. A batch whose script says `failed` has every row errored with an `api_error`. In the record, each row's `url` is `/v1/messages`.
+
 **Queued replies.** The file and batch endpoints are vendor paths: each takes the next queued reply for its path, else the first [rule](#rules) it matches, as chat does. While a test runs batches, queue each reply with a `path`, so a reply meant for a chat call is not taken by a batch request; a reply with a `body` or a status other than 200 answers a batch endpoint in its place.
 
 ## Adding vendor emulation (contributors)
@@ -418,6 +433,7 @@ A workstream adds what it emulates as a new file in `internal/fakevendor`, witho
 - **Per-format key check.** By default a format accepts an accepted key bare in any header or as `Authorization: Bearer <key>`. A vendor that sends its key another way sets `carries func(r *http.Request, key string) bool` on its format; the fake calls it for each accepted key. Two helpers in `keys.go` cover the common ways: `tokenAuth("Token")` accepts `Authorization: Token <key>` (the scheme in any case), and `queryKey("key")` accepts the key in the `key` query parameter or bare in any header, as `x-goog-api-key` sends it. For example `addFormat("POST /v1/listen", format{answer: ..., fail: ..., carries: tokenAuth("Token")})`.
 - **Named controls.** `addControl(name, func(v *Vendor, w http.ResponseWriter, r *http.Request))` serves `/_fake/<name>` and everything under it, on every vendor, with no key and no recording. Use it for a feature's own controls, such as a batch's state.
 - **Reset.** `POST /_fake/reset` (and `Vendor.Reset`) clears the built-in state, then calls each func in `Vendor.OnReset`. A feature that keeps state per vendor appends one, before the first request or while it holds the vendor's lock.
+- **Close.** `Vendor.Close` stops the server, then calls each func in `onClose` with the vendor. A feature that keeps state per vendor in a package map appends one in `init()` that drops the vendor's entry, as `cache.go` does.
 - **Command flags.** `addFlags(func(fs *flag.FlagSet) func(v *Vendor) error)`, called in `init()`, defines a feature's flags on the command's flag set and returns the func that applies their parsed values to the vendor (nil when there is nothing to apply). The command calls `DefineFlags(fs)` before it parses its flags and the func it returns once the vendor is made, before it prints its URL; the features' funcs run in the order they were added, and the first error stops the command. `keys.go` (`-keys`) and `rules.go` (`-rules`, `-seed`) are examples.
 - **Usage of a built answer.** `Vendor.UsageFor func(Request) *Usage`, when set, gives the usage of a built answer whose reply has none; returning nil means the default 12 and 5. A scripted or rule's `usage` wins over it. A fake prompt cache fills `Usage.Cached`, `Usage.CacheWrite` and `Usage.CacheWriteLong` through it; the formats report them as [above](#prompt-cache-in-the-usage).
 

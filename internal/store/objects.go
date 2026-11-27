@@ -442,7 +442,8 @@ func (s *PG) LastChangeID(ctx context.Context, project string) (int64, error) {
 
 // LoadSnapshot reads every live object of the project in one consistent read. An object that does not decode is
 // left out and named in Skipped and SkippedNames, so one bad object cannot stop the rest of the project, its revoked
-// keys included, from loading. Writes still decode strictly.
+// keys included, from loading; a group, override or settings object keeps its privacy requirement in
+// SkippedPrivacy. Writes still decode strictly.
 func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, error) {
 	snap := &core.Snapshot{
 		Project:      project,
@@ -490,6 +491,10 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 					snap.SkippedNames = map[core.Kind][]string{}
 				}
 				snap.SkippedNames[core.Kind(kind)] = append(snap.SkippedNames[core.Kind(kind)], name)
+				// tenancy: a skipped group, override or settings object keeps its privacy requirement.
+				if sp, ok := core.ReadSkippedPrivacy(core.Kind(kind), name, spec); ok {
+					snap.SkippedPrivacy = append(snap.SkippedPrivacy, sp)
+				}
 				continue
 			}
 			switch v := decoded.(type) {

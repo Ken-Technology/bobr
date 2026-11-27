@@ -4,6 +4,7 @@
 package openai
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -320,6 +322,87 @@ func TestBatchFailedBatch(t *testing.T) {
 	}
 }
 
+// A completed batch's error file is read too: a vendor shaped like OpenAI (Together) reports failed rows there
+// with the batch completed. Every row of a model the vendor does not know comes back errored with the live 404's
+// kind, and no usage.
+func TestBatchCompletedErrorFile(t *testing.T) {
+	v, tg := batchVendor(t)
+	v.SetMissing("s1")
+	b := NewBatch(http.DefaultClient)
+	ref := submitChat(t, b, tg, "chunk-m", "r0-1", "r1-1", "r2-1")
+	if st, err := b.Status(context.Background(), tg, ref); err != nil || st != (core.VendorBatchStatus{State: "ended", Total: 3, Failed: 3}) {
+		t.Fatalf("status = %+v, %v", st, err)
+	}
+	got := byID(results(t, b, tg, ref))
+	if len(got) != 3 {
+		t.Fatalf("results %v", got)
+	}
+	for id, r := range got {
+		if r.Status != "errored" || r.Err == nil || r.Err.Kind != core.ErrUnavailable || r.Err.HTTPStatus != http.StatusNotFound ||
+			r.Response != nil || r.Usage.InputTokens != 0 || r.Usage.OutputTokens != 0 {
+			t.Fatalf("%s = %+v, err %+v", id, r, r.Err)
+		}
+	}
+}
+
+// An error from each stops the read and is answered as it is: the rest of the output file and the error file
+// are not read.
+func TestBatchResultsStopsOnCallbackError(t *testing.T) {
+	v, tg := batchVendor(t)
+	v.ScriptBatch(fakevendor.BatchScript{Expire: 1})
+	b := NewBatch(http.DefaultClient)
+	ref := submitChat(t, b, tg, "chunk-s", "r0-1", "r1-1", "r2-1")
+	stop := errors.New("stop here")
+	calls := 0
+	err := b.Results(context.Background(), tg, ref, func(core.BatchResult) error { calls++; return stop })
+	if err != stop || calls != 1 {
+		t.Fatalf("Results = %v after %d calls, want the callback's error after 1", err, calls)
+	}
+}
+
+// readLine reads a line of up to limit bytes and its newline, across the reader's buffer, and answers bad_output
+// for a longer one.
+func TestReadLineLimit(t *testing.T) {
+	long := strings.Repeat("x", 39)
+	br := bufio.NewReaderSize(strings.NewReader("12345678\n"+long+"\n123456789\n"), 16)
+	if line, err := readLine(br, 8); err != nil || string(line) != "12345678\n" {
+		t.Fatalf("a line of the limit = %q, %v", line, err)
+	}
+	if line, err := readLine(br, 40); err != nil || string(line) != long+"\n" {
+		t.Fatalf("a line longer than the buffer = %q, %v", line, err)
+	}
+	_, err := readLine(br, 8)
+	if ve := vendorError(t, err); ve.Kind != core.ErrBadOutput {
+		t.Fatalf("a line over the limit: %+v", ve)
+	}
+}
+
+// Find never matches an empty chunk id, which a batch with no bobr_chunk would match, and reads past a batch with
+// no created_at instead of stopping at it.
+func TestBatchFindEdges(t *testing.T) {
+	now := time.Now().Unix()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/batches" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"data":[{"id":"batch_theirs","created_at":%d,"metadata":null},{"id":"batch_blank","created_at":%d,"metadata":{"bobr_chunk":""}},`+
+			`{"id":"batch_nodate","input_file_id":"file-in","metadata":{"bobr_chunk":"chunk-a"}}],"has_more":false}`, now, now)
+	}))
+	t.Cleanup(srv.Close)
+	tg := core.Target{BaseURL: srv.URL + "/v1", APIKey: "sk-fake-batch", VendorModel: "s1"}
+	b := NewBatch(http.DefaultClient)
+	since := time.Now().Add(-time.Hour)
+	if got, err := b.Find(context.Background(), tg, "", since, 1); err != nil || got != nil {
+		t.Fatalf("Find of an empty chunk id = %+v, %v", got, err)
+	}
+	got, err := b.Find(context.Background(), tg, "chunk-a", since, 1)
+	if err != nil || got == nil || got.ID != "batch_nodate" || !slices.Equal(got.Files, []string{"file-in"}) {
+		t.Fatalf("Find past a batch with no created_at = %+v, %v", got, err)
+	}
+}
+
 // Status maps every OpenAI status, cuts the vendor's message to 500 characters, and reads an unknown status as
 // ending, which the next poll reads again.
 func TestBatchStatusMapping(t *testing.T) {
@@ -336,6 +419,15 @@ func TestBatchStatusMapping(t *testing.T) {
 		st, err := b.Status(context.Background(), tg, core.VendorBatchRef{ID: "batch_9"})
 		if err != nil || st.State != want || st.Total != 5 || st.Done != 3 || st.Failed != 1 || st.Message != strings.Repeat("é", 500) {
 			t.Fatalf("%s: status = %+v, %v", vendor, st, err)
+		}
+	}
+	// An errors field of another shape than OpenAI's list object is ignored: the batch is still read.
+	for _, errs := range []string{`[]`, `null`, `"oops"`, `{"data":"oops"}`, `{"data":[{"message":5}]}`} {
+		body := `{"id":"batch_9","object":"batch","status":"in_progress","request_counts":{"total":5,"completed":3,"failed":1},"errors":` + errs + `}`
+		v.Script(fakevendor.Reply{Path: "/v1/batches/batch_9", Body: body})
+		st, err := b.Status(context.Background(), tg, core.VendorBatchRef{ID: "batch_9"})
+		if err != nil || st != (core.VendorBatchStatus{State: "running", Total: 5, Done: 3, Failed: 1}) {
+			t.Fatalf("errors %s: status = %+v, %v", errs, st, err)
 		}
 	}
 	v.Script(fakevendor.Reply{Path: "/v1/batches/batch_9", Body: `not json`})
@@ -501,6 +593,52 @@ func TestBatchDelete(t *testing.T) {
 	// A batch the vendor no longer knows still has its input file deleted.
 	if err := b.Delete(context.Background(), tg, core.VendorBatchRef{ID: "batch_gone", Files: []string{"file-gone"}}); err != nil {
 		t.Fatalf("Delete of an unknown batch: %v", err)
+	}
+}
+
+// Delete tries every file after an error, and answers the first error: a file the vendor fails to delete, or a
+// batch it fails to read.
+func TestBatchDeleteTriesEveryFile(t *testing.T) {
+	var mu sync.Mutex
+	var deletes []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/batches/batch_1":
+			_, _ = w.Write([]byte(`{"id":"batch_1","input_file_id":"file-in","output_file_id":"file-out","error_file_id":"file-err"}`))
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/files/"):
+			id := strings.TrimPrefix(r.URL.Path, "/v1/files/")
+			mu.Lock()
+			deletes = append(deletes, id)
+			mu.Unlock()
+			if id == "file-in" {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"error":{"message":"try later"}}`))
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"id":%q,"deleted":true}`, id)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":{"message":"down"}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	tg := core.Target{BaseURL: srv.URL + "/v1", APIKey: "sk-fake-batch", VendorModel: "s1"}
+	b := NewBatch(http.DefaultClient)
+	err := b.Delete(context.Background(), tg, core.VendorBatchRef{ID: "batch_1", Files: []string{"file-in"}})
+	if ve := vendorError(t, err); ve.Kind != core.ErrServer || ve.HTTPStatus != http.StatusInternalServerError {
+		t.Fatalf("Delete = %+v", ve)
+	}
+	if !slices.Equal(deletes, []string{"file-in", "file-out", "file-err"}) {
+		t.Fatalf("deleted %v, want every file", deletes)
+	}
+	// A batch the vendor fails to read still has the ref's files deleted.
+	deletes = nil
+	err = b.Delete(context.Background(), tg, core.VendorBatchRef{ID: "batch_2", Files: []string{"file-a", "file-b"}})
+	if ve := vendorError(t, err); ve.Kind != core.ErrServer {
+		t.Fatalf("Delete of a batch the vendor fails to read = %+v", ve)
+	}
+	if !slices.Equal(deletes, []string{"file-a", "file-b"}) {
+		t.Fatalf("deleted %v, want the ref's files", deletes)
 	}
 }
 

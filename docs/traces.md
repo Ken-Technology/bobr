@@ -74,7 +74,7 @@ An app on a Langfuse SDK can send its traces to bobr instead. Set `LANGFUSE_HOST
 
 ## Privacy
 
-- **Text follows capture.** A span's text is kept only when capture is on for the span's operation, resolved as for a call. It is stored encrypted, as a capture under the span's id, for the project's `capture_days` (0 means 30). See [Capture, sensitive and zero-retention calls](concepts/capture-and-sensitive-calls.md). Text never goes to a column or a log line. A model-call span's text is its ledger row's capture.
+- **Text follows capture.** A span's text is kept only when capture is on for the span's operation, resolved as for a call. It is stored encrypted, as a capture under the span's id, for the project's `capture_days` (0 means 30). See [Capture, sensitive and zero-retention calls](concepts/capture-and-sensitive-calls.md). Text never goes to a log line, and goes to a column only as search words when `search_text` is on. A model-call span's text is its ledger row's capture.
 - **Sensitive spans keep no text.** A span is sensitive when any of these holds:
   - its ledger row is sensitive;
   - its operation is sensitive;
@@ -109,7 +109,7 @@ A span the store does not keep is counted, in this order:
 2. `span_dropped_time`: dropped by the time window. The span ended more than `keep_days` ago, or starts more than an hour from now.
 3. `span_dropped_limit`: dropped by the trace's span limit. Two requests at once can pass the limit by at most one request's spans.
 
-A span sent again is `span_duplicate`, and a stored one is `span_stored`. Sampling, the window and the limit never drop a ledger row, because rows are written first.
+A span sent again is `span_duplicate`, and a stored one is `span_stored`. Sampling, the window and the limit never drop a ledger row, because rows are written first. `bobr otel status` shows today's count of each, next to the ledger rows' funnel, and `/metrics` counts them per process as `bobr_trace_spans_total`.
 
 Per span, bobr reads at most 512 attributes and cuts names and field values to 256 bytes. Each side of the text is cut to 1 MiB. The request limits are those of [Spans in](observability.md#limits). Every hour a job deletes the traces older than `keep_days`, with their spans, summaries, comments and media.
 
@@ -355,7 +355,7 @@ Tools built for Langfuse read bobr's traces through Langfuse's public read route
 | Route | Answers |
 | -- | -- |
 | `GET /api/public/traces` | traces, newest first, with `userId`, `sessionId`, `name`, `tags`, `environment`, `release`, `orderBy` and `fields` (`core`, `io`, `scores`, `observations`, `metrics`) |
-| `GET /api/public/traces/{traceId}` | one trace with its first 200 observations and its scores |
+| `GET /api/public/traces/{traceId}` | one trace with all its observations (the first 200 with their input and output) and its scores |
 | `GET /api/public/observations` | observations, with `traceId`, `type`, `name`, `level`, `parentObservationId` and the like; without `traceId` it reads at most 200 traces |
 | `GET /api/public/observations/{observationId}` | one observation: a span, or a gateway call node |
 | `GET /api/public/sessions` | sessions, the most recently active first |
@@ -392,4 +392,4 @@ curl -u "pk-any:$BOBR_READ_KEY" "$BOBR_URL/api/public/v2/observations" -G \
 - A score list needs `traceId`, `sessionId` or `datasetRunId`, and `v3/scores` one kind of `traceId`, `sessionId` or `experimentId`. bobr reads scores by what they are on and keeps no project-wide score list.
 - `version` on the trace list answers 400: bobr's traces have no version, so filter by `release`.
 - `filter` on a v1 list answers 400: only `v2/observations` takes it.
-- `parseIoAsJson=true` answers 400: `input` and `output` are raw strings.
+- `parseIoAsJson=true` on `v2/observations` answers 400: `input` and `output` are raw strings. The v1 routes ignore it.

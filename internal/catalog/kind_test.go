@@ -137,7 +137,7 @@ func TestPrintObjects(t *testing.T) {
 	if err := printGot(&out, []byte(body)); err != nil {
 		t.Fatal(err)
 	}
-	if want := "settings project, version 0: never written\n{}\n"; out.String() != want {
+	if want := "settings project, version 0: not stored (never written, or deleted)\n{}\n"; out.String() != want {
 		t.Errorf("printGot of version 0:\n got %q\nwant %q", out.String(), want)
 	}
 }
@@ -201,6 +201,20 @@ func TestCallsShow(t *testing.T) {
 		"id: c2\nattempt: 2\nvendor: fake-b\ntrusted: false\n"
 	if out.String() != want {
 		t.Errorf("printCall:\n got %q\nwant %q", out.String(), want)
+	}
+
+	// A string with a control character, as a vendor's error text can hold, prints as JSON on its one line:
+	// a line break, an escape sequence, and DEL and a C1 control, which JSON may carry as they are.
+	out.Reset()
+	body = "{\"attempts\":[{\"id\":\"c1\",\"error_message\":\"bad\\nline\\u001b[31mred\u007f\u009b2J\",\"note\":\"tab\\there\"," +
+		"\"vendor_error\":{\"text\":\"x\u009by\"}}]}"
+	if err := printCall(&out, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	want = `id: c1` + "\n" + `error_message: "bad\nline\u001b[31mred\u007f\u009b2J"` + "\n" + `note: "tab\there"` + "\n" +
+		`vendor_error: {"text":"x\u009by"}` + "\n"
+	if out.String() != want {
+		t.Errorf("printCall with control characters:\n got %q\nwant %q", out.String(), want)
 	}
 }
 

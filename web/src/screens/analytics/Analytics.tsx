@@ -109,7 +109,12 @@ export function Analytics({ query }: { query: URLSearchParams }) {
   } else if (!shown) {
     body = <div className="an-wait" aria-busy="true" aria-label="Loading" />;
   } else if (!shown.table.rows.length && !shown.series.rows.length) {
-    body = (
+    // A trace or span measure counts the traces apps send, not the calls made through bobr.
+    body = traceMeasure(shown.view.measure) ? (
+      <EmptyState className="an-empty" title="No traces in this window" action={<Button size="sm" onClick={refresh}>Refresh</Button>}>
+        Traces your apps send to bobr show up here.
+      </EmptyState>
+    ) : (
       <EmptyState className="an-empty" title="No calls in this window" action={<Button size="sm" onClick={refresh}>Refresh</Button>}>
         Calls made through bobr show up here within a minute.
       </EmptyState>
@@ -242,7 +247,12 @@ function Answer({ shown, title, now, stale, selected, onSelect }: {
 }) {
   const { view, spec } = shown;
   const m = measureOf(view.measure);
-  const { unit, additive } = columnOf(shown.table, view.measure);
+  const col = columnOf(shown.table, view.measure);
+  // An answer whose column names no unit falls back to the measure's: measureOf knows only task 20's,
+  // so a trace or span measure takes its unit from the trace catalog.
+  const named = shown.table.columns.some((c) => c.kind === 'measure' && c.name === view.measure && c.unit);
+  const { additive } = col;
+  const unit = named ? col.unit : traceMeasure(view.measure)?.unit ?? col.unit;
   const interval = spec.interval as Interval;
   const by = [...BYS, ...TRACE_BYS].find((b) => b.name === view.by)?.label ?? view.by;
   const bks = buckets(spec.since!, spec.until!, interval);

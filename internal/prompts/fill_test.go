@@ -204,6 +204,15 @@ func TestFillNotHeld(t *testing.T) {
 		!strings.Contains(err.Error(), "support.reply") || use != (core.PromptUse{}) {
 		t.Fatalf("%v, %+v", err, use)
 	}
+
+	// Bound by the call's own settings (an eval run's or a climb's): the refusal names them, not the operation.
+	r.Settings.Prompt, r.PromptFromOverride = &core.PromptRef{Name: "support/reply-system", Version: 1}, true
+	_, use, err = fill(t, context.Background(), r, &core.Request{Messages: userTurn("Hi")}, "")
+	if !errors.Is(err, core.ErrNotFound) || use != (core.PromptUse{}) ||
+		!strings.HasPrefix(err.Error(), "the call's settings bind prompt support/reply-system@v1, which this server cannot serve") ||
+		strings.Contains(err.Error(), "support.reply") {
+		t.Fatalf("bound by the call's settings: %v, %+v", err, use)
+	}
 }
 
 func TestFillReported(t *testing.T) {

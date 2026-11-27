@@ -4,9 +4,6 @@
 package catalog
 
 import (
-	"encoding/json"
-	"fmt"
-	"io"
 	"net/url"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -57,20 +54,6 @@ func init() {
 			return Request{Method: "PUT", Path: "/admin/v1/secrets/" + url.PathEscape(v.String("vendor")),
 				Body: map[string]string{"value": v.String("value")}}, nil
 		},
-		// The answer is 204 with no body, or on a dry run 200 {"change": ...}.
-		Print: func(w io.Writer, body []byte) error {
-			if len(body) == 0 {
-				_, err := fmt.Fprintln(w, "key stored")
-				return err
-			}
-			var ans struct {
-				Change core.Change `json:"change"`
-			}
-			if err := json.Unmarshal(body, &ans); err != nil {
-				return err
-			}
-			_, err := fmt.Fprintf(w, "dry run: secret %s would be version %d; nothing was written\n", ans.Change.Name, ans.Change.Version)
-			return err
-		},
+		Print: printSecretPut("key stored"),
 	})
 }

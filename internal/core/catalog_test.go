@@ -64,6 +64,10 @@ func TestCatalogSourceSpecValidation(t *testing.T) {
 		{`{"kind":"file","location":"../x.yaml"}`, fileText + `"../x.yaml"`},
 		{`{"kind":"file","location":"a/../b.yaml"}`, fileText + `"a/../b.yaml"`},
 		{`{"kind":"file","location":"a\\b.yaml"}`, fileText},
+		{`{"kind":"file","location":"."}`, fileText + `"."`},
+		{`{"kind":"file","location":"a\u0000b.yaml"}`, fileText},
+		{`{"kind":"file","location":"a\tb.yaml"}`, fileText},
+		{`{"kind":"file","location":"a\u007fb.yaml"}`, fileText},
 		{`{"kind":"modelsdev","location":"ftp://x"}`, `location: must be an http or https URL with no user info or fragment, got "ftp://x"`},
 		{`{"kind":"modelsdev","location":"https://u:p@example.com/api.json"}`, "location: must be an http or https URL with no user info or fragment"},
 		{`{"kind":"vendors","location":"https://example.com/x"}`, "location: must be empty for a vendors source"},
@@ -128,6 +132,13 @@ func TestCatalogSettingsValidation(t *testing.T) {
 	} {
 		refused(t, KindSettings, `{"catalog":`+c.catalog+`}`, c.want)
 	}
+	// Past 20 channels the names are not checked one by one: the cap is the only problem.
+	many[20] = "Ops"
+	manyJSON, _ = json.Marshal(many)
+	if _, err := DecodeSpec(KindSettings, json.RawMessage(`{"catalog":{"notify":`+string(manyJSON)+`}}`)); err == nil ||
+		!strings.HasSuffix(err.Error(), "catalog.notify: names more than 20 channels") || strings.Contains(err.Error(), "Ops") {
+		t.Errorf("21 channels, one of them not a name: %v, want only the cap", err)
+	}
 }
 
 func TestNeedsAdminFamily(t *testing.T) {
@@ -170,7 +181,8 @@ func TestValidIdentity(t *testing.T) {
 			t.Errorf("ValidIdentity(%q) = false, want true", s)
 		}
 	}
-	for _, s := range []string{"swift-3", "acme/", "/swift", "acme/swift/3", "Acme/swift", "acme/swift 3",
+	for _, s := range []string{"swift-3", "acme/", "/swift", "acme/swift/3", "Acme/swift", "acme/swift 3", "acme/.", "acme/..",
+		"acme/.swift", "acme/-swift", "acme/@swift",
 		"acme/" + strings.Repeat("b", 201), strings.Repeat("a", 100) + "/" + strings.Repeat("b", 160), ""} {
 		if ValidIdentity(s) {
 			t.Errorf("ValidIdentity(%q) = true, want false", s)

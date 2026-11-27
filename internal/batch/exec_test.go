@@ -4,6 +4,7 @@
 package batch_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -211,8 +212,8 @@ func TestExecutorEmbeddings(t *testing.T) {
 // ledger rows of kind rate_limit cost 0, and the 20 answers cost the flex price.
 //
 // Each 429 is scripted for its row, so which row gets one does not depend on the order the rows reach fake-a.
-// The job runs one row at a time, so no row's call meets the circuit another row's 429 opened (circuit_open is
-// an attempt too). A 429 holds the entry for a second, so the chunk takes about five seconds.
+// The job runs one row at a time, so no row's call meets the circuit another row's 429 opened (a circuit_open
+// ledger row too). A 429 holds the entry for a second, so the chunk takes about five seconds.
 func TestExecutorFlexRetries(t *testing.T) {
 	h := newExec(t, execRoute)
 	for i := range 5 {
@@ -306,6 +307,80 @@ func TestExecutorFlexEscalates(t *testing.T) {
 			t.Fatalf("never: an attempt off flex: %+v", r.Attempts)
 		}
 	}
+}
+
+// bobr's own circuit_open refusal never reached the vendor, so it spends none of a flex row's 4 attempts: a row
+// refused with circuit_open before it was sent, then answered 429 three times, is sent a fourth time and succeeds
+// on flex, with all five ledger rows in its attempt list. A row refused every time fails with kind circuit_open
+// once it holds the 100 ledger rows Call numbers at most, having sent nothing, or at the last moment when it
+// holds 4 or more. The refusals come from the
+// admitter, which the call asks before each try as it asks the gate: the executor reads the same unsent row.
+func TestExecutorFlexCircuitOpen(t *testing.T) {
+	t.Run("not an attempt", func(t *testing.T) {
+		o := &limiter{kind: core.ErrCircuitOpen, wait: 100 * time.Millisecond}
+		h := newExec(t, onlyARoute(""), o.wrap)
+		for range core.BatchMaxAttempts - 1 {
+			h.a.Script(fakevendor.Reply{Status: http.StatusTooManyRequests, RetryAfter: "1", Path: "/v1/chat/completions"})
+		}
+		o.armed.Store(true)
+		job := h.start(t, `{"operation":"support.reply","lanes":["flex","sync"],"within":"20m"}`, row("a", "", ""))
+		h.flexChunk(t, job.ID)
+		h.round(t)
+		h.settle(t, job.ID)
+		r := h.rowsByID(t, job.ID)["a"]
+		if r.State != core.RowSucceeded || r.Lane != core.LaneFlex || len(r.Attempts) != core.BatchMaxAttempts+1 ||
+			r.Attempts[0].ErrorKind != core.ErrCircuitOpen || r.Attempts[0].HTTPStatus != 0 {
+			t.Fatalf("row %+v", r)
+		}
+		for i, a := range r.Attempts[1:] {
+			if a.Lane != core.LaneFlex || a.Attempt != i+2 || (i < core.BatchMaxAttempts-1) != (a.ErrorKind == core.ErrRateLimit) {
+				t.Fatalf("attempt %d: %+v", i+2, a)
+			}
+		}
+		if n := len(chats(h.a)); n != core.BatchMaxAttempts {
+			t.Fatalf("%d chat requests, want %d", n, core.BatchMaxAttempts)
+		}
+	})
+
+	t.Run("capped", func(t *testing.T) {
+		o := &limiter{kind: core.ErrCircuitOpen, wait: 5 * time.Millisecond}
+		o.always.Store(true)
+		h := newExec(t, onlyARoute(""), o.wrap)
+		job := h.start(t, `{"operation":"support.reply","lanes":["flex","sync"],"within":"20m"}`, row("a", "", ""))
+		h.flexChunk(t, job.ID)
+		h.round(t)
+		h.settle(t, job.ID)
+		r := h.rowsByID(t, job.ID)["a"]
+		if r.State != core.RowFailed || r.Error == nil || r.Error.Kind != core.ErrCircuitOpen || len(r.Attempts) != 100 {
+			t.Fatalf("row: %s, %+v, %d attempts", r.State, r.Error, len(r.Attempts))
+		}
+		if n := len(chats(h.a)); n != 0 {
+			t.Fatalf("%d chat requests, want 0", n)
+		}
+	})
+
+	// The planner places no row with 4 ledger rows, so a row whose refusals took it there fails at the last
+	// moment instead of going back to queued, where nothing would take it again.
+	t.Run("last moment", func(t *testing.T) {
+		o := &limiter{kind: core.ErrCircuitOpen, wait: 50 * time.Millisecond}
+		o.always.Store(true)
+		h := newExec(t, onlyARoute(""), o.wrap)
+		job := h.start(t, `{"operation":"support.reply","lanes":["flex","sync"],"within":"20m","escalate":"auto","max_cost_usd":1}`,
+			row("a", "", ""))
+		h.flexChunk(t, job.ID)
+		h.round(t)
+		for deadline := time.Now().Add(30 * time.Second); o.refused.Load() < core.BatchMaxAttempts; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d refusals, want %d", o.refused.Load(), core.BatchMaxAttempts)
+			}
+		}
+		h.clock.at(job.DeadlineAt.Add(-40 * time.Second)) // the last moment (deadline - 30 s - 20 s) has passed
+		h.settle(t, job.ID)
+		r := h.rowsByID(t, job.ID)["a"]
+		if r.State != core.RowFailed || r.Error == nil || r.Error.Kind != core.ErrCircuitOpen || len(r.Attempts) <= core.BatchMaxAttempts {
+			t.Fatalf("row: %s, %+v, %d attempts", r.State, r.Error, len(r.Attempts))
+		}
+	})
 }
 
 // A row whose config carries a privacy requirement is refused on flex with kind privacy: it goes back to queued
@@ -422,10 +497,12 @@ func TestExecutorFirstAnswerWins(t *testing.T) {
 	}
 }
 
-// limiter refuses admissions with kind limited and a Retry-After of 1 second: the next one when armed, every one
-// while always is set. refused counts its refusals.
+// limiter refuses admissions with kind (limited when "") and a Retry-After of wait (1 second when 0): the next one
+// when armed, every one while always is set. refused counts its refusals.
 type limiter struct {
 	next    core.Admitter
+	kind    core.ErrorKind
+	wait    time.Duration
 	armed   atomic.Bool
 	always  atomic.Bool
 	refused atomic.Int64
@@ -434,7 +511,8 @@ type limiter struct {
 func (l *limiter) Admit(ctx context.Context, in core.AdmitInput) core.Admission {
 	if l.always.Load() || l.armed.CompareAndSwap(true, false) {
 		l.refused.Add(1)
-		return core.Admission{Refused: &core.VendorError{Kind: core.ErrLimited, RetryAfter: time.Second, Message: "bobr: limited for this test"}}
+		return core.Admission{Refused: &core.VendorError{Kind: cmp.Or(l.kind, core.ErrLimited), RetryAfter: cmp.Or(l.wait, time.Second),
+			Message: "bobr: refused for this test"}}
 	}
 	return l.next.Admit(ctx, in)
 }

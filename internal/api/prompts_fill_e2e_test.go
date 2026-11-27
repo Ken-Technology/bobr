@@ -31,7 +31,15 @@ func fillSlice(t *testing.T, bind bool) (*servertest.Server, *fakevendor.Vendor)
 	t.Helper()
 	srv := servertest.Start(t)
 	fv := fakevendor.Start(t)
-	srv.RegisterSlice(t, fv, nil)
+	fillPrompt(t, srv, fv, nil, bind)
+	return srv, fv
+}
+
+// fillPrompt registers the slice on srv with vendors a and b (RegisterSlice), then writes support/reply-system v1,
+// labels it production and, when bind is true, binds it to support.reply.
+func fillPrompt(t *testing.T, srv *servertest.Server, a, b *fakevendor.Vendor, bind bool) {
+	t.Helper()
+	srv.RegisterSlice(t, a, b)
 	promptWrite(t, srv, "PUT", "/admin/v1/objects/prompt/support%2Freply-system",
 		`{"spec":{"type":"text","text":`+jsonText(replySystemV1)+`,"variables":`+replySystemVars+`}}`)
 	promptWrite(t, srv, "PUT", "/admin/v1/objects/prompt_labels/support%2Freply-system", `{"spec":{"labels":{"production":1}}}`)
@@ -39,7 +47,6 @@ func fillSlice(t *testing.T, bind bool) (*servertest.Server, *fakevendor.Vendor)
 		promptWrite(t, srv, "PATCH", "/admin/v1/objects/operation/support.reply",
 			`{"patch":{"settings":{"prompt":{"name":"support/reply-system","label":"production"}}}}`)
 	}
-	return srv, fv
 }
 
 // fillNative is a POST /v1/calls on support.reply with one user turn and body variables (a JSON object, or "").
@@ -155,20 +162,39 @@ func TestPromptFillOpenAIRoute(t *testing.T) {
 	}
 }
 
-// TestPromptFillAnthropicRoute: bobr_variables in an Anthropic body fill the prompt and never reach the vendor.
+// TestPromptFillAnthropicRoute: bobr_variables in an Anthropic body fill the prompt and never reach the vendor. The
+// call goes to an Anthropic-format vendor (fake-b), whose adapter sends the body's other fields of its own format
+// (metadata here) on, so a bobr_variables left in the request would reach it too.
 func TestPromptFillAnthropicRoute(t *testing.T) {
-	srv, fv := fillSlice(t, true)
+	srv := servertest.Start(t)
+	fa, fb := fakevendor.Start(t), fakevendor.Start(t)
+	fillPrompt(t, srv, fa, fb, true)
+	srv.MustCLI(t, "vendor", "key", "set", "fake-b", "--value", "sk-fake-b")
+	srv.MustCLI(t, "op", "set", "support.reply", "--vendors", "fake-b,fake-a", "--reason", "anthropic first")
 	resp, body := srv.Do(t, "POST", "/v1/messages", `{"model":"small-1","max_tokens":64,"messages":[{"role":"user","content":"Hi"}],`+
-		`"bobr_variables":{"customer_name":"Ana","product":"Widget"}}`, core.HeaderOperation, "support.reply")
+		`"metadata":{"user_id":"u-1"},"bobr_variables":{"customer_name":"Ana","product":"Widget"}}`, core.HeaderOperation, "support.reply")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
-	want := []sentTurn{{"system", "You answer for Widget. The customer is Ana.\n"}, {"user", "Hi"}}
-	if got := lastSent(t, fv); !slices.Equal(got, want) {
-		t.Fatalf("the vendor received %+v, want %+v", got, want)
+	if n := len(vendorChats(fa)); n != 0 {
+		t.Fatalf("fake-a received %d requests; the call should go to fake-b", n)
 	}
-	chats := vendorChats(fv)
-	if b := chats[len(chats)-1].Body; bytes.Contains(b, []byte("bobr_variables")) {
+	sent := slices.DeleteFunc(fb.Requests(), func(r fakevendor.Request) bool { return r.Path != "/v1/messages" })
+	if len(sent) != 1 {
+		t.Fatalf("fake-b received %d /v1/messages requests, want 1", len(sent))
+	}
+	var got struct {
+		System   json.RawMessage `json:"system"`
+		Metadata map[string]any  `json:"metadata"`
+	}
+	b := sent[0].Body
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(got.System, []byte("You answer for Widget. The customer is Ana.")) || got.Metadata["user_id"] != "u-1" {
+		t.Fatalf("fake-b received %s", b)
+	}
+	if bytes.Contains(b, []byte("bobr_variables")) {
 		t.Fatalf("the vendor received bobr_variables: %s", b)
 	}
 }
@@ -247,11 +273,36 @@ func TestPromptFillVariablesTwice(t *testing.T) {
 		t.Fatalf("the vendor received %+v", got)
 	}
 
-	// A bad top-level value and variables with no request are refused by the route.
+	// A bad top-level value is refused by the fill step, which names the prompt; variables with no request are
+	// refused by the route.
 	resp, body = fillNative(t, srv, `{"customer_name":"Ana","product":null}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "variables product must be strings, numbers or booleans")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "support/reply-system v1: variables product must be strings, numbers or booleans")
 	resp, body = srv.Do(t, "POST", "/v1/calls", `{"operation":"support.reply","variables":{"product":"Widget"}}`)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "variables need a request: they fill the prompt of a chat call")
+}
+
+// TestPromptFillNativeBadValue: a top-level variables value that is an object, on the native route, is refused
+// like the same value in bobr_variables: the message and the refused row name the prompt and its version, and the
+// vendor gets nothing. On an operation that binds no prompt the variables are not checked, so the call runs.
+func TestPromptFillNativeBadValue(t *testing.T) {
+	srv, fv := fillSlice(t, true)
+	resp, body := fillNative(t, srv, `{"customer_name":"Ana","product":{"a":1}}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "support/reply-system v1: variables product must be strings, numbers or booleans")
+	if row := newestRow(t, srv); row.Status != "refused" || row.PromptName != "support/reply-system" || row.PromptVersion != 1 ||
+		row.ID != resp.Header.Get(core.HeaderCallID) {
+		t.Fatalf("newest row %+v", row)
+	}
+	if n := len(vendorChats(fv)); n != 0 {
+		t.Fatalf("the vendor received %d requests", n)
+	}
+
+	srv, fv = fillSlice(t, false)
+	if resp, body = fillNative(t, srv, `{"customer_name":"Ana","product":{"a":1}}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("no prompt bound: %d %s", resp.StatusCode, body)
+	}
+	if chats := vendorChats(fv); len(chats) != 1 || bytes.Contains(chats[0].Body, []byte("bobr_variables")) {
+		t.Fatalf("no prompt bound: the vendor received %d requests: %+v", len(chats), chats)
+	}
 }
 
 // TestPromptFillLabelMoveAndRevert is acceptance step 8: moving the label with an object write changes what the

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/Ken-Technology/bobr/internal/ab"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -30,7 +31,7 @@ func (a *API) stopExperiment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusConflict, "conflict", fmt.Sprintf("%s: experiment %s is %s, not running", st, name, st))
 		return
 	}
-	put, err := withField(base, core.KindExperiment, name, obj, map[string]any{
+	put, err := ab.WithFields(base, core.KindExperiment, name, obj, map[string]any{
 		"state":      core.ExperimentStopped,
 		"ended_at":   a.p.Clock.Now().UTC(),
 		"end_reason": "stopped by " + p.Name,
@@ -107,7 +108,7 @@ func (a *API) concludeExperiment(w http.ResponseWriter, r *http.Request) {
 
 	var puts []core.PutObject
 	if changed {
-		put, err := withField(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
+		put, err := ab.WithFields(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
@@ -118,7 +119,7 @@ func (a *API) concludeExperiment(w http.ResponseWriter, r *http.Request) {
 	if spec.State == core.ExperimentRunning {
 		set["ended_at"], set["end_reason"] = a.p.Clock.Now().UTC(), "concluded"
 	}
-	put, err := withField(base, core.KindExperiment, name, expObj, set)
+	put, err := ab.WithFields(base, core.KindExperiment, name, expObj, set)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return

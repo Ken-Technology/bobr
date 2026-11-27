@@ -73,6 +73,30 @@ func TestFamilyFollowsCurrentModel(t *testing.T) {
 		"operation support.rank: model swift-2 (family swift) does not serve rerank calls")
 }
 
+// TestVendorOrderFollowsAFamily: an operation that names a family and orders a vendor keeps it after any write:
+// moving the family to a model without that vendor, and dropping the vendor from the family's current model, are
+// both refused, as for an operation that names the model.
+func TestVendorOrderFollowsAFamily(t *testing.T) {
+	ctx := context.Background()
+	st := familyStore(t)
+	familyPut(t, st, familyObj(core.KindModel, "swift-3", `{"catalog":"acme/swift-3","types":["chat"],"route":[`+
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"swift-3"}]},{"vendors":[{"vendor":"fake-b","vendor_model":"swift-3"}]}]}`))
+	familyPut(t, st, familyObj(core.KindFamily, "swift", `{"catalog_family":"acme/swift","current":"swift-3","follow":"latest"}`))
+	familyPut(t, st, familyObj(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"swift","vendors":["fake-b"]}}`))
+
+	_, _, err := st.Put(ctx, familyObj(core.KindFamily, "swift", `{"catalog_family":"acme/swift","current":"swift-2","follow":"latest"}`))
+	wantFamilyError(t, "move the family to a model without the vendor", err, core.ErrInvalid,
+		"operation support.reply: vendors names fake-b, which is not in the route of model swift-2 (family swift)")
+	_, _, err = st.Put(ctx, familyObj(core.KindModel, "swift-3", `{"catalog":"acme/swift-3","types":["chat"],"route":[`+
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"swift-3"}]}]}`))
+	wantFamilyError(t, "drop the vendor from the current model", err, core.ErrInvalid,
+		"operation support.reply: vendors names fake-b, which is not in the route of model swift-3 (family swift)")
+
+	// Once the operation orders a vendor both models have, the family moves.
+	familyPut(t, st, familyObj(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"swift","vendors":["fake-a"]}}`))
+	familyPut(t, st, familyObj(core.KindFamily, "swift", `{"catalog_family":"acme/swift","current":"swift-2","follow":"latest"}`))
+}
+
 func TestFamilyEmbeddingRefused(t *testing.T) {
 	st := familyStore(t)
 	const refused = "operation docs.embed: embedding operations name a model, not a family"
