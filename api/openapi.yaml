@@ -8921,12 +8921,14 @@ paths:
       description: |
         Needs the `read` role. Compares each day a vendor billed with the
         ledger's rows for that vendor and UTC day, and flags the days whose
-        difference is above the tolerance. The difference is taken against
-        every ledger row, trusted or not: the vendor bills every call made
-        with its key, including an SDK's direct calls while the gateway was
-        down, whose rows arrive untrusted. The trusted cost is shown next to
-        it. A day with ledger rows and no bill has no `billed_usd` and is not
-        flagged.
+        difference is above the tolerance. Only the rows the operator paid
+        count: a call made with a tenant's own vendor key (payer `tenant`) is
+        on the tenant's bill, not the operator's. The difference is taken
+        against every such ledger row, trusted or not: the vendor bills every
+        call made with its key, including an SDK's direct calls while the
+        gateway was down, whose rows arrive untrusted. The trusted cost is
+        shown next to it. A day with ledger rows and no bill has no
+        `billed_usd` and is not flagged.
       x-bobr-role: read
       parameters:
         - name: since
@@ -19606,7 +19608,7 @@ components:
           description: Absent when the vendor's bill for the day was not imported.
         diff:
           type: number
-          description: billed_usd - ledger_usd (all rows), rounded to 6 decimals. 0 when there is no bill.
+          description: billed_usd - ledger_usd (all rows), rounded to 6 decimals, with ledger_usd first taken at 6 decimals as a bill is stored, so a bill copied from ledger_usd differs by 0. 0 when there is no bill.
         diff_pct:
           type: number
           description: diff / the larger of billed_usd and ledger_usd, rounded to 4 decimals. 0 when both are 0 or there is no bill.
