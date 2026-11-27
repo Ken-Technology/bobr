@@ -28,3 +28,14 @@ func familyCurrentRule(objs map[objKey]json.RawMessage) []refProblem {
 	}
 	return out
 }
+
+// familyModel is the model a family name stands for: the family's current model, its name, and the label the
+// store's errors give it, "swift-2 (family swift)", as checkVendors does. A name that is no family, or a family
+// whose current model does not exist, has none.
+func (r *refRegistry) familyModel(name string) (model, label string, m *core.ModelSpec) {
+	f := r.families[name]
+	if f == nil || r.models[f.Current] == nil {
+		return "", "", nil
+	}
+	return f.Current, f.Current + " (family " + name + ")", r.models[f.Current]
+}
