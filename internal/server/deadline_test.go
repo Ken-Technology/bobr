@@ -131,10 +131,19 @@ func TestDeadlineWriterKeepsFlusher(t *testing.T) {
 		if err := http.NewResponseController(w).Flush(); err != nil {
 			t.Errorf("ResponseController.Flush: %v", err)
 		}
-		<-read // the client read "one" before the handler returned: it was flushed
+		// Each wait also ends when the client hangs up, so a failed check ends the test instead of
+		// leaving hs.Close to wait on this handler.
+		select { // the client read "one" before the handler returned: it was flushed
+		case <-read:
+		case <-r.Context().Done():
+			return
+		}
 		_, _ = io.WriteString(w, "two\n")
 		f.Flush()
-		<-read
+		select {
+		case <-read:
+		case <-r.Context().Done():
+		}
 	}))
 	defer hs.Close()
 
@@ -158,6 +167,68 @@ func TestDeadlineWriterKeepsFlusher(t *testing.T) {
 		}
 		read <- struct{}{}
 	}
+}
+
+// TestSlowReaderGetsALargeWrite checks that a client reading steadily, too slowly to take one large Write
+// within writeIdle, still gets all of it: the deadline moves for each piece of the Write, not once per
+// Write. An answer that writeJSON encodes goes out in one Write.
+func TestSlowReaderGetsALargeWrite(t *testing.T) {
+	t.Cleanup(server.SetWriteIdle(300 * time.Millisecond))
+	body := bytes.Repeat([]byte("x"), 4<<20)
+	hs := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w = server.WithWriteDeadline(w)
+		_, _ = w.Write(body)
+	}))
+	hs.Listener = smallSendBuffers{hs.Listener}
+	hs.Start()
+	defer hs.Close()
+
+	// The client's buffer is small too, so the 4 MiB wait on its reading, not in the kernel.
+	conn, err := net.Dial("tcp", hs.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.(*net.TCPConn).SetReadBuffer(32 << 10)
+	fmt.Fprintf(conn, "GET / HTTP/1.1\r\nHost: bobr\r\n\r\n")
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	// 4 MiB a second: the whole answer takes about a second, over three times writeIdle, while one
+	// 64 KiB piece takes about 16 ms.
+	const rate = 4 << 20
+	start := time.Now()
+	buf := make([]byte, 32<<10)
+	got := 0
+	for {
+		n, err := resp.Body.Read(buf)
+		got += n
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("cut off after %d of %d bytes, %s in: %v", got, len(body), time.Since(start).Round(time.Millisecond), err)
+		}
+		time.Sleep(time.Until(start.Add(time.Duration(got) * time.Second / rate)))
+	}
+	if got != len(body) {
+		t.Fatalf("read %d bytes, want %d", got, len(body))
+	}
+}
+
+// smallSendBuffers is a listener whose connections have a small send buffer, so a large write waits
+// on the client's reading.
+type smallSendBuffers struct{ net.Listener }
+
+func (l smallSendBuffers) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if tc, ok := c.(*net.TCPConn); ok {
+		_ = tc.SetWriteBuffer(32 << 10)
+	}
+	return c, err
 }
 
 // syncBuffer is a log's output, safe to read while the server writes it.

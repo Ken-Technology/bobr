@@ -336,6 +336,42 @@ func TestTwoProcessesDeliverOnce(t *testing.T) {
 	}
 }
 
+// TestLargeWriteIsNotHeldPerBatch: 200 changes, ten batches, reach the receiver within 3 seconds, in
+// order. A one-second wait between batches would take about eight.
+func TestLargeWriteIsNotHeldPerBatch(t *testing.T) {
+	st, _ := hookStore(t, &http.Client{}, nil)
+	hooks := newHookReceiver(t)
+	want := idsOf(hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL)))
+	puts := make([]core.PutObject, 10*batch-1)
+	for i := range puts {
+		puts[i] = core.PutObject{Project: "demo", Kind: core.KindGroup, Name: fmt.Sprintf("g%d", i), Spec: json.RawMessage(`{}`),
+			Reason: "test", Actor: "admin", ActorKind: "key"}
+	}
+	_, changes, err := st.PutMany(context.Background(), puts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range changes {
+		want = append(want, idsOf(&changes[i])...)
+	}
+
+	start := time.Now()
+	run(t, st)
+	for {
+		_, _, ids := hooks.got()
+		if len(ids) >= len(want) {
+			if !slices.Equal(ids, want) {
+				t.Fatalf("delivered %d changes out of order or repeated, want each of %d once", len(ids), len(want))
+			}
+			break
+		}
+		if time.Since(start) > 3*time.Second {
+			t.Fatalf("%d of %d changes delivered after 3 seconds", len(ids), len(want))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // TestNoURLSkips: changes made while no webhook URL is set are never sent; the change that sets it is.
 func TestNoURLSkips(t *testing.T) {
 	st, _ := hookStore(t, &http.Client{}, nil)
