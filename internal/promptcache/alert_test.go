@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -204,7 +205,8 @@ func TestRaiseStoresPastAStoppedRound(t *testing.T) {
 	}
 }
 
-// Each channel gets at most 10 seconds, however long the round has.
+// Each channel gets the notifier's whole time, core.NotifyTimeout, however long the round has: at least the 35
+// seconds of its three tries of 10 seconds, 1 and then 4 seconds apart, so a cap here never cuts them to one.
 func TestRaiseSendDeadline(t *testing.T) {
 	al, _, _ := cacheAlertSetup(t, "ops")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
@@ -219,8 +221,44 @@ func TestRaiseSendDeadline(t *testing.T) {
 	if _, err := al.Raise(ctx, n, cacheAlertEvent()); err != nil {
 		t.Fatal(err)
 	}
-	if !ok || left <= 0 || left > alertNotifyTimeout {
-		t.Errorf("send deadline set %v, %v left; want at most %v", ok, left, alertNotifyTimeout)
+	if !ok || left < 35*time.Second || left > core.NotifyTimeout {
+		t.Errorf("send deadline set %v, %v left; want from 35s to %v", ok, left, core.NotifyTimeout)
+	}
+}
+
+// Two vendors of one variant that both close a day below prediction keep an event each; a second pass keeps none.
+func TestBelowPredictionPerVendor(t *testing.T) {
+	al, st, reg := cacheAlertSetup(t, "ops")
+	r := NewReporter(st, reg, al, cacheAlertClock{cacheAlertNow}, nil)
+	day := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	row := func(vendor string) core.CachePrediction {
+		predicted, achieved := 0.82, 0.41
+		return core.CachePrediction{Project: "demo", Operation: "support.reply", Variant: "b", Vendor: vendor,
+			VendorModel: "m", Day: day, Calls: 600, PredictedRead: &predicted, AchievedRead: &achieved}
+	}
+	rows := []core.CachePrediction{row("fake-a"), row("fake-b")}
+	rec := &cacheAlertNotifier{}
+	if n := r.predictAlerts(context.Background(), rec, "demo", "support.reply", rows, "", "", day); n != 2 {
+		t.Fatalf("first pass claimed %d, want one event per vendor", n)
+	}
+	if n := r.predictAlerts(context.Background(), rec, "demo", "support.reply", rows, "", "", day); n != 0 {
+		t.Errorf("second pass claimed %d, want 0", n)
+	}
+	got := cacheAlertList(t, st, "demo")
+	vendors := make([]string, 0, len(got))
+	for _, ev := range got {
+		if ev.Type != core.AlertBelowPrediction || ev.Variant != "b" || !ev.Day.Equal(day) ||
+			cacheAlertObject(t, ev.Body)["vendor"] != ev.Vendor {
+			t.Errorf("event %+v", ev)
+		}
+		vendors = append(vendors, ev.Vendor)
+	}
+	slices.Sort(vendors)
+	if !slices.Equal(vendors, []string{"fake-a", "fake-b"}) {
+		t.Errorf("stored vendors %v, want fake-a and fake-b", vendors)
+	}
+	if sends := rec.got(); len(sends) != 2 {
+		t.Errorf("%d sends, want one per vendor's event", len(sends))
 	}
 }
 

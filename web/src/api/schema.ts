@@ -8201,7 +8201,7 @@ export interface components {
             /** @description The batch factor is the 0.5 default. */
             estimate: boolean;
         };
-        /** @description One cache alert event, at most one per project, type, operation, variant and day. */
+        /** @description One cache alert event, at most one per project, type, operation, variant, vendor and day. */
         CacheAlert: {
             /** Format: int64 */
             id: number;
@@ -8209,6 +8209,8 @@ export interface components {
             type: components["schemas"]["CacheAlertType"];
             operation: string;
             variant: string;
+            /** @description The vendor the event is about, empty for an event that is not per vendor, such as cache.tier_changed. */
+            vendor: string;
             /**
              * Format: date-time
              * @description The UTC day, at midnight.

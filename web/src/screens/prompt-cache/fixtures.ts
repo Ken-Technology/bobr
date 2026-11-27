@@ -176,12 +176,13 @@ const CALIBRATIONS: CacheCalibrationList = {
 
 const ALERTS = [
   {
-    id: 31, project: 'demo', type: 'cache.below_prediction', operation: 'support.classify', variant: 'default', day: iso(BELOW_DAY),
+    id: 31, project: 'demo', type: 'cache.below_prediction', operation: 'support.classify', variant: 'default', vendor: 'fake-b',
+    day: iso(BELOW_DAY),
     body: { vendor: 'fake-b', predicted_read: 0.24, achieved_read: 0.09 }, created_at: iso(TODAY + 10 * 60_000),
     delivered: { ops: { state: 'sent', at: iso(TODAY + 11 * 60_000) } },
   },
   {
-    id: 22, project: 'demo', type: 'cache.plan_reverted', operation: 'support.reply', variant: 'a', day: iso(TODAY - 4 * DAY),
+    id: 22, project: 'demo', type: 'cache.plan_reverted', operation: 'support.reply', variant: 'a', vendor: '', day: iso(TODAY - 4 * DAY),
     body: { plan_id: 9, expected_read: 0.84, achieved_read: 0.71 }, created_at: at(4),
     delivered: { ops: { state: 'failed', error: 'the channel answered 503', at: at(4) } },
   },

@@ -697,13 +697,14 @@ const (
 	AlertPlanReverted    CacheAlertType = "cache.plan_reverted"
 )
 
-// CacheAlert is one row of cache_alerts: at most one per project, type, operation, variant and day.
+// CacheAlert is one row of cache_alerts: at most one per project, type, operation, variant, vendor and day.
 type CacheAlert struct {
 	ID        int64                         `json:"id"`
 	Project   string                        `json:"project"`
 	Type      CacheAlertType                `json:"type"`
 	Operation string                        `json:"operation"`
 	Variant   string                        `json:"variant"`
+	Vendor    string                        `json:"vendor"` // "" for an event that is not per vendor, such as cache.tier_changed
 	Day       time.Time                     `json:"day"`
 	Body      json.RawMessage               `json:"body"` // the notification's Data: never text, keys or headers
 	CreatedAt time.Time                     `json:"created_at"`
@@ -985,7 +986,7 @@ type PlanStore interface {
 
 // CacheAlertStore is the cache_alerts table.
 type CacheAlertStore interface {
-	// ClaimCacheAlert inserts ev unless its (project, type, operation, variant, day) exists:
+	// ClaimCacheAlert inserts ev unless its (project, type, operation, variant, vendor, day) exists:
 	// ON CONFLICT DO NOTHING RETURNING id. claimed is false when it existed.               (task 22)
 	ClaimCacheAlert(ctx context.Context, ev CacheAlert) (id int64, claimed bool, err error)
 	// SetCacheAlertDelivered stores what each channel answered.                            (task 22)
