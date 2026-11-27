@@ -49,12 +49,12 @@ COMPLETION: dict[str, Any] = {
 }
 
 
-def config(prompt: dict[str, Any] | None) -> dict[str, Any]:
+def config(prompt: dict[str, Any] | None, settings: dict[str, Any] | None = None) -> dict[str, Any]:
     resolved: dict[str, Any] = {
         "operation": "support.reply",
         "group": "support",
         "variant": "default",
-        "settings": {},
+        "settings": settings or {},
         "model_name": "small-1",
         "model_version": 1,
         "model": {"route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "small-1"}]}]},
@@ -70,6 +70,7 @@ class World:
     def __init__(self, prompt: dict[str, Any] | None = None) -> None:
         self.down = False
         self.prompt = prompt
+        self.settings: dict[str, Any] = {}  # the resolved config's settings
         self.bobr: list[httpx.Request] = []
         self.vendor: list[httpx.Request] = []
 
@@ -79,7 +80,7 @@ class World:
             return httpx.Response(200, json=COMPLETION)
         self.bobr.append(request)
         if request.url.path == "/admin/v1/resolve":
-            return httpx.Response(200, json=config(self.prompt))
+            return httpx.Response(200, json=config(self.prompt, self.settings))
         if self.down:
             raise httpx.ConnectError("refused", request=request)
         if json.loads(request.content).get("stream"):
@@ -206,6 +207,29 @@ def test_direct_call_missing_variable() -> None:
             assert r.via == "direct" and world.vendor_body()["messages"] == [{"role": "system", "content": "Hello Ana"}]
 
     asyncio.run(main())
+
+
+@pytest.mark.parametrize(
+    ("binding", "ref"),
+    [
+        ({"name": "support/reply-system", "version": 2}, "support/reply-system@v2"),
+        ({"name": "support/reply-system", "label": "staging"}, "support/reply-system@staging"),
+        ({"name": "support/reply-system"}, "support/reply-system@production"),
+    ],
+)
+def test_direct_call_unserved_binding(binding: dict[str, Any], ref: str) -> None:
+    """A binding the cached config holds no prompt for is one bobr could not serve: not_found, as the gateway
+    answers, with nothing sent and no row queued."""
+    world = World()
+    world.settings = {"prompt": binding}
+    with world.client() as client:
+        with pytest.raises(bobr.Error) as e:
+            client.call("support.reply", [{"role": "user", "content": "Hi"}], variables={"customer_name": "Ana"})
+        assert (e.value.code, e.value.status) == ("not_found", 0)
+        assert f"binds prompt {ref}, which bobr could not serve" in e.value.message
+        with pytest.raises(bobr.Error, match="could not serve"), client.stream("support.reply", []) as s:
+            list(s)
+        assert world.vendor == [] and client._state.queue == []  # pyright: ignore[reportPrivateUsage]
 
 
 def test_transport_reads_bobr_variables() -> None:
