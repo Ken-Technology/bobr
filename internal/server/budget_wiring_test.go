@@ -40,7 +40,7 @@ func TestBudgetWiring(t *testing.T) {
 		t.Fatalf("create a change key: %d %s", resp.StatusCode, body)
 	}
 	const spec = `{"spec":{"match":{"group":["support"]},"limit":100}}`
-	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/budget/x", spec, "Authorization", "Bearer "+created.Key, core.HeaderReason, "test")
+	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/budget/x", spec, "Authorization", "Bearer "+created.Key, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1")
 	wantAdminError(t, resp, body, http.StatusForbidden, "forbidden", "")
 
 	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/budget/x", spec, core.HeaderReason, "test")

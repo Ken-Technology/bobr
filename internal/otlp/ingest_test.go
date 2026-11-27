@@ -338,6 +338,18 @@ func TestIngestInvalidSpan(t *testing.T) {
 	}
 }
 
+// The message names the lowest span index, whichever pass rejected it: span 0's row is refused by the ledger in
+// the second pass, after span 1 failed the first pass's check.
+func TestIngestLowestRejectionNamed(t *testing.T) {
+	bad := chatSpan(1)
+	bad.TraceId = bad.TraceId[:8]
+	refused := chatSpan(0, intAttr("gen_ai.usage.cache_read.input_tokens", -5))
+	out := memIngest(memIngester(&memStore{}, &core.Snapshot{}), export(t, refused, bad))
+	if out.Status != http.StatusOK || out.RejectedSpans != 2 || out.Message != "span 0: usage.cache_read_tokens must be >= 0" {
+		t.Fatalf("post: %+v", out)
+	}
+}
+
 // slowStore is a store whose InsertCalls holds until its context ends.
 type slowStore struct {
 	core.Store
@@ -538,31 +550,27 @@ func TestIngestObjectLimit(t *testing.T) {
 }
 
 // probeHeap is the live heap when the probe family classified a span with test.probe.
-var (
-	probeOnce sync.Once
-	probeHeap atomic.Uint64
-)
+var probeHeap atomic.Uint64
 
-// registerProbe adds a family that knows only spans with test.probe, and measures the live heap at one.
-func registerProbe() {
-	probeOnce.Do(func() {
-		otlp.Register(otlp.Family{Name: "test_probe", Rank: 90, Classify: func(s *otlp.Span) otlp.Verdict {
-			if s.Attrs["test.probe"] == "" {
-				return otlp.NotMine
-			}
-			runtime.GC()
-			var m runtime.MemStats
-			runtime.ReadMemStats(&m)
-			probeHeap.Store(m.HeapAlloc)
-			return otlp.NotModel
-		}})
-	})
+// registerProbe adds, until t ends, a family that knows only spans with test.probe, and measures the live heap
+// at one.
+func registerProbe(t *testing.T) {
+	otlp.RegisterForTest(t, otlp.Family{Name: "test_probe", Rank: 90, Classify: func(s *otlp.Span) otlp.Verdict {
+		if s.Attrs["test.probe"] == "" {
+			return otlp.NotMine
+		}
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		probeHeap.Store(m.HeapAlloc)
+		return otlp.NotModel
+	}})
 }
 
 // Ingest builds one span's attributes at a time: 512 resource attributes copied into a list of 2,000 spans
 // would hold about 60 MB while the last span is read (370 MB at 10,000 spans).
 func TestIngestOneSpanAtATime(t *testing.T) {
-	registerProbe()
+	registerProbe(t)
 	res := &resourcepb.Resource{}
 	for i := range 512 {
 		res.Attributes = append(res.Attributes, attr(fmt.Sprintf("app.resource.%03d", i), "v"))
@@ -651,4 +659,24 @@ func TestIngestCountsAfterHangUp(t *testing.T) {
 		t.Fatalf("post: %+v", out)
 	}
 	wantStats(t, "after the hang-up", stats(t, srv, clk.Now()), map[string]int64{"accepted": 1, "skipped_not_model": 1})
+}
+
+// flatPricer prices every attempt at 0.25 USD, source estimate, whatever its model, entry and usage.
+type flatPricer struct{}
+
+func (flatPricer) Cost(core.ModelSpec, core.RouteVendor, core.Usage) (float64, core.CostSource) {
+	return 0.25, core.CostEstimate
+}
+
+// A span's row is priced by the pricer in Options, the one the server prices its own attempts with.
+func TestIngestPricedByTheServersPricer(t *testing.T) {
+	srv := slice(t)
+	in, _ := newIngester(srv, srv.Store, otlp.Options{Pricer: flatPricer{}})
+	if out := ingest(in, srv, export(t, chatSpan(0)), false); out.Status != http.StatusOK || out.RejectedSpans != 0 {
+		t.Fatalf("post: %+v", out)
+	}
+	if rows := otelRows(t, srv); len(rows) != 1 || rows[0].Model != "small-1" || rows[0].CostUSD != 0.25 ||
+		rows[0].CostSource != core.CostEstimate {
+		t.Fatalf("rows %+v; want one on small-1 costing 0.25 estimate, from the server's pricer", rows)
+	}
 }

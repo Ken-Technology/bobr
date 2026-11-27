@@ -102,9 +102,12 @@ func TestSpeakSettingsAndFormats(t *testing.T) {
 	if ve := vendorError(t, err, core.ErrUnavailable); ve.Message != "bobr: elevenlabs cannot give response_format wav" || stub.requests() != 0 {
 		t.Fatalf("wav: %v, %d requests", ve, stub.requests())
 	}
-	stub, _, err = speak(t, nil, nil, &core.SpeakRequest{Input: "Hi"})
-	if ve := vendorError(t, err, core.ErrBadRequest); ve.Message != "bobr: elevenlabs needs a voice id in voice" || stub.requests() != 0 {
-		t.Fatalf("no voice: %v, %d requests", ve, stub.requests())
+	// So is a voice of . or .., which would change the vendor path.
+	for _, voice := range []string{"", ".", ".."} {
+		stub, _, err = speak(t, nil, nil, &core.SpeakRequest{Input: "Hi", Voice: voice})
+		if ve := vendorError(t, err, core.ErrBadRequest); ve.Message != "bobr: elevenlabs needs a voice id in voice" || stub.requests() != 0 {
+			t.Fatalf("voice %q: %v, %d requests", voice, ve, stub.requests())
+		}
 	}
 
 	// The vendor's static query is sent, and never replaces output_format.

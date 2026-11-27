@@ -30,7 +30,9 @@ func TestCancelRunningVendorBatch(t *testing.T) {
 	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Announcer = ann })
 	h := newSched(t, `{}`)
 	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 5}})
-	h.mem.afterCancel = []memStatus{{st: core.VendorBatchStatus{State: "canceled", Total: 5, Done: 1}}}
+	// The read in the round of the cancel finds the vendor still canceling; the next finds it canceled.
+	h.mem.afterCancel = []memStatus{{st: core.VendorBatchStatus{State: "canceling", Total: 5}},
+		{st: core.VendorBatchStatus{State: "canceled", Total: 5, Done: 1}}}
 	h.mem.setResults(func(b memBatch) ([]core.BatchResult, error) {
 		out := []core.BatchResult{memAnswer(b.Items[0])}
 		for _, it := range b.Items[1:4] {
@@ -65,6 +67,10 @@ func TestCancelRunningVendorBatch(t *testing.T) {
 	if j.State != core.JobCanceled || j.EndedAt == nil || j.Counts.Succeeded != 1 || j.Counts.Canceled != 4 || !near(j.CostUSD, batchCost) {
 		t.Fatalf("job %+v", j)
 	}
+	// The rows the vendor's answers canceled before the job's end count in its event too.
+	if e := h.eventOf(t, job.ID, "canceled"); e.Rows != 4 || !jsonEqual(e.Detail, `{"reason":"stop"}`) {
+		t.Fatalf("canceled event %+v %s", e, e.Detail)
+	}
 	ids := rowIDs(t, h, job.ID)
 	ledger := h.ledger(t, job.ID)
 	if len(ledger) != 5 {
@@ -93,6 +99,42 @@ func TestCancelRunningVendorBatch(t *testing.T) {
 	}
 	if told := ann.told(); len(told) != 1 {
 		t.Fatalf("announced %v", told)
+	}
+}
+
+// A vendor batch the vendor ends at once when it is cancelled ends the job in the round that cancels it, the clock
+// not moved: the job is canceled and its event names the 3 rows the cancel ended. Acceptance step 13 wants a
+// cancel within 30 seconds, and the first poll after a cancel used to wait 30.
+func TestCancelEndsInTheSameRound(t *testing.T) {
+	h := newSched(t, `{}`)
+	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 3}})
+	h.mem.afterCancel = []memStatus{{st: core.VendorBatchStatus{State: "canceled", Total: 3}}}
+	h.mem.setResults(func(b memBatch) ([]core.BatchResult, error) {
+		out := make([]core.BatchResult, len(b.Items))
+		for i, it := range b.Items {
+			out[i] = core.BatchResult{CustomID: it.CustomID, Status: "canceled"}
+		}
+		return out, nil
+	})
+	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	h.round(t)
+	if c := h.onlyChunk(t, job.ID); c.State != core.ChunkRunning {
+		t.Fatalf("chunk %+v", c)
+	}
+	h.cancelJob(t, job.ID)
+	h.round(t)
+	if c := h.onlyChunk(t, job.ID); c.State != core.ChunkEnded || c.CancelRequestedAt == nil {
+		t.Fatalf("chunk after the cancel %+v", c)
+	}
+	j := h.getJob(t, job.ID)
+	if j.State != core.JobCanceled || j.Counts.Canceled != 3 || j.Counts.Running != 0 {
+		t.Fatalf("job %+v", j)
+	}
+	if e := h.eventOf(t, job.ID, "canceled"); e.Rows != 3 {
+		t.Fatalf("canceled event %+v %s", e, e.Detail)
+	}
+	if calls, cancels, _ := h.mem.counts(); calls != 1 || cancels != 1 {
+		t.Fatalf("Cancel called %d times, %d taken", calls, cancels)
 	}
 }
 

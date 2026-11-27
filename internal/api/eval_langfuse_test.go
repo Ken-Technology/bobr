@@ -56,7 +56,7 @@ func startLangfuse(t *testing.T, tweaks ...func(*api.Parts)) *lfEnv {
 func lfSecret(t *testing.T, e *lfEnv, name, value string) {
 	t.Helper()
 	resp, body := e.Srv.Do(t, "PUT", "/admin/v1/secrets/"+name, `{"value":"`+value+`"}`, core.HeaderReason, "test")
-	dsWant(t, "store secret "+name, resp, body, http.StatusNoContent)
+	dsWant(t, "store secret "+name, resp, body, http.StatusOK)
 }
 
 // lfBody is a LangfuseImportRequest for the stand-in, with set applied.

@@ -16,6 +16,9 @@ type draftKey struct{}
 
 // WithDraft returns ctx carrying p, a loaded version (Load) or an unsaved draft (LoadDraft). The fill step uses
 // it in place of the call's bound prompt, and the call's rows carry its name and version, 0 for a draft.
+//
+// It reaches every chat call made on the returned context or one derived from it, not only the trial call: a
+// judge or any other call made on it would fill p too. Put it on the trial call's context alone.
 func WithDraft(ctx context.Context, p *core.ResolvedPrompt) context.Context {
 	return context.WithValue(ctx, draftKey{}, p)
 }

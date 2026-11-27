@@ -184,6 +184,7 @@ func TestSuiteValidate(t *testing.T) {
 		{"repeats 11", suite(re, `,"repeats":11`), "repeats"},
 		{"repeats -1", suite(re, `,"repeats":-1`), "repeats"},
 		{"cap_usd -1", suite(re, `,"cap_usd":-1`), "cap_usd"},
+		{"cap_usd above 1000000", suite(re, `,"cap_usd":1000001`), "cap_usd"},
 		{"gate split train", suite(re, `,"gate":{"split":"train"}`), "gate.split"},
 		{"gate max_drop 2", suite(re, `,"gate":{"max_drop":2}`), "gate.max_drop"},
 		{"gate min 2", suite(re, `,"gate":{"min":2}`), "gate.min"},
@@ -307,5 +308,20 @@ func TestTraceSuiteValidate(t *testing.T) {
 	_, err = DecodeSpec(KindRubric, json.RawMessage(`{"subject":"span","criteria":[`+criterion("helpful", "")+`]}`))
 	if want := `invalid rubric spec: subject: must be call, trace or session, got "span"`; errString(err) != want {
 		t.Errorf("a rubric of subject span: got %q, want %q", errString(err), want)
+	}
+}
+
+// Each test spend cap of the settings is 0 to 1,000,000 USD; a larger one would not fit the counters.
+func TestTestSettingsValidation(t *testing.T) {
+	got := decodes(t, KindSettings, `{"tests":{"run_cap_usd":1000000,"daily_cap_usd":0,"playground_daily_cap_usd":5}}`).(*SettingsSpec)
+	if got.Tests == nil || got.Tests.RunCapUSD != 1000000 || got.Tests.PlaygroundDailyCapUSD != 5 {
+		t.Errorf("decoded %+v", got.Tests)
+	}
+	for _, c := range []struct{ tests, want string }{
+		{`{"run_cap_usd":1e12}`, "tests.run_cap_usd: must be between 0 and 1000000, got 1e+12"},
+		{`{"daily_cap_usd":1000000.5}`, "tests.daily_cap_usd: must be between 0 and 1000000, got 1.0000005e+06"},
+		{`{"playground_daily_cap_usd":-1}`, "tests.playground_daily_cap_usd: must be between 0 and 1000000, got -1"},
+	} {
+		refused(t, KindSettings, `{"tests":`+c.tests+`}`, c.want)
 	}
 }

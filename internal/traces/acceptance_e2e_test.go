@@ -382,11 +382,27 @@ func (r *receiver) sent() [][]byte {
 	return slices.Clone(r.bodies)
 }
 
-// findSecret answers where s holds step 5's secret, "secret 7731", as every text of agent-secret.json holds it;
-// -1 when it does not. The whole text, not its digits: ids, times, sizes, latencies and a protobuf body's raw bytes
-// can hold 7731 by chance, standing alone too.
+// findSecret answers where s holds step 5's secret, "secret 7731", as every text of agent-secret.json holds it, or
+// "%207731", the secret in a URL, as a logged path or query would hold it; -1 when it does not. The whole text, not
+// its digits: ids, times, sizes, latencies and a protobuf body's raw bytes can hold 7731 by chance, standing alone too.
 func findSecret(s string) int {
-	return strings.Index(s, "secret 7731")
+	if i := strings.Index(s, "secret 7731"); i >= 0 {
+		return i
+	}
+	return strings.Index(s, "%207731")
+}
+
+// findSecret finds the secret as text and in a URL, and not 7731 alone.
+func TestFindSecret(t *testing.T) {
+	for s, want := range map[string]int{
+		`{"text":"the secret 7731 is here"}`:     13,
+		`"path":"/v1/x?q=secret%207731"`:         22,
+		`"id":"77310000","ms":7731,"n":"a 7731"`: -1,
+	} {
+		if got := findSecret(s); got != want {
+			t.Errorf("findSecret(%q) = %d, want %d", s, got, want)
+		}
+	}
 }
 
 // spanIDs answers the span ids of one trace the receiver got.
@@ -513,28 +529,16 @@ func listed(list []core.TraceSummary, id string) (core.TraceSummary, bool) {
 	return list[i], true
 }
 
-// counts answers today's ingest funnel: bobr otel status --json for the outcomes it answers, and the trace store's
-// outcomes (span_stored, span_duplicate, ..., score_imported) from the same ingest_stats rows, read through the
-// store. Finding: ingest counts those in ingest_stats, but otel status answers only core.IngestOutcomes.
+// counts answers today's ingest funnel as bobr otel status --json shows it, the trace store's outcomes
+// (span_stored, span_duplicate, ..., score_imported) with the others.
 func counts(t *testing.T, srv *servertest.Server) map[string]int64 {
 	t.Helper()
 	var st core.OtelStatus
 	decodeJSON(t, "otel status", srv.MustCLI(t, "otel", "status", "--json"), &st)
-	stored, err := srv.Store.IngestStats(t.Context(), srv.Project, time.Now())
-	if err != nil {
-		t.Fatal(err)
+	if st.Ingest.Counts == nil {
+		return map[string]int64{}
 	}
-	out := st.Ingest.Counts
-	if out == nil {
-		out = map[string]int64{}
-	}
-	for _, o := range core.SpanOutcomes {
-		if v, ok := out[o]; ok && v != stored[o] {
-			t.Fatalf("otel status counts %s %d, ingest_stats %d", o, v, stored[o])
-		}
-		out[o] = stored[o]
-	}
-	return out
+	return st.Ingest.Counts
 }
 
 // waitCounts waits until today's ingest funnel has each of want.
@@ -1133,11 +1137,11 @@ func TestTraceAcceptance(t *testing.T) {
 	// '{"measure":"tool_error_rate","where":"tool:refund","window":"5m","condition":{"op":">","value":0.5},"min_calls":1,
 	// "for":"0s","notify":["hook"]}' --reason test. Expect: within 30 seconds exactly one request at /hook/alerts in
 	// fakeA.Requests(), its body with kind alert, data.alert refund-errors and data.state firing; three seconds later
-	// still exactly one, though two processes run the alerts job."
+	// still exactly one, though two processes run the alerts job." A change key's write also names who it is for.
 	if !t.Run("13 alert on tool errors", func(t *testing.T) {
 		mustCLI(t, srv2, changeKey, "set", "alert", "refund-errors", "--spec",
 			`{"measure":"tool_error_rate","where":"tool:refund","window":"5m","condition":{"op":">","value":0.5},"min_calls":1,"for":"0s","notify":["hook"]}`,
-			"--reason", "test")
+			"--reason", "test", "--on-behalf-of", "OPS-1")
 		hooks := func() []fakevendor.Request {
 			var out []fakevendor.Request
 			for _, r := range fakeA.Requests() {
@@ -1441,6 +1445,10 @@ func TestTraceAcceptance(t *testing.T) {
 				len(rows(t, srv, "--trace", T)), rowsBefore)
 		}
 
+		// Ingest never exports what it took in: before the send, the receiver holds none of the app spans.
+		if got := rcv.spanIDs(T); slices.ContainsFunc(appSpans, func(id string) bool { return got[id] }) {
+			t.Fatalf("before traces send, the receiver already holds app spans of T: %v", got)
+		}
 		srv.MustCLI(t, "traces", "send", "local", "--since", "1h", "--where", "trace_id:"+T)
 		waitFor(t, 10*time.Second, "the receiver does not hold the 7 app spans of T", func() bool {
 			got := rcv.spanIDs(T)

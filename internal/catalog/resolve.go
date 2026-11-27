@@ -20,7 +20,7 @@ func init() {
 		Summary: "Show the config a call with these inputs would run with",
 		Args: []Arg{
 			{Name: "op", Kind: ArgString, Help: "the operation the call names (X-Bobr-Operation)"},
-			{Name: "model", Kind: ArgString, Help: "the model in the request, used when the registry does not know the operation"},
+			{Name: "model", Kind: ArgString, Help: "the model in the request: it runs when the registry sets no model, and over the defaults' and the group's model for a new operation or one in group unsorted"},
 			{Name: "type", Kind: ArgString, Help: "the call type: chat, embedding, ... (default: the operation's own type, else chat)"},
 			{Name: "tenant", Kind: ArgString, Help: "the call's tenant (X-Bobr-Tenant)"},
 			{Name: "entity", Kind: ArgString, Help: "the call's entity (X-Bobr-Entity)"},

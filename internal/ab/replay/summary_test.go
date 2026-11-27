@@ -61,9 +61,12 @@ func summaryOf(t *testing.T, r *core.ReplaySummary) map[string]any {
 	return m
 }
 
+// phase2 is the demo's phase 2 as Latest's callers pass it.
+var phase2 = core.Phase{Number: 2, Start: t2}
+
 func latest(t *testing.T, st *fakeStore) *core.ReplaySummary {
 	t.Helper()
-	r, err := replay.Latest(context.Background(), st, "demo", "draft-concise", 2)
+	r, err := replay.Latest(context.Background(), st, "demo", "draft-concise", phase2)
 	if err != nil {
 		t.Fatalf("latest: %v", err)
 	}
@@ -80,8 +83,18 @@ func TestLatestWithNoReplayIsNil(t *testing.T) {
 		t.Fatalf("latest with the store not built = %+v, want nil", r)
 	}
 	st.replayEr = errors.New("connection refused")
-	if r, err := replay.Latest(context.Background(), st, "demo", "draft-concise", 2); err == nil || r != nil {
+	if r, err := replay.Latest(context.Background(), st, "demo", "draft-concise", phase2); err == nil || r != nil {
 		t.Fatalf("latest with a store error = %+v, %v; want the error", r, err)
+	}
+}
+
+// TestLatestBeforeThePhase: a replay that started before the phase is one of an earlier experiment of the same name.
+func TestLatestBeforeThePhase(t *testing.T) {
+	st := demoStore()
+	st.replay = replayRow(t2.Add(-time.Minute))
+	st.runs["run-1"] = doneRun(t)
+	if r := latest(t, st); r != nil {
+		t.Fatalf("latest of a replay before phase 2's start = %+v, want nil", r)
 	}
 }
 

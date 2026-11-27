@@ -337,3 +337,65 @@ func TestSessionTranscript(t *testing.T) {
 		}
 	}
 }
+
+// A root's text as message lists: the input is the last user message and the output the last assistant message,
+// from gen_ai.*.messages or from langfuse.trace.input and langfuse.trace.output.
+func TestTranscriptRootMessages(t *testing.T) {
+	ctx := context.Background()
+	srv := trServer(t)
+	const genAI, lf = "1bf7651916cd43dd8448eb211c80319c", "2bf7651916cd43dd8448eb211c80319c"
+	at := time.Now().UTC().Add(-time.Minute)
+	root := func(trace, span string, attrs ...string) string {
+		return otlpSpan(trace, span, "", "invoke_agent shop-bot", 1, at, `{}`, append([]string{kv("gen_ai.operation.name", "invoke_agent")}, attrs...))
+	}
+	post(t, srv, srv.AdminKey,
+		root(genAI, "1b00000000000001",
+			kv("gen_ai.input.messages", `[{"role":"system","parts":[{"type":"text","content":"be brief"}]},`+
+				`{"role":"user","parts":[{"type":"text","content":"first question"}]},`+
+				`{"role":"assistant","parts":[{"type":"text","content":"first answer"}]},`+
+				`{"role":"user","parts":[{"type":"text","content":"second question"}]}]`),
+			kv("gen_ai.output.messages", `[{"role":"assistant","parts":[{"type":"text","content":"root answer"}]}]`)),
+		root(lf, "2b00000000000001",
+			kv("langfuse.trace.input", `[{"role":"system","content":"be brief"},{"role":"user","content":"lf question"}]`),
+			kv("langfuse.trace.output", `[{"role":"assistant","content":[{"type":"text","text":"lf answer"}]}]`)))
+	trSettle(t, srv)
+	for trace, want := range map[string][2]string{genAI: {"second question", "root answer"}, lf: {"lf question", "lf answer"}} {
+		tr, err := traces.Transcript(ctx, srv.Store, reader(srv), srv.Project, trace)
+		if err != nil || tr.Input != want[0] || tr.Output != want[1] {
+			t.Errorf("%s: input %q, output %q (%v), want %q and %q", trace, trOrEmpty(tr).Input, trOrEmpty(tr).Output, err, want[0], want[1])
+		}
+	}
+}
+
+func trOrEmpty(tr *core.TraceTranscript) *core.TraceTranscript {
+	if tr == nil {
+		return &core.TraceTranscript{}
+	}
+	return tr
+}
+
+// A session whose later trace has a zero-retention call is refused before the earlier trace's text is read.
+func TestSessionTranscriptChecksFirst(t *testing.T) {
+	ctx := context.Background()
+	srv := trServer(t)
+	const plain, zdr = "3bf7651916cd43dd8448eb211c80319c", "4cf7651916cd43dd8448eb211c80319c"
+	at := time.Now().UTC().Add(-time.Hour)
+	post(t, srv, srv.AdminKey,
+		otlpSpan(plain, "3b00000000000001", "", "invoke_agent shop-bot", 1, at, `{}`, []string{kv("gen_ai.operation.name", "invoke_agent"),
+			kv("bobr.session", "sess-zdr"), kv("bobr.input", "a question"), kv("bobr.output", "an answer")}),
+		otlpSpan(zdr, "4c00000000000001", "", "invoke_agent shop-bot", 1, at.Add(time.Minute), `{}`,
+			[]string{kv("gen_ai.operation.name", "invoke_agent"), kv("bobr.session", "sess-zdr")}))
+	rows := gatewayRows(zdr, "4c00000000000001", at.Add(time.Minute), false)
+	rows[0].Privacy, rows[1].Privacy = "zdr", "zdr"
+	if _, err := srv.Store.InsertCalls(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	trSettle(t, srv)
+	if sum, err := srv.Store.GetTrace(ctx, srv.Project, zdr); err != nil || sum.Sensitive || sum.SessionID != "sess-zdr" {
+		t.Fatalf("the zero-retention trace's summary: %+v %v", sum, err)
+	}
+	_, err := traces.SessionTranscript(ctx, srv.Store, failReader{t}, srv.Project, "sess-zdr")
+	if got, ok := traces.RefusalReason(err); !ok || got != core.SkipTraceSensitive {
+		t.Fatalf("sess-zdr: %v (%q), want %s", err, got, core.SkipTraceSensitive)
+	}
+}

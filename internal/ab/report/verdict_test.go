@@ -4,8 +4,10 @@
 package report
 
 import (
+	"fmt"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/ab"
 	"github.com/Ken-Technology/bobr/internal/ab/metrics"
 	"github.com/Ken-Technology/bobr/internal/ab/stats"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -68,6 +70,11 @@ func TestDecide(t *testing.T) {
 			core.Verdict{Status: core.StatusUndecided, Arms: arms("a", "worse", "b", "undecided")}},
 		{"all worse", reportOf(core.SplitOK, cmpOf("a", core.VerdictWorse, 1, 0.5, 1.5), cmpOf("b", core.VerdictWorse, 2, 1, 3)),
 			core.Verdict{Status: core.StatusWorse, Decided: true, Arms: arms("a", "worse", "b", "worse")}},
+		// b is equivalent on cost_per_call, so not cheaper: no winner, yet every arm is decided.
+		{"worse and equivalent, not cheaper", reportOf(core.SplitOK, cmpOf("a", core.VerdictWorse, 1, 0.5, 1.5), cmpOf("b", core.VerdictEquivalent, 0, -0.01, 0.01)),
+			core.Verdict{Status: core.StatusEquivalent, Decided: true, Arms: arms("a", "worse", "b", "equivalent")}},
+		{"equivalent and undecided", reportOf(core.SplitOK, cmpOf("a", core.VerdictEquivalent, 0, -0.01, 0.01), cmpOf("b", core.VerdictUndecided, 0, -1, 1)),
+			core.Verdict{Status: core.StatusUndecided, Arms: arms("a", "equivalent", "b", "undecided")}},
 		{"too few units still decides", reportOf(core.SplitTooFew, better),
 			core.Verdict{Status: core.StatusBetter, Winner: "a", Decided: true, Arms: arms("a", "better")}},
 		{"the primary is not built yet", notBuilt, core.Verdict{Status: core.StatusUndecided}},
@@ -122,5 +129,59 @@ func TestJudge(t *testing.T) {
 	}
 	if h := halfWidth(sp, 1, 1000, 0.05, 5000); h != stats.SeqHalfWidth(1, 1000, 0.05, 5000) {
 		t.Errorf("halfWidth in sequential mode = %v", h)
+	}
+}
+
+// TestJudgeUnitsNeededOddTotal: with 20,001 units in all, the report's interval (at N 20,001) holds 0, while the
+// half-width stats.UnitsNeeded checks at 10,000 per arm (N 20,000) is already under d: past n*, the sequential
+// half-width at a fixed variance grows with N. The units needed are still more than the arms have.
+func TestJudgeUnitsNeededOddTotal(t *testing.T) {
+	sp := core.ExperimentSpec{}.WithDefaults()
+	cost := metrics.Call("cost_per_call", core.BetterLower, core.UnitColCost, core.UnitColCalls)
+	const n, v, alpha, nStar = 20001, 1.0, 0.05, 5000.0
+	hw, under := stats.SeqHalfWidth(v, n, alpha, nStar), stats.SeqHalfWidth(v, n-1, alpha, nStar)
+	d := (hw + under) / 2
+	if !(under < d && d < hw) {
+		t.Fatalf("no d between %v and %v", under, hw)
+	}
+	if units, _ := stats.UnitsNeeded(d, v, n/2, alpha, nStar, false); units != n/2 {
+		t.Fatalf("stats.UnitsNeeded = %d, want %d: the test needs that case", units, n/2)
+	}
+	cm := core.Comparison{Change: f(d), Low: f(d - hw), High: f(d + hw)}
+	judge(sp, cost, core.BetterLower, stats.Diff{D: d, V: v, N: n}, &cm, n/2, alpha, nStar)
+	if cm.Verdict != core.VerdictUndecided || cm.UnitsNeeded == nil || *cm.UnitsNeeded != n/2+1 {
+		got := "none"
+		if cm.UnitsNeeded != nil {
+			got = fmt.Sprint(*cm.UnitsNeeded)
+		}
+		t.Errorf("verdict %s, units needed %s; want undecided, needing %d per arm", cm.Verdict, got, n/2+1)
+	}
+}
+
+// TestJudgeFixedNote: judge answers fixed mode's note when that rule holds the verdict back, and only then.
+func TestJudgeFixedNote(t *testing.T) {
+	cost := metrics.Call("cost_per_call", core.BetterLower, core.UnitColCost, core.UnitColCalls)
+	desc := metrics.DescriptiveCall("calls_per_unit", core.UnitColCalls, core.UnitColOne)
+	fixed := func(planned int) core.ExperimentSpec {
+		return core.ExperimentSpec{Mode: core.ExperimentModeFixed, PlannedUnits: planned}.WithDefaults()
+	}
+	for _, c := range []struct {
+		name     string
+		sp       core.ExperimentSpec
+		m        ab.Metric
+		minUnits int64
+		want     string
+		verdict  string
+	}{
+		{"before the planned size", fixed(1000), cost, 999, "fixed mode reads once, at 1000 units per arm", core.VerdictUndecided},
+		{"no planned size", fixed(0), cost, 5000, "fixed mode needs planned_units", core.VerdictUndecided},
+		{"at the planned size", fixed(1000), cost, 1000, "", core.VerdictBetter},
+		{"sequential", core.ExperimentSpec{}.WithDefaults(), cost, 10, "", core.VerdictBetter},
+		{"a descriptive metric", fixed(1000), desc, 10, "", core.VerdictUndecided},
+	} {
+		cm := core.Comparison{Low: f(-2), High: f(-1)}
+		if note := judge(c.sp, c.m, core.BetterLower, stats.Diff{}, &cm, c.minUnits, 0.05, 5000); note != c.want || cm.Verdict != c.verdict {
+			t.Errorf("%s: note %q, verdict %s; want %q, %s", c.name, note, cm.Verdict, c.want, c.verdict)
+		}
 	}
 }

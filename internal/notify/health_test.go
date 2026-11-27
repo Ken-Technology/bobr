@@ -4,10 +4,13 @@
 package notify
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -215,6 +218,100 @@ func TestHealthExporter(t *testing.T) {
 		if m == 10 && len(got) != 1 {
 			t.Fatalf("new stretch, minute 10: %d notifications, want 1", len(got))
 		}
+	}
+}
+
+// An exporter problem that could not reach the health channel, because the settings read failed in the round
+// that raised it, is sent by the next round that can read them.
+func TestHealthExporterSettingsUnreadable(t *testing.T) {
+	st, src, n, h := healthSetup(t)
+	ex := func(outcome string, v float64) {
+		src.set("bobr_otel_export_spans_total", v, "project", "demo", "exporter", "local", "outcome", outcome)
+	}
+	ex("sent", 100)
+	ex("failed", 0)
+	round(t, h, st, n, src, t0.Add(-time.Minute))
+	for m := 0; m <= 9; m++ {
+		ex("failed", float64(m+1))
+		round(t, h, st, n, src, t0.Add(time.Duration(m)*time.Minute))
+	}
+	ex("failed", 11)
+	round(t, h, settingsDown{st}, n, src, t0.Add(10*time.Minute))
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("minute 10, settings down: %+v", got)
+	}
+	ex("failed", 12)
+	round(t, h, st, n, src, t0.Add(11*time.Minute))
+	if got := n.take(); len(got) != 1 || got[0].n.Title != "bobr health: exporter local is failing" {
+		t.Fatalf("minute 11: %+v, want the exporter problem", got)
+	}
+	ex("failed", 13)
+	round(t, h, st, n, src, t0.Add(12*time.Minute))
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("minute 12: %+v, want nothing: the stretch raised its problem", got)
+	}
+}
+
+// warnLines is the Warn lines of a JSON log, each decoded.
+func warnLines(t *testing.T, log *bytes.Buffer) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	sc := bufio.NewScanner(bytes.NewReader(log.Bytes()))
+	for sc.Scan() {
+		var line map[string]any
+		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
+			t.Fatalf("log line %q: %v", sc.Text(), err)
+		}
+		if line["level"] == "WARN" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// A failed health send and the health channel's own failures are logged at Warn, with no URL or host.
+func TestHealthWarnLogs(t *testing.T) {
+	closed := newReceiver(t, http.StatusOK)
+	closed.Close()
+	st := newFakeStore()
+	st.projects = []string{"demo"}
+	st.channels("demo", "ops-health", map[string]core.ChannelSpec{
+		"ops-health": {Type: core.ChannelWebhook, URL: closed.URL + "/secret-path"},
+	})
+	c, _ := newTestNotifier(st)
+	var log bytes.Buffer
+	h := NewHealth(slog.New(slog.NewJSONHandler(&log, nil)))
+	src := newFakeSource()
+	round := func(at time.Time) {
+		t.Helper()
+		if err := h.Round(context.Background(), st, c, []core.MetricsSource{src, c}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src.set("bobr_ingest_spans_total", 0, "project", "demo", "outcome", "rejected_limit")
+	round(t0)
+
+	// Ingest hit its limit: the problem goes to ops-health, which refuses the connection.
+	src.set("bobr_ingest_spans_total", 3, "project", "demo", "outcome", "rejected_limit")
+	round(t0.Add(time.Minute))
+	// ops-health failed: the next round logs it and sends nothing.
+	round(t0.Add(2 * time.Minute))
+
+	lines := warnLines(t, &log)
+	if len(lines) != 2 {
+		t.Fatalf("%d Warn lines, want 2:\n%s", len(lines), log.String())
+	}
+	if l := lines[0]; l["msg"] != "health: the notification was not sent" || l["project"] != "demo" || l["problem"] != "ingest" ||
+		l["channel"] != "ops-health" || l["err"] != "channel ops-health: connection refused after 3 tries" {
+		t.Errorf("failed send: %v", l)
+	}
+	if l := lines[1]; l["msg"] != "health: the health channel is failing" || l["project"] != "demo" || l["channel"] != "ops-health" ||
+		l["text"] != "Channel ops-health failed 1 times since the last check." {
+		t.Errorf("the health channel failing: %v", l)
+	}
+	host := strings.TrimPrefix(closed.URL, "http://")
+	if out := log.String(); strings.Contains(out, "http://") || strings.Contains(out, host) || strings.Contains(out, "secret-path") {
+		t.Errorf("the log shows the URL:\n%s", out)
 	}
 }
 

@@ -79,20 +79,8 @@ func (j *jobs) Create(ctx context.Context, p core.Principal, in core.BatchJobCre
 		return nil, false, err
 	}
 	jobID := core.NewID()
-	rows, size, err := j.sealRows(jobID, in.Rows)
+	rows, err := j.sealRows(jobID, in.Rows)
 	if err != nil {
-		return nil, false, err
-	}
-	set := snap.Settings.Batch.Effective()
-	active, stored, err := j.e.Store.BatchUsage(ctx, p.Project)
-	if err != nil {
-		return nil, false, err
-	}
-	if active >= set.MaxRunningJobs {
-		return nil, false, core.Errorf(core.ErrConflict,
-			"project %s has %d batch jobs in draft or running, the most batch.max_running_jobs allows", p.Project, active)
-	}
-	if err := checkStored(p.Project, stored, size, set); err != nil {
 		return nil, false, err
 	}
 	for i := range rows {
@@ -101,7 +89,8 @@ func (j *jobs) Create(ctx context.Context, p core.Principal, in core.BatchJobCre
 	source := cmp.Or(o.Source, core.JobSourceNative)
 	job := core.BatchJob{ID: jobID, Project: p.Project, Operation: in.Spec.Operation, State: core.JobDraft, Source: source,
 		Spec: in.Spec, Open: true, Sensitive: op.Sensitive, CreatedBy: p.Name, CreatedByKind: p.Kind}
-	out, existing, err := j.e.Store.CreateBatchJob(ctx, job, o.IdempotencyKey, rows)
+	// The store checks the project's caps under the project's batch lock, so two creates at once never pass one.
+	out, existing, err := j.e.Store.CreateBatchJob(ctx, job, o.IdempotencyKey, rows, projectCaps(snap))
 	if err != nil {
 		return nil, false, err
 	}
@@ -134,21 +123,15 @@ func (j *jobs) AddRows(ctx context.Context, p core.Principal, jobID string, in [
 	if err := checkRows(job.Operation, op.Type, in); err != nil {
 		return core.BatchRowsAdded{}, err
 	}
-	rows, size, err := j.sealRows(job.ID, in)
+	rows, err := j.sealRows(job.ID, in)
 	if err != nil {
-		return core.BatchRowsAdded{}, err
-	}
-	_, stored, err := j.e.Store.BatchUsage(ctx, p.Project)
-	if err != nil {
-		return core.BatchRowsAdded{}, err
-	}
-	if err := checkStored(p.Project, stored, size, snap.Settings.Batch.Effective()); err != nil {
 		return core.BatchRowsAdded{}, err
 	}
 	for i := range rows {
 		rows[i].Sensitive = job.Sensitive || op.Sensitive
 	}
-	added, skipped, err := j.e.Store.AddBatchRows(ctx, p.Project, job.ID, rows, core.BatchMaxJobRows, core.BatchMaxJobBytes)
+	// The store checks max_stored_bytes on the rows it keeps, so a retried add of repeats is never refused.
+	added, skipped, err := j.e.Store.AddBatchRows(ctx, p.Project, job.ID, rows, core.BatchMaxJobRows, core.BatchMaxJobBytes, projectCaps(snap))
 	if err != nil {
 		return core.BatchRowsAdded{}, err
 	}
@@ -325,19 +308,24 @@ func (j *jobs) Results(ctx context.Context, p core.Principal, jobID string, f co
 	if err != nil {
 		return core.BatchResultPage{}, err
 	}
-	rows, next, err := j.e.Store.BatchResults(ctx, p.Project, job.ID, f)
+	if err := sensitiveRead(p, job); err != nil {
+		return core.BatchResultPage{}, err
+	}
+	// Each answer is opened inside the read: one that does not open rolls back the deletes of the page's
+	// sensitive text, so a retry still answers them.
+	results := []core.BatchRowResult{}
+	_, next, err := j.e.Store.BatchResults(ctx, p.Project, job.ID, f, func(r core.BatchRow) error {
+		res, err := j.resultOf(r)
+		if err != nil {
+			return err
+		}
+		results = append(results, res)
+		return nil
+	})
 	if err != nil {
 		return core.BatchResultPage{}, err
 	}
-	out := core.BatchResultPage{Results: make([]core.BatchRowResult, 0, len(rows)), NextCursor: next}
-	for _, r := range rows {
-		res, err := j.resultOf(r)
-		if err != nil {
-			return core.BatchResultPage{}, err
-		}
-		out.Results = append(out.Results, res)
-	}
-	return out, nil
+	return core.BatchResultPage{Results: results, NextCursor: next}, nil
 }
 
 // resultOf is one stored row as the results route answers it. A succeeded row's sealed result is
@@ -505,39 +493,32 @@ func isText(s string, max int) bool {
 	return len(s) <= max && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
-// checkStored is check 17: the project's stored row text plus size stays within max_stored_bytes.
-func checkStored(project string, stored, size int64, set core.BatchSettings) error {
-	if stored+size > set.MaxStoredBytes {
-		return core.Errorf(core.ErrConflict,
-			"project %s stores %d bytes of batch row text; these rows would pass batch.max_stored_bytes (%d)",
-			project, stored, set.MaxStoredBytes)
-	}
-	return nil
+// projectCaps are the project's batch.max_running_jobs and batch.max_stored_bytes (check 17), which the store
+// checks under the project's batch lock.
+func projectCaps(snap *core.Snapshot) core.BatchCaps {
+	set := snap.Settings.Batch.Effective()
+	return core.BatchCaps{MaxRunningJobs: set.MaxRunningJobs, MaxStoredBytes: set.MaxStoredBytes}
 }
 
 // sealRows makes one stored row per row in: a new id, its text sealed for the job and that id, Bytes the
-// length of the text as JSON before sealing, and EstInputTokens a quarter of that. It answers the rows and
-// the sum of their bytes.
-func (j *jobs) sealRows(jobID string, in []core.BatchRowIn) ([]core.BatchRow, int64, error) {
+// length of the text as JSON before sealing, and EstInputTokens a quarter of that.
+func (j *jobs) sealRows(jobID string, in []core.BatchRowIn) ([]core.BatchRow, error) {
 	out := make([]core.BatchRow, len(in))
-	var total int64
 	for i, r := range in {
 		text := RowText{Request: r.Request, Embed: r.Embed}
 		plain, err := json.Marshal(text)
 		if err != nil {
-			return nil, 0, core.Errorf(core.ErrInvalid, "rows[%d] does not encode", i)
+			return nil, core.Errorf(core.ErrInvalid, "rows[%d] does not encode", i)
 		}
 		id := core.NewID()
 		sealed, err := j.e.SealText(jobID, id, text)
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
-		size := int64(len(plain))
 		out[i] = core.BatchRow{JobID: jobID, ID: id, CustomID: r.CustomID, State: core.RowQueued, Tenant: r.Tenant,
-			Entity: r.Entity, Unit: r.Unit, EstInputTokens: len(plain) / 4, Bytes: size, Request: sealed}
-		total += size
+			Entity: r.Entity, Unit: r.Unit, EstInputTokens: len(plain) / 4, Bytes: int64(len(plain)), Request: sealed}
 	}
-	return out, total, nil
+	return out, nil
 }
 
 // creator reports whether p created job.
@@ -576,8 +557,10 @@ func resultsExpire(snap *core.Snapshot, now time.Time) time.Time {
 	return now.AddDate(0, 0, snap.Settings.Batch.Effective().ResultsDays)
 }
 
-// event appends one event to the job. An error is logged and never fails the request.
+// event appends one event to the job. An error is logged and never fails the request. It is written even when
+// the client hangs up after the move it records committed: each move appends its event.
 func (j *jobs) event(ctx context.Context, jobID, kind string, rows int, detail any) {
+	ctx = context.WithoutCancel(ctx)
 	var raw json.RawMessage
 	if detail != nil {
 		b, err := json.Marshal(detail)

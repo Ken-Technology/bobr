@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"strings"
+	"unicode"
 )
 
 func init() {
@@ -45,6 +47,8 @@ func printCall(w io.Writer, body []byte) error {
 }
 
 // printFields prints the fields of one JSON object in their order: a string as itself, anything else as compact JSON.
+// A string that holds a control character, such as a line break or an escape in a vendor's error_message, is
+// printed as JSON too, so each field stays on its line and no control character reaches the terminal.
 func printFields(w io.Writer, obj json.RawMessage) error {
 	dec := json.NewDecoder(bytes.NewReader(obj))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
@@ -69,12 +73,30 @@ func printFields(w io.Writer, obj json.RawMessage) error {
 			continue
 		}
 		var s string
-		if json.Unmarshal(raw, &s) == nil {
+		if json.Unmarshal(raw, &s) == nil && !strings.ContainsFunc(s, unicode.IsControl) {
 			text = s
 		}
-		if _, err := fmt.Fprintf(w, "%v: %s\n", t, text); err != nil {
+		if _, err := fmt.Fprintf(w, "%v: %s\n", t, escapeControls(text)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// escapeControls writes each control character of compact JSON text as \uXXXX. JSON escapes the ones below
+// 0x20, but may carry DEL and the C1 controls (0x80 to 0x9f) as they are; in compact JSON every control
+// character is inside a string, so the text stays valid JSON.
+func escapeControls(text string) string {
+	if !strings.ContainsFunc(text, unicode.IsControl) {
+		return text
+	}
+	var b strings.Builder
+	for _, r := range text {
+		if unicode.IsControl(r) {
+			fmt.Fprintf(&b, `\u%04x`, r)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

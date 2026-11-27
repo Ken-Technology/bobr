@@ -69,8 +69,9 @@ func endPlanned(ctx context.Context, tk *Tick, job *core.BatchJob, c core.BatchC
 	return err
 }
 
-// cancelVendorBatch cancels a running vendor batch at the vendor and moves its chunk to canceling, polled in 30
-// seconds. A cancel the vendor did not take is a Warn line, and is tried again next round.
+// cancelVendorBatch cancels a running vendor batch at the vendor and moves its chunk to canceling, due for a poll
+// at once: the poll that follows in this round reads it, so a cancel the vendor ended at once ends the job in this
+// round. A cancel the vendor did not take is a Warn line, and is tried again next round.
 func cancelVendorBatch(ctx context.Context, tk *Tick, job *core.BatchJob, snap *core.Snapshot, c core.BatchChunk) error {
 	_, a := batchAPI(tk.Env, snap.Vendors[c.Vendor])
 	if a == nil {
@@ -87,26 +88,23 @@ func cancelVendorBatch(ctx context.Context, tk *Tick, job *core.BatchJob, snap *
 		}
 		return nil
 	}
-	next, every := tk.Now.Add(pollFirst), int(pollFirst.Seconds())
+	every := int(pollFirst.Seconds())
 	_, err = tk.store().MoveChunk(ctx, c.ID, core.ChunkRunning, core.ChunkCanceling,
-		core.ChunkMove{CancelRequestedAt: &tk.Now, NextPollAt: &next, PollEveryS: &every})
+		core.ChunkMove{CancelRequestedAt: &tk.Now, NextPollAt: &tk.Now, PollEveryS: &every})
 	return ignoreConflict(err)
 }
 
 // endCanceled moves the job from canceling to canceled by compare-and-set, its unfinished rows canceled; only
-// the process that wins the move writes the event and announces.
+// the process that wins the move writes the event and announces. The event's rows are every row the cancel
+// ended: only a cancel cancels a row, here or earlier in it (a chunk never sent, a vendor batch's answers).
 func endCanceled(ctx context.Context, tk *Tick, job *core.BatchJob, snap *core.Snapshot) error {
-	fresh, err := tk.store().GetBatchJob(ctx, job.Project, job.ID)
-	if err != nil {
-		return err
-	}
 	expire := resultsExpire(snap, tk.Now)
 	moved, err := tk.store().MoveBatchJob(ctx, job.Project, job.ID, core.JobCanceling, core.JobCanceled,
 		core.JobMove{CancelRows: true, EndedAt: &tk.Now, ResultsExpireAt: &expire})
 	if err != nil {
 		return ignoreConflict(err)
 	}
-	tk.event(ctx, job.ID, eventCanceled, int(fresh.Counts.Queued+fresh.Counts.Running), map[string]string{"reason": moved.CancelReason})
+	tk.event(ctx, job.ID, eventCanceled, int(moved.Counts.Canceled), map[string]string{"reason": moved.CancelReason})
 	*job = *moved
 	tk.Env.Steps.Announcer.Announce(ctx, tk, moved)
 	return nil

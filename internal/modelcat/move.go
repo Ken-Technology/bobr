@@ -6,6 +6,7 @@ package modelcat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -13,10 +14,10 @@ import (
 )
 
 // The move: one audited write of the family's current, a family_moves row, the after-move hooks and one
-// family.moved notice.
+// family.moved notice. The family's open hold and probe items about the identity it moved to close.
 
 // move writes the family's current as p.To, expecting the version the plan read, then refreshes the project's
-// snapshot, stores the move row, runs the after-move hooks and sends the family.moved notice, and adds the move
+// snapshot, closes the hold and probe items about m, stores the move row, runs the after-move hooks and sends the family.moved notice, and adds the move
 // and the notice to rr when it is not nil. An error from the family write is returned as it is (the caller tells a
 // version conflict apart). A dry run writes nothing and returns the unsaved move and the change.
 func (s *Service) move(ctx context.Context, p *famPlan, m core.CatalogModel, rr *RunResult) (core.Move, *core.Change, core.Notice, error) {
@@ -39,7 +40,8 @@ func (s *Service) move(ctx context.Context, p *famPlan, m core.CatalogModel, rr 
 	}
 	version := p.Version
 	_, change, err := s.store.Put(ctx, core.PutObject{Project: p.Project, Kind: core.KindFamily, Name: p.Name, Spec: raw,
-		Reason: reason, Actor: p.Actor, ActorKind: p.ActorKind, OnBehalfOf: p.OnBehalfOf, ExpectedVersion: &version, DryRun: p.DryRun})
+		Reason: reason, Actor: p.Actor, ActorKind: p.ActorKind, ActorRole: p.ActorRole, OnBehalfOf: p.OnBehalfOf, ExpectedVersion: &version,
+		DryRun: p.DryRun})
 	if err != nil {
 		return core.Move{}, nil, core.Notice{}, err
 	}
@@ -59,6 +61,7 @@ func (s *Service) move(ctx context.Context, p *famPlan, m core.CatalogModel, rr 
 	if err := s.registry.Refresh(ctx, p.Project); err != nil {
 		s.log.Warn("snapshot not refreshed after a move", "project", p.Project, "family", p.Name, "err", err)
 	}
+	s.closeHeld(ctx, p, m.ID)
 	stored, err := s.store.AddMove(ctx, mv)
 	if err != nil {
 		return mv, change, core.Notice{}, err
@@ -110,6 +113,33 @@ func (s *Service) move(ctx context.Context, p *famPlan, m core.CatalogModel, rr 
 		}
 	}
 	return stored, change, notice, nil
+}
+
+// heldKinds are the review items about one candidate of a family that a move to it ends: a hold, and a probe
+// that failed three times.
+var heldKinds = []string{"hold", "probe"}
+
+// closeHeld closes the family's open hold and probe items about the identity it moved to, with status closed and
+// by catalog: they no longer apply. An error is logged, and the move goes on.
+func (s *Service) closeHeld(ctx context.Context, p *famPlan, identity string) {
+	subject := "family:" + p.Name + ":" + identity
+	reason := "family " + p.Name + " moved to " + identity
+	for _, kind := range heldKinds {
+		items, err := s.store.ListReview(ctx, core.ReviewQuery{Project: p.Project, Kind: kind})
+		if err != nil {
+			s.log.Warn("review items not closed after a move", "project", p.Project, "family", p.Name, "kind", kind, "err", err)
+			continue
+		}
+		for _, it := range items {
+			if it.Project != p.Project || it.Subject != subject {
+				continue
+			}
+			_, err := s.store.ResolveReview(ctx, p.Project, it.ID, "closed", "catalog", reason, s.clock.Now())
+			if err != nil && !errors.Is(err, core.ErrConflict) { // a conflict: someone resolved it first
+				s.log.Warn("review item not closed after a move", "project", p.Project, "family", p.Name, "item", it.ID, "err", err)
+			}
+		}
+	}
 }
 
 // carried reports whether any entry of the vendor in the spec's route bills at a carried price: its own, or the

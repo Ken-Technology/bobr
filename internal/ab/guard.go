@@ -20,9 +20,10 @@ import (
 //
 // Every registry write ends in Put or PutMany: the object routes, PATCH, revert, apply and audit revert. For a
 // write of kind experiment without StateChange, the guard refuses a delete of a running experiment, a write that
-// changes a stored experiment's state, and a create of a running one, dry run or not, with ErrConflict. In
-// PutMany, one refused put refuses the batch. It pins a write with no expected version to the version it read,
-// so a write that raced a start answers a version conflict instead of undoing it.
+// changes a stored experiment's state, a create of a running one, and a write that changes a running experiment's
+// operation, control, unit or started_at, dry run or not, with ErrConflict. In PutMany, one refused put refuses
+// the batch. It pins a write with no expected version to the version it read, 0 when none is stored, so a write
+// that raced a start, or a create that raced another create, answers a version conflict instead of undoing it.
 //
 // For a write of kind operation, it runs the eval gate on a raise (package gate): when the operation's stored
 // eval_gate is required, a write below admin that raises a variant's weight with no passing eval of that variant
@@ -90,7 +91,7 @@ func (g *guard) check(ctx context.Context, puts []core.PutObject) ([]core.PutObj
 			if err != nil {
 				return nil, err
 			}
-			if version > 0 && in.ExpectedVersion == nil {
+			if in.ExpectedVersion == nil {
 				if !copied {
 					out, copied = slices.Clone(puts), true
 				}
@@ -229,16 +230,17 @@ func (g *guard) unreadable(ctx context.Context, in core.PutObject, spec json.Raw
 	return "", nil, 0, nil
 }
 
-// checkExperiment refuses a write of experiment in.Name that would change its state. It returns the version
-// of the stored experiment, 0 when there is none.
+// checkExperiment refuses a write of experiment in.Name that would change its state, or a running experiment's
+// operation, control, unit or started_at. It returns the version of the stored experiment, 0 when there is none.
 func (g *guard) checkExperiment(ctx context.Context, in core.PutObject) (int64, error) {
 	var before core.ExperimentState
+	var stored core.ExperimentSpec
 	var version int64
-	switch stored, err := g.Store.GetObject(ctx, in.Project, core.KindExperiment, in.Name); {
+	switch obj, err := g.Store.GetObject(ctx, in.Project, core.KindExperiment, in.Name); {
 	case err == nil:
-		var spec core.ExperimentSpec
-		_ = json.Unmarshal(stored.Spec, &spec) // the state alone; a spec this binary cannot fully read keeps it
-		before, version = spec.WithDefaults().State, stored.Version
+		_ = json.Unmarshal(obj.Spec, &stored) // a spec this binary cannot fully read keeps what it can
+		stored = stored.WithDefaults()
+		before, version = stored.State, obj.Version
 	case !errors.Is(err, core.ErrNotFound):
 		return 0, err
 	}
@@ -250,33 +252,60 @@ func (g *guard) checkExperiment(ctx context.Context, in core.PutObject) (int64, 
 		}
 		return version, nil
 	}
-	after, ok := stateAfter(in.Spec)
+	after, spec, ok := stateAfter(in.Spec)
 	if !ok {
 		return version, nil // the store refuses it with its own message
 	}
 	if (before != "" && after != before) || (before == "" && after == core.ExperimentRunning) {
 		return 0, refuse
 	}
+	if before == core.ExperimentRunning && spec != nil {
+		if field := frozenField(stored, spec.WithDefaults()); field != "" {
+			return 0, core.Errorf(core.ErrConflict,
+				"experiment %s: its %s cannot change while it runs; stop it and create a new experiment to test that", in.Name, field)
+		}
+	}
 	return version, nil
 }
 
-// stateAfter is the state a write sets, defaults applied. When the spec does not decode, it still reads the state
-// field, so a write that changes the state answers the guard's refusal and not a message about a field the state
-// needs (setting state alone to running lacks started_at). ok is false when no known state can be read: the store
-// then refuses the write with its own message.
-func stateAfter(spec json.RawMessage) (core.ExperimentState, bool) {
+// frozenField names the first field that a running experiment keeps and that differs between before and after,
+// both with defaults applied: operation, control, unit or started_at. Changing one in the middle of a test would
+// pool two operations in one phase, move units between arms, or compare against another arm, with no new phase.
+// It answers "" when none differs.
+func frozenField(before, after core.ExperimentSpec) string {
+	switch {
+	case after.Operation != before.Operation:
+		return "operation"
+	case after.Control != before.Control:
+		return "control"
+	case after.Unit != before.Unit:
+		return "unit"
+	case (after.StartedAt == nil) != (before.StartedAt == nil) ||
+		after.StartedAt != nil && !after.StartedAt.Equal(*before.StartedAt):
+		return "started_at"
+	}
+	return ""
+}
+
+// stateAfter is the state a write sets, defaults applied, and the spec it writes when that decodes (nil when it
+// does not). When the spec does not decode, it still reads the state field, so a write that changes the state
+// answers the guard's refusal and not a message about a field the state needs (setting state alone to running
+// lacks started_at). ok is false when no known state can be read: the store then refuses the write with its own
+// message.
+func stateAfter(spec json.RawMessage) (core.ExperimentState, *core.ExperimentSpec, bool) {
 	if v, err := core.DecodeSpec(core.KindExperiment, spec); err == nil {
-		return v.(*core.ExperimentSpec).WithDefaults().State, true
+		e := v.(*core.ExperimentSpec)
+		return e.WithDefaults().State, e, true
 	}
 	var s struct {
 		State core.ExperimentState `json:"state"`
 	}
 	if json.Unmarshal(spec, &s) != nil {
-		return "", false
+		return "", nil, false
 	}
 	switch st := (core.ExperimentSpec{State: s.State}).WithDefaults().State; st {
 	case core.ExperimentDraft, core.ExperimentRunning, core.ExperimentStopped, core.ExperimentConcluded:
-		return st, true
+		return st, nil, true
 	}
-	return "", false
+	return "", nil, false
 }

@@ -23,7 +23,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 5. **Spend is capped by the server.** Test calls count against the project's test spend caps, `tests.run_cap_usd` and `tests.daily_cap_usd` (a new project starts at 5 USD per run and 50 USD a day). You may lower a cap, never raise one. This skill makes no calls of its own: it reads the ledger, the fingerprints and the simulator.
 6. **Captured text never leaves bobr.** bobr keeps prompt fingerprints (keyed hashes, offsets and lengths), never prompt text, and `bobr cache explain` answers with positions and counts. Never ask bobr for a prompt's text. To learn what sits at a position, read the app's own code that builds the prompt. Never copy prompt text into a report. A sensitive or zero-retention operation is fingerprinted too, and the same holds.
 7. **Receipts.** Every number in your report is copied from a command output you saved to a file, and the report names that file.
-8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_` (`bobr cache report` is `cache_report`, `bobr cache plan show` is `cache_plan_show`), with the same arguments. A command `bobr schema` marks `"mcp": false` has no tool: `bobr model cache set`, `bobr skills install` and `bobr vendor key set` among them. With MCP only, change a route vendor's rules with the `get` and `set` tools on the model, or ask the person to run the command.
+8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_`, with each `-` made `_` (`bobr cache report` is `cache_report`, `bobr cache plan show` is `cache_plan_show`, `bobr otel trace-url` is `otel_trace_url`), with the same arguments. A command `bobr schema` marks `"mcp": false` has no tool: `bobr model cache set`, `bobr skills install` and `bobr vendor key set` among them. With MCP only, change a route vendor's rules with the `get` and `set` tools on the model, or ask the person to run the command.
 9. **Follow the operation's eval gate** when you propose a change that can alter answers. See "The eval gate" below.
 
 ## How bobr sees the vendor's prompt cache
@@ -32,7 +32,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 
 **The vendor's rules.** How a vendor caches is `prompt_cache_rules` on the model's route vendor, read with `bobr get model <model> --json` (`spec.route[].vendors[].prompt_cache_rules`): `mode` (`auto` caches blocks from the prompt's start with no markers, as OpenAI does; `breakpoints` caches only up to marked points, as Anthropic does; `none`), `block_tokens`, `min_tokens` (the shortest prefix it caches), `ttl_seconds` and `long_ttl_seconds` (a long lifetime exists only when it is above 0), `max_breakpoints`, `lookback_blocks`, `readable_at`, `affinity` (how a call asks for the same replica) and `overflow_rpm` (the calls a minute per affinity key above which the vendor spreads them). A route vendor that sets none has its adapter's defaults; an OpenAI-format vendor's are `auto`, blocks of 128 tokens, at least 1024, 300 seconds, affinity by `prompt_cache_key`. The model's `capabilities.prompt_cache` says whether it caches at all.
 
-**Shares.** The **achieved** read share is cache read tokens over all prompt tokens (input, cache read, cache write and long cache write) of the successful attempts. **Predicted** and **modeled** shares come from bobr's simulator. `bobr cache refresh` predicts a window from the 7 days before it, or from the window itself when those hold under 50 calls. So right after a change, `predicted_read` still describes the traffic before it, and `achieved_read` is the number that moved.
+**Shares.** The **achieved** read share is cache read tokens over all prompt tokens (input, cache read, cache write and long cache write) of the successful attempts. **Predicted** and **modeled** shares come from bobr's simulator. `bobr cache refresh` predicts a window from the 7 days before it, or from the window itself when those hold under 50 calls. So right after a change, `predicted_read` still describes the traffic before it, and `achieved_read` is the number that moved. A new plan is the exception: refresh replays those 7 days under it at once.
 
 **Tiers**, by the latest predicted share: `hot` from 0.80, `warm` from 0.50, `cold` below; `none` when the vendors have no prompt cache or the prompts are under their minimum; `unknown` under 50 calls in 7 days.
 
@@ -92,7 +92,7 @@ Read `prompt_cache`:
 
 - `cause`: why the call read what it did (the table below).
 - `read_tokens`: what the vendor read; `modeled_tokens`: what the simulator says it could have.
-- `previous_call_id`: the earlier call sharing the longest start with this one.
+- `previous_call_id`: the earlier successful call sharing the longest start with this one. A call whose cache entry this one could still have read (same vendor, readable and not expired, sharing at least the vendor's minimum) is named before any other, so an older call sharing more but long expired does not hide the real cause.
 - `shared_tokens`: how much they share, in tokens.
 - `first_difference`: the last mark both prompts share, in bytes, in the fingerprint's order (model and settings, tools, system parts, messages); -1 when one prompt is a prefix of the other; 0, with no `previous_call_id`, when no earlier call shares a mark. Marks sit at the end of each part and every 256 bytes (a wider step on very long prompts), so the prompts part ways somewhere between this mark and the next one, not exactly at it.
 
@@ -175,7 +175,7 @@ bobr cache explain <call-id> --json > bobr-receipts/explain-after.json
 
 Take the after share from the ledger, `spend-after.json`: it counts exactly the calls since `<changed-at>`. The report's rows are by UTC day, and when the day of the change has ended, refresh moves the window's start back to that day's midnight, so its row mixes calls from before the change with calls after it. Read the report's row as the window alone only when the change was made today and refresh has just run.
 
-Expect the ledger's share and `achieved_read` up, and `cause` `hit`. `predicted_read` and the tier still describe the traffic before the change until the 7 days before the window fill with calls of the new shape.
+Expect the ledger's share and `achieved_read` up, and `cause` `hit`. `predicted_read` and the tier still describe the traffic before the change until the 7 days before the window fill with calls of the new shape. After a new plan they move at once, since refresh replays those days under it.
 
 ## 9. Report
 
@@ -189,7 +189,7 @@ Report in plain words, never with prompt text:
 
 ## The eval gate
 
-A cache setting or a plan changes cost and speed, not answers, so it needs no eval. A reorder of the app's prompt can change answers. When you propose one, read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read the group's: `spec.group` names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. Unset means `off`. Say what the gate is:
+A cache setting or a plan changes cost and speed, not answers, so it needs no eval. A reorder of the app's prompt can change answers. When you propose one, read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read the group's: `spec.group` names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. When neither sets it, read the project default, `spec.defaults.eval_gate` in `bobr get settings --json`. Unset there too means `off`. Say what the gate is:
 
 - `required`: an eval of the reordered prompt comes first; point to the `bobr-evals` skill.
 - `advisory`: an eval is advised; point to the `bobr-evals` skill and let the person decide.

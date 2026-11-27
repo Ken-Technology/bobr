@@ -26,7 +26,7 @@ func repollFixture(t *testing.T, srv *servertest.Server, states ...core.ChunkSta
 	}
 	job, _, err := srv.Store.CreateBatchJob(ctx, core.BatchJob{ID: core.NewID(), Project: srv.Project, Operation: "support.reply",
 		State: core.JobDraft, Source: core.JobSourceNative, Spec: core.BatchJobSpec{Operation: "support.reply"}, Open: true,
-		CreatedBy: "admin", CreatedByKind: "key"}, "", rows)
+		CreatedBy: "admin", CreatedByKind: "key"}, "", rows, core.BatchCaps{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestRepollRoute(t *testing.T) {
 		t.Fatalf("repoll events %+v", es)
 	}
 
-	resp, body = srv.Do(t, "POST", path(dry)+"?dry_run=true", "", "Authorization", changeKey, core.HeaderReason, "check first")
+	resp, body = srv.Do(t, "POST", path(dry)+"?dry_run=true", "", "Authorization", changeKey, core.HeaderReason, "check first", core.HeaderOnBehalf, "OPS-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("dry run: %d %s", resp.StatusCode, body)
 	}
@@ -128,10 +128,10 @@ func TestRepollRoute(t *testing.T) {
 		t.Fatalf("a dry run wrote an event: %+v", es)
 	}
 
-	resp, body = srv.Do(t, "POST", path(running), "", "Authorization", changeKey, core.HeaderReason, "r")
+	resp, body = srv.Do(t, "POST", path(running), "", "Authorization", changeKey, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusConflict, "conflict",
 		"chunk "+running+" is running; only an abandoned or canceling chunk with a vendor batch can be polled again")
-	resp, body = srv.Do(t, "POST", path(core.NewID()), "", "Authorization", changeKey, core.HeaderReason, "r")
+	resp, body = srv.Do(t, "POST", path(core.NewID()), "", "Authorization", changeKey, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "")
 }
 

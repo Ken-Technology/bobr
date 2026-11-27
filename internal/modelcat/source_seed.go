@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/modelcat/seed"
@@ -25,10 +27,16 @@ const seedMaxBytes = maxPublicBody
 // seedURL is where a seed batch says it was read: the binary itself.
 const seedURL = "embedded:modelsdev.json.gz,litellm.json.gz"
 
+// seedRetryMax is the longest Seed waits after failed seed runs before it tries again.
+const seedRetryMax = time.Hour
+
 func init() {
-	registerSource("seed", sourceKind{Public: false, New: func(s *Service, name string, _ core.CatalogSourceSpec, _ string) (core.SourceReader, error) {
-		return seedSource{s: s, name: name}, nil
-	}})
+	// The seed runs under modelsdev's lock: it is a snapshot of models.dev and loads only into an empty catalog, so
+	// no modelsdev run may fill the catalog between the seed's check and its write.
+	registerSource("seed", sourceKind{Public: false, Lock: "modelsdev",
+		New: func(s *Service, name string, _ core.CatalogSourceSpec, _ string) (core.SourceReader, error) {
+			return seedSource{s: s, name: name}, nil
+		}})
 }
 
 // seedSource reads the seed the binary embeds (package seed): models.dev's api.json and LiteLLM's model list, as
@@ -43,7 +51,8 @@ func (r seedSource) Name() string { return r.name }
 
 // Fetch translates the embedded files into one batch. A catalog that holds a model is not modified: it is never
 // seeded again, however the source is run, so a seed older than the catalog never writes over it. It reads the
-// catalog under the source's lock, so two processes never both load the seed.
+// catalog under the source's lock, modelsdev's, so two processes never both load the seed, and a modelsdev run
+// never writes between the read and the seed's write.
 func (r seedSource) Fetch(ctx context.Context, _ core.SourceState) (core.SourceBatch, error) {
 	filled, err := r.s.seedFilled(ctx)
 	if err != nil {
@@ -56,8 +65,9 @@ func (r seedSource) Fetch(ctx context.Context, _ core.SourceState) (core.SourceB
 }
 
 // seedBatch is the batch of the two gzipped files: the models.dev parser's batch with the LiteLLM parser's
-// folded in (seedFold), each model created by source seed, each price marked as read from models.dev. Its SHA-256
-// is that of the models.dev file followed by the LiteLLM file, as embedded.
+// folded in (seedFold), each model created by source seed, each price marked as read from models.dev on the day
+// `make seed` fetched it (seed.Date). Its SHA-256 is that of the models.dev file followed by the LiteLLM file, as
+// embedded.
 func seedBatch(modelsDev, liteLLM []byte) (core.SourceBatch, error) {
 	md, err := seedGunzip("modelsdev.json.gz", modelsDev)
 	if err != nil {
@@ -77,12 +87,13 @@ func seedBatch(modelsDev, liteLLM []byte) (core.SourceBatch, error) {
 	}
 	b := seedFold(mdb, llb)
 	where, _ := builtin("modelsdev")
+	asOf := strings.TrimSpace(seed.Date)
 	for i := range b.Models {
 		b.Models[i].Source = "seed"
 	}
 	for i := range b.Offers {
 		if p := &b.Offers[i].Price; !p.IsZero() {
-			p.SourceURL = where.Location
+			p.SourceURL, p.AsOf = where.Location, asOf
 		}
 	}
 	sum := sha256.New()
@@ -147,10 +158,12 @@ func (s *Service) seedFilled(ctx context.Context) (bool, error) {
 
 // Seed loads the embedded seed as source seed when the catalog has no model; otherwise it does nothing. It runs
 // the seed as a server source with the guards skipped: the seed is the binary's own snapshot, checked by
-// TestSeedParses when it was made, and loads only into an empty catalog, where the churn guard would refuse it.
-// The after-run steps still run, with p as the prober. It fetches nothing, so BOBR_CATALOG_OFFLINE does not
-// matter. With no project yet, or the seed source turned off, it does nothing. A run another process holds is
-// not an error; a run that fails is, so the job logs it and the next round tries again.
+// TestSeedParses when it was made, and loads only into an empty catalog, where the price guard would refuse the
+// whole seed over one upstream price outside its range. The after-run steps still run, with p as the prober. It
+// fetches nothing, so BOBR_CATALOG_OFFLINE does not matter. With no project yet, or the seed source turned off,
+// it does nothing. A run another process holds (the seed's, or a modelsdev run's) is not an error; a run that
+// fails is, so the job logs it. After n failed runs in a row, Seed waits seedRetry(n) from the last one's start
+// before it runs the seed again.
 func (s *Service) Seed(ctx context.Context, p core.Prober) error {
 	filled, err := s.seedFilled(ctx)
 	switch {
@@ -173,6 +186,9 @@ func (s *Service) Seed(ctx context.Context, p core.Prober) error {
 		s.log.Debug("catalog seed: the seed source is turned off")
 		return nil
 	}
+	if wait, err := s.seedWait(ctx, stateName("seed", spec, "")); err != nil || wait {
+		return err
+	}
 	rr, err := s.Run(ctx, "seed", "", RunOptions{SkipGuards: true, Prober: p})
 	switch {
 	case errors.Is(err, ErrRunning):
@@ -183,4 +199,30 @@ func (s *Service) Seed(ctx context.Context, p core.Prober) error {
 		return fmt.Errorf("catalog seed run %d failed: %s", rr.Run.ID, rr.Run.Error)
 	}
 	return nil
+}
+
+// seedRetry is how long Seed waits after failures failed seed runs in a row: 2 minutes after one, doubled after
+// each more, at most seedRetryMax.
+func seedRetry(failures int) time.Duration {
+	return min(time.Minute<<min(failures, 6), seedRetryMax)
+}
+
+// seedWait reports whether the seed's last runs failed and its retry wait has not passed since the last one started.
+func (s *Service) seedWait(ctx context.Context, state string) (bool, error) {
+	st, err := s.store.GetSourceState(ctx, state)
+	if err != nil || st.Failures == 0 || st.LastRun == 0 {
+		return false, err
+	}
+	last, err := s.store.GetRun(ctx, st.LastRun)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	if s.clock.Now().Before(last.StartedAt.Add(seedRetry(st.Failures))) {
+		s.log.Debug("catalog seed: waits after failed runs", "failures", st.Failures, "last_run", last.ID)
+		return true, nil
+	}
+	return false, nil
 }

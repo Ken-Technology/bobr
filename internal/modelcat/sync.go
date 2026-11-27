@@ -44,7 +44,10 @@ func retrySeconds(d time.Duration) int {
 // Sync runs sources now, one after another, for project: sources empty means every enabled source that is not
 // skipped, vendors (this project's) last, so its listings match the offers the other runs wrote, and seed never
 // (Seed loads it into an empty catalog). A source that ran less than a minute ago answers *LimitedError before
-// anything runs. A source another process runs is listed in Running; any other error ends the sync with it.
+// anything runs, and again under the source's lock, so two syncs that both passed the first check run it once.
+// A source another process runs is listed in Running; any other error ends the sync with it. The answer holds
+// only project's moves and notices: a server source's after-run steps plan every project, and the server's own
+// notices (catalog.guarded, catalog.stale) belong to the catalog admin project.
 func (s *Service) Sync(ctx context.Context, project string, sources []string, opts RunOptions) (SyncResult, error) {
 	res := SyncResult{Runs: []core.CatalogRun{}, Moves: []core.Move{}, Notices: []core.Notice{}, Running: []string{}}
 	if len(sources) == 0 {
@@ -67,7 +70,6 @@ func (s *Service) Sync(ctx context.Context, project string, sources []string, op
 		}
 		sources = append(sources, vendors...)
 	}
-	now := s.clock.Now()
 	for _, name := range sources {
 		spec, _, err := s.sourceSpec(ctx, name)
 		if err != nil {
@@ -77,20 +79,11 @@ func (s *Service) Sync(ctx context.Context, project string, sources []string, op
 		if err != nil {
 			return res, err
 		}
-		if st.LastRun == 0 {
-			continue
-		}
-		last, err := s.store.GetRun(ctx, st.LastRun)
-		if errors.Is(err, core.ErrNotFound) {
-			continue
-		}
-		if err != nil {
+		if err := s.limited(ctx, name, st); err != nil {
 			return res, err
 		}
-		if since := now.Sub(last.StartedAt); since < syncEvery {
-			return res, &LimitedError{Source: name, RetryAfter: syncEvery - since}
-		}
 	}
+	opts.limited = true
 	for _, name := range sources {
 		rr, err := s.Run(ctx, name, project, opts)
 		if errors.Is(err, ErrRunning) {
@@ -99,12 +92,39 @@ func (s *Service) Sync(ctx context.Context, project string, sources []string, op
 		}
 		if rr.Run.ID != 0 {
 			res.Runs = append(res.Runs, rr.Run)
-			res.Moves = append(res.Moves, rr.Moves...)
-			res.Notices = append(res.Notices, rr.Notices...)
+			for _, m := range rr.Moves {
+				if m.Project == project {
+					res.Moves = append(res.Moves, m)
+				}
+			}
+			for _, n := range rr.Notices {
+				if n.Project == project {
+					res.Notices = append(res.Notices, n)
+				}
+			}
 		}
 		if err != nil {
 			return res, err
 		}
 	}
 	return res, nil
+}
+
+// limited answers *LimitedError when the source named name, whose state is st, started its last run less than a
+// minute ago.
+func (s *Service) limited(ctx context.Context, name string, st core.SourceState) error {
+	if st.LastRun == 0 {
+		return nil
+	}
+	last, err := s.store.GetRun(ctx, st.LastRun)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if since := s.clock.Now().Sub(last.StartedAt); since < syncEvery {
+		return &LimitedError{Source: name, RetryAfter: syncEvery - since}
+	}
+	return nil
 }

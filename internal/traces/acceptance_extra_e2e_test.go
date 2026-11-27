@@ -40,11 +40,7 @@ const (
 	LRoot = "a3ce929d0e0e4736"                 // its root, invoke_agent loop-bot
 	R     = "7a1b2c3d4e5f60718293a4b5c6d7e8f9" // agent-run-3.json: support-bot, tag vip, session sess-70
 	V     = "8b9cadbecfd0e1f2031425364758697a" // agent-secret-vip.json: support.secret, tag vip
-
-	// lfMoved is the trace id langfuse-agent.json is posted under here. Finding: task 59's langfuse-agent.json and
-	// task 74's agent-loop.json carry the same trace id, L, so posting both as the steps say makes one trace of the
-	// two. The Setup moves the Langfuse SDK trace to this id; every step reads it only by its session sess-50.
-	lfMoved = "5bf92f3577b34da6a3ce929d0e0e4736"
+	LF    = "5bf92f3577b34da6a3ce929d0e0e4736" // langfuse-agent.json: research-agent, session sess-50
 )
 
 // extraJobs runs every eval and observability job at most a second apart, as evals 28's shorten does for the eval
@@ -361,12 +357,12 @@ func TestTraceAcceptanceExtra(t *testing.T) {
 		return ok && len(tr.Spans) == 3
 	})
 	srv.MustCLI(t, "set", "settings", "project", "--patch", `{"defaults":{"capture":null}}`, "--reason", "test")
-	// Step 7: the Langfuse SDK trace, under its own trace id (see lfMoved).
+	// Step 7: the Langfuse SDK trace.
 	raw, err := os.ReadFile(filepath.Join("..", "..", "examples", "traces", "langfuse-agent.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	lfBody, err := shiftTimes(bytes.ReplaceAll(raw, []byte(L), []byte(lfMoved)), time.Now())
+	lfBody, err := shiftTimes(raw, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +382,7 @@ func TestTraceAcceptanceExtra(t *testing.T) {
 	var tSum core.TraceSummary
 	waitFor(t, 30*time.Second, "no stored summaries of T (6 spans), L (25), S, agent-run-2 and the Langfuse trace", func() bool {
 		ok := true
-		for id, spans := range map[string]int{T: 6, L: 25, secretTrace: 4, run2Trace: 3, lfMoved: 4} {
+		for id, spans := range map[string]int{T: 6, L: 25, secretTrace: 4, run2Trace: 3, LF: 4} {
 			tr, found := show(t, srv, id)
 			ok = ok && found && len(tr.Spans) == spans && !tr.Trace.Stale
 			if id == T {
@@ -686,8 +682,12 @@ func TestTraceAcceptanceExtra(t *testing.T) {
 		if !ok {
 			t.Fatalf("the server's capturer is a %T, want *capture.Writer", srv.Parts.Capturer)
 		}
-		if n, err := w.Sweep(t.Context()); err != nil || n < 1 {
-			t.Fatalf("the capture purge: %d removed, %v", n, err)
+		// The writer's own sweep may have removed it first: what counts is that the capture is gone.
+		if _, err := w.Sweep(t.Context()); err != nil {
+			t.Fatalf("the capture purge: %v", err)
+		}
+		if n := rowCount(t, srv, `SELECT count(*) FROM captures WHERE call_id = $1`, s4); n != 0 {
+			t.Fatalf("%d captures of S4 after the purge, want 0", n)
 		}
 		if n := rowCount(t, srv, `SELECT count(*) FROM trace_text_index WHERE capture_id = $1`, s4); n != 0 {
 			t.Errorf("%d index rows of S4's capture after the purge, want 0", n)
@@ -812,9 +812,10 @@ func TestTraceAcceptanceExtra(t *testing.T) {
 			t.Fatalf("eval backfill started a %s run, want trace_backfill", started.Kind)
 		}
 		waitRunDone(t, srv, started.ID)
-		got := byTrace(runResults(t, srv, started.ID))
-		if len(got) != 2 {
-			t.Fatalf("%d results, want 2: %v", len(got), slices.Collect(maps.Keys(got)))
+		results := runResults(t, srv, started.ID)
+		got := byTrace(results)
+		if len(results) != 2 || len(got) != 2 {
+			t.Fatalf("%d results of %d traces, want 2 of 2: %+v", len(results), len(got), results)
 		}
 		if c := judgeChoices(ofRuns(scoreList(t, srv, "--trace", T), started.ID)); !maps.Equal(c, map[string]string{"right_tools": "yes",
 			"no_loops": "yes", "grounded": "yes"}) {

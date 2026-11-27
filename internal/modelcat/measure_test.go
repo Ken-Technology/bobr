@@ -4,11 +4,14 @@
 package modelcat
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -347,5 +350,130 @@ func TestMeasureSkipsRevertedMoves(t *testing.T) {
 		if ns := measureNotices(t, env); len(ns) != 0 {
 			t.Errorf("notices for a reverted move: %+v", ns)
 		}
+	}
+}
+
+// measureFailStore fails UsageSums for the family of the first move it is asked about.
+type measureFailStore struct {
+	*store.PG
+	failFamily string
+}
+
+func (f *measureFailStore) UsageSums(ctx context.Context, q core.UsageQuery) ([]core.UsageSum, error) {
+	if f.failFamily == "" {
+		f.failFamily = q.Family
+	}
+	if q.Family == f.failFamily {
+		return nil, errors.New("connection reset")
+	}
+	return f.PG.UsageSums(ctx, q)
+}
+
+func TestMeasureGoesOnAfterAnError(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	swift := measureSeed(t, e, true)
+	quill, err := e.st.AddMove(context.Background(), core.Move{Project: "demo", Family: "quill", ChangeID: 1, FromModel: "quill-1",
+		ToModel: "quill-2", ToCatalog: "acme/quill-2", Trigger: "catalog", CreatedAt: e.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &measureFailStore{PG: e.st}
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	s := New(Options{Store: st, Registry: registry.New(st, time.Minute, log), Client: outbound.NewClient(false), Clock: e.clock, Log: log})
+
+	e.clock.Add(7 * 24 * time.Hour)
+	measureRound(t, s)
+	if st.failFamily != "swift" {
+		t.Fatalf("the first move measured is of %q, want swift", st.failFamily)
+	}
+	if got := measureMoveNow(t, e, swift.ID); got.MeasuredAt != nil {
+		t.Errorf("the move whose sums failed was measured: %s", got.Measured)
+	}
+	moves, err := e.st.ListMoves(context.Background(), "demo", "quill")
+	if err != nil || len(moves) != 1 || moves[0].ID != quill.ID || moves[0].MeasuredAt == nil {
+		t.Fatalf("quill's moves %+v %v, want its move measured: an error on one move does not stop the others", moves, err)
+	}
+	if !strings.Contains(logs.String(), "move not measured") || !strings.Contains(logs.String(), fmt.Sprintf("move=%d", swift.ID)) {
+		t.Errorf("log %q, want a warning naming move %d", logs.String(), swift.ID)
+	}
+}
+
+func TestMeasureNullDeltas(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	at := e.clock.Now()
+	var rows []core.CallRow
+	for i := range 4 {
+		rows = append(rows, measureRow("swift-2", at.Add(-time.Duration(i+1)*time.Hour), 0, core.Usage{InputTokens: 12}))
+		rows = append(rows, measureAfterRow(at.Add(time.Duration(i+1)*time.Hour)))
+	}
+	if _, err := e.st.InsertCalls(context.Background(), rows); err != nil {
+		t.Fatal(err)
+	}
+	mv, err := e.st.AddMove(context.Background(), core.Move{Project: "demo", Family: "swift", ChangeID: 1, FromModel: "swift-2",
+		ToModel: "swift-3", ToCatalog: "acme/swift-3", Trigger: "catalog", CreatedAt: at}) // nothing predicted
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.clock.Add(7 * 24 * time.Hour)
+	measureRound(t, e.s)
+	var m map[string]any
+	if err := json.Unmarshal(measureMoveNow(t, e, mv.ID).Measured, &m); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := m["delta_percent"]; !ok || v != nil {
+		t.Errorf("delta_percent %v (present %v), want null: the old model cost nothing a call", v, ok)
+	}
+	if v, ok := m["predicted_delta_monthly_usd"]; !ok || v != nil {
+		t.Errorf("predicted_delta_monthly_usd %v (present %v), want null: the move predicted nothing", v, ok)
+	}
+	if v, _ := m["delta_monthly_usd"].(float64); v <= 0 || m["unknown"] != "" {
+		t.Errorf("measured %v, want a known monthly change above 0", m)
+	}
+}
+
+func TestMeasureWithNoCallsBefore(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	at := e.clock.Now()
+	mv := measureSeed(t, e, false, measureAfterRow(at.Add(time.Hour)))
+	e.clock.Add(7 * 24 * time.Hour)
+	measureRound(t, e.s)
+	var m map[string]any
+	if err := json.Unmarshal(measureMoveNow(t, e, mv.ID).Measured, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m["unknown"] != "no calls on swift-2 in the 30 days before the move" || m["delta_monthly_usd"] != nil {
+		t.Errorf("measured %v, want unknown for no calls before", m)
+	}
+}
+
+func TestMeasureTakesABatchOf100(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	for range 101 {
+		measureSeed(t, e, false)
+	}
+	e.clock.Add(7 * 24 * time.Hour)
+	measureRound(t, e.s)
+	if n := e.count(t, "family_moves", "measured IS NOT NULL"); n != 100 {
+		t.Fatalf("one round measured %d moves, want 100", n)
+	}
+	measureRound(t, e.s)
+	if n := e.count(t, "family_moves", "measured IS NOT NULL"); n != 101 {
+		t.Fatalf("two rounds measured %d moves, want 101", n)
+	}
+}
+
+// measureStubStore is a store whose measure is not built yet.
+type measureStubStore struct{ core.Store }
+
+func (measureStubStore) DueMeasures(context.Context, time.Time, int) ([]core.Move, error) {
+	return nil, store.ErrNotBuilt
+}
+
+func TestMeasureNotBuilt(t *testing.T) {
+	st := measureStubStore{}
+	s := New(Options{Store: st, Registry: registry.New(st, time.Minute, slog.New(slog.DiscardHandler)), Client: outbound.NewClient(false)})
+	if err := s.Measure(context.Background()); err != nil {
+		t.Errorf("Measure on a store whose measure is not built: %v, want nil", err)
 	}
 }

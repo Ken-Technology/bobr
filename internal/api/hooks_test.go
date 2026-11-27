@@ -413,7 +413,7 @@ func TestCallHeadersAndRowFields(t *testing.T) {
 	rec.mu.Lock()
 	control := rec.control
 	rec.mu.Unlock()
-	if control != (core.CacheControl{NoStore: true, MaxAge: 60 * time.Second}) {
+	if control != (core.CacheControl{NoStore: true, HasMaxAge: true, MaxAge: 60 * time.Second}) {
 		t.Fatalf("the cache saw %+v", control)
 	}
 	if ends := rec.callEnds(); len(ends) != 1 || ends[0].Trace.TraceID != trace || ends[0].Trace.ParentID != parent || !ends[0].Trace.Sampled {

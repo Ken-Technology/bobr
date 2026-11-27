@@ -325,6 +325,11 @@ const (
 	LaneBatch = "batch" // a row of a vendor batch job
 )
 
+// MaxTimeoutMS is the most a write may set a route vendor's timeout_ms to: one hour. The store refuses more when a
+// model is written. The spec's own validation does not check it, so a model stored with more before the bound
+// still loads.
+const MaxTimeoutMS = 3_600_000
+
 // RouteVendor is one vendor in a route tier.
 type RouteVendor struct {
 	Vendor      string               `json:"vendor"`
@@ -339,7 +344,8 @@ type RouteVendor struct {
 	// The pipeline maps the thinking level with it, once per target.
 	Capabilities *Capabilities `json:"capabilities,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
-	// deadline. For a stream it runs up to the first chunk.
+	// deadline. For a stream it runs up to the first chunk. A write sets at
+	// most MaxTimeoutMS.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
 	// PromptCacheRules is how this vendor's own prompt cache behaves; nil means DefaultPromptCacheRules
 	// of the vendor's adapter. It is apart from Capabilities.PromptCache, which only says whether the
@@ -639,6 +645,82 @@ func decodeStrict(data []byte, v any) error {
 	return nil
 }
 
+// SkippedPrivacy is the privacy requirement of a group, override or settings object that DecodeSpec refuses,
+// read by ReadSkippedPrivacy, so the requirement still applies to the calls the object reaches.
+type SkippedPrivacy struct {
+	Kind Kind
+	Name string
+	// Match is an override's tenant, entity, operation and group; its Settings is not used. When the object
+	// could not be read at all it is empty, so the override reaches every call.
+	Match OverrideSpec
+	Need  *PrivacyNeed // nil when the object sets no requirement
+	// Unreadable is true when the requirement could not be read: a call the object reaches cannot be checked.
+	Unreadable bool
+}
+
+// ReadSkippedPrivacy reads only what an object of kind group, override or settings requires of a vendor:
+// settings.privacy (defaults.privacy for the settings) and an override's match, with unknown fields allowed
+// around them. The requirement itself is decoded strictly and validated: a field this binary does not know there
+// may narrow it. Anything that does not read sets Unreadable. ok is false for any other kind.
+func ReadSkippedPrivacy(kind Kind, name string, spec json.RawMessage) (sp SkippedPrivacy, ok bool) {
+	var err error
+	var raw json.RawMessage
+	switch kind {
+	case KindGroup:
+		var group struct {
+			Settings struct {
+				Privacy json.RawMessage `json:"privacy"`
+			} `json:"settings"`
+		}
+		err = json.Unmarshal(spec, &group)
+		raw = group.Settings.Privacy
+	case KindOverride:
+		var o struct {
+			Tenant    string `json:"tenant"`
+			Entity    string `json:"entity"`
+			Operation string `json:"operation"`
+			Group     string `json:"group"`
+			Settings  struct {
+				Privacy json.RawMessage `json:"privacy"`
+			} `json:"settings"`
+		}
+		err = json.Unmarshal(spec, &o)
+		raw = o.Settings.Privacy
+		if err == nil {
+			sp.Match = OverrideSpec{Tenant: o.Tenant, Entity: o.Entity, Operation: o.Operation, Group: o.Group}
+		}
+	case KindSettings:
+		var settings struct {
+			Defaults struct {
+				Privacy json.RawMessage `json:"privacy"`
+			} `json:"defaults"`
+		}
+		err = json.Unmarshal(spec, &settings)
+		raw = settings.Defaults.Privacy
+	default:
+		return SkippedPrivacy{}, false
+	}
+	sp.Kind, sp.Name = kind, name
+	if err != nil || !bytes.HasPrefix(bytes.TrimSpace(spec), []byte("{")) { // a JSON null reads as an empty object
+		sp.Match, sp.Unreadable = OverrideSpec{}, true
+		return sp, true
+	}
+	if raw = bytes.TrimSpace(raw); len(raw) == 0 || string(raw) == "null" {
+		return sp, true
+	}
+	need := new(PrivacyNeed)
+	var p problems
+	if err = decodeStrict(raw, need); err == nil {
+		validatePrivacyNeed(&p, "privacy", need)
+	}
+	if err != nil || len(p) > 0 {
+		sp.Unreadable = true
+		return sp, true
+	}
+	sp.Need = need
+	return sp, true
+}
+
 // problems collects validation failures, each as "field: what is wrong".
 type problems []string
 
@@ -832,6 +914,11 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	}
 	if rv.VendorModel == "" {
 		p.add(field+".vendor_model", "is required")
+	} else if !plainText(rv.VendorModel) {
+		p.add(field+".vendor_model", "must be valid UTF-8 with no control characters")
+	}
+	if !plainText(rv.ServiceTier) {
+		p.add(field+".service_tier", "must be valid UTF-8 with no control characters")
 	}
 	if rv.Weight < 0 {
 		p.add(field+".weight", "must be >= 0")
@@ -1029,6 +1116,11 @@ func (s *OverrideSpec) validate(p *problems) {
 	if s.Tenant == "" && s.Entity == "" {
 		p.add("tenant", "set at least one of tenant and entity")
 	}
+	for _, f := range [][2]string{{"tenant", s.Tenant}, {"entity", s.Entity}} {
+		if !ValidTenant(f[1]) {
+			p.add(f[0], "must be at most 256 bytes of plain text, with no space at either end")
+		}
+	}
 	s.Settings.validate(p, "settings")
 	noEvalGate(p, "settings", s.Settings)
 }
@@ -1068,6 +1160,17 @@ func (s *SettingsSpec) validate(p *problems) {
 	if s.Observability != nil {
 		s.Observability.validate(p)
 	}
+	// evals: the test spend caps.
+	if t := s.Tests; t != nil {
+		for _, f := range []struct {
+			name string
+			v    float64
+		}{{"run_cap_usd", t.RunCapUSD}, {"daily_cap_usd", t.DailyCapUSD}, {"playground_daily_cap_usd", t.PlaygroundDailyCapUSD}} {
+			if f.v < 0 || f.v > MaxCapUSD {
+				p.add("tests."+f.name, "must be between 0 and %d, got %g", MaxCapUSD, f.v)
+			}
+		}
+	}
 
 	// adapters: verdict retention.
 	if s.VerdictDays < 0 || s.VerdictDays > 3650 {
@@ -1080,12 +1183,14 @@ func (s *SettingsSpec) validate(p *problems) {
 	}
 
 	// tenancy: admin_only.
+	// Names are checked one by one only within the cap, so a long list of bad names gives one problem, not one each.
 	if len(s.AdminOnly) > MaxAdminOnly {
 		p.add("admin_only", "lists at most %d names, got %d", MaxAdminOnly, len(s.AdminOnly))
-	}
-	for i, n := range s.AdminOnly {
-		if !ValidName(n) {
-			p.add(fmt.Sprintf("admin_only[%d]", i), "must be an operation or group name, got %q", n)
+	} else {
+		for i, n := range s.AdminOnly {
+			if !ValidName(n) {
+				p.add(fmt.Sprintf("admin_only[%d]", i), "must be an operation or group name, got %q", n)
+			}
 		}
 	}
 }
@@ -1106,12 +1211,14 @@ func (s *Settings) validate(p *problems, field string) {
 	if s.Model != "" && !ValidName(s.Model) {
 		p.add(field+".model", "must be a model name, got %q", s.Model)
 	}
+	seen := make(map[string]bool, len(s.Vendors))
 	for i, v := range s.Vendors {
 		if !ValidName(v) {
 			p.add(fmt.Sprintf("%s.vendors[%d]", field, i), "must be a vendor name, got %q", v)
-		} else if slices.Contains(s.Vendors[:i], v) {
+		} else if seen[v] {
 			p.add(fmt.Sprintf("%s.vendors[%d]", field, i), "vendor %s is listed twice", v)
 		}
+		seen[v] = true
 	}
 	if s.Thinking != ThinkingUnset && !onLadder(s.Thinking) {
 		p.add(field+".thinking", "unknown thinking level %q", s.Thinking)
@@ -1304,9 +1411,10 @@ var changeRoleKinds = map[Kind]bool{
 }
 
 // NeedsAdmin reports whether a registry write needs the admin role, whatever
-// the route's own role: every vendor, settings, key or secret write, and any
-// write that changes an operation's sensitive flag or a capture setting at any
-// level (a group's, an operation's, a variant's, an override's). before and
+// the route's own role: every write of a kind not in changeRoleKinds, each
+// write a workstream's rule below asks admin for, and any write that changes
+// an operation's sensitive flag or a capture setting at any level (a group's,
+// an operation's, a variant's, an override's). before and
 // after are the object's spec before and after the write; null or empty means
 // the object does not exist on that side. A spec that does not decode needs admin.
 func NeedsAdmin(kind Kind, before, after json.RawMessage) bool {
@@ -1489,8 +1597,8 @@ func (s *CatalogSourceSpec) validate(p *problems) {
 	switch s.Kind {
 	case "file":
 		l := s.Location
-		if l == "" || len(l) > 1024 || path.IsAbs(l) || strings.Contains(l, `\`) || path.Clean(l) != l ||
-			slices.Contains(strings.Split(l, "/"), "..") {
+		if l == "" || l == "." || len(l) > 1024 || path.IsAbs(l) || strings.Contains(l, `\`) || path.Clean(l) != l ||
+			slices.Contains(strings.Split(l, "/"), "..") || strings.ContainsFunc(l, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 			p.add("location", "must be a relative path inside BOBR_CATALOG_DIR, with no .., got %q", l)
 		}
 	case "modelsdev", "litellm", "openrouter", "vercel":
@@ -1560,14 +1668,15 @@ func validListedID(s string) bool {
 }
 
 func (c *CatalogSettings) validate(p *problems, field string) {
-	if len(c.Notify) > 20 {
+	if len(c.Notify) > 20 { // each channel is checked against the ones before it: only on a short list
 		p.add(field+".notify", "names more than 20 channels")
-	}
-	for i, ch := range c.Notify {
-		if !ValidName(ch) {
-			p.add(field+".notify", "%q is not a channel name", ch)
-		} else if slices.Contains(c.Notify[:i], ch) {
-			p.add(field+".notify", "names %s twice", ch)
+	} else {
+		for i, ch := range c.Notify {
+			if !ValidName(ch) {
+				p.add(field+".notify", "%q is not a channel name", ch)
+			} else if slices.Contains(c.Notify[:i], ch) {
+				p.add(field+".notify", "names %s twice", ch)
+			}
 		}
 	}
 	if c.EvalMonthlyCapUSD < 0 || c.EvalMonthlyCapUSD > 1_000_000 {

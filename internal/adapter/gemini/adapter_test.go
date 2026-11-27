@@ -329,6 +329,21 @@ func TestGeminiRegistered(t *testing.T) {
 	if got := core.ServedTypes(core.VendorSpec{Adapter: "gemini"}); !slices.Equal(got, []core.OperationType{core.TypeChat, core.TypeEmbedding}) {
 		t.Errorf("served types = %v, want [chat embedding]", got)
 	}
+	// Embed answers unavailable on vertex, so a Vertex vendor does not serve embedding.
+	for _, c := range []struct {
+		platform string
+		want     []core.OperationType
+	}{
+		{platformAIStudio, []core.OperationType{core.TypeChat, core.TypeEmbedding}},
+		{platformVertex, []core.OperationType{core.TypeChat}},
+	} {
+		if got := core.ServedTypes(core.VendorSpec{Adapter: "gemini", Platform: c.platform}); !slices.Equal(got, c.want) {
+			t.Errorf("served types on %s = %v, want %v", c.platform, got, c.want)
+		}
+	}
+	if info, _ := core.LookupAdapter("gemini"); !slices.Equal(info.Types, []core.OperationType{core.TypeChat, core.TypeEmbedding}) {
+		t.Errorf("the adapter's types changed to %v after a vertex lookup", info.Types)
+	}
 	a := New(nil)
 	if a.Name() != "gemini" {
 		t.Errorf("Name = %q", a.Name())

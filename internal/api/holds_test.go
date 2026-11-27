@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -204,6 +205,12 @@ func TestReleaseHoldRoute(t *testing.T) {
 		t.Errorf("a release with no vendor: exit %d %s, want the usage error", code, errOut)
 	}
 
+	// The tool exists, so the refusal below is the change key's role, not a missing tool.
+	_, list := mcpSend(t, srv, "tools/list", nil, "Authorization", "Bearer "+changeKey)
+	tools, _ := at(list, "result", "tools").([]any)
+	if !slices.ContainsFunc(tools, func(x any) bool { return at(x, "name") == "capacity_release" }) {
+		t.Errorf("tools/list has no capacity_release: %v", list)
+	}
 	status, res := mcpSend(t, srv, "tools/call", map[string]any{"name": "capacity_release",
 		"arguments": map[string]any{"vendor": "fake-a", "reason": "topped up"}}, "Authorization", "Bearer "+changeKey)
 	if status == http.StatusOK && at(res, "result", "isError") != true {
@@ -226,6 +233,15 @@ func TestReleaseHoldRoute(t *testing.T) {
 	}
 	resp, body = srv.Do(t, "POST", "/admin/v1/capacity/release", `{}`, core.HeaderReason, "topped up")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
-	resp, body = srv.Do(t, "POST", "/admin/v1/capacity/release", `{"vendor":"fake-a","key_id":"`+strings.Repeat("k", 129)+`"}`, core.HeaderReason, "topped up")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+	// A key id that cannot be a hold's (too long, a comma, a control character), and a vendor name too long
+	// to be one, are refused before the store.
+	for _, b := range []string{
+		`{"vendor":"fake-a","key_id":"` + strings.Repeat("k", 129) + `"}`,
+		`{"vendor":"fake-a","key_id":"k1,k2"}`,
+		`{"vendor":"fake-a","key_id":"k1\u0007"}`,
+		`{"vendor":"` + strings.Repeat("v", 129) + `"}`,
+	} {
+		resp, body = srv.Do(t, "POST", "/admin/v1/capacity/release", b, core.HeaderReason, "topped up")
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+	}
 }

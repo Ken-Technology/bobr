@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -90,9 +91,55 @@ func TestRunMaxInFlight(t *testing.T) {
 
 func TestRunRefusesBadFlags(t *testing.T) {
 	for _, args := range [][]string{{"-delay", "soon"}, {"-max-inflight", "-1"}, {"extra"}} {
-		if err := run(context.Background(), append(args, "-listen", "127.0.0.1:0"), io.Discard); err == nil {
+		// run serves until ctx ends, so a case that stops failing returns nil after the timeout instead of hanging.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := run(ctx, append(args, "-listen", "127.0.0.1:0"), io.Discard)
+		cancel()
+		if err == nil {
 			t.Fatalf("%q: no error", args)
 		}
+	}
+}
+
+// POST /_fake/reset brings back the -delay default the command started with.
+func TestRunResetKeepsDelay(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := run(ctx, []string{"-listen", "127.0.0.1:0", "-delay", "300ms"}, pw)
+		pw.CloseWithError(err)
+		done <- err
+	}()
+	line, err := bufio.NewReader(pr).ReadString('\n')
+	url, ok := strings.CutPrefix(strings.TrimSpace(line), "fake vendor at ")
+	if err != nil || !ok {
+		t.Fatalf("first line %q, err %v", line, err)
+	}
+	resp, err := http.Post(url+"/_fake/reset", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	start := time.Now()
+	resp, err = http.Post(url+"/v1/chat/completions", "application/json", strings.NewReader(chatBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if took := time.Since(start); resp.StatusCode != 200 || took < 300*time.Millisecond {
+		t.Fatalf("after a reset: %d in %v, want 200 after the 300ms -delay", resp.StatusCode, took)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not return after the context ended")
 	}
 }
 
@@ -168,9 +215,25 @@ func TestRunRefusesABadRulesFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"-rules", file}, {"-rules", file + ".missing"}, {"-seed", "x"}} {
-		err := run(context.Background(), append(args, "-listen", "127.0.0.1:0"), io.Discard)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // as in TestRunRefusesBadFlags
+		err := run(ctx, append(args, "-listen", "127.0.0.1:0"), io.Discard)
+		cancel()
 		if err == nil {
 			t.Fatalf("%q: no error", args)
 		}
+	}
+}
+
+func TestErrorLine(t *testing.T) {
+	// The package's own errors already start with "fakevendor: ".
+	err := run(context.Background(), []string{"-listen", "127.0.0.1:0", "-cache", "sometimes"}, io.Discard)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if got, want := errorLine(err), `fakevendor: cache mode must be auto or breakpoints, got "sometimes"`; got != want {
+		t.Errorf("errorLine %q, want %q", got, want)
+	}
+	if got, want := errorLine(errors.New(`unexpected argument "x"`)), `fakevendor: unexpected argument "x"`; got != want {
+		t.Errorf("errorLine %q, want %q", got, want)
 	}
 }

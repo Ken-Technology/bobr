@@ -219,7 +219,7 @@ Every error is a `BobrError` with these fields:
 | `callId` | bobr's call id, `""` when absent |
 | `retryable` | true only when bobr says a retry may succeed (`x-should-retry: true`); never for the final codes below |
 
-The SDK's own codes: `gateway_unreachable` (the gateway is down and the client cannot call the vendor directly), `vendor_error` (the direct call to the vendor failed; `status` is the vendor's), `timeout` (no response headers within `timeoutMs`), `stream_error` (a stream broke before its end) and `bad_response` (a 200 answer that is not a JSON object).
+The SDK's own codes: `gateway_unreachable` (the gateway is down and the client cannot call the vendor directly), `vendor_error` (the direct call to the vendor failed; `status` is the vendor's), `timeout` (no response headers within `timeoutMs`), `stream_error` (a stream broke before its end), `bad_response` (a 200 answer that is not a JSON object) and `invalid` (a value refused before anything is sent: a bad privacy region, an admin write with no reason or with a reason or `onBehalfOf` that is not printable ASCII, a bad key mode or pick scope, or a tenant or vendor that is empty, `.` or `..`).
 
 Four codes of bobr's are final: `privacy_unmet`, `pick_not_allowed`, `tenant_key_required` and `tenant_key_rejected` (the tenant's own key was refused by its vendor). They are never retryable and never a reason to call the vendor directly, even in an answer without `X-Bobr-Call-Id`: that would send the prompt to a vendor that does not meet the requirement, or on your key instead of the tenant's.
 

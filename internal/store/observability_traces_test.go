@@ -174,3 +174,49 @@ func TestTraceSpansLimit(t *testing.T) {
 		t.Fatalf("TraceSpans: %d spans, %v; want the first 100,000", len(got), err)
 	}
 }
+
+// SpanRefs answers the record id, has_text and sensitive of the project's stored spans among the keys; a key
+// with no stored span is absent.
+func TestSpanRefs(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	const a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const s1, s2, missing = "0000000000000001", "0000000000000002", "0000000000000009"
+	text, secret, other := ruleSpan("p", a, s1, 1, false), ruleSpan("p", a, s2, 2, true), ruleSpan("q", a, s1, 3, false)
+	text.HasText, other.HasText = true, true
+	if n, err := st.PutSpans(ctx, []core.SpanRecord{text, secret, other}); err != nil || n != 3 {
+		t.Fatalf("PutSpans: %d %v", n, err)
+	}
+	got, err := st.SpanRefs(ctx, "p", [][2]string{{a, s1}, {a, s2}, {a, missing}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[[2]string]core.SpanRef{{a, s1}: {ID: text.ID, HasText: true}, {a, s2}: {ID: secret.ID, Sensitive: true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("p: %+v, want %+v", got, want)
+	}
+	if got, err := st.SpanRefs(ctx, "p", nil); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("no keys: %v %v, want an empty map", got, err)
+	}
+}
+
+// SummarizedTraces answers the trace ids among the asked that have a summary in the project.
+func TestSummarizedTraces(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	const a, b, c = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccc"
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO traces (project, trace_id, started_at, ended_at)
+		VALUES ('p', $1, $3, $3), ('q', $2, $3, $3)`, a, b, spanT0); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.SummarizedTraces(ctx, "p", []string{a, b, c, ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{a: true}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("p: %v, want %v", got, want)
+	}
+	if got, err := st.SummarizedTraces(ctx, "p", nil); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("no ids: %v %v, want an empty map", got, err)
+	}
+}

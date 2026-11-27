@@ -140,8 +140,8 @@ func TestScoreJudgeBelowGateIsAdvisory(t *testing.T) {
 		if !reflect.DeepEqual(res.Scores, want) {
 			t.Errorf("status %s: detail = %+v, want %+v", c.want, res.Scores, want)
 		}
-		if res.Note == "" {
-			t.Errorf("status %s: no note says why it does not decide", c.want)
+		if want := "judge helpful version 2 is " + c.want + ", below gate: advisory"; res.Note != want {
+			t.Errorf("status %s: note %q, want %q", c.want, res.Note, want)
 		}
 	}
 }
@@ -226,6 +226,24 @@ func TestScorePeopleBeforeJudge(t *testing.T) {
 	}
 	if len(st.asked) != 0 {
 		t.Errorf("LatestCalibration asked %v, want nothing: people's scores decide", st.asked)
+	}
+	detail := &core.ScoreDetail{Sources: []string{"feedback", "human"},
+		Others: []core.ScoreGroup{{Source: "judge", Judge: "helpful", JudgeVersion: 2, Calls: 6}}}
+	if !reflect.DeepEqual(res.Scores, detail) {
+		t.Errorf("detail = %+v, want %+v", res.Scores, detail)
+	}
+}
+
+// A unit's calls scored by both a person and the app come as one group, "feedback,human": they are people's
+// scores, read with the other people's groups, and the detail names both sources.
+func TestScoreBothPeopleSources(t *testing.T) {
+	rows := append(scRows("feedback,human", "", 0, 0), scRows("judge", "helpful", 2, 60)...)
+	st := &scStore{rows: rows, status: map[string]string{"helpful v2": core.JudgeGate}}
+
+	res := scRun(t, "score:helpful", st)
+	wantValues(t, res, scValues)
+	if res.Advisory || len(st.asked) != 0 {
+		t.Errorf("advisory %v, calibrations asked %v; want people's scores to decide", res.Advisory, st.asked)
 	}
 	detail := &core.ScoreDetail{Sources: []string{"feedback", "human"},
 		Others: []core.ScoreGroup{{Source: "judge", Judge: "helpful", JudgeVersion: 2, Calls: 6}}}

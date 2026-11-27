@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { ago, count, dateShort, delta, duration, money, moneyShort, percent, timeOfDay, tokens, units } from './format';
+import { ago, count, dateShort, delta, duration, money, moneyShort, percent, sig4, timeOfDay, tokens, units } from './format';
 
 describe('format', () => {
   it('writes money', () => {
@@ -16,6 +16,16 @@ describe('format', () => {
     expect(money(-3.5)).toBe('-$3.50');
     expect(moneyShort(24180.2)).toBe('$24,180');
     expect(moneyShort(999.5)).toBe('$999.50');
+  });
+
+  it('writes 4 significant digits, with the sign of a change when asked', () => {
+    expect(sig4(0.00123456)).toBe('0.001235');
+    expect(sig4(1234.5)).toBe('1,235');
+    expect(sig4(144)).toBe('144');
+    expect(sig4(-0.0038)).toBe('-0.0038');
+    expect(sig4(144, true)).toBe('+144');
+    expect(sig4(-0.0038, true)).toBe('-0.0038');
+    expect(sig4(0, true)).toBe('0');
   });
 
   it('writes counts and tokens', () => {

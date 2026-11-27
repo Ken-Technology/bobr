@@ -81,7 +81,7 @@ func grainOf(q core.QuerySpec) (string, error) {
 			grain = core.GrainCalls
 		}
 	default:
-		return "", core.Errorf(core.ErrInvalid, "grain must be attempts or calls, got %q", q.Grain)
+		return "", core.Errorf(core.ErrInvalid, "grain must be attempts, calls, traces or spans, got %q", q.Grain)
 	}
 	switch {
 	case grain == core.GrainAttempts && callsOnly != "":

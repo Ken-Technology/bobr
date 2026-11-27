@@ -51,10 +51,11 @@ func applyContent(ctx context.Context, mode string, end core.CallEnd, spans []*t
 	}
 }
 
-// contentAllowed reports whether a row's span may carry text or a reference: the row and the call are not
-// sensitive, the call's capture is on (Resolved nil counts as on), and the row has a capture.
+// contentAllowed reports whether a row's span may carry text or a reference: the row is not an eval call (eval
+// text never reaches a span), the row and the call are not sensitive, the call's capture is on (Resolved nil
+// counts as on), and the row has a capture.
 func contentAllowed(end core.CallEnd, r core.CallRow) bool {
-	return !r.Sensitive && r.HasCapture && (end.Resolved == nil || end.Resolved.CaptureOn())
+	return r.Source != core.SourceEval && !r.Sensitive && r.HasCapture && (end.Resolved == nil || end.Resolved.CaptureOn())
 }
 
 // fullContent adds the call's captured text to a: gen_ai.system_instructions (when there is any),

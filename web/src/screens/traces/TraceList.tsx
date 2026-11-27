@@ -16,7 +16,7 @@ import { Button, EmptyState, ErrorState, Icon, PageHeader, Pill, Segmented, Stat
 import { type ViewList, words } from '../analytics/analytics';
 import '../analytics/analytics.css';
 import { SaveView, ViewsMenu } from '../analytics/ViewsMenu';
-import { at, listHref, listQuery, type ListParams, matchHref, ORDERS, RANGES, type TraceSummary, traceTokens, usePaged, when } from './list';
+import { at, listHref, listQuery, type ListParams, matchHref, ORDERS, RANGES, timeOf, type TraceSummary, traceTokens, usePaged, when } from './list';
 import './list.css';
 
 const TABS = [
@@ -48,7 +48,8 @@ export const Errors = ({ n }: { n: number }) => (n > 0 ? <Status tone="fail">{co
 export const plural = (n: number, word: string) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
 
 // Table is a list's table: a column is its header, its cell and an optional class ("r" for a number).
-// A row opens to(row); a link in a cell opens its own page instead.
+// A row opens to(row); a link in a cell opens its own page instead. Rows are keyed by place, as two can
+// open the same page (a call's attempts, a trace a later page repeats) and a row holds no state.
 export function Table<T>({ label, rows, to, cols, className = 'tl-wrap' }: {
   label: string; rows: T[]; to(row: T): string; cols: [string, (row: T) => ReactNode, string?][]; className?: string;
 }) {
@@ -57,8 +58,8 @@ export function Table<T>({ label, rows, to, cols, className = 'tl-wrap' }: {
       <table className="tl-table" aria-label={label}>
         <thead><tr>{cols.map(([h, , c]) => <th key={h} className={c}>{h}</th>)}</tr></thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={to(row)} onClick={(e) => !(e.target as Element).closest('a') && navigate(to(row))}>
+          {rows.map((row, i) => (
+            <tr key={i} onClick={(e) => !(e.target as Element).closest('a') && navigate(to(row))}>
               {cols.map(([h, cell, c]) => <td key={h} className={c}>{cell(row)}</td>)}
             </tr>
           ))}
@@ -68,14 +69,15 @@ export function Table<T>({ label, rows, to, cols, className = 'tl-wrap' }: {
   );
 }
 
-// Cards are a list's rows on a phone: each a link to(row) with its head and facts, then the row's own links.
+// Cards are a list's rows on a phone: each a link to(row) with its head and facts, then the row's own
+// links; keyed by place, as Table's rows are.
 export function Cards<T>({ label, rows, to, head, facts, links }: {
   label: string; rows: T[]; to(row: T): string; head(row: T): ReactNode; facts(row: T): ReactNode[]; links?(row: T): ReactNode;
 }) {
   return (
     <ul className="tl-cards" aria-label={label}>
-      {rows.map((row) => (
-        <li key={to(row)}>
+      {rows.map((row, i) => (
+        <li key={i}>
           <a className="tl-card" href={to(row)}>
             <span className="tl-card-h">{head(row)}</span>
             <span className="tl-card-m">{facts(row).map((f, i) => <span key={i}>{f}</span>)}</span>
@@ -153,7 +155,8 @@ export function TraceList({ query }: { query: URLSearchParams }) {
   const session = useSession();
   const me = session.principal?.name ?? '';
   const canChange = can(session, 'change');
-  const p: ListParams = Object.fromEntries(KEYS.map((k) => [k, query.get(k) || undefined]));
+  // A since or until Date.parse cannot read is left out, as the request leaves it out.
+  const p: ListParams = { ...Object.fromEntries(KEYS.map((k) => [k, query.get(k) || undefined])), since: timeOf(query, 'since'), until: timeOf(query, 'until') };
   const now = useNow(query.toString());
   const list = usePaged<TraceSummary>('/admin/v1/traces', listQuery(query, now), 'traces');
   const views = useApi<ViewList>('/admin/v1/views');

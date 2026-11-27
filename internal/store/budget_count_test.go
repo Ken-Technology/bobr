@@ -337,3 +337,56 @@ func TestCountWaitsForExclusiveLock(t *testing.T) {
 		t.Fatal("InsertCalls did not return after the lock was released")
 	}
 }
+
+// BudgetSpend reads the counters while a batch holds the budgets lock, its count hook not yet returned,
+// where BudgetState waits for the hook.
+func TestBudgetSpendTakesNoLock(t *testing.T) {
+	ctx := context.Background()
+	const spec = `{"match":{"vendor":["fake-a"]},"limit":10}`
+	st, _ := countStore(t, spec)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	st.SetCountHook(func([]core.CallRow) { once.Do(func() { close(entered); <-release }) })
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+
+	now := time.Now().UTC()
+	stored := make(chan error, 1)
+	go func() {
+		_, err := st.InsertCalls(ctx, []core.CallRow{countRow("fake-a", "", 1.5, now)})
+		stored <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the batch never called its count hook")
+	}
+
+	s := budgetSpec(t, spec)
+	start, _ := s.WindowAt(now)
+	type result struct {
+		counts []core.BudgetCount
+		err    error
+	}
+	read := make(chan result, 1)
+	go func() {
+		counts, err := st.BudgetSpend(ctx, "demo", []core.BudgetKey{{Budget: "b", DefHash: s.CountHash(), WindowStart: start}})
+		read <- result{counts, err}
+	}()
+	var got result
+	select {
+	case got = <-read:
+	case <-time.After(10 * time.Second):
+		unblock()
+		<-read
+		t.Fatal("BudgetSpend waited for a batch's count hook")
+	}
+	unblock()
+	if err := <-stored; err != nil {
+		t.Fatal(err)
+	}
+	if got.err != nil || len(got.counts) != 1 || got.counts[0].Buckets[""] != 1.5 {
+		t.Fatalf("spend %+v %v, want 1.5 in bucket \"\"", got.counts, got.err)
+	}
+}

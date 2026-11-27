@@ -106,7 +106,7 @@ bobr ledger import "$rows"
 
 ## Why posted rows are untrusted
 
-Any app with a `call` key can post rows, and bobr cannot check what an app says it did. So bobr marks posted rows `trusted` `false`, sets their `caller` to the key's name whatever the row says, prices them from its own price table, and never counts them toward a budget or a limit: a key cannot make up spend or use up someone else's budget. An import needs an `admin` key, so its rows are trusted and keep the cost they carry. The SDKs report the calls they send straight to a vendor this way, with their `call` key.
+Any app with a `call` key can post rows, and bobr cannot check what an app says it did. So bobr marks posted rows `trusted` `false`, sets their `caller` to the key's name whatever the row says, prices them from its own price table, and never counts them toward a budget or a limit: a key cannot make up spend or use up someone else's budget. An import needs an `admin` key, so its rows are trusted and keep the cost they carry. A trusted row also wins over a posted one: when an import carries the `external_id` of a row an app posted, the imported row takes its place as the same call, so a posted row can never hide an imported one. A row posted with the `external_id` of a stored trusted row is skipped. The SDKs report the calls they send straight to a vendor this way, with their `call` key.
 
 ## Undo
 
