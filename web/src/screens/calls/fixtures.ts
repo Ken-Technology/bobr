@@ -245,6 +245,9 @@ const INGESTED: CallRow[] = INGEST.map(([op, type, model, minutesAgo, trace, fai
 
 const CALLS: CallRow[][] = Array.from({ length: COUNT }, (_, i) => makeCall(i));
 const BY_ID = new Map([...CALLS, ...INGESTED.map((r) => [r])].map((rows) => [rows[0].call_id!, rows]));
+// callVendor is the vendor of a call's last attempt, or undefined when there is no such call. The prompt
+// cache's demo explanations name it.
+export const callVendor = (id: string): string | undefined => BY_ID.get(id)?.at(-1)?.vendor;
 const CAPTURES = new Map(CALLS.map((rows, i) => [rows[0].call_id!, captureOf(i, rows)]));
 const ROWS = [...CALLS.flat(), ...INGESTED].sort((a, b) => Date.parse(b.started_at!) - Date.parse(a.started_at!));
 

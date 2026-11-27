@@ -244,6 +244,8 @@ type SpanIngester interface {
 type SpanExporter interface {
 	CallObserver
 	Test(ctx context.Context, project, exporter string) (ExportTest, error)
+	// Replay answers a dry run's counts. A run that sends is checked, goes on in the background and returns at
+	// once with no counts; while one sends to an exporter of the project, another to it answers ErrConflict.
 	Replay(ctx context.Context, project string, in ReplayInput) (ReplayResult, error)
 }
 
