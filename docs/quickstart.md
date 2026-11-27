@@ -11,9 +11,9 @@ This page brings bobr up on your machine with a fake vendor behind it, so you ne
 From a checkout of the repo, build the CLI and start the demo stack. It runs Postgres, bobr and the fake vendor, then a one-time setup that creates project `demo` with an admin key and loads the demo registry: one vendor, four models and one operation.
 
 ```sh test setup
-make build
-export PATH="$PWD/bin:$PATH"
-scripts/demo.sh up &&
+make build &&
+  export PATH="$PWD/bin:$PATH" &&
+  scripts/demo.sh up &&
   export BOBR_URL=http://localhost:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:9901
 ```
 
