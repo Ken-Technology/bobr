@@ -6700,6 +6700,7 @@ export interface components {
         TargetView: {
             target: components["schemas"]["TargetKey"];
             model: string;
+            /** @description The entry's tier in the model's whole route, as the route reads. A plan's `tier` counts the tiers of one lane only, without the tiers that have no entry in that lane, so the two differ when a lane is missing from a tier. */
             tier: number;
             stats: components["schemas"]["TargetStats"];
             /** @description Its vendor batches submitting, running or canceling. */

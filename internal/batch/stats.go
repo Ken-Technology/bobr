@@ -16,8 +16,8 @@ import (
 )
 
 // Target stats: each target's turnaround, cancel time, row failure rate, latency and flex busy rate, measured
-// from its ended vendor batches and its ledger rows, or its priors until it has 10 samples. The Stats step
-// serves them to the planner and the BatchTargets part to GET /admin/v1/batch/targets.
+// from its vendor batches that ended or failed and its ledger rows, or its priors until it has 10 samples. The
+// Stats step serves them to the planner and the BatchTargets part to GET /admin/v1/batch/targets.
 
 func init() {
 	registerStep(func(s *Steps, d Deps) { s.Stats = newStatsStep(d) })
@@ -84,8 +84,9 @@ func fresh(at time.Time, failed bool, now time.Time) bool {
 	return now.Sub(at) < ttl
 }
 
-// Stats answers the target's measured numbers over prior: a batch target from 10 ended vendor batches, a sync or
-// flex target's latency from 10 ok rows, and a flex target's busy rate from 10 attempts.
+// Stats answers the target's measured numbers over prior: a batch target from 10 vendor batches that ended or
+// failed (a failed one has no turnaround, but its rows count in the failure rate), a sync or flex target's latency
+// from 10 ok rows, and a flex target's busy rate from 10 attempts.
 func (s *statsStep) Stats(ctx context.Context, project string, k core.TargetKey, _ string, confidence float64, prior core.TargetStats) core.TargetStats {
 	ts := s.load(ctx, project, confidence)
 	st := prior
@@ -193,6 +194,11 @@ type targetsPart struct{ e *Env }
 // with its stats from the Stats step in use at confidence 0.95 over its priors. A batch entry is listed only
 // when its vendor has a batch block; it shows the vendor's batches in flight and its effective max_active. An
 // unknown f.Model is core.ErrNotFound; no target is an empty list.
+//
+// A view's Tier is the entry's tier in the model's whole route, as a person reads the route. The planner and the
+// chunks number tiers within one lane's route, without the tiers that have no entry in that lane (LaneRoute), so
+// the two differ when a lane is missing from a tier: in a route whose tier 0 has only sync entries, a batch entry
+// of tier 1 shows tier 1 here and plans as tier 0.
 func (p targetsPart) Targets(ctx context.Context, project string, f core.TargetFilter) ([]core.TargetView, error) {
 	snap, err := p.e.Registry.Snapshot(project)
 	if err != nil {

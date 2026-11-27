@@ -492,7 +492,7 @@ type TargetStats struct {
 type TargetView struct {
 	Target    TargetKey   `json:"target"`
 	Model     string      `json:"model"`
-	Tier      int         `json:"tier"`
+	Tier      int         `json:"tier"` // its tier in the model's whole route; a plan numbers tiers within one lane
 	Stats     TargetStats `json:"stats"`
 	InFlight  int         `json:"in_flight"`  // its vendor batches submitting, running or canceling
 	MaxActive int         `json:"max_active"` // the vendor's effective max_active; 0 for sync and flex

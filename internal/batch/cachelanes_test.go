@@ -57,26 +57,32 @@ func (p *fakePredictor) asked() []core.CachePredictInput {
 }
 
 // sampleStore answers SampleRequests as the store's contract says: the job's rows with text, in seq order, at most
-// limit. It counts its reads.
+// limit and at most maxBytes together; or err. It counts its reads.
 type sampleStore struct {
 	core.Store
 	project string
 	rows    []core.BatchRow
 	reads   int
+	err     error
 }
 
-func (s *sampleStore) SampleRequests(_ context.Context, project, jobID string, limit int) ([]core.BatchRow, error) {
+func (s *sampleStore) SampleRequests(_ context.Context, project, jobID string, limit int, maxBytes int64) ([]core.BatchRow, error) {
 	s.reads++
 	var out []core.BatchRow
-	if project != s.project {
-		return out, nil
+	if s.err != nil || project != s.project {
+		return out, s.err
 	}
 	rows := slices.Clone(s.rows)
 	slices.SortFunc(rows, func(a, b core.BatchRow) int { return int(a.Seq - b.Seq) })
+	var total int64
 	for _, r := range rows {
-		if r.JobID == jobID && r.Request != nil && len(out) < limit {
-			out = append(out, r)
+		if r.JobID != jobID || r.Request == nil {
+			continue
 		}
+		if total += r.Bytes; len(out) == limit || total > maxBytes {
+			break
+		}
+		out = append(out, r)
 	}
 	return out, nil
 }
@@ -131,6 +137,18 @@ func (h *laneHarness) tick(pred core.CachePredictor) *Tick {
 
 func laneText(i int) string { return fmt.Sprintf("row text %03d", i) }
 
+// newLaneCache is a laneCache as cacheLanes is set, after each option.
+func newLaneCache(opts ...func(*laneCache)) *laneCache {
+	c := &laneCache{ttl: cacheLanes.ttl, sample: cacheLanes.sample, sampleBytes: cacheLanes.sampleBytes,
+		timeout: cacheLanes.timeout, roundTime: cacheLanes.roundTime}
+	for _, o := range opts {
+		o(c)
+	}
+	return c
+}
+
+func withTimeout(d time.Duration) func(*laneCache) { return func(c *laneCache) { c.timeout = d } }
+
 // The targets of the worked example: fake-a on batch at input 0.5 (cache read 0.05) and on sync at input 1.0 (cache
 // read 0.1), output free, failure rates 0, both able to finish well inside a 24-hour deadline.
 func exampleTargets() []core.PlanTarget {
@@ -168,21 +186,19 @@ func rowsOnLane(p core.BatchPlan) map[string]int {
 	return out
 }
 
-// With no predictor the targets come back equal, nothing is read, and the plan of a 100-row job is the plan without
-// the cache step: the estimate counts no cache reads.
+// With no predictor apply answers the very slice it was given, with its prices as they were, reads nothing and logs
+// nothing: the Planner, which is pure, plans exactly as without the cache step, and the estimate counts no cache
+// reads.
 func TestNoPredictorChangesNothing(t *testing.T) {
 	h := newLaneHarness(t, 100, laneText)
-	c := &laneCache{ttl: 5 * time.Minute, sample: 100, timeout: 2 * time.Second}
+	c := newLaneCache()
 	in := exampleTargets()
 	out := c.apply(context.Background(), h.tick(nil), h.job, "default", in)
-	if !reflect.DeepEqual(out, exampleTargets()) {
-		t.Fatalf("targets changed with no predictor:\n%+v\nwant\n%+v", out, exampleTargets())
+	if len(out) != len(in) || &out[0] != &in[0] || !reflect.DeepEqual(out, exampleTargets()) {
+		t.Fatalf("with no predictor apply answered another slice or other targets:\n%+v\nwant\n%+v", out, exampleTargets())
 	}
 	if h.st.reads != 0 {
 		t.Fatalf("the sample was read %d times with no predictor", h.st.reads)
-	}
-	if got, want := examplePlan(100, h.clock.now, out), examplePlan(100, h.clock.now, exampleTargets()); !reflect.DeepEqual(got, want) {
-		t.Fatalf("the plan changed with no predictor:\n%+v\nwant\n%+v", got, want)
 	}
 	if out := c.apply(context.Background(), h.tick(nil), h.job, "default", nil); len(out) != 0 {
 		t.Fatalf("no targets came back as %+v", out)
@@ -237,7 +253,7 @@ func TestCacheLanesChangeThePlan(t *testing.T) {
 		t.Fatalf("without a predictor the plan is %v, want every row on batch", got)
 	}
 	h.pred.answer = []core.LanePrediction{{Lane: core.LaneBatch, ReadShare: 0.45, Estimate: true}, {Lane: core.LaneSync, ReadShare: 0.9}}
-	c := &laneCache{ttl: 5 * time.Minute, sample: 100, timeout: 2 * time.Second}
+	c := newLaneCache()
 	out := c.apply(context.Background(), h.tick(h.pred), h.job, "v2", exampleTargets())
 
 	asked := h.pred.asked()
@@ -269,7 +285,7 @@ func TestCacheLanesChangeThePlan(t *testing.T) {
 func TestPredictionIsCachedFiveMinutes(t *testing.T) {
 	h := newLaneHarness(t, 10, laneText)
 	h.pred.answer = []core.LanePrediction{{Lane: core.LaneBatch, ReadShare: 0.45}, {Lane: core.LaneSync, ReadShare: 0.9}}
-	c := &laneCache{ttl: 5 * time.Minute, sample: 100, timeout: 2 * time.Second}
+	c := newLaneCache()
 	start := h.clock.now
 	ask := func(job *core.BatchJob, variant string) []core.PlanTarget {
 		return c.apply(context.Background(), h.tick(h.pred), job, variant, exampleTargets())
@@ -306,7 +322,7 @@ func TestPredictorErrorChangesNothingAndIsNotRetried(t *testing.T) {
 	const marker = "secret-marker-6f1c2a9e"
 	h := newLaneHarness(t, 5, func(i int) string { return marker + fmt.Sprint(i) })
 	h.pred.err = errors.New("the predictor is down")
-	c := &laneCache{ttl: 5 * time.Minute, sample: 100, timeout: 2 * time.Second}
+	c := newLaneCache()
 	start := h.clock.now
 	for _, after := range []time.Duration{0, time.Minute, 4*time.Minute + 59*time.Second} {
 		h.clock.now = start.Add(after)
@@ -333,7 +349,7 @@ func TestPredictorErrorChangesNothingAndIsNotRetried(t *testing.T) {
 
 	// A predictor that does not answer in time.
 	slow := &fakePredictor{block: true}
-	c = &laneCache{ttl: 5 * time.Minute, sample: 100, timeout: 20 * time.Millisecond}
+	c = newLaneCache(withTimeout(20 * time.Millisecond))
 	begin := time.Now()
 	if out := c.apply(context.Background(), h.tick(slow), h.job, "default", exampleTargets()); !reflect.DeepEqual(out, exampleTargets()) {
 		t.Fatalf("a slow predictor changed the targets: %+v", out)
@@ -346,7 +362,7 @@ func TestPredictorErrorChangesNothingAndIsNotRetried(t *testing.T) {
 	}
 
 	// A predictor that panics, with request text in its panic value.
-	c = &laneCache{ttl: 5 * time.Minute, sample: 100, timeout: 2 * time.Second}
+	c = newLaneCache()
 	if out := c.apply(context.Background(), h.tick(panicPredictor(marker)), h.job, "default", exampleTargets()); !reflect.DeepEqual(out, exampleTargets()) {
 		t.Fatalf("a panicking predictor changed the targets: %+v", out)
 	}
@@ -362,42 +378,92 @@ func (p panicPredictor) Predict(context.Context, core.CachePredictInput) ([]core
 	panic(string(p))
 }
 
-// apply answers a new slice: the one passed in keeps its prices, and so does the model's price in the snapshot the
-// targets were built from.
+// apply answers a new slice: the one passed in keeps its prices, unit rules included. That the registry's snapshot
+// keeps its prices through targets.go is TestCacheLanesLeaveTheSnapshot.
 func TestInputSliceUntouched(t *testing.T) {
 	h := newLaneHarness(t, 10, laneText)
 	h.pred.answer = []core.LanePrediction{{Lane: core.LaneBatch, ReadShare: 0.45}, {Lane: core.LaneSync, ReadShare: 0.9, WriteShare: 0.05}}
-	modelPrice := core.Price{Input: 1.0, CacheRead: 0.1, CacheWrite: 1.25, UnitRules: []core.UnitRule{{}}}
-	snap := &core.Snapshot{Models: map[string]core.ModelSpec{"small-1": {Price: modelPrice}}}
 	in := exampleTargets()
-	in[1].Price = snap.Models["small-1"].Price // a sync target at the model's price, as targets.go builds it
+	in[1].Price = core.Price{Input: 1.0, CacheRead: 0.1, CacheWrite: 1.25, UnitRules: []core.UnitRule{{}}}
 	before := slices.Clone(in)
-	c := &laneCache{ttl: 5 * time.Minute, sample: 100, timeout: 2 * time.Second}
+	c := newLaneCache()
 	out := c.apply(context.Background(), h.tick(h.pred), h.job, "default", in)
 	if !reflect.DeepEqual(in, before) {
 		t.Fatalf("the slice passed in changed:\n%+v\nwant\n%+v", in, before)
-	}
-	if !reflect.DeepEqual(snap.Models["small-1"].Price, modelPrice) {
-		t.Fatalf("the snapshot's model price changed: %+v", snap.Models["small-1"].Price)
 	}
 	if &out[0] == &in[0] || out[1].Price.Input == in[1].Price.Input {
 		t.Fatal("apply answered the slice it was given, or changed no price")
 	}
 }
 
-// A 250-row job sends the predictor its first 100 rows by sequence number.
+// A 250-row job sends the predictor its first 100 rows by sequence number; rows of 100 KiB, its first 81, the most
+// that fit in 8 MiB.
 func TestSampleIsAtMost100(t *testing.T) {
-	h := newLaneHarness(t, 250, laneText)
-	h.pred.answer = []core.LanePrediction{{Lane: core.LaneSync, ReadShare: 0.5}}
-	cacheLanes.apply(context.Background(), h.tick(h.pred), h.job, "default", exampleTargets())
-	asked := h.pred.asked()
-	if len(asked) != 1 || len(asked[0].Requests) != 100 {
-		t.Fatalf("asked %d times; want once with 100 requests", len(asked))
-	}
-	for i, r := range asked[0].Requests {
-		if got := r.Messages[0].Content[0].Text; got != laneText(i) {
-			t.Fatalf("request %d is %q, want %q", i, got, laneText(i))
+	for _, c := range []struct {
+		name  string
+		bytes int64
+		want  int
+	}{{"small rows", 1 << 10, 100}, {"rows of 100 KiB", 100 << 10, 81}} {
+		h := newLaneHarness(t, 250, laneText)
+		for i := range h.st.rows {
+			h.st.rows[i].Bytes = c.bytes
 		}
+		h.pred.answer = []core.LanePrediction{{Lane: core.LaneSync, ReadShare: 0.5}}
+		newLaneCache().apply(context.Background(), h.tick(h.pred), h.job, "default", exampleTargets())
+		asked := h.pred.asked()
+		if len(asked) != 1 || len(asked[0].Requests) != c.want {
+			t.Fatalf("%s: asked %d times; want once with %d requests", c.name, len(asked), c.want)
+		}
+		for i, r := range asked[0].Requests {
+			if got := r.Messages[0].Content[0].Text; got != laneText(i) {
+				t.Fatalf("%s: request %d is %q, want %q", c.name, i, got, laneText(i))
+			}
+		}
+	}
+	if cacheLanes.sample != 100 || cacheLanes.sampleBytes != 8<<20 {
+		t.Fatalf("the scheduler's sample is %d rows and %d bytes, want 100 and 8 MiB", cacheLanes.sample, cacheLanes.sampleBytes)
+	}
+}
+
+// A preview's sample is its first rows as the store would answer them once stored, at most 100 rows and 8 MiB
+// together, without the embedding rows; it asks no store.
+func TestPreviewSample(t *testing.T) {
+	var in []core.BatchRowIn
+	var rows []core.BatchRow
+	for i := range 150 {
+		r := core.BatchRowIn{CustomID: fmt.Sprint(i), Request: &core.Request{MaxTokens: i}} // MaxTokens marks the row
+		if i == 1 {
+			r = core.BatchRowIn{CustomID: "1", Embed: &core.EmbedRequest{}}
+		}
+		in = append(in, r)
+		rows = append(rows, core.BatchRow{Seq: int64(i), ID: r.CustomID, Bytes: 1 << 10})
+	}
+	marks := func(c *laneCache) []int {
+		var out []int
+		for _, r := range c.preview {
+			out = append(out, r.MaxTokens)
+		}
+		return out
+	}
+	got := marks(newLaneCache().forPreview(in, rows))
+	if len(got) != 99 || got[0] != 0 || got[1] != 2 || got[98] != 99 {
+		t.Fatalf("the sample of 150 rows is %v; want rows 0 and 2 to 99", got)
+	}
+	rows[3].Bytes = 8 << 20 // rows 0 to 2 fit, row 3 takes the sample past 8 MiB
+	if got := marks(newLaneCache().forPreview(in, rows)); !slices.Equal(got, []int{0, 2}) {
+		t.Fatalf("with a big row 3 the sample is %v; want rows 0 and 2", got)
+	}
+	h := newLaneHarness(t, 0, laneText)
+	h.pred.answer = []core.LanePrediction{{Lane: core.LaneSync, ReadShare: 0.9}}
+	preview := &core.BatchJob{Project: "p1", Operation: laneJobOp} // not stored: no id
+	out := newLaneCache().forPreview(in, rows).apply(context.Background(), h.tick(h.pred), preview, "default", exampleTargets())
+	if asked := h.pred.asked(); len(asked) != 1 || len(asked[0].Requests) != 2 || h.st.reads != 0 || out[1].Price.Input != 0.19 {
+		t.Fatalf("a preview asked %d times, read the store %d times, sync input %v; want one ask with its 2 requests, no read and 0.19",
+			len(asked), h.st.reads, out[1].Price.Input)
+	}
+	if out := newLaneCache().apply(context.Background(), h.tick(h.pred), preview, "default", exampleTargets()); len(h.pred.asked()) != 1 ||
+		!reflect.DeepEqual(out, exampleTargets()) {
+		t.Fatal("a job with no id and no preview requests asked the predictor or changed its targets")
 	}
 }
 
@@ -415,18 +481,93 @@ func TestSampleSkipsRowsThatDoNotOpen(t *testing.T) {
 	embed := core.BatchRow{JobID: h.job.ID, Seq: 1, ID: "embed-row", Request: sealedEmbed}
 	h.st.rows = []core.BatchRow{broken, embed}
 	h.pred.answer = []core.LanePrediction{{Lane: core.LaneSync, ReadShare: 0.5}}
-	c := &laneCache{ttl: 5 * time.Minute, sample: 100, timeout: 2 * time.Second}
+	c := newLaneCache()
 	if out := c.apply(context.Background(), h.tick(h.pred), h.job, "default", exampleTargets()); !reflect.DeepEqual(out, exampleTargets()) ||
 		len(h.pred.asked()) != 0 || h.logs.Len() != 0 {
 		t.Fatalf("no request: targets %+v, %d asks, logs %q; want no change, no ask, no log", out, len(h.pred.asked()), h.logs)
 	}
 
 	h.st.rows = append(h.st.rows, good)
-	c = &laneCache{ttl: 5 * time.Minute, sample: 100, timeout: 2 * time.Second}
+	c = newLaneCache()
 	c.apply(context.Background(), h.tick(h.pred), h.job, "default", exampleTargets())
 	asked := h.pred.asked()
 	if len(asked) != 1 || len(asked[0].Requests) != 1 || asked[0].Requests[0].Messages[0].Content[0].Text != "the one request" {
 		t.Fatalf("asked %+v; want once with the one request that opens", asked)
+	}
+}
+
+// A sample read that fails leaves the targets as they were, asks no predictor, and logs one Warn line that names
+// the cache prediction and the store's error, not the predictor.
+func TestSampleReadErrorChangesNothing(t *testing.T) {
+	h := newLaneHarness(t, 5, laneText)
+	h.st.err = errors.New("the store is away")
+	h.pred.answer = []core.LanePrediction{{Lane: core.LaneSync, ReadShare: 0.9}}
+	if out := newLaneCache().apply(context.Background(), h.tick(h.pred), h.job, "default", exampleTargets()); !reflect.DeepEqual(out, exampleTargets()) {
+		t.Fatalf("a failed sample read changed the targets: %+v", out)
+	}
+	logs := h.logs.String()
+	if len(h.pred.asked()) != 0 || strings.Count(logs, "\n") != 1 || !strings.Contains(logs, "the cache prediction failed") ||
+		strings.Contains(logs, "predictor failed") || !strings.Contains(logs, "the store is away") {
+		t.Fatalf("%d asks; want none and one Warn line naming the cache prediction and the store's error; logged:\n%s", len(h.pred.asked()), logs)
+	}
+}
+
+// A prediction cut short because the caller's context ended (the server stops) is neither logged nor kept: the next
+// call asks the predictor again.
+func TestCancelledPredictionIsNotKept(t *testing.T) {
+	h := newLaneHarness(t, 5, laneText)
+	slow := &fakePredictor{block: true}
+	c := newLaneCache()
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(20*time.Millisecond, cancel)
+	if out := c.apply(ctx, h.tick(slow), h.job, "default", exampleTargets()); !reflect.DeepEqual(out, exampleTargets()) {
+		t.Fatalf("a cancelled prediction changed the targets: %+v", out)
+	}
+	if len(c.entries) != 0 || h.logs.Len() != 0 {
+		t.Fatalf("a cancelled prediction kept %d entries and logged %q; want none and nothing", len(c.entries), h.logs)
+	}
+	h.pred.answer = []core.LanePrediction{{Lane: core.LaneSync, ReadShare: 0.9}}
+	out := c.apply(context.Background(), h.tick(h.pred), h.job, "default", exampleTargets())
+	if len(h.pred.asked()) != 1 || out[1].Price.Input != 0.19 {
+		t.Fatalf("after a cancelled prediction: %d asks, sync input %v; want one ask and 0.19", len(h.pred.asked()), out[1].Price.Input)
+	}
+}
+
+// A scheduler round's predictions share c.roundTime: once spent, the round's other jobs keep their prices, nothing
+// is kept for them, and the next round asks for them. A call outside a round (a start check, a preview) has no such
+// limit.
+func TestRoundPredictionTimeIsCapped(t *testing.T) {
+	h := newLaneHarness(t, 5, laneText)
+	other := &core.BatchJob{ID: core.NewID(), Project: "p1", Operation: laneJobOp}
+	job := h.job
+	h.job = other // sealedRow seals for h.job
+	h.st.rows = append(h.st.rows, h.sealedRow(t, 0, "a row of another job"))
+	h.job = job
+	slow := &fakePredictor{block: true} // each ask ends at the 20 ms timeout, past the round's 10 ms
+	c := newLaneCache(withTimeout(20*time.Millisecond), func(c *laneCache) { c.roundTime = 10 * time.Millisecond })
+
+	round := withRoundPredictions(context.Background())
+	c.apply(round, h.tick(slow), h.job, "default", exampleTargets())
+	if out := c.apply(round, h.tick(slow), other, "default", exampleTargets()); !reflect.DeepEqual(out, exampleTargets()) {
+		t.Fatalf("the second job of a spent round changed its targets: %+v", out)
+	}
+	if n := len(slow.asked()); n != 1 {
+		t.Fatalf("one round asked %d times, want 1: its prediction time was spent", n)
+	}
+	if _, ok := c.entries[laneCacheKey{other.ID, "default"}]; ok {
+		t.Fatal("a job the round did not ask for was kept")
+	}
+	c.apply(withRoundPredictions(context.Background()), h.tick(slow), other, "default", exampleTargets())
+	if n := len(slow.asked()); n != 2 {
+		t.Fatalf("the next round asked %d times in all, want 2", n)
+	}
+	c.apply(context.Background(), h.tick(slow), other, "v2", exampleTargets())
+	c.apply(context.Background(), h.tick(slow), other, "v3", exampleTargets())
+	if n := len(slow.asked()); n != 4 {
+		t.Fatalf("outside a round: %d asks in all, want 4", n)
+	}
+	if cacheLanes.roundTime != 10*time.Second {
+		t.Fatalf("the scheduler's round time is %v, want 10s", cacheLanes.roundTime)
 	}
 }
 
@@ -435,7 +576,7 @@ func TestSampleSkipsRowsThatDoNotOpen(t *testing.T) {
 func TestMissingLaneIsAskedAgain(t *testing.T) {
 	h := newLaneHarness(t, 10, laneText)
 	h.pred.answer = []core.LanePrediction{{Lane: core.LaneSync, ReadShare: 0.9}}
-	c := &laneCache{ttl: 5 * time.Minute, sample: 100, timeout: 2 * time.Second}
+	c := newLaneCache()
 	syncOnly := exampleTargets()[1:]
 	if out := c.apply(context.Background(), h.tick(h.pred), h.job, "default", syncOnly); out[0].Price.Input != 0.19 {
 		t.Fatalf("sync input %v, want 0.19", out[0].Price.Input)
@@ -458,7 +599,7 @@ func TestMissingLaneIsAskedAgain(t *testing.T) {
 func TestLaneCacheBounded(t *testing.T) {
 	h := newLaneHarness(t, 1, laneText)
 	h.pred.answer = []core.LanePrediction{{Lane: core.LaneSync, ReadShare: 0.5}}
-	c := &laneCache{ttl: 5 * time.Minute, sample: 100, timeout: 2 * time.Second}
+	c := newLaneCache()
 	start := h.clock.now
 	for i := range laneCacheMax + 5 {
 		h.clock.now = start.Add(time.Duration(i) * time.Millisecond)

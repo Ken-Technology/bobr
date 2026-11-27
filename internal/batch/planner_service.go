@@ -15,8 +15,8 @@ import (
 )
 
 // The JobPlanner part: POST /v1/batch/plan. It runs a job create's checks on the body, then the scheduler's own
-// resolution, targets, stats and Planner step on the rows, which it holds in memory only. It stores nothing,
-// asks no admitter, sends nothing to a vendor and keeps no row text, for a sensitive operation too.
+// resolution, targets, stats, cache reads per lane and Planner step on the rows, which it holds in memory only. It
+// stores nothing, asks no admitter, sends nothing to a vendor and keeps no row text, for a sensitive operation too.
 
 func init() {
 	registerPart(func(e *Env, p *api.BatchParts) error {
@@ -70,11 +70,17 @@ func (s plannerService) Plan(ctx context.Context, p core.Principal, in core.Batc
 	// is noted lane_not_allowed, and sync_equivalent_usd is each group's first sync target even without sync.
 	every := *job
 	every.Spec.Lanes = nil
-	pin, _, failed, _ := planInput(ctx, t, &every, snap, rows)
+	pin, groups, failed, _ := planInput(ctx, t, &every, snap, rows)
 	if len(failed) > 0 {
 		f := failed[0].Row
 		return nil, core.Errorf(core.ErrInvalid, "the rows of tenant %q, entity %q and unit %q do not resolve: %s",
 			f.Tenant, f.Entity, f.Unit, failed[0].Message)
+	}
+	// planInput's cache step skips a job that is not stored: the preview's cache reads come from its own rows.
+	lanes := cacheLanes.forPreview(in.Rows, rows)
+	for i := range pin.Groups {
+		g := &pin.Groups[i]
+		g.Targets = lanes.apply(ctx, t, job, groups[groupKey{g.Tenant, g.Entity, g.Unit}].Variant, g.Targets)
 	}
 	pin.Lanes = jobLanes(job)
 	out := previewPlanner(s.e.Steps.Planner).Plan(pin)
