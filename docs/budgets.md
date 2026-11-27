@@ -95,7 +95,7 @@ spec:
   # starts_at: 2026-11-01T00:00:00Z  # window total only, and required there
   alert_at: [0.5, 0.8]               # fractions in (0, 1], low to high, at most 5; empty means [0.8]
   notify: [ops-hook]                 # channel names, at most 5; empty: alerts are kept and shown only
-  hard: false                        # true: block a call when its bucket is spent
+  hard: false                        # true: block a call when its bucket is spent; not with mode observe
   mode: enforce                      # enforce (default) | observe: alerts only, never changes a call
   fail: ""                           # "" means open for soft, closed for hard; or open | closed
   switch_to: ""                      # a model; when spent with no vendor left, calls run on it
@@ -217,7 +217,7 @@ bobr set budget tenant-paid --spec '{"match": {"payer": ["tenant"]}, "split_by":
 | `tokens` | its input, cache read, cache write, long cache write, reasoning and output tokens |
 | `calls` | 1 for each attempt sent to a vendor |
 
-**Names that must exist.** Every vendor, model, group and operation a budget names must exist, except the group `unsorted`. So must the model in a budget's `switch_to` and in an operation's `budget_model`. A write that names a missing one is refused, naming it, and deleting an object a budget names is refused, naming the budget. Tenant and payer values are not checked, and neither are the channel names in `notify`.
+**Names that must exist.** Every vendor, model, group and operation a budget names must exist, except the group `unsorted`. So must the model in a budget's `switch_to` and in an operation's `budget_model`. A write that names a missing one is refused, naming it, and deleting an object a budget names is refused, naming the budget. Tenant and payer values are not checked against anything that exists (a tenant value is at most 128 printable characters with no comma, and a payer is `operator` or `tenant`), and neither are the channel names in `notify`.
 
 ```sh
 bobr delete model promo-1 --reason "the promotion is over"
@@ -241,6 +241,8 @@ X-Bobr-Vendor: fake-a
 ```
 
 Each model of an entry must exist, and `until` must be in the future when the entry is written. After `until` the model counts again, and `bobr get budget` marks the entry `(expired)`. Adding an entry also takes back the window's earlier rows on those models: the budget recounts. Set the list with `--patch '{"exempt": [...]}'`, which replaces it whole, and clear it with `--patch '{"exempt": null}'`.
+
+Removing an entry, or clearing the list, recounts as well: the window's rows on those models from before `until` count again, which can spend a hard budget at once. An expired entry still keeps those rows out, so when a trial ends, leave its entry in place until the window has reset.
 
 ## Pair a split budget with an unsplit one
 
@@ -304,7 +306,7 @@ X-Bobr-Budget: name="trial-calls", bucket="tenant=trial-1", used=1.0, remaining=
 | `resets` | when the window resets, in Unix seconds; left out for `total` |
 | `action` | `rerouted` (moved to another vendor), `switched` (run on a cheaper model), `over` (went ahead past a soft limit), `blocked` or `exempt` |
 
-**Holds and leases.** Before it sends a try, a hard budget holds what the try is expected to cost: the 95th percentile of what the last similar tries cost or, while fewer than 5 are known, the price table's worst case (the request's input tokens at the input price, plus its max tokens at the output price, 4,096 when nothing sets a maximum). A try whose hold does not fit in what is left is refused. So a hard bucket can refuse a little before it reaches its limit, and a hard dollar budget whose limit is below one call's worst case refuses its first calls. With `metric: calls` each try holds exactly 1.
+**Holds and leases.** Before it sends a try, a hard budget holds what the try is expected to cost: the 95th percentile of what the last similar tries cost or, while fewer than 5 are known, the price table's worst case (the request's input tokens at the input price, plus its max tokens at the output price, 4,096 when nothing sets a maximum). A try whose hold does not fit in what is left is refused. So a hard bucket can refuse a little before it reaches its limit, and a hard dollar budget whose limit is below one call's worst case refuses its first calls. With `metric: calls` each try holds exactly 1. These holds reserve part of a budget; they are not the [billing holds](capacity.md#holds) that take a vendor key out of use when its account runs out of money.
 
 The holds come from leases, so a call rarely waits on the database. Each bobr process holds a lease on each hard bucket it uses: a slice of what is left, which it renews every 10 seconds. Two processes can therefore miss the limit a little either way, and `bobr budget show` prints both bounds for a hard budget:
 
@@ -321,7 +323,7 @@ bobr budget show trial-calls --json | jq .bounds
 ```
 
 - `overshoot_estimate`: how far over the limit the bucket may go. It is the tries in flight across the processes times the spread of what tries cost (the 99th less the 95th percentile of the last 200).
-- `early_refusal_max`: the most that unused leases hold on one bucket. A process can refuse a call early by up to that much, because other processes hold it.
+- `early_refusal_max`: the largest sum of unused live leases on one bucket, this process's own included, as each lease last renewed. A process can refuse a call early by up to that much.
 
 **When the state cannot be read.** A hard budget fails closed by default: while bobr cannot read its state, it refuses the calls it covers. Set `fail: open` on a hard budget whose outage would cost more than an overspend.
 
@@ -392,7 +394,7 @@ X-Bobr-Model: tiny-1
 X-Bobr-Vendor: fake-a
 ```
 
-The switch reads the counted spend: it starts once a bucket's counted spend reaches its limit. The counted spend trails the calls by a second or two, and a hard budget refuses a try whose hold does not fit in what is left ([Hard budgets](#hard-budgets)). So a call in that gap is blocked rather than switched, and a hard `usd` bucket usually blocks its last calls before its counted spend reaches the limit, so it never switches. Give a hard budget that switches `metric: calls`, as here, or make it soft.
+The switch reads the counted spend: it starts once a bucket's counted spend reaches its limit. The counted spend trails the calls by a second or two, and a hard budget refuses a try whose hold does not fit in what is left ([Hard budgets](#hard-budgets)). So a call in that gap can be blocked rather than switched, and a hard `usd` bucket usually blocks its last calls before its counted spend reaches the limit, so it never switches. Give a hard budget that switches `metric: calls`, as here, or make it soft.
 
 ## Alerts
 
@@ -411,7 +413,7 @@ Each alert fires once per crossing: per bucket, window and fraction. It is claim
 
 **Delivery.** An alert goes to the project's notification channels that its budget names in `notify`, each once. With none named, it is kept and shown in the app and by `bobr budget alerts`. A `vendor_billing` alert belongs to no budget: it goes to every channel that any budget of the project names, each once. A send that fails is recorded on the alert (`delivery_error`) and not retried by budgets: the channel retries on its own.
 
-Channels are a project setting, which an admin sets with `bobr channel set` (`--type webhook` or `slack`), lists with `bobr channel list` and tries with `bobr channel test`. A webhook channel can sign each post with `--secret`. A name in `notify` that no channel has fails each send with a `delivery_error` naming the missing channel.
+Channels are a project setting, which an admin sets with [`bobr channel set`](reference/cli.md#bobr-channel-set) (`--type webhook` or `slack`), lists with `bobr channel list` and tries with `bobr channel test` ([Channels](observability.md#channels)). A webhook channel can sign each post with `--secret <name>`, which names a secret stored first with `bobr secret set <name> --value -`, not the secret's value. While that secret cannot be read, each send fails with a `delivery_error` that says so. A name in `notify` that no channel has fails each send with a `delivery_error` naming the missing channel.
 
 ```sh
 sleep 5   # the alerts job runs every 5 seconds

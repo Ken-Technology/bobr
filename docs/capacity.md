@@ -140,7 +140,7 @@ for round in 1 2 3; do load 120 30; done
      88 X-Bobr-Vendor: fake-b
 ```
 
-Every call succeeds. The first round starts cold: each member starts at its `initial` of 2, so most of the burst goes on to `fake-c` while the limits grow. By the third round the pool takes it all, with `fake-b` taking more for its weight and its higher limit.
+Every call succeeds. The first round starts cold: each member starts at its `initial` of 2, so most of the burst goes on to `fake-c` while the limits grow. By the third round the pool takes almost all of it, with `fake-b` taking more for its weight and its higher limit.
 
 ## Learned limits and where they come from
 
