@@ -83,6 +83,13 @@ func SessionTranscript(ctx context.Context, st core.Store, rd core.CaptureReader
 	}
 	last := sums[len(sums)-1]
 	kept := sums[max(0, len(sums)-core.TranscriptMaxTurns):]
+	// Every kept trace is checked before any text is read: a later trace's zero-retention row refuses the session
+	// before an earlier trace's text is in memory.
+	for _, s := range kept {
+		if _, err := loadTrace(ctx, st, project, s.TraceID); err != nil && !errors.Is(err, core.ErrNotFound) {
+			return nil, err
+		}
+	}
 	tr := &core.TraceTranscript{SessionID: sessionID, Name: kept[0].Name, CostUSD: float64(nanos) / 1e9, Steps: []core.TranscriptStep{},
 		DurationMS: last.StartedAt.Add(time.Duration(last.DurationMS) * time.Millisecond).Sub(sums[0].StartedAt).Milliseconds(),
 		Tenant:     sums[0].Tenant}
@@ -131,9 +138,16 @@ type item struct {
 
 func (it item) modelCall() bool { return it.node != nil || it.span.CallID != "" }
 
-// traceTranscript loads a trace as getTrace does, refuses a sensitive one before reading any text, and builds its
-// transcript with the caps applied: with no steps unless withSteps, and with no no_text check.
-func traceTranscript(ctx context.Context, st core.Store, rd core.CaptureReader, project, id string, withSteps bool) (*core.TraceTranscript, error) {
+// loaded is a stored trace as loadTrace reads it, with no text.
+type loaded struct {
+	spans []core.SpanRecord
+	rows  []core.CallRow
+	sum   *core.TraceSummary
+	ts    core.TraceSettings
+}
+
+// loadTrace loads a trace as getTrace does and refuses a sensitive one; it reads no text.
+func loadTrace(ctx context.Context, st core.Store, project, id string) (*loaded, error) {
 	spans, err := st.TraceSpans(ctx, project, id)
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return nil, err
@@ -172,6 +186,17 @@ func traceTranscript(ctx context.Context, st core.Store, rd core.CaptureReader, 
 		slices.ContainsFunc(rows, func(r core.CallRow) bool { return r.Sensitive || zeroRetention(r.Privacy) }) {
 		return nil, &Refused{core.SkipTraceSensitive}
 	}
+	return &loaded{spans: spans, rows: rows, sum: sum, ts: ts}, nil
+}
+
+// traceTranscript loads a trace with loadTrace, so a sensitive one is refused before any text is read, and builds
+// its transcript with the caps applied: with no steps unless withSteps, and with no no_text check.
+func traceTranscript(ctx context.Context, st core.Store, rd core.CaptureReader, project, id string, withSteps bool) (*core.TraceTranscript, error) {
+	l, err := loadTrace(ctx, st, project, id)
+	if err != nil {
+		return nil, err
+	}
+	spans, rows, sum, ts := l.spans, l.rows, l.sum, l.ts
 	ordered, depth := Ordered(spans)
 	tr := &core.TraceTranscript{TraceID: id, Name: sum.Name, DurationMS: sum.DurationMS, CostUSD: sum.CostUSD, Steps: []core.TranscriptStep{},
 		Tenant: sum.Tenant}
