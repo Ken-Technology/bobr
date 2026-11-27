@@ -215,7 +215,7 @@ bobr set budget tenant-paid --spec '{"match": {"payer": ["tenant"]}, "split_by":
 | -- | -- |
 | `usd` | the row's cost |
 | `tokens` | its input, cache read, cache write, long cache write, reasoning and output tokens |
-| `calls` | 1 for each attempt sent to a vendor; a response-cache hit adds nothing |
+| `calls` | 1 for each attempt sent to a vendor |
 
 **Names that must exist.** Every vendor, model, group and operation a budget names must exist, except the group `unsorted`. So must the model in a budget's `switch_to` and in an operation's `budget_model`. A write that names a missing one is refused, naming it, and deleting an object a budget names is refused, naming the budget. Tenant and payer values are not checked against anything that exists (a tenant value is at most 128 printable characters with no comma, and a payer is `operator` or `tenant`), and neither are the channel names in `notify`.
 
