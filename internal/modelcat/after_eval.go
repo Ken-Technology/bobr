@@ -24,7 +24,9 @@ import (
 //
 // The compares run under the evals workstream's test spend caps, and under one cap of the catalog's own: the
 // project's move evals spend at most catalog.eval_monthly_cap_usd in one UTC calendar month. A move starts at most
-// evalMaxRuns compares.
+// evalMaxRuns compares. A known limit: two moves of one project at the same moment (a planner run and a person's
+// bobr family move) each read the month before the other's compares are stored, so together they can start up to
+// twice the room left; the evals workstream's per-run and daily caps still hold.
 //
 // Each compare is one element of the move's evals, a core.CompareResult; evalStatus reads its status from it.
 
@@ -34,6 +36,8 @@ const (
 	evalCallTimeout       = 10 * time.Second    // each HasTestSet and Compare
 	evalResultTimeout     = 30 * time.Second    // each Result
 	evalPollWindow        = 30 * 24 * time.Hour // PollEvals reads the moves made in this window
+	evalMinRoom           = 0.01                // room under this is no room: a run with a smaller cap stops at once
+	evalErrorMax          = 200                 // bytes of an evaluator's error a line of the family.moved text keeps
 )
 
 // evalReport is the data of a family.eval_reported notice.
@@ -111,7 +115,7 @@ func (s *Service) evalStart(ctx context.Context, ms *moveState) {
 		switch {
 		case err != nil:
 			warn("move eval: the test set was not checked", op, err)
-			add(op + " could not be checked: " + err.Error())
+			add(op + " could not be checked: " + evalErrorText(err))
 			continue
 		case !has:
 			add(op + " has no test set")
@@ -132,7 +136,7 @@ func (s *Service) evalStart(ctx context.Context, ms *moveState) {
 		}
 		// This move is stored, but its evals are written after the hooks: what it holds is in ms.Move.Evals.
 		room := round9(capUSD - held - evalHeld(mv.Evals))
-		if room <= 0 {
+		if room < evalMinRoom {
 			add(op + " not run: move evals reached this month's cap of " + formatUSD(capUSD))
 			continue
 		}
@@ -145,7 +149,7 @@ func (s *Service) evalStart(ctx context.Context, ms *moveState) {
 		}
 		if err != nil {
 			warn("move eval did not start", op, err)
-			add(op + " did not start: " + err.Error())
+			add(op + " did not start: " + evalErrorText(err))
 			continue
 		}
 		// Recorded with the cap the evaluator gave, so the next check counts it; one that gave none holds the room.
@@ -157,6 +161,22 @@ func (s *Service) evalStart(ctx context.Context, ms *moveState) {
 		started++
 		add("running on " + op + " (" + pluralCount(int64(res.Cases), "case") + ", cap " + formatUSD(res.CapUSD) + ")")
 	}
+}
+
+// evalErrorText is an evaluator's error as a line of the family.moved text, which goes to the project's channels:
+// the reason of an error bobr names a kind for (not found, invalid, conflict, forbidden, unreadable), cut to
+// evalErrorMax bytes, and for any other, such as a database error that can name a host and a user, only that it
+// was internal. The log has the whole error.
+func evalErrorText(err error) string {
+	for _, kind := range []error{core.ErrNotFound, core.ErrInvalid, core.ErrConflict, core.ErrForbidden, core.ErrUnreadable} {
+		if errors.Is(err, kind) {
+			return noticeCut(dbText(err.Error()), evalErrorMax)
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "the evals service did not answer in time"
+	}
+	return "an internal error; the server log has the details"
 }
 
 // evalMonthHeld is what the project's other moves made this UTC calendar month hold of the monthly cap: for each
@@ -186,8 +206,8 @@ func (s *Service) evalMonthHeld(ctx context.Context, ms *moveState) (float64, er
 	return held, nil
 }
 
-// PollEvals reads every running compare of the moves made in the last 30 days once, for each project and each
-// family of its snapshot. A compare whose run ended is set done with its result, and one whose run is gone (an
+// PollEvals reads every running compare of the moves made in the last 30 days once, with one read of each
+// project's newest moves. A compare whose run ended is set done with its result, and one whose run is gone (an
 // error that wraps core.ErrNotFound) lost; any other error is logged at warning and the compare is read again next
 // round. A move's changes are written at once, then a family.eval_reported is sent for each compare that ended:
 // a crash between the two loses one report and never sends two. A store that is not built yet is a quiet round.
@@ -210,36 +230,26 @@ func (s *Service) evalPoll(ctx context.Context) error {
 	}
 	since := s.clock.Now().Add(-evalPollWindow)
 	for _, project := range projects {
-		snap, err := s.registry.Snapshot(project)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		moves, err := s.store.ListMoves(ctx, project, "") // every family's, newest first
 		if err != nil {
-			if errors.Is(err, store.ErrNotBuilt) || ctx.Err() != nil {
+			if errors.Is(err, store.ErrNotBuilt) {
 				return err
 			}
-			s.log.Warn("move evals not polled: the project was not read", "project", project, "err", err)
+			s.log.Warn("move evals not polled: the moves were not read", "project", project, "err", err)
 			continue
 		}
-		for _, family := range slices.Sorted(maps.Keys(snap.Families)) {
-			if err := ctx.Err(); err != nil {
-				return err
+		for _, m := range moves {
+			if m.CreatedAt.Before(since) || !slices.ContainsFunc(m.Evals, func(e core.CompareResult) bool { return evalStatus(e) == "running" }) {
+				continue
 			}
-			moves, err := s.store.ListMoves(ctx, project, family)
-			if err != nil {
+			if err := s.evalPollMove(ctx, m); err != nil {
 				if errors.Is(err, store.ErrNotBuilt) {
 					return err
 				}
-				s.log.Warn("move evals not polled: the moves were not read", "project", project, "family", family, "err", err)
-				continue
-			}
-			for _, m := range moves {
-				if m.CreatedAt.Before(since) || !slices.ContainsFunc(m.Evals, func(e core.CompareResult) bool { return evalStatus(e) == "running" }) {
-					continue
-				}
-				if err := s.evalPollMove(ctx, m); err != nil {
-					if errors.Is(err, store.ErrNotBuilt) {
-						return err
-					}
-					s.log.Warn("move evals not stored", "project", project, "family", family, "move", m.ID, "err", err)
-				}
+				s.log.Warn("move evals not stored", "project", project, "family", m.Family, "move", m.ID, "err", err)
 			}
 		}
 	}
