@@ -89,9 +89,15 @@ func (a *API) setVariant(w http.ResponseWriter, r *http.Request) {
 }
 
 // removeVariant answers DELETE /admin/v1/operations/{name}/variants/{variant}: removes a variant. It refuses the
-// control of a running experiment, and an arm with weight above 0, with 409 "in_experiment: ...".
+// control of a running experiment, and an arm with weight above 0, with 409 "in_experiment: ...". It holds the A/B
+// lock from that check to its write, so a start cannot land in between and lose an arm.
 func (a *API) removeVariant(w http.ResponseWriter, r *http.Request) {
 	ctx, project, name := r.Context(), principal(r).Project, r.PathValue("variant")
+	unlock, ok := a.lockAB(w, r, project)
+	if !ok {
+		return
+	}
+	defer unlock()
 	a.editVariants(w, r, func(op string, vs []core.Variant) ([]core.Variant, error) {
 		i := slices.IndexFunc(vs, func(v core.Variant) bool { return v.Name == name })
 		if i < 0 {
@@ -194,7 +200,7 @@ func patchSettings(s core.Settings, patch json.RawMessage) (core.Settings, error
 
 // inExperiment refuses removing variant v of operation op while a running experiment on op uses it: as its control,
 // or as an arm with weight above 0, which would change the running split. It reads the live experiments, not the
-// registry snapshot, which can lag.
+// registry snapshot, which can lag. Its caller holds the A/B lock (lockAB), which every start takes too.
 func (a *API) inExperiment(ctx context.Context, project, op string, v core.Variant) error {
 	objs, err := a.p.Store.ListObjects(ctx, project, core.KindExperiment)
 	if err != nil {
