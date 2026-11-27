@@ -23,7 +23,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 5. **Spend is capped by the server.** Test calls count against the project's test spend caps, `tests.run_cap_usd` and `tests.daily_cap_usd` in `bobr get settings --json` (unset means the defaults, 5 USD per run and 50 USD a day). You may lower a cap, never raise one. This skill makes no test calls of its own: the canary is production traffic, which is why Rule 4 asks first.
 6. **Captured text never leaves bobr.** Never ask for the text of calls and never copy it into a report. A sensitive or zero-retention operation has no text at all.
 7. **Receipts.** Every number in your report is copied from a command output you saved to a file, and the report names that file.
-8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_` (`bobr op set` is `op_set`, `bobr override add` is `override_add`), with the same arguments. A command `bobr schema` marks `"mcp": false`, such as `bobr skills install` or `bobr vendor key set`, has no tool: ask the person to run it.
+8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_`, with each `-` made `_` (`bobr op set` is `op_set`, `bobr override add` is `override_add`, `bobr tenant-key list` is `tenant_key_list`), with the same arguments. A command `bobr schema` marks `"mcp": false`, such as `bobr skills install` or `bobr vendor key set`, has no tool: ask the person to run it.
 9. **Follow the operation's eval gate.** See "The eval gate" below. Never canary or switch past a `required` gate.
 
 ## Before you start
@@ -48,6 +48,7 @@ bobr op show <op> --json > bobr-receipts/op-before.json
 Read `spec.settings.model`, `spec.settings.thinking`, `spec.settings.max_tokens`, `spec.settings.eval_gate`, `spec.group`, `spec.sensitive` and `spec.variants` (each with `name`, `weight` and its own `settings`).
 
 - **An experiment is running** when two or more variants have a weight above 0. Stop and report it: an upgrade during an experiment mixes two changes.
+- **The variant blocks the switch** when the variant that takes the calls sets its own `settings.model`: a variant's settings win over the operation's, so `op set --model` cannot move its calls. Stop and report it.
 - **The model is a family** when `bobr get model <old> --json` answers `error.code` `not_found` and the family answers:
 
   ```sh
@@ -96,7 +97,7 @@ bobr resolve --op <op> --tenant <t> --json > bobr-receipts/resolve-canary.json
 
 ## 5. Compare in the ledger
 
-Wait for traffic: the person decides how many calls are enough. Say that a few dozen calls is a smoke test of the route and the cost, not proof of quality. Never make calls yourself to fill the ledger.
+Wait for traffic: the person decides how many calls are enough. Say that a few dozen calls is a smoke test of the route and the cost, not proof of quality. Never make calls yourself to fill the ledger, unless the person asks you to, as on a demo with no app traffic.
 
 ```sh
 bobr spend --by model --op <op> --since <canary start> --json > bobr-receipts/spend-canary.json
@@ -140,6 +141,8 @@ bobr calls list --op <op> --status error --since <switch time> --json > bobr-rec
 
 Every call since the switch is on the new model, and errors and cost per call are what the canary said. When there are no calls yet, wait and look again.
 
+An override wins over the operation, so a tenant whose override sets a model stays on that model. Save the overrides with `bobr override list --json > bobr-receipts/overrides-after.json`. Name in the report each one that sets `spec.settings.model` and applies to `<op>`: its `spec.operation` is `<op>`, its `spec.group` is the operation's group, or it names neither. Those tenants did not move.
+
 ## 8. Revert
 
 When a guardrail the person set breaks (an error rate, a cost per call, a latency), or the person asks:
@@ -164,7 +167,7 @@ Report in plain words:
 
 ## The eval gate
 
-Read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read the group's: `spec.group` names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. Unset means `off`.
+Read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read the group's: `spec.group` names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. When neither sets it, read the project default, `spec.defaults.eval_gate` in `bobr get settings --json`. Unset there too means `off`.
 
 - `required`: an eval of the new model comes first, through the `bobr-evals` skill, and the canary and the switch go on only when it passes. A failing or undecided result stops them.
 - `advisory`: point to that eval, report what it says, and let the person decide.
