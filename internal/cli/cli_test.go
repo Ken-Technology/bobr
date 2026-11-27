@@ -224,7 +224,7 @@ func TestWrites(t *testing.T) {
 	if plain, _ := srv.Parts.Box.Open(sealed, secretbox.SecretAAD("demo", "fake-a")); string(plain) != "sk-from-stdin" {
 		t.Fatalf("a dry run replaced the key with %q", plain)
 	}
-	if out = srv.MustCLI(t, "vendor", "key", "set", "fake-a", "--value", "y", "--json"); strings.TrimSpace(out) != "{}" {
+	if out = srv.MustCLI(t, "vendor", "key", "set", "fake-a", "--value", "y", "--json"); strings.Join(strings.Fields(out), "") != `{"vendors":[]}` {
 		t.Fatalf("vendor key set --json: %q", out)
 	}
 
