@@ -41,6 +41,9 @@
 .ev-page .ev-rid{color:var(--violet);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-page .ev-rid:hover{text-decoration:underline;text-underline-offset:3px}
 .ev-page .ev-rk .muted{margin-left:4px}
+/* the status stays in its column: a failed run's long reason ends in an ellipsis, whole in the title */
+.ev-page .ev-rst{overflow:hidden}
+.ev-page .ev-rst > *{max-width:100%}
 .ev-page .ev-rsc{display:flex;align-items:baseline;gap:6px;min-width:0}
 .ev-page .ev-rsc b{font-weight:500}
 .ev-page .ev-ra{text-align:right;white-space:nowrap}

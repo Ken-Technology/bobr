@@ -13,7 +13,7 @@ import { Button, Card, CardHeader, EmptyState, ErrorState, Kbd, PageHeader, Pill
 import { Transcript } from '../../ui/Transcript';
 import { parseRequest } from '../calls/capture';
 import {
-  agreement, blind, choiceForKey, type Criterion, isTyping, type Item, type Marks, NO_TALLY, type NextAnswer, type NextBody,
+  agreement, blind, choiceForKey, type Criterion, isTyping, type Item, judgeChoice, type Marks, NO_TALLY, type NextAnswer, type NextBody,
   progress, type Queue, type Queues, reasonText, rubricSpec, scoreTone, type SubmitAnswer, type SubmitBody, tally, type Tally,
 } from './labels';
 
@@ -216,9 +216,10 @@ export function LabelSession({ rubric }: { rubric: string }) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e.target)) return;
     if (view !== 'item' || !work || !rub || busyRef.current) return;
     if (e.key === 'Enter') {
-      // A focused link or button outside the session (the sidebar, the crumbs) takes its own Enter.
-      const t = e.target instanceof Element ? e.target : null;
-      if (t?.closest('a, button') && !t.closest('.lb-sess')) return;
+      // A focused link or button (the sidebar, Skip, Show all) takes its own Enter. A choice or a
+      // code does not: after a click on one, Enter goes on to the next output.
+      const t = e.target instanceof Element ? e.target.closest('a, button') : null;
+      if (t && !t.matches('.lb-choice, .lb-code')) return;
       e.preventDefault();
       next();
     } else if (e.key === 's' || e.key === 'S') {
@@ -267,7 +268,7 @@ export function LabelSession({ rubric }: { rubric: string }) {
             <CardHeader title="Run" />
             <div className="lb-turns"><Transcript transcript={work.item.trace} /></div>
           </Card>
-        ) : <InputCard input={work.item.input} />}
+        ) : <InputCard key={work.item.id} input={work.item.input} />}
         <OutputCard item={work.item} />
         <Card className="lb-crit">
           {criteria.map((c, i) => (
@@ -276,7 +277,7 @@ export function LabelSession({ rubric }: { rubric: string }) {
               criterion={c}
               current={!done && i === work.current}
               mark={work.marks[c.name]}
-              judge={work.answer && (work.answer.judge?.choices[c.name] ?? '')}
+              judge={work.answer && (judgeChoice(work.answer.judge?.choices, c.name) ?? '')}
               locked={done || busy}
               onPick={(key) => pick(i, key)}
             />

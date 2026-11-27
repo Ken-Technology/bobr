@@ -3,8 +3,9 @@
 
 // Package doclint lints the docs pages under docs/ and the agent skills under skills/: the docs map
 // (docs/nav.yaml), each page's front matter and code blocks, every link, each skill's front matter and
-// size, and every bobr command, flag and X-Bobr-* header a page or a skill names, against `bobr schema`
-// and the HeaderFiles. docs/README.md says how a page is written.
+// size, the server rules a skill restates (the eval gate's lookup, the MCP tool name), and every bobr
+// command, flag and X-Bobr-* header a page or a skill names, against `bobr schema` and the HeaderFiles.
+// docs/README.md says how a page is written.
 package doclint
 
 import (
@@ -270,7 +271,7 @@ func (l *linter) pageFrontMatter(rel string, d *doc) {
 		l.add(rel, 2, "front matter is not a map of keys")
 	}
 	switch {
-	case strings.HasPrefix(rel, "docs/recipes/") && test != "demo":
+	case strings.HasPrefix(rel, "docs/recipes/") && (!hasTest || test == "none"): // a bad value has its own problem
 		l.add(rel, testLine, "a recipe runs on the demo: set test: demo")
 	case !hasTest:
 		l.add(rel, 1, "front matter has no test: write test: demo or test: none")
@@ -438,8 +439,34 @@ func (l *linter) lintSkill(dir string) error {
 		d := parseDoc(string(data))
 		l.links(filepath.ToSlash(rel), d, dir)
 		l.commandsAndHeaders(filepath.ToSlash(rel), d)
+		l.serverRules(filepath.ToSlash(rel), d)
 		return nil
 	})
+}
+
+// serverRules checks the two server rules a skill's file restates in its own words, which no schema
+// check can see: the eval gate's lookup (core.EvalGateOf) and the MCP tool name (catalog.ToolName).
+// A file that names the operation's or group's settings.eval_gate names defaults.eval_gate too, and a
+// file that names tools by words joined with _ says that each - becomes _ as well.
+func (l *linter) serverRules(rel string, d *doc) {
+	first := func(subs ...string) int {
+		for i, line := range d.lines {
+			for _, s := range subs {
+				if strings.Contains(line, s) {
+					return i + 1
+				}
+			}
+		}
+		return 0
+	}
+	if n := first("settings.eval_gate"); n > 0 && first("defaults.eval_gate") == 0 {
+		l.add(rel, n, "names settings.eval_gate but not defaults.eval_gate: the gate is the operation's, else its group's, "+
+			"else the project default's (spec.defaults.eval_gate in bobr get settings --json), else off")
+	}
+	if n := first("joined with `_`", "joined by `_`"); n > 0 && first("`-` made `_`") == 0 {
+		l.add(rel, n, "an MCP tool name also makes each - in a command's words _ (tenant-key mode is tenant_key_mode): "+
+			"say \"with each `-` made `_`\"")
+	}
 }
 
 func boolInt(b bool) int {

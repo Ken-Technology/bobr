@@ -136,6 +136,34 @@ describe('promote dialog', () => {
     expect(await within(dialog()).findByText('moving staging to v3 failed a check: includes')).toBeTruthy();
   });
 
+  it('runs the checks again when the server refuses the move for a failed check', async () => {
+    let asked = 0;
+    const failed: CheckResult = { name: 'variables', ok: false, message: 'v3 needs plan, which v1 does not.' };
+    const changing: FixtureRoute = {
+      method: 'POST',
+      path: '/admin/v1/prompts/support%2Freply-system/check',
+      reply: () => {
+        // The first answer passed; by the move, an include of the prompt changed and a check fails.
+        const checks = asked++ === 0 ? PASSING : [PASSING[0], failed];
+        return { body: { name: 'support/reply-system', label: 'production', from_version: 1, version: 3, protected: true, ok: asked === 1, checks } };
+      },
+    };
+    const refused: FixtureRoute = {
+      method: 'PUT',
+      path: '/admin/v1/prompts/support%2Freply-system/labels/production',
+      reply: () => ({ status: 409, body: { error: { code: 'check_failed', message: 'moving production to v3 failed a check: variables', checks: [] } } }),
+    };
+    const { user } = await open('production', [signedInAs('change'), changing, refused]);
+    expect(checkLine('variables').textContent).toContain('Passed');
+    await user.type(within(dialog()).getByLabelText('Reason'), 'Plan is sent now');
+    await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
+    expect(await within(dialog()).findByText('moving production to v3 failed a check: variables')).toBeTruthy();
+    await waitFor(() => expect(checkLine('variables').textContent).toContain('Failed'));
+    expect(asked).toBe(2);
+    expect(within(dialog()).getByText('A check failed. Only an admin can move this label anyway.')).toBeTruthy();
+    expect((within(dialog()).getByRole('button', { name: 'Move' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('checks again when the version or the label changes, and offers the labels to pick', async () => {
     const { calls, user } = await open('staging', []);
     await user.selectOptions(within(dialog()).getByLabelText('Version'), 'v1');

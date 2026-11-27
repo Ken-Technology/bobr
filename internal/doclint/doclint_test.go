@@ -151,15 +151,18 @@ func TestRecipeMustRunOnTheDemo(t *testing.T) {
 		"  - {path: outside.md, section: Recipes, title: T, owner: o}\n" +
 		"  - {path: recipes/none.md, section: Recipes, title: T, owner: o}\n" +
 		"  - {path: recipes/notest.md, section: Recipes, title: T, owner: o}\n" +
-		"  - {path: recipes/demo.md, section: Recipes, title: T, owner: o}\n"
+		"  - {path: recipes/demo.md, section: Recipes, title: T, owner: o}\n" +
+		"  - {path: recipes/bad.md, section: Recipes, title: T, owner: o}\n"
 	root := testTree(t, map[string]string{
 		"docs/nav.yaml":          nav,
 		"docs/outside.md":        "---\ntest: none\n---\n# Outside\n",
 		"docs/recipes/none.md":   "---\nfakevendor: [\"-x\"]\ntest: none\n---\n# None\n",
 		"docs/recipes/notest.md": "---\nfakevendor: [\"-x\"]\n---\n# No test\n",
 		"docs/recipes/demo.md":   "---\ntest: demo\n---\n# Demo\n",
+		"docs/recipes/bad.md":    "---\ntest: Demo\n---\n# A bad value is one problem\n",
 	})
 	wantProblems(t, lintTree(t, root),
+		`docs/recipes/bad.md:2: test must be demo or none, not "Demo"`,
 		"docs/recipes/none.md:3: a recipe runs on the demo: set test: demo",
 		"docs/recipes/notest.md:1: a recipe runs on the demo: set test: demo")
 }
@@ -247,6 +250,28 @@ func TestSkillRules(t *testing.T) {
 		"skills/bobr-long/SKILL.md:1: the description has 1024 characters; it must be under 1024",
 		"skills/bobr-none:0: a skill folder holds a SKILL.md, and it has none",
 		`skills/bobr-wrong/SKILL.md:1: name "bobr-other" is not the folder's name, bobr-wrong`)
+}
+
+func TestSkillRestatesServerRules(t *testing.T) {
+	skill := func(name, body string) string {
+		return "---\nname: " + name + "\ndescription: A skill.\n---\n# Skill\n\n" + body
+	}
+	gate := "Read `spec.settings.eval_gate` in `bobr op show <op> --json`, else its group's. Unset means `off`.\n"
+	fullGate := "Read `spec.settings.eval_gate`, else its group's, else `spec.defaults.eval_gate` in `bobr get settings --json`, else `off`.\n"
+	mcp := "Through MCP, each command is the tool named by its words joined with `_` (`bobr op set` is `op_set`).\n"
+	fullMCP := "Through MCP, each command is the tool named by its words joined with `_`, with each `-` made `_`.\n"
+	root := testTree(t, map[string]string{
+		"skills/bobr-gate/SKILL.md":                 skill("bobr-gate", "Intro.\n\n"+gate),
+		"skills/bobr-mcp/SKILL.md":                  skill("bobr-mcp", mcp),
+		"skills/bobr-ok/SKILL.md":                   skill("bobr-ok", fullMCP+"\n"+gate+"\nLater:\n\n"+fullGate),
+		"skills/bobr-ok/references/contract.md":     "# Contract\n\nGate: <settings.eval_gate of the operation, else of its group>\n",
+		"skills/bobr-ok/references/contract-ok.md":  "# Contract\n\nGate: <settings.eval_gate of the operation, else of its group, else defaults.eval_gate>\n",
+		"skills/bobr-ok/references/nothing-said.md": "# Neither rule is restated here.\n",
+	})
+	wantProblems(t, lintTree(t, root),
+		"skills/bobr-gate/SKILL.md:9: names settings.eval_gate but not defaults.eval_gate: the gate is the operation's, else its group's, else the project default's (spec.defaults.eval_gate in bobr get settings --json), else off",
+		"skills/bobr-mcp/SKILL.md:7: an MCP tool name also makes each - in a command's words _ (tenant-key mode is tenant_key_mode): say \"with each `-` made `_`\"",
+		"skills/bobr-ok/references/contract.md:3: names settings.eval_gate but not defaults.eval_gate: the gate is the operation's, else its group's, else the project default's (spec.defaults.eval_gate in bobr get settings --json), else off")
 }
 
 func TestHeaders(t *testing.T) {

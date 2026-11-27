@@ -193,6 +193,9 @@ func TestDialectCostFieldRequestAndAnswer(t *testing.T) {
 		"null":                 {or, `{"prompt_tokens":5,"completion_tokens":1,"cost":null}`, nil},
 		"zero is a real cost":  {or, `{"prompt_tokens":5,"completion_tokens":1,"cost":0}`, new(float64)},
 		"too large to be real": {or, `{"prompt_tokens":5,"completion_tokens":1,"cost":1e999}`, nil},
+		// The ledger's numeric(18,9) holds less than 1e9: such a cost is no cost, so the row is still written.
+		"too large for the ledger": {or, `{"prompt_tokens":5,"completion_tokens":1,"cost":2e9}`, nil},
+		"the bound itself":         {or, `{"prompt_tokens":5,"completion_tokens":1,"cost":1e9}`, nil},
 	} {
 		tg, got := dialectServer(t, "application/json", dialectAnswer(c.usage))
 		tg.Dialect = c.dialect
@@ -382,6 +385,18 @@ func TestDialectCountedStreamUsage(t *testing.T) {
 		t.Errorf("no reasoning: usage %+v", u)
 	}
 
+	// A stream that answers only a tool call counts its name and arguments as output: 8 and 12 bytes, 5 tokens.
+	tool := dialectEvents(
+		`{"id":"c1","model":"m","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1",`+
+			`"type":"function","function":{"name":"get_city","arguments":""}}]},"finish_reason":null}]}`,
+		`{"id":"c1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"q\":\"Peru\"}"}}]},`+
+			`"finish_reason":"tool_calls"}]}`,
+		`[DONE]`)
+	chunks, _ = dialectStream(t, none, req, tool)
+	if u := chunks[len(chunks)-1].Usage; !reflect.DeepEqual(u, &core.Usage{InputTokens: 11, OutputTokens: 5, UnitsCounted: true}) {
+		t.Errorf("a tool call: usage %+v", u)
+	}
+
 	// A host that sends usage anyway: that usage comes through, and nothing is counted.
 	usage := `{"id":"c1","choices":[],"usage":{"prompt_tokens":30,"completion_tokens":9,"total_tokens":39}}`
 	chunks, _ = dialectStream(t, none, req, dialectEvents(append(stream, usage, `[DONE]`)...))
@@ -431,6 +446,44 @@ func TestDialectStreamCost(t *testing.T) {
 		if _, asked := body["usage"]; asked != (c.dialect.CostField != "") {
 			t.Errorf("%s: sent %s", name, sent)
 		}
+	}
+}
+
+// TestDialectCallerThinkingNeverSent: an OpenAI-format caller's own thinking fields are never sent. A model that
+// declares no levels (the level unset) gets none in any dialect, and one with a level gets only the field its
+// dialect writes. Other Extra fields still go.
+func TestDialectCallerThinkingNeverSent(t *testing.T) {
+	extra := map[string]json.RawMessage{"seed": json.RawMessage(`7`), "reasoning_effort": json.RawMessage(`"high"`),
+		"reasoning": json.RawMessage(`{"effort":"high"}`), "thinking": json.RawMessage(`{"type":"enabled"}`),
+		"enable_thinking": json.RawMessage(`true`), "chat_template_kwargs": json.RawMessage(`{"enable_thinking":true}`)}
+	forms := []string{"", core.DialectReasoningEffort, core.DialectReasoning, core.DialectThinkingType,
+		core.DialectEnableThinking, core.DialectChatTemplateKwargs, core.DialectNone}
+	for _, form := range forms {
+		tg := core.Target{VendorModel: "m", Dialect: core.Dialect{Thinking: form}}
+		req := dialectHi(core.ThinkingUnset)
+		req.Format, req.Extra = "openai", extra
+		b, err := EncodeRequest(req, tg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dialectSame(t, "form "+form+", no levels", b, `{"model":"m","messages":[{"role":"user","content":"hi"}],"seed":7}`)
+		b, err = encodeStreamRequest(req, tg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var top map[string]json.RawMessage
+		_ = json.Unmarshal(b, &top)
+		for _, k := range thinkingKeys {
+			if _, ok := top[k]; ok {
+				t.Errorf("form %s, no levels, stream: sent %s in %s", form, k, b)
+			}
+		}
+
+		req.Thinking = core.ThinkingLow
+		b, _ = EncodeRequest(req, tg)
+		want, _ := EncodeRequest(&core.Request{Format: "openai", Thinking: core.ThinkingLow, Messages: req.Messages,
+			Extra: map[string]json.RawMessage{"seed": json.RawMessage(`7`)}}, tg)
+		dialectSame(t, "form "+form+", level low", b, string(want))
 	}
 }
 

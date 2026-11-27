@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,12 +35,13 @@ type Server struct {
 	Store    *store.PG
 	Parts    api.Parts // the parts the handler runs with, after the tweaks
 
-	masterKey []byte // the master key StartEmpty built with, for Second (second.go)
+	masterKey []byte       // the master key StartEmpty built with, for Second (second.go)
+	rounds    *stateRounds // the budget state job's rounds, for WaitBudgetState (budget_state.go)
 }
 
 // StartEmpty boots bobr in-process on testdb.Store(t) with a random master key, the registry poll running,
-// behind an httptest server, and stops it all when the test ends. No project exists yet.
-// Logs go nowhere unless BOBR_TEST_LOG is set, then to stderr.
+// behind an httptest server, and stops it all when the test ends. No project exists yet. After the tweaks it
+// wraps the job budget.state, for WaitBudgetState. Logs go nowhere unless BOBR_TEST_LOG is set, then to stderr.
 func StartEmpty(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 	t.Helper()
 	return startEmpty(t, false, tweaks)
@@ -53,7 +55,8 @@ func startEmpty(t testing.TB, keepLog bool, tweaks []func(*api.Parts)) *Server {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
 	cfg := config.Config{MasterKey: key, Listen: "127.0.0.1:0", LogLevel: "info"}
-	srv, err := server.Build(cfg, st, log, "test", tweaks...)
+	rounds := &stateRounds{}
+	srv, err := server.Build(cfg, st, log, "test", append(slices.Clone(tweaks), rounds.watch)...)
 	if err != nil {
 		t.Fatalf("servertest: build: %v", err)
 	}
@@ -72,6 +75,7 @@ func startEmpty(t testing.TB, keepLog bool, tweaks []func(*api.Parts)) *Server {
 		Parts: srv.Parts,
 
 		masterKey: key,
+		rounds:    rounds,
 	}
 }
 

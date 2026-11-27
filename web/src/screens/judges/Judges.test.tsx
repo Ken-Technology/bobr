@@ -6,7 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { calibrations, fixtures, judgeObjects } from './fixtures';
+import { calibrations, fixtures, judgeObjects, rubricObjects } from './fixtures';
 import type { CalibrationAnswer, JudgeObject } from './judges';
 
 const calRoute = (name: string, reply: { status?: number; body?: unknown }): FixtureRoute => ({
@@ -119,6 +119,18 @@ describe('judges list', () => {
     expect(screen.getByText('kind: judge, spec: {rubric, kind: classify, model}')).toBeTruthy();
   });
 
+  it('names what a judge runs, with the whole name on hover', async () => {
+    const panel: JudgeObject = { ...runner, name: 'helpful-panel', spec: { rubric: 'helpful', kind: 'classify', panel: ['m1', 'm2'] } };
+    renderWithApp({
+      routes: [{ method: 'GET', path: '/admin/v1/objects/judge', reply: () => ({ body: [...judgeObjects, runner, panel] }) }, ...runnerRoutes, ...fixtures],
+      hash: '#/judges',
+    });
+    const runs = async (name: string, text: string) => within(await row(name)).getByText(text).getAttribute('title');
+    expect(await runs('helpful-panel', 'panel m1, m2')).toBe('panel m1, m2');
+    expect(await runs('helpful-runner', 'runner claude/sonnet')).toBe('runner claude/sonnet');
+    expect(await runs('helpful', 'judge-1')).toBe('judge-1');
+  });
+
   it('shows a runner judge as not run', async () => {
     renderWithApp({ routes: [...runnerRoutes, ...fixtures], hash: '#/judges' });
     const r = await row('helpful-runner');
@@ -144,6 +156,7 @@ describe('judge page', () => {
     expect(within(v1).getByText('Never calibrated')).toBeTruthy();
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Judges' }).getAttribute('href')).toBe('#/judges');
+    expect(within(header).getByText('v2')).toBeTruthy();
     expect(within(header).getByText('advisory')).toBeTruthy();
     expect(within(header).getByText('too few held-out labels')).toBeTruthy();
   });
@@ -303,6 +316,45 @@ describe('judge page', () => {
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('How warm is the reply?')).toBeTruthy();
+  });
+
+  it('shows a failed judge read with a retry', async () => {
+    renderWithApp({
+      routes: [{ method: 'GET', path: '/admin/v1/objects/judge/tone', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the registry is down' } } }) }, ...fixtures],
+      hash: '#/judges/tone',
+    });
+    expect(await screen.findByText('the registry is down')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByText(/No judge named/)).toBeNull();
+  });
+
+  it('falls back to the default bar when the rubric cannot be read, and reads it again on retry', async () => {
+    let fail = true;
+    const down = { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } };
+    const { user } = renderWithApp({
+      routes: [
+        { method: 'GET', path: '/admin/v1/eval/judges/tone/calibration', reply: () => (fail ? down : { body: calibrations.tone }) },
+        { method: 'GET', path: '/admin/v1/objects/rubric/tone', reply: () => (fail ? down : { body: rubricObjects[1] }) },
+        ...fixtures,
+      ],
+      hash: '#/judges/tone',
+    });
+    expect(await screen.findByText('the store is down')).toBeTruthy();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('How warm is the reply?')).toBeTruthy();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+  });
+
+  it('says when the rubric cannot be read, and shows the page without it', async () => {
+    renderWithApp({
+      routes: [{ method: 'GET', path: '/admin/v1/objects/rubric/tone', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }) }, ...fixtures],
+      hash: '#/judges/tone',
+    });
+    expect(await screen.findByText('The rubric tone could not be read, so the bar shows its defaults.')).toBeTruthy();
+    const warmth = await criterionRow('warmth');
+    expect(within(warmth).getByText('12 of 30 held-out labels')).toBeTruthy();
+    expect(within(warmth).queryByText('How warm is the reply?')).toBeNull();
   });
 
   it('keeps the sidebar entry', async () => {
