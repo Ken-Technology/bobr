@@ -8,6 +8,7 @@ import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { findScreen } from '../../shell/screens';
 import { promptFixtures } from './fixtures';
+import { NOT_LOADED } from './shared/CodeEditor';
 
 // jsdom has no layout: CodeMirror measures text through ranges, so they answer empty rects.
 beforeAll(() => {
@@ -117,6 +118,18 @@ describe('prompt detail', () => {
     expect(row('Cost per call')).toEqual(['Cost per call', '$0.0020', '$0.0030']);
     expect(row('Calls, 7 days')).toEqual(['Calls, 7 days', '1,200', '300']);
     expect(row('Errors per call')).toEqual(['Errors per call', '1.0%', '2.0%']);
+  });
+
+  it('says in the diff box when the diff view did not load', async () => {
+    vi.doMock('@codemirror/merge', () => {
+      throw new Error('chunk not found');
+    });
+    try {
+      renderWithApp({ routes: promptFixtures(), hash: `${REPLY}?tab=diff` });
+      await waitFor(() => expect(document.querySelector('.pr-merge')?.textContent).toBe(NOT_LOADED));
+    } finally {
+      vi.doUnmock('@codemirror/merge');
+    }
   });
 
   it('names the variables a version adds, and shows - for a version with no calls', async () => {
