@@ -32,7 +32,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 
 **The vendor's rules.** How a vendor caches is `prompt_cache_rules` on the model's route vendor, read with `bobr get model <model> --json` (`spec.route[].vendors[].prompt_cache_rules`): `mode` (`auto` caches blocks from the prompt's start with no markers, as OpenAI does; `breakpoints` caches only up to marked points, as Anthropic does; `none`), `block_tokens`, `min_tokens` (the shortest prefix it caches), `ttl_seconds` and `long_ttl_seconds` (a long lifetime exists only when it is above 0), `max_breakpoints`, `lookback_blocks`, `readable_at`, `affinity` (how a call asks for the same replica) and `overflow_rpm` (the calls a minute per affinity key above which the vendor spreads them). A route vendor that sets none has its adapter's defaults; an OpenAI-format vendor's are `auto`, blocks of 128 tokens, at least 1024, 300 seconds, affinity by `prompt_cache_key`. The model's `capabilities.prompt_cache` says whether it caches at all.
 
-**Shares.** The **achieved** read share is cache read tokens over all prompt tokens (input, cache read, cache write and long cache write) of the successful attempts. **Predicted** and **modeled** shares come from bobr's simulator. `bobr cache refresh` predicts a window from the 7 days before it, or from the window itself when those hold under 50 calls. So right after a change, `predicted_read` still describes the traffic before it, and `achieved_read` is the number that moved.
+**Shares.** The **achieved** read share is cache read tokens over all prompt tokens (input, cache read, cache write and long cache write) of the successful attempts. **Predicted** and **modeled** shares come from bobr's simulator. `bobr cache refresh` predicts a window from the 7 days before it, or from the window itself when those hold under 50 calls. So right after a change, `predicted_read` still describes the traffic before it, and `achieved_read` is the number that moved. A new plan is the exception: refresh replays those 7 days under it at once.
 
 **Tiers**, by the latest predicted share: `hot` from 0.80, `warm` from 0.50, `cold` below; `none` when the vendors have no prompt cache or the prompts are under their minimum; `unknown` under 50 calls in 7 days.
 
@@ -175,7 +175,7 @@ bobr cache explain <call-id> --json > bobr-receipts/explain-after.json
 
 Take the after share from the ledger, `spend-after.json`: it counts exactly the calls since `<changed-at>`. The report's rows are by UTC day, and when the day of the change has ended, refresh moves the window's start back to that day's midnight, so its row mixes calls from before the change with calls after it. Read the report's row as the window alone only when the change was made today and refresh has just run.
 
-Expect the ledger's share and `achieved_read` up, and `cause` `hit`. `predicted_read` and the tier still describe the traffic before the change until the 7 days before the window fill with calls of the new shape.
+Expect the ledger's share and `achieved_read` up, and `cause` `hit`. `predicted_read` and the tier still describe the traffic before the change until the 7 days before the window fill with calls of the new shape. After a new plan they move at once, since refresh replays those days under it.
 
 ## 9. Report
 

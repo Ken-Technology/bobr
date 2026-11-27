@@ -92,6 +92,24 @@ func (s *predictFakeStore) ActiveCachePlans(context.Context) ([]core.CachePlanRe
 	return slices.Clone(s.plans), nil
 }
 
+func (s *predictFakeStore) CachePlanHistory(_ context.Context, project, operation, variant string, limit int) ([]core.CachePlanRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []core.CachePlanRecord
+	for _, p := range s.plans {
+		if p.Project == project && (operation == "" || p.Operation == operation) && (variant == "" || p.Variant == variant) {
+			out = append(out, p)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b core.CachePlanRecord) int {
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(b.ID, a.ID))
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 // predictEndDay is the first day after a window that ends at until, as the store counts days.
 func predictEndDay(until time.Time) time.Time {
 	end := predictDayOf(until)
@@ -230,21 +248,34 @@ func predictSnap(rules *core.PromptCacheRules, settings core.SettingsSpec) *core
 	}
 }
 
-// predictRecAlerter records every raise and answers err.
+// predictRecAlerter records every raise and answers err. Without err it claims each event once per project,
+// type, operation, variant and day, as the store does.
 type predictRecAlerter struct {
-	mu     sync.Mutex
-	events []core.CacheAlert
-	err    error
+	mu      sync.Mutex
+	events  []core.CacheAlert
+	claimed map[string]bool
+	err     error
 }
 
-func (a *predictRecAlerter) Raise(_ context.Context, n core.Notifier, ev core.CacheAlert) error {
+func (a *predictRecAlerter) Raise(_ context.Context, n core.Notifier, ev core.CacheAlert) (bool, error) {
 	if n == nil {
-		return errors.New("no notifier")
+		return false, errors.New("no notifier")
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.events = append(a.events, ev)
-	return a.err
+	if a.err != nil {
+		return false, a.err
+	}
+	key := fmt.Sprint(ev.Project, "/", ev.Type, "/", ev.Operation, "/", ev.Variant, "/", predictDayOf(ev.Day))
+	if a.claimed[key] {
+		return false, nil
+	}
+	if a.claimed == nil {
+		a.claimed = map[string]bool{}
+	}
+	a.claimed[key] = true
+	return true, nil
 }
 
 func (a *predictRecAlerter) got() []core.CacheAlert {
@@ -1159,5 +1190,103 @@ func TestReportDefaultWindow(t *testing.T) {
 	}
 	if len(rep.Rows) != 1 || rep.Rows[0].Calls != 10 {
 		t.Fatalf("report %+v: want today and the 6 days before, 7 days in all", rep.Rows)
+	}
+}
+
+// A plan just put in force has no calls of its own yet: its prediction is the history replayed under its levers,
+// what simulate says of that plan, not the history as it was sent.
+func TestPredictedUnderNewPlan(t *testing.T) {
+	plan := core.CachePlan{Affinity: "signature", AffinitySplit: 1}
+	fit := core.CacheCalibration{ID: 3, Project: "demo", Vendor: "fake-a", VendorModel: "small-1", Replicas: 4, Stickiness: 1,
+		ComputedAt: predictT0.Add(-48 * time.Hour)}
+	// setup is 100 calls of 20 prompts the day before predictT0, sent with no plan and no key, on 4 replicas,
+	// and plan 11 in force. want is simulate's read share of those calls under the plan.
+	setup := func(t *testing.T) (e *predictEnv, want float64) {
+		t.Helper()
+		e = predictNewEnv(t, nil, core.SettingsSpec{})
+		e.r.budget = time.Minute
+		e.store.fits = []core.CacheCalibration{fit}
+		e.store.calls = predictCalls(100, 20, time.Second, predictT0.Add(-predictDay), 0.3)
+		e.store.plans = []core.CachePlanRecord{{ID: 11, Project: "demo", Operation: "support.reply", Variant: core.DefaultVariant,
+			Plan: plan, Active: true, CreatedAt: predictT0.Add(-time.Hour)}}
+		lv := NewLevers(e.store, predictFakeRegistry{predictSnap(nil, core.SettingsSpec{})}, e.clock, nil)
+		sim, err := lv.Simulate(context.Background(), core.CacheSimulateInput{Project: "demo", Operation: "support.reply",
+			Since: predictT0.Add(-predictHistory), Until: predictT0, Plans: []core.CachePlan{plan}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want = sim.Plans[0].ReadShare; want < sim.Baseline.ReadShare+0.2 {
+			t.Fatalf("simulate: plan %.4f, as sent %.4f; want the plan well above", want, sim.Baseline.ReadShare)
+		}
+		return e, want
+	}
+
+	t.Run("refresh", func(t *testing.T) {
+		e, want := setup(t)
+		window := predictCalls(60, 20, time.Second, predictT0, 0.9)
+		for i := range window {
+			window[i].CachePlanID = 11
+		}
+		e.store.calls = append(e.store.calls, window...)
+		e.refresh(t, predictT0, predictT0.Add(time.Hour))
+		rows := e.store.list()
+		if len(rows) != 1 || rows[0].PlanID != 11 {
+			t.Fatalf("rows %+v, want one of plan 11", rows)
+		}
+		if !predictNear(rows[0].PredictedRead, want) {
+			t.Errorf("predicted_read %s, want %.4f: the history replayed under plan 11", predictF(rows[0].PredictedRead), want)
+		}
+	})
+
+	t.Run("job", func(t *testing.T) {
+		e, want := setup(t)
+		e.clock.set(predictDayOf(predictT0).Add(5 * time.Minute))
+		if err := e.r.Job().Run(context.Background(), e.a); err != nil {
+			t.Fatal(err)
+		}
+		var ahead []core.CachePrediction
+		for _, r := range e.store.list() {
+			if r.Day.Equal(predictDayOf(predictT0)) {
+				ahead = append(ahead, r)
+			}
+		}
+		if len(ahead) != 1 || ahead[0].PlanID != 11 || !predictNear(ahead[0].PredictedRead, want) {
+			t.Fatalf("today's rows %+v, want one of plan 11 predicting %.4f", ahead, want)
+		}
+	})
+}
+
+// A window of exactly 50,000 calls is read whole: no day of it is left as stored.
+func TestRefreshReadsExactlyMaxCalls(t *testing.T) {
+	e := predictNewEnv(t, nil, core.SettingsSpec{})
+	e.r.budget = time.Minute // so the time a replay of 50,000 calls takes skips nothing
+	today := predictDayOf(predictT0)
+	yesterday := today.AddDate(0, 0, -1)
+	e.store.calls = append(predictCalls(1, 1, time.Second, yesterday.Add(10*time.Hour), 0.6),
+		predictMany(predictMaxCalls-1, today, 500*time.Millisecond)...)
+	e.store.rows = []core.CachePrediction{{Project: "demo", Operation: "support.reply", Variant: core.DefaultVariant,
+		Vendor: "fake-a", VendorModel: "small-1", Day: yesterday, Calls: 1000, PredictedRead: new(0.9), Tier: core.TierHot,
+		ComputedAt: yesterday.Add(25 * time.Hour)}}
+	e.refresh(t, yesterday, e.clock.Now())
+	got := e.store.byDay()
+	if r := got[yesterday]; r.Calls != 1 {
+		t.Errorf("yesterday: %+v, want its one call written: the read held every call of the window", r)
+	}
+	if r := got[today]; r.Calls != predictMaxCalls-1 {
+		t.Errorf("today: %d calls, want %d", r.Calls, predictMaxCalls-1)
+	}
+}
+
+// A refresh counts the events it claimed, not those an earlier pass kept.
+func TestRefreshCountsClaimedAlerts(t *testing.T) {
+	e := predictNewEnv(t, nil, core.SettingsSpec{})
+	history := predictCalls(60, 1, time.Minute, predictT0.Add(-predictDay), 0.9)
+	e.store.calls = append(history, predictCalls(250, 1, time.Second, predictT0, 0.2)...)
+	if res := e.refresh(t, predictT0, predictT0.Add(time.Hour)); res.Alerts != 1 {
+		t.Fatalf("first refresh: %+v, want 1 alert", res)
+	}
+	res := e.refresh(t, predictT0, predictT0.Add(time.Hour))
+	if got := e.alerts.got(); res.Alerts != 0 || len(got) != 2 {
+		t.Errorf("second refresh: %+v after %d raises, want the event raised again and 0 alerts claimed", res, len(got))
 	}
 }

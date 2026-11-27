@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/promptcache/sim"
 	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
@@ -144,15 +146,15 @@ type planFakeAlerter struct {
 	err       error
 }
 
-func (a *planFakeAlerter) Raise(ctx context.Context, n core.Notifier, ev core.CacheAlert) error {
+func (a *planFakeAlerter) Raise(ctx context.Context, n core.Notifier, ev core.CacheAlert) (bool, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.events = append(a.events, ev)
 	a.notifiers = append(a.notifiers, n)
-	return a.err
+	return a.err == nil, a.err
 }
 
 func (a *planFakeAlerter) all() ([]core.CacheAlert, []core.Notifier) {
@@ -883,5 +885,32 @@ func TestPlannerSearchLevers(t *testing.T) {
 	got, err = pl.search(ctx, "demo", "support.reply", core.DefaultVariant, since.Add(-48*time.Hour), since)
 	if err != nil || got.Calls != 0 || !reflect.DeepEqual(got.Plan, core.CachePlan{}) {
 		t.Errorf("no calls: %+v %v, want the zero plan", got, err)
+	}
+}
+
+// Step 17 of the acceptance test: 50 calls 2 s apart, all the traffic of a 7-day window, span one day, not seven.
+// Spread over seven days the saving of a long lifetime at the system part, $0.26, is under the $0.10 a day bar.
+func TestPlannerShortHistory(t *testing.T) {
+	f := planSetup(t)
+	lv, st, _ := leversNew()
+	f.pl.search = planSearchLevers(lv)
+	// fake-b's calls of support.long, each 8,400 bytes (2,100 tokens), the first 8,000 the same system part.
+	st.calls = leversCalls(50, 1, 2*time.Second, "fake-b")
+	start := planT0.Add(-100 * time.Second)
+	for i := range st.calls {
+		pc := &st.calls[i]
+		pc.Marks = sim.SyntheticMarks(8000, 400, 1, uint64(i)+1)
+		pc.Signature = pc.Marks[slices.IndexFunc(pc.Marks, func(m core.Mark) bool { return m.PartEnd && m.Offset == 8000 })].Hash
+		pc.PromptBytes, pc.Usage = 8400, core.Usage{InputTokens: 2100}
+		pc.StartedAt = start.Add(time.Duration(i) * 2 * time.Second)
+		pc.AttemptAt = pc.StartedAt
+	}
+	got, err := f.pl.Compute(context.Background(), "demo", "support.long", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := core.CachePlan{TTL: core.CacheTTLLong, Breakpoints: []string{"system"}, AffinitySplit: 1}
+	if len(got) != 1 || !reflect.DeepEqual(got[0].Plan, want) || got[0].SavingUSDDay < planMinSavingUSD {
+		t.Fatalf("plans %+v, want %+v saving at least $0.10 a day", got, want)
 	}
 }

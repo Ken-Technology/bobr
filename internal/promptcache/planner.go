@@ -440,7 +440,7 @@ func (pl *Planner) planRaise(ctx context.Context, n core.Notifier, project, oper
 	defer cancel()
 	raw, err := json.Marshal(body)
 	if err == nil {
-		err = pl.alerter.Raise(ctx, n, core.CacheAlert{Project: project, Type: typ, Operation: operation, Variant: variant,
+		_, err = pl.alerter.Raise(ctx, n, core.CacheAlert{Project: project, Type: typ, Operation: operation, Variant: variant,
 			Day: now, Body: raw, CreatedAt: now})
 	}
 	if err != nil {

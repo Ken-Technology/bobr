@@ -143,7 +143,7 @@ func TestNoOpChain(t *testing.T) {
 	if req.PromptCacheKey != "" || req.Messages[0].Content[0].Cache != nil || h.SessionID != "s1" || h.CacheKey != "" {
 		t.Fatalf("the no-op chain changed the call: %+v %+v", req, h)
 	}
-	if err := (promptcache.NoAlerter{}).Raise(context.Background(), nil, core.CacheAlert{Type: core.AlertTierChanged}); err != nil {
-		t.Fatalf("NoAlerter.Raise: %v", err)
+	if claimed, err := (promptcache.NoAlerter{}).Raise(context.Background(), nil, core.CacheAlert{Type: core.AlertTierChanged}); claimed || err != nil {
+		t.Fatalf("NoAlerter.Raise: claimed %v, %v; want nothing claimed", claimed, err)
 	}
 }

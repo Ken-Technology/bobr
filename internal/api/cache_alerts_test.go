@@ -133,7 +133,7 @@ func TestCacheAlertsWired(t *testing.T) {
 	}
 	ev := core.CacheAlert{Project: srv.Project, Type: core.AlertTierChanged, Operation: "support.reply",
 		Day: time.Now().UTC(), Body: json.RawMessage(`{"old_tier":"warm","new_tier":"cold"}`)}
-	if err := alerter.Raise(context.Background(), srv.Parts.Notifier, ev); err != nil {
+	if _, err := alerter.Raise(context.Background(), srv.Parts.Notifier, ev); err != nil {
 		t.Fatal(err)
 	}
 	if got := rec.got(); len(got) != 1 || got[0] != "ops" {
@@ -175,7 +175,7 @@ func TestCacheAlertsNoChannel(t *testing.T) {
 	ev := core.CacheAlert{Project: srv.Project, Type: core.AlertBelowPrediction, Operation: "support.reply",
 		Day: time.Now().UTC(), Body: json.RawMessage(`{"vendor":"fake-a","predicted_read":0.82,"achieved_read":0.41,"calls":600}`)}
 	for range 2 {
-		if err := alerter.Raise(context.Background(), srv.Parts.Notifier, ev); err != nil {
+		if _, err := alerter.Raise(context.Background(), srv.Parts.Notifier, ev); err != nil {
 			t.Fatal(err)
 		}
 	}
