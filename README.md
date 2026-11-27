@@ -7,6 +7,7 @@ bobr is an open-source, self-hosted control plane for AI calls, written in Go. E
 The docs live in `docs/`. Start with [the quickstart](docs/quickstart.md); [what bobr is](docs/index.md) gives the overview.
 
 - [Observability](docs/observability.md): spans to your trace backend, spans in from apps that skip the gateway, analytics, alerts, channels and `/metrics`.
+- [Traces](docs/traces.md): agent traces kept whole, with sessions, users, scores, comments, export and deletion.
 
 **Status:** Early releases. [The latest release](https://github.com/Ken-Technology/bobr/releases/latest) has the image, the archives and `compose.yaml`; [Install from a release](#install-from-a-release) runs it.
 
