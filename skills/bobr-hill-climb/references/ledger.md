@@ -4,7 +4,7 @@
 The template of .bobr-climb/<run>/ledger.md (the bobr-hill-climb skill, step 4). Write the title and the
 line under it once, then append one "## Round <n>" block per round, and delete this comment. Append the
 first two lines of a round before its eval runs, and the rest after. Never edit an entry: a correction is
-a line appended under it.
+a line appended at the end of the file, naming the round it corrects.
 -->
 
 Entries are appended, one per round, and never edited. Each number is copied from a file under the climb's folder, named in the entry.

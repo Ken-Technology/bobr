@@ -79,7 +79,7 @@ func init() {
 		Summary: "List eval runs, newest first",
 		Args: []Arg{
 			{Name: "suite", Kind: ArgString, Help: "only runs of this suite"},
-			{Name: "kind", Kind: ArgString, Help: "only runs of this kind: run, calibration, backfill, online, rescore or import"},
+			{Name: "kind", Kind: ArgString, Help: "only runs of this kind: run, calibration, backfill, online, rescore, import, trace_backfill or trace_online"},
 			{Name: "status", Kind: ArgString, Help: "only runs with this status: running, paused, done, stopped or failed"},
 		},
 		Build: func(v Values) (Request, error) {
