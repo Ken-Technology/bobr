@@ -281,6 +281,15 @@ It answers for both modes: `units_per_arm.sequential` and `units_per_arm.fixed`,
 
 A replay runs both arms of a phase on the same captured inputs, as an eval run on a suite, and shows the paired diff, case by case, on the phase's report under `replay`. It also says which arms changed since that phase. It needs bobr's eval runs: until a server has them, its replay route, `POST /admin/v1/experiments/{name}/replay`, answers `not_found`.
 
+```sh
+bobr apply examples/ab/suite.yaml
+bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --reason "quality check of phase 2"
+```
+
+The suite runs on the experiment's operation; `examples/ab/suite.yaml` holds one. The replay takes up to `--sample` captured calls of the phase (50 when left out), split evenly across its arms, into a new dataset named `ab.<experiment>.p<phase>-<unix seconds>`. Then it starts an eval run of the suite on that dataset, with the control as the baseline. `--phase` picks the phase, the newest when left out, and `--dry-run` answers what the replay would do without writing anything.
+
+Each arm runs as the registry holds it now, not as it was during the phase. When an arm's settings changed since the phase, or its operation's settings did, the replay's answer says so, and so does the report. The phase's report shows the newest replay under `replay`: its run, the run's status, and once the run is done, each treatment's paired diff against the control and the gate's answer.
+
 A replay calls vendors, so it has a spend cap: the project setting `ab.replay_cap_usd`, 2 USD in a new project, and never above the project's `tests.run_cap_usd`. The evals features' test caps enforce it, together with the project's daily test cap. Each project sets its own; changing it is an admin's settings write:
 
 ```sh
@@ -306,7 +315,7 @@ Raising production traffic to a new arm is a decision for a person. An agent wit
 | Command | Role |
 | -- | -- |
 | `bobr ab list`, `bobr ab show`, `bobr ab report`, `bobr ab verdict`, `bobr ab history`, `bobr ab plan`, `bobr variant list`, `bobr outcome list` | `read` |
-| `bobr set experiment`, `bobr ab start`, `bobr ab ramp`, `bobr ab stop`, `bobr ab conclude`, `bobr variant add`, `bobr variant set`, `bobr variant rm`, a replay | `change` |
+| `bobr set experiment`, `bobr ab start`, `bobr ab ramp`, `bobr ab stop`, `bobr ab conclude`, `bobr variant add`, `bobr variant set`, `bobr variant rm`, `bobr ab replay` | `change` |
 | `bobr outcome add`, `POST /v1/outcomes` | `call` |
 | `ab.notify`, `ab.replay_cap_usd` and the other project settings, channels | `admin` |
 

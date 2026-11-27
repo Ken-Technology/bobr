@@ -784,14 +784,14 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
 	// The budgets': recount, capacity reset, hold release, bills import.
-	// The A/B workstream's: experiment start, ramp, stop and conclude, variant add, set and remove.
+	// The A/B workstream's: experiment start, ramp, stop, conclude and replay, variant add, set and remove.
 	// The prompts': label put and delete, push, and the operation prompt bind.
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
 	// The batch workstream's: chunk repoll.
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete, cases from traces.
-	if audited != 48 {
-		t.Errorf("%d routes take %s, want 48", audited, core.HeaderReason)
+	if audited != 49 {
+		t.Errorf("%d routes take %s, want 49", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
