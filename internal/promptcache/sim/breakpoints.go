@@ -54,12 +54,12 @@ func sent(c Call, v Vendor) []core.Breakpoint {
 		bps = append(bps[:1:1], bps[len(bps)-(slots-1):]...)
 	}
 
-	short := false
+	afterShort := false
 	for i := range bps {
-		if bps[i].TTL == core.CacheTTLLong && (short || v.Rules.LongTTLSeconds == 0) {
+		if bps[i].TTL == core.CacheTTLLong && (afterShort || v.Rules.LongTTLSeconds == 0) {
 			bps[i].TTL = core.CacheTTLShort
 		}
-		short = short || bps[i].TTL == core.CacheTTLShort
+		afterShort = afterShort || bps[i].TTL == core.CacheTTLShort
 	}
 	return bps
 }
