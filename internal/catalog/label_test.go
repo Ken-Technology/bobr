@@ -64,6 +64,17 @@ func TestLabelEnqueueBuild(t *testing.T) {
 			t.Errorf("Prepare(%v) built a request, want a usage error", v)
 		}
 	}
+
+	// --n 0 is refused, not sent: the server reads n 0 as its default of 50.
+	for _, v := range []Values{
+		{"rubric": "helpful", "from-calls": true, "op": "support.reply", "since": "7d", "n": 0},
+		{"rubric": "helpful", "from-calls": true, "op": "support.reply", "since": "7d", "n": 1001},
+		{"rubric": "r", "from-traces": true, "where": "tag:vip", "since": "7d", "n": 0},
+	} {
+		if _, err := mustFind(t, "label", "enqueue").Prepare(v); err == nil || err.Error() != "--n must be 1 to 1000" {
+			t.Errorf("Prepare(%v): %v, want --n must be 1 to 1000", v, err)
+		}
+	}
 }
 
 func TestLabelTime(t *testing.T) {

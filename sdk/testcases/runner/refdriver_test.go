@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -1071,6 +1072,16 @@ func (c *refClient) direct(m msg) (map[string]any, *sdkError) {
 	privacy, _ := privacyHeader(m.Privacy) // call checked it before it sent anything
 	got, ok := c.cache[cacheKey(m.Operation, m.Tenant, m.Entity, m.Variant, m.Pick, privacy)]
 	if !ok {
+		// The scope the cache is keyed by, so a miss for a variant does not read as a miss for the operation.
+		var scope []string
+		for _, v := range [][2]string{{"tenant", m.Tenant}, {"entity", m.Entity}, {"variant", m.Variant}, {"pick", m.Pick}, {"privacy", privacy}} {
+			if v[1] != "" {
+				scope = append(scope, fmt.Sprintf("%s %q", v[0], v[1]))
+			}
+		}
+		if len(scope) > 0 {
+			return nil, unreachable("no config is cached for operation %q (%s)", m.Operation, strings.Join(scope, ", "))
+		}
 		return nil, unreachable("no config is cached for operation %q", m.Operation)
 	}
 	var cfg resolvedConfig
@@ -2459,6 +2470,47 @@ func TestRefDriverRequestNotSent(t *testing.T) {
 		}
 		if e, _ := ans["error"].(map[string]any); ans["ok"] != false || e["code"] != "driver" {
 			t.Errorf("%s: call = %v, want the error code driver", c.name, ans)
+		}
+	}
+}
+
+// TestRefDriverNoCachedConfigNamesTheScope pins R8 step 1's refusal: with only the stable config cached, a call
+// that names a variant (or any other scope) is told which scope has no config, not that the operation has none.
+func TestRefDriverNoCachedConfigNamesTheScope(t *testing.T) {
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "gateway unavailable", http.StatusServiceUnavailable)
+	}))
+	defer down.Close()
+	configPath := filepath.Join(t.TempDir(), "bobr-config.json")
+	b, _ := json.Marshal(map[string]any{cacheKey("support.reply", "", "", "", "", ""): map[string]any{"at": time.Now(), "resolved": map[string]any{
+		"model_name": "small-1", "model": map[string]any{"route": []any{map[string]any{"vendors": []any{map[string]any{"vendor": "v"}}}}},
+		"vendors": map[string]any{"v": map[string]any{"adapter": "openai", "base_url": "http://127.0.0.1:9/v1"}},
+	}}})
+	if err := os.WriteFile(configPath, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := newRefDriver(t)
+	config := map[string]any{"op": "config", "url": down.URL, "key": "k", "vendor_keys": map[string]any{"v": "sk-v"},
+		"timeout_ms": 2000, "resolve_ttl_ms": 300000, "config_path": configPath}
+	if ans, err := d.Send(config); err != nil || ans["ok"] != true {
+		t.Fatalf("config = %v, %v", ans, err)
+	}
+	for _, c := range []struct {
+		scope map[string]any
+		want  string
+	}{
+		{map[string]any{"variant": "cand"}, `no config is cached for operation "support.reply" (variant "cand")`},
+		{map[string]any{"tenant": "t1", "entity": "e1", "pick": "alt-1", "privacy": map[string]any{"zdr": true}},
+			`no config is cached for operation "support.reply" (tenant "t1", entity "e1", pick "alt-1", privacy "zdr")`},
+	} {
+		call := map[string]any{"op": "call", "operation": "support.reply", "messages": []any{map[string]any{"role": "user", "content": "hi"}}}
+		maps.Copy(call, c.scope)
+		ans, err := d.Send(call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := ans["error"].(map[string]any); e["code"] != "gateway_unreachable" || !strings.HasSuffix(fmt.Sprint(e["message"]), c.want) {
+			t.Errorf("call with %v = %v, want gateway_unreachable ending %q", c.scope, ans, c.want)
 		}
 	}
 }

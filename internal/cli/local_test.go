@@ -197,7 +197,7 @@ func TestHelpLineKeepsTheSummaryApart(t *testing.T) {
 	usage(&help)
 	lines := []string{"  model lane add MODEL --vendor V --lane flex|batch --tier N  Add a flex or batch entry to a model's route\n"}
 	for _, c := range catalog.All() {
-		if line := commandLine(c); len(line) >= 24 {
+		if line := c.Usage(); len(line) >= 24 {
 			lines = append(lines, "  "+line+"  "+c.Summary+"\n")
 		}
 	}

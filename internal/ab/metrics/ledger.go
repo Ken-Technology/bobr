@@ -15,7 +15,8 @@ import "github.com/Ken-Technology/bobr/internal/core"
 //   - latency_ms: a call's time from its first attempt's start to its last attempt's end.
 //   - ttft_ms: the time to first token of streamed ok calls, over those calls.
 //   - input_tokens, output_tokens, reasoning_tokens: per call, summed over its attempts.
-//   - cache_read_share: the share of input tokens the vendor's prompt cache served.
+//   - cache_read_share: the share of the prompt's tokens the vendor's prompt cache served: cache read tokens over
+//     input, cache read and cache write tokens (core.Usage counts input tokens without the cache).
 //   - response_cache_hit_rate: the calls bobr's response cache answered. The cache keys per operation and
 //     variant, so an arm never serves another arm's answer.
 //   - calls_per_unit: descriptive, never decides.
@@ -32,7 +33,7 @@ func init() {
 		{"input_tokens", core.BetterLower, core.UnitColInputTokens, core.UnitColCalls},
 		{"output_tokens", core.BetterLower, core.UnitColOutputTokens, core.UnitColCalls},
 		{"reasoning_tokens", core.BetterLower, core.UnitColReasoningTokens, core.UnitColCalls},
-		{"cache_read_share", core.BetterHigher, core.UnitColCacheReadTokens, core.UnitColInputTokens},
+		{"cache_read_share", core.BetterHigher, core.UnitColCacheReadTokens, core.UnitColPromptTokens},
 		{"response_cache_hit_rate", core.BetterHigher, core.UnitColCacheHits, core.UnitColCalls},
 	} {
 		Default.Register(Call(m.name, m.better, m.num, m.den))

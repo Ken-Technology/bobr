@@ -17,7 +17,7 @@ public sealed partial class BobrClient
     async Task<CallResult> DirectAsync(CallRequest request, string down, CancellationToken cancellationToken)
     {
         var target = Direct.Plan(CachedConfig(request.Operation, request.Tenant, request.Entity, request.Variant, request.Pick, Tenancy.PrivacyHeader(request.Privacy)),
-            _vendorKeys, request.Operation, down);
+            _vendorKeys, request, down);
         // P8: a binding with no prompt is one bobr could not serve, which the gateway refuses with not_found; so does
         // this, before anything is sent or queued.
         if (target.Config.Prompt is null && OpenAi.Get(OpenAi.Get(target.Config.Raw, "settings"), "prompt") is { ValueKind: JsonValueKind.Object } binding)
@@ -124,12 +124,19 @@ static partial class Direct
     }
 
     // Plan is R8 steps 1 to 4: the cached config, its first vendor, an openai endpoint and the app's key for it.
-    internal static Target Plan(Resolved? config, IReadOnlyDictionary<string, string> vendorKeys, string operation, string down)
+    internal static Target Plan(Resolved? config, IReadOnlyDictionary<string, string> vendorKeys, CallRequest request, string down)
     {
         BobrException Unreachable(string why) => new("gateway_unreachable", $"the gateway is down ({down}) and {why}", 0);
+        var operation = request.Operation;
         if (config is null)
         {
-            throw Unreachable($"no config is cached for operation {operation}");
+            // The scope the cache is keyed by, so a miss for a variant does not read as a miss for the operation.
+            var scope = new (string Name, string? Value)[]
+            {
+                ("tenant", request.Tenant), ("entity", request.Entity), ("variant", request.Variant), ("pick", request.Pick),
+                ("privacy", Tenancy.PrivacyHeader(request.Privacy)),
+            }.Where(p => !string.IsNullOrEmpty(p.Value)).Select(p => $"{p.Name} \"{p.Value}\"").ToList();
+            throw Unreachable($"no config is cached for operation {operation}" + (scope.Count > 0 ? $" ({string.Join(", ", scope)})" : ""));
         }
         if (config.NoDirectFallback)
         {

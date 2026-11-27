@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "body": {
+    "pages": [
+      {"index": 0, "markdown": "# Receipt", "images": [], "dimensions": {"dpi": 200, "height": 1600, "width": 800}},
+      {"index": 1, "markdown": "Total: 12.00", "images": [], "dimensions": {"dpi": 200, "height": 1600, "width": 800}}
+    ],
+    "model": "mistral-ocr-2505-completion",
+    "usage_info": {"pages_processed": 0, "doc_size_bytes": null}
+  },
+  "answer": {
+    "model": "mistral-ocr-2505-completion",
+    "pages": [
+      {"index": 0, "markdown": "# Receipt", "images": [], "dimensions": {"dpi": 200, "height": 1600, "width": 800}},
+      {"index": 1, "markdown": "Total: 12.00", "images": [], "dimensions": {"dpi": 200, "height": 1600, "width": 800}}
+    ],
+    "usage": {"units": 2, "unit_kind": "page", "units_counted": true, "raw": {"pages_processed": 0, "doc_size_bytes": null}}
+  }
+}
