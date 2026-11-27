@@ -9,6 +9,7 @@ import { count, duration, money } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { ErrorState, PageHeader, Status } from '../../ui/kit';
+import { EvalActions } from './evalActions';
 import { at, type SessionDetail } from './list';
 import { Totals } from './Sessions';
 import { IdLink, Table } from './TraceList';
@@ -23,6 +24,7 @@ function Text({ label, text }: { label: string; text: string | null }) {
 
 export function Session({ id }: { id: string }) {
   const { data, error, reload } = useApi<SessionDetail>(`/admin/v1/sessions/${encodeURIComponent(id)}`);
+  const byStart = [...(data?.traces ?? [])].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
   let body;
   if (error) {
     body = <ErrorState error={error} onRetry={reload} />;
@@ -30,7 +32,7 @@ export function Session({ id }: { id: string }) {
     body = <div className="tl-wait" aria-busy="true" aria-label="Loading" />;
   } else {
     const s = data.session;
-    const traces = [...data.traces].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
+    const traces = byStart;
     body = (
       <div className="scroll">
         <div className="content">
@@ -65,7 +67,11 @@ export function Session({ id }: { id: string }) {
   }
   return (
     <div className="tl">
-      <PageHeader icon="hist" title={id} crumbs={CRUMBS} />
+      {/* The from-traces and enqueue routes take at most 100 ids: a longer session sends its first 100 by start. */}
+      <PageHeader icon="hist" title={id} crumbs={CRUMBS} actions={data && (
+        <EvalActions subject="session" traceIds={byStart.slice(0, 100).map((t) => t.trace_id)}
+          sensitive={byStart.some((t) => t.sensitive)} name={data.session.session_id} />
+      )} />
       {body}
     </div>
   );

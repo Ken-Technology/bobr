@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { CallRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
@@ -118,5 +118,27 @@ describe('sessions', () => {
   it('a missing session shows the 404 message', async () => {
     renderWithApp({ routes: [detail], hash: '#/traces/sessions/sess-404' });
     expect(await screen.findByText('session sess-404 is not stored')).toBeTruthy();
+  });
+});
+
+describe('sessions: eval actions', () => {
+  it('the header holds the two actions, disabled when a trace is sensitive', async () => {
+    renderWithApp({ routes: [detail], hash: '#/traces/sessions/sess-42' });
+    let header = (await screen.findByRole('heading', { name: 'sess-42' })).closest('header')!;
+    for (const name of ['Add session to dataset', 'Send to labels']) {
+      expect((await within(header).findByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
+    }
+
+    const secret: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/sessions/sess-42',
+      reply: () => ({ body: { ...DETAIL, traces: DETAIL.traces.map((t, i) => (i === 0 ? { ...t, sensitive: true } : t)) } }),
+    };
+    cleanup();
+    renderWithApp({ routes: [secret, detail], hash: '#/traces/sessions/sess-42' });
+    header = (await screen.findByRole('heading', { name: 'sess-42' })).closest('header')!;
+    for (const name of ['Add session to dataset', 'Send to labels']) {
+      expect((await within(header).findByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(within(header).getByText('Sensitive session: no dataset or label keeps its text')).toBeTruthy();
   });
 });

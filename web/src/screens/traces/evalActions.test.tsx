@@ -1,0 +1,131 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
+import type { components } from '../../api/schema';
+import type { ApiObject } from '../../api/types';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderWithApp } from '../../test/render';
+import { AGENT_DETAIL, AGENT_TRACE, fixtures } from './fixtures';
+import { summary } from './fixtures_list';
+
+type Dataset = components['schemas']['Dataset'];
+
+const HASH = `#/traces/t/${AGENT_TRACE}`;
+const FROM = '/admin/v1/eval/datasets/agent-gold/from-traces';
+const ENQUEUE = '/admin/v1/eval/labels/enqueue';
+
+const dataset = (name: string, subject: Dataset['subject']): Dataset => ({
+  name, kind: 'cases', subject, created_at: '2026-11-20T09:00:00Z', cases: 3, dev: 2, holdout: 1,
+});
+const rubric = (name: string, subject?: string): ApiObject => ({
+  project: 'demo', kind: 'rubric', name, version: 1, updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com',
+  spec: { ...(subject ? { subject } : {}), criteria: [] } as unknown as ApiObject['spec'],
+});
+
+// routes answer the dataset and rubric lists, from-traces and a stateful enqueue: added, then a duplicate.
+function routes(): FixtureRoute[] {
+  let queued = false;
+  return [
+    {
+      method: 'GET', path: '/admin/v1/eval/datasets',
+      reply: () => ({ body: { datasets: [dataset('agent-gold', 'trace'), dataset('gold', 'call'), dataset('sess-gold', 'session')] } }),
+    },
+    {
+      method: 'GET', path: '/admin/v1/objects/rubric',
+      reply: () => ({ body: [rubric('agent-quality', 'trace'), rubric('helpful'), rubric('session-quality', 'session')] }),
+    },
+    { method: 'POST', path: FROM, reply: () => ({ body: { added: 1, changed: 0, unchanged: 2, skipped: { no_text: 1 } } }) },
+    {
+      method: 'POST', path: ENQUEUE,
+      reply: () => {
+        const first = !queued;
+        queued = true;
+        return { body: first ? { added: 1, duplicates: 0, skipped: 0 } : { added: 0, duplicates: 1, skipped: 0 } };
+      },
+    },
+  ];
+}
+
+const posts = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
+const body = (c?: ApiRequest) => JSON.parse(c?.body ?? 'null') as unknown;
+const action = (name: string) => screen.findByRole('button', { name });
+const choices = (panel: HTMLElement) => [...panel.querySelectorAll('.menu-row .mono')].map((e) => e.textContent);
+
+describe('eval actions', () => {
+  it('adds the trace to a dataset', async () => {
+    const { user, calls } = renderWithApp({ routes: [...routes(), ...fixtures], hash: HASH });
+    await user.click(await action('Add trace to dataset'));
+    const panel = await screen.findByRole('complementary', { name: 'Add trace to dataset' });
+    await waitFor(() => expect(choices(panel)).toEqual(['agent-gold']));
+    await user.click(within(panel).getByText('agent-gold'));
+    expect(await within(panel).findByText('Added 1, changed 0, unchanged 2, skipped: no_text 1')).toBeTruthy();
+    const [post] = posts(calls, FROM);
+    expect(body(post)).toEqual({ trace_ids: [AGENT_TRACE] });
+    expect(post.headers['X-Bobr-Reason']).toBe('add trace invoke_agent support-bot from the app');
+  });
+
+  it('sends the trace to labels', async () => {
+    const { user, calls } = renderWithApp({ routes: [...routes(), ...fixtures], hash: HASH });
+    await user.click(await action('Send to labels'));
+    const panel = await screen.findByRole('complementary', { name: 'Send to labels' });
+    await waitFor(() => expect(choices(panel)).toEqual(['agent-quality']));
+    await user.click(within(panel).getByText('agent-quality'));
+    expect(await within(panel).findByText('Queued')).toBeTruthy();
+    await user.click(within(panel).getByText('agent-quality'));
+    expect(await within(panel).findByText('Already queued')).toBeTruthy();
+    expect(posts(calls, ENQUEUE).map(body)).toEqual([
+      { rubric: 'agent-quality', traces: { trace_ids: [AGENT_TRACE] } }, { rubric: 'agent-quality', traces: { trace_ids: [AGENT_TRACE] } },
+    ]);
+  });
+
+  it('shows the API error in the panel', async () => {
+    const refuse: FixtureRoute = { method: 'POST', path: FROM, reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'dataset agent-gold holds trace cases' } } }) };
+    const { user } = renderWithApp({ routes: [refuse, ...routes(), ...fixtures], hash: HASH });
+    await user.click(await action('Add trace to dataset'));
+    const panel = await screen.findByRole('complementary', { name: 'Add trace to dataset' });
+    await user.click(await within(panel).findByText('agent-gold'));
+    expect(await within(panel).findByText('dataset agent-gold holds trace cases')).toBeTruthy();
+  });
+
+  it('is disabled on a sensitive trace', async () => {
+    const secret: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`, reply: () => ({ body: { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, sensitive: true } } }),
+    };
+    const { user, calls } = renderWithApp({ routes: [secret, ...routes(), ...fixtures], hash: HASH });
+    const why = 'Sensitive trace: no dataset or label keeps its text';
+    for (const name of ['Add trace to dataset', 'Send to labels']) {
+      const b = await action(name);
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+      expect(b.getAttribute('title')).toBe(why);
+      await user.click(b);
+    }
+    expect(screen.getByText(why)).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: /dataset|labels/ })).toBeNull();
+    expect(calls.some((c) => c.path === '/admin/v1/eval/datasets' || c.path === '/admin/v1/objects/rubric')).toBe(false);
+  });
+
+  it('the session view sends at most 100 traces', async () => {
+    // 120 traces, the API answering them newest first: the first 100 by start are sent.
+    const traces = Array.from({ length: 120 }, (_, i) => summary(i + 1, { started_at: new Date(Date.UTC(2026, 10, 24, 8) + i * 60_000).toISOString() }));
+    const detail: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/sessions/sess-42',
+      reply: () => ({ body: { session: { session_id: 'sess-42', first_at: traces[0].started_at, last_at: traces[119].started_at, traces: 120, calls: 0,
+        cost_usd: 0, errors: 0 }, traces: [...traces].reverse().map((t) => ({ ...t, input: null, output: null })), calls: [] } }),
+    };
+    const { user, calls } = renderWithApp({ routes: [detail, ...routes(), ...fixtures], hash: '#/traces/sessions/sess-42' });
+    await user.click(await action('Send to labels'));
+    const panel = await screen.findByRole('complementary', { name: 'Send to labels' });
+    await waitFor(() => expect(choices(panel)).toEqual(['session-quality']));
+    await user.click(within(panel).getByText('session-quality'));
+    expect(await within(panel).findByText('Queued')).toBeTruthy();
+    expect(body(posts(calls, ENQUEUE)[0])).toEqual({ rubric: 'session-quality', traces: { trace_ids: traces.slice(0, 100).map((t) => t.trace_id) } });
+
+    await user.click(within(panel).getByRole('button', { name: 'Close' }));
+    await user.click(await action('Add session to dataset'));
+    const add = await screen.findByRole('complementary', { name: 'Add session to dataset' });
+    await waitFor(() => expect(choices(add)).toEqual(['sess-gold']));
+  });
+});

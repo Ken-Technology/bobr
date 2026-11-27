@@ -6,8 +6,8 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled, renderWithApp } from '../../test/render';
-import { labelRoutes } from './fixtures';
-import type { NextAnswer, Queue } from './labels';
+import { labelItems, labelRoutes } from './fixtures';
+import type { Item, NextAnswer, Queue } from './labels';
 
 const NEXT = '/admin/v1/eval/labels/next';
 const LIST = '/admin/v1/eval/labels';
@@ -351,5 +351,52 @@ describe('labels', () => {
       expect(within(nav).getByRole('link', { name: 'Labels' }).getAttribute('aria-current')).toBe('page');
       cleanup();
     }
+  });
+});
+
+describe('labels: trace tasks', () => {
+  it('a trace task shows the transcript', async () => {
+    const trace: NonNullable<Item['trace']> = {
+      trace_id: '0af7651916cd43dd8448eb211c80319c', input: 'Where is order 1234?', output: 'Order 1234 ships today.', duration_ms: 2000, cost_usd: 0.5,
+      steps: [
+        { span_id: '00f067aa0ba90202', depth: 1, type: 'tool', name: 'execute_tool lookup_order', status: 'ok', latency_ms: 300, cost_usd: 0 },
+        { span_id: '00f067aa0ba90204', depth: 1, type: 'tool', name: 'execute_tool refund', status: 'error', error_type: 'PermissionDenied', latency_ms: 500, cost_usd: 0 },
+      ],
+    };
+    const item: Item = {
+      ...labelItems.helpful[0], id: 'li-t', call_id: undefined, operation: undefined, variant: undefined, model: undefined,
+      input: { messages: [{ role: 'user', content: [{ type: 'text', text: trace.input }] }] }, output: trace.output, trace,
+    };
+    let served = false;
+    const routes: FixtureRoute[] = [
+      {
+        method: 'POST', path: NEXT,
+        reply: () => {
+          const first = !served;
+          served = true;
+          return { body: { item: first ? item : null } satisfies NextAnswer };
+        },
+      },
+      {
+        method: 'POST', path: '/admin/v1/eval/labels/li-t/submit',
+        reply: () => ({ body: { judge: { judge: 'helpful-judge', version: 1, choices: { helpful: 'no' } } } }),
+      },
+      ...labelRoutes(),
+    ];
+    const { user, calls } = await open('helpful', routes);
+    const steps = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(steps.map((r) => r.querySelector('.tr-name')?.textContent)).toEqual(['execute_tool lookup_order', 'execute_tool refund']);
+    expect(within(steps[1]).getByText('PermissionDenied')).toBeTruthy();
+    // The transcript takes the Input card's place; the Output card stays.
+    expect(document.querySelector('.lb-in .card-h')?.textContent).toBe('Run');
+    expect(screen.getByText('Where is order 1234?', { selector: '.tr pre' })).toBeTruthy();
+    expect(screen.getByText('Order 1234 ships today.', { selector: '.lb-output' })).toBeTruthy();
+    expect(screen.queryByText(/Judge:/)).toBeNull();
+
+    await user.keyboard('1');
+    expect(pressed(group('helpful'), 'yes')).toBe(true);
+    await user.keyboard('{Enter}');
+    expect(await within(group('helpful')).findByText('Judge: no')).toBeTruthy();
+    expect(body(posts(calls, '/admin/v1/eval/labels/li-t/submit')[0])).toEqual({ choices: { helpful: 'yes' } });
   });
 });
