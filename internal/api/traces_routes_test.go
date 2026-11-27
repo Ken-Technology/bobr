@@ -87,6 +87,9 @@ func TestTraceRoutesNotBuilt(t *testing.T) {
 		if pattern == "GET /admin/v1/traces/{trace_id}" { // built by task 41: traces_test.go
 			continue
 		}
+		if pattern == "GET /admin/v1/traces/{trace_id}/spans/{span_id}" || pattern == "GET /admin/v1/media/{id}" {
+			continue // built by task 44: trace_text_test.go
+		}
 		if pattern == "GET /admin/v1/traces" { // built by task 46: traces_list_test.go
 			continue
 		}

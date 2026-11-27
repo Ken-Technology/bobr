@@ -389,6 +389,13 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Metrics = append(p.Metrics, ingest)
 	p.Metrics = append(p.Metrics, ingest.SpanMetrics()) // observability: trace store outcomes (task 43)
 	ingest.SetEvalKeys(p.EvalKeys)                      // observability: imported scores' reasons (task 50)
+	// observability: span media (task 44)
+	mediaBox, err := secretbox.New(cfg.MasterKey, traces.MediaBoxPurpose)
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.TraceMedia = mediaBox
+	ingest.SetMediaBox(mediaBox)
 
 	// observability: the hourly rollups (task 13), recomputed in one process at a time (the job lock).
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.rollups", Every: time.Minute,
