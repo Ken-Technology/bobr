@@ -58,11 +58,11 @@ func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*
 	if err != nil {
 		return nil, transportError(ctx, err, true)
 	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 { // first, so a huge error answer keeps its kind
+		return nil, classify(resp.StatusCode, resp.Header, raw)
+	}
 	if len(raw) > maxAnswer {
 		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: resp.StatusCode, Message: "the vendor's answer is larger than 32 MiB"}
-	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, classify(resp.StatusCode, resp.Header, raw)
 	}
 	out, err := DecodeResponse(raw)
 	if out == nil {

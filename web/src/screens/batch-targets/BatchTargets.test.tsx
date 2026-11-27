@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { findScreen } from '../../shell/screens';
 import { renderWithApp } from '../../test/render';
 import { fixtures, target, targetsAnswer } from './fixtures';
 import { TARGETS_PATH, type Target } from './targets';
@@ -70,9 +71,11 @@ describe('batch targets', () => {
     await row('fake-a@batch');
     const links = within(screen.getByRole('navigation', { name: 'Sections' })).getAllByRole('link');
     const current = links.filter((a) => a.getAttribute('aria-current') === 'page');
-    // The Batch entry is the jobs screen's: until it is on main, no entry is the current one.
+    // The Batch entry is the jobs screen's; nav keeps it the current one on this tab.
     const batch = links.find((a) => a.getAttribute('href') === '#/batch');
-    expect(current).toEqual(batch ? [batch] : []);
+    expect(batch).toBeDefined();
+    expect(current).toEqual([batch]);
+    expect(findScreen('batch-targets')?.nav).toBe('batch');
   });
 
   it('the Jobs tab links to the jobs list', async () => {
@@ -136,6 +139,33 @@ describe('batch targets', () => {
     expect(cell(c, 'Row failures')).toBe('-');
     const text = screen.getByRole('table').textContent ?? '';
     expect(text).not.toMatch(/NaN|undefined|null/);
+  });
+
+  it('hides a column no target carries a number for', async () => {
+    const bare = (t: Target): Target => {
+      const stats = { ...t.stats } as Record<string, unknown>;
+      delete stats.cancel_s;
+      return { ...t, stats: stats as Target['stats'] };
+    };
+    renderWithApp({ routes: [answer([bare(target('small-1', 'fake-a', 'batch')), bare(target('small-1', 'fake-a', 'sync'))])], hash: HASH });
+    await row('fake-a@batch');
+    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(heads).not.toContain('Cancel');
+    expect(heads).toContain('p95');
+  });
+
+  it('says it is loading until the answer comes', async () => {
+    let send!: () => void;
+    const held: FixtureRoute = {
+      method: 'GET', path: TARGETS_PATH,
+      reply: () => new Promise((resolve) => { send = () => resolve({ body: { targets: [target('small-1', 'fake-a', 'batch')] } }); }),
+    };
+    renderWithApp({ routes: [held], hash: HASH });
+    expect(await screen.findByText('Loading targets')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    send();
+    await row('fake-a@batch');
+    expect(screen.queryByText('Loading targets')).toBeNull();
   });
 
   it('the demo answers a measured fake-a@batch', () => {

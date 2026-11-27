@@ -105,8 +105,8 @@ func answerOpenAIStream(w http.ResponseWriter, req Request, r Reply) {
 		return
 	}
 	for i, p := range pieces {
-		if i > 0 && sr.Gap > 0 {
-			time.Sleep(sr.Gap)
+		if i > 0 && !wait(req.in.Context(), sr.Gap) { // a client that leaves during a gap frees its slot at once
+			return
 		}
 		if !delta(streamDelta{Content: &p}, nil) {
 			return

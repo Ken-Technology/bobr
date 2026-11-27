@@ -218,6 +218,47 @@ func TestPrivacyFailsClosed(t *testing.T) {
 	}
 }
 
+// An override that does not decode keeps its requirement: the resolver narrows with what LoadSnapshot read from it,
+// so a call of its tenant that no vendor meets is refused privacy_unmet. When even that read failed, every call the
+// override reaches is refused unreadable, and the calls it does not reach run as before.
+func TestPrivacySkippedOverride(t *testing.T) {
+	ctx := context.Background()
+	snap := privacySnap()
+	snap.SkippedNames = map[core.Kind][]string{core.KindOverride: {"eu-tenant"}}
+	snap.SkippedPrivacy = []core.SkippedPrivacy{{Kind: core.KindOverride, Name: "eu-tenant", Match: core.OverrideSpec{Tenant: "t-eu"},
+		Need: &core.PrivacyNeed{Regions: []string{"eu"}}}}
+	euCall := func(op string) core.ResolveInput {
+		in := privacyCall(op, nil)
+		in.Tenant = "t-eu"
+		return in
+	}
+
+	_, err := New(&recorder{}).Resolve(ctx, snap, euCall("support.mixed"))
+	var pu *core.PrivacyUnmet
+	if !errors.As(err, &pu) || pu.Need != "region=eu" {
+		t.Fatalf("t-eu on support.mixed with eu-tenant skipped: %v, want privacy_unmet for region=eu", err)
+	}
+	res, err := New(&recorder{}).Resolve(ctx, snap, euCall("support.private"))
+	if err != nil || !reflect.DeepEqual(routeVendors(res.Model.Route), [][]string{{"fake-z"}}) || res.Privacy.String() != "region=eu" ||
+		!res.NoDirectFallback {
+		t.Fatalf("t-eu on support.private with eu-tenant skipped: %+v %v, want fake-z for region=eu", res, err)
+	}
+	if res, err = New(&recorder{}).Resolve(ctx, snap, privacyCall("support.mixed", nil)); err != nil ||
+		!reflect.DeepEqual(routeVendors(res.Model.Route), [][]string{{"fake-a"}, {"fake-r"}}) || res.Privacy != nil {
+		t.Fatalf("t1 on support.mixed: %+v %v, want the whole route", res, err)
+	}
+
+	snap.SkippedPrivacy[0].Need, snap.SkippedPrivacy[0].Unreadable = nil, true
+	_, err = New(&recorder{}).Resolve(ctx, snap, euCall("support.private"))
+	if want := "privacy cannot be checked: override eu-tenant is stored in a form this server cannot read"; !errors.Is(err, core.ErrUnreadable) ||
+		err.Error() != want {
+		t.Fatalf("t-eu with eu-tenant's requirement unreadable: %v, want unreadable %q", err, want)
+	}
+	if _, err = New(&recorder{}).Resolve(ctx, snap, privacyCall("support.private", nil)); err != nil {
+		t.Fatalf("t1, which eu-tenant does not reach: %v", err)
+	}
+}
+
 func TestFinishHash(t *testing.T) {
 	realSteps := steps
 	snap := privacySnap()
