@@ -1101,12 +1101,14 @@ func (s *Settings) validate(p *problems, field string) {
 	if s.Model != "" && !ValidName(s.Model) {
 		p.add(field+".model", "must be a model name, got %q", s.Model)
 	}
+	seen := make(map[string]bool, len(s.Vendors))
 	for i, v := range s.Vendors {
 		if !ValidName(v) {
 			p.add(fmt.Sprintf("%s.vendors[%d]", field, i), "must be a vendor name, got %q", v)
-		} else if slices.Contains(s.Vendors[:i], v) {
+		} else if seen[v] {
 			p.add(fmt.Sprintf("%s.vendors[%d]", field, i), "vendor %s is listed twice", v)
 		}
+		seen[v] = true
 	}
 	if s.Thinking != ThinkingUnset && !onLadder(s.Thinking) {
 		p.add(field+".thinking", "unknown thinking level %q", s.Thinking)
@@ -1484,8 +1486,8 @@ func (s *CatalogSourceSpec) validate(p *problems) {
 	switch s.Kind {
 	case "file":
 		l := s.Location
-		if l == "" || len(l) > 1024 || path.IsAbs(l) || strings.Contains(l, `\`) || path.Clean(l) != l ||
-			slices.Contains(strings.Split(l, "/"), "..") {
+		if l == "" || l == "." || len(l) > 1024 || path.IsAbs(l) || strings.Contains(l, `\`) || path.Clean(l) != l ||
+			slices.Contains(strings.Split(l, "/"), "..") || strings.ContainsFunc(l, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 			p.add("location", "must be a relative path inside BOBR_CATALOG_DIR, with no .., got %q", l)
 		}
 	case "modelsdev", "litellm", "openrouter", "vercel":
@@ -1555,14 +1557,15 @@ func validListedID(s string) bool {
 }
 
 func (c *CatalogSettings) validate(p *problems, field string) {
-	if len(c.Notify) > 20 {
+	if len(c.Notify) > 20 { // each channel is checked against the ones before it: only on a short list
 		p.add(field+".notify", "names more than 20 channels")
-	}
-	for i, ch := range c.Notify {
-		if !ValidName(ch) {
-			p.add(field+".notify", "%q is not a channel name", ch)
-		} else if slices.Contains(c.Notify[:i], ch) {
-			p.add(field+".notify", "names %s twice", ch)
+	} else {
+		for i, ch := range c.Notify {
+			if !ValidName(ch) {
+				p.add(field+".notify", "%q is not a channel name", ch)
+			} else if slices.Contains(c.Notify[:i], ch) {
+				p.add(field+".notify", "names %s twice", ch)
+			}
 		}
 	}
 	if c.EvalMonthlyCapUSD < 0 || c.EvalMonthlyCapUSD > 1_000_000 {
