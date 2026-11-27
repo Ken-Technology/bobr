@@ -92,7 +92,7 @@ A prompt is a template bobr serves by name and label or version. Its template la
 
 An SDK ships a small driver program that speaks this protocol and turns each message into one SDK call.
 
-The runner starts the driver once per case, from the repo root, with `sh -c "<BOBR_SDK_DRIVER>"`. It writes one JSON object per line to the driver's stdin and reads one JSON object per line from its stdout, one answer per message, in order. The driver writes nothing else on stdout (logs go to stderr). It exits 0 when stdin closes. Up to four cases run at once, each with its own bobr and its own driver process, so a driver keeps nothing outside the paths a case gives it; `go test -parallel 1` runs the cases one after another.
+The runner starts the driver once per case, from the repo root, with `sh -c "<BOBR_SDK_DRIVER>"`. It writes one JSON object per line to the driver's stdin and reads one JSON object per line from its stdout, one answer per message, in order. The driver writes nothing else on stdout (logs go to stderr). It exits 0 when stdin closes. Up to four cases run at once, each with its own bobr and its own driver process, so a driver keeps nothing outside the paths a case gives it; `go test -parallel 1` runs the cases one after another. bobr's log goes to a temp file, and a case that fails prints its last 200 lines; `BOBR_TEST_LOG=1` sends the whole log to stderr instead.
 
 The first message configures a fresh client (`config_path` only when the case sets one, R12):
 
