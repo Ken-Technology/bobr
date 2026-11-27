@@ -11622,6 +11622,11 @@ export interface components {
             value?: number;
             choice?: string;
             comment?: string;
+            /**
+             * @description A repeat with the same `external_id` replaces the app's score that
+             *     holds it. An imported score or a score on a run result that holds
+             *     it is never replaced: the request answers 409.
+             */
             external_id?: string;
         };
         ScoreList: {
@@ -16765,6 +16770,19 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description A score's `external_id` belongs to an imported score or a score on
+             *     a run result, which a posted score cannot replace. Nothing of the
+             *     request is stored. Code `conflict`.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listCallScores: {
@@ -20203,6 +20221,20 @@ export interface operations {
             400: components["responses"]["LangfuseFailed"];
             401: components["responses"]["LangfuseFailed"];
             403: components["responses"]["LangfuseFailed"];
+            /**
+             * @description A score's id, as external id `langfuse:<id>`, belongs to an
+             *     imported score or a score on a run result, which a posted score
+             *     cannot replace. Nothing of the request is stored. In Langfuse's
+             *     format.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseError"];
+                };
+            };
             413: components["responses"]["LangfuseFailed"];
         };
     };
