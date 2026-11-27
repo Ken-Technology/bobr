@@ -20,7 +20,7 @@ bobr set operation support.triage --patch '{"settings": {"capture": true}}' --re
 operation support.triage is now version <any> (change <any>)
 ```
 
-Make a call, keep its id from the `X-Bobr-Call-Id` header, and read its capture. bobr stores the capture a moment after the answer, so this waits for it:
+Make a call, keep its id from the `X-Bobr-Call-Id` header, and read its capture. bobr stores the call's row and its capture a moment after the answer, so this waits for both:
 
 ```sh test
 id=$(curl -sS -D - -o /dev/null "$BOBR_URL/v1/chat/completions" \
@@ -29,7 +29,7 @@ id=$(curl -sS -D - -o /dev/null "$BOBR_URL/v1/chat/completions" \
   -d '{"messages": [{"role": "user", "content": "I was charged twice this month."}]}' |
   tr -d '\r' | sed -n 's/^X-Bobr-Call-Id: //p')
 for i in 1 2 3 4 5 6 7 8 9 10; do
-  bobr calls capture "$id" >/dev/null 2>&1 && break
+  bobr calls show "$id" >/dev/null 2>&1 && bobr calls capture "$id" >/dev/null 2>&1 && break
   sleep 0.5
 done
 bobr calls capture "$id"
@@ -81,6 +81,8 @@ The same write deletes the text bobr already kept for the operation: its capture
 ```sh test exit=5
 bobr calls capture "$id"
 ```
+
+bobr writes a call's row, capture and cache entry a moment after the answer, and the write finds captures through the rows. So a call still running when the flag is set, or one that ended a moment before, can still keep its capture and its cache entry until they expire.
 
 `capture` is still true on the operation, and still nothing is kept:
 
