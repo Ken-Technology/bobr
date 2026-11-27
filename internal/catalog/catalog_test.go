@@ -275,6 +275,36 @@ func TestRegisterPanicsOnDuplicate(t *testing.T) {
 	register(Command{Path: []string{"status"}})
 }
 
+// A float flag refuses NaN and Inf, which strconv parses: op set --temperature NaN would send what JSON cannot carry.
+func TestParseValueRefusesNaNAndInf(t *testing.T) {
+	for _, s := range []string{"NaN", "nan", "Inf", "+Inf", "-inf", "Infinity", "1e400"} {
+		if x, err := ParseValue(ArgFloat, s); err == nil || err.Error() != `"`+s+`" is not a number` {
+			t.Errorf("ParseValue(ArgFloat, %q) = %v, %v; want the error %q is not a number", s, x, err, s)
+		}
+	}
+	if x, err := ParseValue(ArgFloat, "0.5"); err != nil || x != 0.5 {
+		t.Errorf("ParseValue(ArgFloat, 0.5) = %v, %v", x, err)
+	}
+}
+
+// otel test exits 0 when the exporter took the span, 7 when it did not, and 8 on an answer with no ok,
+// which it cannot read: a CI gate never passes on it.
+func TestOtelTestExit(t *testing.T) {
+	exit := mustFind(t, "otel", "test").Exit
+	for body, want := range map[string]int{
+		`{"exporter":"local","ok":true,"status":200}`:                      0,
+		`{"exporter":"local","ok":false,"status":401,"message":"refused"}`: 7,
+		`{"ok": "yes"}`:      8,
+		`{"changed": false}`: 8,
+		`{}`:                 8,
+		`not json`:           8,
+	} {
+		if got := exit([]byte(body)); got != want {
+			t.Errorf("otel test Exit(%s) = %d, want %d", body, got, want)
+		}
+	}
+}
+
 func TestValues(t *testing.T) {
 	v := Values{"i": float64(3), "f": 2, "l": []any{"a", "b"}, "s": "x", "b": true}
 	if v.Int("i") != 3 || v.Float("f") != 2 || !slices.Equal(v.List("l"), []string{"a", "b"}) ||

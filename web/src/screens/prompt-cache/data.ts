@@ -4,7 +4,7 @@
 // The prompt cache screen's arithmetic: the window, its UTC days, the tier groups, a plan's chips and
 // the shares of a day. Everything here is pure, so the screen only renders what these functions return.
 import { ApiError } from '../../api/client';
-import type { CachePlan, CacheReportRow, CacheTier, CallRow, PcWindow } from './types';
+import type { CacheCalibration, CachePlan, CacheReportRow, CacheTier, CallRow, PcWindow } from './types';
 
 const DAY = 86_400_000;
 
@@ -93,6 +93,20 @@ export function pcDayShares(rows: CacheReportRow[]): PcShares {
     modeled: weighted(rows, (r) => r.modeled_read),
     achieved: weighted(rows, (r) => r.achieved_read),
   };
+}
+
+export interface PcFit { vendor: string; vendor_model: string; fit?: CacheCalibration }
+
+// pcFits is each vendor and vendor model the rows run on, by vendor then model, with the fit of that
+// same pair, or none: the fit of another model of the same vendor is not its fit.
+export function pcFits(calibrations: CacheCalibration[], rows: CacheReportRow[]): PcFit[] {
+  const pairs = new Map<string, PcFit>();
+  for (const { vendor, vendor_model } of rows) {
+    const key = JSON.stringify([vendor, vendor_model]);
+    if (pairs.has(key)) continue;
+    pairs.set(key, { vendor, vendor_model, fit: calibrations.find((c) => c.vendor === vendor && c.vendor_model === vendor_model) });
+  }
+  return [...pairs.values()].sort((a, b) => byText(a.vendor, b.vendor) || byText(a.vendor_model, b.vendor_model));
 }
 
 // pcMisses is the calls that reached a vendor and read nothing from its cache, newest first, at most n.

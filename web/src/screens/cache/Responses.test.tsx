@@ -169,6 +169,13 @@ describe('cache: responses', () => {
     expect(within(panel).queryByRole('list', { name: 'Bypass reasons' })).toBeNull();
   });
 
+  it("counts an operation's calls in its drawer when every one was off", async () => {
+    renderWithApp({ routes: [stats([REPLY, op('support.off', { calls: 10, statuses: { off: 10 } })]), resolve('tenant')], hash: '#/cache/support.off?window=7d' });
+    const panel = await drawer('support.off');
+    expect(await within(panel).findByText('10 calls · - hit rate · $0.00 saved')).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Operations' })).getAllByRole('button')).toHaveLength(1);
+  });
+
   it("warns when the operation's answers are shared by every tenant", async () => {
     const { calls } = renderWithApp({ routes: [stats(), resolve('project')], hash: '#/cache/support.reply?window=7d' });
     expect(await within(await drawer('support.reply')).findByText(WARNING)).toBeTruthy();
@@ -250,7 +257,8 @@ describe('cache: responses', () => {
   });
 
   it('shows an empty state when no call used the cache', async () => {
-    renderWithApp({ routes: [stats([op('support.idle')])], hash: '#/cache' });
+    // Every call of support.off was off and nothing is stored: it is not a use of the cache.
+    renderWithApp({ routes: [stats([op('support.idle'), op('support.off', { calls: 10, statuses: { off: 10 } })])], hash: '#/cache' });
     expect(await screen.findByText('No call used the response cache in this window.')).toBeTruthy();
     expect(screen.getByText('bobr op set <op> --cache-response on --reason ...')).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Operations' })).toBeNull();

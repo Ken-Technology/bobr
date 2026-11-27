@@ -59,6 +59,10 @@
      "usage": {"units": 1, "unit_kind": "image", "facts": {"size": "512x512"}}, "cost_usd": 0, "cost_source": "estimate"},
     {"name": "units of another kind are not priced", "price": {"per_unit": 0.04, "unit_kind": "page"},
      "usage": {"units": 2, "unit_kind": "image"}, "cost_usd": 0, "cost_source": "estimate"},
+    {"name": "a bridged call's pages are not priced", "price": {"per_unit": 0.001, "unit_kind": "page"},
+     "usage": {"input_tokens": 300, "output_tokens": 50, "units": 2, "unit_kind": "page", "facts": {"bridge": "ocr/v1"}}, "cost_usd": 0, "cost_source": "estimate"},
+    {"name": "a bridged call bills its tokens only", "price": {"input": 1, "output": 2, "per_unit": 0.001, "unit_kind": "page"},
+     "usage": {"input_tokens": 300, "output_tokens": 50, "units": 2, "unit_kind": "page", "facts": {"bridge": "ocr/v1"}}, "cost_usd": 0.0004, "cost_source": "price_table"},
     {"name": "units bobr counted are an estimate", "price": {"per_unit": 0.000015, "unit_kind": "character"},
      "usage": {"units": 28, "unit_kind": "character", "units_counted": true}, "cost_usd": 0.00042, "cost_source": "estimate"},
     {"name": "tokens bobr counted are an estimate", "price": {"input": 1, "output": 2},
@@ -73,6 +77,8 @@
      "usage": {"input_tokens": 20, "output_tokens": 100, "image_output_tokens": 100}, "cost_usd": 0.0041, "cost_source": "price_table"},
     {"name": "a modality count above its total is capped", "price": {"input": 1, "audio_input": 10},
      "usage": {"input_tokens": 10, "audio_input_tokens": 25}, "cost_usd": 0.0001, "cost_source": "price_table"},
+    {"name": "audio and image parts above the total are capped", "price": {"input": 1, "audio_input": 10, "image_input": 100, "output": 2, "audio_output": 20},
+     "usage": {"input_tokens": 10, "audio_input_tokens": 6, "image_input_tokens": 6, "output_tokens": 5, "audio_output_tokens": 9}, "cost_usd": 0.00056, "cost_source": "price_table"},
     {"name": "images priced by their tokens", "price": {"input": 5, "image_input": 10, "output": 40, "image_output": 40},
      "usage": {"input_tokens": 50, "image_input_tokens": 40, "output_tokens": 4160, "image_output_tokens": 4160, "units": 1, "unit_kind": "image"}, "cost_usd": 0.16685, "cost_source": "price_table"}
   ]
