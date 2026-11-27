@@ -55,6 +55,11 @@ type Snapshot struct {
 	// treats every call of the project as sensitive, as the skipped object may
 	// have turned capture off.
 	SkippedNames map[Kind][]string
+	// SkippedPrivacy is the privacy requirement of each skipped group,
+	// override and settings object, read leniently (ReadSkippedPrivacy). The
+	// resolver narrows each call one reaches with it, and the tenancy wrapper
+	// refuses such a call when the requirement could not be read.
+	SkippedPrivacy []SkippedPrivacy
 
 	// Prompts holds the expanded prompts the call path may use, keyed by PromptKey: every held version under
 	// "name@vN", and each label (and "latest") under "name@label", pointing at its version's entry. Held:

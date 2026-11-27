@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -88,9 +89,9 @@ func putSummarized(t *testing.T, srv *servertest.Server, spans []core.SpanRecord
 // sessionsSetup is acceptance steps 8 and 9's setup: T1 and T2 of session sess-42 and user user-7 (T1 with a
 // failed span, and a model-call span with no parent span whose otel row has none either; T2 later, with a gateway
 // row made inside it), and one chat call with X-Bobr-Session: sess-99 and no traceparent.
-func sessionsSetup(t *testing.T) (*servertest.Server, sessFixture) {
+func sessionsSetup(t *testing.T, tweaks ...func(*api.Parts)) (*servertest.Server, sessFixture) {
 	t.Helper()
-	srv, _ := slice(t)
+	srv, _ := slice(t, tweaks...)
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	root1 := sessSpanAt(sessTrace1, 1, "", now.Add(-10*time.Minute), 2000)
 	root1.SessionID, root1.UserID, root1.HasText = "sess-42", "user-7", true
@@ -214,6 +215,8 @@ func TestSessionsAndUsers(t *testing.T) {
 	}
 
 	long := strings.Repeat("s", 257)
+	const badSession = "session_id must be at most 256 bytes of valid UTF-8, with no control characters"
+	const badUser = "user_id must be at most 256 bytes of valid UTF-8, with no control characters"
 	for path, want := range map[string]struct {
 		status       int
 		code, prefix string
@@ -227,8 +230,13 @@ func TestSessionsAndUsers(t *testing.T) {
 		"/admin/v1/users?cursor=abc":                                               {400, "invalid", "cursor is not one this list gave"},
 		"/admin/v1/users?since=yesterday":                                          {400, "invalid", "since must be an RFC 3339 time"},
 		"/admin/v1/sessions?since=2026-01-02T00:00:00Z&until=2026-01-01T00:00:00Z": {400, "invalid", "since must be before until"},
-		"/admin/v1/sessions/" + long:                                               {400, "invalid", "session_id takes at most 256 bytes"},
-		"/admin/v1/users/" + long:                                                  {400, "invalid", "user_id takes at most 256 bytes"},
+		"/admin/v1/sessions/" + long:                                               {400, "invalid", badSession},
+		"/admin/v1/users/" + long:                                                  {400, "invalid", badUser},
+		"/admin/v1/sessions/%00":                                                   {400, "invalid", badSession},
+		"/admin/v1/sessions/a%1Fb":                                                 {400, "invalid", badSession},
+		"/admin/v1/sessions/%FF%FE":                                                {400, "invalid", badSession},
+		"/admin/v1/users/%00":                                                      {400, "invalid", badUser},
+		"/admin/v1/users/%FF":                                                      {400, "invalid", badUser},
 		"/admin/v1/sessions/" + long[1:]:                                           {404, "not_found", "session " + long[1:] + " is not stored"},
 		"/admin/v1/users/" + long[1:]:                                              {404, "not_found", "user " + long[1:] + " is not stored"},
 		"/admin/v1/sessions/nope":                                                  {404, "not_found", "session nope is not stored"},
@@ -275,10 +283,18 @@ func captureText(t *testing.T, srv *servertest.Server, id, input, output string)
 	}
 }
 
+// wholeTraceStore refuses TraceSpans: a session's detail reads only its traces' root spans, never every span of
+// a trace.
+type wholeTraceStore struct{ core.Store }
+
+func (wholeTraceStore) TraceSpans(context.Context, string, string) ([]core.SpanRecord, error) {
+	return nil, errors.New("a session's detail read every span of a trace")
+}
+
 // TestSessionShowText: a session's traces in start order with their root text (cut to 2,000 characters a side,
-// none for a sensitive trace), and its calls, none of which belong to its traces.
+// none for a sensitive trace), read from the root spans alone, and its calls, none of which belong to its traces.
 func TestSessionShowText(t *testing.T) {
-	srv, fx := sessionsSetup(t)
+	srv, fx := sessionsSetup(t, func(p *api.Parts) { p.Store = wholeTraceStore{p.Store} })
 	read := rolesKeys(t, srv)[core.RoleRead]
 	captureText(t, srv, fx.rootID, `{"input":"where is order 1234"}`, `{"output":"it shipped"}`)
 
@@ -326,7 +342,8 @@ func TestSessionShowText(t *testing.T) {
 }
 
 // TestSessionCallsOutside: a session of calls made with X-Bobr-Session and no tracing answers them with every
-// attempt, and no trace.
+// attempt, and no trace. A row whose trace has a summary, even another session's, is not one of them, as the
+// session's totals count it.
 func TestSessionCallsOutside(t *testing.T) {
 	srv, fx := sessionsSetup(t)
 	var d sessDetail
@@ -334,6 +351,18 @@ func TestSessionCallsOutside(t *testing.T) {
 	if d.Traces == nil || len(d.Traces) != 0 || len(d.Calls) != len(fx.chat) || d.Calls[0].CallID != fx.chat[0].CallID ||
 		d.Session.Traces != 0 || d.Session.Calls != 1 {
 		t.Fatalf("sess-99: %+v, want the rows %+v", d, fx.chat)
+	}
+
+	// sess-x: a call outside traces, and a row with no parent span in T2, which is summarized under sess-42.
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	outside := sessCallRow(20, "sess-x", fmt.Sprintf("%032x", 0x7777), "", now.Add(-2*time.Minute), 0.00001)
+	inT2 := sessCallRow(21, "sess-x", sessTrace2, "", now.Add(-time.Minute), 0.00001)
+	if _, err := srv.Store.InsertCalls(context.Background(), []core.CallRow{outside, inT2}); err != nil {
+		t.Fatal(err)
+	}
+	getJSON(t, srv, srv.AdminKey, "/admin/v1/sessions/sess-x", &d)
+	if d.Session.Calls != 1 || len(d.Calls) != 1 || d.Calls[0].CallID != outside.CallID {
+		t.Fatalf("sess-x: %d calls (%+v), totals %+v: want only the call outside traces", len(d.Calls), d.Calls, d.Session)
 	}
 }
 

@@ -177,3 +177,54 @@ func traceSpans(ctx context.Context, q querier, project, traceID string) ([]core
 	}
 	return out, rows.Err()
 }
+
+// SpanRefs answers the record id, has_text and sensitive of each stored span by (trace id, span id), reading
+// only those three columns of those spans; a key whose span is not stored is absent.
+func (s *PG) SpanRefs(ctx context.Context, project string, keys [][2]string) (map[[2]string]core.SpanRef, error) {
+	out := map[[2]string]core.SpanRef{}
+	if len(keys) == 0 {
+		return out, nil
+	}
+	traces, spans := make([]string, len(keys)), make([]string, len(keys))
+	for i, k := range keys {
+		traces[i], spans[i] = k[0], k[1]
+	}
+	rows, err := s.pool.Query(ctx, `SELECT s.trace_id, s.span_id, s.id::text, s.has_text, s.sensitive FROM spans s
+		JOIN unnest($2::text[], $3::text[]) AS k(trace_id, span_id) ON s.trace_id = k.trace_id AND s.span_id = k.span_id
+		WHERE s.project = $1`, project, traces, spans)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k [2]string
+		var r core.SpanRef
+		if err := rows.Scan(&k[0], &k[1], &r.ID, &r.HasText, &r.Sensitive); err != nil {
+			return nil, err
+		}
+		out[k] = r
+	}
+	return out, rows.Err()
+}
+
+// SummarizedTraces answers which of traceIDs have a summary in traces: true for each; every other id is absent.
+func (s *PG) SummarizedTraces(ctx context.Context, project string, traceIDs []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(traceIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT trace_id FROM traces WHERE project = $1 AND trace_id = ANY($2::text[])`,
+		project, traceIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}

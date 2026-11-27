@@ -66,18 +66,18 @@ func TestPresetsEndToEnd(t *testing.T) {
 }
 
 // TestPresetsAddEveryKnownAdapter adds a vendor from every preset whose adapter and auth mode this binary has,
-// so the server's vendor validation accepts each of them.
+// so the server's vendor validation accepts each of them. A preset whose auth mode is registered but that its
+// adapter does not sign with is not skipped: the add fails, and so does the test.
 func TestPresetsAddEveryKnownAdapter(t *testing.T) {
 	srv := servertest.Start(t)
 	added := 0
 	for _, p := range presets.All() {
-		info, ok := core.LookupAdapter(p.Adapter)
-		if !ok {
+		if !core.KnownAdapter(p.Adapter) {
 			t.Logf("skip %s: adapter %s is not in this binary", p.Name, p.Adapter)
 			continue
 		}
-		if auth := cmp.Or(p.Auth, core.AuthHeader); !core.KnownAuth(auth) || !slices.Contains(info.Auth, auth) {
-			t.Logf("skip %s: adapter %s does not sign with %s in this binary", p.Name, p.Adapter, auth)
+		if auth := cmp.Or(p.Auth, core.AuthHeader); !core.KnownAuth(auth) {
+			t.Logf("skip %s: auth mode %s is not in this binary", p.Name, auth)
 			continue
 		}
 		args := []string{"vendor", "add", "p-" + p.Name, "--preset", p.Name}
@@ -94,6 +94,18 @@ func TestPresetsAddEveryKnownAdapter(t *testing.T) {
 		t.Fatal("no preset was added")
 	}
 	t.Logf("added %d of %d presets", added, len(presets.All()))
+
+	// A gemini vendor on Vertex serves chat, not embedding: the model write is refused, not each call.
+	model := func(name, typ string) (*http.Response, []byte) {
+		return srv.Do(t, "PUT", "/admin/v1/objects/model/"+name, `{"spec":{"types":["`+typ+`"],
+			"route":[{"vendors":[{"vendor":"p-vertex-gemini","vendor_model":"gemini-x"}]}]}}`, core.HeaderReason, "test")
+	}
+	resp, body := model("vertex-embed", "embedding")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid",
+		"model vertex-embed: vendor p-vertex-gemini (adapter gemini) does not serve embedding")
+	if resp, body := model("vertex-chat", "chat"); resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("a chat model on p-vertex-gemini: %d %s", resp.StatusCode, body)
+	}
 }
 
 // TestAdaptersEndToEnd lists the adapters through the CLI, and checks who may read both lists.
