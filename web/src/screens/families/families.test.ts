@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { byMove, changeText, editRole, evalText, familyNotices, followOf, signedMoney } from './families';
 import { move, notice } from './fixtures';
+import type { Notice } from './types';
 
 describe('familyNotices', () => {
   it("keeps the family's own notices, newest first", () => {
@@ -31,6 +32,17 @@ describe('byMove', () => {
     expect(of.get(3)!.map((n) => n.id)).toEqual([12]);
     expect(of.get(2)!.map((n) => n.id)).toEqual([11, 10]);
     expect(before.map((n) => n.id)).toEqual([9]);
+  });
+
+  it('gives a notice to the move its data names, and falls back to the time', () => {
+    const withData = (n: Notice, data: object): Notice => ({ ...n, data: data as Notice['data'] });
+    // Move 2's measure comes 7 days after it, so it is later than move 3 too.
+    const measured = withData(notice(12, 'family.measured', 'family:swift', '2026-11-30T14:05:00Z', 'measure of move 2'), { move_id: 2 });
+    const unknown = withData(notice(13, 'family.eval_reported', 'family:swift', '2026-11-30T15:00:00Z', 'a move not listed'), { move_id: 99 });
+    const odd = withData(notice(14, 'family.measured', 'family:swift', '2026-11-30T16:00:00Z', 'not a number'), { move_id: '2' });
+    const { of } = byMove(moves, [measured, unknown, odd]);
+    expect(of.get(2)!.map((n) => n.id)).toEqual([12]);
+    expect(of.get(3)!.map((n) => n.id)).toEqual([14, 13]);
   });
 
   it('gives every move a list, and everything to before when there is no move', () => {

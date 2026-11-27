@@ -8,8 +8,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -130,13 +133,17 @@ func (s *PG) ListTraces(ctx context.Context, project string, f core.TraceFilter)
 	return out, base64.RawURLEncoding.EncodeToString(b), nil
 }
 
+// cursorDecimal is the shape of the cost value a cursor holds: a plain decimal, as FormatFloat 'f' writes it.
+var cursorDecimal = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+
 // decodeTraceCursor reads a cursor of the trace list made for order, and answers its value as the parameter of
 // typ, and its trace id.
 func decodeTraceCursor(c, order, typ string) (any, string, error) {
 	bad := core.Errorf(core.ErrInvalid, "cursor is not one this list gave")
 	b, err := base64.RawURLEncoding.DecodeString(c)
 	var cur traceCursor
-	if err != nil || json.Unmarshal(b, &cur) != nil || cur.TraceID == "" {
+	if err != nil || json.Unmarshal(b, &cur) != nil || cur.TraceID == "" || strings.ContainsRune(cur.TraceID, 0) ||
+		!utf8.ValidString(cur.TraceID) { // Postgres refuses a NUL or invalid UTF-8 in text: a 500, not this 400
 		return nil, "", bad
 	}
 	if cur.Order != order {
@@ -150,7 +157,7 @@ func decodeTraceCursor(c, order, typ string) (any, string, error) {
 		}
 		return at, cur.TraceID, nil
 	case "numeric":
-		if _, err := strconv.ParseFloat(cur.Value, 64); err != nil {
+		if !cursorDecimal.MatchString(cur.Value) { // not ParseFloat: it takes 0x1p-2, which numeric refuses, and NaN
 			return nil, "", bad
 		}
 		return cur.Value, cur.TraceID, nil

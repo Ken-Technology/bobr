@@ -110,7 +110,8 @@ func TestBatchSubmitUsesTheCodec(t *testing.T) {
 		t.Fatalf("%d creates", len(creates))
 	}
 	h := creates[0].Header
-	if h.Get("anthropic-version") != "2023-06-01" || h.Get("x-api-key") != "sk-fake-b" || h.Get("Content-Type") != "application/json" {
+	if h.Get("anthropic-version") != "2023-06-01" || h.Get("x-api-key") != "sk-fake-b" || h.Get("Content-Type") != "application/json" ||
+		h.Get("Accept") != "application/json" {
 		t.Fatalf("headers %v", h)
 	}
 	if strings.Contains(string(creates[0].Body), "chunk-x9q") {
@@ -143,7 +144,9 @@ func TestBatchSubmitUsesTheCodec(t *testing.T) {
 	}
 }
 
-// Status maps processing_status and cancel_initiated_at onto bobr's states, and request_counts onto the counts.
+// Status maps processing_status and cancel_initiated_at onto bobr's states, and request_counts onto the counts:
+// Done is the rows that succeeded, as the scheduler reads it, and Failed the rows that errored, were canceled or
+// expired.
 func TestBatchStatusMap(t *testing.T) {
 	fv := batchVendor(t)
 	b, tg, ctx := anthropic.NewBatch(http.DefaultClient), anthTarget(fv), context.Background()
@@ -160,7 +163,7 @@ func TestBatchStatusMap(t *testing.T) {
 		t.Fatalf("after the cancel: %+v %v", st, err)
 	}
 	time.Sleep(1100 * time.Millisecond)
-	if st, err = b.Status(ctx, tg, ref); err != nil || st != (core.VendorBatchStatus{State: "canceled", Total: 3, Done: 3, Failed: 3}) {
+	if st, err = b.Status(ctx, tg, ref); err != nil || st != (core.VendorBatchStatus{State: "canceled", Total: 3, Done: 0, Failed: 3}) {
 		t.Fatalf("a second later: %+v %v", st, err)
 	}
 	ended := submit(t, fv, "r0-1", "r1-1")
@@ -221,6 +224,11 @@ func TestBatchRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(seen, map[string]int{"r0-1": 1, "r1-1": 1, "r2-1": 1}) || byStatus["succeeded"] != 2 || byStatus["expired"] != 1 {
 		t.Fatalf("custom ids %v, statuses %v", seen, byStatus)
+	}
+	// The results are JSONL, not JSON: the request accepts what Anthropic's own SDKs accept there.
+	reads := requestsTo(fv, "GET", "/v1/messages/batches/"+ref.ID+"/results")
+	if len(reads) != 1 || reads[0].Header.Get("Accept") != "application/binary" || reads[0].Header.Get("x-api-key") != "sk-fake-b" {
+		t.Fatalf("results requests %d, headers %v", len(reads), reads)
 	}
 }
 
@@ -324,6 +332,47 @@ func TestBatchSubmitRefusals(t *testing.T) {
 	}
 	if len(fv.Batches()) != 0 {
 		t.Fatal("a refused create made a batch")
+	}
+}
+
+// Every call is refused before anything is sent for a vendor with a platform (the Message Batches API is
+// Anthropic's own), and each call on a batch for an empty batch id, whose path would be the list.
+func TestBatchRefusesPlatformAndEmptyID(t *testing.T) {
+	fv := batchVendor(t)
+	b, ctx := anthropic.NewBatch(http.DefaultClient), context.Background()
+	calls := map[string]func(core.Target, core.VendorBatchRef) error{
+		"Submit": func(tg core.Target, _ core.VendorBatchRef) error {
+			_, err := b.Submit(ctx, tg, core.VendorBatch{}, "chunk-1", chatItems("r0-1"))
+			return err
+		},
+		"Status": func(tg core.Target, ref core.VendorBatchRef) error { _, err := b.Status(ctx, tg, ref); return err },
+		"Results": func(tg core.Target, ref core.VendorBatchRef) error {
+			return b.Results(ctx, tg, ref, func(core.BatchResult) error { return nil })
+		},
+		"Cancel": func(tg core.Target, ref core.VendorBatchRef) error { return b.Cancel(ctx, tg, ref) },
+		"Find": func(tg core.Target, _ core.VendorBatchRef) error {
+			_, err := b.Find(ctx, tg, "chunk-1", time.Time{}, 1)
+			return err
+		},
+		"Delete": func(tg core.Target, ref core.VendorBatchRef) error { return b.Delete(ctx, tg, ref) },
+	}
+	refused := func(what string, err error, msg string) {
+		t.Helper()
+		var ve *core.VendorError
+		if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || ve.Message != msg {
+			t.Errorf("%s: %v, want bad_request %q", what, err, msg)
+		}
+	}
+	vertex := anthTarget(fv)
+	vertex.VendorSpec.Platform = "vertex"
+	for name, call := range calls {
+		refused(name+" on a platform", call(vertex, core.VendorBatchRef{ID: "msgbatch_1"}), "bobr: the anthropic batch API is not served on platform vertex")
+	}
+	for _, name := range []string{"Status", "Results", "Cancel", "Delete"} {
+		refused(name+" of an empty id", calls[name](anthTarget(fv), core.VendorBatchRef{}), "bobr: the vendor batch has no id")
+	}
+	if n := len(fv.Requests()); n != 0 {
+		t.Fatalf("the refusals sent %d requests", n)
 	}
 }
 
@@ -600,7 +649,7 @@ func TestBatchFindPages(t *testing.T) {
 	}
 }
 
-// An answer bobr cannot read, or a create that names no batch, is bad_output; a vendor down is a transport error
+// An answer bobr cannot read (to a status or a cancel), or a create that names no batch, is bad_output; a vendor down is a transport error
 // with no address in it.
 func TestBatchAnswerUnreadable(t *testing.T) {
 	var answer atomic.Value
@@ -614,6 +663,10 @@ func TestBatchAnswerUnreadable(t *testing.T) {
 		answer.Store(a)
 		if _, err := b.Status(ctx, tg, core.VendorBatchRef{ID: "b1"}); kindOf(t, err) != core.ErrBadOutput {
 			t.Errorf("%s: %v", name, err)
+		}
+		// Something other than the vendor's API may have answered the cancel: it is not taken.
+		if err := b.Cancel(ctx, tg, core.VendorBatchRef{ID: "b1"}); kindOf(t, err) != core.ErrBadOutput {
+			t.Errorf("cancel, %s: %v", name, err)
 		}
 	}
 	answer.Store(`{"type":"message_batch"}`)

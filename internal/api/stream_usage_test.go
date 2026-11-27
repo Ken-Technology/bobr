@@ -118,3 +118,34 @@ func TestStreamCompleteUsageOnce(t *testing.T) {
 		t.Fatalf("row = %+v", row)
 	}
 }
+
+// TestStreamUsageKeepsLargestCount: an Anthropic-format vendor may send "input_tokens":0 in message_delta, which
+// the adapter takes for the final usage. The row keeps the 1,000 input tokens message_start reported.
+func TestStreamUsageKeepsLargestCount(t *testing.T) {
+	srv, fakeB := usageSlice(t)
+	fakeB.Script(fakevendor.Reply{Body: sseEvents(
+		"message_start", usageStart,
+		"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		"content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"one"}}`,
+		"content_block_stop", `{"type":"content_block_stop","index":0}`,
+		"message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},`+
+			`"usage":{"input_tokens":0,"output_tokens":5}}`,
+		"message_stop", `{"type":"message_stop"}`,
+	)})
+
+	resp := streamPost(t, srv, `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	callID := resp.Header.Get(core.HeaderCallID)
+	if _, err := io.ReadAll(resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	rows := anthAttempts(t, srv, callID)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if row := rows[0]; row.Status != "ok" || row.Usage.InputTokens != 1000 || row.Usage.OutputTokens != 5 {
+		t.Fatalf("row = %+v", row)
+	}
+}

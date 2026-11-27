@@ -166,7 +166,8 @@ func (f calibrateFixture) calibrate(t *testing.T, in core.CacheCalibrateInput) [
 
 // calibrateCalls is n ok calls of support.reply on fake-a (vendor model m1): call i is on signature
 // i mod signatures (plus 1, so no signature is 0), starts gap after the one before and takes 300 ms. Each prompt
-// is 2,100 bytes: 2,000 its signature shares, then 100 of its own. keyed sends the signature as the affinity key.
+// is 2,100 bytes: 2,000 its signature shares, then 100 of its own. Its usage is its 525 prompt tokens as input,
+// nothing read, until calibrateAchieved writes another. keyed sends the signature as the affinity key.
 func calibrateCalls(n, signatures int, gap time.Duration, keyed bool) []core.PrefixCall {
 	calls := make([]core.PrefixCall, n)
 	for i := range calls {
@@ -176,6 +177,7 @@ func calibrateCalls(n, signatures int, gap time.Duration, keyed bool) []core.Pre
 			Fingerprint: core.Fingerprint{CallID: fmt.Sprintf("c%05d", i), Project: "demo", Operation: "support.reply",
 				Variant: "default", StartedAt: at, PromptBytes: 2100, Signature: sig, Marks: sim.SyntheticMarks(2000, 100, sig, uint64(i))},
 			AttemptAt: at, Vendor: "fake-a", VendorModel: "m1", Lane: core.LaneSync, Status: "ok", LatencyMS: 300,
+			Usage: core.Usage{InputTokens: 525},
 		}
 		if keyed {
 			pc.Affinity = sig
@@ -190,6 +192,12 @@ func calibrateCalls(n, signatures int, gap time.Duration, keyed bool) []core.Pre
 // exactly as that pair says. The calls are one operation's.
 func calibrateAchieved(t *testing.T, calls []core.PrefixCall, replicas int, stickiness float64) {
 	t.Helper()
+	calibrateAchievedAt(t, calls, replicas, stickiness, sim.DefaultTokensPerByte)
+}
+
+// calibrateAchievedAt is calibrateAchieved for prompts of tokensPerByte tokens a byte.
+func calibrateAchievedAt(t *testing.T, calls []core.PrefixCall, replicas int, stickiness, tokensPerByte float64) {
+	t.Helper()
 	vendors := map[string]sim.Vendor{}
 	in := make([]sim.Call, len(calls))
 	for i, pc := range calls {
@@ -198,7 +206,7 @@ func calibrateAchieved(t *testing.T, calls []core.PrefixCall, replicas int, stic
 			rules = calibrateRulesB
 		}
 		vendors[pc.Vendor] = sim.Vendor{Adapter: calibrateAdapters[pc.Vendor], Rules: rules, Replicas: replicas, Stickiness: stickiness}
-		in[i] = sim.FromPrefixCall(pc, sim.DefaultTokensPerByte)
+		in[i] = sim.FromPrefixCall(pc, tokensPerByte)
 	}
 	res, err := sim.Run(sim.Input{Calls: in, Vendors: vendors, Options: sim.Options{Mode: sim.ModeReplay}})
 	if err != nil {
@@ -325,24 +333,65 @@ func TestCalibrateTieGoesToFewerReplicas(t *testing.T) {
 }
 
 func TestCalibrateErrorIsTokenWeighted(t *testing.T) {
-	// Every call its own signature, so every modeled share is 0. Prompts of 2,400 bytes: 600 tokens.
+	// Every call its own signature, so every modeled share is 0. Prompts of 2,400 bytes.
 	calls := calibrateCalls(500, 500, 30*time.Millisecond, false)
 	for i := range calls {
 		pc := &calls[i]
 		pc.PromptBytes = 2400
 		pc.Marks = sim.SyntheticMarks(2300, 100, pc.Signature, uint64(i))
-		if i < 100 { // day 1: half read
-			pc.Usage = core.Usage{InputTokens: 300, CacheReadTokens: 300}
-		} else { // day 2: a tenth read
+		if i < 100 { // day 1: 1,200 tokens each, half read; the long writes count in the prompt
+			pc.Usage = core.Usage{InputTokens: 300, CacheReadTokens: 600, CacheWriteLongTokens: 300}
+		} else { // day 2: 600 tokens each, a tenth read
 			pc.Operation = "support.long"
 			pc.AttemptAt = pc.AttemptAt.Add(24 * time.Hour)
 			pc.Usage = core.Usage{InputTokens: 540, CacheReadTokens: 60}
 		}
 	}
 	fit := calibrateOne(t, calibrateSetup(calls).calibrate(t, core.CacheCalibrateInput{}), "fake-a")
-	want := (60000*0.5 + 240000*0.1) / 300000
+	// Weighted by calls it would be (100*0.5 + 400*0.1) / 500 = 0.18; without the long writes, day 1 would read
+	// 600 of 900 tokens and the error would be 0.2545.
+	want := (120000*0.5 + 240000*0.1) / 360000
 	if math.Abs(fit.Error-want) > 1e-9 || fit.Calls != 500 {
 		t.Errorf("fit %+v, want error %g over 500 calls", fit, want)
+	}
+}
+
+// TestCalibrateRecordedTokensPerByte checks that a call is replayed at its own tokens per byte, from its usage
+// and size: prompts of 1,000 bytes with 900 shared, recorded as 500 tokens. At the default 0.25 the shared
+// prefix is 225 tokens, under fake-a's 256-token minimum, so no pair would model a read and the fit would be
+// noise; at 0.5 it is 450 tokens, and the fit finds the 4 replicas.
+func TestCalibrateRecordedTokensPerByte(t *testing.T) {
+	calls := calibrateCalls(600, 20, 30*time.Millisecond, false)
+	for i := range calls {
+		calls[i].PromptBytes = 1000
+		calls[i].Marks = sim.SyntheticMarks(900, 100, calls[i].Signature, uint64(i))
+	}
+	calibrateAchievedAt(t, calls, 4, 1, 0.5)
+	if u := calls[0].Usage; u.InputTokens+u.CacheReadTokens+u.CacheWriteTokens != 500 {
+		t.Fatalf("usage %+v, want 500 prompt tokens", u)
+	}
+	fit := calibrateOne(t, calibrateSetup(calls).calibrate(t, core.CacheCalibrateInput{}), "fake-a")
+	if fit.Replicas != 4 || fit.Error >= 0.02 {
+		t.Errorf("fit %+v, want replicas 4, error below 0.02", fit)
+	}
+}
+
+// TestCalibrateSkipsCallsWithoutTokens checks that a vendor model whose calls the ledger gives no prompt tokens
+// (a vendor that reports no usage) gets no fit: every pair would score 0, which reads as a perfect fit.
+func TestCalibrateSkipsCallsWithoutTokens(t *testing.T) {
+	calls := calibrateCalls(1000, 20, 30*time.Millisecond, false)
+	for i := 500; i < 1000; i++ {
+		calls[i].Vendor = "fake-b"
+		calls[i].Usage = core.Usage{}
+	}
+	f := calibrateSetup(calls)
+	calibrateOne(t, f.calibrate(t, core.CacheCalibrateInput{}), "fake-a")
+	if len(f.store.puts) != 1 || f.store.puts[0].Vendor != "fake-a" {
+		t.Errorf("puts %+v, want fake-a's fit only", f.store.puts)
+	}
+	if log := f.log.String(); !strings.Contains(log, "level=DEBUG") || !strings.Contains(log, "no prompt tokens") ||
+		!strings.Contains(log, "vendor=fake-b") {
+		t.Errorf("log %q, want a debug line saying fake-b has no prompt tokens", log)
 	}
 }
 

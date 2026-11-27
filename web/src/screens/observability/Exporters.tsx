@@ -114,7 +114,7 @@ function ExporterPanel({ o, name: editing, onClose }: { o: Obs; name?: string; o
     let nameError: string | undefined;
     if (editing === undefined) {
       if (!NAME.test(name)) nameError = BAD_NAME;
-      else if (o.obs.exporters?.[name]) nameError = `There is an exporter named ${name} already.`;
+      else if (Object.hasOwn(o.obs.exporters ?? {}, name)) nameError = `There is an exporter named ${name} already.`;
     }
     setErrors({ ...e, name: nameError });
     const spec = out.spec;

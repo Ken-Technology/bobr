@@ -239,7 +239,7 @@ func TestGuardrailAlertText(t *testing.T) {
 
 	rel := core.GuardrailResult{Metric: "latency_ms", MaxWorse: 0.25, Relative: true, Variant: "concise",
 		Change: f(0.3), Low: f(0.27), High: f(0.33), Broken: true}
-	if got := guardrailText(rel); got != "latency_ms +30% [+27%, +33%], limit +25%" {
+	if got := guardrailText(rel, core.BetterLower); got != "latency_ms +30% [+27%, +33%], limit +25%" {
 		t.Fatalf("relative text %q", got)
 	}
 	rec = &recNotifier{}
@@ -248,6 +248,17 @@ func TestGuardrailAlertText(t *testing.T) {
 	run(t, env(settingsStore{notify: []string{"ops"}}, rec), r)
 	if got := rec.calls(); len(got) != 1 || !strings.HasSuffix(got[0].n.Text, "latency_ms +30% [+27%, +33%], limit +25%") {
 		t.Fatalf("sent %+v", got)
+	}
+
+	// On a metric where higher is better, the limit is a drop: negative, in the alert as in the auto-stop reason.
+	rec = &recNotifier{}
+	r = baseReport()
+	r.Metrics = append(r.Metrics, core.MetricResult{Metric: "outcome:reply", Better: core.BetterHigher, Role: core.MetricDecides})
+	r.Guardrails = []core.GuardrailResult{{Metric: "outcome:reply", MaxWorse: 0.02, Variant: "concise",
+		Change: f(-0.25), Low: f(-0.37), High: f(-0.13), Broken: true}}
+	run(t, env(settingsStore{notify: []string{"ops"}}, rec), r)
+	if got := rec.calls(); len(got) != 1 || !strings.HasSuffix(got[0].n.Text, "outcome:reply -0.25 [-0.37, -0.13], limit -0.02") {
+		t.Fatalf("sent %+v, want the limit -0.02", got)
 	}
 
 	// Not broken, or broken on the control: nothing.
@@ -267,20 +278,21 @@ func TestGuardrailAlertText(t *testing.T) {
 
 func TestGuardrailTextNumbers(t *testing.T) {
 	for _, c := range []struct {
-		g    core.GuardrailResult
-		want string
+		g      core.GuardrailResult
+		better string
+		want   string
 	}{
-		{core.GuardrailResult{Metric: "cost_per_call", MaxWorse: 0.001, Change: f(0.0123456), Low: f(0.00456789), High: f(0.0201)},
+		{core.GuardrailResult{Metric: "cost_per_call", MaxWorse: 0.001, Change: f(0.0123456), Low: f(0.00456789), High: f(0.0201)}, core.BetterLower,
 			"cost_per_call +0.0123 [+0.00457, +0.0201], limit +0.001"},
-		{core.GuardrailResult{Metric: "latency_ms", MaxWorse: 100, Change: f(12345.6), Low: f(-0.0), High: f(23456)},
+		{core.GuardrailResult{Metric: "latency_ms", MaxWorse: 100, Change: f(12345.6), Low: f(-0.0), High: f(23456)}, core.BetterLower,
 			"latency_ms +12300 [+0, +23500], limit +100"},
-		{core.GuardrailResult{Metric: "error_rate", MaxWorse: 0.02},
+		{core.GuardrailResult{Metric: "error_rate", MaxWorse: 0.02}, "",
 			"error_rate - [-, -], limit +0.02"},
-		{core.GuardrailResult{Metric: "outcome:reply", MaxWorse: 0.1, Relative: true, Change: f(-0.2), Low: f(-0.3), High: f(-0.1)},
-			"outcome:reply -20% [-30%, -10%], limit +10%"},
+		{core.GuardrailResult{Metric: "outcome:reply", MaxWorse: 0.1, Relative: true, Change: f(-0.2), Low: f(-0.3), High: f(-0.1)}, core.BetterHigher,
+			"outcome:reply -20% [-30%, -10%], limit -10%"},
 	} {
-		if got := guardrailText(c.g); got != c.want {
-			t.Errorf("guardrailText(%+v) = %q, want %q", c.g, got, c.want)
+		if got := guardrailText(c.g, c.better); got != c.want {
+			t.Errorf("guardrailText(%+v, %q) = %q, want %q", c.g, c.better, got, c.want)
 		}
 	}
 }
@@ -390,5 +402,115 @@ func TestEachTypeOnce(t *testing.T) {
 	run(t, env(settingsStore{notify: []string{"ops"}}, rec), r)
 	if strings.Join(types(r), ",") != "ab.srm,ab.decided,ab.guardrail" || len(rec.calls()) != 3 {
 		t.Fatalf("alerts %v, %d sends", types(r), len(rec.calls()))
+	}
+}
+
+// blockingNotifier blocks a send to channel slow until its context ends and answers the context's error, as a
+// channel that never answers does. Every other channel is recorded and answers nil.
+type blockingNotifier struct{ recNotifier }
+
+func (b *blockingNotifier) Notify(ctx context.Context, project, channel string, n core.Notification) error {
+	if channel == "slow" {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return b.recNotifier.Notify(ctx, project, channel, n)
+}
+
+func TestChannelTimeoutIsFinal(t *testing.T) {
+	was := notifyTimeout
+	notifyTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { notifyTimeout = was })
+
+	b := &blockingNotifier{}
+	e := env(settingsStore{notify: []string{"slow", "ops"}}, b)
+	r := baseReport()
+	r.SplitCheck = core.SplitCheck{Status: core.SplitLeak}
+	start := time.Now()
+	run(t, e, r)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("AfterReport took %s, want about the shortened timeout", took)
+	}
+	if len(r.Alerts) != 1 {
+		t.Fatalf("alerts %v, want the srm alert recorded", types(r))
+	}
+	ch := r.Alerts[0].Channels
+	if len(ch) != 2 || ch[0] != (core.AlertDelivery{Channel: "slow", Error: context.DeadlineExceeded.Error()}) ||
+		ch[1] != (core.AlertDelivery{Channel: "ops", Sent: true}) {
+		t.Fatalf("deliveries %+v, want slow timed out and ops sent", ch)
+	}
+
+	// The timeout is final: a later round sends nothing.
+	run(t, e, r)
+	if len(b.calls()) != 1 || len(r.Alerts) != 1 {
+		t.Fatalf("a second call: %d sends, alerts %v", len(b.calls()), types(r))
+	}
+}
+
+// cancelNotifier ends the job's context while sending an alert of type typ to channel, as a shutdown in the
+// middle of a send does, and answers the context's error. Every other send is recorded and answers nil.
+type cancelNotifier struct {
+	recNotifier
+	typ, channel string
+	cancel       context.CancelFunc
+}
+
+func (c *cancelNotifier) Notify(ctx context.Context, project, channel string, n core.Notification) error {
+	if channel == c.channel && strings.Contains(string(n.Data), `"type":"`+c.typ+`"`) {
+		c.cancel()
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return c.recNotifier.Notify(ctx, project, channel, n)
+}
+
+func TestCanceledSendNotRecorded(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := &cancelNotifier{typ: core.AlertGuardrail, channel: "ops", cancel: cancel}
+	r := baseReport()
+	r.SplitCheck = core.SplitCheck{Status: core.SplitLeak}
+	r.Guardrails = []core.GuardrailResult{{Metric: "error_rate", MaxWorse: 0.02, Variant: "concise", Broken: true}}
+	err := (Notify{}).AfterReport(ctx, env(settingsStore{notify: []string{"ops"}}, c), r)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v, want context.Canceled", err)
+	}
+	if strings.Join(types(r), ",") != core.AlertSRM {
+		t.Fatalf("alerts %v, want only the srm alert sent before the cancel", types(r))
+	}
+
+	// The next round sends the guardrail alert again, and only it.
+	rec := &recNotifier{}
+	run(t, env(settingsStore{notify: []string{"ops"}}, rec), r)
+	if got := rec.calls(); len(got) != 1 || !strings.Contains(string(got[0].n.Data), `"type":"ab.guardrail"`) {
+		t.Fatalf("sent %+v, want only ab.guardrail", got)
+	}
+	if strings.Join(types(r), ",") != "ab.srm,ab.guardrail" {
+		t.Fatalf("alerts %v", types(r))
+	}
+
+	// Cut short after a channel had it: recorded as it stands, so that channel never gets it twice.
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	c = &cancelNotifier{typ: core.AlertSRM, channel: "team", cancel: cancel2}
+	r = baseReport()
+	r.SplitCheck = core.SplitCheck{Status: core.SplitLeak}
+	r.Guardrails = []core.GuardrailResult{{Metric: "error_rate", MaxWorse: 0.02, Variant: "concise", Broken: true}}
+	err = (Notify{}).AfterReport(ctx2, env(settingsStore{notify: []string{"ops", "team"}}, c), r)
+	if !errors.Is(err, context.Canceled) || len(c.calls()) != 1 {
+		t.Fatalf("err %v, %d sends: want context.Canceled after the srm alert reached ops", err, len(c.calls()))
+	}
+	if len(r.Alerts) != 1 || r.Alerts[0].Type != core.AlertSRM || len(r.Alerts[0].Channels) != 2 ||
+		!r.Alerts[0].Channels[0].Sent || r.Alerts[0].Channels[1].Sent {
+		t.Fatalf("alerts %+v, want srm recorded with ops sent and team not, and no guardrail alert", r.Alerts)
+	}
+
+	// A context that ended before: nothing sent, nothing recorded.
+	rec = &recNotifier{}
+	r = baseReport()
+	r.SplitCheck = core.SplitCheck{Status: core.SplitLeak}
+	err = (Notify{}).AfterReport(ctx, env(settingsStore{notify: []string{"ops"}}, rec), r)
+	if !errors.Is(err, context.Canceled) || len(rec.calls()) != 0 || len(r.Alerts) != 0 {
+		t.Fatalf("err %v, %d sends, alerts %v: want context.Canceled and nothing", err, len(rec.calls()), types(r))
 	}
 }

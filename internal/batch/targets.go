@@ -83,12 +83,38 @@ func laneEntry(route []core.Tier, vendor, lane string) (core.RouteVendor, bool) 
 
 // LaneAllowed refuses the flex and batch lanes to a config that carries a privacy requirement
 // (Resolved.Privacy): no vendor batch store may hold its text, and no flex entry may skip tenancy's filter. It
-// answers nil for sync, and for every lane when there is no requirement.
+// also refuses the batch lane to a config whose every route entry runs on a tenant's own key (an exclusive key,
+// or tenant_keys required): a vendor batch runs on the operator's key, and that call never may. A fallback key's
+// route keeps the operator's entries, so it may still batch. Both refusals have kind privacy. It answers nil for
+// sync, and for every other config.
 func LaneAllowed(res *core.Resolved, lane string) error {
-	if res == nil || res.Privacy.Empty() || lane != core.LaneFlex && lane != core.LaneBatch {
+	if res == nil || lane != core.LaneFlex && lane != core.LaneBatch {
 		return nil
 	}
-	return &core.VendorError{Kind: core.ErrPrivacy, Message: "lane " + lane + " cannot meet a privacy requirement: the call runs on sync only"}
+	if !res.Privacy.Empty() {
+		return &core.VendorError{Kind: core.ErrPrivacy, Message: "lane " + lane + " cannot meet a privacy requirement: the call runs on sync only"}
+	}
+	if lane == core.LaneBatch && tenantKeysOnly(res.Model.Route) {
+		return &core.VendorError{Kind: core.ErrPrivacy, Message: msgBatchTenantKey}
+	}
+	return nil
+}
+
+// msgBatchTenantKey is LaneAllowed's refusal of batch to a call that runs on a tenant's own key only.
+const msgBatchTenantKey = "lane batch runs on the operator's key: this call runs on the tenant's own key only"
+
+// tenantKeysOnly reports whether route has an entry and every entry runs on a tenant's own key.
+func tenantKeysOnly(route []core.Tier) bool {
+	n := 0
+	for _, tier := range route {
+		for _, rv := range tier.Vendors {
+			if rv.Credential == "" {
+				return false
+			}
+			n++
+		}
+	}
+	return n > 0
 }
 
 // vendorTarget is the core.Target of a chunk's vendor and model, with the vendor's own key opened
@@ -180,11 +206,22 @@ func jobLanes(job *core.BatchJob) []string {
 	return out
 }
 
-// planInput resolves each (tenant, entity, unit) group of rows once and builds the planner's input.
+// planInput is planGroups with the project's vendor batches in flight read from the store. When they cannot be
+// read, no batch target has a free slot, so no vendor batch starts this round.
+func planInput(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot, rows []core.BatchRow) (in core.BatchPlanInput, groups map[groupKey]*core.Resolved, failed []RowFailure, sensitive map[int64]bool) {
+	active, err := t.store().ActiveChunks(ctx, job.Project)
+	if err != nil {
+		t.log().Warn("batch: the vendor batches in flight could not be counted", "job", job.ID, "err", err)
+	}
+	return planGroups(ctx, t, job, snap, rows, active, err == nil)
+}
+
+// planGroups resolves each (tenant, entity, unit) group of rows once and builds the planner's input, with active
+// the project's vendor batches in flight by vendor (slotsKnown false: unknown, so no batch target has a free slot).
 // Rows of a group whose resolve failed come back in failed. The seqs of rows of a group that resolves
 // Sensitive and are not marked sensitive yet come back in sensitive: they are planned, and moved into
 // their chunks with Sensitive true.
-func planInput(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot, rows []core.BatchRow) (in core.BatchPlanInput, groups map[groupKey]*core.Resolved, failed []RowFailure, sensitive map[int64]bool) {
+func planGroups(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot, rows []core.BatchRow, active map[string]int, slotsKnown bool) (in core.BatchPlanInput, groups map[groupKey]*core.Resolved, failed []RowFailure, sensitive map[int64]bool) {
 	in = core.BatchPlanInput{Now: t.Now, Confidence: cmp.Or(job.Spec.Confidence, defaultConfidence),
 		Escalate: cmp.Or(job.Spec.Escalate, core.EscalateNever), Lanes: jobLanes(job)}
 	if job.DeadlineAt != nil {
@@ -202,13 +239,7 @@ func planInput(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snap
 		}
 		members[k] = append(members[k], r)
 	}
-	active, err := t.store().ActiveChunks(ctx, job.Project)
-	if err != nil {
-		// Unknown slots are no slots: no vendor batch starts this round.
-		t.log().Warn("batch: the vendor batches in flight could not be counted", "job", job.ID, "err", err)
-		active = nil
-	}
-	b := targetBuilder{t: t, job: job, snap: snap, active: active, slotsKnown: err == nil, conf: in.Confidence}
+	b := targetBuilder{t: t, job: job, snap: snap, active: active, slotsKnown: slotsKnown, conf: in.Confidence}
 	outTokens := t.Env.Steps.Stats.OutputTokens(ctx, job.Project, job.Operation)
 
 	for _, k := range order {
@@ -253,14 +284,17 @@ type targetBuilder struct {
 	conf       float64
 }
 
-// targets are a group's targets on each lane the job allows (offers), and its notes. A config with a privacy
-// requirement gets no flex or batch target and a note privacy_unmet.
+// targets are a group's targets on each lane the job allows (offers), and its notes. A config LaneAllowed keeps
+// off a lane (a privacy requirement, or a route on a tenant's own key only) gets a note privacy_unmet.
 func (b *targetBuilder) targets(ctx context.Context, res *core.Resolved, lanes []string, rows int) ([]core.PlanTarget, []core.PlanNote) {
 	offered, privacy := offers(b.t.Env, b.job, b.snap, res, lanes)
 	var notes []core.PlanNote
 	if privacy {
-		notes = append(notes, core.PlanNote{Code: notePrivacyUnmet, Rows: rows,
-			Detail: "the rows carry a privacy requirement: they run on sync only"})
+		detail := "the rows carry a privacy requirement: they run on sync only"
+		if res.Privacy.Empty() {
+			detail = "the rows run on the tenant's own key only: they never go to a vendor batch"
+		}
+		notes = append(notes, core.PlanNote{Code: notePrivacyUnmet, Rows: rows, Detail: detail})
 	}
 	var out []core.PlanTarget
 	for _, o := range offered {
@@ -277,7 +311,8 @@ type offer struct {
 }
 
 // offers are the route entries the plan offers a group resolved as res, on each of lanes in order, each lane's
-// entries in tier order; privacy is true when a privacy requirement kept the group off flex and batch (LaneAllowed).
+// entries in tier order; privacy is true when LaneAllowed kept the group off a lane (a privacy requirement, or a
+// route on a tenant's own key only).
 // The sync lane is the resolved route (res.Model.Route: Settings.Vendors and every resolver wrapper's filter
 // applied); flex and batch are read from the snapshot's model, which holds them, in Settings.Vendors' order; a batch
 // entry is offered only when its vendor has a batch API bobr can use for the operation's type. The plan's targets

@@ -68,22 +68,14 @@ func pickRefusal(operation string, policy *core.PickPolicy, own, model string) *
 		fmt.Sprintf("model %s is not allowed for %s; allowed: %s", model, scope, strings.Join(allowed, ", ")))
 }
 
-// ownKeyRefusal is the refusal of an own_key pick for a tenant with no live key for any vendor of the model's route.
-// It names the model and the vendors, never the tenant.
+// ownKeyRefusal is the refusal of an own_key pick for a tenant with no live key for any vendor of the model's route:
+// the key step's own refusal (keyRequired), so the two never disagree. It names the model and the vendors, never
+// the tenant.
 func ownKeyRefusal(model, tenant string, route []core.Tier) *core.Refusal {
 	if tenant == "" {
-		return badRequest(core.CodeTenantKeyRequired, fmt.Sprintf("model %s runs only on the tenant's own key, and the call names no tenant", model))
+		return keyRequired("", model, true, "the call names no tenant")
 	}
-	var vendors []string
-	for _, tier := range route {
-		for _, rv := range tier.Vendors {
-			if !slices.Contains(vendors, rv.Vendor) {
-				vendors = append(vendors, rv.Vendor)
-			}
-		}
-	}
-	return badRequest(core.CodeTenantKeyRequired,
-		fmt.Sprintf("model %s runs only on the tenant's own key, and the tenant has none for %s", model, strings.Join(vendors, ", ")))
+	return keyRequired("", model, true, "the tenant has none for "+strings.Join(routeVendorNames(route), ", "))
 }
 
 // badRequest is a 400 of kind bad_request with this code and message.

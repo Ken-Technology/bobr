@@ -10,9 +10,9 @@ import (
 )
 
 // privacyCheck serves GET /admin/v1/privacy/check: the privacy requirements the operations and their variants
-// set, the vendors that meet each, and every pair no vendor meets (core.PrivacyCheck). Query operation keeps only
-// that operation, tenant only the overrides of that tenant. It reads the snapshot for the registry and the
-// override objects for their names, which the snapshot does not keep.
+// set, the vendors that meet each, every pair no vendor meets, and the objects that do not decode (core.PrivacyCheck).
+// Query operation keeps only that operation, tenant only the overrides of that tenant. It reads the snapshot for the
+// registry and the override objects for their names, which the snapshot does not keep.
 func (a *API) privacyCheck(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if msg := textFilters(q, "operation", "tenant"); msg != "" {
@@ -32,7 +32,7 @@ func (a *API) privacyCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	overrides := make(map[string]core.OverrideSpec, len(objs))
 	for _, o := range objs {
-		// One that does not decode is not in the snapshot either: the resolver makes every call sensitive then.
+		// One that does not decode is not in the snapshot either: the report names it in skipped, from the snapshot.
 		if v, err := core.DecodeSpec(core.KindOverride, o.Spec); err == nil {
 			overrides[o.Name] = *v.(*core.OverrideSpec)
 		}

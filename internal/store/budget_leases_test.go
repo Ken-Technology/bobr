@@ -362,3 +362,38 @@ func TestBudgetBounds(t *testing.T) {
 		t.Fatalf("with tries costing 1 to 200: %+v, want overshoot 5 x (198 - 190) = 40", b)
 	}
 }
+
+// The overshoot estimate reads each row's start for the exempt entries: rows on the model of an entry that
+// expired before they started count, and rows on the model of a live entry do not.
+func TestBudgetBoundsExempt(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	st := leaseTestStore(t, `{"match":{"vendor":["fake-a"]},"limit":1000,"hard":true}`)
+	spec := core.BudgetSpec{Match: core.BudgetScope{Vendor: []string{"fake-a"}}, Limit: 1000, Hard: true, Exempt: []core.BudgetExemption{
+		{Models: []string{"small-1"}, Until: now.Add(-time.Hour)}, {Models: []string{"small-2"}, Until: now.Add(time.Hour)}}}
+	start, _ := spec.WindowAt(now)
+	if _, err := st.pool.Exec(ctx, `
+		INSERT INTO budget_leases (project, budget, def_hash, window_start, bucket, node, amount, unused, in_flight, expires_at)
+		VALUES ('demo', 'b', $1, $2, '', 'n1', 4, 4, 5, now() + interval '30 seconds')`, spec.CountHash(), start); err != nil {
+		t.Fatal(err)
+	}
+	var rows []core.CallRow
+	for i := 1; i <= 100; i++ {
+		rows = append(rows, leaseRow("", float64(i), now.Add(time.Duration(i)*time.Millisecond)))
+	}
+	for i := 1; i <= 10; i++ {
+		r := leaseRow("", 1000, now.Add(time.Duration(i)*time.Millisecond))
+		r.Model = "small-2"
+		rows = append(rows, r)
+	}
+	if _, err := st.InsertCalls(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	b, err := st.BudgetBounds(ctx, "demo", "b", spec, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.InFlight != 5 || b.OvershootEstimate != 20 {
+		t.Fatalf("%+v, want in flight 5 and overshoot 5 x (99 - 95) = 20 from the small-1 tries alone", b)
+	}
+}

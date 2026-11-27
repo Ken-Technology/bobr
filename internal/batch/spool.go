@@ -55,13 +55,13 @@ type SpoolInput struct {
 }
 
 // spoolWait is the rule: the rows wait only while the job is open, has queued rows, fewer than min_chunk_rows of
-// them, the oldest has waited less than max_wait_s, and the moment the plan needs them sent has not come.
-// A value below 0 in the spec never makes rows wait.
+// them (at most rowsPerRound, the most a round reads), the oldest has waited less than max_wait_s, and the
+// moment the plan needs them sent has not come. A value below 0 in the spec never makes rows wait.
 func spoolWait(in SpoolInput) bool {
 	if !in.Job.Open || in.Rows <= 0 {
 		return false
 	}
-	if in.Rows >= cmp.Or(in.Job.Spec.MinChunkRows, defaultMinChunkRows) {
+	if in.Rows >= min(cmp.Or(in.Job.Spec.MinChunkRows, defaultMinChunkRows), rowsPerRound) {
 		return false
 	}
 	if in.Now.Sub(in.Oldest) >= cmp.Or(time.Duration(in.Job.Spec.MaxWaitS)*time.Second, defaultMaxWait) {

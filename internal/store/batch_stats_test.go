@@ -6,8 +6,11 @@ package store_test
 import (
 	"context"
 	"math"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
@@ -45,9 +48,10 @@ func statCall(vendor, model, lane, status string, kind core.ErrorKind, at time.T
 		Source: "gateway", Lane: lane}
 }
 
-// A batch target's samples are its vendor batches that ended in the window, cancelled or not: the turnaround from
-// the uncancelled ones (p50, p95 and at the confidence), the cancel time from the cancelled ones. A batch ended
-// before the window, of another project, still running or failed is no sample.
+// A batch target's samples are its submitted vendor batches that ended or failed in the window: the turnaround
+// from the ones that ended uncancelled (p50, p95 and at the confidence), the cancel time from the ones that ended
+// after a cancel; a failed one counts as a sample only. A batch ended before the window, of another project, still
+// running, abandoned, or never submitted (every row refused at admission) is no sample.
 func TestBatchChunkStats(t *testing.T) {
 	ctx := context.Background()
 	st := batchStore(t)
@@ -64,15 +68,20 @@ func TestBatchChunkStats(t *testing.T) {
 	statChunk(t, st, job, "p1", core.ChunkEnded, statPtr(old.Add(-time.Hour)), nil, statPtr(old))
 	statChunk(t, st, job, "p2", core.ChunkEnded, statPtr(end.Add(-time.Hour)), nil, statPtr(end))
 	statChunk(t, st, job, "p1", core.ChunkRunning, statPtr(end.Add(-time.Hour)), nil, statPtr(end)) // its results are still read
+	statChunk(t, st, job, "p1", core.ChunkAbandoned, statPtr(end.Add(-time.Hour)), nil, statPtr(end))
+	statChunk(t, st, job, "p1", core.ChunkEnded, nil, nil, statPtr(end)) // every row refused at admission: no vendor batch
+	// Failed by the vendor after the submit, the second after a cancel: samples, with no turnaround or cancel time.
 	statChunk(t, st, job, "p1", core.ChunkFailed, statPtr(end.Add(-time.Hour)), nil, statPtr(end))
+	statChunk(t, st, job, "p1", core.ChunkFailed, statPtr(end.Add(-time.Hour)), statPtr(end.Add(-time.Second)), statPtr(end))
+	statChunk(t, st, job, "p1", core.ChunkFailed, nil, nil, statPtr(end)) // the submit itself failed: no vendor batch
 
 	got, err := st.BatchChunkStats(ctx, "p1", now.Add(-30*statDay), 0.9)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("BatchChunkStats: %+v, %v", got, err)
 	}
 	c := got[0]
-	if c.Vendor != "fake-a" || c.VendorModel != "s1" || c.Samples != 12 || c.TurnaroundSamples != 8 || c.CancelSamples != 4 {
-		t.Fatalf("stat = %+v, want fake-a s1 with 12 samples, 8 turnarounds and 4 cancels", c)
+	if c.Vendor != "fake-a" || c.VendorModel != "s1" || c.Samples != 14 || c.TurnaroundSamples != 8 || c.CancelSamples != 4 {
+		t.Fatalf("stat = %+v, want fake-a s1 with 14 samples, 8 turnarounds and 4 cancels", c)
 	}
 	nearStat(t, "turnaround p50", c.TurnaroundP50S, 45)
 	nearStat(t, "turnaround p95", c.TurnaroundP95S, 76.5)
@@ -91,6 +100,76 @@ func TestBatchChunkStats(t *testing.T) {
 
 	if got, err := st.BatchChunkStats(ctx, "p3", now.Add(-30*statDay), 0.95); err != nil || len(got) != 0 {
 		t.Errorf("a project with no batches: %+v, %v", got, err)
+	}
+}
+
+// A target whose vendor batches all fail reaches 10 samples, so the planner reads its row failure rate.
+func TestBatchChunkStatsAllFailed(t *testing.T) {
+	st := batchStore(t)
+	job := runningJob(t, st, 1, time.Now())
+	end := time.Now().UTC().Add(-time.Hour)
+	for range 10 {
+		statChunk(t, st, job, "p1", core.ChunkFailed, statPtr(end.Add(-time.Minute)), nil, statPtr(end))
+	}
+	got, err := st.BatchChunkStats(context.Background(), "p1", time.Now().Add(-30*statDay), 0.95)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("BatchChunkStats: %+v, %v", got, err)
+	}
+	if c := got[0]; c.Samples != 10 || c.TurnaroundSamples != 0 || c.TurnaroundS != 0 || c.CancelSamples != 0 {
+		t.Errorf("stat = %+v, want 10 samples and no turnaround or cancel", c)
+	}
+}
+
+// Each stats query reads on an index that holds only what it counts: the chunks that ended or failed, and the
+// batch and flex ledger rows, never 30 days of every call. The project's calls are mostly sync, as on the call
+// path, and analyzed; the plans are read with sequential scans off, so the planner picks an index on a test's
+// small table.
+func TestBatchStatsQueriesUseTheirIndexes(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	now := time.Now()
+	var calls []core.CallRow
+	for i := range 3000 {
+		lane := core.LaneSync
+		switch i % 100 {
+		case 0:
+			lane = core.LaneBatch
+		case 1:
+			lane = core.LaneFlex
+		}
+		calls = append(calls, statCall("fake-a", "s1", lane, "ok", "", now.Add(-time.Duration(i%30)*statDay-time.Hour), 100))
+	}
+	insertCalls(t, st, calls...)
+	if _, err := st.Pool().Exec(ctx, "ANALYZE calls"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, sql, index string
+		args             []any
+	}{
+		{"chunks", store.ChunkStatsSQL, "batch_chunks_samples", []any{"p1", now.Add(-30 * statDay), 0.95}},
+		{"batch rows", store.BatchRowStatsSQL, "calls_project_lane_time", []any{"p1", now.Add(-30 * statDay)}},
+		{"flex rows", store.LaneStatsSQL, "calls_project_lane_time", []any{"p1", now.Add(-7 * statDay), now.Add(-30 * statDay)}},
+	} {
+		tx, err := st.Pool().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := tx.Query(ctx, "EXPLAIN "+c.sql, c.args...)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		_ = tx.Rollback(ctx)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if plan := strings.Join(lines, "\n"); !strings.Contains(plan, c.index) {
+			t.Errorf("%s: the plan does not read %s:\n%s", c.name, c.index, plan)
+		}
 	}
 }
 

@@ -35,9 +35,10 @@ type PromptFiller interface {
 
 // CacheControl is what the caller asked of the response cache (X-Bobr-Cache-Control).
 type CacheControl struct {
-	NoCache bool          // no-cache: do not answer from the cache; the answer may replace the entry
-	NoStore bool          // no-store: do not store the answer
-	MaxAge  time.Duration // max-age: the oldest entry the caller accepts; 0 means any age
+	NoCache   bool          // no-cache: do not answer from the cache; the answer may replace the entry
+	NoStore   bool          // no-store: do not store the answer
+	HasMaxAge bool          // the caller sent a max-age, 0 included: without one any age answers
+	MaxAge    time.Duration // max-age: only an entry younger than this answers, when HasMaxAge; 0 means none does
 }
 
 // CacheQuery is one call as the response cache sees it.
@@ -86,7 +87,7 @@ type CachePlanner interface {
 
 // BudgetMark says how a budget acted on one attempt.
 type BudgetMark struct {
-	Action    string     // BudgetRerouted, BudgetSwitched, BudgetOver or BudgetBlocked
+	Action    string     // BudgetRerouted, BudgetSwitched, BudgetOver, BudgetBlocked or BudgetExempt
 	Budget    string     // the budget's name
 	Bucket    string     // the bucket, such as "tenant=t1"; "" for a budget with no split
 	Used      float64    // the share of the limit used: 0.83 for 83%
@@ -264,7 +265,7 @@ func ParseCacheControl(v string) CacheControl {
 			cc.NoStore = true
 		case name == "max-age" && hasValue:
 			if secs, ok := wholeSeconds(value); ok {
-				cc.MaxAge = time.Duration(secs) * time.Second
+				cc.HasMaxAge, cc.MaxAge = true, time.Duration(secs)*time.Second
 			}
 		}
 	}

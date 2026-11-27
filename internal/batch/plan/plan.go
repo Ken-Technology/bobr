@@ -89,7 +89,7 @@ func (gp *groupPlan) cut(i int, atRisk bool) *cut {
 func (p *planner) slots(t core.PlanTarget) *waveState {
 	s, ok := p.waves[t.Key.Vendor]
 	if !ok {
-		s = &waveState{}
+		s = &waveState{tokens0: map[string]int64{}}
 		p.waves[t.Key.Vendor] = s
 	}
 	return s

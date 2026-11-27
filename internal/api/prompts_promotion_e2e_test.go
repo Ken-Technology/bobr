@@ -25,12 +25,10 @@ func promoKeys(t *testing.T) (srv *servertest.Server, change, read string) {
 	return srv, change, read
 }
 
-// promoCLI runs bobr with key as BOBR_KEY and puts the admin key back after.
+// promoCLI runs bobr with key as BOBR_KEY and puts the admin key back after (cliAs).
 func promoCLI(t *testing.T, srv *servertest.Server, key string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
-	srv.Env["BOBR_KEY"] = key
-	defer func() { srv.Env["BOBR_KEY"] = srv.AdminKey }()
-	return srv.CLI(t, args...)
+	return cliAs(t, srv, key, args...)
 }
 
 // promoWant fails unless a CLI run exited with code and its stderr holds every one of want.
@@ -182,7 +180,7 @@ func TestLockedPrefix(t *testing.T) {
 func TestLockNeedsAdmin(t *testing.T) {
 	srv, change, _ := promoKeys(t)
 	for _, patch := range []string{`{"prompts":{"locked":["support/tone"]}}`, `{"prompts":{"protected_labels":["canary"]}}`} {
-		resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/settings/project", `{"patch":`+patch+`}`, core.HeaderReason, "lock",
+		resp, body := srv.Do(t, "PATCH", "/admin/v1/objects/settings/project", `{"patch":`+patch+`}`, core.HeaderReason, "lock", core.HeaderOnBehalf, "OPS-1",
 			"Authorization", "Bearer "+change)
 		wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 	}

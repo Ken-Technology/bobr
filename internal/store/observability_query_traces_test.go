@@ -100,7 +100,7 @@ func tqStore(t *testing.T) *store.PG {
 
 func tqQuery(t *testing.T, st *store.PG, q core.QuerySpec) *core.QueryResult {
 	t.Helper()
-	res, err := st.Query(context.Background(), tqProject, q)
+	res, err := st.Query(context.Background(), tqProject, q, time.Now())
 	if err != nil {
 		t.Fatalf("query %+v: %v", q, err)
 	}
@@ -172,13 +172,13 @@ func TestQueryTracesGrain(t *testing.T) {
 		t.Fatalf("where tool:refund: %v, want T1 only", got)
 	}
 
-	_, err := st.Query(context.Background(), tqProject, tqWindow(core.QuerySpec{Measures: []string{"traces"}, Where: "colour:red"}))
+	_, err := st.Query(context.Background(), tqProject, tqWindow(core.QuerySpec{Measures: []string{"traces"}, Where: "colour:red"}), time.Now())
 	if !errors.Is(err, core.ErrInvalid) || !strings.HasPrefix(err.Error(), "unknown key colour; the keys are ") ||
 		!strings.Contains(err.Error(), "session") {
 		t.Fatalf("where colour:red: %v, want invalid listing the keys", err)
 	}
 	// Another project's traces are not read.
-	res, err = st.Query(context.Background(), "other", tqWindow(core.QuerySpec{Measures: []string{"traces"}}))
+	res, err = st.Query(context.Background(), "other", tqWindow(core.QuerySpec{Measures: []string{"traces"}}), time.Now())
 	if err != nil || !tqNear(tqRows(res)[""], 0) {
 		t.Fatalf("other project: %v %v", res, err)
 	}
@@ -218,7 +218,7 @@ func TestQuerySpansGrain(t *testing.T) {
 	}
 
 	_, err := st.Query(context.Background(), tqProject, core.QuerySpec{Measures: []string{"spans"}, By: []string{"tool"},
-		Since: tqT0.Add(-401 * 24 * time.Hour), Until: tqT0})
+		Since: tqT0.Add(-401 * 24 * time.Hour), Until: tqT0}, time.Now())
 	if !errors.Is(err, core.ErrInvalid) || err.Error() != "a query covers at most 400 days (31 with interval hour); this one covers 401 days" {
 		t.Fatalf("401 days at the spans grain: %v", err)
 	}
@@ -226,11 +226,11 @@ func TestQuerySpansGrain(t *testing.T) {
 
 func TestQueryTraceGrainsMixed(t *testing.T) {
 	st := tqStore(t)
-	_, err := st.Query(context.Background(), tqProject, tqWindow(core.QuerySpec{Measures: []string{"traces", "tool_calls"}}))
+	_, err := st.Query(context.Background(), tqProject, tqWindow(core.QuerySpec{Measures: []string{"traces", "tool_calls"}}), time.Now())
 	if !errors.Is(err, core.ErrInvalid) || err.Error() != "traces reads traces and tool_calls reads spans; one query reads one grain" {
 		t.Fatalf("traces,tool_calls: %v", err)
 	}
-	_, err = st.Query(context.Background(), tqProject, tqWindow(core.QuerySpec{Measures: []string{"traces"}, Grain: core.GrainCalls}))
+	_, err = st.Query(context.Background(), tqProject, tqWindow(core.QuerySpec{Measures: []string{"traces"}, Grain: core.GrainCalls}), time.Now())
 	if !errors.Is(err, core.ErrInvalid) || err.Error() != "traces reads traces, not calls" {
 		t.Fatalf("traces --calls: %v", err)
 	}
@@ -265,7 +265,7 @@ func TestTracePresetsRun(t *testing.T) {
 		}
 		q := v.Query
 		q.Since = time.Now().Add(-time.Hour)
-		if _, err := st.Query(context.Background(), tqProject, q); err != nil {
+		if _, err := st.Query(context.Background(), tqProject, q, time.Now()); err != nil {
 			t.Errorf("preset %s: %v", name, err)
 		}
 	}

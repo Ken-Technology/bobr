@@ -188,3 +188,21 @@ func TestScoreSums(t *testing.T) {
 		t.Errorf("unit team: %v, want ErrInvalid", err)
 	}
 }
+
+// TestScoreSumsPeopleOnce: a call scored by both a person and the app is one scored call, its mean over both
+// sources, under source "feedback,human"; the unit's calls with one source keep theirs. Judge scores stay apart.
+func TestScoreSumsPeopleOnce(t *testing.T) {
+	st := testdb.Store(t)
+	a := ssCall(t, st, "u1", "default", time.Minute)
+	b := ssCall(t, st, "u1", "default", 2*time.Minute)
+	ssInsert(t, st, ssScore{call: a, name: "thumbs", source: "human", value: ssV(1), at: ssT0.Add(10 * time.Minute)})
+	ssInsert(t, st, ssScore{call: a, name: "thumbs", source: "feedback", value: ssV(0), at: ssT0.Add(20 * time.Minute)})
+	ssInsert(t, st, ssScore{call: a, name: "thumbs", source: "judge", judge: "j", version: 1, value: ssV(1)})
+	ssInsert(t, st, ssScore{call: b, name: "thumbs", source: "feedback", value: ssV(1)})
+
+	wantScores(t, "thumbs", ssSums(t, st, core.UnitUnit, "thumbs"), []core.UnitScore{
+		{Unit: "u1", Variant: "default", Source: "feedback", Sum: 1, Count: 1},
+		{Unit: "u1", Variant: "default", Source: "feedback,human", Sum: 0.5, Count: 1, Newest: ssT0.Add(20 * time.Minute)},
+		{Unit: "u1", Variant: "default", Source: "judge", Judge: "j", Version: 1, Sum: 1, Count: 1},
+	})
+}

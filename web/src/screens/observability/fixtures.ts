@@ -1,13 +1,16 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Invented observability data for `pnpm demo`: the settings object, the export status and the two
-// test routes. Screen folders' fixtures are combined in alphabetical order and the first match
-// wins, so the settings routes here answer before the registry's generic object fixture, and the
-// registry's Settings page reads this object too. Only fixtures mode imports this file.
+// Invented observability data for `pnpm demo`: the settings object with its history and revert,
+// the export status and the two test routes. Screen folders' fixtures are combined in alphabetical
+// order and the first match wins, so the settings routes here answer before the registry's generic
+// object fixture, and the registry's Settings page reads this object and its history too. Every
+// other object's history and revert goes on to the registry's fixture. Only fixtures mode imports
+// this file.
 import type { ApiRequest } from '../../api/client';
-import type { ApiObject, SettingsSpec } from '../../api/types';
+import type { ApiObject, Change, ChangeList, SettingsSpec } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { fixtures as registry } from '../registry/fixtures';
 import type { OtelStatus } from './observability';
 
 const LOADED = Date.now();
@@ -36,45 +39,105 @@ const SEED: SettingsSpec = {
   },
 };
 
-let current = { version: 4, spec: clone(SEED), updated_at: minutesAgo(300), updated_by: 'ops-agent' };
-let nextChange = 900;
+// STEPS are how the settings came to SEED, oldest first: the registry's start, then the local
+// exporter with the trace link, the channels, and tempo.
+const { observability: OBS = {}, ...BASE } = SEED;
+const STEPS: [SettingsSpec, string, string, Change['actor_kind'], number][] = [
+  [BASE, 'Initial registry', 'bootstrap', 'bootstrap', 2880],
+  [{ ...BASE, observability: { exporters: { local: OBS.exporters!.local }, trace_url: OBS.trace_url } }, 'Send spans to the local collector',
+    'ana@example.com', 'user', 1440],
+  [{ ...BASE, observability: { exporters: { local: OBS.exporters!.local }, channels: OBS.channels, trace_url: OBS.trace_url, health_channel: OBS.health_channel } },
+    'Alerts and health notifications go to the ops hook', 'ana@example.com', 'user', 720],
+  [SEED, 'Send a quarter of the calls to Tempo', 'ops-agent', 'key', 300],
+];
+
+let current = { version: STEPS.length, spec: clone(SEED), updated_at: minutesAgo(300), updated_by: 'ops-agent' };
+let nextChange = 9000; // the registry fixture numbers its changes from 100, the alerts fixture from 5000
+const history: Change[] = []; // newest first
+const byId = new Map<number, Change>();
+
+// record numbers a change and puts it on top of the history.
+function record(c: Omit<Change, 'id'>): Change {
+  const out = { ...c, id: nextChange++ };
+  history.unshift(out);
+  byId.set(out.id, out);
+  return out;
+}
+
+STEPS.forEach(([spec, reason, actor, actor_kind, ago], i) => record({
+  project: 'demo', kind: 'settings', name: 'project', version: i + 1, before: (i ? clone(STEPS[i - 1][0]) : null) as never, after: clone(spec) as never,
+  reason, actor, actor_kind, created_at: minutesAgo(ago),
+}));
 
 const object = (): ApiObject => ({ project: 'demo', kind: 'settings', name: 'project', ...clone(current), spec: current.spec as never });
 const error = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
+const noReason = (req: ApiRequest) => !(req.headers['X-Bobr-Reason'] ?? '').trim();
 
 const health = (exporter: string, instance: string, h: object) => ({
   project: 'demo', exporter, instance, sent: 0, dropped: 0, failed: 0, updated_at: minutesAgo(0.5), ...h,
 });
 
-// put answers a PUT as the server would: a reason is required, a stale version is a 409, a dry run
-// writes nothing, and the same spec is no change.
+// write answers a PUT or a revert as the server would: a dry run writes nothing, and the same spec
+// is no change. A write stores the next version and adds its change to the history.
+function write(req: ApiRequest, spec: SettingsSpec, revertOf?: number) {
+  if (JSON.stringify(spec) === JSON.stringify(current.spec)) {
+    return { body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: object() } };
+  }
+  const next = { version: current.version + 1, spec: clone(spec), updated_at: new Date().toISOString(), updated_by: 'ana@example.com' };
+  const change: Omit<Change, 'id'> = {
+    project: 'demo', kind: 'settings', name: 'project', version: next.version, before: current.spec as never, after: next.spec as never,
+    reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: next.updated_at,
+    ...(revertOf ? { revert_of: revertOf } : {}),
+  };
+  if (req.query.get('dry_run') === 'true') return { body: { object: { ...object(), ...clone(next), spec: next.spec as never }, change: { ...change, id: 0 } } };
+  current = next;
+  return { body: { object: object(), change: record(change) } };
+}
+
+// put answers a PUT: a reason is required and a stale version is a 409.
 function put(req: ApiRequest) {
-  const reason = req.headers['X-Bobr-Reason'] ?? '';
-  if (!reason.trim()) return error(400, 'invalid', 'X-Bobr-Reason is required');
+  if (noReason(req)) return error(400, 'invalid', 'X-Bobr-Reason is required');
   const body = JSON.parse(req.body ?? '{}') as { spec?: SettingsSpec; expected_version?: number };
   if (typeof body.spec !== 'object' || body.spec === null || Array.isArray(body.spec)) return error(400, 'invalid', 'spec must be an object');
   if (body.expected_version !== undefined && body.expected_version !== current.version) {
     return error(409, 'conflict', `settings project is at version ${current.version}, not ${body.expected_version}`);
   }
-  if (JSON.stringify(body.spec) === JSON.stringify(current.spec)) {
-    return { body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: object() } };
-  }
-  const next = { version: current.version + 1, spec: clone(body.spec), updated_at: new Date().toISOString(), updated_by: 'ana@example.com' };
-  const change = {
-    id: 0, project: 'demo', kind: 'settings', name: 'project', version: next.version, before: current.spec, after: next.spec, reason,
-    actor: 'ana@example.com', actor_kind: 'user', created_at: next.updated_at,
-  };
-  if (req.query.get('dry_run') === 'true') return { body: { object: { ...object(), ...clone(next), spec: next.spec }, change } };
-  current = next;
-  return { body: { object: object(), change: { ...change, id: nextChange++ } } };
+  return write(req, body.spec);
 }
 
-const named = (field: 'exporters' | 'channels', name: string) => current.spec.observability?.[field]?.[name];
+const named = (field: 'exporters' | 'channels', name: string) => Object.hasOwn(current.spec.observability?.[field] ?? {}, name);
+
+// The registry fixture's routes for every other object's history and revert.
+const registryChanges = registry.find((r) => r.method === 'GET' && r.path === '/admin/v1/changes')!;
+const registryRevert = registry.find((r) => r.method === 'POST' && typeof r.path !== 'string' && r.path.test('/admin/v1/changes/1/revert'))!;
 
 export const fixtures: FixtureRoute[] = [
   { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: [object()] }) },
   { method: 'GET', path: '/admin/v1/objects/settings/project', reply: () => ({ body: object() }) },
   { method: 'PUT', path: '/admin/v1/objects/settings/project', reply: put },
+  {
+    method: 'GET',
+    path: '/admin/v1/changes',
+    reply: (req, m) => {
+      if (req.query.get('kind') !== 'settings' || req.query.get('name') !== 'project') return registryChanges.reply(req, m);
+      // As the server pages: newest first, and the cursor is the last id of the page before.
+      const limit = Number(req.query.get('limit') ?? 50);
+      const before = Number(req.query.get('cursor') ?? 0);
+      const page = history.filter((c) => !before || c.id < before).slice(0, limit);
+      return { body: { changes: page, next_cursor: page.length === limit ? String(page.at(-1)!.id) : '' } satisfies ChangeList };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/admin\/v1\/changes\/(\d+)\/revert$/,
+    reply: (req, m) => {
+      const c = byId.get(Number(m![1]));
+      if (!c) return registryRevert.reply(req, m);
+      if (noReason(req)) return error(400, 'invalid', 'X-Bobr-Reason is required');
+      // The first change created the settings: reverting it deletes them, and the settings read as empty again.
+      return write(req, (c.before ?? {}) as SettingsSpec, c.id);
+    },
+  },
   {
     method: 'GET',
     path: '/admin/v1/otel/status',

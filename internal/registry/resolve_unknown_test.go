@@ -61,6 +61,7 @@ func TestResolveWeakOperationUsesCallerModel(t *testing.T) {
 	}{
 		{name: "new operation, caller's model", op: "brand.two", model: "small-2", wantModel: "small-2", wantRoute: "fake-b"},
 		{name: "new operation, no model", op: "brand.two", wantModel: "small-1", wantRoute: "fake-a"},
+		{name: "no operation, caller's model", op: "", model: "small-2", wantModel: "small-2", wantRoute: "fake-b"},
 		{name: "new embedding operation", op: "embed.new", model: "embed-1", typ: core.TypeEmbedding, wantModel: "embed-1", wantRoute: "fake-a"},
 		{name: "unsorted, no settings", op: "sorted.none", model: "small-2", wantModel: "small-2", wantRoute: "fake-b"},
 		{name: "unsorted, own model", op: "sorted.own", model: "small-2", wantModel: "small-3", wantRoute: "fake-a"},
@@ -88,5 +89,34 @@ func TestResolveWeakOperationUsesCallerModel(t *testing.T) {
 				t.Fatalf("%s with model %q: route %+v, want %s", c.op, c.model, r, c.wantRoute)
 			}
 		})
+	}
+}
+
+// A vendor order the project defaults set with no model stays for a call that names a model, whatever the
+// operation: new, unsorted, sorted or none. The defaults set no model for the caller's to replace.
+func TestResolveModellessVendorOrderStays(t *testing.T) {
+	snap := &core.Snapshot{
+		Project:  "demo",
+		Settings: core.SettingsSpec{Defaults: core.Settings{Vendors: []string{"fake-a"}}},
+		Vendors: map[string]core.VendorSpec{
+			"fake-a": {Adapter: "openai", BaseURL: "http://127.0.0.1:9901/v1"},
+			"fake-b": {Adapter: "openai", BaseURL: "http://127.0.0.1:9902/v1"},
+		},
+		Models: map[string]core.ModelSpec{"small-2": {Types: []core.OperationType{core.TypeChat},
+			Route: []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-b"}}}, {Vendors: []core.RouteVendor{{Vendor: "fake-a"}}}}}},
+		Groups: map[string]core.GroupSpec{"support": {}},
+		Operations: map[string]core.OperationSpec{
+			"support.reply": {Group: "support"},
+			"sorted.none":   {Group: core.UnsortedGroup},
+		},
+	}
+	for _, op := range []string{"brand.new", "sorted.none", "support.reply", ""} {
+		res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: op, RequestedModel: "small-2", Type: core.TypeChat})
+		if err != nil {
+			t.Fatalf("operation %q: %v", op, err)
+		}
+		if r := res.Model.Route; res.ModelName != "small-2" || len(r) != 1 || len(r[0].Vendors) != 1 || r[0].Vendors[0].Vendor != "fake-a" {
+			t.Fatalf("operation %q: model %s, route %+v; want small-2 on fake-a alone", op, res.ModelName, r)
+		}
 	}
 }

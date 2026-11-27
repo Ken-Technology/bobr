@@ -10,5 +10,4 @@ export type CacheStats = S['CacheStats'];
 export type CacheOperationStats = S['CacheOperationStats'];
 export type CachePurgeRequest = S['CachePurgeRequest'];
 export type CachePurgeResult = S['CachePurgeResult'];
-export type CachePolicy = S['CachePolicy'];
 export type Resolved = S['Resolved'];

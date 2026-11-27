@@ -29,6 +29,9 @@ var tenantBoundPatterns = map[string]bool{
 	"DELETE /admin/v1/picks":    true,
 	"GET /admin/v1/picks":       true,
 
+	// budgets: the check, for the key's own tenant only (tenantQueryPatterns).
+	"GET /admin/v1/budget-check": true,
+
 	// adapters: the OCR and image routes.
 	"POST /v1/ocr":                true,
 	"POST /v1/images/generations": true,
@@ -40,7 +43,8 @@ var tenantBoundPatterns = map[string]bool{
 }
 
 // tenantQueryPatterns take the tenant in the query: boundQuery checks it for a bound key.
-var tenantQueryPatterns = map[string]bool{"GET /admin/v1/resolve": true, "GET /admin/v1/picks": true, "DELETE /admin/v1/picks": true}
+var tenantQueryPatterns = map[string]bool{"GET /admin/v1/resolve": true, "GET /admin/v1/picks": true, "DELETE /admin/v1/picks": true,
+	"GET /admin/v1/budget-check": true}
 
 // tenantAllowed reports whether p may act for tenant: true when p is not bound to a tenant or is bound to this one.
 func tenantAllowed(p core.Principal, tenant string) bool {

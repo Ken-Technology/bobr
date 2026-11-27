@@ -29,8 +29,8 @@ type finder struct{ st core.Store }
 // Phases lists the phases of experiment (spec section 5). A draft has none, and so has an experiment that was
 // never started through bobr (one applied as stopped or concluded). Phase 1 starts at the change that set the
 // state to running and holds the operation's variants as that transaction left them. Each later change of the
-// operation that moves a weight, or changes the settings of a live arm, starts the next phase, until the
-// change that ended the experiment.
+// operation that moves a weight, or changes the settings of a live arm (its variant's own, or the operation's
+// that it inherits), starts the next phase, until the change that ended the experiment.
 func (f finder) Phases(ctx context.Context, project, experiment string, spec core.ExperimentSpec) ([]core.Phase, error) {
 	spec = spec.WithDefaults()
 	if spec.State == core.ExperimentDraft {
@@ -89,10 +89,10 @@ func (f finder) Phases(ctx context.Context, project, experiment string, spec cor
 		if end != nil && (c.ID > end.ID || c.CreatedAt.Equal(end.CreatedAt)) {
 			continue
 		}
-		after := variantsOf(c.After)
-		if !differ(variantsOf(c.Before), after) {
+		if !differ(armsOf(c.Before), armsOf(c.After)) {
 			continue
 		}
+		after := variantsOf(c.After)
 		at := c.CreatedAt
 		phases[len(phases)-1].End = &at
 		phases = append(phases, newPhase(len(phases)+1, c.CreatedAt, c.ID, after))
@@ -166,14 +166,31 @@ func variantsOf(spec json.RawMessage) []core.Variant {
 	return op.Variants
 }
 
+// armsOf is variantsOf with each variant's settings as its calls run them: its own over the operation's, merged as a
+// call merges them, so a change of the operation's settings that a variant inherits changes that variant. eval_gate,
+// which no call reads, is left out.
+func armsOf(spec json.RawMessage) []core.Variant {
+	var op core.OperationSpec
+	if !isNull(spec) {
+		_ = json.Unmarshal(spec, &op)
+	}
+	vs := variantsOf(spec)
+	for i := range vs {
+		vs[i].Settings = core.MergeSettings(op.Settings, vs[i].Settings)
+		vs[i].Settings.EvalGate = ""
+	}
+	return vs
+}
+
 func isNull(spec json.RawMessage) bool {
 	s := bytes.TrimSpace(spec)
 	return len(s) == 0 || string(s) == "null"
 }
 
-// differ reports whether two lists of an operation's variants differ in a way that starts a phase: over the
-// names in either, a weight differs (an absent variant has weight 0), or a variant live in after has other
-// settings than in before. A variant added at weight 0, or a change to a drained variant's settings, does not.
+// differ reports whether two lists of an operation's variants, as armsOf gives them, differ in a way that starts a
+// phase: over the names in either, a weight differs (an absent variant has weight 0), or a variant live in after
+// runs other settings than in before. A variant added at weight 0, or a change to the settings of a drained
+// variant only, does not.
 func differ(before, after []core.Variant) bool {
 	weight := func(vs []core.Variant, name string) (int, core.Settings) {
 		for _, v := range vs {

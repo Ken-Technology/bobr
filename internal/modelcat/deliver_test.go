@@ -4,6 +4,7 @@
 package modelcat
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -73,7 +75,7 @@ type deliverEnv struct {
 	clock *movingClock
 }
 
-func newDeliverEnv(t *testing.T, publicURL string) *deliverEnv {
+func deliverNewEnv(t *testing.T, publicURL string) *deliverEnv {
 	t.Helper()
 	st := testdb.Store(t)
 	clock := &movingClock{t: now}
@@ -131,7 +133,7 @@ func (e *deliverEnv) get(t *testing.T, id int64) core.Notice {
 func TestDeliverSendsOneNotificationPerChannel(t *testing.T) {
 	for _, subject := range []string{"family:swift", "swift", "family:swift:acme/swift-4"} {
 		t.Run(subject, func(t *testing.T) {
-			e := newDeliverEnv(t, "https://bobr.example/")
+			e := deliverNewEnv(t, "https://bobr.example/")
 			text := "  swift moved to swift-3  \n\nIt follows acme/swift. Revert with bobr family revert swift."
 			n := e.add(t, core.Notice{Subject: subject, Text: text, Data: json.RawMessage(`{"to": "swift-3", "from": "swift-2"}`)},
 				"pager", "ops")
@@ -199,7 +201,7 @@ func TestDeliverSeverityAndLink(t *testing.T) {
 }
 
 func TestDeliverKeepsNotFoundWithoutRetry(t *testing.T) {
-	e := newDeliverEnv(t, "")
+	e := deliverNewEnv(t, "")
 	n := e.add(t, core.Notice{}, "ops")
 	r := &deliverRecorder{answer: func(ch string) error {
 		return core.Errorf(core.ErrNotFound, "channel %s does not exist: this server has no notification channels", ch)
@@ -222,7 +224,7 @@ func TestDeliverKeepsNotFoundWithoutRetry(t *testing.T) {
 }
 
 func TestDeliverRetriesWithDoublingWaits(t *testing.T) {
-	e := newDeliverEnv(t, "")
+	e := deliverNewEnv(t, "")
 	n := e.add(t, core.Notice{}, "ops")
 	r := &deliverRecorder{answer: func(string) error { return errors.New("the channel answered 503") }}
 	limit := n.CreatedAt.Add(24 * time.Hour)
@@ -276,7 +278,7 @@ func TestDeliverRetriesWithDoublingWaits(t *testing.T) {
 }
 
 func TestDeliverFirstAttemptOfAnOldNotice(t *testing.T) {
-	e := newDeliverEnv(t, "")
+	e := deliverNewEnv(t, "")
 	n := e.add(t, core.Notice{}, "ops")
 	e.clock.Add(30 * time.Hour)
 	r := &deliverRecorder{answer: func(string) error { return errors.New("the channel answered 503") }}
@@ -289,7 +291,7 @@ func TestDeliverFirstAttemptOfAnOldNotice(t *testing.T) {
 
 func TestDeliverMixedChannels(t *testing.T) {
 	t.Run("retry then sent", func(t *testing.T) {
-		e := newDeliverEnv(t, "")
+		e := deliverNewEnv(t, "")
 		n := e.add(t, core.Notice{}, "ops", "pager")
 		failures := 1
 		r := &deliverRecorder{answer: func(ch string) error {
@@ -321,7 +323,7 @@ func TestDeliverMixedChannels(t *testing.T) {
 		}
 	})
 	t.Run("not found", func(t *testing.T) {
-		e := newDeliverEnv(t, "")
+		e := deliverNewEnv(t, "")
 		n := e.add(t, core.Notice{}, "ops", "pager")
 		r := &deliverRecorder{answer: func(ch string) error {
 			if ch == "pager" {
@@ -340,7 +342,7 @@ func TestDeliverMixedChannels(t *testing.T) {
 }
 
 func TestDeliverStopLeavesChannelPending(t *testing.T) {
-	e := newDeliverEnv(t, "")
+	e := deliverNewEnv(t, "")
 	n := e.add(t, core.Notice{}, "ops", "pager")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -404,7 +406,7 @@ func TestDeliverTitle(t *testing.T) {
 }
 
 func TestDeliverTakesSeveralBatches(t *testing.T) {
-	e := newDeliverEnv(t, "")
+	e := deliverNewEnv(t, "")
 	for range 105 {
 		e.add(t, core.Notice{}, "ops")
 	}
@@ -439,5 +441,119 @@ func TestDeliverStoreErrors(t *testing.T) {
 		if err := s.Deliver(context.Background(), &deliverRecorder{}); (err != nil) != tc.wantErr {
 			t.Errorf("store answering %v: Deliver %v", tc.err, err)
 		}
+	}
+}
+
+func TestDeliverLastError(t *testing.T) {
+	t.Run("NUL bytes are dropped", func(t *testing.T) {
+		e := deliverNewEnv(t, "")
+		n := e.add(t, core.Notice{}, "ops")
+		e.deliver(t, &deliverRecorder{answer: func(string) error { return errors.New("bo\x00om\x00") }})
+		if d := e.get(t, n.ID).Deliveries["ops"]; d.Attempts != 1 || d.LastError != "boom" {
+			t.Errorf("ops %+v, want one attempt recorded with last error boom", d)
+		}
+	})
+	t.Run("cut to 500 bytes on a rune boundary", func(t *testing.T) {
+		e := deliverNewEnv(t, "")
+		n := e.add(t, core.Notice{}, "ops")
+		long := strings.Repeat("a", 499) + "é" + strings.Repeat("b", 99) // é takes bytes 500 and 501
+		e.deliver(t, &deliverRecorder{answer: func(string) error { return errors.New(long) }})
+		d := e.get(t, n.ID).Deliveries["ops"]
+		if d.LastError != strings.Repeat("a", 499) || !utf8.ValidString(d.LastError) {
+			t.Errorf("last error of %d bytes (valid UTF-8 %v), want the first 499", len(d.LastError), utf8.ValidString(d.LastError))
+		}
+	})
+}
+
+func TestDeliverRetriesASendTimeout(t *testing.T) {
+	e := deliverNewEnv(t, "")
+	n := e.add(t, core.Notice{}, "ops", "pager")
+	r := &deliverRecorder{}
+	var limit time.Duration
+	notifier := deliverFunc(func(ctx context.Context, project, ch string, msg core.Notification) error {
+		_ = r.Notify(ctx, project, ch, msg)
+		if ch == "ops" {
+			deadline, _ := ctx.Deadline()
+			limit = time.Until(deadline)
+			return fmt.Errorf("send to ops: %w", context.DeadlineExceeded) // the one send ran out of time
+		}
+		return nil
+	})
+	if err := e.s.Deliver(context.Background(), notifier); err != nil {
+		t.Fatal(err)
+	}
+	if limit <= 0 || limit > 30*time.Second {
+		t.Errorf("a send had %v left, want a limit of at most 30s", limit)
+	}
+	if got := r.channels(0); !reflect.DeepEqual(got, []string{"ops", "pager"}) {
+		t.Fatalf("sent to %v, want ops then pager: a send timeout is not a stop", got)
+	}
+	after := e.get(t, n.ID)
+	ops := after.Deliveries["ops"]
+	if ops.State != "pending" || ops.Attempts != 1 || after.Delivery != "pending" || !after.NextAttemptAt.Equal(now.Add(time.Minute)) {
+		t.Errorf("delivery %q, next %v, ops %+v; want ops retried in a minute", after.Delivery, after.NextAttemptAt, ops)
+	}
+}
+
+// deliverFunc is a notifier from a function.
+type deliverFunc func(ctx context.Context, project, channel string, n core.Notification) error
+
+func (f deliverFunc) Notify(ctx context.Context, project, channel string, n core.Notification) error {
+	return f(ctx, project, channel, n)
+}
+
+// deliverMarkStore fails MarkNotice for the notice with id failID.
+type deliverMarkStore struct {
+	core.Store
+	failID int64
+}
+
+func (s deliverMarkStore) MarkNotice(ctx context.Context, n core.Notice) error {
+	if n.ID == s.failID {
+		return errors.New("connection reset")
+	}
+	return s.Store.MarkNotice(ctx, n)
+}
+
+func TestDeliverGoesOnAfterAMarkFailure(t *testing.T) {
+	e := deliverNewEnv(t, "")
+	first := e.add(t, core.Notice{}, "ops")
+	second := e.add(t, core.Notice{}, "ops")
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	st := deliverMarkStore{Store: e.st, failID: first.ID}
+	s := New(Options{Store: st, Registry: registry.New(st, time.Minute, log), Client: &http.Client{}, Clock: e.clock, Log: log})
+	r := &deliverRecorder{}
+	if err := s.Deliver(context.Background(), r); err != nil {
+		t.Fatalf("Deliver: %v", err)
+	}
+	if c := r.count(); c != 2 {
+		t.Fatalf("%d sends, want 2: the round goes on after a failed mark", c)
+	}
+	if got := e.get(t, second.ID); got.Delivery != "sent" {
+		t.Errorf("the second notice is %q, want sent", got.Delivery)
+	}
+	if got := e.get(t, first.ID); got.Delivery != "pending" {
+		t.Errorf("the first notice is %q, want still pending: its result was not recorded", got.Delivery)
+	}
+	if !strings.Contains(logs.String(), "not recorded") || !strings.Contains(logs.String(), fmt.Sprintf("notice=%d", first.ID)) {
+		t.Errorf("log %q, want a warning naming notice %d", logs.String(), first.ID)
+	}
+}
+
+func TestDeliverReadsTheClockForEachBatch(t *testing.T) {
+	e := deliverNewEnv(t, "")
+	var ids []int64
+	for range 21 {
+		ids = append(ids, e.add(t, core.Notice{}, "ops").ID)
+	}
+	// Each send takes a minute, so the second batch is taken 20 minutes after the first.
+	r := &deliverRecorder{answer: func(string) error { e.clock.Add(time.Minute); return nil }}
+	e.deliver(t, r)
+	if got := e.get(t, ids[0]).Deliveries["ops"].SentAt; !got.Equal(now) {
+		t.Errorf("first batch sent at %v, want %v", got, now)
+	}
+	if got := e.get(t, ids[20]).Deliveries["ops"].SentAt; !got.Equal(now.Add(20 * time.Minute)) {
+		t.Errorf("second batch sent at %v, want %v: its lease starts when it is taken", got, now.Add(20*time.Minute))
 	}
 }

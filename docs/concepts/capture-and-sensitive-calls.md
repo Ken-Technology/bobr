@@ -8,7 +8,7 @@ bobr can keep the text of a call, its request and its answer, next to the call's
 
 ## Capture
 
-Capture is a setting, `capture`, that the project defaults, a group, an operation, a variant or an override can set, like any other setting (see [How a call is resolved](how-a-call-is-resolved.md)). Capture is on unless the resolved settings say `capture` false: bobr then stores the request and the answer of each call that succeeds, encrypted, for the project's `capture_days` (0 means 30 days), and the row says `has_capture` true. Any key with `read` can read a capture back with `bobr calls capture <call-id>`.
+Capture is a setting, `capture`, that the project defaults, a group, an operation, a variant or an override can set, like any other setting (see [How a call is resolved](how-a-call-is-resolved.md)). Capture is on unless the resolved settings say `capture` false. While it is on, bobr stores the request and the answer of each call that succeeds, encrypted, for the project's `capture_days` (0 means 30 days), and the row says `has_capture` true. Any key with `read` can read a capture back with `bobr calls capture <call-id>`.
 
 Only an admin changes a capture setting, at any level. Turn capture on for `support.triage` itself, so a project default of false cannot turn it off. `bobr op set` has no flag for it, so this uses the generic `bobr set`, which merges a JSON patch into the object's spec:
 
@@ -42,7 +42,7 @@ response:
 ...
 ```
 
-The capture holds the text as the call sent it and as the vendor answered. It stays in bobr: read it there, and do not copy it into tickets, chats or docs.
+The capture holds the request bobr sent and the vendor's answer, with the keys bobr recognizes masked and each text cut to its first 2 MiB. It stays in bobr: read it there, and do not copy it into tickets, chats or docs.
 
 A key with the `change` role may write operations, but not a write that changes a capture setting or the sensitive flag. Create one and try to turn capture off with it:
 
@@ -51,7 +51,7 @@ editor_key=$(bobr key create editor-1 --role change --reason "docs: a change key
 ```
 
 ```sh test exit=5
-BOBR_KEY="$editor_key" bobr set operation support.triage --patch '{"settings": {"capture": false}}' --reason "docs: stop capture" --json
+BOBR_KEY="$editor_key" bobr set operation support.triage --patch '{"settings": {"capture": false}}' --reason "docs: stop capture" --on-behalf-of OPS-3 --json
 ```
 
 ```text output

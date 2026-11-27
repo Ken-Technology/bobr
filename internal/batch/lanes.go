@@ -37,13 +37,14 @@ func hintFrom(ctx context.Context) (routeHint, bool) {
 // LaneResolver resolves the lane a call asks for. It calls Next, never registry.ResolveFrom, so it sees the model
 // and the privacy requirement every wrapper inside it decided.
 //
-// Flex or batch: a config with a privacy requirement is refused (LaneAllowed), and on flex so is a config with an
-// entry on a tenant's own key (tenancy put it there; the flex entries run on the operator's key, so a tenant key's
-// exclusive or required rule would be bypassed and the operator would pay); both with kind privacy, which a
-// flex-first call continues on sync. Else Model.Route is the lane's route of the snapshot's model, Lane the lane,
-// and ConfigHash recomputed. Vendors keeps the sync endpoints Next built, so an SDK's gateway-down fallback never
-// calls a flex or batch entry. Sync: Next's result as it is, unless ctx carries a route hint, which reorders the
-// route Next returned (so tenancy's filter and tenant keys stay) and sets Lane to sync.
+// Flex or batch: a config with a privacy requirement is refused, and on batch so is a config whose every entry runs
+// on a tenant's own key (LaneAllowed); on flex so is a config with any entry on a tenant's own key (tenancy put it
+// there; the flex and batch entries run on the operator's key, so a tenant key's exclusive or required rule would
+// be bypassed and the operator would pay); all with kind privacy, which a flex-first call continues on sync. Else
+// Model.Route is the lane's route of the snapshot's model, Lane the lane, and ConfigHash recomputed. Vendors keeps
+// the sync endpoints Next built, so an SDK's gateway-down fallback never calls a flex or batch entry. Sync: Next's
+// result as it is, unless ctx carries a route hint, which reorders the route Next returned (so tenancy's filter and
+// tenant keys stay) and sets Lane to sync.
 type LaneResolver struct{ Next core.Resolver }
 
 func (l LaneResolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
@@ -70,7 +71,7 @@ func (l LaneResolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.
 				return nil, core.Errorf(core.ErrInvalid, "no target left for this row")
 			}
 		}
-		return withRoute(res, route, lane), nil
+		return withRoute(snap, res, route, lane), nil
 	}
 	if !hinted {
 		return res, nil
@@ -79,7 +80,7 @@ func (l LaneResolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.
 	if len(route) == 0 {
 		return nil, core.Errorf(core.ErrInvalid, "no target left for this row")
 	}
-	return withRoute(res, route, core.LaneSync), nil
+	return withRoute(snap, res, route, core.LaneSync), nil
 }
 
 // msgFlexTenantKey is the lane resolver's refusal of flex to a call that runs on a tenant's own key.
@@ -100,11 +101,12 @@ func onTenantKey(route []core.Tier) bool {
 // Unwrap is the resolver the lane resolver wraps.
 func (l LaneResolver) Unwrap() core.Resolver { return l.Next }
 
-// withRoute is a copy of res with route, lane and the config hash of the result.
-func withRoute(res *core.Resolved, route []core.Tier, lane string) *core.Resolved {
+// withRoute is a copy of res with route, lane and the config hash of the result (registry.CallConfigHash, so a
+// tenant key's id on a sync row's route never splits it).
+func withRoute(snap *core.Snapshot, res *core.Resolved, route []core.Tier, lane string) *core.Resolved {
 	out := *res
 	out.Model.Route, out.Lane = route, lane
-	out.ConfigHash = registry.ConfigHash(&out)
+	out.ConfigHash = registry.CallConfigHash(&out, snap.Models[res.ModelName].Route)
 	return &out
 }
 

@@ -101,12 +101,21 @@ public class TenancyTests
     {
         var rig = new Rig();
         using var client = rig.Client();
-        foreach (var region in new[] { "eu,zdr", "EU", "-eu", "", new string('a', 65), "region=eu" })
+        // The region is quoted as JSON, as TypeScript's JSON.stringify quotes it: a control character is escaped.
+        var bad = new[]
+        {
+            ("eu,zdr", "\"eu,zdr\""), ("EU", "\"EU\""), ("-eu", "\"-eu\""), ("", "\"\""), (new string('a', 65), $"\"{new string('a', 65)}\""),
+            ("region=eu", "\"region=eu\""), ("eu\n", "\"eu\\n\""), ("é<\u0001", "\"é<\\u0001\""),
+        };
+        foreach (var (region, quoted) in bad)
         {
             var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask with { Privacy = new PrivacyNeed { Regions = [region] } }, Ct));
             Assert.Equal("invalid", e.Code);
             Assert.Equal(0, e.Status);
-            Assert.Equal($"privacy region \"{region}\" must be lowercase letters, digits and dashes", e.Message);
+            Assert.Equal($"privacy region {quoted} must be lowercase letters, digits and dashes", e.Message);
+            e = await Assert.ThrowsAsync<BobrException>(() =>
+                client.ResolveAsync(new ResolveQuery { Operation = "support.reply", Privacy = new PrivacyNeed { Regions = [region] } }, Ct));
+            Assert.Equal("invalid", e.Code);
         }
         var stream = await Assert.ThrowsAsync<BobrException>(() => Drain(client.StreamAsync(Ask with { Privacy = new PrivacyNeed { Regions = ["eu,zdr"] } }, Ct)));
         Assert.Equal("invalid", stream.Code);
@@ -337,6 +346,43 @@ public class TenancyTests
         Assert.Equal("offboarding", H(sent, "X-Bobr-Reason"));
         Assert.Equal("TICKET-9", H(sent, "X-Bobr-On-Behalf-Of"));
         Assert.Null(rig.LastBody);
+    }
+
+    // A tenant or vendor of "." or ".." is a dot segment: .NET drops it from the path, so ".." would reach another route
+    // (DELETE /admin/v1/tenants/../keys/<id> is DELETE /admin/v1/keys/<id>, an API key).
+    [Fact]
+    public async Task RefusesAnEmptyOrDotTenantOrVendorBeforeSending()
+    {
+        var rig = new Rig { Gateway = _ => FakeHandler.Json("""{"tenant_key":{},"change":null,"keys":[],"next_cursor":""}""") };
+        using var client = rig.Client();
+        foreach (var name in new[] { "", ".", "..", null })
+        {
+            var calls = new (string What, Func<Task> Call)[]
+            {
+                ("tenant", () => client.TenantKeys.SetAsync(name!, "fake-a", "sk-test-1", new Audit("r"), cancellationToken: Ct)),
+                ("vendor", () => client.TenantKeys.SetAsync("acme", name!, "sk-test-1", new Audit("r"), cancellationToken: Ct)),
+                ("tenant", () => client.TenantKeys.SetModeAsync(name!, "fake-a", "fallback", new Audit("r"), Ct)),
+                ("vendor", () => client.TenantKeys.SetModeAsync("acme", name!, "fallback", new Audit("r"), Ct)),
+                ("tenant", () => client.TenantKeys.RevokeAsync(name!, "fake-a", new Audit("r"), Ct)),
+                ("vendor", () => client.TenantKeys.RevokeAsync("acme", name!, new Audit("r"), Ct)),
+            };
+            foreach (var (what, call) in calls)
+            {
+                var e = await Assert.ThrowsAsync<BobrException>(call);
+                Assert.Equal(("invalid", 0, $"{what} must not be empty, . or .."), (e.Code, e.Status, e.Message));
+            }
+            if (!string.IsNullOrEmpty(name)) // no tenant lists the project's keys
+            {
+                var e = await Assert.ThrowsAsync<BobrException>(() => client.TenantKeys.ListAsync(name, cancellationToken: Ct));
+                Assert.Equal(("invalid", 0, "tenant must not be empty, . or .."), (e.Code, e.Status, e.Message));
+            }
+        }
+        Assert.Empty(rig.Sent);
+        // A dot inside a name is no dot segment.
+        await client.TenantKeys.RevokeAsync("...", "fake.a", new Audit("r"), Ct);
+        Assert.Equal("http://bobr.test/admin/v1/tenants/.../keys/fake.a", rig.Sent[^1].RequestUri!.AbsoluteUri);
+        await client.TenantKeys.ListAsync("a/..", cancellationToken: Ct);
+        Assert.Equal("http://bobr.test/admin/v1/tenants/a%2F../keys", rig.Sent[^1].RequestUri!.AbsoluteUri);
     }
 
     [Fact]

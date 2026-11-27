@@ -46,6 +46,9 @@ func TestTraceGrainOf(t *testing.T) {
 		{"cost_usd,traces", "", "cost_usd reads attempts and traces reads traces; one query reads one grain"},
 		{"traces,error_rate", "", "traces reads traces and error_rate reads calls; one query reads one grain"},
 		{"traces,trace_cost_usd,spans", "", "traces reads traces and spans reads spans; one query reads one grain"},
+		// calls and error_rate read the ledger together; traces is the measure that clashes.
+		{"calls,error_rate,traces", "", "calls reads attempts and traces reads traces; one query reads one grain"},
+		{"traces,calls,error_rate", "", "traces reads traces and calls reads attempts; one query reads one grain"},
 		{"traces", core.GrainSpans, "traces reads traces, not spans"},
 		{"tool_calls", core.GrainCalls, "tool_calls reads spans, not calls"},
 		{"trace_cost_usd", core.GrainAttempts, "trace_cost_usd reads traces, not attempts"},

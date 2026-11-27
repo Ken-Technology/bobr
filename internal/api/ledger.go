@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/ledger"
@@ -57,7 +56,7 @@ func (a *API) ingestCalls(w http.ResponseWriter, r *http.Request) {
 	p, now := principal(r), a.p.Clock.Now()
 	snap := a.ingestSnapshot(p.Project)
 	for i := range body.Calls {
-		if err := ledger.Normalize(&body.Calls[i], snap.Operations, snap.Models, p.Project, p.Name, false, "ingest", now); err != nil {
+		if err := ledger.Normalize(&body.Calls[i], snap.Operations, snap.Models, a.p.Pricer, p.Project, p.Name, false, "ingest", now); err != nil {
 			bad(fmt.Sprintf("calls[%d]: %v", i, err))
 			return
 		}
@@ -105,7 +104,7 @@ func (a *API) importCalls(w http.ResponseWriter, r *http.Request) {
 			bad(fmt.Sprintf("line %d: external_id is required", k))
 			return
 		}
-		if err := ledger.Normalize(&row, snap.Operations, snap.Models, p.Project, p.Name, true, "import", now); err != nil {
+		if err := ledger.Normalize(&row, snap.Operations, snap.Models, a.p.Pricer, p.Project, p.Name, true, "import", now); err != nil {
 			bad(fmt.Sprintf("line %d: %v", k, err))
 			return
 		}
@@ -140,28 +139,21 @@ func (a *API) importCalls(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ingestResult{Inserted: inserted, Skipped: int64(len(rows)) - inserted})
 }
 
-// normalizeRow checks one posted row and fills what the server owns: the project, caller,
-// trusted and source, the ids and defaults a row may leave out, the group and type from the
-// registry, the cost of an untrusted row from bobr's price table, and an empty error_message on a
-// sensitive row. It returns the first problem as an error whose text names the field, safe to
-// answer as a 400 invalid message.
-//
-// It reads the project's registry snapshot for the row's group, type and price. The two ledger
-// routes read the snapshot once per request and call ledger.Normalize, which holds the rules.
-func (a *API) normalizeRow(row *core.CallRow, project, caller string, trusted bool, source string, now time.Time) error {
-	snap := a.ingestSnapshot(project)
-	return ledger.Normalize(row, snap.Operations, snap.Models, project, caller, trusted, source, now)
-}
-
 // ingestSnapshot returns the project's registry snapshot, or an empty one when it cannot be read:
 // a row then gets group unsorted and type external, and an untrusted row costs 0 with source none.
 func (a *API) ingestSnapshot(project string) *core.Snapshot {
+	if snap, ok := a.readSnapshot(project); ok {
+		return snap
+	}
+	return &core.Snapshot{}
+}
+
+// readSnapshot returns the project's registry snapshot, false when there is no registry or it cannot be
+// read. A rule that keeps text only when no operation is sensitive reads it, and keeps no text on false.
+func (a *API) readSnapshot(project string) (*core.Snapshot, bool) {
 	if a.p.Registry == nil {
-		return &core.Snapshot{}
+		return nil, false
 	}
 	snap, err := a.p.Registry.Snapshot(project)
-	if err != nil || snap == nil {
-		return &core.Snapshot{}
-	}
-	return snap
+	return snap, err == nil && snap != nil
 }
