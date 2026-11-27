@@ -228,7 +228,11 @@ func (s *PG) GetCall(ctx context.Context, project, id string) (*core.CallRow, er
 	return &r, nil
 }
 
-// ListCalls returns rows newest first, one page at a time.
+// errCallListTimeout is what a page of the call list with q answers when the statement timeout cancelled it.
+var errCallListTimeout = core.Errorf(core.ErrInvalid, "the call list ran past 15 seconds; narrow the window or the filter")
+
+// ListCalls returns rows newest first, one page at a time. A list with q (f.Where) reads in a read-only
+// transaction with the analytics statement timeout (15 seconds).
 func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) ([]core.CallRow, string, error) {
 	if f.CallID != "" && !core.ValidID(f.CallID) {
 		return []core.CallRow{}, "", nil
@@ -252,8 +256,16 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		{"payer", f.Payer},
 	} {
 		if eq.v != "" {
-			cond(eq.col+" = $%d", eq.v)
+			cond(eqSQL(eq.col), eq.v)
 		}
+	}
+	if f.IDs != nil {
+		// No row has an id that is not a UUID.
+		ids := slices.DeleteFunc(slices.Clone(f.IDs), func(id string) bool { return !core.ValidID(id) })
+		if len(ids) == 0 {
+			return []core.CallRow{}, "", nil
+		}
+		cond("id = ANY($%d::uuid[])", ids)
 	}
 	if f.Tier != nil {
 		cond("tier = $%d", *f.Tier)
@@ -285,9 +297,23 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		where = append(where, fmt.Sprintf("(started_at, id) < ($%d, $%d)", len(args)-1, len(args)))
 	}
 	args = append(args, limit+1)
-	rows, _ := s.pool.Query(ctx, `SELECT `+selectCallColumns+` FROM calls WHERE `+strings.Join(where, " AND ")+
-		fmt.Sprintf(` ORDER BY started_at DESC, id DESC LIMIT $%d`, len(args)), args...)
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.CallRow, error) { return scanCall(row) })
+	sql := `SELECT ` + selectCallColumns + ` FROM calls WHERE ` + strings.Join(where, " AND ") +
+		fmt.Sprintf(` ORDER BY started_at DESC, id DESC LIMIT $%d`, len(args))
+	var out []core.CallRow
+	read := func(q querier) error {
+		rows, _ := q.Query(ctx, sql, args...)
+		var err error
+		out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.CallRow, error) { return scanCall(row) })
+		return err
+	}
+	var err error
+	if len(f.Where) > 0 {
+		// q can filter on what no index covers (a prefix, a NOT, tokens, cost), so one page may read every row of
+		// the project: it reads under the analytics statement timeout, as the trace list does.
+		err = s.inReadTx(ctx, queryTimeout, errCallListTimeout, func(tx pgx.Tx) error { return read(tx) })
+	} else {
+		err = read(s.pool)
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -301,6 +327,19 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		next = base64.RawURLEncoding.EncodeToString([]byte(last.StartedAt.Format(time.RFC3339Nano) + "|" + last.ID))
 	}
 	return out, next, nil
+}
+
+// eqSQL is the condition of an equality filter on col, with one placeholder: "col = $%d". A column whose
+// index holds only the rows where it is not empty (run, experiment, job_id, tenant) also gets a test that it
+// is not empty. That keeps the same rows, since a filter's value is never empty, but a reused (generic) plan
+// cannot see the value: without the test it could not prove the partial index covers the filter, and would
+// read every row of the project.
+func eqSQL(col string) string {
+	switch col {
+	case "run", "experiment", "job_id", "tenant":
+		return col + " = $%d AND " + col + " <> ''"
+	}
+	return col + " = $%d"
 }
 
 // taggedSQL is the condition of a Tagged filter: rows with a run tag, or rows without one.

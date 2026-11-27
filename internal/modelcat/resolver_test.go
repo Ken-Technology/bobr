@@ -168,3 +168,38 @@ func TestFamilyResolverViewOnce(t *testing.T) {
 		t.Fatal("the new snapshot's own models hold the family")
 	}
 }
+
+// TestResolveFrom checks the direct callers' resolve: a family operation answers what the family resolver over
+// registry.ResolveFrom answers, the same model, settings and config hash a call gets, and a model operation answers
+// what registry.ResolveFrom does.
+func TestResolveFrom(t *testing.T) {
+	snap := familySnapshot()
+	in := core.ResolveInput{Project: "demo", Operation: "support.reply"}
+	if _, err := registry.ResolveFrom(snap, in); err == nil {
+		t.Fatal("registry.ResolveFrom resolved a family operation: the test checks nothing")
+	}
+	got, err := ResolveFrom(snap, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := NewFamilyResolver(&recordingResolver{}).Resolve(context.Background(), snap, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) || got.ModelName != "swift-2" || got.Model.Family != "swift" {
+		t.Fatalf("ResolveFrom = %+v\nwant %+v", got, want)
+	}
+
+	pinned := core.ResolveInput{Project: "demo", Operation: "support.pinned"}
+	got, err = ResolveFrom(snap, pinned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, _ := registry.ResolveFrom(snap, pinned); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ResolveFrom on a model = %+v\nwant %+v", got, want)
+	}
+	if _, err := ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: "docs.embed", Type: core.TypeEmbedding,
+		RequestedModel: "swift"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("embedding on a family: %v", err)
+	}
+}

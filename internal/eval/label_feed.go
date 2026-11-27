@@ -332,40 +332,51 @@ func newestVerdict(scores []core.Score, rubric string, keep func(core.Score) boo
 	})
 }
 
-// callRows answers the production rows of an enqueue from calls, grouped by call id in the order
-// the ledger answers them.
-func (s *Service) callRows(ctx context.Context, project string, in api.EnqueueCalls) ([]string, map[string][]core.CallRow, error) {
+// callRows answers the calls of an enqueue from calls in the order the ledger answers them, and which of
+// them may be labelled (labelledRow holds for one of their rows). Only ids are kept, not the rows.
+func (s *Service) callRows(ctx context.Context, project string, in api.EnqueueCalls) ([]string, map[string]bool, error) {
 	untagged := false
 	f := core.CallFilter{Operation: in.Operation, Since: in.Since, Until: in.Until, Source: core.SourceGateway, Tagged: &untagged, Limit: labelCallsPage}
 	var order []string
-	byCall := map[string][]core.CallRow{}
+	labelled := map[string]bool{}
 	for {
 		rows, next, err := s.store.ListCalls(ctx, project, f)
 		if err != nil {
 			return nil, nil, err
 		}
 		for _, r := range rows {
-			if _, seen := byCall[r.CallID]; !seen {
+			ok, seen := labelled[r.CallID]
+			if !seen {
 				order = append(order, r.CallID)
 			}
-			byCall[r.CallID] = append(byCall[r.CallID], r)
+			labelled[r.CallID] = ok || labelledRow(r)
 		}
 		if next == "" || len(rows) == 0 {
-			return order, byCall, nil
+			return order, labelled, nil
 		}
 		f.Cursor = next
 	}
 }
 
-// labelledRow answers the row of a call that may be labelled: status ok, a capture, not sensitive and
-// not zero retention.
-func labelledRow(rows []core.CallRow) (core.CallRow, bool) {
-	for _, r := range rows {
-		if r.Status == "ok" && r.HasCapture && !r.Sensitive && r.Privacy != "zdr" {
-			return r, true
+// labelledRow reports whether a call's row may be labelled: status ok, a capture, not sensitive and not
+// zero retention.
+func labelledRow(r core.CallRow) bool {
+	return r.Status == "ok" && r.HasCapture && !r.Sensitive && r.Privacy != "zdr"
+}
+
+// callScores answers the scores on each of the calls ids, oldest first, read labelCallsPage calls at a time.
+func (s *Service) callScores(ctx context.Context, project string, ids []string) (map[string][]core.Score, error) {
+	out := make(map[string][]core.Score, len(ids))
+	for page := range slices.Chunk(ids, labelCallsPage) {
+		scores, err := s.store.ListScores(ctx, s.keys, project, core.ScoreFilter{CallIDs: page})
+		if err != nil {
+			return nil, err
+		}
+		for _, sc := range scores {
+			out[sc.CallID] = append(out[sc.CallID], sc)
 		}
 	}
-	return core.CallRow{}, false
+	return out, nil
 }
 
 // callCandidates answers the n items of a sample of production calls: those with a reason first, then
@@ -388,21 +399,26 @@ func (s *Service) callCandidates(ctx context.Context, project, rubric string, sp
 	if op, ok := snap.Operations[in.Operation]; ok && op.Sensitive {
 		return nil, 0, core.Errorf(core.ErrInvalid, "operation %s is sensitive: its calls are never labelled", in.Operation)
 	}
-	order, byCall, err := s.callRows(ctx, project, in)
+	order, labelled, err := s.callRows(ctx, project, in)
 	if err != nil {
 		return nil, 0, err
 	}
 	skipped := 0
-	var picks []labelCandidate
+	var ids []string
 	for _, id := range order {
-		if _, ok := labelledRow(byCall[id]); !ok {
+		if !labelled[id] {
 			skipped++
 			continue
 		}
-		onCall, err := s.store.ListScores(ctx, s.keys, project, core.ScoreFilter{CallID: id})
-		if err != nil {
-			return nil, 0, err
-		}
+		ids = append(ids, id)
+	}
+	byCall, err := s.callScores(ctx, project, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	var picks []labelCandidate
+	for _, id := range ids {
+		onCall := byCall[id]
 		reason := labelReason(onCall, onCall, rubric)
 		picks = append(picks, labelCandidate{item: core.LabelItem{CallID: id, Reason: reason, Priority: reasonPriority[reason]}, sample: sampleKey(id)})
 	}
@@ -593,8 +609,8 @@ func (s *Service) callRow(ctx context.Context, project, callID string) (*core.Ca
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	if r, ok := labelledRow(rows); ok {
-		return &r, nil
+	if i := slices.IndexFunc(rows, labelledRow); i >= 0 {
+		return &rows[i], nil
 	}
 	for _, r := range rows {
 		if r.Status == "ok" {
@@ -790,7 +806,7 @@ func checkLabel(rubric string, spec core.RubricSpec, in api.SubmitLabelRequest) 
 
 // SubmitLabel writes person p's label of an item: a human score per criterion, the label counted on
 // the item and the labelled example in labels.<rubric>, in one transaction. Then it answers the
-// newest judge verdict's choices on the same output, or nil when there is none.
+// newest judge verdict's choices on the same output, or nil when there is none or it cannot be read.
 func (s *Service) SubmitLabel(ctx context.Context, p core.Principal, itemID string, in api.SubmitLabelRequest) (*api.JudgeChoice, error) {
 	project := p.Project
 	it, err := s.store.GetLabelItem(ctx, project, itemID)
@@ -878,7 +894,9 @@ func (s *Service) SubmitLabel(ctx context.Context, p core.Principal, itemID stri
 		judged, err = s.store.ListScores(ctx, s.keys, project, core.ScoreFilter{CallID: it.CallID, Source: core.ScoreSourceJudge})
 	}
 	if err != nil {
-		return nil, err
+		// The label is saved: an error here would make the person label again and get a conflict.
+		s.log.Warn("eval: the judge's choice could not be read after a label", "item", itemID, "err", err)
+		return nil, nil
 	}
 	verdict := newestVerdict(judged, it.Rubric, func(sc core.Score) bool { return sc.Choice != "" })
 	if len(verdict) == 0 {

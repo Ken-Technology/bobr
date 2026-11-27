@@ -4,7 +4,7 @@ test: none
 
 # TypeScript SDK
 
-`@bobr-ai/sdk` is a thin TypeScript client for one bobr gateway: it makes chat calls, streams them, resolves configs and reports ledger rows, and when the gateway is down it calls the operation's first vendor directly with your app's own key and reports the call later. This page covers its options, its five methods, the fallback and its errors.
+`@bobr-ai/sdk` is a thin TypeScript client for one bobr gateway: it makes chat calls, streams them, resolves configs and reports ledger rows, and when the gateway is down it calls the operation's first vendor directly with your app's own key and reports the call later. This page covers its options, its five methods, batch jobs, the fallback and its errors.
 
 The package needs Node 22 or later and has no runtime dependencies. It follows the rules R1 to R15 that every bobr SDK follows, written in `sdk/testcases/README.md` in the repo, and passes the shared test cases there.
 
@@ -149,6 +149,48 @@ The direct call fails with `gateway_unreachable` instead when:
 A call that names a variant falls back only on that variant's own config. The direct call sends the registry's model, max tokens, temperature and thinking level, as the gateway would, and its result has `via` `direct`, a new `callId` and the cost computed from the config's price. Whether it succeeds or fails, the client queues one ledger row for it, with `source` `ingest`, and posts the queue after the next successful answer from bobr, up to 100 rows per request. The queue holds at most 1000 rows; past that, the oldest is dropped. A failed post keeps the rows and never fails a call.
 
 With `configPath`, the client writes its resolved configs to that file after every change, with mode 0600, and loads them when it starts, so an app that starts while bobr is down can still fall back. The queue of rows is kept next to it in `<configPath>.queue`, written before a direct call returns. Neither file holds a key. On Unix the client ignores either file when its group or other users may read, write or run it: another local user could plant a `base_url` there that receives your vendor key. Give each process its own `configPath`: processes that share one overwrite each other's files.
+
+## Batch jobs
+
+`bobr.batch` runs [batch jobs](../batch.md): many rows of one operation by a deadline, each on the cheapest lane that meets it.
+
+```ts
+bobr.batch.submit({ operation, rows, within?, deadline?, lanes?, escalate?, maxCostUsd?, confidence?, maxConcurrency?, pageRows? }): Promise<BatchJobHandle>
+bobr.batch.open({ operation, within?, deadline?, lanes?, escalate?, maxCostUsd?, confidence?, maxConcurrency?, minChunkRows?, maxWaitS? }): Promise<BatchJobHandle>
+bobr.batch.plan({ operation, rows, within?, deadline?, lanes?, escalate?, maxCostUsd?, confidence?, maxConcurrency? }): Promise<Record<string, unknown>>
+bobr.batch.get(id): Promise<BatchJobHandle>
+```
+
+- `submit` creates a job, adds the rows in pages of at most `pageRows` (10,000, the most bobr takes) and 32 MiB, and starts it. When an add or the start fails, it cancels the job with the reason `submit failed` and throws the first error.
+- `open` creates and starts an open job, which takes rows with `add` until `close`.
+- `plan` answers which lane and vendor would run each row, at what estimated cost, and stores nothing.
+- `get` reads a job you already have the id of.
+
+A row is bobr's row object as sent: `custom_id`, and `request` (a chat row, in bobr's request shape) or `embed`, with optional `tenant`, `entity` and `unit`. `within` is a duration such as `"4h"`, `deadline` an RFC 3339 time, `lanes` a list of `sync`, `flex` and `batch`. `escalate: "auto"` needs `maxCostUsd`.
+
+A `BatchJobHandle` has `id`, `job` (the last job bobr answered, as its JSON), `added` and `skipped` (what `submit` added and skipped, 0 otherwise), and these methods:
+
+| Method | What it does |
+| -- | -- |
+| `add(rows)` | adds rows to an open job, in pages as `submit` does; returns `{ added, skipped }` |
+| `close()` | stops an open job from taking rows; it runs the ones it has |
+| `cancel(reason?)` | cancels the job |
+| `refresh()` | reads the job again |
+| `wait({ signal?, firstDelayMs?, maxDelayMs? })` | reads the job after 1 second, then after each delay doubled up to 30 seconds, until it is `completed` or `canceled`, and returns it |
+| `results({ state?, limit? })` | an async iterator over every finished row's result, page by page (up to 1,000 a page) |
+
+```ts
+const rows = tickets.map((text, i) => ({
+  custom_id: `ticket-${i}`,
+  request: { messages: [{ role: "user", content: [{ type: "text", text }] }] },
+}));
+const job = await bobr.batch.submit({ operation: "support.triage", rows, within: "4h" });
+const done = await job.wait();
+console.log(done.state, done.counts);
+for await (const r of job.results()) console.log(r.custom_id, r.state, r.lane, r.cost_usd);
+```
+
+A result is bobr's JSON as sent: `custom_id`, `state`, `lane`, `response` (chat) or `embedding`, `error`, `cost_usd` and `attempts`. A state or lane the SDK does not know stays a string. Jobs have no fallback: a job needs bobr to track its vendor batches, so with bobr down every batch method throws `gateway_unreachable` with `status` 0, sends nothing to a vendor and queues no ledger row. No method retries a request.
 
 ## Traces
 

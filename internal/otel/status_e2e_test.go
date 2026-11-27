@@ -91,7 +91,7 @@ func TestBackendDownStatus(t *testing.T) {
 		h.LastError != "the exporter answered 503" || h.Failed == 0 || h.Sent == 0 {
 		t.Errorf("otel status row %+v: want local failing with its last error", h)
 	}
-	if len(st.Ingest.Counts) != len(core.IngestOutcomes) {
+	if len(st.Ingest.Counts) != len(core.IngestOutcomes)+len(core.SpanOutcomes) {
 		t.Errorf("ingest counts %v, want every outcome", st.Ingest.Counts)
 	}
 	out := srv.MustCLI(t, "otel", "status")

@@ -46,8 +46,8 @@ func readVerdict(body []byte) string {
 
 // exitTestCommand is a check command the test passes to runCommand and never registers, so the catalog
 // stays as the other tests see it. "check <verdict>" gets /check/<verdict>. Its Exit reads "fail" as
-// ExitCheckFailed and "undecided" as ExitUndecided, and counts its calls in *calls. Print fails on the
-// verdict "unprintable".
+// ExitCheckFailed, "undecided" as ExitUndecided and "config" as ExitConfig, which Exit may not answer, and
+// counts its calls in *calls. Print fails on the verdict "unprintable".
 func exitTestCommand(calls *int) catalog.Command {
 	return catalog.Command{
 		Path:    []string{"check"},
@@ -71,6 +71,8 @@ func exitTestCommand(calls *int) catalog.Command {
 				return ExitCheckFailed
 			case "undecided":
 				return ExitUndecided
+			case "config":
+				return ExitConfig // a code Exit may not answer
 			}
 			return ExitOK
 		},
@@ -95,6 +97,8 @@ func TestCatalogCommandExit(t *testing.T) {
 		{args: []string{"undecided"}, code: ExitUndecided, stdout: "verdict: undecided\n", calls: 1},
 		{args: []string{"fail", "--json"}, code: ExitCheckFailed, stdout: `"verdict": "fail"`, calls: 1},
 		{args: []string{"undecided", "--json"}, code: ExitUndecided, stdout: `"verdict": "undecided"`, calls: 1},
+		// A code Exit may not answer, such as 3, which says to fix the config, is a bug in the command: exit 1.
+		{args: []string{"config"}, code: ExitError, stdout: "verdict: config\n", calls: 1},
 		// Without Print, the body is printed as JSON, and Exit still picks the code.
 		{args: []string{"fail"}, noPrint: true, code: ExitCheckFailed, stdout: `"verdict": "fail"`, calls: 1},
 		// Without Exit, every 2xx answer exits 0, as before.

@@ -8,11 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // A chat line and an embeddings line decode to their row; each refusal names the line and what is wrong.
@@ -244,6 +247,30 @@ func TestFileName(t *testing.T) {
 	for in, want := range map[string]string{"rows.jsonl": "rows.jsonl", "": "upload.jsonl", "a\x00b\n": "ab", "\x01": "upload.jsonl"} {
 		if got := fileName(in); got != want {
 			t.Errorf("fileName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The output file of a job on an operation that names a family carries the family's current model, the model its
+// rows ran; one on a model carries that model.
+func TestModelOfFamily(t *testing.T) {
+	chat := []core.OperationType{core.TypeChat}
+	route := []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-2"}}}}
+	snap := &core.Snapshot{
+		Project: "demo",
+		Vendors: map[string]core.VendorSpec{"fake-a": {Adapter: "openai"}},
+		Models:  map[string]core.ModelSpec{"swift-2": {Types: chat, Route: route}},
+		Groups:  map[string]core.GroupSpec{"support": {}},
+		Operations: map[string]core.OperationSpec{
+			"support.reply":  {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "swift"}},
+			"support.pinned": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "swift-2"}},
+		},
+		Families: map[string]core.FamilySpec{"swift": {CatalogFamily: "acme/swift", Current: "swift-2", Follow: "latest"}},
+	}
+	f := &files{e: &Env{Deps: Deps{Registry: registry.New(snapStore{snap: snap}, time.Hour, slog.New(slog.DiscardHandler))}}}
+	for _, op := range []string{"support.reply", "support.pinned"} {
+		if got := f.modelOf(&core.BatchJob{Project: "demo", Operation: op}); got != "swift-2" {
+			t.Errorf("%s: model %q, want swift-2", op, got)
 		}
 	}
 }

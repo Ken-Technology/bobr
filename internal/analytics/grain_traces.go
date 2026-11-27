@@ -112,6 +112,15 @@ func measureGrain(m string) (string, bool) {
 	return core.GrainAttempts, true
 }
 
+// grainClass is what one query may not mix: a trace grain is its own class, and the two ledger grains share one,
+// since a ledger measure like calls reads either. So the mixing message names a pair that really clashes.
+func grainClass(grain string) string {
+	if isTraceGrain(grain) {
+		return grain
+	}
+	return "ledger"
+}
+
 // traceGrainOf answers the grain of a query that reads traces or spans: ok is false for a ledger query
 // (grainOf decides it, as before). Every error wraps core.ErrInvalid.
 func traceGrainOf(q core.QuerySpec) (grain string, ok bool, err error) {
@@ -130,7 +139,7 @@ func traceGrainOf(q core.QuerySpec) (grain string, ok bool, err error) {
 			return "", true, core.Errorf(core.ErrInvalid, "unknown measure %q", m)
 		case first == "":
 			first, grain = m, g
-		case g != grain:
+		case grainClass(g) != grainClass(grain):
 			return "", true, core.Errorf(core.ErrInvalid, "%s reads %s and %s reads %s; one query reads one grain", first, grain, m, g)
 		}
 	}

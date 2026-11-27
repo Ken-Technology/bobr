@@ -189,6 +189,56 @@ func TestNextLabelConcurrent(t *testing.T) {
 	}
 }
 
+// One person's next sent many times at once (a double click) answers one item, and that person holds one lock.
+func TestNextLabelConcurrentOnePerson(t *testing.T) {
+	ctx := context.Background()
+	st, _ := dsSetup(t)
+	var items []core.LabelItem
+	for i := range 20 {
+		items = append(items, labelItem(fmt.Sprintf("s%02d", i), 100))
+	}
+	enqueue(t, st, items...)
+	const calls = 8
+	// Open the pool's connections first, so the calls below run at the same moment rather than one after
+	// another while each dials its own. A connection that does not open only makes the race less likely.
+	var warm sync.WaitGroup
+	for range calls {
+		warm.Go(func() { _, _ = st.Pool().Exec(ctx, `SELECT pg_sleep(0.2)`) })
+	}
+	warm.Wait()
+	got := make([]string, calls)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range calls {
+		wg.Go(func() {
+			<-start
+			it, err := st.NextLabel(ctx, "demo", "helpful", "ana", labelLock)
+			switch {
+			case err != nil:
+				t.Errorf("call %d: %v", i, err)
+			case it == nil:
+				t.Errorf("call %d got nothing", i)
+			default:
+				got[i] = it.ID
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	for i, id := range got {
+		if id != got[0] {
+			t.Errorf("call %d got item %s, call 0 got %s: want the same item", i, id, got[0])
+		}
+	}
+	var locked int
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM eval_label_items WHERE project = 'demo' AND locked_by = 'ana'`).Scan(&locked); err != nil {
+		t.Fatal(err)
+	}
+	if locked != 1 {
+		t.Fatalf("ana holds %d locks, want 1", locked)
+	}
+}
+
 func TestSubmitLabelOneTransaction(t *testing.T) {
 	ctx := context.Background()
 	st, k := dsSetup(t)

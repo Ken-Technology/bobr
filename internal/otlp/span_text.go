@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -23,8 +24,9 @@ import (
 // capture under the span's id, under a call's capture rules: never for a sensitive span, never with capture off.
 // Its base64 data URIs become sealed trace_media items first. Text never reaches a column or a log line.
 
-// maxTextKey is the longest attribute name read as text. Longer names are not read, so the names of a side's at
-// most 512 attributes (maxAttrs) always fit its maxTextSide, and a name never carries a data URI's base64.
+// maxTextKey is the longest attribute name read as text, as JSON writes it without its quotes (a control
+// character takes 6 bytes there). Longer names are not read, so the names of a side's at most 512 attributes
+// (maxAttrs) always fit its maxTextSide, and a name never carries a data URI's base64.
 const maxTextKey = 1 << 10
 
 // keepSpanText stores the text of a span that has no ledger row as a capture under rec.ID, and its
@@ -63,7 +65,11 @@ func spanText(s *spanIn) (t core.SpanText, found bool) {
 		if v == "" || len(name) > maxTextKey {
 			return
 		}
-		switch textSide(name) {
+		side := textSide(name)
+		if side == "" || len(marshal(name)) > maxTextKey+len(`""`) {
+			return
+		}
+		switch side {
 		case "input":
 			t.Input[name] = textValue(v)
 		case "output":
@@ -191,6 +197,14 @@ func (in *Ingester) keepMedia(ctx context.Context, snap *core.Snapshot, rec *cor
 				nk := fix(k)
 				v := walk(x[k])
 				delete(x, k)
+				// Two keys can become one: two URIs dropped between the same text, or a key that already reads as
+				// a replacement. The later one takes a number, so no value is lost.
+				for i, base := 2, nk; nk != k; i++ {
+					if _, taken := x[nk]; !taken {
+						break
+					}
+					nk = base + " (" + strconv.Itoa(i) + ")"
+				}
 				x[nk] = v
 			}
 		case []any:

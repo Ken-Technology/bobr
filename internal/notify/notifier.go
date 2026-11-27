@@ -11,17 +11,20 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -46,6 +49,11 @@ const (
 	outcomeSent   = "sent"
 	outcomeFailed = "failed"
 )
+
+// ErrSettings is wrapped by the error of a Send that could not read the project's settings: the store
+// failed, or the settings object does not decode. It is not the channel's failure, and its text can hold
+// the store's own error, so the channel test route answers it as a store error.
+var ErrSettings = errors.New("the settings cannot be read")
 
 // Notifier sends notifications to the channels of a project's settings. It reads the settings and
 // the channel's secrets on every send, so a channel set a moment ago works at once. Notify blocks
@@ -84,8 +92,8 @@ func (c *Notifier) Notify(ctx context.Context, project, channel string, n core.N
 
 // Send delivers n to the channel of project and returns the status a 2xx answer had. A channel the
 // settings do not have, or one that is disabled, answers an error wrapping core.ErrNotFound and
-// sends nothing. Any other failure is an error that does not wrap it, with the last status the
-// channel answered (0 when none came).
+// sends nothing; settings it cannot read answer an error wrapping ErrSettings. Any other failure is
+// an error that wraps neither, with the last status the channel answered (0 when none came).
 func (c *Notifier) Send(ctx context.Context, project, channel string, n core.Notification) (int, error) {
 	obs, err := observability(ctx, c.st, project)
 	if err != nil {
@@ -197,7 +205,8 @@ func (c *Notifier) secret(ctx context.Context, project, channel, name string) ([
 }
 
 // deliver posts p up to three times: a network error, a 429 or a 5xx is tried again after the next
-// wait, any other answer stops at once. It returns the last status the channel answered.
+// wait, any other answer stops at once. It returns the last status the channel answered: a try that
+// got no answer keeps the one before.
 func (c *Notifier) deliver(ctx context.Context, channel string, p post) (int, error) {
 	var status, made int
 	var err error
@@ -205,12 +214,16 @@ func (c *Notifier) deliver(ctx context.Context, channel string, p post) (int, er
 		if made > 0 && c.sleep(ctx, waits[made-1]) != nil {
 			break // ctx ended: report the tries made
 		}
-		status, err = c.try(ctx, p)
+		var got int
+		got, err = c.try(ctx, p)
 		made++
+		if got != 0 {
+			status = got
+		}
 		if err == nil {
 			return status, nil
 		}
-		if status != 0 && status != http.StatusTooManyRequests && status < 500 {
+		if got != 0 && got != http.StatusTooManyRequests && got < 500 {
 			return status, fmt.Errorf("channel %s: %w", channel, err)
 		}
 	}
@@ -222,7 +235,7 @@ func (c *Notifier) deliver(ctx context.Context, channel string, p post) (int, er
 }
 
 // try makes one POST with its own 10-second timeout. A 2xx answer is nil; any other answer is an
-// error with its status; a network error has status 0 and never holds the URL.
+// error with its status; a network error has status 0 and is in fixed words (netError).
 func (c *Notifier) try(ctx context.Context, p post) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, tryTimeout)
 	defer cancel()
@@ -233,12 +246,7 @@ func (c *Notifier) try(ctx context.Context, p post) (int, error) {
 	req.Header = p.header.Clone()
 	resp, err := c.client.Do(req)
 	if err != nil {
-		// A *url.Error prints the whole URL, and a Slack URL is a secret: keep only its cause.
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			err = ue.Err
-		}
-		return 0, err
+		return 0, netError(err)
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	_ = resp.Body.Close()
@@ -246,6 +254,29 @@ func (c *Notifier) try(ctx context.Context, p post) (int, error) {
 		return resp.StatusCode, nil
 	}
 	return resp.StatusCode, fmt.Errorf("answered HTTP %d", resp.StatusCode)
+}
+
+// netError is a client error in fixed words. A *url.Error prints the whole URL, and a dial, lookup or
+// handshake error names the host and port, while a channel's URL can be a secret (url_ref).
+func netError(err error) error {
+	var dns *net.DNSError
+	var timeout interface{ Timeout() bool }
+	var cert *tls.CertificateVerificationError
+	var record tls.RecordHeaderError
+	var op *net.OpError
+	switch {
+	case errors.Is(err, context.Canceled):
+		return errors.New("canceled")
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return errors.New("timed out")
+	case errors.As(err, &dns) && dns.IsNotFound:
+		return errors.New("name not found")
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return errors.New("connection refused")
+	case errors.As(err, &cert), errors.As(err, &record), errors.As(err, &op) && op.Op == "remote error": // the server's TLS alert
+		return errors.New("TLS failed")
+	}
+	return errors.New("network error")
 }
 
 // sleep waits d, or until ctx ends.
@@ -280,14 +311,14 @@ func observability(ctx context.Context, st core.Store, project string) (*core.Ob
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the settings of project %s cannot be read: %w", project, err)
+		return nil, fmt.Errorf("%w: project %s: %w", ErrSettings, project, err)
 	}
 	if obj == nil || obj.Deleted {
 		return nil, nil
 	}
 	var spec core.SettingsSpec
 	if err := json.Unmarshal(obj.Spec, &spec); err != nil {
-		return nil, fmt.Errorf("the settings of project %s do not decode: %w", project, err)
+		return nil, fmt.Errorf("%w: project %s: the object does not decode: %w", ErrSettings, project, err)
 	}
 	return spec.Observability, nil
 }
