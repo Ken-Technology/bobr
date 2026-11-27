@@ -20,6 +20,9 @@ import (
 //
 // Tool calls are kept until End: an OpenAI-format vendor may send the fragments of parallel calls
 // interleaved, and an Anthropic block must be whole, so each call is written as one tool_use block at the end.
+//
+// Thinking text is held until its signature, which ends a thinking block, and goes out with it. Thinking that
+// gets no signature before the next text or block is left out, as EncodeResponse leaves it out.
 type StreamWriter struct {
 	w       http.ResponseWriter
 	rc      *http.ResponseController
@@ -32,6 +35,7 @@ type StreamWriter struct {
 	finish  string
 	usage   core.Usage
 	calls   map[int]*inCall // the tool calls so far, by their index in the response
+	held    strings.Builder // thinking text that waits for its signature
 }
 
 // inCall is one streamed tool call, kept until End.
@@ -91,16 +95,23 @@ func (s *StreamWriter) Write(c *core.Chunk) error {
 		var err error
 		switch {
 		case p.Type == core.PartText && p.Text != "":
+			s.held.Reset()
 			err = s.inDelta("text", inDeltaBody{Type: "text_delta", Text: p.Text})
 		case len(p.Raw) > 0: // a block bobr does not model arrives whole, with no deltas
+			s.held.Reset()
 			if err = s.inOpen("raw", p.Raw); err == nil {
 				err = s.inClose()
 			}
 		case p.Type == core.PartThinking:
-			if p.Text != "" {
-				err = s.inDelta("thinking", inDeltaBody{Type: "thinking_delta", Thinking: p.Text})
+			s.held.WriteString(p.Text)
+			if p.Signature == "" {
+				break
 			}
-			if err == nil && p.Signature != "" {
+			if s.held.Len() > 0 {
+				err = s.inDelta("thinking", inDeltaBody{Type: "thinking_delta", Thinking: s.held.String()})
+				s.held.Reset()
+			}
+			if err == nil {
 				// The signature ends a thinking block: more thinking after it opens a new one.
 				err = s.inDelta("thinking", inDeltaBody{Type: "signature_delta", Signature: p.Signature})
 				s.open = "signed"

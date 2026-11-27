@@ -56,8 +56,8 @@ It is safe to run again. Each skill folder gets a stamp, `.bobr-skill.json`, wit
 4. It asks the person for a written yes before it raises production traffic or deletes anything it did not create.
 5. Captured text never leaves bobr: a skill never asks for the text of calls.
 6. Every number in its report comes from a saved command output, named in the report.
-7. Through MCP, each command is the tool named by its words joined with `_`.
-8. It follows the operation's eval gate.
+7. Through MCP, each command is the tool named by its words joined with `_`, with each `-` made `_`: `bobr op set` is `op_set`, `bobr tenant-key mode` is `tenant_key_mode`.
+8. It follows the operation's eval gate: the operation's `eval_gate`, else its group's, else the project default (`spec.defaults.eval_gate` in `bobr get settings --json`), else `off`.
 
 The `bobr` skill holds the full text: `bobr skills show bobr`.
 

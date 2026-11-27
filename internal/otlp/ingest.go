@@ -24,6 +24,7 @@ type Registry interface {
 type Options struct {
 	PublicURL     string        // BOBR_PUBLIC_URL; its host is a gateway host for the loop guard
 	InsertTimeout time.Duration // the most InsertCalls may take before the answer is 503; default 10s
+	Pricer        core.Pricer   // the server's pricer, which prices each row; nil means pricing.Pricer{}
 }
 
 const (
@@ -164,7 +165,7 @@ func (in *Ingester) Ingest(ctx context.Context, req core.IngestInput) core.Inges
 		if s.sensitive || snap.Operations[row.Operation].Sensitive {
 			row.Sensitive = true
 		}
-		if err := ledger.Normalize(row, snap.Operations, snap.Models, req.Project, req.Caller, false, core.SourceOTel, now); err != nil {
+		if err := ledger.Normalize(row, snap.Operations, snap.Models, in.o.Pricer, req.Project, req.Caller, false, core.SourceOTel, now); err != nil {
 			reject(s.i, err.Error())
 			s.row = nil // the span is still kept, with no call id
 			continue

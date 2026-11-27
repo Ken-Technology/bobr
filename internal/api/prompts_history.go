@@ -273,13 +273,13 @@ func (a *API) getPromptStats(w http.ResponseWriter, r *http.Request) {
 const maxPromptSinceBack = 100000
 
 // parsePromptSince reads a since: an RFC 3339 time, or a whole number and h or d, that many hours or days before
-// now. "" is 7d.
+// now. "" is 7d. The time is cut to a whole second, so the time the stats route filters on is the one it echoes.
 func parsePromptSince(v string, now time.Time) (time.Time, bool) {
 	if v == "" {
 		v = "7d"
 	}
 	if t, err := time.Parse(time.RFC3339, v); err == nil {
-		return t, true
+		return t.Truncate(time.Second), true
 	}
 	num, unit := v[:len(v)-1], v[len(v)-1]
 	n, err := strconv.Atoi(num)
@@ -288,9 +288,9 @@ func parsePromptSince(v string, now time.Time) (time.Time, bool) {
 	}
 	switch unit {
 	case 'h':
-		return now.Add(-time.Duration(n) * time.Hour), true
+		return now.Add(-time.Duration(n) * time.Hour).Truncate(time.Second), true
 	case 'd':
-		return now.Add(-time.Duration(n) * 24 * time.Hour), true
+		return now.Add(-time.Duration(n) * 24 * time.Hour).Truncate(time.Second), true
 	}
 	return time.Time{}, false
 }

@@ -108,12 +108,28 @@ func (g gatewayGenerator) Generate(ctx context.Context, x *Exec, it *Item) (Gene
 		Principal: RunPrincipal(run), Operation: run.Specs.Suite.Operation,
 		Tenant: meta.Tenant, Entity: meta.Entity, Unit: meta.Unit, Request: &req,
 		Run: run.ID, Source: core.SourceEval, CacheControl: core.CacheControl{NoCache: true, NoStore: true},
-		Variant: variant, Override: it.Candidate.Override,
+		Variant: variant, Override: callOverride(it),
 	})
 	return Generation{
 		Output: res.Response, GenCallID: res.CallID, CostUSD: res.CostUSD, LatencyMS: time.Since(start).Milliseconds(),
 		ErrorKind: errorKind(res.Err), Budget: res.Budget, NoStore: res.Resolved != nil && res.Resolved.Sensitive,
 	}, nil
+}
+
+// callOverride is the override of the item's call: the candidate's own, and for a held-out item a copy with
+// capture off, so no capture of the call holds held-out case text for a key that may read captures but not
+// held-out detail. Capture does not change the answer, so ConfigHash leaves it out and reuse is unchanged.
+func callOverride(it *Item) *core.Settings {
+	if it.Split != core.SplitHoldout {
+		return it.Candidate.Override
+	}
+	var set core.Settings
+	if it.Candidate.Override != nil {
+		set = *it.Candidate.Override
+	}
+	off := false
+	set.Capture = &off
+	return &set
 }
 
 // errorKind is a call error's kind: "" for none, a vendor error's own kind, not_found and invalid for

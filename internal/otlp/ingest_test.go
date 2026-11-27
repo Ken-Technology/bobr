@@ -652,3 +652,23 @@ func TestIngestCountsAfterHangUp(t *testing.T) {
 	}
 	wantStats(t, "after the hang-up", stats(t, srv, clk.Now()), map[string]int64{"accepted": 1, "skipped_not_model": 1})
 }
+
+// flatPricer prices every attempt at 0.25 USD, source estimate, whatever its model, entry and usage.
+type flatPricer struct{}
+
+func (flatPricer) Cost(core.ModelSpec, core.RouteVendor, core.Usage) (float64, core.CostSource) {
+	return 0.25, core.CostEstimate
+}
+
+// A span's row is priced by the pricer in Options, the one the server prices its own attempts with.
+func TestIngestPricedByTheServersPricer(t *testing.T) {
+	srv := slice(t)
+	in, _ := newIngester(srv, srv.Store, otlp.Options{Pricer: flatPricer{}})
+	if out := ingest(in, srv, export(t, chatSpan(0)), false); out.Status != http.StatusOK || out.RejectedSpans != 0 {
+		t.Fatalf("post: %+v", out)
+	}
+	if rows := otelRows(t, srv); len(rows) != 1 || rows[0].Model != "small-1" || rows[0].CostUSD != 0.25 ||
+		rows[0].CostSource != core.CostEstimate {
+		t.Fatalf("rows %+v; want one on small-1 costing 0.25 estimate, from the server's pricer", rows)
+	}
+}
