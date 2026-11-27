@@ -30,7 +30,8 @@ const sweepEvery = time.Second
 // id and no request text: the map key is a hash.
 type pin struct {
 	vendor  string
-	tier    int // 0-based tier of the original route the vendor served from
+	cred    string // the route entry's Credential: the tenant key id, "" for the operator's key
+	tier    int    // 0-based tier of the original route the vendor served from
 	expires time.Time
 }
 
@@ -41,7 +42,7 @@ type Router struct {
 	Max   int // 0 means DefaultMax
 
 	mu        sync.Mutex
-	pins      map[string]pin // by CacheKey(project, model, id)
+	pins      map[string]pin // by mapKey(project, model, tenant, id)
 	nextSweep time.Time      // makeRoom looks for expired pins again from this time on
 }
 
@@ -54,11 +55,16 @@ func New(inner core.Router, clock core.Clock) *Router {
 
 // Do runs the call through Inner, first on the pinned vendor when the call has one.
 //
-// A call is pinned by its session, else by its prompt-cache key. The first call to succeed pins the vendor
-// that served it; a later call tries that vendor first, then the rest of the route in its own order. A pin
-// ends when its vendor fails or is refused in a call, or has left the route, and expires ShortTTL after its
-// last use (LongTTL when the call asked for a cache entry of more than 5 minutes). A sensitive call (the
+// A call is pinned by its tenant and its session, else its tenant and its prompt-cache key, so one tenant's
+// pin never steers another's calls. The first call to succeed pins the route entry that served it, its
+// vendor on its key; a later call tries that entry first, then the rest of the route in its own order. A
+// pin ends when its entry fails or is refused in a call, or has left the route, and expires ShortTTL after
+// its last use (LongTTL when the call asked for a cache entry of more than 5 minutes). A sensitive call (the
 // operation's flag, or a zdr requirement) is pinned as any other, but gets no session prompt-cache key.
+//
+// tenancy: on a route with a tenant-key entry, an operator entry is never pinned and a pin on one is
+// dropped. The operator's key serves such a call only when the tenant's key failed in that call (fallback
+// mode), so the next call of the session tries the tenant's key first again.
 func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints,
 	send core.Send, onAttempt func(core.Attempt)) error {
 	id := h.SessionID
@@ -68,7 +74,7 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	if id == "" {
 		return r.Inner.Do(ctx, snap, res, h, send, onAttempt)
 	}
-	pinKey := CacheKey(snap.Project, res.ModelName, id)
+	pinKey := mapKey(snap.Project, res.ModelName, h.Tenant, id)
 	state := &callState{modelCache: res.Model.Capabilities.PromptCache}
 	if h.SessionID != "" && !res.Sensitive { // tenancy: bobr adds no prompt-cache key of its own to a sensitive call
 		state.key = CacheKey(snap.Project, res.ModelName, h.SessionID)
@@ -77,11 +83,12 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 
 	run := res
 	var orig []int // the original tier of each tier of the route the inner router gets; nil means the same
+	keyed := onTenantKey(res.Model.Route)
 	had, pinned := r.lookup(pinKey)
 	if pinned {
 		i, j := findVendor(res.Model.Route, had)
-		if i < 0 {
-			r.drop(pinKey, had) // the vendor left the route
+		if i < 0 || (keyed && had.cred == "") {
+			r.drop(pinKey, had) // the entry left the route, or is the operator's on a route with the tenant's key
 			pinned = false
 		} else {
 			cp := *res
@@ -97,29 +104,39 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		switch {
 		case att.Err != nil:
 			// A canceled attempt says the caller gave up, not that the vendor failed.
-			if pinned && att.Err.Kind != core.ErrCanceled && att.Target.Vendor == had.vendor {
+			if pinned && att.Err.Kind != core.ErrCanceled && att.Target.Vendor == had.vendor &&
+				att.Target.Route.Credential == had.cred {
 				r.drop(pinKey, had)
 			}
+		case keyed && att.Target.Route.Credential == "":
+			// The operator's key served after the tenant's failed: no pin, so the next call tries the tenant's.
 		default:
 			ttl := ShortTTL
 			if state.long.Load() {
 				ttl = LongTTL
 			}
-			r.served(pinKey, att.Target.Vendor, att.Target.Tier, ttl)
+			r.served(pinKey, pin{vendor: att.Target.Vendor, cred: att.Target.Route.Credential, tier: att.Target.Tier}, ttl)
 		}
 		onAttempt(att)
 	}
 	return r.Inner.Do(ctx, snap, run, h, send, wrapped)
 }
 
-// Pinned returns the vendor and the 0-based tier of the original route that id is pinned to. id is the
-// session, or "prefix:" + RouteHints.CacheKey for a call with no session.
-func (r *Router) Pinned(project, model, id string) (vendor string, tier int, ok bool) {
-	p, ok := r.lookup(CacheKey(project, model, id))
+// Pinned returns the vendor, the credential ("" for the operator's key) and the 0-based tier of the original
+// route that id is pinned to for tenant. id is the session, or "prefix:" + RouteHints.CacheKey for a call with
+// no session.
+func (r *Router) Pinned(project, model, tenant, id string) (vendor, credential string, tier int, ok bool) {
+	p, ok := r.lookup(mapKey(project, model, tenant, id))
 	if !ok {
-		return "", 0, false
+		return "", "", 0, false
 	}
-	return p.vendor, p.tier, true
+	return p.vendor, p.cred, p.tier, true
+}
+
+// mapKey is the map key of a pin: the tenant is in it, so tenants that share a session id or a prompt prefix
+// never share a pin.
+func mapKey(project, model, tenant, id string) string {
+	return CacheKey(project, model, tenant+"\x00"+id)
 }
 
 // CacheKey is the prompt-cache key of a session: "bobr-" and the first 32 hex digits of
@@ -149,24 +166,25 @@ func (r *Router) lookup(key string) (pin, bool) {
 	return p, ok
 }
 
-// drop deletes the pin under key when it is still on the vendor and tier of had: a call that started on an
-// older pin never ends a newer one.
+// drop deletes the pin under key when it is still on the vendor, credential and tier of had: a call that
+// started on an older pin never ends a newer one.
 func (r *Router) drop(key string, had pin) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if p, ok := r.pins[key]; ok && p.vendor == had.vendor && p.tier == had.tier {
+	if p, ok := r.pins[key]; ok && p.vendor == had.vendor && p.cred == had.cred && p.tier == had.tier {
 		delete(r.pins, key)
 	}
 }
 
-// served records that vendor served a call at tier. With no pin it pins the vendor, with a pin on the
-// same vendor it moves the expiry, and a pin on another vendor stays: the first call to succeed wins.
-func (r *Router) served(key, vendor string, tier int, ttl time.Duration) {
+// served records that the entry at (its vendor, credential and tier) served a call. With no pin it pins the
+// entry, with a pin on the same vendor and credential it moves the expiry, and a pin on another stays: the
+// first call to succeed wins.
+func (r *Router) served(key string, at pin, ttl time.Duration) {
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p, ok := r.pins[key]
-	if ok && now.Before(p.expires) && p.vendor != vendor {
+	if ok && now.Before(p.expires) && (p.vendor != at.vendor || p.cred != at.cred) {
 		return
 	}
 	if !ok {
@@ -175,7 +193,8 @@ func (r *Router) served(key, vendor string, tier int, ttl time.Duration) {
 	if r.pins == nil {
 		r.pins = map[string]pin{}
 	}
-	r.pins[key] = pin{vendor: vendor, tier: tier, expires: now.Add(ttl)}
+	at.expires = now.Add(ttl)
+	r.pins[key] = at
 }
 
 // makeRoom deletes pins until a new one fits under Max: the expired ones first, then any one. The walk for
@@ -205,24 +224,36 @@ func (r *Router) makeRoom(now time.Time) {
 	}
 }
 
-// findVendor returns where the pinned vendor is in route: in the pin's own tier, else the first tier that
-// names it. i is -1 when the vendor is no longer in the route.
+// findVendor returns where the pinned entry, its vendor on its credential, is in route: in the pin's own
+// tier, else the first tier that has it. i is -1 when the entry is no longer in the route.
 func findVendor(route []core.Tier, p pin) (i, j int) {
 	if p.tier >= 0 && p.tier < len(route) {
 		for j, rv := range route[p.tier].Vendors {
-			if rv.Vendor == p.vendor {
+			if rv.Vendor == p.vendor && rv.Credential == p.cred {
 				return p.tier, j
 			}
 		}
 	}
 	for i, tier := range route {
 		for j, rv := range tier.Vendors {
-			if rv.Vendor == p.vendor {
+			if rv.Vendor == p.vendor && rv.Credential == p.cred {
 				return i, j
 			}
 		}
 	}
 	return -1, -1
+}
+
+// onTenantKey reports whether route has an entry on a tenant key.
+func onTenantKey(route []core.Tier) bool {
+	for _, tier := range route {
+		for _, rv := range tier.Vendors {
+			if rv.Credential != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // pinRoute returns a new route whose first tier is route[i].Vendors[j] alone, followed by each tier of route

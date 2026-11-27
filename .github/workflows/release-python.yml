@@ -37,7 +37,7 @@ jobs:
   build:
     name: build
     # The repo variable BOBR_RELEASE_RUNNER picks the runner, as in release.yml.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_RELEASE_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_RELEASE_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -69,7 +69,7 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sdk/python/v')
     # Always a GitHub-hosted runner: the publish action runs in a container, and
     # the runner BOBR_RELEASE_RUNNER names may have no Docker.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
       name: pypi

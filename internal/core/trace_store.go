@@ -21,6 +21,11 @@ type TraceStore interface {
 	SpanCounts(ctx context.Context, project string, traceIDs []string) (map[string]int, error)
 	// SensitiveSpans answers which stored spans, by (trace id, span id), are sensitive. Task 43.
 	SensitiveSpans(ctx context.Context, project string, keys [][2]string) (map[[2]string]bool, error)
+	// SpanRefs answers what reading a stored span's text needs, by (trace id, span id), in one indexed read; a key
+	// whose span is not stored is absent. Task 48.
+	SpanRefs(ctx context.Context, project string, keys [][2]string) (map[[2]string]SpanRef, error)
+	// SummarizedTraces answers which of these trace ids have a summary in traces. Task 48.
+	SummarizedTraces(ctx context.Context, project string, traceIDs []string) (map[string]bool, error)
 	// PutMedia stores a media item's row and sealed bytes, or answers the id of the project's copy with the same
 	// SHA-256 and existed true. Task 44.
 	PutMedia(ctx context.Context, m TraceMedia, sealed []byte) (id string, existed bool, err error)
@@ -59,4 +64,12 @@ type TraceStore interface {
 	DeleteTrace(ctx context.Context, project, traceID string, dryRun bool, a Audit) (TraceDeletion, error)
 	// DeleteTraces deletes the traces f selects and everything of them, and writes one trace_deletion change. Task 52.
 	DeleteTraces(ctx context.Context, project string, f TraceFilter, dryRun bool, a Audit) (TraceDeletion, error)
+}
+
+// SpanRef is what reading one stored span's text needs: its record id, which is its text's capture id, whether it
+// kept text, and whether it is sensitive.
+type SpanRef struct {
+	ID        string
+	HasText   bool
+	Sensitive bool
 }
