@@ -169,6 +169,10 @@ A candidate is one way to produce an answer:
 
 The CLI reads the file of a `settings:` or `file:` candidate and sends its text, so the file only has to exist where you run the command.
 
+A `settings:` candidate can pin any saved version of a prompt, labelled or not, such as `{"prompt": {"name": "support/reply-system", "version": 3}}`. The server reads that version once per run and fills it into the run's own calls, never into a judge's. A run the CLI executes (one with a `runner:` candidate) sends the settings with each call instead, and a call fills only a version that a label or a binding holds, or the newest, so each item on an older version fails with `not_found`.
+
+A `file:` candidate runs the stored prompts. A file whose `prompt` or `prompt_labels` documents differ from the stored ones is refused with 400 `invalid`; to measure a new prompt version, save it and pin it in a `settings:` candidate. Documents equal to the stored ones, as `bobr export` writes them, pass.
+
 ### start and run
 
 ```sh
@@ -583,7 +587,7 @@ That candidate's gate answer, the one `bobr eval gate` gives, must be `pass`. A 
 
 ### Make the run before the move
 
-Pin the new version in a settings file, and run the suite with it as the candidate against `stable`, what production serves now:
+Pin the new version in a settings file, and run the suite with it as the candidate against `stable`, what production serves now. The version needs no label: the run reads it from the store.
 
 ```sh
 echo '{"prompt": {"name": "support/reply-system", "version": 3}}' > reply-v3.json
