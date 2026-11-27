@@ -58,6 +58,8 @@ func TestSpoolerWaits(t *testing.T) {
 		{"never open", never, 10, 5 * time.Second, time.Time{}, false},
 		{"no rows", openJob(50, 20), 0, 0, time.Time{}, false},
 		{"min_chunk_rows reached", openJob(50, 20), 50, 5 * time.Second, time.Time{}, false},
+		// A round reads at most rowsPerRound rows, so a min_chunk_rows above it is reached at rowsPerRound.
+		{"min_chunk_rows above a round's rows", openJob(rowsPerRound+10_000, 20), rowsPerRound, 5 * time.Second, time.Time{}, false},
 		{"oldest waited max_wait_s", openJob(50, 20), 10, 20 * time.Second, time.Time{}, false},
 		{"oldest just under max_wait_s", openJob(50, 20), 10, 20*time.Second - time.Millisecond, time.Time{}, true},
 		{"send-by 1 s ago", openJob(50, 20), 10, 5 * time.Second, spoolNow.Add(-time.Second), false},

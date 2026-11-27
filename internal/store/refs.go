@@ -238,8 +238,10 @@ func settingsModelRule(objs map[objKey]json.RawMessage) []refProblem {
 
 // vendorOrderRule: a settings block orders only vendors of the route of the nearest model set, from the block
 // outwards. checkVendors refuses it on the object written; this catches an object the write leaves alone, such as
-// an operation whose model loses a vendor. A family name stands for the family's current model, as in checkVendors,
-// so a family that moves to a model without the vendor is refused too.
+// an operation whose model loses a vendor. As in checkVendors, a block of an operation in group unsorted, or of an
+// override that names one, is not checked when its nearest model is the group's or the project defaults': a call
+// that names a model runs its own. A family name stands for the family's current model, as in checkVendors, so a
+// family that moves to a model without the vendor is refused too.
 func vendorOrderRule(objs map[objKey]json.RawMessage) []refProblem {
 	r := registryOf(objs)
 	var out []refProblem
@@ -247,11 +249,17 @@ func vendorOrderRule(objs map[objKey]json.RawMessage) []refProblem {
 		if len(s.Vendors) == 0 {
 			return
 		}
-		model := ""
-		for _, level := range append([]core.Settings{s}, wider...) {
-			if model = level.Model; model != "" {
+		levels := append([]core.Settings{s}, wider...)
+		model, at := "", len(levels)
+		for j, level := range levels {
+			if level.Model != "" {
+				model, at = level.Model, j
 				break
 			}
+		}
+		// The group and the project defaults are always the last two levels of an operation's or an override's block.
+		if r.unsorted(from) && at >= len(levels)-2 {
+			return
 		}
 		to, label, m := model, model, r.models[model]
 		if m == nil {
@@ -264,6 +272,24 @@ func vendorOrderRule(objs map[objKey]json.RawMessage) []refProblem {
 		}
 	})
 	return out
+}
+
+// unsorted reports whether from is an operation in group unsorted, or an override that names one.
+func (r *refRegistry) unsorted(from objKey) bool {
+	name := from.Name
+	switch from.Kind {
+	case core.KindOperation:
+	case core.KindOverride:
+		ov := r.overrides[from.Name]
+		if ov == nil {
+			return false
+		}
+		name = ov.Operation
+	default:
+		return false
+	}
+	op := r.ops[name]
+	return op != nil && op.Group == core.UnsortedGroup
 }
 
 // operationGroupRule: an operation is in a group that exists, except unsorted.

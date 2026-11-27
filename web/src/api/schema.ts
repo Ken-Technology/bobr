@@ -420,9 +420,11 @@ export interface paths {
          *     through the API. A value with a control
          *     character, such as a line break at its end, is 400 `invalid`. Writes a change of kind
          *     `secret` whose `after` holds only the secret's name, and so does
-         *     `before` when it replaces one. With `dry_run=true`, the request is
-         *     checked the same way, nothing is stored, and the answer is 200 with the
-         *     change the write would make, with `id` 0.
+         *     `before` when it replaces one. The answer names the vendors whose
+         *     `key_ref` is the secret, and warns when none is but a vendor has the
+         *     secret's name: that vendor sends no key, or another secret. With
+         *     `dry_run=true`, the request is checked the same way, nothing is stored,
+         *     and the answer also holds the change the write would make, with `id` 0.
          */
         put: operations["putSecret"];
         post?: never;
@@ -4721,7 +4723,10 @@ export interface paths {
          * Start a draft job
          * @description Starts the job's clock and its rows. A job that is not a draft
          *     answers 409 `conflict`; a job whose `max_cost_usd` cannot cover its
-         *     rows answers 409 `budget_exceeded`.
+         *     rows answers 409 `budget_exceeded`. When the job's operation says
+         *     `no_batch` since the create, the start answers 400 `batch_refused`
+         *     and the draft ends `canceled`; when the operation is no longer
+         *     registered, 404 and the job stays a draft.
          */
         post: operations["startBatchJob"];
         delete?: never;
@@ -4744,8 +4749,9 @@ export interface paths {
         put?: never;
         /**
          * Stop an open job from taking rows
-         * @description The job keeps running the rows it has. A job that is not open
-         *     answers 409 `conflict`.
+         * @description The job keeps running the rows it has. A running job that is
+         *     already closed, or a canceling job, answers 200 with the job as it
+         *     is; a draft, or a job that ended, answers 409 `conflict`.
          */
         post: operations["closeBatchJob"];
         delete?: never;
@@ -4771,7 +4777,8 @@ export interface paths {
          * @description Its vendor batches are cancelled and its rows that had not finished
          *     end `canceled`; rows already answered keep their answers. Cancelling
          *     a job another key created needs the `change` role (403 `forbidden`
-         *     below it). The body is optional.
+         *     below it). A job that already ended answers 409 `conflict`. The body
+         *     is optional; one over 4 KiB answers 413.
          */
         post: operations["cancelBatchJob"];
         delete?: never;
@@ -4914,7 +4921,8 @@ export interface paths {
          * Every target with its measured numbers or priors
          * @description One entry per route entry (vendor and lane) of every model, with its
          *     turnaround, failure and latency numbers, and the vendor batches it
-         *     has in flight.
+         *     has in flight. A `model` that is not registered answers 404; a
+         *     `vendor` with no target answers an empty list.
          */
         get: operations["batchTargets"];
         put?: never;
@@ -6712,7 +6720,7 @@ export interface components {
             model: string;
             tier: number;
             stats: components["schemas"]["TargetStats"];
-            /** @description Its vendor batches submitting, running or canceling. */
+            /** @description Its vendor batches planned, submitting, running or canceling. */
             in_flight: number;
             /** @description The vendor's effective `max_active`; 0 for sync and flex. */
             max_active: number;
@@ -8515,7 +8523,7 @@ export interface components {
             warnings?: components["schemas"]["CheckResult"][];
         };
         /**
-         * @description The answer to a dry run of a key or secret write: the change the write
+         * @description The answer to a dry run of a key create or revoke: the change the write
          *     would make, with `id` 0. Nothing was written.
          */
         DryRunResult: {
@@ -8556,6 +8564,21 @@ export interface components {
         };
         PutSecretRequest: {
             value: string;
+        };
+        /**
+         * @description The answer to a secret write. `vendors` names each vendor whose
+         *     `key_ref` is the secret, sorted, and is empty when none is.
+         */
+        PutSecretResult: {
+            vendors: string[];
+            /**
+             * @description Set when no vendor's `key_ref` is the secret but a vendor has the
+             *     secret's name: its `key_ref` is empty, so it sends no key, or names
+             *     another secret. The CLI prints it. Left out otherwise.
+             */
+            warning?: string;
+            /** @description On a dry run only, the change the write would make, with `id` 0. */
+            change?: components["schemas"]["Change"];
         };
         /** @description A secret as listed. Its value is never shown. */
         SecretInfo: {
@@ -11605,6 +11628,11 @@ export interface components {
             value?: number;
             choice?: string;
             comment?: string;
+            /**
+             * @description A repeat with the same `external_id` replaces the app's score that
+             *     holds it. An imported score or a score on a run result that holds
+             *     it is never replaced: the request answers 409.
+             */
             external_id?: string;
         };
         ScoreList: {
@@ -13915,21 +13943,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A dry run. Nothing was stored. */
+            /** @description Stored; on a dry run, nothing was stored. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DryRunResult"];
+                    "application/json": components["schemas"]["PutSecretResult"];
                 };
-            };
-            /** @description Stored. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
@@ -16755,6 +16776,19 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description A score's `external_id` belongs to an imported score or a score on
+             *     a run result, which a posted score cannot replace. Nothing of the
+             *     request is stored. Code `conflict`.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listCallScores: {
@@ -20193,6 +20227,20 @@ export interface operations {
             400: components["responses"]["LangfuseFailed"];
             401: components["responses"]["LangfuseFailed"];
             403: components["responses"]["LangfuseFailed"];
+            /**
+             * @description A score's id, as external id `langfuse:<id>`, belongs to an
+             *     imported score or a score on a run result, which a posted score
+             *     cannot replace. Nothing of the request is stored. In Langfuse's
+             *     format.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseError"];
+                };
+            };
             413: components["responses"]["LangfuseFailed"];
         };
     };
@@ -21319,7 +21367,7 @@ export interface operations {
                     "application/json": components["schemas"]["BatchJob"];
                 };
             };
-            400: components["responses"]["Invalid"];
+            400: components["responses"]["BatchInvalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -21384,6 +21432,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["BatchConflict"];
+            413: components["responses"]["BatchTooLarge"];
         };
     };
     batchJobResults: {
@@ -21564,6 +21613,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     repollBatchChunk: {

@@ -69,6 +69,8 @@ The call metrics are `cost_per_call`, `cost_per_ok_call`, `error_rate`, `fallbac
 
 The experiment's `state` is `draft`, `running`, `stopped` or `concluded`. It changes only through `bobr ab start`, `bobr ab stop`, `bobr ab conclude` and auto-stop. Any other write that tries, like `bobr set experiment draft-concise --patch '{"state": "running"}'`, answers `409 conflict`.
 
+While an experiment runs, its `operation`, `control`, `unit` and `started_at` stay as they are: a write that changes one, like `bobr set experiment draft-concise --patch '{"unit": "tenant"}'`, answers `409 conflict` naming the field. Changing them mid-test would pool two operations in one phase, move units between arms, or switch the arm every comparison is against. To test something else, stop the experiment and create a new one. Its other fields, such as `metrics` and `guardrails`, can change while it runs.
+
 A project runs at most 50 experiments at once, or the project setting `ab.max_running`.
 
 ## Pick the unit
@@ -120,7 +122,7 @@ The operation's own value wins, then its group's, then the project defaults'. Th
 
 `required` holds on every write path and for every role below `admin`: `bobr ab start`, `bobr ab ramp`, `bobr ab conclude --ship`, `bobr variant add --weight`, `bobr variant set --weight`, `bobr set operation`, `bobr op set`, `bobr apply` and the routes behind them.
 
-**What counts as a raise.** A variant is raised when its weight after the write is above its weight before. A variant the operation did not have counts as 0 before. These are never checked:
+**What counts as a raise.** A variant is raised when its weight after the write is above its weight before. A variant the operation did not have counts as 0 before. A write that takes the stable variant (below) to 0, or removes it, also raises every variant it leaves above 0, since all of the traffic moves to them, unless the stable variant is a treatment arm of a running test: pulling an arm out of a test always passes, as auto-stop's drain does. These are never checked:
 
 - the stable variant: `default` while its weight is above 0, else the variant with the highest weight. Shipping the control of a test raises it.
 - a new operation, a name never written before: nothing runs on it yet. An operation deleted and created again is checked against its spec before the delete.

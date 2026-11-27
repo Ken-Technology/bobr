@@ -138,6 +138,26 @@ func TestTenantBoundResolveUsesItsTenant(t *testing.T) {
 	}
 }
 
+// A bound key checks the budgets for its own tenant: no tenant query becomes its own, and another tenant
+// is 403 forbidden, so no tenant reads another's buckets.
+func TestTenantBoundBudgetCheck(t *testing.T) {
+	srv, _ := slice(t)
+	srv.MustCLI(t, "set", "budget", "acme-cap", "--spec", `{"match":{"operation":["support.reply"]},"split_by":["tenant"],"limit":5}`, "--reason", "test")
+	acme := tbNewKey(t, srv, acmeKeyBody)
+
+	for _, q := range []string{"", "&tenant=acme"} {
+		body := tbStatus(t, srv, http.StatusOK, "GET", "/admin/v1/budget-check?operation=support.reply"+q, "", rolesAs(acme)...)
+		var c core.BudgetCheck
+		if err := json.Unmarshal(body, &c); err != nil || c.Tenant != "acme" || len(c.Budgets) != 1 || c.Budgets[0].Bucket != "tenant=acme" {
+			t.Errorf("check%s: %s, want tenant acme and bucket tenant=acme (%v)", q, body, err)
+		}
+	}
+	for _, q := range []string{"&tenant=other", "&tenant=acme&tenant=other"} {
+		resp, body := srv.Do(t, "GET", "/admin/v1/budget-check?operation=support.reply"+q, "", rolesAs(acme)...)
+		wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
+	}
+}
+
 // POST /admin/v1/keys takes tenant and grants, answers and lists them, refuses what the rules refuse, and its dry
 // run writes the change the real create writes.
 func TestKeyCreateTenantAndGrants(t *testing.T) {

@@ -8,10 +8,12 @@ package ab
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -132,9 +134,36 @@ type HookEnv struct {
 	Store    core.Store // the wrapped store: writes pass the state guard and fire the change webhook
 	Notifier core.Notifier
 	Refresh  func(ctx context.Context, project string) error // the registry's Refresh, after a write
+	Now      func() time.Time                                // the server's clock; nil is the wall clock
 }
 
 // ReportHook acts on a report before the job stores it. It may append to r.Alerts.
 type ReportHook interface {
 	AfterReport(ctx context.Context, env HookEnv, r *core.Report) error
+}
+
+// WithFields is base as a write of kind and name: the stored spec of obj with each field of set replaced, and
+// obj's version expected. Every other field stays as stored. The A/B routes and auto-stop write with it.
+func WithFields(base core.PutObject, kind core.Kind, name string, obj *core.Object, set map[string]any) (core.PutObject, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(obj.Spec, &fields); err != nil {
+		return core.PutObject{}, err
+	}
+	if fields == nil {
+		fields = map[string]json.RawMessage{}
+	}
+	for k, v := range set {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return core.PutObject{}, err
+		}
+		fields[k] = b
+	}
+	spec, err := json.Marshal(fields)
+	if err != nil {
+		return core.PutObject{}, err
+	}
+	version := obj.Version
+	base.Kind, base.Name, base.Spec, base.ExpectedVersion = kind, name, spec, &version
+	return base, nil
 }

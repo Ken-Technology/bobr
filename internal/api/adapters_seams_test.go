@@ -94,7 +94,7 @@ func TestAdaptersPutSecretModes(t *testing.T) {
 	pretty := "{\n  \"type\": \"service_account\",\n  \"client\": \"c-1\"\n}\n"
 	value, _ := json.Marshal(map[string]string{"value": pretty})
 	resp, body = srv.Do(t, "PUT", "/admin/v1/secrets/judge-sa", string(value), core.HeaderReason, "test")
-	if resp.StatusCode != http.StatusNoContent {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("pretty JSON: %d %s", resp.StatusCode, body)
 	}
 	sealed, err := srv.Store.GetSecret(ctx, "demo", "judge-sa")

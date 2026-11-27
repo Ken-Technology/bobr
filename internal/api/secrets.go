@@ -16,7 +16,7 @@ import (
 )
 
 // putSecret stores a secret, sealed: a vendor key or the change webhook's signing secret. It is never readable back
-// through the API.
+// through the API. It answers the vendors that send it as their key, and warns when a vendor of its name sends none.
 func (a *API) putSecret(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !core.ValidName(name) {
@@ -49,15 +49,18 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	value := []byte(body.Value)
+	vendors := []string{}
 	for _, vendor := range slices.Sorted(maps.Keys(snap.Vendors)) {
 		if spec := snap.Vendors[vendor]; spec.KeyRef == name {
 			if value, err = core.CheckSecret(spec, value); err != nil {
 				writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "vendor "+vendor+": "+err.Error())
 				return
 			}
+			vendors = append(vendors, vendor)
 		}
 	}
 	body.Value = string(value)
+	answer := putSecretAnswer{Vendors: vendors, Warning: keyRefWarning(snap.Vendors, name, vendors)}
 	// A key goes into a request header: a line break in it would let it add headers of its own.
 	if strings.ContainsFunc(body.Value, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "value must not hold control characters, such as a line break at its end")
@@ -67,14 +70,11 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) {
 	audit := core.Audit{Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}
 
 	if dryRun {
-		ch, err := a.secretDryRun(r, p.Project, name, audit)
-		if err != nil {
+		if answer.Change, err = a.secretDryRun(r, p.Project, name, audit); err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, struct {
-			Change *core.Change `json:"change"`
-		}{ch})
+		writeJSON(w, http.StatusOK, answer)
 		return
 	}
 
@@ -89,7 +89,29 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	a.p.Log.Info("secret stored", "project", p.Project, "secret", name)
 	a.refresh(r, p.Project)
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// putSecretAnswer is the answer of a secret write: the vendors whose key_ref names the secret, a warning when a
+// vendor of the secret's name reads no key or another one, and on a dry run the change the write would make.
+type putSecretAnswer struct {
+	Change  *core.Change `json:"change,omitempty"`
+	Vendors []string     `json:"vendors"`
+	Warning string       `json:"warning,omitempty"`
+}
+
+// keyRefWarning is the warning of a write of secret name that no vendor's key_ref names (users is empty) while a
+// vendor of that name exists: its key_ref is empty, so it sends no key, or names another secret. "" otherwise.
+func keyRefWarning(vendors map[string]core.VendorSpec, name string, users []string) string {
+	spec, ok := vendors[name]
+	switch {
+	case len(users) > 0 || !ok:
+		return ""
+	case spec.KeyRef == "":
+		return "vendor " + name + " has no key_ref, so it sends no key: set its key_ref to " + name + " to send this secret"
+	default:
+		return "vendor " + name + " sends secret " + spec.KeyRef + " as its key, not " + name + ": set its key_ref to " + name + " to send this secret"
+	}
 }
 
 // secretDryRun is the change PutSecret would write, with ID 0. It writes nothing.

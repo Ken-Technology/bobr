@@ -730,9 +730,11 @@ paths:
         through the API. A value with a control
         character, such as a line break at its end, is 400 `invalid`. Writes a change of kind
         `secret` whose `after` holds only the secret's name, and so does
-        `before` when it replaces one. With `dry_run=true`, the request is
-        checked the same way, nothing is stored, and the answer is 200 with the
-        change the write would make, with `id` 0.
+        `before` when it replaces one. The answer names the vendors whose
+        `key_ref` is the secret, and warns when none is but a vendor has the
+        secret's name: that vendor sends no key, or another secret. With
+        `dry_run=true`, the request is checked the same way, nothing is stored,
+        and the answer also holds the change the write would make, with `id` 0.
       x-bobr-role: admin
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -746,13 +748,11 @@ paths:
               $ref: "#/components/schemas/PutSecretRequest"
       responses:
         "200":
-          description: A dry run. Nothing was stored.
+          description: Stored; on a dry run, nothing was stored.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DryRunResult"
-        "204":
-          description: Stored.
+                $ref: "#/components/schemas/PutSecretResult"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -3733,6 +3733,15 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            A score's `external_id` belongs to an imported score or a score on
+            a run result, which a posted score cannot replace. Nothing of the
+            request is stored. Code `conflict`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /admin/v1/calls/{id}/scores:
     parameters:
@@ -7681,6 +7690,16 @@ paths:
           $ref: "#/components/responses/LangfuseFailed"
         "403":
           $ref: "#/components/responses/LangfuseFailed"
+        "409":
+          description: |
+            A score's id, as external id `langfuse:<id>`, belongs to an
+            imported score or a score on a run result, which a posted score
+            cannot replace. Nothing of the request is stored. In Langfuse's
+            format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseError"
         "413":
           $ref: "#/components/responses/LangfuseFailed"
     get:
@@ -9156,7 +9175,10 @@ paths:
       description: |
         Starts the job's clock and its rows. A job that is not a draft
         answers 409 `conflict`; a job whose `max_cost_usd` cannot cover its
-        rows answers 409 `budget_exceeded`.
+        rows answers 409 `budget_exceeded`. When the job's operation says
+        `no_batch` since the create, the start answers 400 `batch_refused`
+        and the draft ends `canceled`; when the operation is no longer
+        registered, 404 and the job stays a draft.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -9168,7 +9190,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/BatchJob"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/BatchInvalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -9186,8 +9208,9 @@ paths:
       tags: [batch]
       summary: Stop an open job from taking rows
       description: |
-        The job keeps running the rows it has. A job that is not open
-        answers 409 `conflict`.
+        The job keeps running the rows it has. A running job that is
+        already closed, or a canceling job, answers 200 with the job as it
+        is; a draft, or a job that ended, answers 409 `conflict`.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -9220,7 +9243,8 @@ paths:
         Its vendor batches are cancelled and its rows that had not finished
         end `canceled`; rows already answered keep their answers. Cancelling
         a job another key created needs the `change` role (403 `forbidden`
-        below it). The body is optional.
+        below it). A job that already ended answers 409 `conflict`. The body
+        is optional; one over 4 KiB answers 413.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -9247,6 +9271,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/BatchConflict"
+        "413":
+          $ref: "#/components/responses/BatchTooLarge"
 
   /v1/batch/jobs/{id}/results:
     parameters:
@@ -9449,7 +9475,8 @@ paths:
       description: |
         One entry per route entry (vendor and lane) of every model, with its
         turnaround, failure and latency numbers, and the vendor batches it
-        has in flight.
+        has in flight. A `model` that is not registered answers 404; a
+        `vendor` with no target answers an empty list.
       x-bobr-role: read
       parameters:
         - name: model
@@ -9475,6 +9502,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/batch/chunks/{id}/repoll:
     parameters:
@@ -11859,6 +11888,7 @@ components:
         timeout_ms:
           type: integer
           minimum: 0
+          maximum: 3600000
           description: |
             The most one attempt at this vendor may take, up to the first chunk
             of a stream. 0 or absent means only the call's own deadline.
@@ -13390,7 +13420,7 @@ components:
           $ref: "#/components/schemas/TargetStats"
         in_flight:
           type: integer
-          description: Its vendor batches submitting, running or canceling.
+          description: Its vendor batches planned, submitting, running or canceling.
         max_active:
           type: integer
           description: The vendor's effective `max_active`; 0 for sync and flex.
@@ -16465,7 +16495,7 @@ components:
     DryRunResult:
       type: object
       description: |
-        The answer to a dry run of a key or secret write: the change the write
+        The answer to a dry run of a key create or revoke: the change the write
         would make, with `id` 0. Nothing was written.
       required: [change]
       properties:
@@ -16540,6 +16570,26 @@ components:
         value:
           type: string
           minLength: 1
+    PutSecretResult:
+      type: object
+      description: |
+        The answer to a secret write. `vendors` names each vendor whose
+        `key_ref` is the secret, sorted, and is empty when none is.
+      required: [vendors]
+      properties:
+        vendors:
+          type: array
+          items:
+            type: string
+        warning:
+          type: string
+          description: |
+            Set when no vendor's `key_ref` is the secret but a vendor has the
+            secret's name: its `key_ref` is empty, so it sends no key, or names
+            another secret. The CLI prints it. Left out otherwise.
+        change:
+          $ref: "#/components/schemas/Change"
+          description: On a dry run only, the change the write would make, with `id` 0.
     SecretInfo:
       type: object
       description: A secret as listed. Its value is never shown.
@@ -22088,6 +22138,10 @@ components:
           type: string
         external_id:
           type: string
+          description: |
+            A repeat with the same `external_id` replaces the app's score that
+            holds it. An imported score or a score on a run result that holds
+            it is never replaced: the request answers 409.
     ScoreList:
       type: object
       required: [scores]

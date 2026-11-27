@@ -21,7 +21,8 @@ import (
 // A cache hit is replayed the same way. A call that fails before its first content answers as a call that is
 // not streamed. A failure after it ends the stream with one error event in OpenAI's error shape and no [DONE].
 // X-Bobr-Overhead-Ms follows the last event as a trailer, on success and after an error event.
-// A panic after the headers ends the stream with an error event too (endPanickedStream).
+// A panic in the attempt is the attempt's server_error (sendStream). A panic after the headers anywhere else ends
+// the stream with an error event too (endPanickedStream).
 func (a *API) chatCompletionsStream(w http.ResponseWriter, r *http.Request, in CallInput) {
 	var opts struct {
 		IncludeUsage bool `json:"include_usage"`
@@ -81,7 +82,8 @@ func (a *API) endPanickedStream(r *http.Request, s *sseSink) {
 	if v == http.ErrAbortHandler {
 		panic(v)
 	}
-	a.p.Log.Error("panic", "route", r.Pattern, "call_id", s.callID, "panic", v, "stack", string(debug.Stack()))
+	// The type and the stack only: the value might hold request or answer text.
+	a.p.Log.Error("panic", "route", r.Pattern, "call_id", s.callID, "type", fmt.Sprintf("%T", v), "stack", string(debug.Stack()))
 	if !s.ended {
 		s.writeError("internal", internalMessage)
 	}

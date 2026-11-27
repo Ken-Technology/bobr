@@ -284,9 +284,8 @@ func (s *PG) ListSecrets(ctx context.Context, project string) ([]core.SecretInfo
 	return secrets, nil
 }
 
-// SecretUsers names the live objects that name the secret: vendors by key_ref, then the settings by
-// webhook_secret_ref, then by an observability exporter's headers_ref or a channel's url_ref or secret_ref.
-// DeleteSecret refuses a secret that has any.
+// SecretUsers names the live objects that name the secret: each user a rule of secretUseRules names, in rule
+// order. DeleteSecret refuses a secret that has any.
 func (s *PG) SecretUsers(ctx context.Context, project, name string) ([]string, error) {
 	return secretUsers(ctx, s.pool, project, name)
 }
@@ -346,9 +345,9 @@ func secretFieldUsers(objs map[objKey]json.RawMessage, kind core.Kind, field, se
 	return users
 }
 
-// DeleteSecret deletes a secret and writes its change row. It refuses a secret that a live vendor's key_ref, the
-// settings' webhook_secret_ref, or an observability exporter's headers_ref or channel's url_ref or secret_ref names,
-// read under the project's write lock, so no registry write can start using it in between.
+// DeleteSecret deletes a secret and writes its change row. It refuses a secret that has a user (secretUsers: each
+// user a rule of secretUseRules names), read under the project's write lock, so no registry write can start using
+// it in between.
 func (s *PG) DeleteSecret(ctx context.Context, project, name string, a core.Audit) (*core.Change, error) {
 	if err := checkAudit(a); err != nil {
 		return nil, err

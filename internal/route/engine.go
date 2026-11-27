@@ -7,8 +7,11 @@ package route
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"math"
 	"math/rand/v2"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -31,6 +34,7 @@ type Engine struct {
 	MaxWait    time.Duration                                    // the longest wait before a retry; 0 means 10 seconds
 	Rand       func() float64                                   // a number in [0, 1), for the pick and the jitter; nil means math/rand/v2's Float64
 	Sleep      func(ctx context.Context, d time.Duration) error // nil means a timer that ends early with ctx.Err() when ctx ends
+	Log        *slog.Logger                                     // where a send that panicked logs its stack; nil means slog.Default()
 }
 
 var _ core.Router = (*Engine)(nil)
@@ -52,8 +56,9 @@ func ActionFor(rv core.RouteVendor, k core.ErrorKind) core.Action {
 
 // Do runs one call. It implements core.Router: it never reads the route from
 // snap, never writes into r.Model.Route, and reports every try, sent or
-// refused, to onAttempt exactly once.
-func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, _ core.RouteHints, send core.Send, onAttempt func(core.Attempt)) error {
+// refused, to onAttempt exactly once. A send that panics is a try that failed
+// with a server_error (see send).
+func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, h core.RouteHints, send core.Send, onAttempt func(core.Attempt)) error {
 	if !hasVendor(r.Model.Route) {
 		return core.Errorf(core.ErrInvalid, "model %s has no route", r.ModelName)
 	}
@@ -72,7 +77,7 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 				if err := ctx.Err(); err != nil {
 					return c.stopped(err)
 				}
-				att, sent, missing := e.try(ctx, snap, r.ModelName, tier, rv, send)
+				att, sent, missing := e.try(ctx, snap, r.ModelName, tier, rv, h.CallID, send)
 				onAttempt(att)
 				if att.Err == nil {
 					return nil
@@ -111,7 +116,7 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 // try makes one try of rv: it builds the target, asks the gate, and sends with
 // the route vendor's timeout. sent is false for a refused target and for a
 // vendor missing from the registry; missing is true for the latter.
-func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tier int, rv core.RouteVendor, send core.Send) (att core.Attempt, sent, missing bool) {
+func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tier int, rv core.RouteVendor, callID string, send core.Send) (att core.Attempt, sent, missing bool) {
 	t, err := simple.TargetFor(snap, model, tier, rv)
 	if err != nil {
 		return core.Attempt{
@@ -124,23 +129,39 @@ func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tie
 		return core.Attempt{Target: t, Err: refused}, false, false
 	}
 	sctx, cancel := ctx, context.CancelFunc(func() {})
-	// A send that panics (an adapter tripping on a vendor's garbage) still ends its try, so the gate gets
-	// back its concurrency slot and its trial; the panic goes on up to the request's own recover.
-	defer func() {
-		if p := recover(); p != nil {
-			cancel()
-			done(core.Usage{}, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the attempt panicked"})
-			panic(p)
-		}
-	}()
 	if rv.TimeoutMS > 0 {
-		// Capped first: a larger timeout_ms would wrap to a negative Duration, a deadline already past.
-		sctx, cancel = context.WithTimeout(ctx, time.Duration(min(rv.TimeoutMS, math.MaxInt64/int(time.Millisecond)))*time.Millisecond)
+		sctx, cancel = context.WithTimeout(ctx, timeout(rv.TimeoutMS))
 	}
-	att = send(sctx, t)
+	att = e.send(sctx, t, callID, send)
 	cancel()
 	done(att.Usage, att.Err)
 	return att, true, false
+}
+
+// send is send(ctx, t), with a panic turned into an attempt that failed with a server_error. A send that
+// panics (an adapter tripping on a vendor's garbage) may have been billed, so it is reported like any failed
+// try: its row is written, the gate gets back its concurrency slot and its trial, and the route's rule for a
+// server_error runs. Only the panic's type and the stack are logged: its value might hold request or answer text.
+func (e *Engine) send(ctx context.Context, t core.Target, callID string, send core.Send) (att core.Attempt) {
+	start := time.Now()
+	defer func() {
+		if p := recover(); p != nil {
+			log := e.Log
+			if log == nil {
+				log = slog.Default()
+			}
+			log.Error("panic", "call_id", callID, "vendor", t.Vendor, "model", t.Model, "type", fmt.Sprintf("%T", p), "stack", string(debug.Stack()))
+			att = core.Attempt{Target: t, Latency: time.Since(start),
+				Err: &core.VendorError{Kind: core.ErrServer, Message: "bobr: the attempt panicked"}}
+		}
+	}()
+	return send(ctx, t)
+}
+
+// timeout is a route vendor's timeout_ms as a Duration. It is capped first, in 64 bits on every platform:
+// a larger value would wrap to a Duration that is negative or far too short.
+func timeout(ms int) time.Duration {
+	return time.Duration(min(int64(ms), math.MaxInt64/int64(time.Millisecond))) * time.Millisecond
 }
 
 // retryWait is the wait before retry number retries+1 of one target, and
