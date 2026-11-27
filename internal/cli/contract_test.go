@@ -707,3 +707,8 @@ func TestCLIContractDetails(t *testing.T) {
 		t.Errorf("a key or token with a control character sent %d requests, want 0", n)
 	}
 }
+
+// observability 74: dataset create needs --op for a call dataset, the default subject.
+func init() {
+	contractArgs["dataset create"] = []string{"sample-1", "--op", "support.reply"}
+}
