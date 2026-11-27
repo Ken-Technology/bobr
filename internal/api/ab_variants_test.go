@@ -35,10 +35,11 @@ func variantSlice(t *testing.T, tweaks ...func(*api.Parts)) (srv *servertest.Ser
 	return srv, change
 }
 
-// variantDo sends one request with key and X-Bobr-Reason: test, then header, and returns the status and decoded body.
+// variantDo sends one request as key (rolesAs) with X-Bobr-Reason: test, then header, and returns the status and
+// decoded body.
 func variantDo(t *testing.T, srv *servertest.Server, key, method, path, body string, header ...string) (int, map[string]any) {
 	t.Helper()
-	resp, raw := srv.Do(t, method, path, body, append([]string{"Authorization", "Bearer " + key, core.HeaderReason, "test"}, header...)...)
+	resp, raw := srv.Do(t, method, path, body, rolesAs(key, append([]string{core.HeaderReason, "test"}, header...)...)...)
 	return resp.StatusCode, decode(t, raw)
 }
 
@@ -196,7 +197,7 @@ func TestSetVariantNoChange(t *testing.T) {
 	noChange := func(name, body string) {
 		t.Helper()
 		last := lastChange(t, srv)
-		resp, raw := srv.Do(t, "PATCH", variantPath(name), body, "Authorization", "Bearer "+change, core.HeaderReason, "test")
+		resp, raw := srv.Do(t, "PATCH", variantPath(name), body, "Authorization", "Bearer "+change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1")
 		if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(raw)) != `{"objects":[],"changes":[]}` {
 			t.Fatalf("PATCH %s %s: %d %s, want 200 with no objects and no changes", name, body, resp.StatusCode, raw)
 		}

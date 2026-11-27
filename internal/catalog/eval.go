@@ -37,7 +37,7 @@ var EvalStartArgs = []Arg{
 	{Name: "cap", Kind: ArgFloat, Help: "the most the run may spend, in USD (default the suite's, else the project's run cap)"},
 	{Name: "sample", Kind: ArgInt, Help: "run only this many cases, picked by the seed"},
 	{Name: "seed", Kind: ArgInt, Help: "the seed of the sample; the same seed picks the same cases"},
-	{Name: "precision", Kind: ArgFloat, Help: "stop once every score's interval is this narrow"},
+	{Name: "precision", Kind: ArgFloat, Help: "stop once every score's interval has a half-width of at most this"},
 	{Name: "fresh", Kind: ArgBool, Help: "generate every output again, reusing none"},
 }
 
@@ -79,7 +79,7 @@ func init() {
 		Summary: "List eval runs, newest first",
 		Args: []Arg{
 			{Name: "suite", Kind: ArgString, Help: "only runs of this suite"},
-			{Name: "kind", Kind: ArgString, Help: "only runs of this kind: run, calibration, backfill, online, rescore or import"},
+			{Name: "kind", Kind: ArgString, Help: "only runs of this kind: run, calibration, backfill, online, rescore, import, trace_backfill or trace_online"},
 			{Name: "status", Kind: ArgString, Help: "only runs with this status: running, paused, done, stopped or failed"},
 		},
 		Build: func(v Values) (Request, error) {
@@ -220,5 +220,6 @@ func scoreText(v *float64) string {
 	return strconv.FormatFloat(*v, 'f', 3, 64)
 }
 
-// usd is an amount in dollars with 4 places.
-func usd(v float64) string { return "$" + strconv.FormatFloat(v, 'f', 4, 64) }
+// usd is an amount in dollars with 6 places, as bobr calls list prints a cost, so a sub-cent item cost
+// such as $0.000022 does not print as $0.0000.
+func usd(v float64) string { return "$" + strconv.FormatFloat(v, 'f', 6, 64) }

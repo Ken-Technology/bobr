@@ -6,7 +6,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled, renderWithApp } from '../../test/render';
-import { labelItems, labelRoutes } from './fixtures';
+import { labelItems, labelRoutes, rubricObjects } from './fixtures';
 import type { Item, NextAnswer, Queue } from './labels';
 
 const NEXT = '/admin/v1/eval/labels/next';
@@ -68,6 +68,7 @@ describe('labels', () => {
     expect(screen.getByText('Random sample')).toBeTruthy();
     expect(screen.getByText('support.reply')).toBeTruthy();
     expect(screen.queryByText(/Judge:/)).toBeNull();
+    expect(screen.getByText('Judge agrees with you')).toBeTruthy();
     expect(pill().textContent).toBe('-');
     expect(pill().getAttribute('title')).toBe('No marks yet');
 
@@ -189,6 +190,72 @@ describe('labels', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(window.location.hash).toBe('#/calls'));
     expect(submits(calls)).toHaveLength(0);
+  });
+
+  it('leaves Enter to a focused button in the session that is not a choice or a code', async () => {
+    const { user, calls } = await open();
+    await user.keyboard('1');
+    screen.getByRole('button', { name: /Skip/ }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(posts(calls, '/admin/v1/eval/labels/li-1/skip')).toHaveLength(1);
+    expect(submits(calls)).toHaveLength(0);
+
+    // After a click on a choice, Enter still submits.
+    await user.click(choice(group('helpful'), 'no'));
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Judge: no')).toBeTruthy();
+  });
+
+  it('ignores keys typed in a field', async () => {
+    const { user, calls } = await open();
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    await user.keyboard('1s{Enter}');
+    field.remove();
+    expect(pressed(group('helpful'), 'yes')).toBe(false);
+    expect(posts(calls, NEXT)).toHaveLength(1);
+    expect(calls.some((c) => c.path.endsWith('/skip') || c.path.endsWith('/submit'))).toBe(false);
+  });
+
+  it('folds a long system prompt, and folds it again on the next item', async () => {
+    const { user } = await open();
+    const folded = () => document.querySelector('.lb-sys .lb-text')!.classList.contains('lb-fold');
+    expect(folded()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(folded()).toBe(false);
+    expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy();
+
+    await user.keyboard('s');
+    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(folded()).toBe(true);
+    expect(screen.getByRole('button', { name: 'Show all' })).toBeTruthy();
+  });
+
+  it('shows no answer on every line when the judge gave none', async () => {
+    const none: FixtureRoute = { method: 'POST', path: '/admin/v1/eval/labels/lt-1/submit', reply: () => ({ body: { judge: null } }) };
+    const { user } = await open('tone', [none, ...labelRoutes()]);
+    await user.keyboard('31{Enter}');
+    expect(await within(group('warmth')).findByText('Judge: no answer')).toBeTruthy();
+    expect(within(group('clarity')).getByText('Judge: no answer')).toBeTruthy();
+    expect(pill().textContent).toBe('-');
+  });
+
+  it('reads a criterion named like an object property as one the judge did not answer', async () => {
+    const spec = { criteria: [{ name: 'constructor', question: 'Is it put together well?', choices: [{ key: 'yes', score: 1 }, { key: 'no', score: 0 }] }] };
+    const item: Item = { ...labelItems.helpful[0], id: 'lp-1', rubric: 'proto' };
+    const { user } = await renderSettled({
+      routes: [
+        { method: 'GET', path: '/admin/v1/objects/rubric/proto', reply: () => ({ body: { ...rubricObjects.helpful, name: 'proto', spec } }) },
+        { method: 'POST', path: NEXT, reply: () => ({ body: { item } satisfies NextAnswer }) },
+        { method: 'POST', path: '/admin/v1/eval/labels/lp-1/submit', reply: () => ({ body: { judge: { judge: 'proto-judge', version: 1, choices: {} } } }) },
+        ...labelRoutes(),
+      ],
+      hash: '#/labels/proto',
+    });
+    await user.keyboard('1{Enter}');
+    expect(await within(group('constructor')).findByText('Judge: no answer')).toBeTruthy();
+    expect(pill().textContent).toBe('-');
   });
 
   it('moves through criteria and lets a click change a mark', async () => {

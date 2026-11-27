@@ -186,7 +186,7 @@ func (a *Adapter) do(ctx context.Context, t core.Target, typ core.OperationType,
 			Message: statusMessage(resp.StatusCode, data)}
 	}
 
-	out, field, err := mapAnswer(ctx, k, p, req, vars)
+	out, _, field, err := mapAnswer(ctx, k, p, req, vars)
 	if err != nil {
 		if ctx.Err() != nil {
 			return out, transportError(ctx, ctx.Err(), true)

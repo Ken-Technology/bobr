@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -24,7 +25,7 @@ import (
 func init() {
 	registerLocal(localCommand{
 		path: []string{"price", "set"},
-		usage: "price set <model> [--vendor V] [--input N] [--cache-read N] [--cache-write N] [--cache-write-long N] " +
+		usage: "price set <model> [--vendor V] [--lane L] [--input N] [--cache-read N] [--cache-write N] [--cache-write-long N] " +
 			"[--reasoning N] [--output N] [--audio-input N] [--image-input N] [--audio-output N] [--image-output N] " +
 			"[--per-unit N] [--unit-kind K] [--unit-name S] [--rule 'k=v,k=v:N']... [--source-url U] [--as-of D] [--clear] [--force] " +
 			"[--reason R] [--on-behalf-of X] [--dry-run] [--json]",
@@ -86,8 +87,9 @@ func (f *priceRuleFlag) Set(v string) error {
 }
 
 // priceParseRule reads one --rule value, k=v[,k=v...]:<USD per unit>. It splits at the last ':', so a
-// fact may hold one. Each key and value is trimmed, non-empty and at most core.MaxFactLen bytes, a key
-// is given once, and the price is a number of 0 or more. The server checks the keys are facts.
+// fact may hold one. Each key and value is trimmed, valid UTF-8, non-empty and at most core.MaxFactLen
+// characters, as the server counts them, a key is given once, and the price is a number of 0 or more.
+// The server checks the keys are facts.
 func priceParseRule(v string) (core.UnitRule, error) {
 	bad := fmt.Errorf("--rule %q: want k=v[,k=v...]:<USD per unit>", v)
 	i := strings.LastIndex(v, ":")
@@ -102,12 +104,19 @@ func priceParseRule(v string) (core.UnitRule, error) {
 	for _, pair := range strings.Split(v[:i], ",") {
 		k, fact, ok := strings.Cut(pair, "=")
 		k, fact = strings.TrimSpace(k), strings.TrimSpace(fact)
-		if _, dup := when[k]; !ok || dup || k == "" || fact == "" || len(k) > core.MaxFactLen || len(fact) > core.MaxFactLen {
+		if _, dup := when[k]; !ok || dup || !priceFactText(k) || !priceFactText(fact) {
 			return core.UnitRule{}, bad
 		}
 		when[k] = fact
 	}
 	return core.UnitRule{When: when, PerUnit: perUnit}, nil
+}
+
+// priceFactText reports whether s is a key or value a rule may hold: valid UTF-8, which JSON would
+// otherwise change, of 1 to core.MaxFactLen characters.
+func priceFactText(s string) bool {
+	n := utf8.RuneCountInString(s)
+	return utf8.ValidString(s) && n >= 1 && n <= core.MaxFactLen
 }
 
 // priceNumber prints a rate as the price commands do.
@@ -196,6 +205,7 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 	c, _, _ := findLocal([]string{"price", "set"})
 	fs := flag.NewFlagSet("bobr price set", flag.ContinueOnError)
 	vendor := fs.String("vendor", "", "change this route vendor's price override instead of the model's price")
+	lane := fs.String("lane", "", "with --vendor, change only the vendor's entry in this lane: sync, flex or batch (default: every lane's)")
 	rates := map[string]*float64{}
 	for _, r := range []struct{ name, help string }{
 		{"input", "USD per million input tokens"},
@@ -238,6 +248,14 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 	given := localGiven(fs)
 	if given["vendor"] && !core.ValidName(*vendor) {
 		return localUsageError(env, c, fs, fmt.Sprintf("--vendor must be a vendor name, got %q", *vendor))
+	}
+	if given["lane"] {
+		switch {
+		case !given["vendor"]:
+			return localUsageError(env, c, fs, "--lane picks one of a route vendor's entries: give --vendor too")
+		case *lane != core.LaneSync && *lane != core.LaneFlex && *lane != core.LaneBatch:
+			return localUsageError(env, c, fs, fmt.Sprintf("--lane must be sync, flex or batch, got %q", *lane))
+		}
 	}
 	priceFlags := false
 	for _, name := range []string{"input", "cache-read", "cache-write", "cache-write-long", "reasoning", "output",
@@ -322,7 +340,7 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 		for i := range spec.Route {
 			for j := range spec.Route[i].Vendors {
 				rv := &spec.Route[i].Vendors[j]
-				if rv.Vendor != *vendor {
+				if rv.Vendor != *vendor || (*lane != "" && rv.LaneOf() != *lane) {
 					continue
 				}
 				found = true
@@ -340,6 +358,9 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 				}
 				rv.Price = &p
 			}
+		}
+		if !found && *lane != "" {
+			return priceLocalError(env, *jsonOut, fmt.Sprintf("vendor %s has no %s entry in the route of model %s", *vendor, *lane, model))
 		}
 		if !found {
 			return priceLocalError(env, *jsonOut, fmt.Sprintf("vendor %s is not in the route of model %s", *vendor, model))

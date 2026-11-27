@@ -62,10 +62,17 @@ func pickJSON(p core.Pick) []byte {
 	return b
 }
 
-// checkPick refuses a pick the table must never hold, each with core.Errorf(core.ErrInvalid, ...).
+// checkPick refuses a pick the table must never hold, each with core.Errorf(core.ErrInvalid, ...): checkPickScope,
+// a tenant or entity no call can carry (core.ValidTenant), a model that is not a name. DeletePick checks only the
+// scope, so a pick stored before the ValidTenant rule can still be deleted.
 func checkPick(p core.Pick) error {
 	if err := checkPickScope(p); err != nil {
 		return err
+	}
+	for _, f := range [][2]string{{"tenant", p.Tenant}, {"entity", p.Entity}} {
+		if !core.ValidTenant(f[1]) {
+			return core.Errorf(core.ErrInvalid, "%s must be at most %d bytes of plain text, with no space at either end", f[0], maxPickText)
+		}
 	}
 	if !core.ValidName(p.Model) {
 		return invalidName("model", p.Model)
@@ -229,11 +236,12 @@ func (s *PG) ListPicks(ctx context.Context, project string, f core.PickFilter) (
 	return picks, next, nil
 }
 
-// decodePickCursor reads a cursor ListPicks gave: the four values of the last pick of the page before.
+// decodePickCursor reads a cursor ListPicks gave: the four values of the last pick of the page before. A
+// forged cursor that is not UTF-8 is refused here: Postgres would refuse it as text, a 500, not this 400.
 func decodePickCursor(c string) ([]string, error) {
 	b, err := base64.RawURLEncoding.DecodeString(c)
 	parts := strings.Split(string(b), "\x00")
-	if err != nil || len(parts) != 4 {
+	if err != nil || len(parts) != 4 || !utf8.Valid(b) {
 		return nil, core.Errorf(core.ErrInvalid, "the cursor is not one this route gave")
 	}
 	return parts, nil

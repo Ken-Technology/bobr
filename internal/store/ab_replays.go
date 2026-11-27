@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -19,13 +20,15 @@ func (s *PG) SaveReplay(ctx context.Context, project, experiment string, phase i
 	return pgError(err, "", fmt.Sprintf("run %s already replayed a phase", runID))
 }
 
-// LatestReplay answers the newest replay of a phase (task 18): its run, dataset, start and phase. None answers an
-// error wrapping core.ErrNotFound.
-func (s *PG) LatestReplay(ctx context.Context, project, experiment string, phase int) (*core.ReplaySummary, error) {
+// LatestReplay answers the newest replay of a phase that started at or after since, the phase's start (task 18):
+// its run, dataset, start and phase. A replay from before since is one of an earlier experiment of the same name,
+// deleted and created again. None answers an error wrapping core.ErrNotFound.
+func (s *PG) LatestReplay(ctx context.Context, project, experiment string, phase int, since time.Time) (*core.ReplaySummary, error) {
 	var name string
 	var r core.ReplaySummary
 	err := s.pool.QueryRow(ctx, `SELECT experiment, phase, run_id, dataset, started_at FROM ab_replays
-		WHERE project = $1 AND experiment = $2 AND phase = $3 ORDER BY started_at DESC LIMIT 1`, project, experiment, phase).
+		WHERE project = $1 AND experiment = $2 AND phase = $3 AND started_at >= $4 ORDER BY started_at DESC LIMIT 1`,
+		project, experiment, phase, since).
 		Scan(&name, &r.Phase, &r.RunID, &r.Dataset, &r.StartedAt)
 	if err != nil {
 		return nil, pgError(err, fmt.Sprintf("phase %d of experiment %s has no replay", phase, experiment), "")

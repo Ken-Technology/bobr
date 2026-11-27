@@ -120,8 +120,9 @@ var (
 
 // Alerter claims and sends cache alerts (cache task 22). The job round that raises an event passes
 // the notifier it read as a.Parts().Notifier. A delivery failure is kept on the event, not returned.
+// claimed is false when the event was kept before, by this process or another, so it was not sent again.
 type Alerter interface {
-	Raise(ctx context.Context, n core.Notifier, ev core.CacheAlert) error
+	Raise(ctx context.Context, n core.Notifier, ev core.CacheAlert) (claimed bool, err error)
 }
 
 // NoAlerter raises nothing.
@@ -129,5 +130,7 @@ type NoAlerter struct{}
 
 var _ Alerter = NoAlerter{}
 
-// Raise does nothing and returns nil.
-func (NoAlerter) Raise(context.Context, core.Notifier, core.CacheAlert) error { return nil }
+// Raise does nothing: it claims nothing and returns nil.
+func (NoAlerter) Raise(context.Context, core.Notifier, core.CacheAlert) (bool, error) {
+	return false, nil
+}

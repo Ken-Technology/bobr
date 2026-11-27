@@ -42,7 +42,8 @@ export function words(name: string): string {
 // PRESETS are the names of the built-in views (internal/analytics/presets.go). The server stores no
 // shared view of these names and refuses to change or delete them.
 const PRESETS = ['cost-by-operation', 'errors-by-vendor', 'p95-latency-by-model', 'cache-share-by-operation',
-  'wasted-cost-by-vendor', 'ttft-by-operation', 'unpriced-calls-by-model', 'price-drift-by-model'];
+  'wasted-cost-by-vendor', 'ttft-by-operation', 'unpriced-calls-by-model', 'price-drift-by-model', 'cost-per-trace-by-name',
+  'tool-errors-by-tool', 'slowest-steps-by-name'];
 
 // isPreset reports whether v is a preset: a shared view (no owner) with a preset's name.
 export function isPreset(v: { name: string; owner: string }): boolean {

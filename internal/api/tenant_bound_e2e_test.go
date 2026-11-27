@@ -138,6 +138,26 @@ func TestTenantBoundResolveUsesItsTenant(t *testing.T) {
 	}
 }
 
+// A bound key checks the budgets for its own tenant: no tenant query becomes its own, and another tenant
+// is 403 forbidden, so no tenant reads another's buckets.
+func TestTenantBoundBudgetCheck(t *testing.T) {
+	srv, _ := slice(t)
+	srv.MustCLI(t, "set", "budget", "acme-cap", "--spec", `{"match":{"operation":["support.reply"]},"split_by":["tenant"],"limit":5}`, "--reason", "test")
+	acme := tbNewKey(t, srv, acmeKeyBody)
+
+	for _, q := range []string{"", "&tenant=acme"} {
+		body := tbStatus(t, srv, http.StatusOK, "GET", "/admin/v1/budget-check?operation=support.reply"+q, "", rolesAs(acme)...)
+		var c core.BudgetCheck
+		if err := json.Unmarshal(body, &c); err != nil || c.Tenant != "acme" || len(c.Budgets) != 1 || c.Budgets[0].Bucket != "tenant=acme" {
+			t.Errorf("check%s: %s, want tenant acme and bucket tenant=acme (%v)", q, body, err)
+		}
+	}
+	for _, q := range []string{"&tenant=other", "&tenant=acme&tenant=other"} {
+		resp, body := srv.Do(t, "GET", "/admin/v1/budget-check?operation=support.reply"+q, "", rolesAs(acme)...)
+		wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
+	}
+}
+
 // POST /admin/v1/keys takes tenant and grants, answers and lists them, refuses what the rules refuse, and its dry
 // run writes the change the real create writes.
 func TestKeyCreateTenantAndGrants(t *testing.T) {
@@ -188,8 +208,10 @@ func TestKeyCreateTenantAndGrants(t *testing.T) {
 		{`{"name":"a","role":"admin","grants":["tenant_keys"]}`, "tenant and grants are allowed only on call and change keys"},
 		{`{"name":"b","role":"call","grants":["bogus"]}`, `grant must be tenant_keys or budget-limits:<budget>, not "bogus"`},
 		{`{"name":"d","role":"call","grants":["tenant_keys","tenant_keys"]}`, "grant tenant_keys is given twice"},
-		{`{"name":"l","role":"call","tenant":"` + strings.Repeat("t", 257) + `"}`, "tenant must be at most 256 bytes of plain text"},
-		{`{"name":"c","role":"call","tenant":"a\nb"}`, "tenant must be at most 256 bytes of plain text"},
+		{`{"name":"l","role":"call","tenant":"` + strings.Repeat("t", 257) + `"}`, "tenant must be at most 256 bytes of plain text, with no space at either end"},
+		{`{"name":"c","role":"call","tenant":"a\nb"}`, "tenant must be at most 256 bytes of plain text, with no space at either end"},
+		{`{"name":"s","role":"call","tenant":" acme"}`, "tenant must be at most 256 bytes of plain text, with no space at either end"},
+		{`{"name":"t","role":"call","tenant":"acme\t"}`, "tenant must be at most 256 bytes of plain text, with no space at either end"},
 	} {
 		for _, path := range []string{"/admin/v1/keys", "/admin/v1/keys?dry_run=true"} {
 			resp, body := srv.Do(t, "POST", path, c.body, core.HeaderReason, "test")

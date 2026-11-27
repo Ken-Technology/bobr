@@ -59,6 +59,22 @@ func TestAllowedPick(t *testing.T) {
 	}
 }
 
+// TestValidTenant: a tenant or entity is valid only as a call can carry it, so a value with a space at either end,
+// which a call's trimmed header can never match, is refused.
+func TestValidTenant(t *testing.T) {
+	for _, s := range []string{"", "acme", "acme corp/eu", "t-ü", strings.Repeat("t", 256)} {
+		if !ValidTenant(s) {
+			t.Errorf("ValidTenant(%q) = false, want true", s)
+		}
+	}
+	for _, s := range []string{" acme", "acme ", "acme\t", "\tacme", "acme\n", "acme ", " acme", " ",
+		"a\x00b", "a\x7fb", "a\nb", "\xff", strings.Repeat("t", 257)} {
+		if ValidTenant(s) {
+			t.Errorf("ValidTenant(%q) = true, want false", s)
+		}
+	}
+}
+
 func TestRefusalError(t *testing.T) {
 	if got := (&Refusal{Message: "x"}).Error(); got != "x" {
 		t.Errorf("Error() = %q", got)
@@ -211,6 +227,47 @@ func TestNewFieldsKeepConfigHash(t *testing.T) {
 	for _, key := range []string{`"privacy"`, `"picked"`, `"dropped"`, `"credential"`, `"send"`, `"picks"`, `"tenant_keys"`} {
 		if bytes.Contains(after, []byte(key)) {
 			t.Errorf("the JSON of a plain call holds %s: %s", key, after)
+		}
+	}
+}
+
+// TestTenantKeyChangeJSON: a tenant key's change, written by the store and answered by a dry run, names the key and
+// never holds its sealed bytes.
+func TestTenantKeyChangeJSON(t *testing.T) {
+	k := TenantKey{ID: "tk_a", Project: "demo", Tenant: "acme", Vendor: "fake-a", Hint: "me-1", Verified: "ok",
+		Mode: KeyModeExclusive, CreatedBy: "admin", Sealed: []byte("sealed-bytes")}
+	if got := string(TenantKeyChangeJSON(k)); got != `{"id":"tk_a","tenant":"acme","vendor":"fake-a","hint":"me-1","verified":"ok","mode":"exclusive"}` {
+		t.Errorf("TenantKeyChangeJSON = %s", got)
+	}
+	k.Privacy = &VendorPrivacy{Regions: []string{"eu"}}
+	if got := string(TenantKeyChangeJSON(k)); !strings.HasSuffix(got, `"mode":"exclusive","privacy":{"regions":["eu"]}}`) {
+		t.Errorf("TenantKeyChangeJSON with privacy = %s", got)
+	}
+}
+
+// TestCheckKeyMode: fallback and exclusive pass, "" only where allowed; anything else is ErrInvalid, quoting at most
+// 64 bytes of it.
+func TestCheckKeyMode(t *testing.T) {
+	for _, m := range []TenantKeyMode{KeyModeFallback, KeyModeExclusive} {
+		if CheckKeyMode(m, false) != nil || CheckKeyMode(m, true) != nil {
+			t.Errorf("%s refused", m)
+		}
+	}
+	if CheckKeyMode("", true) != nil {
+		t.Error(`"" refused where allowed`)
+	}
+	long := TenantKeyMode(strings.Repeat("x", 100))
+	for _, c := range []struct {
+		m     TenantKeyMode
+		empty bool
+		want  string
+	}{
+		{"", false, `mode must be fallback or exclusive, not ""`},
+		{"Exclusive", true, `mode must be fallback or exclusive, not "Exclusive"`},
+		{long, true, `mode must be fallback or exclusive, not "` + strings.Repeat("x", 64) + `"`},
+	} {
+		if err := CheckKeyMode(c.m, c.empty); !errors.Is(err, ErrInvalid) || err.Error() != c.want {
+			t.Errorf("%.10q: %v, want %s", c.m, err, c.want)
 		}
 	}
 }

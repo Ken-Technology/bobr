@@ -5,6 +5,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -170,6 +171,24 @@ func TestPickInputChecks(t *testing.T) {
 			t.Errorf("delete, %s: %v, want ErrInvalid %q", c.name, err, c.msg)
 		}
 	}
+	// A tenant or entity with a space at either end is never stored: a call trims its headers, so the pick would
+	// never apply.
+	for _, edit := range []func(*core.Pick){
+		func(p *core.Pick) { p.Tenant = " t2" },
+		func(p *core.Pick) { p.Tenant = "t2 " },
+		func(p *core.Pick) { p.Entity = "e1 " },
+	} {
+		p := opPick("t2", "alt-1")
+		edit(&p)
+		field := "tenant"
+		if p.Entity != "" {
+			field = "entity"
+		}
+		_, ch, err := st.PutPick(ctx, p, audit)
+		if want := field + " must be at most 256 bytes of plain text, with no space at either end"; !errors.Is(err, core.ErrInvalid) || ch != nil || err.Error() != want {
+			t.Errorf("put %q/%q: %v, want ErrInvalid %q", p.Tenant, p.Entity, err, want)
+		}
+	}
 	// A tenant of exactly 256 bytes is fine.
 	if _, _, err := st.PutPick(ctx, opPick(strings.Repeat("t", 256), "alt-1"), audit); err != nil {
 		t.Errorf("a tenant of 256 bytes: %v", err)
@@ -179,6 +198,23 @@ func TestPickInputChecks(t *testing.T) {
 	}
 	if picks := listAll(t, st, "demo", core.PickFilter{}); len(picks) != 1 {
 		t.Fatalf("refused writes stored picks: %+v", picks)
+	}
+}
+
+// TestPickDeleteKeepsOldTenants: a pick stored before the core.ValidTenant rule, here for a tenant with a leading
+// space, can still be deleted.
+func TestPickDeleteKeepsOldTenants(t *testing.T) {
+	ctx := context.Background()
+	st := pickStore(t)
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO picks (project, operation, tenant, model, set_by)
+		VALUES ('demo', 'support.pickable', ' t2', 'alt-1', 'test')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.DeletePick(ctx, opPick(" t2", ""), audit); err != nil {
+		t.Fatalf("delete the pick of %q: %v", " t2", err)
+	}
+	if picks := listAll(t, st, "demo", core.PickFilter{}); len(picks) != 0 {
+		t.Fatalf("picks left: %+v", picks)
 	}
 }
 
@@ -262,7 +298,10 @@ func TestPickListPages(t *testing.T) {
 	if picks := listAll(t, st, "demo", core.PickFilter{Tenant: "t9"}); picks == nil {
 		t.Error("an empty page is nil, want an empty slice")
 	}
-	for _, f := range []core.PickFilter{{Cursor: "xyz"}, {Cursor: "!!"}, {Limit: 501}, {Limit: -1}} {
+	// A forged cursor of four values that are not UTF-8 is refused as one this route never gave, not sent to
+	// Postgres, which refuses it as text: a 500 and an ERROR line in its log.
+	forged := base64.RawURLEncoding.EncodeToString([]byte("\xff\x00\x00t1\x00"))
+	for _, f := range []core.PickFilter{{Cursor: "xyz"}, {Cursor: "!!"}, {Cursor: forged}, {Limit: 501}, {Limit: -1}} {
 		if _, _, err := st.ListPicks(ctx, "demo", f); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("filter %+v: %v, want ErrInvalid", f, err)
 		}

@@ -80,6 +80,7 @@ func TestExemptCallAdmittedOverLimit(t *testing.T) {
 	srv.Settle(t)
 	putBudget(t, srv, "cap", `{"match":{"group":["support"]},"limit":0.000001,"hard":true,"exempt":[{"models":["metered-1"],"until":"`+until+`"}]}`)
 	explainAbove(t, srv, "cap")
+	srv.WaitBudgetState(t)
 
 	resp, body := budgetCall(t, srv, "support.other", "cheap-1")
 	var out struct {

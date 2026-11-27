@@ -6,12 +6,14 @@ package store_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -64,6 +66,20 @@ func TestNearestCacheEntries(t *testing.T) {
 	// Another project has none.
 	if got, err := st.NearestCacheEntries(ctx, "other", t1, "support.reply", "", 0); err != nil || got == nil || len(got) != 0 {
 		t.Errorf("project other: %v, %v; want an empty list", got, err)
+	}
+	// A limit above 500 is 500.
+	var many []core.CacheEntry
+	for i := range 501 {
+		e := explainEntry(0, core.CacheScopeOfTenant("t3"), "support.reply", now.Add(-time.Duration(i)*time.Second), core.ComponentHashes{System: 1})
+		binary.BigEndian.PutUint64(e.Key, uint64(i)+1)
+		e.BaseKey = e.Key
+		many = append(many, e)
+	}
+	if err := st.PutCacheEntries(ctx, many); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.NearestCacheEntries(ctx, "demo", core.CacheScopeOfTenant("t3"), "support.reply", "", 1000); err != nil || len(got) != 500 {
+		t.Errorf("limit 1000 of 501 entries: %d entries, %v; want 500", len(got), err)
 	}
 	// An entry whose parts do not decode is skipped.
 	if _, err := st.Pool().Exec(ctx, `UPDATE response_cache SET parts = '\x01'::bytea WHERE key = $1`, e1.Key); err != nil {
@@ -138,8 +154,15 @@ func TestPreviousPrefixCalls(t *testing.T) {
 		rows = append(rows, explainRow(ids[i], 1, "fake-a", at(i)))
 		fps = append(fps, explainFingerprint(ids[i], "support.reply", at(i)))
 	}
-	// Call 2 fell back: its last attempt is on fake-b.
+	// Call 2 fell back: its first attempt failed, its last is on fake-b.
+	rows[1].Status, rows[1].ErrorKind, rows[1].HTTPStatus = "error", core.ErrServer, 500
 	rows = append(rows, explainRow(ids[2], 2, "fake-b", at(2).Add(time.Second)))
+	// A call whose last attempt failed, between t3 and t4: the vendor cached nothing for it.
+	failed := core.NewID()
+	f := explainRow(failed, 1, "fake-a", at(3).Add(30*time.Second))
+	f.Status, f.ErrorKind, f.HTTPStatus = "error", core.ErrRateLimit, 429
+	rows = append(rows, f)
+	fps = append(fps, explainFingerprint(failed, "support.reply", at(3).Add(30*time.Second)))
 	long := core.NewID()
 	rows = append(rows, explainRow(long, 1, "fake-a", at(3)))
 	fps = append(fps, explainFingerprint(long, "support.long", at(3)))
@@ -153,7 +176,7 @@ func TestPreviousPrefixCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	if g := callIDs(got); !reflect.DeepEqual(g, []string{ids[3], ids[2]}) {
-		t.Fatalf("calls %v, want t3 then t2", g)
+		t.Fatalf("calls %v, want t3 then t2 (the failed call left out)", g)
 	}
 	if got[1].Vendor != "fake-b" || !got[1].AttemptAt.Equal(at(2).Add(time.Second)) || got[0].Vendor != "fake-a" {
 		t.Errorf("last attempts: %s at %v, %s; want t2 joined to its fake-b attempt", got[1].Vendor, got[1].AttemptAt, got[0].Vendor)
@@ -162,6 +185,12 @@ func TestPreviousPrefixCalls(t *testing.T) {
 		t.Errorf("before t1: %v, %v; want an empty list", callIDs(got), err)
 	}
 	if got, err := st.PreviousPrefixCalls(ctx, "demo", "support.reply", at(6), 0); err != nil || len(got) != 5 {
-		t.Errorf("limit 0: %d calls, %v; want all 5", len(got), err)
+		t.Errorf("limit 0: %d calls, %v; want all 5 that succeeded", len(got), err)
+	}
+	// A limit above the most one read gives is that most.
+	store.SetExplainPreviousMax(t, 3)
+	if got, err := st.PreviousPrefixCalls(ctx, "demo", "support.reply", at(6), 100); err != nil ||
+		!reflect.DeepEqual(callIDs(got), []string{ids[5], ids[4], ids[3]}) {
+		t.Errorf("limit 100 with a most of 3: %v, %v; want t5, t4, t3", callIDs(got), err)
 	}
 }

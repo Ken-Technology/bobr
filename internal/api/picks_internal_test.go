@@ -165,3 +165,33 @@ func TestPickAllowed(t *testing.T) {
 		}
 	}
 }
+
+// TestPickAllowedFamily: on an operation that names a family, a pick is checked against the family's current model,
+// the model its calls run, as a call's own check is.
+func TestPickAllowedFamily(t *testing.T) {
+	chat := []core.OperationType{core.TypeChat}
+	route := []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "m"}}}}
+	snap := &core.Snapshot{
+		Project: "demo",
+		Vendors: map[string]core.VendorSpec{"fake-a": {Adapter: "openai", BaseURL: "http://127.0.0.1:9/v1"}},
+		Models:  map[string]core.ModelSpec{"swift-2": {Types: chat, Route: route}, "alt-1": {Types: chat, Route: route}},
+		Groups:  map[string]core.GroupSpec{"support": {}},
+		Operations: map[string]core.OperationSpec{"support.reply": {Group: "support", Type: core.TypeChat,
+			Settings: core.Settings{Model: "swift", Picks: pickPolicy("alt-1")}}},
+		Families: map[string]core.FamilySpec{"swift": {CatalogFamily: "acme/swift", Current: "swift-2", Follow: "latest"}},
+		Picks:    map[string]core.Pick{},
+	}
+	a := &API{}
+	for _, c := range []struct {
+		model, msg string
+	}{
+		{"alt-1", ""},
+		{"swift-2", ""},
+		{"byok-1", "model byok-1 is not allowed for operation support.reply; allowed: swift-2, alt-1"},
+	} {
+		msg, err := a.pickAllowed(snap, core.Pick{Project: "demo", Operation: "support.reply", Tenant: "t2", Model: c.model})
+		if err != nil || msg != c.msg {
+			t.Errorf("pick %s: %q, %v; want %q", c.model, msg, err, c.msg)
+		}
+	}
+}

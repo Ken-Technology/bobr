@@ -55,6 +55,11 @@ type Snapshot struct {
 	// treats every call of the project as sensitive, as the skipped object may
 	// have turned capture off.
 	SkippedNames map[Kind][]string
+	// SkippedPrivacy is the privacy requirement of each skipped group,
+	// override and settings object, read leniently (ReadSkippedPrivacy). The
+	// resolver narrows each call one reaches with it, and the tenancy wrapper
+	// refuses such a call when the requirement could not be read.
+	SkippedPrivacy []SkippedPrivacy
 
 	// Prompts holds the expanded prompts the call path may use, keyed by PromptKey: every held version under
 	// "name@vN", and each label (and "latest") under "name@label", pointing at its version's entry. Held:
@@ -226,18 +231,13 @@ type Store interface {
 	// ListSecrets returns the project's secrets by name, never their values.
 	ListSecrets(ctx context.Context, project string) ([]SecretInfo, error)
 	// DeleteSecret deletes a secret and writes its change row. A secret that
-	// does not exist is ErrNotFound. One a live vendor's key_ref, the
-	// settings' webhook_secret_ref, or an observability exporter's
-	// headers_ref or channel's url_ref or secret_ref names is ErrConflict,
-	// naming those users.
+	// does not exist is ErrNotFound. One that has a user (SecretUsers) is
+	// ErrConflict, naming those users.
 	DeleteSecret(ctx context.Context, project, name string, a Audit) (*Change, error)
-	// SecretUsers names what DeleteSecret refuses for: each live vendor whose
-	// key_ref and the settings whose webhook_secret_ref names the secret, as
-	// "vendor <name> (key_ref)" and "settings project (webhook_secret_ref)",
-	// then each observability exporter's headers_ref and channel's url_ref or
-	// secret_ref that names it, as "settings project
-	// (observability.exporters.<name>.headers_ref)" and so on.
-	// An object this binary cannot decode still counts.
+	// SecretUsers names what DeleteSecret refuses for: each user a rule of
+	// the store's secretUseRules names, in rule order, as
+	// "<kind> <name> (<field>)", such as "vendor openai (key_ref)". An object
+	// this binary cannot decode still counts.
 	SecretUsers(ctx context.Context, project, name string) ([]string, error)
 
 	// InsertCalls stores ledger rows and returns how many it stored. A row
@@ -309,9 +309,11 @@ type Store interface {
 
 // ResolveInput is what a call says about itself before resolution.
 type ResolveInput struct {
-	Project        string
-	Operation      string // "" means the caller named none
-	RequestedModel string // the model in the request body, used when the operation is unknown
+	Project   string
+	Operation string // "" means the caller named none
+	// RequestedModel is the model in the request body. It runs when no level sets a model, and over the
+	// project defaults' and the group's model for a new operation or one in group unsorted.
+	RequestedModel string
 	Type           OperationType
 	Tenant         string
 	Entity         string
@@ -345,6 +347,10 @@ type Resolved struct {
 	// call, so the fill step can check an X-Bobr-Prompt header without the snapshot. Not in JSON, so not in
 	// ConfigHash.
 	PromptLatest map[string]int64 `json:"-"`
+	// PromptFromOverride is set by the prompt resolver when ResolveInput.Override (an eval run's or a climb's
+	// settings) binds the prompt, so the fill step's refusal names the call's settings, not the operation. Not in
+	// JSON, so not in ConfigHash.
+	PromptFromOverride bool `json:"-"`
 	// Model is the model's spec, with Model.Route set to the effective route
 	// of this call: EffectiveRoute(ModelName, the model's route,
 	// Settings.Vendors). The resolver builds it and the router walks

@@ -77,6 +77,9 @@ func TestHTTPVerifierAcceptsKey(t *testing.T) {
 	if len(r.Body) != 0 {
 		t.Errorf("the request has a body: %q", r.Body)
 	}
+	if r.Query != "" {
+		t.Errorf("the request has a query string %q: the key goes only into its header", r.Query)
+	}
 }
 
 func TestHTTPVerifierRefusesKey(t *testing.T) {
@@ -142,6 +145,40 @@ func TestHTTPVerifierKeyHeader(t *testing.T) {
 	}
 	if reqs[0].Path != "/v1/models" {
 		t.Errorf("path %s, want /v1/models", reqs[0].Path)
+	}
+}
+
+// TestHTTPVerifierAnthropicKeyHeader: an anthropic vendor with key_header sends the key in that header and still
+// sends anthropic-version.
+func TestHTTPVerifierAnthropicKeyHeader(t *testing.T) {
+	srv := record(t, http.StatusOK)
+	got, err := testVerifier().Verify(context.Background(), core.VendorSpec{Adapter: "anthropic", BaseURL: srv.URL, KeyHeader: "X-Key"}, "acme-1")
+	if got != "ok" || err != nil {
+		t.Fatalf("Verify = %q, %v, want ok", got, err)
+	}
+	reqs := srv.requests()
+	if len(reqs) != 1 {
+		t.Fatalf("the server got %d requests, want 1", len(reqs))
+	}
+	r := reqs[0]
+	if r.URL.Path != "/v1/models" || r.Header.Get("X-Key") != "acme-1" || r.Header.Get("anthropic-version") != anthropic.Version {
+		t.Errorf("path %s X-Key %q anthropic-version %q, want /v1/models, acme-1 and %s",
+			r.URL.Path, r.Header.Get("X-Key"), r.Header.Get("anthropic-version"), anthropic.Version)
+	}
+	if _, ok := r.Header["X-Api-Key"]; ok {
+		t.Errorf("the request carries x-api-key %q", r.Header.Get("x-api-key"))
+	}
+}
+
+// TestHTTPVerifierLongAnswer: a 2xx answer longer than the 64 KB the verifier reads is still ok.
+func TestHTTPVerifierLongAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", 200<<10)))
+	}))
+	t.Cleanup(srv.Close)
+	got, err := testVerifier().Verify(context.Background(), core.VendorSpec{Adapter: "openai", BaseURL: srv.URL + "/v1"}, "acme-1")
+	if got != "ok" || err != nil {
+		t.Errorf("Verify = %q, %v, want ok", got, err)
 	}
 }
 
@@ -274,6 +311,19 @@ func TestHTTPVerifierNilClient(t *testing.T) {
 	}
 	if n := len(srv.requests()); n != 0 {
 		t.Errorf("the loopback server got %d requests, want none", n)
+	}
+}
+
+// TestHTTPVerifierNilClientShared: every verifier built with no client checks on one shared client, so a check
+// does not leave a new connection pool behind. A verifier given a client keeps its own.
+func TestHTTPVerifierNilClientShared(t *testing.T) {
+	a, b := tenancy.VerifyClient(tenancy.HTTPVerifier{}), tenancy.VerifyClient(tenancy.HTTPVerifier{Timeout: time.Second})
+	if a == nil || a != b {
+		t.Errorf("two verifiers with no client check on %p and %p, want one shared client", a, b)
+	}
+	own := outbound.NewClient(false)
+	if got := tenancy.VerifyClient(tenancy.HTTPVerifier{Client: own}); got != own {
+		t.Errorf("a verifier given a client checks on %p, want its own %p", got, own)
 	}
 }
 

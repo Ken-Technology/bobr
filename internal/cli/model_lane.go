@@ -20,12 +20,13 @@ import (
 // inside the route list, which a merge patch replaces whole, so `bobr model lane add` and `remove` read the
 // model, change one entry and write the whole spec back with the version read, as `bobr price set` does.
 // Whether the result is a valid model (a vendor twice in one lane, a bad price) is for bobr's own model
-// check: the commands leave it to the PUT.
+// check: the commands leave it to the PUT. Only a lane price that leaves out a rate the model's price sets is
+// refused here, since the model check cannot tell it from a lane meant to be cheap.
 func init() {
 	registerLocal(localCommand{
 		path: []string{"model", "lane", "add"},
 		usage: "model lane add MODEL --vendor V --lane flex|batch --tier N [--vendor-model X] [--service-tier S] " +
-			"[--price-input P] [--price-output P] [--price-cache-read P] [--price-cache-write P] " +
+			"[--price-input P] [--price-output P] [--price-cache-read P] [--price-cache-write P] [--force] " +
 			"[--reason R] [--on-behalf-of X] [--dry-run] [--json]",
 		summary: "Add a flex or batch entry to a model's route",
 		run:     runModelLaneAdd,
@@ -115,6 +116,36 @@ func laneRemove(spec core.ModelSpec, vendor, lane string) (core.ModelSpec, error
 	return spec, nil
 }
 
+// lanePriceFlags are the flags lane add sets a lane price with, by the price's JSON field.
+var lanePriceFlags = map[string]string{"input": "price-input", "output": "price-output", "cache_read": "price-cache-read", "cache_write": "price-cache-write"}
+
+// laneCoversModel checks a lane price, built from the flags given, against the model's price. A lane price
+// replaces the model's whole, so a rate the model's price sets and the flags leave out would bill the lane
+// at 0, or at another class's rate: such a price is refused.
+func laneCoversModel(model string, price core.Price, given map[string]bool, vendor, lane string) error {
+	for _, r := range priceRates(price) {
+		if r.v == 0 {
+			continue
+		}
+		flag, ok := lanePriceFlags[r.field]
+		if !ok {
+			return fmt.Errorf("model %s's price sets %s, which lane add cannot set; leave the price flags out, then set the lane's price "+
+				"with bobr price set %s --vendor %s --lane %s", model, r.field, model, vendor, lane)
+		}
+		if !given[flag] {
+			return fmt.Errorf("model %s's price sets %s; give --%s too, or leave the price flags out and the lane bills at the model's price",
+				model, r.field, flag)
+		}
+	}
+	for _, r := range price.UnitRules {
+		if r.PerUnit != 0 {
+			return fmt.Errorf("model %s's price sets unit_rules, which lane add cannot set; leave the price flags out, then set the lane's "+
+				"price with bobr price set %s --vendor %s --lane %s", model, model, vendor, lane)
+		}
+	}
+	return nil
+}
+
 // laneFlags are the flags both commands take.
 type laneFlags struct {
 	vendor, lane, reason, onBehalfOf *string
@@ -161,6 +192,7 @@ func runModelLaneAdd(ctx context.Context, env Env, args []string) int {
 	tier := fs.Int("tier", 0, "the route tier the entry joins, counted from 0; required")
 	vendorModel := fs.String("vendor-model", "", "the vendor's own id for the model (default: that of the vendor's sync entry in the tier)")
 	serviceTier := fs.String("service-tier", "", "the vendor's service tier the entry asks for, such as flex")
+	force := fs.Bool("force", false, "accept a lane rate above 1000 USD per million tokens")
 	var price core.Price
 	rates := []struct {
 		name  string
@@ -192,6 +224,8 @@ func runModelLaneAdd(ctx context.Context, env Env, args []string) int {
 		}
 		if v := *r.field; v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 			return localUsageError(env, c, fs, fmt.Sprintf("--%s must be a number >= 0, got %s", r.name, priceNumber(v)))
+		} else if v > priceMaxRate && !*force {
+			return localUsageError(env, c, fs, priceTooHigh("--"+r.name, v))
 		}
 		priced = true
 	}
@@ -204,7 +238,14 @@ func runModelLaneAdd(ctx context.Context, env Env, args []string) int {
 		}
 		rv.Price = &price
 	}
-	return laneWrite(ctx, env, c, model, f, func(spec core.ModelSpec) (core.ModelSpec, error) { return laneAdd(spec, *tier, rv) })
+	return laneWrite(ctx, env, c, model, f, func(spec core.ModelSpec) (core.ModelSpec, error) {
+		if rv.Price != nil {
+			if err := laneCoversModel(model, spec.Price, given, rv.Vendor, rv.Lane); err != nil {
+				return spec, err
+			}
+		}
+		return laneAdd(spec, *tier, rv)
+	})
 }
 
 func runModelLaneRemove(ctx context.Context, env Env, args []string) int {

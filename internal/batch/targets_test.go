@@ -88,6 +88,75 @@ func TestLaneAllowed(t *testing.T) {
 	}
 }
 
+// keyedRoute is exampleRoute's sync entries, each on a tenant key when every is set (an exclusive key, or
+// tenant_keys required), else only the first (a fallback key's route: the key's tier, then the operator's route).
+func keyedRoute(every bool) []core.Tier {
+	a, b := core.RouteVendor{Vendor: "vendor-a", VendorModel: "m-a"}, core.RouteVendor{Vendor: "vendor-b", VendorModel: "m-b", Lane: core.LaneSync}
+	ka, kb := a, b
+	ka.Credential, kb.Credential = "tk_a", "tk_b"
+	if every {
+		return []core.Tier{{Vendors: []core.RouteVendor{ka}}, {Vendors: []core.RouteVendor{kb}}}
+	}
+	return []core.Tier{{Vendors: []core.RouteVendor{ka}}, {Vendors: []core.RouteVendor{a}}, {Vendors: []core.RouteVendor{b}}}
+}
+
+// A route whose every entry runs on a tenant's own key is refused the batch lane with kind privacy, since a vendor
+// batch runs on the operator's key; a fallback key's route, which keeps the operator's entries, is not. A
+// security rule.
+func TestLaneAllowedTenantKeysOnly(t *testing.T) {
+	only := &core.Resolved{Model: core.ModelSpec{Route: keyedRoute(true)}}
+	err := LaneAllowed(only, core.LaneBatch)
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy ||
+		ve.Message != "lane batch runs on the operator's key: this call runs on the tenant's own key only" {
+		t.Errorf("batch on tenant keys only: %v", err)
+	}
+	if err := LaneAllowed(only, core.LaneSync); err != nil {
+		t.Errorf("sync on tenant keys only: %v", err)
+	}
+	for _, res := range []*core.Resolved{{Model: core.ModelSpec{Route: keyedRoute(false)}}, {Model: core.ModelSpec{Route: []core.Tier{}}}} {
+		if err := LaneAllowed(res, core.LaneBatch); err != nil {
+			t.Errorf("batch on %v: %v", res.Model.Route, err)
+		}
+	}
+}
+
+// typesAdapter is a batch adapter of the chat type with no limits of its own; offers reads nothing else of it.
+type typesAdapter struct{ core.BatchAdapter }
+
+func (typesAdapter) Types() []core.OperationType { return []core.OperationType{core.TypeChat} }
+func (typesAdapter) Defaults() core.VendorBatch  { return core.VendorBatch{} }
+
+// A group resolved to a route on tenant keys only gets no batch offer, only its sync entries, and is noted kept
+// off a lane; a fallback key's group still gets the operator's batch entries.
+func TestOffersTenantKeysOnly(t *testing.T) {
+	e := &Env{adapters: map[string]core.BatchAdapter{"openai": typesAdapter{}}}
+	snap := &core.Snapshot{
+		Vendors: map[string]core.VendorSpec{"vendor-a": {Adapter: "openai", Batch: &core.VendorBatch{}},
+			"vendor-b": {Adapter: "openai", Batch: &core.VendorBatch{}}},
+		Models:     map[string]core.ModelSpec{"m": {Route: exampleRoute()}},
+		Operations: map[string]core.OperationSpec{"op.reply": {Type: core.TypeChat}},
+	}
+	job := &core.BatchJob{Operation: "op.reply"}
+	lanes := []string{core.LaneBatch, core.LaneSync}
+	offered := func(every bool) ([]string, bool) {
+		res := &core.Resolved{ModelName: "m", Model: core.ModelSpec{Route: keyedRoute(every)}}
+		out, privacy := offers(e, job, snap, res, lanes)
+		var got []string
+		for _, o := range out {
+			got = append(got, o.rv.Vendor+"@"+o.lane+"/"+o.rv.Credential)
+		}
+		return got, privacy
+	}
+	if got, privacy := offered(true); !privacy || !reflect.DeepEqual(got, []string{"vendor-a@sync/tk_a", "vendor-b@sync/tk_b"}) {
+		t.Errorf("tenant keys only: %v, kept off a lane %v; want the sync entries only", got, privacy)
+	}
+	if got, privacy := offered(false); privacy || !reflect.DeepEqual(got, []string{"vendor-a@batch/", "vendor-b@batch/",
+		"vendor-a@sync/tk_a", "vendor-a@sync/", "vendor-b@sync/"}) {
+		t.Errorf("a fallback key: %v, kept off a lane %v; want the batch entries too", got, privacy)
+	}
+}
+
 // The priors: batch turnaround at the expected minutes and cancel time at the default 10 minutes; sync and flex
 // latencies.
 func TestPriorStats(t *testing.T) {

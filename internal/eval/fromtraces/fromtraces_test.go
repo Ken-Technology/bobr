@@ -187,3 +187,68 @@ func TestFromTracesReadCap(t *testing.T) {
 		}
 	}
 }
+
+// tenantStore holds one session of 60 traces, a minute apart, whose first trace's tenant is "first" and the rest's
+// "later"; the summaries of the traces in unsummarized are not stored yet, so GetTrace answers not found.
+type tenantStore struct {
+	fakeStore
+	unsummarized map[string]bool
+}
+
+func (s tenantStore) tenant(id string) string {
+	if id == s.ids[0] {
+		return "first"
+	}
+	return "later"
+}
+
+func (s tenantStore) ListTraces(_ context.Context, _ string, _ core.TraceFilter) ([]core.TraceSummary, string, error) {
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	out := make([]core.TraceSummary, len(s.ids))
+	for i, id := range s.ids {
+		out[i] = core.TraceSummary{TraceID: id, SessionID: "sess-1", Tenant: s.tenant(id), StartedAt: at.Add(time.Duration(i) * time.Minute)}
+	}
+	slices.Reverse(out) // newest first, as the store lists
+	return out, "", nil
+}
+
+func (s tenantStore) GetTrace(ctx context.Context, project, id string) (*core.TraceSummary, error) {
+	if s.unsummarized[id] {
+		return nil, core.Errorf(core.ErrNotFound, "trace %s has no summary", id)
+	}
+	sum, err := s.fakeStore.GetTrace(ctx, project, id)
+	if err == nil {
+		sum.Tenant, sum.SessionID = s.tenant(id), "sess-1"
+	}
+	return sum, err
+}
+
+func (s tenantStore) TraceSpans(ctx context.Context, project, id string) ([]core.SpanRecord, error) {
+	spans, err := s.fakeStore.TraceSpans(ctx, project, id)
+	for i := range spans {
+		spans[i].Tenant = s.tenant(id)
+	}
+	return spans, err
+}
+
+// A case's tenant is its trace's, even before the trace's summary is stored, and a session case's is its first
+// trace's, not the first of its last 50.
+func TestFromTracesTenant(t *testing.T) {
+	var ids []string
+	for i := range 60 {
+		ids = append(ids, fmt.Sprintf("%032x", i+1))
+	}
+	st, ctx := tenantStore{fakeStore{ids: ids}, map[string]bool{ids[0]: true}}, context.Background()
+	cases, _, err := fromtraces.Collect(ctx, st, fakeReader{}, "demo", fromtraces.Input{Subject: core.SubjectTrace, TraceIDs: ids[:2], Sample: 2})
+	tenants := map[string]string{}
+	for _, c := range cases {
+		tenants[c.Meta.TraceID] = c.Meta.Tenant
+	}
+	if err != nil || !reflect.DeepEqual(tenants, map[string]string{ids[0]: "first", ids[1]: "later"}) {
+		t.Fatalf("trace cases' tenants %v (%v), want first for the unsummarized trace", tenants, err)
+	}
+	cases, _, err = fromtraces.Collect(ctx, st, fakeReader{}, "demo", fromtraces.Input{Subject: core.SubjectSession, TraceIDs: ids[59:], Sample: 1})
+	if err != nil || len(cases) != 1 || cases[0].Meta.SessionID != "sess-1" || cases[0].Meta.Tenant != "first" {
+		t.Fatalf("session cases %+v (%v), want one of sess-1 with tenant first", cases, err)
+	}
+}

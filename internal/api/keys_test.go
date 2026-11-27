@@ -8,11 +8,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -35,9 +39,10 @@ func rolesNewKey(t *testing.T, srv *servertest.Server, name string, role core.Ro
 	return out.Key, out.APIKey
 }
 
-// rolesAs is the Authorization header of key, followed by header.
+// rolesAs is the Authorization header of key and X-Bobr-On-Behalf-Of OPS-1, which a change key's write must send,
+// followed by header.
 func rolesAs(key string, header ...string) []string {
-	return append([]string{"Authorization", "Bearer " + key}, header...)
+	return append([]string{"Authorization", "Bearer " + key, core.HeaderOnBehalf, "OPS-1"}, header...)
 }
 
 // rolesKeyChanges returns the change rows of key name in project demo, newest first.
@@ -121,6 +126,103 @@ func TestKeysCreate(t *testing.T) {
 	_, body = srv.Do(t, "GET", "/admin/v1/keys", "")
 	if strings.Contains(string(body), `"boss"`) {
 		t.Fatalf("a refused key was stored: %s", body)
+	}
+}
+
+// readBackDown is a store whose FindKey fails once for the key CreateKey stored last, as a database that drops
+// the connection right after the write commits would.
+type readBackDown struct {
+	core.Store
+	mu      sync.Mutex
+	created string
+}
+
+func (s *readBackDown) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a core.Audit) (*core.Change, error) {
+	ch, err := s.Store.CreateKey(ctx, key, sha256Hex, a)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.created = sha256Hex
+	return ch, err
+}
+
+func (s *readBackDown) FindKey(ctx context.Context, sha256Hex string) (*core.APIKey, error) {
+	s.mu.Lock()
+	down := sha256Hex == s.created
+	if down {
+		s.created = ""
+	}
+	s.mu.Unlock()
+	if down {
+		return nil, errors.New("the database did not answer")
+	}
+	return s.Store.FindKey(ctx, sha256Hex)
+}
+
+// A key stored before its read-back fails is still answered, as the row it was stored as: a 500 would lose the
+// only copy of a live key.
+func TestKeysCreateWhenTheReadBackFails(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.Store = &readBackDown{Store: p.Store} })
+	resp, body := srv.Do(t, "POST", "/admin/v1/keys", `{"name":"agent","role":"call","tenant":"acme","grants":["tenant_keys"]}`,
+		core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	var out struct {
+		Key    string      `json:"key"`
+		APIKey core.APIKey `json:"api_key"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(out.Key))
+	want, err := srv.Store.FindKey(context.Background(), hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatalf("the answered key is not stored: %v", err)
+	}
+	got := out.APIKey
+	if got.ID != want.ID || got.Project != "demo" || got.Name != "agent" || got.Role != core.RoleCall ||
+		got.Prefix != want.Prefix || got.Prefix != out.Key[:12] || got.Tenant != "acme" ||
+		!slices.Equal(got.Grants, want.Grants) || !got.CreatedAt.Equal(want.CreatedAt) || got.RevokedAt != nil {
+		t.Fatalf("answered %+v, stored %+v", got, *want)
+	}
+}
+
+// The key created and key revoked lines name the project and the key's name and role, the first one also its
+// tenant and grants, and neither holds the key or its hash.
+func TestKeysLogLines(t *testing.T) {
+	log := servertest.CaptureLog(t)
+	srv := servertest.Start(t)
+	resp, body := srv.Do(t, "POST", "/admin/v1/keys", `{"name":"agent","role":"call","tenant":"acme","grants":["tenant_keys"]}`,
+		core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	key, _ := decode(t, body)["key"].(string)
+	if resp, body := srv.Do(t, "DELETE", "/admin/v1/keys/"+rolesKeyID(t, srv, "agent"), "", core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("revoke: %d %s", resp.StatusCode, body)
+	}
+
+	text := log.String()
+	lines := map[string]map[string]any{}
+	for _, l := range strings.Split(strings.TrimSpace(text), "\n") {
+		var v map[string]any
+		if json.Unmarshal([]byte(l), &v) == nil && v["name"] == "agent" {
+			if msg, _ := v["msg"].(string); msg == "key created" || msg == "key revoked" {
+				lines[msg] = v
+			}
+		}
+	}
+	created, revoked := lines["key created"], lines["key revoked"]
+	if created == nil || created["project"] != "demo" || created["role"] != "call" || created["tenant"] != "acme" ||
+		created["grants"] != "tenant_keys" {
+		t.Fatalf("key created line %v in:\n%s", created, text)
+	}
+	if revoked == nil || revoked["project"] != "demo" || revoked["role"] != "call" {
+		t.Fatalf("key revoked line %v in:\n%s", revoked, text)
+	}
+	sum := sha256.Sum256([]byte(key))
+	if key == "" || strings.Contains(text, key) || strings.Contains(text, hex.EncodeToString(sum[:])) {
+		t.Fatalf("the log holds the key or its hash:\n%s", text)
 	}
 }
 

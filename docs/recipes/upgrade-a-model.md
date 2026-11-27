@@ -101,17 +101,19 @@ bobr override add triage-canary --tenant t-canary --op support.triage --model sm
 {"change":0,"tenant":"t-canary","op":"support.triage","settings":{"model":"small-2"}}
 ```
 
-Then for real. Keep the change id with the command that reverts it, and the time of the change: the comparison counts calls from then on.
+Then for real. Check that the write answered with a change id, and keep it with the command that reverts it, and the time of the change: the comparison counts calls from then on.
 
 ```sh test
 bobr override add triage-canary --tenant t-canary --op support.triage --model small-2 \
   --reason "canary small-2 for one tenant" --on-behalf-of "recipe reader" --json > "$RECEIPTS/canary.json"
+jq -e '.change.id > 0' "$RECEIPTS/canary.json"
 export CANARY_CHANGE=$(jq -r .change.id "$RECEIPTS/canary.json")
 export CANARY_AT=$(jq -r .change.created_at "$RECEIPTS/canary.json")
 echo "canary change $CANARY_CHANGE, revert: bobr audit revert $CANARY_CHANGE"
 ```
 
 ```text output
+true
 canary change <any>, revert: bobr audit revert <any>
 ```
 
@@ -179,7 +181,7 @@ bobr op set support.triage --model small-2 --reason "upgrade to small-2" --on-be
 {"change":0,"before":"small-1","after":"small-2"}
 ```
 
-Then for real, keeping the change id and its time. The canary has done its job, so delete the override this page created:
+Then for real, checking each write's change id and keeping the switch's id and time. The canary has done its job, so delete the override this page created:
 
 ```sh test
 bobr op set support.triage --model small-2 --reason "upgrade to small-2" --on-behalf-of "recipe reader" --json > "$RECEIPTS/switch.json"
@@ -188,11 +190,13 @@ export SWITCH_AT=$(jq -r .change.created_at "$RECEIPTS/switch.json")
 echo "switch change $SWITCH_CHANGE, revert: bobr audit revert $SWITCH_CHANGE"
 bobr override delete triage-canary --reason "canary done" --on-behalf-of "recipe reader" --json > "$RECEIPTS/canary-delete.json"
 jq -r '"deleted \(.object.name) in change \(.change.id)"' "$RECEIPTS/canary-delete.json"
+jq -e -s 'all(.[]; .change.id > 0)' "$RECEIPTS/switch.json" "$RECEIPTS/canary-delete.json"
 ```
 
 ```text output
 switch change <any>, revert: bobr audit revert <any>
 deleted triage-canary in change <any>
+true
 ```
 
 ## 8. Watch
@@ -286,7 +290,12 @@ The family's `spec.current` is the model its operations run now, and `resolve` s
 
 ## Undo
 
-Step 9 put `support.triage` back on `small-1`, and step 7 deleted the canary override. The two keys of step 1 stay: when you are done, find their ids with `bobr key list` and revoke each with `bobr key revoke <id>`, using the admin key.
+Step 9 put `support.triage` back on `small-1`, and step 7 deleted the canary override. The two keys of step 1 stay. `BOBR_KEY` holds the `change` key now, and only the admin key lists and revokes keys, so name it on each command: find the keys' ids, then revoke each one:
+
+```sh
+BOBR_KEY=$(cat .bobr-demo/admin.key) bobr key list
+BOBR_KEY=$(cat .bobr-demo/admin.key) bobr key revoke <id> --reason "upgrade recipe done"
+```
 
 ## See also
 

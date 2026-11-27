@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/promptcache/sim"
-	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // Lanes is the cache's core.CachePredictor: it predicts a run's vendor prompt-cache share per lane.
@@ -108,7 +108,7 @@ func (l *Lanes) Predict(ctx context.Context, in core.CachePredictInput) ([]core.
 	if err != nil {
 		return nil, err
 	}
-	rs, err := registry.ResolveFrom(snap, core.ResolveInput{Project: in.Project, Operation: in.Operation,
+	rs, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: in.Project, Operation: in.Operation,
 		Variant: in.Variant, Fallback: in.Variant == ""})
 	// The resolver runs an operation it does not know on the project's defaults; a prediction needs a real one.
 	// The resolver's own refusals of the name come first: not an operation name (invalid), or an operation
@@ -127,7 +127,11 @@ func (l *Lanes) Predict(ctx context.Context, in core.CachePredictInput) ([]core.
 		return nil, err
 	}
 
-	tpb := l.laneTokensPerByte(ctx, in.Project, in.Operation, rs.ModelName)
+	syncRV, err := laneVendor(snap, rs, core.LaneSync)
+	if err != nil {
+		return nil, err
+	}
+	tpb := l.laneTokensPerByte(ctx, in.Project, in.Operation, syncRV.VendorModel)
 	var prompt int64
 	for _, fp := range fps {
 		prompt += int64(math.Round(float64(fp.PromptBytes) * tpb))
@@ -140,10 +144,6 @@ func (l *Lanes) Predict(ctx context.Context, in core.CachePredictInput) ([]core.
 	}
 	timing := l.laneTiming(ctx, in.Project, in.Operation)
 	hold := rs.Settings.Cache.Hold()
-	syncRV, err := laneVendor(snap, rs, core.LaneSync)
-	if err != nil {
-		return nil, err
-	}
 	run := func(rv core.RouteVendor, t laneTimes) (laneTokens, error) {
 		return laneSimulate(fps, tpb, rv, snap.Vendors[rv.Vendor].Adapter, fits, t, hold)
 	}
@@ -318,9 +318,10 @@ func laneOr(rate, fallback float64) float64 {
 	return fallback
 }
 
-// laneTokensPerByte is the operation's prompt tokens over its fingerprinted bytes on model in the last 7 days,
-// else sim.DefaultTokensPerByte. The project's ratios read from the ledger are kept for 10 minutes.
-func (l *Lanes) laneTokensPerByte(ctx context.Context, project, operation, model string) float64 {
+// laneTokensPerByte is the operation's prompt tokens over its fingerprinted bytes on vendorModel (the vendor's
+// own id, which the ledger keys the ratios by) in the last 7 days, else sim.DefaultTokensPerByte. The
+// project's ratios read from the ledger are kept for 10 minutes.
+func (l *Lanes) laneTokensPerByte(ctx context.Context, project, operation, vendorModel string) float64 {
 	ratios, err := laneRead(l, l.ratios, project, laneTimingKeep, func(now time.Time) ([]core.PromptTokenRatio, error) {
 		return l.st.PromptTokenRatios(ctx, project, now.Add(-laneTimingWindow))
 	})
@@ -328,7 +329,7 @@ func (l *Lanes) laneTokensPerByte(ctx context.Context, project, operation, model
 		return sim.DefaultTokensPerByte
 	}
 	for _, r := range ratios {
-		if r.Operation == operation && r.Model == model && r.PromptBytes > 0 && r.PromptTokens > 0 {
+		if r.Operation == operation && r.Model == vendorModel && r.PromptBytes > 0 && r.PromptTokens > 0 {
 			return float64(r.PromptTokens) / float64(r.PromptBytes)
 		}
 	}

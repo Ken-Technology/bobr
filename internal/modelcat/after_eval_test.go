@@ -17,6 +17,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/store"
 )
 
 // evalFakeEvaluator is a scripted core.MoveEvaluator. It records each call. An operation has a test set when
@@ -43,7 +44,10 @@ type evalFakeStep struct {
 	err error
 }
 
-func (f *evalFakeEvaluator) HasTestSet(_ context.Context, _, operation string) (bool, error) {
+func (f *evalFakeEvaluator) HasTestSet(ctx context.Context, _, operation string) (bool, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		return false, errors.New("has test set called with no deadline")
+	}
 	f.checked = append(f.checked, operation)
 	if err := f.hasErr[operation]; err != nil {
 		return false, err
@@ -168,7 +172,7 @@ func TestEvalHookStartsComparesAndAddsLines(t *testing.T) {
 	if wantLines := []string{"running on support.reply (3 cases, cap $5.00)", "support.summary has no test set"}; !slices.Equal(msg.Evals, wantLines) {
 		t.Errorf("eval lines %q, want %q", msg.Evals, wantLines)
 	}
-	if !strings.Contains(n.Text, "\nEval: running on support.reply (3 cases, cap $5.00)\nEval: support.summary has no test set\n") {
+	if !strings.Contains(n.Text, "\nEval: running on support.reply (3 cases, cap $5.00).\nEval: support.summary has no test set.\n") {
 		t.Errorf("family.moved text:\n%s", n.Text)
 	}
 	if len(mv.Evals) != 1 {
@@ -225,26 +229,64 @@ func TestEvalHookKeepsTheMonthlyCap(t *testing.T) {
 	ev := &evalFakeEvaluator{tests: map[string]bool{"a.one": true, "b.two": true, "c.three": true}}
 	s, st, p := evalMovePlan(t, ev, "a.one", "b.two", "c.three")
 	p.Snap.Settings.Catalog.EvalMonthlyCapUSD = 12
-	// Last month: a compare that spent 100 counts for nothing. This month: one that ended with 3 spent and one
-	// running with cap 5 hold 8.
+	// Last month: a compare that spent 100 counts for nothing. This month: one that ended with 3 spent, one
+	// running with cap 5 and one lost with cap 2 hold 10.
 	st.moves = []core.Move{
 		{ID: 2, Project: "demo", Family: "swift", FromModel: "swift-1", ToModel: "swift-2", Status: "moved", CreatedAt: now.AddDate(0, 0, -5),
-			Evals: []core.CompareResult{{ID: "r-2", Operation: "x", Done: true, CapUSD: 5, SpendUSD: 3}, {ID: "r-3", Operation: "y", CapUSD: 5}}},
+			Evals: []core.CompareResult{{ID: "r-2", Operation: "x", Done: true, CapUSD: 5, SpendUSD: 3}, {ID: "r-3", Operation: "y", CapUSD: 5},
+				{ID: "r-4", Operation: "z", CapUSD: 2, Error: "eval run r-4 does not exist"}}},
 		{ID: 1, Project: "demo", Family: "swift", FromModel: "swift-0", ToModel: "swift-1", Status: "moved", CreatedAt: now.AddDate(0, -1, 0),
 			Evals: []core.CompareResult{{ID: "r-1", Operation: "x", Done: true, CapUSD: 500, SpendUSD: 100}}},
 	}
 	mv, msg, _ := evalMove(t, s, st, p)
-	if len(ev.compares) != 1 || ev.compares[0].Operation != "a.one" || ev.compares[0].MaxCapUSD != 4 {
-		t.Fatalf("compares %+v, want one for a.one with MaxCapUSD 4", ev.compares)
+	if len(ev.compares) != 1 || ev.compares[0].Operation != "a.one" || ev.compares[0].MaxCapUSD != 2 {
+		t.Fatalf("compares %+v, want one for a.one with MaxCapUSD 2", ev.compares)
 	}
-	want := []string{"running on a.one (3 cases, cap $4.00)",
+	want := []string{"running on a.one (3 cases, cap $2.00)",
 		"b.two not run: move evals reached this month's cap of $12.00",
 		"c.three not run: move evals reached this month's cap of $12.00"}
 	if !slices.Equal(msg.Evals, want) {
 		t.Errorf("eval lines %q, want %q", msg.Evals, want)
 	}
-	if len(mv.Evals) != 1 || mv.Evals[0].CapUSD != 4 {
-		t.Errorf("stored evals %+v, want one with cap 4", mv.Evals)
+	if len(mv.Evals) != 1 || mv.Evals[0].CapUSD != 2 {
+		t.Errorf("stored evals %+v, want one with cap 2", mv.Evals)
+	}
+}
+
+// Room under a cent starts no run: its cap would stop it at once.
+func TestEvalHookTinyRoomIsNoRoom(t *testing.T) {
+	ev := &evalFakeEvaluator{tests: map[string]bool{"a.one": true}}
+	s, st, p := evalMovePlan(t, ev, "a.one")
+	p.Snap.Settings.Catalog.EvalMonthlyCapUSD = 12
+	st.moves = []core.Move{{ID: 1, Project: "demo", Family: "swift", FromModel: "swift-1", ToModel: "swift-2", Status: "moved",
+		CreatedAt: now.AddDate(0, 0, -5), Evals: []core.CompareResult{{ID: "r-1", Operation: "x", Done: true, CapUSD: 12, SpendUSD: 11.995}}}}
+	_, msg, _ := evalMove(t, s, st, p)
+	if len(ev.compares) != 0 {
+		t.Errorf("compares %+v, want none with $0.005 left", ev.compares)
+	}
+	if want := []string{"a.one not run: move evals reached this month's cap of $12.00"}; !slices.Equal(msg.Evals, want) {
+		t.Errorf("eval lines %q, want %q", msg.Evals, want)
+	}
+}
+
+// The month's moves are read once per hook call, one read per family, however many operations it checks.
+func TestEvalHookReadsTheMonthOnce(t *testing.T) {
+	ops := []string{"a.one", "b.two", "c.three"}
+	ev := &evalFakeEvaluator{tests: map[string]bool{"a.one": true, "b.two": true, "c.three": true}}
+	s, st, p := evalMovePlan(t, ev, ops...)
+	es := &evalStore{catStore: st}
+	s.store = es
+	if _, ok := p.Snap.Families["swift"]; !ok {
+		t.Fatalf("the snapshot's families %v lack swift", p.Snap.Families)
+	}
+	ms := &moveState{Plan: p, Move: &core.Move{ID: 9, Project: "demo", Family: "swift", FromModel: "swift-2", ToModel: "swift-3"},
+		Msg: &core.MoveMessage{Moved: ops}}
+	s.evalStart(context.Background(), ms)
+	if len(ev.compares) != 3 {
+		t.Fatalf("compares %+v, want 3", ev.compares)
+	}
+	if es.lists != len(p.Snap.Families) {
+		t.Errorf("%d ListMoves calls for %d families, want one per family", es.lists, len(p.Snap.Families))
 	}
 }
 
@@ -297,13 +339,18 @@ func TestEvalHookUnreadMonth(t *testing.T) {
 }
 
 func TestEvalHookNeverStopsTheMove(t *testing.T) {
-	ev := &evalFakeEvaluator{tests: map[string]bool{"b.compare": true, "c.fine": true},
-		hasErr:     map[string]error{"a.check": errors.New("suites are not readable")},
-		compareErr: map[string]error{"b.compare": errors.New("the run did not start")}}
-	s, st, p := evalMovePlan(t, ev, "a.check", "b.compare", "c.fine")
+	// The text goes to the project's channels: an error bobr names a kind for keeps its reason, any other, such as a
+	// database error naming a host and a user, does not.
+	ev := &evalFakeEvaluator{tests: map[string]bool{"b.compare": true, "c.fine": true, "d.slow": true},
+		hasErr: map[string]error{"a.check": core.Errorf(core.ErrInvalid, "suites are not readable")},
+		compareErr: map[string]error{"b.compare": errors.New("dial tcp db.internal:5432: user bobr_eval: connection refused"),
+			"d.slow": fmt.Errorf("start: %w", context.DeadlineExceeded)}}
+	s, st, p := evalMovePlan(t, ev, "a.check", "b.compare", "c.fine", "d.slow")
 	mv, msg, n := evalMove(t, s, st, p)
-	want := []string{"a.check could not be checked: suites are not readable", "b.compare did not start: the run did not start",
-		"running on c.fine (3 cases, cap $5.00)"}
+	want := []string{"a.check could not be checked: suites are not readable",
+		"b.compare did not start: an internal error; the server log has the details",
+		"running on c.fine (3 cases, cap $5.00)",
+		"d.slow did not start: the evals service did not answer in time"}
 	if !slices.Equal(msg.Evals, want) {
 		t.Errorf("eval lines %q, want %q", msg.Evals, want)
 	}
@@ -321,11 +368,13 @@ type evalStore struct {
 	*catStore
 	listErr      error
 	beforeUpdate func()
+	lists        int // ListMoves calls
 }
 
 func (e *evalStore) ListProjects(context.Context) ([]string, error) { return []string{"demo"}, nil }
 
 func (e *evalStore) ListMoves(ctx context.Context, project, family string) ([]core.Move, error) {
+	e.lists++
 	if e.listErr != nil {
 		return nil, e.listErr
 	}
@@ -486,5 +535,35 @@ func TestPollEvalsWithoutEvaluator(t *testing.T) {
 	s, st := evalPollService(t, nil, evalRunningMove())
 	if err := s.PollEvals(context.Background()); err != nil || len(st.updates) != 0 {
 		t.Errorf("PollEvals: %v, updates %d", err, len(st.updates))
+	}
+}
+
+// A round reads each project's moves once, every family's, families the snapshot lacks too.
+func TestPollEvalsReadsEachProjectOnce(t *testing.T) {
+	quill := evalRunningMove()
+	quill.ID, quill.Family, quill.Evals = 8, "quill", []core.CompareResult{{ID: "51", Operation: "triage", Cases: 2, CapUSD: 5}}
+	ev := &evalFakeEvaluator{}
+	s, st := evalPollService(t, ev, evalRunningMove(), quill)
+	if err := s.PollEvals(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st.lists != 1 {
+		t.Errorf("%d ListMoves calls, want 1", st.lists)
+	}
+	slices.Sort(ev.reads)
+	if !slices.Equal(ev.reads, []string{"41", "51"}) {
+		t.Errorf("runs read %v, want both families' runs", ev.reads)
+	}
+}
+
+func TestPollEvalsStoreNotBuilt(t *testing.T) {
+	ev := &evalFakeEvaluator{}
+	s, st := evalPollService(t, ev, evalRunningMove())
+	st.listErr = fmt.Errorf("moves: %w", store.ErrNotBuilt)
+	if err := s.PollEvals(context.Background()); err != nil {
+		t.Errorf("PollEvals on a store whose moves are not built: %v, want nil", err)
+	}
+	if len(ev.reads) != 0 {
+		t.Errorf("runs read %v, want none", ev.reads)
 	}
 }

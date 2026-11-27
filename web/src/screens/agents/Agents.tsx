@@ -92,7 +92,7 @@ function Copyable({ text, label, block }: { text: string; label: string; block?:
     <div className="ag-copy">
       <div className={block ? 'ag-code block' : 'ag-code'}>
         {block ? <pre className="mono">{text}</pre> : <code className="mono">{text}</code>}
-        <Button size="xs" variant="ghost" icon={state === 'copied' ? 'check' : 'copy'} aria-label={`Copy ${label}`} onClick={copy}>
+        <Button size="xs" variant="ghost" icon={state === 'copied' ? 'check' : 'copy'} aria-label={`${state === 'copied' ? 'Copied' : 'Copy'} ${label}`} onClick={copy}>
           {state === 'copied' ? 'Copied' : 'Copy'}
         </Button>
       </div>

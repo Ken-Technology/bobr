@@ -15,8 +15,12 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/store"
 )
+
+// The server passes its gate as Options.Gate.
+var _ VendorCloser = (*gate.Gate)(nil)
 
 // start is the fake clock's first time: early in a UTC hour, so a probe 10 minutes later is in the same hour.
 var start = time.Date(2026, 11, 25, 10, 5, 0, 0, time.UTC)
@@ -171,6 +175,25 @@ type fixture struct {
 	router core.Router
 	logs   *syncBuffer
 	alerts *alertLog
+	gate   *gateLog
+}
+
+// gateLog is a gate that records each vendor circuit it is asked to close, as "project/vendor/credential".
+type gateLog struct {
+	mu     sync.Mutex
+	closed []string
+}
+
+func (g *gateLog) CloseVendor(project, vendor, credential string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.closed = append(g.closed, project+"/"+vendor+"/"+credential)
+}
+
+func (g *gateLog) all() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.closed)
 }
 
 type syncBuffer struct {
@@ -211,8 +234,10 @@ func (l *alertLog) all() []core.BudgetAlert {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{store: &fakeStore{}, clock: &fakeClock{now: start}, inner: &fakeInner{}, logs: &syncBuffer{}, alerts: &alertLog{}}
-	f.h = New(Options{Store: f.store, Clock: f.clock, Log: slog.New(slog.NewTextHandler(f.logs, nil)), Node: "n1", Fire: f.alerts.fire})
+	f := &fixture{store: &fakeStore{}, clock: &fakeClock{now: start}, inner: &fakeInner{}, logs: &syncBuffer{}, alerts: &alertLog{},
+		gate: &gateLog{}}
+	f.h = New(Options{Store: f.store, Clock: f.clock, Log: slog.New(slog.NewTextHandler(f.logs, nil)), Node: "n1", Fire: f.alerts.fire,
+		Gate: f.gate})
 	f.router = f.h.Wrap(f.inner)
 	t.Cleanup(func() { f.h.Close(context.Background()) })
 	return f
@@ -531,6 +556,97 @@ func TestProbeNotTriedIsFreed(t *testing.T) {
 	}
 }
 
+// A vendor call that panics up through the inner router still frees the probe it took.
+func TestProbeFreedWhenTheCallPanics(t *testing.T) {
+	f := newFixture(t)
+	f.holdFakeD(t, 7)
+	f.clock.add(10*time.Minute + time.Second)
+	f.inner.mu.Lock()
+	f.inner.do = func(context.Context, *core.Snapshot, *core.Resolved, func(core.Attempt)) error {
+		panic("the vendor call broke")
+	}
+	f.inner.mu.Unlock()
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = f.call("demo", 7, resolved())
+		t.Error("the inner router's panic did not reach the caller")
+	}()
+	if !sameRoute(f.inner.last(), []string{"fake-d"}, []string{"fake-c"}) {
+		t.Fatalf("the first call after the hold = %v, want the probe", routeOf(f.inner.last()))
+	}
+	f.inner.reports(okAt("demo", "fake-c"))
+	if _, err := f.call("demo", 7, resolved()); err != nil {
+		t.Fatal(err)
+	}
+	if !sameRoute(f.inner.last(), []string{"fake-d"}, []string{"fake-c"}) {
+		t.Errorf("the call after a probe whose call panicked = %v, want the probe again", routeOf(f.inner.last()))
+	}
+}
+
+// A panic inside a locked section is recovered with the lock released, so later calls do not wait on it.
+func TestLockReleasedAfterAPanic(t *testing.T) {
+	f := newFixture(t)
+	f.h.alerted = nil // hold's write to it panics, with h.mu held
+	f.inner.reports(billingAt("demo", "fake-d"))
+	if _, err := f.call("demo", 7, resolved()); err != nil {
+		t.Fatal(err)
+	}
+	if !f.h.mu.TryLock() {
+		f.h.mu.Unlock() // so Close in the cleanup does not wait forever
+		t.Fatal("h.mu is still locked after a panic while setting a hold")
+	}
+	f.h.mu.Unlock()
+	if n := f.logs.warns(); n != 1 {
+		t.Errorf("%d warnings logged, want the panic's 1: %s", n, f.logs)
+	}
+}
+
+// A hold that had not ended and is gone from the store was released elsewhere: budget.holds ends this
+// process's gate circuit of that key. A hold that ended, or one this process just set, is no release.
+func TestReleaseElsewhereClosesTheGate(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.holdFakeD(t, 7) // set here, until start + 10 minutes
+	f.store.holdRows = []core.VendorHold{
+		{Project: "demo", Vendor: "fake-d", Reason: "billing", HeldUntil: start.Add(10 * time.Minute), SetAt: start},
+		{Project: "demo", Vendor: "fake-c", KeyID: "tk_1", Reason: "billing", HeldUntil: start.Add(10 * time.Minute), SetAt: start},
+	}
+	if err := f.h.reread(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Both are released elsewhere; fake-d was set here 10 seconds ago, so it is kept for now.
+	f.clock.add(10 * time.Second)
+	f.store.holdRows = nil
+	if err := f.h.reread(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := f.gate.all(), []string{"demo/fake-c/tk_1"}; !slices.Equal(got, want) {
+		t.Fatalf("gate circuits closed %v, want %v", got, want)
+	}
+	// 30 seconds after it was set, the store's answer stands for fake-d too.
+	f.clock.add(30 * time.Second)
+	if err := f.h.reread(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := f.gate.all(), []string{"demo/fake-c/tk_1", "demo/fake-d/"}; !slices.Equal(got, want) {
+		t.Fatalf("gate circuits closed %v, want %v", got, want)
+	}
+
+	// A hold that ends by itself closes nothing.
+	f.store.holdRows = []core.VendorHold{{Project: "demo", Vendor: "fake-c", Reason: "billing", HeldUntil: f.clock.Now().Add(time.Minute)}}
+	if err := f.h.reread(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.add(time.Minute)
+	f.store.holdRows = nil
+	if err := f.h.reread(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.gate.all(); len(got) != 2 {
+		t.Errorf("gate circuits closed %v after a hold ended, want no more", got)
+	}
+}
+
 func TestChangeLetsOneProbeThrough(t *testing.T) {
 	f := newFixture(t)
 	f.holdFakeD(t, 7)
@@ -772,6 +888,15 @@ func TestHoldNeverFailsTheCall(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Errorf("the caller got %d attempts, want 2", len(got))
+	}
+	planWarns := 0
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "level=WARN") && strings.Contains(line, "planning the route panicked") {
+			planWarns++
+		}
+	}
+	if planWarns != 1 {
+		t.Errorf("%d Warn lines for the planning panic, want 1: %s", planWarns, logs)
 	}
 
 	// A SetHold that fails: the call's result is unchanged, and one warning is logged.
