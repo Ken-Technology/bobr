@@ -20,7 +20,7 @@ const admin: FixtureRoute = {
 };
 
 // routes answer the registry's lists (vendors only), the presets and adapters, and record each vendor write.
-function routes(writes: ApiRequest[], vendors = VENDORS): FixtureRoute[] {
+function routes(writes: ApiRequest[], vendors = VENDORS, put?: FixtureRoute['reply']): FixtureRoute[] {
   return [
     admin,
     { method: 'GET', path: /^\/admin\/v1\/objects\/([a-z]+)$/, reply: (_req, m) => ({ body: m![1] === 'vendor' ? vendors : [] }) },
@@ -31,6 +31,7 @@ function routes(writes: ApiRequest[], vendors = VENDORS): FixtureRoute[] {
       path: /^\/admin\/v1\/objects\/vendor\/([^/]+)$/,
       reply: (req, m) => {
         writes.push(req);
+        if (put) return put(req, m);
         const body = JSON.parse(req.body!);
         return {
           body: {
@@ -47,8 +48,8 @@ function routes(writes: ApiRequest[], vendors = VENDORS): FixtureRoute[] {
 }
 
 // open renders the Vendors screen as an admin and opens "Add from preset" on preset.
-async function open(writes: ApiRequest[] = [], preset?: string) {
-  const app = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
+async function open(writes: ApiRequest[] = [], preset?: string, put?: FixtureRoute['reply']) {
+  const app = renderWithApp({ routes: routes(writes, VENDORS, put), hash: '#/vendors' });
   await app.user.click(await screen.findByRole('button', { name: 'Add from preset' }));
   const select = (await screen.findByLabelText('Preset')) as HTMLSelectElement;
   if (preset) await app.user.selectOptions(select, preset);
@@ -119,6 +120,37 @@ describe('vendors: add from a preset', () => {
     expect(await screen.findByText(/A name is 1 to 128 characters/)).toBeTruthy();
     expect(screen.queryByText('Say why you make this change.')).toBeNull();
     expect(writes).toHaveLength(0);
+
+    // Once the name is fixed, the problem with it goes, before the next Check.
+    await user.clear(screen.getByLabelText('Name'));
+    await user.type(screen.getByLabelText('Name'), 'my-vendor');
+    expect(screen.queryByText(/A name is 1 to 128 characters/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it("a name in use shows the server's message, not the changed-since-opened one", async () => {
+    const message = 'vendor fake-a already exists, at version 1; the write expected version 0';
+    const writes: ApiRequest[] = [];
+    const { user } = await open(writes, 'groq', () => ({ status: 409, body: { error: { code: 'conflict', message } } }));
+    await user.type(screen.getByLabelText('Name'), 'fake-a');
+    await user.type(screen.getByLabelText('Reason'), 'add groq');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    expect(screen.queryByText(/This object changed since you opened it/)).toBeNull();
+    expect(JSON.parse(writes[0].body!).expected_version).toBe(0);
+  });
+
+  it('offers the auth modes the adapter takes', async () => {
+    const { user, select } = await open([], 'anthropic');
+    const auths = () => [...(screen.getByLabelText('Auth') as HTMLSelectElement).options].map((o) => o.value);
+    expect(auths()).toEqual(['header', 'google_service_account']); // from GET /admin/v1/adapters
+    await user.selectOptions(screen.getByLabelText('Auth'), 'google_service_account');
+    expect(screen.queryByLabelText('Key header')).toBeNull();
+    expect(screen.getByLabelText('Project')).toBeTruthy();
+    await user.selectOptions(select, 'bedrock');
+    expect(auths()).toEqual(['aws_sigv4', 'header']);
+    await user.selectOptions(select, 'mistral');
+    expect(auths()).toEqual(['header']);
   });
 
   it('shows region and service for aws_sigv4', async () => {

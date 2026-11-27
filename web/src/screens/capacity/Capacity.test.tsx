@@ -166,6 +166,43 @@ describe('capacity', () => {
     expect(screen.getByText(/bobr set model <model> --patch/)).toBeTruthy();
   });
 
+  it('reads a null list from the server as none', async () => {
+    const nulls = { members: null, holds: null } as unknown as CapacityList;
+    renderWithApp({ hash: '#/capacity', routes: [answer(nulls)] });
+    expect(await screen.findByText('No learned limits yet')).toBeTruthy();
+    expect(screen.queryByText(/Numbers saved/)).toBeNull();
+  });
+
+  it('keeps the last numbers when a reload fails, under a note', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(NOW);
+    let fail = false;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/capacity',
+      reply: () => (fail
+        ? { status: 500, body: { error: { code: 'internal', message: 'the store did not answer' } } }
+        : { body: capacityAt(NOW.getTime()) }),
+    };
+    const { calls, user } = renderWithApp({ hash: '#/capacity', routes: [flaky] });
+    await card('pooled-1');
+
+    fail = true;
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not refresh: the store did not answer Try again');
+    expect(gets(calls)).toHaveLength(2);
+    expect(await card('pooled-1')).toBeTruthy();
+    expect(screen.getByRole('meter', { name: 'fake-p2 learned limit' })).toBeTruthy();
+    expect(document.querySelector('.empty')).toBeNull(); // no error screen in place of the lists
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(gets(calls)).toHaveLength(3);
+    expect(await card('pooled-1')).toBeTruthy();
+  });
+
   it('shows an empty state before capacity is built', async () => {
     const stub: FixtureRoute = {
       method: 'GET', path: '/admin/v1/capacity',

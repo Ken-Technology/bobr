@@ -65,7 +65,7 @@ public sealed partial class BobrClient
         {
             error = new BobrException("local", e.Message, 0);
         }
-        Trace.TraceWarning("bobr: score failed: {0} ({1})", error.Code, error.Status);
+        Trace.TraceWarning("bobr: score failed: {0} ({1})", LogCode(error), error.Status);
         return new ScoreResult(false, null, error);
     }
 

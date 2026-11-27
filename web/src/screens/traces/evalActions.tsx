@@ -49,7 +49,8 @@ function Pick({ title, choices, empty, act, onClose }: {
 
 function DatasetPick({ subject, traceIds, name, onClose }: { subject: Subject; traceIds: string[]; name: string; onClose(): void }) {
   const list = useApi<S['DatasetList']>(DATASETS);
-  const choices = list.data?.datasets.filter((d) => d.subject === subject).map((d) => ({ name: d.name, note: `${d.cases} cases` }));
+  // A labels dataset of the subject is left out: from-traces adds only to a cases dataset.
+  const choices = list.data?.datasets.filter((d) => d.subject === subject && d.kind !== 'labels').map((d) => ({ name: d.name, note: `${d.cases} cases` }));
   const act = async (dataset: string) => {
     const c = await api.send<S['TraceCaseCounts']>('POST', `${DATASETS}/${encodeURIComponent(dataset)}/from-traces`,
       { trace_ids: traceIds } satisfies S['TraceCaseSource'], { reason: `add ${subject} ${name} from the app` });

@@ -85,8 +85,8 @@ const time = (iso: string | undefined): number | undefined => {
 // to its end; an abandoned chunk with a cancel request ends there, since its rows left it then; a chunk
 // with no end yet ends at now and is open. Cancel points are each chunk's cancel request and each
 // cancel_ahead event, once per chunk; last moments are the escalated events. The axis runs from the
-// job's start (else its creation) to the latest of its deadline, its end and the bars' ends, and to
-// now while the job runs.
+// job's start (else its creation) to the latest of its deadline, its end, the bars' ends and the
+// marks, and to now while the job runs.
 export function timelineOf(job: Job, explain: Explain, now: Date): Timeline {
   const nowMs = now.getTime();
   const bars: Bar[] = (explain.chunks ?? []).map((c) => {
@@ -130,7 +130,7 @@ export function timelineOf(job: Job, explain: Explain, now: Date): Timeline {
 
   const from = time(job.started_at) ?? time(job.created_at) ?? nowMs;
   const deadline = time(job.deadline_at);
-  const ends = [deadline, time(job.ended_at), ...bars.map((b) => b.end)].filter((t): t is number => t !== undefined);
+  const ends = [deadline, time(job.ended_at), ...bars.map((b) => b.end), ...marks.map((m) => m.at)].filter((t): t is number => t !== undefined);
   const running = !job.ended_at && (job.state === 'running' || job.state === 'canceling');
   if (running || !ends.length) ends.push(nowMs);
   let to = Math.max(...ends);
@@ -138,7 +138,8 @@ export function timelineOf(job: Job, explain: Explain, now: Date): Timeline {
   return { from, to, deadline, bars, marks };
 }
 
-// HIDDEN are fields an event's detail never holds; the guard keeps a row's text out even if one did.
+// HIDDEN are fields an event's detail never holds, at any depth; the guard keeps a row's text out even
+// if one did.
 const HIDDEN = new Set(['text', 'request', 'response']);
 const MAX_VALUE = 200;
 
@@ -149,7 +150,7 @@ function value(key: string, v: unknown): string {
   }
   if (typeof v === 'string') return v.length > MAX_VALUE ? v.slice(0, MAX_VALUE) + '...' : v;
   if (typeof v === 'boolean') return v ? 'yes' : 'no';
-  const json = JSON.stringify(v) ?? '';
+  const json = JSON.stringify(v, (k, x: unknown) => (HIDDEN.has(k) ? undefined : x)) ?? '';
   return json.length > MAX_VALUE ? json.slice(0, MAX_VALUE) + '...' : json;
 }
 
