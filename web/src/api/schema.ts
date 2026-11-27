@@ -2267,9 +2267,10 @@ export interface paths {
          *     set, with the vendors that meet each, and every pair no vendor of its
          *     route meets: an override and an operation it reaches, or an
          *     operation's own requirement. `operation` keeps only that operation;
-         *     `tenant` keeps only the overrides of that tenant. Needs the `read`
-         *     role. The CLI's `bobr privacy check` exits 7 when `unmet` is not
-         *     empty.
+         *     `tenant` keeps only the overrides of that tenant. `skipped` names
+         *     the objects the server cannot read, whose requirements the check
+         *     cannot see. Needs the `read` role. The CLI's `bobr privacy check`
+         *     exits 7 when `unmet` or `skipped` is not empty.
          */
         get: operations["privacyCheck"];
         put?: never;
@@ -9309,6 +9310,15 @@ export interface components {
                 /** @description Why each route entry falls short, in route order, such as `fake-r (region: us is not in eu)`. */
                 reasons: string[];
             }[];
+            /**
+             * @description Each settings, group, operation and override object stored in a
+             *     form this server cannot read (such as one a newer version wrote),
+             *     as `<kind> <name>`, whatever the filters: the check cannot see
+             *     what it requires. Calls still fail closed on it: a call to a
+             *     skipped operation, or one a skipped object reaches whose
+             *     requirement cannot be read, is refused with `unavailable`.
+             */
+            skipped?: string[];
         };
         /**
          * @description A family object: operations whose settings name the family run its
