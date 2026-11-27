@@ -109,7 +109,7 @@ A span the store does not keep is counted, in this order:
 2. `span_dropped_time`: dropped by the time window. The span ended more than `keep_days` ago, or starts more than an hour from now.
 3. `span_dropped_limit`: dropped by the trace's span limit. Two requests at once can pass the limit by at most one request's spans.
 
-A span sent again is `span_duplicate`, and a stored one is `span_stored`. Sampling, the window and the limit never drop a ledger row, because rows are written first.
+A span sent again is `span_duplicate`, and a stored one is `span_stored`. Sampling, the window and the limit never drop a ledger row, because rows are written first. `bobr otel status` shows today's count of each, next to the ledger rows' funnel, and `/metrics` counts them per process as `bobr_trace_spans_total`.
 
 Per span, bobr reads at most 512 attributes and cuts names and field values to 256 bytes. Each side of the text is cut to 1 MiB. The request limits are those of [Spans in](observability.md#limits). Every hour a job deletes the traces older than `keep_days`, with their spans, summaries, comments and media.
 

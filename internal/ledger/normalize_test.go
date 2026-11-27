@@ -24,7 +24,7 @@ func TestNormalizeOTelRow(t *testing.T) {
 		Usage: core.Usage{InputTokens: 1000, OutputTokens: 500, VendorCostUSD: &reported},
 	}
 	models := map[string]core.ModelSpec{"small-1": {Price: core.Price{Input: 1, Output: 2}}}
-	if err := ledger.Normalize(&row, nil, models, "demo", "app-1", false, core.SourceOTel, now); err != nil {
+	if err := ledger.Normalize(&row, nil, models, nil, "demo", "app-1", false, core.SourceOTel, now); err != nil {
 		t.Fatal(err)
 	}
 	if row.Trusted || row.Source != core.SourceOTel || row.Caller != "app-1" || row.Project != "demo" || row.HasCapture {
@@ -54,12 +54,12 @@ func TestNormalizeFinishReason(t *testing.T) {
 		"stop": "stop", "": "",
 	} {
 		r := row(in)
-		if err := ledger.Normalize(&r, nil, nil, "demo", "app-1", false, core.SourceIngest, now); err != nil || r.FinishReason != want {
+		if err := ledger.Normalize(&r, nil, nil, nil, "demo", "app-1", false, core.SourceIngest, now); err != nil || r.FinishReason != want {
 			t.Errorf("ingest %q: finish_reason %q, error %v; want %q, no error", in, r.FinishReason, err, want)
 		}
 	}
 	r := row("eos")
-	if err := ledger.Normalize(&r, nil, nil, "demo", "admin", true, core.SourceImport, now); err == nil {
+	if err := ledger.Normalize(&r, nil, nil, nil, "demo", "admin", true, core.SourceImport, now); err == nil {
 		t.Error("import with finish_reason eos: no error; want finish_reason refused")
 	}
 }
@@ -73,6 +73,36 @@ func TestFinishReason(t *testing.T) {
 	} {
 		if got := ledger.FinishReason(in); got != want {
 			t.Errorf("FinishReason(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// An untrusted row is priced at its own lane's route entry: a vendor's sync and batch entries for one model
+// each carry their price, and a row with no lane is sync, as the ledger stores it. A lane the vendor has no
+// entry for falls back to the vendor's first entry.
+func TestNormalizePricesTheRowsLane(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 10, 0, 0, time.UTC)
+	models := map[string]core.ModelSpec{"small-1": {Price: core.Price{Input: 1, Output: 2}, Route: []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneBatch, Price: &core.Price{Input: 0.5, Output: 1}}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "small-1", Price: &core.Price{Input: 4, Output: 8}}}},
+	}}}
+	for _, tc := range []struct {
+		lane string
+		want float64 // USD for 1,000,000 input and 1,000,000 output tokens
+	}{
+		{core.LaneBatch, 1.5},
+		{core.LaneSync, 12},
+		{"", 12},
+		{core.LaneFlex, 1.5}, // no flex entry: the first entry for fake-a
+	} {
+		row := core.CallRow{StartedAt: now.Add(-time.Minute), Operation: "support.reply", Model: "small-1",
+			Vendor: "fake-a", VendorModel: "small-1", Lane: tc.lane, Status: "ok",
+			Usage: core.Usage{InputTokens: 1_000_000, OutputTokens: 1_000_000}}
+		if err := ledger.Normalize(&row, nil, models, nil, "demo", "app-1", false, core.SourceIngest, now); err != nil {
+			t.Fatalf("lane %q: %v", tc.lane, err)
+		}
+		if row.CostSource != core.CostPriceTable || math.Abs(row.CostUSD-tc.want) > 1e-9 {
+			t.Errorf("lane %q: cost %v %s, want %v price_table", tc.lane, row.CostUSD, row.CostSource, tc.want)
 		}
 	}
 }

@@ -5,6 +5,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -120,5 +121,31 @@ func TestAdminOnlyRefusalEmptyList(t *testing.T) {
 				t.Fatalf("%s (snapshot %v): got %q, want nothing", c.name, snap != nil, got)
 			}
 		}
+	}
+}
+
+// While the settings object does not decode, the list cannot be read, so every operation, group and override write
+// is refused, a listed list or not; the other kinds are left to their own checks.
+func TestAdminOnlyRefusalSettingsSkipped(t *testing.T) {
+	const want = "%s %s cannot be checked: the project settings do not decode (project setting admin_only)"
+	for _, list := range [][]string{nil, {"support.private"}} {
+		snap := adminOnlySnap(list)
+		snap.SkippedNames = map[core.Kind][]string{core.KindSettings: {"project"}}
+		for _, c := range adminOnlyRows() {
+			w := ""
+			switch c.kind {
+			case core.KindOperation, core.KindGroup, core.KindOverride:
+				w = fmt.Sprintf(want, c.kind, c.object)
+			}
+			if got := adminOnlyRefusal(snap, c.kind, c.object, adminOnlyRaw(c.before), adminOnlyRaw(c.after)); got != w {
+				t.Fatalf("%s (list %q): got %q\nwant %q", c.name, list, got, w)
+			}
+		}
+	}
+	// Another kind that does not decode leaves the check as it was.
+	snap := adminOnlySnap(nil)
+	snap.SkippedNames = map[core.Kind][]string{core.KindOperation: {"support.private"}}
+	if got := adminOnlyRefusal(snap, core.KindOperation, "other.op", nil, json.RawMessage(`{"group":"other"}`)); got != "" {
+		t.Fatalf("a skipped operation, no list: got %q, want nothing", got)
 	}
 }

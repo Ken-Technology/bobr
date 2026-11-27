@@ -18,8 +18,9 @@ const OCRTemplate = "ocr/v1"
 // ocrSchemaName is the name of the answer's JSON schema, as the chat request sends it.
 const ocrSchemaName = "ocr_pages"
 
-// ocrMaxPages bounds an answer: a bridged answer with more pages is bad_output.
-const ocrMaxPages = 1000
+// ocrMaxPages bounds an answer: a bridged answer with more pages is bad_output. It is the most pages a
+// request may name.
+const ocrMaxPages = core.MaxOCRPages
 
 // ocrSystem is the system text of ocr/v1.
 const ocrSystem = "You read documents and images and return their text. " +

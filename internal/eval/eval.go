@@ -293,7 +293,8 @@ func missing(err error, format string, args ...any) error {
 	return err
 }
 
-// runJudge copies one judge, its rubric and the versions of its models, as a run keeps them.
+// runJudge copies one judge, its rubric and the versions of its models, as a run keeps them. A model
+// name that is a family's keeps the family's version, as the start checks accept a family name.
 func (s *Service) runJudge(ctx context.Context, project, name string) (core.RunJudge, error) {
 	obj, err := s.store.GetObject(ctx, project, core.KindJudge, name)
 	if err != nil {
@@ -317,6 +318,9 @@ func (s *Service) runJudge(ctx context.Context, project, name string) (core.RunJ
 	}
 	for _, m := range models {
 		mobj, err := s.store.GetObject(ctx, project, core.KindModel, m)
+		if errors.Is(err, core.ErrNotFound) {
+			mobj, err = s.store.GetObject(ctx, project, core.KindFamily, m)
+		}
 		if err != nil {
 			return core.RunJudge{}, missing(err, "model %s does not exist", m)
 		}
@@ -329,13 +333,18 @@ func (s *Service) runJudge(ctx context.Context, project, name string) (core.RunJ
 }
 
 // Stop stops a running or paused run with reason requested. A run this process executes is
-// cancelled now; another process sees the status within 2 seconds.
+// cancelled now, and its execution ends it. A running server run another process holds a live lease
+// on is ended by that process, which sees the status within 2 seconds. Any other run (a paused one,
+// one no process executes, a client run) is ended here as the executor ends a stopped run: its unrun
+// items get skipped results, its summary is written and the end hooks run, which close its test spend
+// counter.
 func (s *Service) Stop(ctx context.Context, p core.Principal, project, id string) error {
 	run, err := s.store.GetEvalRun(ctx, project, id)
 	if err != nil {
 		return err
 	}
-	if run.Status != core.RunRunning && run.Status != core.RunPaused {
+	from := run.Status
+	if from != core.RunRunning && from != core.RunPaused {
 		return core.Errorf(core.ErrConflict, "run %s is already %s", id, run.Status)
 	}
 	now := s.clock.Now().UTC()
@@ -343,8 +352,17 @@ func (s *Service) Stop(ctx context.Context, p core.Principal, project, id string
 	if err := s.store.UpdateRun(ctx, run, core.RunRunning, core.RunPaused); err != nil {
 		return err
 	}
-	s.exec.cancel(id, errRunStopped)
+	if s.exec.cancel(id, errRunStopped) || from == core.RunRunning && s.leasedElsewhere(run, now) {
+		return nil
+	}
+	s.endStopped(ctx, run)
 	return nil
+}
+
+// leasedElsewhere reports whether another process holds a live lease on the server run at now.
+func (s *Service) leasedElsewhere(run *core.EvalRun, now time.Time) bool {
+	return run.Executor == core.ExecutorServer && run.Owner != s.owner && run.HeartbeatAt != nil &&
+		now.Sub(*run.HeartbeatAt) < leaseStale
 }
 
 // Resume takes a paused or running server run back to running and executes it, keeping finished results.
