@@ -243,3 +243,110 @@ func goBin() string {
 	}
 	return "go"
 }
+
+// openFailStore cannot open a run's test spend counter.
+type openFailStore struct{ core.Store }
+
+func (openFailStore) OpenTestRun(context.Context, string, string, float64) error {
+	return errors.New("the test spend store cannot be reached")
+}
+
+// TestResumeOpensTheCounterFirst: a resume whose test spend counter cannot be opened leaves the run stopped,
+// so the client's retry resumes it and opens its counter, instead of finding it running with the counter
+// closed and every judge or gateway call refused.
+func TestResumeOpensTheCounterFirst(t *testing.T) {
+	ctx := context.Background()
+	e := evaltest.Start(t)
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(2)...)
+	e.Suite(t, "smoke", "gold", goodRegex)
+	run := e.StartRun(t, core.StartRun{Suite: "smoke", Candidates: []string{clientRunner}, Executor: core.ExecutorClient})
+	svc := e.Srv.Parts.Evals.(*eval.Service)
+	if err := eval.ClientGoneRoundForTest(ctx, svc, time.Now().Add(11*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	read := func() *core.EvalRun {
+		t.Helper()
+		got, err := e.Srv.Store.GetEvalRun(ctx, e.Srv.Project, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := read(); got.Status != core.RunStopped || got.StopReason != core.StopClientGone {
+		t.Fatalf("the gone run: %s (%s), want stopped with client_gone", got.Status, got.StopReason)
+	}
+	p := core.Principal{Project: e.Srv.Project, Name: run.CreatedBy, Kind: run.CreatedByKind, Role: core.RoleAdmin}
+	broken := eval.WithStoreForTest(svc, openFailStore{e.Srv.Store})
+	if _, _, err := broken.PostClientResults(ctx, p, run.ID, nil, nil, nil, true); err == nil {
+		t.Fatal("a resume whose counter cannot be opened succeeded")
+	}
+	if got := read(); got.Status != core.RunStopped || got.StopReason != core.StopClientGone {
+		t.Fatalf("after the failed resume: %s (%s), want still stopped with client_gone", got.Status, got.StopReason)
+	}
+	if _, _, err := svc.PostClientResults(ctx, p, run.ID, nil, nil, nil, true); err != nil {
+		t.Fatalf("the retry: %v", err)
+	}
+	if got := read(); got.Status != core.RunRunning {
+		t.Fatalf("after the retry: %s (%s), want running", got.Status, got.StopReason)
+	}
+	var closed bool
+	if err := e.Srv.Store.Pool().QueryRow(ctx, `SELECT closed FROM test_spend_runs WHERE project = $1 AND run = $2`,
+		e.Srv.Project, run.ID).Scan(&closed); err != nil || closed {
+		t.Fatalf("the run's counter: closed %v (%v), want open", closed, err)
+	}
+}
+
+// runFilterStore records the filters ListEvalRuns is asked.
+type runFilterStore struct {
+	core.Store
+	mu      sync.Mutex
+	filters []core.RunFilter
+}
+
+func (s *runFilterStore) ListEvalRuns(ctx context.Context, project string, f core.RunFilter) ([]core.EvalRun, string, error) {
+	s.mu.Lock()
+	s.filters = append(s.filters, f)
+	s.mu.Unlock()
+	return s.Store.ListEvalRuns(ctx, project, f)
+}
+
+// TestResumePausedSkipsClientRuns: the daily cap loop asks the store for paused server runs only, so a client
+// run paused by the daily cap, left for its client, never takes a place in the loop's pages.
+func TestResumePausedSkipsClientRuns(t *testing.T) {
+	ctx := context.Background()
+	e := evaltest.Start(t)
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(2)...)
+	e.Suite(t, "smoke", "gold", goodRegex)
+	run := e.StartRun(t, core.StartRun{Suite: "smoke", Candidates: []string{clientRunner}, Executor: core.ExecutorClient})
+	past := time.Now().UTC().Add(-time.Minute)
+	paused := *run
+	paused.Status, paused.StopReason, paused.ResumeAt = core.RunPaused, core.StopDailyCap, &past
+	if err := e.Srv.Store.UpdateRun(ctx, &paused, core.RunRunning); err != nil {
+		t.Fatal(err)
+	}
+	st := &runFilterStore{Store: e.Srv.Store}
+	svc := eval.WithStoreForTest(e.Srv.Parts.Evals.(*eval.Service), st)
+	ran := false
+	for _, j := range svc.Jobs() {
+		if j.Name == "eval.resume_paused" {
+			if err := j.Run(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+			ran = true
+		}
+	}
+	if !ran {
+		t.Fatal("no job eval.resume_paused")
+	}
+	if len(st.filters) == 0 {
+		t.Fatal("the loop listed no runs")
+	}
+	for _, f := range st.filters {
+		if f.Status != core.RunPaused || f.Executor != core.ExecutorServer {
+			t.Errorf("the loop listed runs with %+v, want paused server runs only", f)
+		}
+	}
+	if got, err := e.Srv.Store.GetEvalRun(ctx, e.Srv.Project, run.ID); err != nil || got.Status != core.RunPaused {
+		t.Fatalf("the client run after the loop: %+v %v, want still paused", got, err)
+	}
+}

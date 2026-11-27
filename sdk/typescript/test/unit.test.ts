@@ -770,6 +770,18 @@ test("R12: a resolve writes the config file with mode 0600, and a new client on 
   assert.equal(second.resolves().length, 0);
 });
 
+test("R12: a config file key of an older form is dropped, not loaded and saved back forever", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configPath = join(dir, "bobr-config.json");
+  const keys = ["support.reply\u0000\u0000", "support.other\u0000\u0000\u0000", "support.other\u0000\u0000\u0000\u0000alt-1\u0000zdr"];
+  await writeFile(configPath, JSON.stringify(Object.fromEntries(keys.map((k) => [k, { resolved, at: Date.now() }]))), { mode: 0o600 });
+  const r = rig({ options: { configPath } });
+  await r.client.resolve({ operation: "support.reply" }); // writes the file again
+  const file = JSON.parse(await readFile(configPath, "utf8"));
+  assert.deepEqual(Object.keys(file).sort(), [keys[1], keys[2], "support.reply\u0000\u0000\u0000"]);
+});
+
 test("R12: a config file that is not JSON, or in a folder that does not exist, is ignored", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

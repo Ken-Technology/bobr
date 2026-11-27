@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,8 @@ import (
 // POST /v1/ocr API reference). request_*.json: a canonical request and the vendor body it must give.
 // answer_*.json: a vendor answer and the canonical answer it must give. error_*.json: a vendor error answer and
 // the VendorError it must give. A "body" that is a JSON string is sent as its text, so a test can send HTML.
+// error_422_wrapped.json is the validation error shape Mistral's API is reported to send, with the detail list
+// inside message; it is not in the docs and has not been recorded from a live call.
 
 // golden reads every testdata file whose name starts with prefix, by name.
 func golden(t *testing.T, prefix string) map[string][]byte {
@@ -361,5 +364,51 @@ func TestOCRRegistered(t *testing.T) {
 	}
 	if _, err := ad.Chat(context.Background(), core.Target{}, &core.Request{}); !errors.Is(err, core.ErrUnsupported) {
 		t.Errorf("Chat answered %v, want ErrUnsupported", err)
+	}
+}
+
+func TestOCRUsageRawCapped(t *testing.T) {
+	pad := strings.Repeat("x", 5<<10)
+	for name, info := range map[string]string{
+		"over 4 KiB":   `{"pages_processed":4,"pad":"` + pad + `"}`,
+		"with \\u0000": `{"pages_processed":4,"note":"a\u0000b"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := server(t, http.StatusOK, []byte(`{"pages":[{"index":0,"markdown":"m"}],"usage_info":`+info+`}`), nil)
+			out, err := New(srv.Client()).OCR(context.Background(), target(srv.URL), docRequest())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.Usage.Raw != nil || out.Usage.Units != 4 || out.Usage.UnitsCounted {
+				t.Errorf("usage units %v, counted %v, raw of %d bytes: want 4 pages as billed and no raw", out.Usage.Units, out.Usage.UnitsCounted, len(out.Usage.Raw))
+			}
+		})
+	}
+}
+
+func TestOCRRetryAfterDate(t *testing.T) {
+	at := time.Now().Add(30 * time.Second).UTC().Format(http.TimeFormat)
+	srv, _ := server(t, http.StatusTooManyRequests, []byte(`{"message":"slow down"}`), map[string]string{"Retry-After": at})
+	_, err := New(srv.Client()).OCR(context.Background(), target(srv.URL), docRequest())
+	ve := vendorError(t, err)
+	if ve.Kind != core.ErrRateLimit || ve.RetryAfter <= 25*time.Second || ve.RetryAfter > 30*time.Second {
+		t.Errorf("error %+v: want rate_limit, retry after about 30s", *ve)
+	}
+}
+
+func TestOCRAnswerCutShort(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", strconv.Itoa(len(okAnswer)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(okAnswer[:len(okAnswer)/2])) // the server then closes the connection: the body ends early
+	}))
+	t.Cleanup(srv.Close)
+	out, err := New(srv.Client()).OCR(context.Background(), target(srv.URL), docRequest())
+	if out != nil {
+		t.Errorf("answer %+v beside the error", out)
+	}
+	if ve := vendorError(t, err); ve.Kind != core.ErrServer || ve.Message != "the answer ended early" {
+		t.Errorf("error %+v", *ve)
 	}
 }

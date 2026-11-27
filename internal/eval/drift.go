@@ -135,11 +135,10 @@ func demoteJudge(ctx context.Context, s *Service, project string, judge core.Obj
 		return nil
 	}
 	// A calibration written since the read above, such as a person's calibrate, wins over this copy.
-	latest, err := s.store.LatestCalibration(ctx, project, judge.Name, judge.Version)
-	if err != nil || latest.ID != cal.ID {
+	if err := s.store.PutCalibration(ctx, next, cal.ID, change); !errors.Is(err, core.ErrConflict) {
 		return err
 	}
-	return s.store.PutCalibration(ctx, next, change)
+	return nil
 }
 
 // copiedVersions answers the model versions the calibration run copied for the judge; nil when there is
