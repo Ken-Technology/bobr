@@ -38,13 +38,7 @@ var _ core.SecretBox = (*Box)(nil)
 
 // New returns the box of one purpose. The master key must be 32 bytes and the purpose not empty.
 func New(master []byte, purpose string) (*Box, error) {
-	if len(master) != 32 {
-		return nil, fmt.Errorf("secretbox: the master key must be 32 bytes, got %d", len(master))
-	}
-	if purpose == "" {
-		return nil, errors.New("secretbox: a box needs a purpose")
-	}
-	key, err := hkdf.Key(sha256.New, master, nil, "bobr secretbox v1 "+purpose, 32)
+	key, err := deriveKey(master, purpose)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +51,17 @@ func New(master []byte, purpose string) (*Box, error) {
 		return nil, err
 	}
 	return &Box{aead: aead}, nil
+}
+
+// deriveKey is the 32-byte key of a purpose: HKDF-SHA256 of the master key with info "bobr secretbox v1 " + purpose.
+func deriveKey(master []byte, purpose string) ([]byte, error) {
+	if len(master) != 32 {
+		return nil, fmt.Errorf("secretbox: the master key must be 32 bytes, got %d", len(master))
+	}
+	if purpose == "" {
+		return nil, errors.New("secretbox: a box needs a purpose")
+	}
+	return hkdf.Key(sha256.New, master, nil, "bobr secretbox v1 "+purpose, 32)
 }
 
 // SecretAAD is the associated data of a vendor secret: its project and name, so a

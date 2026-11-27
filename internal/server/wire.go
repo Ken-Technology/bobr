@@ -418,6 +418,13 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.TraceComments = commentBox
 
+	// observability task 53: the key that signs Langfuse media upload links.
+	mediaUploadKey, err := secretbox.Key(cfg.MasterKey, "trace_media_upload")
+	if err != nil {
+		return api.Parts{}, err
+	}
+	p.MediaUploadKey = mediaUploadKey
+
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
 	if err != nil {
