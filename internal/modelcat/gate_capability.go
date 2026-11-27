@@ -226,6 +226,11 @@ func capabilityLacks(offers []core.Offer, has func(core.Capabilities) bool) bool
 	return false
 }
 
+// capabilityHas reports whether the catalog says the identity has a capability: an offer of a serving vendor says true.
+func capabilityHas(offers []core.Offer, has func(core.Capabilities) bool) bool {
+	return slices.ContainsFunc(offers, func(o core.Offer) bool { return has(o.Capabilities) })
+}
+
 // capabilityContext is the context window the build gives the candidate from the catalog: the smallest of the
 // serving vendors' offers, else the identity's; 0: unknown. A call above an offer's window fails at that vendor,
 // whatever the identity says.
@@ -279,9 +284,16 @@ func capabilityGate(ctx context.Context, s *Service, p *famPlan, m core.CatalogM
 		return verdict{Kind: "later", Reason: err.Error()}
 	}
 
-	// 2. Tools, JSON schema and streaming the current model has.
+	// 2. Tools, JSON schema and streaming the current model has: what it declares, and what the catalog says its
+	// identity has on its route's vendors. A model added by hand declares none, so its declaration alone would let
+	// the planner move to a member that lacks one the calls use.
+	fromOffers, err := capabilityOffers(ctx, s, p, p.Anchor)
+	if err != nil {
+		s.log.Warn("capability gate: offers not read; next run", "project", p.Project, "family", p.Name, "model", p.Anchor.ID, "err", err)
+		return verdict{Kind: "later", Reason: err.Error()}
+	}
 	for _, c := range capabilityFlags {
-		if c.has(p.FromSpec.Capabilities) && capabilityLacks(offers, c.has) {
+		if (c.has(p.FromSpec.Capabilities) || capabilityHas(fromOffers, c.has)) && capabilityLacks(offers, c.has) {
 			return hold("%s lacks %s, which %s has", m.ID, c.name, p.From)
 		}
 	}

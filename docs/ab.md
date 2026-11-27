@@ -98,7 +98,7 @@ bobr ab start draft-concise --weights default=90,concise=10 --reason "canary"
 bobr ab ramp draft-concise --weights default=50,concise=50 --reason "ramp"
 ```
 
-Every change to the arms' weights or settings starts a new **phase**: a ramp, or `bobr variant set` on a live arm's model. A change outside the operation that touches what an arm runs, such as a new version of its model or a prompt label it follows, does not: it shows as an event on the timeline. A report reads one phase and never pools phases, because units before and after the change saw different things. So ramp for safety, and measure in the last phase. `bobr ab show draft-concise` lists every phase with its weights and start, and the events between them.
+Every change to the arms' weights or settings starts a new **phase**: a ramp, `bobr variant set` on a live arm's model, or a change to the operation's own settings that a live arm inherits (one it does not set itself). A change outside the operation that touches what an arm runs, such as a new version of its model or a prompt label it follows, does not: it shows as an event on the timeline. A report reads one phase and never pools phases, because units before and after the change saw different things. So ramp for safety, and measure in the last phase. `bobr ab show draft-concise` lists every phase with its weights and start, and the events between them.
 
 Because assignment is sticky, a ramp from 10% to 50% moves only units of `default` into `concise`. A unit that was in `concise` stays there.
 

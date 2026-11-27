@@ -184,8 +184,8 @@ type calibrateCell struct {
 
 // calibrateGroup fits one vendor model on its calls (at least calibrateMinCalls; sorted in place): the newest
 // calibrateMaxCalls, each operation replayed apart under every pair of the grid. ok is false when the vendor model
-// has nothing to fit: its vendor left the snapshot, or its rules cache nothing. The fit's window and time are the
-// caller's.
+// has nothing to fit: its vendor left the snapshot, its rules cache nothing, or the ledger gives none of its calls
+// prompt tokens. The fit's window and time are the caller's.
 func (c *Calibrator) calibrateGroup(ctx context.Context, snap *core.Snapshot, vendor, model string,
 	calls []core.PrefixCall) (fit core.CacheCalibration, ok bool, err error) {
 	calls = calibrateNewest(calls)
@@ -229,6 +229,13 @@ func (c *Calibrator) calibrateGroup(ctx context.Context, snap *core.Snapshot, ve
 		}
 		ops[i].calls = append(ops[i].calls, sim.FromPrefixCall(pc, tpb))
 		ops[i].cell = append(ops[i].cell, ci)
+	}
+	if !slices.ContainsFunc(cells, func(c calibrateCell) bool { return c.weight > 0 }) {
+		// No call has prompt tokens (a vendor that reports no usage): every pair would score 0, a perfect fit
+		// made of nothing. Keep the last fit instead.
+		c.log.Debug("cache calibrate: no prompt tokens to fit on", "project", snap.Project, "vendor", vendor,
+			"vendor_model", model, "calls", len(calls))
+		return fit, false, nil
 	}
 
 	stickiness := calibrateStickiness

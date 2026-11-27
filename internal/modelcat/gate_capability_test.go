@@ -96,6 +96,13 @@ func capabilityPlan(t *testing.T, caps core.Capabilities, change func(cs *capabi
 	return s, cs, p
 }
 
+// capabilityFromOffer has vendor list swift-3, and its catalog provider offer acme/swift-3 with the capabilities given.
+func capabilityFromOffer(cs *capabilityStore, vendor string, caps core.Capabilities) {
+	provider := cs.snap.Vendors[vendor].Catalog.Provider
+	cs.offers = append(cs.offers, core.Offer{Provider: provider, ProviderModel: "swift-3", ModelID: "acme/swift-3", Capabilities: caps})
+	cs.listings = append(cs.listings, listing(vendor, "swift-3", "acme/swift-3"))
+}
+
 // capabilityVerdict runs gate 50 on the candidate.
 func capabilityVerdict(t *testing.T, caps core.Capabilities, change func(cs *capabilityStore)) verdict {
 	t.Helper()
@@ -123,11 +130,33 @@ func TestCapabilityGateTools(t *testing.T) {
 	}{
 		{"tools unknown", core.Capabilities{}, nil, passVerdict},
 		{"no offer from a serving vendor", capabilityAll, func(cs *capabilityStore) { cs.offers[0].Provider = "demo-c" }, passVerdict},
-		{"the current model lacks tools", core.Capabilities{JSONSchema: true, Streaming: true}, func(cs *capabilityStore) {
+		{"the current model and its identity lack tools", core.Capabilities{JSONSchema: true, Streaming: true}, func(cs *capabilityStore) {
+			capabilityFromOffer(cs, "fake-a", core.Capabilities{JSONSchema: true, Streaming: true})
 			m := cs.snap.Models["swift-3"]
 			m.Capabilities.Tools = false
 			cs.snap.Models["swift-3"] = m
 		}, passVerdict},
+		{"the current model does not declare tools, its identity has them", core.Capabilities{JSONSchema: true, Streaming: true},
+			func(cs *capabilityStore) {
+				capabilityFromOffer(cs, "fake-a", capabilityAll)
+				m := cs.snap.Models["swift-3"]
+				m.Capabilities.Tools = false
+				cs.snap.Models["swift-3"] = m
+			}, verdict{Kind: "hold", Reason: "acme/swift-4 lacks tools, which swift-3 has"}},
+		{"a model added by hand declares nothing, its identity has tools", core.Capabilities{JSONSchema: true, Streaming: true},
+			func(cs *capabilityStore) {
+				capabilityFromOffer(cs, "fake-b", core.Capabilities{Tools: true})
+				m := cs.snap.Models["swift-3"]
+				m.Capabilities = core.Capabilities{}
+				cs.snap.Models["swift-3"] = m
+			}, verdict{Kind: "hold", Reason: "acme/swift-4 lacks tools, which swift-3 has"}},
+		{"its identity has tools only on a vendor outside the route", core.Capabilities{JSONSchema: true, Streaming: true},
+			func(cs *capabilityStore) {
+				capabilityFromOffer(cs, "fake-c", capabilityAll)
+				m := cs.snap.Models["swift-3"]
+				m.Capabilities = core.Capabilities{}
+				cs.snap.Models["swift-3"] = m
+			}, passVerdict},
 		{"everything", capabilityAll, nil, passVerdict},
 		{"JSON schema", core.Capabilities{Tools: true, Streaming: true}, nil,
 			verdict{Kind: "hold", Reason: "acme/swift-4 lacks JSON schema, which swift-3 has"}},
@@ -145,6 +174,50 @@ func TestCapabilityGateTools(t *testing.T) {
 	} {
 		if v := capabilityVerdict(t, c.caps, c.change); v != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, v, c.want)
+		}
+	}
+}
+
+// A move to the identity a hold named ends the hold: the family's open hold and probe items about it close, by
+// catalog. Another family's item about that identity stays open.
+func TestCapabilityHoldClosedByMove(t *testing.T) {
+	onlyGates(t, func(order int) bool { return order <= gateFrom })
+	onlySteps(t)
+	ctx := context.Background()
+	s, cs, p := capabilityPlan(t, core.Capabilities{JSONSchema: true, Streaming: true}, func(cs *capabilityStore) {
+		cs.reviews = []core.ReviewItem{
+			{ID: 1, Project: "demo", Kind: "probe", Subject: "family:swift:acme/swift-4", Status: "open"},
+			{ID: 2, Project: "demo", Kind: "hold", Subject: "family:quill:acme/swift-4", Status: "open"},
+		}
+	})
+	s.Estimator = unknownEstimator{}
+	if err := s.planFamily(ctx, p, &RunResult{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(cs.reviews) != 3 || cs.reviews[2].Kind != "hold" || cs.reviews[2].Subject != "family:swift:acme/swift-4" ||
+		cs.snap.Families["swift"].Current != "swift-3" {
+		t.Fatalf("review items %+v, family %+v; want a hold on acme/swift-4 and no move", cs.reviews, cs.snap.Families["swift"])
+	}
+
+	// The catalog now says acme/swift-4 has tools, and the planner moves to it.
+	cs.offers[0].Capabilities = capabilityAll
+	p, err := s.loadPlan(ctx, "demo", "swift", RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.planFamily(ctx, p, &RunResult{}); err != nil {
+		t.Fatal(err)
+	}
+	if cs.snap.Families["swift"].Current != "swift-4" {
+		t.Fatalf("family %+v, want it moved to swift-4", cs.snap.Families["swift"])
+	}
+	for i, want := range []string{"closed", "open", "closed"} {
+		it := cs.reviews[i]
+		if it.Status != want {
+			t.Errorf("item %d (%s %s) is %s, want %s", it.ID, it.Kind, it.Subject, it.Status, want)
+		}
+		if want == "closed" && (it.ResolvedBy != "catalog" || it.Reason != "family swift moved to acme/swift-4" || !it.ResolvedAt.Equal(now)) {
+			t.Errorf("item %d closed by %q, reason %q, at %s", it.ID, it.ResolvedBy, it.Reason, it.ResolvedAt)
 		}
 	}
 }

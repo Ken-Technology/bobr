@@ -234,3 +234,77 @@ func TestBillsBadRequests(t *testing.T) {
 		t.Fatalf("bad requests stored %d bills", n)
 	}
 }
+
+// TestBillsImportLog: the import's log line says what happened (a dry run, a write, or nothing to change) and
+// names at most 20 vendors next to how many there are.
+func TestBillsImportLog(t *testing.T) {
+	log := servertest.CaptureLog(t)
+	srv := servertest.Start(t)
+	var file strings.Builder
+	file.WriteString("vendor,day,amount_usd\n")
+	for i := range 21 {
+		fmt.Fprintf(&file, "fake-%02d,2026-11-01,1\n", i)
+	}
+	for _, query := range []string{"?dry_run=true", "", ""} {
+		if resp, body := billsPut(t, srv, query, file.String()); resp.StatusCode != http.StatusOK {
+			t.Fatalf("PUT /admin/v1/bills%s: %d %s", query, resp.StatusCode, body)
+		}
+	}
+
+	type line struct {
+		Msg         string   `json:"msg"`
+		VendorCount int      `json:"vendor_count"`
+		Vendors     []string `json:"vendors"`
+		Written     int      `json:"written"`
+		DryRun      bool     `json:"dry_run"`
+	}
+	var lines []line
+	for text := range strings.Lines(log.String()) {
+		var l line
+		if err := json.Unmarshal([]byte(text), &l); err == nil && strings.HasPrefix(l.Msg, "bills import") {
+			lines = append(lines, l)
+		}
+	}
+	want := []struct {
+		msg     string
+		written int
+		dryRun  bool
+	}{{"bills import dry run", 21, true}, {"bills imported", 21, false}, {"bills import changed nothing", 0, false}}
+	if len(lines) != len(want) {
+		t.Fatalf("bills import log lines: %+v, want %d", lines, len(want))
+	}
+	for i, w := range want {
+		l := lines[i]
+		if l.Msg != w.msg || l.Written != w.written || l.DryRun != w.dryRun || l.VendorCount != 21 || len(l.Vendors) != 20 ||
+			l.Vendors[0] != "fake-00" || l.Vendors[19] != "fake-19" {
+			t.Errorf("log line %d: %+v, want %q, written %d, dry_run %v, vendor_count 21 and the first 20 vendors", i+1, l, w.msg, w.written, w.dryRun)
+		}
+	}
+}
+
+// TestBillsReconcileDefaults: with no query, a reconcile covers the 31 days up to today (UTC): a bill 30 days
+// ago is in, one 31 days ago is not.
+func TestBillsReconcileDefaults(t *testing.T) {
+	srv := servertest.Start(t)
+	now := time.Now().UTC()
+	day := func(back int) string { return now.AddDate(0, 0, -back).Format(time.DateOnly) }
+	file := fmt.Sprintf("vendor,day,amount_usd\nfake-a,%s,1\nfake-a,%s,2\n", day(30), day(31))
+	if resp, body := billsPut(t, srv, "", file); resp.StatusCode != http.StatusOK {
+		t.Fatalf("import: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body := srv.Do(t, "GET", "/admin/v1/bills/reconcile", "")
+	if today := time.Now().UTC().Format(time.DateOnly); today != now.Format(time.DateOnly) {
+		t.Skipf("the test started on %s and ended on %s (UTC)", now.Format(time.DateOnly), today)
+	}
+	var rec struct {
+		Rows      []core.BillReconcileRow `json:"rows"`
+		Tolerance float64                 `json:"tolerance"`
+	}
+	if err := json.Unmarshal(body, &rec); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("reconcile: %v: %d %s", err, resp.StatusCode, body)
+	}
+	if len(rec.Rows) != 1 || rec.Rows[0].Day != day(30) || rec.Rows[0].BilledUSD == nil || *rec.Rows[0].BilledUSD != 1 || rec.Tolerance != 0.05 {
+		t.Fatalf("reconcile with no query: %s, want only the bill of %s and tolerance 0.05", body, day(30))
+	}
+}

@@ -59,6 +59,22 @@ func TestAllowedPick(t *testing.T) {
 	}
 }
 
+// TestValidTenant: a tenant or entity is valid only as a call can carry it, so a value with a space at either end,
+// which a call's trimmed header can never match, is refused.
+func TestValidTenant(t *testing.T) {
+	for _, s := range []string{"", "acme", "acme corp/eu", "t-ü", strings.Repeat("t", 256)} {
+		if !ValidTenant(s) {
+			t.Errorf("ValidTenant(%q) = false, want true", s)
+		}
+	}
+	for _, s := range []string{" acme", "acme ", "acme\t", "\tacme", "acme\n", "acme ", " acme", " ",
+		"a\x00b", "a\x7fb", "a\nb", "\xff", strings.Repeat("t", 257)} {
+		if ValidTenant(s) {
+			t.Errorf("ValidTenant(%q) = true, want false", s)
+		}
+	}
+}
+
 func TestRefusalError(t *testing.T) {
 	if got := (&Refusal{Message: "x"}).Error(); got != "x" {
 		t.Errorf("Error() = %q", got)

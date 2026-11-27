@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"time"
 )
 
 // The shapes a Langfuse SDK built on OpenTelemetry sends besides its spans: scores, media uploads and the older
@@ -57,12 +56,13 @@ type MediaStartAnswer struct {
 	UploadURL *string `json:"uploadUrl"`
 }
 
-// MediaPatch is the body of PATCH /api/public/media/{mediaId}: how the upload went.
+// MediaPatch is the body of PATCH /api/public/media/{mediaId}: how the upload went. bobr never reads UploadedAt,
+// so it stays raw: a time in any form is taken.
 type MediaPatch struct {
-	UploadedAt       time.Time `json:"uploadedAt"`
-	UploadHTTPStatus int       `json:"uploadHttpStatus"`
-	UploadHTTPError  *string   `json:"uploadHttpError,omitempty"`
-	UploadTimeMS     *int64    `json:"uploadTimeMs,omitempty"`
+	UploadedAt       json.RawMessage `json:"uploadedAt,omitempty"`
+	UploadHTTPStatus int             `json:"uploadHttpStatus"`
+	UploadHTTPError  *string         `json:"uploadHttpError,omitempty"`
+	UploadTimeMS     *int64          `json:"uploadTimeMs,omitempty"`
 }
 
 // IngestionBatch is the body of POST /api/public/ingestion.

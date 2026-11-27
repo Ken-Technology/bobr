@@ -134,6 +134,28 @@ func TestOpenAIClientRoundTrip(t *testing.T) {
 	if !slices.Equal(ids, []string{"req-1", "req-2", "req-3"}) {
 		t.Fatalf("output lines of %v", ids)
 	}
+
+	// Deleting the input file leaves the batch, which then names no input file.
+	if resp, body := r.srv.Do(t, http.MethodDelete, "/v1/files/"+f.ID, ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete the input file: %d %s", resp.StatusCode, body)
+	}
+	if got := getBatch(t, r.srv, jobID); got.InputFileID != "" || got.Status != "completed" {
+		t.Fatalf("the batch after its input file was deleted: %+v", got)
+	}
+	if l := listBatches(t, r.srv); len(l.Data) != 1 || l.Data[0].InputFileID != "" {
+		t.Fatalf("the list after the input file was deleted: %+v", l)
+	}
+}
+
+// listBatches reads GET /v1/batches as the admin key.
+func listBatches(t *testing.T, srv *servertest.Server) core.OpenAIBatchList {
+	t.Helper()
+	resp, body := srv.Do(t, http.MethodGet, "/v1/batches", "")
+	var l core.OpenAIBatchList
+	if err := json.Unmarshal(body, &l); resp.StatusCode != http.StatusOK || err != nil {
+		t.Fatalf("list: %d %s", resp.StatusCode, body)
+	}
+	return l
 }
 
 // A completed job with a row that failed expired is an expired batch, ended at expired_at, with an error file.
@@ -148,6 +170,10 @@ func TestExpiredBatch(t *testing.T) {
 		done.ErrorFileID == nil || *done.ErrorFileID != "file-err-"+b.ID || done.OutputFileID == nil || *done.OutputFileID != "file-out-"+b.ID {
 		t.Fatalf("ended batch: %+v", done)
 	}
+	if l := listBatches(t, r.srv); len(l.Data) != 1 || l.Data[0].Status != "expired" || l.Data[0].InputFileID != f.ID ||
+		l.Data[0].ExpiredAt == nil {
+		t.Fatalf("the list: %+v", l)
+	}
 }
 
 // Each refused create answers in OpenAI's error shape and leaves the draft as it was.
@@ -159,6 +185,9 @@ func TestCreateBatchRefusals(t *testing.T) {
 		keys[i] = fmt.Sprintf(`"k%d":"v"`, i)
 	}
 	seventeen := "{" + strings.Join(keys, ",") + "}"
+	long := func(n int) string { return strings.Repeat("é", n) } // characters, not bytes, count
+	padded := strings.TrimSuffix(batchCreateBody(f.ID, "/v1/chat/completions", "24h", ""), "}") +
+		`,"pad":"` + strings.Repeat("x", 64<<10) + `"}`
 	for _, c := range []struct {
 		name, body    string
 		status        int
@@ -172,6 +201,13 @@ func TestCreateBatchRefusals(t *testing.T) {
 			"endpoint /v1/embeddings does not match operation support.reply..."},
 		{"metadata with 17 keys", batchCreateBody(f.ID, "/v1/chat/completions", "24h", seventeen), 400, "invalid",
 			"metadata holds at most 16 keys"},
+		{"a metadata key of 65 characters", batchCreateBody(f.ID, "/v1/chat/completions", "24h", `{"`+long(65)+`":"v"}`), 400,
+			"invalid", "metadata keys are at most 64 characters"},
+		{"a metadata value of 513 characters", batchCreateBody(f.ID, "/v1/chat/completions", "24h", `{"k":"`+long(513)+`"}`), 400,
+			"invalid", "metadata values are at most 512 characters"},
+		{"a body over 64 KiB", padded, 413, "invalid", "the body is larger than 65536 bytes"},
+		{"a file id with a NUL byte", `{"input_file_id":"file-\u0000x","endpoint":"/v1/chat/completions","completion_window":"24h"}`,
+			404, "not_found", "No such File object: file-\x00x"},
 		{"a completions endpoint", batchCreateBody(f.ID, "/v1/completions", "24h", ""), 400, "invalid", ""},
 		{"a body that is not an object", `["` + f.ID + `"]`, 400, "invalid", "the body must be a JSON object"},
 		{"metadata that is not text", batchCreateBody(f.ID, "/v1/chat/completions", "24h", `{"a":1}`), 400, "invalid", ""},
@@ -192,6 +228,20 @@ func TestCreateBatchRefusals(t *testing.T) {
 	wantFileError(t, "a second create", resp, body, 409, "conflict", "file "+g.ID+" already has batch "+first.ID)
 	if again := getBatch(t, srv, first.ID); again.Status != "in_progress" || again.CompletionWindow != "24h" {
 		t.Fatalf("the batch after a second create: %+v", again)
+	}
+}
+
+// A file id with a NUL byte is a file that does not exist on every file route, not a fault of the store.
+func TestFileIDWithNUL(t *testing.T) {
+	srv, _ := filesServer(t)
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		for _, path := range []string{"/v1/files/file-%00x", "/v1/files/file-%00x/content"} {
+			if method == http.MethodDelete && strings.HasSuffix(path, "/content") {
+				continue
+			}
+			resp, body := srv.Do(t, method, path, "")
+			wantFileError(t, method+" "+path, resp, body, 404, "not_found", "file file-\x00x does not exist")
+		}
 	}
 }
 
@@ -251,11 +301,24 @@ func TestCreateBatchChangesTheOperation(t *testing.T) {
 	if job := nativeJob(t, srv, b.ID); !job.Sensitive || job.Operation != "support.secret" {
 		t.Fatalf("native job %+v", job)
 	}
-	var plain int
-	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND NOT sensitive`,
-		b.ID).Scan(&plain); err != nil || plain != 0 {
-		t.Fatalf("%d rows not sensitive: %v", plain, err)
+	wantAllSensitive := func(jobID string) {
+		t.Helper()
+		var plain int
+		if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND NOT sensitive`,
+			jobID).Scan(&plain); err != nil || plain != 0 {
+			t.Fatalf("%d rows not sensitive: %v", plain, err)
+		}
 	}
+	wantAllSensitive(b.ID)
+
+	// An upload under a sensitive operation stays sensitive, job and rows, when its create names one that is not.
+	f = uploadOK(t, srv, "", "support.secret", chatFile("req-1", "req-2"))
+	resp, body = postBatch(t, srv, "", "support.reply", chat(f.ID, ""))
+	b = wantBatch(t, "a sensitive upload created under a plain operation", resp, body)
+	if job := nativeJob(t, srv, b.ID); !job.Sensitive || job.Operation != "support.reply" {
+		t.Fatalf("native job %+v", job)
+	}
+	wantAllSensitive(b.ID)
 }
 
 // A call key sees and cancels only its own batches; a read key sees every batch, and needs change to cancel one.
@@ -289,6 +352,15 @@ func TestBatchOwnership(t *testing.T) {
 	}
 	resp, body = srv.Do(t, http.MethodPost, "/v1/batches/"+b.ID+"/cancel", "", "Authorization", reader)
 	wantFileError(t, "a read key's cancel", resp, body, 403, "forbidden", "")
+
+	// A read key sees the owner's upload, but only its creator starts the draft.
+	g := uploadOK(t, srv, owner, "support.reply", chatFile("req-1"))
+	resp, body = postBatch(t, srv, reader, "support.reply", batchCreateBody(g.ID, "/v1/chat/completions", "2h", ""))
+	wantFileError(t, "a read key's create", resp, body, 403, "forbidden", "")
+	if job := jobOfFile(t, srv, g.ID); job.State != core.JobDraft || job.Operation != "support.reply" || job.DeadlineAt != nil ||
+		job.Spec.Within != "" {
+		t.Fatalf("a read key's create changed the draft: %+v", job)
+	}
 
 	resp, body = srv.Do(t, http.MethodPost, "/v1/batches/"+b.ID+"/cancel", "", "Authorization", owner)
 	if got := wantBatch(t, "the owner's cancel", resp, body); got.Status != "cancelling" {
