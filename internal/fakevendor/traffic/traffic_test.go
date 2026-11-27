@@ -28,11 +28,12 @@ type got struct {
 }
 
 // gateway is an httptest server that records each request and answers {} with the status answer gives (nil
-// means 200), after hold.
+// means 200), after hold, with a Location header when location is not "".
 type gateway struct {
 	*httptest.Server
-	hold   time.Duration
-	answer func(n int) int // n counts requests from 1
+	hold     time.Duration
+	answer   func(n int) int // n counts requests from 1
+	location string
 
 	mu             sync.Mutex
 	reqs           []*got
@@ -84,6 +85,9 @@ func (g *gateway) serve(w http.ResponseWriter, r *http.Request) {
 	in.answeredAt = time.Now()
 	g.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
+	if g.location != "" {
+		w.Header().Set("Location", g.location)
+	}
 	w.WriteHeader(status)
 	_, _ = io.WriteString(w, "{}")
 }
@@ -312,6 +316,13 @@ func TestRunChecksConfig(t *testing.T) {
 		{"negative static", func(c *Config) { c.StaticTokens = -1 }, "traffic: --static-tokens cannot be negative"},
 		{"negative dynamic", func(c *Config) { c.DynamicTokens = -1 }, "traffic: --dynamic-tokens cannot be negative"},
 		{"negative gap", func(c *Config) { c.Gap = -time.Second }, "traffic: --gap cannot be negative"},
+		// The endpoint is the gateway with /v1/chat/completions added: a query or a fragment would swallow it.
+		{"query in gateway", func(c *Config) { c.Gateway += "/?x=1" }, "traffic: --gateway cannot have a query or a fragment"},
+		{"fragment in gateway", func(c *Config) { c.Gateway += "#top" }, "traffic: --gateway cannot have a query or a fragment"},
+		// A header cannot carry them: every call would fail as a transport error.
+		{"control in key", func(c *Config) { c.Key = "sk-test\n" }, "traffic: --key has a control character"},
+		{"control in op", func(c *Config) { c.Op = "support.reply\r" }, "traffic: --op has a control character"},
+		{"control in tenant", func(c *Config) { c.Tenant = "t\x7f" }, "traffic: --tenant has a control character"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := g.config(2)
@@ -324,6 +335,27 @@ func TestRunChecksConfig(t *testing.T) {
 	}
 	if n := len(g.requests()); n != 0 {
 		t.Errorf("%d requests sent by invalid configs, want 0", n)
+	}
+}
+
+func TestRunNoRedirects(t *testing.T) {
+	target := newGateway(t)
+	g := newGateway(t)
+	g.location = target.URL + "/v1/chat/completions"
+	g.answer = func(int) int { return http.StatusTemporaryRedirect }
+	sum := mustRun(t, g.config(3))
+	if sum.Calls != 3 || sum.Statuses[http.StatusTemporaryRedirect] != 3 || len(sum.Statuses) != 1 || sum.OK() {
+		t.Fatalf("summary %+v, want 3 calls answered 307", sum)
+	}
+	if n := len(target.requests()); n != 0 {
+		t.Errorf("the redirect target got %d requests, want 0", n)
+	}
+}
+
+func TestDefaultClientIgnoresProxyEnv(t *testing.T) {
+	// A proxy from HTTP_PROXY or HTTPS_PROXY would see each call's key.
+	if tr := defaultClient(1).Transport.(*http.Transport); tr.Proxy != nil {
+		t.Error("the default client's transport takes a proxy")
 	}
 }
 
