@@ -120,7 +120,7 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	if in.Operation != "" && !core.ValidName(in.Operation) {
 		// The operation comes in the header, the native body or a route's query: the message names none of them.
 		return nil, core.Errorf(core.ErrInvalid,
-			"operation must be an operation name: 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
+			"operation must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
 	}
 	if in.Operation == "" && in.RequestedModel == "" {
 		return nil, core.Errorf(core.ErrInvalid, "name the operation in the %s header, or a model in the request", core.HeaderOperation)
