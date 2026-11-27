@@ -26,12 +26,12 @@ import (
 
 // The loop trace this file builds: an invoke_agent loop-bot root and one lookup_order tool span.
 const (
-	loopTrace  = "7af7651916cd43dd8448eb211c80319c"
-	loopRoot   = "c000000000000001"
-	loopTool   = "c000000000000002"
-	secretRun  = "3c4d5e6f708192a3b4c5d6e7f8091a2b" // examples/traces/agent-secret.json
-	searchJob  = "observability.trace_search"
-	searchOffT = "full-text search is off for project demo: turn on observability.traces.search_text"
+	searchLoopTrace = "7af7651916cd43dd8448eb211c80319c"
+	loopRoot        = "c000000000000001"
+	loopTool        = "c000000000000002"
+	secretRun       = "3c4d5e6f708192a3b4c5d6e7f8091a2b" // examples/traces/agent-secret.json
+	searchJob       = "observability.trace_search"
+	searchOffT      = "full-text search is off for project demo: turn on observability.traces.search_text"
 )
 
 // loopSpans is the loop trace as an OTLP/JSON request, started a minute ago.
@@ -43,7 +43,7 @@ func loopSpans() string {
 			kvs = append(kvs, fmt.Sprintf(`{"key":%q,"value":{"stringValue":%q}}`, attrs[i], attrs[i+1]))
 		}
 		return fmt.Sprintf(`{"traceId":%q,"spanId":%q,"parentSpanId":%q,"name":%q,"kind":1,"startTimeUnixNano":"%d",`+
-			`"endTimeUnixNano":"%d","attributes":[%s]}`, loopTrace, id, parent, name, start+int64(n)*1e6, start+int64(n+500)*1e6,
+			`"endTimeUnixNano":"%d","attributes":[%s]}`, searchLoopTrace, id, parent, name, start+int64(n)*1e6, start+int64(n+500)*1e6,
 			strings.Join(kvs, ","))
 	}
 	return `{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"loop-agent"}}]},` +
@@ -125,7 +125,7 @@ func TestTraceTextSearchSteps(t *testing.T) {
 		return resp.Header.Get(core.HeaderCallID)
 	}
 	gateway(agentTrace, "00f067aa0ba90205", "Say hi")
-	quokka := gateway(loopTrace, loopRoot, "Which carrier has parcel quokka?")
+	quokka := gateway(searchLoopTrace, loopRoot, "Which carrier has parcel quokka?")
 	read := rolesKeys(t, srv)[core.RoleRead]
 
 	// Step 28: search is off.
@@ -158,7 +158,7 @@ func TestTraceTextSearchSteps(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, e1 := srv.Store.GetTrace(context.Background(), "demo", agentTrace)
-		_, e2 := srv.Store.GetTrace(context.Background(), "demo", loopTrace)
+		_, e2 := srv.Store.GetTrace(context.Background(), "demo", searchLoopTrace)
 		if e1 == nil && e2 == nil {
 			break
 		}
@@ -166,11 +166,11 @@ func TestTraceTextSearchSteps(t *testing.T) {
 			t.Fatalf("no summaries: %v %v", e1, e2)
 		}
 	}
-	both := []string{agentTrace, loopTrace}
+	both := []string{agentTrace, searchLoopTrace}
 	slices.Sort(both)
 	for q, want := range map[string][]string{
 		"text:shipped": {agentTrace}, "input:shipped": {}, `output:"ships today"`: {agentTrace}, `text:"today ships"`: {},
-		"text:ship*": {agentTrace}, "text:5678,1234": both, "text:5678,1234 -output:shipped": {loopTrace}, "input:quokka": {loopTrace},
+		"text:ship*": {agentTrace}, "text:5678,1234": both, "text:5678,1234 -output:shipped": {searchLoopTrace}, "input:quokka": {searchLoopTrace},
 		"text:7731": {}, "text:policy": {agentTrace},
 	} {
 		resp, body, h := listQ(t, srv, read, q)
