@@ -48,8 +48,34 @@ type lookupFunc func(ref core.PromptRef) (core.PromptSpec, int64, error)
 // batch there; nil for none), decodes them, and reads every version the snapshot holds: each label's version, each
 // pinned version, and every version their includes name. An object that does not decode is skipped.
 func loadState(ctx context.Context, st core.Store, project string, edit func(objs map[core.Kind]map[string]core.Object)) (*state, error) {
+	s, err := listState(ctx, st, project, guardedKinds, edit)
+	if err != nil {
+		return nil, err
+	}
+	var refs []core.PromptVersionRef
+	for _, name := range sortedKeys(s.prompts) {
+		p := s.prompts[name]
+		for _, label := range sortedKeys(p.labels) {
+			refs = append(refs, core.PromptVersionRef{Name: name, Version: p.labels[label]})
+		}
+		refs = append(refs, s.includeVersions(p.specs[p.newest])...)
+	}
+	for _, b := range s.bindings {
+		if b.ref.Version > 0 {
+			refs = append(refs, core.PromptVersionRef{Name: b.ref.Name, Version: b.ref.Version})
+		}
+	}
+	if err := s.read(ctx, refs); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// listState reads the live objects of kinds of project from st, lets edit change them (nil for none) and decodes
+// them, reading no version but each prompt's newest. An object that does not decode is skipped.
+func listState(ctx context.Context, st core.Store, project string, kinds []core.Kind, edit func(objs map[core.Kind]map[string]core.Object)) (*state, error) {
 	s := &state{project: project, st: st, objects: map[core.Kind]map[string]core.Object{}, prompts: map[string]*promptState{}}
-	for _, kind := range guardedKinds {
+	for _, kind := range kinds {
 		objs, err := st.ListObjects(ctx, project, kind)
 		if err != nil {
 			return nil, err
@@ -102,23 +128,6 @@ func loadState(ctx context.Context, st core.Store, project string, edit func(obj
 		if spec, ok := decode[core.OverrideSpec](core.KindOverride, s.objects[core.KindOverride][name].Spec); ok {
 			s.bind(core.KindOverride, name, "", spec.Settings)
 		}
-	}
-
-	var refs []core.PromptVersionRef
-	for _, name := range sortedKeys(s.prompts) {
-		p := s.prompts[name]
-		for _, label := range sortedKeys(p.labels) {
-			refs = append(refs, core.PromptVersionRef{Name: name, Version: p.labels[label]})
-		}
-		refs = append(refs, s.includeVersions(p.specs[p.newest])...)
-	}
-	for _, b := range s.bindings {
-		if b.ref.Version > 0 {
-			refs = append(refs, core.PromptVersionRef{Name: b.ref.Name, Version: b.ref.Version})
-		}
-	}
-	if err := s.read(ctx, refs); err != nil {
-		return nil, err
 	}
 	return s, nil
 }
@@ -361,9 +370,10 @@ func hashPrompt(p *core.ResolvedPrompt) string {
 
 // Load reads any saved version, a label's version or the newest (label "latest") of one prompt from st and
 // expands it as the snapshot does. For routes and trial runs, never the call path. A prompt, label or version that
-// does not exist is an error wrapping core.ErrNotFound. Label is set as the snapshot's Prompt sets it.
+// does not exist is an error wrapping core.ErrNotFound. Label is set as the snapshot's Prompt sets it. It lists the
+// project's prompts and labels and reads only that version and the versions its includes name.
 func Load(ctx context.Context, st core.Store, project string, ref core.PromptRef) (*core.ResolvedPrompt, error) {
-	s, err := loadState(ctx, st, project, nil)
+	s, err := listState(ctx, st, project, []core.Kind{core.KindPrompt, core.KindPromptLabels}, nil)
 	if err != nil {
 		return nil, err
 	}
