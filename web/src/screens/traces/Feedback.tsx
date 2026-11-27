@@ -140,6 +140,8 @@ function Comments(t: Target) {
 }
 
 // CommentRow asks inside the panel before it deletes; a refusal shows its message and keeps the comment.
+// After a delete the buttons stay disabled until the reload drops the comment, so a second press
+// cannot send a second DELETE.
 function CommentRow({ c, deletable, onDone }: { c: Comment; deletable: boolean; onDone(): void }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -153,7 +155,6 @@ function CommentRow({ c, deletable, onDone }: { c: Comment; deletable: boolean; 
     } catch (err) {
       setError(messageOf(err));
       setAsking(false);
-    } finally {
       setBusy(false);
     }
   };
@@ -177,7 +178,7 @@ function CommentRow({ c, deletable, onDone }: { c: Comment; deletable: boolean; 
   );
 }
 
-// CommentForm takes 1 to COMMENT_MAX characters, counted as a person sees them, not as UTF-16 units.
+// CommentForm takes 1 to COMMENT_MAX characters, counted in code points, as the server counts them, not in UTF-16 units.
 function CommentForm({ trace, span, root, onDone }: Target & { onDone(): void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);

@@ -341,7 +341,7 @@ describe('trace view: side panel', () => {
 
 describe('trace view: tabs', () => {
   it('the tabs switch views and keep the selection', async () => {
-    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    const { user, calls } = renderWithApp({ routes: fixtures, hash: HASH });
     const list = await tree();
     expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('href')).toBe(HASH);
@@ -365,6 +365,11 @@ describe('trace view: tabs', () => {
     expect(location.hash).toBe(HASH);
     expect(pick(row(await tree(), 2)).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+
+    // The open panel read its scores and comments once, across the three switches.
+    const reads = (path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
+    expect(reads(`/admin/v1/traces/${AGENT_TRACE}/scores`)).toBe(1);
+    expect(reads('/admin/v1/comments')).toBe(1);
   });
 });
 
@@ -385,6 +390,40 @@ describe('trace view: the span parameter', () => {
     location.hash = `${HASH}?span=ffffffffffffffff`; // matches nothing: the view stays
     await new Promise((r) => setTimeout(r, 0));
     expect(pick(row(list, 5)).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('?span= opens the Tree even when the link names another tab, and finds a call node by its node id', async () => {
+    renderWithApp({ routes: [...graphFixtures, ...fixtures, ...callFixtures], hash: `${HASH}?tab=timeline&span=${S3.span_id}` });
+    const list = await tree();
+    expect(screen.queryByRole('list', { name: 'Timeline' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('aria-current')).toBe('page');
+    expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('true');
+
+    location.hash = `${HASH}?span=${AGENT_CALL.node_id}`;
+    await waitFor(() => expect(pick(row(list, 5)).getAttribute('aria-pressed')).toBe('true')); // S6 and its call node are one row
+    expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('?span= for a step past a fold opens that fold, and only that one', async () => {
+    // The root and 201 children: the tree shows 200 of them and a "show 1 more" row.
+    const kids = Array.from({ length: 201 }, (_, i) => ({
+      ...S4, span_id: (0x1000 + i).toString(16).padStart(16, '0'), name: `step ${i + 1}`,
+      started_at: new Date(Date.parse(S4.started_at) + i * 1000).toISOString(),
+    }));
+    const wide = detailRoute({ ...AGENT_DETAIL, spans: [S1, ...kids], calls: [] });
+    const named = (list: HTMLElement, name: string) => rowsOf(list).find((r) => r.querySelector('.tv-name')?.textContent === name);
+
+    renderWithApp({ routes: [wide, ...fixtures], hash: `${HASH}?span=${kids[200].span_id}` });
+    let list = await tree();
+    expect(pick(named(list, 'step 201')!).getAttribute('aria-pressed')).toBe('true');
+    expect(within(list).queryByText('show 1 more')).toBeNull();
+    cleanup();
+
+    renderWithApp({ routes: [wide, ...fixtures], hash: `${HASH}?span=${kids[0].span_id}` });
+    list = await tree();
+    expect(pick(named(list, 'step 1')!).getAttribute('aria-pressed')).toBe('true');
+    expect(within(list).getByText('show 1 more')).toBeTruthy(); // step 1 was shown: the fold stays
+    expect(named(list, 'step 201')).toBeUndefined();
   });
 
   it('the Graph tab is absent with one step; from it, a node and then its first run open the Tree at that span', async () => {

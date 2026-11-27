@@ -26,7 +26,7 @@ bobr override add t1-small-2 --tenant t1 --op support.triage --model small-2 --r
 ```
 
 ```text output
-override t1-small-2 is now version 1 (change <any>)
+override t1-small-2 is now version <any> (change <any>)
 ```
 
 ## 2. Resolve with and without the tenant

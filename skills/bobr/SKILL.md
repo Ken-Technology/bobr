@@ -24,7 +24,7 @@ You work through the `bobr` CLI, or through the same commands as MCP tools. Ever
 4. **Ask before you raise production traffic or delete.** The server decides what a key may change. You still ask the person for a written yes before you raise production traffic (a variant weight above 0, a scope override that moves real calls) and before you delete anything you did not create, unless the instructions you run under say otherwise.
 5. **Captured text never leaves bobr.** Do not ask for the text of calls, and do not copy it into a report. A sensitive or zero-retention operation has no text at all.
 6. **Receipts.** Every number in your report is copied from a command output you saved to a file, and the report names that file.
-7. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_` (`bobr op set` is `op_set`, `bobr calls list` is `calls_list`), with the same arguments. A command that `bobr schema` marks `"mcp": false` has no tool: ask the person to run it.
+7. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_`, with each `-` made `_` (`bobr op set` is `op_set`, `bobr calls list` is `calls_list`, `bobr tenant-key list` is `tenant_key_list`), with the same arguments. A command that `bobr schema` marks `"mcp": false` has no tool: ask the person to run it.
 8. **Follow the operation's eval gate.** See "The eval gate" below. Never switch past a `required` gate.
 
 ## Before you start
@@ -134,7 +134,7 @@ Report in plain words, each number with the file it came from:
 
 ## The eval gate
 
-An operation can require an eval before its model or thinking level changes. Read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read the group's: `spec.group` in the same answer names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. Unset means `off`.
+An operation can require an eval before its model or thinking level changes. Read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read the group's: `spec.group` in the same answer names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. When neither sets it, read the project default, `spec.defaults.eval_gate` in `bobr get settings --json`. Unset there too means `off`.
 
 - `required`: do not switch until an eval passes. Build and run it with the `bobr-evals` skill. When that skill is not installed, stop and ask the person.
 - `advisory`: tell the person an eval is advised, and let them decide.
