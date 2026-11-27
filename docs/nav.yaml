@@ -5,7 +5,7 @@
 # A page's section, title and the task that owns it. make docs-lint fails a Markdown
 # file under docs/ that has no line here (docs/README.md excepted), and with
 # strict: true, a line whose page does not exist.
-strict: false
+strict: true
 sections:
   - Start
   - Concepts
