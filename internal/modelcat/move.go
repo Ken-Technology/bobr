@@ -39,7 +39,8 @@ func (s *Service) move(ctx context.Context, p *famPlan, m core.CatalogModel, rr 
 	}
 	version := p.Version
 	_, change, err := s.store.Put(ctx, core.PutObject{Project: p.Project, Kind: core.KindFamily, Name: p.Name, Spec: raw,
-		Reason: reason, Actor: p.Actor, ActorKind: p.ActorKind, OnBehalfOf: p.OnBehalfOf, ExpectedVersion: &version, DryRun: p.DryRun})
+		Reason: reason, Actor: p.Actor, ActorKind: p.ActorKind, ActorRole: p.ActorRole, OnBehalfOf: p.OnBehalfOf, ExpectedVersion: &version,
+		DryRun: p.DryRun})
 	if err != nil {
 		return core.Move{}, nil, core.Notice{}, err
 	}
