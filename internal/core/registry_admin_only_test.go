@@ -96,3 +96,15 @@ func TestSettingsAdminOnlyOmitted(t *testing.T) {
 		t.Fatalf("an empty list encoded as %s, want no admin_only", b)
 	}
 }
+
+// Past the cap the names are not checked one by one, so a long list of bad names gives one problem, not one each.
+func TestSettingsAdminOnlyCapStopsNameChecks(t *testing.T) {
+	names := make([]string, MaxAdminOnly+1) // every name "" is bad
+	_, err := DecodeSpec(KindSettings, adminOnlySpec(t, names))
+	if err == nil {
+		t.Fatalf("%d bad names decoded", len(names))
+	}
+	if msg := err.Error(); !strings.Contains(msg, "at most 200") || strings.Contains(msg, "admin_only[") {
+		t.Fatalf("error %.300q, want only the cap problem", msg)
+	}
+}
