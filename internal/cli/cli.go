@@ -69,7 +69,7 @@ func usage(w io.Writer) {
 	b.WriteString("Usage: bobr <command> [arguments] [flags]\n\nCommands:\n")
 	printLocalUsage(&b)
 	for _, c := range catalog.All() {
-		fmt.Fprintf(&b, "  %-24s %s\n", commandLine(c), c.Summary)
+		fmt.Fprintf(&b, "  %-24s %s\n", c.Usage(), c.Summary)
 	}
 	b.WriteString("\nExit codes:\n")
 	for _, e := range exitCodes {
@@ -84,9 +84,6 @@ BOBR_KEY too.
 `)
 	fmt.Fprint(w, b.String())
 }
-
-// commandLine is a command's words and its positional arguments: "get <kind> <name>".
-func commandLine(c catalog.Command) string { return c.Usage() }
 
 // argValue is a flag of one catalog argument. A list flag appends each value.
 type argValue struct {
@@ -237,11 +234,17 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 
 // answerExit is the exit code of a 2xx answer the CLI has printed: cmd.Exit(body) when the command has
 // one, such as a check that failed (ExitCheckFailed) or could not decide (ExitUndecided), else ExitOK.
+// Exit may answer only the codes catalog.Command.Exit names; any other is a bug in the command, so it
+// exits ExitError rather than tell the caller to fix its config (3) or retry (4).
 func answerExit(cmd catalog.Command, body []byte) int {
 	if cmd.Exit == nil {
 		return ExitOK
 	}
-	return cmd.Exit(body)
+	switch code := cmd.Exit(body); code {
+	case ExitOK, ExitAPI, ExitAPIRetry, ExitCheckFailed, ExitUndecided:
+		return code
+	}
+	return ExitError
 }
 
 // answerError prints an error answer and returns exitFor(status): under --json its body on stdout
@@ -294,7 +297,7 @@ func usageError(env Env, asJSON bool, cmd catalog.Command, err error) int {
 // commandHelp prints a command's summary and flags.
 func commandHelp(w io.Writer, cmd catalog.Command) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Usage: bobr %s [flags]\n\n%s\n\n", commandLine(cmd), cmd.Summary)
+	fmt.Fprintf(&b, "Usage: bobr %s [flags]\n\n%s\n\n", cmd.Usage(), cmd.Summary)
 	for _, a := range cmd.AllArgs() {
 		name := "--" + a.Name
 		switch {

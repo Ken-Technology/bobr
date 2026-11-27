@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -237,5 +239,27 @@ func TestPriceSetHelp(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("price set --help has no %q:\n%s", want, out)
 		}
+	}
+}
+
+// TestPriceReasonWithALineBreak checks that a reason HTTP cannot carry is a usage error that names the command
+// and the flags, as a catalog command's is, and that price import then does not say running it again finishes it.
+func TestPriceReasonWithALineBreak(t *testing.T) {
+	const problem = "X-Bobr-Reason cannot hold a line break or another control character: " +
+		"check --reason, --on-behalf-of, and the name, which a default reason repeats"
+	s := priceSetStart(t, priceSetModel)
+	_, errOut, code := s.run(t, "--per-unit", "0.05", "--reason", "a\nb")
+	if n, _ := s.put(t); code != cli.ExitUsage || errOut != "bobr price set: "+problem+"\n" || n != 0 {
+		t.Errorf("price set: exit %d, %d PUTs, stderr %q; want exit %d and only the problem", code, n, errOut, cli.ExitUsage)
+	}
+
+	file := filepath.Join(t.TempDir(), "prices.yaml")
+	if err := os.WriteFile(file, []byte("prices:\n  - model: img-x\n    price: {per_unit: 0.05, unit_kind: image}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"BOBR_URL": s.url, "BOBR_KEY": "bobr_test", "HOME": t.TempDir()}
+	_, errOut, code = run(env, "", "price", "import", file, "--reason", "a\nb")
+	if n, _ := s.put(t); code != cli.ExitUsage || errOut != "bobr price import: "+problem+"\n" || n != 0 {
+		t.Errorf("price import: exit %d, %d PUTs, stderr %q; want exit %d and only the problem", code, n, errOut, cli.ExitUsage)
 	}
 }

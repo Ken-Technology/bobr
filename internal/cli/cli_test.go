@@ -259,6 +259,40 @@ func TestInitWithBootstrapToken(t *testing.T) {
 	}
 }
 
+// TestInitKeepsTheSavedURL checks that init --force with a key HTTP cannot carry still creates the project on the
+// saved server, not on the default URL: init sends no key, so the key does not matter.
+func TestInitKeepsTheSavedURL(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	saved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"project":"demo","key":"bobr_new"}`))
+	}))
+	defer saved.Close()
+	home := t.TempDir()
+	path := filepath.Join(home, ".config", "bobr", "config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]string{"url": saved.URL, "key": "bobr_old"})
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := run(map[string]string{"HOME": home, "BOBR_KEY": "bobr_a\nb"}, "", "init", "--project", "demo", "--force")
+	mu.Lock()
+	defer mu.Unlock()
+	if code != 0 || len(paths) != 1 || paths[0] != "POST /admin/v1/projects" {
+		t.Fatalf("init --force with a garbled BOBR_KEY: exit %d, the saved server got %q\n%s%s", code, paths, stdout, stderr)
+	}
+	var f struct{ URL, Key string }
+	if raw, _ = os.ReadFile(path); json.Unmarshal(raw, &f) != nil || f.URL != saved.URL || f.Key != "bobr_new" {
+		t.Fatalf("config file after init: %s", raw)
+	}
+}
+
 // TestHelpReadsTheSame checks that help says one thing about --reason, and that a local command's
 // help writes its flags the way a catalog command's does: two dashes, the kind, the help, the default.
 func TestHelpReadsTheSame(t *testing.T) {
