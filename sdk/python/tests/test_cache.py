@@ -19,6 +19,7 @@ from bobr import CacheOptions, CacheResult
 from bobr._core import cache
 from bobr._core.call import read_result
 from bobr._core.effects import HTTPResponse
+from bobr._errors import InvalidOption
 
 URL = "http://bobr.test"
 KINDS = ["sync", "async"]
@@ -124,8 +125,9 @@ def test_bad_max_age_is_refused_before_sending(kind: str) -> None:
 
     asyncio.run(body())
     for value in bad:
-        with pytest.raises(ValueError, match="max_age_seconds"):
+        with pytest.raises(InvalidOption, match="max_age_seconds") as e:  # a ValueError and a bobr.Error
             bobr.headers("support.reply", cache=CacheOptions(max_age_seconds=value))
+        assert (e.value.code, e.value.status) == ("invalid", 0)
     assert seen == []
 
 
@@ -259,6 +261,9 @@ def test_operation_binds_cache(kind: str) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/chat/completions":
             seen.append(request)
+            if request.headers["accept"] == "text/event-stream":
+                sse = 'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n'
+                return httpx.Response(200, text=sse, headers={**BOBR_HEADERS, "Content-Type": "text/event-stream"})
         return httpx.Response(200, json=COMPLETION, headers=BOBR_HEADERS)
 
     async def body() -> None:
@@ -266,7 +271,13 @@ def test_operation_binds_cache(kind: str) -> None:
         op = client.operation("support.reply", cache=CacheOptions(no_store=True))
         await go(op.call(MESSAGES))
         await go(op.call(MESSAGES, cache=CacheOptions(max_age_seconds=5)))
+        if kind == "sync":
+            with op.stream(MESSAGES) as s:
+                assert list(s) == ["hi"]
+        else:
+            async with op.stream(MESSAGES) as s:
+                assert [t async for t in s] == ["hi"]
         await go(client.close())
 
     asyncio.run(body())
-    assert [r.headers["x-bobr-cache-control"] for r in seen] == ["no-store", "max-age=5"]
+    assert [r.headers["x-bobr-cache-control"] for r in seen] == ["no-store", "max-age=5", "no-store"]

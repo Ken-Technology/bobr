@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"time"
 )
 
 // The Gemini stream and embeddings verbs, on both of gemini.go's path forms and with its key check.
@@ -63,8 +62,8 @@ func geminiStream(w http.ResponseWriter, req Request, r Reply, model string) {
 	}
 	finished := false
 	for i, p := range pieces {
-		if i > 0 && sr.Gap > 0 {
-			time.Sleep(sr.Gap)
+		if i > 0 && !wait(req.in.Context(), sr.Gap) { // a client that leaves during a gap frees its slot at once
+			return
 		}
 		hold := i == 0 && sr.Hold != nil
 		last := sr.BreakAfter <= 0 && i == len(pieces)-1 && !hold

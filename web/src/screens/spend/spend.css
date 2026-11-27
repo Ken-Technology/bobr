@@ -69,6 +69,4 @@
   .spend .spend-bd .tr > :nth-child(2),.spend .spend-bd .tr > :nth-child(5){display:none}
   .spend .share .bar{display:none}
   .spend .card-h{flex-wrap:wrap;padding:12px 14px 4px}
-  .spend .card-h .seg{order:3;width:100%;justify-content:space-between}
-  .spend .card-h .seg button{flex:1;padding:0 4px}
 }

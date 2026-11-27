@@ -33,9 +33,9 @@ func (c *fakeClock) add(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// script is what the fake inner router does in one call: each vendor in fail fails with that kind (a
-// circuit_open one is refused, with no send), every other vendor succeeds, and during runs inside the call,
-// before its first attempt is reported.
+// script is what the fake inner router does in one call: each entry in fail fails with that kind (a
+// circuit_open one is refused, with no send), every other entry succeeds, and during runs inside the call,
+// before its first attempt is reported. An entry is named as routeNames names it.
 type script struct {
 	fail   map[string]core.ErrorKind
 	during func()
@@ -76,7 +76,7 @@ func (f *fakeInner) Do(ctx context.Context, snap *core.Snapshot, res *core.Resol
 	for i, tier := range res.Model.Route {
 		for _, rv := range tier.Vendors {
 			t := core.Target{Project: snap.Project, Model: res.ModelName, Vendor: rv.Vendor, Route: rv, Tier: i}
-			kind := sc.fail[rv.Vendor]
+			kind := sc.fail[entryName(rv)]
 			if kind == core.ErrCircuitOpen {
 				ve := &core.VendorError{Kind: kind}
 				report(core.Attempt{Target: t, Err: ve})
@@ -116,11 +116,19 @@ func routeNames(route []core.Tier) [][]string {
 	for _, tier := range route {
 		names := []string{}
 		for _, rv := range tier.Vendors {
-			names = append(names, rv.Vendor)
+			names = append(names, entryName(rv))
 		}
 		out = append(out, names)
 	}
 	return out
+}
+
+// entryName is an entry's vendor, and "/" and its credential when it runs on a tenant key.
+func entryName(rv core.RouteVendor) string {
+	if rv.Credential != "" {
+		return rv.Vendor + "/" + rv.Credential
+	}
+	return rv.Vendor
 }
 
 func cloneRoute(route []core.Tier) []core.Tier {
@@ -164,16 +172,27 @@ func run(t *testing.T, r *Router, res *core.Resolved, h core.RouteHints) ([]core
 
 func wantPin(t *testing.T, r *Router, id, vendor string, tier int) {
 	t.Helper()
-	v, i, ok := r.Pinned("p", "m", id)
-	if !ok || v != vendor || i != tier {
-		t.Fatalf("pin of %q = %q tier %d (%v), want %q tier %d", id, v, i, ok, vendor, tier)
-	}
+	wantTenantPin(t, r, "", id, vendor, "", tier)
 }
 
 func wantNoPin(t *testing.T, r *Router, id string) {
 	t.Helper()
-	if v, i, ok := r.Pinned("p", "m", id); ok {
-		t.Fatalf("pin of %q = %q tier %d, want none", id, v, i)
+	wantNoTenantPin(t, r, "", id)
+}
+
+// wantTenantPin checks tenant's pin of id: vendor on cred ("" for the operator's key), at tier.
+func wantTenantPin(t *testing.T, r *Router, tenant, id, vendor, cred string, tier int) {
+	t.Helper()
+	v, c, i, ok := r.Pinned("p", "m", tenant, id)
+	if !ok || v != vendor || c != cred || i != tier {
+		t.Fatalf("pin of %q for %q = %q/%q tier %d (%v), want %q/%q tier %d", id, tenant, v, c, i, ok, vendor, cred, tier)
+	}
+}
+
+func wantNoTenantPin(t *testing.T, r *Router, tenant, id string) {
+	t.Helper()
+	if v, c, i, ok := r.Pinned("p", "m", tenant, id); ok {
+		t.Fatalf("pin of %q for %q = %q/%q tier %d, want none", id, tenant, v, c, i)
 	}
 }
 
@@ -463,6 +482,106 @@ func TestFullMapSweepsOnceASecond(t *testing.T) {
 		}
 	}
 	wantPin(t, r, "s-7", "v1", 0)
+}
+
+// keyedRoute is a fallback-mode route: k on the tenant key tk_1, then the operator's k.
+func keyedRoute() []core.Tier {
+	route := routeOf([]string{"k"}, []string{"k"})
+	route[0].Vendors[0].Credential = "tk_1"
+	return route
+}
+
+// TestOperatorEntryNeverPinnedOverTenantKey: in fallback mode the operator's entry serves a call whose tenant key
+// failed, and is not pinned, so the next call of the session tries the tenant's key first again.
+func TestOperatorEntryNeverPinnedOverTenantKey(t *testing.T) {
+	r, inner, _ := pinTest(script{fail: map[string]core.ErrorKind{"k/tk_1": core.ErrServer}})
+	h := core.RouteHints{SessionID: "s-1", Tenant: "acme"}
+	got, err := run(t, r, resolvedWith(keyedRoute()), h)
+	if err != nil || len(got) != 2 || got[1].Target.Route.Credential != "" {
+		t.Fatalf("first call: %v, attempts %+v", err, got)
+	}
+	wantNoTenantPin(t, r, "acme", "s-1")
+
+	for i := 1; i <= 2; i++ {
+		got, err := run(t, r, resolvedWith(keyedRoute()), h)
+		if err != nil || len(got) != 1 || got[0].Target.Route.Credential != "tk_1" || got[0].Target.Tier != 0 {
+			t.Fatalf("call %d: %v, attempts %+v", i+1, err, got)
+		}
+		if want := [][]string{{"k/tk_1"}, {"k"}}; !reflect.DeepEqual(inner.calls[i].route, want) {
+			t.Fatalf("call %d: route %v, want %v", i+1, inner.calls[i].route, want)
+		}
+		wantTenantPin(t, r, "acme", "s-1", "k", "tk_1", 0)
+	}
+}
+
+// TestOperatorPinDroppedOnKeyedRoute: a pin on the operator's k at tier 1, made while the route had no tenant
+// key, does not put that entry first once the route runs on the tenant's key.
+func TestOperatorPinDroppedOnKeyedRoute(t *testing.T) {
+	r, inner, _ := pinTest(script{fail: map[string]core.ErrorKind{"j": core.ErrServer}})
+	h := core.RouteHints{SessionID: "s-1", Tenant: "acme"}
+	if _, err := run(t, r, resolvedWith(routeOf([]string{"j"}, []string{"k"})), h); err != nil {
+		t.Fatal(err)
+	}
+	wantTenantPin(t, r, "acme", "s-1", "k", "", 1)
+
+	got, err := run(t, r, resolvedWith(keyedRoute()), h)
+	if err != nil || len(got) != 1 || got[0].Target.Route.Credential != "tk_1" {
+		t.Fatalf("keyed call: %v, attempts %+v", err, got)
+	}
+	if want := [][]string{{"k/tk_1"}, {"k"}}; !reflect.DeepEqual(inner.calls[1].route, want) {
+		t.Fatalf("keyed route %v, want %v", inner.calls[1].route, want)
+	}
+	wantTenantPin(t, r, "acme", "s-1", "k", "tk_1", 0)
+}
+
+// TestPinMatchesTheCredential: a pin on a tenant key that has left the route (revoked, or rotated to a new id)
+// ends; the operator's entry of the same vendor does not take its place.
+func TestPinMatchesTheCredential(t *testing.T) {
+	r, inner, _ := pinTest()
+	h := core.RouteHints{SessionID: "s-1", Tenant: "acme"}
+	if _, err := run(t, r, resolvedWith(keyedRoute()), h); err != nil {
+		t.Fatal(err)
+	}
+	wantTenantPin(t, r, "acme", "s-1", "k", "tk_1", 0)
+
+	// The tenant now has a key for j only: k's operator entry is in the route, the pinned key is not.
+	route := routeOf([]string{"j"}, []string{"j"}, []string{"k"})
+	route[0].Vendors[0].Credential = "tk_2"
+	if _, err := run(t, r, resolvedWith(route), h); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]string{{"j/tk_2"}, {"j"}, {"k"}}; !reflect.DeepEqual(inner.calls[1].route, want) {
+		t.Fatalf("route %v, want %v", inner.calls[1].route, want)
+	}
+	wantTenantPin(t, r, "acme", "s-1", "j", "tk_2", 0)
+}
+
+// TestPinsArePerTenant: two tenants that share a session id, or a prompt prefix, never share a pin.
+func TestPinsArePerTenant(t *testing.T) {
+	for _, h := range []core.RouteHints{{SessionID: "shared"}, {CacheKey: "abc"}} {
+		r, inner, _ := pinTest(script{fail: map[string]core.ErrorKind{"v1": core.ErrServer}})
+		id := h.SessionID
+		if id == "" {
+			id = "prefix:" + h.CacheKey
+		}
+		hb, ha := h, h
+		hb.Tenant, ha.Tenant = "beta", "acme"
+		if _, err := run(t, r, resolvedWith(routeOf([]string{"v1"}, []string{"v2"})), hb); err != nil {
+			t.Fatal(err)
+		}
+		wantTenantPin(t, r, "beta", id, "v2", "", 1)
+		wantNoTenantPin(t, r, "acme", id)
+		wantNoPin(t, r, id)
+
+		if _, err := run(t, r, resolvedWith(routeOf([]string{"v1"}, []string{"v2"})), ha); err != nil {
+			t.Fatal(err)
+		}
+		if want := [][]string{{"v1"}, {"v2"}}; !reflect.DeepEqual(inner.calls[1].route, want) {
+			t.Fatalf("%s: acme's route %v, want %v", id, inner.calls[1].route, want)
+		}
+		wantTenantPin(t, r, "acme", id, "v1", "", 0)
+		wantTenantPin(t, r, "beta", id, "v2", "", 1)
+	}
 }
 
 // pinSessions pins each session to v1 with one call.

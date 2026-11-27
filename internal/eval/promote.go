@@ -22,9 +22,14 @@ import (
 
 const (
 	promotionCheck = "eval_gate"
-	promotionRuns  = 200 // the newest server runs of one suite read
+	promotionRuns  = 200 // the newest server runs of one suite and one kind read
 	promotionPages = 20  // pages of a run's ledger rows read; a call past them is read alone
 )
+
+// promotionKinds are the kinds of run that can count: an online or backfill run's only candidate is recorded, its
+// baseline, so it never ran on a version. The check reads each kind on its own, so the online and backfill runs of
+// the same suite never fill the window.
+var promotionKinds = []string{core.RunKindRun, core.RunKindRescore}
 
 // finishedRun reports whether status is one a run ends with.
 func finishedRun(status string) bool {
@@ -33,8 +38,8 @@ func finishedRun(status string) bool {
 
 // PromotionCheck is the prompt guard's check for suites that name a prompt in promotes: unless the eval
 // gate is off, a move of a protected label of prompt P to version V passes only when at least one suite
-// names P and, for every such suite, the newest finished server-executed run of the suite on V got pass
-// from the gate. Client-executed runs never count. st is the store under the prompt guard.
+// names P and, for every such suite, the newest finished server-executed run of the suite on V, of kind run or
+// rescore, got pass from the gate. Client-executed runs never count. st is the store under the prompt guard.
 func PromotionCheck(st core.Store) prompts.Check {
 	return func(ctx context.Context, in prompts.MoveInput) core.CheckResult {
 		res := core.CheckResult{Name: promotionCheck}
@@ -141,17 +146,34 @@ func (p *promotion) suite(ctx context.Context, suite string) (bool, string) {
 	return false, fmt.Sprintf("suite %s: the gate answered %s on run %s: %s", suite, d.Answer, run.ID, strings.Join(d.Reasons, "; "))
 }
 
-// counting answers the run of suite that counts, with its candidate on the new version: the newest of the suite's
-// newest promotionRuns server runs that has finished and has a candidate besides its baseline that ran on the new
-// version (the first such in the run's order). A run still going is passed over. nil: no run counts.
+// counting answers the run of suite that counts, with its candidate on the new version: the newest, among the
+// suite's newest promotionRuns server runs of each of promotionKinds, that has finished and has a candidate besides
+// its baseline that ran on the new version (the first such in the run's order). A run still going is passed over.
+// nil: no run counts.
 func (p *promotion) counting(ctx context.Context, suite string) (*core.EvalRun, string, error) {
-	runs, _, err := p.st.ListEvalRuns(ctx, p.in.Project, core.RunFilter{Suite: suite, Executor: core.ExecutorServer, Limit: promotionRuns})
-	if err != nil {
-		return nil, "", err
+	var runs []core.EvalRun
+	for _, kind := range promotionKinds {
+		page, _, err := p.st.ListEvalRuns(ctx, p.in.Project,
+			core.RunFilter{Suite: suite, Kind: kind, Executor: core.ExecutorServer, Limit: promotionRuns})
+		if err != nil {
+			return nil, "", err
+		}
+		runs = append(runs, page...)
 	}
+	// Newest first across the kinds, in the store's order.
+	slices.SortStableFunc(runs, func(a, b core.EvalRun) int {
+		switch {
+		case newer(&a, &b):
+			return -1
+		case newer(&b, &a):
+			return 1
+		}
+		return 0
+	})
 	for i := range runs {
 		run := &runs[i]
-		if run.Executor != core.ExecutorServer || !finishedRun(run.Status) || len(run.Candidates) == 0 {
+		if !slices.Contains(promotionKinds, run.Kind) || run.Executor != core.ExecutorServer || !finishedRun(run.Status) ||
+			len(run.Candidates) == 0 {
 			continue
 		}
 		base := cmp.Or(run.Baseline, run.Candidates[0].Raw) // the baseline evalgate compares against

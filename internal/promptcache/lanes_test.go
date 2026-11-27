@@ -623,6 +623,20 @@ func TestLanesTokensPerByte(t *testing.T) {
 	}
 }
 
+// The ledger keys tokens per byte by the vendor model the call ran on, not the registry model name.
+func TestLanesTokensPerByteVendorModel(t *testing.T) {
+	f := laneNewFixture(t)
+	f.snap.Models["small-1"].Route[0].Vendors[0].VendorModel = "small-1-2026"
+	f.st.ratios = []core.PromptTokenRatio{
+		{Operation: "support.reply", Model: "small-1", PromptBytes: 1000, PromptTokens: 1000},
+		{Operation: "support.reply", Model: "small-1-2026", PromptBytes: 1000, PromptTokens: 500},
+	}
+	r := lanePredict(t, f.lanes(), 20, core.LaneSync)[0]
+	read, write := laneWantSimRun(t, laneSimRun{n: 20, slots: 1, latency: 2000 * time.Millisecond, tpb: 0.5})
+	cost := laneWantCost(core.Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25}, 20*2048, read, write)
+	laneWantRowPrompt(t, r, 20, 20*2048, read, write, &cost)
+}
+
 func TestLanesCalibration(t *testing.T) {
 	f := laneNewFixture(t)
 	f.st.fits = []core.CacheCalibration{

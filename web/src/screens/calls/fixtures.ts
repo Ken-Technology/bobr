@@ -16,7 +16,6 @@ import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { CallRow, CaptureText, Usage } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { terms } from './calls';
 
 type ErrorKind = NonNullable<CallRow['error_kind']>;
 
@@ -246,6 +245,9 @@ const INGESTED: CallRow[] = INGEST.map(([op, type, model, minutesAgo, trace, fai
 
 const CALLS: CallRow[][] = Array.from({ length: COUNT }, (_, i) => makeCall(i));
 const BY_ID = new Map([...CALLS, ...INGESTED.map((r) => [r])].map((rows) => [rows[0].call_id!, rows]));
+// callVendor is the vendor of a call's last attempt, or undefined when there is no such call. The prompt
+// cache's demo explanations name it.
+export const callVendor = (id: string): string | undefined => BY_ID.get(id)?.at(-1)?.vendor;
 const CAPTURES = new Map(CALLS.map((rows, i) => [rows[0].call_id!, captureOf(i, rows)]));
 const ROWS = [...CALLS.flat(), ...INGESTED].sort((a, b) => Date.parse(b.started_at!) - Date.parse(a.started_at!));
 
@@ -304,11 +306,34 @@ function valuesOf(v: string): { text: string; prefix: boolean }[] {
   return out;
 }
 
+// splitTerms splits q as the server's splitTerms does, on spaces and tabs outside double quotes; a
+// term keeps its quotes, and \" inside quotes does not end them. It is the demo's own copy, so the
+// demo can catch a splitting bug in the screen's.
+function splitTerms(q: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quoted = false;
+  let escaped = false;
+  for (const ch of q) {
+    if (escaped) escaped = false;
+    else if (quoted && ch === '\\') escaped = true;
+    else if (ch === '"') quoted = !quoted;
+    else if (!quoted && (ch === ' ' || ch === '\t')) {
+      if (cur) out.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
 // whereOf reads q, the filter grammar, as one test of a row (every term ANDed), or the message of
 // the server's 400 for a term it cannot read.
 function whereOf(q: string): ((r: CallRow) => boolean) | string {
   const tests: ((r: CallRow) => boolean)[] = [];
-  for (const t of terms(q)) {
+  for (const t of splitTerms(q)) {
     const negate = t.startsWith('-');
     const body = negate ? t.slice(1) : t;
     const colon = body.indexOf(':');

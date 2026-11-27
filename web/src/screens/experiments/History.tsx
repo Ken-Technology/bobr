@@ -6,7 +6,7 @@
 // experiment. The address names the phase (?phase=N); without one the server answers the current phase.
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { components } from '../../api/schema';
-import { count, dateShort, delta, duration, timeOfDay } from '../../lib/format';
+import { count, dateShort, delta, duration, sig4, timeOfDay } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useRoute } from '../../shell/route';
 import { Card, CardHeader, EmptyState, ErrorState, Pill } from '../../ui/kit';
@@ -85,7 +85,6 @@ function addressPhase(query: URLSearchParams): number | undefined {
 
 // ---- values -------------------------------------------------------------------------------------------------
 
-const sig4 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 });
 const PERCENT = ['error_rate', 'fallback_rate', 'cache_read_share', 'response_cache_hit_rate'];
 
 // signed puts v's sign before body, unless body rounds to zero ("0", "0 ms"), which carries no sign.
@@ -98,11 +97,11 @@ function signed(v: number, body: string): string {
 // "-150 ms", "+1.2%", "+12", "-0.41".
 function change(metric: string, v: number): string {
   const a = Math.abs(v);
-  if (metric.startsWith('cost')) return signed(v, '$' + sig4.format(a));
+  if (metric.startsWith('cost')) return signed(v, '$' + sig4(a));
   if (metric.endsWith('_ms')) return signed(v, duration(a));
   if (PERCENT.includes(metric) || metric.startsWith('outcome:')) return delta(v);
   if (metric.endsWith('_tokens')) return signed(v, count(a));
-  return signed(v, sig4.format(a));
+  return signed(v, sig4(a));
 }
 
 const finite = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
