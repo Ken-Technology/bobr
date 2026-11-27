@@ -466,6 +466,10 @@ func printDatasetCreate(w io.Writer, body []byte) error {
 	if err != nil {
 		return err
 	}
+	if s := ans.Dataset.Subject; s == core.SubjectTrace || s == core.SubjectSession { // a trace dataset takes no file
+		_, err = fmt.Fprintf(w, "next: bobr dataset add %s --from-traces --where 'tag:vip' --since 24h\n", name)
+		return err
+	}
 	_, err = fmt.Fprintf(w, "next: bobr dataset add %s --file cases.jsonl\n", name)
 	return err
 }
