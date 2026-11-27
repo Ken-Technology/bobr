@@ -170,7 +170,7 @@ func (a *API) writeObject(w http.ResponseWriter, r *http.Request, in core.PutObj
 		return
 	}
 	if !in.DryRun {
-		a.refresh(r, in.Project)
+		warnings = append(warnings, a.refresh(r, in.Project)...)
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Object   *core.Object       `json:"object"`

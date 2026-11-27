@@ -44,6 +44,8 @@ func (f fakeSnaps) Snapshot(project string) (*core.Snapshot, error) {
 	return nil, core.Errorf(core.ErrNotFound, "project %s does not exist", project)
 }
 
+func (f fakeSnaps) Stale(string) bool { return false }
+
 type fixedClock struct{}
 
 func (fixedClock) Now() time.Time { return t0 }
