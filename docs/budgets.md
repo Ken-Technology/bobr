@@ -358,7 +358,7 @@ A budget's `switch_to`, or else the operation's `budget_model`, names a model th
 bobr set operation support.promo --patch '{"budget_model": "tiny-1"}' --reason "the cheaper model when a budget is spent"
 ```
 
-- The model needs no evals. bobr asks the operation's quality floor whether the model may serve it, but in this version no operation has a quality floor, so the switch always happens.
+- The model needs no evals unless a suite sets a quality floor on the operation: then the model must clear it first (see [Quality floor](evals.md#quality-floor)). bobr asks about each operation and switch model once a minute, so a new budget or switch model can take up to a minute to switch.
 - Every spent budget that covers every entry of the call's route must name the same model, or nothing switches.
 - A switched call answers 200, with `X-Bobr-Model` naming the cheaper model and `action=switched` in `X-Bobr-Budget`. One `switched` alert goes out per bucket and window.
 - The budgets that switched the call keep counting it, but never block it. Every other budget acts on the cheaper model's calls as usual.
