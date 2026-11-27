@@ -4,11 +4,12 @@
 // The call list: every call through the gateway, newest first, one row per call with its attempts
 // under a chevron, a filter field that takes the filter grammar, and the open call's panel floating
 // over the rows.
-import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, ApiError, type Query } from '../../api/client';
 import type { ApiObject, CallList, CallRow, SettingsSpec } from '../../api/types';
 import { count, dateShort, duration, money, timeOfDay } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
 import { Button, EmptyState, ErrorState, Icon, IconButton, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
 import { CallPanel } from './CallPanel';
@@ -17,7 +18,6 @@ import './calls.css';
 
 const PAGE = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PHONE = '(max-width: 767px)';
 const HINT = 'Filter, e.g. vendor:fake-a -status:ok cost:>0.01 (tier counts from 0)';
 const TIER_NOTE = 'Counted from 1. In a filter, tier counts from 0.';
 const SETTINGS = '/admin/v1/objects/settings/project';
@@ -35,18 +35,6 @@ function callHref(id: string | undefined, params: Params): string {
 
 // viewParams is a view as the hash writes it: q, the window, then the screen's own keys.
 const viewParams = (v: View): Params => [['q', v.q], ['since', v.since], ['until', v.until], ['outcome', v.outcome], ['job_id', v.job_id]];
-
-// usePhone follows the phone breakpoint, where the Show control moves under the header.
-function usePhone(): boolean {
-  return useSyncExternalStore(
-    (fn) => {
-      const m = window.matchMedia?.(PHONE);
-      m?.addEventListener('change', fn);
-      return () => m?.removeEventListener('change', fn);
-    },
-    () => window.matchMedia?.(PHONE).matches ?? false,
-  );
-}
 
 // refused is the list's 400: the filter the server would not read, with its message.
 interface List { key: string; rows: CallRow[]; next: string; loading: boolean; error?: unknown; failed?: string; refused?: string }
@@ -267,7 +255,7 @@ const statusTerm = (t: string) => /^-?status:/.test(t);
 export function Calls({ openId, query }: { openId?: string; query: URLSearchParams }) {
   const view = viewFromUrl(query);
   const list = useCallList(callQuery(view));
-  const phone = usePhone();
+  const phone = usePhone(); // on a phone the Show control moves under the header
   // The settings are read once, for the trace link; a failed read only leaves the link out.
   const settings = useApi<ApiObject>(SETTINGS);
   const traceUrl = (settings.data?.spec as SettingsSpec | undefined)?.observability?.trace_url;
