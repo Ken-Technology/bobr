@@ -31,6 +31,8 @@ type memAdapter struct {
 	cancelErrs  []error                                      // what Cancel answers, one per call, before it succeeds
 	cancelCalls int
 	deletes     []string
+
+	findRows bool // set: Find answers the one batch of that many items, as the anthropic adapter's count match does
 }
 
 // memUsage is what the vendor bills for each row memAdapter answers by default.
@@ -150,8 +152,23 @@ func (m *memAdapter) Cancel(_ context.Context, _ core.Target, ref core.VendorBat
 	return nil
 }
 
-func (m *memAdapter) Find(context.Context, core.Target, string, time.Time, int) (*core.VendorBatchRef, error) {
-	return nil, nil
+func (m *memAdapter) Find(_ context.Context, _ core.Target, _ string, _ time.Time, rows int) (*core.VendorBatchRef, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.findRows {
+		return nil, nil
+	}
+	var found *core.VendorBatchRef
+	for _, b := range m.batches {
+		if len(b.Items) != rows {
+			continue
+		}
+		if found != nil {
+			return nil, nil
+		}
+		found = &core.VendorBatchRef{ID: b.ID}
+	}
+	return found, nil
 }
 
 func (m *memAdapter) Delete(_ context.Context, _ core.Target, ref core.VendorBatchRef) error {

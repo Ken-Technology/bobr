@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -234,6 +236,58 @@ func TestLostChunkIsSubmittedAgain(t *testing.T) {
 		t.Fatalf("job %+v", j)
 	}
 	if n := len(h.a.Batches()); n != 2 {
+		t.Fatalf("the vendor holds %d batches, want 2", n)
+	}
+}
+
+// A chunk left submitting whose vendor batch was never made is sent again, not joined to another job's batch of
+// as many rows, which a lookup by request count (Anthropic's) answers: another chunk holds that batch. A tenancy
+// and money rule: one job's answers never become another's rows' answers.
+func TestHalfSubmittedChunkNeverAdoptsAHeldBatch(t *testing.T) {
+	h := newSched(t, `{}`)
+	h.mem.findRows = true
+	other := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	h.round(t)
+	held := h.onlyChunk(t, other.ID)
+	if held.State != core.ChunkRunning || held.VendorBatchID == "" {
+		t.Fatalf("the other job's chunk %+v", held)
+	}
+
+	// A chunk of the job's 3 rows left submitting by a process that stopped before the vendor's create.
+	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	rows, _ := h.srv.Store.Pool().Query(context.Background(), `SELECT seq FROM batch_rows WHERE job_id = $1 ORDER BY seq`, job.ID)
+	seqs, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil || len(seqs) != 3 {
+		t.Fatalf("seqs %v, %v", seqs, err)
+	}
+	c, err := h.srv.Store.CreateChunk(context.Background(), core.BatchChunk{ID: core.NewID(), JobID: job.ID, Project: h.srv.Project,
+		Lane: core.LaneBatch, Model: "small-1", Vendor: "fake-a", VendorModel: "small-1"}, seqs)
+	if err != nil || c == nil || c.Rows != 3 {
+		t.Fatalf("CreateChunk: %+v, %v", c, err)
+	}
+	halfSubmitted(t, h, c.ID)
+	if ref, _ := h.mem.Find(context.Background(), core.Target{}, c.ID, time.Time{}, 3); ref == nil || ref.ID != held.VendorBatchID {
+		t.Fatalf("the lookup answers %+v, want the other job's batch %s", ref, held.VendorBatchID)
+	}
+
+	h.nextTick()
+	h.round(t)
+	if h.eventsOf(t, job.ID, "recovered") != 0 {
+		t.Fatal("the chunk adopted the other job's vendor batch")
+	}
+	if e := h.eventOf(t, job.ID, "resubmitted"); e.ChunkID != c.ID || e.Rows != 3 {
+		t.Fatalf("resubmitted %+v", e)
+	}
+	if got := h.onlyChunk(t, job.ID); got.VendorBatchID == "" || got.VendorBatchID == held.VendorBatchID {
+		t.Fatalf("chunk after the recovery %+v, want its own vendor batch", got)
+	}
+	if got := h.onlyChunk(t, other.ID); got.VendorBatchID != held.VendorBatchID {
+		t.Fatalf("the other job's chunk %+v", got)
+	}
+	if j := h.untilJob(t, job.ID, core.JobCompleted); j.Counts.Succeeded != 3 {
+		t.Fatalf("job %+v", j)
+	}
+	if n := len(h.mem.submitted()); n != 2 {
 		t.Fatalf("the vendor holds %d batches, want 2", n)
 	}
 }

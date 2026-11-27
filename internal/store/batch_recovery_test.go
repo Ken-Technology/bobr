@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
 )
@@ -119,6 +121,45 @@ func TestAdoptAndResetChunk(t *testing.T) {
 	}
 	if ok, err := st.ResetChunk(ctx, a.ID); err != nil || ok {
 		t.Fatalf("a reset of a running chunk: %v, %v", ok, err)
+	}
+}
+
+// AdoptChunk refuses a vendor batch another chunk holds, of another job and on another vendor name too: the chunk
+// stays submitting, with no batch, so recovery sends it again. No writer can make a second holder on one vendor.
+func TestAdoptChunkRefusesAHeldBatch(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	jobA, jobB := runningJob(t, st, 3, now), runningJob(t, st, 6, now)
+	a := mustChunk(t, st, newChunk(jobA, "fake-a", core.LaneBatch), []int64{0, 1, 2})
+	b := mustChunk(t, st, newChunk(jobB, "fake-a", core.LaneBatch), []int64{0, 1, 2})
+	other := mustChunk(t, st, newChunk(jobB, "fake-b", core.LaneBatch), []int64{3, 4, 5})
+	for _, id := range []string{a.ID, b.ID, other.ID} {
+		submittingSince(t, st, id, 10*time.Minute)
+	}
+	held := core.VendorBatchRef{ID: "msgbatch_1"}
+	if ok, err := st.AdoptChunk(ctx, a.ID, held, now); err != nil || !ok {
+		t.Fatalf("adopt: %v, %v", ok, err)
+	}
+	for _, c := range []*core.BatchChunk{b, other} {
+		if ok, err := st.AdoptChunk(ctx, c.ID, held, now); err != nil || ok {
+			t.Fatalf("an adopt of a batch chunk %s holds, by a chunk on %s: %v, %v; want false", a.ID, c.Vendor, ok, err)
+		}
+		if got := chunkT(t, st, jobB.ID, c.ID); got.State != core.ChunkSubmitting || got.VendorBatchID != "" {
+			t.Fatalf("the refused chunk %+v", got)
+		}
+	}
+	if c := chunkT(t, st, jobA.ID, a.ID); c.State != core.ChunkRunning || c.VendorBatchID != held.ID {
+		t.Fatalf("the holder %+v", c)
+	}
+	if ok, err := st.ResetChunk(ctx, b.ID); err != nil || !ok {
+		t.Fatalf("a reset of the refused chunk: %v, %v", ok, err)
+	}
+
+	_, err := st.Pool().Exec(ctx, `UPDATE batch_chunks SET state = 'running', vendor_batch_id = $2 WHERE id = $1`, b.ID, held.ID)
+	var pg *pgconn.PgError
+	if !errors.As(err, &pg) || pg.Code != "23505" || pg.ConstraintName != "batch_chunks_vendor_batch" {
+		t.Fatalf("a second chunk of fake-a on %s: %v, want a unique violation of batch_chunks_vendor_batch", held.ID, err)
 	}
 }
 
@@ -398,7 +439,7 @@ func TestRepollChunk(t *testing.T) {
 	noBatch := mustChunk(t, st, newChunk(job, "fake-a", core.LaneBatch), []int64{3})
 	canceling := mustChunk(t, st, newChunk(job, "fake-a", core.LaneBatch), []int64{4})
 	for _, c := range []*core.BatchChunk{a, b} {
-		sqlT(t, st, `UPDATE batch_chunks SET state = 'abandoned', vendor_batch_id = 'batch_' || left(id::text, 8), ended_at = now(),
+		sqlT(t, st, `UPDATE batch_chunks SET state = 'abandoned', vendor_batch_id = 'batch_' || id::text, ended_at = now(),
 			next_poll_at = now() + interval '1 day', poll_lease_until = now() + interval '5 minutes' WHERE id = $1`, c.ID)
 	}
 	sqlT(t, st, `UPDATE batch_chunks SET state = 'running', vendor_batch_id = 'batch_r' WHERE id = $1`, running.ID)

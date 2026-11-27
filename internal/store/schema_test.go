@@ -517,6 +517,9 @@ var wantIndexes = []string{
 	"batch_jobs_project", "batch_jobs_due", "batch_jobs_idempotency", "batch_rows_custom_id", "batch_rows_state", "batch_rows_chunk",
 	"batch_chunks_job", "batch_chunks_active", "batch_chunks_ended", "batch_events_job", "batch_files_project",
 
+	// batch: 1012
+	"batch_chunks_vendor_batch",
+
 	// tenancy: 1100
 	"tenant_keys_live",
 }
