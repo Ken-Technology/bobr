@@ -6,7 +6,9 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -87,6 +89,12 @@ func TestOtelReplayRefusals(t *testing.T) {
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "since is required")
 	resp, body = srv.Do(t, "POST", "/admin/v1/otel/replay", `{"exporter":"local","since":"`+since+`","speed":2}`)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+	resp, body = srv.Do(t, "POST", "/admin/v1/otel/replay", `{"exporter":"local","since":"`+since+`","where":"`+strings.Repeat("a", 2049)+`"}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "where takes at most 2048 bytes")
+	resp, body = srv.Do(t, "POST", "/admin/v1/otel/replay", `{"exporter":"local","since":"`+since+`","where":"nope:x"}`)
+	if wantError(t, resp, body, http.StatusBadRequest, "invalid", ""); !strings.Contains(string(body), "unknown key nope") {
+		t.Errorf("a where with an unknown key: %s", body)
+	}
 
 	var read struct {
 		Key string `json:"key"`
@@ -102,5 +110,58 @@ func TestOtelReplayRefusals(t *testing.T) {
 	resp, body = srv.Do(t, "POST", "/admin/v1/otel/replay", `{"exporter":"local","since":"`+since+`","dry_run":true}`)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"calls":0`) {
 		t.Errorf("an empty dry run: %d %s", resp.StatusCode, body)
+	}
+}
+
+// While a replay sends to an exporter, another to the same exporter answers 409; once it ends, one starts again.
+func TestOtelReplayOneAtATime(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), fakevendor.Start(t))
+	live := oteltest.Start(t)
+	srv.MustCLI(t, "otel", "exporter", "set", "local", "--endpoint", live.URL, "--sample", "1", "--reason", "test")
+	if resp, body := srv.Do(t, "POST", "/v1/chat/completions", replayChat, core.HeaderOperation, "support.reply"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("call: %d %s", resp.StatusCode, body)
+	}
+	live.Wait(t, 2, 10*time.Second)
+
+	// The backend holds each POST until the test lets it go.
+	got, release := make(chan struct{}, 8), make(chan struct{})
+	hold := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case got <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(hold.Close)
+	var once sync.Once
+	letGo := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(letGo)
+	srv.MustCLI(t, "otel", "exporter", "set", "local", "--endpoint", hold.URL+"/v1/traces", "--sample", "1", "--reason", "test")
+
+	in := `{"exporter":"local","since":"` + time.Now().Add(-5*time.Minute).UTC().Format(time.RFC3339) + `"}`
+	if resp, body := srv.Do(t, "POST", "/admin/v1/otel/replay", in); resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("the first replay: %d %s", resp.StatusCode, body)
+	}
+	select {
+	case <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first replay sent nothing")
+	}
+	resp, body := srv.Do(t, "POST", "/admin/v1/otel/replay", in)
+	wantError(t, resp, body, http.StatusConflict, "conflict", `a replay to exporter "local" is already running; wait for it to finish`)
+
+	letGo()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		resp, body := srv.Do(t, "POST", "/admin/v1/otel/replay", in)
+		if resp.StatusCode == http.StatusAccepted {
+			break
+		}
+		if resp.StatusCode != http.StatusConflict || time.Now().After(deadline) {
+			t.Fatalf("a replay once the first ended: %d %s", resp.StatusCode, body)
+		}
 	}
 }

@@ -6809,7 +6809,9 @@ paths:
       description: |
         With `dry_run`, answers how many calls and spans would be sent and
         sends nothing. Otherwise answers 202 and goes on sending after the
-        answer.
+        answer, until the window is done or bobr stops. Each bobr process
+        sends one replay to an exporter at a time: another to the same
+        exporter answers 409 until the first ends.
       x-bobr-role: admin
       requestBody:
         required: true
@@ -6838,6 +6840,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/analytics/rebuild:
     post:

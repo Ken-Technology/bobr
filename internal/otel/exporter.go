@@ -68,7 +68,9 @@ type queue struct {
 	lanes  map[laneKey]*lane
 	closed bool // set by Drain: CallEnded queues nothing from then on
 
-	ctx       context.Context // the workers'; Drain ends it
+	replays map[laneKey]bool // under mu; replay.go: the replays sending now, one per project and exporter
+
+	ctx       context.Context // the workers' and the replays'; Drain ends it
 	cancel    context.CancelFunc
 	drain     chan struct{} // closed by Drain: workers send what they hold without waiting for batchWait
 	drainOnce sync.Once
