@@ -309,7 +309,7 @@ func TestReviewAcceptNeedsAdmin(t *testing.T) {
 	srv, _, items := step3(t)
 	it := bySubject(t, items, "fake-a/Swift-2")
 	change := registryChangeKey(t, srv.Server)
-	resp, body := reviewPost(t, srv, it.ID, "accept", "", `{"identity": "acme/swift-2"}`, "Authorization", "Bearer "+change)
+	resp, body := reviewPost(t, srv, it.ID, "accept", "", `{"identity": "acme/swift-2"}`, rolesAs(change)...)
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "needs the admin role; the caller has change")
 
 	admin := srv.Env["BOBR_KEY"]
@@ -322,7 +322,7 @@ func TestReviewAcceptNeedsAdmin(t *testing.T) {
 	if after := bySubject(t, reviewList(t, srv, "?status=open", ""), "fake-a/Swift-2"); after.Status != "open" {
 		t.Fatalf("the item is %s", after.Status)
 	}
-	got := mustReview(t, srv, it.ID, "reject", "", "", "Authorization", "Bearer "+change)
+	got := mustReview(t, srv, it.ID, "reject", "", "", rolesAs(change)...)
 	if got.Item.Status != "rejected" || got.Item.ResolvedBy != "agent-1" {
 		t.Fatalf("reject with a change key: %+v", got.Item)
 	}
@@ -357,7 +357,7 @@ func TestReviewServerItemNeedsAdminProject(t *testing.T) {
 	if code == 0 || !strings.Contains(stderr, "needs the admin role; the caller has change") {
 		t.Fatalf("step 12: accept a guard with a change key: exit %d, %q", code, stderr)
 	}
-	resp, body = reviewPost(t, srv, guard.ID, "reject", "", "", "Authorization", "Bearer "+change)
+	resp, body = reviewPost(t, srv, guard.ID, "reject", "", "", rolesAs(change)...)
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "rejecting a guard needs the admin role in project demo")
 	if got := reviewList(t, srv, "?status=open", ""); len(got) != 1 || got[0].Status != "open" {
 		t.Fatalf("the guard is no longer open: %+v", got)
@@ -505,7 +505,7 @@ func TestReviewUndoServerItemNeedsAdminProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	change := registryChangeKey(t, srv.Server)
-	resp, body := reviewPost(t, srv, it.ID, "reject", "?undo=true", "", "Authorization", "Bearer "+change)
+	resp, body := reviewPost(t, srv, it.ID, "reject", "?undo=true", "", "Authorization", "Bearer "+change, core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "reopening an unmatched needs the admin role in project demo")
 	if got := bySubject(t, reviewList(t, srv, "", ""), "fake-a/swift-x"); got.Status != "rejected" {
 		t.Fatalf("after a refused reopen the item is %s", got.Status)

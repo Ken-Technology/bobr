@@ -518,12 +518,12 @@ passed
 
 step 3 "Draft"
 as change
-want_exit "bobr set experiment draft-concise" 0 bobr set experiment draft-concise --spec '{"operation": "support.draft", "primary": {"metric": "cost_per_call"}, "guardrails": [{"metric": "error_rate", "max_worse": 0.02}], "metrics": ["outcome:reply", "score:thumbs"], "outcome_window_seconds": 60, "mde": 0.05}' --reason "ab demo"
+want_exit "bobr set experiment draft-concise" 0 bobr set experiment draft-concise --spec '{"operation": "support.draft", "primary": {"metric": "cost_per_call"}, "guardrails": [{"metric": "error_rate", "max_worse": 0.02}], "metrics": ["outcome:reply", "score:thumbs"], "outcome_window_seconds": 60, "mde": 0.05}' --reason "ab demo" --on-behalf-of "ab demo"
 want_eq "state" draft "$(show '.spec.state // "draft"')"
 want_eq "audit rows of kind experiment" 1 "$(audit_count experiment)"
 want_exit "bobr resolve u0001" 0 bobr resolve --op support.draft --unit u0001 --json
 want_eq "resolve u0001: has experiment" false "$(j 'has("experiment")')"
-want_exit "set the state by patch" 5 bobr set experiment draft-concise --patch '{"state": "running"}' --reason "skip start" --json
+want_exit "set the state by patch" 5 bobr set experiment draft-concise --patch '{"state": "running"}' --reason "skip start" --on-behalf-of "ab demo" --json
 want_eq "set the state by patch: code" conflict "$(j .error.code)"
 want_eq "set the state by patch: message" \
 	"experiment draft-concise: its state changes only through bobr ab start, stop and conclude" "$(j .error.message)"
@@ -533,7 +533,7 @@ passed
 # ---- Step 4 ----
 
 step 4 "Start a canary"
-want_exit "bobr ab start" 0 bobr ab start draft-concise --weights default=90,concise=10 --reason "canary" --json
+want_exit "bobr ab start" 0 bobr ab start draft-concise --weights default=90,concise=10 --reason "canary" --on-behalf-of "ab demo" --json
 want_eq "change rows with reason canary" "2 experiment,operation" "$(reason_rows canary)"
 want_exit "bobr ab show" 0 bobr ab show draft-concise --json
 want_eq "state" running "$(j .spec.state)"
@@ -541,7 +541,7 @@ want_eq "phases" 1 "$(j '.phases | length')"
 want_eq "phase 1 number" 1 "$(j '.phases[0].number')"
 want_eq "phase 1 weight of default" 90 "$(j '.phases[0].weights.default')"
 want_eq "phase 1 weight of concise" 10 "$(j '.phases[0].weights.concise')"
-want_exit "bobr ab start again" 5 bobr ab start draft-concise --reason "canary again" --json
+want_exit "bobr ab start again" 5 bobr ab start draft-concise --reason "canary again" --on-behalf-of "ab demo" --json
 want_eq "start again: code" conflict "$(j .error.code)"
 want_eq "start again: message starts with running" running "$(j '.error.message | split(":")[0]')"
 passed
@@ -566,7 +566,7 @@ passed
 # ---- Step 6 ----
 
 step 6 "Ramp, sticky"
-want_exit "bobr ab ramp" 0 bobr ab ramp draft-concise --weights default=50,concise=50 --reason "ramp" --json
+want_exit "bobr ab ramp" 0 bobr ab ramp draft-concise --weights default=50,concise=50 --reason "ramp" --on-behalf-of "ab demo" --json
 ramp_id=$(j '.changes[] | select(.kind == "operation") | .id')
 ramp_at=$(j '.changes[] | select(.kind == "operation") | .created_at')
 calls 1 2000
@@ -695,7 +695,7 @@ passed
 # ---- Step 11 ----
 
 step 11 "Guardrail stops the arm"
-want_exit "variant set concise --model ab-flaky" 0 bobr variant set support.draft concise --model ab-flaky --reason "try flaky"
+want_exit "variant set concise --model ab-flaky" 0 bobr variant set support.draft concise --model ab-flaky --reason "try flaky" --on-behalf-of "ab demo"
 code=0
 scripts/acceptance/ab-calls.sh 1 400 >"$WORK/p3.txt" 2>"$WORK/calls.err" || code=$?
 # ab-calls.sh exits 1 when a call failed, and fake-flaky fails every 4th request.
@@ -769,13 +769,13 @@ passed
 # ---- Step 13 ----
 
 step 13 "Conclude"
-want_exit "bobr ab conclude" 0 bobr ab conclude draft-concise --ship default --reason "concise model unreliable" --json
+want_exit "bobr ab conclude" 0 bobr ab conclude draft-concise --ship default --reason "concise model unreliable" --on-behalf-of "ab demo" --json
 want_eq "state" concluded "$(show .spec.state)"
 want_eq "shipped" default "$(show .spec.shipped)"
 want_eq "weight of default" 100 "$(weight default)"
 want_eq "weight of concise" 0 "$(weight concise)"
 want_eq "change rows with the reason" "2 experiment,operation" "$(reason_rows "concise model unreliable")"
-want_exit "bobr ab start a concluded experiment" 5 bobr ab start draft-concise --reason "start again" --json
+want_exit "bobr ab start a concluded experiment" 5 bobr ab start draft-concise --reason "start again" --on-behalf-of "ab demo" --json
 want_eq "start again: code" conflict "$(j .error.code)"
 want_eq "start again: message starts with concluded" concluded "$(j '.error.message | split(":")[0]')"
 passed
@@ -807,7 +807,7 @@ want_exit "call key: bobr ab report" 5 bobr ab report draft-concise --json
 want_eq "call key: bobr ab report: code" forbidden "$(j .error.code)"
 as change
 newest=$(bobr audit list --limit 1 --json | jq -r '.changes[0].id')
-want_exit "change key: variant set --dry-run" 0 bobr variant set support.draft concise --weight 10 --dry-run --json
+want_exit "change key: variant set --dry-run" 0 bobr variant set support.draft concise --weight 10 --on-behalf-of "ab demo" --dry-run --json
 want_eq "variant set --dry-run: changes" 1 "$(j '.changes | length')"
 want_eq "variant set --dry-run: change id" 0 "$(j '.changes[0].id')"
 want_eq "variant set --dry-run: concise's weight in the change" 10 "$(j '.changes[0].after.variants[] | select(.name == "concise") | .weight')"
@@ -944,11 +944,11 @@ if [ ! -f examples/ab/suite.yaml ]; then
 	replay_skip="examples/ab/suite.yaml does not exist yet"
 elif ! bobr schema --json | jq -e '.commands[] | select(.words == ["ab", "replay"])' >/dev/null; then
 	replay_skip="bobr ab replay is not in this binary yet"
-elif ! bobr apply examples/ab/suite.yaml --reason "ab demo: the replay suite" >"$WORK/out" 2>&1; then
+elif ! bobr apply examples/ab/suite.yaml --reason "ab demo: the replay suite" --on-behalf-of "ab demo" >"$WORK/out" 2>&1; then
 	replay_skip="bobr apply examples/ab/suite.yaml failed: $(head -c 300 "$WORK/out")"
 else
 	code=0
-	bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --dry-run --json >"$WORK/out" 2>&1 || code=$?
+	bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --on-behalf-of "ab demo" --dry-run --json >"$WORK/out" 2>&1 || code=$?
 	if [ "$(jq -r '.error.code // ""' "$WORK/out" 2>/dev/null)" = not_found ] && grep -q 'is not built yet' "$WORK/out"; then
 		replay_skip="POST /admin/v1/experiments/{name}/replay is not built yet"
 	fi
@@ -957,7 +957,7 @@ if [ -n "$replay_skip" ]; then
 	skipped 20 "$replay_skip"
 else
 	step 20 "Replay"
-	want_exit "bobr ab replay" 0 bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --json
+	want_exit "bobr ab replay" 0 bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --on-behalf-of "ab demo" --json
 	run=$(j '.run_id // .run // .id')
 	# The cases the replay added, per arm. bobr eval results would hide the holdout cases from the change key.
 	replay_cases=$(j '[.cases[]?] | add')
@@ -979,7 +979,7 @@ else
 	as admin
 	want_exit "mark support.draft sensitive" 0 bobr op set support.draft --sensitive --reason "ab demo: no replay of a sensitive operation"
 	as change
-	want_exit "bobr ab replay of a sensitive operation" 5 bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --json
+	want_exit "bobr ab replay of a sensitive operation" 5 bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --on-behalf-of "ab demo" --json
 	as admin
 	want_exit "unmark support.draft" 0 bobr op set support.draft --sensitive=false --reason "ab demo: replay check done"
 	passed
@@ -1008,13 +1008,13 @@ else
 	want_exit "admin: gate required" 0 bobr set operation support.draft --patch '{"settings": {"eval_gate": "required"}}' --reason "gate"
 	as change
 	newest=$(newest_op_change)
-	want_exit "change key: raise concise under required" 5 bobr variant set support.draft concise --weight 10 --reason "raise" --json
+	want_exit "change key: raise concise under required" 5 bobr variant set support.draft concise --weight 10 --reason "raise" --on-behalf-of "ab demo" --json
 	want_eq "refused raise: code" check_failed "$(j .error.code)"
 	want_eq "refused raise: checks" 1 "$(j '.error.checks | length')"
 	want_eq "refused raise: check name" eval_gate "$(j '.error.checks[0].name')"
 	want_eq "refused raise: message" yes "$(names_draft_concise "$(j '.error.checks[0].message')")"
 	want_eq "newest operation change after the refusal" "$newest" "$(newest_op_change)"
-	want_exit "change key: lower default" 0 bobr variant set support.draft default --weight 90 --reason "lower" --dry-run
+	want_exit "change key: lower default" 0 bobr variant set support.draft default --weight 90 --reason "lower" --on-behalf-of "ab demo" --dry-run
 	want_eq "lowered weight: lines" 1 "$(wc -l <<<"$OUT" | tr -d ' ')"
 	want_eq "lowered weight: the one change" 1 "$(grep -cE "$dry_line" <<<"$OUT")"
 	as admin
@@ -1023,7 +1023,7 @@ else
 	want_eq "admin raise: the one change" 1 "$(grep -cE "$dry_line" <<<"$OUT")"
 	want_exit "admin: gate advisory" 0 bobr set operation support.draft --patch '{"settings": {"eval_gate": "advisory"}}' --reason "gate"
 	as change
-	want_exit "change key: raise concise under advisory" 0 bobr variant set support.draft concise --weight 10 --reason "raise" --dry-run
+	want_exit "change key: raise concise under advisory" 0 bobr variant set support.draft concise --weight 10 --reason "raise" --on-behalf-of "ab demo" --dry-run
 	want_eq "advisory raise: lines" 2 "$(wc -l <<<"$OUT" | tr -d ' ')"
 	want_eq "advisory raise: the one change" 1 "$(head -n 1 <<<"$OUT" | grep -cE "$dry_line")"
 	warn_line=$(sed -n 2p <<<"$OUT")

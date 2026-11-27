@@ -185,7 +185,7 @@ func TestStartRefusals(t *testing.T) {
 	wantPrefix(t, status, v, http.StatusConflict, "conflict", "concluded: experiment old-test is concluded; create a new one to test again")
 
 	// A second experiment on a running operation.
-	if status, v = abPost(t, srv, start, `{"weights":{"default":90,"concise":10}}`, "Authorization", "Bearer "+keys[core.RoleChange]); status != http.StatusOK {
+	if status, v = abPost(t, srv, start, `{"weights":{"default":90,"concise":10}}`, rolesAs(keys[core.RoleChange])...); status != http.StatusOK {
 		t.Fatalf("start with a change key: %d %v", status, v)
 	}
 	put(t, srv, "experiment", "other-test", abDraft)

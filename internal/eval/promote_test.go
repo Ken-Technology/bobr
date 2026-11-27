@@ -220,7 +220,7 @@ func promoChangeKey(t *testing.T, srv *servertest.Server) *servertest.Server {
 // of want in stderr.
 func promoMove(t *testing.T, as *servertest.Server, prompt string, code int, want ...string) {
 	t.Helper()
-	out, errOut, got := as.CLI(t, "set", "prompt_labels", prompt, "--patch", `{"labels": {"production": 2}}`, "--reason", "promote")
+	out, errOut, got := as.CLI(t, "set", "prompt_labels", prompt, "--patch", `{"labels": {"production": 2}}`, "--reason", "promote", "--on-behalf-of", "OPS-1")
 	if got != code {
 		t.Fatalf("move %s: exit %d, want %d; stdout %q, stderr %q", prompt, got, code, out, errOut)
 	}

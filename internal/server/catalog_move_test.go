@@ -255,7 +255,7 @@ func TestFamilyMoveRoles(t *testing.T) {
 	reader := manualKey(t, srv, "reader", core.RoleRead)
 	post := func(key, path, body string, header ...string) (*http.Response, []byte) {
 		t.Helper()
-		return srv.Do(t, "POST", path, body, append([]string{"Authorization", "Bearer " + key, core.HeaderReason, "test"}, header...)...)
+		return srv.Do(t, "POST", path, body, append([]string{"Authorization", "Bearer " + key, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1"}, header...)...)
 	}
 	const lockedMsg = "this change to family locked-swift needs the admin role"
 
@@ -264,7 +264,7 @@ func TestFamilyMoveRoles(t *testing.T) {
 	resp, body = post(changer, "/admin/v1/families/locked-swift/revert", "")
 	wantAdminError(t, resp, body, http.StatusForbidden, "forbidden", lockedMsg)
 	srv.Env["BOBR_KEY"] = changer
-	out, errOut, code := srv.CLI(t, "family", "move", "locked-swift", "--to", "swift-2", "--reason", "test")
+	out, errOut, code := srv.CLI(t, "family", "move", "locked-swift", "--to", "swift-2", "--reason", "test", "--on-behalf-of", "OPS-1")
 	srv.Env["BOBR_KEY"] = srv.AdminKey
 	if code == 0 || !strings.Contains(errOut, lockedMsg) {
 		t.Errorf("change key CLI move of locked-swift: exit %d, stdout %q, stderr %q; want the 403", code, out, errOut)

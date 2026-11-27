@@ -427,7 +427,7 @@ func TestPickMCPTools(t *testing.T) {
 	}
 	changeKey := tenancyKey(t, srv, "agent", core.RoleChange)
 	status, out = mcpSend(t, srv, "tools/call", map[string]any{"name": "pick_set",
-		"arguments": map[string]any{"op": "support.pickable", "tenant": "t4", "model": "small-1", "reason": "test"}}, "Authorization", "Bearer "+changeKey)
+		"arguments": map[string]any{"op": "support.pickable", "tenant": "t4", "model": "small-1", "reason": "test", "on-behalf-of": "OPS-1"}}, "Authorization", "Bearer "+changeKey)
 	if status != http.StatusOK || at(out, "result", "isError") == true {
 		t.Fatalf("tools/call pick_set: %d %v", status, out)
 	}
