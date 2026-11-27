@@ -4,6 +4,7 @@
 package modelcat
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -37,7 +38,8 @@ var ErrRunning = errors.New("the source is running in another process")
 
 // sourceKind is one kind of source.
 type sourceKind struct {
-	Public bool // fetched from the internet: never while BOBR_CATALOG_OFFLINE is set
+	Public bool   // fetched from the internet: never while BOBR_CATALOG_OFFLINE is set
+	Lock   string // the source whose lock a run takes; "" for its own
 	New    func(s *Service, name string, spec core.CatalogSourceSpec, project string) (core.SourceReader, error)
 }
 
@@ -68,6 +70,7 @@ type guardInput struct {
 type guardProblem struct {
 	Subject string // what it is about: offer:demo-a/swift-3, source:demo
 	Text    string // one plain sentence
+	Warn    bool   // it opens its review item, and the run still writes
 }
 
 type guard struct {
@@ -80,7 +83,7 @@ type guard struct {
 var guards []guard
 
 // registerGuard adds a guard: it reads a server source's batch and diff before the write, and any problem it
-// finds stops the write. Call it from init(); a second guard with one name panics.
+// finds stops the write, except a Warn one. Call it from init(); a second guard with one name panics.
 func registerGuard(order int, name string, check func(in guardInput) []guardProblem) {
 	for _, g := range guards {
 		if g.name == name {
@@ -153,7 +156,7 @@ func (s *Service) Run(ctx context.Context, name, project string, opts RunOptions
 		return RunResult{}, err
 	}
 	state := stateName(name, spec, project)
-	unlock, ok, err := s.store.TryLock(ctx, "catalog.source:"+state)
+	unlock, ok, err := s.store.TryLock(ctx, "catalog.source:"+cmp.Or(kind.Lock, state))
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -272,13 +275,17 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 		}
 		lastOK = run
 	}
-	var problems []foundProblem
+	var problems, warnings []foundProblem
 	diff, err := s.store.ApplyBatch(ctx, rr.Run, batch, func(d core.CatalogDiff) error {
 		if !opts.SkipGuards {
 			in := guardInput{Source: name, Kind: kind, Public: isPublic(kind), Batch: batch, Diff: d, LastOK: lastOK, Stored: stored}
 			for _, g := range guards {
 				for _, p := range g.check(in) {
-					problems = append(problems, foundProblem{guard: g.name, guardProblem: p})
+					if p.Warn {
+						warnings = append(warnings, foundProblem{guard: g.name, guardProblem: p})
+					} else {
+						problems = append(problems, foundProblem{guard: g.name, guardProblem: p})
+					}
 				}
 			}
 			if len(problems) > 0 {
@@ -311,6 +318,9 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 			return err
 		}
 	}
+	if _, err := s.openGuardItems(ctx, rr.Run.ID, name, warnings); err != nil {
+		return err
+	}
 	s.succeed(rr, st, batch)
 	return nil
 }
@@ -334,20 +344,29 @@ func catalogCounts(batch core.SourceBatch, diff core.CatalogDiff) map[string]int
 	return counts
 }
 
-// guarded opens one guard review item per problem and sends one catalog.guarded notice to the catalog admin
-// project. Nothing else is written.
-func (s *Service) guarded(ctx context.Context, rr *RunResult, name string, problems []foundProblem) error {
+// openGuardItems opens one guard review item per problem of run runID of source name, and returns their texts.
+func (s *Service) openGuardItems(ctx context.Context, runID int64, name string, problems []foundProblem) ([]string, error) {
 	texts := make([]string, 0, len(problems))
 	for _, p := range problems {
 		texts = append(texts, p.Text)
-		details, err := json.Marshal(map[string]any{"run_id": rr.Run.ID, "source": name, "guard": p.guard, "text": p.Text})
+		details, err := json.Marshal(map[string]any{"run_id": runID, "source": name, "guard": p.guard, "text": p.Text})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if _, _, err := s.store.AddReview(ctx, core.ReviewItem{Kind: "guard", Subject: name + ":" + p.Subject, Details: details,
 			OpenedAt: s.clock.Now()}); err != nil {
-			return err
+			return nil, err
 		}
+	}
+	return texts, nil
+}
+
+// guarded opens one guard review item per problem and sends one catalog.guarded notice to the catalog admin
+// project. Nothing else is written.
+func (s *Service) guarded(ctx context.Context, rr *RunResult, name string, problems []foundProblem) error {
+	texts, err := s.openGuardItems(ctx, rr.Run.ID, name, problems)
+	if err != nil {
+		return err
 	}
 	rr.Run.Error = fmt.Sprintf("%d guard problems: %s", len(texts), strings.Join(texts, "; "))
 	admin, err := s.AdminProject(ctx)

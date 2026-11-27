@@ -18660,8 +18660,8 @@ components:
             type: string
     CatalogSourceInfo:
       type: object
-      description: One source, its settings and its fetch state.
-      required: [name, kind, location, enabled, every_seconds, built_in, version, state, skipped]
+      description: One source, its settings, its fetch state and how its last run ended.
+      required: [name, kind, location, enabled, every_seconds, built_in, version, state, last_status, skipped]
       properties:
         name:
           type: string
@@ -18681,6 +18681,20 @@ components:
           description: The catalog_source object's version; 0 with no object.
         state:
           $ref: "#/components/schemas/SourceState"
+        last_status:
+          type: string
+          description: |
+            The status of the source's last run (`state.last_run`), empty
+            when it never ran. `guarded` means that run tripped a guard and
+            wrote nothing, though an earlier run may have been good.
+          enum:
+            - ""
+            - running
+            - ok
+            - failed
+            - guarded
+            - dry_run
+            - not_modified
         skipped:
           type: string
           description: Empty when it runs; else `offline`, `disabled`, or another reason it does not.
