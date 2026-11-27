@@ -58,7 +58,7 @@ Every exporter URL goes through bobr's outbound URL check, the one vendor and we
 - **`none`**: no text and no link.
 - **`full`**: the captured text itself, in the GenAI message shape: `gen_ai.input.messages`, `gen_ai.output.messages` and, when there is one, `gen_ai.system_instructions`. One attribute holds at most 256 KiB; a longer value is cut and the span gets `bobr.content.truncated`.
 
-Text and links come only from a capture, so a call whose capture is off, and every sensitive call, sends neither.
+Text and links come only from a capture, so a call whose capture is off, and every sensitive call, sends neither. Nor does any call an eval run makes: eval text never reaches a span.
 
 ### Sampling and filters
 
@@ -76,7 +76,8 @@ The choice depends only on the call, so every bobr process, and a replay, makes 
 Exporting never slows a call: the call ends, then its spans wait in a queue. Each exporter has its own queue in each process, so a slow backend holds up no other.
 
 - A queue holds 10,000 calls. A call that finds it full is dropped and counted.
-- A batch goes out when it holds 512 spans, or one second after its first call.
+- A batch goes out when it holds 512 spans, or one second after its first call. One POST holds at most 512 spans and 4 MiB of them (protobuf, before gzip), so a batch of large `full` spans goes out in more POSTs.
+- A backend that answers 413 gets the spans again in halves, down to one span. Only a span too large to send alone is dropped, and it counts as failed.
 - Each POST has 10 seconds. After a 429, 502, 503 or 504, or no answer at all, bobr tries again after 1, 4 and 16 seconds, and honors a `Retry-After` of up to 60 seconds. After the last try the batch is dropped and its spans count as failed.
 
 ### Status, test, replay and the trace link
@@ -438,7 +439,7 @@ A webhook channel posts the whole notification as JSON to `--url`, or to the URL
 }
 ```
 
-`kind` says what sent it (`alert`, `budget`, `cache`, `test` and others), and `data` holds that sender's own fields. With `--secret`, each post carries `X-Bobr-Signature`: `sha256=` and the hex HMAC-SHA256 of the exact body, keyed with the secret. Check it on the raw body before you parse it:
+`kind` says what sent it (`alert`, `budget`, `cache`, `test` and others), and `data` holds that sender's own fields. An alert's `link` starts with `BOBR_PUBLIC_URL` when it is set (`https://bobr.example.com/#/alerts/support-errors`), so a reader in Slack can open it; without it, the link is a path. With `--secret`, each post carries `X-Bobr-Signature`: `sha256=` and the hex HMAC-SHA256 of the exact body, keyed with the secret. Check it on the raw body before you parse it:
 
 ```python
 import hashlib

@@ -17,7 +17,7 @@ from typing import Any, TypeVar, cast
 
 import httpx
 
-from bobr import _configfile, _prompts
+from bobr import _prompts
 from bobr._batch import AsyncBatch
 from bobr._client import (
     _UNSENDABLE,
@@ -31,6 +31,7 @@ from bobr._client import (
     _request,
     _response,
     _unsendable,
+    _write_file,
 )
 from bobr._core import budgets, feedback, ledger, media, resolve, trace, tracing
 from bobr._core import call as core
@@ -498,12 +499,14 @@ class AsyncClient:
                     return None
                 await asyncio.wait(running)
         if isinstance(effect, WriteFile):
-            await asyncio.to_thread(_configfile.write, effect.path, effect.data)
+            await asyncio.to_thread(_write_file, self._state, effect)
             return None
         raise _not_here(effect)  # ReadBody, CloseBody or TextEvent
 
     async def _send(self, effect: HTTPRequest) -> HTTPResponse | NoAnswer:
-        """Send one request and read its whole body."""
+        """Send one request and read its whole body; with effect.whole, within the timeout."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._state.timeout
         try:
             resp = await self._http.send(_request(self._http, effect), stream=True)
         except _UNSENDABLE as e:
@@ -512,8 +515,11 @@ class AsyncClient:
             return _no_answer(e)
         else:
             try:
-                body = await resp.aread()
-            except httpx.RequestError:
+                if effect.whole:
+                    body = await asyncio.wait_for(resp.aread(), deadline - loop.time())
+                else:
+                    body = await resp.aread()
+            except (httpx.RequestError, asyncio.TimeoutError):
                 # The headers came, so bobr answered: a body that broke, stalled or cannot be decoded after
                 # them is an empty body, never a gateway that is down, so the call is not sent a second time
                 # (R5, R13), and the error keeps the answer's status and call id.

@@ -3,7 +3,7 @@
 
 // The save of the vendor panels: a reason, an optional on-behalf-of, a dry-run check that shows the change,
 // then the write. It is SpecEditor's flow, so one save is one write and one audit row.
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { NoChange, WriteResult } from '../../api/types';
 import { Button, Field } from '../../ui/kit';
@@ -13,28 +13,34 @@ const CONFLICT = 'This object changed since you opened it. Close the editor and 
 
 type Answer = { lines: string[] } | { same: true } | { error: string };
 interface Checked { text: string; name: string; reason: string }
+// Problem is a problem a check found, with the form it found it on: the name, and the spec's text, or null
+// when the problem is the form's own (a field that does not parse).
+interface Problem { message: string; name: string; text: string | null }
 
 // SaveBar is the reason, on-behalf-of, Check and Save of a vendor write, as SpecEditor does it.
-// build returns the spec to write, or a problem to show instead (a field that does not parse). It is
-// called on every render to tell whether the spec changed since the check, so it must not set state.
-export function SaveBar({ name, version, before, build, onSaved }: {
+// built is the spec to write, or a problem to show instead (a field that does not parse). The caller keeps
+// the same object while the form does not change (useMemo), so a keystroke here does not rebuild it.
+export function SaveBar({ name, version, before, built, onSaved }: {
   name: string; // the vendor's name; checked with NAME by the caller
   version: number; // expected_version: 0 for a new vendor
   before: unknown; // the stored spec, or null for a new vendor (for the change lines)
-  build(): { spec: unknown } | { problem: string };
+  built: { spec: unknown } | { problem: string };
   onSaved(): void; // reload and close
 }): ReactElement {
   const [reason, setReason] = useState('');
   const [onBehalfOf, setOnBehalfOf] = useState('');
   const [errors, setErrors] = useState<{ reason?: string; onBehalfOf?: string }>({});
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const built = build();
-  const text = 'spec' in built ? JSON.stringify(built.spec) : null;
+  const text = useMemo(() => ('spec' in built ? JSON.stringify(built.spec) : null), [built]);
   const fresh = checked !== null && checked.text === text && checked.name === name && checked.reason === reason;
+  // A problem shows only while the form is as it was checked: once the person changes the field, it goes.
+  const shown = problem !== null && problem.name === name &&
+    (problem.text === null ? 'problem' in built && built.problem === problem.message : problem.text === text)
+    ? problem.message : undefined;
 
   async function send(dryRun: boolean) {
     const e = {
@@ -42,7 +48,7 @@ export function SaveBar({ name, version, before, build, onSaved }: {
       onBehalfOf: headerProblem(onBehalfOf),
     };
     setErrors(e);
-    setProblem('problem' in built ? built.problem : undefined);
+    setProblem('problem' in built ? { message: built.problem, name, text: null } : null);
     if (e.reason || e.onBehalfOf || !('spec' in built)) {
       setAnswer(null);
       setChecked(null);
@@ -71,10 +77,11 @@ export function SaveBar({ name, version, before, build, onSaved }: {
       }
     } catch (err) {
       setChecked(null);
-      if (err instanceof ApiError && err.status === 409) setAnswer({ error: CONFLICT });
+      // A new vendor's conflict is a name already in use, which the server's message says.
+      if (err instanceof ApiError && err.status === 409) setAnswer({ error: version === 0 ? err.message : CONFLICT });
       else if (err instanceof ApiError && (err.status === 400 || err.status === 403)) {
         setAnswer(null);
-        setProblem(err.message);
+        setProblem({ message: err.message, name, text: at.text });
       } else setAnswer({ error: err instanceof ApiError ? err.message : 'Something went wrong.' });
     } finally {
       setBusy(false);
@@ -93,7 +100,7 @@ export function SaveBar({ name, version, before, build, onSaved }: {
         <Button disabled={busy} onClick={() => void send(true)}>Check</Button>
         <Button variant="primary" disabled={!fresh || busy} onClick={() => void send(false)}>Save</Button>
       </div>
-      {problem && <p className="rg-answer rg-err" role="alert">{problem}</p>}
+      {shown && <p className="rg-answer rg-err" role="alert">{shown}</p>}
       {answer && 'lines' in answer && (
         <div className={fresh ? 'rg-answer' : 'rg-answer stale'}>
           <div className="rg-answer-h">{fresh ? 'Save makes this change' : 'The form changed since this check. Check again.'}</div>

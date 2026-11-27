@@ -144,9 +144,12 @@ function Note({ icon, title, children }: { icon: IconName; title: string; childr
 }
 
 // KeyHint shows a tenant key as its id and, when the tenant's key list still has it, its hint.
-// It never shows more: the list holds no key.
+// It never shows more: the list holds no key. A tenant named "." or ".." is a path segment: the
+// browser drops it from the path, and the read would reach another route (".." reaches the API
+// keys). Its list is not read, so the id shows alone.
 function KeyHint({ tenant, id }: { tenant?: string; id?: string }) {
-  const list = useApi<TenantKeyList>(id && tenant ? `/admin/v1/tenants/${encodeURIComponent(tenant)}/keys` : null, { limit: 500 });
+  const readable = !!id && !!tenant && tenant !== '.' && tenant !== '..';
+  const list = useApi<TenantKeyList>(readable ? `/admin/v1/tenants/${encodeURIComponent(tenant)}/keys` : null, { limit: 500 });
   if (!id) return null;
   // Loading, a failed or not yet built list, and a revoked key (no longer listed) all show the id alone.
   const key = list.error ? undefined : list.data?.keys?.find((k) => k.id === id);

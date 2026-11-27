@@ -4,9 +4,12 @@
 package gate_test
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -431,6 +434,23 @@ func TestTimeoutRule(t *testing.T) {
 	f := target("fake-f")
 	f.Route.TimeoutMS = 60000
 	slowly(f, 5*time.Second)
+
+	// So does one too big for a time.Duration in nanoseconds: 18446744073710 ms times time.Millisecond wraps
+	// to about 0.45 ms, and must not make every fast timeout count. An int holds it only on 64-bit targets.
+	if strconv.IntSize == 64 {
+		huge := int64(18446744073710)
+		h := target("fake-h")
+		h.Route.TimeoutMS = int(huge)
+		for i := 0; i < 5; i++ {
+			done := allow(t, g, h)
+			c.Add(time.Millisecond)
+			done(core.Usage{}, fail(core.ErrTimeout))
+		}
+		if r := try(t, g, h, nil); r != nil {
+			t.Fatalf("after five 1 ms timeouts with a huge timeout_ms: %v", r)
+		}
+		slowly(h, 5*time.Second)
+	}
 }
 
 func TestVendorCircuitWait(t *testing.T) {
@@ -530,6 +550,24 @@ func TestTPMDebtHasAFloor(t *testing.T) {
 	}
 	c.Add(61 * time.Minute)
 	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after 61 minutes: %v", r)
+	}
+}
+
+// TestTPMDebtFloorFollowsTheLimit: debt run up under a high limit is cut to one hour at a limit lowered after.
+func TestTPMDebtFloorFollowsTheLimit(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	a := target("fake-a")
+	done := allow(t, g, limited(a, core.Limits{TPM: 1_000_000}))
+	done(core.Usage{OutputTokens: 1e12}, nil)
+	low := limited(a, core.Limits{TPM: 1})
+	_, r := g.Allow(low)
+	if r == nil || r.Kind != core.ErrLimited || r.RetryAfter <= 0 || r.RetryAfter > 61*time.Minute {
+		t.Fatalf("at the lowered limit: %+v, want limited for at most 61 minutes", r)
+	}
+	c.Add(61 * time.Minute)
+	if r := try(t, g, low, nil); r != nil {
 		t.Fatalf("after 61 minutes: %v", r)
 	}
 }
@@ -703,4 +741,103 @@ func TestRace(t *testing.T) {
 		}(uint64(i))
 	}
 	wg.Wait()
+}
+
+// record is a slog.Handler that keeps each line as "LEVEL message key=value ...", and first runs probe when
+// it is set.
+type record struct {
+	mu    sync.Mutex
+	lines []string
+	probe func()
+}
+
+func (h *record) Enabled(context.Context, slog.Level) bool { return true }
+func (h *record) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *record) WithGroup(string) slog.Handler            { return h }
+func (h *record) Handle(_ context.Context, r slog.Record) error {
+	if h.probe != nil {
+		h.probe()
+	}
+	l := r.Level.String() + " " + r.Message
+	r.Attrs(func(a slog.Attr) bool { l += " " + a.String(); return true })
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lines = append(h.lines, l)
+	return nil
+}
+
+func (h *record) got() []string { h.mu.Lock(); defer h.mu.Unlock(); return slices.Clone(h.lines) }
+
+// TestLogLines: each circuit change logs one line that says what changed, with the key id on a tenant key.
+func TestLogLines(t *testing.T) {
+	c := newClock()
+	h := &record{}
+	g := gate.New(c, slog.New(h), gate.Options{})
+	a := target("fake-a")
+	open(t, g, a)
+	c.Add(30 * time.Second)
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatal(r)
+	}
+	b := onKey(target("fake-b"), "tk_1")
+	if r := try(t, g, b, fail(core.ErrAuth)); r != nil {
+		t.Fatal(r)
+	}
+	g.CloseVendor("demo", "fake-b", "tk_1")
+	want := []string{
+		"WARN circuit open project=demo model=small-1 vendor=fake-a kind=server_error cool_down=30s",
+		"INFO circuit closed project=demo model=small-1 vendor=fake-a",
+		"WARN vendor circuit open project=demo vendor=fake-b kind=auth cool_down=5m0s key_id=tk_1",
+		"INFO vendor circuit closed project=demo vendor=fake-b key_id=tk_1",
+	}
+	if got := h.got(); !slices.Equal(got, want) {
+		t.Fatalf("log lines:\n%q\nwant\n%q", got, want)
+	}
+}
+
+// TestVendorCircuitLogsOnce: billing failures in flight together open the vendor circuit once, so it logs
+// once; the later one still pushes the circuit's end later.
+func TestVendorCircuitLogsOnce(t *testing.T) {
+	c := newClock()
+	h := &record{}
+	g := gate.New(c, slog.New(h), gate.Options{})
+	a := target("fake-a")
+	first, second := allow(t, g, a), allow(t, g, a)
+	first(core.Usage{}, fail(core.ErrBilling))
+	c.Add(time.Millisecond)
+	second(core.Usage{}, fail(core.ErrBilling))
+	wantRefused(t, try(t, g, a, nil), core.ErrCircuitOpen, 5*time.Minute)
+	if got := h.got(); len(got) != 1 {
+		t.Fatalf("log lines = %q, want one vendor circuit open", got)
+	}
+}
+
+// TestLogsOutsideTheLock: the gate logs after releasing its lock, so a log handler that blocks never holds up
+// other calls. This handler calls the gate back, which never returns while the gate holds its lock.
+func TestLogsOutsideTheLock(t *testing.T) {
+	c := newClock()
+	h := &record{}
+	g := gate.New(c, slog.New(h), gate.Options{Threshold: 1})
+	h.probe = func() { g.CloseVendor("none", "none", "") } // takes the gate's lock
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		a := target("fake-a")
+		if done, _ := g.Allow(a); done != nil {
+			done(core.Usage{}, fail(core.ErrBilling)) // opens the vendor and the route circuit
+		}
+		g.CloseVendor("demo", "fake-a", "")
+		c.Add(30 * time.Second)
+		if done, _ := g.Allow(a); done != nil {
+			done(core.Usage{}, nil) // the trial closes the route circuit
+		}
+	}()
+	select {
+	case <-finished:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a handler that calls the gate never returned: the gate logged under its lock")
+	}
+	if got := h.got(); len(got) != 4 {
+		t.Fatalf("log lines = %q, want 4", got)
+	}
 }

@@ -204,7 +204,7 @@ def stream_json(events: int, parts: list[str], result: bobr.Result) -> Msg:
 
 
 def media_options(m: Msg, names: tuple[str, ...]) -> Msg:
-    """The options of an evaluate or ocr message that are present and not null."""
+    """The options of a message that are present and not null."""
     return {k: m[k] for k in names if m.get(k) is not None}
 
 

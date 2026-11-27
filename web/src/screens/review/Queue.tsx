@@ -193,7 +193,6 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
             value={typed}
             autoComplete="off"
             spellCheck={false}
-            onFocus={() => setPick(null)}
             onChange={(e) => {
               setPick(null);
               setTyped(e.target.value);

@@ -4,6 +4,7 @@
 /* The capacity screen. Every rule sits under .cap, the screen's root, so nothing reaches another screen. */
 .cap{display:flex;flex-direction:column;flex:1;min-height:0}
 .cap .cap-saved{margin:0 0 14px;font-size:13px;color:var(--muted)}
+.cap .cap-stale{display:flex;align-items:center;gap:8px;margin:0 0 14px;font-size:13px;color:var(--amber)}
 .cap .cap-bar{display:flex;align-items:flex-start;gap:10px;margin-bottom:20px}
 .cap .cap-bar .filter{flex:1;max-width:440px}
 .cap .cap-bar .seg{margin:2px 0 0 auto}
