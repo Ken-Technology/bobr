@@ -4,6 +4,7 @@
 package budget
 
 import (
+	"cmp"
 	"context"
 	"runtime/debug"
 	"sync"
@@ -19,12 +20,12 @@ import (
 
 func init() {
 	register("nodes", 10*time.Second, true, func(ctx context.Context, s *Service, _ *api.API) error {
-		return s.store.Heartbeat(ctx, core.NodeInfo{ID: s.node, Version: buildVersion()})
+		return s.store.Heartbeat(ctx, core.NodeInfo{ID: s.node, Version: cmp.Or(s.version, buildVersion())})
 	})
 }
 
 // buildVersion is the main module's version from the build info, or "devel" when the build has none.
-// It is read once.
+// It is read once. A node saves it only when Options.Version is empty, as in tests.
 var buildVersion = sync.OnceValue(func() string {
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return info.Main.Version

@@ -70,6 +70,11 @@ func TestDecide(t *testing.T) {
 			core.Verdict{Status: core.StatusUndecided, Arms: arms("a", "worse", "b", "undecided")}},
 		{"all worse", reportOf(core.SplitOK, cmpOf("a", core.VerdictWorse, 1, 0.5, 1.5), cmpOf("b", core.VerdictWorse, 2, 1, 3)),
 			core.Verdict{Status: core.StatusWorse, Decided: true, Arms: arms("a", "worse", "b", "worse")}},
+		// b is equivalent on cost_per_call, so not cheaper: no winner, yet every arm is decided.
+		{"worse and equivalent, not cheaper", reportOf(core.SplitOK, cmpOf("a", core.VerdictWorse, 1, 0.5, 1.5), cmpOf("b", core.VerdictEquivalent, 0, -0.01, 0.01)),
+			core.Verdict{Status: core.StatusEquivalent, Decided: true, Arms: arms("a", "worse", "b", "equivalent")}},
+		{"equivalent and undecided", reportOf(core.SplitOK, cmpOf("a", core.VerdictEquivalent, 0, -0.01, 0.01), cmpOf("b", core.VerdictUndecided, 0, -1, 1)),
+			core.Verdict{Status: core.StatusUndecided, Arms: arms("a", "equivalent", "b", "undecided")}},
 		{"too few units still decides", reportOf(core.SplitTooFew, better),
 			core.Verdict{Status: core.StatusBetter, Winner: "a", Decided: true, Arms: arms("a", "better")}},
 		{"the primary is not built yet", notBuilt, core.Verdict{Status: core.StatusUndecided}},

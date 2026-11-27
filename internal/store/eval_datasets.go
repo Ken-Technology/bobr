@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -26,7 +28,8 @@ var _ core.EvalStore = (*PG)(nil)
 // Datasets and their cases. A dataset row is never removed: deleting it sets deleted, and creating
 // the name again revives the row. A case row is never removed either: each write of a case closes
 // its live row (valid_to) and inserts the new version, so a read as of a time sees the cases as
-// they were then. Every write of one transaction uses the transaction's now().
+// they were then. Every write of one transaction uses one time, read once it holds the project's lock
+// (txNow).
 
 // maxCasesPerWrite is the most cases one PutCases takes.
 const maxCasesPerWrite = 5000
@@ -57,10 +60,15 @@ func datasetNotFound(name string) error {
 	return core.Errorf(core.ErrNotFound, "dataset %s not found", name)
 }
 
-// checkDataset checks a dataset's name, kind, subject, operation and rubric.
+// checkDataset checks a dataset's name, kind, subject, operation, rubric and description.
 func checkDataset(d core.Dataset) error {
 	if !core.ValidName(d.Name) {
 		return invalidName("dataset", d.Name)
+	}
+	if !utf8.ValidString(d.Description) || strings.ContainsFunc(d.Description, func(r rune) bool {
+		return unicode.IsControl(r) && r != '\n' && r != '\t'
+	}) {
+		return core.Errorf(core.ErrInvalid, "description must be text with no control characters but newline and tab")
 	}
 	subject := cmp.Or(d.Subject, core.SubjectCall)
 	if !slices.Contains(core.EvalSubjects, subject) {
@@ -87,10 +95,16 @@ func checkDataset(d core.Dataset) error {
 	return nil
 }
 
-// txNow is the transaction's time, now(): every valid_from and valid_to one write sets.
+// txNow is the time of one write: every created_at, valid_from and valid_to it sets, and its change row's
+// (evalChange). It is the clock once the write holds the project's lock, not now(), the time the transaction
+// began, which comes before writeTx waits for that lock: so a write dates its rows after the write before it
+// committed, and a closed row's valid_to is never before its valid_from. The first call in a transaction reads
+// clock_timestamp() and keeps it in the transaction's setting bobr.write_time, and every later call answers
+// that same time. Call it once the lock is held.
 func txNow(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 	var now time.Time
-	err := tx.QueryRow(ctx, `SELECT now()`).Scan(&now)
+	err := tx.QueryRow(ctx, `SELECT set_config('bobr.write_time',
+		coalesce(nullif(current_setting('bobr.write_time', true), ''), clock_timestamp()::text), true)::timestamptz`).Scan(&now)
 	return now, err
 }
 
@@ -111,16 +125,20 @@ func (s *PG) CreateDataset(ctx context.Context, project string, d core.Dataset, 
 	var out *core.Dataset
 	var ch *core.Change
 	err := s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
+		now, err := txNow(ctx, tx)
+		if err != nil {
+			return err
+		}
 		var have core.Dataset
 		var deleted bool
-		err := tx.QueryRow(ctx, `SELECT kind, subject, operation, rubric, description, deleted FROM eval_datasets
+		err = tx.QueryRow(ctx, `SELECT kind, subject, operation, rubric, description, deleted FROM eval_datasets
 			WHERE project = $1 AND name = $2`, project, d.Name).
 			Scan(&have.Kind, &have.Subject, &have.Operation, &have.Rubric, &have.Description, &deleted)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			err = tx.QueryRow(ctx, `INSERT INTO eval_datasets (project, name, kind, operation, rubric, description, subject, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, now()) RETURNING created_at`,
-				project, d.Name, d.Kind, d.Operation, d.Rubric, d.Description, d.Subject).Scan(&d.CreatedAt)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING created_at`,
+				project, d.Name, d.Kind, d.Operation, d.Rubric, d.Description, d.Subject, now).Scan(&d.CreatedAt)
 			if err != nil {
 				return pgError(err, "", fmt.Sprintf("dataset %s already exists", d.Name))
 			}
@@ -139,8 +157,8 @@ func (s *PG) CreateDataset(ctx context.Context, project string, d core.Dataset, 
 			return nil
 		default:
 			err = tx.QueryRow(ctx, `UPDATE eval_datasets SET deleted = false, kind = $3, operation = $4, rubric = $5,
-				description = $6, subject = $7, created_at = now() WHERE project = $1 AND name = $2 RETURNING created_at`,
-				project, d.Name, d.Kind, d.Operation, d.Rubric, d.Description, d.Subject).Scan(&d.CreatedAt)
+				description = $6, subject = $7, created_at = $8 WHERE project = $1 AND name = $2 RETURNING created_at`,
+				project, d.Name, d.Kind, d.Operation, d.Rubric, d.Description, d.Subject, now).Scan(&d.CreatedAt)
 			if err != nil {
 				return err
 			}
@@ -275,6 +293,9 @@ func prepareCases(k core.EvalKeys, project string, cases []core.Case) ([]prepare
 				return nil, core.Errorf(core.ErrInvalid, "case %s: the recorded output is not valid JSON", c.ID)
 			}
 		}
+		if field := badMeta(c.Meta); field != "" {
+			return nil, core.Errorf(core.ErrInvalid, "case %s: meta.%s must be at most %d bytes of text with no control characters", c.ID, field, maxMetaBytes)
+		}
 		if p.meta, err = json.Marshal(c.Meta); err != nil {
 			return nil, err
 		}
@@ -297,10 +318,27 @@ func prepareCases(k core.EvalKeys, project string, cases []core.Case) ([]prepare
 	return out, nil
 }
 
+// maxMetaBytes is the longest value of a case's meta, as long as the gateway takes an X-Bobr-* value.
+const maxMetaBytes = 256
+
+// badMeta answers the name of the first meta field that is not at most maxMetaBytes of valid UTF-8 with no
+// control characters, the rule the gateway applies to the tenant, entity and unit a run's calls carry; ""
+// when every one is.
+func badMeta(m core.CaseMeta) string {
+	for _, f := range []struct{ name, v string }{{"tenant", m.Tenant}, {"entity", m.Entity}, {"unit", m.Unit},
+		{"call_id", m.CallID}, {"source_case", m.SourceCase}, {"trace_id", m.TraceID}, {"session_id", m.SessionID}} {
+		if len(f.v) > maxMetaBytes || !utf8.ValidString(f.v) || strings.ContainsFunc(f.v, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+			return f.name
+		}
+	}
+	return ""
+}
+
 // PutCases upserts cases by id: a new id is added, a case whose fingerprint differs from its live
 // version closes that version and inserts the new one, an equal one is left alone. The store sets
 // each case's side; c.Split and c.ValidFrom are ignored. A batch that adds or changes nothing writes
-// no change row and answers a nil change.
+// no change row and answers a nil change. In a labels dataset each case's labels are merged into its
+// live version's in the same transaction (mergeLabels), so two writes at once both keep theirs.
 func (s *PG) PutCases(ctx context.Context, k core.EvalKeys, project, dataset string, cases []core.Case, a core.Audit, dryRun bool) (core.CaseCounts, *core.Change, error) {
 	if err := checkAudit(a); err != nil {
 		return core.CaseCounts{}, nil, err
@@ -322,6 +360,11 @@ func (s *PG) PutCases(ctx context.Context, k core.EvalKeys, project, dataset str
 		}
 		if before == nil {
 			return datasetNotFound(dataset)
+		}
+		if before.Kind == core.DatasetLabels {
+			if batch, err = mergeLabels(ctx, tx, k, project, dataset, cases); err != nil {
+				return err
+			}
 		}
 		if counts, err = writeCases(ctx, tx, k, project, dataset, before.Kind, cmp.Or(before.Subject, core.SubjectCall), batch); err != nil {
 			return err
@@ -347,6 +390,55 @@ func (s *PG) PutCases(ctx context.Context, k core.EvalKeys, project, dataset str
 		return core.CaseCounts{}, nil, err
 	}
 	return counts, ch, nil
+}
+
+// mergeLabels answers cases prepared with each one's labels merged into the labels of its live version,
+// read in tx: a label takes the place of the same labeler's, else goes at the end. A case whose expected
+// answer is not labels is taken as it is, and a live answer that is not labels counts as none.
+func mergeLabels(ctx context.Context, tx pgx.Tx, k core.EvalKeys, project, dataset string, cases []core.Case) ([]preparedCase, error) {
+	ids := make([]string, len(cases))
+	for i, c := range cases {
+		ids[i] = c.ID
+	}
+	rows, _ := tx.Query(ctx, `SELECT id, expected FROM eval_cases
+		WHERE project = $1 AND dataset = $2 AND id = ANY($3) AND valid_to IS NULL`, project, dataset, ids)
+	live := map[string][]core.CaseLabel{}
+	var id string
+	var sealed []byte
+	if _, err := pgx.ForEachRow(rows, []any{&id, &sealed}, func() error {
+		plain, err := k.Open(project, core.FieldCaseExpected, sealed)
+		if err != nil {
+			return fmt.Errorf("case %s: %s does not open", id, core.FieldCaseExpected)
+		}
+		var labels []core.CaseLabel
+		if json.Unmarshal(plain, &labels) == nil {
+			live[id] = labels
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	merged := slices.Clone(cases)
+	for i, c := range merged {
+		var add []core.CaseLabel
+		if len(live[c.ID]) == 0 || json.Unmarshal(c.Expected, &add) != nil {
+			continue
+		}
+		labels := slices.Clone(live[c.ID])
+		for _, l := range add {
+			if j := slices.IndexFunc(labels, func(have core.CaseLabel) bool { return have.Labeler == l.Labeler }); j >= 0 {
+				labels[j] = l
+			} else {
+				labels = append(labels, l)
+			}
+		}
+		b, err := json.Marshal(labels)
+		if err != nil {
+			return nil, err
+		}
+		merged[i].Expected = b
+	}
+	return prepareCases(k, project, merged)
 }
 
 // writeCases upserts batch into dataset, of kind and subject, in tx: a new id is added, a case whose
