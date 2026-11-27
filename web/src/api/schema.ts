@@ -4711,7 +4711,10 @@ export interface paths {
          * Start a draft job
          * @description Starts the job's clock and its rows. A job that is not a draft
          *     answers 409 `conflict`; a job whose `max_cost_usd` cannot cover its
-         *     rows answers 409 `budget_exceeded`.
+         *     rows answers 409 `budget_exceeded`. When the job's operation says
+         *     `no_batch` since the create, the start answers 400 `batch_refused`
+         *     and the draft ends `canceled`; when the operation is no longer
+         *     registered, 404 and the job stays a draft.
          */
         post: operations["startBatchJob"];
         delete?: never;
@@ -4734,8 +4737,9 @@ export interface paths {
         put?: never;
         /**
          * Stop an open job from taking rows
-         * @description The job keeps running the rows it has. A job that is not open
-         *     answers 409 `conflict`.
+         * @description The job keeps running the rows it has. A running job that is
+         *     already closed, or a canceling job, answers 200 with the job as it
+         *     is; a draft, or a job that ended, answers 409 `conflict`.
          */
         post: operations["closeBatchJob"];
         delete?: never;
@@ -4761,7 +4765,8 @@ export interface paths {
          * @description Its vendor batches are cancelled and its rows that had not finished
          *     end `canceled`; rows already answered keep their answers. Cancelling
          *     a job another key created needs the `change` role (403 `forbidden`
-         *     below it). The body is optional.
+         *     below it). A job that already ended answers 409 `conflict`. The body
+         *     is optional; one over 4 KiB answers 413.
          */
         post: operations["cancelBatchJob"];
         delete?: never;
@@ -4904,7 +4909,8 @@ export interface paths {
          * Every target with its measured numbers or priors
          * @description One entry per route entry (vendor and lane) of every model, with its
          *     turnaround, failure and latency numbers, and the vendor batches it
-         *     has in flight.
+         *     has in flight. A `model` that is not registered answers 404; a
+         *     `vendor` with no target answers an empty list.
          */
         get: operations["batchTargets"];
         put?: never;
@@ -21288,7 +21294,7 @@ export interface operations {
                     "application/json": components["schemas"]["BatchJob"];
                 };
             };
-            400: components["responses"]["Invalid"];
+            400: components["responses"]["BatchInvalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -21353,6 +21359,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["BatchConflict"];
+            413: components["responses"]["BatchTooLarge"];
         };
     };
     batchJobResults: {
@@ -21533,6 +21540,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     repollBatchChunk: {

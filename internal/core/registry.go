@@ -829,6 +829,11 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	}
 	if rv.VendorModel == "" {
 		p.add(field+".vendor_model", "is required")
+	} else if !plainText(rv.VendorModel) {
+		p.add(field+".vendor_model", "must be valid UTF-8 with no control characters")
+	}
+	if !plainText(rv.ServiceTier) {
+		p.add(field+".service_tier", "must be valid UTF-8 with no control characters")
 	}
 	if rv.Weight < 0 {
 		p.add(field+".weight", "must be >= 0")

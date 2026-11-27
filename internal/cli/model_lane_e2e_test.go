@@ -153,10 +153,11 @@ func TestModelLaneDryRun(t *testing.T) {
 	}
 }
 
-// On a 409 the command prints bobr's error, then says the model changed while it ran.
+// On a 409 the command prints bobr's error, then says the model changed while it ran. The PUT carries the
+// reason and --on-behalf-of as the audit headers.
 func TestModelLaneConflict(t *testing.T) {
 	var mu sync.Mutex
-	var reason string
+	var reason, onBehalf string
 	var put struct {
 		Spec            core.ModelSpec `json:"spec"`
 		ExpectedVersion int64          `json:"expected_version"`
@@ -169,7 +170,7 @@ func TestModelLaneConflict(t *testing.T) {
 			return
 		}
 		mu.Lock()
-		reason = r.Header.Get(core.HeaderReason)
+		reason, onBehalf = r.Header.Get(core.HeaderReason), r.Header.Get(core.HeaderOnBehalf)
 		_ = json.NewDecoder(r.Body).Decode(&put)
 		mu.Unlock()
 		w.WriteHeader(http.StatusConflict)
@@ -178,16 +179,18 @@ func TestModelLaneConflict(t *testing.T) {
 	defer front.Close()
 	env := map[string]string{"BOBR_URL": front.URL, "BOBR_KEY": "bobr_test", "HOME": t.TempDir()}
 
-	_, stderr, code := run(env, "", "model", "lane", "add", "small-1", "--vendor", "fake-a", "--lane", "flex", "--tier", "0")
+	_, stderr, code := run(env, "", "model", "lane", "add", "small-1", "--vendor", "fake-a", "--lane", "flex", "--tier", "0",
+		"--on-behalf-of", "ticket 42")
 	if code != cli.ExitAPI || !strings.Contains(stderr, "conflict") ||
 		!strings.HasSuffix(stderr, "model small-1 changed while this command ran; run it again\n") {
 		t.Fatalf("lane add on a 409: exit %d, stderr %q", code, stderr)
 	}
 	mu.Lock()
-	if reason != "bobr model lane add small-1" || put.ExpectedVersion != 2 || len(put.Spec.Route) != 1 || len(put.Spec.Route[0].Vendors) != 2 ||
+	if reason != "bobr model lane add small-1" || onBehalf != "ticket 42" || put.ExpectedVersion != 2 || len(put.Spec.Route) != 1 ||
+		len(put.Spec.Route[0].Vendors) != 2 ||
 		!reflect.DeepEqual(put.Spec.Route[0].Vendors[1], core.RouteVendor{Vendor: "fake-a", VendorModel: "m", Lane: core.LaneFlex}) {
-		t.Errorf("the PUT: reason %q, expected_version %d, route %+v; want %q, 2 and fake-a flex on m",
-			reason, put.ExpectedVersion, put.Spec.Route, "bobr model lane add small-1")
+		t.Errorf("the PUT: reason %q, on behalf of %q, expected_version %d, route %+v; want %q, %q, 2 and fake-a flex on m",
+			reason, onBehalf, put.ExpectedVersion, put.Spec.Route, "bobr model lane add small-1", "ticket 42")
 	}
 	mu.Unlock()
 
@@ -235,6 +238,8 @@ func TestModelLaneUsage(t *testing.T) {
 		{with(add, "--price-output", "cheap"), "invalid value"},
 		{with(add, "--price-output", "NaN"), "--price-output must be a number >= 0, got NaN"},
 		{with(add, "--price-input", "0"), "a lane price needs a rate above 0"},
+		{with(add, "--price-input", "5000"), "--price-input 5000 is above 1000 USD per million tokens; pass --force if that is right"},
+		{with(remove, "--force"), "flag provided but not defined: -force"},
 		{add[:3], "want one model name"},
 		{with(add[:3], "small-1", "small-2", "--vendor", "fake-a", "--lane", "flex", "--tier", "0"), "want one model name"},
 		{with(add[:3], "Not A Name", "--vendor", "fake-a", "--lane", "flex", "--tier", "0"), "is not a model name"},
@@ -264,5 +269,72 @@ func TestModelLaneUsage(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("bobr help has no %q", want)
 		}
+	}
+}
+
+// A lane price replaces the model's whole, so lane add refuses one that leaves out a rate the model's price sets:
+// exit 1, and nothing is written. A rate above 1000 USD per million tokens needs --force.
+func TestModelLaneAddPriceMustCoverModel(t *testing.T) {
+	add := []string{"model", "lane", "add", "small-1", "--vendor", "fake-a", "--lane", "flex", "--tier", "0"}
+	for _, c := range []struct {
+		name, price string
+		args        []string
+		want        string // the refusal, or "" for a PUT with lanePrice
+		lanePrice   core.Price
+	}{
+		{"output left out", `{"input":1,"output":2}`, []string{"--price-input", "0.5"},
+			"model small-1's price sets output; give --price-output too, or leave the price flags out and the lane bills at the model's price", core.Price{}},
+		{"cache read left out", `{"input":1,"output":2,"cache_read":0.1}`, []string{"--price-input", "0.5", "--price-output", "1"},
+			"model small-1's price sets cache_read; give --price-cache-read too", core.Price{}},
+		{"reasoning has no flag", `{"input":1,"output":2,"reasoning":3}`, []string{"--price-input", "0.5", "--price-output", "1"},
+			"model small-1's price sets reasoning, which lane add cannot set; leave the price flags out, then set the lane's price " +
+				"with bobr price set small-1 --vendor fake-a --lane flex", core.Price{}},
+		{"per unit has no flag", `{"per_unit":0.04,"unit_kind":"image"}`, []string{"--price-input", "0.5"},
+			"model small-1's price sets per_unit, which lane add cannot set", core.Price{}},
+		{"unit rules have no flag", `{"input":1,"unit_rules":[{"when":{"size":"s"},"per_unit":0.1}]}`, []string{"--price-input", "0.5"},
+			"model small-1's price sets unit_rules, which lane add cannot set", core.Price{}},
+		{"every rate given", `{"input":1,"output":2,"cache_read":0.1}`,
+			[]string{"--price-input", "0.5", "--price-output", "1", "--price-cache-read", "0.05"}, "", core.Price{Input: 0.5, Output: 1, CacheRead: 0.05}},
+		{"a high rate with --force", `{"input":1,"output":2}`,
+			[]string{"--price-input", "1500", "--price-output", "3000", "--force"}, "", core.Price{Input: 1500, Output: 3000}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var puts []core.ModelSpec
+			front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodGet {
+					_, _ = io.WriteString(w, `{"kind":"model","name":"small-1","version":2,"spec":{"types":["chat"],"price":`+c.price+
+						`,"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"m"}]}]}}`)
+					return
+				}
+				var put struct {
+					Spec core.ModelSpec `json:"spec"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&put)
+				mu.Lock()
+				puts = append(puts, put.Spec)
+				mu.Unlock()
+				_, _ = io.WriteString(w, `{"object":{"version":3},"change":{"id":7}}`)
+			}))
+			defer front.Close()
+			env := map[string]string{"BOBR_URL": front.URL, "BOBR_KEY": "bobr_test", "HOME": t.TempDir()}
+
+			_, stderr, code := run(env, "", append(append([]string{}, add...), c.args...)...)
+			mu.Lock()
+			defer mu.Unlock()
+			if c.want != "" {
+				if code != cli.ExitError || !strings.HasPrefix(stderr, "error: "+c.want) || len(puts) != 0 {
+					t.Fatalf("exit %d, stderr %q, %d PUTs; want 1, %q and no PUT", code, stderr, len(puts), c.want)
+				}
+				return
+			}
+			if code != cli.ExitOK || len(puts) != 1 || len(puts[0].Route[0].Vendors) != 2 {
+				t.Fatalf("exit %d, stderr %q, PUTs %+v; want one PUT with the flex entry", code, stderr, puts)
+			}
+			if got := puts[0].Route[0].Vendors[1].Price; got == nil || !reflect.DeepEqual(*got, c.lanePrice) {
+				t.Fatalf("the flex entry's price %+v, want %+v", got, c.lanePrice)
+			}
+		})
 	}
 }

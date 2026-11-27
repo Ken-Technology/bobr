@@ -69,7 +69,7 @@ func usage(w io.Writer) {
 	b.WriteString("Usage: bobr <command> [arguments] [flags]\n\nCommands:\n")
 	printLocalUsage(&b)
 	for _, c := range catalog.All() {
-		fmt.Fprintf(&b, "  %-24s %s\n", commandLine(c), c.Summary)
+		helpLine(&b, commandLine(c), c.Summary)
 	}
 	b.WriteString("\nExit codes:\n")
 	for _, e := range exitCodes {

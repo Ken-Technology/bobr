@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/catalog"
 )
 
 // The commands the CLI runs itself are registered like any other local command, and listed sorted.
@@ -174,5 +176,34 @@ func TestLocalCommandHelpers(t *testing.T) {
 	_, stderr, code = run(map[string]string{"BOBR_URL": srv.URL, "HOME": home}, "/ok")
 	if code != ExitConfig || !strings.Contains(stderr, "set BOBR_KEY") || gotAuth != "" {
 		t.Fatalf("saved key to another server: %d %q, the server got %q", code, stderr, gotAuth)
+	}
+}
+
+// A command whose words fill bobr help's 24-character column keeps two spaces before its summary, so the two
+// never run together: a local command's line and a catalog command's alike.
+func TestHelpLineKeepsTheSummaryApart(t *testing.T) {
+	var b strings.Builder
+	helpLine(&b, "version", "print the bobr version")
+	helpLine(&b, strings.Repeat("w", 23), "one short of the column")
+	helpLine(&b, strings.Repeat("w", 24), "fills the column")
+	want := "  version                  print the bobr version\n" +
+		"  wwwwwwwwwwwwwwwwwwwwwww  one short of the column\n" +
+		"  wwwwwwwwwwwwwwwwwwwwwwww  fills the column\n"
+	if b.String() != want {
+		t.Fatalf("helpLine wrote\n%q\nwant\n%q", b.String(), want)
+	}
+
+	var help strings.Builder
+	usage(&help)
+	lines := []string{"  model lane add MODEL --vendor V --lane flex|batch --tier N  Add a flex or batch entry to a model's route\n"}
+	for _, c := range catalog.All() {
+		if line := commandLine(c); len(line) >= 24 {
+			lines = append(lines, "  "+line+"  "+c.Summary+"\n")
+		}
+	}
+	for _, line := range lines {
+		if !strings.Contains(help.String(), line) {
+			t.Errorf("bobr help has no line %q", line)
+		}
 	}
 }

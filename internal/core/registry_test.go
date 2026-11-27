@@ -136,6 +136,10 @@ func TestDecodeSpec(t *testing.T) {
 		{"model zero weight", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","weight":0}]}]}`, ""},
 		{"model no vendor name", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor_model":"x"}]}]}`, "vendor"},
 		{"model no vendor_model", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1"}]}]}`, "vendor_model"},
+		// vendor_model and service_tier reach the vendor: plain text, no control characters.
+		{"model vendor_model with a control character", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x\u0001y"}]}]}`, "route[0].vendors[0].vendor_model: must be valid UTF-8 with no control characters"},
+		{"model service_tier with a newline", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","service_tier":"flex\n"}]}]}`, "route[0].vendors[0].service_tier: must be valid UTF-8 with no control characters"},
+		{"model vendor_model and service_tier as text", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"org/x y:1","service_tier":"flex"}]}]}`, ""},
 		// follow and batch are gone: a family object follows a family, and lane replaces batch.
 		{"model follow is gone", KindModel, `{"follow":"latest","types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "unknown field"},
 		{"route vendor batch is gone", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","batch":true}]}]}`, "unknown field"},
