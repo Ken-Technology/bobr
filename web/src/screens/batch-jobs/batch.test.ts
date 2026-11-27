@@ -88,6 +88,15 @@ describe('timelineOf', () => {
     expect(t.to).toBe(min(60));
   });
 
+  it('runs the axis to a mark later than the deadline, the job end and every bar', () => {
+    const j = job({ state: 'completed', started_at: iso(0), deadline_at: iso(5), ended_at: iso(5) });
+    const c = chunk({ id: 'c1', submitted_at: iso(1), ended_at: iso(4) });
+    const late = event({ id: 1, kind: 'escalated', at: iso(8), chunk_id: 'c1' });
+    const t = timelineOf(j, explain(j, [c], [late]), new Date(min(30)));
+    expect(t.marks).toEqual([{ kind: 'last_moment', at: min(8), bar: 'c1' }]);
+    expect(t.to).toBe(min(8));
+  });
+
   it('runs to now while a job without a deadline runs', () => {
     const j = job({ state: 'running', started_at: iso(0), deadline_at: undefined });
     const t = timelineOf(j, explain(j, [], []), new Date(min(7)));
@@ -105,6 +114,11 @@ describe('eventWords', () => {
   it('never prints a field named text, request or response', () => {
     const e = event({ detail: detail({ text: 'secret one', request: { a: 1 }, response: 'secret two', reason: 'cleanup' }) });
     expect(eventWords(e)).toBe('reason: cleanup');
+  });
+
+  it('never prints a field named text, request or response inside a nested value', () => {
+    const e = event({ detail: detail({ chunk: { rows: 5, text: 'secret one' }, rows: [{ lane: 'batch', request: 'secret two', response: { a: 1 } }] }) });
+    expect(eventWords(e)).toBe('chunk: {"rows":5}, rows: [{"lane":"batch"}]');
   });
 
   it('shows a nested value as its JSON, cut at 200 characters', () => {
