@@ -112,10 +112,12 @@ func ltSampleKey(id string) []byte {
 // Acceptance step 37's enqueue: where tag:vip over the last hour queues $T and $R and skips the sensitive $V.
 func TestEnqueueFromTraces(t *testing.T) {
 	le := ltEnv(t)
-	body := `{"rubric":"agent-quality","traces":{"where":"tag:vip","since":"` + ltSince() + `"}}`
-	if res, out := le.enqueue(t, body, http.StatusOK); res != (api.EnqueueLabelsResult{Added: 2, Skipped: 1}) {
-		t.Fatalf("enqueue: %s, want added 2, duplicates 0, skipped 1", out)
+	out := le.Srv.MustCLI(t, "label", "enqueue", "--rubric", "agent-quality", "--from-traces", "--where", "tag:vip", "--since", "1h", "--json")
+	var res api.EnqueueLabelsResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil || res != (api.EnqueueLabelsResult{Added: 2, Skipped: 1}) {
+		t.Fatalf("label enqueue --from-traces: %v %s, want added 2, duplicates 0, skipped 1", err, out)
 	}
+	body := `{"rubric":"agent-quality","traces":{"where":"tag:vip","since":"` + ltSince() + `"}}`
 	items := le.ltItems(t, "agent-quality")
 	if got, want := ltKeys(items), slices.Sorted(slices.Values([]string{"trace:" + trR, "trace:" + trT})); !slices.Equal(got, want) {
 		t.Fatalf("subject keys %v, want %v", got, want)
