@@ -54,13 +54,15 @@ bobr spend --tagged=false --json > "$C/prod-before.json"
 
 ## 2. The contract
 
-The contract is what the person and the agent agree on before round 1: the goal in the owner's words, the metric and the bar, the guardrails, what may change, the budget and what happens to a winner. First the operation's eval gate, from the operation or else its group (unset means `off`):
+The contract is what the person and the agent agree on before round 1: the goal in the owner's words, the metric and the bar, the guardrails, what may change, the budget and what happens to a winner. First the operation's eval gate, from the operation, else its group, else the project defaults (unset in all three means `off`):
 
 ```sh test
 bobr op show support.triage --json > "$C/op.json"
 bobr get group support --json > "$C/group.json"
+bobr get settings --json > "$C/settings.json"
 export GATE=$(jq -r '.spec.settings.eval_gate // empty' "$C/op.json")
-export GATE=${GATE:-$(jq -r '.spec.settings.eval_gate // "off"' "$C/group.json")}
+export GATE=${GATE:-$(jq -r '.spec.settings.eval_gate // empty' "$C/group.json")}
+export GATE=${GATE:-$(jq -r '.spec.defaults.eval_gate // "off"' "$C/settings.json")}
 echo "gate: $GATE"
 ```
 
@@ -93,10 +95,10 @@ Surface: model, thinking.
 Budget: 8 rounds and 1 USD, within the project's test caps.
 Promote: none.
 EOF
-echo "Gate: $GATE (settings.eval_gate of the operation, else of its group)" >> "$C/contract.md"
+echo "Gate: $GATE (settings.eval_gate of the operation, else of its group, else defaults.eval_gate of the project settings)" >> "$C/contract.md"
 ```
 
-Local calls on the demo are so fast that a pure latency ratio would be noise, hence the 1000 ms floor.
+Local calls on the demo are so fast that a pure latency ratio would be noise, hence a floor; the skill's default floor is 50 ms, and this contract sets 1000 ms.
 
 ### Seal the eval
 
@@ -148,7 +150,7 @@ echo "baseline $BASE, noise floor $NOISE"
 ```
 
 ```text output
-baseline 0.<any>, noise floor 0.<any>
+baseline 0.6<any>, noise floor 0.<any>
 ```
 
 The baseline scores about 0.66 and the noise floor is about 0.08. The run answers its items in parallel, so which answer flips, and the last digit, can change from one fresh stack to the next.
@@ -159,10 +161,12 @@ The baseline's guardrails come from the calls that run made: each call carries t
 export GUARD='[.calls[] | select(.variant == $variant)] as $c
   | ($c | length) as $n
   | ($c | map(.latency_ms) | sort) as $l
-  | {calls: $n,
+  | if $n == 0 then {calls: 0} else
+    {calls: $n,
      cost_per_call: (($c | map(.cost_usd) | add) / $n),
      p95_ms: $l[(($n * 0.95) | ceil) - 1],
-     error_rate: (($c | map(select(.status != "ok")) | length) / $n)}'
+     error_rate: (($c | map(select(.status != "ok")) | length) / $n)}
+    end'
 bobr calls list --run "$AA" --limit 500 --json > "$C/round-0/calls.json"
 jq -c --arg variant default "$GUARD" "$C/round-0/calls.json" > "$C/round-0/guard.json"
 jq -c '{calls, p95_ms, error_rate}' "$C/round-0/guard.json"
@@ -389,17 +393,19 @@ jq -n --argjson noise "$NOISE" --slurpfile e "$C/confirm/eval.json" --slurpfile 
   ($e[0].summary.candidates[] | select(.candidate == "variant:climb-demo1-r2")) as $s
   | ($e[0].summary.candidates[] | select(.candidate == "variant:default")) as $base
   | {run: $e[0].id, n: $s.n, score: ($s.score | r(100)), baseline: ($base.score | r(100)), dev_score: $r[0].score,
-     within: ((($s.score | r(100)) - $r[0].score | fabs | r(100)) <= $noise)}' > "$C/confirm/numbers.json"
+     within: ((($s.score | r(100)) - $r[0].score | fabs | r(100)) <= $noise),
+     not_below_baseline: ((($base.score - $s.score) | r(100)) <= $noise)}' > "$C/confirm/numbers.json"
 jq -c '{n, score, baseline, dev_score}' "$C/confirm/numbers.json"
-jq -r '"within noise floor: \(.within)"' "$C/confirm/numbers.json"
+jq -r '"within noise floor: \(.within)", "not below the baseline: \(.not_below_baseline)"' "$C/confirm/numbers.json"
 ```
 
 ```text output
 {"n":13,"score":0.<any>,"baseline":0.<any>,"dev_score":0.8<any>}
 within noise floor: true
+not below the baseline: true
 ```
 
-The kept round's score holds on cases it was never tuned on: a confirmed pass, so the climb stops with the bar reached, at 2 of its 8 rounds. What the confirm guards against is a round tuned to the dev cases, which shows as a holdout score below the dev score; a holdout of 13 cases moves 0.08 per case, so the skill counts a holdout score above the dev score as a pass too.
+The kept round's score holds on cases it was never tuned on, and the live variant does not beat it there: a confirmed pass, so the climb stops with the bar reached, at 2 of its 8 rounds. What the confirm guards against is a round tuned to the dev cases, which shows as a holdout score below the dev score; a holdout of 13 cases moves 0.08 per case, so the skill counts a holdout score above the dev score as a pass too.
 
 An agent that can start a fresh sub-agent runs the confirm blind: the main agent flips a coin to name the two variants `A` and `B`, writes the coin's result in the ledger, and gives the sub-agent only the run command with those names and the question which one scored higher. The sub-agent never sees the climb's numbers, so it cannot round toward the answer it hopes for; the main agent decodes its answer with the coin. A page cannot start a sub-agent, so this one ran the confirm itself.
 
@@ -550,7 +556,7 @@ bobr ab start climb-demo1 --weights default=90,climb-demo1-r2=10 --reason "climb
 bobr ab verdict climb-demo1 --json
 ```
 
-`bobr ab verdict` exits 0 when a treatment wins, 7 when the test decided with no winner and 8 while it has not decided; its JSON holds the numbers. The scorecard's result stays `pending` until the verdict decides. The winning variant is an arm of the running experiment, and `bobr variant rm` refuses it (409 `in_experiment`), so the climb leaves it and says so in the scorecard.
+`bobr ab verdict` exits 0 when a treatment wins, 7 when the test decided with no winner and 8 while it has not decided; its JSON holds the numbers. The scorecard's result stays `pending` until the verdict decides. The winning variant is an arm of the running experiment, and `bobr variant rm` refuses it (a 409 `conflict` whose message starts `in_experiment:`), so the climb leaves it and says so in the scorecard.
 
 With `promote: live`, the operation takes the winning settings, and the change id goes into the scorecard with its revert:
 

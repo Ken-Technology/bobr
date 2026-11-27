@@ -33,32 +33,6 @@ async_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 """What AsyncBatchJobHandle.wait sleeps with, so cancelling the task stops the wait. Tests replace it."""
 
 
-def _spec(
-    operation: str,
-    *,
-    within: str | None,
-    deadline: str | None,
-    lanes: Sequence[str] | None,
-    escalate: str | None,
-    max_cost_usd: float | None,
-    confidence: float | None,
-    max_concurrency: int | None,
-    **extra: Any,
-) -> dict[str, Any]:
-    """The job spec on the wire, each argument that is not None in snake_case."""
-    return core.spec(
-        operation,
-        within=within,
-        deadline=deadline,
-        lanes=lanes,
-        escalate=escalate,
-        max_cost_usd=max_cost_usd,
-        confidence=confidence,
-        max_concurrency=max_concurrency,
-        **extra,
-    )
-
-
 class Batch:
     """client.batch: submit, open, plan and get a batch job."""
 
@@ -90,7 +64,7 @@ class Batch:
         with the reason "submit failed" and the first error is raised. A row whose custom_id is already in the job
         is skipped and counted, not an error.
         """
-        job_spec = _spec(
+        job_spec = core.spec(
             operation,
             within=within,
             deadline=deadline,
@@ -123,7 +97,7 @@ class Batch:
         row waits, in seconds (bobr's default 300). When the start fails, the draft is cancelled once with the
         reason "open failed" and the start's error is raised.
         """
-        job_spec = _spec(
+        job_spec = core.spec(
             operation,
             within=within,
             deadline=deadline,
@@ -153,7 +127,7 @@ class Batch:
     ) -> dict[str, Any]:
         """Which lane and vendor would run each row (up to 10,000), at what estimated cost: bobr's BatchPlan as it
         came. bobr stores nothing."""
-        job_spec = _spec(
+        job_spec = core.spec(
             operation,
             within=within,
             deadline=deadline,
@@ -259,7 +233,7 @@ class AsyncBatch:
         page_rows: int = core.MAX_PAGE_ROWS,
     ) -> AsyncBatchJobHandle:
         """Create a job, add the rows in pages, and start it: Batch.submit, awaited."""
-        job_spec = _spec(
+        job_spec = core.spec(
             operation,
             within=within,
             deadline=deadline,
@@ -287,7 +261,7 @@ class AsyncBatch:
         max_wait_s: int | None = None,
     ) -> AsyncBatchJobHandle:
         """Create an open job and start it: Batch.open, awaited."""
-        job_spec = _spec(
+        job_spec = core.spec(
             operation,
             within=within,
             deadline=deadline,
@@ -316,7 +290,7 @@ class AsyncBatch:
         max_concurrency: int | None = None,
     ) -> dict[str, Any]:
         """bobr's BatchPlan for these rows: Batch.plan, awaited."""
-        job_spec = _spec(
+        job_spec = core.spec(
             operation,
             within=within,
             deadline=deadline,
