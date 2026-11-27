@@ -7,6 +7,9 @@ import {
 } from './budgets';
 import { budgetList } from './fixtures';
 
+// The tests run in Node; the app's types leave Node's out, so name the one global they read.
+declare const process: { env: Record<string, string | undefined> };
+
 describe('budgets: words', () => {
   it('says the scope in plain words', () => {
     expect(scopeWords({ limit: 1 })).toBe('everything');

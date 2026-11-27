@@ -10,6 +10,9 @@ import {
 
 const T = (iso: string) => Date.parse(iso);
 
+// The tests run in Node; the app's types leave Node's out, so name the one global they read.
+declare const process: { env: Record<string, string | undefined> };
+
 // month is a $5 budget of November 2026 in UTC that spent 4.1 by now.
 function month(over: Partial<BudgetStatus> = {}): BudgetStatus {
   return {
