@@ -38,7 +38,7 @@ func bxJob(t *testing.T, srv *servertest.Server, project string, customIDs ...st
 		rows[i] = core.BatchRow{ID: core.NewID(), CustomID: c, Bytes: 8, Request: []byte("sealed")}
 		ids[c] = rows[i].ID
 	}
-	if _, _, err := srv.Store.CreateBatchJob(ctx, job, "", rows); err != nil {
+	if _, _, err := srv.Store.CreateBatchJob(ctx, job, "", rows, core.BatchCaps{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := srv.Store.Pool().Exec(ctx, `UPDATE batch_jobs SET state = 'completed', open = false, ended_at = now() WHERE id = $1`, job.ID); err != nil {

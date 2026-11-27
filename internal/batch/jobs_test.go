@@ -4,14 +4,19 @@
 package batch
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 )
 
@@ -149,5 +154,96 @@ func KeepEnv(t testing.TB) func() *Env {
 		mu.Lock()
 		defer mu.Unlock()
 		return kept
+	}
+}
+
+// jobsFake is a store for the Jobs part's own tests. GetBatchJob answers reads in turn (the last one again),
+// MoveBatchJob loses its first lose compare-and-sets, and AddBatchEvent fails on a cancelled context, as the
+// Postgres store does.
+type jobsFake struct {
+	core.Store
+	snap   *core.Snapshot
+	reads  []core.BatchJob
+	lose   int
+	moves  []core.BatchJobState // the from state of each move tried
+	events []core.BatchEvent
+}
+
+func (f *jobsFake) LoadSnapshot(context.Context, string) (*core.Snapshot, error) { return f.snap, nil }
+
+func (f *jobsFake) GetBatchJob(_ context.Context, _, _ string) (*core.BatchJob, error) {
+	job := f.reads[0]
+	if len(f.reads) > 1 {
+		f.reads = f.reads[1:]
+	}
+	return &job, nil
+}
+
+func (f *jobsFake) MoveBatchJob(_ context.Context, _, jobID string, from, to core.BatchJobState, _ core.JobMove) (*core.BatchJob, error) {
+	f.moves = append(f.moves, from)
+	if f.lose > 0 {
+		f.lose--
+		return nil, core.Errorf(core.ErrConflict, "batch job %s moved", jobID)
+	}
+	return &core.BatchJob{ID: jobID, State: to}, nil
+}
+
+func (f *jobsFake) AddBatchEvent(ctx context.Context, e core.BatchEvent) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.events = append(f.events, e)
+	return nil
+}
+
+// fakeJobs is the Jobs part on f, with project p1's snapshot and a fixed clock.
+func fakeJobs(f *jobsFake) *jobs {
+	f.snap = &core.Snapshot{Project: "p1"}
+	return &jobs{e: &Env{Deps: Deps{Store: f, Registry: registry.New(f, time.Hour, slog.New(slog.DiscardHandler)),
+		Clock: &statsClock{now: time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)}, Log: slog.New(slog.DiscardHandler)}}}
+}
+
+// An event is written even when the request's context is cancelled after the move it records: the client hung
+// up, yet each move appends its event.
+func TestEventOutlivesTheRequest(t *testing.T) {
+	f := &jobsFake{}
+	j := fakeJobs(f)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	j.event(ctx, core.NewID(), eventClosed, 0, nil)
+	if len(f.events) != 1 || f.events[0].Kind != eventClosed {
+		t.Fatalf("events %+v, want the closed event", f.events)
+	}
+}
+
+// A cancel whose compare-and-set loses applies the rule once more to the job's new state; a second loss is 409.
+func TestCancelRetriesAMovedJob(t *testing.T) {
+	p := core.Principal{Project: "p1", Name: "app", Kind: "key", Role: core.RoleCall}
+	jobID := core.NewID()
+	draft := core.BatchJob{ID: jobID, Project: "p1", State: core.JobDraft, CreatedBy: "app", CreatedByKind: "key"}
+	running := draft
+	running.State = core.JobRunning
+
+	// Read as a draft, started before the move: the retry moves the running job to canceling.
+	f := &jobsFake{reads: []core.BatchJob{draft, running}, lose: 1}
+	got, err := fakeJobs(f).Cancel(context.Background(), p, jobID, "r")
+	if err != nil || got.State != core.JobCanceling {
+		t.Fatalf("cancel: %+v %v, want canceling", got, err)
+	}
+	if !slices.Equal(f.moves, []core.BatchJobState{core.JobDraft, core.JobRunning}) {
+		t.Errorf("moves from %v, want draft then running", f.moves)
+	}
+	if len(f.events) != 1 || f.events[0].Kind != eventCancelRequested {
+		t.Errorf("events %+v, want one cancel_requested", f.events)
+	}
+
+	// Both compare-and-sets lose: 409, and no event.
+	f = &jobsFake{reads: []core.BatchJob{draft, running}, lose: 2}
+	_, err = fakeJobs(f).Cancel(context.Background(), p, jobID, "r")
+	if !errors.Is(err, core.ErrConflict) || err.Error() != "batch job "+jobID+" moved while it was cancelled; try again" {
+		t.Fatalf("two lost moves: %v", err)
+	}
+	if len(f.moves) != 2 || len(f.events) != 0 {
+		t.Errorf("moves %v and events %+v, want two moves and no event", f.moves, f.events)
 	}
 }
