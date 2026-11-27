@@ -188,7 +188,7 @@ func (a *API) rampExperiment(w http.ResponseWriter, r *http.Request) {
 	}
 	// The experiment as read, unchanged: the store checks its version and writes nothing, so a stop or an
 	// auto-stop that landed since the check above refuses the ramp with a version conflict.
-	pin, err := withField(base, core.KindExperiment, name, expObj, nil)
+	pin, err := ab.WithFields(base, core.KindExperiment, name, expObj, nil)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
