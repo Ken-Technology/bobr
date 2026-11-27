@@ -42,10 +42,11 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 // or an admin key. Held-out cases decide gates, so a key below admin sees their counts only.
 export const seesHoldout = (s: Session) => s.principal?.kind === 'user' || s.principal?.role === 'admin';
 
-// oneLine is text on one line, cut at 120 characters.
+// oneLine is text on one line, cut at 120 characters. It counts code points, not UTF-16 units, so
+// the cut never splits an emoji.
 function oneLine(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > 120 ? `${flat.slice(0, 120)}...` : flat;
+  const flat = [...text.replace(/\s+/g, ' ').trim()];
+  return flat.length > 120 ? `${flat.slice(0, 120).join('')}...` : flat.join('');
 }
 
 // lastAsk is the text of the input's last user message.
@@ -397,7 +398,7 @@ function AddCall({ id, callId, attempts }: { id: string; callId: string; attempt
     if (p) return;
     setBusy(true);
     try {
-      const capture = await api.get<CaptureText & { truncated?: boolean }>(`/admin/v1/calls/${encodeURIComponent(id)}/capture`);
+      const capture = await api.get<CaptureText>(`/admin/v1/calls/${encodeURIComponent(id)}/capture`);
       if (capture.truncated) {
         setFailure('The captured text was cut, so this call cannot become a case.');
         return;

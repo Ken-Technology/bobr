@@ -4,10 +4,14 @@
 import { describe, expect, it } from 'vitest';
 import { type BudgetStatus, dateTime } from '../budgets/budgets';
 import {
-  alertWords, type BudgetAlert, type BudgetPreview, burnPoints, dayEnd, DAY, delivery, focusOn, forecastLine, lookupBucket, windowEnd,
+  alertWords, type BudgetAlert, type BudgetPreview, burnPoints, chartLabel, dayEnd, dayStart, DAY, delivery, focusOn, forecastLine, lookupBucket,
+  windowEnd, windowText,
 } from './budget';
 
 const T = (iso: string) => Date.parse(iso);
+
+// The tests run in Node; the app's types leave Node's out, so name the one global they read.
+declare const process: { env: Record<string, string | undefined> };
 
 // month is a $5 budget of November 2026 in UTC that spent 4.1 by now.
 function month(over: Partial<BudgetStatus> = {}): BudgetStatus {
@@ -47,6 +51,7 @@ describe('budget detail rules', () => {
   it('draws the burn through each day end and crossing, in time order, up to now', () => {
     expect(burnPoints(month(), preview, NOW)).toEqual([
       { t: T('2026-11-01T00:00:00Z'), v: 0 },
+      { t: T('2026-11-23T00:00:00Z'), v: 0 }, // nothing spent before Nov 23
       { t: T('2026-11-24T00:00:00Z'), v: 3.5 },
       { t: T('2026-11-24T18:00:00Z'), v: 4 },
       { t: T('2026-11-25T00:00:00Z'), v: 4.05 },
@@ -56,6 +61,32 @@ describe('budget detail rules', () => {
     // A day in New York ends at 05:00 UTC.
     const ny = month({ spec: { ...month().spec, timezone: 'America/New_York' } });
     expect(burnPoints(ny, preview, NOW).map((p) => p.t)).toContain(T('2026-11-24T05:00:00Z'));
+  });
+
+  it('keeps the burn flat over the days with no spend', () => {
+    // Spend starts on Nov 20 and skips Nov 21: the line stays at 0 until Nov 20 and flat over Nov 21.
+    const late: BudgetPreview = {
+      windows: [{
+        ...preview.windows[0],
+        buckets: [{ ...preview.windows[0].buckets[0], crossed: [], days: [{ day: '2026-11-20', spent: 1 }, { day: '2026-11-22', spent: 2 }] }],
+      }],
+    };
+    expect(burnPoints(month({ spent: 2, used: 0.4 }), late, NOW)).toEqual([
+      { t: T('2026-11-01T00:00:00Z'), v: 0 },
+      { t: T('2026-11-20T00:00:00Z'), v: 0 },
+      { t: T('2026-11-21T00:00:00Z'), v: 1 },
+      { t: T('2026-11-22T00:00:00Z'), v: 1 },
+      { t: T('2026-11-23T00:00:00Z'), v: 2 },
+      { t: NOW, v: 2 },
+    ]);
+  });
+
+  it('starts a day at its midnight in its time zone', () => {
+    expect(dayStart('2026-11-20', 'UTC')).toBe(T('2026-11-20T00:00:00Z'));
+    expect(dayStart('2026-11-20', 'America/New_York')).toBe(T('2026-11-20T05:00:00Z'));
+    // The days the clocks change start on the time before the change.
+    expect(dayStart('2026-03-08', 'America/New_York')).toBe(T('2026-03-08T05:00:00Z'));
+    expect(dayStart('2026-11-01', 'America/New_York')).toBe(T('2026-11-01T04:00:00Z'));
   });
 
   it('draws the burn as its two ends without a preview of this window', () => {
@@ -71,7 +102,21 @@ describe('budget detail rules', () => {
     const high: BudgetPreview = {
       windows: [{ ...preview.windows[0], buckets: [{ ...preview.windows[0].buckets[0], days: [{ day: '2026-11-20', spent: 9 }] }] }],
     };
-    expect(burnPoints(month(), high, NOW).map((p) => p.v)).toEqual([0, 4, 4.1]);
+    expect(burnPoints(month(), high, NOW).map((p) => p.v)).toEqual([0, 0, 4, 4.1]);
+  });
+
+  it("dates a total window in the budget's time zone, not the viewer's", () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles'; // west of UTC, where UTC midnight is the evening before
+    try {
+      const spec = { ...month().spec, window: 'total' as const, starts_at: '2026-11-01T00:00:00Z' };
+      expect(windowText(spec)).toBe('total since Nov 1');
+      const total = month({ spec, resets_at: undefined });
+      expect(chartLabel({ bucket: '', status: total, why: 'one' }, null)).toBe('Spend $4.10 of $5.00 so far since Nov 1.');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 
   it('forecasts to the limit when it runs out before the window ends', () => {

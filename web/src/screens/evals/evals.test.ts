@@ -12,6 +12,7 @@ import {
   fmtInterval,
   fmtScore,
   gateCandidate,
+  headline,
   judgesOf,
   lastDone,
   type PairedDiff,
@@ -90,6 +91,12 @@ describe('trendPoints', () => {
     expect(trendPoints(rs).map((p) => [p.id, p.score])).toEqual([['old', 0.7], ['rescored', 0.8], ['new', 0.9]]);
   });
 
+  it("takes a run's challenger score, not its baseline's", () => {
+    const q2 = fixtureRuns['run-q2'];
+    expect(q2.summary!.candidates[0].candidate).toBe(q2.baseline);
+    expect(trendPoints([q2]).map((p) => [p.id, p.score, p.low, p.high])).toEqual([['run-q2', 0.97, 0.847, 0.995]]);
+  });
+
   it('keeps at most the newest 20', () => {
     const rs = Array.from({ length: 25 }, (_, i) => run(`r${i}`, { summary: summaryWith(0.5) }));
     const ids = trendPoints(rs).map((p) => p.id);
@@ -115,6 +122,21 @@ describe('picking runs', () => {
     ];
     expect(gateCandidate(rs)?.id).toBe('based');
     expect(gateCandidate([run('nobase')])).toBeUndefined();
+  });
+});
+
+describe('headline', () => {
+  const cand = (candidate: string) => ({ ...fixtureRuns['run-q1'].summary!.candidates[0], candidate });
+
+  it('is the first candidate that is not the baseline', () => {
+    const summary = { candidates: [cand('variant:default'), cand('model:a'), cand('model:b')] };
+    expect(headline({ baseline: 'variant:default', summary })?.candidate).toBe('model:a');
+  });
+
+  it('is the first candidate without a baseline, or when only the baseline has a summary', () => {
+    expect(headline({ summary: { candidates: [cand('model:a'), cand('model:b')] } })?.candidate).toBe('model:a');
+    expect(headline({ baseline: 'variant:default', summary: { candidates: [cand('variant:default')] } })?.candidate).toBe('variant:default');
+    expect(headline({ summary: null })).toBeUndefined();
   });
 });
 

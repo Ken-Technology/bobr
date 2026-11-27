@@ -95,6 +95,13 @@ export function lastDone(runs: EvalRun[]): EvalRun | undefined {
   return runs.find((r) => r.status === 'done' && !!r.summary?.candidates.length);
 }
 
+// headline is the candidate a run's score stands for: the first one that is not the baseline (the
+// server lists the baseline first), else the first one.
+export function headline(run: Pick<EvalRun, 'baseline' | 'summary'>): CandidateSummary | undefined {
+  const cs = run.summary?.candidates ?? [];
+  return cs.find((c) => c.candidate !== run.baseline) ?? cs[0];
+}
+
 // gateCandidate is the newest done run with a baseline, the one the last gate answers for. An
 // imported run never decides a gate, so it is never one.
 export function gateCandidate(runs: EvalRun[]): EvalRun | undefined {
@@ -106,13 +113,13 @@ export interface TrendPoint { id: string; at: string; score: number; low: number
 const TREND = 20;
 
 // trendPoints is up to the newest 20 done runs of kind run or rescore that have a score, oldest
-// first, each with its first candidate's score and interval.
+// first, each with its headline candidate's score and interval.
 export function trendPoints(runs: EvalRun[]): TrendPoint[] {
   const out: TrendPoint[] = [];
   for (const r of runs) {
     if (out.length === TREND) break;
     if (r.status !== 'done' || (r.kind !== 'run' && r.kind !== 'rescore')) continue;
-    const c = r.summary?.candidates[0];
+    const c = headline(r);
     if (!c || c.score === null) continue;
     out.push({ id: r.id, at: r.created_at, score: c.score, low: c.low, high: c.high });
   }

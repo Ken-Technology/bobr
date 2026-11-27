@@ -212,16 +212,7 @@ func embedPost(ctx context.Context, hc *http.Client, t core.Target, path string,
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Accept", "application/json")
-	if t.APIKey != "" {
-		if t.KeyHeader != "" {
-			hr.Header.Set(t.KeyHeader, t.APIKey)
-		} else {
-			hr.Header.Set("Authorization", "Bearer "+t.APIKey)
-		}
-	}
-	for k, v := range t.Headers {
-		hr.Header.Set(k, v)
-	}
+	setVendorHeaders(hr.Header, t)
 	resp, err := hc.Do(hr)
 	if err != nil {
 		return 0, nil, nil, transportError(ctx, err, false)

@@ -48,7 +48,7 @@ const ALL = [OVER, SUPPORT, LATENCY, MUTED, OFF, BAD, FRESH];
 function event(id: number): AlertEvent {
   return {
     id, project: 'demo', alert: 'support-errors', series: 'fake-a', from: id % 2 ? 'ok' : 'pending', to: id % 2 ? 'pending' : 'firing',
-    value: 0.62, threshold: 0.5, at: before(200 - id), channels: id === 120 ? { 'ops-hook': 'ok', pager: 'HTTP 503' } : { 'ops-hook': 'ok' },
+    value: 0.62, threshold: 0.5, at: before(200 - id), channels: id === 120 ? { 'ops-hook': 'ok', pager: 'HTTP 503', 'team-slack': '' } : { 'ops-hook': 'ok' },
   };
 }
 
@@ -159,6 +159,19 @@ describe('alerts table', () => {
     expect(nav.getByRole('link', { name: 'Alerts' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('an alert whose states is null shows no data', async () => {
+    // The contract says an array, but a Go nil slice is sent as null.
+    const NIL = { ...FRESH, states: null } as unknown as AlertStatus;
+    const { user } = renderWithApp({ routes: routes({ list: [NIL, LATENCY] }), hash: '#/alerts' });
+    const t = await table();
+    const row = rowOf(t, 'new-check');
+    expect(within(row).getByText('No data')).toBeTruthy();
+    expect(row.textContent).not.toContain('series');
+    await user.click(t.getByRole('link', { name: 'new-check' }));
+    const p = within(await screen.findByRole('complementary', { name: 'new-check' }));
+    expect(await p.findByText('No data')).toBeTruthy();
+  });
+
   it('the list holds the rows', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
     const list = within(await screen.findByRole('list', { name: 'Alerts list' }));
@@ -218,6 +231,8 @@ describe('alert panel', () => {
     expect(first.textContent).toContain('62% against 50%');
     expect(within(first).getByText('ops-hook: ok').className).not.toContain('al-warn');
     expect(within(first).getByText('pager: HTTP 503').className).toContain('al-warn');
+    // An empty answer is a channel with nothing to say, not a failure.
+    expect(within(first).getByText('team-slack').className).not.toContain('al-warn');
     const req = calls.find((c) => c.path === '/admin/v1/alerts/support-errors/events')!;
     expect(req.query.get('limit')).toBe('20');
     expect(req.query.get('before')).toBeNull();
@@ -361,6 +376,7 @@ describe('alert panel', () => {
     const p = await panel('cost-spike');
     expect(p.getByText(/Muted until .*: planned backfill/)).toBeTruthy();
     expect(await p.findByText(/percent change against the previous window/)).toBeTruthy();
+    expect(p.queryByLabelText(/^Threshold/)).toBeNull(); // a compare alert's threshold is a change, so no line
     expect(p.queryByRole('button', { name: /^Mute / })).toBeNull();
     await user.click(p.getByRole('button', { name: 'Unmute' }));
     await user.type(p.getByLabelText('Reason'), 'backfill done');
@@ -400,5 +416,40 @@ describe('alert panel', () => {
     expect(editor.getByText('Version 7')).toBeTruthy();
     await user.click(editor.getByRole('button', { name: 'Close' }));
     expect(await panel()).toBeTruthy();
+  });
+
+  it('edit opens the alert as stored now, and closing the editor reloads', async () => {
+    // Someone changed the alert through the CLI after the list loaded: the list still says version 7.
+    const now: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/objects/alert/support-errors',
+      reply: () => ({
+        body: {
+          project: 'demo', kind: 'alert', name: 'support-errors', version: 8, spec: { ...SUPPORT_SPEC, window: '10m' }, updated_at: before(1),
+          updated_by: 'ops-agent',
+        },
+      }),
+    };
+    const { calls, user } = renderWithApp({ routes: [now, ...routes()], hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Edit' }));
+    const editor = within(await screen.findByRole('complementary', { name: 'Edit alert support-errors' }));
+    expect(editor.getByText('Version 8')).toBeTruthy();
+    expect((editor.getByLabelText('Spec') as HTMLTextAreaElement).value).toContain('"window": "10m"');
+    const listsBefore = lists(calls).length;
+    await user.click(editor.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(lists(calls).length).toBeGreaterThan(listsBefore));
+  });
+
+  it('edit says why when the alert cannot be read', async () => {
+    const gone: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/alert/support-errors',
+      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'alert support-errors does not exist' } } }),
+    };
+    const { user } = renderWithApp({ routes: [gone, ...routes()], hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Edit' }));
+    expect(await p.findByText('alert support-errors does not exist')).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Edit alert support-errors' })).toBeNull();
   });
 });

@@ -73,10 +73,10 @@ export function barScale(m: Pick<CapacityMember, 'concurrency' | 'ceiling' | 'in
 }
 
 // holdLeft is the time until a hold ends, in whole minutes rounded up, "8 min left", or "ending"
-// under one minute.
+// under one minute or when held_until is not a time.
 export function holdLeft(h: Pick<VendorHold, 'held_until'>, now: Date): string {
   const ms = Date.parse(h.held_until) - now.getTime();
-  return ms < 60_000 ? 'ending' : `${Math.ceil(ms / 60_000)} min left`;
+  return !(ms >= 60_000) ? 'ending' : `${Math.ceil(ms / 60_000)} min left`;
 }
 
 // keyText is the key a hold is on: the tenant key's id, or "operator key" for the operator's own.
