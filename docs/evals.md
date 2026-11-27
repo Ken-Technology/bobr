@@ -299,6 +299,164 @@ A calibration also reports three bias checks: `length_corr_diff`, how much more 
 
 A judge that fails, times out or answers outside the rubric's choices gives a **grader error** for that answer, never a fail and never a pass. Grader errors are counted on their own, and the gate refuses to decide when there are too many of them.
 
+## Whole traces and sessions
+
+An agent's answer is the end of a run of steps: model calls, tool calls, retrieval and sub-agents. An eval can score the whole run, not only one call.
+
+### Subjects
+
+A dataset, a rubric and a suite each have a `subject`:
+
+| Subject | One item is |
+| -- | -- |
+| `call` (the default) | one call: its input, and the answer it got or a candidate gives |
+| `trace` | one trace: its input, its final output and its steps |
+| `session` | one session: its traces as turns, and the steps of its last traces |
+
+A trace or session suite names no `operation`. It takes a `where`, a [trace filter](traces.md#reading) of at most 2,048 bytes that picks its traces, and scorers that read a trace. Its judges' rubrics must have the same subject.
+
+### The transcript
+
+A trace or session item is read as a transcript, built from the trace store and the captures when a case is made or an item is scored, never on the call path:
+- the input and the final output, from the root span's text, each cut to 32 KiB;
+- the steps below the root in the order they started, each with its type, name, tool, status, error type, latency and cost, and its input and output cut to 4 KiB a side. A span that went through bobr and its gateway call are one step;
+- at most 200 steps: past that, the first 150, the last 50 and every failed step between them, with the count left out. The step text is at most 64 KiB in all;
+- for a session: its last 50 traces as turns (each trace's input and output) and the steps of its last 5 traces.
+
+A sensitive trace has no transcript, and neither has a session that holds one.
+
+### Trace datasets
+
+```sh
+bobr dataset create agent-gold --subject trace
+bobr dataset add agent-gold --from-traces --where 'tag:vip,loop' --since 24h
+bobr dataset add agent-gold --from-traces --trace 0af7651916cd43dd8448eb211c80319c
+```
+
+`bobr dataset create --subject trace` (or `session`) makes a dataset that needs no `--op`. `bobr dataset add --from-traces` makes one case of each trace, or of each session on a session dataset:
+- `--trace` names traces, up to 100; or `--where` with `--since` (and `--until`) picks them, reading at most 1,000;
+- `--sample N` takes N of them, the same ones on every run, at most 500;
+- `--expected recorded` makes each final output the case's expected answer too.
+
+A trace case's id is `t-<trace id>`, a session case's `s-<session id>`. The case holds the transcript, sealed, with the input as one user message, the final output as the recorded answer, and `meta.trace_id` or `meta.session_id`. The answer counts `added`, `changed` and `unchanged`, and `skipped` by reason:
+- `trace_sensitive`: a span or row of it is sensitive;
+- `no_text`: no capture of its text is kept;
+- `not_found`: no such trace or session.
+
+The same add again changes nothing. A trace dataset takes no call cases from a file, and a call dataset takes no cases from traces.
+
+### Trajectory checks
+
+Three code scorers read a transcript's steps, never its text. Each scores 1 or 0, and its reason names steps and tools only.
+
+- `trace_tools` compares the tools that ran (the tool steps, in order) with `tools`, by `match`:
+  - `superset`, the default: every listed tool ran;
+  - `subset`: no tool outside the list ran;
+  - `unordered`: the tools that ran are the list, as a multiset;
+  - `strict`: the tools that ran, in order, are the list;
+  - `in_order`: the list appears in order, with other tools allowed between;
+  - `none`: no listed tool ran.
+- `trace_loops` fails a step that ran more than `max_in_parent` times under one run of its parent (default 9), or more than `max_in_a_row` times in a row (default 4), as [the agent graph](traces.md#the-agent-graph) marks loops.
+- `trace_limits` fails a trace past any of its `limits`: `max_steps`, `max_calls`, `max_errors`, `max_cost_usd` and `max_duration_ms`. It needs at least one.
+
+```yaml
+kind: suite
+name: agent-checks
+spec:
+  subject: trace
+  dataset: agent-gold
+  scorers:
+    - {name: trace_tools, type: trace_tools, tools: [lookup_order, refund], match: superset}
+    - {name: order, type: trace_tools, tools: [lookup_order, refund], match: in_order}
+    - {name: trace_loops, type: trace_loops}
+    - {name: trace_limits, type: trace_limits, limits: {max_errors: 0}}
+```
+
+`bobr eval run --suite agent-checks --candidate recorded` scores the recorded runs. Each result carries its `trace_id` (or `session_id`), and its scores go on the trace, so `bobr score list --trace <id>` shows them.
+
+### Trace and session judges
+
+A judge whose rubric has subject `trace` or `session`, and an empty `template`, uses the built-in trace template. It asks the judge to grade the whole run from the steps and the final answer. The template's variables are `{{input}}`, `{{steps}}`, `{{turns}}`, `{{output}}`, `{{expected}}`, `{{criteria}}`, `{{instructions}}` and `{{nonce}}`.
+- `{{steps}}` is one numbered line per step, `<n>. <type> <name> <status> <latency>ms` with the error type of a failed step, indented by depth, then an `in:` and an `out:` line for each side with text.
+- `{{turns}}` is one line per turn of a session, `Turn <n> - user: <input> / agent: <output>`, with `(no text)` for an empty side.
+
+Each block sits between markers that carry a fresh nonce, such as `[BEGIN STEPS <nonce>]` and `[END STEPS <nonce>]`, so text inside a step cannot pose as instructions.
+
+### Backfill and online
+
+`bobr eval backfill --suite <suite> --since <time>` on a trace or session suite starts a `trace_backfill` run. It scores the traces (or sessions) that its `where` picks and that ended in the window, each with its own final output (the candidate `recorded`). It reads at most 1,000 and scores at most 500 a run. `--sample` takes a share, the same ones on every run.
+
+A suite with an `online` block is scored as traces end, in `trace_online` runs that a loop starts:
+
+```yaml
+online: {share: 1, every: 1m, settle: 10s}
+```
+
+- `settle` is how long after its end a trace (or a session's last trace) waits before it is scored: 10 seconds to 24 hours, by default 2 minutes for a trace and 10 minutes for a session.
+- The watermark is the later of the newest `trace_online` run's end of window and the suite's last write, and at most 24 hours old: backfill covers what is older. A run is due when `every` has passed since the watermark, and its window runs from the watermark to now minus `settle`. A window with no settled trace starts no run.
+- `share` is the share of traces (or sessions) scored, picked by a hash of the suite and the id, so a trace is in or out for good.
+- A run scores at most 200 items.
+- A trace or session gets one item per suite: one that another run of the suite scored is skipped, so each is scored once.
+
+A run counts what it read in `summary.funnel`, and why it skipped in `context.skipped`: `trace_sensitive`, `no_text`, `not_found`, `already_scored` (another run of the suite scored it) and `over_cap` (past the run's items). The first three also count as `skipped_no_capture` in the funnel.
+
+### Labels on whole traces
+
+```sh
+bobr label enqueue --rubric agent-quality --from-traces --where 'tag:vip' --since 24h --n 50
+```
+
+`bobr label enqueue --from-traces` puts traces in a trace rubric's queue, or their sessions in a session rubric's. `--trace` names traces, or `--where` with `--since` picks them, and `--n` takes up to 1,000 (default 50). The answer is `{"added", "duplicates", "skipped"}`: a sensitive trace, a trace not stored, and on a session rubric a trace with no session or a session with a sensitive trace, are skipped.
+
+In the **Labels** screen a person sees the transcript: the input, the steps and the final output. The judge's choice is hidden until they submit, as for a call. A label becomes a `human` score on the trace (or session), and a labelled example in `labels.<rubric>`, a dataset of the rubric's subject, whose `meta.source_case` is `trace:<id>` or `session:<id>`. `bobr judge calibrate` counts these labels as it counts any.
+
+### Rules that hold unchanged
+
+- There is no second store. Items are read from the trace store and the captures, and a backfill or online run stores no case.
+- Every cap holds: a trace or session run has a run cap like any run, and its judge calls are ledger rows under the [test spend caps](#test-spend-caps).
+- The gate and calibration work as for calls: only a judge at `gate` decides a gate.
+- Sensitive means no text: a sensitive trace or session never becomes a case, an eval item or a label item.
+
+### Roles for traces
+
+| Command | Role |
+| -- | -- |
+| `bobr dataset create --subject`, `bobr dataset add --from-traces` | `change` |
+| `bobr eval run`, `bobr eval backfill` on a trace or session suite | `change` |
+| `bobr label enqueue --from-traces` | `change` |
+| `bobr score list --trace`, `--session` | `read` |
+
+### An example
+
+`examples/traces/agent-evals.yaml` holds a trace rubric and judge, the suites above, and a session suite:
+
+```yaml
+kind: rubric
+name: agent-quality
+spec:
+  subject: trace
+  criteria:
+    - name: right_tools
+      question: Did the agent call the tools the request needed, and no needless ones?
+      choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
+    - name: no_loops
+      question: Did it avoid repeating a step without progress?
+      choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
+---
+kind: judge
+name: agent-judge
+spec: {rubric: agent-quality, kind: classify, model: judge-1, max_tokens: 400, temperature: 0, reasoning: true, template: ""}
+---
+kind: suite
+name: agent-online
+spec:
+  subject: trace
+  where: "tag:vip"
+  scorers:
+    - {name: agent-judge, type: judge, judge: agent-judge}
+  online: {share: 1, every: 1m, settle: 10s}
+```
+
 ## The gate and its exits
 
 ```sh

@@ -258,3 +258,138 @@ The web app's **Traces** page lists traces with a filter box that takes the trac
   - **Graph**: the steps as a graph, aggregated or expanded, shown when the trace has two or more steps.
 
   A side panel shows the selected span's input and output, media, attributes and events, and its scores and comments with forms to add them.
+
+## The agent graph
+
+`bobr traces graph <trace-id>` draws one trace as steps and edges. It is the MCP tool `traces_graph` and the route `GET /admin/v1/traces/{trace_id}/graph`, with a `read` key. The graph reads no text: only names, types, statuses, times and ledger rows. So it works the same on a sensitive trace, and shows its steps by name.
+
+**Nodes.** `--mode aggregated`, the default, draws one node per step, with the id `type:name`: every run of `execute_tool lookup_order` is one node. `--mode expanded` draws one node per run, with its span id or call node id as the id. A span that went through bobr, with exactly one call node under it, is one node with that call, named by the call's operation. Event spans are left out, and so are spans with no length and nothing under them. Each node has:
+- `count`, its runs, and `errors`, its failed runs;
+- `total_ms` and `p95_ms`;
+- `cost_usd` and its tokens: the ledger rows placed on its own runs;
+- `subtree_cost_usd`: the rows under its runs, a step nested in itself counted once. The root's is the trace's `cost_usd`;
+- `max_in_parent`, the most runs under one run of its parent, and `max_in_a_row`, the most in a row among its siblings;
+- `loop`: true when `max_in_parent` is above 9 or `max_in_a_row` is above 4;
+- `span_ids`: its first 20 runs, in tree order.
+
+Every cost comes from the ledger, never from a span attribute.
+
+**Edges.** Each edge has a `kind` and a `count`:
+- `calls` joins a step to a step its runs started. `failing` is true when one of those runs, or a run under it, failed.
+- `next` joins a step to the step that started next under the same run of their parent. `back` is true when the edge closes a loop: a step follows itself, or leads back to a step that started earlier under that parent.
+
+**Limits.** The aggregated graph keeps 200 nodes. Past that, the rest fold into one `other <type>` node per type, whose `folded` says how many nodes it holds. A fold is never a loop. The expanded graph keeps the first 200 runs in tree order. Past 2,000 edges, the edges with the smallest counts are dropped. A cut graph has `truncated` true, and so has the graph of a trace that reached its span limit.
+
+The human output has one line per node (type, name, runs, errors, total and p95 time, cost, and `loop` on a step that loops), then one line per edge, with `back` and `failing` where they hold.
+
+```sh
+bobr traces graph 4bf92f3577b34da6a3ce929d0e0e4736
+bobr traces graph 4bf92f3577b34da6a3ce929d0e0e4736 --mode expanded --json
+```
+
+In the app, a trace's **Graph** tab draws the same graph, Aggregated or Expanded. A failed step and a failing edge are in the error color, and a loop has its mark and a back arc. Drag to pan, use the wheel or a pinch to zoom, and Fit to see the whole graph. Selecting a node shows its numbers and runs, and a run opens the **Tree** with that span selected.
+
+## Full-text search
+
+Search over span and call text is off by default. `bobr traces settings --search-text on --reason <why>` turns it on for the project, and `--search-text off` turns it off. It is an admin write of the setting `observability.traces.search_text`. While it is off, `text`, `input` and `output` in a trace filter answer 400, `full-text search is off for project <project>`.
+
+### What is indexed, and when a row goes
+
+The job `observability.trace_search` keeps the index, the table `trace_text_index`. It holds one row per capture, with the words of each side, the input and the output, as Postgres `tsvector` values. A word is a run of letters and digits, lowercased. There is no stemming, so `ship` does not find `shipped`: use `ship*`.
+
+It indexes:
+- the text of each span that kept its text and is not sensitive;
+- the text of each gateway call made inside a trace, under one of its spans, when the call kept a capture and is not sensitive or zero-retention.
+
+It never indexes sensitive text, text that was never captured, or a call outside a trace. Each side is indexed up to its first 256 KiB. New text is indexed within seconds, up to 500 captures a round. Turning search on also indexes the text already stored, 1,000 captures a round, newest first.
+
+A row goes:
+- with its capture, when the capture expires or is deleted, for example by `bobr traces delete`. A search reads only rows whose capture is still kept, so an expired capture stops matching at once, before the purge deletes it;
+- when its operation becomes sensitive, or its tenant comes to require zero retention: the job deletes those rows;
+- when search is turned off: the job empties the project's index, 10,000 rows a round.
+
+### The keys
+
+- `text:` searches both sides, `input:` the input and `output:` the output.
+- A word: `text:refund`. A phrase, its words next to each other and in order: `output:"ships today"`.
+- A prefix: a `*` after the last word, which needs at least 3 characters before it: `text:ship*`.
+- Alternatives, any of which matches: `text:5678,1234`.
+- Negation, the traces with no matching text: `-output:shipped`.
+
+A filter takes at most 5 text values, each 1 to 200 characters. A search that takes more than 10 seconds answers 503: narrow the time range. `bobr query` takes no text key.
+
+Each trace in the answer of `bobr traces list` lists its `matches`, at most 20: the step that matched (`span_id`, or `call_id` for a gateway call), its `name`, and the `side`. A match never holds text.
+
+```sh
+bobr traces settings --search-text on --reason "find traces by their text"
+bobr traces list --where 'text:5678,1234 -output:shipped' --since 24h --json
+```
+
+### What it weakens
+
+**Turning it on weakens three things.**
+
+1. **Sealing at rest, for words.** Text is sealed in `captures`. The index is not. The words of every indexed input and output sit unsealed, lowercased and with their positions, in `trace_text_index` and its GIN indexes. They are also in the write-ahead log, on replicas and in backups. Anyone who can read the database can read those words without bobr's master key: an operator, or whoever holds a copied backup or disk. The positions let them rebuild most of each text in order. Only case and punctuation are lost.
+2. **Expiry, in copies outside bobr.** Inside bobr an index row dies with its text ([What is indexed, and when a row goes](#what-is-indexed-and-when-a-row-goes)). A backup taken while text was indexed keeps those words for as long as the backup lives. Sealed captures in the same backup stay unreadable without the key, but the index rows do not. Deleted rows also stay in the table files until vacuum reuses the space, as for any delete.
+3. **What the redactor misses.** The index holds text after the secret redactor ran, because captures are masked before they are sealed. A secret the redactor did not catch becomes a plain word in the database.
+
+It also costs disk and write time, in proportion to the text indexed. A `tsvector` with positions plus its GIN index is often as large as the text itself.
+
+It weakens nothing else. Sensitive text is never indexed. Captures stay sealed, and inside bobr no index row outlives its capture. The job logs counts only, never a search term or a word. The graph, the trace list's other keys, and the Langfuse reads without `matches` work the same with search off.
+
+## Evals on traces and sessions
+
+An eval can score a whole agent run, not only one call. A dataset, a rubric or a suite of subject `trace` or `session` works on traces or sessions:
+- `bobr dataset add <name> --from-traces` makes cases from traces;
+- `trace_tools`, `trace_loops` and `trace_limits` check the steps;
+- a judge reads the numbered steps, or a session's turns;
+- `bobr eval backfill` scores past traces, and an online suite scores traces as they end;
+- `bobr label enqueue --from-traces` puts whole traces in front of people.
+
+A sensitive trace never becomes a case, an eval item or a label item. [Whole traces and sessions](evals.md#whole-traces-and-sessions) in Evals covers it all.
+
+## Langfuse's read API
+
+Tools built for Langfuse read bobr's traces through Langfuse's public read routes, v1 and the current ones. Each takes Basic auth: any public key as the user, and a bobr key with the role `read` as the password. Each answers in Langfuse's shapes and errors, reads only the key's project, and never writes.
+
+| Route | Answers |
+| -- | -- |
+| `GET /api/public/traces` | traces, newest first, with `userId`, `sessionId`, `name`, `tags`, `environment`, `release`, `orderBy` and `fields` (`core`, `io`, `scores`, `observations`, `metrics`) |
+| `GET /api/public/traces/{traceId}` | one trace with its first 200 observations and its scores |
+| `GET /api/public/observations` | observations, with `traceId`, `type`, `name`, `level`, `parentObservationId` and the like; without `traceId` it reads at most 200 traces |
+| `GET /api/public/observations/{observationId}` | one observation: a span, or a gateway call node |
+| `GET /api/public/sessions` | sessions, the most recently active first |
+| `GET /api/public/sessions/{sessionId}` | one session with its traces in start order |
+| `GET /api/public/scores`, `GET /api/public/v2/scores` | the scores of one trace, session or run, newest first |
+| `GET /api/public/v2/observations` | observations by cursor, with field groups and `filter` |
+| `GET /api/public/v3/scores` | scores by cursor, with the `details`, `subject` and `annotation` groups |
+
+```sh
+curl -u "pk-any:$BOBR_READ_KEY" "$BOBR_URL/api/public/traces?userId=user-7&limit=2"
+```
+
+**The mapping.**
+- A trace's name, user, session, tags, metadata, environment, release, input and output come from its summary and its root span. `totalCost` is its ledger cost, and `htmlPath` is `/#/traces/t/<trace id>`, the trace in bobr's app.
+- A span is an observation of its type in capitals (`GENERATION`, `TOOL`, `AGENT`, ...). A failed span has `level` `ERROR`.
+- A gateway call is one `GENERATION`, all its attempts together, under the span it was made from. Its cost is the ledger's, in `calculatedTotalCost`, and its `metadata` holds `bobr.call_id`, `bobr.fell_back` and `bobr.attempts`: each attempt's vendor, vendor model, status, error kind and cost.
+- A score's source maps to Langfuse's: `human` to `ANNOTATION`, `judge` and `code` to `EVAL`, `feedback` and `imported` to `API`. A judge score's criterion, rubric and judge are in its `metadata`.
+- A sensitive trace answers no text: `input` and `output` are null. On `v2/observations`, a sensitive trace also blanks the text, metadata and status of every observation in it, which is stricter than v1's rule for each span. Each side is cut to 1 MiB.
+
+**Paging and limits.**
+- v1 lists take `page` and `limit`. `limit` is 1 to 100, 50 by default, and `page` times `limit` is at most 100,000. Past that, the answer is 400: narrow the time range.
+- `v2/observations` pages by `cursor`, at most 200 a page, with `limit` up to 1,000. Its field groups are `core`, `basic`, `time`, `io`, `metadata`, `model`, `usage`, `prompt`, `metrics` and `trace_context`, and the default is `core,basic`. A span's `statusMessage` is filled only when `io` is asked for too, because its status lives with its text.
+- `v3/scores` pages by `cursor`, with `limit` 1 to 100.
+- A list with no start time covers the last 7 days.
+
+**`filter` on `v2/observations`.** It is a JSON list of at most 50 conditions. `startTime` takes `>`, `>=`, `<` and `<=`. `name`, `type`, `level`, `traceId`, `userId`, `sessionId` and `environment` take `=`. `metadata` takes `=` with one `key`. `input` and `output` take `matches`, which uses [full-text search](#full-text-search): with search off, it answers 400. A `matches` condition finds only the first 20 matches of each trace.
+
+```sh
+curl -u "pk-any:$BOBR_READ_KEY" "$BOBR_URL/api/public/v2/observations" -G \
+  --data-urlencode 'filter=[{"type":"string","column":"output","operator":"matches","value":"shipped"}]'
+```
+
+**What bobr does not answer, and why.**
+- A score list needs `traceId`, `sessionId` or `datasetRunId`, and `v3/scores` one kind of `traceId`, `sessionId` or `experimentId`. bobr reads scores by what they are on and keeps no project-wide score list.
+- `version` on the trace list answers 400: bobr's traces have no version, so filter by `release`.
+- `filter` on a v1 list answers 400: only `v2/observations` takes it.
+- `parseIoAsJson=true` answers 400: `input` and `output` are raw strings.
