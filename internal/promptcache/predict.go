@@ -715,7 +715,7 @@ func (r *Reporter) predictAlerts(ctx context.Context, n core.Notifier, project, 
 			*row.PredictedRead-*row.AchievedRead <= predictAlertGap {
 			continue
 		}
-		raise(core.CacheAlert{Type: core.AlertBelowPrediction, Variant: row.Variant, Day: row.Day},
+		raise(core.CacheAlert{Type: core.AlertBelowPrediction, Variant: row.Variant, Vendor: row.Vendor, Day: row.Day},
 			predictBelowBody{Vendor: row.Vendor, VendorModel: row.VendorModel, PredictedRead: *row.PredictedRead,
 				AchievedRead: *row.AchievedRead, Calls: row.Calls, PlanID: row.PlanID})
 	}

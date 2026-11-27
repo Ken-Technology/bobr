@@ -94,6 +94,11 @@ func TestDecodeSpec(t *testing.T) {
 		{"vendors twice", KindOverride, `{"tenant":"t1","group":"g1","settings":{"vendors":["v1","v1"]}}`, "listed twice"},
 		{"vendors on a variant", KindOperation, `{"group":"g1","type":"chat","variants":[{"name":"a","weight":1,"settings":{"vendors":[""]}}]}`, "variants[0].settings.vendors[0]"},
 
+		// Variant weights: at most a million each, so their sum never wraps around and passes as above 0.
+		{"variant weight at the cap", KindOperation, `{"group":"g1","type":"chat","variants":[{"name":"a","weight":1000000},{"name":"b","weight":1}]}`, ""},
+		{"variant weight above the cap", KindOperation, `{"group":"g1","type":"chat","variants":[{"name":"a","weight":1000001}]}`, "variants[0].weight: must be at most 1000000"},
+		{"variant weights that wrap", KindOperation, `{"group":"g1","type":"chat","variants":[{"name":"a","weight":9223372036854775807},{"name":"b","weight":9223372036854775807},{"name":"c","weight":3}]}`, "variants[0].weight: must be at most 1000000"},
+
 		// Route vendor: its own capabilities and timeout. Price: the long cache write and the unit kind.
 		{"route vendor capabilities and timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["low"]},"timeout_ms":30000}]}]}`, ""},
 		{"route vendor bad thinking level", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["huge"]}}]}]}`, "route[0].vendors[0].capabilities.thinking_levels[0]"},

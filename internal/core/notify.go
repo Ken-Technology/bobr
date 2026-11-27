@@ -21,9 +21,15 @@ type Notification struct {
 	Data     json.RawMessage `json:"data,omitempty"` // the sender's own fields, as JSON
 }
 
+// NotifyTimeout is the most one Notify takes with the notifier's own tries (three of 10 seconds,
+// 1 and then 4 seconds apart), plus a margin. A caller that bounds a send allows at least this,
+// or it cuts the channel's tries short.
+const NotifyTimeout = 40 * time.Second
+
 // Notifier sends one notification to a channel of a project. A channel the project does not
 // have answers an error that wraps ErrNotFound: keep the notification and do not resend it.
-// Notify may block while it delivers; call it from a job or a queue, never on the call path.
+// Notify may block while it delivers, up to NotifyTimeout; call it from a job or a queue, never
+// on the call path.
 type Notifier interface {
 	Notify(ctx context.Context, project, channel string, n Notification) error
 }

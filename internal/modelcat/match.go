@@ -14,10 +14,11 @@ import (
 
 // matchInput is one listed id to match.
 type matchInput struct {
-	Vendor  string
-	Catalog core.VendorCatalog    // the vendor's binding
-	ID      string                // BaseID when the lister gave one, else ID
-	Offers  map[string]core.Offer // the vendor's provider's offers, by provider_model
+	Vendor    string
+	Catalog   core.VendorCatalog    // the vendor's binding
+	ID        string                // BaseID when the lister gave one, else ID
+	Canonical string                // the vendor's own canonical id of the entry, an identity; "" when it gave none
+	Offers    map[string]core.Offer // the vendor's provider's offers, by provider_model
 }
 
 // matchRule is one exact rule that turns a listed id into an identity.
@@ -69,8 +70,19 @@ func matchPerson(ctx context.Context, s *Service, in matchInput) (string, error)
 }
 
 // matchOffer is the offer rule: an offer of the vendor's provider with exactly this id, linked to an identity.
-func matchOffer(_ context.Context, _ *Service, in matchInput) (string, error) {
-	return in.Offers[in.ID].ModelID, nil
+// The vendor's own canonical id links the id too, but it ranks below every stored link (a person's, a catalog
+// file's, models.dev's): it counts only when no stored offer links the id, and only for an identity the catalog
+// has.
+func matchOffer(ctx context.Context, s *Service, in matchInput) (string, error) {
+	if identity := in.Offers[in.ID].ModelID; identity != "" || in.Canonical == "" {
+		return identity, nil
+	}
+	if _, err := s.store.GetCatalogModel(ctx, in.Canonical); errors.Is(err, core.ErrNotFound) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	return in.Canonical, nil
 }
 
 // match finds the identity of one listed id: the moving-alias refusal first, then each rule by order. The id
@@ -83,7 +95,7 @@ func (s *Service) match(ctx context.Context, vendor string, vc core.VendorCatalo
 	if strings.HasSuffix(strings.ToLower(id), "-latest") {
 		return "", "", "moving alias", nil
 	}
-	in := matchInput{Vendor: vendor, Catalog: vc, ID: id, Offers: offers}
+	in := matchInput{Vendor: vendor, Catalog: vc, ID: id, Canonical: l.Canonical, Offers: offers}
 	for _, r := range matchRules {
 		identity, err := r.match(ctx, s, in)
 		var refused *matchRefused

@@ -2064,8 +2064,10 @@ export interface paths {
         head?: never;
         /**
          * Change a variant's weight or settings
-         * @description A field that is set replaces that field of the variant. With
-         *     `dry_run=true`, nothing is written.
+         * @description `weight`, when set, replaces the variant's weight. `settings` is a
+         *     JSON merge patch on the variant's own settings: a field given
+         *     replaces that field, a field set to null is removed, and a field
+         *     left out stays. With `dry_run=true`, nothing is written.
          */
         patch: operations["setVariant"];
         trace?: never;
@@ -5877,7 +5879,8 @@ export interface components {
             vendors?: string[];
             thinking?: components["schemas"]["ThinkingLevel"];
             max_tokens?: number;
-            temperature?: number;
+            /** @description Null is the same as absent; in a merge patch it removes the field. */
+            temperature?: number | null;
             prompt?: components["schemas"]["PromptRef"];
             cache?: components["schemas"]["CachePolicy"];
             capture?: boolean;
@@ -5908,13 +5911,24 @@ export interface components {
         };
         Variant: {
             name: string;
+            /**
+             * @description The variant's share of traffic, against the sum of the operation's weights. Absent is 0.
+             * @default 0
+             */
             weight: number;
             settings?: components["schemas"]["Settings"];
         };
         OperationSpec: {
             group: string;
             type: components["schemas"]["OperationType"];
-            /** @description Never store the call's text, whatever else is configured. */
+            /**
+             * @description Never store the call's text, whatever else is configured. The
+             *     write that sets it deletes the text already stored for the
+             *     operation, its captures and response cache entries; clearing it
+             *     later does not bring them back. A call still running then, or
+             *     one that ended a moment before, may still keep its text until it
+             *     expires.
+             */
             sensitive?: boolean;
             settings?: components["schemas"]["Settings"];
             /** @description Names are unique and weights add up to more than 0. Empty means one variant named "default" at 100. */
@@ -7430,7 +7444,12 @@ export interface components {
             /** @default 50 */
             sample: number;
         };
-        /** @description A field that is set replaces that field of the variant. */
+        /**
+         * @description Give weight or settings, or both. `weight` replaces the variant's
+         *     weight. `settings` is a JSON merge patch on the variant's own
+         *     settings: a field given replaces that field, a field set to null is
+         *     removed, and a field left out stays.
+         */
         VariantPatch: {
             weight?: number;
             settings?: components["schemas"]["Settings"];
@@ -8215,7 +8234,7 @@ export interface components {
             /** @description The batch factor is the 0.5 default. */
             estimate: boolean;
         };
-        /** @description One cache alert event, at most one per project, type, operation, variant and day. */
+        /** @description One cache alert event, at most one per project, type, operation, variant, vendor and day. */
         CacheAlert: {
             /** Format: int64 */
             id: number;
@@ -8223,6 +8242,8 @@ export interface components {
             type: components["schemas"]["CacheAlertType"];
             operation: string;
             variant: string;
+            /** @description The vendor the event is about, empty for an event that is not per vendor, such as cache.tier_changed. */
+            vendor: string;
             /**
              * Format: date-time
              * @description The UTC day, at midnight.
@@ -11849,7 +11870,7 @@ export interface components {
             since?: string;
             /** Format: date-time */
             until?: string;
-            /** @description Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view takes window or since, not both. POST /admin/v1/query refuses it in its body. */
+            /** @description Only in a saved view: from that long ago until now, a whole number followed by m, h or d (a day is 24 hours). A view with a window takes no since or until. POST /admin/v1/query refuses it in its body. */
             window?: string;
             /**
              * @description A series over time, in UTC buckets. Absent means one row per key.

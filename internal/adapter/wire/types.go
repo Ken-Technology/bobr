@@ -5,8 +5,11 @@ package wire
 
 import "github.com/Ken-Technology/bobr/internal/core"
 
-// Version is the wire protocol version every request carries in X-Bobr-Wire.
+// Version is the wire protocol version every request carries in VersionHeader.
 const Version = "1"
+
+// VersionHeader carries Version on every request bobr sends a wire server.
+const VersionHeader = "X-Bobr-Wire"
 
 // Paths is each type's path under a wire vendor's base URL.
 var Paths = map[core.OperationType]string{

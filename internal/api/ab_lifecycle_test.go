@@ -7,11 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
+	"github.com/Ken-Technology/bobr/internal/signin"
 )
 
 // startedExperiment is the slice with support.reply split default 90 and concise 10 (small-1 on both) and the
@@ -122,6 +124,33 @@ func TestStopRefusals(t *testing.T) {
 	}
 }
 
+// A signed-in user's email can be longer than end_reason's 256 bytes: the stop still goes through, with the
+// email cut at a rune boundary.
+func TestStopLongName(t *testing.T) {
+	srv, idp := signInServer(t, "example.com")
+	srv.RegisterSlice(t, fakevendor.Start(t), fakevendor.Start(t))
+	setMembers(t, srv, `{"@example.com":"change"}`)
+	put(t, srv, "operation", "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1"},"variants":[`+
+		`{"name":"default","weight":90},{"name":"concise","weight":10}]}`)
+	put(t, srv, "experiment", "exp1", `{"operation":"support.reply","primary":{"metric":"cost_per_call"}}`)
+	if status, v := abPost(t, srv, "/admin/v1/experiments/exp1/start", ""); status != http.StatusOK {
+		t.Fatalf("start exp1: %d %v", status, v)
+	}
+	email := strings.Repeat("é", 130) + "@example.com" // 272 bytes
+	session := cookieNamed(signIn(t, srv, idp, email), signin.SessionCookie)
+	if session == nil {
+		t.Fatal("sign-in gave no session cookie")
+	}
+	status, v := abPost(t, srv, "/admin/v1/experiments/exp1/stop", "", "Authorization", "", "Cookie", signin.SessionCookie+"="+session.Value)
+	if status != http.StatusOK {
+		t.Fatalf("stop by %d bytes of email: %d %v", len(email), status, v)
+	}
+	want := "stopped by " + strings.Repeat("é", 122) // 255 bytes: one more é would be 257
+	if got := experimentDetail(t, srv, "exp1").Spec.EndReason; got != want {
+		t.Fatalf("end_reason %q (%d bytes), want %q", got, len(got), want)
+	}
+}
+
 func TestStopDryRun(t *testing.T) {
 	srv, key := startedExperiment(t)
 	before := lastChange(t, srv)
@@ -186,6 +215,7 @@ func TestConcludeFromStoppedKeepsEnd(t *testing.T) {
 func TestConcludeRefusals(t *testing.T) {
 	srv, key := startedExperiment(t)
 	put(t, srv, "experiment", "exp2", `{"operation":"support.reply","primary":{"metric":"cost_per_call"}}`)
+	readKey, _ := rolesNewKey(t, srv, "reader", core.RoleRead)
 	conclude := "/admin/v1/experiments/exp1/conclude"
 	before := lastChange(t, srv)
 
@@ -195,8 +225,22 @@ func TestConcludeRefusals(t *testing.T) {
 	wantPrefix(t, status, v, http.StatusBadRequest, "invalid", "operation support.reply has no variant nope")
 	status, v = abPost(t, srv, "/admin/v1/experiments/exp2/conclude", `{"ship":"default"}`, rolesAs(key)...)
 	wantPrefix(t, status, v, http.StatusConflict, "conflict", "draft: experiment exp2 has not started")
+	status, v = abPost(t, srv, conclude, `{"ship":"default"}`, rolesAs(readKey)...)
+	wantPrefix(t, status, v, http.StatusForbidden, "forbidden", "")
+	resp, body := srv.Do(t, "POST", conclude, `{"ship":"default"}`, rolesAs(key)...)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	status, v = abPost(t, srv, conclude+"?dry_run=true", `{"ship":"concise"}`, rolesAs(key)...)
+	if w := abWriteOf(t, v); status != http.StatusOK || len(w.Changes) != 2 || w.Changes[0].ID != 0 || w.Changes[1].ID != 0 {
+		t.Fatalf("dry run: %d %v, want two changes with id 0", status, v)
+	}
+	if d := experimentDetail(t, srv, "exp1"); d.Spec.State != core.ExperimentRunning || d.Spec.Shipped != "" {
+		t.Fatalf("after the dry run: %+v, want it still running", d.Spec)
+	}
+	if w := opWeights(t, srv, "support.reply"); w["default"] != 90 || w["concise"] != 10 {
+		t.Fatalf("after the dry run the weights are %v, want default 90 and concise 10", w)
+	}
 	if after := lastChange(t, srv); after != before {
-		t.Fatalf("the refusals wrote changes %d to %d", before, after)
+		t.Fatalf("the refusals and the dry run wrote changes %d to %d", before, after)
 	}
 
 	if status, v := abPost(t, srv, conclude, `{"ship":"default"}`, rolesAs(key)...); status != http.StatusOK {

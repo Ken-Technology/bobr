@@ -34,10 +34,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"maps"
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -363,7 +365,7 @@ func mdFacts(e *mdEntry, labEntry bool) json.RawMessage {
 }
 
 // mdExtras is the prices of a cost that are not flat, as a JSON object; nil when it has none, when it is larger
-// than 16 KB, or when it holds a NUL.
+// than 16 KB, when it holds a NUL, or when it holds a number Postgres does not store (mdNumbersFit).
 func mdExtras(c *mdCost) json.RawMessage {
 	if c == nil {
 		return nil
@@ -379,10 +381,39 @@ func mdExtras(c *mdCost) json.RawMessage {
 		return nil
 	}
 	out, err := json.Marshal(x)
-	if err != nil || len(out) > maxModelsDevExtras || bytes.Contains(out, []byte(`\u0000`)) {
+	if err != nil || len(out) > maxModelsDevExtras || bytes.Contains(out, []byte(`\u0000`)) || !mdNumbersFit(out) {
 		return nil
 	}
 	return out
+}
+
+// mdNumbersFit reports whether every number in the JSON value x is one Postgres's jsonb stores: at most 64 bytes,
+// a finite float64, and an exponent from -9999 to 9999. 1e999999 and 1e-999999 are valid JSON that Postgres
+// refuses, and one of them would fail the whole run instead of one entry's extras.
+func mdNumbersFit(x []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(x))
+	dec.UseNumber()
+	for {
+		t, err := dec.Token()
+		if err == io.EOF {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+		n, ok := t.(json.Number)
+		if !ok {
+			continue
+		}
+		if _, err := strconv.ParseFloat(string(n), 64); err != nil || len(n) > 64 {
+			return false
+		}
+		if i := strings.IndexAny(string(n), "eE"); i >= 0 {
+			if e, err := strconv.Atoi(string(n[i+1:])); err != nil || e < -9999 || e > 9999 {
+				return false
+			}
+		}
+	}
 }
 
 // mdPrice is a cost's flat prices, and false when there is none: no cost, or input and output both 0 (a free or

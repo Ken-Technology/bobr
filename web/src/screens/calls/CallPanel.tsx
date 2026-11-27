@@ -4,7 +4,7 @@
 // One call's panel: its header and stats, the timeline of vendor attempts, the tokens, and the
 // captured text. Captured text comes from an outside caller: it is only ever React text, never
 // markup, a link or an image source.
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { CallDetail, CallRow, CaptureText } from '../../api/types';
 import { dateShort, duration, money, timeOfDay, tokens } from '../../lib/format';
@@ -200,6 +200,9 @@ function Captured({ id, attempts }: { id: string; attempts: CallRow[] }) {
   const capture = useApi<CaptureText & { truncated?: boolean }>(
     !sensitive && kept ? `/admin/v1/calls/${encodeURIComponent(id)}/capture` : null,
   );
+  // Each text can be megabytes, and the list behind the panel draws it again often: parse once per answer.
+  const request = useMemo(() => parseRequest(capture.data?.request ?? ''), [capture.data]);
+  const response = useMemo(() => parseResponse(capture.data?.response ?? ''), [capture.data]);
 
   if (sensitive) {
     return (
@@ -220,8 +223,8 @@ function Captured({ id, attempts }: { id: string; attempts: CallRow[] }) {
   if (!capture.data) return null;
   return (
     <>
-      <TextBox label="Request" parsed={parseRequest(capture.data.request ?? '')} />
-      <TextBox label="Response" parsed={parseResponse(capture.data.response ?? '')} />
+      <TextBox label="Request" parsed={request} />
+      <TextBox label="Response" parsed={response} />
       {capture.data.truncated && <p className="trunc">Cut to the capture size limit: the start was kept.</p>}
     </>
   );

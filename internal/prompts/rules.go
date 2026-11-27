@@ -155,20 +155,25 @@ func (b *batch) includerRule() error {
 }
 
 // deleteRule refuses deleting a prompt that still has labels, or that a held version of a live prompt includes.
+// It reads the includes once, however many prompts the batch deletes.
 func (b *batch) deleteRule() error {
 	var msgs []string
+	deleted := map[string]bool{}
 	for _, c := range b.changed(core.KindPrompt) {
 		if !absent(c.After) {
 			continue
 		}
+		deleted[c.Name] = true
 		if obj, ok := b.after.objects[core.KindPromptLabels][c.Name]; ok {
 			if l := labelsOf(obj.Spec); len(l) > 0 {
 				msgs = append(msgs, fmt.Sprintf("prompt %s still has labels %s; remove them first", c.Name, strings.Join(sortedKeys(l), ", ")))
 			}
 		}
+	}
+	if len(deleted) > 0 {
 		b.eachInclude(func(user string, version int64, ref core.PromptRef) {
-			if ref.Name == c.Name {
-				msgs = append(msgs, fmt.Sprintf("prompt %s is still used by %s v%d (an include)", c.Name, user, version))
+			if deleted[ref.Name] {
+				msgs = append(msgs, fmt.Sprintf("prompt %s is still used by %s v%d (an include)", ref.Name, user, version))
 			}
 		})
 	}
@@ -176,9 +181,12 @@ func (b *batch) deleteRule() error {
 }
 
 // labelRemovalRule refuses removing a label that a binding with no label (production) or an include uses. A
-// binding that names the label is the store's rule.
+// binding that names the label is the store's rule. An include with no label uses production, and one at latest
+// uses no label. It reads the includes once, however many labels the batch removes.
 func (b *batch) labelRemovalRule() error {
 	var msgs []string
+	type promptLabel struct{ name, label string }
+	removed := map[promptLabel]bool{}
 	for _, c := range b.changed(core.KindPromptLabels) {
 		after := labelsOf(c.After) // nil for a delete: every label goes
 		for _, label := range sortedKeys(b.labelsBefore(c.Name)) {
@@ -192,12 +200,16 @@ func (b *batch) labelRemovalRule() error {
 					}
 				}
 			}
-			b.eachInclude(func(user string, version int64, ref core.PromptRef) {
-				if ref.Name == c.Name && ref.Version == 0 && ref.Label != core.LatestLabel && cmp.Or(ref.Label, core.DefaultPromptLabel) == label {
-					msgs = append(msgs, fmt.Sprintf("label %s of %s is still used by %s v%d (an include)", label, c.Name, user, version))
-				}
-			})
+			removed[promptLabel{c.Name, label}] = true
 		}
+	}
+	if len(removed) > 0 {
+		b.eachInclude(func(user string, version int64, ref core.PromptRef) {
+			label := cmp.Or(ref.Label, core.DefaultPromptLabel)
+			if ref.Version == 0 && ref.Label != core.LatestLabel && removed[promptLabel{ref.Name, label}] {
+				msgs = append(msgs, fmt.Sprintf("label %s of %s is still used by %s v%d (an include)", label, ref.Name, user, version))
+			}
+		})
 	}
 	return refusal(core.ErrConflict, msgs)
 }

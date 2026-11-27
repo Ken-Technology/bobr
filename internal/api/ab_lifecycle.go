@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/ab"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -34,13 +35,26 @@ func (a *API) stopExperiment(w http.ResponseWriter, r *http.Request) {
 	put, err := ab.WithFields(base, core.KindExperiment, name, obj, map[string]any{
 		"state":      core.ExperimentStopped,
 		"ended_at":   a.p.Clock.Now().UTC(),
-		"end_reason": "stopped by " + p.Name,
+		"end_reason": stoppedBy(p.Name),
 	})
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
 	a.writeExperimentPuts(w, r, []core.PutObject{put})
+}
+
+// stoppedBy is the end_reason of a stop by who: "stopped by <who>", cut at a rune boundary to the 256 bytes
+// end_reason holds, since a signed-in user's email can be longer.
+func stoppedBy(who string) string {
+	s, n := "stopped by "+who, 256
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // concludeExperiment answers POST /admin/v1/experiments/{name}/conclude: ships one variant at 100 and every

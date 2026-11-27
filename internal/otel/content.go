@@ -20,8 +20,9 @@ import (
 // maxContentBytes is the most bytes one text attribute carries (spec 3.3); a longer value is cut.
 const maxContentBytes = 256 << 10
 
-// captureWait is the longest full content waits for a capture the writer is still storing.
-const captureWait = 5 * time.Second
+// captureWait is the longest full content waits for a call's capture: both reads, and the wait for a capture the
+// writer is still storing. A var so a test can shorten it.
+var captureWait = 5 * time.Second
 
 // attrContentTruncated is true on an attempt span whose text the capture writer or maxContentBytes cut.
 const attrContentTruncated = "bobr.content.truncated"
@@ -68,7 +69,9 @@ func fullContent(ctx context.Context, a *attrs, end core.CallEnd, captures Captu
 		return
 	}
 	put := func(key string, v any) {
-		s := compactJSON(v)
+		// Invalid UTF-8 (a tool call's raw arguments keep it) is replaced before the cut, so the value sent is
+		// the value measured.
+		s := validUTF8(compactJSON(v))
 		if len(s) > maxContentBytes {
 			s, truncated = cutUTF8(s, maxContentBytes), true
 		}
@@ -97,18 +100,19 @@ func fullContent(ctx context.Context, a *attrs, end core.CallEnd, captures Captu
 	a.flag(attrContentTruncated, truncated)
 }
 
-// readCapture reads the call's capture. When it is not stored yet, it waits for the writer (at most captureWait)
-// and reads once more. ok is false with no reader, still no capture, or any other error: a missing capture is
-// normal, so nothing is logged.
+// readCapture reads the call's capture. When it is not stored yet, it waits for the writer and reads once more.
+// The reads and the wait take at most captureWait together, so a store that hangs never holds the export worker.
+// ok is false with no reader, still no capture, or any other error: a missing capture is normal, so nothing is
+// logged.
 func readCapture(ctx context.Context, captures CaptureReader, project, callID string) (request, response []byte, truncated, ok bool) {
 	if captures == nil {
 		return nil, nil, false, false
 	}
+	ctx, cancel := context.WithTimeout(ctx, captureWait)
+	defer cancel()
 	request, response, truncated, err := captures.Read(ctx, project, callID)
 	if errors.Is(err, core.ErrNotFound) {
-		wctx, cancel := context.WithTimeout(ctx, captureWait)
-		_ = captures.Flush(wctx)
-		cancel()
+		_ = captures.Flush(ctx)
 		request, response, truncated, err = captures.Read(ctx, project, callID)
 	}
 	return request, response, truncated, err == nil
@@ -199,12 +203,19 @@ func toolCalls(calls []core.ToolCall) []part {
 	return out
 }
 
+// maxMIMEType is the longest media type a blob part keeps: RFC 6838's 127-character type and subtype.
+const maxMIMEType = 127 + 1 + 127
+
 // media is an image or document part: a uri part with its URL, or for a data: URI a blob part with its media type
-// and no data, so no media bytes reach a span.
+// and no data, so no media bytes reach a span. A data: URI with no comma, or a media type that is long or has no
+// slash, gives no media type: what stands there may be the data.
 func media(modality, url string) part {
 	if len(url) >= 5 && strings.EqualFold(url[:5], "data:") {
-		meta, _, _ := strings.Cut(url[5:], ",")
+		meta, _, found := strings.Cut(url[5:], ",")
 		mime, _, _ := strings.Cut(meta, ";")
+		if !found || len(mime) > maxMIMEType || !strings.Contains(mime, "/") {
+			mime = ""
+		}
 		return part{Type: "blob", Modality: modality, MIMEType: mime}
 	}
 	return part{Type: "uri", Modality: modality, URI: url}

@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -155,6 +157,59 @@ func TestFailedSpillWriteLeavesNoHalfLine(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the spill file is still there after its replay: %v", err)
+	}
+}
+
+// TestSpillWaitsForTheLock: a spill waits while another writer holds <spill file>.lock, as another
+// process's replay does around its rename, then appends its row once the lock is free.
+func TestSpillWaitsForTheLock(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no flock here: lock_other.go takes no lock")
+	}
+	path := filepath.Join(t.TempDir(), "spill.ndjson")
+	st := newSpillStore()
+	st.set(false, true) // the insert never answers
+	w := New(st, slog.New(slog.DiscardHandler), Options{SpillPath: path, QueueSize: 1, BatchSize: 1,
+		InsertTimeout: time.Minute, Backoff: []time.Duration{}, FlushInterval: time.Hour})
+	defer closeNow(t, w)
+
+	// One row in the insert that never answers, one in the queue: the queue is full. The goroutine took
+	// the first row after its start-up replay, so it holds no lock now.
+	w.Record(spillRow(1))
+	waitUntil(t, "the first row taken into the insert", func() bool { return len(w.rows) == 0 })
+	w.Record(spillRow(2))
+
+	unlock, err := lockFile(path + ".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	release := func() { once.Do(unlock) }
+	defer release()
+	row := spillRow(3)
+	recorded := make(chan struct{})
+	go func() { defer close(recorded); w.Record(row) }()
+	select {
+	case <-recorded:
+		t.Fatal("the row spilled while another writer held the lock")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the spill file was written while another writer held the lock: %v", err)
+	}
+
+	release()
+	select {
+	case <-recorded:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the row did not spill within 10 seconds of the lock being free")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(b); strings.Count(got, "\n") != 1 || !strings.Contains(got, row.ID) {
+		t.Fatalf("the spill file holds %q, want the third row alone", got)
 	}
 }
 

@@ -293,7 +293,7 @@ func (s *converseStream) event(typ string, payload []byte) (*core.Chunk, error) 
 	case "messageStop":
 		s.sawStop = true
 		c := s.chunk()
-		c.FinishReason = s.finish(ev.StopReason)
+		c.FinishReason = finishReason(ev.StopReason, len(s.calls) > 0, len(s.asText) > 0)
 		return c, nil
 	case "metadata":
 		if !present(ev.Usage) {
@@ -305,25 +305,6 @@ func (s *converseStream) event(typ string, payload []byte) (*core.Chunk, error) 
 		return c, nil
 	}
 	return nil, nil // messageStart and contentBlockStop carry nothing to deliver
-}
-
-// finish is the finish reason of a stop reason, by Chat's table.
-func (s *converseStream) finish(stop string) string {
-	switch stop {
-	case "max_tokens", "model_context_window_exceeded":
-		return "length"
-	case "guardrail_intervened", "content_filtered":
-		return "content_filter"
-	case "tool_use":
-		if len(s.calls) == 0 && len(s.asText) > 0 {
-			return "stop" // the forced output tool is the answer's text, not a call to make
-		}
-		return "tool_calls"
-	}
-	if len(s.calls) > 0 {
-		return "tool_calls"
-	}
-	return "stop" // end_turn, stop_sequence and any value added later
 }
 
 // chunk is a chunk of this answer with the given content.

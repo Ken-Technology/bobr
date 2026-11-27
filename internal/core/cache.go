@@ -697,13 +697,14 @@ const (
 	AlertPlanReverted    CacheAlertType = "cache.plan_reverted"
 )
 
-// CacheAlert is one row of cache_alerts: at most one per project, type, operation, variant and day.
+// CacheAlert is one row of cache_alerts: at most one per project, type, operation, variant, vendor and day.
 type CacheAlert struct {
 	ID        int64                         `json:"id"`
 	Project   string                        `json:"project"`
 	Type      CacheAlertType                `json:"type"`
 	Operation string                        `json:"operation"`
 	Variant   string                        `json:"variant"`
+	Vendor    string                        `json:"vendor"` // "" for an event that is not per vendor, such as cache.tier_changed
 	Day       time.Time                     `json:"day"`
 	Body      json.RawMessage               `json:"body"` // the notification's Data: never text, keys or headers
 	CreatedAt time.Time                     `json:"created_at"`
@@ -924,8 +925,9 @@ type ResponseCacheStore interface {
 	// CacheCallStats counts the ledger's calls by operation, cache status and reason.        (task 04)
 	CacheCallStats(ctx context.Context, project, operation string, since, until time.Time) ([]CacheCallStat, error)
 
-	// ListCacheSlots reads the entries under one base key, without their answers.           (task 05)
-	ListCacheSlots(ctx context.Context, project, scope string, baseKey []byte) ([]CacheEntry, error)
+	// ListCacheSlots reads the entries under one base key, without their answers, and the keys
+	// of the rows under it that do not decode.                                               (task 05)
+	ListCacheSlots(ctx context.Context, project, scope string, baseKey []byte) (slots []CacheEntry, broken [][]byte, err error)
 
 	// NearestCacheEntries reads up to limit entries of one scope, operation and variant,
 	// newest first, without their answers.                                                  (task 19)
@@ -985,7 +987,7 @@ type PlanStore interface {
 
 // CacheAlertStore is the cache_alerts table.
 type CacheAlertStore interface {
-	// ClaimCacheAlert inserts ev unless its (project, type, operation, variant, day) exists:
+	// ClaimCacheAlert inserts ev unless its (project, type, operation, variant, vendor, day) exists:
 	// ON CONFLICT DO NOTHING RETURNING id. claimed is false when it existed.               (task 22)
 	ClaimCacheAlert(ctx context.Context, ev CacheAlert) (id int64, claimed bool, err error)
 	// SetCacheAlertDelivered stores what each channel answered.                            (task 22)

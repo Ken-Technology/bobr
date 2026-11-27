@@ -68,11 +68,11 @@ func TestFetchCapsBody(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	tg := core.Target{Vendor: "v", Adapter: "openai", BaseURL: srv.URL}
-	if body, err := s.fetchListing(context.Background(), tg, "/models", nil); err != nil || len(body) != maxListingBody {
+	if body, err := s.fetchListing(context.Background(), tg, "/models", nil, ""); err != nil || len(body) != maxListingBody {
 		t.Fatalf("a body at the cap: %d bytes, %v", len(body), err)
 	}
 	size = maxListingBody + 1
-	_, err := s.fetchListing(context.Background(), tg, "/models", nil)
+	_, err := s.fetchListing(context.Background(), tg, "/models", nil, "")
 	if err == nil || !strings.Contains(err.Error(), "the answer is larger than 5242880 bytes") {
 		t.Fatalf("a body one byte over the cap: %v", err)
 	}

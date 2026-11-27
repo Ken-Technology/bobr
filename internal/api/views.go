@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -164,8 +165,8 @@ func (a *API) putView(w http.ResponseWriter, r *http.Request) {
 // checkViewInput checks a view's page and query. The where text is stored as written: the query parses it.
 func checkViewInput(in viewInput) error {
 	q := in.Query
-	if in.Page != "analytics" && in.Page != "calls" {
-		return errors.New("page must be analytics or calls")
+	if !slices.Contains(core.ViewPages, in.Page) {
+		return errors.New("page must be analytics, calls or traces")
 	}
 	if q.Saved != "" {
 		return errors.New("a view cannot name another view (query.saved)")
@@ -199,6 +200,10 @@ func checkViewInput(in viewInput) error {
 	}
 	if q.Window != "" && !q.Since.IsZero() {
 		return errors.New("a view takes window or since, not both")
+	}
+	// A window keeps the view's start relative to now, so a fixed end would fall behind it in time.
+	if q.Window != "" && !q.Until.IsZero() {
+		return errors.New("a view takes window or until, not both")
 	}
 	return nil
 }

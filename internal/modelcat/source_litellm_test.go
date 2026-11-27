@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -199,6 +200,10 @@ func TestLiteLLMSkips(t *testing.T) {
 		{"a limit below 0", `{"openai/x": {"litellm_provider": "openai", "max_input_tokens": -1}}`, "invalid"},
 		{"a limit over the column", `{"openai/x": {"litellm_provider": "openai", "max_output_tokens": 2147483648}}`, "invalid"},
 		{"a limit at the column", `{"openai/x": {"litellm_provider": "openai", "max_output_tokens": 2147483647}}`, ""},
+		{"a whole limit written 1e6", `{"openai/x": {"litellm_provider": "openai", "max_input_tokens": 1e6}}`, ""},
+		{"a whole limit written 128000.0", `{"openai/x": {"litellm_provider": "openai", "max_output_tokens": 128000.0}}`, ""},
+		{"a limit written 1.5e0", `{"openai/x": {"litellm_provider": "openai", "max_output_tokens": 1.5e0}}`, "invalid"},
+		{"a limit over the column written 3e9", `{"openai/x": {"litellm_provider": "openai", "max_input_tokens": 3e9}}`, "invalid"},
 		{"a cost that is a string", `{"openai/x": {"litellm_provider": "openai", "input_cost_per_token": "free"}}`, "invalid"},
 		{"a cost below 0", `{"openai/x": {"litellm_provider": "openai", "output_cost_per_token": -1e-6}}`, "invalid"},
 		{"a cost too large", `{"openai/x": {"litellm_provider": "openai", "cache_read_input_token_cost": 1e300}}`, "invalid"},
@@ -228,11 +233,41 @@ func TestLiteLLMSkips(t *testing.T) {
 			t.Errorf("%s: skipped as %q with %d offers, want %q", c.name, got, len(b.Offers), c.reason)
 		}
 	}
+	// A whole limit written with an exponent or a fraction part is read as that number.
+	b, _, err = parseLiteLLM([]byte(`{"openai/x": {"litellm_provider": "openai", "max_input_tokens": 1e6, "max_output_tokens": 128000.0}}`))
+	if err != nil || len(b.Offers) != 1 || b.Offers[0].ContextWindow != 1000000 || b.Offers[0].MaxOutput != 128000 {
+		t.Errorf("limits 1e6 and 128000.0: %+v %v, want 1000000 and 128000", b.Offers, err)
+	}
 	// A date that is not YYYY-MM-DD, or that Postgres refuses, is dropped and the row kept.
 	for _, d := range []string{"soon", "2027-02-30", "2027-1-31", "2027-01-31T00:00:00Z", "0000-01-01", ""} {
 		b, _, err := parseLiteLLM([]byte(`{"openai/x": {"litellm_provider": "openai", "deprecation_date": "` + d + `"}}`))
 		if err != nil || len(b.Offers) != 1 || b.Offers[0].RetiresAt != "" {
 			t.Errorf("deprecation_date %q: %+v %v, want the row kept with no retire date", d, b.Offers, err)
+		}
+	}
+}
+
+// TestLiteLLMKeyCap: the file is read one key at a time, so key 100,001 fails the parse before the rest is read:
+// a file cut short after it still gives the cap's error, not a JSON one.
+func TestLiteLLMKeyCap(t *testing.T) {
+	var file bytes.Buffer
+	file.WriteString("{")
+	for i := range maxLiteLLMKeys {
+		fmt.Fprintf(&file, `"k%d":0,`, i)
+	}
+	atCap := append(slices.Clip(file.Bytes()[:file.Len()-1]), '}')
+	if b, skips, err := parseLiteLLM(atCap); err != nil || len(b.Offers) != 0 || skips["invalid"] != maxLiteLLMKeys {
+		t.Fatalf("100,000 keys: %d offers, %v, %v; want every row invalid and no error", len(b.Offers), skips, err)
+	}
+	file.WriteString(`"k-over":0,"k-cut":`) // key 100,001, then a file cut short
+	_, _, err := parseLiteLLM(file.Bytes())
+	if err == nil || !errors.Is(err, core.ErrInvalid) || err.Error() != "litellm: the file has more than 100000 keys" {
+		t.Fatalf("100,001 keys, then a cut: %v, want the key cap's error", err)
+	}
+	// A file that is not one JSON object is still refused as not valid JSON.
+	for _, bad := range []string{`{"a": 1`, `{"a": 1} {}`, `{"a": 1} x`, `{"a" 1}`, `{1: 2}`} {
+		if _, _, err := parseLiteLLM([]byte(bad)); err == nil || !strings.Contains(err.Error(), "litellm: the file is not valid JSON") {
+			t.Errorf("%s: %v, want not valid JSON", bad, err)
 		}
 	}
 }
@@ -355,7 +390,7 @@ func TestLiteLLMStable(t *testing.T) {
 		fmt.Fprintf(&big, `"k%d":{}`, i)
 	}
 	big.WriteString("}")
-	if _, err := (liteLLMSource{}).Parse(big.Bytes()); err == nil || !strings.Contains(err.Error(), "100001 keys") {
+	if _, err := (liteLLMSource{}).Parse(big.Bytes()); err == nil || err.Error() != "litellm: the file has more than 100000 keys" {
 		t.Errorf("100,001 keys: %v, want refused", err)
 	}
 }

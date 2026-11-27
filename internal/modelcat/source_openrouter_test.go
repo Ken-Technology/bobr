@@ -220,8 +220,14 @@ func TestGatewaySourcesBadTopLevel(t *testing.T) {
 				t.Errorf("%s: %.40q gives %v", g.kind, bad, err)
 			}
 		}
-		if _, _, err := g.parse(big.Bytes()); err == nil || !strings.Contains(err.Error(), "50001 entries") {
+		if _, _, err := g.parse(big.Bytes()); err == nil || err.Error() != g.kind+": the list has more than 50000 entries" {
 			t.Errorf("%s: 50,001 entries: %v", g.kind, err)
+		}
+		// data is read one entry at a time: entry 50,001 fails the parse before the rest is read, so a list cut
+		// short after it still gives the cap's error, not a JSON one.
+		cut := append(slices.Clip(big.Bytes()[:big.Len()-len("]}")]), `,{"id": "x`...)
+		if _, _, err := g.parse(cut); err == nil || !errors.Is(err, core.ErrInvalid) || err.Error() != g.kind+": the list has more than 50000 entries" {
+			t.Errorf("%s: 50,001 entries, then a cut: %v", g.kind, err)
 		}
 		if b, skips, err := g.parse(limit); err != nil || len(b.Offers) != 0 || skips["invalid"] != 50000 {
 			t.Errorf("%s: 50,000 entries: %d offers, %v, %v", g.kind, len(b.Offers), skips, err)

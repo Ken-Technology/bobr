@@ -188,6 +188,27 @@ func TestPlanRefusals(t *testing.T) {
 		"not enough data: 0 units since 2026-01-02T03:04:05Z; the planner needs at least 2")
 }
 
+// An operation on a model with no price writes rows that cost 0, so cost_per_call has a baseline of 0, and no
+// relative change of it can be found.
+func TestPlanZeroBaseline(t *testing.T) {
+	srv := planSlice(t)
+	put(t, srv, "operation", "support.free", `{"group":"support","type":"chat","settings":{"model":"small-1"}}`)
+	at := time.Now().UTC().Add(-time.Hour)
+	var rows []core.CallRow
+	for n := 1; n <= 3; n++ {
+		id := core.NewID()
+		rows = append(rows, core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo", StartedAt: at,
+			Operation: "support.free", Group: "support", Variant: core.DefaultVariant, Type: core.TypeChat, Model: "small-1",
+			Vendor: "fake-a", VendorModel: "a-small", Status: "ok", CostSource: core.CostPriceTable, LatencyMS: 300,
+			CacheStatus: core.CacheOff, UnitKey: fmt.Sprintf("u%d", n), Trusted: true, Source: "gateway"})
+	}
+	if n, err := srv.Store.InsertCalls(context.Background(), rows); err != nil || n != 3 {
+		t.Fatalf("insert the 3 rows: %d, %v", n, err)
+	}
+	resp, body := srv.Do(t, "GET", "/admin/v1/operations/support.free/plan?metric=cost_per_call&mde=0.05", "")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "the baseline is 0: there is no relative change to find")
+}
+
 func TestPlanUnknownOperation(t *testing.T) {
 	srv := planSlice(t)
 	resp, body := srv.Do(t, "GET", "/admin/v1/operations/nope/plan?metric=cost_per_call&mde=0.05", "")

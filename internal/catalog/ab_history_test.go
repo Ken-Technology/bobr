@@ -85,11 +85,15 @@ func TestABHistoryAndList(t *testing.T) {
 		 "phase":{"number":1,"start":"2026-11-24T09:00:00Z","change_id":9,"weights":{"default":90,"short":10},"arms":["default","short"],"variants":[]},
 		 "report_phase":1,"split":"too_few","verdict":{"status":"undecided","decided":false},
 		 "primary":{"metric":"latency_ms","better":"lower","role":"decides","arms":[],
-		  "comparisons":[{"variant":"short","change":-12.5,"low":-20,"high":-5,"verdict":"undecided","alpha":0.05}]}}]}`
-	want = "NAME           OPERATION      STATE    PHASE  WEIGHTS                 SPLIT    VERDICT    PRIMARY\n" +
-		"draft-concise  support.draft  running  2      concise 50, default 50  ok       better     concise -91.5% [-92.0%, -91.0%]\n" +
-		"draft-long     support.draft  draft    -      -                       -        -          -\n" +
-		"reply-short    support.reply  running  1      default 90, short 10    too_few  undecided  short -12.5 [-20, -5]\n"
+		  "comparisons":[{"variant":"short","change":-12.5,"low":-20,"high":-5,"verdict":"undecided","alpha":0.05}]}},
+		{"name":"reply-stopped","version":4,"spec":{"operation":"support.reply","primary":{"metric":"latency_ms"},"state":"stopped"},
+		 "phase":{"number":2,"start":"2026-11-25T09:00:00Z","change_id":12,"weights":{"default":50,"short":50},"arms":["default","short"],"variants":[]},
+		 "report_phase":1,"split":"ok","verdict":{"status":"undecided","decided":false}}]}`
+	want = "NAME           OPERATION      STATE    PHASE         WEIGHTS                 SPLIT    VERDICT    PRIMARY\n" +
+		"draft-concise  support.draft  running  2             concise 50, default 50  ok       better     concise -91.5% [-92.0%, -91.0%]\n" +
+		"draft-long     support.draft  draft    -             -                       -        -          -\n" +
+		"reply-short    support.reply  running  1             default 90, short 10    too_few  undecided  short -12.5 [-20, -5]\n" +
+		"reply-stopped  support.reply  stopped  2 (report 1)  default 50, short 50    ok       undecided  -\n"
 	if got := printed(list, experiments); got != want {
 		t.Errorf("ab list printed:\n%s\nwant:\n%s", got, want)
 	}

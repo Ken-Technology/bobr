@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -205,6 +206,7 @@ func TestGuardChecksProtectedMove(t *testing.T) {
 		t.Fatalf("Read(a, 9) = %v", err)
 	}
 
+	last := lastChange(t, st)
 	err = put(w, as(core.RoleChange, labels("a", `{"production":3}`)))
 	var ce *core.CheckError
 	if !errors.As(err, &ce) || !errors.Is(err, core.ErrCheckFailed) {
@@ -213,6 +215,9 @@ func TestGuardChecksProtectedMove(t *testing.T) {
 	want := []core.CheckResult{{Name: "pass", OK: true}, {Name: "notThree", Message: "v3 is not allowed"}}
 	if !reflect.DeepEqual(ce.Checks, want) || err.Error() != "checks failed: notThree: v3 is not allowed" {
 		t.Fatalf("checks = %+v (%v)", ce.Checks, err)
+	}
+	if got := lastChange(t, st); got != last {
+		t.Fatalf("last change %d, want %d: a move a check refused wrote", got, last)
 	}
 
 	// A failed advisory result refuses nothing.
@@ -284,33 +289,34 @@ func TestGuardPinsVersions(t *testing.T) {
 		t.Fatalf("labels a = %+v, %v", obj, err)
 	}
 
-	// The batch the guard returns: an ExpectedVersion is kept as it is, every other put is pinned.
+	// The batch the guard pins in place: an ExpectedVersion is kept as it is, every other put is pinned.
 	g := w.(*store)
 	two := int64(2)
 	kept := as(core.RoleChange, labels("a", `{"production":2,"staging":1}`))
 	kept.ExpectedVersion = &two
-	got, err := g.guard(ctx, []core.PutObject{kept, as(core.RoleChange, text("a", "A3")), as(core.RoleChange, text("a2", "new")),
-		as(core.RoleChange, putObj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))})
-	if err != nil {
+	got := []core.PutObject{kept, as(core.RoleChange, text("a", "A3")), as(core.RoleChange, text("a2", "new")),
+		as(core.RoleChange, putObj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))}
+	if _, err := g.guard(ctx, got); err != nil {
 		t.Fatal(err)
 	}
 	if pins := expected(got); !slices.Equal(pins, []int64{2, 2, 0, 0}) {
 		t.Fatalf("expected versions %v", pins)
 	}
 	if got[0].ExpectedVersion != &two || got[1].Spec == nil || got[1].DryRun {
-		t.Fatalf("the returned batch = %+v", got)
+		t.Fatalf("the pinned batch = %+v", got)
 	}
 	// An unchanged put is pinned to its version too.
 	write(t, st, putObj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))
-	if got, err = g.guard(ctx, []core.PutObject{as(core.RoleChange, text("a", "A2")),
-		as(core.RoleChange, putObj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))}); err != nil ||
-		!slices.Equal(expected(got), []int64{2, 1}) {
+	got = []core.PutObject{as(core.RoleChange, text("a", "A2")),
+		as(core.RoleChange, putObj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))}
+	if _, err := g.guard(ctx, got); err != nil || !slices.Equal(expected(got), []int64{2, 1}) {
 		t.Fatalf("unchanged puts: %v %v", expected(got), err)
 	}
 
 	// A re-create after a delete expects 0, as the store's version check wants for an object that is not live.
 	write(t, w, as(core.RoleChange, text("z", "Z1")), as(core.RoleChange, del(core.KindPrompt, "z")))
-	if got, err = g.guard(ctx, []core.PutObject{as(core.RoleChange, text("z", "Z3"))}); err != nil || !slices.Equal(expected(got), []int64{0}) {
+	got = []core.PutObject{as(core.RoleChange, text("z", "Z3"))}
+	if _, err := g.guard(ctx, got); err != nil || !slices.Equal(expected(got), []int64{0}) {
 		t.Fatalf("re-create: %v %v", expected(got), err)
 	}
 	write(t, w, as(core.RoleChange, text("z", "Z3")))
@@ -473,5 +479,285 @@ func TestIncludeTargets(t *testing.T) {
 		if got := includeTargets(c.spec); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("includeTargets(%+v) = %+v, want %+v", c.spec, got, c.want)
 		}
+	}
+}
+
+func TestGuardRemoveLabelIncludes(t *testing.T) {
+	st := demoStore(t)
+	w := guardedStore(st)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")), as(core.RoleAdmin, text("a", "A2")),
+		as(core.RoleAdmin, labels("a", `{"production":1,"staging":2}`)))
+
+	// An include with no label uses production.
+	write(t, st, text("c", "Tone: {{> a}}"))
+	wantRefused(t, put(w, as(core.RoleChange, labels("a", `{"staging":2}`))), core.ErrConflict,
+		"label production of a is still used by c v1 (an include)")
+	// An include at latest uses no label: every label may go.
+	write(t, st, text("c", "Tone: {{> a@latest}}"))
+	write(t, w, as(core.RoleChange, labels("a", `{}`)))
+}
+
+func TestGuardRefusalJoinsProblems(t *testing.T) {
+	st := demoStore(t)
+	w := guardedStore(st)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")))
+	wantRefused(t, put(w, as(core.RoleChange, labels("a", `{"production":9,"staging":8}`))), core.ErrInvalid,
+		"prompt a has no version 8, so label staging cannot name it; prompt a has no version 9, so label production cannot name it")
+}
+
+func TestGuardIgnoresProblemsAlreadyThere(t *testing.T) {
+	st := demoStore(t)
+	w := guardedStore(st)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")))
+	// Written past the guard: a label and a binding that name a version a does not have.
+	write(t, st, labels("a", `{"qa":9}`), putObj(core.KindSettings, "project", `{"defaults":{"prompt":{"name":"a","version":9}}}`))
+
+	// A batch that leaves them as they were is not refused for them.
+	write(t, w, as(core.RoleChange, labels("a", `{"qa":9,"production":1}`)), as(core.RoleChange, text("b", "B1")))
+	// One that writes them again is.
+	wantRefused(t, put(w, as(core.RoleChange, putObj(core.KindSettings, "project",
+		`{"defaults":{"prompt":{"name":"a","version":9},"max_tokens":10}}`))), core.ErrInvalid,
+		"settings project binds prompt a@v9, and a has no version 9")
+}
+
+// countingStore counts what reaches the store beneath it.
+type countingStore struct {
+	core.Store
+	gets     int                     // GetObject calls
+	lists    map[core.Kind]int       // ListObjects calls by kind
+	dryRuns  int                     // Put and PutMany calls that are dry runs
+	versions []core.ObjectVersionRef // every version GetObjectVersions was asked for
+}
+
+func (c *countingStore) GetObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
+	c.gets++
+	return c.Store.GetObject(ctx, project, kind, name)
+}
+
+func (c *countingStore) ListObjects(ctx context.Context, project string, kind core.Kind) ([]core.Object, error) {
+	if c.lists == nil {
+		c.lists = map[core.Kind]int{}
+	}
+	c.lists[kind]++
+	return c.Store.ListObjects(ctx, project, kind)
+}
+
+func (c *countingStore) Put(ctx context.Context, in core.PutObject) (*core.Object, *core.Change, error) {
+	if in.DryRun {
+		c.dryRuns++
+	}
+	return c.Store.Put(ctx, in)
+}
+
+func (c *countingStore) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object, []core.Change, error) {
+	if len(puts) > 0 && puts[0].DryRun {
+		c.dryRuns++
+	}
+	return c.Store.PutMany(ctx, puts)
+}
+
+func (c *countingStore) GetObjectVersions(ctx context.Context, project string, kind core.Kind, refs []core.ObjectVersionRef) ([]core.Change, error) {
+	c.versions = append(c.versions, refs...)
+	return c.Store.GetObjectVersions(ctx, project, kind, refs)
+}
+
+func TestGuardReadsOtherKindsOnce(t *testing.T) {
+	ctx := context.Background()
+	st := demoStore(t)
+	vendor := func(name string) core.PutObject {
+		return putObj(core.KindVendor, name, `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)
+	}
+	write(t, st, vendor("fake-a"), vendor("fake-b"), vendor("fake-c"))
+	c := &countingStore{Store: st}
+
+	// An apply of an export: a prompt, and three vendors as they are, each pinned from one read of the kind.
+	if _, _, err := guardedStore(c).PutMany(ctx, []core.PutObject{as(core.RoleChange, text("a", "A1")),
+		as(core.RoleChange, vendor("fake-a")), as(core.RoleChange, vendor("fake-b")), as(core.RoleChange, vendor("fake-c"))}); err != nil {
+		t.Fatal(err)
+	}
+	if c.gets != 0 || c.lists[core.KindVendor] != 1 {
+		t.Fatalf("%d GetObject calls and %d vendor lists, want 0 and 1", c.gets, c.lists[core.KindVendor])
+	}
+	if obj, err := st.GetObject(ctx, "demo", core.KindPrompt, "a"); err != nil || obj.Version != 1 {
+		t.Fatalf("a = %+v, %v", obj, err)
+	}
+}
+
+func TestGuardDryRunOnce(t *testing.T) {
+	ctx := context.Background()
+	st := demoStore(t)
+	var seen []MoveInput
+	advisory := false
+	c := &countingStore{Store: st}
+	w := guardedStore(c, testChecks(&seen, &advisory)...)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")), as(core.RoleAdmin, text("a", "A2")), as(core.RoleAdmin, labels("a", `{"production":1}`)))
+	last := lastChange(t, st)
+
+	// CheckMove, as the check route runs it for a read key: one dry run reaches the store, so one write transaction.
+	c.dryRuns = 0
+	if results, err := CheckMove(ctx, w, "demo", "a", "production", 2); err != nil || len(results) != 2 {
+		t.Fatalf("CheckMove = %+v, %v", results, err)
+	}
+	if c.dryRuns != 1 {
+		t.Fatalf("CheckMove sent %d dry runs to the store, want 1", c.dryRuns)
+	}
+
+	// A dry run answers as the store beneath does.
+	dry := func(p core.PutObject) core.PutObject {
+		p.DryRun = true
+		return as(core.RoleChange, p)
+	}
+	c.dryRuns = 0
+	obj, ch, err := w.Put(ctx, dry(text("a", "A3")))
+	if err != nil || obj == nil || obj.Version != 3 || ch == nil || ch.ID != 0 || ch.Version != 3 {
+		t.Fatalf("dry Put = %+v, %+v, %v", obj, ch, err)
+	}
+	obj, ch, err = w.Put(ctx, dry(text("a", "A2")))
+	if !errors.Is(err, core.ErrNoChange) || obj == nil || obj.Version != 2 || ch != nil {
+		t.Fatalf("unchanged dry Put = %+v, %+v, %v", obj, ch, err)
+	}
+	objs, changes, err := w.PutMany(ctx, []core.PutObject{dry(labels("a", `{"production":2}`))})
+	if err != nil || len(objs) != 1 || len(changes) != 1 || changes[0].ID != 0 || !jsonIs(changes[0].After, `{"labels":{"production":2}}`) {
+		t.Fatalf("dry PutMany = %+v, %+v, %v", objs, changes, err)
+	}
+	objs, changes, err = w.PutMany(ctx, []core.PutObject{dry(text("a", "A2"))})
+	if err != nil || objs == nil || changes == nil || len(objs) != 0 || len(changes) != 0 {
+		t.Fatalf("unchanged dry PutMany = %+v, %+v, %v", objs, changes, err)
+	}
+	if c.dryRuns != 4 || lastChange(t, st) != last {
+		t.Fatalf("%d dry runs for 4 dry writes, last change %d (want %d)", c.dryRuns, lastChange(t, st), last)
+	}
+
+	// A batch that mixes dry runs and writes is the store's to refuse, as before.
+	_, _, err = w.PutMany(ctx, []core.PutObject{dry(text("a", "A3")), as(core.RoleChange, text("b", "B1"))})
+	if !errors.Is(err, core.ErrInvalid) || lastChange(t, st) != last {
+		t.Fatalf("a mixed batch: %v", err)
+	}
+}
+
+func TestGuardCheckMarkOnlyOnDryRun(t *testing.T) {
+	ctx := context.Background()
+	st := demoStore(t)
+	var seen []MoveInput
+	advisory := false
+	w := guardedStore(st, testChecks(&seen, &advisory)...)
+	admin := func(p core.PutObject) core.PutObject { return as(core.RoleAdmin, p) }
+	write(t, w, admin(putObj(core.KindSettings, "project", `{"prompts":{"locked":["a"]}}`)),
+		admin(text("a", "A1")), admin(text("a", "A2")), admin(labels("a", `{"production":1}`)),
+		admin(text("b", "B1")), admin(text("b", "B2")), admin(text("b", "B3")), admin(labels("b", `{"production":1}`)))
+	last := lastChange(t, st)
+
+	// A write that carries CheckMove's mark is guarded as always: the lock and a failed check refuse it.
+	marked := context.WithValue(ctx, checkAllKey{}, &checkAll{})
+	_, _, err := w.Put(marked, as(core.RoleChange, labels("a", `{"production":2}`)))
+	wantRefused(t, err, core.ErrForbidden, "prompt a is locked; only an admin may change it or its labels")
+	_, _, err = w.Put(marked, as(core.RoleChange, labels("b", `{"production":3}`)))
+	if !errors.Is(err, core.ErrCheckFailed) {
+		t.Fatalf("a marked write to a failing version: %v", err)
+	}
+	if got := lastChange(t, st); got != last {
+		t.Fatalf("last change %d, want %d: a marked write passed the guard", got, last)
+	}
+}
+
+// failingVersions fails a GetObjectVersions that asks for version, while on, with err, as a store that went down
+// does.
+type failingVersions struct {
+	core.Store
+	on      bool
+	version int64
+	err     error
+}
+
+func (f *failingVersions) GetObjectVersions(ctx context.Context, project string, kind core.Kind, refs []core.ObjectVersionRef) ([]core.Change, error) {
+	if f.on && slices.ContainsFunc(refs, func(r core.ObjectVersionRef) bool { return r.Version == f.version }) {
+		return nil, f.err
+	}
+	return f.Store.GetObjectVersions(ctx, project, kind, refs)
+}
+
+func TestGuardCheckStoreFailure(t *testing.T) {
+	ctx := context.Background()
+	st := demoStore(t)
+	boom := errors.New("connection reset by peer")
+	f := &failingVersions{Store: st, err: boom}
+	w := guardedStore(f, DefaultChecks()...)
+	write(t, w, as(core.RoleAdmin, text("a", "A1")), as(core.RoleAdmin, text("a", "A2")), as(core.RoleAdmin, text("a", "A3")),
+		as(core.RoleAdmin, labels("a", `{"production":1}`)))
+	last := lastChange(t, st)
+
+	// The state after the move holds v2 (the label) and v3 (the newest). The variables check reads v1, the
+	// version behind the label now, and the store fails: that is the answer, not a failed check.
+	f.on, f.version = true, 1
+	err := put(w, as(core.RoleChange, labels("a", `{"production":2}`)))
+	if !errors.Is(err, boom) || errors.Is(err, core.ErrCheckFailed) {
+		t.Fatalf("a move whose check could not read: %v", err)
+	}
+	if got := lastChange(t, st); got != last {
+		t.Fatal("a move whose check could not read wrote")
+	}
+
+	if _, err := CheckMove(ctx, w, "demo", "a", "production", 2); !errors.Is(err, boom) {
+		t.Fatalf("CheckMove whose check could not read: %v", err)
+	}
+}
+
+func TestRulesReadIncludesOnce(t *testing.T) {
+	// 200 live prompts, each including base; the batch deletes, or removes a label of, n prompts nothing includes.
+	after := &state{prompts: map[string]*promptState{}}
+	for i := range 200 {
+		after.prompts[fmt.Sprintf("p%03d", i)] = &promptState{newest: 1,
+			specs: map[int64]core.PromptSpec{1: {Type: "text", Text: "Hi {{> base}} and {{name}}"}}}
+	}
+	deletes := func(n int) *batch {
+		b := &batch{project: "demo", after: after}
+		for i := range n {
+			b.changes = append(b.changes, core.Change{Kind: core.KindPrompt, Name: fmt.Sprintf("gone%03d", i), Before: json.RawMessage(`{}`)})
+		}
+		return b
+	}
+	removals := func(n int) *batch {
+		b := &batch{project: "demo", after: after, before: map[core.Kind]map[string]core.Object{core.KindPromptLabels: {}}}
+		for i := range n {
+			name := fmt.Sprintf("l%03d", i)
+			b.before[core.KindPromptLabels][name] = core.Object{Spec: json.RawMessage(`{"labels":{"qa":1}}`)}
+			b.changes = append(b.changes, core.Change{Kind: core.KindPromptLabels, Name: name, After: json.RawMessage(`{"labels":{}}`)})
+		}
+		return b
+	}
+	allocs := func(rule func() error) float64 {
+		return testing.AllocsPerRun(5, func() {
+			if err := rule(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	// Reading the includes once per batch, the cost barely grows with n; once per delete or removal, it grows n-fold.
+	if one, many := allocs(deletes(1).deleteRule), allocs(deletes(20).deleteRule); many > 2*one {
+		t.Errorf("deleteRule: %.0f allocations for 1 delete, %.0f for 20", one, many)
+	}
+	if one, many := allocs(removals(1).labelRemovalRule), allocs(removals(20).labelRemovalRule); many > 2*one {
+		t.Errorf("labelRemovalRule: %.0f allocations for 1 removal, %.0f for 20", one, many)
+	}
+}
+
+func TestLoadReadsOnlyItsPrompt(t *testing.T) {
+	ctx := context.Background()
+	st := demoStore(t)
+	write(t, st, text("base", "B1"), text("base", "B2"), labels("base", `{"production":1}`),
+		text("a", "Hi {{> base}}"), text("a", "Hi again"),
+		text("other", "O1"), text("other", "O2"), labels("other", `{"production":1}`))
+	c := &countingStore{Store: st}
+
+	rp, err := Load(ctx, c, "demo", core.PromptRef{Name: "a", Version: 1})
+	if err != nil || rp.Version != 1 || rp.Text != "Hi B1" {
+		t.Fatalf("Load(a@v1) = %+v, %v", rp, err)
+	}
+	// It reads a v1 and the version its include names, and lists only the two prompt kinds.
+	if want := []core.ObjectVersionRef{{Name: "a", Version: 1}, {Name: "base", Version: 1}}; !slices.Equal(c.versions, want) {
+		t.Fatalf("read versions %+v, want %+v", c.versions, want)
+	}
+	if want := map[core.Kind]int{core.KindPrompt: 1, core.KindPromptLabels: 1}; !reflect.DeepEqual(c.lists, want) {
+		t.Fatalf("listed kinds %v, want %v", c.lists, want)
 	}
 }

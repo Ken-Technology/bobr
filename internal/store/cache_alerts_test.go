@@ -34,7 +34,7 @@ func TestClaimCacheAlert(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	ev := core.CacheAlert{Project: "demo", Type: core.AlertBelowPrediction, Operation: "support.reply", Variant: "",
-		Day: cacheAlertDay, Body: json.RawMessage(`{"calls": 600}`), CreatedAt: now}
+		Vendor: "fake-a", Day: cacheAlertDay, Body: json.RawMessage(`{"calls": 600}`), CreatedAt: now}
 	id, claimed, err := st.ClaimCacheAlert(ctx, ev)
 	if err != nil || id <= 0 || !claimed {
 		t.Fatalf("first claim: %d %v %v, want an id above 0 and claimed", id, claimed, err)
@@ -50,8 +50,8 @@ func TestClaimCacheAlert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || cacheAlertBody(t, list, id) != `{"calls": 600}` {
-		t.Fatalf("after the second claim: %+v, want the one first event with its body", list)
+	if len(list) != 1 || cacheAlertBody(t, list, id) != `{"calls": 600}` || list[0].Vendor != "fake-a" {
+		t.Fatalf("after the second claim: %+v, want the one first event with its body and vendor", list)
 	}
 
 	for name, other := range map[string]core.CacheAlert{
@@ -59,6 +59,7 @@ func TestClaimCacheAlert(t *testing.T) {
 		"another variant": {Project: "demo", Type: ev.Type, Operation: ev.Operation, Variant: "b", Day: cacheAlertDay},
 		"another type":    {Project: "demo", Type: core.AlertTierChanged, Operation: ev.Operation, Day: cacheAlertDay},
 		"another project": {Project: "other", Type: ev.Type, Operation: ev.Operation, Day: cacheAlertDay},
+		"another vendor":  {Project: "demo", Type: ev.Type, Operation: ev.Operation, Vendor: "fake-b", Day: cacheAlertDay},
 	} {
 		other.CreatedAt = now
 		if id, claimed, err := st.ClaimCacheAlert(ctx, other); err != nil || id <= 0 || !claimed {

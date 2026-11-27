@@ -344,8 +344,9 @@ func invalidObjectName(kind core.Kind, name string) error {
 	return invalidName(string(kind), name)
 }
 
-// write upserts the object row and inserts its change row. A dry run writes
-// nothing and returns the plan, with change ID 0.
+// write upserts the object row and inserts its change row. A write that marks an
+// operation sensitive also deletes its stored text (purgeSensitive). A dry run
+// writes nothing and returns the plan, with change ID 0.
 func (s *PG) write(ctx context.Context, tx pgx.Tx, pl *planned) (*core.Object, *core.Change, error) {
 	obj, ch := pl.obj, pl.change
 	if pl.dryRun {
@@ -368,6 +369,9 @@ func (s *PG) write(ctx context.Context, tx pgx.Tx, pl *planned) (*core.Object, *
 		}
 	}
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := purgeSensitive(ctx, tx, pl); err != nil {
 		return nil, nil, err
 	}
 	obj.UpdatedAt = obj.UpdatedAt.UTC()

@@ -234,7 +234,8 @@ func TestStreamBreaksAfterContent(t *testing.T) {
 	srv, fakeA, fakeB := streamTwoVendors(t)
 	fakeA.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: raw}}, fakevendor.Reply{Text: "one two", Stream: &fakevendor.StreamReply{BreakAfter: 1}})
 
-	for i, wantCost := range []core.CostSource{core.CostPriceTable, core.CostNone} {
+	// The second stream sends no usage: bobr counts what it streamed, so its cost is an estimate.
+	for i, wantCost := range []core.CostSource{core.CostPriceTable, core.CostEstimate} {
 		resp := streamPost(t, srv, streamSayHiUsage)
 		if resp.Header.Get(core.HeaderVendor) != "fake-a" || resp.Header.Get(core.HeaderFellBack) != "" || resp.Header.Get(core.HeaderCost) != "" {
 			t.Fatalf("headers = %v", resp.Header)

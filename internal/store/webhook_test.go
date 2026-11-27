@@ -57,7 +57,7 @@ func due(t *testing.T, st *store.PG) []string {
 	return got
 }
 
-// TestWebhookCursorMigration checks that 0002 starts every project that exists at its newest change.
+// TestWebhookCursorMigration checks that 0003 starts every project that exists at its newest change.
 func TestWebhookCursorMigration(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(ctx, testdb.NewEmpty(t))

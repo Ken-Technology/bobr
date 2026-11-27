@@ -142,15 +142,23 @@ func (s *Store) PurgeCacheEntries(ctx context.Context, project string, f core.Ca
 	return deleted, ch, err
 }
 
-// Run delivers until ctx is done: a pass after each write, once a second, and sooner when a failed
-// delivery's next try is due before that.
+// Run delivers until ctx is done: a pass after each write, once a second, sooner when a failed
+// delivery's next try is due before that, and again at once after a pass that sent or skipped a
+// project's whole batch, so a large write is not held a second per batch.
 func (s *Store) Run(ctx context.Context) {
 	var retryAt time.Time // the earliest next try a failed delivery set, when it is still ahead
 	for {
-		if _, _, retryIn := s.pass(ctx); retryIn > 0 {
+		_, _, retryIn, full := s.pass(ctx)
+		if retryIn > 0 {
 			if at := time.Now().Add(retryIn); !retryAt.After(time.Now()) || at.Before(retryAt) {
 				retryAt = at
 			}
+		}
+		if full > 0 { // more of those projects' changes may be waiting
+			if ctx.Err() != nil {
+				return
+			}
+			continue
 		}
 		wait := time.Second
 		if d := time.Until(retryAt); d > 0 {
@@ -174,7 +182,7 @@ func (s *Store) Wait() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for ctx.Err() == nil {
-		due, claimed, _ := s.pass(ctx)
+		due, claimed, _, _ := s.pass(ctx)
 		if due == 0 {
 			return
 		}
@@ -188,24 +196,27 @@ func (s *Store) Wait() {
 }
 
 // pass delivers one batch of each project that is due. It returns how many were due, how many it
-// claimed, and the shortest wait it set for a failed delivery's next try, 0 when none failed.
-func (s *Store) pass(ctx context.Context) (due, claimed int, retryIn time.Duration) {
+// claimed, the shortest wait it set for a failed delivery's next try (0 when none failed), and how
+// many projects were sent or skipped a whole batch and saved where they stand.
+func (s *Store) pass(ctx context.Context) (due, claimed int, retryIn time.Duration, full int) {
 	projects, err := s.Store.WebhookDue(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.warn("", "change webhook: cannot read what is due; will retry", "err", err)
 		}
-		return 0, 0, 0
+		return 0, 0, 0, 0
 	}
 	for _, project := range projects {
 		if ctx.Err() != nil {
 			break
 		}
+		whole := false
 		ok, err := s.Store.DeliverWebhook(ctx, project, batch, func(changes []core.Change, tries int) (int, time.Duration) {
 			done, wait := s.deliver(ctx, project, changes, tries)
 			if wait > 0 && (retryIn == 0 || wait < retryIn) {
 				retryIn = wait
 			}
+			whole = len(changes) == batch && done == batch
 			return done, wait
 		})
 		if err != nil && ctx.Err() == nil {
@@ -214,8 +225,11 @@ func (s *Store) pass(ctx context.Context) (due, claimed int, retryIn time.Durati
 		if ok {
 			claimed++
 		}
+		if whole && err == nil {
+			full++
+		}
 	}
-	return len(projects), claimed, retryIn
+	return len(projects), claimed, retryIn, full
 }
 
 // deliver sends changes, one project's, in order, and returns how many the receiver took and, when one

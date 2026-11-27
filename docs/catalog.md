@@ -207,7 +207,7 @@ There is at most one open item per kind and subject. An item is `open`, `accepte
 - `bobr catalog review reject <id>` (`change`) closes an item and changes nothing else.
 - An item about shared data (`conflict`, `guard`) needs `admin` in the catalog admin project to accept or reject.
 
-A run that opened items sends one `review.opened` notice, never one per item: a vendors run's to its project, a shared source's to the catalog admin project. A guarded run sends `catalog.guarded` instead.
+A run that opened items sends one `review.opened` notice per project, never one per item: a vendors run's to its project; a shared source's to each project whose items it opened (the family planner opens `hold`, `tie` and `probe` items in every project), and the catalog admin project's also counts the server's items. A guarded run sends `catalog.guarded` instead.
 
 ```text
 Run 3 of source vendors opened 3 review items: 3 unmatched.
@@ -439,13 +439,13 @@ This section covers models that are about to stop working, ones that already did
 
 Every offer carries `status`, `deprecated_at`, `retires_at`, `successor` and `source_url`.
 
-**Retiring.** `bobr catalog retiring` (`--within-days N`, 1 to 3650, default 90) lists each registry model whose identity, or an offer of it at a route vendor's provider, retires within N days. For each: the date and days left, every object that names it, its 30-day calls and spend, and its catalog family's newest `ga` member a route vendor serves, with the expected monthly change. `model.retiring` goes out at 30, 7 and 1 days, once each per retire date.
+**Retiring.** `bobr catalog retiring` (`--within-days N`, 1 to 3650, default 90) lists each registry model whose identity, or an offer of it at a route vendor's provider, retires within N days. For each: the date and days left, every object that names it, its 30-day calls and spend, and the member of its catalog family to move to, with the expected monthly change. That member is the `successor` an offer of the retiring identity names, when a route vendor serves it; else the family's newest `ga` member a route vendor serves that keeps the model's capabilities as the capability hold checks them. The `model.retiring` text says which rule picked it. `model.retiring` goes out at 30, 7 and 1 days, once each per retire date.
 
 ```text
 no model retires within 90 days
 ```
 
-**Gone.** Within the last 24 hours, five attempts in a row with error kind `unavailable` on one vendor and vendor model, across at least two calls and ten minutes, mark the listing gone (reason `ledger`) and send `model.gone`. Only rows bobr wrote count. Nothing else changes: a followed family whose current model is gone everywhere moves at the next run if a newer member is served.
+**Gone.** Within the last 24 hours, five attempts in a row with error kind `unavailable` on one vendor and vendor model, across at least two calls and ten minutes, mark the listing gone (reason `ledger`) and send `model.gone`. Only rows bobr wrote count. Nothing else changes: a followed family whose current model is gone everywhere moves at the next run if a newer member is served. A call bobr makes on that vendor and vendor model that ends `ok` after the mark clears it at the next run. When the vendor's list leaves the id out twice in a row, reason `listing` replaces `ledger`, and only a list that has the id again clears it.
 
 **Drift.** `bobr catalog drift` (`--days N`, 1 to 90, default 7) compares the cost a vendor reported with the cost at the row's price, per vendor, model and model version, over production rows. A ratio outside 0.9 to 1.1 over at least 10 calls sends `price.drift`, at most weekly per vendor and model. Drift reads costs and token sums only and never writes a price.
 

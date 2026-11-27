@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -44,11 +43,12 @@ type anthropicModel struct {
 	Lifecycle    *string `json:"lifecycle"`
 	DeprecatedAt *string `json:"deprecated_at"`
 	RetiresAt    *string `json:"retires_at"`
+	CanonicalID  *string `json:"canonical_id"`
 }
 
 // List asks for pages of up to 1000 entries while the answer says has_more and gives a last_id, at most ten
-// pages and 10,000 entries. The headers are the adapter's: anthropic-version, then the key (fetchListing puts
-// it in key_header, else x-api-key) and the vendor's headers.
+// pages and 10,000 entries. The headers are the adapter's: anthropic-version, then the key (in key_header, else
+// x-api-key, whatever the vendor's adapter is), then the vendor's headers.
 func (l anthropicLister) List(ctx context.Context, t core.Target) ([]core.ListedModel, error) {
 	t.BaseURL = strings.TrimRight(t.BaseURL, "/") // t is the caller's copy
 	header := http.Header{"anthropic-version": {anthropic.Version}}
@@ -62,7 +62,7 @@ func (l anthropicLister) List(ctx context.Context, t core.Target) ([]core.Listed
 		if after != "" {
 			path += "&after_id=" + url.QueryEscape(after)
 		}
-		body, err := l.s.fetchListing(ctx, t, path, header)
+		body, err := l.s.fetchListing(ctx, t, path, header, "x-api-key")
 		if err != nil {
 			return nil, fmt.Errorf("anthropic list: vendor %s: %w", t.Vendor, err)
 		}
@@ -86,29 +86,37 @@ func (l anthropicLister) List(ctx context.Context, t core.Target) ([]core.Listed
 }
 
 // anthropicEntry is one entry as a listed model; ok is false for an entry that does not decode, or whose id
-// is missing, empty, longer than 200 bytes or holds a space or a control character.
+// is missing, empty, longer than 200 bytes or holds a space, a control or a format character. Its canonical_id
+// is kept only when it is an identity (<lab>/<model>): the offer rule then links the id to it. Anthropic's own
+// canonical_id today is a dated vendor id, which is not one.
 func anthropicEntry(raw json.RawMessage) (core.ListedModel, bool) {
 	var e anthropicModel
 	if json.Unmarshal(raw, &e) != nil || e.ID == nil {
 		return core.ListedModel{}, false
 	}
 	id := *e.ID
-	if id == "" || len(id) > anthropicMaxID || strings.ContainsFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+	if id == "" || len(id) > anthropicMaxID || strings.ContainsFunc(id, badIDRune) {
 		return core.ListedModel{}, false
 	}
-	return core.ListedModel{ID: id, Status: anthropicStatus(e.Lifecycle, e.RetiresAt),
-		DeprecatedAt: utcDay(e.DeprecatedAt), RetiresAt: utcDay(e.RetiresAt)}, true
+	l := core.ListedModel{ID: id, Status: anthropicStatus(e.Lifecycle, e.RetiresAt),
+		DeprecatedAt: utcDay(e.DeprecatedAt), RetiresAt: utcDay(e.RetiresAt)}
+	if e.CanonicalID != nil && core.ValidIdentity(*e.CanonicalID) {
+		l.Canonical = *e.CanonicalID
+	}
+	return l, true
 }
 
-// anthropicStatus is an entry's status: deprecated when lifecycle says so or retires_at is set; ga when
-// lifecycle is absent, null, "" or active; preview for preview, beta and any state bobr does not know, so an
-// unknown state never counts as generally available.
+// anthropicStatus is an entry's status: retired when lifecycle says so; deprecated when lifecycle says so or
+// retires_at is set; ga when lifecycle is absent, null, "" or active; preview for preview, beta and any state
+// bobr does not know, so an unknown state never counts as generally available.
 func anthropicStatus(lifecycle, retiresAt *string) string {
 	lc := ""
 	if lifecycle != nil {
 		lc = *lifecycle
 	}
 	switch {
+	case lc == "retired":
+		return "retired"
 	case lc == "deprecated" || (retiresAt != nil && *retiresAt != ""):
 		return "deprecated"
 	case lc == "" || lc == "active":

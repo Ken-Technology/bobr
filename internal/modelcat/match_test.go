@@ -54,6 +54,14 @@ func TestMatchRules(t *testing.T) {
 		{core.ListedModel{ID: "swift-latest"}, "", "", "moving alias"},
 		{core.ListedModel{ID: "Swift-LATEST"}, "", "", "moving alias"},
 		{core.ListedModel{ID: "swift-9"}, "", "", "map names acme/swift-9, which is not in the catalog"},
+		// The vendor's own canonical id links an id no stored offer links, to an identity the catalog has. It ranks
+		// below a stored link and after a person's map.
+		{core.ListedModel{ID: "swift-c", Canonical: "acme/swift-2"}, "acme/swift-2", "offer", ""},
+		{core.ListedModel{ID: "swift-x", Canonical: "acme/swift-1"}, "acme/swift-1", "offer", ""},
+		{core.ListedModel{ID: "swift-2", Canonical: "acme/swift-1"}, "acme/swift-2", "offer", ""},
+		{core.ListedModel{ID: "swift-1", Canonical: "acme/swift-1"}, "acme/swift-2", "person", ""},
+		{core.ListedModel{ID: "swift-c9", Canonical: "acme/swift-9"}, "", "", "no rule matched"},
+		{core.ListedModel{ID: "swift-latest", Canonical: "acme/swift-2"}, "", "", "moving alias"},
 	} {
 		identity, by, why, err := s.match(context.Background(), "fake-a", vc, c.listed, offers)
 		if err != nil || identity != c.identity || by != c.matchedBy || why != c.why {

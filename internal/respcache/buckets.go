@@ -50,15 +50,19 @@ type bucketPicker struct {
 // filled when its entry is fresh. While one is free, it answers the lowest free slot to fill; once all are filled,
 // one at random to serve, read whole from the buffer or the table. A slot swept since the list is filled again.
 // An entry that is none of the first n slots (left from a larger setting) is ignored and expires on its own.
+// A row that does not decode is a bad entry, as on the plain path: its slot is free, and the row is counted and deleted.
 func (b *bucketPicker) Pick(ctx context.Context, project, scope string, base []byte, n int,
 	fresh func(*core.CacheEntry) bool) (*core.CacheEntry, []byte, bool, error) {
 	n = min(n, core.MaxCacheBuckets)
 	if n < 1 {
 		return nil, nil, false, nil
 	}
-	rows, err := b.c.cfg.Store.ListCacheSlots(ctx, project, scope, base)
+	rows, broken, err := b.c.cfg.Store.ListCacheSlots(ctx, project, scope, base)
 	if err != nil {
 		return nil, nil, true, err
+	}
+	for _, k := range broken {
+		b.bad(project, k)
 	}
 	byKey := make(map[string]*core.CacheEntry, len(rows))
 	for i := range rows {
@@ -82,8 +86,11 @@ func (b *bucketPicker) Pick(ctx context.Context, project, scope string, base []b
 	}
 	e, err := b.c.cfg.Store.GetCacheEntry(ctx, project, scope, k)
 	switch {
-	case errors.Is(err, core.ErrNotFound), errors.Is(err, core.ErrInvalid):
-		return nil, k, true, nil // swept since the list, or no longer decodes: fill it again (the put replaces the row)
+	case errors.Is(err, core.ErrNotFound):
+		return nil, k, true, nil // swept since the list: fill it again
+	case errors.Is(err, core.ErrInvalid):
+		b.bad(project, k)
+		return nil, k, true, nil // no longer decodes: fill it again
 	case err != nil:
 		return nil, nil, true, err
 	}
@@ -97,4 +104,14 @@ func (b *bucketPicker) queued(project, scope string, key []byte) *core.CacheEntr
 		return e
 	}
 	return nil
+}
+
+// bad counts key's row, which does not decode, as a bad entry and deletes it, unless an answer under key waits in
+// the buffer: that answer replaces the row, and a delete queued after it could remove it instead.
+func (b *bucketPicker) bad(project string, key []byte) {
+	if b.c.queued(key) != nil {
+		return
+	}
+	b.c.badEntries.Add(1)
+	b.c.enqueue(write{project: project, key: key})
 }

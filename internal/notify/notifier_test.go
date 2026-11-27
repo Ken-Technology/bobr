@@ -320,6 +320,13 @@ func TestRetries(t *testing.T) {
 	}
 }
 
+// core.NotifyTimeout, the bound a caller allows one Notify, holds every try and the waits between them.
+func TestNotifyTimeoutCoversTries(t *testing.T) {
+	if all := tries*tryTimeout + waits[0] + waits[1]; all >= core.NotifyTimeout {
+		t.Fatalf("three tries and their waits take up to %v, not under core.NotifyTimeout %v", all, core.NotifyTimeout)
+	}
+}
+
 // Each try has its own 10-second timeout.
 func TestTryTimeout(t *testing.T) {
 	if tryTimeout != 10*time.Second || tries != 3 || waits != [2]time.Duration{time.Second, 4 * time.Second} {

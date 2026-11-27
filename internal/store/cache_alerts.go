@@ -3,7 +3,7 @@
 
 package store
 
-// Cache task 22: the cache_alerts table. Each event is kept once per (project, type, operation, variant, day).
+// Cache task 22: the cache_alerts table. Each event is kept once per (project, type, operation, variant, vendor, day).
 
 import (
 	"context"
@@ -20,7 +20,7 @@ import (
 // cacheAlertDefaultLimit is the most events ListCacheAlerts reads when the limit is 0 or less.
 const cacheAlertDefaultLimit = 100
 
-// ClaimCacheAlert inserts ev unless its (project, type, operation, variant, day) exists. The day is ev.Day's
+// ClaimCacheAlert inserts ev unless its (project, type, operation, variant, vendor, day) exists. The day is ev.Day's
 // UTC date, so the server's time zone never shifts it; a nil or empty body is stored as {}. claimed is false,
 // and id 0, when the event existed: its first body stays.
 func (s *PG) ClaimCacheAlert(ctx context.Context, ev core.CacheAlert) (id int64, claimed bool, err error) {
@@ -29,11 +29,11 @@ func (s *PG) ClaimCacheAlert(ctx context.Context, ev core.CacheAlert) (id int64,
 		body = []byte("{}")
 	}
 	err = s.pool.QueryRow(ctx, `
-		INSERT INTO cache_alerts (project, type, operation, variant, day, body, created_at)
-		VALUES ($1, $2, $3, $4, $5::date, $6, $7)
-		ON CONFLICT (project, type, operation, variant, day) DO NOTHING
+		INSERT INTO cache_alerts (project, type, operation, variant, vendor, day, body, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8)
+		ON CONFLICT (project, type, operation, variant, vendor, day) DO NOTHING
 		RETURNING id`,
-		ev.Project, string(ev.Type), ev.Operation, ev.Variant, ev.Day.UTC().Format(time.DateOnly), string(body),
+		ev.Project, string(ev.Type), ev.Operation, ev.Variant, ev.Vendor, ev.Day.UTC().Format(time.DateOnly), string(body),
 		ev.CreatedAt).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, nil
@@ -83,7 +83,7 @@ func (s *PG) ListCacheAlerts(ctx context.Context, project, operation string, sin
 	}
 	args = append(args, limit)
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, project, type, operation, variant, to_char(day, 'YYYY-MM-DD'), body::text, created_at, delivered::text
+		SELECT id, project, type, operation, variant, vendor, to_char(day, 'YYYY-MM-DD'), body::text, created_at, delivered::text
 		FROM cache_alerts
 		WHERE project = $1`+where+`
 		ORDER BY created_at DESC, id DESC
@@ -96,7 +96,7 @@ func (s *PG) ListCacheAlerts(ctx context.Context, project, operation string, sin
 	for rows.Next() {
 		var a core.CacheAlert
 		var typ, day, body, delivered string
-		if err := rows.Scan(&a.ID, &a.Project, &typ, &a.Operation, &a.Variant, &day, &body, &a.CreatedAt, &delivered); err != nil {
+		if err := rows.Scan(&a.ID, &a.Project, &typ, &a.Operation, &a.Variant, &a.Vendor, &day, &body, &a.CreatedAt, &delivered); err != nil {
 			return nil, pgError(err, "", "")
 		}
 		if a.Day, err = time.Parse(time.DateOnly, day); err != nil {

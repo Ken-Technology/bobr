@@ -20,7 +20,7 @@ Something lighter is often enough:
 An experiment is a registry object of kind `experiment`. It points at one operation, and that operation's variants are its arms. The weights stay on the variants, so one place sets the split: `bobr variant list support.draft` shows each weight and the live share it gives.
 
 - **Assignment is sticky.** The same unit always gets the same arm. bobr picks the arm by weighted rendezvous hashing, salted with the experiment's name. Raising one arm's weight only moves units into that arm, and a new experiment never inherits the last one's split. Assignment never touches the database and never fails a call.
-- **Some calls never count.** A call that names its variant (the `X-Bobr-Variant` header) or carries a run tag (`X-Bobr-Run`) runs that variant, but is left out of every report.
+- **Some calls never count.** A call that names its variant (the `X-Bobr-Variant` header) or carries a run tag (`X-Bobr-Run`) is left out of every report. A call that names its variant runs that variant; a run-tagged call with no variant named is drawn like any other.
 - **Reports read trusted rows only:** the rows the gateway wrote for this experiment and this phase. Rows an app posts to the ledger never count.
 
 ## Create an experiment
@@ -259,7 +259,7 @@ A drained test is stopped. To measure again, fix the arm and create a new experi
 bobr sends three alerts:
 
 - `ab.srm`: the split check found a mismatch or a leak.
-- `ab.decided`: the verdict is decided.
+- `ab.decided`: the primary metric reached a verdict for some arm: `better`, `worse` or `equivalent`. It goes out even when that arm is worse, or when the report's verdict is `untrustworthy`.
 - `ab.guardrail`: a guardrail broke.
 
 Each goes to every channel the project setting `ab.notify` names, at most once per experiment, phase and type. The stored report lists each alert it sent, with each channel's delivery state. Channels are an admin's settings write:

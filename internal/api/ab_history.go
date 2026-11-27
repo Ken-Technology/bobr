@@ -95,7 +95,7 @@ func (a *API) getExperimentHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "metric is required")
 		return
 	case !core.ValidMetricName(metric):
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "metric "+metric+" is not a metric name")
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "metric must be a metric name")
 		return
 	}
 	n := 0
