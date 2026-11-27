@@ -212,7 +212,7 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review', routes: [signedInAs('change'), ...reviewRoutes({ writes })] });
     const row = await findItem('fake-a/swift-latest');
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
-    const refused = 'A request header cannot carry "\u0007". Use plain letters, digits and punctuation.';
+    const refused = 'A request header cannot carry "\u0007". Remove line breaks, tabs and other control characters.';
     fireEvent.change(within(row).getByLabelText('Reason'), { target: { value: 'an alias\u0007' } });
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
     expect(within(row).getByText(refused).previousElementSibling).toBe(within(row).getByLabelText('Reason'));
