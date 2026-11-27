@@ -690,8 +690,12 @@ var (
 	sfWhole  = regexp.MustCompile(`^-?[0-9]{1,15}$`)
 )
 
+// budgetKeys are the keys of the call answer's budget: R17 reads only these.
+var budgetKeys = []string{"name", "bucket", "used", "remaining", "resets", "action"}
+
 // parseBudget is R17: X-Bobr-Budget as the call answer's budget, or nil (JSON null) when there is none or it does
-// not parse. It never fails a call.
+// not parse. It never fails a call. A key it does not know is skipped whatever follows it: a flag, parameters or a
+// list (R14).
 func parseBudget(v string) map[string]any {
 	members, ok := sfMembers(v)
 	if !ok {
@@ -700,8 +704,18 @@ func parseBudget(v string) map[string]any {
 	out := map[string]any{"bucket": "", "resets": nil}
 	var used, remaining bool
 	for _, mem := range members {
-		key, val, ok := strings.Cut(mem, "=")
-		if !ok || !sfKey.MatchString(key) {
+		key, rest := mem, "" // the key runs up to its value or its first parameter
+		if i := strings.IndexAny(mem, "=;"); i >= 0 {
+			key, rest = mem[:i], mem[i:]
+		}
+		if !sfKey.MatchString(key) {
+			return nil
+		}
+		if !slices.Contains(budgetKeys, key) {
+			continue
+		}
+		val, ok := strings.CutPrefix(rest, "=")
+		if !ok {
 			return nil
 		}
 		str, quoted, ok := sfValue(val)
@@ -2588,6 +2602,17 @@ func TestRefParseBudget(t *testing.T) {
 	if got := parseBudget("\tname=\"b1\" ,used=1,remaining=2,action=some-new:value/1"); got["action"] != "some-new:value/1" || got["name"] != "b1" {
 		t.Errorf("spaces around members and a token action: %v", got)
 	}
+	// A key the driver does not know is skipped whatever follows it; the six it knows stay strict.
+	for _, h := range []string{
+		`name="b1", fresh, used=1, remaining=2, action=over`,               // a flag, with no =
+		`name="b1", used=1, remaining=2, action=over, x=1;a=2, y;b="c, d"`, // parameters
+		`name="b1", x=(1 "a, b" c);p, used=1, remaining=2, action=over`,    // a list in parentheses
+	} {
+		if got := parseBudget(h); fmt.Sprint(got) !=
+			fmt.Sprint(map[string]any{"name": "b1", "bucket": "", "used": 1.0, "remaining": 2.0, "resets": nil, "action": "over"}) {
+			t.Errorf("parseBudget(%q) = %v, want the mark with the unknown key skipped", h, got)
+		}
+	}
 	for _, bad := range []string{
 		"", " ", "garbage", `name="b1"`,
 		`used=1, remaining=2, action=over`, `name="", used=1, remaining=2, action=over`,
@@ -2601,6 +2626,8 @@ func TestRefParseBudget(t *testing.T) {
 		"name=\"bé1\", used=1, remaining=2, action=over", `name="b1", used=1, remaining=2, action=over,`,
 		`Name="b1", used=1, remaining=2, action=over`, `name = "b1", used=1, remaining=2, action=over`,
 		`name="b1", used=1` + strings.Repeat("0", 400) + `, remaining=2, action=over`,
+		`name="b1", used=1, remaining=2, action`, `name="b1";p=1, used=1, remaining=2, action=over`,
+		`name="b1", used=1;p, remaining=2, action=over`, `name="b1", X=1, used=1, remaining=2, action=over`,
 	} {
 		if got := parseBudget(bad); got != nil {
 			t.Errorf("parseBudget(%q) = %v, want nil", bad, got)

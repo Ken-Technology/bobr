@@ -25,6 +25,8 @@ _BARE = re.compile(r"[!#-~]+")
 _TOKEN = re.compile(r"[A-Za-z*][!#$%&'*+.^_`|~0-9A-Za-z:/-]*")
 _NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 _WHOLE = re.compile(r"-?[0-9]{1,15}")
+# The keys of a BudgetMark: R17 reads only these, and skips any other key whatever follows it.
+_FIELDS = ("name", "bucket", "used", "remaining", "resets", "action")
 
 
 def _members(value: str) -> list[str] | None:
@@ -77,7 +79,8 @@ def parse_budget_header(value: str | None) -> BudgetMark | None:
     """X-Bobr-Budget as a BudgetMark (R17); None when it is absent or does not parse, never an error.
 
     name and bucket are strings, action a token or a string, used and remaining numbers, resets a whole number;
-    a key the SDK does not know is ignored (R14), and a key that comes twice takes its last value.
+    a key the SDK does not know is skipped whatever follows it, a flag, parameters or a list (R14), and a key that
+    comes twice takes its last value.
     """
     members = _members(value) if value is not None else None
     if members is None:
@@ -88,8 +91,13 @@ def parse_budget_header(value: str | None) -> BudgetMark | None:
     remaining: float | None = None
     resets: int | None = None
     for member in members:
-        key, eq, raw = member.partition("=")
-        parsed = _value(raw) if eq and _KEY.fullmatch(key) else None
+        key = re.split("[=;]", member, maxsplit=1)[0]  # up to its value or its first parameter
+        if not _KEY.fullmatch(key):
+            return None
+        if key not in _FIELDS:
+            continue
+        rest = member[len(key) :]
+        parsed = _value(rest[1:]) if rest.startswith("=") else None
         if parsed is None:
             return None
         text, quoted = parsed

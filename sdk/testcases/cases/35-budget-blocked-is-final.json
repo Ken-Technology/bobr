@@ -6,7 +6,7 @@
     {"sdk": {"op": "call", "operation": "support.capped", "messages": [{"role": "user", "content": "Say hi"}]},
      "expect": {"ok": true, "via": "gateway", "budget": "<absent>"}},
     {"sdk": {"op": "call", "operation": "support.capped", "messages": [{"role": "user", "content": "Say hi"}]},
-     "expect": {"ok": false, "error": {"code": "budget_exceeded", "status": 429, "call_id": "<any>", "retryable": false, "retry_after_ms": "<any>"}}},
+     "expect": {"ok": false, "error": {"code": "budget_exceeded", "status": 429, "call_id": "<any>", "retryable": false, "retry_after_ms": "<positive>"}}},
     {"expect_vendor": {"count": 1}},
     {"expect_gateway": {"route": "POST /v1/chat/completions", "count": 2}},
     {"expect_ledger": {"count": 2, "rows": [

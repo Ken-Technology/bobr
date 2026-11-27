@@ -87,7 +87,7 @@ static partial class OpenAi
 
     // ParseBudget is R17: X-Bobr-Budget as a BudgetMark. No header, or one that does not parse, is null, never an error:
     // name and bucket are strings, action a token or a string, used and remaining numbers, resets a whole number, and a
-    // key the SDK does not know is ignored (R14).
+    // key the SDK does not know is skipped whatever follows it: a flag, parameters or a list (R14).
     internal static BudgetMark? ParseBudget(string? value)
     {
         if (value is null || SfMembers(value) is not { } members)
@@ -99,12 +99,21 @@ static partial class OpenAi
         long? resets = null;
         foreach (var member in members)
         {
-            var eq = member.IndexOf('=');
-            if (eq < 0 || !SfKey().IsMatch(member[..eq]) || SfValue(member[(eq + 1)..]) is not { } v)
+            var end = member.IndexOfAny(['=', ';']); // the key runs up to its value or its first parameter
+            var key = end < 0 ? member : member[..end];
+            if (!SfKey().IsMatch(key))
             {
                 return null;
             }
-            var (key, (s, quoted)) = (member[..eq], v);
+            if (key is not ("name" or "bucket" or "used" or "remaining" or "resets" or "action"))
+            {
+                continue;
+            }
+            if (end < 0 || member[end] != '=' || SfValue(member[(end + 1)..]) is not { } v)
+            {
+                return null;
+            }
+            var (s, quoted) = v;
             switch (key)
             {
                 case "name" or "bucket" when !quoted:

@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	AnyValue    = "<any>"    // matches any value but a missing key or null
-	AbsentValue = "<absent>" // matches only a missing key or null
+	AnyValue      = "<any>"      // matches any value but a missing key or null
+	AbsentValue   = "<absent>"   // matches only a missing key or null
+	PositiveValue = "<positive>" // matches only a number greater than zero
 )
 
 // Match returns one line per difference between the pattern want and got, each starting with its
@@ -21,8 +22,9 @@ const (
 //
 // got is decoded JSON. An object matches when every key of want matches the same key of got (other
 // keys of got are ignored); "<any>" matches any value but a missing key or null; "<absent>" matches
-// only a missing key or null; an array matches an array of the same length, element by element;
-// numbers match when they differ by at most 1e-9; anything else must be equal.
+// only a missing key or null; "<positive>" matches only a number greater than zero; an array matches
+// an array of the same length, element by element; numbers match when they differ by at most 1e-9;
+// anything else must be equal.
 func Match(want, got any) []string {
 	var out []string
 	match("$", want, got, &out)
@@ -41,6 +43,11 @@ func match(path string, want, got any, out *[]string) {
 		case AbsentValue:
 			if got != nil {
 				*out = append(*out, fmt.Sprintf("%s: want no value, got %s", path, show(got)))
+			}
+			return
+		case PositiveValue:
+			if g, ok := got.(float64); !ok || g <= 0 {
+				*out = append(*out, fmt.Sprintf("%s: want a number greater than zero, got %s", path, show(got)))
 			}
 			return
 		}

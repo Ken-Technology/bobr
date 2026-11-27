@@ -131,6 +131,20 @@ public class BudgetTests
         Assert.Null(OpenAi.ParseBudget(null));
     }
 
+    [Theory]
+    [InlineData("name=\"b1\", fresh, used=1, remaining=2, action=over")] // a flag, with no =
+    [InlineData("name=\"b1\", used=1, remaining=2, action=over, x=1;a=2, y;b=\"c, d\"")] // parameters
+    [InlineData("name=\"b1\", x=(1 \"a, b\" c);p, used=1, remaining=2, action=over")] // a list in parentheses
+    public void UnknownBudgetKeyIsSkippedWhateverFollowsIt(string header) =>
+        Assert.Equal(new BudgetMark("b1", "", 1, 2, null, "over"), OpenAi.ParseBudget(header));
+
+    [Theory]
+    [InlineData("name=\"b1\", used=1, remaining=2, action")] // a known key as a flag
+    [InlineData("name=\"b1\";p=1, used=1, remaining=2, action=over")] // parameters on a known key
+    [InlineData("name=\"b1\", used=1;p, remaining=2, action=over")]
+    [InlineData("name=\"b1\", X=1, used=1, remaining=2, action=over")] // not a key
+    public void KnownBudgetKeyStaysStrict(string header) => Assert.Null(OpenAi.ParseBudget(header));
+
     [Fact]
     public async Task DirectResultHasNoBudget()
     {
