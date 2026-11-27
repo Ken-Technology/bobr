@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
@@ -396,5 +397,29 @@ func TestSessionLimits(t *testing.T) {
 	getJSON(t, srv, srv.AdminKey, "/admin/v1/users/user-many", &user)
 	if user.User.Sessions != 201 || len(user.Sessions) != 200 || user.Sessions[0].SessionID != "sess-u-1" {
 		t.Fatalf("user-many: %+v with %d sessions", user.User, len(user.Sessions))
+	}
+}
+
+// slowUserSessions is a store where the read of a user's sessions ran past the statement timeout.
+type slowUserSessions struct{ core.Store }
+
+func (slowUserSessions) GetUser(_ context.Context, _, id string) (*core.UserSummary, error) {
+	at := time.Now().UTC()
+	return &core.UserSummary{UserID: id, Traces: 1, FirstAt: at, LastAt: at}, nil
+}
+
+func (slowUserSessions) ListSessions(context.Context, string, core.ListFilter) ([]core.SessionSummary, string, error) {
+	return nil, "", core.Errorf(core.ErrInvalid, "the session list ran past 15 seconds; narrow the window or the filter")
+}
+
+// TestUserDetailTimeout: a user whose sessions take past the statement timeout to read answers a message about the
+// user, not the list's advice to narrow a window or a filter the route does not take.
+func TestUserDetailTimeout(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.Store = slowUserSessions{Store: p.Store} })
+	resp, body := srv.Do(t, "GET", "/admin/v1/users/user-7", "")
+	v := decode(t, body)
+	if resp.StatusCode != http.StatusBadRequest || at(v, "error", "code") != "invalid" ||
+		at(v, "error", "message") != "user user-7 took more than 15 seconds to read" {
+		t.Fatalf("GET /users/user-7: %d %s", resp.StatusCode, body)
 	}
 }

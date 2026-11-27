@@ -142,7 +142,12 @@ func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord) (int, error)
 
 // TraceSpans answers the stored spans of one trace by start time, at most 100,000.
 func (s *PG) TraceSpans(ctx context.Context, project, traceID string) ([]core.SpanRecord, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+strings.Replace(spanColumnList, "call_id", "coalesce(call_id::text, '')", 1)+`
+	return traceSpans(ctx, s.pool, project, traceID)
+}
+
+// traceSpans is TraceSpans on q: the pool, or the transaction of a write.
+func traceSpans(ctx context.Context, q querier, project, traceID string) ([]core.SpanRecord, error) {
+	rows, err := q.Query(ctx, `SELECT `+strings.Replace(spanColumnList, "call_id", "coalesce(call_id::text, '')", 1)+`
 		FROM spans WHERE project = $1 AND trace_id = $2 ORDER BY started_at, span_id LIMIT `+strconv.Itoa(maxTraceSpans), project, traceID)
 	if err != nil {
 		return nil, err

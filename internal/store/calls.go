@@ -228,7 +228,11 @@ func (s *PG) GetCall(ctx context.Context, project, id string) (*core.CallRow, er
 	return &r, nil
 }
 
-// ListCalls returns rows newest first, one page at a time.
+// errCallListTimeout is what a page of the call list with q answers when the statement timeout cancelled it.
+var errCallListTimeout = core.Errorf(core.ErrInvalid, "the call list ran past 15 seconds; narrow the window or the filter")
+
+// ListCalls returns rows newest first, one page at a time. A list with q (f.Where) reads in a read-only
+// transaction with the analytics statement timeout (15 seconds).
 func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) ([]core.CallRow, string, error) {
 	if f.CallID != "" && !core.ValidID(f.CallID) {
 		return []core.CallRow{}, "", nil
@@ -285,9 +289,23 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		where = append(where, fmt.Sprintf("(started_at, id) < ($%d, $%d)", len(args)-1, len(args)))
 	}
 	args = append(args, limit+1)
-	rows, _ := s.pool.Query(ctx, `SELECT `+selectCallColumns+` FROM calls WHERE `+strings.Join(where, " AND ")+
-		fmt.Sprintf(` ORDER BY started_at DESC, id DESC LIMIT $%d`, len(args)), args...)
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.CallRow, error) { return scanCall(row) })
+	sql := `SELECT ` + selectCallColumns + ` FROM calls WHERE ` + strings.Join(where, " AND ") +
+		fmt.Sprintf(` ORDER BY started_at DESC, id DESC LIMIT $%d`, len(args))
+	var out []core.CallRow
+	read := func(q querier) error {
+		rows, _ := q.Query(ctx, sql, args...)
+		var err error
+		out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.CallRow, error) { return scanCall(row) })
+		return err
+	}
+	var err error
+	if len(f.Where) > 0 {
+		// q can filter on what no index covers (a prefix, a NOT, tokens, cost), so one page may read every row of
+		// the project: it reads under the analytics statement timeout, as the trace list does.
+		err = s.inReadTx(ctx, queryTimeout, errCallListTimeout, func(tx pgx.Tx) error { return read(tx) })
+	} else {
+		err = read(s.pool)
+	}
 	if err != nil {
 		return nil, "", err
 	}
