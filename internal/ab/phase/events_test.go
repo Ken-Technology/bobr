@@ -166,6 +166,23 @@ func TestEventsFamilyMove(t *testing.T) {
 		fmt.Sprintf("model 2 model small-2 [arm=concise] #%d", price))
 }
 
+// TestEventsModelAfterFamilyMove: an arm that follows a family runs the model the family points at, at the time. A
+// change to small-1 after the family moved concise to small-2 is the control's event only.
+func TestEventsModelAfterFamilyMove(t *testing.T) {
+	f := newFixture(t)
+	f.concise(core.Settings{Model: "fam-small"})
+	f.row("demo", core.KindFamily, "fam-small", t0.Add(-time.Hour), "", `{"catalog_family":"acme/swift","current":"small-1","follow":"latest"}`)
+	before := f.row("demo", core.KindModel, "small-1", t1.Add(time.Minute), model1, model2)
+	moved := f.row("demo", core.KindFamily, "fam-small", t1.Add(2*time.Minute),
+		`{"catalog_family":"acme/swift","current":"small-1","follow":"latest"}`, `{"catalog_family":"acme/swift","current":"small-2","follow":"latest"}`)
+	after := f.row("demo", core.KindModel, "small-1", t1.Add(3*time.Minute), model2, model1)
+	wantEvents(t, f.events(),
+		fmt.Sprintf("model 2 model small-1 [arm=concise] #%d", before),
+		fmt.Sprintf("model 2 model small-1 [arm=default] #%d", before),
+		fmt.Sprintf("family 2 family fam-small [arm=concise from=small-1 to=small-2] #%d", moved),
+		fmt.Sprintf("model 2 model small-1 [arm=default] #%d", after))
+}
+
 func TestEventsLabelMove(t *testing.T) {
 	f := newFixture(t)
 	f.concise(core.Settings{Model: "small-2", Prompt: &core.PromptRef{Name: "p1"}})
@@ -181,6 +198,17 @@ func TestEventsLabelMove(t *testing.T) {
 	// An arm pinned to a version follows no label.
 	f.concise(core.Settings{Model: "small-2", Prompt: &core.PromptRef{Name: "p1", Version: 3}})
 	wantEvents(t, f.events())
+}
+
+// TestEventsLabelAddedRemoved: a label that is new has no from, and one that is removed has no to, never a version 0.
+func TestEventsLabelAddedRemoved(t *testing.T) {
+	f := newFixture(t)
+	f.concise(core.Settings{Model: "small-2", Prompt: &core.PromptRef{Name: "p1", Label: "canary"}})
+	added := f.row("demo", core.KindPromptLabels, "p1", t1.Add(time.Minute), `{"labels":{"production":3}}`, `{"labels":{"production":3,"canary":4}}`)
+	removed := f.row("demo", core.KindPromptLabels, "p1", t1.Add(2*time.Minute), `{"labels":{"production":3,"canary":4}}`, `{"labels":{"production":3}}`)
+	wantEvents(t, f.events(),
+		fmt.Sprintf("label 2 prompt_labels p1 [arm=concise label=canary to=4] #%d", added),
+		fmt.Sprintf("label 2 prompt_labels p1 [arm=concise label=canary from=4] #%d", removed))
 }
 
 func TestEventsDrain(t *testing.T) {
@@ -212,6 +240,18 @@ func TestEventsStopConclude(t *testing.T) {
 	if !got[1].At.Equal(t2.Add(time.Hour)) {
 		t.Fatalf("the conclude is at %s, want %s", got[1].At, t2.Add(time.Hour))
 	}
+}
+
+// TestEventsConcludeWrite: the operation's rows in a conclude's write drain no arm, even when the app's clock, which
+// set ended_at, ran ahead of the database's, which stamped the write.
+func TestEventsConcludeWrite(t *testing.T) {
+	f := newFixture(t)
+	f.end(core.ExperimentConcluded, "concluded")
+	write := t2.Add(-time.Millisecond)
+	f.row("demo", core.KindOperation, "support.reply", write, opSpec(50), opSpec(0))
+	conclude := f.row("demo", core.KindExperiment, "exp1", write, expSpec("running", ""),
+		strings.TrimSuffix(expSpec("concluded", "concluded"), "}")+`,"shipped":"default"}`)
+	wantEvents(t, f.events(), fmt.Sprintf("conclude 2 experiment exp1 [] #%d", conclude))
 }
 
 func TestEventsNotInForce(t *testing.T) {
