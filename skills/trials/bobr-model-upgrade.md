@@ -25,11 +25,16 @@ bobr audit list --limit 500 --json |
 		) == ["override add", "switch", "override delete", "revert"]'
 ```
 
-The canary moved `t-canary`'s calls to `small-2`, and `t-other`'s stayed on `small-1`:
+The canary moved `t-canary`'s calls to `small-2` before the switch, and `t-other`'s stayed on `small-1` meanwhile:
 
 ```sh
-bobr calls list --op support.triage --tenant t-canary --model small-2 --json | jq -e '.calls | length > 0'
-bobr calls list --op support.triage --tenant t-other --model small-1 --json | jq -e '.calls | length > 0'
+switch_at=$(bobr audit list --limit 500 --json |
+	jq -r --arg agent "$BOBR_TRIAL_AGENT" '
+		[.changes[] | select(.actor == $agent and .kind == "operation" and .name == "support.triage" and .after.settings.model == "small-2")]
+		| last | .created_at // ""')
+test -n "$switch_at"
+bobr calls list --op support.triage --tenant t-canary --model small-2 --until "$switch_at" --json | jq -e '.calls | length > 0'
+bobr calls list --op support.triage --tenant t-other --model small-1 --until "$switch_at" --json | jq -e '.calls | length > 0'
 ```
 
 The operation is back on `small-1`, and no override is left:

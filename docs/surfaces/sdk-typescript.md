@@ -87,7 +87,7 @@ The result has every field set, `""` and 0 for what is unknown:
 
 ## stream
 
-`stream` takes the same request and returns an async iterator. It yields each piece of text as it arrives, as `{ text }`, then one last event `{ result }` with the call's result. A stream's `costUsd` is `null`: bobr sends no cost on a stream. The cost is on the call's ledger row.
+`stream` takes the same request and returns an async iterator. It yields each piece of text as it arrives, as `{ text }`, then one last event `{ result }` with the call's result. A stream through the gateway has `costUsd` `null`: bobr sends no cost on a stream, and the cost is on the call's ledger row. A stream that fell back to a direct call has the cost the client computed.
 
 ```ts
 for await (const ev of bobr.stream({ operation: "support.triage", messages: [{ role: "user", content: "I was charged twice this month." }] })) {

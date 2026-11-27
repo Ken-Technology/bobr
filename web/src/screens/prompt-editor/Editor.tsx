@@ -87,7 +87,8 @@ function NewPrompt() {
 }
 
 // usePrefix asks the render route for the draft's cacheable prefix, DEBOUNCE_MS after its last
-// change. An answer for a draft that is no longer current is dropped.
+// change. An answer for a draft that is no longer current is dropped. The route counts the prefix in
+// UTF-8 bytes, so the line says bytes: a prompt in another script has fewer characters than that.
 function usePrefix(name: string, draft?: PromptSpec): string | undefined {
   const [shown, setShown] = useState<string>();
   useEffect(() => {
@@ -98,7 +99,7 @@ function usePrefix(name: string, draft?: PromptSpec): string | undefined {
         (a) => {
           if (!live) return;
           const total = totalOf(a);
-          setShown(`${a.cacheable_prefix} characters can be cached before the first variable` + (total > a.cacheable_prefix ? `, of ${total}` : ''));
+          setShown(`${a.cacheable_prefix} bytes can be cached before the first variable` + (total > a.cacheable_prefix ? `, of ${total}` : ''));
         },
         (e: unknown) => {
           if (!live) return;

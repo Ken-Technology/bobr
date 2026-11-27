@@ -296,7 +296,9 @@ func (a *API) getPrompt(w http.ResponseWriter, r *http.Request) {
 }
 
 // setPromptLabel serves PUT /admin/v1/prompts/{name}/labels/{label}: it moves the label to a version, a write of the
-// prompt's whole prompt_labels object. A protected label runs the checks first, for every caller.
+// prompt's whole prompt_labels object. A locked prompt is refused below admin before anything else is read, as the
+// guard's lock rule refuses it (CheckMove's write skips that rule). A protected label runs the checks first, for
+// every caller.
 func (a *API) setPromptLabel(w http.ResponseWriter, r *http.Request) {
 	in, ok := a.promptLabelWrite(w, r)
 	if !ok {
@@ -319,6 +321,18 @@ func (a *API) setPromptLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, label, version := r.Context(), r.PathValue("label"), *body.Version
+	if !RoleAtLeast(principal(r).Role, core.RoleAdmin) {
+		locked, err := prompts.Locked(ctx, a.p.Store, in.Project, in.Name)
+		if err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
+		}
+		if locked {
+			writeError(w, FormatAdmin, http.StatusForbidden, "forbidden",
+				fmt.Sprintf("prompt %s is locked; only an admin may change it or its labels", in.Name))
+			return
+		}
+	}
 	var warnings []core.CheckResult
 	protected, err := prompts.Protected(ctx, a.p.Store, in.Project, label)
 	if err != nil {
@@ -353,7 +367,7 @@ func (a *API) setPromptLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.ExpectedVersion = &read
-	a.writeLabels(w, r, in, label, version, warnings)
+	a.writeObjectWith(w, r, in, fmt.Sprintf("%s already names v%d", label, version), warnings)
 }
 
 // deletePromptLabel serves DELETE /admin/v1/prompts/{name}/labels/{label}. Removing the last label deletes the
@@ -402,35 +416,6 @@ func (a *API) promptLabelWrite(w http.ResponseWriter, r *http.Request) (core.Put
 	p := principal(r)
 	return core.PutObject{Project: p.Project, Kind: core.KindPromptLabels, Name: r.PathValue("name"), Reason: reason,
 		Actor: p.Name, ActorKind: p.Kind, ActorRole: p.Role, OnBehalfOf: onBehalfOf, DryRun: dryRun}, true
-}
-
-// writeLabels is writeObject for the label route. Its no_change answer says "<label> already names v<N>", and its
-// 200 answer also carries the failed advisory results of the move in warnings, omitted when none (PromptLabelResult).
-func (a *API) writeLabels(w http.ResponseWriter, r *http.Request, in core.PutObject, label string, version int64, warnings []core.CheckResult) {
-	if _, ok := a.checkAdmin(w, r, in); !ok {
-		return
-	}
-	obj, ch, err := a.p.Store.Put(r.Context(), in)
-	if errors.Is(err, core.ErrNoChange) {
-		writeJSON(w, http.StatusOK, struct {
-			Error   errorDetail  `json:"error"`
-			Changed bool         `json:"changed"`
-			Object  *core.Object `json:"object"`
-		}{errorDetail{Code: "no_change", Message: fmt.Sprintf("%s already names v%d", label, version)}, false, obj})
-		return
-	}
-	if err != nil {
-		a.writeStoreError(w, FormatAdmin, err)
-		return
-	}
-	if !in.DryRun {
-		a.refresh(r, in.Project)
-	}
-	writeJSON(w, http.StatusOK, struct {
-		Object   *core.Object       `json:"object"`
-		Change   *core.Change       `json:"change"`
-		Warnings []core.CheckResult `json:"warnings,omitempty"`
-	}{obj, ch, warnings})
 }
 
 // bindPrompt serves PUT /admin/v1/operations/{name}/prompt: it binds a prompt to the operation or one of its variants,

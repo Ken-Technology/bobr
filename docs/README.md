@@ -26,7 +26,8 @@ Only on a `test: demo` page.
 
 - A ` ```sh test ` block runs in bash.
 - A ` ```python test ` block runs with the SDK (`scripts/uv.sh run --project sdk/python python -`).
-- Blocks run in order, from the repo root, and share their environment: a variable one block exports is there in the next.
+- Blocks run in order, from the repo root, and share their environment: a variable one block exports is there in the next. The harness saves it in a `trap` on `EXIT`, so a block that sets its own `EXIT` trap, or runs `exec`, fails.
+- A process a block starts in the background keeps running for the blocks after it, and the harness stops it when the page ends.
 - A block must exit 0, unless its info string ends in `exit=N`: a ` ```sh test exit=1 ` block must exit 1.
 - A ` ```sh test setup ` block is what a reader runs to bring the stack up. The harness skips it, because it booted the stack itself.
 

@@ -218,12 +218,16 @@ func rollupRelation(project, since, until, a, b string) string {
 		"  FROM calls_hourly h WHERE h.project = w.project AND h.hour >= w.a AND h.hour < w.b\n" +
 		"  AND NOT EXISTS (SELECT 1 FROM calls_hourly_dirty d WHERE d.project = h.project AND d.hour = h.hour)"
 	// The ledger rows the relation reads raw: three range scans, so each uses the (project, started_at) index with
-	// its own bounds, never one scan of the whole window.
+	// its own bounds, never one scan of the whole window. The dirty hours' rows come from a LATERAL subquery that
+	// OFFSET 0 keeps Postgres from flattening into a join: inside it each hour's bounds are parameters, which the
+	// planner costs as one narrow range, so it reads every dirty hour with the index. As a join it costs each dirty
+	// hour at a ninth of the ledger, and once the statistics of calls_hourly_dirty still count the hours a refresh has
+	// just emptied, it scans the whole ledger instead.
 	cols := prefixed("r.", rawColumns)
 	ledger := "(SELECT " + cols + " FROM calls r WHERE r.project = w.project AND r.started_at >= w.since AND r.started_at < w.a\n" +
 		"    UNION ALL SELECT " + cols + " FROM calls r WHERE r.project = w.project AND r.started_at >= w.b AND r.started_at < w.until\n" +
-		"    UNION ALL SELECT " + cols + " FROM calls_hourly_dirty d JOIN calls r ON r.project = d.project\n" +
-		"      AND r.started_at >= d.hour AND r.started_at < d.hour + interval '1 hour'\n" +
+		"    UNION ALL SELECT " + cols + " FROM calls_hourly_dirty d CROSS JOIN LATERAL (SELECT " + cols + " FROM calls r\n" +
+		"      WHERE r.project = d.project AND r.started_at >= d.hour AND r.started_at < d.hour + interval '1 hour' OFFSET 0) AS r\n" +
 		"      WHERE d.project = w.project AND d.hour >= w.a AND d.hour < w.b) AS r"
 	raw := "SELECT " + prefixed("x.", rollupDims) + ", x.run, x.started_at, " + prefixed("x.", rollupCounts) + ",\n    " +
 		histArraySQL("x.latency_b") + " AS latency_hist,\n    " + histArraySQL("x.ttft_b") + " AS ttft_hist\n" +

@@ -77,11 +77,11 @@ func TestDecodeChunkErrors(t *testing.T) {
 		status int
 		msg    string
 	}{
-		{`{"error":{"message":"overloaded","type":"server_error","code":null}}`, core.ErrServer, 0, "overloaded"},
-		{`{"error":{"message":"blocked","type":"invalid_request_error","code":"content_filter"}}`, core.ErrRefused, 0, "blocked"},
-		{`{"error":{"message":"blocked","code":"content_policy_violation"}}`, core.ErrRefused, 0, "blocked"},
-		{`{"error":{"message":"no credit","code":"insufficient_quota"}}`, core.ErrBilling, 0, "no credit"},
-		{`{"error":{"message":"` + strings.Repeat("x", 400) + `"}}`, core.ErrServer, 0, strings.Repeat("x", 300)},
+		{`{"error":{"message":"overloaded","type":"server_error","code":null}}`, core.ErrServer, 200, "overloaded"},
+		{`{"error":{"message":"blocked","type":"invalid_request_error","code":"content_filter"}}`, core.ErrRefused, 200, "blocked"},
+		{`{"error":{"message":"blocked","code":"content_policy_violation"}}`, core.ErrRefused, 200, "blocked"},
+		{`{"error":{"message":"no credit","code":"insufficient_quota"}}`, core.ErrBilling, 200, "no credit"},
+		{`{"error":{"message":"` + strings.Repeat("x", 400) + `"}}`, core.ErrServer, 200, strings.Repeat("x", 300)},
 		{`not json`, core.ErrBadOutput, 200, ""},
 		{`[1]`, core.ErrBadOutput, 200, ""},
 		{`null`, core.ErrBadOutput, 200, ""},

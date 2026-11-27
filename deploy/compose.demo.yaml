@@ -21,6 +21,9 @@ services:
     build: {context: ., target: demo}
     pull_policy: build
     command: fakevendor -listen 0.0.0.0:${BOBR_FAKE_PORT:-9901} -key sk-demo -rules /demo/fake-rules.json
+    # The host user, like demo-setup's, so it reads /demo in a checkout that other users
+    # may not read (umask 077).
+    user: "${DEMO_UID}:${DEMO_GID}"
     volumes:
       - ./examples/demo:/demo:ro
     # bobr's port too: bobr runs in this service's network namespace.

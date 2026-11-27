@@ -5,6 +5,7 @@ package fakevendor
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // A test-only format and control, added the way a workstream adds its own.
@@ -279,6 +281,85 @@ func TestControlRequests(t *testing.T) {
 	}
 }
 
+// A logged body that is JSON but holds bad UTF-8 in a string is listed as text, so the log stays valid JSON.
+func TestControlRequestsBadUTF8(t *testing.T) {
+	v := Start(t)
+	fakeCall(t, v, "POST", "/hook/utf", "{\"s\":\"\xff\xfe\"}")
+	_, _, body := fakeCall(t, v, "GET", "/_fake/requests", "")
+	if !utf8.Valid(body) {
+		t.Fatalf("the log is not valid UTF-8: %q", body)
+	}
+	reqs, _ := fakeJSON(t, body)["requests"].([]any)
+	if len(reqs) != 1 {
+		t.Fatalf("requests: %s", body)
+	}
+	if got, _ := reqs[0].(map[string]any)["body"].(string); got != "{\"s\":\"\ufffd\ufffd\"}" {
+		t.Fatalf("body %q, want the text with U+FFFD for each bad byte", got)
+	}
+}
+
+// A path not in clean form is a path the fake does not know: it is logged and takes a queued reply, not
+// redirected to the clean path.
+func TestUncleanPathIsUnknown(t *testing.T) {
+	v := Start(t)
+	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	paths := []string{"//v1/chat/completions", "/v1/./chat/completions", "/v1/x/../chat/completions", "/v1/chat//completions"}
+	v.Script(Reply{Body: `{"from":"queue"}`})
+	for i, p := range paths {
+		resp, err := c.Post(v.URL+p, "application/json", strings.NewReader(chatFor("m-1", "hi")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		want := http.StatusNotFound
+		if i == 0 {
+			want = http.StatusOK // takes the queued reply's body
+		}
+		if resp.StatusCode != want {
+			t.Fatalf("%s: %d %s, want %d", p, resp.StatusCode, b, want)
+		}
+	}
+	reqs := v.Requests()
+	if len(reqs) != len(paths) {
+		t.Fatalf("%d requests logged, want %d", len(reqs), len(paths))
+	}
+	for i, r := range reqs {
+		if r.Path != paths[i] || r.Pattern != "" {
+			t.Fatalf("request %d: path %q pattern %q", i, r.Path, r.Pattern)
+		}
+	}
+}
+
+// Listen answers nothing until Serve, so a request that comes in first meets the fields set in between.
+func TestListenAnswersAfterServe(t *testing.T) {
+	v, err := Listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(v.Close)
+	got := make(chan int, 1)
+	go func() {
+		resp, err := http.Post(v.URL+"/v1/chat/completions", "application/json", strings.NewReader(chatFor("m-1", "hi")))
+		if err != nil {
+			got <- 0
+			return
+		}
+		resp.Body.Close()
+		got <- resp.StatusCode
+	}()
+	select {
+	case status := <-got:
+		t.Fatalf("answered %d before Serve", status)
+	case <-time.After(200 * time.Millisecond):
+	}
+	v.Key = "sk-a"
+	v.Serve()
+	if status := <-got; status != http.StatusUnauthorized {
+		t.Fatalf("status %d, want 401: the key set before Serve was not checked", status)
+	}
+}
+
 func TestControlReset(t *testing.T) {
 	v := Start(t)
 	var hooked atomic.Int32
@@ -442,6 +523,80 @@ func TestMaxInFlight(t *testing.T) {
 	}
 	if status, _, _ := fakeCall(t, v, "POST", "/v1/chat/completions", chatFor("m-1", "hi")); status != 200 {
 		t.Fatalf("after the first ended: %d", status)
+	}
+}
+
+// A gap in a stream ends when the client leaves, so the request frees its in-flight slot at once.
+func TestStreamGapEndsWithTheClient(t *testing.T) {
+	for _, c := range []struct{ name, path, body string }{
+		{"openai", "/v1/chat/completions", `{"model":"m-1","stream":true,"messages":[]}`},
+		{"gemini", "/v1beta/models/m-1:streamGenerateContent", `{"contents":[]}`},
+		{"bedrock", bedrockStreamPath, `{"messages":[]}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := Start(t)
+			v.MaxInFlight = 1
+			v.Script(Reply{Stream: &StreamReply{Pieces: []string{"first", "second"}, Gap: time.Minute}})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			req, _ := http.NewRequestWithContext(ctx, "POST", v.URL+c.path, strings.NewReader(c.body))
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var seen []byte
+			for buf := make([]byte, 256); !strings.Contains(string(seen), "first"); {
+				n, err := resp.Body.Read(buf)
+				seen = append(seen, buf[:n]...)
+				if err != nil {
+					t.Fatalf("%d %v before the first piece: %q", resp.StatusCode, err, seen)
+				}
+			}
+			cancel() // now in the gap before "second"
+			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				status, _, b := fakeCall(t, v, "POST", "/v1/chat/completions", chatFor("m-1", "hi"))
+				if status == http.StatusOK {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("still %d %s: the gone stream holds its in-flight slot", status, b)
+				}
+			}
+		})
+	}
+}
+
+// A request refused for its key gets no rate-limit headers and uses up none of the limit.
+func TestRateLimitSkipsARefusedKey(t *testing.T) {
+	v := Start(t)
+	v.Key = "sk-a"
+	v.RateLimit.Requests = 3
+	if now := time.Now().UTC(); now.Second() >= 58 {
+		time.Sleep(now.Truncate(time.Minute).Add(time.Minute).Sub(now)) // keep the calls in one minute
+	}
+	status, h, _ := fakeCall(t, v, "POST", "/v1/chat/completions", chatFor("m-1", "hi"))
+	if status != http.StatusUnauthorized || h.Get("x-ratelimit-limit-requests") != "" {
+		t.Fatalf("no key: %d %v", status, h)
+	}
+	status, h, _ = fakeCall(t, v, "POST", "/v1/chat/completions", chatFor("m-1", "hi"), "Authorization", "Bearer sk-a")
+	if status != http.StatusOK || h.Get("x-ratelimit-remaining-requests") != "2" {
+		t.Fatalf("first good call: %d, remaining %q, want 2", status, h.Get("x-ratelimit-remaining-requests"))
+	}
+}
+
+// A usage set in Go that the routes would refuse answers 500 instead of a negative token count.
+func TestUsageFromGoIsChecked(t *testing.T) {
+	v := Start(t)
+	v.Script(Reply{Usage: &Usage{Prompt: 10, Cached: 8, CacheWrite: 5}})
+	status, _, b := fakeCall(t, v, "POST", "/v1/messages", `{"model":"m-1","max_tokens":5,"messages":[]}`)
+	if status != http.StatusInternalServerError {
+		t.Fatalf("scripted usage: %d %s, want 500", status, b)
+	}
+	v.UsageFor = func(Request) *Usage { return &Usage{Prompt: 4, Completion: -1} }
+	status, _, b = fakeCall(t, v, "POST", "/v1/chat/completions", chatFor("m-1", "hi"))
+	if status != http.StatusInternalServerError {
+		t.Fatalf("UsageFor: %d %s, want 500", status, b)
 	}
 }
 
