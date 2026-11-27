@@ -441,6 +441,50 @@ describe('experiment page', () => {
     expect(sent.headers['X-Bobr-Reason']).toBe('ramp');
   });
 
+  // warned answers a ramp of reply-thinking as an advisory eval gate does: applied, with one failed check.
+  const gateMessage = 'variant low-thinking of support.reply: suite smoke has no finished server run of low-thinking since its settings changed';
+  const warned: FixtureRoute = {
+    method: 'POST', path: '/admin/v1/experiments/reply-thinking/ramp',
+    reply: () => ({
+      body: { objects: [], changes: [], warnings: [{ name: 'eval_gate', ok: false, advisory: true, message: gateMessage }] } satisfies S['ABWriteResult'],
+    }),
+  };
+
+  // rampTo50 opens the ramp form of reply-thinking and sends 50/50 with a reason.
+  async function rampTo50(user: ReturnType<typeof open>['user']) {
+    await user.click(await screen.findByRole('button', { name: 'Ramp' }));
+    const form = panel('Ramp reply-thinking');
+    await user.clear(within(form).getByLabelText('default'));
+    await user.type(within(form).getByLabelText('default'), '50');
+    await user.clear(within(form).getByLabelText('low-thinking'));
+    await user.type(within(form).getByLabelText('low-thinking'), '50');
+    await user.type(within(form).getByLabelText('Reason'), 'ramp');
+    await user.click(within(form).getByRole('button', { name: 'Ramp' }));
+    return form;
+  }
+
+  it('shows an advisory gate warning after a ramp and closes on Done', async () => {
+    const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change'), warned]);
+    const form = await rampTo50(user);
+    const line = await within(form).findByRole('status');
+    expect(line.textContent).toBe(`Warning: ${gateMessage}`);
+    expect(within(form).queryByLabelText('Reason')).toBeNull();
+    const before = reads(calls, 'reply-thinking').length;
+    await user.click(within(form).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('complementary', { name: 'Ramp reply-thinking' })).toBeNull();
+    await waitFor(() => expect(reads(calls, 'reply-thinking').length).toBe(before + 1));
+  });
+
+  it('reads the experiment again when a warned ramp is closed', async () => {
+    const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change'), warned]);
+    const form = await rampTo50(user);
+    await within(form).findByRole('status');
+    const before = reads(calls, 'reply-thinking').length;
+    await user.click(within(form).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('complementary', { name: 'Ramp reply-thinking' })).toBeNull();
+    await waitFor(() => expect(reads(calls, 'reply-thinking').length).toBe(before + 1));
+  });
+
   it('closes a form with Cancel, sending nothing', async () => {
     const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
     await user.click(await screen.findByRole('button', { name: 'Ramp' }));

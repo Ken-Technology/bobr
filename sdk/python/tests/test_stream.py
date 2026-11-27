@@ -233,11 +233,22 @@ def test_stream_error_chunk() -> None:
 
 
 def test_stream_ends_early(monkeypatch: pytest.MonkeyPatch) -> None:
-    for body in ([text("Hel")], [text("Hel"), NoAnswer(timeout=False, detail="ReadError")], [b"data: [DON"]):
+    # A body that ended, and one whose connection broke: one code, and a message that says which.
+    ended = "the stream ended before data: [DONE]"
+    broke = "the stream broke before data: [DONE]: "
+    for body, message in (
+        ([text("Hel")], ended),
+        ([b"data: [DON"], ended),
+        (
+            [text("Hel"), NoAnswer(timeout=False, detail="ReadError", text="[Errno 104] reset")],
+            broke + "ReadError: [Errno 104] reset",
+        ),
+        ([text("Hel"), NoAnswer(timeout=False, detail="ReadError")], broke + "ReadError"),
+    ):
         with pytest.raises(StreamError) as err:
             drive(ok(), body)
         e = err.value
-        assert (e.code, e.message, e.status, e.call_id) == ("stream_error", "the stream ended before [DONE]", 200, "c1")
+        assert (e.code, e.message, e.status, e.call_id) == ("stream_error", message, 200, "c1")
     with pytest.raises(StreamError) as err:  # a stall in the body is a broken stream, never a Timeout
         drive(ok(), [text("Hel"), NoAnswer(timeout=True, detail="ReadTimeout")])
     assert type(err.value) is StreamError
@@ -491,8 +502,37 @@ def test_error_reaches_reader() -> None:
     client = bobr.Client(url=URL, key="k", transport=mock(body, []))
     with pytest.raises(StreamError) as err, client.stream("op", MESSAGES) as s:
         list(s)
-    assert err.value.message == "the stream ended before [DONE]"
+    assert err.value.message == "the stream broke before data: [DONE]: ReadError: broken"
     assert body.closed == 1
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_client_says_why_a_stream_ended_early(kind: str) -> None:
+    """Both clients: a body that ends before [DONE] and one whose connection breaks are both stream_error, and
+    the message tells them apart, with the transport error's type and text for a break."""
+
+    async def end(body: Body) -> StreamError:
+        transport = mock(body, [])
+        with pytest.raises(StreamError) as err:
+            if kind == "sync":
+                with bobr.Client(url=URL, key="k", transport=transport) as client, client.stream("op", MESSAGES) as s:
+                    list(s)
+            else:
+                async with (
+                    bobr.AsyncClient(url=URL, key="k", transport=transport) as client,
+                    client.stream("op", MESSAGES) as s,
+                ):
+                    _ = [t async for t in s]
+        return err.value
+
+    ended = asyncio.run(end(Body([text("Hel")])))
+    assert (ended.code, ended.message, ended.status) == ("stream_error", "the stream ended before data: [DONE]", 200)
+    broke = asyncio.run(end(Body([text("Hel")], httpx.RemoteProtocolError)))
+    assert (broke.code, broke.message, broke.status) == (
+        "stream_error",
+        "the stream broke before data: [DONE]: RemoteProtocolError: broken",
+        200,
+    )
 
 
 @pytest.mark.parametrize("kind", KINDS)

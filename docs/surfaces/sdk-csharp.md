@@ -195,7 +195,7 @@ The client's own codes:
 | `gateway_unreachable` | The gateway is down and the client cannot call the vendor directly; or `ResolveAsync` or `ReportAsync` got no answer. |
 | `vendor_error` | The direct call to the vendor failed; `Status` is the vendor's. |
 | `timeout` | No response headers within `Timeout`. |
-| `stream_error` | A stream broke before its end. |
+| `stream_error` | A stream broke before its end. Its message says which: `the stream ended before data: [DONE]` when the body ended, `the stream broke before data: [DONE]: <type>: <text>` when the connection broke. |
 | `bad_response` | A 200 answer that is not a JSON object. |
 
 The client never retries. An answer with a call id is final: bobr already walked the operation's route, and a retry would bill the call again. Your app decides from `Retryable` and `RetryAfter`:

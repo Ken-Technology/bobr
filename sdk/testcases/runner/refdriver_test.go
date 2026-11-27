@@ -909,7 +909,14 @@ func readStream(resp *http.Response) (map[string]any, []string, *sdkError) {
 			usage = chunk.Usage
 		}
 	}
-	return nil, nil, &sdkError{Code: "stream_error", Message: "the stream ended before data: [DONE]", Status: 200, CallID: callID}
+	msg := "the stream ended before data: [DONE]"
+	switch err := sc.Err(); {
+	case errors.Is(err, bufio.ErrTooLong):
+		msg = "a stream line is longer than 16 MiB"
+	case err != nil:
+		msg = fmt.Sprintf("the stream broke before data: [DONE]: %T: %v", err, err)
+	}
+	return nil, nil, &sdkError{Code: "stream_error", Message: msg, Status: 200, CallID: callID}
 }
 
 // resolve is R7's resolve: the named variant, else the stable one (fallback=true), never a unit's draw.

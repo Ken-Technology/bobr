@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime/debug"
 	"strconv"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
@@ -20,11 +21,13 @@ import (
 // A cache hit is replayed the same way. A call that fails before its first content answers as a call that is
 // not streamed. A failure after it ends the stream with one error event in OpenAI's error shape and no [DONE].
 // X-Bobr-Overhead-Ms follows the last event as a trailer, on success and after an error event.
+// A panic after the headers ends the stream with an error event too (endPanickedStream).
 func (a *API) chatCompletionsStream(w http.ResponseWriter, r *http.Request, in CallInput) {
 	var opts struct {
 		IncludeUsage bool `json:"include_usage"`
 	}
 	s := &sseSink{w: w, rc: http.NewResponseController(w), created: a.p.Clock.Now().Unix()}
+	defer a.endPanickedStream(r, s)
 	s.includeUsage = json.Unmarshal(in.Request.Extra["stream_options"], &opts) == nil && opts.IncludeUsage
 	in.Sink = s
 	res := a.Call(r.Context(), in)
@@ -43,21 +46,45 @@ func (a *API) chatCompletionsStream(w http.ResponseWriter, r *http.Request, in C
 				_ = s.write(b)
 			}
 		}
+		s.ended = true
 		_ = s.write([]byte("[DONE]"))
 		w.Header().Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10)) // a trailer: Begin declared it
 		return
 	}
 	// The stream has started: the error goes in the stream, and its row is the committed attempt's.
-	var e openAIError
 	status, code := callErrorStatus(res.Err)
-	e.Error.Message, e.Error.Type, e.Error.Code = callErrorMessage(res), "server_error", code
+	message := callErrorMessage(res)
 	if status == http.StatusInternalServerError {
 		a.p.Log.Error("call failed", "call_id", res.CallID, "err", res.Err)
-		e.Error.Message = "internal error; the server log has the details"
+		message = internalMessage
 	}
-	b, _ := json.Marshal(e)
-	_ = s.write(b)
+	s.writeError(code, message)
 	w.Header().Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10))
+}
+
+// internalMessage is the message of an internal error, whose details only the server log has.
+const internalMessage = "internal error; the server log has the details"
+
+// endPanickedStream is deferred by chatCompletionsStream. Once the stream's headers are out, the route's recover
+// (wrap) can no longer answer 500, and net/http would end the body as if it were whole, with neither [DONE] nor
+// an error event, so a client could not tell a crash from a cut connection. So a panic after Begin is recovered
+// here: it is logged at error level, and the stream ends with an error event, code internal, the shape of a
+// vendor's failure after content. A panic before Begin is left to wrap, which answers 500 internal.
+func (a *API) endPanickedStream(r *http.Request, s *sseSink) {
+	if !s.began {
+		return
+	}
+	v := recover()
+	if v == nil {
+		return
+	}
+	if v == http.ErrAbortHandler {
+		panic(v)
+	}
+	a.p.Log.Error("panic", "route", r.Pattern, "call_id", s.callID, "panic", v, "stack", string(debug.Stack()))
+	if !s.ended {
+		s.writeError("internal", internalMessage)
+	}
 }
 
 // sseSink writes OpenAI chunks as server-sent events.
@@ -67,7 +94,9 @@ type sseSink struct {
 	includeUsage bool
 	created      int64
 	id, model    string      // the response id and the model every chunk names
+	callID       string      // the call's id, from Begin
 	began        bool        // Begin ran: the status and the headers have gone out
+	ended        bool        // [DONE] has been written
 	roleSent     bool        // a chunk has gone out, with "role": "assistant"
 	usage        *core.Usage // the last usage a chunk carried
 }
@@ -89,7 +118,7 @@ func (s *sseSink) Begin(st StreamStart) error {
 	h.Set("Cache-Control", "no-cache")
 	h.Set("X-Accel-Buffering", "no")
 	s.w.WriteHeader(http.StatusOK)
-	s.id = st.ResponseID
+	s.id, s.callID = st.ResponseID, st.CallID
 	if st.Resolved != nil {
 		s.model = st.Resolved.ModelName
 	}
@@ -112,6 +141,15 @@ func (s *sseSink) Chunk(c *core.Chunk) error {
 	}
 	s.roleSent = true
 	return s.write(b)
+}
+
+// writeError sends the error event that ends a stream after its headers: OpenAI's error shape, type
+// server_error, and no [DONE] after it.
+func (s *sseSink) writeError(code, message string) {
+	var e openAIError
+	e.Error.Message, e.Error.Type, e.Error.Code = message, "server_error", code
+	b, _ := json.Marshal(e)
+	_ = s.write(b)
 }
 
 // write sends one event and flushes it.
