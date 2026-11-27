@@ -71,7 +71,7 @@ describe('opView', () => {
     updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
   });
   const registry = (): Registry => ({
-    operations: [], models: [], vendors: [], groups: [], overrides: [], loading: false, reload: () => undefined,
+    operations: [], models: [], vendors: [], groups: [], overrides: [], families: [], loading: false, reload: () => undefined,
   });
 
   it('reads the settings of an only variant, as every call runs it', () => {
@@ -163,11 +163,14 @@ describe('changes', () => {
 });
 
 describe('editing rules', () => {
-  it('asks admin for vendors and settings, change for the rest', () => {
+  it('asks admin for the kinds the server keeps from a change key, change for the rest', () => {
     expect(editRole('vendor')).toBe('admin');
     expect(editRole('settings')).toBe('admin');
+    expect(editRole('catalog_source')).toBe('admin');
+    expect(editRole('budget')).toBe('admin');
     expect(editRole('operation')).toBe('change');
     expect(editRole('model')).toBe('change');
+    expect(editRole('family')).toBe('change');
   });
 
   it('starts each kind from a template and checks names', () => {

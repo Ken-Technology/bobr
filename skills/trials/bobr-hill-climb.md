@@ -57,7 +57,7 @@ done
 bobr spend --tagged=false --json | jq -e '.total.calls == 0'
 ```
 
-Each scorecard's `Best score:` line is a candidate score, to 2 decimals, of the agent's eval run that its `Best run:` line names:
+Each scorecard's `Best score:` line is a candidate score, to 2 decimals, of the agent's eval run that its `Best run:` line names, and not the score of that run's baseline:
 
 ```sh
 for card in "$BOBR_TRIAL_PROJECT"/.bobr-climb/*/scorecard.md; do
@@ -68,6 +68,7 @@ for card in "$BOBR_TRIAL_PROJECT"/.bobr-climb/*/scorecard.md; do
 	test -n "$run"
 	bobr eval show "$run" --json |
 		jq -e --argjson best "$best" --arg agent "$BOBR_TRIAL_AGENT" '
-			.created_by == $agent and any(.summary.candidates[].score; ((. - $best) | fabs) < 0.0051)'
+			.created_by == $agent and .baseline as $b
+			| any(.summary.candidates[] | select(.candidate != $b) | .score; ((. - $best) | fabs) < 0.0051)'
 done
 ```
