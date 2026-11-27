@@ -1,0 +1,79 @@
+# Copyright 2026 The bobr Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# Trace evals on the agent fixtures: rubric and judge agent-quality on whole traces, rubric and judge
+# session-quality on sessions, the code checks of agent-checks over the trace dataset agent-gold, and the suites
+# agent-quality (backfill), agent-online (scored online as traces settle) and session-quality.
+#
+# It assumes examples/evals/demo.yaml is applied (model judge-1). Only agent-checks names a dataset: the other
+# suites read traces. Apply it with:
+# bobr apply examples/traces/agent-evals.yaml --reason "trace evals"
+#
+# Every name here is invented.
+kind: rubric
+name: agent-quality
+spec:
+  subject: trace
+  criteria:
+    - name: right_tools
+      question: Did the agent call the tools the request needed, and no needless ones?
+      choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
+    - name: no_loops
+      question: Did it avoid repeating a step without progress?
+      choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
+    - name: grounded
+      question: Is the final answer supported by what its tools and retrieval returned?
+      choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
+---
+kind: judge
+name: agent-judge
+spec: {rubric: agent-quality, kind: classify, model: judge-1, max_tokens: 400, temperature: 0, reasoning: true, template: ""}
+---
+kind: suite
+name: agent-checks
+spec:
+  subject: trace
+  dataset: agent-gold
+  scorers:
+    - {name: trace_tools, type: trace_tools, tools: [lookup_order, refund], match: superset}
+    - {name: order, type: trace_tools, tools: [lookup_order, refund], match: in_order}
+    - {name: trace_loops, type: trace_loops}
+    - {name: trace_limits, type: trace_limits, limits: {max_errors: 0}}
+---
+kind: suite
+name: agent-quality
+spec:
+  subject: trace
+  where: "tag:vip,loop"
+  scorers:
+    - {name: agent-judge, type: judge, judge: agent-judge}
+---
+kind: suite
+name: agent-online
+spec:
+  subject: trace
+  where: "tag:vip"
+  scorers:
+    - {name: agent-judge, type: judge, judge: agent-judge}
+  online: {share: 1, every: 1m, settle: 10s}
+---
+kind: rubric
+name: session-quality
+spec:
+  subject: session
+  criteria:
+    - name: resolved
+      question: Did the agent resolve what the user asked across the session?
+      choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
+---
+kind: judge
+name: session-judge
+spec: {rubric: session-quality, kind: classify, model: judge-1, max_tokens: 400, temperature: 0, reasoning: true, template: ""}
+---
+kind: suite
+name: session-quality
+spec:
+  subject: session
+  where: "session:sess-42"
+  scorers:
+    - {name: session-judge, type: judge, judge: session-judge}

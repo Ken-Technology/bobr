@@ -156,3 +156,27 @@ func TestStartCheckRegistered(t *testing.T) {
 	}
 	t.Errorf("refCheck is not a registered start check")
 }
+
+// TestRefcheckSkipsOperationOnTraceSuite: a trace or session suite has no operation, so refCheck never names one
+// for it, while a call suite's missing operation is still refused.
+func TestRefcheckSkipsOperationOnTraceSuite(t *testing.T) {
+	for _, c := range []struct {
+		subject string
+		want    string // "" means the start passes
+	}{
+		{core.SubjectTrace, ""},
+		{core.SubjectSession, ""},
+		{core.SubjectCall, "this run names objects that do not exist: operation support.old"},
+	} {
+		st, run := refRegistry(), refRun(core.RunKindRun)
+		run.Specs.Suite.Subject, run.Specs.Suite.Operation = c.subject, "support.old"
+		svc := New(Options{Store: st, Registry: registry.New(st, time.Hour, slog.New(slog.DiscardHandler))})
+		err := refCheck(context.Background(), &Exec{Run: run, Svc: svc}, core.Principal{Project: "demo"})
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("subject %s: %v, want the start to pass", c.subject, err)
+		case c.want != "" && (!errors.Is(err, core.ErrInvalid) || err.Error() != c.want):
+			t.Errorf("subject %s: got %v, want invalid %q", c.subject, err, c.want)
+		}
+	}
+}

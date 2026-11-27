@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -277,27 +278,18 @@ func TestOnlineSamplesPerVariant(t *testing.T) {
 	}
 }
 
-// A trace or session suite names no operation: a backfill of it is refused, and the loop starts no
-// online run for it.
+// A trace or session suite names no operation: a backfill of it runs as trace_backfill, here refused because its
+// dataset holds call cases, and the loop online starts no online run for it.
 func TestCallsRunsSkipTraceSuites(t *testing.T) {
 	e := backfillEnv(t, nonEmpty)
 	e.Calls(t, 2, "support.reply")
-	// A trace suite names no operation once suites are checked for their subject; until then a suite
-	// needs one, so it is written with one when the first write is refused.
-	spec := core.SuiteSpec{Subject: core.SubjectTrace, Dataset: "gold", Scorers: []core.ScorerSpec{nonEmpty},
-		Online: &core.OnlineSpec{Share: 1, Every: "1m"}}
-	raw, err := json.Marshal(map[string]any{"spec": spec})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp, _ := e.Srv.Do(t, "PUT", "/admin/v1/objects/suite/traces", string(raw), core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
-		spec.Operation = "support.reply"
-		e.Put(t, core.KindSuite, "traces", spec)
-	}
+	e.Put(t, core.KindSuite, "traces", core.SuiteSpec{Subject: core.SubjectTrace, Dataset: "gold", Scorers: []core.ScorerSpec{nonEmpty},
+		Online: &core.OnlineSpec{Share: 1, Every: "1m"}})
 
 	body := `{"kind":"backfill","suite":"traces","candidates":["recorded"],"calls":{"since":"2026-11-01T00:00:00Z"}}`
-	if resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/runs", body); resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("a backfill of a trace suite: %d %s, want 400", resp.StatusCode, out)
+	const want = "suite traces is a trace suite but dataset gold holds call cases"
+	if resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/runs", body); resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(out), want) {
+		t.Errorf("a backfill of a trace suite over a call dataset: %d %s, want 400 %q", resp.StatusCode, out, want)
 	}
 	round(t, e, dueAt())
 	runs, _, err := e.Srv.Store.ListEvalRuns(context.Background(), e.Srv.Project, core.RunFilter{Suite: "traces"})
@@ -306,5 +298,28 @@ func TestCallsRunsSkipTraceSuites(t *testing.T) {
 	}
 	if len(runs) != 0 {
 		t.Errorf("the trace suite has %d runs, want none", len(runs))
+	}
+}
+
+// TestOnlineRoundSkipsTraceSuites: a due round of the loop online starts no online run for a trace or session
+// suite with an online block, though calls of every operation arrived; the loop trace_online scores those.
+func TestOnlineRoundSkipsTraceSuites(t *testing.T) {
+	e := onlineEnv(t)
+	e.Calls(t, 3, "support.reply")
+	online := &core.OnlineSpec{Share: 1, Every: "1m"}
+	e.Put(t, core.KindSuite, "on-traces", core.SuiteSpec{Subject: core.SubjectTrace, Where: "tag:vip", Scorers: []core.ScorerSpec{nonEmpty}, Online: online})
+	e.Put(t, core.KindSuite, "on-sessions", core.SuiteSpec{Subject: core.SubjectSession, Scorers: []core.ScorerSpec{nonEmpty}, Online: online})
+	round(t, e, dueAt())
+	for _, suite := range []string{"on-traces", "on-sessions"} {
+		runs, _, err := e.Srv.Store.ListEvalRuns(context.Background(), e.Srv.Project, core.RunFilter{Suite: suite})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(runs) != 0 {
+			t.Errorf("suite %s has %d runs after a round of the loop online, want none", suite, len(runs))
+		}
+	}
+	if runs := onlineRuns(t, e, e.Srv.Project); len(runs) != 1 {
+		t.Errorf("the call suite live has %d online runs, want 1: the round ran", len(runs))
 	}
 }

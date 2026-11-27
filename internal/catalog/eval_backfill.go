@@ -15,8 +15,9 @@ import (
 
 func init() {
 	register(Command{
-		Path:    []string{"eval", "backfill"},
-		Summary: "Score a suite's past production calls with the answers they already got, calling no candidate; it runs in the server",
+		Path: []string{"eval", "backfill"},
+		Summary: "Score a suite's past production calls with the answers they already got, calling no candidate; it runs in the server. " +
+			"On a trace or session suite the server runs it as a trace_backfill run over the traces (or sessions) that ended in the range.",
 		Args: []Arg{
 			{Name: "suite", Kind: ArgString, Required: true, Help: "the suite whose operation's calls are scored, from bobr get suite"},
 			{Name: "since", Kind: ArgString, Required: true, Help: "the first calls scored: a time ago like 7d or 24h, a date like 2026-10-01 or an RFC 3339 time"},

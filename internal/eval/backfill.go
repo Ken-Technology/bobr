@@ -123,8 +123,8 @@ func zeroRetention(privacy string) bool {
 	return err != nil || (need != nil && need.ZDR)
 }
 
-// callsStart checks a backfill or online run: only the server starts an online run, the suite scores
-// calls (not traces or sessions), calls with a since, a share from 0 to 1 (0 means 1), the server as its
+// callsStart checks a backfill or online run of a call suite (trace_runs.go checks a trace or session suite's):
+// only the server starts an online run, calls with a since, a share from 0 to 1 (0 means 1), the server as its
 // executor and recorded as its only candidate. An empty until, or a backfill's until after now, becomes
 // the time the run starts, which the run keeps, so a resumed run plans the same window; an online run's
 // window is the loop's own. The run plans repeat 0 only, so its repeats are 1.
@@ -133,11 +133,11 @@ func callsStart(_ context.Context, x *Exec, p core.Principal) error {
 	if run.Kind != core.RunKindBackfill && run.Kind != core.RunKindOnline {
 		return nil
 	}
+	if s := run.Specs.Suite; s != nil && s.Subject != "" && s.Subject != core.SubjectCall {
+		return nil // a trace or session suite: traceStartCheck runs its backfill as trace_backfill and refuses online
+	}
 	if run.Kind == core.RunKindOnline && !serverPrincipal(p) {
 		return core.Errorf(core.ErrForbidden, "the server starts online runs for suites with an online block: start a backfill instead")
-	}
-	if s := run.Specs.Suite; s != nil && s.Subject != "" && s.Subject != core.SubjectCall {
-		return core.Errorf(core.ErrInvalid, "suite %s scores %ss: a %s run scores calls", run.Suite, s.Subject, run.Kind)
 	}
 	if run.CallFilter == nil || run.CallFilter.Since.IsZero() {
 		return core.Errorf(core.ErrInvalid, "a %s run needs calls.since", run.Kind)
