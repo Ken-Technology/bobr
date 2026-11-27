@@ -7,10 +7,13 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	tracepb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/trace/v1"
@@ -20,8 +23,9 @@ import (
 // worker, so a slow backend never holds up another. The limits are spec 3.4's.
 
 const (
-	queueSize  = 10000 // calls waiting per exporter and process
-	batchSpans = 512   // spans per POST at most
+	queueSize  = 10000   // calls waiting per exporter and process
+	batchSpans = 512     // spans per POST at most
+	batchBytes = 4 << 20 // marshalled protobuf bytes of spans per POST at most; a span over it goes alone
 )
 
 // The waits. Tests shorten them before New: a queue reads them once, when it is made.
@@ -274,8 +278,8 @@ func (q *queue) prepare(l *lane, end *core.CallEnd) *laneCall {
 	return &laneCall{t: t, ok: true, spans: q.e.prepare(q.ctx, l.key.Project, t.Spec, *end, snap)}
 }
 
-// send POSTs the batch's spans, at most batchSpans per POST. An exporter whose headers secret is not usable
-// fails the batch with that error.
+// send POSTs the batch's spans, at most batchSpans spans and batchBytes bytes per POST. An exporter whose
+// headers secret is not usable fails the batch with that error.
 func (q *queue) send(l *lane, b *laneBatch) {
 	if !b.ok || len(b.spans) == 0 {
 		return
@@ -284,14 +288,22 @@ func (q *queue) send(l *lane, b *laneBatch) {
 		q.giveUp(l, len(b.spans), 0, b.t.HeadersErr)
 		return
 	}
-	for spans := range slices.Chunk(b.spans, batchSpans) {
-		q.post(l, b.t, spans)
+	start, size := 0, 0
+	for i, s := range b.spans {
+		n := proto.Size(s)
+		if i > start && (i-start == batchSpans || size+n > batchBytes) {
+			q.post(l, b.t, b.spans[start:i])
+			start, size = i, 0
+		}
+		size += n
 	}
+	q.post(l, b.t, b.spans[start:])
 }
 
 // post sends one POST, with postTimeout, and tries again after each of retryDelays when the exporter answered
 // 429, 502, 503 or 504 or did not answer: after the delay, or the Retry-After when longer, up to maxRetryAfter.
-// Then, or at once on any other answer, it gives up: the spans count as failed. Once Drain began, a failed try
+// Then, or at once on any other answer, it gives up: the spans count as failed. A 413 sends each half of the
+// spans as its own POST, down to one span, so only a span too large alone fails. Once Drain began, a failed try
 // is not tried again, so a dead backend does not hold the stop for the delays.
 func (q *queue) post(l *lane, t target, spans []*tracepb.Span) {
 	rs := q.e.batchFor(l.key.Project, t.Spec, spans)
@@ -307,6 +319,12 @@ func (q *queue) post(l *lane, t target, spans []*tracepb.Span) {
 			l.totalSent += int64(len(spans))
 			l.lastSuccessAt = now
 			l.mu.Unlock()
+			return
+		}
+		if status == http.StatusRequestEntityTooLarge && len(spans) > 1 {
+			half := len(spans) / 2
+			q.post(l, t, spans[:half])
+			q.post(l, t, spans[half:])
 			return
 		}
 		if try >= len(q.w.retries) || !retryStatus(status) || q.draining() {
