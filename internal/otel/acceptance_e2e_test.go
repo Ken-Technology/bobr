@@ -29,9 +29,11 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/otel"
 	"github.com/Ken-Technology/bobr/internal/otel/oteltest"
 	"github.com/Ken-Technology/bobr/internal/otlp"
+	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 	coltracepb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/collector/trace/v1"
 	commonpb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/common/v1"
@@ -54,10 +56,19 @@ func fastJobs(p *api.Parts) {
 	}
 }
 
-// startSecond starts the second bobr process: same database, same master key, fastJobs.
+// shortCoolDown gives the process a gate whose open circuit lets a trial through after one second instead of 30,
+// so step 20's good calls wait about a second for the circuits its failed calls opened, and no step waits longer
+// than 30 seconds (requirement 5). The router is the route engine on that gate alone: it leaves out the session
+// pin, pool, hold and budget wrappers, which no step uses.
+func shortCoolDown(p *api.Parts) {
+	p.Gate = gate.New(p.Clock, p.Log, gate.Options{CoolDown: time.Second})
+	p.Router = route.New(p.Gate)
+}
+
+// startSecond starts the second bobr process: same database, same master key, fastJobs and shortCoolDown.
 func startSecond(t *testing.T, srv *servertest.Server) *servertest.Server {
 	t.Helper()
-	return srv.Second(t, fastJobs)
+	return srv.Second(t, fastJobs, shortCoolDown)
 }
 
 // chat sends one chat request to the OpenAI route of srv with key, on the operation (none when ""), with the
@@ -266,6 +277,26 @@ func (b *backend) holding(s string) int {
 	return n
 }
 
+// noText checks step 6's rule on a sensitive call's spans: no attribute whose name holds messages, no status
+// description, and no body the receivers got holds the call's text. The whole text, not its digits: a body carries
+// ids and times as text (a UUID attribute, a JSON span's startTimeUnixNano), and one of them can hold 7731.
+func noText(t *testing.T, be *backend, text string, spans []oteltest.Span) {
+	t.Helper()
+	for _, s := range spans {
+		for k := range s.Attrs {
+			if strings.Contains(k, "messages") {
+				t.Errorf("span %s has %s", s.Name, k)
+			}
+		}
+		if s.StatusMessage != "" {
+			t.Errorf("span %s has the status description %q", s.Name, s.StatusMessage)
+		}
+	}
+	if n := be.holding(text); n != 0 {
+		t.Errorf("%d bodies hold %q", n, text)
+	}
+}
+
 // listRows pages bobr calls list --json with args to the end.
 func listRows(t *testing.T, srv *servertest.Server, args ...string) []core.CallRow {
 	t.Helper()
@@ -411,7 +442,7 @@ func TestObservabilityAcceptance(t *testing.T) {
 
 	// Setup: one server and a second process on its database, two fake vendors, the slice, three keys and the
 	// trace backend.
-	srv := servertest.Start(t, fastJobs)
+	srv := servertest.Start(t, fastJobs, shortCoolDown)
 	srv2 := startSecond(t, srv)
 	fakeA, fakeB := fakevendor.Start(t), fakevendor.Start(t)
 	srv.RegisterSlice(t, fakeA, fakeB)
@@ -434,6 +465,9 @@ func TestObservabilityAcceptance(t *testing.T) {
 	rcvURL := be.up(t)
 
 	var step4Call string // the call id of step 4's fallback, for step 14
+	// Step 6's sensitive user message and the trace id of its call, for step 9's replay.
+	const step6Text = "acceptance secret 7731"
+	var step6Trace string
 
 	// 1. "bobr otel exporter set local --endpoint <receiver URL> --reason acceptance: exit 0, the change in bobr audit
 	// list --json with that reason, and bobr otel test local --json returns "ok": true, "status": 200; a span named
@@ -590,28 +624,14 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// has an attribute whose name holds messages or a status description, no body the receiver got holds 7731, and
 	// GET /admin/v1/calls/<call id>/capture answers 404."
 	if !t.Run("06 sensitive", func(t *testing.T) {
-		const secret = "acceptance secret 7731"
 		srv.MustCLI(t, "op", "add", "support.secret", "--group", "support", "--sensitive", "--reason", "test")
-		resp, body := chat(t, srv, callKey, "support.secret", `{"model":"small-1","messages":[{"role":"user","content":"`+secret+`"}]}`)
+		resp, body := chat(t, srv, callKey, "support.secret", `{"model":"small-1","messages":[{"role":"user","content":"`+step6Text+`"}]}`)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%d: %s", resp.StatusCode, body)
 		}
 		callID := resp.Header.Get(core.HeaderCallID)
-		for _, s := range be.wait(t, srv, resp.Header.Get(core.HeaderTraceID), 2) {
-			for k := range s.Attrs {
-				if strings.Contains(k, "messages") {
-					t.Errorf("span %s has %s", s.Name, k)
-				}
-			}
-			if s.StatusMessage != "" {
-				t.Errorf("span %s has the status description %q", s.Name, s.StatusMessage)
-			}
-		}
-		// The whole text, not its digits: a body carries ids and times as text (a UUID attribute, a JSON span's
-		// startTimeUnixNano), and one of them can hold 7731.
-		if n := be.holding(secret); n != 0 {
-			t.Errorf("%d bodies hold %q", n, secret)
-		}
+		step6Trace = resp.Header.Get(core.HeaderTraceID)
+		noText(t, be, step6Text, be.wait(t, srv, step6Trace, 2))
 		if resp, body := srv.Do(t, "GET", "/admin/v1/calls/"+callID+"/capture", ""); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("GET the capture of the sensitive call: %d %s, want 404", resp.StatusCode, body)
 		}
@@ -752,6 +772,9 @@ func TestObservabilityAcceptance(t *testing.T) {
 			}
 			return true
 		})
+		// The replay sent step 6's sensitive call again, its spans rebuilt from the rows: they carry no text either.
+		waitFor(t, 10*time.Second, "the replay did not send step 6's sensitive call", func() bool { return len(rcv.Trace(step6Trace)) >= 2 })
+		noText(t, be, step6Text, rcv.Trace(step6Trace))
 
 		// Observability constraint 3: no body holds a vendor key or a bobr key.
 		for _, secret := range []string{"sk-fake-a", "sk-fake-b", srv.AdminKey, keys["call"], keys["read"], keys["change"]} {
@@ -1298,15 +1321,25 @@ func TestObservabilityAcceptance(t *testing.T) {
 
 		fakeA.SetDefault(fakevendor.Reply{})
 		fakeB.SetDefault(fakevendor.Reply{})
-		// Each process's circuit on fake-a and fake-b opened after its fifth straight failure, for the gate's
-		// 30-second cool-down. The good calls wait it out, so none of them is refused.
-		time.Sleep(time.Until(lastFailure.Add(31 * time.Second)))
+		// Each process's circuit on fake-a and fake-b opened after its fifth straight failure, for the one-second
+		// cool-down of shortCoolDown. The good calls wait it out, so none of them is refused.
+		time.Sleep(time.Until(lastFailure.Add(1100 * time.Millisecond)))
 		calls(30, true)
 		waitFor(t, 30*time.Second, "no second request at /hook/alerts", func() bool { return len(hooks()) >= 2 })
 		if h := hooks(); len(h) != 2 {
 			t.Errorf("%d requests at /hook/alerts, want 2", len(h))
 		} else if kind, state := notification(h[1]); kind != "alert" || state != "resolved" {
 			t.Errorf("the second notification: kind %q, data.state %q; want alert and resolved", kind, state)
+		}
+		// The second process served half the calls: the ledger holds all 40, not only the first process's 20.
+		var n float64
+		waitFor(t, 10*time.Second, "the ledger holds fewer than the 40 calls on support.alert", func() bool {
+			res := query(t, srv, "query", "--calls", "--measure", "calls", "--where", "operation:support.alert", "--since", "1h")
+			n = val(res.Totals.Values[0])
+			return n >= 40
+		})
+		if n != 40 {
+			t.Errorf("the ledger holds %v calls on support.alert, want 40", n)
 		}
 
 		audit := func() int {

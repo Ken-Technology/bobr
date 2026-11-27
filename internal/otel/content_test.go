@@ -6,6 +6,7 @@ package otel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -16,20 +17,29 @@ import (
 )
 
 // fakeCaptures holds the capture of testCall in project demo. With late, Read answers ErrNotFound until Flush
-// is called; with never, it always does, and Flush waits for its context.
+// is called; with never, it always does, and Flush waits for its context. With hang, Read waits for its context,
+// as a store whose connection hangs does, or 5 seconds when the context has no deadline.
 type fakeCaptures struct {
-	mu          sync.Mutex
-	req, resp   []byte
-	truncated   bool
-	late, never bool
-	flushed     bool
-	reads       int
+	mu                sync.Mutex
+	req, resp         []byte
+	truncated         bool
+	late, never, hang bool
+	flushed           bool
+	reads             int
 }
 
-func (f *fakeCaptures) Read(_ context.Context, project, callID string) ([]byte, []byte, bool, error) {
+func (f *fakeCaptures) Read(ctx context.Context, project, callID string) ([]byte, []byte, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
+	if f.hang {
+		select {
+		case <-ctx.Done():
+			return nil, nil, false, ctx.Err()
+		case <-time.After(5 * time.Second):
+			return nil, nil, false, errors.New("the read had no deadline")
+		}
+	}
 	if project != "demo" || callID != testCall || f.never || f.late && !f.flushed {
 		return nil, nil, false, core.Errorf(core.ErrNotFound, "no capture of call %s", callID)
 	}
@@ -220,6 +230,24 @@ func TestContentCaptureLate(t *testing.T) {
 			t.Errorf("reader %T: waited %s", reader, d)
 		}
 	}
+
+	// With no deadline of the caller's, the reads and the wait for the writer take captureWait at most together:
+	// a store that hangs and a writer that never stores both give up on time.
+	if captureWait != 5*time.Second {
+		t.Errorf("captureWait %s, want 5s", captureWait)
+	}
+	defer func(d time.Duration) { captureWait = d }(captureWait)
+	captureWait = 100 * time.Millisecond
+	for name, reader := range map[string]*fakeCaptures{"never stored": {never: true}, "read hangs": {hang: true}} {
+		start := time.Now()
+		a := contentOf(context.Background(), core.ContentFull, okEnd(), "", reader)
+		if keys := textKeys(a); len(keys) != 0 {
+			t.Errorf("%s: %v", name, keys)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("%s: waited %s with captureWait 100ms", name, d)
+		}
+	}
 }
 
 func TestContentCut(t *testing.T) {
@@ -248,8 +276,20 @@ func TestContentCut(t *testing.T) {
 		t.Fatal("no message put the cut inside a character")
 	}
 
+	// A tool call's raw arguments keep invalid UTF-8. Each bad byte becomes a 3-byte U+FFFD before the cut, so
+	// 200 KiB of arguments that grow to 400 KiB is still cut to 256 KiB.
+	args := json.RawMessage(`{"q":"` + strings.Repeat("a\xff", 100<<10) + `"}`)
+	f := newCaptures(t, core.Request{Messages: []core.Message{{Role: core.RoleAssistant,
+		ToolCalls: []core.ToolCall{{ID: "call_1", Name: "find_order", Arguments: args}}}}},
+		core.Response{Content: []core.ContentPart{text("ok")}, FinishReason: "stop"})
+	a := contentOf(ctx, core.ContentFull, okEnd(), "", f)
+	value, _ = a["gen_ai.input.messages"].(string)
+	if len(value) > maxContentBytes || len(value) < maxContentBytes-3 || !utf8.ValidString(value) || a[attrContentTruncated] != true {
+		t.Errorf("invalid UTF-8 arguments: %d bytes, valid UTF-8 %v, truncated %v", len(value), utf8.ValidString(value), a[attrContentTruncated])
+	}
+
 	// The writer cut the capture: the flag is set, and a half that no longer decodes gives no attribute.
-	f := supportCapture(t)
+	f = supportCapture(t)
 	f.truncated = true
 	if a := contentOf(ctx, core.ContentFull, okEnd(), "", f); a[attrContentTruncated] != true || a["gen_ai.input.messages"] != wantInput {
 		t.Errorf("a capture marked truncated: %v", textKeys(a))
@@ -261,17 +301,21 @@ func TestContentCut(t *testing.T) {
 		t.Errorf("a cut answer: %v", textKeys(a))
 	}
 
-	// Images: a URL is kept; a data URI carries its media type and no bytes.
+	// Images: a URL is kept; a data URI carries its media type and no bytes. A data URI with no comma, or with a
+	// media type longer than RFC 6838 allows, carries no media type: what stands there may be the bytes.
 	const payload = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk"
 	f = newCaptures(t, core.Request{Messages: []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{
 		text("What is this?"),
 		{Type: core.PartImage, ImageURL: "data:image/png;base64," + payload},
 		{Type: core.PartImage, ImageURL: "https://img.example.com/cat.png"},
+		{Type: core.PartImage, ImageURL: "data:image/png" + payload},
+		{Type: core.PartImage, ImageURL: "data:image/" + strings.Repeat("p", 300) + ";base64," + payload},
 	}}}}, core.Response{Content: []core.ContentPart{text("A cat.")}, FinishReason: "stop"})
-	a := contentOf(ctx, core.ContentFull, okEnd(), "", f)
+	a = contentOf(ctx, core.ContentFull, okEnd(), "", f)
 	in, _ := a["gen_ai.input.messages"].(string)
 	want := `[{"role":"user","parts":[{"type":"text","content":"What is this?"},{"type":"blob","modality":"image","mime_type":"image/png"},` +
-		`{"type":"uri","modality":"image","uri":"https://img.example.com/cat.png"}]}]`
+		`{"type":"uri","modality":"image","uri":"https://img.example.com/cat.png"},` +
+		`{"type":"blob","modality":"image"},{"type":"blob","modality":"image"}]}]`
 	if in != want || strings.Contains(in, payload) {
 		t.Errorf("images: %s", in)
 	}
