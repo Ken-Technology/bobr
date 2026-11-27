@@ -308,6 +308,9 @@ func (j *jobs) Results(ctx context.Context, p core.Principal, jobID string, f co
 	if err != nil {
 		return core.BatchResultPage{}, err
 	}
+	if err := sensitiveRead(p, job); err != nil {
+		return core.BatchResultPage{}, err
+	}
 	// Each answer is opened inside the read: one that does not open rolls back the deletes of the page's
 	// sensitive text, so a retry still answers them.
 	results := []core.BatchRowResult{}
