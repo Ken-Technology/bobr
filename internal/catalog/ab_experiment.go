@@ -123,7 +123,7 @@ func printABWrite(w io.Writer, body []byte) error {
 			return err
 		}
 	}
-	return nil
+	return printWarnings(w, body)
 }
 
 // printExperiment prints an experiment: its state, operation, control and unit on one line, then one line per

@@ -301,7 +301,27 @@ func printWrite(w io.Writer, body []byte) error {
 	default:
 		_, err = fmt.Fprintf(w, "%s %s is now version %d (change %d)\n", o.Kind, o.Name, o.Version, c.ID)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return printWarnings(w, body)
+}
+
+// printWarnings prints one line "warn: <name>: <message>" per entry of the body's top-level warnings, the failed
+// checks of an advisory eval gate on a write that was applied; nothing when there is none.
+func printWarnings(w io.Writer, body []byte) error {
+	var ans struct {
+		Warnings []core.CheckResult `json:"warnings"`
+	}
+	if err := json.Unmarshal(body, &ans); err != nil {
+		return err
+	}
+	for _, c := range ans.Warnings {
+		if _, err := fmt.Fprintf(w, "warn: %s: %s\n", c.Name, c.Message); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // printObject prints "<kind> <name>, version N, updated by X at T" and then the spec as indented JSON.

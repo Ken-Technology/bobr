@@ -7366,6 +7366,8 @@ export interface components {
         ABWriteResult: {
             objects: components["schemas"]["Object"][];
             changes: components["schemas"]["Change"][];
+            /** @description The failed checks of an advisory eval gate. The write was applied. Left out when none. */
+            warnings?: components["schemas"]["CheckResult"][];
         };
         /** @description Start takes it with or without `weights`; ramp needs `weights`. */
         WeightsRequest: {
@@ -8494,6 +8496,8 @@ export interface components {
         WriteResult: {
             object: components["schemas"]["Object"];
             change: components["schemas"]["Change"];
+            /** @description The failed checks of an advisory eval gate. The write was applied. Left out when none. */
+            warnings?: components["schemas"]["CheckResult"][];
         };
         /**
          * @description The answer to a dry run of a key or secret write: the change the write
