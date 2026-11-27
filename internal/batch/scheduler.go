@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
@@ -33,6 +35,7 @@ const (
 	jobsPerRound  = 50
 	chunksPerPoll = 20
 	rowsPerRound  = 50_000
+	planWaitMax   = time.Minute // the longest a job's plan waits after plans that placed none of its rows
 )
 
 // The events the scheduler writes; eventCanceled is in jobs.go.
@@ -152,6 +155,7 @@ func (b *Batch) runJob(ctx context.Context, t *Tick, lj core.LeasedJob) {
 		phase("cancel", func() error { return t.cancel(ctx, job) })
 	} else {
 		phase("poll", func() error { return t.poll(ctx, job) })
+		phase("sweep", func() error { return t.sweepFailed(ctx, job) })
 		phase("escalate", func() error { return t.escalate(ctx, job) })
 		phase("plan", func() error { return t.plan(ctx, job) })
 		lost := false
@@ -240,11 +244,7 @@ func (t *Tick) pollChunk(ctx context.Context, job *core.BatchJob, snap *core.Sna
 		return nil
 	case "failed":
 		msg := cut(redact.Text(cmp.Or(st.Message, "the vendor batch failed"), tg.APIKey), maxMessage)
-		moved, err := t.store().MoveChunk(ctx, c.ID, c.State, core.ChunkFailed, core.ChunkMove{Error: &msg, EndedAt: &t.Now, Counts: &counts})
-		if err != nil {
-			return ignoreConflict(err)
-		}
-		return t.failChunkRows(ctx, job, snap, moved, tg, core.ErrServer, msg, nil)
+		return t.failChunk(ctx, job, snap, c, tg, core.ErrServer, msg, nil)
 	}
 	changed := c.Counts == (core.RowCounts{}) || int64(st.Done) != c.Counts.Succeeded // the first read counts as a change
 	if counts != c.Counts {
@@ -272,9 +272,22 @@ func vendorCounts(st core.VendorBatchStatus, rows int) core.RowCounts {
 	return c
 }
 
+// failChunk moves chunk c from its state to failed with msg, its counts saying every row still runs, then fails
+// its rows (failChunkRows). A round that stops between the two writes leaves the chunk to sweepFailed.
+func (t *Tick) failChunk(ctx context.Context, job *core.BatchJob, snap *core.Snapshot, c core.BatchChunk, tg core.Target,
+	kind core.ErrorKind, msg string, ve *core.VendorError) error {
+	running := core.RowCounts{Total: int64(c.Rows), Running: int64(c.Rows)}
+	moved, err := t.store().MoveChunk(ctx, c.ID, c.State, core.ChunkFailed, core.ChunkMove{Error: &msg, EndedAt: &t.Now, Counts: &running})
+	if err != nil {
+		return ignoreConflict(err)
+	}
+	return t.failChunkRows(ctx, job, snap, moved, tg, kind, msg, ve)
+}
+
 // failChunkRows records a failed attempt, with kind and msg and cost 0, for each row still running in a failed
 // chunk and hands them to the Outcome step; in a canceling job they are canceled instead. ve, when set, is the
-// vendor's own answer (failRows). Every admission left for the chunk is settled with 0.
+// vendor's own answer (failRows). Every admission left for the chunk is settled with 0. Once the rows moved, the
+// chunk's counts say every row failed (canceled in a canceling job): none runs.
 func (t *Tick) failChunkRows(ctx context.Context, job *core.BatchJob, snap *core.Snapshot, c *core.BatchChunk, tg core.Target,
 	kind core.ErrorKind, msg string, ve *core.VendorError) error {
 	defer settleRest(c.ID)
@@ -288,7 +301,47 @@ func (t *Tick) failChunkRows(ctx context.Context, job *core.BatchJob, snap *core
 			rows = append(rows, r)
 		}
 	}
-	return newRecorder(t, job, snap, c, tg, rows).failRows(ctx, rows, kind, msg, ve)
+	if err := newRecorder(t, job, snap, c, tg, rows).failRows(ctx, rows, kind, msg, ve); err != nil {
+		return err
+	}
+	n := int64(c.Rows)
+	done := core.RowCounts{Total: n, Failed: n}
+	if job.State == core.JobCanceling {
+		done = core.RowCounts{Total: n, Canceled: n}
+	}
+	_, err = t.store().MoveChunk(ctx, c.ID, core.ChunkFailed, core.ChunkFailed, core.ChunkMove{Counts: &done})
+	return ignoreConflict(err)
+}
+
+// sweepFailed fails again the rows a failed vendor batch of the job left running: its chunk moves to failed
+// before its rows do, so a store error or a stop in between leaves them running, and no other step reads them
+// again. Such a chunk's counts still say rows run (rowsMoved). A row with no attempt recorded fails with kind
+// server_error and the chunk's error.
+func (t *Tick) sweepFailed(ctx context.Context, job *core.BatchJob) error {
+	failed, err := t.store().ListChunks(ctx, job.ID, core.ChunkFailed)
+	if err != nil {
+		return err
+	}
+	failed = slices.DeleteFunc(failed, func(c core.BatchChunk) bool { return c.Lane != core.LaneBatch || rowsMoved(c) })
+	if len(failed) == 0 {
+		return nil
+	}
+	snap, err := t.registry().Snapshot(job.Project)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, c := range failed {
+		tg, _ := vendorTarget(t, snap, c) // the key only redacts; the chunk's error is stored redacted
+		errs = append(errs, t.failChunkRows(ctx, job, snap, &c, tg, core.ErrServer, cmp.Or(c.Error, "the vendor batch failed"), nil))
+	}
+	return errors.Join(errs...)
+}
+
+// rowsMoved reports whether a failed chunk's rows all moved: its counts say none runs, of all its rows. A chunk
+// failed before its counts were kept so (Total 0) is read once.
+func rowsMoved(c core.BatchChunk) bool {
+	return c.Counts.Running == 0 && c.Counts.Total == int64(c.Rows)
 }
 
 // escalate gives the job's running vendor batches to the Escalator.
@@ -304,6 +357,9 @@ func (t *Tick) escalate(ctx context.Context, job *core.BatchJob) error {
 // plan plans the job's queued rows and cuts their chunks. A job whose operation now says no_batch plans nothing:
 // its queued rows fail, and their text goes.
 func (t *Tick) plan(ctx context.Context, job *core.BatchJob) error {
+	if !planWaits.due(job.ID, job.Counts.Queued, t.Now) {
+		return nil
+	}
 	snap, err := t.registry().Snapshot(job.Project)
 	if err != nil {
 		return err
@@ -333,6 +389,7 @@ func (t *Tick) plan(ctx context.Context, job *core.BatchJob) error {
 		return errors.Join(errs...)
 	}
 	plan := t.Env.Steps.Planner.Plan(in)
+	planWaits.planned(job.ID, job.Counts.Queued, t.Now, t.Env.Tick, len(plan.Assignments) > 0)
 	if len(sensitive) > 0 {
 		// Marked before any chunk holds them, so no crash sends one unmarked.
 		var moves []core.RowMove
@@ -346,6 +403,54 @@ func (t *Tick) plan(ctx context.Context, job *core.BatchJob) error {
 		}
 	}
 	return errors.Join(append(errs, t.makeChunks(ctx, job, plan))...)
+}
+
+// planWaits holds, per job, when its next plan may run after plans that placed none of its queued rows, as while
+// every target its rows may use is at max_active. The wait doubles from one tick up to planWaitMax, so such a job
+// does not read up to rowsPerRound rows and plan them every tick. A change in the job's queued count, or a plan
+// that places a row, ends it. It lives in the process that leases the job: job ids are UUIDs, so every Env in the
+// process shares it.
+var planWaits = planWait{by: map[string]planDelay{}}
+
+type planWait struct {
+	mu sync.Mutex
+	by map[string]planDelay
+}
+
+// planDelay is one job's wait: no plan before until while the job has queued rows queued.
+type planDelay struct {
+	until  time.Time
+	wait   time.Duration
+	queued int64
+}
+
+// due reports whether the job, with queued rows queued, may be planned at now.
+func (p *planWait) due(jobID string, queued int64, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	d, ok := p.by[jobID]
+	return !ok || d.queued != queued || !now.Before(d.until)
+}
+
+// planned notes a plan of the job at now: one that placed rows ends its wait, one that placed none doubles it.
+// Waits that ended longer than planWaitMax ago, of jobs that ended or moved to another process, are dropped.
+func (p *planWait) planned(jobID string, queued int64, now time.Time, tick time.Duration, placed bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k, d := range p.by {
+		if now.Sub(d.until) > planWaitMax {
+			delete(p.by, k)
+		}
+	}
+	if placed {
+		delete(p.by, jobID)
+		return
+	}
+	wait := tick
+	if d, ok := p.by[jobID]; ok && d.queued == queued {
+		wait = min(d.wait*2, planWaitMax)
+	}
+	p.by[jobID] = planDelay{until: now.Add(wait), wait: wait, queued: queued}
 }
 
 // plannedChunk is one chunk in a planned event.
@@ -380,16 +485,12 @@ func (t *Tick) makeChunks(ctx context.Context, job *core.BatchJob, plan core.Bat
 }
 
 // submit sends the job's planned chunks: vendor batches through their adapter, sync and flex chunks to the
-// Executor. It renews the job's lease first; lost is true when another process holds it.
+// Executor. It renews the job's lease before each chunk, as sending several large vendor batches can outlast it;
+// lost is true when another process holds it, and nothing more is sent.
 func (t *Tick) submit(ctx context.Context, job *core.BatchJob) (lost bool, err error) {
 	planned, err := t.store().ListChunks(ctx, job.ID, core.ChunkPlanned)
 	if err != nil || len(planned) == 0 {
 		return false, err
-	}
-	now := t.clock().Now().UTC()
-	ok, err := t.store().RenewJobLease(ctx, job.ID, t.Node, now, jobLease, now.Add(t.Env.Tick))
-	if err != nil || !ok {
-		return !ok && err == nil, err
 	}
 	snap, err := t.registry().Snapshot(job.Project)
 	if err != nil {
@@ -397,6 +498,11 @@ func (t *Tick) submit(ctx context.Context, job *core.BatchJob) (lost bool, err e
 	}
 	var errs []error
 	for _, c := range planned {
+		now := t.clock().Now().UTC()
+		ok, err := t.store().RenewJobLease(ctx, job.ID, t.Node, now, jobLease, now.Add(t.Env.Tick))
+		if err != nil || !ok {
+			return !ok && err == nil, errors.Join(append(errs, err)...)
+		}
 		if c.Lane == core.LaneBatch {
 			errs = append(errs, t.submitBatch(ctx, job, snap, c))
 			continue
@@ -413,7 +519,8 @@ func (t *Tick) submit(ctx context.Context, job *core.BatchJob) (lost bool, err e
 
 // submitBatch sends one planned chunk as a vendor batch with the vendor's own key: each row prepared as a call
 // is, admitted once, then the rows in the Orderer's order, warmed, and sent. The vendor batch id is stored in
-// the same write that marks the chunk running; a chunk left submitting is found again by recovery.
+// the same write that marks the chunk running; a chunk left submitting is found again by recovery. A send that
+// got no answer may have made the batch, so it leaves the chunk submitting too.
 func (t *Tick) submitBatch(ctx context.Context, job *core.BatchJob, snap *core.Snapshot, c core.BatchChunk) error {
 	moved, err := t.store().MoveChunk(ctx, c.ID, core.ChunkPlanned, core.ChunkSubmitting, core.ChunkMove{})
 	if err != nil {
@@ -453,6 +560,12 @@ func (t *Tick) submitBatch(ctx context.Context, job *core.BatchJob, snap *core.S
 		if ctx.Err() != nil {
 			return admitErr // stopped mid-send: the chunk stays submitting for recovery to find
 		}
+		if noAnswer(err) {
+			// The vendor may have made the batch: recovery looks it up after submitGrace, and adopts it or sends
+			// the chunk again. Failing the chunk now could bill its rows twice and leave the batch's file unread.
+			return errors.Join(admitErr, fmt.Errorf("chunk %s: the vendor batch's create got no answer; recovery looks it up: %s",
+				c.ID, redact.Text(errText(err), tg.APIKey)))
+		}
 		return errors.Join(admitErr, t.failSubmit(ctx, job, snap, c, tg, err))
 	}
 	now := t.clock().Now().UTC()
@@ -488,21 +601,29 @@ func (t *Tick) order(job *core.BatchJob, sends []prepared) []prepared {
 	return out
 }
 
+// noAnswer reports whether err is a request the vendor never answered: a timeout, or a connection that failed or
+// broke, with no HTTP status. Such a request may have reached the vendor. A refusal bobr made before sending (kind
+// bad_request) or an answer it could not read (bad_output) is not one.
+func noAnswer(err error) bool {
+	var ve *core.VendorError
+	if !errors.As(err, &ve) {
+		var ne net.Error
+		return errors.As(err, &ne)
+	}
+	return ve.HTTPStatus == 0 && (ve.Kind == core.ErrTimeout || ve.Kind == core.ErrServer || ve.Kind == core.ErrCanceled)
+}
+
 // failSubmit moves a chunk whose submit failed to failed, with err's message redacted with the target's key, and
 // records a failed attempt of err's kind for every row still running in it before the Outcome step. A vendor's
 // own answer (a *core.VendorError with an HTTP status) reaches each row's ledger row as the call pipeline keeps it.
 func (t *Tick) failSubmit(ctx context.Context, job *core.BatchJob, snap *core.Snapshot, c core.BatchChunk, tg core.Target, err error) error {
 	kind, msg := kindOf(err), cut(redact.Text(errText(err), tg.APIKey), maxMessage)
 	t.log().Warn("batch: a vendor batch was not sent", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor, "kind", kind, "err", msg)
-	moved, mErr := t.store().MoveChunk(ctx, c.ID, core.ChunkSubmitting, core.ChunkFailed, core.ChunkMove{Error: &msg, EndedAt: &t.Now})
-	if mErr != nil {
-		return ignoreConflict(mErr)
-	}
 	var ve *core.VendorError
 	if !errors.As(err, &ve) || ve.HTTPStatus == 0 {
 		ve = nil
 	}
-	return t.failChunkRows(ctx, job, snap, moved, tg, kind, msg, ve)
+	return t.failChunk(ctx, job, snap, c, tg, kind, msg, ve)
 }
 
 // finish completes a running job that takes no more rows and whose rows are all terminal.
