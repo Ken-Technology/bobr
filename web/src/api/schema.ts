@@ -3975,8 +3975,9 @@ export interface paths {
         /**
          * Upload a media item's bytes
          * @description The upload URL `POST /api/public/media` answers. It takes no key:
-         *     `project`, `expires` and `token` sign it. Errors are Langfuse's
-         *     `{"message", "error"}`.
+         *     `project`, `expires` and `token` sign it. The bytes count against
+         *     the budget request bodies share: 503 when it has no room. Errors are
+         *     Langfuse's `{"message", "error"}`.
          */
         put: operations["langfuseMediaUpload"];
         post?: never;
@@ -20282,6 +20283,7 @@ export interface operations {
             403: components["responses"]["LangfuseFailed"];
             404: components["responses"]["LangfuseFailed"];
             413: components["responses"]["LangfuseFailed"];
+            503: components["responses"]["LangfuseFailed"];
         };
     };
     langfuseMediaPatch: {

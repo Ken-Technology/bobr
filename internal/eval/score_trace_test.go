@@ -128,6 +128,20 @@ func TestTraceLoopsAndLimits(t *testing.T) {
 		nested.Steps[i+1].ParentSpanID, nested.Steps[i+1].Depth = nested.Steps[0].SpanID, 2
 	}
 	wantScore(t, "nested", traceScore(t, loops, nested), 0, "execute_tool lookup_order ran 5 times in a row under chat")
+	// Failures are listed in the order their keys first appear, across parents.
+	mixed := tShape()
+	under := func(parent string, st core.TranscriptStep, n int) {
+		for range n {
+			st.ParentSpanID = parent
+			mixed.Steps = append(mixed.Steps, st)
+		}
+	}
+	mixed.Steps = mixed.Steps[:2]
+	under(mixed.Steps[0].SpanID, lShape().Steps[1], 5)                                         // lookup_order under chat
+	under(mixed.Steps[1].SpanID, lShape().Steps[0], 5)                                         // chat under lookup_order
+	under(mixed.Steps[0].SpanID, core.TranscriptStep{Type: "retrieval", Name: "retrieval"}, 5) // retrieval under chat
+	wantScore(t, "across parents", traceScore(t, loops, mixed), 0, "execute_tool lookup_order ran 5 times in a row under chat; "+
+		"chat ran 5 times in a row under execute_tool lookup_order; retrieval ran 5 times in a row under chat")
 
 	one, four := 1, 4
 	cost, ms := 0.1, int64(1000)

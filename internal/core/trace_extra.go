@@ -81,6 +81,7 @@ type TraceTranscript struct {
 	Turns        []TranscriptTurn `json:"turns,omitempty"` // a session's traces; none for a trace
 	StepsDropped int              `json:"steps_dropped,omitempty"`
 	Truncated    bool             `json:"truncated,omitempty"`
+	Tenant       string           `json:"-"` // the trace's tenant, or a session's first trace's; a case keeps it in Meta
 }
 
 // TranscriptStep is one step below the root: a span, a call node, or a span and its one call node "through bobr".
