@@ -105,7 +105,7 @@ An evaluation judges items against questions and answers one verdict per pair.
 
 A question may add `criteria`. `context` is text every item is judged in. `allow_abstain: true` lets the vendor decline a pair. `extra` is a JSON object that goes as it is to a `wire` or `mapped` vendor. `model` picks a model, as in the rerank body.
 
-**The limits.** 1 to 100 items, 1 to 32 questions, at most 1,000 pairs (items times questions), and ids of 1 to 128 characters. A request over them answers 400 and calls no vendor.
+**The limits.** 1 to 100 items, 1 to 32 questions, at most 1,000 pairs (items times questions), and ids of 1 to 128 characters with no control characters. A request over them answers 400 and calls no vendor.
 
 **The answer.** Each answer has `question` and `kind`, then the fields of its kind:
 
@@ -140,7 +140,7 @@ lead-1  fit       boolean  1      0.8          -           false      vendor
 lead-2  fit       boolean  1      0.8          -           false      vendor
 ```
 
-**Drift.** `bobr verdicts drift --op lead.fit` shows, per question, vendor and day, how each vendor's answers moved. A day's value is the share of true for a boolean question, the mean level index for a score question, and for a choice question the total variation distance from the baseline's distribution. Each day is compared with the 14 days before it, pooled, and with the other vendors of the same question on the same day.
+**Drift.** `bobr verdicts drift --op lead.fit` shows, per question, vendor and day, how each vendor's answers moved. A day's value is the share of true for a boolean question, the mean level index for a score question, and for a choice question the total variation distance from the baseline's distribution. Each day is compared with the 14 days before it, pooled, and with the other vendors of the same question on the same day. A report reads at most 10,000 question, kind and vendor series: an operation with more answers 400, and `--question` narrows it to one question.
 
 | Flag | Default | Rule |
 | -- | -- | -- |
