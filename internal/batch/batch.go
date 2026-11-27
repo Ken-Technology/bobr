@@ -51,6 +51,7 @@ type Env struct {
 	Steps Steps  // the scheduler's steps: the defaults, then every registered step func
 	Node  string // this process's name in leases and events: <hostname>-<pid>-<6 random hex>
 	api   atomic.Pointer[api.API]
+	sends sends // the job-end sends Announce runs beside the round, which Drain waits for
 
 	adapters map[string]core.BatchAdapter // built by New, one per registered batch API
 }
@@ -223,10 +224,11 @@ func nodeName() string {
 
 // Job is the batch.scheduler job: Name "batch.scheduler", Every d.Tick, PerProcess true (it takes due
 // jobs with FOR UPDATE SKIP LOCKED and a job lease, so it runs in every process without a lock). Run is one
-// round of the scheduler (scheduler.go); Drain waits for the executor's sync and flex calls still in flight.
+// round of the scheduler (scheduler.go); Drain waits for the executor's sync and flex calls still in flight, and
+// for the job-end sends still running (notify.go).
 func (b *Batch) Job() api.Job {
 	return api.Job{Name: JobName, Every: b.env.Tick, PerProcess: true, Run: b.round,
-		Drain: func(ctx context.Context) { b.env.Steps.Executor.Wait(ctx) }}
+		Drain: func(ctx context.Context) { b.env.Steps.Executor.Wait(ctx); b.env.sends.Wait(ctx) }}
 }
 
 // Bind keeps the server's built API for Env.API. wire.go appends it to Parts.Bind.

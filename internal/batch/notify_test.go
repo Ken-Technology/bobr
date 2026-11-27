@@ -39,6 +39,7 @@ type annNotifier struct {
 type annSend struct {
 	project, channel string
 	n                core.Notification
+	left             time.Duration // the time its context had left when it came; 0 with no deadline
 }
 
 // String is the send in one line, its data as text.
@@ -49,8 +50,12 @@ func (s annSend) String() string {
 }
 
 func (r *annNotifier) Notify(ctx context.Context, project, channel string, n core.Notification) error {
+	var left time.Duration
+	if dl, ok := ctx.Deadline(); ok {
+		left = time.Until(dl)
+	}
 	r.mu.Lock()
-	r.sends = append(r.sends, annSend{project: project, channel: channel, n: n})
+	r.sends = append(r.sends, annSend{project: project, channel: channel, n: n, left: left})
 	err, block := r.errs[channel], r.block[channel]
 	r.mu.Unlock()
 	if block {
@@ -120,11 +125,13 @@ func annRows(n int) []string {
 	return chatRows(ids...)
 }
 
-// annRun runs rounds, the clock moved past the next poll after each, until the job is in state; at most 10.
+// annRun runs rounds, each followed by the batch's Drain and the clock moved past the next poll after it, until
+// the job is in state; at most 10.
 func (h *sched) annRun(t *testing.T, jobID string, state core.BatchJobState) *core.BatchJob {
 	t.Helper()
 	for range 10 {
 		h.round(t)
+		h.annDrain(t)
 		if j := h.getJob(t, jobID); j.State == state {
 			return j
 		}
@@ -132,6 +139,18 @@ func (h *sched) annRun(t *testing.T, jobID string, state core.BatchJobState) *co
 	}
 	t.Fatalf("job %s never reached %s: %+v", jobID, state, h.getJob(t, jobID))
 	return nil
+}
+
+// annDrain runs the batch's Drain, as a stop does once the last round returned: the job-end sends run beside the
+// round, so their events are written only once it returns.
+func (h *sched) annDrain(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	h.job.Drain(ctx)
+	if ctx.Err() != nil {
+		t.Fatal("Drain did not return in 10 seconds")
+	}
 }
 
 // annCancel asks for the job's cancel with reason through the API.
@@ -542,6 +561,7 @@ func TestCompletedJobSendsOnce(t *testing.T) {
 	for range 2 {
 		h.nextTick()
 		h.round(t)
+		h.annDrain(t)
 	}
 	per := map[string]int{}
 	for _, s := range rec.sent() {
@@ -552,5 +572,65 @@ func TestCompletedJobSendsOnce(t *testing.T) {
 	}
 	if ev := annEvents(t, h, job.ID); len(ev) != 2 {
 		t.Fatalf("notified events %v", ev)
+	}
+}
+
+// Twenty jobs end in one round against channels that block until their send's context ends. The sends run beside
+// the round: it returns while they still block, with every job's lease renewed, and each send is allowed the
+// notifier's whole time, core.NotifyTimeout. At stop the sends' context ends, and after Drain each job has one
+// notified event per channel, with the context's error.
+func TestAnnounceRunsBesideRound(t *testing.T) {
+	rec := &annNotifier{block: map[string]bool{"ops": true, "team": true}}
+	h := annSched(t, rec, "ops", "team")
+	ids := make([]string, 20)
+	for i := range ids {
+		ids[i] = h.start(t, annSpec, annRows(2)...).ID
+	}
+	h.round(t) // every job's vendor batch is sent
+	h.annDrain(t)
+	h.clock.add(31 * time.Second) // past each vendor batch's first status read, which ends it
+	before := h.clock.Now()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() { done <- h.job.Run(ctx, h.api) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("round: %v", err)
+		}
+	case <-time.After(10 * time.Second): // a round that waits for the sends takes a send's whole time per job
+		stop()
+		<-done
+		t.Fatal("the round waited for the job-end sends")
+	}
+	t.Logf("the round took %s", time.Since(start))
+	for _, id := range ids {
+		if j := h.getJob(t, id); j.State != core.JobCompleted {
+			t.Fatalf("job %s is %s after the round", id, j.State)
+		}
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_jobs WHERE next_tick_at > $1`, before); n != len(ids) {
+		t.Fatalf("%d of %d jobs had their lease renewed", n, len(ids))
+	}
+
+	stop() // the server stops: every send's context ends
+	h.annDrain(t)
+	sends := rec.sent()
+	if len(sends) != 2*len(ids) {
+		t.Fatalf("%d sends, want %d", len(sends), 2*len(ids))
+	}
+	for _, s := range sends {
+		if s.left < core.NotifyTimeout-5*time.Second || s.left > core.NotifyTimeout {
+			t.Errorf("a send to %s was allowed %s, want core.NotifyTimeout, %s", s.channel, s.left, core.NotifyTimeout)
+		}
+	}
+	for _, id := range ids {
+		ev := annEvents(t, h, id)
+		if len(ev) != 2 || ev[0]["channel"] != "ops" || ev[1]["channel"] != "team" ||
+			ev[0]["error"] != context.Canceled.Error() || ev[1]["error"] != context.Canceled.Error() {
+			t.Fatalf("notified events of %s: %v", id, ev)
+		}
 	}
 }
