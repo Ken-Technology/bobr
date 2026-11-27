@@ -121,8 +121,8 @@ func (s *Service) Revert(ctx context.Context, req RevertRequest) (MoveResult, er
 }
 
 // MoveTo moves the family to To now, as a person asks. Gates 20 to 50 do not stop it: each reason they would have
-// held it for goes into WouldHold. Gate 10 (a preview or retired member) and the gates from 60 (build the model,
-// probe it) still refuse. The move is the planner's move: one family write, the move row with trigger person, the
+// held it for goes into WouldHold. Gate 10 (a preview or retired member), gate 55 (a vendor order the new model's
+// route lacks, a family write the store refuses) and the gates from 60 (build the model, probe it) still refuse. The move is the planner's move: one family write, the move row with trigger person, the
 // after-move hooks and the family.moved notice. A dry run writes nothing and sends nothing.
 func (s *Service) MoveTo(ctx context.Context, req MoveRequest) (MoveResult, error) {
 	obj, fam, err := s.manualFamily(ctx, req.Project, req.Family)
@@ -160,7 +160,7 @@ func (s *Service) MoveTo(ctx context.Context, req MoveRequest) (MoveResult, erro
 	p.Manual, p.DryRun, p.Trigger = true, req.DryRun, "person"
 	p.Actor, p.ActorKind, p.OnBehalfOf, p.Reason = req.Actor, req.ActorKind, req.OnBehalfOf, req.Reason
 
-	// With Manual set, a gate from 20 to 50 only adds to WouldHold: a refusal here is gate 10's.
+	// With Manual set, a gate from 20 to 50 only adds to WouldHold: a refusal here is gate 10's or gate 55's.
 	if v := s.selectMember(ctx, p, m); v.Kind != "pass" {
 		return MoveResult{}, core.Errorf(core.ErrConflict, "%s", v.Reason)
 	}
