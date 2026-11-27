@@ -87,6 +87,7 @@ describe('the forms', () => {
   it('needs a reason a header can carry', () => {
     expect(reasonProblem('  ')).toBe('Say why you make this change.');
     expect(reasonProblem('ok\nnot')).toMatch(/A request header cannot carry/);
+    expect(reasonProblem('ok\tnot')).toMatch(/A request header cannot carry/);
     expect(reasonProblem('new exporter')).toBeUndefined();
   });
 

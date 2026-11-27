@@ -175,7 +175,8 @@ describe('editing rules', () => {
     expect(headerProblem('café')).toBeUndefined();
     expect(headerProblem('日本語')).toBeUndefined();
     expect(headerProblem('ship it \u{1F680}')).toBeUndefined();
-    expect(headerProblem('tab\tis fine')).toBeUndefined();
+    // The server refuses every character below 0x20, a tab too (plainText in internal/api/call.go).
+    expect(headerProblem('tab\tis not')).toContain('cannot carry');
     expect(headerProblem('a\nb')).toContain('cannot carry');
     expect(headerProblem('a\u007fb')).toContain('cannot carry');
   });

@@ -27,7 +27,8 @@ describe('evals list', () => {
     const quality = await findSuite('support-quality');
     expect(suiteRows().map((r) => r.dataset.suite)).toEqual(['support-pairwise', 'support-quality', 'support-smoke']);
     expect(within(quality).getByText('support.reply')).toBeTruthy();
-    // From run-q2, the newest done run, not the running run-q3.
+    // From run-q2, the newest done run, not the running run-q3: its challenger, not the baseline
+    // variant:default the server lists first.
     expect(await within(quality).findByText('variant:concise')).toBeTruthy();
     expect(within(quality).getByText('0.970')).toBeTruthy();
     expect(within(quality).getByText('[0.847, 0.995]')).toBeTruthy();
@@ -42,6 +43,8 @@ describe('evals list', () => {
     const titles = [...quality.querySelectorAll('svg.ev-trend title')].map((t) => t.textContent ?? '');
     expect(titles.map((t) => t.split(' · ')[0])).toEqual(['run-q0', 'run-q1', 'run-q2']);
     expect(titles[1]).toContain('0.939');
+    // run-q2's point is its challenger's score, not its baseline's 0.939.
+    expect(titles[2]).toContain('0.970');
     const xs = [...quality.querySelectorAll('svg.ev-trend circle')].map((c) => Number(c.getAttribute('cx')));
     expect(xs).toEqual([...xs].sort((a, b) => a - b));
     // The row read its own runs.
@@ -117,6 +120,40 @@ describe('evals list', () => {
     expect(within(card).getByRole('link', { name: 'run-q3' })).toBeTruthy();
   });
 
+  it("shows a recent run's challenger score, not its baseline's", async () => {
+    at('#/evals');
+    const card = (await screen.findByText('Recent runs')).closest('.card') as HTMLElement;
+    const row = (id: string) => within(card).getByRole('link', { name: id }).closest('.ev-rr') as HTMLElement;
+    await within(card).findByRole('link', { name: 'run-q2' });
+    expect(row('run-q2').querySelector('.ev-rsc')!.textContent).toBe('0.970 variant:concise');
+    expect(row('run-pair-1').querySelector('.ev-rsc')!.textContent).toBe('0.500 model:small-2');
+    // A run without a baseline shows its first candidate.
+    expect(row('run-imp-1').querySelector('.ev-rsc')!.textContent).toBe('0.800 bobr:small-1');
+  });
+
+  it("keeps a failed run's long status in its column, whole in the title", async () => {
+    const reason = 'scorer exact: type exact is not built in this version';
+    const failed = { ...runs['run-q1'], id: 'run-f1', status: 'failed', stop_reason: reason, summary: null };
+    at('#/evals', [answer('GET', '/admin/v1/eval/runs', { runs: [failed] })]);
+    const card = (await screen.findByText('Recent runs')).closest('.card') as HTMLElement;
+    const row = (await within(card).findByRole('link', { name: 'run-f1' })).closest('.ev-rr') as HTMLElement;
+    const cell = row.querySelector('.ev-rst') as HTMLElement;
+    expect(cell.getAttribute('title')).toBe(`failed: ${reason}`);
+    const text = within(cell).getByText(`failed: ${reason}`);
+    expect(text.className).toContain('ev-ell');
+    expect(text.parentElement!.className).toContain('fail');
+  });
+
+  it('reads each judge once, however many suites name it', async () => {
+    const suite = (name: string) => ({
+      project: 'demo', kind: 'suite', name, version: 1, updated_at: '2026-11-20T00:00:00Z', updated_by: 'ana@example.com',
+      spec: { operation: 'support.reply', dataset: 'support-gold', scorers: [{ name: 'helpful', type: 'judge', judge: 'helpful' }] },
+    });
+    const { calls } = at('#/evals', [answer('GET', '/admin/v1/objects/suite', ['s-a', 's-b', 's-c'].map(suite))]);
+    await waitFor(() => expect(screen.getAllByText('advisory')).toHaveLength(3));
+    expect(calls.filter((c) => c.path === '/admin/v1/eval/judges/helpful/calibration')).toHaveLength(1);
+  });
+
   it('shows the empty state', async () => {
     at('#/evals', [answer('GET', '/admin/v1/objects/suite', []), answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
     expect(await screen.findByText('No evals yet')).toBeTruthy();
@@ -188,9 +225,9 @@ describe('a run', () => {
     await waitFor(() => expect(caseIds()).toHaveLength(34));
     const rest = DEV_CASES.filter((c) => !['c12', 'c18', 'c14', 'c05'].includes(c));
     expect(caseIds()).toEqual(['c12', 'c18', 'c14', 'c05', ...rest]);
-    // The first candidate in summary order is variant:concise.
-    expect(caseRow('c12').querySelectorAll('.ev-cell')[0].textContent).toContain('1.00');
-    expect(caseRow('c12').querySelectorAll('.ev-cell')[1].textContent).toContain('0.00');
+    // The first candidate in summary order is the baseline, variant:default.
+    expect(caseRow('c12').querySelectorAll('.ev-cell')[0].textContent).toContain('0.00');
+    expect(caseRow('c12').querySelectorAll('.ev-cell')[1].textContent).toContain('1.00');
     expect(caseRow('c05').querySelectorAll('.ev-cell')[0].textContent).toContain('grader error');
     expect(caseRow('c12').querySelector('.ev-flip')).toBeTruthy();
     expect(caseRow('c01').querySelector('.ev-flip')).toBeNull();

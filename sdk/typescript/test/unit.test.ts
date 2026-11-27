@@ -1365,6 +1365,14 @@ test("R18: a bobr error is read by R4, and an answer that is not a JSON object i
     (e: unknown) => e instanceof BobrError && e.code === "bad_response" && e.status === 200 && e.callId === "c1");
 });
 
+test("R18: an OCR answer without a pages array is bad_response, as in the C# and Python SDKs", async () => {
+  for (const answer of [{ usage_info: { pages_processed: 1 } }, { pages: { index: 0, markdown: "# Page 1" } }]) {
+    const client = new Bobr({ url: "http://bobr.test", key: "k", fetch: fakeFetch([], () => Response.json(answer, { headers: bobrHeaders })) });
+    await assert.rejects(client.ocr({ operation: "doc.read", document: { type: "document_url", documentUrl: "https://example.com/a.pdf" } }),
+      (e: unknown) => e instanceof BobrError && e.code === "bad_response" && e.status === 200 && e.callId === "c1");
+  }
+});
+
 const budgetExample = 'name="b1", bucket="tenant=t1", used=0.83, remaining=51.2, resets=1764547200, action=over';
 
 test("R2: X-Bobr-Budget is read into budget, and a bad one is null", async (t) => {
