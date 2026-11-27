@@ -1121,11 +1121,11 @@ func TestTraceAcceptance(t *testing.T) {
 	// '{"measure":"tool_error_rate","where":"tool:refund","window":"5m","condition":{"op":">","value":0.5},"min_calls":1,
 	// "for":"0s","notify":["hook"]}' --reason test. Expect: within 30 seconds exactly one request at /hook/alerts in
 	// fakeA.Requests(), its body with kind alert, data.alert refund-errors and data.state firing; three seconds later
-	// still exactly one, though two processes run the alerts job."
+	// still exactly one, though two processes run the alerts job." A change key's write also names who it is for.
 	if !t.Run("13 alert on tool errors", func(t *testing.T) {
 		mustCLI(t, srv2, changeKey, "set", "alert", "refund-errors", "--spec",
 			`{"measure":"tool_error_rate","where":"tool:refund","window":"5m","condition":{"op":">","value":0.5},"min_calls":1,"for":"0s","notify":["hook"]}`,
-			"--reason", "test")
+			"--reason", "test", "--on-behalf-of", "OPS-1")
 		hooks := func() []fakevendor.Request {
 			var out []fakevendor.Request
 			for _, r := range fakeA.Requests() {

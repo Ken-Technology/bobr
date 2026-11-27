@@ -304,7 +304,7 @@ func TestPromptLabelRouteLocked(t *testing.T) {
 	put := func(label, body string, header ...string) (*http.Response, []byte) {
 		t.Helper()
 		return srv.Do(t, "PUT", "/admin/v1/prompts/support%2Freply-system/labels/"+label, body,
-			append([]string{core.HeaderReason, "locked test"}, header...)...)
+			append([]string{core.HeaderReason, "locked test", core.HeaderOnBehalf, "OPS-1"}, header...)...)
 	}
 
 	for _, label := range []string{"production", "staging"} {
