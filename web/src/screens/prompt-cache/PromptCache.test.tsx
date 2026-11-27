@@ -346,6 +346,17 @@ describe('prompt cache', () => {
     expect(calls.filter((c) => c.path === '/admin/v1/cache/report').length).toBe(asked + 1);
   });
 
+  it("shows no fit for a vendor model whose vendor has only another model's fit", async () => {
+    const fits: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/cache/calibrations', reply: () => ({ body: { calibrations: [fit('fake-b', 'b-large', 3)] } }),
+    };
+    renderWithApp({ routes: [fits, ...ALL], hash: '#/prompt-cache/support.classify' });
+    const drawer = await screen.findByRole('complementary', { name: 'support.classify' });
+    const region = within(drawer).getByRole('region', { name: 'Vendor fit' });
+    expect(await within(region).findByText('No fit yet: replicas count as 1')).toBeTruthy();  // support.classify runs on fake-b's b-small
+    expect(within(region).queryByRole('table')).toBeNull();
+  });
+
   it('shows an error in a drawer section when its route fails', async () => {
     const broken: FixtureRoute = {
       method: 'GET', path: '/admin/v1/cache/calibrations', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no fits' } } }),
@@ -386,7 +397,11 @@ describe('prompt cache demo fixtures', () => {
     expect(within(within(drawer).getByRole('region', { name: 'Levers' })).getAllByRole('row').length).toBeGreaterThan(1);
     expect(await within(within(drawer).getByRole('region', { name: 'Plan history' })).findByText('reverted')).toBeTruthy();
     const fits = within(drawer).getByRole('region', { name: 'Vendor fit' });
-    expect((await within(fits).findAllByRole('row')).length).toBe(3);   // fake-a and fake-b serve support.reply
+    const fitRows = await within(fits).findAllByRole('row');
+    expect(fitRows).toHaveLength(3);                                     // fake-a and fake-b serve support.reply
+    expect(fitRows[1].textContent).toContain('fake-aa-large');
+    // fake-b's fit is of b-small, and support.reply runs on b-large.
+    expect(fitRows[2].textContent).toBe('fake-bb-largeNo fit yet: replicas count as 1');
     const recent = within(drawer).getByRole('region', { name: 'Recent misses' });
     expect((await within(recent).findByRole('link')).getAttribute('href')).toBe(`#/calls/${SCORED}`);
     await waitFor(() => expect(recent.querySelector('.pc-cause, .muted')).toBeTruthy());
