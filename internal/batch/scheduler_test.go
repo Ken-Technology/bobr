@@ -61,6 +61,15 @@ func newSched(t *testing.T, vendorBatch string, tweaks ...func(*api.Parts)) *sch
 	t.Helper()
 	h := &sched{mem: &memAdapter{}, clock: &shiftClock{}}
 	t.Cleanup(batch.SwapAdapter("openai", h.mem))
+	h.startServer(t, vendorBatch, tweaks...)
+	return h
+}
+
+// startServer starts h's server on h's clock, its batch.scheduler job taken out for h.round, with fake-a given
+// vendorBatch as its batch block and model small-1 the batch route. Its vendor batches go through the openai
+// batch adapter as it stands: newSched swaps in h.mem first.
+func (h *sched) startServer(t *testing.T, vendorBatch string, tweaks ...func(*api.Parts)) {
+	t.Helper()
 	h.srv = servertest.Start(t, append([]func(*api.Parts){func(p *api.Parts) {
 		p.Clock = h.clock
 		p.Bind = append(p.Bind, func(a *api.API) { h.api = a })
@@ -89,7 +98,6 @@ func newSched(t *testing.T, vendorBatch string, tweaks ...func(*api.Parts)) *sch
 	b, _ := json.Marshal(block)
 	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":`+string(b)+`}`, "--reason", "r")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", batchRoute, "--reason", "r")
-	return h
 }
 
 // row is one chat row of the job's operation, with its text "text of <id>".
