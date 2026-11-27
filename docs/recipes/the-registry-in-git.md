@@ -37,7 +37,7 @@ kind: group	name: support
 kind: operation	name: support.triage
 ```
 
-`bobr export` writes prompts too, as `prompt` and `prompt_labels` objects; the demo has none. Prompts are edited in the app and kept in bobr, so leave them out of the file you keep in git: a git copy of the prompt files is a separate, optional export a project can turn on, described in [Prompts](../prompts.md).
+`bobr export` writes prompts too, as `prompt` and `prompt_labels` objects; the demo has none. Prompts are edited in the app and kept in bobr, so leave them out of the file you keep in git: delete the `kind: prompt` and `kind: prompt_labels` documents from `registry.yaml` before you commit it, and after each new export. Apply leaves alone the objects a file does not name, so the prompts in bobr stay as they are. A git copy of the prompt files is a separate, optional export a project can turn on, described in [Prompts](../prompts.md).
 
 ## 2. Apply it back: no change
 
@@ -77,7 +77,7 @@ bobr apply examples/demo/the-registry-in-git-high.yaml --dry-run --reason "triag
 ```
 
 ```text output
-would update operation support.triage to version 2
+would update operation support.triage to version <any>
   settings.thinking: "low" -> "high"
 dry run: nothing was written
 ```
@@ -89,7 +89,7 @@ bobr apply examples/demo/the-registry-in-git-high.yaml --reason "triage thinks h
 ```
 
 ```text output
-updated operation support.triage to version 2 (change <any>)
+updated operation support.triage to version <any> (change <any>)
   settings.thinking: "low" -> "high"
 ```
 
@@ -125,7 +125,7 @@ bobr set operation support.triage --patch '{"settings": {"max_tokens": 256}}' --
 ```
 
 ```text output
-dry run: operation support.triage would be version 3; nothing was written
+dry run: operation support.triage would be version <any>; nothing was written
 ```
 
 `revert` undoes an object's newest change, here the apply of step 3:
@@ -136,13 +136,15 @@ bobr get operation support.triage --json | jq -r .spec.settings.thinking
 ```
 
 ```text output
-operation support.triage is now version 3 (change <any>)
+operation support.triage is now version <any> (change <any>)
 low
 ```
 
 ## 5. Apply from CI
 
-This GitHub Actions job checks the file on every pull request that changes it, with a dry run that fails the check when the file would not apply, and applies it when it reaches `main`. `BOBR_URL` and `BOBR_KEY` come from the repository's secrets. A `change` key is enough while the file changes models, groups, operations and overrides; a change to a vendor, the project settings, `sensitive` or a capture setting needs an `admin` key.
+This GitHub Actions workflow checks the file on every pull request that changes it, with a dry run that fails the check when the file would not apply, and applies it when it reaches `main`. A `change` key is enough while the file changes models, groups, operations and overrides; a change to a vendor, the project settings, `sensitive` or a capture setting needs an `admin` key.
+
+The check and the apply use different keys. A dry run needs a `change` key too, so a pull request from a branch of your repo, which can edit the workflow, can use the check's key for real writes. The apply's key lives only in a GitHub environment, `registry` here, that you limit to `main` (Settings, Environments, Deployment branches), so a pull request never gets it. `BOBR_URL` and `BOBR_CHECK_KEY` are repository secrets, and the environment holds its own `BOBR_KEY`. Pin each action to a commit, as `actions/checkout` is here:
 
 ```yaml
 name: registry
@@ -153,24 +155,38 @@ on:
     branches: [main]
     paths: [registry.yaml]
 jobs:
-  registry:
+  check:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     env:
       BOBR_URL: ${{ secrets.BOBR_URL }}
-      BOBR_KEY: ${{ secrets.BOBR_KEY }}
+      BOBR_KEY: ${{ secrets.BOBR_CHECK_KEY }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install bobr
         run: |
           gh release download --repo Ken-Technology/bobr --pattern 'bobr_*_linux_amd64.tar.gz' --output bobr.tar.gz
           tar -xzf bobr.tar.gz bobr
           echo "$PWD" >> "$GITHUB_PATH"
       - name: Check
-        if: github.event_name == 'pull_request'
         run: bobr apply registry.yaml --dry-run --reason "CI: check $GITHUB_SHA"
+  apply:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: registry
+    env:
+      BOBR_URL: ${{ secrets.BOBR_URL }}
+      BOBR_KEY: ${{ secrets.BOBR_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install bobr
+        run: |
+          gh release download --repo Ken-Technology/bobr --pattern 'bobr_*_linux_amd64.tar.gz' --output bobr.tar.gz
+          tar -xzf bobr.tar.gz bobr
+          echo "$PWD" >> "$GITHUB_PATH"
       - name: Apply
-        if: github.event_name == 'push'
         run: bobr apply registry.yaml --reason "deploy $GITHUB_SHA"
 ```
 

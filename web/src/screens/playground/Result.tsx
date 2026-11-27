@@ -35,7 +35,8 @@ export function Result({ result }: { result: ColumnResult }) {
     <div className="pg-res">
       <pre className="pg-answer">{textOf(result.response?.content)}</pre>
       <div className="pg-meta">
-        {result.model && <span>{result.model + (result.vendor ? ` via ${result.vendor}` : '') + (result.variant ? `, variant ${result.variant}` : '')}</span>}
+        {/* Every call has a variant, default when the operation splits none: only another one is news. */}
+        {result.model && <span>{result.model + (result.vendor ? ` via ${result.vendor}` : '') + (result.variant && result.variant !== 'default' ? `, variant ${result.variant}` : '')}</span>}
         <span>{`${tokens(u.input_tokens ?? 0)} in`}</span>
         <span>{`${tokens(u.output_tokens ?? 0)} out`}</span>
         <span>{money(result.cost_usd)}</span>

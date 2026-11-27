@@ -6,7 +6,7 @@
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import { Button, Field, Panel } from '../../ui/kit';
-import { messageOf, type Obs, type ObservabilitySettings, reasonProblem, testAnswer } from './observability';
+import { type ChannelTest, type ExportTest, messageOf, type Obs, type ObservabilitySettings, reasonProblem, testAnswer } from './observability';
 
 type Change = (o: ObservabilitySettings) => ObservabilitySettings;
 
@@ -43,7 +43,7 @@ export function useSendTest(path: string) {
   async function run() {
     setState({ busy: true });
     try {
-      setState(testAnswer(await api.send<{ ok: boolean; status: number; message?: string }>('POST', path)));
+      setState(testAnswer(await api.send<ExportTest | ChannelTest>('POST', path)));
     } catch (e) {
       setState({ ok: false, text: messageOf(e) });
     }

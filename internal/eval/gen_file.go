@@ -60,6 +60,9 @@ func fileCandidates(ctx context.Context, x *Exec, _ core.Principal) error {
 		for _, d := range docs {
 			switch d.Kind {
 			case core.KindModel, core.KindVendor:
+				if _, err := core.DecodeSpec(d.Kind, d.Spec); err != nil {
+					return core.Errorf(core.ErrInvalid, "%v", err)
+				}
 				same, err := sameAsLive(ctx, x, d)
 				if err != nil {
 					return err
@@ -68,6 +71,9 @@ func fileCandidates(ctx context.Context, x *Exec, _ core.Principal) error {
 					return core.Errorf(core.ErrInvalid, "file %s changes %s %s; an override cannot change a route", c.File, d.Kind, d.Name)
 				}
 			case core.KindPrompt, core.KindPromptLabels:
+				if _, err := core.DecodeSpec(d.Kind, d.Spec); err != nil {
+					return core.Errorf(core.ErrInvalid, "%v", err)
+				}
 				same, err := sameAsLive(ctx, x, d)
 				if err != nil {
 					return err
@@ -107,9 +113,9 @@ func fileCandidates(ctx context.Context, x *Exec, _ core.Principal) error {
 	return err
 }
 
-// sameAsLive reports whether a model, vendor, prompt or prompt_labels document equals the live object (for a
-// prompt, its newest version), both decoded and compared as JSON. A missing object, or one either side cannot
-// decode, is not the same.
+// sameAsLive reports whether a model, vendor, prompt or prompt_labels document, which decodes, equals the live
+// object (for a prompt, its newest version), both decoded and compared as JSON. A missing object, or a live one
+// that does not decode, is not the same.
 func sameAsLive(ctx context.Context, x *Exec, d registryfile.Document) (bool, error) {
 	obj, err := x.Svc.store.GetObject(ctx, x.Run.Project, d.Kind, d.Name)
 	if errors.Is(err, core.ErrNotFound) {
@@ -136,7 +142,7 @@ func sameAsLive(ctx context.Context, x *Exec, d registryfile.Document) (bool, er
 type fileGenerator struct{}
 
 func (fileGenerator) ConfigHash(ctx context.Context, x *Exec, it *Item) (string, error) {
-	g, sit, err := asSettings(ctx, x, it)
+	g, sit, _, err := asSettings(ctx, x, it)
 	if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrInvalid) {
 		return "", nil
 	}
@@ -146,31 +152,36 @@ func (fileGenerator) ConfigHash(ctx context.Context, x *Exec, it *Item) (string,
 	return g.ConfigHash(ctx, x, sit)
 }
 
+// Generate makes the item's call as a settings candidate. When the file makes the operation sensitive,
+// the output is not stored and the call keeps no capture, as for a sensitive operation.
 func (fileGenerator) Generate(ctx context.Context, x *Exec, it *Item) (Generation, error) {
-	g, sit, err := asSettings(ctx, x, it)
+	g, sit, sensitive, err := asSettings(ctx, x, it)
 	if err != nil {
 		if kind := errorKind(err); kind != "error" {
 			return Generation{ErrorKind: kind}, nil
 		}
 		return Generation{}, err
 	}
-	return g.Generate(ctx, x, sit)
+	gen, err := g.Generate(ctx, x, sit)
+	gen.NoStore = gen.NoStore || sensitive
+	return gen, err
 }
 
 // asSettings answers the settings generator and the item with its candidate turned into a settings
-// candidate: the override is the operation's settings as the file's snapshot resolves them for the case.
-func asSettings(ctx context.Context, x *Exec, it *Item) (Generator, *Item, error) {
+// candidate: the override is the operation's settings as the file's snapshot resolves them for the case,
+// with capture off when that resolution is sensitive. sensitive is whether it is.
+func asSettings(ctx context.Context, x *Exec, it *Item) (_ Generator, _ *Item, sensitive bool, _ error) {
 	g, ok := generatorFor(core.CandidateSettings)
 	if !ok {
-		return nil, nil, errors.New("no generator runs settings candidates")
+		return nil, nil, false, errors.New("no generator runs settings candidates")
 	}
 	a := x.Svc.API()
 	if a == nil {
-		return nil, nil, errNotBound
+		return nil, nil, false, errNotBound
 	}
 	snap, err := fileSnapshot(ctx, x, it.Candidate.File)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	meta := it.Case.Meta
 	rs, err := a.Parts().Resolver.Resolve(registry.WithoutRegistering(ctx), snap, core.ResolveInput{
@@ -178,16 +189,20 @@ func asSettings(ctx context.Context, x *Exec, it *Item) (Generator, *Item, error
 		Tenant: meta.Tenant, Entity: meta.Entity, UnitKey: meta.Unit, Fallback: true,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	set := rs.Settings
+	if rs.Sensitive {
+		off := false
+		set.Capture = &off
+	}
 	sit := *it
 	sit.Candidate = core.Candidate{Kind: core.CandidateSettings, Raw: it.Candidate.Raw, Override: &set}
-	return g, &sit, nil
+	return g, &sit, rs.Sensitive, nil
 }
 
 // fileSnapshot answers the live snapshot with the documents kept from the file applied, built once
-// per execution of the run.
+// per execution of the run. A failed build is not kept: the next item builds it again.
 func fileSnapshot(ctx context.Context, x *Exec, path string) (*core.Snapshot, error) {
 	return execOnce(x, fileContextKey(path), func() (*core.Snapshot, error) { return buildFileSnapshot(ctx, x, path) })
 }

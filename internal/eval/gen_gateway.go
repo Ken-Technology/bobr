@@ -104,9 +104,9 @@ func (g gatewayGenerator) ConfigHash(ctx context.Context, x *Exec, it *Item) (st
 	return rs.ConfigHash, nil
 }
 
-// candidatePrompt answers the prompt an item's candidate binds in its own settings, read from the store
-// and expanded once per execution of the run; nil when the candidate binds none. A prompt, label or version
-// that does not exist is an error wrapping core.ErrNotFound.
+// candidatePrompt answers the prompt an item's candidate binds in its own settings, read from the store and
+// expanded once per execution of the run (a failed read is tried again by the next item); nil when the candidate
+// binds none. A prompt, label or version that does not exist is an error wrapping core.ErrNotFound.
 func candidatePrompt(ctx context.Context, x *Exec, it *Item) (*core.ResolvedPrompt, error) {
 	o := it.Candidate.Override
 	if o == nil || o.Prompt == nil {
@@ -154,7 +154,7 @@ func (g gatewayGenerator) Generate(ctx context.Context, x *Exec, it *Item) (Gene
 		Principal: RunPrincipal(run), Operation: run.Specs.Suite.Operation,
 		Tenant: meta.Tenant, Entity: meta.Entity, Unit: meta.Unit, Request: &req,
 		Run: run.ID, Source: core.SourceEval, CacheControl: core.CacheControl{NoCache: true, NoStore: true},
-		Variant: variant, Override: it.Candidate.Override,
+		Variant: variant, Override: callOverride(it),
 	})
 	return Generation{
 		Output: res.Response, GenCallID: res.CallID, CostUSD: res.CostUSD, LatencyMS: time.Since(start).Milliseconds(),
@@ -162,9 +162,9 @@ func (g gatewayGenerator) Generate(ctx context.Context, x *Exec, it *Item) (Gene
 	}, nil
 }
 
-// execValues holds what an execution of a run builds once, such as a file: candidate's snapshot or a
-// candidate's prompt. The key holds the Exec weakly, and the entry goes once the Exec is collected, so a
-// resumed run builds it again.
+// execValues holds what an execution of a run builds, such as a file: candidate's snapshot or a candidate's
+// prompt. The key holds the Exec weakly, and the entry goes once the Exec is collected, so a resumed run builds
+// it again.
 var execValues sync.Map // execKey -> *execValue
 
 type execKey struct {
@@ -173,12 +173,13 @@ type execKey struct {
 }
 
 type execValue struct {
-	once sync.Once
-	v    any
-	err  error
+	mu sync.Mutex
+	v  any  // what the first build that succeeded answered
+	ok bool // whether one has
 }
 
-// execOnce answers what build answers for key, calling build once per execution of the run.
+// execOnce answers what build answers for key, and keeps the first value it builds for the rest of the run's
+// execution. A failed build is not kept: the next caller builds again.
 func execOnce[T any](x *Exec, key string, build func() (T, error)) (T, error) {
 	k := execKey{weak.Make(x), key}
 	v, loaded := execValues.LoadOrStore(k, &execValue{})
@@ -186,9 +187,32 @@ func execOnce[T any](x *Exec, key string, build func() (T, error)) (T, error) {
 		runtime.AddCleanup(x, func(k execKey) { execValues.Delete(k) }, k)
 	}
 	e := v.(*execValue)
-	e.once.Do(func() { e.v, e.err = build() })
-	t, _ := e.v.(T)
-	return t, e.err
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.ok {
+		t, err := build()
+		if err != nil {
+			return t, err
+		}
+		e.v, e.ok = t, true
+	}
+	return e.v.(T), nil
+}
+
+// callOverride is the override of the item's call: the candidate's own, and for a held-out item a copy with
+// capture off, so no capture of the call holds held-out case text for a key that may read captures but not
+// held-out detail. Capture does not change the answer, so ConfigHash leaves it out and reuse is unchanged.
+func callOverride(it *Item) *core.Settings {
+	if it.Split != core.SplitHoldout {
+		return it.Candidate.Override
+	}
+	var set core.Settings
+	if it.Candidate.Override != nil {
+		set = *it.Candidate.Override
+	}
+	off := false
+	set.Capture = &off
+	return &set
 }
 
 // errorKind is a call error's kind: "" for none, a vendor error's own kind, not_found and invalid for

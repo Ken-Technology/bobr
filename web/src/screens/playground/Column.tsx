@@ -9,7 +9,7 @@ import { CodeEditor } from '../prompts/shared/CodeEditor';
 import { SaveVersion } from '../prompts/shared/SaveVersion';
 import type { PromptMessage, PromptSpec, PromptSummary, PromptVersion } from '../prompts/shared/types';
 import { Result } from './Result';
-import type { ColumnResult, ColumnState, ThinkingLevel } from './run';
+import { type ColumnProblem, type ColumnResult, columnProblem, type ColumnState, type ThinkingLevel } from './run';
 
 // Every thinking level of the schema: a Record, so a new level fails the typecheck until it is here.
 const LEVELS: Record<ThinkingLevel, true> = { none: true, minimal: true, low: true, medium: true, high: true, max: true };
@@ -48,6 +48,8 @@ export function Column({ n, col, invalid, spec, detail, summaries, models, resul
   const [saving, setSaving] = useState(false);
   const summary = summaries.find((s) => s.name === col.prompt);
   const newest = summary?.newest_version;
+  const problem = columnProblem(col);
+  const errorOf = (field: ColumnProblem['field']) => (problem?.field === field ? problem.message : undefined);
   // The draft editor starts over when the draft's prompt or base changes.
   const editorKey = `${col.prompt}@${col.baseVersion ?? ''}`;
   const set = (next: ColumnState) => onChange(next, next.source === 'draft' && `${next.prompt}@${next.baseVersion ?? ''}` === editorKey && invalid);
@@ -95,7 +97,7 @@ export function Column({ n, col, invalid, spec, detail, summaries, models, resul
         <Segmented label="Source" value={col.source} options={SOURCES} onChange={setSource} />
 
         {col.source !== 'none' && (
-          <Field label="Prompt">
+          <Field label="Prompt" error={errorOf('prompt')}>
             <select className="input" value={col.prompt} onChange={(e) => setPrompt(e.target.value)}>
               {!col.prompt && <option value="">Pick a prompt</option>}
               {names.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -103,7 +105,7 @@ export function Column({ n, col, invalid, spec, detail, summaries, models, resul
           </Field>
         )}
         {col.source === 'version' && col.prompt && (
-          <Field label="Version" hint={newest ? `The newest is v${newest}` : undefined}>
+          <Field label="Version" hint={newest ? `The newest is v${newest}` : undefined} error={errorOf('version')}>
             <input className="input" type="number" min={1} step={1} max={newest} value={col.version ?? ''} onChange={(e) => set({ ...col, version: num(e.target.value) })} />
           </Field>
         )}
@@ -141,7 +143,8 @@ export function Column({ n, col, invalid, spec, detail, summaries, models, resul
               <SaveVersion
                 name={col.prompt}
                 spec={spec}
-                expectedVersion={newest ?? col.baseVersion ?? 0}
+                // Before the summaries load, the version read names the newest version.
+                expectedVersion={newest ?? detail?.data?.newest_version ?? col.baseVersion ?? 0}
                 onSaved={(version) => {
                   setSaving(false);
                   onSaved();
@@ -172,7 +175,7 @@ export function Column({ n, col, invalid, spec, detail, summaries, models, resul
           </Field>
         </div>
         <div className="pg-pair">
-          <Field label="Max tokens">
+          <Field label="Max tokens" error={errorOf('maxTokens')}>
             <input className="input" type="number" min={1} step={1} value={col.maxTokens ?? ''} placeholder="the operation's" onChange={(e) => set({ ...col, maxTokens: num(e.target.value) })} />
           </Field>
           <Field label="Temperature">

@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { promptFixtures } from './fixtures';
@@ -15,6 +15,31 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 const rowOf = (name: string) => screen.getByRole('link', { name }).closest('.pr-row') as HTMLElement;
 const folders = () => [...document.querySelectorAll('.pr-folder')].map((f) => f.textContent);
 const listCalls = (calls: { path: string }[]) => calls.filter((c) => c.path === '/admin/v1/prompts').length;
+
+// FakeObserver stands in for IntersectionObserver, which jsdom lacks: a test says which rows came
+// into view.
+class FakeObserver {
+  static last: FakeObserver | undefined;
+  rows: Element[] = [];
+  constructor(private report: IntersectionObserverCallback, readonly options?: IntersectionObserverInit) {
+    FakeObserver.last = this;
+  }
+  observe(row: Element) {
+    this.rows.push(row);
+  }
+  unobserve() {}
+  disconnect() {
+    this.rows = [];
+  }
+  takeRecords() {
+    return [];
+  }
+  // show reports the first n rows as in view.
+  show(n: number) {
+    const entries = this.rows.slice(0, n).map((target) => ({ target, isIntersecting: true }) as unknown as IntersectionObserverEntry);
+    act(() => this.report(entries, this as unknown as IntersectionObserver));
+  }
+}
 
 describe('prompts list', () => {
   it('has a Prompts entry right after Operations', async () => {
@@ -131,6 +156,46 @@ describe('prompts list', () => {
     await screen.findByRole('link', { name: 'p8' });
     await waitFor(() => expect(asked).toHaveLength(9));
     expect(most).toBe(6);
+  });
+
+  it('asks for the stats of the rows in view only, and of more as they scroll in', async () => {
+    const names = Array.from({ length: 40 }, (_, i) => `team/p${String(i).padStart(2, '0')}`);
+    const asked: string[] = [];
+    const routes: FixtureRoute[] = [
+      {
+        method: 'GET', path: '/admin/v1/prompts',
+        reply: () => ({ body: { prompts: names.map((name) => ({ name, type: 'text', newest_version: 1, labels: {}, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com', bindings: [] })) } }),
+      },
+      {
+        method: 'GET', path: /\/stats$/,
+        reply: (req) => {
+          asked.push(decodeURIComponent(req.path.split('/')[4]));
+          return { body: { name: '', since: '2026-11-16T00:00:00Z', versions: [{ version: 1, calls: 7, refused: 0, errors: 0, cost_usd: 0, p50_ms: 0, p95_ms: 0 }] } };
+        },
+      },
+    ];
+    vi.stubGlobal('IntersectionObserver', FakeObserver);
+    try {
+      renderWithApp({ routes, hash: '#/prompts' });
+      await screen.findByRole('link', { name: 'p39' });
+      await waitFor(() => expect(FakeObserver.last?.rows).toHaveLength(40));
+      const io = FakeObserver.last!;
+      expect(io.options?.root).toBe(document.querySelector('.pr-list')!.closest('.scroll'));
+      expect(asked).toEqual([]);
+
+      io.show(10);
+      await waitFor(() => expect(asked).toHaveLength(10));
+      expect(asked).toEqual(names.slice(0, 10));
+      const calls = (name: string) => screen.getByTitle(`Calls of ${name} in the last 7 days`).textContent;
+      await waitFor(() => expect(calls('team/p09')).toBe('7'));
+      expect(calls('team/p10')).toBe('');
+
+      io.show(15);
+      await waitFor(() => expect(asked).toHaveLength(15));
+      expect(asked.slice(10)).toEqual(names.slice(10, 15));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('says when there are no prompts yet, and when none match', async () => {

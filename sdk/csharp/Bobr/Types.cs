@@ -572,8 +572,35 @@ public sealed record Answer
     public string? Reason { get; init; }
 }
 
-/// <summary>Units of work not billed by token, in the price's unit kind; UnitsCounted when bobr counted them itself.</summary>
-public sealed record EvalUsage(double Units, string UnitKind, bool UnitsCounted);
+/// <summary>
+/// An evaluation's usage as bobr sent it: the token counts, in R10's six disjoint classes, of an evaluation run through
+/// a chat model, and the units of work not billed by token, in the price's unit kind. A field bobr did not send is 0
+/// or "".
+/// </summary>
+public sealed record EvalUsage
+{
+    /// <summary>Input tokens, not counting cache reads and writes.</summary>
+    public long InputTokens { get; init; }
+
+    public long CacheReadTokens { get; init; }
+
+    /// <summary>Tokens written to the cache with its short or default lifetime.</summary>
+    public long CacheWriteTokens { get; init; }
+
+    /// <summary>Tokens written to the cache with its long lifetime; not counted in CacheWriteTokens.</summary>
+    public long CacheWriteLongTokens { get; init; }
+
+    /// <summary>Reasoning tokens; not counted again in OutputTokens.</summary>
+    public long ReasoningTokens { get; init; }
+
+    public long OutputTokens { get; init; }
+
+    public double Units { get; init; }
+    public string UnitKind { get; init; } = "";
+
+    /// <summary>True when bobr counted the usage itself: the vendor reported none.</summary>
+    public bool UnitsCounted { get; init; }
+}
 
 /// <summary>An OCR call through the gateway: a document or an image in, Markdown pages out.</summary>
 public sealed record OcrRequest
@@ -647,5 +674,9 @@ public sealed record OcrPage
     public IReadOnlyList<JsonElement> Images { get; init; } = [];
 }
 
-/// <summary>How many pages the vendor read: usage_info.pages_processed, 0 when absent.</summary>
-public sealed record OcrUsage(int PagesProcessed);
+/// <summary>How many pages the vendor read.</summary>
+public sealed record OcrUsage
+{
+    /// <summary>usage_info.pages_processed: 0 when absent.</summary>
+    public int PagesProcessed { get; init; }
+}

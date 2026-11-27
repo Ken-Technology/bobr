@@ -593,8 +593,8 @@ var contractCases = []contractCase{
 		keys: "scope need met_by", always: "scope need met_by"},
 	{name: "PrivacyUnmetPair", value: PrivacyUnmetPair{Override: "o1", Operation: "op1", Need: "zdr", Reasons: []string{"v1 (zdr: not declared)"}, Model: "m1"},
 		keys: "override operation need reasons", always: "override operation need reasons"},
-	{name: "PrivacyReport", value: PrivacyReport{Requirements: []PrivacyRequirement{}, Unmet: []PrivacyUnmetPair{}},
-		keys: "requirements unmet", always: "requirements unmet"},
+	{name: "PrivacyReport", value: PrivacyReport{Requirements: []PrivacyRequirement{}, Unmet: []PrivacyUnmetPair{}, Skipped: []string{}},
+		keys: "requirements unmet skipped", always: "requirements unmet skipped"},
 
 	// batch: the batch workstream's types (batch*.go).
 	{name: "VendorBatch", value: vbatch,

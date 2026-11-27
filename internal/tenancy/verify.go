@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
@@ -33,6 +34,10 @@ const verifyTimeout = 10 * time.Second
 // never parsed.
 const verifyMaxDrain = 64 << 10
 
+// defaultClient is the client of every verifier built with no Client: made once, so a check reuses its
+// connections instead of leaving a new pool behind.
+var defaultClient = sync.OnceValue(func() *http.Client { return outbound.NewClient(true) })
+
 // HTTPVerifier checks a tenant key by listing the vendor's models with it: one GET, free at the
 // vendors that have the route, never a completion.
 //
@@ -49,16 +54,13 @@ var _ core.KeyVerifier = HTTPVerifier{}
 // Verify answers "ok" when the vendor lists its models for key (2xx), and an error wrapping core.ErrInvalid,
 // "refused this key (401)" or "(403)", when it refuses the key. Any other answer, a redirect included, a
 // timeout, a network error or a vendor bobr does not know how to send a key to, is "unverified". A nil Client
-// is outbound.NewClient(true), so a verifier built by hand never reaches a private address.
+// is one shared outbound.NewClient(true), so a verifier built by hand never reaches a private address.
 func (v HTTPVerifier) Verify(ctx context.Context, vendor core.VendorSpec, key string) (string, error) {
 	url, h, ok := modelsRequest(vendor, key)
 	if !ok {
 		return "unverified", nil
 	}
-	client := v.Client
-	if client == nil {
-		client = outbound.NewClient(true)
-	}
+	client := v.client()
 	timeout := v.Timeout
 	if timeout <= 0 {
 		timeout = verifyTimeout
@@ -85,6 +87,14 @@ func (v HTTPVerifier) Verify(ctx context.Context, vendor core.VendorSpec, key st
 	default:
 		return "unverified", nil // 3xx (the client follows no redirect), 404 (no list route), 429, 5xx
 	}
+}
+
+// client is v.Client, or the shared default when it is nil.
+func (v HTTPVerifier) client() *http.Client {
+	if v.Client != nil {
+		return v.Client
+	}
+	return defaultClient()
 }
 
 // modelsRequest answers the model list's URL and the headers that carry key, and false when bobr
