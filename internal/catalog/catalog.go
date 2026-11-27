@@ -141,8 +141,9 @@ type Command struct {
 	Exit func(body []byte) int
 	// CLIOnly keeps the command off MCP: the CLI runs it, and the MCP server neither lists nor serves it.
 	CLIOnly bool
-	// Mutates marks a command that stores data without being a Write (an outcome), so the MCP server does not
-	// list it as read-only. A Write always mutates.
+	// Mutates marks a command that stores data without being a Write (an outcome), or that sends data or a test
+	// message to an outside endpoint (otel replay, channel test), so the MCP server does not list it as read-only.
+	// A Write always mutates.
 	Mutates bool
 }
 
