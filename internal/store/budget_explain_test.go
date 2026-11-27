@@ -163,6 +163,57 @@ func TestLedgerSumMatchesCounter(t *testing.T) {
 	}
 }
 
+// A calls budget counts attempts sent to a vendor. Of one miss and three response-cache hits, written as the
+// gateway writes them (no vendor; the last a replay the caller left), the hits add nothing: not to the
+// counter as the rows come in, the ledger SQL, a recount, the printed SQL or a preview.
+func TestCallsBudgetLeavesOutCacheHits(t *testing.T) {
+	ctx := context.Background()
+	st, _ := countStore(t, `{"limit":1}`)
+	now := time.Now().UTC()
+	at := now.Add(-time.Second) // a preview reads the rows started before now
+	spec := explainPut(t, st, "demo", "cached", `{"match":{"operation":["support.reply"]},"metric":"calls","limit":100}`)
+	miss := countRow("fake-a", "", 0.5, at)
+	miss.CacheStatus = core.CacheMiss
+	rows := []core.CallRow{miss}
+	for i := range 3 {
+		hit := countRow("", "", 0, at)
+		hit.VendorModel, hit.CacheStatus, hit.CacheHitOf = "", core.CacheHit, miss.CallID
+		if i == 2 {
+			hit.Status, hit.ErrorKind = "error", core.ErrCanceled
+		}
+		rows = append(rows, hit)
+	}
+	if _, err := st.InsertCalls(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	for _, recount := range []bool{false, true} {
+		if recount {
+			if err := st.Recount(ctx, "demo", "cached", spec, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if r := explainRead(t, st, "cached", spec, now); r.Counter != 1 || r.Ledger != 1 {
+			t.Errorf("recount %v: counter %g, ledger %g; want 1 each, the miss alone", recount, r.Counter, r.Ledger)
+		}
+	}
+	start, _ := spec.WindowAt(now)
+	_, sql, err := st.LedgerSum(ctx, "demo", spec, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got float64
+	if err := st.Pool().QueryRow(ctx, sql).Scan(&got); err != nil || got != 1 {
+		t.Errorf("the printed SQL gives %g %v, want 1\n%s", got, err, sql)
+	}
+	p, err := st.PreviewBudget(ctx, "demo", spec, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur := p.Windows[0].Buckets; len(cur) != 1 || cur[0].Spent != 1 {
+		t.Errorf("preview's current window %+v, want one bucket spent 1", cur)
+	}
+}
+
 // A bucket of a million dollars or more has more digits than a float8 carries: the recount writes the
 // ledger's exact sum, so the counter equals the ledger to the last decimal.
 func TestRecountKeepsLargeSumsExact(t *testing.T) {

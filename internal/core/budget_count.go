@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -31,6 +32,12 @@ type countDef struct {
 	StartsAt *time.Time
 }
 
+// callsRule is the version of the calls metric's counting rule, which CountHash adds to a calls budget's
+// definition so a new version recounts each calls budget once. 1: an attempt counts only when it names a
+// vendor, so a response-cache hit, which reaches none, adds 0. The other metrics' rules never changed, and
+// their hashes hold no version.
+const callsRule = 1
+
 // countDefExempt is countDef with the spec's exempt entries, which marshal after its fields. A spec with
 // no entry hashes countDef alone, the bytes it hashed before exempt, so its hash and every budget_defs
 // row stay valid.
@@ -47,8 +54,9 @@ type countExemption struct {
 
 // CountHash is the hex SHA-256 of the count definition: match, exclude, split_by, metric,
 // window, timezone, starts_at and exempt of s.Defaults(), as JSON with every list sorted (the exempt
-// entries by until, then by their sorted models). Two specs that count the same rows the same way have
-// the same hash; limit, alert_at, notify, hard, mode, fail and note do not change it.
+// entries by until, then by their sorted models), and for calls the version of its counting rule after
+// the JSON. Two specs that count the same rows the same way have the same hash; limit, alert_at, notify,
+// hard, mode, fail and note do not change it.
 func (s BudgetSpec) CountHash() string {
 	d := countDef{
 		Match:    s.Match.sorted(),
@@ -74,6 +82,9 @@ func (s BudgetSpec) CountHash() string {
 		v = ex
 	}
 	b, _ := json.Marshal(v) // plain strings and times: never fails
+	if d.Metric == BudgetCalls {
+		b = fmt.Appendf(b, " rule %d", callsRule)
+	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -218,8 +229,9 @@ func (s BudgetSpec) LimitFor(bucket string) float64 {
 }
 
 // RowAmount is what the row adds in the budget's metric: usd adds CostUSD; tokens adds input,
-// cache read, cache write, long cache write, reasoning and output tokens; calls adds 1 for status
-// ok or error whose error kind is not budget, limited, circuit_open or privacy, and 0 otherwise.
+// cache read, cache write, long cache write, reasoning and output tokens; calls adds 1 for an attempt
+// sent to a vendor (one that names its vendor, with status ok, or error whose error kind is not budget,
+// limited, circuit_open or privacy), and 0 otherwise. A response-cache hit names no vendor: it adds 0.
 func (s BudgetSpec) RowAmount(r CallRow) float64 {
 	switch s.metric() {
 	case BudgetTokens:
@@ -227,6 +239,8 @@ func (s BudgetSpec) RowAmount(r CallRow) float64 {
 		return float64(u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.CacheWriteLongTokens + u.ReasoningTokens + u.OutputTokens)
 	case BudgetCalls:
 		switch {
+		case r.Vendor == "":
+			return 0
 		case r.Status == "ok":
 			return 1
 		case r.Status == "error" && !slices.Contains([]ErrorKind{ErrBudget, ErrLimited, ErrCircuitOpen, ErrPrivacy}, r.ErrorKind):

@@ -5,10 +5,13 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -24,6 +27,8 @@ func estimateRow(project, vendor string, cost float64, at time.Time) core.CallRo
 func TestRecentTryCosts(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	newProject(t, st, "other")
 	since := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	at := func(i int) time.Time { return since.Add(time.Duration(i) * time.Minute) }
 
@@ -46,7 +51,10 @@ func TestRecentTryCosts(t *testing.T) {
 	untrusted.Trusted, untrusted.Source = false, core.SourceIngest
 	refused := estimateRow("other", "fake-b", 9, at(41))
 	refused.Status, refused.ErrorKind = "refused", core.ErrRefused
-	rows = append(rows, old, untrusted, refused)
+	// A response-cache hit reached no vendor: the gateway writes it with none, and it would add the key other/.
+	hit := estimateRow("other", "", 0, at(46))
+	hit.VendorModel, hit.CacheStatus, hit.CacheHitOf = "", core.CacheHit, first.CallID
+	rows = append(rows, old, untrusted, refused, hit)
 	for i, kind := range []core.ErrorKind{core.ErrBudget, core.ErrLimited, core.ErrCircuitOpen, core.ErrPrivacy} {
 		r := estimateRow("other", "fake-b", 9, at(42+i))
 		r.Status, r.ErrorKind = "error", kind
@@ -71,7 +79,7 @@ func TestRecentTryCosts(t *testing.T) {
 		byKey[c.Project+"/"+c.Vendor] = append(byKey[c.Project+"/"+c.Vendor], c)
 	}
 	if len(byKey) != 2 {
-		t.Fatalf("keys %v, want demo/fake-a and other/fake-b", len(byKey))
+		t.Fatalf("%d keys %v, want demo/fake-a and other/fake-b: the cache hit is left out", len(byKey), byKey)
 	}
 
 	a := byKey["demo/fake-a"]
@@ -105,5 +113,53 @@ func TestRecentTryCosts(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Project != "demo" || got[0].CostUSD != 250 {
 		t.Errorf("since minute 249, 1 per key: %+v, want demo's try of 250 alone", got)
+	}
+}
+
+// The seed reads each project's rows through an index that starts with project, never the whole ledger:
+// with sequential scans off, every scan of calls in its plan holds project = in its index condition.
+func TestRecentTryCostsReadsOneProjectAtATime(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
+		t.Fatal(err)
+	}
+	var out string
+	if err := tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+store.RecentTryCostsSQL, time.Now(), 200).Scan(&out); err != nil {
+		t.Fatal(err)
+	}
+	var plan []struct{ Plan map[string]any }
+	if err := json.Unmarshal([]byte(out), &plan); err != nil || len(plan) != 1 {
+		t.Fatalf("plan %s: %v", out, err)
+	}
+	scans := 0
+	var walk func(n map[string]any)
+	walk = func(n map[string]any) {
+		if n["Relation Name"] == "calls" {
+			scans++
+			cond, _ := n["Index Cond"].(string)
+			if cond == "" {
+				cond, _ = n["Recheck Cond"].(string) // a bitmap heap scan
+			}
+			if !strings.Contains(cond, "project = ") {
+				t.Errorf("%v on calls with condition %q, want one holding project =\n%s", n["Node Type"], cond, out)
+			}
+		}
+		children, _ := n["Plans"].([]any)
+		for _, c := range children {
+			if m, ok := c.(map[string]any); ok {
+				walk(m)
+			}
+		}
+	}
+	walk(plan[0].Plan)
+	if scans == 0 {
+		t.Errorf("the plan reads no calls:\n%s", out)
 	}
 }

@@ -61,6 +61,14 @@ func TestCountHash(t *testing.T) {
 	if want := "1330048569c72034d3e506444b77f18771fdcee32a23fb625c7aec01f77dff9b"; h != want {
 		t.Errorf("{limit 5} hashes %s, want %s as before exempt", h, want)
 	}
+	// The counting rule's version: calls hashes callsRule, so a calls budget counted under the rule before
+	// it (the hash pinned here) recounts once; tokens and usd, whose rules never changed, keep theirs.
+	if got, want := countSpec(t, `{"limit":5,"metric":"tokens"}`).CountHash(), "095fa6d851454b929efe91907656d86cb8e2acc27ee6a07de43dabe3a022b133"; got != want {
+		t.Errorf("{limit 5, tokens} hashes %s, want %s as before the rule's version", got, want)
+	}
+	if got := countSpec(t, `{"limit":5,"metric":"calls"}`).CountHash(); got == "4f6d98143fe5fd2fff3fa9d837a0dcb3557b258bdd84efaf0567fb900965c8f8" {
+		t.Errorf("{limit 5, calls} hashes %s, as before callsRule: its counters would never recount", got)
+	}
 	if got := countSpec(t, `{"limit":5,"exempt":[]}`).CountHash(); got != h {
 		t.Error("an empty exempt changed the hash")
 	}
@@ -243,7 +251,7 @@ func TestLimitFor(t *testing.T) {
 }
 
 func TestRowAmount(t *testing.T) {
-	row := CallRow{Status: "ok", CostUSD: 1.25, Usage: Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 4,
+	row := CallRow{Vendor: "fake-a", Status: "ok", CostUSD: 1.25, Usage: Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 4,
 		CacheWriteLongTokens: 8, ReasoningTokens: 16, OutputTokens: 32}}
 	if got := countSpec(t, `{"limit":1}`).RowAmount(row); got != 1.25 {
 		t.Errorf("usd adds %g, want 1.25", got)
@@ -264,6 +272,17 @@ func TestRowAmount(t *testing.T) {
 		r.Status, r.ErrorKind = c.status, c.kind
 		if got := calls.RowAmount(r); got != c.want {
 			t.Errorf("calls: status %s kind %s adds %g, want %g", c.status, c.kind, got, c.want)
+		}
+	}
+
+	// A response-cache hit reached no vendor: its row, as the gateway writes it, names none, and adds 0 to
+	// calls whether the replay finished or the caller went away during it.
+	hit := CallRow{Status: "ok", CacheStatus: CacheHit, CacheHitOf: "c1", Usage: row.Usage}
+	canceled := hit
+	canceled.Status, canceled.ErrorKind = "error", ErrCanceled
+	for name, r := range map[string]CallRow{"hit": hit, "canceled replay": canceled} {
+		if got := calls.RowAmount(r); got != 0 {
+			t.Errorf("calls: a cache %s adds %g, want 0", name, got)
 		}
 	}
 }
