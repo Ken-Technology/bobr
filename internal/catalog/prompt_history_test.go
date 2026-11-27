@@ -67,11 +67,19 @@ func TestPromptHistoryBuild(t *testing.T) {
 		}
 	}
 	c, _, _ := Find([]string{"prompt", "stats"})
-	for _, in := range []string{"soon", "d", "-1d", "-1h", "1w"} {
+	// More than 100000 days back gives a time outside RFC 3339, which the server refuses: a usage error instead.
+	for _, in := range []string{"soon", "d", "-1d", "-1h", "1w", "100001d", "99999999999999d"} {
 		_, err := c.Prepare(Values{"name": "a", "since": in})
 		if err == nil || err.Error() != `--since must be like 7d, 24h, 2026-10-01 or 2026-10-01T15:04:05Z, not "`+in+`"` {
 			t.Errorf("--since %s: %v", in, err)
 		}
+	}
+}
+
+func TestPromptSinceMaxDays(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	if got, err := promptSince("100000d", now); err != nil || got != now.AddDate(0, 0, -100000).Format(time.RFC3339) {
+		t.Errorf("100000d: %q, %v", got, err)
 	}
 }
 
