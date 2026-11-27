@@ -113,7 +113,7 @@ The stored vendor:
  "auth": "google_service_account", "region": "us-central1", "platform": "vertex", "project": "demo-proj"}
 ```
 
-The Vertex presets use a regional endpoint. For the `global` location, pass `--base-url https://aiplatform.googleapis.com`.
+The Vertex presets use a regional endpoint. For the `global` location, pass `--region global --base-url https://aiplatform.googleapis.com`.
 
 ## Presets
 
@@ -140,7 +140,7 @@ openai            openai      https://api.openai.com/v1                         
 openrouter        openai      https://openrouter.ai/api/v1                      chat
 together          openai      https://api.together.xyz/v1                       chat,embedding,rerank
 vertex-anthropic  anthropic   https://{region}-aiplatform.googleapis.com        chat
-vertex-gemini     gemini      https://{region}-aiplatform.googleapis.com        chat,embedding
+vertex-gemini     gemini      https://{region}-aiplatform.googleapis.com        chat
 vllm              openai      http://localhost:8000/v1                          chat,embedding,rerank
 xai               openai      https://api.x.ai/v1                               chat,image
 ```
