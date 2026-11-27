@@ -439,7 +439,7 @@ A webhook channel posts the whole notification as JSON to `--url`, or to the URL
 }
 ```
 
-`kind` says what sent it (`alert`, `budget`, `cache`, `test` and others), and `data` holds that sender's own fields. With `--secret`, each post carries `X-Bobr-Signature`: `sha256=` and the hex HMAC-SHA256 of the exact body, keyed with the secret. Check it on the raw body before you parse it:
+`kind` says what sent it (`alert`, `budget`, `cache`, `test` and others), and `data` holds that sender's own fields. An alert's `link` starts with `BOBR_PUBLIC_URL` when it is set (`https://bobr.example.com/#/alerts/support-errors`), so a reader in Slack can open it; without it, the link is a path. With `--secret`, each post carries `X-Bobr-Signature`: `sha256=` and the hex HMAC-SHA256 of the exact body, keyed with the secret. Check it on the raw body before you parse it:
 
 ```python
 import hashlib
