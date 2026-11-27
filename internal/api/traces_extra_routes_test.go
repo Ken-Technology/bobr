@@ -24,7 +24,6 @@ func TestTraceExtraRoutesNotBuilt(t *testing.T) {
 		Error struct{ Code, Message string } `json:"error"`
 	}
 	for _, c := range []struct{ method, path, pattern string }{
-		{"GET", "/admin/v1/traces/" + trace + "/graph", "GET /admin/v1/traces/{trace_id}/graph"},
 		{"POST", "/admin/v1/eval/datasets/d/from-traces", "POST /admin/v1/eval/datasets/{name}/from-traces"},
 	} {
 		resp, body := srv.Do(t, c.method, c.path, "{}", core.HeaderReason, "test")

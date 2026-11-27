@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type Query } from '../../api/client';
 import type { components } from '../../api/schema';
 import { dateShort, timeOfDay } from '../../lib/format';
+import { href } from '../../shell/route';
 import { type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
 
 type S = components['schemas'];
@@ -17,6 +18,7 @@ export type SessionDetail = S['SessionDetail'];
 export type SessionTrace = S['SessionTrace'];
 export type UserSummary = S['UserSummary'];
 export type UserDetail = S['UserDetail'];
+export type TraceTextMatch = S['TraceTextMatch'];
 export type TraceGrain = 'traces' | 'spans';
 
 export const PAGE = 50; // a list asks for 50 rows a page and pages on with cursor
@@ -59,6 +61,11 @@ export function listHref(p: ListParams): string {
   const keys = ['q', 'since', 'until', 'order', 'range', 'view'] as const;
   const q = keys.filter((k) => p[k]).map((k) => `${k}=${encodeURIComponent(p[k]!)}`).join('&');
   return '#/traces' + (q ? '?' + q : '');
+}
+
+// matchHref opens a trace at the step a text match names: its span id, else its call id.
+export function matchHref(traceId: string, m: TraceTextMatch): string {
+  return `${href('traces', 't', traceId)}?span=${encodeURIComponent(m.span_id || m.call_id || '')}`;
 }
 
 // at is the date and the minute: "Nov 20, 14:03"; when is the time of day today, else at.

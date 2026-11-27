@@ -22,7 +22,7 @@ func init() {
 		Path:    []string{"traces", "list"},
 		Summary: "List traces, newest first, filtered by the trace filter (status:error tool:refund env:staging ...)",
 		Args: []Arg{
-			{Name: "where", Kind: ArgString, Help: "the trace filter: name, user, session, tenant, env, release, tag, meta.<key>, status, operation, model, tool, agent, step, failed, type, cost, duration, steps, calls, tokens, trace_id, sensitive"},
+			{Name: "where", Kind: ArgString, Help: "the trace filter: name, user, session, tenant, env, release, tag, meta.<key>, status, operation, model, tool, agent, step, failed, type, cost, duration, steps, calls, tokens, trace_id, sensitive; text, input and output search the words of span and call text when the project turned on observability.traces.search_text"},
 			{Name: "since", Kind: ArgString, Help: "only traces started at or after this time: RFC 3339, or a duration back from now like 1h or 7d"},
 			{Name: "until", Kind: ArgString, Help: "only traces started before this time: RFC 3339, or a duration back from now"},
 			{Name: "order", Kind: ArgString, Help: "-started_at (default), started_at, -cost_usd, -duration_ms or -errors"},

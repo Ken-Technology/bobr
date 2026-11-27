@@ -26,6 +26,7 @@
 .tl .tl-table tbody tr:hover{background:var(--hover)}
 .tl .tl-muted{color:var(--muted)}
 .tl .tl-tags .pill + .pill{margin-left:4px}
+.tl .tl-matches{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .tl .tl-more{display:flex;justify-content:center;padding:12px 20px}
 .tl .tl-cards{display:none;margin:0;padding:0;list-style:none}
 .tl .tl-cards li{display:flex;flex-direction:column;gap:4px;padding:10px 16px;border-bottom:1px solid var(--line)}
