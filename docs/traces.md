@@ -85,6 +85,7 @@ An app on a Langfuse SDK can send its traces to bobr instead. Set `LANGFUSE_HOST
   A sensitive span keeps its name, ids, type, status and times. Its text, attributes, trace metadata and event attributes are dropped, and each span whose text is dropped counts `span_text_dropped_sensitive`. The SDKs' `sensitive` option sets `bobr.sensitive` and records no input or output on that span or any span under it. `sensitive:true` in the trace filter finds such traces.
 - **Secrets are masked.** Attribute values pass bobr's secret redactor: a bobr key, an `sk-` vendor key, a Bearer token, or the value after an Authorization or api-key name is masked.
 - **Media.** A base64 data URI in a span's text that is longer than 1 KiB becomes a media item. The text keeps a token in its place, `@@@bobrMedia:type=…|id=…|source=base64_data_uri@@@`. Each item is at most 10 MiB, with at most 20 per span. Items are encrypted, and a project keeps one copy per SHA-256. A URI that is not kept becomes `[media not kept]`. Media lasts the project's `capture_days` (0 means 30). `GET /admin/v1/media/{id}` reads an item with a `read` key.
+- **Search keeps words in the clear.** With `search_text` on, the words of indexed text sit unsealed in the database, and so in its WAL, replicas and backups. They stay in backups after the text expires, and a secret the redactor missed is kept as a plain word. Sensitive text and the calls outside a trace are never indexed. It is off by default.
 - **Comments and scores.** A comment on a sensitive trace or session is refused. A score's comment is dropped when the target may be sensitive. Comments are encrypted at rest.
 
 ## Limits and retention
@@ -97,6 +98,7 @@ The trace store has its own settings, `observability.traces`, and `bobr traces s
 | `sample` | `--sample` | 1 | the share of traces kept, 0 to 1. It is decided from a hash of the trace id, so a trace is kept whole or not at all. |
 | `max_spans_per_trace` | `--max-spans` | 10000 | spans kept per trace, 1 to 100000 |
 | `disabled` | `--disable`, `--enable` | false | keep no spans. Ingest of ledger rows works as before. |
+| `search_text` | `--search-text on`, `--search-text off` | off | full-text search over span and call text ([Search the text](#search-the-text)) |
 
 ```sh
 bobr traces settings --keep-days 30 --sample 0.5 --reason "smaller store"
@@ -117,6 +119,7 @@ Per span, bobr reads at most 512 attributes and cuts names and field values to 2
 | -- | -- |
 | `bobr traces list` | traces, newest first, filtered with `--where`, `--since` and `--until`. `--order` takes `-started_at` (default), `started_at`, `-cost_usd`, `-duration_ms` or `-errors`. Pages of up to 200, with `--cursor`. |
 | `bobr traces show <trace-id>` | one trace: its failing steps first, each with its error type and message, then the tree of spans and call nodes, each with its status, latency, cost and tokens. `--text` adds each step's input and output, cut to 2,000 characters a side. `--span <id>` prints one span in full, with its text and media ids. |
+| `bobr traces graph <trace-id>` | one trace as a graph: its steps, with their runs, errors, total and p95 time, cost and tokens, and an edge for each step that called another. `--mode aggregated` (the default) draws one node per step, as `type:name`. `--mode expanded` draws one node per run. A step that ran more than 9 times under one run of its parent, or more than 4 times in a row, is marked a loop. The graph keeps 200 nodes, folding the rest into `other <type>` nodes, 200 runs and 2,000 edges. |
 | `bobr sessions list`, `bobr sessions show <session-id>` | sessions with their traces, cost and errors, and one session's traces in start order with their input and output, and its calls outside traces. `--where` takes `user`, `env`, `tag` and `cost`. |
 | `bobr users list`, `bobr users show <user-id>` | the user ids traces carry, with traces, sessions, cost and errors, and one user's sessions |
 
@@ -137,14 +140,31 @@ The trace filter has the grammar of [the filter grammar](observability.md#the-fi
 | `cost`, `duration`, `steps`, `calls`, `tokens` | a number, with `>`, `>=`, `<` or `<=` |
 | `sensitive` | `true` or `false` |
 | `meta.<key>` | a top-level metadata key |
+| `text`, `input`, `output` | words in the text of the trace's spans and calls: either side, the input or the output. `bobr traces list` only, with `search_text` on. |
 
 These read routes need a `read` key:
 - `GET /admin/v1/traces` and `GET /admin/v1/traces/{trace_id}`;
 - `GET /admin/v1/traces/{trace_id}/spans/{span_id}`, one span with its text;
-- `GET /admin/v1/traces/{trace_id}/graph`, the steps as a graph;
+- `GET /admin/v1/traces/{trace_id}/graph?mode=aggregated|expanded`, the steps as a graph;
 - `GET /admin/v1/sessions` and `GET /admin/v1/users`, and the single-item route of each.
 
 The Langfuse read routes answer in Langfuse's shapes with the same key: `GET /api/public/traces`, `observations`, `sessions` and `scores`, with their single-item routes, plus `v2/observations`, `v2/scores` and `v3/scores`.
+
+### Search the text
+
+`bobr traces settings --search-text on --reason <why>` turns on full-text search for the project. It is an admin write. A job then indexes the words of each span's and each call's text, the first 256 KiB of each side, and backfills the text already stored. `--search-text off` empties the index again. Read the warning under [Privacy](#privacy) before turning it on.
+
+```sh
+bobr traces list --where 'input:"refund policy" -output:sorry' --since 7d
+bobr traces list --where 'text:refun*' --since 24h
+```
+
+- `text` searches both sides, `input` only the input and `output` only the output.
+- Words are runs of letters and digits, lowercased, and the media tokens are skipped.
+- A value of several words is a phrase. A `*` at its end makes the last word a prefix of at least 3 characters.
+- A value is 1 to 200 characters, and a filter takes at most 5 text values. A `-` excludes the traces that match.
+- Each trace in the answer lists its matches: the step and the side that matched.
+- While search is off, a text key is refused with 400. A search that takes too long answers 503: narrow the time range.
 
 ## Analytics and alerts on traces
 
@@ -228,7 +248,7 @@ bobr traces delete --where 'user:user-7' --since 90d --reason "user asked for de
 
 ## The app
 
-The web app's **Traces** page lists traces with a filter box that takes the trace filter. It has tabs for Traces (`#/traces`), Sessions (`#/traces/sessions`) and Users (`#/traces/users`).
+The web app's **Traces** page lists traces with a filter box that takes the trace filter. A text search shows each trace's matches as chips that open the trace at that step. It has tabs for Traces (`#/traces`), Sessions (`#/traces/sessions`) and Users (`#/traces/users`).
 - A session (`#/traces/sessions/<id>`) shows its traces in order, with their input and output, then its calls outside traces.
 - A user (`#/traces/users/<id>`) shows their totals and sessions.
 - A trace (`#/traces/t/<trace_id>`) has its failed steps marked, and four tabs:

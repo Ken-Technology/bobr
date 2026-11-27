@@ -542,12 +542,13 @@ These commands send spans to your trace backend, report on the ledger, and watch
 | `bobr analytics rebuild` | admin | recompute the hourly rollups of a window from the ledger | `bobr analytics rebuild --since 60d` |
 | `bobr calls list --where` | read | only the rows that match a filter of the filter grammar | `bobr calls list --where 'vendor:fake-a status:error' --since 1h` |
 | `bobr calls export` | read | write call rows as NDJSON for `bobr ledger import`; a local command, not an MCP tool | `bobr calls export --since 7d --where 'group:support' > calls.ndjson` |
-| `bobr traces list` | read | list traces, newest first, filtered by the trace filter ([Traces](traces.md)) | `bobr traces list --where 'status:error tool:refund' --since 24h` |
+| `bobr traces list` | read | list traces, newest first, filtered by the trace filter, and by their text when search is on ([Traces](traces.md)) | `bobr traces list --where 'status:error tool:refund' --since 24h` |
 | `bobr traces show <trace-id>` | read | one trace: its failing steps first, then the tree of spans and gateway calls | `bobr traces show 4bf92f3577b34da6a3ce929d0e0e4736 --text` |
+| `bobr traces graph <trace-id>` | read | one trace as a graph: its steps with runs, errors, time and cost, loops, and who called whom | `bobr traces graph 4bf92f3577b34da6a3ce929d0e0e4736 --mode expanded` |
 | `bobr traces export` | read | write traces as NDJSON, one OTLP JSON export request a line; a local command, not an MCP tool | `bobr traces export --since 7d --content none > traces.ndjson` |
 | `bobr traces send <exporter>` | admin | send stored traces again to one exporter, at most 100 a second | `bobr traces send local --since 2h --dry-run` |
 | `bobr traces delete [trace-id]` | admin | delete one trace, or the traces a filter selects, with their spans, comments, scores and text; their calls stay | `bobr traces delete --where 'user:user-7' --since 90d --reason "user asked for deletion"` |
-| `bobr traces settings` | admin | change how the trace store keeps spans: retention, sampling and spans per trace | `bobr traces settings --keep-days 30 --sample 0.5 --reason "smaller store"` |
+| `bobr traces settings` | admin | change how the trace store keeps spans: retention, sampling, spans per trace, and full-text search | `bobr traces settings --keep-days 30 --sample 0.5 --reason "smaller store"` |
 | `bobr sessions list`, `bobr sessions show <session-id>` | read | sessions: the traces that share a session id, and its calls outside traces | `bobr sessions list --where 'user:user-7 cost:>0.5' --since 7d` |
 | `bobr users list`, `bobr users show <user-id>` | read | the user ids traces carry, with their traces, sessions, cost and errors | `bobr users show user-7` |
 | `bobr comment add` | change | comment on a trace, a span of it, or a session; refused on a sensitive one | `bobr comment add --trace 4bf92f3577b34da6a3ce929d0e0e4736 --text "wrong refund amount"` |
