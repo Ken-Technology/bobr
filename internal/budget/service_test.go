@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -49,7 +50,7 @@ func TestPassThrough(t *testing.T) {
 		t.Errorf("Jobs() with no store = %v, want none", jobs)
 	}
 	s.Close(context.Background()) // no store: does nothing
-	s.Fire(core.BudgetAlert{})    // the default alerter drops it
+	s.Fire(core.BudgetAlert{})    // the default alerter queues it; with no store, no round takes it
 
 	// With a store, New sets its count hook, and Close logs nothing at Warn while the store's methods are not built.
 	var logs bytes.Buffer
@@ -105,5 +106,51 @@ func TestNewNodeID(t *testing.T) {
 	}
 	if a == b {
 		t.Errorf("two node ids are both %q", a)
+	}
+}
+
+// forecastStore is a stateStore listing project demo three times, whose BudgetForecast records its
+// context's deadline and then stops bobr: it cancels stop and answers the context's error.
+type forecastStore struct {
+	*stateStore
+	stop     context.CancelFunc
+	calls    int
+	deadline time.Duration // time left on the first call's context; -1 for none
+}
+
+func (f *forecastStore) ListProjects(ctx context.Context) ([]string, error) {
+	return []string{"demo", "demo", "demo"}, nil
+}
+
+func (f *forecastStore) BudgetForecast(ctx context.Context, project string, budgets map[string]core.BudgetSpec, now time.Time) (map[string][]core.BudgetForecast, error) {
+	f.calls++
+	f.deadline = -1
+	if dl, ok := ctx.Deadline(); ok {
+		f.deadline = time.Until(dl)
+	}
+	f.stop()
+	return nil, fmt.Errorf("budget forecast: %w", ctx.Err())
+}
+
+func TestForecastRoundStops(t *testing.T) {
+	e := newEnv(t, map[string]string{"b": `{"limit":10}`})
+	var logs bytes.Buffer
+	e.s.log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	fs := &forecastStore{stateStore: e.st, stop: stop}
+	e.s.store = fs
+	err := e.s.forecastRound(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("round answered %v, want context.Canceled", err)
+	}
+	if fs.calls != 1 {
+		t.Errorf("%d forecasts after the stop, want the round to end at the first", fs.calls)
+	}
+	if logs.Len() > 0 {
+		t.Errorf("a stop logged:\n%s", logs.String())
+	}
+	if fs.deadline <= forecastTimeout-time.Second || fs.deadline > forecastTimeout {
+		t.Errorf("the round's context had %v left, want its own %v limit", fs.deadline, forecastTimeout)
 	}
 }

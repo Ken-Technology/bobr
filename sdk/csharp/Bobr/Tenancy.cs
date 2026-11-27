@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Frozen;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -22,7 +23,7 @@ static partial class Tenancy
     // PrivacyHeader is the header form of need: zdr, no-training, then region=<label> for each region in the order
     // given, joined by ", "; "" when it requires nothing. A region that is not 1 to 64 characters of a-z, 0-9 and -,
     // starting with a letter or digit, throws invalid before anything is sent: a comma or = in a label would change
-    // the header's meaning. bobr checks the rest.
+    // the header's meaning. bobr checks the rest. The message quotes the region as JSON, as TypeScript does.
     internal static string PrivacyHeader(PrivacyNeed? need)
     {
         if (need is null)
@@ -42,15 +43,28 @@ static partial class Tenancy
         {
             if (region is null || !RegionLabel().IsMatch(region))
             {
-                throw new BobrException("invalid", $"privacy region \"{region}\" must be lowercase letters, digits and dashes", 0);
+                throw new BobrException("invalid", $"privacy region {JsonSerializer.Serialize(region, Quote)} must be lowercase letters, digits and dashes", 0);
             }
             items.Add("region=" + region);
         }
         return string.Join(", ", items);
     }
 
-    [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,63}$")]
+    // \z, not $: in .NET, $ also matches before a final \n, so "eu\n" would pass.
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,63}\z")]
     private static partial Regex RegionLabel();
+
+    // Quote writes a string as JSON escapes it, and nothing more, as JSON.stringify does: a control character is escaped.
+    static readonly JsonSerializerOptions Quote = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // Segment is a tenant or a vendor as one path segment, escaped: a tenant may hold / or spaces. An empty name, "." or
+    // ".." throws invalid before anything is sent: .NET drops a dot segment from the path, so the request would reach
+    // another route (/admin/v1/tenants/../keys/<id> is /admin/v1/keys/<id>, an API key). Escaping the dots does not
+    // help: the URL standard reads %2e%2e as "..".
+    internal static string Segment(string what, string? name) =>
+        name is null or "" or "." or ".."
+            ? throw new BobrException("invalid", $"{what} must not be empty, . or ..", 0)
+            : Uri.EscapeDataString(name);
 
     // Query is "?name=value&..." for the items with a value, escaped, or "" when none has one.
     internal static string Query(params (string Name, string? Value)[] items)
@@ -155,7 +169,7 @@ public sealed class TenantKeys
     internal TenantKeys(AdminSend send) => _send = send;
 
     static string KeyPath(string tenant, string vendor) =>
-        $"/admin/v1/tenants/{Uri.EscapeDataString(tenant ?? "")}/keys/{Uri.EscapeDataString(vendor ?? "")}";
+        $"/admin/v1/tenants/{Tenancy.Segment("tenant", tenant)}/keys/{Tenancy.Segment("vendor", vendor)}";
 
     /// <summary>
     /// Stores the tenant's key for a vendor (PUT /admin/v1/tenants/&lt;tenant&gt;/keys/&lt;vendor&gt;). Verify false stores it
@@ -165,6 +179,7 @@ public sealed class TenantKeys
     public async Task<TenantKeyWrite> SetAsync(string tenant, string vendor, string key, Audit audit, bool? verify = null,
         TenantKeyClaims? claims = null, string? mode = null, CancellationToken cancellationToken = default)
     {
+        var path = KeyPath(tenant, vendor);
         var body = new JsonObject { ["key"] = key };
         if (verify is { } v)
         {
@@ -197,7 +212,7 @@ public sealed class TenantKeys
         }
         try
         {
-            return Tenancy.Read<TenantKeyWrite>(await _send(HttpMethod.Put, KeyPath(tenant, vendor), body, audit ?? new Audit(""), cancellationToken));
+            return Tenancy.Read<TenantKeyWrite>(await _send(HttpMethod.Put, path, body, audit ?? new Audit(""), cancellationToken));
         }
         catch (BobrException e) when (!string.IsNullOrEmpty(key) && e.Message.Contains(key, StringComparison.Ordinal))
         {
@@ -221,7 +236,7 @@ public sealed class TenantKeys
     public async Task<TenantKeyList> ListAsync(string? tenant = null, string? vendor = null, int? limit = null, string? cursor = null,
         CancellationToken cancellationToken = default)
     {
-        var path = string.IsNullOrEmpty(tenant) ? "/admin/v1/tenant-keys" : $"/admin/v1/tenants/{Uri.EscapeDataString(tenant)}/keys";
+        var path = string.IsNullOrEmpty(tenant) ? "/admin/v1/tenant-keys" : $"/admin/v1/tenants/{Tenancy.Segment("tenant", tenant)}/keys";
         var query = Tenancy.Query(("vendor", vendor), ("limit", limit?.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("cursor", cursor));
         return Tenancy.Read<TenantKeyList>(await _send(HttpMethod.Get, path + query, null, null, cancellationToken));
     }

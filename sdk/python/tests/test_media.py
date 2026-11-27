@@ -15,6 +15,7 @@ import httpx
 import pytest
 
 import bobr
+from bobr._core import call as core_call
 from bobr._core import media
 from bobr._core.call import CallRequest
 from bobr._core.effects import HTTPRequest, HTTPResponse, NoAnswer
@@ -370,6 +371,35 @@ def test_timeout_is_not_down() -> None:
     next(gen)
     with pytest.raises(bobr.GatewayUnreachable):
         gen.send(HTTPResponse(504, {}, b"upstream timed out"))
+
+
+def test_call_fields_need_no_chat_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The call fields come from R2's header reader alone, never from the chat completion reader."""
+
+    def not_a_chat(body: Any) -> Any:
+        raise AssertionError("the chat reader read an evaluation")
+
+    monkeypatch.setattr(core_call, "read_completion", not_a_chat)
+    seen: list[httpx.Request] = []
+    with make(answering(200, EVALUATION, seen, HEADERS)) as client:
+        e = client.evaluate("leads.check", ITEMS, QUESTIONS)
+    assert (e.call_id, e.vendor, e.model, e.variant, e.fell_back) == (
+        HEADERS["X-Bobr-Call-Id"],
+        "fake-w",
+        "judge-1",
+        "default",
+        False,
+    )
+    assert e.cost_usd == pytest.approx(0.012)
+
+
+def test_nan_is_refused_before_sending() -> None:
+    seen: list[httpx.Request] = []
+    with make(answering(200, EVALUATION, seen, HEADERS)) as client:
+        for items, extra in (([{"id": "c1", "json": {"score": float("nan")}}], None), (ITEMS, {"t": float("inf")})):
+            with pytest.raises(ValueError):
+                client.evaluate("leads.check", items, QUESTIONS, extra=extra)
+    assert seen == []
 
 
 def test_async_evaluate_and_ocr() -> None:

@@ -97,6 +97,12 @@
 .calls-page .ns svg{color:var(--muted);margin-top:2px}
 .calls-page .ns b{display:block;font-weight:500;color:var(--text)}
 
+/* a laptop or a tablet: Cache and TTFT step aside, so the list fits without scrolling sideways */
+@media (min-width:768px) and (max-width:1279px){
+  .calls-page .ctr{grid-template-columns:84px minmax(130px,1.4fr) minmax(100px,1fr) minmax(100px,1fr) 32px 60px 80px 72px 92px}
+  .calls-page .ctr .c-cache,.calls-page .ctr .c-ttft{display:none}
+}
+
 @media (max-width:767px){
   .calls-page .calls-bar{padding:10px 16px}
   .calls-page .calls-bar .filter{max-width:none}

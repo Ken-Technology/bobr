@@ -84,7 +84,7 @@ type chatStream struct {
 	count          bool   // stream_usage none: with no usage from the host, the stream ends with a counted one
 	sawUsage       bool   // a chunk carried usage: nothing is counted
 	inBytes        int    // the request's text, as inputBytes counts it
-	outBytes       int    // the streamed text
+	outBytes       int    // the streamed text, and each tool call's name and arguments
 	reasoningBytes int    // the streamed reasoning text
 }
 
@@ -186,6 +186,9 @@ func (s *chatStream) event(data []byte) (*core.Chunk, error) {
 		if p.Type == core.PartText {
 			s.outBytes += len(p.Text)
 		}
+	}
+	for _, tc := range c.ToolCalls { // a tool call is output too
+		s.outBytes += len(tc.Name) + len(tc.Arguments)
 	}
 	if c.Usage != nil {
 		s.sawUsage = true
