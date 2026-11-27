@@ -9739,7 +9739,7 @@ export interface components {
             /** @description The project's models whose `catalog` is this identity. */
             registry_models: string[];
         };
-        /** @description One source, its settings and its fetch state. */
+        /** @description One source, its settings, its fetch state and how its last run ended. */
         CatalogSourceInfo: {
             name: string;
             kind: string;
@@ -9753,6 +9753,13 @@ export interface components {
              */
             version: number;
             state: components["schemas"]["SourceState"];
+            /**
+             * @description The status of the source's last run (`state.last_run`), empty
+             *     when it never ran. `guarded` means that run tripped a guard and
+             *     wrote nothing, though an earlier run may have been good.
+             * @enum {string}
+             */
+            last_status: "" | "running" | "ok" | "failed" | "guarded" | "dry_run" | "not_modified";
             /** @description Empty when it runs; else `offline`, `disabled`, or another reason it does not. */
             skipped: string;
         };
