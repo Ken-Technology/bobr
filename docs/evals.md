@@ -456,6 +456,57 @@ The messages name suites, prompts, versions and runs, never a case.
 
 An admin can still move the label by hand, with `bobr prompt label set ... --force --reason "..."` or `bobr set prompt_labels`, which runs no check for an admin. Both are audited like every write.
 
+## Quality floor
+
+When a budget is spent and no vendor is left, a budget can move calls to a cheaper model (see [The cheaper model at 100%](budgets.md#the-cheaper-model-at-100)). A suite's `floor`, between 0 and 1, is the quality its operation must keep when that happens: the cheaper model must clear it before calls of the operation switch to it.
+
+```yaml
+kind: suite
+name: support-quality
+spec:
+  operation: support.reply
+  dataset: support-gold
+  scorers:
+    - {name: non-empty, type: regex, pattern: '\S', required: true}
+  gate: {min_n: 20}
+  floor: 0.8
+```
+
+An operation with no suite whose `floor` is above 0 has no floor, and the switch happens anyway. `floor: 0`, the default, sets none.
+
+### What clears it
+
+For each suite of the operation with a floor, bobr reads the newest run of the suite that
+
+- the server executed, and that is `done`: a run that was stopped, failed or executed by the CLI does not count;
+- is a run or a rescore, never an import;
+- is on the gate's split (`gate.split`, default `holdout`);
+- has the candidate `model:<model>`, written exactly so: `model:tiny-1,thinking=low` is another candidate than `model:tiny-1`, and a `variant:` or `settings:` candidate that happens to use the model does not count either. The switch runs the operation's own settings on the cheaper model, which is what `model:<model>` measures.
+
+The newest such run decides, even when an older one cleared. bobr looks at the suite's newest 200 done server runs; when none of them is such a run, the model does not clear. In the run that decides, the model's candidate clears when
+
+- the lower bound of its score's 95% interval is at or above the floor. A model that scores 0.88 on 25 cases has a lower bound near 0.70, so it does not clear a floor of 0.8: the point estimate never clears it;
+- it has at least the gate's `min_n` scored cases (default 20);
+- its generation errors are at most the gate's `max_errors` share of its cases (default 0.1).
+
+The score is the one the gate counts (see [Which score counts](#which-score-counts)): the full score when every judge of the suite is at status `gate`, else the code score. The model must clear every suite of the operation that has a floor.
+
+### Make the run
+
+Run the suite with the cheaper model as the candidate, on the gate's split:
+
+```sh
+bobr eval gate --suite support-quality --candidate model:tiny-1
+```
+
+`bobr eval start --suite support-quality --candidate model:tiny-1 --split holdout` starts the same run and answers at once. The floor reads the model's own score, so the gate's answer against the baseline does not matter here: a model can clear the floor while the gate calls it a regression against what production serves now.
+
+A budget whose `switch_to` names a family switches to the family's current model, so make the run with that model. Make it again when the suite or the model changes enough that the old run no longer says how the model does: bobr does not start a run by itself.
+
+### When it counts
+
+Every bobr process asks once a minute, for each operation a budget can switch and each model it can switch to, and keeps the answers. A new run counts within a minute, and so does a new budget or switch model: until bobr has asked about a pair, even on an operation with no floor, the model counts as not cleared. A read that fails counts as not cleared too. A call whose model does not clear does what it would do with no switch.
+
 ## Runners
 
 A runner candidate generates answers with a coding tool you already pay a subscription for, instead of an API key:
