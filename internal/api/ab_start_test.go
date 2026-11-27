@@ -34,12 +34,12 @@ func TestStartStopped(t *testing.T) {
 	}
 }
 
-// raceStore answers GetObject as if a write had landed between the experiment's write and its start: operation
+// abStartRaceStore answers GetObject as if a write had landed between the experiment's write and its start: operation
 // support.gone is deleted, and operation support.racy has lost its variants. The store's reference rules refuse
 // either write while the experiment is a draft, so only such a race reaches the start's own checks.
-type raceStore struct{ core.Store }
+type abStartRaceStore struct{ core.Store }
 
-func (s raceStore) GetObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
+func (s abStartRaceStore) GetObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
 	obj, err := s.Store.GetObject(ctx, project, kind, name)
 	if err != nil || kind != core.KindOperation {
 		return obj, err
@@ -57,7 +57,7 @@ func (s raceStore) GetObject(ctx context.Context, project string, kind core.Kind
 
 // A start refuses an experiment whose operation, or whose control, is gone, with 409 naming what is missing.
 func TestStartRaces(t *testing.T) {
-	srv := servertest.Start(t, func(p *api.Parts) { p.Store = raceStore{p.Store} })
+	srv := servertest.Start(t, func(p *api.Parts) { p.Store = abStartRaceStore{p.Store} })
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	variants := `{"group":"support","type":"chat","settings":{"model":"small-1"},"variants":[{"name":"default","weight":90},{"name":"c","weight":10}]}`
 	put(t, srv, "operation", "support.gone", variants)
