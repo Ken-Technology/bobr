@@ -30,7 +30,7 @@ Point the SDK at bobr:
 - the host is your bobr URL;
 - the public key can be anything: bobr ignores it;
 - the secret key is a bobr API key with the `call` role (or higher);
-- Tracing works too: the OpenTelemetry-based Langfuse SDKs send their traces, scores and media to bobr with the same host and keys (see `docs/traces.md`).
+- tracing works too: the OpenTelemetry-based Langfuse SDKs send their traces, scores and media to bobr with the same host and keys (see [Traces](traces.md)).
 
 With the Python SDK:
 
@@ -41,7 +41,6 @@ lf = Langfuse(
     host="https://bobr.example.com",
     public_key="anything",
     secret_key="bobr_...",  # a bobr key with the call role
-    tracing_enabled=False,
 )
 p = lf.get_prompt("support/reply-system")  # the production version
 print(p.version, p.compile(customer_name="Ana", product="Widget"))
@@ -53,7 +52,6 @@ The same settings as environment variables:
 export LANGFUSE_HOST="https://bobr.example.com"
 export LANGFUSE_PUBLIC_KEY=anything
 export LANGFUSE_SECRET_KEY="bobr_..."
-export LANGFUSE_TRACING_ENABLED=false
 ```
 
 With the JS SDK:

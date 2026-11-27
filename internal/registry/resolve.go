@@ -169,8 +169,10 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	}
 	// A new operation, or one still in group unsorted, runs the model the caller asked for: it beats the
 	// project defaults and the unsorted group, and loses to a model set on the operation, a variant or an
-	// override. MergeSettings drops the vendor order of the model it replaces.
-	if (!known || res.Group == core.UnsortedGroup) && in.RequestedModel != "" {
+	// override. MergeSettings drops the vendor order of the model it replaces. When neither level sets a
+	// model, there is none to replace: a vendor order set there with no model stays, and the caller's model
+	// is taken below, as for any operation that sets no model.
+	if (!known || res.Group == core.UnsortedGroup) && in.RequestedModel != "" && s.Model != "" {
 		s = core.MergeSettings(s, core.Settings{Model: in.RequestedModel})
 	}
 	if known {

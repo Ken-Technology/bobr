@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -158,5 +159,45 @@ func TestSnapshotHoldsSecretsAndLiveKeys(t *testing.T) {
 	}
 	if _, ok := snap.Keys["old-hash"]; ok {
 		t.Fatal("a revoked key is in the snapshot")
+	}
+}
+
+// TestTimeoutMSUpperBound: a model write, alone or in a batch, refuses a route vendor's timeout_ms above an hour,
+// and a model stored with more before the bound still loads.
+func TestTimeoutMSUpperBound(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	obj := func(kind core.Kind, name, spec string) core.PutObject {
+		return core.PutObject{Project: "demo", Kind: kind, Name: name, Spec: json.RawMessage(spec), Reason: "test", Actor: "admin", ActorKind: "key"}
+	}
+	model := func(ms int) core.PutObject {
+		return obj(core.KindModel, "small-1", fmt.Sprintf(
+			`{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1","timeout_ms":%d}]}]}`, ms))
+	}
+	if _, _, err := st.Put(ctx, obj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Put(ctx, model(core.MaxTimeoutMS)); err != nil {
+		t.Fatalf("timeout_ms of one hour: %v", err)
+	}
+	const want = "route[0].vendors[0].timeout_ms: must be <= 3600000 (one hour), got 3600001"
+	if _, _, err := st.Put(ctx, model(core.MaxTimeoutMS+1)); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), want) {
+		t.Fatalf("put: got %v, want ErrInvalid with %q", err, want)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{model(core.MaxTimeoutMS + 1)}); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), want) {
+		t.Fatalf("put many: got %v, want ErrInvalid with %q", err, want)
+	}
+
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, '{route,0,vendors,0,timeout_ms}', '7200000')
+		WHERE project = 'demo' AND kind = 'model' AND name = 'small-1'`); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := st.LoadSnapshot(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := snap.Models["small-1"]; !ok || len(snap.Skipped) > 0 || m.Route[0].Vendors[0].TimeoutMS != 7200000 {
+		t.Fatalf("a model stored with two hours: loaded %v, skipped %v, model %+v", ok, snap.Skipped, m)
 	}
 }

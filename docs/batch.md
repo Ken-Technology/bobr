@@ -211,7 +211,7 @@ bobr set settings --patch '{"batch": {"notify": ["ops"], "results_days": 3}}' --
 
 ## Who sees what
 
-Any key may create a job. A `call` key sees and acts on only the jobs and files it created: another key's job answers 404 `not_found`. A key or user of role `read` or above sees every job of the project, results included. Cancelling a job another key created needs `change`. A key that is revoked has its running jobs cancelled at their next tick, with the reason `key_revoked`.
+Any key may create a job. A `call` key sees and acts on only the jobs and files it created: another key's job answers 404 `not_found`. A key or user of role `read` or above sees every job of the project, results included, except a sensitive job's answers: those go only to the key or user that created the job, since its text is served once, and anyone else gets 403 `forbidden` on its results and its output and error files, with nothing deleted. Cancelling a job another key created needs `change`. A key that is revoked has its running jobs cancelled at their next tick, with the reason `key_revoked`.
 
 ## The OpenAI-compatible routes
 

@@ -69,6 +69,8 @@ The call metrics are `cost_per_call`, `cost_per_ok_call`, `error_rate`, `fallbac
 
 The experiment's `state` is `draft`, `running`, `stopped` or `concluded`. It changes only through `bobr ab start`, `bobr ab stop`, `bobr ab conclude` and auto-stop. Any other write that tries, like `bobr set experiment draft-concise --patch '{"state": "running"}'`, answers `409 conflict`.
 
+While an experiment runs, its `operation`, `control`, `unit` and `started_at` stay as they are: a write that changes one, like `bobr set experiment draft-concise --patch '{"unit": "tenant"}'`, answers `409 conflict` naming the field. Changing them mid-test would pool two operations in one phase, move units between arms, or switch the arm every comparison is against. To test something else, stop the experiment and create a new one. Its other fields, such as `metrics` and `guardrails`, can change while it runs.
+
 A project runs at most 50 experiments at once, or the project setting `ab.max_running`.
 
 ## Pick the unit
@@ -185,7 +187,7 @@ An interval is the range the true change lies in, at the experiment's `alpha`. W
 Each treatment gets `better`, `worse`, `equivalent` (with `mde` set, its whole relative interval is inside plus or minus `mde`) or `undecided`, on each metric. The experiment's verdict comes from the primary metric:
 
 - `better`: a treatment is better, and it is the winner.
-- `equivalent`: the winner is equivalent on the primary metric and cheaper, or every treatment is equivalent.
+- `equivalent`: the winner is equivalent on the primary metric and cheaper, or, with no winner, every treatment is equivalent or worse and at least one is equivalent.
 - `worse`: every treatment is worse.
 - `undecided`: not yet.
 - `untrustworthy`: the split check failed, so no number on the report can be trusted.

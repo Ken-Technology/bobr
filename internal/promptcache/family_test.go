@@ -97,13 +97,13 @@ func TestPredictCalibrateFamily(t *testing.T) {
 	calls := leversCalls(10, 2, time.Second, "fake-a")
 	model, fam := leversSnapshot(), familyOf(leversSnapshot(), "small", "small-1")
 
-	wantV, wantIDs, err := predictVendors(model, "support.reply", core.DefaultVariant, calls, nil)
+	wantV, wantIDs, wantHold, err := predictVendors(model, "support.reply", core.DefaultVariant, calls, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gotV, gotIDs, err := predictVendors(fam, "support.reply", core.DefaultVariant, calls, nil)
-	if err != nil || !reflect.DeepEqual(gotV, wantV) || !reflect.DeepEqual(gotIDs, wantIDs) {
-		t.Errorf("predictVendors on a family: %+v %v %v, want %+v %v", gotV, gotIDs, err, wantV, wantIDs)
+	gotV, gotIDs, gotHold, err := predictVendors(fam, "support.reply", core.DefaultVariant, calls, nil)
+	if err != nil || !reflect.DeepEqual(gotV, wantV) || !reflect.DeepEqual(gotIDs, wantIDs) || gotHold != wantHold {
+		t.Errorf("predictVendors on a family: %+v %v %v %v, want %+v %v %v", gotV, gotIDs, gotHold, err, wantV, wantIDs, wantHold)
 	}
 
 	want := calibrateRules(model, "openai", "fake-a", "small-1", calls)

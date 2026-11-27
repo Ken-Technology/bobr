@@ -31,12 +31,12 @@ import (
 // verdictDraft is the acceptance demo's experiment: cost per call decides, error rate guards.
 const verdictDraft = `{"operation":"support.draft","primary":{"metric":"cost_per_call"},"guardrails":[{"metric":"error_rate","max_worse":0.02}]}`
 
-// verdictDemo is bobr with operation support.draft (default on small-1, concise with max_tokens 256) and the
-// draft experiment draft-concise, whose spec is spec (verdictDraft when empty). The report job is taken out, so
-// only the test's reads compute and store reports: a plain read answers the stored report, and a job round
-// between a phase's start and the test's write of its calls would store a report of the phase with no calls
-// (no_control).
-func verdictDemo(t *testing.T, spec string) *servertest.Server {
+// verdictDemo is bobr with operation support.draft (default on small-1, concise with max_tokens 256, then each
+// variant of more, as JSON) and the draft experiment draft-concise, whose spec is spec (verdictDraft when
+// empty). The report job is taken out, so only the test's reads compute and store reports: a plain read
+// answers the stored report, and a job round between a phase's start and the test's write of its calls would
+// store a report of the phase with no calls (no_control).
+func verdictDemo(t *testing.T, spec string, more ...string) *servertest.Server {
 	t.Helper()
 	if spec == "" {
 		spec = verdictDraft
@@ -45,8 +45,9 @@ func verdictDemo(t *testing.T, spec string) *servertest.Server {
 		p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool { return j.Name == "ab.report" })
 	})
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	variants := append([]string{`{"name":"default","weight":100}`, `{"name":"concise","weight":0,"settings":{"max_tokens":256}}`}, more...)
 	verdictDo(t, srv, "PUT", "/admin/v1/objects/operation/support.draft", `{"spec":{"group":"support","type":"chat","settings":{"model":"small-1"},`+
-		`"variants":[{"name":"default","weight":100},{"name":"concise","weight":0,"settings":{"max_tokens":256}}]}}`)
+		`"variants":[`+strings.Join(variants, ",")+`]}}`)
 	verdictDo(t, srv, "PUT", "/admin/v1/objects/experiment/draft-concise", `{"spec":`+spec+`}`)
 	return srv
 }
@@ -59,11 +60,24 @@ func verdictDo(t *testing.T, srv *servertest.Server, method, path, body string) 
 	}
 }
 
-// verdictPhase sets the weights of draft-concise through the start or ramp route and returns when the phase
-// it started began.
-func verdictPhase(t *testing.T, srv *servertest.Server, route string, def, concise int) time.Time {
+// verdictArms is draft-concise's two arms at weights def and concise.
+func verdictArms(def, concise int) []core.Variant {
+	return []core.Variant{{Name: "default", Weight: def}, {Name: "concise", Weight: concise}}
+}
+
+// verdictPhase sets the weights of draft-concise to those of vs through the start or ramp route and returns
+// when the phase it started began.
+func verdictPhase(t *testing.T, srv *servertest.Server, route string, vs []core.Variant) time.Time {
 	t.Helper()
-	verdictDo(t, srv, "POST", "/admin/v1/experiments/draft-concise/"+route, fmt.Sprintf(`{"weights":{"default":%d,"concise":%d}}`, def, concise))
+	weights := map[string]int{}
+	for _, v := range vs {
+		weights[v.Name] = v.Weight
+	}
+	body, err := json.Marshal(map[string]any{"weights": weights})
+	if err != nil {
+		t.Fatal(err)
+	}
+	verdictDo(t, srv, "POST", "/admin/v1/experiments/draft-concise/"+route, string(body))
 	resp, body := srv.Do(t, "GET", "/admin/v1/experiments/draft-concise", "")
 	var d core.ExperimentDetail
 	if err := json.Unmarshal(body, &d); err != nil || resp.StatusCode != http.StatusOK || len(d.Phases) == 0 {
@@ -92,11 +106,10 @@ func verdictSwapped(arm, unit string) float64 {
 }
 
 // verdictCalls writes one call for each unit u<from> to u<to> that keep picks straight to the ledger, as the
-// gateway writes it, in the arm draft-concise draws at weights def and concise: the i-th at at plus i
-// microseconds, costing cost(arm, unit). It returns the time of the last.
-func verdictCalls(t *testing.T, srv *servertest.Server, from, to, def, concise int, at time.Time, cost func(arm, unit string) float64, keep func(arm string) bool) time.Time {
+// gateway writes it, in the arm draft-concise draws from vs: the i-th at at plus i microseconds, costing
+// cost(arm, unit). It returns the time of the last.
+func verdictCalls(t *testing.T, srv *servertest.Server, from, to int, vs []core.Variant, at time.Time, cost func(arm, unit string) float64, keep func(arm string) bool) time.Time {
 	t.Helper()
-	vs := []core.Variant{{Name: "default", Weight: def}, {Name: "concise", Weight: concise}}
 	var rows []core.CallRow
 	last := at
 	for i := from; i <= to; i++ {
@@ -144,13 +157,13 @@ func TestABVerdictExitCodes(t *testing.T) {
 	srv := verdictDemo(t, "")
 
 	// Phase 1 at 90/10, then phase 2 at 50/50: 1,010 and 990 units.
-	p1 := verdictPhase(t, srv, "start", 90, 10)
-	last := verdictCalls(t, srv, 1, 2000, 90, 10, p1, verdictCost, nil)
-	p2 := verdictPhase(t, srv, "ramp", 50, 50)
+	p1 := verdictPhase(t, srv, "start", verdictArms(90, 10))
+	last := verdictCalls(t, srv, 1, 2000, verdictArms(90, 10), p1, verdictCost, nil)
+	p2 := verdictPhase(t, srv, "ramp", verdictArms(50, 50))
 	if !p2.After(last) {
 		t.Fatalf("phase 2 starts at %s, not after phase 1's last call at %s", p2, last)
 	}
-	verdictCalls(t, srv, 1, 2000, 50, 50, p2, verdictCost, nil)
+	verdictCalls(t, srv, 1, 2000, verdictArms(50, 50), p2, verdictCost, nil)
 
 	v := verdictRun(t, srv, cli.ExitOK, "draft-concise")
 	if v.Experiment != "draft-concise" || v.Phase != 2 || v.Verdict.Winner != "concise" || v.Verdict.Status != core.StatusBetter || !v.Verdict.Decided {
@@ -183,7 +196,7 @@ func TestABVerdictExitCodes(t *testing.T) {
 
 	// 184 more units in default: the split check reads mismatch and the verdict untrustworthy.
 	extra := 0
-	verdictCalls(t, srv, 2001, 2400, 50, 50, p2.Add(time.Millisecond), verdictCost, func(arm string) bool {
+	verdictCalls(t, srv, 2001, 2400, verdictArms(50, 50), p2.Add(time.Millisecond), verdictCost, func(arm string) bool {
 		if arm != "default" {
 			return false
 		}
@@ -229,8 +242,8 @@ func TestABVerdictNoWinner(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv := verdictDemo(t, "")
-			start := verdictPhase(t, srv, "start", 50, 50)
-			verdictCalls(t, srv, 1, 2000, 50, 50, start, c.cost, nil)
+			start := verdictPhase(t, srv, "start", verdictArms(50, 50))
+			verdictCalls(t, srv, 1, 2000, verdictArms(50, 50), start, c.cost, nil)
 			v := verdictRun(t, srv, c.exit, "draft-concise")
 			if v.Verdict.Status != c.status || v.Verdict.Winner != "" || v.Verdict.Decided != (c.exit == cli.ExitCheckFailed) || v.Phase != 1 {
 				t.Fatalf("%+v, want status %s with no winner", v, c.status)
@@ -258,12 +271,34 @@ func TestABVerdictGuardrailAndEquivalent(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv := verdictDemo(t, c.spec)
-			start := verdictPhase(t, srv, "start", 50, 50)
-			verdictCalls(t, srv, 1, 2000, 50, 50, start, c.cost, nil)
+			start := verdictPhase(t, srv, "start", verdictArms(50, 50))
+			verdictCalls(t, srv, 1, 2000, verdictArms(50, 50), start, c.cost, nil)
 			v := verdictRun(t, srv, c.exit, "draft-concise")
 			if v.Verdict.Status != c.status || v.Verdict.Winner != c.winner || !v.Verdict.Decided || v.Phase != 1 {
 				t.Fatalf("%+v, want status %s, winner %q, decided", v, c.status, c.winner)
 			}
 		})
+	}
+}
+
+// TestABVerdictWorseAndEquivalent: of two treatments on the primary cost_per_call, long is worse and concise is
+// equivalent to default, so not cheaper. Every arm is decided and none is the winner: the verdict is
+// equivalent with no winner, and exits 7.
+func TestABVerdictWorseAndEquivalent(t *testing.T) {
+	srv := verdictDemo(t, `{"operation":"support.draft","primary":{"metric":"cost_per_call"},"mde":0.05}`,
+		`{"name":"long","weight":0,"settings":{"max_tokens":1024}}`)
+	vs := []core.Variant{{Name: "default", Weight: 34}, {Name: "concise", Weight: 33}, {Name: "long", Weight: 33}}
+	start := verdictPhase(t, srv, "start", vs)
+	// concise costs as default does; long costs twice as much.
+	verdictCalls(t, srv, 1, 2000, vs, start, func(arm, unit string) float64 {
+		if arm == "long" {
+			return 2 * verdictCost("default", unit)
+		}
+		return verdictCost("default", unit)
+	}, nil)
+	v := verdictRun(t, srv, cli.ExitCheckFailed, "draft-concise")
+	if v.Verdict.Status != core.StatusEquivalent || v.Verdict.Winner != "" || !v.Verdict.Decided || v.Phase != 1 ||
+		v.Verdict.Arms["concise"] != core.VerdictEquivalent || v.Verdict.Arms["long"] != core.VerdictWorse {
+		t.Fatalf("%+v, want equivalent with no winner: concise equivalent, long worse", v)
 	}
 }

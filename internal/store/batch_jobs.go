@@ -361,12 +361,23 @@ func (s *PG) AddBatchEvent(ctx context.Context, e core.BatchEvent) error {
 }
 
 func (s *PG) ListBatchEvents(ctx context.Context, project, jobID string) ([]core.BatchEvent, error) {
+	return s.batchEvents(ctx, project, jobID, 0)
+}
+
+// batchEvents answers the job's events in id order, at most limit of them when limit is above 0.
+func (s *PG) batchEvents(ctx context.Context, project, jobID string, limit int) ([]core.BatchEvent, error) {
 	if !isUUID(jobID) {
 		return []core.BatchEvent{}, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT e.id, e.job_id::text, e.at, e.kind, coalesce(e.chunk_id::text, ''), e.rows, e.detail, e.node
+	q := `SELECT e.id, e.job_id::text, e.at, e.kind, coalesce(e.chunk_id::text, ''), e.rows, e.detail, e.node
 		FROM batch_events e JOIN batch_jobs j ON j.id = e.job_id
-		WHERE j.project = $1 AND e.job_id = $2 ORDER BY e.id`, project, jobID)
+		WHERE j.project = $1 AND e.job_id = $2 ORDER BY e.id`
+	args := []any{project, jobID}
+	if limit > 0 {
+		q += ` LIMIT $3`
+		args = append(args, limit)
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
