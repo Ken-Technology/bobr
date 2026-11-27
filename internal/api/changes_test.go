@@ -437,7 +437,7 @@ func TestAuditRevertWebhookEndToEnd(t *testing.T) {
 
 	// The webhook, signed with a secret.
 	resp, body := srv.Do(t, "PUT", "/admin/v1/secrets/hook-secret", `{"value":"s3cret"}`, core.HeaderReason, "sign changes")
-	if resp.StatusCode != http.StatusNoContent {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("secret: %d %s", resp.StatusCode, body)
 	}
 	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/settings/project",

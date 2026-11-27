@@ -70,6 +70,12 @@ var retiringKinds = map[string]int{"operation": 0, "variant": 1, "override": 2, 
 // included, soonest first, then by name. A date counts from each offer of the model's identity at the catalog
 // provider of a vendor in its route, and from the identity itself. withinDays is 1 to 3650.
 func (s *Service) Retiring(ctx context.Context, project string, withinDays int) (Retiring, error) {
+	return s.retiring(ctx, project, withinDays, nil)
+}
+
+// retiring is Retiring with only the models keep takes, from their model, date and days left (nil takes every
+// model): the successor and the spend, which cost reads, are found only for those.
+func (s *Service) retiring(ctx context.Context, project string, withinDays int, keep func(RetiringModel) bool) (Retiring, error) {
 	if withinDays < 1 || withinDays > 3650 {
 		return Retiring{}, core.Errorf(core.ErrInvalid, "within_days must be a whole number from 1 to 3650")
 	}
@@ -109,8 +115,11 @@ func (s *Service) Retiring(ctx context.Context, project string, withinDays int) 
 		if days > withinDays {
 			continue
 		}
-		m := RetiringModel{Model: name, Catalog: identity, RetiresAt: at.Format(time.DateOnly), DaysLeft: days, Source: source,
-			NamedBy: retireNamedBy(snap, overrides, name)}
+		m := RetiringModel{Model: name, Catalog: identity, RetiresAt: at.Format(time.DateOnly), DaysLeft: days, Source: source}
+		if keep != nil && !keep(m) {
+			continue
+		}
+		m.NamedBy = retireNamedBy(snap, overrides, name)
 		if m.Successor, err = r.successor(ctx, project, name, spec, identity, source); err != nil {
 			return Retiring{}, err
 		}

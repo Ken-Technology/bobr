@@ -982,7 +982,9 @@ func TestIngestDeletesAfterEnd(t *testing.T) {
 	st := &endFails{}
 	h := newSched(t, `{}`, func(p *api.Parts) { st.Store, p.Store = p.Store, st })
 	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 2}})
-	h.mem.afterCancel = []memStatus{{st: core.VendorBatchStatus{State: "canceled", Total: 2, Done: 2}}}
+	// The read in the round of the cancel finds the vendor still canceling.
+	h.mem.afterCancel = []memStatus{{st: core.VendorBatchStatus{State: "canceling", Total: 2}},
+		{st: core.VendorBatchStatus{State: "canceled", Total: 2, Done: 2}}}
 	job := h.start(t, replySpec, chatRows("a", "b")...)
 	h.round(t)
 	h.cancelJob(t, job.ID)

@@ -25,6 +25,7 @@ type MoveRequest struct {
 	Project, Family, To                  string
 	Version                              int64 // the family version the handler read; 0: the version read here
 	Reason, Actor, ActorKind, OnBehalfOf string
+	ActorRole                            core.Role4Key // the caller's role, for the store's role checks on the family write
 	DryRun                               bool
 	Prober                               core.Prober // what gate 70 probes with; nil: no probe can pass
 }
@@ -42,6 +43,7 @@ type RevertRequest struct {
 	Project, Family                      string
 	Version                              int64 // the family version the handler read; 0: the version read here
 	Reason, Actor, ActorKind, OnBehalfOf string
+	ActorRole                            core.Role4Key // the caller's role, for the store's role checks on the family write
 	DryRun                               bool
 }
 
@@ -79,8 +81,8 @@ func (s *Service) Revert(ctx context.Context, req RevertRequest) (MoveResult, er
 	}
 	version := cmp.Or(req.Version, obj.Version)
 	_, change, err := s.store.Put(ctx, core.PutObject{Project: req.Project, Kind: core.KindFamily, Name: req.Family, Spec: raw,
-		Reason: req.Reason, Actor: req.Actor, ActorKind: req.ActorKind, OnBehalfOf: req.OnBehalfOf, ExpectedVersion: &version,
-		DryRun: req.DryRun})
+		Reason: req.Reason, Actor: req.Actor, ActorKind: req.ActorKind, ActorRole: req.ActorRole, OnBehalfOf: req.OnBehalfOf,
+		ExpectedVersion: &version, DryRun: req.DryRun})
 	if err != nil {
 		return MoveResult{}, err
 	}
@@ -89,22 +91,24 @@ func (s *Service) Revert(ctx context.Context, req RevertRequest) (MoveResult, er
 		return res, nil
 	}
 
-	// The family is back: the move row, the refresh and the notice finish even when the caller has gone. The row is
-	// read again right before its write, so a measure or an eval stored meanwhile is kept.
+	// The family is back: the refresh, the move row and the notice finish even when the caller has gone, and a
+	// failed move row write is only logged, since the write it records has landed. The row is read again right
+	// before its write, so a measure or an eval stored meanwhile is kept.
 	ctx = context.WithoutCancel(ctx)
-	if moves, err = s.store.ListMoves(ctx, req.Project, req.Family); err != nil {
-		return res, err
+	if err := s.registry.Refresh(ctx, req.Project); err != nil {
+		s.log.Warn("snapshot not refreshed after a revert", "project", req.Project, "family", req.Family, "err", err)
 	}
-	if j := slices.IndexFunc(moves, func(m core.Move) bool { return m.ID == mv.ID }); j >= 0 {
+	if moves, err = s.store.ListMoves(ctx, req.Project, req.Family); err != nil {
+		s.log.Warn("move not read again after a revert; marked from the first read", "project", req.Project,
+			"family", req.Family, "move", mv.ID, "err", err)
+	} else if j := slices.IndexFunc(moves, func(m core.Move) bool { return m.ID == mv.ID }); j >= 0 {
 		mv = moves[j]
 	}
 	mv.Status = "reverted"
 	if err := s.store.UpdateMove(ctx, mv); err != nil {
-		return res, err
-	}
-	res.Move = mv
-	if err := s.registry.Refresh(ctx, req.Project); err != nil {
-		s.log.Warn("snapshot not refreshed after a revert", "project", req.Project, "family", req.Family, "err", err)
+		s.log.Warn("move not marked reverted after a revert", "project", req.Project, "family", req.Family, "move", mv.ID, "err", err)
+	} else {
+		res.Move = mv
 	}
 	data, err := json.Marshal(revertMessage{MoveID: mv.ID, Family: req.Family, FromModel: mv.ToModel, ToModel: mv.FromModel,
 		Identity: mv.ToCatalog, Actor: req.Actor, Reason: req.Reason})
@@ -158,7 +162,7 @@ func (s *Service) MoveTo(ctx context.Context, req MoveRequest) (MoveResult, erro
 	}
 	p.Version = cmp.Or(req.Version, obj.Version)
 	p.Manual, p.DryRun, p.Trigger = true, req.DryRun, "person"
-	p.Actor, p.ActorKind, p.OnBehalfOf, p.Reason = req.Actor, req.ActorKind, req.OnBehalfOf, req.Reason
+	p.Actor, p.ActorKind, p.ActorRole, p.OnBehalfOf, p.Reason = req.Actor, req.ActorKind, req.ActorRole, req.OnBehalfOf, req.Reason
 
 	// With Manual set, a gate from 20 to 50 only adds to WouldHold: a refusal here is gate 10's.
 	if v := s.selectMember(ctx, p, m); v.Kind != "pass" {
@@ -229,15 +233,22 @@ func (s *Service) manualCatalogOf(ctx context.Context, project, model string) (s
 
 // manualTarget is the member a manual move goes to: to itself when it has a "/", which must be in the catalog,
 // else the catalog identity of the project's model to. Either must be a member of the family's catalog family.
+// A to that cannot be an identity or a model name, a NUL byte say, is refused before the store reads it.
 func (s *Service) manualTarget(ctx context.Context, project string, fam core.FamilySpec, to string) (core.CatalogModel, error) {
 	id := to
 	if strings.Contains(to, "/") {
+		if !core.ValidIdentity(to) {
+			return core.CatalogModel{}, core.Errorf(core.ErrInvalid, "%s is not in the catalog", to)
+		}
 		if _, err := s.store.GetCatalogModel(ctx, to); errors.Is(err, core.ErrNotFound) {
 			return core.CatalogModel{}, core.Errorf(core.ErrInvalid, "%s is not in the catalog", to)
 		} else if err != nil {
 			return core.CatalogModel{}, err
 		}
 	} else {
+		if !core.ValidName(to) {
+			return core.CatalogModel{}, core.Errorf(core.ErrInvalid, "model %s does not exist", to)
+		}
 		catalog, err := s.manualCatalogOf(ctx, project, to)
 		switch {
 		case errors.Is(err, core.ErrNotFound):

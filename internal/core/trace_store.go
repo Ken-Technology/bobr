@@ -29,7 +29,7 @@ type TraceStore interface {
 	// PutMedia stores a media item's row and sealed bytes, or answers the id of the project's copy with the same
 	// SHA-256 and existed true. Task 44.
 	PutMedia(ctx context.Context, m TraceMedia, sealed []byte) (id string, existed bool, err error)
-	// GetMedia answers a media item of trace_media and its sealed bytes. Task 44.
+	// GetMedia answers a media item of trace_media, by its UUID or its Langfuse media id, and its sealed bytes. Task 44.
 	GetMedia(ctx context.Context, project, id string) (TraceMedia, []byte, error)
 	// MarkMediaUploaded stores an uploaded media item's sealed bytes and its upload time. Task 44.
 	MarkMediaUploaded(ctx context.Context, project, id string, sealed []byte, at time.Time) error

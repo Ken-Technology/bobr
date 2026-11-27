@@ -13,13 +13,13 @@ import (
 )
 
 func init() {
-	addText("model.retiring", renderRetiring)
-	addText("model.gone", renderGone)
+	addText("model.retiring", retiringText)
+	addText("model.gone", goneText)
 }
 
-// renderRetiring is the text of a model.retiring notice, from its data, a retiringData. The first line stands
+// retiringText is the text of a model.retiring notice, from its data, a retiringData. The first line stands
 // alone as a title. Data that does not decode to a model is "model.retiring: <subject>".
-func renderRetiring(n core.Notice) string {
+func retiringText(n core.Notice) string {
 	var d retiringData
 	if err := json.Unmarshal(n.Data, &d); err != nil || d.Model == "" {
 		return n.Type + ": " + n.Subject
@@ -108,9 +108,9 @@ func retireUnknownReason(unknown string) string {
 	return strings.TrimSpace(strings.TrimPrefix(why, ":"))
 }
 
-// renderGone is the text of a model.gone notice, from its data, a goneData. The first line stands alone as a
+// goneText is the text of a model.gone notice, from its data, a goneData. The first line stands alone as a
 // title. Data that does not decode to a listing is "model.gone: <subject>".
-func renderGone(n core.Notice) string {
+func goneText(n core.Notice) string {
 	var d goneData
 	if err := json.Unmarshal(n.Data, &d); err != nil || d.Vendor == "" || d.VendorModel == "" {
 		return n.Type + ": " + n.Subject

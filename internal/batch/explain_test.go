@@ -41,7 +41,7 @@ func storeJob(t *testing.T, srv *servertest.Server, project string, customIDs ..
 		rows[i] = core.BatchRow{ID: core.NewID(), CustomID: c, Bytes: 8, Request: []byte("sealed-" + c)}
 		ids[c] = rows[i].ID
 	}
-	out, _, err := srv.Store.CreateBatchJob(context.Background(), job, "", rows)
+	out, _, err := srv.Store.CreateBatchJob(context.Background(), job, "", rows, core.BatchCaps{})
 	if err != nil {
 		t.Fatal(err)
 	}

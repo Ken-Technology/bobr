@@ -52,6 +52,19 @@ func TestEvalReportedText(t *testing.T) {
 		t.Errorf("text:\n%s\nwant:\n%s", got, want)
 	}
 
+	// A stop reason the evals workstream names by code is said in words; any other as it is.
+	for reason, want := range map[string]string{
+		core.StopDailyCap:  "The run did not finish: the project reached its daily eval spend cap.",
+		core.StopBudget:    "The run did not finish: it reached its spend cap.",
+		core.StopRequested: "The run did not finish: a person stopped it.",
+		"the run failed":   "The run did not finish: the run failed.",
+	} {
+		d.Result.Error = reason
+		if got := texts["family.eval_reported"](evalReportedNotice(t, d)); !strings.Contains(got, "\n"+want+"\n") {
+			t.Errorf("stop reason %q: text\n%s\nwant a line %q", reason, got, want)
+		}
+	}
+
 	// Data that is not a report.
 	n := core.Notice{Type: "family.eval_reported", Subject: "family:swift", Data: json.RawMessage(`{}`)}
 	if got := texts["family.eval_reported"](n); got != "family.eval_reported: family:swift" {

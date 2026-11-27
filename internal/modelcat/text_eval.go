@@ -38,7 +38,7 @@ func evalRenderReported(n core.Notice) string {
 		evalSideLine(to, r.To),
 	}
 	if r.Error != "" {
-		lines = append(lines, "The run did not finish: "+strings.TrimSuffix(r.Error, ".")+".")
+		lines = append(lines, "The run did not finish: "+strings.TrimSuffix(evalStopText(r.Error), ".")+".")
 	}
 	spend := "Spend: " + formatUSD(r.SpendUSD) + "."
 	if r.Gate != "" {
@@ -47,6 +47,20 @@ func evalRenderReported(n core.Notice) string {
 	lines = append(lines, spend, fmt.Sprintf(`This report does not move or revert %s. Undo the move: bobr family revert %s --reason "<why>"`,
 		d.Family, d.Family))
 	return strings.Join(lines, "\n")
+}
+
+// evalStops are the words for the stop reasons of an eval run; any other reason is shown as it is.
+var evalStops = map[string]string{
+	core.StopBudget:     "it reached its spend cap",
+	core.StopDailyCap:   "the project reached its daily eval spend cap",
+	core.StopPrecision:  "the scores were precise enough to stop early",
+	core.StopRequested:  "a person stopped it",
+	core.StopClientGone: "the client that ran it went away",
+}
+
+// evalStopText is a run's stop reason in words.
+func evalStopText(reason string) string {
+	return cmp.Or(evalStops[reason], reason)
 }
 
 // evalSideLine is one model's line of a report. A side whose score and interval are all 0 has no score: the

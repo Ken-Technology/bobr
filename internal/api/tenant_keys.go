@@ -59,6 +59,7 @@ const (
 	msgTenantKeyWriter = "setting or revoking a tenant key needs the admin role or the tenant_keys grant"
 	msgTenantKeyReader = "listing a tenant's keys needs the read role or a key bound to that tenant"
 	msgTenantPlain     = "tenant must be 1 to 256 bytes of plain text"
+	msgTenantStored    = "tenant must be 1 to 256 bytes of plain text, with no space at either end"
 	msgVendorName      = "vendor must be a vendor name"
 	msgKeyPrintable    = "a tenant key is printable ASCII: no line breaks, tabs or other control characters"
 
@@ -242,6 +243,12 @@ func (a *API) tenantKeyDryRun(ctx context.Context, project, tenant, vendor strin
 func (a *API) putTenantKey(w http.ResponseWriter, r *http.Request) {
 	p, tenant, audit, dryRun, ok := tenantKeyTarget(w, r)
 	if !ok {
+		return
+	}
+	// A key is stored only for a tenant a call can name. Mode and revoke keep tenantKeyTarget's check, so a key
+	// stored before this rule can still be revoked.
+	if !core.ValidTenant(tenant) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msgTenantStored)
 		return
 	}
 	project, vendor := p.Project, r.PathValue("vendor")

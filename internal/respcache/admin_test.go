@@ -90,7 +90,7 @@ func (r capsRegistry) Snapshot(project string) (*core.Snapshot, error) {
 
 var adminNow = time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 
-func newTestAdmin(st *adminStore) *Admin { return NewAdmin(st, &fakeClock{now: adminNow}) }
+func newTestAdmin(st *adminStore) *Admin { return NewAdmin(st, &fakeClock{now: adminNow}, nil) }
 
 func TestStatsMerge(t *testing.T) {
 	st := &adminStore{
@@ -250,19 +250,81 @@ func TestPurgeResult(t *testing.T) {
 	}
 }
 
+// TestPurgeClearsTheBuffer: a purge that comes while the writer holds a batch waits for it, deletes, then drops what
+// it selects from the queue and the buffer. Nothing filled before it is served or written after it: not the tenant's
+// own answer the writer held, nor a project-scope answer its call wrote. Another tenant's stays.
+func TestPurgeClearsTheBuffer(t *testing.T) {
+	h := newHarness(t, nil)
+	a := NewAdmin(h.st, h.clock, h.c)
+	release := h.blockPuts()
+	own := cacheQuery("own answer")
+	h.fill(t, own, "own")
+	<-h.st.putStarted // the writer holds own's batch
+	sharedOfT1, sharedOfT2 := cacheQuery("shared answer of t1"), cacheQuery("shared answer of t2")
+	sharedOfT1.Resolved.Settings.Cache.Scope = core.CacheScopeProject
+	sharedOfT2.Resolved.Settings.Cache.Scope = core.CacheScopeProject
+	sharedOfT2.Tenant = "t2"
+	h.fill(t, sharedOfT1, "shared t1")
+	h.fill(t, sharedOfT2, "shared t2")
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := a.Purge(context.Background(), core.CachePurgeInput{Project: "demo", Filter: core.CachePurgeFilter{Tenant: "t1"},
+			Audit: core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the purge ended (%v) while the writer held a batch", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	h.written(t)
+	h.wantMiss(t, again(own), ReasonNotFound)
+	h.wantMiss(t, again(sharedOfT1), ReasonNotFound)
+	h.wantHit(t, again(sharedOfT2), "shared t2")
+	h.st.mu.Lock()
+	defer h.st.mu.Unlock()
+	if len(h.st.entries) != 1 {
+		t.Fatalf("%d entries stored, want only t2's", len(h.st.entries))
+	}
+}
+
+// A dry run counts and never waits for the writer.
+func TestPurgeDryRunLeavesTheBuffer(t *testing.T) {
+	h := newHarness(t, nil)
+	a := NewAdmin(h.st, h.clock, h.c)
+	release := h.blockPuts()
+	defer release()
+	q := cacheQuery("held")
+	h.fill(t, q, "held")
+	<-h.st.putStarted
+	queued := cacheQuery("queued")
+	h.fill(t, queued, "queued")
+	got, err := a.Purge(context.Background(), core.CachePurgeInput{Project: "demo", Filter: core.CachePurgeFilter{All: true}, DryRun: true,
+		Audit: core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}})
+	if err != nil || got.Deleted != 0 || got.ChangeID != 0 {
+		t.Fatalf("dry run: %+v, %v", got, err)
+	}
+	h.wantHit(t, again(queued), "queued")
+}
+
 func TestSweep(t *testing.T) {
 	rec := &logRecorder{}
-	st := &adminStore{expired: 5, held: map[string]int64{"a": 1200, "b": 1200, "c": 2000, "d": 50}}
+	st := &adminStore{expired: 5, held: map[string]int64{"a": 1200, "b": 1200, "c": 2000, "d": 50, "e": 1500}}
 	// a: a cap of 1,000, so it holds too much; b: the default 1 GiB; c: a cap of 1,000 but its eviction fails;
-	// d: no snapshot, so the default, and it is under it.
-	reg := capsRegistry{"a": 1000, "b": 0, "c": 1000}
+	// d: no snapshot, so the default, and it is under it; e: a cap of 1,200 and over it, after the failing c.
+	reg := capsRegistry{"a": 1000, "b": 0, "c": 1000, "e": 1200}
 	st.evictErr = map[string]error{"c": errors.New("store down")}
 	expired, evicted, err := Sweep(context.Background(), st, reg, adminNow, slog.New(rec))
-	if err != nil || expired != 5 || evicted != 3 {
-		t.Fatalf("Sweep: expired %d, evicted %d, %v; want 5, 3 and no error", expired, evicted, err)
+	if err != nil || expired != 5 || evicted != 6 {
+		t.Fatalf("Sweep: expired %d, evicted %d, %v; want 5, 6 and no error", expired, evicted, err)
 	}
-	if len(st.evictedTargets) != 1 || st.evictedTargets["a"] != 900 {
-		t.Fatalf("evicted %v, want only project a, to 900", st.evictedTargets)
+	if len(st.evictedTargets) != 2 || st.evictedTargets["a"] != 900 || st.evictedTargets["e"] != 1080 {
+		t.Fatalf("evicted %v, want project a to 900 and project e, after the failing c, to 1080", st.evictedTargets)
 	}
 	warns := rec.warnings("response cache: eviction failed")
 	if len(warns) != 1 || warns[0]["project"] != "c" {

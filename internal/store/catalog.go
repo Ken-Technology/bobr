@@ -319,6 +319,12 @@ func linkRank(linkedBy string) int {
 	return 0
 }
 
+// Outranked reports whether a batch's offer next ranks below the stored offer's link: a write of next then keeps
+// the stored link and price and only fills what is empty there, as an attach-only source does.
+func Outranked(stored, next core.Offer) bool {
+	return stored.ModelID != "" && linkRank(stored.LinkedBy) > linkRank(next.LinkedBy)
+}
+
 // offerKey is an offer's subject without its prefix: "<provider>/<provider_model>".
 func offerKey(o core.Offer) string { return o.Provider + "/" + o.ProviderModel }
 
@@ -595,11 +601,16 @@ func (s *PG) ApplyBatch(ctx context.Context, run core.CatalogRun, b core.SourceB
 			if conflict != nil {
 				diff.Conflicts = append(diff.Conflicts, *conflict)
 			}
-			if stored.ModelID != "" && linkRank(stored.LinkedBy) > linkRank(o.LinkedBy) {
+			if Outranked(stored, o) {
 				// A source that ranks below the stored link only fills what is empty there, as an attach-only
 				// one does: a public price never replaces a person's or a catalog file's.
 				o = attachOffer(stored, o)
 			} else {
+				if linkRank(o.LinkedBy) < linkRank("file") {
+					// A public source keeps the facts it leaves empty: models.dev gives no retire date, so it
+					// never clears the one LiteLLM filled. A catalog file's offer is what the file says.
+					o = attachOffer(o, stored)
+				}
 				o.ModelID, o.LinkedBy, o.FirstSeenRun = modelID, linkedBy, stored.FirstSeenRun
 			}
 		}

@@ -755,6 +755,8 @@ The second thing is the operation's setting `tenant_keys`, on a project, group, 
 
 Setting `tenant_keys` needs `change`. To require a customer's own key on every call, add an override for that tenant with no operation and `--tenant-keys required`. A pick of an `own_key` model behaves as `required` for that call, whatever the setting and the key's mode. A call for a tenant with a key has `no_direct_fallback`, like a privacy call.
 
+A tenant key never changes a call's config hash: bobr hashes the route as it would run on the operator's keys, so a key, its rotation or its claims never split a config. In a [batch job](cli.md#batch-jobs), a vendor batch runs on the operator's key. So a row whose call runs only on the tenant's own key (an `exclusive` key, or `required`) never goes to a vendor batch: the plan puts it on sync with the note `privacy_unmet`. With every key in the route in `fallback` mode, the row may go to a vendor batch, which the operator pays for.
+
 ```sh
 BOBR_KEY=$CHANGE_KEY bobr op set support.byok --tenant-keys required --reason "support.byok runs only on customer keys"
 ask -H 'X-Bobr-Operation: support.byok' -H 'X-Bobr-Tenant: t1'
@@ -842,7 +844,7 @@ A product that lets each customer call bobr from its own servers hands out one k
 ACME_APP_KEY=$(bobr key create acme-app --role call --tenant acme --grant tenant_keys --reason "acme calls bobr from its own servers" --json | jq -r .key)
 ```
 
-This key calls only as tenant `acme`: a call with no tenant gets `acme`, and a call for another tenant is 403 `forbidden`. It sets keys and picks only for `acme`. It reaches only the call routes, `GET /v1/models`, `GET /admin/v1/resolve`, the picks routes and its own tenant's key routes; every other route is 403, `/mcp` and `POST /v1/ledger/calls` included. Grants go only on `call` and `change` keys, and only an admin creates keys.
+This key calls only as tenant `acme`: a call with no tenant gets `acme`, and a call for another tenant is 403 `forbidden`. It sets keys and picks only for `acme`. It reaches only the call routes, `GET /v1/models`, `GET /admin/v1/resolve`, the budget check (`GET /admin/v1/budget-check`, for its own tenant), the picks routes and its own tenant's key routes; every other route is 403, `/mcp` and `POST /v1/ledger/calls` included. Grants go only on `call` and `change` keys, and only an admin creates keys.
 
 ```sh
 printf '%s' "$TENANT_VENDOR_KEY" | BOBR_KEY=$ACME_APP_KEY bobr tenant-key set beta fake-k --value -
