@@ -32,10 +32,13 @@ func creditsSpec(switchTo string) string {
 
 // switchSlice starts a server with the slice and model metered-1 routed [fake-a] [fake-b], priced so a
 // fake vendor's default answer costs exactly 1, and operation support.chat in group support on it with
-// max tokens 5.
+// max tokens 5. It runs with no quality floor, so every pair clears from the start, unless a tweak sets one:
+// the evals' floor wired in production answers only once its job has asked, up to a minute after a budget
+// is written (TestBudgetSwitchFloor covers the floor).
 func switchSlice(t *testing.T, tweaks ...func(*api.Parts)) *servertest.Server {
 	t.Helper()
-	srv := servertest.Start(t, tweaks...)
+	noFloor := func(p *api.Parts) { p.QualityFloor = nil }
+	srv := servertest.Start(t, append([]func(*api.Parts){noFloor}, tweaks...)...)
 	fakeA, fakeB := fakevendor.Start(t), fakevendor.Start(t)
 	srv.RegisterSlice(t, fakeA, fakeB)
 	srv.MustCLI(t, "vendor", "key", "set", "fake-b", "--value", "sk-fake-b")
