@@ -54,41 +54,13 @@ func tenantKeyName(tenant, vendor string) string {
 	return tenant + "/" + vendor
 }
 
-// tenantKeyJSON is what a tenant key's change row holds: never the key or its sealed bytes.
-func tenantKeyJSON(k core.TenantKey) []byte {
-	b, _ := json.Marshal(struct {
-		ID       string              `json:"id"`
-		Tenant   string              `json:"tenant"`
-		Vendor   string              `json:"vendor"`
-		Hint     string              `json:"hint"`
-		Verified string              `json:"verified"`
-		Mode     core.TenantKeyMode  `json:"mode"`
-		Privacy  *core.VendorPrivacy `json:"privacy,omitempty"`
-	}{k.ID, k.Tenant, k.Vendor, k.Hint, k.Verified, k.Mode, k.Privacy})
-	return b
-}
-
-// checkKeyMode refuses a mode other than fallback and exclusive (and "" unless allowEmpty).
-func checkKeyMode(m core.TenantKeyMode, allowEmpty bool) error {
-	if m == core.KeyModeFallback || m == core.KeyModeExclusive || (allowEmpty && m == "") {
-		return nil
-	}
-	return core.Errorf(core.ErrInvalid, "mode must be fallback or exclusive, not %q", m)
-}
-
-// validTenant reports whether t is a tenant as calls send it: 1 to 256 bytes of valid UTF-8 with no control character.
-func validTenant(t string) bool {
-	return t != "" && len(t) <= 256 && utf8.ValidString(t) &&
-		!strings.ContainsFunc(t, func(r rune) bool { return r < 0x20 || r == 0x7f })
-}
-
 // checkTenantKey refuses a key PutTenantKey cannot store. It never quotes the tenant: ids, names and numbers only.
 func checkTenantKey(k core.TenantKey) error {
 	switch {
 	case !strings.HasPrefix(k.ID, "tk_") || len(k.ID) != 29:
 		return core.Errorf(core.ErrInvalid, "a tenant key id is tk_ and 26 characters")
-	case !validTenant(k.Tenant):
-		return core.Errorf(core.ErrInvalid, "tenant must be 1 to 256 bytes of plain text")
+	case k.Tenant == "" || !core.ValidTenant(k.Tenant):
+		return core.Errorf(core.ErrInvalid, "tenant must be 1 to 256 bytes of plain text, with no space at either end")
 	case !core.ValidName(k.Vendor):
 		return invalidName("vendor", k.Vendor)
 	case len(k.Sealed) == 0:
@@ -98,7 +70,7 @@ func checkTenantKey(k core.TenantKey) error {
 	case utf8.RuneCountInString(k.Hint) > 4:
 		return core.Errorf(core.ErrInvalid, "a hint is at most 4 characters")
 	}
-	return checkKeyMode(k.Mode, true)
+	return core.CheckKeyMode(k.Mode, true)
 }
 
 // liveTenantKey reads the live key of (project, tenant, vendor) in tx; nil when there is none.
@@ -176,9 +148,9 @@ func (s *PG) PutTenantKey(ctx context.Context, k core.TenantKey, a core.Audit) (
 		}
 		var before []byte
 		if old != nil {
-			before = tenantKeyJSON(*old)
+			before = core.TenantKeyChangeJSON(*old)
 		}
-		ch, err = auditedChange(ctx, tx, k.Project, core.KindTenantKey, tenantKeyName(k.Tenant, k.Vendor), before, tenantKeyJSON(stored), a)
+		ch, err = auditedChange(ctx, tx, k.Project, core.KindTenantKey, tenantKeyName(k.Tenant, k.Vendor), before, core.TenantKeyChangeJSON(stored), a)
 		return err
 	})
 	if err != nil {
@@ -193,7 +165,7 @@ func (s *PG) SetTenantKeyMode(ctx context.Context, project, tenant, vendor strin
 	if err := checkAudit(a); err != nil {
 		return nil, nil, err
 	}
-	if err := checkKeyMode(mode, false); err != nil {
+	if err := core.CheckKeyMode(mode, false); err != nil {
 		return nil, nil, err
 	}
 	var key core.TenantKey
@@ -214,7 +186,7 @@ func (s *PG) SetTenantKeyMode(ctx context.Context, project, tenant, vendor strin
 		if err != nil {
 			return err
 		}
-		ch, err = auditedChange(ctx, tx, project, core.KindTenantKey, tenantKeyName(tenant, vendor), tenantKeyJSON(*old), tenantKeyJSON(key), a)
+		ch, err = auditedChange(ctx, tx, project, core.KindTenantKey, tenantKeyName(tenant, vendor), core.TenantKeyChangeJSON(*old), core.TenantKeyChangeJSON(key), a)
 		return err
 	})
 	if err != nil {
@@ -242,7 +214,7 @@ func (s *PG) RevokeTenantKey(ctx context.Context, project, tenant, vendor string
 		case err != nil:
 			return err
 		}
-		ch, err = auditedChange(ctx, tx, project, core.KindTenantKey, tenantKeyName(tenant, vendor), tenantKeyJSON(key), nil, a)
+		ch, err = auditedChange(ctx, tx, project, core.KindTenantKey, tenantKeyName(tenant, vendor), core.TenantKeyChangeJSON(key), nil, a)
 		return err
 	})
 	if err != nil {
@@ -276,7 +248,7 @@ func (s *PG) ListTenantKeys(ctx context.Context, project, tenant, vendor string,
 	if cursor != "" {
 		raw, err := base64.RawURLEncoding.DecodeString(cursor)
 		parts := strings.Split(string(raw), "\x00")
-		if err != nil || len(parts) != 2 {
+		if err != nil || len(parts) != 2 || !utf8.Valid(raw) { // Postgres would refuse non-UTF-8 text: a 500
 			return nil, "", core.Errorf(core.ErrInvalid, "the cursor is not one this route gave")
 		}
 		x, y := arg(parts[0]), arg(parts[1])

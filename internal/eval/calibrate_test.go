@@ -6,6 +6,7 @@ package eval_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -17,6 +18,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/changehook"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
@@ -533,7 +535,141 @@ func TestCalibrateAnswersTheRunWithoutACalibration(t *testing.T) {
 		t.Fatalf("%d judge_status rows, want none", len(rows))
 	}
 	printed := ce.Srv.MustCLI(t, "judge", "calibrate", "helpful")
-	if !strings.HasPrefix(printed, "calibration run ") || !strings.HasSuffix(printed, " is stopped\nnext: bobr judge status helpful\n") {
+	if !strings.HasPrefix(printed, "calibration run ") || !strings.HasSuffix(printed, " is stopped\n  stop reason: budget\nnext: bobr judge status helpful\n") {
 		t.Fatalf("judge calibrate printed %q", printed)
+	}
+}
+
+// raceStore writes the calibration other, with its change row, right before the first calibration written
+// through it: another calibrate of the judge that ended between this one's status read and its write.
+type raceStore struct {
+	core.Store
+	other       core.Calibration
+	otherChange *core.Change
+	raced       bool
+}
+
+func (s *raceStore) PutCalibration(ctx context.Context, c core.Calibration, prev string, change *core.Change) error {
+	if !s.raced {
+		s.raced = true
+		if err := s.Store.PutCalibration(ctx, s.other, prev, s.otherChange); err != nil {
+			return err
+		}
+	}
+	return s.Store.PutCalibration(ctx, c, prev, change)
+}
+
+// Two calibrations of one judge end together and read the same status, gate: the one that writes second
+// reads again, so its change row starts from the status the first left (advisory), and the audit trail
+// ends at the status the judge has.
+func TestCalibrationReadsTheStatusAgainAfterARace(t *testing.T) {
+	ctx := context.Background()
+	ce := newCalEnv(t, 10)
+	ce.putLabels(t)
+	first := ce.calibrated(t)
+	if first.Status != core.JudgeGate {
+		t.Fatalf("the first calibration: %s, want gate", first.Status)
+	}
+	stored, err := ce.Srv.Store.LatestCalibration(ctx, ce.Srv.Project, "helpful", first.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := ce.Srv.Store.GetEvalRun(ctx, ce.Srv.Project, stored.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, ours := *stored, *stored
+	other.ID, other.Status, other.Reason = core.NewID(), core.JudgeAdvisory, "criterion helpful: kappa lower bound 0.40 is below 0.60"
+	ours.ID = core.NewID()
+	b, _ := json.Marshal(map[string]string{"status": core.JudgeGate})
+	a, _ := json.Marshal(map[string]string{"status": other.Status, "reason": other.Reason, "calibration": other.ID})
+	st := &raceStore{Store: ce.Srv.Store, other: other, otherChange: &core.Change{Project: ce.Srv.Project, Kind: core.KindJudgeStatus,
+		Name: "helpful", Version: other.JudgeVersion, Before: b, After: a, Reason: "calibration " + other.ID, Actor: "evals", ActorKind: "system"}}
+	svc := eval.WithStoreForTest(ce.Srv.Parts.Evals.(*eval.Service), st)
+	if err := eval.WriteCalibrationForTest(ctx, svc, run, ours); err != nil {
+		t.Fatal(err)
+	}
+	if latest, err := ce.Srv.Store.LatestCalibration(ctx, ce.Srv.Project, "helpful", first.Version); err != nil || latest.ID != ours.ID {
+		t.Fatalf("latest: %+v %v, want ours %s", latest, err, ours.ID)
+	}
+	var moves []string
+	for _, row := range ce.statusRows(t) {
+		var before, after struct {
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(row.Before, &before) != nil || json.Unmarshal(row.After, &after) != nil {
+			t.Fatalf("row %d: %s %s", row.ID, row.Before, row.After)
+		}
+		moves = append(moves, before.Status+" -> "+after.Status)
+	}
+	want := []string{"advisory -> gate", "gate -> advisory", "uncalibrated -> gate"}
+	if !slices.Equal(moves, want) {
+		t.Fatalf("judge_status rows, newest first: %v, want %v", moves, want)
+	}
+}
+
+// callReadStore counts the ledger reads of single rows and pages, and with fail fails them.
+type callReadStore struct {
+	core.Store
+	fail  bool
+	reads int
+}
+
+func (s *callReadStore) GetCall(ctx context.Context, project, id string) (*core.CallRow, error) {
+	s.reads++
+	if s.fail {
+		return nil, errors.New("the ledger cannot be reached")
+	}
+	return s.Store.GetCall(ctx, project, id)
+}
+
+func (s *callReadStore) ListCalls(ctx context.Context, project string, f core.CallFilter) ([]core.CallRow, string, error) {
+	s.reads++
+	if s.fail {
+		return nil, "", errors.New("the ledger cannot be reached")
+	}
+	return s.Store.ListCalls(ctx, project, f)
+}
+
+// The same-family check reads the ledger twice at most, however many examples name a call: true when a
+// call's family is the judge model's, false when the ledger holds the calls but none is, null when it holds
+// none of them or cannot be read, which never fails the calibration.
+func TestSameFamilyReadsTheLedgerInOneGo(t *testing.T) {
+	ctx := context.Background()
+	le := newLabelEnv(t, 0, 0)
+	family := func(name, fam string) {
+		le.Put(t, core.KindModel, name, core.ModelSpec{Types: []core.OperationType{core.TypeChat}, Family: fam,
+			Price: core.Price{Input: 1, Output: 2}, Route: []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: name}}}}})
+	}
+	family("small-1", "fam-a")
+	family("judge-1", "fam-a")
+	family("judge-2", "fam-b")
+	ids := le.calls(t, "support.reply", 3)
+	for range 197 {
+		ids = append(ids, core.NewID()) // examples whose calls the ledger no longer holds
+	}
+	svc := le.Srv.Parts.Evals.(*eval.Service)
+	for _, c := range []struct {
+		name  string
+		judge core.JudgeSpec
+		ids   []string
+		fail  bool
+		want  string
+	}{
+		{"the candidate's family", core.JudgeSpec{Model: "judge-1"}, ids, false, "true"},
+		{"a panel with the candidate's family", core.JudgeSpec{Panel: []string{"judge-2", "judge-1"}}, ids, false, "true"},
+		{"another family", core.JudgeSpec{Model: "judge-2"}, ids, false, "false"},
+		{"calls the ledger does not hold", core.JudgeSpec{Model: "judge-1"}, ids[3:], false, "null"},
+		{"a ledger that cannot be read", core.JudgeSpec{Model: "judge-1"}, ids, true, "null"},
+	} {
+		st := &callReadStore{Store: le.Srv.Store, fail: c.fail}
+		got := eval.SameFamilyForTest(ctx, eval.WithStoreForTest(svc, st), le.Srv.Project, c.judge, c.ids)
+		answer := "null"
+		if got != nil {
+			answer = fmt.Sprint(*got)
+		}
+		if answer != c.want || st.reads > 2 {
+			t.Errorf("%s: same family %s after %d ledger reads, want %s after 2 at most", c.name, answer, st.reads, c.want)
+		}
 	}
 }

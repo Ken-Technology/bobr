@@ -197,11 +197,11 @@ func TestPushForce(t *testing.T) {
 	srv := pushAtV2(t)
 	changeKey, _ := rolesNewKey(t, srv, "agent", core.RoleChange)
 	forced := strings.Replace(pushStale, `{"prompts"`, `{"force":true,"prompts"`, 1)
-	resp, body := pushPost(t, srv, "", forced, "Authorization", "Bearer "+changeKey)
+	resp, body := pushPost(t, srv, "", forced, rolesAs(changeKey)...)
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "force needs an admin key")
 	// Even with no conflict to force.
 	resp, body = pushPost(t, srv, "", `{"force":true,"prompts":[{"name":"app/z","spec":{"type":"text","text":"Z"}}]}`,
-		"Authorization", "Bearer "+changeKey)
+		rolesAs(changeKey)...)
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 	if pushExists(t, srv, "app/z") {
 		t.Fatal("a refused force wrote")
@@ -243,7 +243,7 @@ func TestPushProtectedLabel(t *testing.T) {
 	before := pushChangeCount(t, srv)
 	for _, query := range []string{"?dry_run=true", ""} {
 		resp, body := pushPost(t, srv, query, `{"prompts":[{"name":"app/a","spec":{"type":"text","text":"A {{x}} {{y}}"},`+
-			`"base_version":1,"labels":["production"]}]}`, "Authorization", "Bearer "+changeKey)
+			`"base_version":1,"labels":["production"]}]}`, rolesAs(changeKey)...)
 		wantError(t, resp, body, http.StatusConflict, "check_failed", "")
 	}
 	if pushChangeCount(t, srv) != before || pushLabels(t, srv, "app/a") != `{"production":1}` {
@@ -358,7 +358,7 @@ func TestPushActorRole(t *testing.T) {
 	pushOK(t, srv, "", `{"prompts":[{"name":"app/b","spec":{"type":"text","text":"B"}}]}`, "app/b created v1")
 	rec.take()
 	pushOK(t, srv, "", strings.Replace(pushTwo, `"B"`, `"B2"`, 1), "app/a created v1 production, app/b updated v2",
-		"Authorization", "Bearer "+changeKey)
+		rolesAs(changeKey)...)
 	puts := rec.take()
 	if len(puts) != 5 { // the plan's two prompt puts, then the batch: two prompts and one labels object
 		t.Fatalf("%d puts reached the store, want 5", len(puts))

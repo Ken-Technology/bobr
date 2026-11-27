@@ -18,11 +18,12 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// fakeFloor answers false for (g1.op, m2), an error for (g1.op, m3), and true for every other pair. It
-// records each pair asked.
+// fakeFloor answers false for (g1.op, m2), an error for (g1.op, m3), and true for every other pair, or
+// for every pair with clearAll set. It records each pair asked.
 type fakeFloor struct {
-	mu    sync.Mutex
-	asked []floorKey
+	mu       sync.Mutex
+	asked    []floorKey
+	clearAll bool
 }
 
 func (f *fakeFloor) Clears(_ context.Context, project, operation, model string) (bool, error) {
@@ -30,6 +31,7 @@ func (f *fakeFloor) Clears(_ context.Context, project, operation, model string) 
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, floorKey{project, operation, model})
 	switch {
+	case f.clearAll:
 	case operation == "g1.op" && model == "m2":
 		return false, nil
 	case operation == "g1.op" && model == "m3":
@@ -67,12 +69,18 @@ func floorEnv(t *testing.T) *swEnv {
 // floorJob answers the budget.floor job.
 func floorJob(t *testing.T, s *Service) api.Job {
 	t.Helper()
+	return jobNamed(t, s, "budget.floor")
+}
+
+// jobNamed answers the service's job of the name.
+func jobNamed(t *testing.T, s *Service, name string) api.Job {
+	t.Helper()
 	for _, j := range s.Jobs() {
-		if j.Name == "budget.floor" {
+		if j.Name == name {
 			return j
 		}
 	}
-	t.Fatal("no budget.floor job")
+	t.Fatalf("no %s job", name)
 	return api.Job{}
 }
 
@@ -123,6 +131,69 @@ func TestFloorJob(t *testing.T) {
 		if got := e.s.floorClears(k.project, k.operation, k.model); got != clears {
 			t.Errorf("floorClears%v = %v, want %v", k, got, clears)
 		}
+	}
+}
+
+// A budget with switch_to written between the minute's rounds: budget.floor-new, every 2 seconds like
+// the state, asks the floor about the new pair only, and the first call on the budget's spent hard
+// bucket after it switches. The resolver never waits on the floor: before that round, the pair not
+// asked yet does not clear.
+func TestFloorNewAsksNewPairs(t *testing.T) {
+	ctx := context.Background()
+	e := newSwEnv(t, map[string]string{"b1": `{"limit":100,"switch_to":"m3"}`}, "")
+	e.spend(t, nil) // the state cache lists demo
+	e.s.setFloor(false, false, nil)
+	floor := &fakeFloor{clearAll: true}
+	a := api.New(api.Parts{QualityFloor: floor})
+	newJob := jobNamed(t, e.s, "budget.floor-new")
+	if newJob.Every > 2*time.Second || !newJob.PerProcess {
+		t.Errorf("budget.floor-new: every %v, per process %v; want at most 2s, true", newJob.Every, newJob.PerProcess)
+	}
+	if err := newJob.Run(ctx, a); err != nil || len(floor.asked) != 0 {
+		t.Fatalf("before budget.floor's first round: asked %v, err %v; want nothing", floor.asked, err)
+	}
+	if err := floorJob(t, e.s).Run(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	want := []floorKey{{"demo", "g1.op", "m3"}}
+	if !slices.Equal(floor.asked, want) {
+		t.Fatalf("the first round asked %v, want %v", floor.asked, want)
+	}
+
+	e.setBudgets(t, map[string]string{"b1": `{"limit":100,"switch_to":"m3"}`, "credits": creditsSpec("m2")}, "")
+	e.spend(t, map[string]map[string]float64{"credits": {"tenant=t1": 1}})
+	inner := &swStub{}
+	wantFirst(t, e.resolve(t, inner, core.ResolveInput{Tenant: "t1"}), inner, 1)
+
+	if err := newJob.Run(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if want = append(want, floorKey{"demo", "g1.op", "m2"}); !slices.Equal(floor.asked, want) {
+		t.Fatalf("budget.floor-new asked %v in all, want %v: the new pair only", floor.asked, want)
+	}
+	if res := e.resolve(t, &swStub{}, core.ResolveInput{Tenant: "t1"}); res.ModelName != "m2" || res.BudgetSwitch == nil {
+		t.Fatalf("the first call after budget.floor-new: on %s with switch %+v, want the switch to m2", res.ModelName, res.BudgetSwitch)
+	}
+	if err := newJob.Run(ctx, a); err != nil || len(floor.asked) != len(want) {
+		t.Fatalf("a second run asked %v, err %v; want nothing more until budget.floor's next round", floor.asked, err)
+	}
+}
+
+// budget.floor-new asks nothing after a round that found no QualityFloor, where every pair clears, nor
+// past the cap, where budget.floor's rotation asks the pairs.
+func TestFloorNewSkips(t *testing.T) {
+	ctx := context.Background()
+	e := floorEnv(t)
+	floor := &fakeFloor{}
+	if err := e.s.floorNew(ctx, floor); err != nil || len(floor.asked) != 0 {
+		t.Fatalf("after a round with no QualityFloor: asked %v, err %v", floor.asked, err)
+	}
+	old := maxFloorPairs
+	maxFloorPairs = 3
+	t.Cleanup(func() { maxFloorPairs = old })
+	e.s.setFloor(true, false, map[floorKey]bool{})
+	if err := e.s.floorNew(ctx, floor); err != nil || len(floor.asked) != 0 {
+		t.Fatalf("past the cap: asked %v, err %v", floor.asked, err)
 	}
 }
 

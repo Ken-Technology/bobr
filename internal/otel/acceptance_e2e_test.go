@@ -1222,15 +1222,15 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// though two processes run the alerts job; bobr alert status --json shows it firing. Set both defaults back with
 	// fakevendor.Reply{}, make 30 good calls on support.alert (10 errors in 40): within 30 seconds one more request,
 	// with data.state resolved. bobr alert mute support-errors --for 1h --reason test adds exactly one audit row for
-	// the alert."
+	// the alert." A change key's write also names who it is for.
 	if !t.Run("20 alert", func(t *testing.T) {
 		srv.MustCLI(t, "secret", "set", "hook-secret", "--value", "hook-key", "--reason", "test")
 		srv.MustCLI(t, "channel", "set", "hook", "--type", "webhook", "--url", fakeA.URL+"/hook/alerts", "--secret", "hook-secret", "--reason", "test")
 		mustCLI(t, srv, keys["change"], "set", "alert", "support-errors", "--spec",
 			`{"measure":"error_rate","where":"operation:support.alert","window":"5m","condition":{"op":">","value":0.5},"min_calls":5,"for":"0s","notify":["hook"]}`,
-			"--reason", "test")
+			"--reason", "test", "--on-behalf-of", "OPS-1")
 		out, code := cli(t, srv, keys["change"], "set", "alert", "bad", "--spec",
-			`{"measure":"error_rate","window":"5m","condition":{"op":">","value":0.5},"notify":["nope"]}`, "--reason", "test", "--json")
+			`{"measure":"error_rate","window":"5m","condition":{"op":">","value":0.5},"notify":["nope"]}`, "--reason", "test", "--on-behalf-of", "OPS-1", "--json")
 		if code != 5 || !strings.Contains(out, "nope") {
 			t.Errorf("an alert that notifies channel nope: exit %d, %s; want 5 naming nope", code, out)
 		}

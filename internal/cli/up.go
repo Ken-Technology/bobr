@@ -126,6 +126,11 @@ func runUp(ctx context.Context, env Env, args []string) int {
 	if err != nil {
 		return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("create %s: %v", dir, err), "")
 	}
+	// MkdirAll sets no mode on a folder that exists: another user who made it first could have put keys they
+	// know in it.
+	if err := privateFolder(dir); err != nil {
+		return fail(env, asJSON, ExitConfig, CodeConfig, err.Error(), "")
+	}
 	release, err := lockFolder(dir)
 	if err != nil {
 		return fail(env, asJSON, ExitError, CodeLocal, err.Error(), "")
@@ -154,6 +159,9 @@ func runUp(ctx context.Context, env Env, args []string) int {
 	}
 	dbURL, err := pg.Start(ctx, container, volume, password)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ExitOK // stopped while Postgres started
+		}
 		return fail(env, asJSON, ExitError, CodeLocal, err.Error(), "")
 	}
 	defer func() {
@@ -223,6 +231,13 @@ func runUp(ctx context.Context, env Env, args []string) int {
 		return fail(env, asJSON, ExitError, CodeLocal, err.Error(), "")
 	}
 
+	// The fakevendor child starts before the project is made, so its failure leaves the database new.
+	if *fake {
+		if child, err = startFakevendor(fakePath, env.Stderr); err != nil {
+			return fail(env, asJSON, ExitError, CodeLocal, "fakevendor did not start: "+err.Error(), "")
+		}
+	}
+
 	// The project and its admin key, on a new database.
 	status, body, err := send(ctx, conn{url: base}, catalog.Request{Method: "POST", Path: "/admin/v1/projects", Body: map[string]string{"name": *project}})
 	if err != nil {
@@ -266,11 +281,22 @@ func runUp(ctx context.Context, env Env, args []string) int {
 			}
 		}
 	}
+	// The key line goes on stdout with the other lines, or on stderr when bobr up exits before them: the key
+	// of a new database is shown this once.
+	keyLine, keyShown := "", false
+	switch {
+	case newKey != "" && saved:
+		keyLine = fmt.Sprintf("Admin key (saved to %s, shown once): %s\n", cfgShown, newKey)
+	case newKey != "":
+		keyLine = fmt.Sprintf("Admin key (%s; shown once): %s\n", notSaved, newKey)
+	}
+	defer func() {
+		if keyLine != "" && !keyShown {
+			fmt.Fprint(env.Stderr, keyLine)
+		}
+	}()
 
 	if *fake {
-		if child, err = startFakevendor(fakePath, env.Stderr); err != nil {
-			return fail(env, asJSON, ExitError, CodeLocal, "fakevendor did not start: "+err.Error(), "")
-		}
 		adminKey := newKey
 		if adminKey == "" {
 			// The saved key goes only to the URL it was saved for, as for any command.
@@ -318,15 +344,9 @@ func runUp(ctx context.Context, env Env, args []string) int {
 		writeJSONValue(env.Stdout, out)
 	} else {
 		// One write, so a reader sees the lines together.
-		lines := fmt.Sprintf("bobr is running at %s\nStore: Postgres in Docker container %s, data in volume %s\n", url, container, volume)
-		switch {
-		case newKey != "" && saved:
-			lines += fmt.Sprintf("Admin key (saved to %s, shown once): %s\n", cfgShown, newKey)
-		case newKey != "":
-			lines += fmt.Sprintf("Admin key (%s; shown once): %s\n", notSaved, newKey)
-		}
-		fmt.Fprint(env.Stdout, lines)
+		fmt.Fprintf(env.Stdout, "bobr is running at %s\nStore: Postgres in Docker container %s, data in volume %s\n%s", url, container, volume, keyLine)
 	}
+	keyShown = true
 	if !*noOpen {
 		if err := openBrowser(url); err != nil {
 			fmt.Fprintf(env.Stderr, "bobr up: warning: could not open the browser: %v; open %s yourself\n", err, url)
@@ -534,6 +554,7 @@ func startFakevendor(path string, stderr io.Writer) (*fakeChild, error) {
 	first := &firstLine{line: make(chan string, 1)}
 	cmd := exec.Command(path, "-listen", "127.0.0.1:0")
 	cmd.Stdout, cmd.Stderr = first, stderr
+	ownProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -661,7 +682,7 @@ func (d dockerPostgres) Start(ctx context.Context, container, volume, password s
 	switch {
 	case err == nil:
 		if _, err := d.docker(ctx, nil, "start", container); err != nil {
-			return "", fmt.Errorf("docker start %s: %w", container, err)
+			return "", d.stopAfter(container, fmt.Errorf("docker start %s: %w", container, err))
 		}
 	case noSuch(err):
 		if _, err := d.docker(ctx, nil, "image", "inspect", "--format", "{{.Id}}", postgresImage); err != nil {
@@ -677,7 +698,7 @@ func (d dockerPostgres) Start(ctx context.Context, container, volume, password s
 		if _, err := d.docker(ctx, []string{"POSTGRES_PASSWORD=" + password}, "run", "-d", "--name", container,
 			"-e", "POSTGRES_USER=bobr", "-e", "POSTGRES_PASSWORD", "-e", "POSTGRES_DB=bobr",
 			"-v", volume+":/var/lib/postgresql/data", "-p", "127.0.0.1::5432", postgresImage); err != nil {
-			return "", fmt.Errorf("docker run %s: %w", container, err)
+			return "", d.stopAfter(container, fmt.Errorf("docker run %s: %w", container, err))
 		}
 	default:
 		return "", fmt.Errorf("docker container inspect %s: %w", container, err)
@@ -687,13 +708,19 @@ func (d dockerPostgres) Start(ctx context.Context, container, volume, password s
 		err = d.waitReady(ctx, container)
 	}
 	if err != nil {
-		// Leave no container running that bobr up does not use.
-		sctx, cancel := context.WithTimeout(context.Background(), upStopWait)
-		defer cancel()
-		_ = d.Stop(sctx, container)
-		return "", err
+		return "", d.stopAfter(container, err)
 	}
 	return fmt.Sprintf("postgres://bobr:%s@127.0.0.1:%s/bobr?sslmode=disable", password, port), nil
+}
+
+// stopAfter stops the container after a start that failed, with a context of its own, and returns err: a
+// docker start or docker run that failed or was cancelled can leave the container running, and bobr up
+// leaves no container running that it does not use.
+func (d dockerPostgres) stopAfter(container string, err error) error {
+	sctx, cancel := context.WithTimeout(context.Background(), upStopWait)
+	defer cancel()
+	_ = d.Stop(sctx, container)
+	return err
 }
 
 // port reads the port Docker published the container's 5432 on: the first line of docker port, 127.0.0.1:PORT.

@@ -26,8 +26,9 @@ import (
 // start. That is several requests, so it is a local command.
 func init() {
 	registerLocal(localCommand{
-		path:    []string{"batch", "submit"},
-		usage:   "batch submit <file> --op <operation> [flags]",
+		path: []string{"batch", "submit"},
+		usage: "batch submit <file> --op <operation> [--within D | --deadline T] [--lanes L] [--escalate never|auto] " +
+			"[--max-cost USD] [--confidence Q] [--format native|openai] [--wait] [--json]",
 		summary: "Submit a file of rows as a batch job: create, add the rows in pages, start, and with --wait wait for the end",
 		run:     runBatchSubmit,
 	})

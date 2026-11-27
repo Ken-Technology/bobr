@@ -30,9 +30,9 @@ const maxRegionLabel = 64
 // privacyItems names the items of the header form, for error messages.
 const privacyItems = "items are zdr, no-training and region=<label>"
 
-// validRegion reports whether s is a region label: lowercase a-z and 0-9 in parts joined by single dashes, at
-// most 64 bytes, such as eu or eu-west-1.
-func validRegion(s string) bool {
+// ValidRegion reports whether s is a region label: lowercase a-z and 0-9 in parts joined by single dashes, at
+// most 64 bytes, such as eu or eu-west-1. A tenant key's regions are checked with it too.
+func ValidRegion(s string) bool {
 	if s == "" || len(s) > maxRegionLabel {
 		return false
 	}
@@ -79,7 +79,7 @@ func ParsePrivacy(s string) (*PrivacyNeed, error) {
 			n.ZDR = true
 		case item == "no-training":
 			n.NoTraining = true
-		case isRegion && validRegion(label):
+		case isRegion && ValidRegion(label):
 			n.Regions = append(n.Regions, label)
 		case isRegion:
 			return nil, Errorf(ErrInvalid, "%s: bad region in %s; a region is lowercase a-z, 0-9 and single dashes, at most %d bytes",
@@ -269,7 +269,7 @@ func validateRegions(p *problems, field string, regions []string) {
 	}
 	for _, r := range regions {
 		switch {
-		case !validRegion(r):
+		case !ValidRegion(r):
 			p.add(field, "%q is not a region: lowercase a-z, 0-9 and single dashes, at most %d bytes", cutBytes(r, 64), maxRegionLabel)
 		case r == regionNone || strings.HasPrefix(r, regionNone+"-"):
 			// none-1 would match the requirement none by the prefix rule, so it is refused too.

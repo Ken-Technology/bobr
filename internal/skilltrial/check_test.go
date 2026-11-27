@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
@@ -101,7 +102,14 @@ func TestCheckReasons(t *testing.T) {
 		t.Errorf("an admin's change without on-behalf-of is not the agent's: %+v", c)
 	}
 
-	id := opSet(t, s, agentKey, "--thinking", "high", "--reason", "trial: no one")
+	// bobr refuses a change key's write that names no one, so such a change is one from before that rule:
+	// it goes straight into the store.
+	_, ch, err := s.Store.Put(ctx, core.PutObject{Project: s.Project, Kind: core.KindGroup, Name: "trial", Spec: json.RawMessage(`{}`),
+		Reason: "trial: no one", Actor: AgentKeyName, ActorKind: "key", ActorRole: core.RoleChange})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ch.ID
 	c := checkReasons(ctx, s.URL, s.AdminKey, AgentKeyName)
 	if c.OK || !strings.Contains(c.Detail, fmt.Sprintf("change %d ", id)) || !strings.Contains(c.Detail, "on_behalf_of") {
 		t.Errorf("a change with no on-behalf-of: %+v, want a failure naming change %d", c, id)

@@ -5,9 +5,13 @@ package route_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"math"
 	"math/rand/v2"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -315,31 +319,118 @@ func TestHugeTimeout(t *testing.T) {
 	}
 }
 
-// TestPanicEndsTheTry: a send that panics still ends its try at the gate, with a server_error, and cancels
-// the try's context; the panic goes on up to the caller.
-func TestPanicEndsTheTry(t *testing.T) {
+// TestPanicIsAFailedTry: a send that panics is a try that failed with a server_error. It is reported, so its row
+// is written; it ends at the gate and its context is cancelled; the route's rule for a server_error moves the call
+// on to the next tier. Only the panic's type and the stack are logged, never its value.
+func TestPanicIsAFailedTry(t *testing.T) {
 	timed := rv("v1")
 	timed.TimeoutMS = 60000
-	snap, r := world([]core.RouteVendor{timed})
+	snap, r := world([]core.RouteVendor{timed}, []core.RouteVendor{rv("v2")})
 	g := &gate{}
 	var sctx context.Context
-	send := func(ctx context.Context, _ core.Target) core.Attempt {
-		sctx = ctx
-		panic("garbage from the vendor")
+	send := func(ctx context.Context, t core.Target) core.Attempt {
+		if t.Vendor == "v1" {
+			sctx = ctx
+			panic("garbage from the vendor: secret-request-text")
+		}
+		return core.Attempt{Target: t}
 	}
-	var got any
-	func() {
-		defer func() { got = recover() }()
-		_ = route.New(g).Do(context.Background(), snap, r, core.RouteHints{}, send, func(core.Attempt) {})
-	}()
-	if got != "garbage from the vendor" {
-		t.Fatalf("recovered %v, want the send's own panic", got)
+	var logs strings.Builder
+	e := &route.Engine{Gate: g, Rand: func() float64 { return 0 }, Log: slog.New(slog.NewJSONHandler(&logs, nil))}
+	var reported []core.Attempt
+	err := e.Do(context.Background(), snap, r, core.RouteHints{CallID: "call-1"}, send, func(a core.Attempt) { reported = append(reported, a) })
+	if err != nil {
+		t.Fatalf("err = %v, want the second tier's success", err)
 	}
-	if g.done != 1 || g.ended[0] == nil || g.ended[0].Kind != core.ErrServer || g.ended[0].Message != "bobr: the attempt panicked" {
+	if len(reported) != 2 || reported[0].Target.Vendor != "v1" || reported[1].Target.Vendor != "v2" || reported[1].Err != nil {
+		t.Fatalf("reported %+v", reported)
+	}
+	if e := reported[0].Err; e == nil || e.Kind != core.ErrServer || e.Message != "bobr: the attempt panicked" || reported[0].Committed {
+		t.Fatalf("the panicked try reported %+v", reported[0])
+	}
+	if g.done != 2 || g.ended[0] == nil || g.ended[0].Kind != core.ErrServer || g.ended[0].Message != "bobr: the attempt panicked" {
 		t.Fatalf("done %d, ended %+v", g.done, g.ended)
 	}
 	if sctx.Err() == nil {
 		t.Fatal("the try's context was not cancelled")
+	}
+	var line map[string]any
+	if err := json.Unmarshal([]byte(logs.String()), &line); err != nil {
+		t.Fatalf("log %q: %v", logs.String(), err)
+	}
+	if line["level"] != "ERROR" || line["msg"] != "panic" || line["call_id"] != "call-1" || line["vendor"] != "v1" ||
+		line["type"] != "string" || !strings.Contains(line["stack"].(string), "TestPanicIsAFailedTry") {
+		t.Fatalf("log line %v", line)
+	}
+	if strings.Contains(logs.String(), "secret-request-text") {
+		t.Fatalf("the panic's value reached the log: %s", logs.String())
+	}
+
+	// With no other vendor, the call's error is the panicked try's.
+	snap, r = world([]core.RouteVendor{rv("v1")})
+	reported = nil
+	err = e.Do(context.Background(), snap, r, core.RouteHints{}, send, func(a core.Attempt) { reported = append(reported, a) })
+	var vErr *core.VendorError
+	if !errors.As(err, &vErr) || vErr.Kind != core.ErrServer || len(reported) != 1 {
+		t.Fatalf("err %v, reported %d", err, len(reported))
+	}
+}
+
+// TestRetryOptions: MaxRetries below 0 makes no retry, a MaxRetries above 0 makes that many, and MaxWait
+// replaces the 10-second cap on a wait.
+func TestRetryOptions(t *testing.T) {
+	retry := rv("v1")
+	retry.On = map[core.ErrorKind]core.Action{core.ErrRateLimit: core.ActionRetry}
+	rl := func(after time.Duration) *core.VendorError {
+		return &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: after}
+	}
+	cases := []struct {
+		name  string
+		e     *route.Engine
+		queue []*core.VendorError
+		sent  []string
+		waits []time.Duration
+	}{
+		{"no retries", &route.Engine{Gate: &gate{}, MaxRetries: -1},
+			[]*core.VendorError{rl(0)}, []string{"v1", "v2"}, nil},
+		{"one retry", &route.Engine{Gate: &gate{}, MaxRetries: 1},
+			[]*core.VendorError{rl(0), rl(0)}, []string{"v1", "v1", "v2"}, []time.Duration{200 * time.Millisecond}},
+		{"four retries", &route.Engine{Gate: &gate{}, MaxRetries: 4},
+			[]*core.VendorError{rl(0), rl(0), rl(0), rl(0)}, []string{"v1", "v1", "v1", "v1", "v1"},
+			[]time.Duration{200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, 1600 * time.Millisecond}},
+		{"a wait under MaxWait", &route.Engine{Gate: &gate{}, MaxWait: 3 * time.Second},
+			[]*core.VendorError{rl(3 * time.Second)}, []string{"v1", "v1"}, []time.Duration{3 * time.Second}},
+		{"a wait over MaxWait", &route.Engine{Gate: &gate{}, MaxWait: 3 * time.Second},
+			[]*core.VendorError{rl(4 * time.Second)}, []string{"v1", "v2"}, nil},
+		{"a wait MaxWait allows over 10 seconds", &route.Engine{Gate: &gate{}, MaxWait: time.Minute},
+			[]*core.VendorError{rl(30 * time.Second)}, []string{"v1", "v1"}, []time.Duration{30 * time.Second}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			snap, r := world([]core.RouteVendor{retry}, []core.RouteVendor{rv("v2")})
+			f := &fakeSend{queue: map[string][]*core.VendorError{"v1": c.queue}}
+			out := do(t, c.e, f, snap, r)
+			if out.err != nil || !same(f.sent, c.sent) || len(out.waits) != len(c.waits) {
+				t.Fatalf("err %v, sent %v, waits %v; want sent %v, waits %v", out.err, f.sent, out.waits, c.sent, c.waits)
+			}
+			for i := range c.waits {
+				if out.waits[i] != c.waits[i] {
+					t.Fatalf("waits %v, want %v", out.waits, c.waits)
+				}
+			}
+		})
+	}
+}
+
+// TestBuildsOn32Bit: the engine compiles where int has 32 bits. go test puts its own go command first on PATH.
+func TestBuildsOn32Bit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the package for another platform")
+	}
+	cmd := exec.Command("go", "build", "-o", os.DevNull, ".")
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=386", "CGO_ENABLED=0", "GOFLAGS=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("GOARCH=386 go build: %v\n%s", err, out)
 	}
 }
 

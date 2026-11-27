@@ -212,3 +212,43 @@ func TestListenMediaError(t *testing.T) {
 		})
 	}
 }
+
+func TestListenRefusesPrivateURL(t *testing.T) {
+	for _, u := range []string{
+		"http://localhost:8080/call.mp3",
+		"http://media.localhost./call.mp3",
+		"http://127.0.0.1/call.mp3",
+		"http://10.0.0.5/call.mp3",
+		"https://192.168.1.2/call.mp3",
+		"http://169.254.169.254/latest/meta-data",
+		"http://100.64.0.1/call.mp3",
+		"http://0.0.0.0/call.mp3",
+		"http://[::1]:9000/call.mp3",
+		"http://[fd00:ec2::254]/call.mp3",
+		"http://[::ffff:10.0.0.1]/call.mp3",
+	} {
+		t.Run(u, func(t *testing.T) {
+			srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_answer.json"))
+			req := &core.TranscribeRequest{Media: core.MediaInput{URL: u}}
+			_, err := New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", optOut), req)
+			if ve := vendorError(t, err); ve.Kind != core.ErrBadRequest || ve.Message != "bobr: the media URL names localhost or a private address" {
+				t.Fatalf("got %+v", ve)
+			}
+			if n := len(srv.requests()); n != 0 {
+				t.Fatalf("the server got %d requests", n)
+			}
+		})
+	}
+
+	// A public address, or a name, goes to Deepgram as sent.
+	for _, u := range []string{"https://93.184.215.14/call.mp3", "https://media.example.com/call.mp3"} {
+		srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_answer.json"))
+		req := &core.TranscribeRequest{Media: core.MediaInput{URL: u}}
+		if _, err := New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", optOut), req); err != nil {
+			t.Fatalf("%s: %v", u, err)
+		}
+		if got := srv.requests(); len(got) != 1 || string(got[0].Body) != `{"url":"`+u+`"}` {
+			t.Fatalf("%s: the server got %+v", u, got)
+		}
+	}
+}

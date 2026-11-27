@@ -122,8 +122,8 @@ func TestAlertWriteNamesMissingChannel(t *testing.T) {
 	spec := func(channel string) string {
 		return `{"measure":"error_rate","window":"5m","condition":{"op":">","value":0.5},"notify":["` + channel + `"]}`
 	}
-	srv.MustCLI(t, "set", "alert", "support-errors", "--spec", spec("hook"), "--reason", "test")
-	out, errOut, code := srv.CLI(t, "set", "alert", "support-errors", "--spec", spec("nope"), "--reason", "test")
+	srv.MustCLI(t, "set", "alert", "support-errors", "--spec", spec("hook"), "--reason", "test", "--on-behalf-of", "OPS-1")
+	out, errOut, code := srv.CLI(t, "set", "alert", "support-errors", "--spec", spec("nope"), "--reason", "test", "--on-behalf-of", "OPS-1")
 	if code != cli.ExitAPI || !strings.Contains(out+errOut, "alert support-errors names channel nope") {
 		t.Fatalf("an alert that names channel nope: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
 	}

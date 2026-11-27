@@ -9,7 +9,7 @@ import { count, money, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Segmented, Tabs } from '../../ui/kit';
-import { type CrRow, type CrWindowName, crBytes, crHours, crRows, crTotals, crWindow, notBuilt, WINDOWS, windowOf } from './data';
+import { type CrRow, type CrWindowName, crBytes, crHours, crRow, crRows, crTotals, crWindow, notBuilt, WINDOWS, windowOf } from './data';
 import { Drawer } from './Drawer';
 import type { CacheStats } from './types';
 
@@ -65,7 +65,7 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
           key={open}
           operation={open}
           range={range}
-          row={stats.data && crRows(stats.data).find((r) => r.operation === open)}
+          row={stats.data && crRow(stats.data, open)}
           loaded={stats.data !== undefined}
           onClose={() => navigate(link(win))}
           onPurged={stats.reload}

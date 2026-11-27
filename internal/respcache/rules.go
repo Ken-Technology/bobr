@@ -98,10 +98,11 @@ func usesTools(req *core.Request) bool {
 	return false
 }
 
-// remoteContent reports whether a system or message part is an image at an http or https URL, an image whose
-// source bobr does not read (Raw and no ImageURL), or a part of another type with Raw set: what such a part holds
-// can change behind the same request. Raw on a text part, or on an image with an inline URL (the OpenAI decoder
-// keeps every image_url part), holds no content from elsewhere; it stays in the key.
+// remoteContent reports whether a system or message part is an image or a document at an http or https URL, an
+// image whose source bobr does not read (Raw and no ImageURL), or a part of another type with Raw set: what such a
+// part holds can change behind the same request (the key holds the URL, not what it points to). Raw on a text
+// part, or on an image with an inline URL (the OpenAI decoder keeps every image_url part), holds no content from
+// elsewhere; it stays in the key, as a data: document does.
 func remoteContent(req *core.Request) bool {
 	remote := func(p core.ContentPart) bool {
 		switch p.Type {
@@ -111,8 +112,9 @@ func remoteContent(req *core.Request) bool {
 			if p.ImageURL == "" {
 				return len(p.Raw) > 0
 			}
-			u := strings.ToLower(p.ImageURL[:min(len(p.ImageURL), len("https://"))])
-			return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")
+			return webURL(p.ImageURL)
+		case core.PartDocument:
+			return webURL(p.DocumentURL) || len(p.Raw) > 0
 		default:
 			return len(p.Raw) > 0
 		}
@@ -130,6 +132,12 @@ func remoteContent(req *core.Request) bool {
 		}
 	}
 	return false
+}
+
+// webURL reports whether u is an http or https URL, in any case: a vendor fetches what it points to.
+func webURL(u string) bool {
+	u = strings.ToLower(u[:min(len(u), len("https://"))])
+	return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")
 }
 
 // unsupportedField reports whether extra asks for more than one answer (n above 1) or for log probabilities

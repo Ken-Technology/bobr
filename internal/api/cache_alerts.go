@@ -11,8 +11,8 @@ import (
 )
 
 // cacheAlerts serves GET /admin/v1/cache/alerts (cache task 22): the project's cache alert events, newest first,
-// with what each channel answered, filtered by operation and by since (an RFC 3339 time) when set. Not built
-// while CacheAlerts is nil.
+// with what each channel answered, filtered by operation (an operation name) and by since (an RFC 3339 time) when
+// set. Not built while CacheAlerts is nil.
 func (a *API) cacheAlerts(w http.ResponseWriter, r *http.Request) {
 	if a.p.CacheAlerts == nil {
 		a.notBuilt(w, r)
@@ -20,6 +20,10 @@ func (a *API) cacheAlerts(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	in := core.CacheAlertsInput{Project: principal(r).Project, Operation: q.Get("operation")}
+	if in.Operation != "" && !core.ValidName(in.Operation) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", cacheReportOperationMsg)
+		return
+	}
 	if s := q.Get("since"); s != "" {
 		t, err := time.Parse(time.RFC3339, s)
 		if err != nil {

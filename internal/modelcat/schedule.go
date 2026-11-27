@@ -48,9 +48,11 @@ func isDue(now, lastStart time.Time, c candidate) bool {
 	return lastStart.IsZero() || !now.Before(lastStart.Add(c.Every+jitter(c.Source, c.Project, c.Every)))
 }
 
-// isStale reports whether a source is stale: three failed runs in a row, or a last good run 24 hours ago or more.
-func isStale(st core.SourceState, now time.Time) bool {
-	return st.Failures >= staleFailures || (!st.LastOKAt.IsZero() && now.Sub(st.LastOKAt) >= staleAfter)
+// isStale reports whether a source that runs every interval is stale: three failed runs in a row, or a last good
+// run 24 hours ago or more, or twice its interval ago when that is longer, so a daily source is not stale while its
+// next run is merely not due yet.
+func isStale(st core.SourceState, now time.Time, every time.Duration) bool {
+	return st.Failures >= staleFailures || (!st.LastOKAt.IsZero() && now.Sub(st.LastOKAt) >= max(staleAfter, 2*every))
 }
 
 // notRunnable reports whether the job leaves a source out though nothing skips it: a source that is not built in
@@ -190,7 +192,7 @@ func (s *Service) sendStale(ctx context.Context, c candidate, admin string) {
 		s.log.Warn("catalog.fetch: source state not read; no stale check", "source", c.Source, "project", c.Project, "err", err)
 		return
 	}
-	if !isStale(st, s.clock.Now()) {
+	if !isStale(st, s.clock.Now(), c.Every) {
 		return
 	}
 	n := staleNotice(c.Source, c.Project, to, st)

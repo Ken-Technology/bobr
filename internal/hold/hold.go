@@ -40,6 +40,14 @@ type Options struct {
 	Log   *slog.Logger
 	Node  string
 	Fire  func(core.BudgetAlert) // sends a vendor_billing alert
+	Gate  VendorCloser           // the gate whose vendor circuit a release seen in budget.holds ends; nil for none
+}
+
+// VendorCloser is a gate whose vendor circuit of one key can be ended (*gate.Gate). The gate skips a vendor
+// that answered billing for minutes on its own; a release in another process would otherwise leave this
+// process skipping it after the hold is gone.
+type VendorCloser interface {
+	CloseVendor(project, vendor, credential string)
 }
 
 // key is what a hold is kept by: one vendor key of one project. keyID is "" for the operator's key.
@@ -145,11 +153,11 @@ func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved,
 		rt.h.safeObserve(att, p.call)
 		onAttempt(att)
 	}
-	err := rt.inner.Do(ctx, snap, run, hints, send, wrapped)
 	if len(p.probes) > 0 {
-		rt.h.freeProbes(p.call, p.probes)
+		// Deferred, so a vendor call that panics up through inner still frees the key's probe.
+		defer rt.h.freeProbes(p.call, p.probes)
 	}
-	return err
+	return rt.inner.Do(ctx, snap, run, hints, send, wrapped)
 }
 
 // safePlan is plan under recover: ok is false when it panicked, and the call then runs unchanged.
@@ -280,20 +288,23 @@ func (h *Hold) observe(att core.Attempt, call uint64) {
 		h.hold(k, h.now())
 		return
 	}
-	h.mu.Lock()
-	e := h.holds[k]
-	if e == nil || e.probeBy != call {
-		h.mu.Unlock()
+	var until time.Time
+	ended := false // this call's probe of the key succeeded: the hold is gone
+	h.locked(func() {
+		e := h.holds[k]
+		if e == nil || e.probeBy != call {
+			return
+		}
+		e.probeBy = 0
+		if att.Err != nil {
+			return // another error leaves the hold as it is
+		}
+		until, ended = e.until, true
+		delete(h.holds, k)
+	})
+	if !ended {
 		return
 	}
-	e.probeBy = 0
-	if att.Err != nil {
-		h.mu.Unlock()
-		return // another error leaves the hold as it is
-	}
-	until := e.until
-	delete(h.holds, k)
-	h.mu.Unlock()
 	if now := h.now(); now.Before(until) {
 		// The hold had not ended: the probe went through after a config change, so the account was
 		// paid. A release an admin made first answers not found.
@@ -311,18 +322,19 @@ func (h *Hold) observe(att core.Attempt, call uint64) {
 func (h *Hold) hold(k key, now time.Time) {
 	until := now.Add(holdFor)
 	hour := now.UTC().Truncate(time.Hour)
-	h.mu.Lock()
-	e := h.holds[k]
-	if e == nil {
-		e = &entry{}
-		h.holds[k] = e
-	}
-	*e = entry{until: until, reason: reasonBill, localAt: now}
-	fire := !h.alerted[k].Equal(hour)
-	if fire {
-		h.alerted[k] = hour
-	}
-	h.mu.Unlock()
+	fire := false
+	h.locked(func() {
+		e := h.holds[k]
+		if e == nil {
+			e = &entry{}
+			h.holds[k] = e
+		}
+		*e = entry{until: until, reason: reasonBill, localAt: now}
+		fire = !h.alerted[k].Equal(hour)
+		if fire {
+			h.alerted[k] = hour
+		}
+	})
 
 	hold := core.VendorHold{Project: k.project, Vendor: k.vendor, KeyID: k.keyID, Reason: reasonBill, HeldUntil: until, SetAt: now}
 	h.background(func(ctx context.Context) error { return h.o.Store.SetHold(ctx, hold) }, "save a billing hold", k)
@@ -365,16 +377,9 @@ func (h *Hold) freeCall(call uint64) {
 // background runs fn with its own context in a goroutine Close waits for. An error is logged at Warn,
 // except store.ErrNotBuilt; it never reaches a call. Nothing starts after Close, or with no store.
 func (h *Hold) background(fn func(ctx context.Context) error, what string, k key) {
-	if h.o.Store == nil {
+	if h.o.Store == nil || !h.startWrite() {
 		return
 	}
-	h.mu.Lock()
-	if h.closed {
-		h.mu.Unlock()
-		return
-	}
-	h.writes.Add(1)
-	h.mu.Unlock()
 	go func() {
 		defer h.writes.Done()
 		defer func() {
@@ -395,14 +400,10 @@ func (h *Hold) startReread() {
 	if !h.rereading.CompareAndSwap(false, true) {
 		return
 	}
-	h.mu.Lock()
-	if h.closed || h.o.Store == nil {
-		h.mu.Unlock()
+	if h.o.Store == nil || !h.startWrite() {
 		h.rereading.Store(false)
 		return
 	}
-	h.writes.Add(1)
-	h.mu.Unlock()
 	go func() {
 		defer h.writes.Done()
 		defer h.rereading.Store(false)
@@ -414,8 +415,23 @@ func (h *Hold) startReread() {
 	}()
 }
 
+// startWrite counts one more background store call for Close to wait for, unless Close ran. It reports
+// whether it did.
+func (h *Hold) startWrite() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return false
+	}
+	h.writes.Add(1)
+	return true
+}
+
 // reread replaces the holds in memory by the store's. A hold this process set in the last 30 seconds
-// stays as it is, and a key's probe and afterChange carry over. store.ErrNotBuilt changes nothing.
+// stays as it is, and a key's probe and afterChange carry over. A key whose hold had not ended and is
+// gone from the store was released (by an admin, or by a probe in another process): the gate's vendor
+// circuit of that key ends too, as the release ends it in the process that served it.
+// store.ErrNotBuilt changes nothing.
 func (h *Hold) reread(ctx context.Context) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
@@ -430,26 +446,35 @@ func (h *Hold) reread(ctx context.Context) (err error) {
 		return err
 	}
 	now := h.now()
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	next := make(map[key]*entry, len(rows))
-	for _, row := range rows {
-		k := key{row.Project, row.Vendor, row.KeyID}
-		e := &entry{until: row.HeldUntil, reason: row.Reason}
-		if old := h.holds[k]; old != nil {
-			e.probeBy, e.afterChange = old.probeBy, old.afterChange
+	var released []key
+	h.locked(func() {
+		next := make(map[key]*entry, len(rows))
+		for _, row := range rows {
+			k := key{row.Project, row.Vendor, row.KeyID}
+			e := &entry{until: row.HeldUntil, reason: row.Reason}
+			if old := h.holds[k]; old != nil {
+				e.probeBy, e.afterChange = old.probeBy, old.afterChange
+			}
+			next[k] = e
 		}
-		next[k] = e
-	}
-	for k, old := range h.holds {
-		if !old.localAt.IsZero() && now.Sub(old.localAt) < keepLocal {
-			next[k] = old
+		for k, old := range h.holds {
+			switch {
+			case !old.localAt.IsZero() && now.Sub(old.localAt) < keepLocal:
+				next[k] = old
+			case next[k] == nil && now.Before(old.until):
+				released = append(released, k)
+			}
 		}
-	}
-	h.holds = next
-	for k, hour := range h.alerted {
-		if !now.Before(hour.Add(time.Hour)) {
-			delete(h.alerted, k)
+		h.holds = next
+		for k, hour := range h.alerted {
+			if !now.Before(hour.Add(time.Hour)) {
+				delete(h.alerted, k)
+			}
+		}
+	})
+	if h.o.Gate != nil {
+		for _, k := range released {
+			h.o.Gate.CloseVendor(k.project, k.vendor, k.keyID)
 		}
 	}
 	return nil
@@ -457,9 +482,7 @@ func (h *Hold) reread(ctx context.Context) (err error) {
 
 // Close stops new background store calls and waits for the running ones, or for ctx to end.
 func (h *Hold) Close(ctx context.Context) {
-	h.mu.Lock()
-	h.closed = true
-	h.mu.Unlock()
+	h.locked(func() { h.closed = true })
 	done := make(chan struct{})
 	go func() {
 		h.writes.Wait()
@@ -479,6 +502,14 @@ func (h *Hold) Jobs() []api.Job {
 	}
 	return []api.Job{{Name: jobName, Every: jobEvery, PerProcess: true,
 		Run: func(ctx context.Context, _ *api.API) error { return h.reread(ctx) }}}
+}
+
+// locked runs f with h.mu held, and releases it even when f panics: a panic recovered higher up must not
+// leave every later call waiting on the lock.
+func (h *Hold) locked(f func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	f()
 }
 
 // warnPanic logs a recovered panic at Warn, at most once a minute per kind, by the wall clock: the

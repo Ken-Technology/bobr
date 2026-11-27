@@ -106,7 +106,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	p.Gate = gate.New(monoClock{}, log, gate.Options{})
 
-	p.Router = route.New(p.Gate)
+	p.Router = &route.Engine{Gate: p.Gate, Log: log}
 
 	p.Thinking = thinking.Ladder{}
 
@@ -158,7 +158,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.Jobs = append(p.Jobs, respCache.HitsJob())
 	p.Closers = append(p.Closers, respCache.Close)
-	p.CacheAdmin = respcache.NewAdmin(p.Store, p.Clock)
+	p.CacheAdmin = respcache.NewAdmin(p.Store, p.Clock, respCache)
 	p.Jobs = append(p.Jobs, respcache.SweepJob())
 	// The plan in force per operation variant, reloaded every minute (cache task 12).
 	cachePlanSource := promptcache.NewPlanCache(p.Store, log)
@@ -211,9 +211,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	// budgets: the budget tracker and its jobs.
 	node := budget.NewNodeID()
-	bsvc := budget.New(budget.Options{Store: p.Store, Registry: p.Registry, Clock: p.Clock, Log: log, Node: node})
+	bsvc := budget.New(budget.Options{Store: p.Store, Registry: p.Registry, Clock: p.Clock, Log: log, Node: node, Version: version})
 	pl := pool.New(pool.Options{Store: p.Store, Box: p.Box, Clock: p.Clock, Log: log, Node: node})
-	hl := hold.New(hold.Options{Store: p.Store, Clock: p.Clock, Log: log, Node: node, Fire: bsvc.Fire})
+	gateCloser, _ := p.Gate.(hold.VendorCloser)
+	hl := hold.New(hold.Options{Store: p.Store, Clock: p.Clock, Log: log, Node: node, Fire: bsvc.Fire, Gate: gateCloser})
 	p.Jobs = append(p.Jobs, bsvc.Jobs()...)
 	p.Jobs = append(p.Jobs, pl.Jobs()...)
 	p.Jobs = append(p.Jobs, hl.Jobs()...)
@@ -287,10 +288,11 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Name:  "catalog.notices",
 		Every: 10 * time.Second,
 		Run: func(ctx context.Context, a *api.API) error {
-			if a.Parts().Catalog == nil {
+			ap := a.Parts()
+			if ap.Catalog == nil {
 				return nil
 			}
-			return a.Parts().Catalog.Deliver(ctx, a.Parts().Notifier)
+			return ap.Catalog.Deliver(ctx, ap.Notifier)
 		},
 	})
 	// The 7-day measure: each hour, in one process at a time, the moves made 7 days ago or more and not measured yet.
@@ -385,7 +387,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 
 	// observability: OTLP ingest (task 08)
-	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL})
+	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL, Pricer: p.Pricer})
 	p.Ingest = ingest
 	p.Metrics = append(p.Metrics, ingest)
 	p.Metrics = append(p.Metrics, ingest.SpanMetrics()) // observability: trace store outcomes (task 43)
@@ -432,6 +434,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		return api.Parts{}, err
 	}
 	p.MediaUploadKey = mediaUploadKey
+	p.PublicURL = cfg.PublicURL
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)

@@ -37,14 +37,14 @@ func (s *PG) ListReview(ctx context.Context, q core.ReviewQuery) ([]core.ReviewI
 	return items, nil
 }
 
-// ResolveReview closes an open item the project can see with status accepted or rejected, or with status open
-// reopens a rejected unmatched item (opened_at stays; by, reason and at are not stored). Each is one statement,
-// so two people cannot both close one item. An item the project cannot see is ErrNotFound; one in another
-// state is ErrConflict.
+// ResolveReview closes an open item the project can see with status accepted or rejected (a person's answer) or
+// closed (bobr's, once the item no longer applies), or with status open reopens a rejected unmatched item
+// (opened_at stays; by, reason and at are not stored). Each is one statement, so two people cannot both close one
+// item. An item the project cannot see is ErrNotFound; one in another state is ErrConflict.
 func (s *PG) ResolveReview(ctx context.Context, project string, id int64, status, by, reason string, at time.Time) (core.ReviewItem, error) {
 	var row pgx.Row
 	switch status {
-	case "accepted", "rejected":
+	case "accepted", "rejected", "closed":
 		row = s.pool.QueryRow(ctx, `UPDATE review_items SET status = $3, resolved_at = $4, resolved_by = $5, reason = $6
 			WHERE id = $1 AND project IN ($2, '') AND status = 'open'
 			RETURNING `+reviewColumns, id, project, status, at, by, reason)
@@ -53,7 +53,7 @@ func (s *PG) ResolveReview(ctx context.Context, project string, id int64, status
 			WHERE id = $1 AND project IN ($2, '') AND status = 'rejected' AND kind = 'unmatched'
 			RETURNING `+reviewColumns, id, project)
 	default:
-		return core.ReviewItem{}, core.Errorf(core.ErrInvalid, "a review item is resolved as accepted, rejected or open, not %q", status)
+		return core.ReviewItem{}, core.Errorf(core.ErrInvalid, "a review item is resolved as accepted, rejected, closed or open, not %q", status)
 	}
 	it, err := scanReview(row)
 	if err == nil {

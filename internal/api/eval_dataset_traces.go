@@ -16,12 +16,12 @@ import (
 func (a *API) addCasesFromTraces(w http.ResponseWriter, r *http.Request) {
 	audit, dryRun, err := datasetAudit(r)
 	if err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	var body core.TraceCaseSource
 	if err := readJSON(w, r, 64<<10, &body); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	in, err := fromTracesInput(body)

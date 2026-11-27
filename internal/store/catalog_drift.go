@@ -14,8 +14,10 @@ import (
 
 // Price drift: what the drift report reads from the ledger. Token sums and costs only, never call text.
 
-// DriftSums sums the production rows of project with a vendor-reported cost, from since: status ok, trusted,
-// through the gateway, no run tag and paid by the operator, as a tenant's own key may have its own prices. One sum
+// DriftSums sums the production rows of project with a vendor-reported cost of 0 or more, from since: status ok,
+// trusted, through the gateway, no run tag, on the sync lane (a flex or batch lane has its own price) and paid by
+// the operator, as a tenant's own key may have its own prices. A negative reported cost is one the pricer ignores
+// too. One sum
 // per vendor, model and model version, in that order. Operation is "" (the rows are summed across operations),
 // Payer is operator, VendorCostUSD the summed reported cost and First the oldest row.
 func (s *PG) DriftSums(ctx context.Context, project string, since time.Time) ([]core.UsageSum, error) {
@@ -26,7 +28,7 @@ func (s *PG) DriftSums(ctx context.Context, project string, since time.Time) ([]
 		FROM calls
 		WHERE project = $1 AND started_at >= $2
 			AND status = 'ok' AND trusted AND source = $3 AND run = '' AND payer = $4
-			AND vendor_cost_usd IS NOT NULL AND vendor <> ''
+			AND lane IN ('', 'sync') AND vendor_cost_usd >= 0 AND vendor <> ''
 		GROUP BY vendor, model, model_version
 		ORDER BY vendor, model, model_version`, project, since, core.SourceGateway, core.PayerOperator)
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.UsageSum, error) {

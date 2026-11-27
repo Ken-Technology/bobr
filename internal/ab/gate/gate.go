@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -32,8 +33,9 @@ const (
 	maxRuns    = 200
 )
 
-// Raised names the variants whose weight in after is above their weight in before (0 when absent),
-// in name order. The stable variant of before is never named. A nil before raises nothing.
+// Raised names, in name order, the variants whose weight in after is above their weight in before (0 when absent)
+// and, when the write drains the stable variant of before, every variant it leaves above 0 (see drained). The
+// stable variant of before is never named. A nil before raises nothing.
 func Raised(before *core.OperationSpec, after core.OperationSpec) []string {
 	if before == nil {
 		return nil
@@ -43,7 +45,7 @@ func Raised(before *core.OperationSpec, after core.OperationSpec) []string {
 		was[v.Name] = v.Weight
 	}
 	stable := registry.StableVariant(before.Variants).Name
-	var out []string
+	out := drained(before, after)
 	for _, v := range variantsOf(after.Variants) {
 		if v.Name != stable && v.Weight > was[v.Name] {
 			out = append(out, v.Name)
@@ -51,6 +53,25 @@ func Raised(before *core.OperationSpec, after core.OperationSpec) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// drained names the variants after leaves above 0 when the write takes the stable variant of before from above 0
+// to 0 or removes it: all of the operation's traffic moves to them. None when the stable variant stays above 0.
+func drained(before *core.OperationSpec, after core.OperationSpec) []string {
+	stable := registry.StableVariant(variantsOf(before.Variants))
+	if stable.Weight <= 0 {
+		return nil
+	}
+	var left []string
+	for _, v := range variantsOf(after.Variants) {
+		switch {
+		case v.Name == stable.Name && v.Weight > 0:
+			return nil
+		case v.Weight > 0:
+			left = append(left, v.Name)
+		}
+	}
+	return left
 }
 
 // Of answers an operation's eval gate as stored: its settings' eval_gate, else its group's; "off" when neither sets one.
@@ -100,10 +121,26 @@ func storedGate(ctx context.Context, st core.Store, project string, kind core.Ki
 }
 
 // Check answers one failed eval_gate result per raised variant that has no passing eval (rule 4), none when all pass.
+// A variant raised only because the write drains the stable variant passes with no eval when the stable variant is
+// a treatment arm of an experiment running on op: that write pulls an arm out of the test, as auto-stop does, and
+// pulling an arm always passes.
 func Check(ctx context.Context, st core.Store, project, op string, before *core.OperationSpec, after core.OperationSpec, raised []string) []core.CheckResult {
 	c := &checker{ctx: ctx, st: st, project: project, op: op}
+	pullsAnArm := sync.OnceValues(func() (bool, error) {
+		return c.pullsAnArm(registry.StableVariant(variantsOf(before.Variants)).Name)
+	})
 	var out []core.CheckResult
 	for _, v := range slices.Sorted(slices.Values(raised)) {
+		if drainedOnly(before, after, v) {
+			pulls, err := pullsAnArm()
+			if err != nil {
+				out = append(out, core.CheckResult{Name: Name, OK: false, Message: fmt.Sprintf("variant %s of %s: cannot read the experiments: %v", v, op, err)})
+				continue
+			}
+			if pulls {
+				continue
+			}
+		}
 		if msg := c.variant(v, before, after); msg != "" {
 			out = append(out, core.CheckResult{Name: Name, OK: false, Message: fmt.Sprintf("variant %s of %s: %s", v, op, msg)})
 		}
@@ -125,6 +162,34 @@ type checker struct {
 	changes    []core.Change
 	changesErr error
 	changesRd  bool
+}
+
+// drainedOnly reports whether the write names v only because it drains the stable variant: v is one of the
+// variants drained leaves, and its own weight did not go up.
+func drainedOnly(before *core.OperationSpec, after core.OperationSpec, v string) bool {
+	if before == nil || !slices.Contains(drained(before, after), v) {
+		return false
+	}
+	return weightOf(after.Variants, v) <= weightOf(before.Variants, v)
+}
+
+// pullsAnArm reports whether stable, a variant the write drains, is a treatment arm of an experiment running on
+// c.op: one whose control is another variant. A stored experiment that does not decode is passed over.
+func (c *checker) pullsAnArm(stable string) (bool, error) {
+	objs, err := c.st.ListObjects(c.ctx, c.project, core.KindExperiment)
+	if err != nil {
+		return false, err
+	}
+	for _, o := range objs {
+		var spec core.ExperimentSpec
+		if o.Deleted || json.Unmarshal(o.Spec, &spec) != nil {
+			continue
+		}
+		if spec = spec.WithDefaults(); spec.State == core.ExperimentRunning && spec.Operation == c.op && spec.Control != stable {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // variant answers why v has no passing eval, "" when it has one.
@@ -298,6 +363,16 @@ func variantsOf(vs []core.Variant) []core.Variant {
 		return []core.Variant{{Name: core.DefaultVariant, Weight: 100}}
 	}
 	return vs
+}
+
+// weightOf answers the weight of variant name in vs (see variantsOf), 0 when vs does not have it.
+func weightOf(vs []core.Variant, name string) int {
+	for _, v := range variantsOf(vs) {
+		if v.Name == name {
+			return v.Weight
+		}
+	}
+	return 0
 }
 
 // settingsOf answers the settings of variant name in vs (see variantsOf), and whether vs has it.

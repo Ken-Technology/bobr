@@ -12,7 +12,8 @@ import (
 // internal/store/observability_*.go; each method answers store.ErrNotBuilt until its task lands.
 // Locks are core.Store.TryLock, not a method here.
 type ObservabilityStore interface {
-	Query(ctx context.Context, project string, q QuerySpec) (*QueryResult, error)
+	// Query reads at now, the caller's clock: the end of a window with no until, and the planner's current hour.
+	Query(ctx context.Context, project string, q QuerySpec, now time.Time) (*QueryResult, error)
 	ListViews(ctx context.Context, project, owner string) ([]View, error) // the shared views and owner's own
 	PutView(ctx context.Context, v View) error
 	DeleteView(ctx context.Context, project, owner, name string) error

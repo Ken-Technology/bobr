@@ -202,23 +202,24 @@ func TestRecountJobAfterAnEdit(t *testing.T) {
 	if t1 == nil {
 		t.Fatal("not counted")
 	}
+	e.logs.take()
 
-	// A limit edit keeps the definition and gets one recount: a newer counted_at, the same counter.
-	edited := e.put(t, "b", `{"split_by":["tenant"],"limit":20}`)
-	if edited.CountHash() != spec.CountHash() {
-		t.Fatal("a limit edit changed the def hash")
-	}
-	e.run(t, "budget.recount")
-	t2 := e.countedAt(t, "b", spec)
-	if t2 == nil || !t2.After(*t1) {
-		t.Errorf("after a limit edit counted_at %v, want after %v", t2, t1)
+	// A limit or bucket_limits edit keeps the definition and is not recounted: the same counted_at, no
+	// recount logged, the same counter.
+	for _, js := range []string{`{"split_by":["tenant"],"limit":20}`, `{"split_by":["tenant"],"limit":20,"bucket_limits":{"t2":50}}`} {
+		if edited := e.put(t, "b", js); edited.CountHash() != spec.CountHash() {
+			t.Fatalf("%s changed the def hash", js)
+		}
+		e.run(t, "budget.recount")
+		if again := e.countedAt(t, "b", spec); again == nil || !again.Equal(*t1) {
+			t.Errorf("after the edit to %s counted_at %v, want %v: it was recounted", js, again, t1)
+		}
+		if out := e.logs.take(); strings.Contains(out, "budget recounted") {
+			t.Errorf("after the edit to %s logs:\n%s\nwant no recount", js, out)
+		}
 	}
 	if got := e.agree(t, "b", spec, start); got != 3 {
-		t.Errorf("counter %g after the limit edit, want 3", got)
-	}
-	e.run(t, "budget.recount")
-	if again := e.countedAt(t, "b", spec); again == nil || !again.Equal(*t2) {
-		t.Errorf("a second round after the limit edit recounted again: %v, was %v", again, t2)
+		t.Errorf("counter %g after the limit edits, want 3", got)
 	}
 
 	// A new match is a new definition, counted; while it holds, rows the first definition never sees
@@ -234,14 +235,49 @@ func TestRecountJobAfterAnEdit(t *testing.T) {
 	e.insert(t, 1, now, "t2")
 	e.put(t, "b", first)
 	e.run(t, "budget.recount")
-	if t3 := e.countedAt(t, "b", spec); t3 == nil || !t3.After(*t2) {
-		t.Errorf("going back to the first definition: counted_at %v, want after %v", t3, t2)
+	if t3 := e.countedAt(t, "b", spec); t3 == nil || !t3.After(*t1) {
+		t.Errorf("going back to the first definition: counted_at %v, want after %v", t3, t1)
 	}
 	if got := e.agree(t, "b", spec, start); got != 4 {
 		t.Errorf("counter %g after going back, want 4: the row stored in between counts", got)
 	}
 	if n := len(e.mustDefs(t)); n != 2 {
 		t.Errorf("%d definitions, want 2", n)
+	}
+}
+
+func TestRecountJobAfterDeleteAndCreate(t *testing.T) {
+	e := newRecountEnv(t)
+	now := e.now
+	spec := e.put(t, "b", `{"limit":10}`)
+	start, _ := spec.WindowAt(now)
+	e.insert(t, 1, now, "t1")
+	e.run(t, "budget.recount")
+	if e.countedAt(t, "b", spec) == nil {
+		t.Fatal("not counted")
+	}
+
+	// While the budget is deleted, rows count toward nothing; created again with the same definition, it
+	// is recounted with them.
+	if _, _, err := e.st.Put(context.Background(), core.PutObject{Project: "demo", Kind: core.KindBudget, Name: "b", Delete: true,
+		Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(e.mustDefs(t)); n != 0 {
+		t.Errorf("%d definitions after the delete, want 0", n)
+	}
+	e.insert(t, 2, now, "t2")
+	e.put(t, "b", `{"limit":10}`)
+	e.logs.take()
+	e.run(t, "budget.recount")
+	if e.countedAt(t, "b", spec) == nil {
+		t.Error("the budget created again was not counted")
+	}
+	if out := e.logs.take(); !strings.Contains(out, "budget recounted") {
+		t.Errorf("logs:\n%s\nwant a budget recounted line", out)
+	}
+	if got := e.agree(t, "b", spec, start); got != 3 {
+		t.Errorf("counter %g after creating the budget again, want 3: the row stored while it was deleted counts", got)
 	}
 }
 
@@ -319,17 +355,15 @@ func TestDriftJobFindsAndFixes(t *testing.T) {
 		t.Errorf("last window's counter %g after the fill, want 3", got)
 	}
 
-	// A definition counted before the object last changed is owed a recount by the recount job: left to it.
-	if _, err := e.st.Pool().Exec(ctx, `UPDATE budget_defs SET counted_at = counted_at - interval '1 day' WHERE budget = 'b'`); err != nil {
-		t.Fatal(err)
-	}
+	// A limit edit keeps the definition, and the recount job owes it nothing: the drift check still checks it.
+	e.put(t, "b", `{"limit":200}`)
 	corruptPrev()
 	e.run(t, "budget.drift")
-	if out := e.logs.take(); out != "" {
-		t.Errorf("a drift check of a definition owed a recount logged:\n%s", out)
+	if out := e.logs.take(); !strings.Contains(out, "budget window filled from the ledger") {
+		t.Errorf("logs:\n%s\nwant the drift check to fix the window after a limit edit", out)
 	}
-	if r, err := store.ReadBudget(ctx, e.st, "demo", "b", spec, prev); err != nil || math.Abs(r.Counter-1) > 1e-9 {
-		t.Errorf("a definition owed a recount was recounted by the drift check: %+v %v", r, err)
+	if got := e.agree(t, "b", spec, prev); got != 3 {
+		t.Errorf("last window's counter %g after a limit edit and the drift check, want 3", got)
 	}
 
 	// A definition the recount job has not counted is left to it.

@@ -35,11 +35,12 @@ type variantDiff struct {
 	N       int      `json:"n"`
 }
 
-// Latest is the newest replay of a phase with its run's status, and for a done run its paired diffs and the gate's
-// answer; nil when the phase has none. Changed lists the arms whose settings changed between the phase and the
-// replay's start. Any error but a missing replay or run is returned.
-func Latest(ctx context.Context, st core.Store, project, experiment string, phase int) (*core.ReplaySummary, error) {
-	r, err := st.LatestReplay(ctx, project, experiment, phase)
+// Latest is the newest replay of phase ph with its run's status, and for a done run its paired diffs and the gate's
+// answer; nil when the phase has none. A replay that started before the phase is one of an earlier experiment of
+// the same name, and is none. Changed lists the arms whose settings changed between the phase and the replay's
+// start. Any error but a missing replay or run is returned.
+func Latest(ctx context.Context, st core.Store, project, experiment string, ph core.Phase) (*core.ReplaySummary, error) {
+	r, err := st.LatestReplay(ctx, project, experiment, ph.Number, ph.Start)
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		return nil, nil
@@ -74,7 +75,7 @@ func Latest(ctx context.Context, st core.Store, project, experiment string, phas
 		return nil, err
 	}
 
-	if r.Changed, err = changedSince(ctx, st, project, experiment, phase, r.StartedAt); err != nil {
+	if r.Changed, err = changedSince(ctx, st, project, experiment, ph.Number, r.StartedAt); err != nil {
 		return nil, err
 	}
 	return r, nil

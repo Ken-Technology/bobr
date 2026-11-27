@@ -233,11 +233,21 @@ type batchObject struct {
 		Completed int `json:"completed"`
 		Failed    int `json:"failed"`
 	} `json:"request_counts"`
-	Errors struct {
+	Errors json.RawMessage `json:"errors"` // read by message: a shape other than OpenAI's list object is ignored
+}
+
+// message is the first message of the batch's errors list, "" when there is none or the vendor sent errors in
+// another shape: an unexpected errors field must not fail every poll.
+func (o batchObject) message() string {
+	var errs struct {
 		Data []struct {
 			Message string `json:"message"`
 		} `json:"data"`
-	} `json:"errors"`
+	}
+	if json.Unmarshal(o.Errors, &errs) != nil || len(errs.Data) == 0 {
+		return ""
+	}
+	return errs.Data[0].Message
 }
 
 // batchStates maps OpenAI's batch statuses onto bobr's.
@@ -258,8 +268,8 @@ func (b *Batch) Status(ctx context.Context, t core.Target, ref core.VendorBatchR
 		state = "ending"
 	}
 	st := core.VendorBatchStatus{State: state, Total: obj.RequestCounts.Total, Done: obj.RequestCounts.Completed, Failed: obj.RequestCounts.Failed}
-	if len(obj.Errors.Data) > 0 {
-		st.Message = cut(obj.Errors.Data[0].Message, 500)
+	if msg := obj.message(); msg != "" {
+		st.Message = cut(msg, 500)
 	}
 	return st, nil
 }
@@ -463,10 +473,14 @@ func (b *Batch) Cancel(ctx context.Context, t core.Target, ref core.VendorBatchR
 const findPages = 10
 
 // Find lists the vendor's batches newest first, stops at the first created before since (to the second, as the
-// vendor stamps them), and answers the one whose metadata.bobr_chunk is chunkID, or nil. When findPages pages
-// do not reach since, it answers an error, not nil: the batch may be further back, and a nil would send the
-// chunk again and pay for it twice. rows is not used by this API.
+// vendor stamps them), and answers the one whose metadata.bobr_chunk is chunkID, or nil. A batch with no
+// created_at is read past, not stopped at. When findPages pages do not reach since, it answers an error, not
+// nil: the batch may be further back, and a nil would send the chunk again and pay for it twice. An empty chunkID
+// answers nil at once: it would match a batch that is not bobr's. rows is not used by this API.
 func (b *Batch) Find(ctx context.Context, t core.Target, chunkID string, since time.Time, rows int) (*core.VendorBatchRef, error) {
+	if chunkID == "" {
+		return nil, nil
+	}
 	after := ""
 	for range findPages {
 		path := "/batches?limit=100"
@@ -482,7 +496,7 @@ func (b *Batch) Find(ctx context.Context, t core.Target, chunkID string, since t
 			return nil, err
 		}
 		for _, obj := range page.Data {
-			if !since.IsZero() && obj.CreatedAt < float64(since.Unix()) {
+			if !since.IsZero() && obj.CreatedAt > 0 && obj.CreatedAt < float64(since.Unix()) {
 				return nil, nil
 			}
 			if chunk, _ := obj.Metadata["bobr_chunk"].(string); chunk == chunkID && obj.ID != "" {

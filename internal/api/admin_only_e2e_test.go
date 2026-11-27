@@ -80,7 +80,7 @@ func (s *aoServer) setAdminOnly(t *testing.T, list []string) {
 // as sends one request as key, with a reason.
 func (s *aoServer) as(t *testing.T, key, method, path, body string, header ...string) (*http.Response, []byte) {
 	t.Helper()
-	return s.Do(t, method, path, body, append([]string{"Authorization", "Bearer " + key, core.HeaderReason, "test"}, header...)...)
+	return s.Do(t, method, path, body, rolesAs(key, append([]string{core.HeaderReason, "test"}, header...)...)...)
 }
 
 // status sends one request as key and wants status back.
@@ -443,7 +443,7 @@ func TestAdminOnlyCLI(t *testing.T) {
 	s := aoStart(t, nil)
 	s.MustCLI(t, "set", "settings", "project", "--patch", `{"admin_only":["support.private"]}`, "--reason", "test")
 	s.Env["BOBR_KEY"] = s.change
-	_, stderr, code := s.CLI(t, "set", "operation", "support.private", "--patch", `{"settings":{"max_tokens":256}}`, "--reason", "test")
+	_, stderr, code := s.CLI(t, "set", "operation", "support.private", "--patch", `{"settings":{"max_tokens":256}}`, "--reason", "test", "--on-behalf-of", "OPS-1")
 	if code != cli.ExitAPI || !strings.Contains(stderr, "forbidden") || !strings.Contains(stderr, "admin_only") {
 		t.Fatalf("exit %d, stderr %q; want %d with forbidden and admin_only", code, stderr, cli.ExitAPI)
 	}

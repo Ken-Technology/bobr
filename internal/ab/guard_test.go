@@ -190,6 +190,59 @@ func TestStateGuard(t *testing.T) {
 		}
 	})
 
+	t.Run("change what a running experiment tests", func(t *testing.T) {
+		srv := guardSlice(t)
+		guardDo(t, srv, http.StatusOK, "PUT", "/admin/v1/objects/operation/support.other", `{"spec":{"group":"support","type":"chat",`+
+			`"settings":{"model":"small-1"},"variants":[{"name":"default","weight":100},{"name":"concise","weight":0}]}}`)
+		// A draft's fields change freely.
+		guardDo(t, srv, http.StatusOK, "PATCH", "/admin/v1/objects/experiment/draft-concise", `{"patch":{"unit":"tenant"}}`)
+		guardDo(t, srv, http.StatusOK, "PATCH", "/admin/v1/objects/experiment/draft-concise", `{"patch":{"unit":null}}`)
+		guardStart(t, srv)
+		stored, version := guardState(t, srv)
+		before := guardLastChange(t, srv)
+		for _, c := range []struct{ field, patch string }{
+			{"operation", `{"operation":"support.other"}`},
+			{"control", `{"control":"concise"}`},
+			{"unit", `{"unit":"tenant"}`},
+			{"unit", `{"unit":"call"}`},
+			{"started_at", `{"started_at":"2026-11-24T10:00:00Z"}`},
+		} {
+			want := "experiment draft-concise: its " + c.field + " cannot change while it runs; stop it and create a new experiment to test that"
+			for _, path := range []string{"/admin/v1/objects/experiment/draft-concise", "/admin/v1/objects/experiment/draft-concise?dry_run=true"} {
+				v := guardDo(t, srv, http.StatusConflict, "PATCH", path, `{"patch":`+c.patch+`}`)
+				if e, _ := v["error"].(map[string]any); e["code"] != "conflict" || e["message"] != want {
+					t.Fatalf("patch %s: %v, want conflict %q", c.patch, v, want)
+				}
+			}
+		}
+		// The CLI and apply meet the same rule.
+		guardCLIError(t, srv, 5, "conflict", "its unit cannot change while it runs", "set", "experiment", "draft-concise", "--reason", "test",
+			"--patch", `{"unit": "entity"}`)
+		if after := guardLastChange(t, srv); after != before {
+			t.Fatalf("the refused writes wrote changes %d to %d", before, after)
+		}
+		if spec, v := guardState(t, srv); v != version || spec.Operation != stored.Operation || spec.Unit != "" || spec.Control != "" ||
+			!spec.StartedAt.Equal(*stored.StartedAt) {
+			t.Fatalf("after the refusals: %+v at version %d, want %+v at version %d", spec, v, stored, version)
+		}
+		// Writing the defaults out, or the same started_at, changes nothing it tests.
+		guardDo(t, srv, http.StatusOK, "PATCH", "/admin/v1/objects/experiment/draft-concise",
+			`{"patch":{"control":"default","unit":"unit","metrics":["latency_ms"]}}`)
+	})
+
+	t.Run("a spec with no state the guard can read", func(t *testing.T) {
+		srv := guardSlice(t)
+		for _, state := range []string{`"paused"`, `5`} {
+			v := guardDo(t, srv, http.StatusBadRequest, "PATCH", "/admin/v1/objects/experiment/draft-concise", `{"patch":{"state":`+state+`}}`)
+			if e, _ := v["error"].(map[string]any); e["code"] != "invalid" || strings.Contains(e["message"].(string), "its state changes only") {
+				t.Fatalf("state %s: %v, want the store's invalid answer", state, v)
+			}
+		}
+		if spec, version := guardState(t, srv); spec.State != "" || version != 1 {
+			t.Fatalf("after the refusals: state %q version %d, want the draft unchanged", spec.State, version)
+		}
+	})
+
 	t.Run("revert the start", func(t *testing.T) {
 		srv := guardSlice(t)
 		guardStart(t, srv)
@@ -219,6 +272,49 @@ func TestStateGuard(t *testing.T) {
 			t.Fatalf("after the race: state %q version %d, want running at version 2", spec.State, version)
 		}
 	})
+
+	t.Run("a create that races a create and a start", func(t *testing.T) {
+		srv := guardSlice(t)
+		// The guard finds no experiment draft-other; another write creates and starts it right after that read.
+		race := &createRacer{Store: srv.Store, t: t}
+		guarded := ab.Guard(race)
+		_, _, err := guarded.Put(context.Background(), core.PutObject{Project: "demo", Kind: core.KindExperiment, Name: "draft-other",
+			Spec:   json.RawMessage(`{"operation":"support.draft","primary":{"metric":"cost_per_call"}}`),
+			Reason: "test", Actor: "admin", ActorKind: "key"})
+		if !errors.Is(err, core.ErrVersionConflict) {
+			t.Fatalf("the racing create: %v, want a version conflict", err)
+		}
+		obj, err := srv.Store.GetObject(context.Background(), "demo", core.KindExperiment, "draft-other")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var spec core.ExperimentSpec
+		if err := json.Unmarshal(obj.Spec, &spec); err != nil || spec.State != core.ExperimentRunning || obj.Version != 1 {
+			t.Fatalf("after the race: %s at version %d, want the running experiment at version 1", obj.Spec, obj.Version)
+		}
+	})
+}
+
+// createRacer is a store whose first GetObject of a missing experiment creates it running right after the read,
+// as a create and a start that land between the guard's read and its write would.
+type createRacer struct {
+	core.Store
+	t    *testing.T
+	done bool
+}
+
+func (r *createRacer) GetObject(ctx context.Context, project string, kind core.Kind, name string) (*core.Object, error) {
+	obj, err := r.Store.GetObject(ctx, project, kind, name)
+	if !errors.Is(err, core.ErrNotFound) || kind != core.KindExperiment || r.done {
+		return obj, err
+	}
+	r.done = true
+	if _, _, err := r.Store.Put(ctx, core.PutObject{Project: project, Kind: kind, Name: name, Spec: json.RawMessage(
+		`{"operation":"support.draft","primary":{"metric":"cost_per_call"},"state":"running","started_at":"2026-11-24T10:00:00Z"}`),
+		Reason: "start", Actor: "admin", ActorKind: "key"}); err != nil {
+		r.t.Fatalf("the racing create: %v", err)
+	}
+	return obj, err
 }
 
 // racer is a store whose first GetObject of an experiment starts it right after reading it, as a start that

@@ -63,7 +63,7 @@ func (a *API) importLangfuse(w http.ResponseWriter, r *http.Request) {
 	}
 	var in langfuseImportRequest
 	if err := readJSON(w, r, 64<<10, &in); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	p := principal(r)
@@ -73,13 +73,13 @@ func (a *API) importLangfuse(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	case refusal != "":
-		badRequest(w, refusal)
+		adminBadRequest(w, refusal)
 		return
 	}
 	batch, err := importers.ReadLangfuse(r.Context(), o)
 	switch {
 	case errors.Is(err, core.ErrInvalid): // the keys refused, or a dataset Langfuse lacks
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	case err != nil:
 		writeError(w, FormatAdmin, http.StatusServiceUnavailable, "unavailable", err.Error())

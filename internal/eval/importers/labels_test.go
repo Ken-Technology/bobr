@@ -87,6 +87,7 @@ func TestReadLabelsErrors(t *testing.T) {
 		{"an unknown NDJSON field", "ndjson", `{"subject": "c01", "rubric": "helpful", "labeler": "ann"}` + "\n" + `{"subject": "c02", "SECRET": 1}`, "label 2: an unknown field"},
 		{"a broken NDJSON line", "ndjson", `{"subject": "SECRET`, "label 1"},
 		{"a bad NDJSON time", "ndjson", `{"subject": "c01", "at": "SECRET"}`, "label 1: at"},
+		{"a choice of the wrong type", "ndjson", `{"subject": "c01", "choices": {"secretkey": 5}}`, "label 1: field choices has the wrong type"},
 		{"an unknown format", "xlsx", "", "csv or ndjson"},
 	} {
 		_, err := importers.ReadLabels(c.format, []byte(c.file))
@@ -96,7 +97,7 @@ func TestReadLabelsErrors(t *testing.T) {
 		if !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("%s: %v, want it to hold %q", c.name, err, c.want)
 		}
-		if strings.Contains(err.Error(), "SECRET") {
+		if strings.Contains(strings.ToLower(err.Error()), "secret") {
 			t.Fatalf("%s: the error %q holds a value from the file", c.name, err)
 		}
 	}
