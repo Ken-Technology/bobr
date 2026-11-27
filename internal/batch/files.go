@@ -21,7 +21,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
-	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/store"
 )
 
@@ -400,7 +400,7 @@ func (f *files) modelOf(job *core.BatchJob) string {
 	if err != nil {
 		return ""
 	}
-	res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: job.Project, Operation: job.Operation,
+	res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: job.Project, Operation: job.Operation,
 		Type: opType(snap.Operations[job.Operation]), Fallback: true})
 	if err != nil {
 		return ""

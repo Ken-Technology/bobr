@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/promptcache/sim"
-	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // Lanes is the cache's core.CachePredictor: it predicts a run's vendor prompt-cache share per lane.
@@ -108,7 +108,7 @@ func (l *Lanes) Predict(ctx context.Context, in core.CachePredictInput) ([]core.
 	if err != nil {
 		return nil, err
 	}
-	rs, err := registry.ResolveFrom(snap, core.ResolveInput{Project: in.Project, Operation: in.Operation,
+	rs, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: in.Project, Operation: in.Operation,
 		Variant: in.Variant, Fallback: in.Variant == ""})
 	// The resolver runs an operation it does not know on the project's defaults; a prediction needs a real one.
 	// The resolver's own refusals of the name come first: not an operation name (invalid), or an operation

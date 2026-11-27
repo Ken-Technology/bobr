@@ -14,8 +14,8 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/promptcache/sim"
-	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // Calibration (cache spec 4.4): how many replicas keep separate caches at a vendor model, and how often a keyed
@@ -318,7 +318,7 @@ func calibrateRules(snap *core.Snapshot, adapter, vendor, model string, calls []
 			top, most = k, count[k]
 		}
 	}
-	res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: snap.Project, Operation: top[0], Variant: top[1]})
+	res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: snap.Project, Operation: top[0], Variant: top[1]})
 	if err != nil {
 		return *core.DefaultPromptCacheRules(adapter)
 	}

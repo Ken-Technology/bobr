@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
-	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 )
 
 // Live calls on the flex lane: the rule for a native call (POST /v1/calls).
@@ -84,8 +84,8 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 
 // flexPlanned reports whether a call's settings and model let it run on flex first, and the sync p95 to plan
 // with; callFlexFirst checks the deadline leaves time for both. It reads the call's settings and model with
-// registry.ResolveFrom on the project's snapshot, which registers nothing; any error there, or in the call's
-// input, is false, and Call answers it on sync.
+// modelcat.ResolveFrom on the project's snapshot, which registers nothing and turns a family into its current
+// model; any error there, or in the call's input, is false, and Call answers it on sync.
 func (a *API) flexPlanned(ctx context.Context, in CallInput) (ok bool, syncP95 time.Duration) {
 	if cp := in; in.DeadlineMS <= 0 || checkCallInput(&cp) != nil {
 		return false, 0
@@ -95,7 +95,7 @@ func (a *API) flexPlanned(ctx context.Context, in CallInput) (ok bool, syncP95 t
 	if err != nil {
 		return false, 0
 	}
-	res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: in.Operation,
+	res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: in.Operation,
 		RequestedModel: in.Model, Type: cmp.Or(in.Type, core.TypeChat), Tenant: in.Tenant, Entity: in.Entity,
 		UnitKey: in.Unit, Variant: in.Variant, Override: in.Override})
 	if err != nil {
