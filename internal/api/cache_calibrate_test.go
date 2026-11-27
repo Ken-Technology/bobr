@@ -79,7 +79,7 @@ func TestCacheCalibrateRoute(t *testing.T) {
 		t.Fatalf("empty body: %d %s, want 200 {\"calibrations\":[]}", resp.StatusCode, body)
 	}
 	resp, body = srv.Do(t, "POST", path, `{"since":"2026-11-01T00:00:00Z","until":"2026-11-08T00:00:00Z"}`,
-		"Authorization", "Bearer "+keys[core.RoleChange], core.HeaderReason, "test")
+		"Authorization", "Bearer "+keys[core.RoleChange], core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("a window with a change key: %d %s", resp.StatusCode, body)
 	}

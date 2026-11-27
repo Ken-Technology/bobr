@@ -200,7 +200,7 @@ func TestCatalogImportNeedsChange(t *testing.T) {
 		core.HeaderReason, "r")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 	resp, body = srv.Do(t, "POST", importPath, `{"name": "swift-1", "tiers": [["fake-a"]]}`, "Authorization", "Bearer "+change,
-		core.HeaderReason, "r")
+		core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("change key: %d %s", resp.StatusCode, body)
 	}

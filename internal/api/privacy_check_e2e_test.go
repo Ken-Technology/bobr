@@ -14,12 +14,16 @@ import (
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-// cliAs runs the CLI with key as BOBR_KEY, and puts the admin key back after.
+// cliAs runs the CLI with key as BOBR_KEY, and puts the admin key back after. A write, one that gives --reason,
+// names who it is for with --on-behalf-of OPS-1, as a change key's write must.
 func cliAs(t *testing.T, srv *servertest.Server, key string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	admin := srv.Env["BOBR_KEY"]
 	srv.Env["BOBR_KEY"] = key
 	defer func() { srv.Env["BOBR_KEY"] = admin }()
+	if slices.Contains(args, "--reason") && !slices.Contains(args, "--on-behalf-of") {
+		args = slices.Concat(args, []string{"--on-behalf-of", "OPS-1"})
+	}
 	return srv.CLI(t, args...)
 }
 
@@ -199,7 +203,7 @@ func TestChangeKeyCannotLoosenOverMCP(t *testing.T) {
 	s := step5(t)
 	change := "Bearer " + tenancyKey(t, s.srv, "agent-1", core.RoleChange)
 	status, out := mcpSend(t, s.srv, "tools/call", map[string]any{"name": "op_set",
-		"arguments": map[string]any{"name": "support.private", "privacy": "none", "reason": "test"}}, "Authorization", change)
+		"arguments": map[string]any{"name": "support.private", "privacy": "none", "reason": "test", "on-behalf-of": "OPS-1"}}, "Authorization", change)
 	res, _ := out["result"].(map[string]any)
 	if status != http.StatusOK || res["isError"] != true || !strings.Contains(mcpText(res), `"forbidden"`) ||
 		!strings.Contains(mcpText(res), "needs the admin role") {
@@ -207,7 +211,7 @@ func TestChangeKeyCannotLoosenOverMCP(t *testing.T) {
 	}
 	// The API answers the same 403.
 	resp, body := s.srv.Do(t, "PUT", "/admin/v1/objects/operation/support.private",
-		`{"spec":{"group":"support","type":"chat","settings":{"model":"private-1"}}}`, "Authorization", change, core.HeaderReason, "test")
+		`{"spec":{"group":"support","type":"chat","settings":{"model":"private-1"}}}`, "Authorization", change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "this change to operation support.private needs the admin role")
 
 	status, out = mcpSend(t, s.srv, "tools/list", nil, "Authorization", change)
@@ -229,18 +233,18 @@ func TestRouteEntryClaimNeedsAdmin(t *testing.T) {
 	s := step5(t)
 	change := "Bearer " + tenancyKey(t, s.srv, "agent-1", core.RoleChange)
 	spec := `{"spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1","privacy":{"zdr":"account","evidence":"test DPA"}}]}]}}`
-	resp, body := s.srv.Do(t, "PUT", "/admin/v1/objects/model/claim-1", spec, "Authorization", change, core.HeaderReason, "test")
+	resp, body := s.srv.Do(t, "PUT", "/admin/v1/objects/model/claim-1", spec, "Authorization", change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "this change to model claim-1 needs the admin role")
 	// A plain model is a change key's to write.
 	plain := `{"spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}}`
-	if resp, body = s.srv.Do(t, "PUT", "/admin/v1/objects/model/plain-1", plain, "Authorization", change, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+	if resp, body = s.srv.Do(t, "PUT", "/admin/v1/objects/model/plain-1", plain, "Authorization", change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("a change key's plain model: %d %s", resp.StatusCode, body)
 	}
 	if resp, body = s.srv.Do(t, "PUT", "/admin/v1/objects/model/claim-1", spec, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("the admin's model with a claim: %d %s", resp.StatusCode, body)
 	}
 	// Removing the claim needs admin too.
-	resp, body = s.srv.Do(t, "PUT", "/admin/v1/objects/model/claim-1", plain, "Authorization", change, core.HeaderReason, "test")
+	resp, body = s.srv.Do(t, "PUT", "/admin/v1/objects/model/claim-1", plain, "Authorization", change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 }
 
@@ -279,7 +283,7 @@ func TestChangeKeyCannotLeaveGroupRequirement(t *testing.T) {
 		t.Errorf("a change key deletes support.mixed: exit %d, stderr %q", code, stderr)
 	}
 	apply := `[{"kind":"operation","name":"support.mixed","spec":{"group":"misc","type":"chat","settings":{"model":"mixed-1"}}}]`
-	resp, body := s.srv.Do(t, "POST", "/admin/v1/apply", apply, "Authorization", "Bearer "+change, core.HeaderReason, "test",
+	resp, body := s.srv.Do(t, "POST", "/admin/v1/apply", apply, "Authorization", "Bearer "+change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1",
 		"Content-Type", "application/json")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", refused)
 

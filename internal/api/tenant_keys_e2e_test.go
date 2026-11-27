@@ -204,11 +204,11 @@ func TestTenantKeyAccess(t *testing.T) {
 
 	const writer = "setting or revoking a tenant key needs the admin role or the tenant_keys grant"
 	for _, key := range []string{change, call} {
-		resp, body := tkDo(t, srv, "PUT", tkPath("acme", "fake-a"), `{"key":"acme-2"}`, "Authorization", key)
+		resp, body := tkDo(t, srv, "PUT", tkPath("acme", "fake-a"), `{"key":"acme-2"}`, "Authorization", key, core.HeaderOnBehalf, "OPS-1")
 		wantError(t, resp, body, http.StatusForbidden, "forbidden", writer)
-		resp, body = tkDo(t, srv, "PATCH", tkPath("acme", "fake-a"), `{"mode":"exclusive"}`, "Authorization", key)
+		resp, body = tkDo(t, srv, "PATCH", tkPath("acme", "fake-a"), `{"mode":"exclusive"}`, "Authorization", key, core.HeaderOnBehalf, "OPS-1")
 		wantError(t, resp, body, http.StatusForbidden, "forbidden", writer)
-		resp, body = tkDo(t, srv, "DELETE", tkPath("acme", "fake-a"), "", "Authorization", key)
+		resp, body = tkDo(t, srv, "DELETE", tkPath("acme", "fake-a"), "", "Authorization", key, core.HeaderOnBehalf, "OPS-1")
 		wantError(t, resp, body, http.StatusForbidden, "forbidden", writer)
 	}
 	if list, _ := tkListOf(t, srv, "acme"); len(list.Keys) != 1 || list.Keys[0].Hint != "me-1" || list.Keys[0].Mode != core.KeyModeFallback {
@@ -602,11 +602,11 @@ func TestTenantKeyCLI(t *testing.T) {
 	id := list.Keys[0].ID
 
 	srv.Env["BOBR_KEY"] = change
-	_, errOut, code = tkCLIStdin(t, srv, "acme-x", "tenant-key", "set", "acme", "fake-a", "--value", "-")
+	_, errOut, code = tkCLIStdin(t, srv, "acme-x", "tenant-key", "set", "acme", "fake-a", "--value", "-", "--on-behalf-of", "OPS-1")
 	if code != cli.ExitAPI || !strings.Contains(errOut, "error: forbidden") {
 		t.Errorf("set with a change key: exit %d, stderr %q", code, errOut)
 	}
-	_, errOut, code = srv.CLI(t, "tenant-key", "mode", "acme", "fake-a", "fallback", "--reason", "test")
+	_, errOut, code = srv.CLI(t, "tenant-key", "mode", "acme", "fake-a", "fallback", "--reason", "test", "--on-behalf-of", "OPS-1")
 	if code != cli.ExitAPI || !strings.Contains(errOut, "error: forbidden") {
 		t.Errorf("mode with a change key: exit %d, stderr %q", code, errOut)
 	}
@@ -683,7 +683,7 @@ func TestTenantKeyNotAnMCPTool(t *testing.T) {
 
 	change := "Bearer " + tenancyKey(t, srv, "ops-1", core.RoleChange)
 	status, out = mcpSend(t, srv, "tools/call", map[string]any{"name": "tenant_key_mode",
-		"arguments": map[string]any{"tenant": "acme", "vendor": "fake-a", "mode": "fallback", "reason": "test"}}, "Authorization", change)
+		"arguments": map[string]any{"tenant": "acme", "vendor": "fake-a", "mode": "fallback", "reason": "test", "on-behalf-of": "OPS-1"}}, "Authorization", change)
 	res, _ = out["result"].(map[string]any)
 	if status != http.StatusOK || res["isError"] != true || !strings.Contains(mcpText(res), "forbidden") {
 		t.Errorf("tenant_key_mode with a change key: status %d, answer %v", status, out)
