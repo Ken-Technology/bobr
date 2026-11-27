@@ -127,7 +127,7 @@ test("sensitive records no text", async () => {
   const boom = new Error("order 7731 is held");
   await assert.rejects(trace("support-bot", { sensitive: true, input: "secret 7731", session: "sess-sdk", tags: ["beta"] }, async (t) => {
     t.output("answer 7731");
-    await tool("lookup_order", { order_id: "7731" }, () => { throw boom; });
+    await tool("lookup_order", { order_id: "order 7731" }, () => { throw boom; });
   }), (e) => e === boom);
   const spans = finished();
   assert.equal(spans.length, 2);
@@ -138,7 +138,8 @@ test("sensitive records no text", async () => {
     assert.equal(s.attributes["bobr.sensitive"], true);
     assert.deepEqual(s.status, { code: otel.SpanStatusCode.ERROR });
     assert.deepEqual(s.events.map((e) => e.attributes), [{ "exception.type": "Error" }]);
-    assert.doesNotMatch(JSON.stringify({ a: s.attributes, s: s.status, e: s.events }), /7731/);
+    // Each text whole, not its digits: an event's time ([seconds, nanoseconds]) can hold 7731.
+    assert.doesNotMatch(JSON.stringify({ a: s.attributes, s: s.status, e: s.events }), /(secret|answer|order) 7731/);
   }
   const [t, root] = spans;
   assert.equal(t.attributes["gen_ai.tool.name"], "lookup_order");

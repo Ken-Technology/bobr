@@ -177,7 +177,8 @@ func TestStepText(t *testing.T) {
 }
 
 // Acceptance step 5, text (security rule): the root, the tool and the retrieval span of a sensitive operation keep
-// no capture and no media, each counted span_text_dropped_sensitive; 7731 is in no capture of the project.
+// no capture and no media, each counted span_text_dropped_sensitive; "secret 7731", which every text of the file
+// holds, is in no capture of the project.
 func TestSensitiveTextDropped(t *testing.T) {
 	srv := slice(t)
 	srv.MustCLI(t, "op", "add", "support.secret", "--group", "support", "--model", "small-1", "--sensitive")
@@ -216,9 +217,10 @@ func TestSensitiveTextDropped(t *testing.T) {
 		ids = append(ids, id)
 	}
 	pgRows.Close()
+	// The whole text, not its digits: a capture can hold ids and times, and one of them can hold 7731.
 	for _, id := range ids {
 		req, res, err := readCapture(t, srv, id)
-		if err != nil || bytes.Contains(req, []byte("7731")) || bytes.Contains(res, []byte("7731")) {
+		if err != nil || bytes.Contains(req, []byte("secret 7731")) || bytes.Contains(res, []byte("secret 7731")) {
 			t.Errorf("capture %s: %v\n%s\n%s", id, err, req, res)
 		}
 	}
