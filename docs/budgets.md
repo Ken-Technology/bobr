@@ -72,7 +72,7 @@ It applies to any mix of vendor, model, group, operation, tenant and payer. `mat
 **What happens as a bucket fills.**
 
 - At 80% of its limit, or at each fraction in `alert_at` (at most 5), it alerts.
-- When it is spent, a call moves to the next vendor of its route that the budget leaves open.
+- When it is spent, a call moves to the next vendor of its route that the budget leaves open. A vendor a soft budget has spent is not dropped: it moves to the end of the route, so a call whose other vendors all fail still goes there, marked `over`.
 - With no vendor left, the call runs on the cheaper model the budget or the operation names ([The cheaper model at 100%](#the-cheaper-model-at-100)).
 - With no cheaper model, the call goes ahead and an alert is sent. Only a budget marked `hard: true` blocks it instead.
 
@@ -166,7 +166,7 @@ untrusted spend: 0 usd from rows apps posted, which never count
 
 The new budget reads `counting` for its first seconds, until it has counted the window so far.
 
-**When a change applies.** A change to `limit`, `bucket_limits`, `alert_at`, `notify`, `hard`, `mode`, `fail`, `switch_to` or `note` applies at once and keeps the count. A change to `match`, `exclude`, `split_by`, `metric`, `window`, `timezone`, `starts_at` or `exempt` starts a recount: the budget reads `counting` for a few seconds, then holds the whole window so far. So a budget created mid-month counts the month so far.
+**When a change applies.** A change to `limit`, `bucket_limits`, `alert_at`, `notify`, `hard`, `mode`, `fail`, `switch_to` or `note` applies at once and keeps the count, with no recount. A change to `match`, `exclude`, `split_by`, `metric`, `window`, `timezone`, `starts_at` or `exempt` starts a recount: the budget reads `counting` for a few seconds, then holds the whole window so far. So a budget created mid-month counts the month so far.
 
 ## What counts
 
@@ -215,7 +215,7 @@ bobr set budget tenant-paid --spec '{"match": {"payer": ["tenant"]}, "split_by":
 | -- | -- |
 | `usd` | the row's cost |
 | `tokens` | its input, cache read, cache write, long cache write, reasoning and output tokens |
-| `calls` | 1 for each attempt sent to a vendor |
+| `calls` | 1 for each attempt sent to a vendor; a response-cache hit adds nothing |
 
 **Names that must exist.** Every vendor, model, group and operation a budget names must exist, except the group `unsorted`. So must the model in a budget's `switch_to` and in an operation's `budget_model`. A write that names a missing one is refused, naming it, and deleting an object a budget names is refused, naming the budget. Tenant and payer values are not checked against anything that exists (a tenant value is at most 128 printable characters with no comma, and a payer is `operator` or `tenant`), and neither are the channel names in `notify`.
 
@@ -261,7 +261,7 @@ support-tenants  ok        0.066  400    usd     month   enforce  2
 tenant-paid      counting  0      100    usd     month   observe  0
 ```
 
-A bucket value is at most 128 printable characters, with no comma. A call with a longer or odd value falls in no bucket of that budget, and the budget sends one `unbucketed` alert. A budget keeps at most 100,000 buckets per window. Past that, a new value counts in no bucket: a soft budget alerts once, and a hard budget refuses the call, so spraying new tenant ids cannot dodge a per-tenant cap.
+A bucket value is at most 128 printable characters, with no comma, though `X-Bobr-Tenant` takes up to 256 bytes. A call with a longer or odd value falls in no bucket of that budget: a soft budget counts nothing for it and sends one `unbucketed` alert, and a hard budget refuses the call, with the same alert, and `bobr budget check` answers `would admit: no` for it. A budget keeps at most 100,000 buckets per window. Past that, a new value counts in no bucket, and the same rule applies: a soft budget alerts once, and a hard budget refuses the call. So neither a long tenant id nor spraying new ones can dodge a per-tenant cap.
 
 ## Hard budgets
 
@@ -589,7 +589,7 @@ fake-b  2026-11-26  0.000000          0.000000  0.050000  0.050000   100.00%  !
 2 of 2 days differ by more than 5%
 ```
 
-Here the row the other app posted is in `LEDGER` but not in `LEDGER (TRUSTED)`. `bobr bills reconcile` compares, per vendor and UTC day, the ledger's trusted cost, all of its cost and the billed amount, and flags a day whose difference is over the tolerance. The difference is the bill less the cost of every ledger row, trusted or not: the vendor bills every call made with its key, including the direct calls an SDK made while bobr was down, whose rows arrive untrusted. The share is the difference over the larger of the two. A day with ledger rows and no bill is not flagged. By default it covers the 31 days up to today; `--since` and `--until` (UTC days, `YYYY-MM-DD`) change that, `--vendor` keeps one vendor, and `--tolerance` sets the share a difference may reach before it is flagged (default `0.05`).
+Here the row the other app posted is in `LEDGER` but not in `LEDGER (TRUSTED)`. `bobr bills reconcile` compares, per vendor and UTC day, the ledger's trusted cost, all of its cost and the billed amount, and flags a day whose difference is over the tolerance. The difference is the bill less the cost of every ledger row the operator paid for, trusted or not: the vendor bills every call made with its key, including the direct calls an SDK made while bobr was down, whose rows arrive untrusted. A call made with a tenant's own vendor key (payer `tenant`) is on the tenant's bill from that vendor, not yours, so neither ledger column counts it. The share is the difference over the larger of the two. A day with ledger rows and no bill is not flagged. By default it covers the 31 days up to today; `--since` and `--until` (UTC days, `YYYY-MM-DD`) change that, `--vendor` keeps one vendor, and `--tolerance` sets the share a difference may reach before it is flagged (default `0.05`).
 
 ## In the app
 
