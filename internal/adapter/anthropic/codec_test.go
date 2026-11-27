@@ -147,6 +147,10 @@ func TestEncodeRawPart(t *testing.T) {
 
 	req.Format = "openai"
 	anthRefused(t, req, "a document part cannot be sent to an Anthropic-format vendor")
+
+	// A native call's caller chooses the type: one that is not plain is not named back.
+	odd := core.ContentPart{Type: "x y\u0001\u001b[31mRED"}
+	anthRefused(t, &core.Request{Messages: []core.Message{anthUser(odd)}}, "a part of that type cannot be sent to an Anthropic-format vendor")
 }
 
 func TestEncodeSystem(t *testing.T) {

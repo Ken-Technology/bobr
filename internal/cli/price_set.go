@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -86,8 +87,9 @@ func (f *priceRuleFlag) Set(v string) error {
 }
 
 // priceParseRule reads one --rule value, k=v[,k=v...]:<USD per unit>. It splits at the last ':', so a
-// fact may hold one. Each key and value is trimmed, non-empty and at most core.MaxFactLen bytes, a key
-// is given once, and the price is a number of 0 or more. The server checks the keys are facts.
+// fact may hold one. Each key and value is trimmed, valid UTF-8, non-empty and at most core.MaxFactLen
+// characters, as the server counts them, a key is given once, and the price is a number of 0 or more.
+// The server checks the keys are facts.
 func priceParseRule(v string) (core.UnitRule, error) {
 	bad := fmt.Errorf("--rule %q: want k=v[,k=v...]:<USD per unit>", v)
 	i := strings.LastIndex(v, ":")
@@ -102,12 +104,19 @@ func priceParseRule(v string) (core.UnitRule, error) {
 	for _, pair := range strings.Split(v[:i], ",") {
 		k, fact, ok := strings.Cut(pair, "=")
 		k, fact = strings.TrimSpace(k), strings.TrimSpace(fact)
-		if _, dup := when[k]; !ok || dup || k == "" || fact == "" || len(k) > core.MaxFactLen || len(fact) > core.MaxFactLen {
+		if _, dup := when[k]; !ok || dup || !priceFactText(k) || !priceFactText(fact) {
 			return core.UnitRule{}, bad
 		}
 		when[k] = fact
 	}
 	return core.UnitRule{When: when, PerUnit: perUnit}, nil
+}
+
+// priceFactText reports whether s is a key or value a rule may hold: valid UTF-8, which JSON would
+// otherwise change, of 1 to core.MaxFactLen characters.
+func priceFactText(s string) bool {
+	n := utf8.RuneCountInString(s)
+	return utf8.ValidString(s) && n >= 1 && n <= core.MaxFactLen
 }
 
 // priceNumber prints a rate as the price commands do.

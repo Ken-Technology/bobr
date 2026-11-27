@@ -90,26 +90,41 @@ export interface CrRow extends Mix {
   bytes: number;
 }
 
-// crRows is the table: one row per operation with calls or entries, the most saved first, a tie by name.
+function rowOf(o: CacheOperationStats): CrRow {
+  const m = mixOf(o);
+  const reasons = reasonsOf(o);
+  return {
+    operation: o.operation,
+    ...m,
+    hitRate: rate(m.hits, m.misses, m.refreshes),
+    reasons,
+    topReason: reasons[0]?.[0],
+    savedUSD: o.saved_usd,
+    savedMs: o.saved_ms,
+    entries: o.entries,
+    bytes: o.bytes,
+  };
+}
+
+// used says the operation used the response cache in the window: a call whose status is not off, or a
+// stored entry. An operation whose every call was off says nothing about the cache.
+function used(o: CacheOperationStats): boolean {
+  return o.entries > 0 || o.calls > (o.statuses?.off ?? 0);
+}
+
+// crRows is the table: one row per operation that used the cache, the most saved first, a tie by name.
 export function crRows(stats: CacheStats): CrRow[] {
   return stats.operations
-    .filter((o) => o.calls > 0 || o.entries > 0)
-    .map((o) => {
-      const m = mixOf(o);
-      const reasons = reasonsOf(o);
-      return {
-        operation: o.operation,
-        ...m,
-        hitRate: rate(m.hits, m.misses, m.refreshes),
-        reasons,
-        topReason: reasons[0]?.[0],
-        savedUSD: o.saved_usd,
-        savedMs: o.saved_ms,
-        entries: o.entries,
-        bytes: o.bytes,
-      };
-    })
+    .filter(used)
+    .map(rowOf)
     .sort((a, b) => b.savedUSD - a.savedUSD || byName(a.operation, b.operation));
+}
+
+// crRow is one operation's row for its drawer, used or not, so calls that were all off still count;
+// none when it has no calls and no entries.
+export function crRow(stats: CacheStats, operation: string): CrRow | undefined {
+  const o = stats.operations.find((x) => x.operation === operation && (x.calls > 0 || x.entries > 0));
+  return o && rowOf(o);
 }
 
 export interface CrTotals { hitRate: number | null; savedUSD: number; savedHours: number; entries: number; bytes: number }
