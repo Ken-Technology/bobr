@@ -127,7 +127,7 @@ func registerAdapterFixtures(t *testing.T, srv *servertest.Server) {
 	root := strings.TrimSuffix(a.Spec.BaseURL, "/v1")
 	put := func(path, payload string) {
 		resp, body := srv.Do(t, "PUT", path, payload, core.HeaderReason, "sdk cases")
-		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent { // a secret answers 204
+		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("PUT %s: %d %s", path, resp.StatusCode, body)
 		}
 	}

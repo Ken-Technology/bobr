@@ -123,22 +123,17 @@ func TestPurgeCacheEntriesByTenant(t *testing.T) {
 	ctx := context.Background()
 	st := cacheProjects(t, "demo")
 	t1, t2 := core.CacheScopeOfTenant("t1"), core.CacheScopeOfTenant("t2")
+	// The shared entries name the tenant whose call wrote them. The ledger holds no row of those calls (not
+	// written yet, or lost while it was down): the purge needs none.
 	sharedOfT1 := cacheEntryOf(5, "demo", core.CacheSharedScope, "support.reply", 10)
+	sharedOfT1.SourceTenant = "t1"
 	sharedOfT2 := cacheEntryOf(7, "demo", core.CacheSharedScope, "support.reply", 10)
-	// A shared entry of another project whose source call id is t1's: never this project's to purge.
+	sharedOfT2.SourceTenant = "t2"
+	// A shared entry t1 wrote in another project: never this project's to purge.
 	otherProject := cacheEntryOf(9, "other", core.CacheSharedScope, "support.reply", 10)
-	otherProject.SourceCallID = sharedOfT1.SourceCallID
+	otherProject.SourceTenant = "t1"
 	putEntries(t, st, cacheEntryOf(1, "demo", t1, "support.reply", 10), cacheEntryOf(3, "demo", t1, "support.other", 10),
 		cacheEntryOf(11, "demo", t2, "support.reply", 10), sharedOfT1, sharedOfT2, otherProject)
-
-	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	src1 := callRow(sharedOfT1.SourceCallID, 1, "support.reply", at)
-	src1.Project, src1.Tenant = "demo", "t1"
-	src2 := callRow(sharedOfT2.SourceCallID, 1, "support.reply", at)
-	src2.Project, src2.Tenant = "demo", "t2"
-	if _, err := st.InsertCalls(ctx, []core.CallRow{src1, src2}); err != nil {
-		t.Fatal(err)
-	}
 
 	deleted, ch, err := st.PurgeCacheEntries(ctx, "demo", core.CachePurgeFilter{Tenant: "t1"}, false, purgeAudit)
 	if err != nil || deleted != 3 || ch == nil || ch.Name != "tenant:t1" {
@@ -146,6 +141,40 @@ func TestPurgeCacheEntriesByTenant(t *testing.T) {
 	}
 	if got := entryKeys(t, st); !bytes.Equal(got, []byte{7, 9, 11}) {
 		t.Fatalf("entries left %v, want t2's, the shared entry t2 wrote and the other project's", got)
+	}
+}
+
+// Migration 101 gives each entry stored before it the tenant of its source call, from the ledger.
+func TestCacheSourceTenantMigration(t *testing.T) {
+	ctx := context.Background()
+	st := cacheProjects(t, "demo")
+	ofT1 := cacheEntryOf(5, "demo", core.CacheSharedScope, "support.reply", 10)
+	noTenant := cacheEntryOf(7, "demo", core.CacheSharedScope, "support.reply", 10)
+	noLedger := cacheEntryOf(9, "demo", core.CacheSharedScope, "support.reply", 10)
+	putEntries(t, st, ofT1, noTenant, noLedger)
+	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	src1 := callRow(ofT1.SourceCallID, 1, "support.reply", at)
+	src1.Project, src1.Tenant = "demo", "t1"
+	src2 := callRow(noTenant.SourceCallID, 1, "support.reply", at)
+	src2.Project, src2.Tenant = "demo", ""
+	if _, err := st.InsertCalls(ctx, []core.CallRow{src1, src2}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Undo migration 101, then apply it again.
+	if _, err := st.Pool().Exec(ctx, `ALTER TABLE response_cache DROP COLUMN source_tenant; DELETE FROM schema_migrations WHERE version = 101`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		e      core.CacheEntry
+		tenant string
+	}{{ofT1, "t1"}, {noTenant, ""}, {noLedger, ""}} {
+		if got := getEntry(t, st, c.e.Project, c.e.Scope, c.e.Key); got.SourceTenant != c.tenant {
+			t.Errorf("entry %d: source tenant %q, want %q", c.e.Key[0], got.SourceTenant, c.tenant)
+		}
 	}
 }
 
@@ -314,6 +343,8 @@ func TestCacheCallStats(t *testing.T) {
 		row(core.NewID(), 1, "support.reply", core.CacheBypass, "tools", at),
 		row(core.NewID(), 1, "support.reply", core.CacheBypass, "no_tenant", at),
 		row(core.NewID(), 1, "support.other", core.CacheBypass, "tools", at),
+		// A call refused before it named an operation: it has no row to show.
+		row(core.NewID(), 1, "", core.CacheOff, "", at),
 		// Outside the window, and of another project: never counted.
 		row(core.NewID(), 1, "support.reply", core.CacheMiss, "not_found", since.Add(-time.Second)),
 		row(core.NewID(), 1, "support.reply", core.CacheMiss, "not_found", until),

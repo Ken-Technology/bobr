@@ -317,6 +317,8 @@ export class Bobr {
   // code and status and never the comment. A repeat with the same externalId replaces the score.
   async score(target: string | ScoreTarget, s: ScoreInput): Promise<ScoreResult> {
     try {
+      // JSON has no NaN or Infinity: JSON.stringify would send null, which bobr reads as no value.
+      if (typeof s.value === "number" && !Number.isFinite(s.value)) throw new BobrError("local", "value must be a finite number", 0);
       const t: ScoreTarget = typeof target === "string" ? { callId: target } : target ?? {};
       const fields: Record<string, unknown> = {
         call_id: t.callId, trace_id: t.traceId, span_id: t.spanId, session_id: t.sessionId,

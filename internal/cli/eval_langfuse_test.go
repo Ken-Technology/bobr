@@ -22,7 +22,7 @@ func TestEvalImportLangfuseCommand(t *testing.T) {
 	e := evaltest.Start(t)
 	lf := langfusetest.Start(t)
 	for name, value := range map[string]string{"lf-public": langfusetest.PublicKey, "lf-secret": langfusetest.SecretKey} {
-		if resp, body := e.Srv.Do(t, "PUT", "/admin/v1/secrets/"+name, `{"value":"`+value+`"}`, core.HeaderReason, "test"); resp.StatusCode != http.StatusNoContent {
+		if resp, body := e.Srv.Do(t, "PUT", "/admin/v1/secrets/"+name, `{"value":"`+value+`"}`, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
 			t.Fatalf("store secret %s: %d %s", name, resp.StatusCode, body)
 		}
 	}

@@ -78,20 +78,24 @@ func (AutoStop) AfterReport(ctx context.Context, env ab.HookEnv, r *core.Report)
 
 	reasons := make([]string, 0, len(broken))
 	for _, g := range broken {
-		reasons = append(reasons, guardrailText(g))
+		reasons = append(reasons, guardrailText(g, betterOf(r, g.Metric)))
 	}
 	base := core.PutObject{Project: r.Project, Reason: strings.Join(reasons, "; "), Actor: autoStopActor, ActorKind: autoStopActorKind}
 	var puts []core.PutObject
 	if lowered {
-		put, err := withFields(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
+		put, err := ab.WithFields(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
 		if err != nil {
 			return fail(err)
 		}
 		puts = append(puts, put)
 	}
-	put, err := withFields(base, core.KindExperiment, r.Experiment, expObj, map[string]any{
+	now := time.Now
+	if env.Now != nil {
+		now = env.Now
+	}
+	put, err := ab.WithFields(base, core.KindExperiment, r.Experiment, expObj, map[string]any{
 		"state":      core.ExperimentStopped,
-		"ended_at":   time.Now().UTC(),
+		"ended_at":   now().UTC(),
 		"end_reason": "guardrail " + broken[0].Metric,
 	})
 	if err != nil {
@@ -127,30 +131,4 @@ func drain(vs []core.Variant, broken []core.GuardrailResult, control string) ([]
 		out[i].Weight, lowered = 0, true
 	}
 	return out, lowered
-}
-
-// withFields is base as a write of kind and name: the stored spec of obj with each field of set replaced, and
-// obj's version expected. Every other field stays as stored.
-func withFields(base core.PutObject, kind core.Kind, name string, obj *core.Object, set map[string]any) (core.PutObject, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(obj.Spec, &fields); err != nil {
-		return core.PutObject{}, err
-	}
-	if fields == nil {
-		fields = map[string]json.RawMessage{}
-	}
-	for k, v := range set {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return core.PutObject{}, err
-		}
-		fields[k] = b
-	}
-	spec, err := json.Marshal(fields)
-	if err != nil {
-		return core.PutObject{}, err
-	}
-	version := obj.Version
-	base.Kind, base.Name, base.Spec, base.ExpectedVersion = kind, name, spec, &version
-	return base, nil
 }

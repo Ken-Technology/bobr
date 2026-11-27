@@ -106,6 +106,10 @@ type Cache struct {
 	waiter Waiter
 	slots  SlotPicker
 
+	// writeMu is held by the writer from taking a batch until it has written it, and by a purge from its delete
+	// until it has dropped what it selects from the buffer: an answer filled before a purge is never written after it.
+	writeMu sync.Mutex
+
 	// The write queue and the write-behind buffer: an answer is served from pending until it is written.
 	mu      sync.Mutex
 	queue   []write
@@ -226,6 +230,7 @@ func (c *Cache) Lookup(ctx context.Context, q core.CacheQuery) core.CacheLookup 
 	cancel()
 
 	if found != nil {
+		fill = found.Key // the slot that does not answer is the one to fill again, not slot 0
 		if e, err := c.open(found); err != nil {
 			c.badEntries.Add(1)
 			c.enqueue(write{project: found.Project, key: found.Key})
@@ -241,7 +246,7 @@ func (c *Cache) Lookup(ctx context.Context, q core.CacheQuery) core.CacheLookup 
 		if wait := c.waiter.Join(hex.EncodeToString(fill), q.CallID); wait != nil {
 			e, timedOut := wait(ctx)
 			switch {
-			case e != nil:
+			case e != nil && e.Project == q.Project && e.Scope == scope: // the key pins both; this is a guard
 				c.countHit(e.Key)
 				return e.hit()
 			case timedOut:
@@ -287,7 +292,7 @@ func (c *Cache) build(q core.CacheQuery, hexKey string, resp *core.Response, row
 	e := &core.CacheEntry{
 		Key: key, BaseKey: c.keyer.Key(q.Project, scope, rs, q.Request), Project: q.Project, Scope: scope,
 		Operation: rs.Operation, Variant: rs.Variant, Parts: c.keyer.ComponentHashes(rs, q.Request),
-		Answer: sealed, SizeBytes: len(sealed), SourceCallID: row.CallID, Vendor: row.Vendor, VendorModel: row.VendorModel,
+		Answer: sealed, SizeBytes: len(sealed), SourceCallID: row.CallID, SourceTenant: q.Tenant, Vendor: row.Vendor, VendorModel: row.VendorModel,
 		CostUSD: row.CostUSD, LatencyMS: row.LatencyMS,
 		Tokens:    u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.CacheWriteLongTokens + u.ReasoningTokens + u.OutputTokens,
 		CreatedAt: now, ExpiresAt: now.Add(min(pol.TTL(), c.limits(q.Project).MaxTTL)),
@@ -342,7 +347,7 @@ func (c *Cache) stale(q core.CacheQuery, limits core.CacheLimits, e *core.CacheE
 	switch {
 	case age >= min(q.Resolved.Settings.Cache.TTL(), limits.MaxTTL), !now.Before(e.ExpiresAt):
 		return ReasonTooOld
-	case q.Control.MaxAge > 0 && age >= q.Control.MaxAge:
+	case q.Control.HasMaxAge && age >= q.Control.MaxAge:
 		return ReasonTooOld
 	case !inRoute(q.Resolved.Model.Route, e.Vendor, e.VendorModel):
 		return ReasonNotFound
@@ -417,13 +422,52 @@ func (c *Cache) writer() {
 				stopping = true
 			}
 		}
-		for batch := c.take(); len(batch) > 0; batch = c.take() {
-			c.write(batch)
+		for c.writeNext() {
 		}
 		if stopping {
 			return
 		}
 	}
+}
+
+// writeNext takes one batch and writes it, holding writeMu throughout; false when nothing was queued.
+func (c *Cache) writeNext() bool {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	batch := c.take()
+	if len(batch) == 0 {
+		return false
+	}
+	c.write(batch)
+	return true
+}
+
+// purge runs del, the store's delete of the entries f selects in project, between two of the writer's batches,
+// then drops the answers f selects from the write queue and the buffer, whether or not del failed: an answer filled
+// before the purge is neither served from memory after it nor written after its delete.
+func (c *Cache) purge(project string, f core.CachePurgeFilter, del func() error) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	err := del()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.queue = slices.DeleteFunc(c.queue, func(w write) bool { return w.put != nil && purged(project, f, w.put) })
+	maps.DeleteFunc(c.pending, func(_ string, e *core.CacheEntry) bool { return purged(project, f, e) })
+	return err
+}
+
+// purged reports whether f selects e in project, as the store's purge does: the operation's entries, the tenant's
+// own entries and the project-scope entries its calls wrote, or all.
+func purged(project string, f core.CachePurgeFilter, e *core.CacheEntry) bool {
+	switch {
+	case e.Project != project:
+		return false
+	case f.Operation != "":
+		return e.Operation == f.Operation
+	case f.Tenant != "":
+		return e.Scope == core.CacheScopeOfTenant(f.Tenant) || (e.Scope == core.CacheSharedScope && e.SourceTenant == f.Tenant)
+	}
+	return f.All
 }
 
 // take removes up to writeBatch writes from the queue. Once Close's window has ended it drops the rest.

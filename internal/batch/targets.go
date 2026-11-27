@@ -206,11 +206,22 @@ func jobLanes(job *core.BatchJob) []string {
 	return out
 }
 
-// planInput resolves each (tenant, entity, unit) group of rows once and builds the planner's input.
+// planInput is planGroups with the project's vendor batches in flight read from the store. When they cannot be
+// read, no batch target has a free slot, so no vendor batch starts this round.
+func planInput(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot, rows []core.BatchRow) (in core.BatchPlanInput, groups map[groupKey]*core.Resolved, failed []RowFailure, sensitive map[int64]bool) {
+	active, err := t.store().ActiveChunks(ctx, job.Project)
+	if err != nil {
+		t.log().Warn("batch: the vendor batches in flight could not be counted", "job", job.ID, "err", err)
+	}
+	return planGroups(ctx, t, job, snap, rows, active, err == nil)
+}
+
+// planGroups resolves each (tenant, entity, unit) group of rows once and builds the planner's input, with active
+// the project's vendor batches in flight by vendor (slotsKnown false: unknown, so no batch target has a free slot).
 // Rows of a group whose resolve failed come back in failed. The seqs of rows of a group that resolves
 // Sensitive and are not marked sensitive yet come back in sensitive: they are planned, and moved into
 // their chunks with Sensitive true.
-func planInput(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot, rows []core.BatchRow) (in core.BatchPlanInput, groups map[groupKey]*core.Resolved, failed []RowFailure, sensitive map[int64]bool) {
+func planGroups(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot, rows []core.BatchRow, active map[string]int, slotsKnown bool) (in core.BatchPlanInput, groups map[groupKey]*core.Resolved, failed []RowFailure, sensitive map[int64]bool) {
 	in = core.BatchPlanInput{Now: t.Now, Confidence: cmp.Or(job.Spec.Confidence, defaultConfidence),
 		Escalate: cmp.Or(job.Spec.Escalate, core.EscalateNever), Lanes: jobLanes(job)}
 	if job.DeadlineAt != nil {
@@ -228,13 +239,7 @@ func planInput(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snap
 		}
 		members[k] = append(members[k], r)
 	}
-	active, err := t.store().ActiveChunks(ctx, job.Project)
-	if err != nil {
-		// Unknown slots are no slots: no vendor batch starts this round.
-		t.log().Warn("batch: the vendor batches in flight could not be counted", "job", job.ID, "err", err)
-		active = nil
-	}
-	b := targetBuilder{t: t, job: job, snap: snap, active: active, slotsKnown: err == nil, conf: in.Confidence}
+	b := targetBuilder{t: t, job: job, snap: snap, active: active, slotsKnown: slotsKnown, conf: in.Confidence}
 	outTokens := t.Env.Steps.Stats.OutputTokens(ctx, job.Project, job.Operation)
 
 	for _, k := range order {

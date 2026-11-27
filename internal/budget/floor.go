@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -18,11 +19,16 @@ import (
 
 // The quality floor cache: the budget switch never waits on the evals. The budget.floor job asks the
 // QualityFloor about every pair of an operation and a model a budget switch can move it to, every 60
-// seconds in every process, and the resolver reads only its answers.
+// seconds in every process, and the resolver reads only its answers. Between those rounds, the
+// budget.floor-new job asks about the pairs not asked yet every 2 seconds, as often as the state
+// refreshes, so a new budget, operation or switch model switches within seconds rather than a minute.
 
 func init() {
 	register("floor", 60*time.Second, true, func(ctx context.Context, s *Service, a *api.API) error {
 		return s.floorRound(ctx, a.Parts().QualityFloor)
+	})
+	register("floor-new", 2*time.Second, true, func(ctx context.Context, s *Service, a *api.API) error {
+		return s.floorNew(ctx, a.Parts().QualityFloor)
 	})
 }
 
@@ -37,6 +43,7 @@ type floorKey struct{ project, operation, model string }
 
 // floorCache holds the last round's answers.
 type floorCache struct {
+	ask     sync.Mutex // held by a round while it asks, so the two jobs never ask at once
 	mu      sync.RWMutex
 	ran     bool              // a round ended
 	noFloor bool              // the last round found no QualityFloor: every pair clears
@@ -66,6 +73,8 @@ func (s *Service) floorClears(project, operation, model string) bool {
 // the round answers an error naming how many pairs failed, for the job's log. A round whose ctx ends
 // stops and keeps the old answers.
 func (s *Service) floorRound(ctx context.Context, qf core.QualityFloor) error {
+	s.floor.ask.Lock()
+	defer s.floor.ask.Unlock()
 	if qf == nil {
 		s.floor.mu.Lock()
 		s.floor.ran, s.floor.noFloor, s.floor.clears = true, true, nil
@@ -91,6 +100,59 @@ func (s *Service) floorRound(ctx context.Context, qf core.QualityFloor) error {
 		}
 		pairs, nextStart = pairs[:maxFloorPairs], (start+maxFloorPairs)%n
 	}
+	err := askPairs(ctx, qf, pairs, next)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	s.floor.mu.Lock()
+	s.floor.ran, s.floor.noFloor, s.floor.clears, s.floor.start = true, false, next, nextStart
+	s.floor.mu.Unlock()
+	return err
+}
+
+// floorNew is one round of budget.floor-new: it asks qf about each pair of floorPairs the cache holds
+// no answer for, a budget, operation or switch model written since the last round of budget.floor,
+// and adds the answers to the cache. It asks nothing before that job's first round, after one that
+// found no QualityFloor (every pair clears then), while a round of either job asks, and past
+// maxFloorPairs, where budget.floor's rotation asks the pairs. A pair it asked is asked again by
+// budget.floor's next round. An error or a panic from qf answers false for its pair, as in floorRound.
+func (s *Service) floorNew(ctx context.Context, qf core.QualityFloor) error {
+	if qf == nil || !s.floor.ask.TryLock() {
+		return nil
+	}
+	defer s.floor.ask.Unlock()
+	s.floor.mu.RLock()
+	ran, noFloor, old := s.floor.ran, s.floor.noFloor, s.floor.clears
+	s.floor.mu.RUnlock()
+	if !ran || noFloor {
+		return nil
+	}
+	pairs := s.floorPairs(ctx)
+	if len(pairs) > maxFloorPairs {
+		return nil
+	}
+	pairs = slices.DeleteFunc(pairs, func(k floorKey) bool {
+		_, asked := old[k]
+		return asked
+	})
+	if len(pairs) == 0 {
+		return nil
+	}
+	next := make(map[floorKey]bool, len(old)+len(pairs))
+	maps.Copy(next, old) // the cache's map is never modified, only replaced
+	err := askPairs(ctx, qf, pairs, next)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	s.floor.mu.Lock()
+	s.floor.clears = next
+	s.floor.mu.Unlock()
+	return err
+}
+
+// askPairs asks qf about each pair, into answers: an error or a panic answers false. It stops when ctx
+// ends, and answers an error naming how many pairs failed, for the job's log.
+func askPairs(ctx context.Context, qf core.QualityFloor, pairs []floorKey, answers map[floorKey]bool) error {
 	failed := 0
 	var firstErr error
 	for _, k := range pairs {
@@ -98,7 +160,7 @@ func (s *Service) floorRound(ctx context.Context, qf core.QualityFloor) error {
 			return err
 		}
 		ok, err := askFloor(ctx, qf, k)
-		next[k] = ok && err == nil
+		answers[k] = ok && err == nil
 		if err != nil {
 			failed++
 			if firstErr == nil {
@@ -106,9 +168,6 @@ func (s *Service) floorRound(ctx context.Context, qf core.QualityFloor) error {
 			}
 		}
 	}
-	s.floor.mu.Lock()
-	s.floor.ran, s.floor.noFloor, s.floor.clears, s.floor.start = true, false, next, nextStart
-	s.floor.mu.Unlock()
 	if failed > 0 {
 		return fmt.Errorf("the quality floor failed for %d of %d pairs, which count as not cleared; the first: %w", failed, len(pairs), firstErr)
 	}

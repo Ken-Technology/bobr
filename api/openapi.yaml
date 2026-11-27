@@ -732,9 +732,11 @@ paths:
         through the API. A value with a control
         character, such as a line break at its end, is 400 `invalid`. Writes a change of kind
         `secret` whose `after` holds only the secret's name, and so does
-        `before` when it replaces one. With `dry_run=true`, the request is
-        checked the same way, nothing is stored, and the answer is 200 with the
-        change the write would make, with `id` 0.
+        `before` when it replaces one. The answer names the vendors whose
+        `key_ref` is the secret, and warns when none is but a vendor has the
+        secret's name: that vendor sends no key, or another secret. With
+        `dry_run=true`, the request is checked the same way, nothing is stored,
+        and the answer also holds the change the write would make, with `id` 0.
       x-bobr-role: admin
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -748,13 +750,11 @@ paths:
               $ref: "#/components/schemas/PutSecretRequest"
       responses:
         "200":
-          description: A dry run. Nothing was stored.
+          description: Stored; on a dry run, nothing was stored.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DryRunResult"
-        "204":
-          description: Stored.
+                $ref: "#/components/schemas/PutSecretResult"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -3735,6 +3735,15 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            A score's `external_id` belongs to an imported score or a score on
+            a run result, which a posted score cannot replace. Nothing of the
+            request is stored. Code `conflict`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /admin/v1/calls/{id}/scores:
     parameters:
@@ -7690,6 +7699,16 @@ paths:
           $ref: "#/components/responses/LangfuseFailed"
         "403":
           $ref: "#/components/responses/LangfuseFailed"
+        "409":
+          description: |
+            A score's id, as external id `langfuse:<id>`, belongs to an
+            imported score or a score on a run result, which a posted score
+            cannot replace. Nothing of the request is stored. In Langfuse's
+            format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseError"
         "413":
           $ref: "#/components/responses/LangfuseFailed"
     get:
@@ -7901,8 +7920,9 @@ paths:
       summary: Upload a media item's bytes
       description: |
         The upload URL `POST /api/public/media` answers. It takes no key:
-        `project`, `expires` and `token` sign it. Errors are Langfuse's
-        `{"message", "error"}`.
+        `project`, `expires` and `token` sign it. The bytes count against
+        the budget request bodies share: 503 when it has no room. Errors are
+        Langfuse's `{"message", "error"}`.
       x-bobr-role: none
       security: []
       parameters:
@@ -7938,6 +7958,8 @@ paths:
         "404":
           $ref: "#/components/responses/LangfuseFailed"
         "413":
+          $ref: "#/components/responses/LangfuseFailed"
+        "503":
           $ref: "#/components/responses/LangfuseFailed"
 
   /api/public/media/{id}:
@@ -8933,12 +8955,14 @@ paths:
       description: |
         Needs the `read` role. Compares each day a vendor billed with the
         ledger's rows for that vendor and UTC day, and flags the days whose
-        difference is above the tolerance. The difference is taken against
-        every ledger row, trusted or not: the vendor bills every call made
-        with its key, including an SDK's direct calls while the gateway was
-        down, whose rows arrive untrusted. The trusted cost is shown next to
-        it. A day with ledger rows and no bill has no `billed_usd` and is not
-        flagged.
+        difference is above the tolerance. Only the rows the operator paid
+        count: a call made with a tenant's own vendor key (payer `tenant`) is
+        on the tenant's bill, not the operator's. The difference is taken
+        against every such ledger row, trusted or not: the vendor bills every
+        call made with its key, including an SDK's direct calls while the
+        gateway was down, whose rows arrive untrusted. The trusted cost is
+        shown next to it. A day with ledger rows and no bill has no
+        `billed_usd` and is not flagged.
       x-bobr-role: read
       parameters:
         - name: since
@@ -13394,7 +13418,7 @@ components:
           $ref: "#/components/schemas/TargetStats"
         in_flight:
           type: integer
-          description: Its vendor batches submitting, running or canceling.
+          description: Its vendor batches planned, submitting, running or canceling.
         max_active:
           type: integer
           description: The vendor's effective `max_active`; 0 for sync and flex.
@@ -16469,7 +16493,7 @@ components:
     DryRunResult:
       type: object
       description: |
-        The answer to a dry run of a key or secret write: the change the write
+        The answer to a dry run of a key create or revoke: the change the write
         would make, with `id` 0. Nothing was written.
       required: [change]
       properties:
@@ -16544,6 +16568,26 @@ components:
         value:
           type: string
           minLength: 1
+    PutSecretResult:
+      type: object
+      description: |
+        The answer to a secret write. `vendors` names each vendor whose
+        `key_ref` is the secret, sorted, and is empty when none is.
+      required: [vendors]
+      properties:
+        vendors:
+          type: array
+          items:
+            type: string
+        warning:
+          type: string
+          description: |
+            Set when no vendor's `key_ref` is the secret but a vendor has the
+            secret's name: its `key_ref` is empty, so it sends no key, or names
+            another secret. The CLI prints it. Left out otherwise.
+        change:
+          $ref: "#/components/schemas/Change"
+          description: On a dry run only, the change the write would make, with `id` 0.
     SecretInfo:
       type: object
       description: A secret as listed. Its value is never shown.
@@ -19648,7 +19692,7 @@ components:
           description: Absent when the vendor's bill for the day was not imported.
         diff:
           type: number
-          description: billed_usd - ledger_usd (all rows), rounded to 6 decimals. 0 when there is no bill.
+          description: billed_usd - ledger_usd (all rows), rounded to 6 decimals, with ledger_usd first taken at 6 decimals as a bill is stored, so a bill copied from ledger_usd differs by 0. 0 when there is no bill.
         diff_pct:
           type: number
           description: diff / the larger of billed_usd and ledger_usd, rounded to 4 decimals. 0 when both are 0 or there is no bill.
@@ -22092,6 +22136,10 @@ components:
           type: string
         external_id:
           type: string
+          description: |
+            A repeat with the same `external_id` replaces the app's score that
+            holds it. An imported score or a score on a run result that holds
+            it is never replaced: the request answers 409.
     ScoreList:
       type: object
       required: [scores]

@@ -42,17 +42,28 @@ type retireKey struct {
 }
 
 // retirePass sends model.retiring for each model of the retirement map at 30 days whose threshold has no notice
-// yet for that date. A model first seen 20 days out gets the 30-day notice only; a new date starts over.
+// yet for that date. A model first seen 20 days out gets the 30-day notice only; a new date starts over. Two
+// planners of one project can run at once: the one that holds the pass's lock sends, the other skips the pass. The
+// map reads the successor and the spend only of models that still need a notice.
 func retirePass(ctx context.Context, s *Service, project string, rr *RunResult, opts RunOptions) error {
 	if opts.DryRun {
 		return nil
 	}
-	ans, err := s.Retiring(ctx, project, 30)
-	if err != nil || len(ans.Models) == 0 {
-		return err
+	unlock, ok, err := s.store.TryLock(ctx, "catalog.pass.retire:"+project)
+	if err != nil || !ok {
+		return err // !ok: another planner of the project sends them now
 	}
+	defer unlock()
 	sent, err := retireSent(ctx, s.store, project)
 	if err != nil {
+		return err
+	}
+	due := func(m RetiringModel) bool {
+		key := retireKey{m.Model, m.RetiresAt, retireThreshold(m.DaysLeft)}
+		return key.threshold != 0 && !sent[key]
+	}
+	ans, err := s.retiring(ctx, project, 30, due)
+	if err != nil || len(ans.Models) == 0 {
 		return err
 	}
 	if rr == nil {
@@ -60,9 +71,6 @@ func retirePass(ctx context.Context, s *Service, project string, rr *RunResult, 
 	}
 	for _, m := range ans.Models {
 		key := retireKey{m.Model, m.RetiresAt, retireThreshold(m.DaysLeft)}
-		if key.threshold == 0 || sent[key] {
-			continue
-		}
 		d := retiringData{RetiringModel: m, ThresholdDays: key.threshold}
 		if m.Catalog != "" {
 			if ident, err := s.store.GetCatalogModel(ctx, m.Catalog); err == nil {
@@ -75,7 +83,6 @@ func retirePass(ctx context.Context, s *Service, project string, rr *RunResult, 
 			continue
 		}
 		s.notify(ctx, rr, core.Notice{Project: project, Type: "model.retiring", Subject: "model:" + m.Model, Data: data})
-		sent[key] = true
 	}
 	return nil
 }

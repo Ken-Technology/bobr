@@ -92,7 +92,7 @@ func newLedgerFixture(t *testing.T) *ledgerFixture {
 		{ID: core.NewID(), CustomID: "a", Tenant: "t1", Entity: "e1", Unit: "u1", Bytes: 10, EstInputTokens: 3, Request: []byte("sealed-a")},
 		{ID: core.NewID(), CustomID: "b", Tenant: "t2", Bytes: 10, EstInputTokens: 3, Request: []byte("sealed-b")},
 	}
-	if _, _, err := st.CreateBatchJob(ctx, job, "", in); err != nil {
+	if _, _, err := st.CreateBatchJob(ctx, job, "", in, core.BatchCaps{}); err != nil {
 		t.Fatal(err)
 	}
 	open, started := false, prepNow.Add(-2*time.Hour)

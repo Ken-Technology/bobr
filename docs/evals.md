@@ -406,7 +406,7 @@ A run counts what it read in `summary.funnel`, and why it skipped in `context.sk
 bobr label enqueue --rubric agent-quality --from-traces --where 'tag:vip' --since 24h --n 50
 ```
 
-`bobr label enqueue --from-traces` puts traces in a trace rubric's queue, or their sessions in a session rubric's. `--trace` names traces, or `--where` with `--since` picks them, and `--n` takes up to 1,000 (default 50). The answer is `{"added", "duplicates", "skipped"}`: a sensitive trace, a trace not stored, and on a session rubric a trace with no session or a session with a sensitive trace, are skipped.
+`bobr label enqueue --from-traces` puts traces in a trace rubric's queue, or their sessions in a session rubric's. `--trace` names traces, or `--where` with `--since` picks them, and `--n` takes up to 1,000 (default 50, or every `--trace` given). The answer is `{"added", "duplicates", "skipped"}`: a sensitive trace, a trace with a zero-retention call, a trace not stored, and on a session rubric a trace with no session or a session with such a trace, are skipped, each once. Candidates are checked in sample order until `--n` are kept, so those past them are not counted.
 
 In the **Labels** screen a person sees the transcript: the input, the steps and the final output. The judge's choice is hidden until they submit, as for a call. A label becomes a `human` score on the trace (or session), and a labelled example in `labels.<rubric>`, a dataset of the rubric's subject, whose `meta.source_case` is `trace:<id>` or `session:<id>`. `bobr judge calibrate` counts these labels as it counts any.
 
@@ -664,7 +664,7 @@ A budget whose `switch_to` names a family switches to the family's current model
 
 ### When it counts
 
-Every bobr process asks once a minute, for each operation a budget can switch and each model it can switch to, and keeps the answers. A new run counts within a minute, and so does a new budget or switch model: until bobr has asked about a pair, even on an operation with no floor, the model counts as not cleared. A read that fails counts as not cleared too. A call whose model does not clear does what it would do with no switch.
+Every bobr process asks once a minute, for each operation a budget can switch and each model it can switch to, and keeps the answers. A new run counts within a minute. A new budget or switch model is asked about within 2 seconds: until bobr has asked about a pair, even on an operation with no floor, the model counts as not cleared. A read that fails counts as not cleared too. A call whose model does not clear does what it would do with no switch.
 
 ## Runners
 

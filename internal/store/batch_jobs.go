@@ -135,7 +135,7 @@ func getJobByKey(ctx context.Context, q rowQuerier, project, createdByKind, crea
 	return j, err
 }
 
-func (s *PG) CreateBatchJob(ctx context.Context, job core.BatchJob, idempotencyKey string, rows []core.BatchRow) (*core.BatchJob, bool, error) {
+func (s *PG) CreateBatchJob(ctx context.Context, job core.BatchJob, idempotencyKey string, rows []core.BatchRow, caps core.BatchCaps) (*core.BatchJob, bool, error) {
 	if !isUUID(job.ID) {
 		return nil, false, core.Errorf(core.ErrInvalid, "batch job id %q is not a UUID", job.ID)
 	}
@@ -146,6 +146,31 @@ func (s *PG) CreateBatchJob(ctx context.Context, job core.BatchJob, idempotencyK
 	var out *core.BatchJob
 	existing := false
 	err = s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		if err := lockBatchCaps(ctx, tx, job.Project); err != nil {
+			return err
+		}
+		if idempotencyKey != "" {
+			// A repeat is answered before the caps: no cap it already counts in refuses it.
+			j, err := getJobByKey(ctx, tx, job.Project, job.CreatedByKind, job.CreatedBy, idempotencyKey)
+			if err == nil {
+				out, existing = j, true
+				return nil
+			}
+			if !errors.Is(err, core.ErrNotFound) {
+				return err
+			}
+		}
+		if caps.MaxRunningJobs > 0 {
+			var active int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM batch_jobs WHERE project = $1 AND state IN ('draft', 'running')`,
+				job.Project).Scan(&active); err != nil {
+				return err
+			}
+			if active >= caps.MaxRunningJobs {
+				return core.Errorf(core.ErrConflict,
+					"project %s has %d batch jobs in draft or running, the most batch.max_running_jobs allows", job.Project, active)
+			}
+		}
 		var id string
 		err := tx.QueryRow(ctx, `INSERT INTO batch_jobs (id, project, operation, state, source, spec, open, sensitive,
 				created_by, created_by_kind, idempotency_key)
@@ -164,7 +189,7 @@ func (s *PG) CreateBatchJob(ctx context.Context, job core.BatchJob, idempotencyK
 			return pgError(err, "", "batch job "+job.ID+" already exists")
 		}
 		if len(rows) > 0 {
-			if _, _, err := insertRows(ctx, tx, job.Project, id, rows, core.BatchMaxJobRows, core.BatchMaxJobBytes); err != nil {
+			if _, _, err := insertRows(ctx, tx, job.Project, id, rows, core.BatchMaxJobRows, core.BatchMaxJobBytes, caps.MaxStoredBytes); err != nil {
 				return err
 			}
 		}
@@ -243,6 +268,8 @@ func (s *PG) MoveBatchJob(ctx context.Context, project, jobID string, from, to c
 	}
 	if m.Open != nil {
 		set("open", *m.Open)
+	} else if to == core.JobCanceling || to == core.JobCanceled {
+		set("open", false) // a cancelled job takes no rows
 	}
 	if m.StartedAt != nil {
 		set("started_at", *m.StartedAt)
@@ -358,6 +385,13 @@ func (s *PG) ListBatchEvents(ctx context.Context, project, jobID string) ([]core
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// lockBatchCaps takes the project's batch cap lock until tx ends, so the creates and adds of one project check
+// batch.max_running_jobs and batch.max_stored_bytes and write one at a time. It is taken before any job's row lock.
+func lockBatchCaps(ctx context.Context, tx pgx.Tx, project string) error {
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('bobr.batch_caps'), hashtext($1))", project)
+	return err
 }
 
 func (s *PG) BatchUsage(ctx context.Context, project string) (int, int64, error) {
