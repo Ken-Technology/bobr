@@ -159,11 +159,12 @@ var AllFields = Fields{IO: true, Scores: true, Observations: true, Metrics: true
 
 // Loaded is one trace as the API read it: task 47's pieces.
 type Loaded struct {
-	Sum      core.TraceSummary
-	Spans    []core.SpanRecord         // traces.Ordered's order, cut at max_spans_per_trace
-	SpanRows map[string][]core.CallRow // rows a span names, by span id
-	Nodes    []traces.CallNode
-	Scores   []core.Score // when read
+	Sum       core.TraceSummary
+	Spans     []core.SpanRecord         // traces.Ordered's order, cut at max_spans_per_trace
+	SpanRows  map[string][]core.CallRow // rows a span names, by span id
+	Nodes     []traces.CallNode
+	Scores    []core.Score         // when read
+	RowStarts map[string]time.Time // each ledger row's start, by row id: a node's last attempt counts its TTFT from it
 }
 
 var null = json.RawMessage("null")
@@ -395,8 +396,14 @@ func ObservationFromNode(l *Loaded, n traces.CallNode, project string) Observati
 	end := stamp(n.StartedAt.Add(time.Duration(n.LatencyMS) * time.Millisecond))
 	o.Type, o.Name, o.StartTime, o.EndTime, o.Level = "GENERATION", str(n.Operation), stamp(n.StartedAt), &end, "DEFAULT"
 	o.Latency = num(float64(n.LatencyMS) / 1000)
-	if n.TTFTMS > 0 {
-		o.CompletionStartTime = str(stamp(n.StartedAt.Add(time.Duration(n.TTFTMS) * time.Millisecond)))
+	if n.TTFTMS > 0 { // the last attempt's TTFT, from that attempt's start; null when it is not known
+		start, ok := n.StartedAt, len(n.Attempts) <= 1
+		if k := len(n.Attempts); k > 1 {
+			start, ok = l.RowStarts[n.Attempts[k-1].RowID]
+		}
+		if ok {
+			o.CompletionStartTime = str(stamp(start.Add(time.Duration(n.TTFTMS) * time.Millisecond)))
+		}
 		o.TimeToFirstToken = num(float64(n.TTFTMS) / 1000)
 	}
 	if n.Status != "ok" {

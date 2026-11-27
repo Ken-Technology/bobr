@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -69,7 +70,7 @@ func (a *API) readLangfuseList(q url.Values, from, to string) (l langfuseList, m
 		}
 		l.limit = n
 	}
-	if int64(l.page)*int64(l.limit) > core.LangfuseMaxRows {
+	if l.page > core.LangfuseMaxRows/l.limit { // page × limit above LangfuseMaxRows, without the product that can wrap
 		return l, "page times limit is at most 100000: narrow the time range"
 	}
 	for _, p := range []struct {
@@ -210,6 +211,10 @@ func (a *API) loadTrace(ctx context.Context, project, id string, withScores bool
 		root = l.Spans[0].SpanID
 	}
 	l.Nodes, l.SpanRows = traces.CallNodes(l.Spans, rows, root)
+	l.RowStarts = make(map[string]time.Time, len(rows))
+	for _, r := range rows {
+		l.RowStarts[r.ID] = r.StartedAt
+	}
 	if withScores {
 		if l.Scores, err = a.p.Store.ListTargetScores(ctx, a.p.EvalKeys, project, core.ScoreTarget{TraceID: id}); err != nil {
 			return nil, err
@@ -316,6 +321,16 @@ func (a *API) langfuseListTraces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	where, _ := traces.ParseWhere(text) // traceWhere parsed it
+	// The count first: the engine refuses a window over 400 days before the walk reads any page.
+	res, err := a.p.Store.Query(ctx, project, core.QuerySpec{Measures: []string{"traces"}, Where: text, Since: l.since, Until: l.until})
+	if err != nil {
+		a.langfuseStoreError(w, err)
+		return
+	}
+	var total int64
+	if v := res.Totals.Values; len(v) > 0 && v[0] != nil {
+		total = int64(*v[0])
+	}
 	skip, list := (l.page-1)*l.limit, []core.TraceSummary{}
 	for cursor := ""; len(list) < l.limit; {
 		page, next, err := a.p.Store.ListTraces(ctx, project, core.TraceFilter{Where: where, Since: l.since, Until: l.until,
@@ -331,15 +346,6 @@ func (a *API) langfuseListTraces(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		cursor = next
-	}
-	res, err := a.p.Store.Query(ctx, project, core.QuerySpec{Measures: []string{"traces"}, Where: text, Since: l.since, Until: l.until})
-	if err != nil {
-		a.langfuseStoreError(w, err)
-		return
-	}
-	var total int64
-	if v := res.Totals.Values; len(v) > 0 && v[0] != nil {
-		total = int64(*v[0])
 	}
 	data := make([]langfuse.Trace, 0, len(list))
 	for _, s := range list {
@@ -429,7 +435,9 @@ func (a *API) langfuseListObservations(w http.ResponseWriter, r *http.Request) {
 	}
 	var ids []string
 	if id := q.Get("traceId"); id != "" {
-		ids = []string{id}
+		if traces.ValidTraceID(id) { // another id is no stored trace: the empty page
+			ids = []string{id}
+		}
 	} else {
 		where, _ := traces.ParseWhere(text) // traceWhere parsed it
 		list, next, err := a.p.Store.ListTraces(ctx, project, core.TraceFilter{Where: where, Since: l.since, Until: l.until,
@@ -587,8 +595,8 @@ func (a *API) langfuseGetSession(w http.ResponseWriter, r *http.Request) {
 	}
 	var sum *core.SessionSummary
 	var list []core.TraceSummary
-	err := core.Errorf(core.ErrNotFound, "session id over 256 bytes")
-	if len(id) <= maxSessionID {
+	err := core.Errorf(core.ErrNotFound, "session id over 256 bytes or not UTF-8")
+	if len(id) <= maxSessionID && utf8.ValidString(id) {
 		sum, list, err = a.p.Store.GetSession(ctx, project, id)
 	}
 	if errors.Is(err, core.ErrNotFound) {

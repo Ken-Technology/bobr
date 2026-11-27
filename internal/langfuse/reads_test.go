@@ -52,8 +52,8 @@ func loadedT() *Loaded {
 	node := traces.CallNode{NodeID: tNode, ParentSpanID: tS6, CallID: tCall, Operation: "support.reply", Status: "ok", FellBack: true,
 		CacheStatus: "miss", Prompt: "support-reply@3", CostUSD: 0.00042, InputTokens: 9, OutputTokens: 3, ReasoningTokens: 2,
 		LatencyMS: 400, TTFTMS: 120, StartedAt: ms(1500), Attempts: []traces.CallAttempt{
-			{Vendor: "fake-a", VendorModel: "small-1-a", Status: "error", ErrorKind: "rate_limit", CostUSD: 0},
-			{Vendor: "fake-b", VendorModel: "small-1-b", Status: "ok", CostUSD: 0.00042}}}
+			{RowID: "row-a", Vendor: "fake-a", VendorModel: "small-1-a", Status: "error", ErrorKind: "rate_limit", CostUSD: 0},
+			{RowID: "row-b", Vendor: "fake-b", VendorModel: "small-1-b", Status: "ok", CostUSD: 0.00042}}}
 	score := func(id, name, source, state string) core.Score {
 		return core.Score{ID: id, TraceID: tTrace, Name: name, Source: source, State: state, CreatedAt: ms(5000)}
 	}
@@ -71,7 +71,8 @@ func loadedT() *Loaded {
 			DurationMS: 2000, CostUSD: 0.000543456789, UserID: "user-7", SessionID: "sess-42", Environment: "staging", Release: "1.4.0",
 			Tags: []string{"beta", "vip"}, Metadata: map[string]string{"plan": "pro"}, UpdatedAt: ms(9000)},
 		Spans: spans, SpanRows: map[string][]core.CallRow{tS2: {row}}, Nodes: []traces.CallNode{node},
-		Scores: []core.Score{helpful, limits, judged, unscored, failed},
+		Scores:    []core.Score{helpful, limits, judged, unscored, failed},
+		RowStarts: map[string]time.Time{tS2Row: ms(100), "row-a": ms(1500), "row-b": ms(1600)}, // fake-b's retry at 1600
 	}
 }
 
@@ -176,7 +177,7 @@ func TestObservationFromNode(t *testing.T) {
 	checkShape(t, "ObservationsViewSingle", n)
 	if n.ID != tNode || n.Type != "GENERATION" || *n.Name != "support.reply" || *n.ParentObservationID != tS6 ||
 		n.StartTime != "2026-01-01T00:00:01.500Z" || *n.EndTime != "2026-01-01T00:00:01.900Z" ||
-		*n.CompletionStartTime != "2026-01-01T00:00:01.620Z" || *n.TimeToFirstToken != 0.12 || *n.Latency != 0.4 ||
+		*n.CompletionStartTime != "2026-01-01T00:00:01.720Z" || *n.TimeToFirstToken != 0.12 || *n.Latency != 0.4 ||
 		*n.Model != "small-1-b" || n.Level != "DEFAULT" || n.StatusMessage != nil || *n.PromptName != "support-reply" || *n.PromptVersion != 3 ||
 		*n.Unit != "TOKENS" || *n.Usage.Unit != "TOKENS" || *n.CalculatedTotalCost != 0.00042 || n.CostDetails["total"] != 0.00042 ||
 		n.UsageDetails["output_reasoning"] != 2 || n.Version != nil {
@@ -187,6 +188,16 @@ func TestObservationFromNode(t *testing.T) {
 		`{"vendor":"fake-b","vendor_model":"small-1-b","status":"ok","error_kind":"","cost_usd":0.00042}]` ||
 		n.Metadata["bobr.call_id"] != tCall || n.Metadata["bobr.fell_back"] != true || n.Metadata["bobr.cache_status"] != "miss" {
 		t.Errorf("node metadata %v %s", n.Metadata, b)
+	}
+	// The TTFT is the last attempt's: without that attempt's start completionStartTime is null, not the first's start.
+	u := ObservationFromNode(&Loaded{Sum: l.Sum}, l.Nodes[0], "demo")
+	if u.CompletionStartTime != nil || u.TimeToFirstToken == nil || *u.TimeToFirstToken != 0.12 {
+		t.Errorf("no row starts: completionStartTime %v, timeToFirstToken %v, want null and 0.12", u.CompletionStartTime, u.TimeToFirstToken)
+	}
+	one := l.Nodes[0]
+	one.Attempts, one.StartedAt = one.Attempts[1:], ms(1600)
+	if u := ObservationFromNode(&Loaded{Sum: l.Sum}, one, "demo"); u.CompletionStartTime == nil || *u.CompletionStartTime != "2026-01-01T00:00:01.720Z" {
+		t.Errorf("one attempt: completionStartTime %v, want its start plus TTFT", u.CompletionStartTime)
 	}
 	failed := l.Nodes[0]
 	failed.Status, failed.TTFTMS, failed.Prompt = "error", 0, "support-reply@latest"

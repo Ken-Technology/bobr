@@ -348,6 +348,38 @@ func TestLangfuseGetTrace(t *testing.T) {
 			t.Errorf("$S observation %s", o["id"])
 		}
 	}
+
+	// A trace of 201 spans with text: the first 200 observations get their text, the 201st answers input null.
+	const textTrace = "9a000000000000000000000000000201"
+	at := time.Date(2026, 1, 1, 6, 0, 0, 0, time.UTC)
+	otlpSpan := func(id, parent string, i int) map[string]any {
+		start := at.Add(time.Duration(i) * time.Millisecond)
+		return map[string]any{"traceId": textTrace, "spanId": id, "parentSpanId": parent, "name": "step", "kind": 1,
+			"startTimeUnixNano": fmt.Sprint(start.UnixNano()), "endTimeUnixNano": fmt.Sprint(start.Add(time.Millisecond).UnixNano()),
+			"attributes": []any{map[string]any{"key": "bobr.input", "value": map[string]any{"stringValue": fmt.Sprintf("step %d", i)}}}}
+	}
+	spans := []any{otlpSpan("9b00000000000001", "", 0)}
+	for i := 1; i <= 200; i++ {
+		spans = append(spans, otlpSpan(fmt.Sprintf("9c%014x", i), "9b00000000000001", i))
+	}
+	b, _ := json.Marshal(map[string]any{"resourceSpans": []any{map[string]any{
+		"resource":   map[string]any{"attributes": []any{map[string]any{"key": "service.name", "value": map[string]any{"stringValue": "shop-agent"}}}},
+		"scopeSpans": []any{map[string]any{"scope": map[string]any{"name": "shop-agent.tracing"}, "spans": spans}}}}})
+	if resp, body := srv.Do(t, "POST", "/otlp/v1/traces", string(b)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("post 201 spans: %d %s", resp.StatusCode, body)
+	}
+	putLangfuseTraces(t, srv, nil, textTrace)
+	var big struct {
+		Observations []map[string]json.RawMessage `json:"observations"`
+	}
+	lfOK(t, srv, fx.read, "/api/public/traces/"+textTrace, "TraceWithFullDetails", &big)
+	if len(big.Observations) != 201 {
+		t.Fatalf("201 spans with text: %d observations", len(big.Observations))
+	}
+	in := func(i int) string { return string(big.Observations[i]["input"]) }
+	if in(0) != `"step 0"` || in(199) != `"step 199"` || in(200) != "null" {
+		t.Errorf("201 spans with text: inputs %s, %s and %s, want the 201st null", in(0), in(199), in(200))
+	}
 }
 
 // Acceptance step 38, sessions: the list with each session's environment, one session's traces, and 404.
@@ -402,6 +434,8 @@ func TestLangfuseSessions(t *testing.T) {
 	lfError(t, resp, body, http.StatusNotFound, "Session not found within authorized project")
 	resp, body = lfRead(t, srv, fx.read, "/api/public/sessions/"+strings.Repeat("s", 257))
 	lfError(t, resp, body, http.StatusNotFound, "Session not found within authorized project")
+	resp, body = lfRead(t, srv, fx.read, "/api/public/sessions/%ff")
+	lfError(t, resp, body, http.StatusNotFound, "Session not found within authorized project")
 }
 
 // Acceptance step 39, the list: by trace and type, pages, the parent filter, and the 200-trace limit without traceId.
@@ -437,6 +471,10 @@ func TestLangfuseObservations(t *testing.T) {
 	lfOK(t, srv, fx.read, "/api/public/observations?traceId=ffffffffffffffffffffffffffffffff", "ObservationsViews", &got)
 	if len(got.Data) != 0 || got.Meta.TotalItems != 0 {
 		t.Errorf("an unknown trace: %+v", got)
+	}
+	lfOK(t, srv, fx.read, "/api/public/observations?traceId=%ff", "ObservationsViews", &got)
+	if len(got.Data) != 0 || got.Meta.TotalItems != 0 {
+		t.Errorf("a trace id that is not UTF-8: %+v", got)
 	}
 	lfOK(t, srv, fx.read, "/api/public/observations?userId=user-7&type=TOOL&fromStartTime=2025-12-31T00:00:00Z&toStartTime=2026-01-03T00:00:00Z",
 		"ObservationsViews", &got)
@@ -517,21 +555,25 @@ func TestLangfuseReadErrors(t *testing.T) {
 	resp, body = lfRead(t, srv, keys[core.RoleRead], "/api/public/traces/not-a-trace")
 	lfError(t, resp, body, http.StatusNotFound, "Trace not-a-trace not found within authorized project")
 	for path, msg := range map[string]string{
-		"/api/public/traces?limit=101":                    "limit must be from 1 to 100",
-		"/api/public/traces?limit=0":                      "limit must be from 1 to 100",
-		"/api/public/traces?page=0":                       "page must be an integer from 1",
-		"/api/public/traces?page=2001&limit=50":           "page times limit is at most 100000: narrow the time range",
-		"/api/public/traces?orderBy=name":                 "orderBy must be timestamp.asc or timestamp.desc",
-		"/api/public/traces?fields=all":                   "fields takes core, io, scores, observations and metrics",
-		"/api/public/traces?version=1":                    "version is not a trace filter in bobr: filter by release",
-		"/api/public/traces?filter=[]":                    "filter is answered on /api/public/v2/observations only",
-		"/api/public/traces/" + agentTrace + "?filter=[]": "filter is answered on /api/public/v2/observations only",
-		"/api/public/observations?level=info":             "level must be DEBUG, DEFAULT, WARNING or ERROR",
-		"/api/public/traces?fromTimestamp=yesterday":      "fromTimestamp must be an ISO 8601 date-time",
-		"/api/public/observations?toStartTime=2026-13-01": "toStartTime must be an ISO 8601 date-time",
-		"/api/public/sessions?page=1&limit=x":             "limit must be from 1 to 100",
-		"/api/public/sessions?environment=Prod":           "environment must be lowercase letters, digits, - and _",
-		"/api/public/traces?userId=a%22b":                 "userId must not hold a double quote, a backslash or a line break",
+		"/api/public/traces?limit=101":          "limit must be from 1 to 100",
+		"/api/public/traces?limit=0":            "limit must be from 1 to 100",
+		"/api/public/traces?page=0":             "page must be an integer from 1",
+		"/api/public/traces?page=2001&limit=50": "page times limit is at most 100000: narrow the time range",
+		// page × limit wraps to 84 in 64 bits: still refused, never a negative skip
+		"/api/public/traces?page=184467440737095517&limit=100":                                   "page times limit is at most 100000: narrow the time range",
+		"/api/public/observations?page=184467440737095517&limit=100":                             "page times limit is at most 100000: narrow the time range",
+		"/api/public/sessions?page=184467440737095517&limit=100":                                 "page times limit is at most 100000: narrow the time range",
+		"/api/public/traces?orderBy=name":                                                        "orderBy must be timestamp.asc or timestamp.desc",
+		"/api/public/traces?fields=all":                                                          "fields takes core, io, scores, observations and metrics",
+		"/api/public/traces?version=1":                                                           "version is not a trace filter in bobr: filter by release",
+		"/api/public/traces?filter=[]":                                                           "filter is answered on /api/public/v2/observations only",
+		"/api/public/traces/" + agentTrace + "?filter=[]":                                        "filter is answered on /api/public/v2/observations only",
+		"/api/public/observations?level=info":                                                    "level must be DEBUG, DEFAULT, WARNING or ERROR",
+		"/api/public/traces?fromTimestamp=yesterday":                                             "fromTimestamp must be an ISO 8601 date-time",
+		"/api/public/observations?toStartTime=2026-13-01":                                        "toStartTime must be an ISO 8601 date-time",
+		"/api/public/sessions?page=1&limit=x":                                                    "limit must be from 1 to 100",
+		"/api/public/sessions?environment=Prod":                                                  "environment must be lowercase letters, digits, - and _",
+		"/api/public/traces?userId=a%22b":                                                        "userId must not hold a double quote, a backslash or a line break",
 		"/api/public/traces?fromTimestamp=2026-01-02T00:00:00Z&toTimestamp=2026-01-01T00:00:00Z": "fromTimestamp must be before toTimestamp",
 		"/api/public/traces?fromTimestamp=2024-01-01T00:00:00Z&toTimestamp=2026-01-01T00:00:00Z": "",
 	} {
