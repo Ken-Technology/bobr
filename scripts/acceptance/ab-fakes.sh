@@ -16,7 +16,7 @@
 #
 # Their PIDs are in AB_FAKE_PIDS. It defines:
 #
-#   ab_fakes_stop     stops exactly the fakes it started
+#   ab_fakes_stop     stops exactly the fakes it started and removes their logs
 #   changes           prints each change webhook body the hook got, one per line, oldest first
 #   alerts EXP TYPE   prints the alert of type TYPE in bobr ab report EXP --json
 #   hooks TYPE PHASE  counts the A/B webhooks (/hook/ab) whose data.type is TYPE and data.phase is PHASE
@@ -53,21 +53,35 @@ AB_PORT_HOOK=${AB_PORT_HOOK:-9903}
 AB_FAKE_LOGS=$(mktemp -d)
 AB_FAKE_PIDS=()
 
-# _ab_fake NAME PORT starts one fake and waits until it answers.
+# _ab_port_free PORT reports whether nothing accepts connections on 127.0.0.1:PORT (curl's exit code 7).
+_ab_port_free() {
+	local code=0
+	curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$1/" || code=$?
+	[ "$code" = 7 ]
+}
+
+# _ab_fake NAME PORT starts one fake and waits until it answers. It refuses a port something already holds,
+# and counts only its own fake as ready: still running, with the line it prints once it listens in its log.
 _ab_fake() {
-	"$AB_FAKEVENDOR" -listen "127.0.0.1:$2" >"$AB_FAKE_LOGS/$1.log" 2>&1 &
-	AB_FAKE_PIDS+=("$!")
-	local i
+	local log="$AB_FAKE_LOGS/$1.log" pid i
+	if ! _ab_port_free "$2"; then
+		_ab_fail "port $2 on 127.0.0.1 is taken, so fake $1 cannot start there: free it or set its AB_PORT_* variable, then source this file again"
+		return 1
+	fi
+	"$AB_FAKEVENDOR" -listen "127.0.0.1:$2" >"$log" 2>&1 &
+	pid=$!
+	AB_FAKE_PIDS+=("$pid")
 	for i in $(seq 100); do
-		if curl -fsS -o /dev/null "http://127.0.0.1:$2/_fake/requests"; then
-			return 0
-		fi
-		if ! kill -0 "$!" 2>/dev/null; then
+		if ! kill -0 "$pid" 2>/dev/null; then
 			break
+		fi
+		if grep -q '^fake vendor at ' "$log" && curl -fsS -o /dev/null "http://127.0.0.1:$2/_fake/requests"; then
+			return 0
 		fi
 		sleep 0.1
 	done
-	_ab_fail "fake $1 did not answer on 127.0.0.1:$2 after $i tries; its log: $AB_FAKE_LOGS/$1.log"
+	_ab_fail "fake $1 did not answer on 127.0.0.1:$2 after $i tries; its log:"
+	cat "$log" >&2 || true
 	return 1
 }
 
@@ -85,6 +99,8 @@ ab_fakes_stop() {
 		wait "$pid" 2>/dev/null || true
 	done
 	AB_FAKE_PIDS=()
+	[ -z "${AB_FAKE_LOGS:-}" ] || rm -rf "$AB_FAKE_LOGS"
+	AB_FAKE_LOGS=""
 }
 
 changes() {

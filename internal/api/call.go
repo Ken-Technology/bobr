@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/redact"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
@@ -355,6 +356,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			firstSend = start
 		}
 		att.Usage, att.Err = a.attempt(ctx, snap, t, in.Hop, do)
+		att.Usage, att.Err = a.boundUsage(rs.Model, t.Route, att.Usage, att.Err)
 		lastEnd = time.Now()
 		att.Latency = lastEnd.Sub(start)
 		if att.Err != nil {
@@ -597,6 +599,25 @@ func cacheKey(req *core.Request) string {
 func hasUsage(u core.Usage) bool {
 	return u.InputTokens != 0 || u.CacheReadTokens != 0 || u.CacheWriteTokens != 0 || u.CacheWriteLongTokens != 0 ||
 		u.ReasoningTokens != 0 || u.OutputTokens != 0 || u.Units != 0 || u.VendorCostUSD != nil
+}
+
+// boundUsage checks an attempt's usage before the route sees the attempt. A usage that prices to
+// ledger.MaxUSD or more (or to NaN) is the vendor's bad output: its row could not be stored and a budget would
+// be charged with it. It is dropped, so the attempt costs nothing, and an attempt that answered fails as
+// bad_output, so the route moves on to the next vendor. A failed attempt keeps its own error.
+func (a *API) boundUsage(model core.ModelSpec, rv core.RouteVendor, u core.Usage, verr *core.VendorError) (core.Usage, *core.VendorError) {
+	if !hasUsage(u) {
+		return u, verr
+	}
+	cost, _ := a.p.Pricer.Cost(model, rv, u)
+	if round9(cost) < ledger.MaxUSD { // NaN is not
+		return u, verr
+	}
+	if verr == nil {
+		verr = &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: http.StatusOK,
+			Message: fmt.Sprintf("bobr: the vendor's usage prices to %g USD, more than the ledger stores", cost)}
+	}
+	return core.Usage{}, verr
 }
 
 // maxDeadlineMS is the largest deadline a call takes, in milliseconds, from a header or the native body.

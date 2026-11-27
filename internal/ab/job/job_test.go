@@ -203,6 +203,7 @@ func (d *demo) rows(experiment string, phase int) map[int64]time.Time {
 // seen is one report a recordingHook was called with.
 type seen struct {
 	experiment string
+	phase      int
 	computedAt time.Time
 	state      core.ExperimentState
 	end        bool
@@ -220,7 +221,7 @@ type recordingHook struct {
 }
 
 func (h *recordingHook) AfterReport(ctx context.Context, env ab.HookEnv, r *core.Report) error {
-	s := seen{experiment: r.Experiment, computedAt: r.ComputedAt, state: r.State, end: r.End != nil, hourly: r.Hourly}
+	s := seen{experiment: r.Experiment, phase: r.Phase, computedAt: r.ComputedAt, state: r.State, end: r.End != nil, hourly: r.Hourly}
 	for _, a := range r.Alerts {
 		s.alerts = append(s.alerts, a.Type)
 	}
@@ -308,6 +309,66 @@ func TestJobReportsWhenDue(t *testing.T) {
 	}
 }
 
+// readReport reads experiment's report through the route, with query, and answers its phase.
+func (d *demo) readReport(experiment, query string) int {
+	d.t.Helper()
+	resp, body := d.srv.Do(d.t, "GET", "/admin/v1/experiments/"+experiment+"/report?"+query, "")
+	if resp.StatusCode != 200 {
+		d.t.Fatalf("report of %s?%s: %d %s", experiment, query, resp.StatusCode, body)
+	}
+	var r core.Report
+	if err := json.Unmarshal(body, &r); err != nil {
+		d.t.Fatal(err)
+	}
+	return r.Phase
+}
+
+// computedAt answers when each report a hook saw was computed.
+func computedAt(calls []seen) []time.Time {
+	var out []time.Time
+	for _, c := range calls {
+		out = append(out, c.computedAt)
+	}
+	return out
+}
+
+// A fresh read stores a report, which must not reset the job's clock: the job keeps reporting, so its hooks
+// still run while someone watches the test closely.
+func TestJobFreshReadsKeepTheClock(t *testing.T) {
+	d := newDemo(t)
+	d.start("support.draft", "draft-concise", demoDraft, 40)
+	hook := &recordingHook{typ: core.AlertSRM}
+	j := job.Job(hook)
+
+	t1 := d.clock.Now()
+	d.round(j)
+	for i := 0; i < 5; i++ {
+		d.clock.advance(8 * time.Second)
+		d.readReport("draft-concise", "fresh=true")
+		d.round(j)
+	}
+	want := []time.Time{t1, t1.Add(16 * time.Second), t1.Add(32 * time.Second)}
+	if got := computedAt(hook.calls()); !slices.EqualFunc(got, want, time.Time.Equal) {
+		t.Fatalf("with a fresh read every 8 seconds the hook saw reports computed at %v, want %v", got, want)
+	}
+
+	// A process with no round of the project yet, as after a restart, reads the store's newest report.
+	restarted := &recordingHook{typ: core.AlertSRM}
+	j2 := job.Job(restarted)
+	fresh := d.clock.advance(time.Second)
+	d.readReport("draft-concise", "fresh=true")
+	d.clock.advance(5 * time.Second)
+	d.round(j2)
+	if n := len(restarted.calls()); n != 0 {
+		t.Fatalf("5 seconds after a stored report a new process reported %d times, want 0", n)
+	}
+	d.clock.advance(5 * time.Second)
+	d.round(j2)
+	if got := computedAt(restarted.calls()); len(got) != 1 || !got[0].Equal(fresh.Add(10*time.Second)) {
+		t.Fatalf("a new process reported at %v, want once at %s", got, fresh.Add(10*time.Second))
+	}
+}
+
 func TestJobFinalReport(t *testing.T) {
 	d := newDemo(t)
 	startedAt := d.clock.Now()
@@ -359,6 +420,44 @@ func TestJobFinalReport(t *testing.T) {
 	}
 	if rows := d.rows("draft-concise", 1); len(rows) != 1 {
 		t.Fatalf("rows = %v, want the one row of the hour", rows)
+	}
+}
+
+// The final report is the last phase's, even when a read of an earlier phase stored that phase's report after
+// the stop.
+func TestJobFinalReportAfterAnEarlierPhaseRead(t *testing.T) {
+	d := newDemo(t)
+	startedAt := d.clock.Now()
+	d.start("support.draft", "draft-concise", demoDraft, 40)
+	d.write(d.put(core.KindOperation, "support.draft", operation("support.draft", 20, 80))) // the ramp: phase 2
+	hook := &recordingHook{typ: core.AlertSRM}
+	j := job.Job(hook)
+
+	d.round(j)
+	if calls := hook.calls(); len(calls) != 1 || calls[0].phase != 2 || calls[0].end {
+		t.Fatalf("round 1: the hook saw %+v, want phase 2 running", calls)
+	}
+	stopped := with(t, demoDraft, map[string]any{"state": core.ExperimentStopped, "started_at": startedAt,
+		"ended_at": d.clock.Now(), "end_reason": "stopped by admin"})
+	d.write(d.put(core.KindExperiment, "draft-concise", stopped))
+
+	// Phase 1 has no stored report, so this read stores its report, ended, as the experiment's newest.
+	d.clock.advance(5 * time.Second)
+	if n := d.readReport("draft-concise", "phase=1"); n != 1 {
+		t.Fatalf("the read of phase 1 answered phase %d", n)
+	}
+	if r := d.latest("draft-concise"); r.Phase != 1 || r.End == nil || r.Phases != 2 {
+		t.Fatalf("after the read the newest report is phase %d of %d, end %v; want phase 1 of 2, ended", r.Phase, r.Phases, r.End)
+	}
+
+	d.clock.advance(15 * time.Second)
+	d.round(j)
+	calls := hook.calls()
+	if len(calls) != 2 || calls[1].phase != 2 || !calls[1].end || calls[1].state != core.ExperimentStopped {
+		t.Fatalf("after the stop the hook saw %+v, want phase 2's final report second", calls)
+	}
+	if r := d.latest("draft-concise"); r.Phase != 2 || r.End == nil {
+		t.Fatalf("the newest report is phase %d, end %v; want phase 2's final report", r.Phase, r.End)
 	}
 }
 
@@ -438,5 +537,71 @@ func TestJobHookError(t *testing.T) {
 	}
 	if !slices.Equal(types, []string{core.AlertGuardrail, core.AlertDecided}) {
 		t.Fatalf("stored alerts = %v, want ab.guardrail and ab.decided", types)
+	}
+}
+
+// stoppingHook appends an alert, as a hook that sent one does, then stops the round as the server does at stop.
+type stoppingHook struct{ stop context.CancelFunc }
+
+func (h stoppingHook) AfterReport(_ context.Context, _ ab.HookEnv, r *core.Report) error {
+	r.Alerts = append(r.Alerts, core.ReportAlert{Type: core.AlertDecided, At: r.ComputedAt})
+	h.stop()
+	return nil
+}
+
+// A report whose hooks sent an alert is stored even when the server stops right after, so the alert is not sent
+// again after the restart.
+func TestJobStoresAfterTheStop(t *testing.T) {
+	d := newDemo(t)
+	d.start("support.draft", "draft-concise", demoDraft, 20)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	if err := job.Job(stoppingHook{stop: stop}).Run(ctx, d.api); err != nil {
+		t.Fatal(err)
+	}
+	r, err := d.srv.Store.LatestReport(context.Background(), "demo", "draft-concise", 0)
+	if err != nil {
+		t.Fatalf("the report sent with an alert was not stored: %v", err)
+	}
+	if len(r.Alerts) != 1 || r.Alerts[0].Type != core.AlertDecided {
+		t.Fatalf("stored alerts = %+v, want the hook's ab.decided", r.Alerts)
+	}
+}
+
+// panickingHook panics.
+type panickingHook struct{}
+
+func (panickingHook) AfterReport(context.Context, ab.HookEnv, *core.Report) error {
+	panic("the hook broke")
+}
+
+// A hook's panic stops neither the next hook nor the round.
+func TestJobHookPanic(t *testing.T) {
+	d := newDemo(t)
+	d.write(d.put(core.KindOperation, "support.reply", operation("support.reply", 100, 0)))
+	reply := `{"operation":"support.reply","primary":{"metric":"cost_per_call"}}`
+	d.write(d.put(core.KindExperiment, "reply-short", reply))
+	d.start("support.draft", "draft-concise", demoDraft, 20)
+	d.start("support.reply", "reply-short", reply, 20)
+	second := &recordingHook{typ: core.AlertDecided}
+	func() {
+		defer func() {
+			if v := recover(); v != nil {
+				t.Fatalf("the round panicked: %v", v)
+			}
+		}()
+		d.round(job.Job(panickingHook{}, second))
+	}()
+	var got []string
+	for _, c := range second.calls() {
+		got = append(got, c.experiment)
+	}
+	if !slices.Equal(got, []string{"draft-concise", "reply-short"}) {
+		t.Fatalf("the hook after the panicking one saw %v, want both experiments", got)
+	}
+	for _, name := range got {
+		if r := d.latest(name); len(r.Alerts) != 1 || r.Alerts[0].Type != core.AlertDecided {
+			t.Fatalf("%s stored alerts %+v, want the second hook's ab.decided", name, r.Alerts)
+		}
 	}
 }

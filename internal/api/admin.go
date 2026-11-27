@@ -103,12 +103,20 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 	}{body.Name, plaintext})
 }
 
+// registryReload is the name of the warning a write's answer carries when the reload after it failed.
+const registryReload = "registry_reload"
+
 // refresh reloads the project's snapshot after a write, so this process serves it at once.
-// It runs to the end even when the client has gone.
-func (a *API) refresh(r *http.Request, project string) {
+// It runs to the end even when the client has gone. When the reload fails, it logs a Warn and returns the
+// warning a write's answer carries: the write is stored, and the poll retries the reload. Until a reload
+// succeeds the project is stale, and its exporters send no text (registry.Memory.Stale).
+func (a *API) refresh(r *http.Request, project string) []core.CheckResult {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
 	if err := a.p.Registry.Refresh(ctx, project); err != nil {
 		a.p.Log.Warn("registry refresh after a write failed; the poll will retry", "project", project, "err", err)
+		return []core.CheckResult{{Name: registryReload, Advisory: true,
+			Message: "the registry reload failed; this process serves the old registry until the next poll succeeds"}}
 	}
+	return nil
 }
