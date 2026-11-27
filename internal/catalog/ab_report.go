@@ -38,6 +38,8 @@ func init() {
 			return req, nil
 		},
 		Print: printReport,
+		// The route stores the report it computes (--fresh, or a phase with no stored report yet).
+		Mutates: true,
 	})
 }
 
