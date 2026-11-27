@@ -475,6 +475,27 @@ func TestModelsDevLimits(t *testing.T) {
 	if m := b.Models[0]; m.ContextWindow != 2147483647 || mdFactsOf(t, m)["type"] != nil {
 		t.Errorf("%+v, want the limit kept and no type", m)
 	}
+	// A type of [a-z0-9_-]{1,32} is kept as the type fact.
+	b, _ = mdOne(t, "x-1", `{"type": "chat", "canonical_model_id": "acme/x-1"}`)
+	if got := mdFactsOf(t, b.Models[0])["type"]; got != "chat" {
+		t.Errorf("type chat gives the type fact %v, want chat", got)
+	}
+	// Extras holding a number Postgres does not store are left out, so the run does not fail on them; the entry
+	// and its flat price stay. Ordinary numbers are kept as written.
+	for _, n := range []string{"1e999999", "1e-999999", "-1e400", "1E+10000"} {
+		b, reason := mdOne(t, "x-1", `{"cost": {"input": 1, "output": 2, "tiers": [{"input": `+n+`}]}, "canonical_model_id": "acme/x-1"}`)
+		if reason != "" || len(b.Models) != 1 || len(b.Offers) != 1 || b.Offers[0].Price.Output != 2 {
+			t.Errorf("tiers input %s: skipped %q, %+v: want the entry kept", n, reason, b)
+			continue
+		}
+		if bytes.Contains(b.Models[0].Facts, []byte("price_extras")) {
+			t.Errorf("tiers input %s: facts %s, want no price_extras", n, b.Models[0].Facts)
+		}
+	}
+	b, _ = mdOne(t, "x-1", `{"cost": {"input": 1, "output": 2, "tiers": [{"input": 0.000003, "output": 2.5e+3, "cache_read": 1e-7, "n": -4}]}, "canonical_model_id": "acme/x-1"}`)
+	if f := string(b.Models[0].Facts); !strings.Contains(f, `"price_extras":{"tiers":[{"input":0.000003,"output":2.5e+3,"cache_read":1e-7,"n":-4}]}`) {
+		t.Errorf("ordinary numbers in extras: facts %s, want them kept as written", f)
+	}
 	// Postgres jsonb takes no NUL: it is dropped from a display name, and extras holding one are left out.
 	b, _ = mdOne(t, "x-1", `{"name": "Swift\u0000 X", "cost": {"input": 1, "output": 1, "tiers": ["\u0000"]}, "canonical_model_id": "acme/x-1"}`)
 	if f := mdFactsOf(t, b.Models[0]); f["display_name"] != "Swift X" || f["price_extras"] != nil {
