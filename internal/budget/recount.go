@@ -28,10 +28,9 @@ const driftTolerance = 1e-9
 
 // liveBudget is one live budget object of a project.
 type liveBudget struct {
-	name      string
-	spec      core.BudgetSpec // with defaults
-	hash      string
-	updatedAt time.Time
+	name string
+	spec core.BudgetSpec // with defaults
+	hash string
 }
 
 // liveBudgets reads the project's live budgets. A spec that does not decode is logged and left out.
@@ -52,7 +51,7 @@ func (s *Service) liveBudgets(ctx context.Context, project string) ([]liveBudget
 			continue
 		}
 		d := spec.Defaults()
-		out = append(out, liveBudget{name: o.Name, spec: d, hash: d.CountHash(), updatedAt: o.UpdatedAt})
+		out = append(out, liveBudget{name: o.Name, spec: d, hash: d.CountHash()})
 	}
 	return out, nil
 }
@@ -95,10 +94,11 @@ func guarded(fn func() error) (err error) {
 	return fn()
 }
 
-// recountRound recounts each live budget whose current definition has no budget_defs row, a row not
-// counted yet, or a row counted before the object last changed: a definition that changed away and back,
-// or a budget deleted and created again, missed rows in between. A limit edit gets a recount too; it
-// yields the same counter, and the budget never reads counting for it.
+// recountRound recounts each live budget whose current definition has no budget_defs row, or a row not
+// counted yet. The object write deletes the new definition's rows when a put creates a budget or changes
+// its count definition, and a budget's rows when it is deleted (store.resetBudgetDefs), so a definition
+// that changed away and back, or a budget deleted and created again, is recounted with the rows stored in
+// between. An edit that keeps the count definition (a limit or bucket_limits edit) is not recounted.
 func recountRound(ctx context.Context, s *Service, _ *api.API) error {
 	return s.eachProject(ctx, "recount", func(project string) error {
 		budgets, err := s.liveBudgets(ctx, project)
@@ -111,7 +111,7 @@ func recountRound(ctx context.Context, s *Service, _ *api.API) error {
 		}
 		for _, b := range budgets {
 			d, ok := defs[[2]string{b.name, b.hash}]
-			if ok && d.CountedAt != nil && !d.CountedAt.Before(b.updatedAt) {
+			if ok && d.CountedAt != nil {
 				continue
 			}
 			start := time.Now()
@@ -128,10 +128,9 @@ func recountRound(ctx context.Context, s *Service, _ *api.API) error {
 
 // driftRound compares each live budget's counter with the ledger in its current window and, except for
 // total, its last closed one. A stable reading that differs is logged at Warn and fixed by a recount of
-// that window. A definition the recount job still owes a recount (not counted yet, or counted before the
-// object last changed) is left to it: a recount here would set counted_at and hide that debt. A window
-// that ended before the definition was first seen never had its rows counted under it, so filling it is
-// logged at Info.
+// that window. A definition the recount job still owes a recount (no row, or not counted yet) is left to
+// it: a recount here would set counted_at and hide that debt. A window that ended before the definition
+// was first seen never had its rows counted under it, so filling it is logged at Info.
 func driftRound(ctx context.Context, s *Service, _ *api.API) error {
 	return s.eachProject(ctx, "drift check", func(project string) error {
 		budgets, err := s.liveBudgets(ctx, project)
@@ -144,7 +143,7 @@ func driftRound(ctx context.Context, s *Service, _ *api.API) error {
 		}
 		for _, b := range budgets {
 			d, ok := defs[[2]string{b.name, b.hash}]
-			if !ok || d.CountedAt == nil || d.CountedAt.Before(b.updatedAt) {
+			if !ok || d.CountedAt == nil {
 				continue
 			}
 			if err := guarded(func() error { return s.driftBudget(ctx, project, b, d) }); err != nil {

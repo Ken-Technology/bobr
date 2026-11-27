@@ -94,6 +94,10 @@ public class PromptTests
         public int VendorCalls => Handler.Seen.Count(s => s.Url.StartsWith("https://vendor.test/"));
     }
 
+    // Tag is the ETag bobr's GET /v1/prompts/{name} sends with a prompt, which a preload stores (P3): the first 16 hex
+    // characters of the SHA-256 of "<version> <hash>", in double quotes.
+    static string Tag(long version, string hash) => "\"" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{version} {hash}")))[..16] + "\"";
+
     static string? IfNoneMatch(HttpRequestMessage request) =>
         request.Headers.TryGetValues("If-None-Match", out var values) ? string.Join(",", values) : null;
 
@@ -290,7 +294,7 @@ public class PromptTests
         Assert.Equal(1, (await client.Prompts.GetAsync(Name, cancellationToken: Ct)).Version); // stale: the refresh starts
         await started.Task.WaitAsync(Ct);
         bobr.Prompts[$"{Name}@production"] = TextPrompt(Name, 2, "Hello {{customer_name}}.");
-        Assert.Equal(1, await client.Prompts.PreloadAsync(cancellationToken: Ct)); // the copy is now v2, ETag "h2"
+        Assert.Equal(1, await client.Prompts.PreloadAsync(cancellationToken: Ct)); // the copy is now v2, ETag Tag(2, "h2")
         await Task.Delay(ttl + TimeSpan.FromMilliseconds(100), Ct); // the preload's copy is stale by its own age
         release.SetResult(); // the refresh's 304 for "h1"
         await client.FlushAsync(Ct);
@@ -300,7 +304,7 @@ public class PromptTests
         await client.FlushAsync(Ct);
         var prompts = bobr.Sent("http://bobr.test/v1/prompts/");
         Assert.Equal(3, prompts.Count); // the get, the held refresh, and a new refresh: the copy stayed stale
-        Assert.Equal(["\"h1\"", "\"h2\""], prompts.Skip(1).Select(IfNoneMatch));
+        Assert.Equal(["\"h1\"", Tag(2, "h2")], prompts.Skip(1).Select(IfNoneMatch));
     }
 
     [Fact]
@@ -504,7 +508,7 @@ public class PromptTests
         Assert.Equal(1, await stale.Prompts.PreloadAsync("staging", Ct));
         Assert.Equal("staging", (await stale.Prompts.GetAsync("support/tone", new PromptQuery { Label = "staging" }, Ct)).Label);
         await stale.FlushAsync(Ct);
-        Assert.Equal("\"h5\"", IfNoneMatch(bobr.Sent("http://bobr.test/")[^1])); // the hash in double quotes
+        Assert.Equal(Tag(5, "h5"), IfNoneMatch(bobr.Sent("http://bobr.test/")[^1])); // the ETag bobr sends for the prompt alone
 
         using var failed = bobr.Client();
         bobr.Down = true;
@@ -639,6 +643,36 @@ public class PromptTests
         var noPlaceholder = Parse("""{"name":"a/b","version":1,"type":"chat","hash":"h","messages":[{"role":"system","content":"S"},{"role":"user","content":"U"}]}""");
         Assert.Equal([new Message("system", "S"), new Message("system", "Mine."), new Message("user", "U"), new Message("user", "x")],
             PromptTemplate.FillMessages(noPlaceholder, PromptTemplate.Empty, [new Message("system", "Mine."), new Message("user", "x")]));
+    }
+
+    [Theory]
+    [InlineData("""{"name":"support/reply-system","version":2}""", "support/reply-system@v2")]
+    [InlineData("""{"name":"support/reply-system","label":"staging"}""", "support/reply-system@staging")]
+    [InlineData("""{"name":"support/reply-system"}""", "support/reply-system@production")]
+    public async Task ABindingWithNoPromptOnTheDirectPathIsNotFoundAndSendsNothing(string binding, string reference)
+    {
+        // bobr could not serve the bound prompt when it answered the resolve: settings.prompt is set and prompt is not.
+        var config = JsonNode.Parse(ResolvedJson)!.AsObject();
+        config["settings"]!["prompt"] = JsonNode.Parse(binding);
+        var bobr = new FakeBobr { Resolved = config.ToJsonString() };
+        using var client = bobr.Client();
+        Assert.Null((await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct)).Prompt);
+        bobr.Down = true;
+
+        var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask with { Variables = Values(("customer_name", "Ana")) }, Ct));
+        Assert.Equal(("not_found", 0), (e.Code, e.Status));
+        Assert.Contains($"binds prompt {reference}, which bobr could not serve", e.Message);
+        e = await Assert.ThrowsAsync<BobrException>(async () =>
+        {
+            await foreach (var _ in client.StreamAsync(Ask, Ct))
+            {
+            }
+        });
+        Assert.Equal("not_found", e.Code);
+        Assert.Equal(0, bobr.VendorCalls);
+        bobr.Down = false;
+        Assert.Equal(0, await client.FlushAsync(Ct));
+        Assert.Empty(bobr.Sent("http://bobr.test/v1/ledger/calls")); // no row was queued
     }
 
     [Fact]

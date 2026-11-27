@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
@@ -54,6 +54,24 @@ const asked = (calls: ApiRequest[]) => calls.filter((c) => c.path === '/admin/v1
 
 // cardOf is the card whose header reads title.
 const cardOf = async (title: string) => (await screen.findByRole('heading', { name: title })).closest('.card') as HTMLElement;
+
+// any is a report row of lead.fit with the given fields; flags and kind may hold values the schema does not list.
+const any = (over: Record<string, unknown>) => ({ ...row('fake-w1', '2026-11-26', 0.9), ...over }) as unknown as DriftAnswerRow;
+
+// filtered answers the report with rows, only those of the asked question when one is asked.
+const filtered = (rows: DriftAnswerRow[]): FixtureRoute => ({
+  method: 'GET',
+  path: '/admin/v1/verdicts/drift',
+  reply: (req) => ({ body: { rows: rows.filter((r) => !req.query.get('question') || r.question === req.query.get('question')) } }),
+});
+
+// The chart's labels: the days on the x axis ("Nov 26"), the values on the y axis.
+const labels = (card: HTMLElement) => [...card.querySelectorAll('svg text')].map((t) => t.textContent ?? '');
+const xTicks = (card: HTMLElement) => labels(card).filter((t) => /^[A-Z][a-z]{2} \d+$/.test(t));
+const yTicks = (card: HTMLElement) => labels(card).filter((t) => /^\d/.test(t));
+// colorOf is the color class of a vendor's line group in a card's chart.
+const colorOf = (card: HTMLElement, vendor: string) =>
+  [...card.querySelectorAll('.dr-legend span')].find((s) => s.textContent === vendor)?.className;
 
 describe('drift', () => {
   it('shows lead.fit / b2b with fake-w1 flagged shift', async () => {
@@ -152,5 +170,92 @@ describe('drift', () => {
     expect(within(card).getByRole('table')).toBeTruthy();
     const page = card.closest('.dr') as HTMLElement;
     expect(within(page).queryAllByRole('button')).toEqual([]);
+  });
+
+  describe('the chart', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('spans the days asked for, the same on every card, and keeps each vendor\'s color', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-26T12:00:00Z'));
+      const size = ['2026-11-24', '2026-11-25', '2026-11-26'].map((day) => any({ question: 'size', kind: 'choice', vendor: 'fake-w2', day, value: 0.1, baseline: 0 }));
+      renderWithApp({ routes: [registry(), drift([...STEP_11, ...size])], hash: '#/drift?days=30' });
+      const b2b = await cardOf('lead.fit / b2b');
+      const sized = await cardOf('lead.fit / size');
+      // 30 days ending today (UTC), though the answer holds only the last 14 and 3.
+      expect(xTicks(b2b)[0]).toBe('Oct 28');
+      expect(xTicks(b2b).at(-1)).toBe('Nov 26');
+      expect(xTicks(sized)).toEqual(xTicks(b2b));
+      // fake-w2 is the second vendor of the answer: it is dr-c1 on both cards, though it is alone on size.
+      expect(colorOf(b2b, 'fake-w1')).toBe('dr-c0');
+      expect(colorOf(b2b, 'fake-w2')).toBe('dr-c1');
+      expect(colorOf(sized, 'fake-w2')).toBe('dr-c1');
+      expect(sized.querySelector('svg g.dr-c1 .dr-line')).toBeTruthy();
+    });
+
+    it('breaks the line and the band on a day with no answers, and the line on a day with no value', async () => {
+      const days = ['2026-11-20', '2026-11-21', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26']; // no row on Nov 22
+      const rows = days.map((day) => any({ day, value: day === '2026-11-24' ? null : 0.9 })); // every answer abstained on Nov 24
+      renderWithApp({ routes: [registry(), drift(rows)], hash: '#/drift' });
+      const card = await cardOf('lead.fit / b2b');
+      // The line: Nov 20 to 21, Nov 23 alone, Nov 25 to 26.
+      expect(card.querySelector('.dr-line')!.getAttribute('d')!.match(/M/g)).toHaveLength(3);
+      // The band (each day has a baseline): Nov 20 to 21, Nov 23 to 26.
+      expect(card.querySelectorAll('.dr-band')).toHaveLength(2);
+    });
+
+    it('gives a score, and a kind it does not know, an axis to the largest value, whole', async () => {
+      const rows = [
+        row('fake-w1', '2026-11-26', 0.9),
+        any({ question: 'seniority', kind: 'score', value: 2.1, baseline: 2 }),
+        any({ question: 'rank', kind: 'rank', value: 2.4, baseline: 2.4 }),
+      ];
+      renderWithApp({ routes: [registry(), drift(rows)], hash: '#/drift' });
+      expect(yTicks(await cardOf('lead.fit / b2b'))).toEqual(['0', '0.5', '1']);
+      expect(yTicks(await cardOf('lead.fit / seniority'))).toEqual(['0', '1', '2', '3']);
+      expect(yTicks(await cardOf('lead.fit / rank'))).toEqual(['0', '1', '2', '3']);
+    });
+
+    it('shows a flag it does not know as a pill', async () => {
+      renderWithApp({ routes: [registry(), drift([any({ flags: ['spike'] })])], hash: '#/drift' });
+      const card = await cardOf('lead.fit / b2b');
+      const flags = within(card).getByRole('list', { name: 'Flags of b2b' });
+      expect(within(flags).getByText('spike').closest('.pill')).toBeTruthy();
+      expect(within(flags).queryByText('No flags')).toBeNull();
+    });
+  });
+
+  it('a number field puts back a value the report would refuse, and asks nothing', async () => {
+    const { calls, user } = renderWithApp({ routes: [registry(), drift()], hash: '#/drift' });
+    await cardOf('lead.fit / b2b');
+    const min = screen.getByLabelText('Min answers') as HTMLInputElement;
+    expect(min.getAttribute('inputmode')).toBe('numeric');
+    expect(screen.getByLabelText('Threshold').getAttribute('inputmode')).toBe('decimal');
+    const before = asked(calls).length;
+    await user.clear(min);
+    await user.type(min, '0{Enter}');
+    expect(min.value).toBe('50');
+    expect(asked(calls)).toHaveLength(before);
+  });
+
+  it('keeps the other questions in the list once one is picked', async () => {
+    const size = [any({ question: 'size', kind: 'choice', vendor: 'fake-w2', value: 0.1, baseline: 0 })];
+    const { calls, user } = renderWithApp({ routes: [registry(), filtered([...STEP_11, ...size])], hash: '#/drift' });
+    await cardOf('lead.fit / size');
+    const options = () => within(screen.getByLabelText('Question')).getAllByRole('option').map((o) => o.textContent);
+    await waitFor(() => expect(options()).toEqual(['All questions', 'b2b', 'size']));
+    await user.selectOptions(screen.getByLabelText('Question'), 'b2b');
+    await waitFor(() => expect(asked(calls).at(-1)!.query.get('question')).toBe('b2b'));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'lead.fit / size' })).toBeNull());
+    expect(options()).toEqual(['All questions', 'b2b', 'size']);
+  });
+
+  it('says what each flag needs, and writes one day as a day', async () => {
+    renderWithApp({ routes: [registry(), drift()], hash: '#/drift?days=1&min=20' });
+    await cardOf('lead.fit / b2b');
+    const note = document.querySelector('.dr-note')!.textContent!.replace(/\s+/g, ' ');
+    expect(note).toContain('disagree needs 20 answered verdicts from each vendor that day');
+    expect(note).toContain('Shift needs 20 answered verdicts on the day and in its baseline, the 14 days before');
+    expect(within(screen.getByLabelText('Days')).getByRole('option', { name: '1 day' })).toBeTruthy();
   });
 });

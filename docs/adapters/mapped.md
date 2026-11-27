@@ -65,7 +65,7 @@ The vendor's static `query` and `headers` go on every request, and the key goes 
 
 | Type | `response` gives | Then bobr checks |
 | -- | -- | -- |
-| `chat` | `{"id", "vendor_model", "content": [{"type": "text", "text"}], "tool_calls", "finish_reason"}` | a text or a tool call (`empty_output`); `finish_reason` is `stop` (the default), `length`, `tool_calls` or `content_filter` |
+| `chat` | `{"id", "vendor_model", "content": [{"type": "text", "text"}], "tool_calls", "finish_reason"}` | a text or a tool call (`empty_output`); `finish_reason` is `stop` (the default), `length`, `tool_calls` or `content_filter`; each tool call's `arguments` is a JSON object, or a string that holds one. A part's `raw` is dropped, so a vendor's own block never reaches the caller |
 | `embedding` | `{"vectors": [[...], ...]}` | one vector per input, all of one length above 0 |
 | `rerank` | `{"results": [{"index", "score"}, ...]}` | each index points into the documents, none twice |
 | `evaluation` | `{"verdicts": [{"item", "answers": [...]}]}` | every check of [Evaluation](types.md#evaluation) |
@@ -167,7 +167,7 @@ sample 1 (evaluation): passed
 1 of 1 samples passed
 ```
 
-With `--json` it prints `{"vendor": "judge-x", "passed": true, "samples": [...]}`, each sample with its `index`, `type`, `passed`, mapped `request`, canonical `answer` and `usage`; a sample with a non-2xx `status` gives the `error_kind` bobr would answer, and a failed one its `error`. It exits 0 when every sample passes and 7 when one fails; it never exits 8, since each sample passes or fails inside bobr. An error from bobr keeps the CLI's codes 3 to 6: a vendor that is not `mapped`, or a type with no mapping, is exit 5.
+With `--json` it prints `{"vendor": "judge-x", "passed": true, "samples": [...]}`, each sample with its `index`, `type`, `passed`, mapped `request`, canonical `answer` and `usage`; a sample with a non-2xx `status` gives the `error_kind` bobr would answer, and a failed one its `error`, with an `answer` only when `response` built one that decoded. It exits 0 when every sample passes and 7 when one fails; it never exits 8, since each sample passes or fails inside bobr. An error from bobr keeps the CLI's codes 3 to 6: a vendor that is not `mapped`, or a type with no mapping, is exit 5.
 
 **4. Add a model, its price and an operation.**
 

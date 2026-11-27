@@ -9,7 +9,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -85,6 +87,7 @@ func TestReplayIdsMatchLive(t *testing.T) {
 // replayFixture is project p1 with exporter local at rcv and the rows of TestReplayGroupsAndWindow.
 type replayFixture struct {
 	exp                  *Exporter
+	st                   core.Store
 	log                  *syncBuffer
 	since, until         time.Time
 	a, b, c, d, e        string // the calls of TestReplayGroupsAndWindow
@@ -96,7 +99,7 @@ func newReplayFixture(t *testing.T, rcv *oteltest.Receiver) replayFixture {
 	ctx := context.Background()
 	st := testdb.Store(t)
 	since := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
-	f := replayFixture{since: since, until: since.Add(time.Hour),
+	f := replayFixture{st: st, since: since, until: since.Add(time.Hour),
 		a: core.NewID(), b: core.NewID(), c: core.NewID(), d: core.NewID(), e: core.NewID(),
 		otelCall: core.NewID(), importCall: core.NewID()}
 	row := func(callID string, attempt int, at time.Time) core.CallRow {
@@ -140,9 +143,18 @@ func newReplayExporter(st core.Store, rcv *oteltest.Receiver) (*Exporter, *syncB
 		Log: slog.New(slog.NewTextHandler(log, nil)), Version: "1.2.3", Instance: "inst-1"}), log
 }
 
+// run replays the fixture's window: a dry run through Replay, a run that sends to its end, as Replay's
+// background run does.
 func (f replayFixture) run(t *testing.T, dryRun bool) core.ReplayResult {
 	t.Helper()
-	res, err := f.exp.Replay(context.Background(), "p1", core.ReplayInput{Exporter: "local", Since: f.since, Until: f.until, DryRun: dryRun})
+	in := core.ReplayInput{Exporter: "local", Since: f.since, Until: f.until, DryRun: dryRun}
+	run := f.exp.Replay
+	if !dryRun {
+		run = func(ctx context.Context, project string, in core.ReplayInput) (core.ReplayResult, error) {
+			return f.exp.replayPaced(ctx, project, in, newReplayPacer())
+		}
+	}
+	res, err := run(context.Background(), "p1", in)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -260,11 +272,129 @@ func TestReplayLimits(t *testing.T) {
 	}
 }
 
+// --where picks the calls with a row that matches the call list's filter, and replays each whole.
 func TestReplayWhere(t *testing.T) {
-	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: "http://127.0.0.1:9/v1/traces"}}, nil)
-	_, err := e.Replay(context.Background(), "demo", core.ReplayInput{Exporter: "local", Since: t0.Add(-time.Hour), Where: "vendor:fake-b"})
-	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "where is not built yet") {
-		t.Errorf("where: %v, want invalid, not built yet", err)
+	rcv := oteltest.Start(t)
+	f := newReplayFixture(t, rcv)
+	// F: a call of a second operation, whose second attempt alone went to vendor fake-b.
+	fID := core.NewID()
+	var fRows []core.CallRow
+	for attempt := 1; attempt <= 2; attempt++ {
+		r := okRow(core.NewID(), attempt)
+		if attempt == 1 {
+			r.ID = fID
+		} else {
+			r.Vendor, r.VendorModel = "fake-b", "model-b1"
+		}
+		r.CallID, r.Project, r.Lane, r.Payer, r.Operation = fID, "p1", core.LaneSync, core.PayerOperator, "billing.refund"
+		r.StartedAt = f.since.Add(50*time.Minute + time.Duration(attempt)*time.Second)
+		fRows = append(fRows, r)
+	}
+	if n, err := f.st.InsertCalls(context.Background(), fRows); err != nil || n != 2 {
+		t.Fatalf("insert: %d %v", n, err)
+	}
+	ctx := context.Background()
+	dry := func(where string) (core.ReplayResult, error) {
+		return f.exp.Replay(ctx, "p1", core.ReplayInput{Exporter: "local", Since: f.since, Until: f.until, Where: where, DryRun: true})
+	}
+	for _, c := range []struct {
+		where        string
+		calls, spans int64
+	}{
+		{"", 6, 15},
+		{"operation:support.reply", 5, 12},
+		{"operation:billing.refund", 1, 3},
+		{"vendor:fake-b", 1, 3}, // both attempts of F, though only the second matches
+	} {
+		if res, err := dry(c.where); err != nil || res.Calls != c.calls || res.Spans != c.spans {
+			t.Errorf("where %q: %+v %v, want %d calls and %d spans", c.where, res, err, c.calls, c.spans)
+		}
+	}
+	if _, err := dry("nope:x"); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "unknown key nope") {
+		t.Errorf("an unknown key: %v, want invalid", err)
+	}
+
+	res, err := f.exp.replayPaced(ctx, "p1", core.ReplayInput{Exporter: "local", Since: f.since, Until: f.until, Where: "vendor:fake-b"},
+		newReplayPacer())
+	if err != nil || res.Calls != 1 || res.Spans != 3 {
+		t.Fatalf("replay where vendor:fake-b: %+v %v", res, err)
+	}
+	if n, s := len(rcv.Spans()), rcv.Trace(trace(fID)); n != 3 || len(s) != 3 {
+		t.Errorf("the receiver got %d spans, %d of them F's; want F's 3", n, len(s))
+	}
+}
+
+// A replay that sends returns at once and goes on in the background. While it runs, another to the same
+// exporter of the project is refused; Drain cancels it and waits for it, and after Drain none starts.
+func TestReplayOnePerExporter(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	since := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	r := okRow(core.NewID(), 1)
+	r.CallID, r.Project, r.Lane, r.Payer, r.StartedAt = r.ID, "p1", core.LaneSync, core.PayerOperator, since.Add(time.Minute)
+	if n, err := st.InsertCalls(ctx, []core.CallRow{r}); err != nil || n != 1 {
+		t.Fatalf("insert: %d %v", n, err)
+	}
+	// The backend holds every POST until the test lets it go or the sender gives up.
+	got, release := make(chan struct{}, 4), make(chan struct{})
+	hold := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(hold.Close)
+	var once sync.Once
+	letGo := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(letGo)
+	snaps := fakeSnaps{"p1": {Project: "p1", Vendors: testVendors, Settings: core.SettingsSpec{Observability: &core.ObservabilitySettings{
+		Exporters: map[string]core.ExporterSpec{"local": {Endpoint: hold.URL}, "other": {Endpoint: hold.URL}}}}}}
+	log := &syncBuffer{}
+	e := New(Deps{Store: st, Snapshots: snaps, Client: &http.Client{}, Clock: fixedClock{},
+		Log: slog.New(slog.NewTextHandler(log, nil)), Version: "1.2.3", Instance: "inst-1"})
+
+	in := core.ReplayInput{Exporter: "local", Since: since, Until: since.Add(time.Hour)}
+	res, err := e.Replay(ctx, "p1", in)
+	if err != nil || res.Calls != 0 || res.DryRun || res.Exporter != "local" || !res.Until.Equal(in.Until) {
+		t.Fatalf("start: %+v %v, want the window and no counts", res, err)
+	}
+	select {
+	case <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the replay sent nothing")
+	}
+	if _, err := e.Replay(ctx, "p1", in); !errors.Is(err, core.ErrConflict) ||
+		!strings.Contains(err.Error(), `a replay to exporter "local" is already running`) {
+		t.Errorf("a second replay to local: %v, want conflict", err)
+	}
+	dry := in
+	dry.DryRun = true
+	if res, err := e.Replay(ctx, "p1", dry); err != nil || res.Calls != 1 {
+		t.Errorf("a dry run while local sends: %+v %v, want 1 call", res, err)
+	}
+	other := in
+	other.Exporter = "other"
+	if _, err := e.Replay(ctx, "p1", other); err != nil {
+		t.Errorf("a replay to other while local sends: %v", err)
+	}
+
+	dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	e.Drain(dctx)
+	if dctx.Err() != nil {
+		t.Fatalf("Drain waited %s: the replays did not end", time.Since(start))
+	}
+	e.q.mu.Lock()
+	running := len(e.q.replays)
+	e.q.mu.Unlock()
+	// Each run logs once as it ends: finished when its POST failed, stopped when it was still paging.
+	if ended := strings.Count(log.String(), "otel replay finished") + strings.Count(log.String(), "otel replay stopped"); running != 0 || ended != 2 {
+		t.Errorf("after Drain: %d replays running, log %q", running, log.String())
+	}
+	if _, err := e.Replay(ctx, "p1", in); !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), "bobr is stopping") {
+		t.Errorf("a replay after Drain: %v, want conflict, stopping", err)
 	}
 }
 

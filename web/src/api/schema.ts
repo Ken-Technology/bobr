@@ -768,12 +768,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Anthropic-compatible messages, with streaming
+         * Anthropic-compatible messages
          * @description Takes the Anthropic messages format. The key may come in `x-api-key`
          *     instead of `Authorization`. The operation comes from `X-Bobr-Operation`;
          *     when the registry does not know it or none is given, the body's `model`
          *     is used. Fields bobr does not model are passed through to
-         *     Anthropic-format vendors.
+         *     Anthropic-format vendors. The route does not stream yet:
+         *     `"stream": true` answers 400 `invalid_request_error`.
          */
         post: operations["messages"];
         delete?: never;
@@ -858,8 +859,8 @@ export interface paths {
          *     exactly one of `text`, `json` and `parts` (text and image parts). A
          *     question is `boolean`, `choice` (with 2 to 32 `options`) or `score`
          *     (with 2 to 32 `levels`, lowest first). Limits: 1 to 100 items, 1 to 32
-         *     questions, at most 1000 pairs, ids of 1 to 128 characters. `extra` goes
-         *     to the vendor as it is.
+         *     questions, at most 1000 pairs, ids of 1 to 128 characters with no
+         *     control characters. `extra` goes to the vendor as it is.
          *
          *     bobr checks every answer before it accepts the attempt: every pair is
          *     answered exactly once; the kind matches; a choice is one of the
@@ -1097,6 +1098,9 @@ export interface paths {
          *     (for a choice question, the total variation distance between their
          *     two distributions). `shift` and `disagree` count answered verdicts;
          *     `abstain` counts every answer.
+         *
+         *     A report reads at most 10,000 series (question, kind and vendor): an
+         *     operation over that answers 400, and `question` narrows it to one.
          */
         get: operations["getVerdictDrift"];
         put?: never;
@@ -2266,9 +2270,10 @@ export interface paths {
          *     set, with the vendors that meet each, and every pair no vendor of its
          *     route meets: an override and an operation it reaches, or an
          *     operation's own requirement. `operation` keeps only that operation;
-         *     `tenant` keeps only the overrides of that tenant. Needs the `read`
-         *     role. The CLI's `bobr privacy check` exits 7 when `unmet` is not
-         *     empty.
+         *     `tenant` keeps only the overrides of that tenant. `skipped` names
+         *     the objects the server cannot read, whose requirements the check
+         *     cannot see. Needs the `read` role. The CLI's `bobr privacy check`
+         *     exits 7 when `unmet` or `skipped` is not empty.
          */
         get: operations["privacyCheck"];
         put?: never;
@@ -3438,7 +3443,9 @@ export interface paths {
          * Export a window of stored calls again to one exporter
          * @description With `dry_run`, answers how many calls and spans would be sent and
          *     sends nothing. Otherwise answers 202 and goes on sending after the
-         *     answer.
+         *     answer, until the window is done or bobr stops. Each bobr process
+         *     sends one replay to an exporter at a time: another to the same
+         *     exporter answers 409 until the first ends.
          */
         post: operations["otelReplay"];
         delete?: never;
@@ -6185,7 +6192,7 @@ export interface components {
         };
         /** @description One item to judge. It has exactly one of `text`, `json` and `parts`. */
         EvalItem: {
-            /** @description Unique among the call's items. */
+            /** @description Unique among the call's items. No control characters. */
             id: string;
             text?: string;
             /** @description Any JSON value. `null` counts as absent. */
@@ -6195,7 +6202,7 @@ export interface components {
         };
         /** @description One question every item is judged on. */
         EvalQuestion: {
-            /** @description Unique among the call's questions. */
+            /** @description Unique among the call's questions. No control characters. */
             id: string;
             /** @enum {string} */
             kind: "boolean" | "choice" | "score";
@@ -9306,6 +9313,15 @@ export interface components {
                 /** @description Why each route entry falls short, in route order, such as `fake-r (region: us is not in eu)`. */
                 reasons: string[];
             }[];
+            /**
+             * @description Each settings, group, operation and override object stored in a
+             *     form this server cannot read (such as one a newer version wrote),
+             *     as `<kind> <name>`, whatever the filters: the check cannot see
+             *     what it requires. Calls still fail closed on it: a call to a
+             *     skipped operation, or one a skipped object reaches whose
+             *     requirement cannot be read, is refused with `unavailable`.
+             */
+            skipped?: string[];
         };
         /**
          * @description A family object: operations whose settings name the family run its
@@ -10506,7 +10522,7 @@ export interface components {
         PushPromptResult: {
             name: string;
             /** @enum {string} */
-            status: "created" | "updated" | "unchanged" | "deleted" | "conflict";
+            status: "created" | "updated" | "unchanged" | "deleted";
             /** Format: int64 */
             version?: number;
             /** Format: int64 */
@@ -11901,7 +11917,10 @@ export interface components {
             /**
              * @description By outcome: accepted, duplicate, skipped_gateway,
              *     skipped_not_model, skipped_outer_span, text_dropped_sensitive,
-             *     rejected_invalid, rejected_limit.
+             *     rejected_invalid, rejected_limit, and the trace store's
+             *     span_stored, span_duplicate, span_dropped_sampled,
+             *     span_dropped_limit, span_dropped_time,
+             *     span_text_dropped_sensitive and score_imported.
              */
             counts: {
                 [key: string]: number;
@@ -14868,11 +14887,7 @@ export interface operations {
             };
         };
         responses: {
-            /**
-             * @description The message. With `"stream": true`, a `text/event-stream` of
-             *     Anthropic stream events, and no `X-Bobr-Cost` header: a stream's
-             *     headers go out before its cost is known.
-             */
+            /** @description The message. */
             200: {
                 headers: {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
@@ -14894,7 +14909,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnthropicMessage"];
-                    "text/event-stream": string;
                 };
             };
             default: components["responses"]["AnthropicError"];
@@ -19460,6 +19474,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     rebuildAnalytics: {
