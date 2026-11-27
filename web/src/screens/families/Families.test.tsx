@@ -6,10 +6,11 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { findScreen, navEntries } from '../../shell/screens';
-import { renderWithApp } from '../../test/render';
+import { renderSettled, renderWithApp } from '../../test/render';
 import {
-  familyData, familyRoutes, MANUAL_TEXT, MEASURED_TEXT, MOVED_TEXT, OTHER_TEXT, PRICE_TEXT, REVERTED_TEXT, WAITING_TEXT,
+  familyData, familyRoutes, MANUAL_TEXT, MEASURED_TEXT, move, MOVED_TEXT, OTHER_TEXT, PRICE_TEXT, REVERTED_TEXT, WAITING_TEXT,
 } from './fixtures';
+import type { Move } from './types';
 
 // signedInAs answers /admin/v1/me with a person of role; put it first in routes.
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -217,7 +218,8 @@ describe('families', () => {
     expect(writes).toHaveLength(1);
     expect([writes[0].method, writes[0].path, writes[0].body]).toEqual(['POST', '/admin/v1/families/swift/revert', undefined]);
     expect(writes[0].headers['X-Bobr-Reason']).toBe('swift-3 answers refunds worse');
-    await waitFor(() => expect(gets(calls, '/admin/v1/families/swift/moves')).toBe(moves + 1));
+    // The panel reads the moves once before it reverts, and the page reads them again after.
+    await waitFor(() => expect(gets(calls, '/admin/v1/families/swift/moves')).toBe(moves + 2));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull());
   });
 
@@ -267,6 +269,137 @@ describe('families', () => {
   it("an unknown family shows the server's message", async () => {
     renderWithApp({ routes: familyRoutes(), hash: '#/families/nope' });
     expect(await screen.findByText('family nope does not exist')).toBeTruthy();
+  });
+
+  it('shows a status error on the family page, with no Move or Revert', async () => {
+    const down = error('GET', '/admin/v1/families/swift/status', 503, 'unavailable', 'the catalog is not reachable');
+    await renderSettled({ routes: [signedInAs('change'), down, ...familyRoutes()], hash: '#/families/swift' });
+    expect(screen.getByText('the catalog is not reachable')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Move' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull();
+  });
+
+  it('shows a moves error and a notices error inside the Moves card only', async () => {
+    const moves = error('GET', '/admin/v1/families/swift/moves', 500, 'internal', 'the moves store is down');
+    const notices = error('GET', '/admin/v1/notices', 500, 'internal', 'the notices store is down');
+    await renderSettled({ routes: [moves, notices, ...familyRoutes()], hash: '#/families/swift' });
+    const card = screen.getByRole('heading', { name: 'Moves' }).closest('.card') as HTMLElement;
+    expect(within(card).getByText('the moves store is down')).toBeTruthy();
+    expect(within(card).getByText('the notices store is down')).toBeTruthy();
+    expect(screen.getByText('acme/swift-4 lacks tools, which swift-3 has')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Move' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('turns following off on the family page and reads the status again', async () => {
+    const writes: ApiRequest[] = [];
+    const { calls, user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families/swift' });
+    const sw = await screen.findByRole('group', { name: 'Follow swift' });
+    await user.click(within(sw).getByRole('button', { name: 'Off' }));
+    const panel = panelOf('Stop following for swift');
+    expect(within(panel).getByText('swift stays on swift-3 until someone moves it.')).toBeTruthy();
+    await user.type(within(panel).getByLabelText('Reason'), 'pause swift');
+    const statuses = gets(calls, '/admin/v1/families/swift/status');
+    await user.click(within(panel).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(gets(calls, '/admin/v1/families/swift/status')).toBe(statuses + 1));
+    expect(writes.map((w) => [w.method, w.path])).toEqual([['PUT', '/admin/v1/objects/family/swift']]);
+    const after = screen.getByRole('group', { name: 'Follow swift' });
+    await waitFor(() => expect(within(after).getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe('true'));
+  });
+
+  it('disables the button while the request runs', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const slow: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/families/swift/move', reply: async () => {
+        await held;
+        return { body: {} };
+      },
+    };
+    const { user } = renderWithApp({ routes: [slow, ...familyRoutes()], hash: '#/families/swift' });
+    await user.click(await screen.findByRole('button', { name: 'Move' }));
+    const panel = panelOf('Move swift');
+    await user.type(within(panel).getByLabelText('To'), 'swift-2');
+    await user.type(within(panel).getByLabelText('Reason'), 'back to swift-2');
+    const button = within(panel).getByRole('button', { name: 'Move' }) as HTMLButtonElement;
+    await user.click(button);
+    await waitFor(() => expect(button.disabled).toBe(true));
+    release();
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Move swift' })).toBeNull());
+  });
+
+  it("lists a move's eval runs", async () => {
+    const data = familyData();
+    data.moves.swift[0].evals = [
+      { operation: 'support.reply', done: false },
+      { operation: 'support.refund', done: true, gate: 'pass' },
+    ] as unknown as Move['evals'];
+    renderWithApp({ routes: familyRoutes(data), hash: '#/families/swift' });
+    expect(await screen.findByText('Moved by a person')).toBeTruthy();
+    const [three, two] = [...document.querySelectorAll<HTMLElement>('.fm-move')];
+    expect([...three.querySelectorAll('.fm-evals li')].map((li) => li.textContent)).toEqual([
+      'support.reply: running', 'support.refund: done, gate pass',
+    ]);
+    expect(within(three).queryByText('Evals: none started')).toBeNull();
+    expect(within(two).getByText('Evals: none started')).toBeTruthy();
+  });
+
+  it('drops a Load more that was still running when the page reads its messages again', async () => {
+    // Pages of 4: the first is 108 to 105 and Load more asks below 105. That answer waits until the
+    // test releases it, after a move added notice 109 and the page read 109 to 106 again.
+    const data = familyData();
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const pages: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/notices',
+      reply: async (req) => {
+        const cursor = Number(req.query.get('cursor') ?? 0);
+        const page = data.notices.filter((n) => !cursor || n.id < cursor).slice(0, 4);
+        if (cursor === 105) await held;
+        return { body: { notices: page, next_cursor: page.length === 4 ? String(page[3].id) : '' } };
+      },
+    };
+    const { calls, user } = renderWithApp({ routes: [pages, ...familyRoutes(data)], hash: '#/families/swift' });
+    await user.click(await screen.findByRole('button', { name: 'Load more messages' }));
+    await user.click(screen.getByRole('button', { name: 'Move' }));
+    const panel = panelOf('Move swift');
+    await user.type(within(panel).getByLabelText('To'), 'swift-2');
+    await user.type(within(panel).getByLabelText('Reason'), 'back to swift-2');
+    await user.click(within(panel).getByRole('button', { name: 'Move' }));
+    expect(await screen.findByText('swift moved from swift-3 to swift-2 (acme/swift-2).')).toBeTruthy();
+    release();
+
+    // The old page would have put 104 to 102 after 106 and ended the list, so 105 never showed.
+    const more = screen.getByRole('button', { name: 'Load more messages' }) as HTMLButtonElement;
+    await waitFor(() => expect(more.disabled).toBe(false));
+    expect(messages(document)).not.toContain(REVERTED_TEXT);
+    await user.click(more);
+    await waitFor(() => expect(messages(document)).toContain(MANUAL_TEXT));
+    const ids = messages(document);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(calls.filter((c) => c.path === '/admin/v1/notices').map((c) => c.query.get('cursor'))).toEqual([null, '105', null, '106']);
+  });
+
+  it('reverts nothing when the family moved since the page read it', async () => {
+    const data = familyData();
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: familyRoutes(data, writes), hash: '#/families/swift' });
+    await user.click(await screen.findByRole('button', { name: 'Revert' }));
+    const panel = panelOf('Revert the last move of swift');
+    expect(within(panel).getByText('swift goes back from swift-3 to swift-2.')).toBeTruthy();
+    // Meanwhile the catalog moves swift on to swift-4.
+    data.moves.swift.unshift(move({ id: 4, from_model: 'swift-3', to_model: 'swift-4', to_catalog: 'acme/swift-4', created_at: '2026-11-25T09:00:00Z' }));
+    await user.type(within(panel).getByLabelText('Reason'), 'go back');
+    await user.click(within(panel).getByRole('button', { name: 'Revert' }));
+    expect(await within(panel).findByText('This family moved since you opened this. Close this and open Revert again to see its last move.')).toBeTruthy();
+    expect(writes).toHaveLength(0);
+    expect(await screen.findByText('swift-3 -> swift-4')).toBeTruthy();
   });
 
   it('shows a waiting member and the skipped ones on the family page', async () => {

@@ -3,7 +3,8 @@
 
 // One alert's panel: its state and rule, its details, a 24-hour chart with the threshold, its
 // events, and for the change role mute, disable and edit. Every write is a PUT of the whole
-// object with a reason (writeAlert); Edit opens the registry's editor on the same object.
+// object with a reason (writeAlert); Edit reads the object again and opens the registry's editor
+// on it, and closing the editor reloads the list and the events.
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject } from '../../api/types';
@@ -14,8 +15,8 @@ import { headerProblem } from '../registry/registry';
 import { SpecEditor } from '../registry/SpecEditor';
 import {
   type AlertEvent, type AlertEventList, type AlertSpec, type AlertStatus, buckets, chartQuery, EVENTS_PAGE, iso, isMuted, lastHourOpen,
-  type Line, MAX_ALERTS, measureWords, MIN_CALLS, MUTE_HOURS, niceMax, type QueryResult, ruleText, seriesFrom, unitOf, valueText, windowWords,
-  stateOf, writeAlert, writeError,
+  type Line, MAX_ALERTS, measureWords, MIN_CALLS, MUTE_HOURS, niceMax, objectPath, type QueryResult, ruleText, seriesFrom, unitOf, valueText,
+  windowWords, stateOf, writeAlert, writeError,
 } from './alerts';
 
 const HOUR = 3_600_000;
@@ -36,11 +37,6 @@ export function State({ a, now }: { a: AlertStatus; now: Date }) {
   );
 }
 
-// objectOf is the alert as the registry's editor opens it: the list answers its name, version and spec.
-function objectOf(a: AlertStatus): ApiObject {
-  return { project: '', kind: 'alert', name: a.name, version: a.version, spec: a.spec as never, updated_at: '', updated_by: '' };
-}
-
 export function AlertPanel({ name, alert, loaded, onClose, onChanged }: {
   name: string;
   alert?: AlertStatus;
@@ -49,7 +45,8 @@ export function AlertPanel({ name, alert, loaded, onClose, onChanged }: {
   onChanged(): void; // reloads the list
 }) {
   const changer = can(useSession(), 'change');
-  const [editing, setEditing] = useState(false);
+  // editing is the alert object as read when Edit was clicked: the list's version may be old.
+  const [editing, setEditing] = useState<ApiObject | null>(null);
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => {
     onChanged();
@@ -58,9 +55,14 @@ export function AlertPanel({ name, alert, loaded, onClose, onChanged }: {
 
   if (editing && alert) {
     // The registry's rules sit under .rg; display: contents keeps the wrapper out of the layout.
+    // Closing reloads too: after a 409 the editor says to close it and open it again.
+    const close = () => {
+      setEditing(null);
+      reload();
+    };
     return (
       <div className="rg" style={{ display: 'contents' }}>
-        <SpecEditor kind="alert" object={objectOf(alert)} onClose={() => setEditing(false)} onSaved={reload} />
+        <SpecEditor kind="alert" object={editing} onClose={close} onSaved={reload} />
       </div>
     );
   }
@@ -72,7 +74,7 @@ export function AlertPanel({ name, alert, loaded, onClose, onChanged }: {
       ) : (
         <>
           <Summary a={alert} />
-          {changer && <Actions a={alert} onDone={reload} onEdit={() => setEditing(true)} />}
+          {changer && <Actions a={alert} onDone={reload} onEdit={setEditing} />}
           <h3 className="al-h">Last 24 hours</h3>
           <Chart name={alert.name} spec={alert.spec} />
           <h3 className="al-h">Events</h3>
@@ -115,8 +117,9 @@ function Summary({ a }: { a: AlertStatus }) {
 
 interface Act { title: string; change(reason: string): Partial<AlertSpec> }
 
-// Actions are mute, unmute, disable, enable and edit. Each write asks for a reason first.
-function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit(): void }) {
+// Actions are mute, unmute, disable, enable and edit. Each write asks for a reason first. Edit
+// reads the alert object and hands it on, so the editor starts from its current version.
+function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit(o: ApiObject): void }) {
   const [act, setAct] = useState<Act | null>(null);
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string>();
@@ -149,6 +152,15 @@ function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit
     }
   }
 
+  async function edit() {
+    setFailed(undefined);
+    try {
+      onEdit(await api.get<ApiObject>(objectPath(a.name)));
+    } catch (err) {
+      setFailed(writeError(err));
+    }
+  }
+
   const muted = isMuted(a.spec, new Date());
   return (
     <div className="al-actions">
@@ -174,7 +186,7 @@ function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit
         ) : (
           <Button size="sm" onClick={() => open({ title: 'Disable', change: () => ({ disabled: true }) })}>Disable</Button>
         )}
-        <Button size="sm" onClick={onEdit}>Edit</Button>
+        <Button size="sm" onClick={() => void edit()}>Edit</Button>
       </div>
       {act && (
         <form className="al-form" aria-label={act.title} onSubmit={(e) => void save(e)}>

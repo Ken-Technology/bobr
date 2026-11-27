@@ -45,11 +45,13 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
   const [answer, setAnswer] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<{ key: string; result?: PromptCheck; error?: string }>();
+  const [round, setRound] = useState(0); // a new round runs the checks again
   const key = `${label}@${version}`;
   const goodLabel = validLabel(label);
 
   // The checks run on open and again whenever the label or the version changes; a label being
-  // typed is checked once the typing pauses.
+  // typed is checked once the typing pauses. A move the server refused for a failed check runs them
+  // again, so the list and Move match what the server says.
   useEffect(() => {
     if (!goodLabel) return;
     let live = true;
@@ -63,7 +65,7 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
       live = false;
       clearTimeout(timer);
     };
-  }, [key]);
+  }, [key, round]);
 
   const current = goodLabel && check?.key === key ? check : undefined;
   const result = current?.result;
@@ -82,6 +84,10 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
       else onMoved();
     } catch (e) {
       setAnswer(messageOf(e));
+      if (e instanceof ApiError && e.code === 'check_failed') {
+        setCheck(undefined);
+        setRound((r) => r + 1);
+      }
     } finally {
       setBusy(false);
     }

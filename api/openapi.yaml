@@ -20052,7 +20052,6 @@ components:
             - updated
             - unchanged
             - deleted
-            - conflict
         version:
           type: integer
           format: int64

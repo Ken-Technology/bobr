@@ -10506,7 +10506,7 @@ export interface components {
         PushPromptResult: {
             name: string;
             /** @enum {string} */
-            status: "created" | "updated" | "unchanged" | "deleted" | "conflict";
+            status: "created" | "updated" | "unchanged" | "deleted";
             /** Format: int64 */
             version?: number;
             /** Format: int64 */
