@@ -213,7 +213,8 @@ func (l *linter) lintPages() (int, error) {
 	return len(files), nil
 }
 
-// pageFrontMatter checks a page's front matter by the rules of docs/README.md.
+// pageFrontMatter checks a page's front matter by the rules of docs/README.md: a recipe, a page under
+// docs/recipes/, runs on the demo.
 func (l *linter) pageFrontMatter(rel string, d *doc) {
 	if !d.hasFront {
 		l.add(rel, 1, "no front matter: a page starts with a --- line, test: demo or test: none, and a --- line (see docs/README.md)")
@@ -224,7 +225,7 @@ func (l *linter) pageFrontMatter(rel string, d *doc) {
 		l.add(rel, 1+yamlErrorLine(err), "front matter does not parse: %v", err)
 		return
 	}
-	hasTest := false
+	hasTest, test, testLine := false, "", 1
 	if len(n.Content) == 1 && n.Content[0].Kind == yaml.MappingNode {
 		m := n.Content[0].Content
 		for i := 0; i+1 < len(m); i += 2 {
@@ -232,7 +233,7 @@ func (l *linter) pageFrontMatter(rel string, d *doc) {
 			line := 1 + k.Line
 			switch k.Value {
 			case "test":
-				hasTest = true
+				hasTest, test, testLine = true, v.Value, line
 				if v.Kind != yaml.ScalarNode || (v.Value != "demo" && v.Value != "none") {
 					l.add(rel, line, "test must be demo or none, not %q", v.Value)
 				}
@@ -251,7 +252,10 @@ func (l *linter) pageFrontMatter(rel string, d *doc) {
 	} else if len(n.Content) == 1 {
 		l.add(rel, 2, "front matter is not a map of keys")
 	}
-	if !hasTest {
+	switch {
+	case strings.HasPrefix(rel, "docs/recipes/") && test != "demo":
+		l.add(rel, testLine, "a recipe runs on the demo: set test: demo")
+	case !hasTest:
 		l.add(rel, 1, "front matter has no test: write test: demo or test: none")
 	}
 }

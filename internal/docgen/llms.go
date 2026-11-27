@@ -5,6 +5,7 @@ package docgen
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,8 +16,9 @@ import (
 // defaultSummary is llms.txt's summary while docs/index.md does not exist.
 const defaultSummary = "bobr is an open-source, self-hosted control plane for AI calls."
 
-// LLMsFullLimit is the size llms-full.txt should stay under. Over it, the docgen command warns.
-const LLMsFullLimit = 400 * 1024
+// LLMsFullLimit is the size llms-full.txt stays under, in bytes: 1 MB. Over it, each page under reference/
+// is cut to a link; still over it, Generate fails. A variable, so tests can lower it.
+var LLMsFullLimit = 1024 * 1024
 
 // llmsPage is one page of nav.yaml that exists.
 type llmsPage struct {
@@ -88,15 +90,55 @@ func makeLLMs(root string, generated []File) ([]File, error) {
 		}
 	}
 
-	var full []string
-	for _, p := range pages {
-		full = append(full, "<!-- "+p.path+" -->\n"+cutInfoStrings(strings.Trim(p.body, "\n"))+"\n")
+	full, err := llmsFull(pages)
+	if err != nil {
+		return nil, err
 	}
 	return []File{
 		{Path: llmsPath, Content: []byte(b.String())},
-		{Path: llmsFullPath, Content: []byte(strings.Join(full, "\n"))},
+		{Path: llmsFullPath, Content: []byte(full)},
 	}, nil
 }
+
+// llmsFull makes llms-full.txt: for each page, a line <!-- path --> and the page. Over LLMsFullLimit, each
+// page under reference/ is that line and one line "See <path>: <summary>" instead; still over it, an error
+// names the size and the five biggest pages.
+func llmsFull(pages []llmsPage) (string, error) {
+	entries := make([]string, len(pages))
+	for i, p := range pages {
+		entries[i] = "<!-- " + p.path + " -->\n" + cutInfoStrings(strings.Trim(p.body, "\n")) + "\n"
+	}
+	if full := strings.Join(entries, "\n"); len(full) <= LLMsFullLimit {
+		return full, nil
+	}
+	for i, p := range pages {
+		if strings.HasPrefix(p.path, "reference/") {
+			line := "See " + p.path
+			if p.summary != "" {
+				line += ": " + p.summary
+			}
+			entries[i] = "<!-- " + p.path + " -->\n" + line + "\n"
+		}
+	}
+	full := strings.Join(entries, "\n")
+	if len(full) <= LLMsFullLimit {
+		return full, nil
+	}
+	order := make([]int, len(pages))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return len(entries[b]) - len(entries[a]) })
+	var top []string
+	for _, i := range order[:min(5, len(order))] {
+		top = append(top, fmt.Sprintf("%s (%d KB)", pages[i].path, kb(len(entries[i]))))
+	}
+	return "", fmt.Errorf("llms-full.txt is %d KB, over the %d KB limit, after the reference pages were cut to links; the five biggest pages: %s",
+		kb(len(full)), kb(LLMsFullLimit), strings.Join(top, ", "))
+}
+
+// kb is n bytes in KB, rounded up.
+func kb(n int) int { return (n + 1023) / 1024 }
 
 // pageContent returns the page at path, relative to docs/: the generated file, else root/docs/<path>.
 // ok is false when it is neither. A file left under docs/reference/ that no generator made this time is

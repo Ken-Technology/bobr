@@ -134,6 +134,36 @@ func TestNavCoversEveryPage(t *testing.T) {
 	}
 }
 
+func TestNonStrictNavAllowsMissingPage(t *testing.T) {
+	nav := "strict: false\nsections: [Start]\npages:\n" +
+		"  - {path: page.md, section: Start, title: T, owner: o}\n" +
+		"  - {path: guide/other.md, section: Start, title: T, owner: o}\n" +
+		"  - {path: later.md, section: Start, title: T, owner: o}\n" +
+		"  - {path: gone.md, section: Start, title: T, owner: o}\n"
+	wantProblems(t, lintTree(t, testTree(t, map[string]string{"docs/nav.yaml": nav})))
+}
+
+func TestRecipeMustRunOnTheDemo(t *testing.T) {
+	nav := "strict: false\nsections: [Start, Recipes]\npages:\n" +
+		"  - {path: page.md, section: Start, title: T, owner: o}\n" +
+		"  - {path: guide/other.md, section: Start, title: T, owner: o}\n" +
+		"  - {path: later.md, section: Start, title: T, owner: o}\n" +
+		"  - {path: outside.md, section: Recipes, title: T, owner: o}\n" +
+		"  - {path: recipes/none.md, section: Recipes, title: T, owner: o}\n" +
+		"  - {path: recipes/notest.md, section: Recipes, title: T, owner: o}\n" +
+		"  - {path: recipes/demo.md, section: Recipes, title: T, owner: o}\n"
+	root := testTree(t, map[string]string{
+		"docs/nav.yaml":          nav,
+		"docs/outside.md":        "---\ntest: none\n---\n# Outside\n",
+		"docs/recipes/none.md":   "---\nfakevendor: [\"-x\"]\ntest: none\n---\n# None\n",
+		"docs/recipes/notest.md": "---\nfakevendor: [\"-x\"]\n---\n# No test\n",
+		"docs/recipes/demo.md":   "---\ntest: demo\n---\n# Demo\n",
+	})
+	wantProblems(t, lintTree(t, root),
+		"docs/recipes/none.md:3: a recipe runs on the demo: set test: demo",
+		"docs/recipes/notest.md:1: a recipe runs on the demo: set test: demo")
+}
+
 func TestFrontMatter(t *testing.T) {
 	nav := "# map\nstrict: false\nsections: [Start]\npages:\n" +
 		"  - {path: none.md, section: Start, title: T, owner: o}\n" +
