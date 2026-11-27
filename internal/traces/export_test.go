@@ -98,8 +98,8 @@ func flushCaptures(t *testing.T, srv *servertest.Server) {
 	}
 }
 
-// spanTextCapture stores an app span's text, in the stored shape, under its stored id and marks it has_text (task
-// 44 stores span text at ingest; until it does, the test puts it there).
+// spanTextCapture stores an app span's text, in the stored shape, under its stored id and marks it has_text, for a
+// span whose text ingest does not keep (a sensitive one).
 func spanTextCapture(t *testing.T, srv *servertest.Server, trace, spanID, input, output string) {
 	t.Helper()
 	var id string
@@ -120,8 +120,8 @@ func newExportFixture(t *testing.T) exportFixture {
 	start := time.Now().UTC().Add(-time.Minute)
 	evalEv := fmt.Sprintf(`{"name":"gen_ai.evaluation.result","timeUnixNano":"%d","attributes":[%s,%s]}`, start.UnixNano(),
 		kv("gen_ai.evaluation.name", "imported-helpful"), `{"key":"gen_ai.evaluation.score.value","value":{"doubleValue":0.9}}`)
-	excEv := fmt.Sprintf(`{"name":"exception","timeUnixNano":"%d","attributes":[%s,%s]}`, start.Add(400*time.Millisecond).UnixNano(),
-		kv("exception.type", "PermissionDenied"), kv("exception.message", "refund not allowed"))
+	excEv := fmt.Sprintf(`{"name":"exception","timeUnixNano":"%d","attributes":[%s,%s,%s]}`, start.Add(400*time.Millisecond).UnixNano(),
+		kv("exception.type", "PermissionDenied"), kv("exception.message", "refund not allowed"), kv("exception.stacktrace", "at refund()"))
 	post(t, srv, srv.AdminKey,
 		otlpSpan(expTrace, expRoot, "", "invoke_agent support-bot", 1, start, `{}`, []string{kv("gen_ai.operation.name", "invoke_agent"),
 			kv("gen_ai.agent.name", "support-bot"), kv("bobr.session", "sess-42"), kv("bobr.user", "user-7"),
@@ -133,7 +133,8 @@ func newExportFixture(t *testing.T) exportFixture {
 			kv("gen_ai.output.messages", `[{"role":"assistant","parts":[{"type":"text","content":"It ships today."}]}]`)}),
 		otlpSpan(expTrace, expTool, expRoot, "execute_tool refund", 1, start.Add(300*time.Millisecond),
 			`{"code":2,"message":"refund not allowed"}`, []string{kv("gen_ai.operation.name", "execute_tool"),
-				kv("gen_ai.tool.name", "refund"), kv("error.type", "PermissionDenied")}, excEv))
+				kv("gen_ai.tool.name", "refund"), kv("error.type", "PermissionDenied"),
+				kv("gen_ai.tool.call.arguments", `{"order_id":"1234"}`), kv("gen_ai.tool.call.result", `{"ok":false}`)}, excEv))
 	rows := gatewayRows(expTrace, expRoot, start.Add(500*time.Millisecond), false)
 	if _, err := srv.Store.InsertCalls(ctx, rows); err != nil {
 		t.Fatal(err)
@@ -141,9 +142,7 @@ func newExportFixture(t *testing.T) exportFixture {
 	req, _ := json.Marshal(core.Request{Messages: []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "Say hi"}}}}})
 	resp, _ := json.Marshal(core.Response{Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}, FinishReason: "stop"})
 	srv.Parts.Capturer.Capture(ctx, rows[1], req, resp)
-	spanTextCapture(t, srv, expTrace, expTool, `{"gen_ai.tool.call.arguments":"{\"order_id\":\"1234\"}"}`,
-		fmt.Sprintf(`{"gen_ai.tool.call.result":{"ok":false},"status_message":"refund not allowed","exceptions":[{"type":"PermissionDenied",`+
-			`"message":"refund not allowed","stacktrace":"at refund()","time":%q}]}`, start.Add(400*time.Millisecond).Format(time.RFC3339Nano)))
+	flushCaptures(t, srv) // the tool span's text: ingest keeps it as a capture under the span's id (task 44)
 
 	keys := srv.Parts.EvalKeys
 	one := 1.0
