@@ -4,6 +4,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,7 +22,7 @@ import (
 
 // labelColumns is every column of eval_label_items, in the order scanLabelItem reads them.
 const labelColumns = `id, project, rubric, subject_key, result_id, call_id, priority, reason, labels_needed,
-	labels_done, labelers, locked_by, locked_until, status, created_at`
+	labels_done, labelers, locked_by, locked_until, status, created_at, trace_id, session_id`
 
 // labelOrder is the queue order: priority, highest first, then age, oldest first.
 const labelOrder = `ORDER BY priority DESC, created_at, id`
@@ -32,17 +33,17 @@ func labelNotFound(id string) error {
 
 func scanLabelItem(row pgx.Row) (core.LabelItem, error) {
 	var it core.LabelItem
-	var resultID, callID, lockedBy *string
+	var resultID, callID, lockedBy, traceID, sessionID *string
 	var labelers []byte
 	err := row.Scan(&it.ID, &it.Project, &it.Rubric, &it.SubjectKey, &resultID, &callID, &it.Priority, &it.Reason,
-		&it.LabelsNeeded, &it.LabelsDone, &labelers, &lockedBy, &it.LockedUntil, &it.Status, &it.CreatedAt)
+		&it.LabelsNeeded, &it.LabelsDone, &labelers, &lockedBy, &it.LockedUntil, &it.Status, &it.CreatedAt, &traceID, &sessionID)
 	if err != nil {
 		return it, err
 	}
 	for _, f := range []struct {
 		from *string
 		to   *string
-	}{{resultID, &it.ResultID}, {callID, &it.CallID}, {lockedBy, &it.LockedBy}} {
+	}{{resultID, &it.ResultID}, {callID, &it.CallID}, {lockedBy, &it.LockedBy}, {traceID, &it.TraceID}, {sessionID, &it.SessionID}} {
 		if f.from != nil {
 			*f.to = *f.from
 		}
@@ -69,8 +70,8 @@ func (s *PG) EnqueueLabels(ctx context.Context, items []core.LabelItem) (added i
 		switch {
 		case it.Project == "" || it.Rubric == "" || it.SubjectKey == "" || it.Reason == "":
 			return 0, core.Errorf(core.ErrInvalid, "a label item needs a project, a rubric, a subject key and a reason")
-		case it.ResultID == "" && it.CallID == "":
-			return 0, core.Errorf(core.ErrInvalid, "label item %s needs a result or a call", it.SubjectKey)
+		case it.ResultID == "" && it.CallID == "" && it.TraceID == "" && it.SessionID == "":
+			return 0, core.Errorf(core.ErrInvalid, "label item %s needs a result, a call, a trace or a session", it.SubjectKey)
 		}
 	}
 	err = s.writeTx(ctx, nil, func(tx pgx.Tx) error {
@@ -80,11 +81,11 @@ func (s *PG) EnqueueLabels(ctx context.Context, items []core.LabelItem) (added i
 				it.ID = core.NewID()
 			}
 			tag, err := tx.Exec(ctx, `INSERT INTO eval_label_items (id, project, rubric, subject_key, result_id, call_id,
-				priority, reason, labels_needed, status, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', clock_timestamp())
+				priority, reason, labels_needed, status, created_at, trace_id, session_id)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', clock_timestamp(), $10, $11)
 				ON CONFLICT (project, rubric, subject_key) DO NOTHING`,
 				it.ID, it.Project, it.Rubric, it.SubjectKey, nullID(it.ResultID), nullID(it.CallID), it.Priority, it.Reason,
-				max(it.LabelsNeeded, 1))
+				max(it.LabelsNeeded, 1), nullID(it.TraceID), nullID(it.SessionID))
 			if err != nil {
 				return pgError(err, "", fmt.Sprintf("label item %s already exists", it.ID))
 			}
@@ -201,25 +202,36 @@ func (s *PG) SubmitLabel(ctx context.Context, k core.EvalKeys, project, itemID s
 }
 
 // putLabelExample creates the labels dataset of rubric when it is missing (or revives a deleted one)
-// and upserts example into it as PutCases does, in tx, with one change row from before to after.
+// and upserts example into it as PutCases does, in tx, with one change row from before to after. The
+// dataset's subject is the example's: trace for a case with a transcript of a trace, session for one of a
+// session, else call.
 func putLabelExample(ctx context.Context, tx pgx.Tx, k core.EvalKeys, project, rubric string, example *core.Case, a core.Audit) error {
 	name := core.LabelsDataset(rubric)
 	before, err := snapshotDataset(ctx, tx, project, name)
 	if err != nil {
 		return err
 	}
+	subject := core.SubjectCall
+	switch {
+	case example.Trace != nil && example.Meta.TraceID != "":
+		subject = core.SubjectTrace
+	case example.Trace != nil && example.Meta.SessionID != "":
+		subject = core.SubjectSession
+	}
 	if before == nil {
-		d := core.Dataset{Name: name, Kind: core.DatasetLabels, Rubric: rubric}
+		d := core.Dataset{Name: name, Kind: core.DatasetLabels, Subject: subject, Rubric: rubric}
 		if err := checkDataset(d); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO eval_datasets (project, name, kind, rubric, created_at) VALUES ($1, $2, $3, $4, now())
+		if _, err := tx.Exec(ctx, `INSERT INTO eval_datasets (project, name, kind, rubric, subject, created_at) VALUES ($1, $2, $3, $4, $5, now())
 			ON CONFLICT (project, name) DO UPDATE SET deleted = false, kind = EXCLUDED.kind, operation = '', rubric = EXCLUDED.rubric,
-				description = '', created_at = now()`, project, name, d.Kind, d.Rubric); err != nil {
+				subject = EXCLUDED.subject, description = '', created_at = now()`, project, name, d.Kind, d.Rubric, d.Subject); err != nil {
 			return pgError(err, "", "")
 		}
 	} else if before.Kind != core.DatasetLabels {
 		return core.Errorf(core.ErrConflict, "dataset %s is not a labels dataset", name)
+	} else if have := cmp.Or(before.Subject, core.SubjectCall); have != subject {
+		return core.Errorf(core.ErrConflict, "dataset %s holds %s cases, not %s cases", name, have, subject)
 	}
 	batch, err := prepareCases(k, project, []core.Case{*example})
 	if err != nil {
@@ -244,18 +256,18 @@ func putLabelExample(ctx context.Context, tx pgx.Tx, k core.EvalKeys, project, r
 	case !errors.Is(err, pgx.ErrNoRows):
 		return err
 	}
-	sealed := make([][]byte, 3)
+	sealed := make([][]byte, 4)
 	for i, f := range []struct {
 		field core.EvalField
 		plain []byte
-	}{{core.FieldCaseInput, p.in}, {core.FieldCaseExpected, p.exp}, {core.FieldCaseRecorded, p.rec}} {
+	}{{core.FieldCaseInput, p.in}, {core.FieldCaseExpected, p.exp}, {core.FieldCaseRecorded, p.rec}, {core.FieldCaseTrace, p.tr}} {
 		if sealed[i], err = k.Seal(project, f.field, f.plain); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO eval_cases (project, dataset, id, valid_from, split, content_mac, input, expected, recorded, meta)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		project, name, p.id, now, core.LabelSplit(p.sourceForLabel), p.mac, sealed[0], sealed[1], sealed[2], string(p.meta)); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO eval_cases (project, dataset, id, valid_from, split, content_mac, input, expected, recorded, meta, trace)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		project, name, p.id, now, core.LabelSplit(p.sourceForLabel), p.mac, sealed[0], sealed[1], sealed[2], string(p.meta), sealed[3]); err != nil {
 		return err
 	}
 	after, err := snapshotDataset(ctx, tx, project, name)
@@ -332,13 +344,14 @@ func (s *PG) LabelQueues(ctx context.Context, project string) ([]core.LabelQueue
 	return out, nil
 }
 
-// CountOnlineLabels counts the items of rubric created since then whose result belongs to an online run of suite.
+// CountOnlineLabels counts the items of rubric created since then whose result belongs to an online or
+// trace_online run of suite.
 func (s *PG) CountOnlineLabels(ctx context.Context, project, rubric, suite string, since time.Time) (int, error) {
 	var n int
 	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM eval_label_items i
 		JOIN eval_results r ON r.id = i.result_id AND r.project = i.project
 		JOIN eval_runs u ON u.id = r.run_id AND u.project = i.project
-		WHERE i.project = $1 AND i.rubric = $2 AND u.kind = 'online' AND u.suite = $3 AND i.created_at >= $4`,
+		WHERE i.project = $1 AND i.rubric = $2 AND u.kind IN ('online', 'trace_online') AND u.suite = $3 AND i.created_at >= $4`,
 		project, rubric, suite, since).Scan(&n)
 	return n, err
 }

@@ -22,12 +22,13 @@ const maxLabelBody = 64 << 10
 // errNotPerson is what a caller that is not a person gets from next, submit and skip.
 const errNotPerson = "labels come only from signed-in people"
 
-// EnqueueLabelsRequest puts outputs into a rubric's queue: a run's, or a sample of production calls.
-// Exactly one of Run and Calls is set.
+// EnqueueLabelsRequest puts outputs into a rubric's queue: a run's, a sample of production calls, or traces
+// (or their sessions). Exactly one of Run, Calls and Traces is set.
 type EnqueueLabelsRequest struct {
-	Rubric string        `json:"rubric"`
-	Run    string        `json:"run,omitempty"`
-	Calls  *EnqueueCalls `json:"calls,omitempty"`
+	Rubric string                 `json:"rubric"`
+	Run    string                 `json:"run,omitempty"`
+	Calls  *EnqueueCalls          `json:"calls,omitempty"`
+	Traces *core.TraceLabelSource `json:"traces,omitempty"`
 }
 
 // EnqueueCalls picks the production calls of an operation to sample.

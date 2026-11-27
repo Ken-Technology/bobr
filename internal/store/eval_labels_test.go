@@ -392,3 +392,72 @@ func TestCountOnlineLabels(t *testing.T) {
 		t.Fatalf("another rubric: %d, %v; want 0", n, err)
 	}
 }
+
+// Observability task 76: an item's trace and session round-trip, the labels dataset takes its first example's subject
+// and holds its transcript, and CountOnlineLabels counts the items of trace_online runs too.
+func TestLabelItemTraceColumns(t *testing.T) {
+	ctx := context.Background()
+	st, k := dsSetup(t)
+	const trace = "0af7651916cd43dd8448eb211c80319c"
+	items := enqueue(t, st,
+		core.LabelItem{Project: "demo", Rubric: "agent", SubjectKey: "trace:" + trace, TraceID: trace, Priority: 100, Reason: "sample", LabelsNeeded: 1},
+		core.LabelItem{Project: "demo", Rubric: "agent", SubjectKey: "session:sess-42", SessionID: "sess-42", Priority: 50, Reason: "sample", LabelsNeeded: 1})
+	got, err := st.NextLabel(ctx, "demo", "agent", "ana", labelLock)
+	if err != nil || got == nil || got.ID != items[0].ID || got.TraceID != trace || got.SessionID != "" || got.ResultID != "" || got.CallID != "" {
+		t.Fatalf("next: %+v, %v; want the trace item", got, err)
+	}
+	if it := getItem(t, st, items[1].ID); it.SessionID != "sess-42" || it.TraceID != "" {
+		t.Fatalf("the session item: %+v", it)
+	}
+
+	v := 1.0
+	score := func(it *core.LabelItem) core.Score {
+		return core.Score{TraceID: it.TraceID, SessionID: it.SessionID, Name: "agent", Criterion: "ok", Source: core.ScoreSourceHuman,
+			Rubric: "agent", RubricVersion: 1, Labeler: "ana", State: core.StateScored, Choice: "yes", Value: &v}
+	}
+	example := labelExample("t-"+trace, "ana")
+	example.Meta = core.CaseMeta{SourceCase: "trace:" + trace, TraceID: trace}
+	example.Trace = &core.TraceTranscript{TraceID: trace, Input: "[q01] question 01", Output: "GOOD reply",
+		Steps: []core.TranscriptStep{{SpanID: "00f067aa0ba90202", Depth: 1, Type: "tool", Name: "execute_tool lookup_order", Status: "ok"}}}
+	if _, err := st.SubmitLabel(ctx, k, "demo", got.ID, []core.Score{score(got)}, example, labelAudit("ana")); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := st.GetDataset(ctx, "demo", "labels.agent"); err != nil || d.Subject != core.SubjectTrace || d.Kind != core.DatasetLabels || d.Cases != 1 {
+		t.Fatalf("labels.agent: %+v, %v; want a labels dataset of subject trace with 1 case", d, err)
+	}
+	cases, _, err := st.ListCases(ctx, k, "demo", "labels.agent", core.CaseFilter{})
+	if err != nil || len(cases) != 1 || cases[0].Trace == nil || !reflect.DeepEqual(cases[0].Trace.Steps, example.Trace.Steps) ||
+		cases[0].Meta.TraceID != trace {
+		t.Fatalf("cases %+v, %v; want t-<trace> with its transcript", cases, err)
+	}
+	// A session example does not go into the trace dataset.
+	ses, err := st.NextLabel(ctx, "demo", "agent", "ana", labelLock)
+	if err != nil || ses == nil || ses.ID != items[1].ID {
+		t.Fatalf("next: %+v, %v; want the session item", ses, err)
+	}
+	other := labelExample("s-sess-42", "ana")
+	other.Meta, other.Trace = core.CaseMeta{SourceCase: "session:sess-42", SessionID: "sess-42"}, example.Trace
+	if _, err := st.SubmitLabel(ctx, k, "demo", ses.ID, []core.Score{score(ses)}, other, labelAudit("ana")); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("a session example into labels.agent: %v, want a conflict", err)
+	}
+
+	// A call example makes a call dataset.
+	call := enqueue(t, st, labelItem("c01.x", 100))[0]
+	if it := next(t, st, "ana"); it == nil || it.ID != call.ID {
+		t.Fatalf("next: %+v, want the call item", it)
+	}
+	if _, err := st.SubmitLabel(ctx, k, "demo", call.ID, []core.Score{labelScore(call, "ana", "helpful")}, labelExample("c01", "ana"), labelAudit("ana")); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := st.GetDataset(ctx, "demo", "labels.helpful"); err != nil || d.Subject != core.SubjectCall {
+		t.Fatalf("labels.helpful: %+v, %v; want subject call", d, err)
+	}
+
+	online := labelRun(t, st, k, core.RunKindTraceOnline, "s", "t-"+trace)
+	item := labelItem("trace:"+trace, 100)
+	item.ResultID, item.TraceID = online[0], trace
+	enqueue(t, st, item)
+	if n, err := st.CountOnlineLabels(ctx, "demo", "helpful", "s", time.Now().Add(-time.Hour)); err != nil || n != 1 {
+		t.Fatalf("CountOnlineLabels: %d, %v; want the trace_online run's item", n, err)
+	}
+}
