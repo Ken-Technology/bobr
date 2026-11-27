@@ -879,6 +879,39 @@ func TestSubmitErrorVendorText(t *testing.T) {
 	}
 }
 
+// A result's error is the vendor's answer even when the adapter gives it no HTTP status of its own (an Anthropic
+// row error has none): its text, which may quote the row, is kept only where the operation's text may be. A
+// security rule.
+func TestResultErrorVendorText(t *testing.T) {
+	const marker = "MARKER-ROW-TEXT"
+	h := newSched(t, `{}`)
+	h.srv.MustCLI(t, "set", "operation", "support.reply", "--patch", `{"settings":{"capture":false}}`, "--reason", "r")
+	h.mem.setResults(func(b memBatch) ([]core.BatchResult, error) {
+		out := make([]core.BatchResult, len(b.Items))
+		for i, it := range b.Items {
+			out[i] = core.BatchResult{CustomID: it.CustomID, Status: "errored",
+				Err: &core.VendorError{Kind: core.ErrBadRequest, Message: "messages.0: " + marker}}
+		}
+		return out, nil
+	})
+	job := h.start(t, batchOnlySpec, chatRows("a", "b")...)
+	h.round(t)
+	h.pollAgain(t, job.ID)
+	h.srv.Settle(t)
+	ledger := h.ledger(t, job.ID)
+	for custom, id := range rowIDs(t, h, job.ID) {
+		rs := ledger[id]
+		if len(rs) != 1 || rs[0].ErrorKind != core.ErrBadRequest || rs[0].HTTPStatus != 0 || rs[0].ErrorMessage == "" ||
+			strings.Contains(rs[0].ErrorMessage, marker) {
+			t.Errorf("ledger rows of %s: %+v", custom, rs)
+		}
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'failed' AND error_message <> '' AND strpos(error_message, $2) = 0`,
+		job.ID, marker); n != 2 {
+		t.Fatalf("%d rows failed without the vendor's text, want 2", n)
+	}
+}
+
 // failOnceOutcome is the package's Outcome step whose first RowsFailed fails, as a write that does not reach the
 // database.
 type failOnceOutcome struct {

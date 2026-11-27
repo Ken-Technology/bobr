@@ -366,79 +366,7 @@ func (s *PG) PutCases(ctx context.Context, k core.EvalKeys, project, dataset str
 				return err
 			}
 		}
-		subject := cmp.Or(before.Subject, core.SubjectCall)
-		for _, p := range batch {
-			if p.tr != nil && subject == core.SubjectCall {
-				return core.Errorf(core.ErrInvalid, "case %s has a trace: dataset %s holds call cases", p.id, dataset)
-			}
-			if p.tr == nil && subject != core.SubjectCall {
-				return core.Errorf(core.ErrInvalid, "case %s has no trace: dataset %s holds %s cases", p.id, dataset, subject)
-			}
-		}
-		now, err := txNow(ctx, tx)
-		if err != nil {
-			return err
-		}
-		ids := make([]string, len(batch))
-		for i, p := range batch {
-			ids[i] = p.id
-		}
-		rows, _ := tx.Query(ctx, `SELECT id, content_mac FROM eval_cases
-			WHERE project = $1 AND dataset = $2 AND id = ANY($3) AND valid_to IS NULL`, project, dataset, ids)
-		live := map[string]string{}
-		var id, mac string
-		if _, err := pgx.ForEachRow(rows, []any{&id, &mac}, func() error { live[id] = mac; return nil }); err != nil {
-			return err
-		}
-
-		var closing []string
-		var inserts pgx.Batch
-		for _, p := range batch {
-			have, ok := live[p.id]
-			switch {
-			case !ok:
-				counts.Added++
-			case have == p.mac:
-				counts.Unchanged++
-				continue
-			default:
-				counts.Changed++
-				closing = append(closing, p.id)
-			}
-			split := core.CaseSplit(p.id)
-			if before.Kind == core.DatasetLabels {
-				split = core.LabelSplit(p.sourceForLabel)
-			}
-			in, err := k.Seal(project, core.FieldCaseInput, p.in)
-			if err != nil {
-				return err
-			}
-			exp, err := k.Seal(project, core.FieldCaseExpected, p.exp)
-			if err != nil {
-				return err
-			}
-			rec, err := k.Seal(project, core.FieldCaseRecorded, p.rec)
-			if err != nil {
-				return err
-			}
-			tr, err := k.Seal(project, core.FieldCaseTrace, p.tr)
-			if err != nil {
-				return err
-			}
-			inserts.Queue(`INSERT INTO eval_cases (project, dataset, id, valid_from, split, content_mac, input, expected, recorded, meta, trace)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-				project, dataset, p.id, now, split, p.mac, in, exp, rec, string(p.meta), tr)
-		}
-		if counts.Added+counts.Changed == 0 {
-			return errNoCaseChange
-		}
-		if len(closing) > 0 {
-			if _, err := tx.Exec(ctx, `UPDATE eval_cases SET valid_to = $4
-				WHERE project = $1 AND dataset = $2 AND id = ANY($3) AND valid_to IS NULL`, project, dataset, closing, now); err != nil {
-				return err
-			}
-		}
-		if err := tx.SendBatch(ctx, &inserts).Close(); err != nil {
+		if counts, err = writeCases(ctx, tx, k, project, dataset, before.Kind, cmp.Or(before.Subject, core.SubjectCall), batch); err != nil {
 			return err
 		}
 		after, err := snapshotDataset(ctx, tx, project, dataset)
@@ -511,6 +439,87 @@ func mergeLabels(ctx context.Context, tx pgx.Tx, k core.EvalKeys, project, datas
 		merged[i].Expected = b
 	}
 	return prepareCases(k, project, merged)
+}
+
+// writeCases upserts batch into dataset, of kind and subject, in tx: a new id is added, a case whose
+// fingerprint differs from its live version closes that version and inserts the new one, an equal one is
+// left alone. Each case's side is the label split on a labels dataset, else the dataset split. It writes no
+// change row, and answers errNoCaseChange when the batch adds and changes nothing. PutCases and a label's
+// submit both write cases through it.
+func writeCases(ctx context.Context, tx pgx.Tx, k core.EvalKeys, project, dataset, kind, subject string, batch []preparedCase) (core.CaseCounts, error) {
+	var counts core.CaseCounts
+	for _, p := range batch {
+		if p.tr != nil && subject == core.SubjectCall {
+			return counts, core.Errorf(core.ErrInvalid, "case %s has a trace: dataset %s holds call cases", p.id, dataset)
+		}
+		if p.tr == nil && subject != core.SubjectCall {
+			return counts, core.Errorf(core.ErrInvalid, "case %s has no trace: dataset %s holds %s cases", p.id, dataset, subject)
+		}
+	}
+	now, err := txNow(ctx, tx)
+	if err != nil {
+		return counts, err
+	}
+	ids := make([]string, len(batch))
+	for i, p := range batch {
+		ids[i] = p.id
+	}
+	rows, _ := tx.Query(ctx, `SELECT id, content_mac FROM eval_cases
+		WHERE project = $1 AND dataset = $2 AND id = ANY($3) AND valid_to IS NULL`, project, dataset, ids)
+	live := map[string]string{}
+	var id, mac string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &mac}, func() error { live[id] = mac; return nil }); err != nil {
+		return counts, err
+	}
+
+	var closing []string
+	var inserts pgx.Batch
+	for _, p := range batch {
+		have, ok := live[p.id]
+		switch {
+		case !ok:
+			counts.Added++
+		case have == p.mac:
+			counts.Unchanged++
+			continue
+		default:
+			counts.Changed++
+			closing = append(closing, p.id)
+		}
+		split := core.CaseSplit(p.id)
+		if kind == core.DatasetLabels {
+			split = core.LabelSplit(p.sourceForLabel)
+		}
+		in, err := k.Seal(project, core.FieldCaseInput, p.in)
+		if err != nil {
+			return counts, err
+		}
+		exp, err := k.Seal(project, core.FieldCaseExpected, p.exp)
+		if err != nil {
+			return counts, err
+		}
+		rec, err := k.Seal(project, core.FieldCaseRecorded, p.rec)
+		if err != nil {
+			return counts, err
+		}
+		tr, err := k.Seal(project, core.FieldCaseTrace, p.tr)
+		if err != nil {
+			return counts, err
+		}
+		inserts.Queue(`INSERT INTO eval_cases (project, dataset, id, valid_from, split, content_mac, input, expected, recorded, meta, trace)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			project, dataset, p.id, now, split, p.mac, in, exp, rec, string(p.meta), tr)
+	}
+	if counts.Added+counts.Changed == 0 {
+		return counts, errNoCaseChange
+	}
+	if len(closing) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE eval_cases SET valid_to = $4
+			WHERE project = $1 AND dataset = $2 AND id = ANY($3) AND valid_to IS NULL`, project, dataset, closing, now); err != nil {
+			return counts, err
+		}
+	}
+	return counts, tx.SendBatch(ctx, &inserts).Close()
 }
 
 // ListCases answers the dataset's cases live at f.AsOf (zero means now), by id, with their text

@@ -7,12 +7,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
-	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
@@ -20,14 +18,11 @@ import (
 
 // New builds the anthropic batch adapter that adapter_anthropic.go registers.
 func TestAnthropicAdapterRegistered(t *testing.T) {
-	// The part stays registered after this test, as RegisterPart has no undo here; it keeps only the first Env
-	// it sees, so the servers later tests build are unchanged.
-	var env atomic.Pointer[batch.Env]
-	batch.RegisterPart(func(e *batch.Env, _ *api.BatchParts) error { env.CompareAndSwap(nil, e); return nil })
-	if _, err := batch.New(deps()); err != nil {
+	b, err := batch.New(deps())
+	if err != nil {
 		t.Fatal(err)
 	}
-	a := env.Load().Adapter("anthropic")
+	a := batch.AdapterOf(b, "anthropic")
 	if _, ok := a.(*anthropic.Batch); !ok || a.Name() != "anthropic" || a.Defaults().API != "anthropic" {
 		t.Fatalf("Adapter(anthropic) = %#v", a)
 	}
