@@ -31,6 +31,7 @@ type member struct {
 	// Guarded by Pool.mu.
 	initial         float64 // where the learner starts again after a reset: the last pool's initial, else 4
 	min, ceiling    float64 // the learner's bounds: the lowest min and the highest ceiling of its entries
+	lastHi          float64 // the ceiling of the entry last planned with it: a save holds L to it
 	learner         *Learner
 	inFlight        int
 	coolUntil       time.Time // a vendor 429 asked to wait until then: the gate holds the member's circuit open
@@ -214,7 +215,7 @@ func (p *Pool) memberLocked(credential, vm string, spec core.PoolSpec, rv core.R
 	}
 	lo, hi := boundsOf(spec, rv)
 	if m := p.members[key]; m != nil {
-		m.initial = initial
+		m.initial, m.lastHi = initial, hi
 		if lo < m.min || hi > m.ceiling {
 			m.min, m.ceiling = min(m.min, lo), max(m.ceiling, hi)
 			m.learner.Widen(m.min, m.ceiling)
@@ -226,7 +227,7 @@ func (p *Pool) memberLocked(credential, vm string, spec core.PoolSpec, rv core.R
 	if seeded {
 		start = s
 	}
-	m := &member{key: key, credential: credential, vendorModel: vm, initial: initial, min: lo, ceiling: hi,
+	m := &member{key: key, credential: credential, vendorModel: vm, initial: initial, min: lo, ceiling: hi, lastHi: hi,
 		lastUsed: now, project: project, vendor: rv.Vendor, seeded: seeded}
 	m.learner = NewLearner(start, m.min, m.ceiling, p.o.Clock)
 	p.members[key] = m
