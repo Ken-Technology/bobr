@@ -420,9 +420,11 @@ export interface paths {
          *     through the API. A value with a control
          *     character, such as a line break at its end, is 400 `invalid`. Writes a change of kind
          *     `secret` whose `after` holds only the secret's name, and so does
-         *     `before` when it replaces one. With `dry_run=true`, the request is
-         *     checked the same way, nothing is stored, and the answer is 200 with the
-         *     change the write would make, with `id` 0.
+         *     `before` when it replaces one. The answer names the vendors whose
+         *     `key_ref` is the secret, and warns when none is but a vendor has the
+         *     secret's name: that vendor sends no key, or another secret. With
+         *     `dry_run=true`, the request is checked the same way, nothing is stored,
+         *     and the answer also holds the change the write would make, with `id` 0.
          */
         put: operations["putSecret"];
         post?: never;
@@ -8500,7 +8502,7 @@ export interface components {
             warnings?: components["schemas"]["CheckResult"][];
         };
         /**
-         * @description The answer to a dry run of a key or secret write: the change the write
+         * @description The answer to a dry run of a key create or revoke: the change the write
          *     would make, with `id` 0. Nothing was written.
          */
         DryRunResult: {
@@ -8541,6 +8543,21 @@ export interface components {
         };
         PutSecretRequest: {
             value: string;
+        };
+        /**
+         * @description The answer to a secret write. `vendors` names each vendor whose
+         *     `key_ref` is the secret, sorted, and is empty when none is.
+         */
+        PutSecretResult: {
+            vendors: string[];
+            /**
+             * @description Set when no vendor's `key_ref` is the secret but a vendor has the
+             *     secret's name: its `key_ref` is empty, so it sends no key, or names
+             *     another secret. The CLI prints it. Left out otherwise.
+             */
+            warning?: string;
+            /** @description On a dry run only, the change the write would make, with `id` 0. */
+            change?: components["schemas"]["Change"];
         };
         /** @description A secret as listed. Its value is never shown. */
         SecretInfo: {
@@ -13881,21 +13898,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A dry run. Nothing was stored. */
+            /** @description Stored; on a dry run, nothing was stored. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DryRunResult"];
+                    "application/json": components["schemas"]["PutSecretResult"];
                 };
-            };
-            /** @description Stored. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];

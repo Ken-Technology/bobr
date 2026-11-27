@@ -57,7 +57,7 @@ func (r *channelReceiver) hits() []channelHit {
 func channelSecret(t *testing.T, srv *servertest.Server, name, value string) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"value": value})
-	if resp, b := srv.Do(t, "PUT", "/admin/v1/secrets/"+name, string(body), core.HeaderReason, "test"); resp.StatusCode != http.StatusNoContent {
+	if resp, b := srv.Do(t, "PUT", "/admin/v1/secrets/"+name, string(body), core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("secret %s: %d %s", name, resp.StatusCode, b)
 	}
 }

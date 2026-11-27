@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,4 +123,67 @@ func TestSecretsSetListDelete(t *testing.T) {
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 	resp, body = srv.Do(t, "DELETE", "/admin/v1/secrets/hook-2", "", rolesAs(read, core.HeaderReason, "test")...)
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
+}
+
+// A secret write answers the vendors whose key_ref names the secret. When none does but a vendor has the secret's
+// name, its key_ref is empty or names another secret, so it never sends the value: the answer warns, on a dry run
+// too, and the CLI prints the warning.
+func TestSecretPutNamesItsVendors(t *testing.T) {
+	srv := refsSlice(t) // vendor fake-a's key is secret fake-a
+	var spec map[string]any
+	if err := json.Unmarshal([]byte(mappedJudgeX(t, "https://api.judge-x.example", false)), &spec); err != nil {
+		t.Fatal(err)
+	}
+	delete(spec, "key_ref")
+	noRef, _ := json.Marshal(spec)
+	put(t, srv, "vendor", "v", string(noRef))
+	spec["key_ref"] = "other"
+	otherRef, _ := json.Marshal(spec)
+	put(t, srv, "vendor", "w", string(otherRef))
+
+	answer := func(path string) (vendors []string, warning string, dryRun bool) {
+		t.Helper()
+		resp, body := srv.Do(t, "PUT", path, `{"value":"k-1"}`, core.HeaderReason, "test")
+		var ans struct {
+			Change  *core.Change `json:"change"`
+			Vendors []string     `json:"vendors"`
+			Warning *string      `json:"warning"`
+		}
+		if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &ans) != nil || ans.Vendors == nil {
+			t.Fatalf("PUT %s: %d %s", path, resp.StatusCode, body)
+		}
+		if ans.Warning != nil {
+			warning = *ans.Warning
+			if warning == "" {
+				t.Fatalf("PUT %s: an empty warning: %s", path, body)
+			}
+		}
+		return ans.Vendors, warning, ans.Change != nil
+	}
+	const noKeyRef = "vendor v has no key_ref, so it sends no key: set its key_ref to v to send this secret"
+	for _, c := range []struct {
+		path, warning string
+		vendors       []string
+		dryRun        bool
+	}{
+		{"/admin/v1/secrets/fake-a", "", []string{"fake-a"}, false},
+		{"/admin/v1/secrets/hook-secret", "", []string{}, false},
+		{"/admin/v1/secrets/v", noKeyRef, []string{}, false},
+		{"/admin/v1/secrets/v?dry_run=true", noKeyRef, []string{}, true},
+		{"/admin/v1/secrets/w", "vendor w sends secret other as its key, not w: set its key_ref to w to send this secret", []string{}, false},
+	} {
+		vendors, warning, dryRun := answer(c.path)
+		if !slices.Equal(vendors, c.vendors) || warning != c.warning || dryRun != c.dryRun {
+			t.Errorf("PUT %s: vendors %q, warning %q, dry run %v; want %q, %q, %v", c.path, vendors, warning, dryRun, c.vendors, c.warning, c.dryRun)
+		}
+	}
+	if out := srv.MustCLI(t, "vendor", "key", "set", "v", "--value", "k-2"); out != "key stored\nwarn: "+noKeyRef+"\n" {
+		t.Errorf("vendor key set v: %q", out)
+	}
+	if out := srv.MustCLI(t, "secret", "set", "v", "--value", "k-3", "--dry-run"); out != "dry run: secret v would be version 3; nothing was written\nwarn: "+noKeyRef+"\n" {
+		t.Errorf("secret set v --dry-run: %q", out)
+	}
+	if out := srv.MustCLI(t, "vendor", "key", "set", "fake-a", "--value", "sk-fake-a"); out != "key stored\n" {
+		t.Errorf("vendor key set fake-a: %q", out)
+	}
 }

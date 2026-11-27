@@ -329,7 +329,7 @@ func TestSecrets(t *testing.T) {
 
 	resp, body = srv.Do(t, "PUT", "/admin/v1/secrets/fake-a", `{"value":"sk-test"}`,
 		"X-Bobr-Reason", "vendor key", "X-Bobr-On-Behalf-Of", "OPS-1")
-	if resp.StatusCode != 204 || len(body) != 0 {
+	if resp.StatusCode != 200 || !sameJSON(t, decode(t, body), `{"vendors":[]}`) {
 		t.Fatalf("put secret: %d %q", resp.StatusCode, body)
 	}
 	sealed, err := srv.Store.GetSecret(ctx, "demo", "fake-a")

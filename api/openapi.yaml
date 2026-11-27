@@ -730,9 +730,11 @@ paths:
         through the API. A value with a control
         character, such as a line break at its end, is 400 `invalid`. Writes a change of kind
         `secret` whose `after` holds only the secret's name, and so does
-        `before` when it replaces one. With `dry_run=true`, the request is
-        checked the same way, nothing is stored, and the answer is 200 with the
-        change the write would make, with `id` 0.
+        `before` when it replaces one. The answer names the vendors whose
+        `key_ref` is the secret, and warns when none is but a vendor has the
+        secret's name: that vendor sends no key, or another secret. With
+        `dry_run=true`, the request is checked the same way, nothing is stored,
+        and the answer also holds the change the write would make, with `id` 0.
       x-bobr-role: admin
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -746,13 +748,11 @@ paths:
               $ref: "#/components/schemas/PutSecretRequest"
       responses:
         "200":
-          description: A dry run. Nothing was stored.
+          description: Stored; on a dry run, nothing was stored.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DryRunResult"
-        "204":
-          description: Stored.
+                $ref: "#/components/schemas/PutSecretResult"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -16453,7 +16453,7 @@ components:
     DryRunResult:
       type: object
       description: |
-        The answer to a dry run of a key or secret write: the change the write
+        The answer to a dry run of a key create or revoke: the change the write
         would make, with `id` 0. Nothing was written.
       required: [change]
       properties:
@@ -16528,6 +16528,26 @@ components:
         value:
           type: string
           minLength: 1
+    PutSecretResult:
+      type: object
+      description: |
+        The answer to a secret write. `vendors` names each vendor whose
+        `key_ref` is the secret, sorted, and is empty when none is.
+      required: [vendors]
+      properties:
+        vendors:
+          type: array
+          items:
+            type: string
+        warning:
+          type: string
+          description: |
+            Set when no vendor's `key_ref` is the secret but a vendor has the
+            secret's name: its `key_ref` is empty, so it sends no key, or names
+            another secret. The CLI prints it. Left out otherwise.
+        change:
+          $ref: "#/components/schemas/Change"
+          description: On a dry run only, the change the write would make, with `id` 0.
     SecretInfo:
       type: object
       description: A secret as listed. Its value is never shown.
