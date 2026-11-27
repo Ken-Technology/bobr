@@ -320,12 +320,18 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	}
 	if same {
 		for k, v := range req.Extra {
-			if _, written := out[k]; !written && k != "stream" && k != "service_tier" {
+			if _, written := out[k]; !written && k != "stream" && k != "service_tier" && !thinkingField[k] {
 				out[k] = v
 			}
 		}
 	}
 	return json.Marshal(out)
+}
+
+// thinkingField is every key a thinking form writes. A caller's own is never sent: writeThinking writes the
+// registry's level in the vendor's form, and a model that declares no levels gets no thinking field at all.
+var thinkingField = map[string]bool{
+	"reasoning_effort": true, "reasoning": true, "thinking": true, "enable_thinking": true, "chat_template_kwargs": true,
 }
 
 // asksLongCache reports whether any cache hint of req, on a tool, a system part or a message part, asks for

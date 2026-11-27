@@ -47,6 +47,8 @@ func init() {
 		Path:    []string{"otel", "test"},
 		Summary: "Send one test span named bobr.test to an exporter and show what it answered",
 		Args:    []Arg{{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "exporter name"}},
+		// It posts to the exporter's endpoint, so its MCP tool is not read-only.
+		Mutates: true,
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "POST", Path: "/admin/v1/otel/exporters/" + url.PathEscape(v.String("name")) + "/test"}, nil
 		},

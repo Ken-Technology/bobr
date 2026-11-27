@@ -29,21 +29,21 @@ func TestParseChat(t *testing.T) {
 		{"no blank lines", "## system\nSort the ticket for {{product}}.\n## placeholder: messages\n## assistant\nCategory:\n"},
 		{"no final line end", strings.TrimSuffix(triageBody, "\n")},
 	} {
-		got, err := parseChat(c.body)
+		got, err := parseChat(c.body, 1)
 		if err != nil || !reflect.DeepEqual(got, triageMessages) {
 			t.Errorf("%s: parseChat = %#v, %v; want %#v", c.name, got, err, triageMessages)
 		}
 	}
 
 	// Lines that are not exactly a section line are content.
-	got, err := parseChat("## user\n## tool\n## System\n##  user\n## user \n## placeholder:x\n")
+	got, err := parseChat("## user\n## tool\n## System\n##  user\n## user \n## placeholder:x\n", 1)
 	want := []core.PromptMessage{{Role: core.RoleUser, Content: "## tool\n## System\n##  user\n## user \n## placeholder:x"}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("content lines: %#v, %v; want %#v", got, err, want)
 	}
 
 	// A section line at the very end, with no line end.
-	got, err = parseChat("## user\nHi\n\n## placeholder: messages")
+	got, err = parseChat("## user\nHi\n\n## placeholder: messages", 1)
 	want = []core.PromptMessage{{Role: core.RoleUser, Content: "Hi"}, {Placeholder: "messages"}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("last section line with no line end: %#v, %v", got, err)
@@ -58,7 +58,7 @@ func TestParseChat(t *testing.T) {
 		{"empty", "", "a chat prompt file needs at least one section"},
 		{"blank", "\n  \n", "a chat prompt file needs at least one section"},
 	} {
-		if _, err := parseChat(c.body); err == nil || err.Error() != c.want {
+		if _, err := parseChat(c.body, 1); err == nil || err.Error() != c.want {
 			t.Errorf("%s: err = %v, want %q", c.name, err, c.want)
 		}
 	}
@@ -97,7 +97,7 @@ func TestWriteChatRoundTrip(t *testing.T) {
 			t.Errorf("writeChat(%#v): %v", m, err)
 			continue
 		}
-		got, err := parseChat(body)
+		got, err := parseChat(body, 1)
 		if err != nil || !reflect.DeepEqual(got, m) {
 			t.Errorf("round trip of %#v:\nbody %q\ngot %#v, %v", m, body, got, err)
 		}

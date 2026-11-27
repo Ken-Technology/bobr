@@ -349,8 +349,9 @@ func TestOCRRoute(t *testing.T) {
 		}
 	})
 
-	// OCR through chat sends a document_url as a document part, which the openai adapter refuses until it maps
-	// one (cutover task B14). ocr_bridge_e2e_test.go covers a bridged call that answers.
+	// OCR through chat sends a document_url as a document part, which the openai adapter refuses: today any
+	// document part, and once it maps one (cutover task B14) still one given by URL, as here. The adapter's own
+	// words are its tests' to check. ocr_bridge_e2e_test.go covers a bridged call that answers.
 	t.Run("via chat, a document to an OpenAI-format vendor", func(t *testing.T) {
 		resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/ocr-chat", `{"spec":{"types":["ocr"],"capabilities":{"json_schema":true},
 			"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-x","via":"chat"}]}]}}`, core.HeaderReason, "test")
@@ -359,9 +360,6 @@ func TestOCRRoute(t *testing.T) {
 		}
 		resp, body = srv.Do(t, "POST", "/v1/ocr", `{"model":"ocr-chat","document":{"type":"document_url","document_url":"https://example.com/a.pdf"}}`)
 		wantOpenAIError(t, resp, body, http.StatusBadRequest, "bad_request", "")
-		if !strings.Contains(string(body), "a document part cannot be sent to an OpenAI-format vendor") {
-			t.Errorf("message %s", body)
-		}
 		if row := oneRow(t, srv, resp); row.Vendor != "fake-a" || row.VendorModel != "small-x" || row.ErrorKind != core.ErrBadRequest {
 			t.Errorf("row %+v", row)
 		}
