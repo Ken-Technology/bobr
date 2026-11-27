@@ -148,6 +148,13 @@ func (a *API) objectWrite(w http.ResponseWriter, r *http.Request) (core.PutObjec
 // version is pinned to the version the role check read, so a write that lands in between
 // (an admin turning sensitive on, say) answers conflict instead of being undone.
 func (a *API) writeObject(w http.ResponseWriter, r *http.Request, in core.PutObject) {
+	a.writeObjectWith(w, r, in, "the spec equals the stored one", nil)
+}
+
+// writeObjectWith is writeObject with the message of its no_change answer and the warnings its 200 answer starts
+// with, which the write's own warnings follow: the label route's "<label> already names v<N>" and the failed
+// advisory checks of its move.
+func (a *API) writeObjectWith(w http.ResponseWriter, r *http.Request, in core.PutObject, noChange string, warnings []core.CheckResult) {
 	version, ok := a.checkAdmin(w, r, in)
 	if !ok {
 		return
@@ -155,14 +162,13 @@ func (a *API) writeObject(w http.ResponseWriter, r *http.Request, in core.PutObj
 	if in.ExpectedVersion == nil && !RoleAtLeast(principal(r).Role, core.RoleAdmin) {
 		in.ExpectedVersion = &version
 	}
-	var warnings []core.CheckResult
 	obj, ch, err := a.p.Store.Put(ab.CollectWarnings(r.Context(), &warnings), in)
 	if errors.Is(err, core.ErrNoChange) {
 		writeJSON(w, http.StatusOK, struct {
 			Error   errorDetail  `json:"error"`
 			Changed bool         `json:"changed"`
 			Object  *core.Object `json:"object"`
-		}{errorDetail{Code: "no_change", Message: "the spec equals the stored one"}, false, obj})
+		}{errorDetail{Code: "no_change", Message: noChange}, false, obj})
 		return
 	}
 	if err != nil {

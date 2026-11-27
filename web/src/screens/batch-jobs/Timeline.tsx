@@ -4,7 +4,7 @@
 // A job's chunks on a time axis: one row and one bar per chunk, coloured by lane and labelled with the
 // vendor and the row count; the deadline as a vertical line; cancel points and last moments as small
 // triangles under their chunk's bar. Hovering a bar shows its target, rows, start and end.
-import { timeOfDay } from '../../lib/format';
+import { dateShort, timeOfDay } from '../../lib/format';
 import type { Chunk, Mark, Timeline as TimelineData } from './batch';
 
 const W = 1000; // the viewBox width, near the drawn width so text keeps its size
@@ -13,6 +13,7 @@ const AXIS = 22; // the tick labels' band
 const ROW = 36; // one chunk's row: its label, then its bar, then its marks
 const BAR = 10;
 const TICKS = 5;
+const DAY = 24 * 3_600_000;
 
 const iso = (t: number) => new Date(t).toISOString();
 
@@ -38,7 +39,12 @@ export function Timeline({ t, chunks }: { t: TimelineData; chunks: Chunk[] }) {
   const H = AXIS + rows * ROW + 4;
   const byId = new Map(chunks.map((c) => [c.id, c]));
   const rowOf = new Map(t.bars.map((b, i) => [b.id, i]));
-  const tick = (ms: number) => (span <= 15 * 60_000 ? timeOfDay(iso(ms)) : timeOfDay(iso(ms)).slice(0, 5));
+  // A tick is the time of day, to the second on a short axis; an axis of a day or more adds the date.
+  const tick = (ms: number) => {
+    if (span <= 15 * 60_000) return timeOfDay(iso(ms));
+    const hm = timeOfDay(iso(ms)).slice(0, 5);
+    return span >= DAY ? `${dateShort(iso(ms))} ${hm}` : hm;
+  };
   const ticks = Array.from({ length: TICKS }, (_, i) => t.from + (span * i) / (TICKS - 1));
   const seen: Record<Mark['kind'], number> = { cancel_point: 0, last_moment: 0 };
 
