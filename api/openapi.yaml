@@ -6980,6 +6980,13 @@ paths:
         and name, and the steps that failed. Cost comes from the ledger rows,
         never from spans. A read: it changes nothing.
       x-bobr-role: read
+      parameters:
+        - name: text
+          in: query
+          description: Add each step's input and output, cut to 2,000 characters a side.
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: The trace.
@@ -23320,6 +23327,12 @@ components:
             calls:
               type: integer
               format: int64
+            input:
+              type: string
+              description: With `text=true`, the span's input text, cut to 2,000 characters; never on a sensitive span.
+            output:
+              type: string
+              description: With `text=true`, the span's output text, cut to 2,000 characters; never on a sensitive span.
     CallNode:
       type: object
       description: |
@@ -23327,7 +23340,7 @@ components:
         the call's last attempt; cost and tokens are over every attempt.
       additionalProperties: true
       required: [node_id, parent_span_id, call_id, operation, status, cost_usd, input_tokens, cache_read_tokens,
-        cache_write_tokens, reasoning_tokens, output_tokens, latency_ms, attempts]
+        cache_write_tokens, reasoning_tokens, output_tokens, latency_ms, attempts, started_at]
       properties:
         node_id:
           type: string
@@ -23386,6 +23399,22 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CallNodeAttempt"
+        started_at:
+          type: string
+          format: date-time
+          description: When the call's first attempt started.
+        budget_action:
+          type: string
+          description: The last attempt's budget action, "" for none.
+        budget_name:
+          type: string
+          description: The budget behind `budget_action`.
+        input:
+          type: string
+          description: With `text=true`, the call's request text, cut to 2,000 characters; never on a sensitive call.
+        output:
+          type: string
+          description: With `text=true`, the call's response text, cut to 2,000 characters; never on a sensitive call.
     CallNodeAttempt:
       type: object
       description: One attempt of a call node, one ledger row.

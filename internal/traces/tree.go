@@ -123,3 +123,18 @@ func Ordered(spans []core.SpanRecord) (ordered []core.SpanRecord, depth []int) {
 	}
 	return ordered, depth
 }
+
+// Parents answers, for spans in Ordered's order with their depths, the index of each span's parent in
+// that order: the nearest earlier span one level up; -1 at depth 0.
+func Parents(ordered []core.SpanRecord, depth []int) []int {
+	parent := make([]int, len(ordered))
+	var stack []int // stack[d] is the index of the last span seen at depth d
+	for i, d := range depth[:len(ordered)] {
+		stack = append(stack[:min(d, len(stack))], i)
+		parent[i] = -1
+		if d > 0 && len(stack) > 1 {
+			parent[i] = stack[len(stack)-2]
+		}
+	}
+	return parent
+}

@@ -114,3 +114,16 @@ func TestValidIDs(t *testing.T) {
 		}
 	}
 }
+
+// Each span's parent is its index in Ordered's order: TestOrdered's tree.
+func TestParents(t *testing.T) {
+	in := []core.SpanRecord{span("orphan", "gone", 50), span("b-child", "b", 30), span("second", "", 60), span("b", "root", 20),
+		span("a", "root", 10), span("root", "", 0)}
+	ordered, depth := traces.Ordered(in)
+	if got, want := traces.Parents(ordered, depth), []int{-1, 0, 0, 2, 0, 0}; !slices.Equal(got, want) {
+		t.Fatalf("parents %v, want %v", got, want)
+	}
+	if got := traces.Parents(nil, nil); len(got) != 0 {
+		t.Fatalf("no spans: %v", got)
+	}
+}
