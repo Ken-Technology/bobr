@@ -505,7 +505,7 @@ func TestReviewUndoServerItemNeedsAdminProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	change := registryChangeKey(t, srv.Server)
-	resp, body := reviewPost(t, srv, it.ID, "reject", "?undo=true", "", "Authorization", "Bearer "+change)
+	resp, body := reviewPost(t, srv, it.ID, "reject", "?undo=true", "", "Authorization", "Bearer "+change, core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "reopening an unmatched needs the admin role in project demo")
 	if got := bySubject(t, reviewList(t, srv, "", ""), "fake-a/swift-x"); got.Status != "rejected" {
 		t.Fatalf("after a refused reopen the item is %s", got.Status)

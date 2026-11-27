@@ -182,7 +182,7 @@ func TestChangesRevertByID(t *testing.T) {
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "a key change cannot be reverted")
 
 	resp, body = changesWrite(t, srv, "PUT", "/admin/v1/secrets/hook-secret", `{"value":"s3cret"}`)
-	if resp.StatusCode != http.StatusNoContent {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("secret: %d %s", resp.StatusCode, body)
 	}
 	secrets, _ := changesPage(t, srv, "kind=secret")
