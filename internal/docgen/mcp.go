@@ -35,10 +35,13 @@ func mcpPage(tools []mcp.Tool, schema Schema) ([]File, error) {
 		if t.Description != "" {
 			b.WriteString(text(oneLine(t.Description)) + "\n\n")
 		}
-		if t.Annotations.ReadOnlyHint {
-			b.WriteString("Read-only.\n")
-		} else {
+		switch {
+		case t.Annotations.DestructiveHint:
 			b.WriteString("An audited write.\n")
+		case t.Annotations.ReadOnlyHint:
+			b.WriteString("Read-only.\n")
+		default:
+			b.WriteString("Changes data; not an audited write.\n")
 		}
 		if rows := toolArgs(t.InputSchema); len(rows) > 0 {
 			b.WriteString("\n" + table([]string{"Argument", "Type", "Required", "Default", "Description"}, rows))

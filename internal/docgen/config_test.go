@@ -6,6 +6,7 @@ package docgen
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -84,6 +85,11 @@ func TestConfigRealFile(t *testing.T) {
 	for _, name := range []string{"BOBR_DATABASE_URL", "BOBR_LEDGER_SPILL", "BOBR_OIDC_ISSUER"} {
 		if _, ok := seen[name]; !ok {
 			t.Errorf("no row for %s", name)
+		}
+	}
+	for _, m := range regexp.MustCompile(`"(BOBR_[A-Z0-9_]+)"`).FindAllStringSubmatch(string(src), -1) {
+		if _, ok := seen[m[1]]; !ok {
+			t.Errorf("config.go reads %s, and it is no row: start its field's doc comment with the name", m[1])
 		}
 	}
 	if got := seen["BOBR_OIDC_ISSUER"]; got != "an http or https URL" {

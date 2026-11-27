@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -54,6 +56,7 @@ func makeLLMs(root string, generated []File) ([]File, error) {
 		}
 		body := stripFrontMatter(content)
 		title, summary := titleAndSummary(body)
+		summary = docsLinks(summary, p.Path)
 		if title == "" {
 			title = p.Title
 		}
@@ -68,7 +71,7 @@ func makeLLMs(root string, generated []File) ([]File, error) {
 		return nil, err
 	} else if ok {
 		if _, s := titleAndSummary(stripFrontMatter(content)); s != "" {
-			summary = s
+			summary = docsLinks(s, "index.md")
 		}
 	}
 	var b strings.Builder
@@ -102,7 +105,7 @@ func makeLLMs(root string, generated []File) ([]File, error) {
 
 // llmsFull makes llms-full.txt: for each page, a line <!-- path --> and the page. Over LLMsFullLimit, each
 // page under reference/ is that line and one line "See <path>: <summary>" instead; still over it, an error
-// names the size and the five biggest pages.
+// names the size and the biggest pages, at most five.
 func llmsFull(pages []llmsPage) (string, error) {
 	entries := make([]string, len(pages))
 	for i, p := range pages {
@@ -131,14 +134,36 @@ func llmsFull(pages []llmsPage) (string, error) {
 	slices.SortStableFunc(order, func(a, b int) int { return len(entries[b]) - len(entries[a]) })
 	var top []string
 	for _, i := range order[:min(5, len(order))] {
-		top = append(top, fmt.Sprintf("%s (%d KB)", pages[i].path, kb(len(entries[i]))))
+		top = append(top, fmt.Sprintf("%s (%d KB)", pages[i].path, KB(len(entries[i]))))
 	}
-	return "", fmt.Errorf("llms-full.txt is %d KB, over the %d KB limit, after the reference pages were cut to links; the five biggest pages: %s",
-		kb(len(full)), kb(LLMsFullLimit), strings.Join(top, ", "))
+	return "", fmt.Errorf("llms-full.txt is %d KB, over the %d KB limit, after the reference pages were cut to links; the biggest pages: %s",
+		KB(len(full)), KB(LLMsFullLimit), strings.Join(top, ", "))
 }
 
-// kb is n bytes in KB, rounded up.
-func kb(n int) int { return (n + 1023) / 1024 }
+// KB is n bytes in KB, rounded up.
+func KB(n int) int { return (n + 1023) / 1024 }
+
+// linkTarget matches "](" and the target of an inline Markdown link or image.
+var linkTarget = regexp.MustCompile(`\]\(([^)\s]+)`)
+
+// hasScheme matches a target that starts with a URL scheme, such as "https:" or "mailto:".
+var hasScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+
+// docsLinks makes the relative link targets in text, from the page at page (relative to docs/), relative to
+// docs/, where llms.txt is: "../run/x.md" in concepts/a.md becomes "run/x.md", and "#part" becomes
+// "concepts/a.md#part". A target with a scheme, or that starts with "/" or "<", stays as it is.
+func docsLinks(text, page string) string {
+	return linkTarget.ReplaceAllStringFunc(text, func(m string) string {
+		target := m[len("]("):]
+		switch {
+		case hasScheme.MatchString(target) || strings.HasPrefix(target, "/") || strings.HasPrefix(target, "<"):
+			return m
+		case strings.HasPrefix(target, "#"):
+			return "](" + page + target
+		}
+		return "](" + path.Join(path.Dir(page), target)
+	})
+}
 
 // pageContent returns the page at path, relative to docs/: the generated file, else root/docs/<path>.
 // ok is false when it is neither. A file left under docs/reference/ that no generator made this time is

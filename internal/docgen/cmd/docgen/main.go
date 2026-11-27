@@ -12,6 +12,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -23,18 +24,26 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
-		fmt.Fprintf(os.Stderr, "docgen: %v\n", err)
-		os.Exit(1)
-	}
+	os.Exit(docgenMain(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func run() error {
-	root := flag.String("root", ".", "the repo root")
-	schemaFile := flag.String("schema", "", "a file with the output of bin/bobr schema (required)")
-	flag.Parse()
-	if flag.NArg() > 0 {
-		return fmt.Errorf("unexpected %q", flag.Args())
+// docgenMain runs the command with args and returns its exit code: 1 after it prints an error to stderr.
+func docgenMain(args []string, stdout, stderr io.Writer) int {
+	if err := run(args, stdout, stderr); err != nil {
+		fmt.Fprintf(stderr, "docgen: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func run(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("docgen", flag.ExitOnError)
+	flags.SetOutput(stderr)
+	root := flags.String("root", ".", "the repo root")
+	schemaFile := flags.String("schema", "", "a file with the output of bin/bobr schema (required)")
+	_ = flags.Parse(args) // ExitOnError: a bad flag exits 2
+	if flags.NArg() > 0 {
+		return fmt.Errorf("unexpected %q", flags.Args())
 	}
 	if *schemaFile == "" {
 		return errors.New("-schema is required: a file with the output of bin/bobr schema")
@@ -60,9 +69,6 @@ func run() error {
 			full = len(f.Content)
 		}
 	}
-	fmt.Printf("docs: %d files, llms-full.txt %d KB\n", len(files), kb(full))
+	fmt.Fprintf(stdout, "docs: %d files, llms-full.txt %d KB\n", len(files), docgen.KB(full))
 	return nil
 }
-
-// kb is n bytes in KB, rounded up.
-func kb(n int) int { return (n + 1023) / 1024 }
