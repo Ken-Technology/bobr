@@ -415,4 +415,16 @@ func TestRetiringSuccessorKeepsCapabilities(t *testing.T) {
 	if got := retireSuccessor(t, e); got.Identity != "acme/swift-3" || got.Rule != "newest" {
 		t.Fatalf("successor %+v, want acme/swift-3: acme/swift-4 lacks tools", got)
 	}
+
+	// A model added by hand declares nothing: the catalog's word that its identity has tools on its route counts.
+	retirePut(t, e, core.KindModel, "swift-2", retireModelSpec("acme/swift-2", "swift-2"))
+	if got := retireSuccessor(t, e); got.Identity != "acme/swift-4" {
+		t.Fatalf("successor %+v, want acme/swift-4 while nothing says swift-2 has tools", got)
+	}
+	withToolsOffer := retireOffer("demo-a", "swift-2", "acme/swift-2", retireOn)
+	withToolsOffer.Capabilities = core.Capabilities{Tools: true}
+	retireBatch(t, e, nil, []core.Offer{withToolsOffer})
+	if got := retireSuccessor(t, e); got.Identity != "acme/swift-3" || got.Rule != "newest" {
+		t.Fatalf("successor %+v, want acme/swift-3: the catalog says acme/swift-2 has tools on demo-a", got)
+	}
 }

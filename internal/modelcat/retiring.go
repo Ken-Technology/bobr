@@ -369,7 +369,7 @@ func (r *retiringRead) successor(ctx context.Context, project, model string, spe
 			if m.Status != "ga" || m.ReleaseDate == "" || m.ReleaseDate <= ident.ReleaseDate || !served(m.ID) {
 				continue
 			}
-			keeps, err := r.keepsCapabilities(ctx, spec, m)
+			keeps, err := r.keepsCapabilities(ctx, spec, identity, m)
 			if err != nil {
 				return nil, err
 			}
@@ -434,10 +434,11 @@ func (r *retiringRead) routeProviders(spec core.ModelSpec) map[string]bool {
 	return out
 }
 
-// keepsCapabilities reports whether member m keeps what gate 50 checks, against the model whose spec is spec: the
-// modality each of its operation types needs, then tools, JSON schema and streaming when spec has them, read from
-// the offers of the route vendors that serve m. A capability no such offer states is unknown, and kept.
-func (r *retiringRead) keepsCapabilities(ctx context.Context, spec core.ModelSpec, m core.CatalogModel) (bool, error) {
+// keepsCapabilities reports whether member m keeps what gate 50 checks, against the model whose spec is spec and
+// whose identity is identity: the modality each of its operation types needs, then tools, JSON schema and streaming
+// when spec declares them or an offer of identity at a route vendor has them, read from the offers of the route
+// vendors that serve m. A capability no such offer of m states is unknown, and kept.
+func (r *retiringRead) keepsCapabilities(ctx context.Context, spec core.ModelSpec, identity string, m core.CatalogModel) (bool, error) {
 	for _, typ := range spec.Types {
 		need, ok := capabilityNeeds[typ]
 		if !ok {
@@ -469,8 +470,22 @@ func (r *retiringRead) keepsCapabilities(ctx context.Context, spec core.ModelSpe
 			offers = append(offers, o)
 		}
 	}
+	// What the model has: what it declares, and what the catalog says its identity has on its route's vendors, as
+	// gate 50 reads the current model. A model added by hand declares nothing.
+	var from []core.Offer
+	for _, tier := range spec.Route {
+		for _, rv := range tier.Vendors {
+			l, ok := r.listings[rv.Vendor+"\x00"+rv.VendorModel]
+			if !ok {
+				l = core.Listing{VendorModel: rv.VendorModel}
+			}
+			if o, ok := capabilityOffer(r.snap, r.offers[identity], rv.Vendor, l); ok {
+				from = append(from, o)
+			}
+		}
+	}
 	for _, c := range capabilityFlags {
-		if c.has(spec.Capabilities) && capabilityLacks(offers, c.has) {
+		if (c.has(spec.Capabilities) || capabilityHas(from, c.has)) && capabilityLacks(offers, c.has) {
 			return false, nil
 		}
 	}
