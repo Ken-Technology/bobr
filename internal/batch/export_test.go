@@ -61,6 +61,9 @@ func SetSweepTimes(t testing.TB, every, budget, wait time.Duration) {
 	t.Cleanup(func() { sweepEvery, sweepBudget, sweepDeleteWait = pe, pb, pw })
 }
 
+// AdapterOf is the batch adapter of api ("openai", "anthropic") that New built for b.
+func AdapterOf(b *Batch, api string) core.BatchAdapter { return b.env.Adapter(api) }
+
 // envOf is the Env of the server whose batch parts p are.
 func envOf(p api.BatchParts) *Env { return p.Jobs.(*jobs).e }
 
