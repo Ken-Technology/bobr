@@ -918,8 +918,8 @@ paths:
           in: query
           description: |
             The filter grammar of `POST /admin/v1/query`'s `where`, ANDed with
-            the other parameters. Until the grammar is built on the call list,
-            a non-empty `q` answers 400 `invalid`.
+            the other parameters. An unknown key or a bad term answers 400
+            `invalid`.
           schema:
             type: string
             maxLength: 2048
@@ -6486,10 +6486,11 @@ paths:
                 description: A `google.rpc.Status`, protobuf-encoded.
         "503":
           description: |
-            The database did not take the spans in time, or the server was
-            already ingesting two requests for a second, with `Retry-After`
-            (gRPC code 14, `UNAVAILABLE`, in the request's encoding): nothing
-            of the request was taken; send it again. Or bobr cannot check keys
+            The server was already ingesting two requests for a second (with
+            `Retry-After: 1`), or the database did not take the spans in time
+            (no `Retry-After`); either is gRPC code 14, `UNAVAILABLE`, in the
+            request's encoding: nothing of the request was taken; send it
+            again. Or bobr cannot check keys
             right now (code
             `unavailable` with `Retry-After`, as on every route).
           headers:
@@ -20586,7 +20587,7 @@ components:
         where:
           type: string
           maxLength: 2048
-          description: A trace or session suite's trace filter, which picks the traces for backfill and online scoring.
+          description: A trace or session suite's trace filter, which picks the traces for backfill and online scoring. At most 2048 bytes of UTF-8, so text outside ASCII allows fewer characters than `maxLength`.
     ScorerSpec:
       type: object
       description: One scorer of a suite, run in suite order.
@@ -24210,9 +24211,12 @@ components:
       properties:
         trace_ids:
           type: array
-          description: At most 100.
+          description: At most 100. Set `trace_ids` or `where`, not both.
+          maxItems: 100
           items:
             type: string
+            pattern: "^[0-9a-f]{32}$"
+            description: A trace id, 32 lowercase hex characters, not all zeros.
         where:
           type: string
           description: The trace filter's base keys. Needs `since`.
@@ -24224,10 +24228,15 @@ components:
           format: date-time
         sample:
           type: integer
+          minimum: 0
+          maximum: 500
           description: Cases to take, 1 to 500. Absent or 0 means 500.
         expected:
           type: string
-          description: Absent, or `recorded` to copy each output into the case's expected answer.
+          enum:
+            - ""
+            - recorded
+          description: Absent or empty, or `recorded` to copy each output into the case's expected answer.
     TraceCaseCounts:
       type: object
       description: How many cases a write from traces added, changed and left unchanged, and the traces or sessions it skipped by reason.

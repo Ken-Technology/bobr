@@ -686,8 +686,12 @@ func TestTraceAcceptanceExtra(t *testing.T) {
 		if !ok {
 			t.Fatalf("the server's capturer is a %T, want *capture.Writer", srv.Parts.Capturer)
 		}
-		if n, err := w.Sweep(t.Context()); err != nil || n < 1 {
-			t.Fatalf("the capture purge: %d removed, %v", n, err)
+		// The writer's own sweep may have removed it first: what counts is that the capture is gone.
+		if _, err := w.Sweep(t.Context()); err != nil {
+			t.Fatalf("the capture purge: %v", err)
+		}
+		if n := rowCount(t, srv, `SELECT count(*) FROM captures WHERE call_id = $1`, s4); n != 0 {
+			t.Fatalf("%d captures of S4 after the purge, want 0", n)
 		}
 		if n := rowCount(t, srv, `SELECT count(*) FROM trace_text_index WHERE capture_id = $1`, s4); n != 0 {
 			t.Errorf("%d index rows of S4's capture after the purge, want 0", n)
@@ -812,9 +816,10 @@ func TestTraceAcceptanceExtra(t *testing.T) {
 			t.Fatalf("eval backfill started a %s run, want trace_backfill", started.Kind)
 		}
 		waitRunDone(t, srv, started.ID)
-		got := byTrace(runResults(t, srv, started.ID))
-		if len(got) != 2 {
-			t.Fatalf("%d results, want 2: %v", len(got), slices.Collect(maps.Keys(got)))
+		results := runResults(t, srv, started.ID)
+		got := byTrace(results)
+		if len(results) != 2 || len(got) != 2 {
+			t.Fatalf("%d results of %d traces, want 2 of 2: %+v", len(results), len(got), results)
 		}
 		if c := judgeChoices(ofRuns(scoreList(t, srv, "--trace", T), started.ID)); !maps.Equal(c, map[string]string{"right_tools": "yes",
 			"no_loops": "yes", "grounded": "yes"}) {

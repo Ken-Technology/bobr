@@ -382,11 +382,27 @@ func (r *receiver) sent() [][]byte {
 	return slices.Clone(r.bodies)
 }
 
-// findSecret answers where s holds step 5's secret, "secret 7731", as every text of agent-secret.json holds it;
-// -1 when it does not. The whole text, not its digits: ids, times, sizes, latencies and a protobuf body's raw bytes
-// can hold 7731 by chance, standing alone too.
+// findSecret answers where s holds step 5's secret, "secret 7731", as every text of agent-secret.json holds it, or
+// "%207731", the secret in a URL, as a logged path or query would hold it; -1 when it does not. The whole text, not
+// its digits: ids, times, sizes, latencies and a protobuf body's raw bytes can hold 7731 by chance, standing alone too.
 func findSecret(s string) int {
-	return strings.Index(s, "secret 7731")
+	if i := strings.Index(s, "secret 7731"); i >= 0 {
+		return i
+	}
+	return strings.Index(s, "%207731")
+}
+
+// findSecret finds the secret as text and in a URL, and not 7731 alone.
+func TestFindSecret(t *testing.T) {
+	for s, want := range map[string]int{
+		`{"text":"the secret 7731 is here"}`:     13,
+		`"path":"/v1/x?q=secret%207731"`:         22,
+		`"id":"77310000","ms":7731,"n":"a 7731"`: -1,
+	} {
+		if got := findSecret(s); got != want {
+			t.Errorf("findSecret(%q) = %d, want %d", s, got, want)
+		}
+	}
 }
 
 // spanIDs answers the span ids of one trace the receiver got.
@@ -1441,6 +1457,10 @@ func TestTraceAcceptance(t *testing.T) {
 				len(rows(t, srv, "--trace", T)), rowsBefore)
 		}
 
+		// Ingest never exports what it took in: before the send, the receiver holds none of the app spans.
+		if got := rcv.spanIDs(T); slices.ContainsFunc(appSpans, func(id string) bool { return got[id] }) {
+			t.Fatalf("before traces send, the receiver already holds app spans of T: %v", got)
+		}
 		srv.MustCLI(t, "traces", "send", "local", "--since", "1h", "--where", "trace_id:"+T)
 		waitFor(t, 10*time.Second, "the receiver does not hold the 7 app spans of T", func() bool {
 			got := rcv.spanIDs(T)

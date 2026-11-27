@@ -320,7 +320,7 @@ A trace or session suite names no `operation`. It takes a `where`, a [trace filt
 A trace or session item is read as a transcript, built from the trace store and the captures when a case is made or an item is scored, never on the call path:
 - the input and the final output, from the root span's text, each cut to 32 KiB;
 - the steps below the root in the order they started, each with its type, name, tool, status, error type, latency and cost, and its input and output cut to 4 KiB a side. A span that went through bobr and its gateway call are one step;
-- at most 200 steps: past that, the first 150, the last 50 and every failed step between them, with the count left out. The step text is at most 64 KiB in all;
+- at most 200 steps: past that, the first 150, the last 50 and every failed step between them, followed by a line that counts the steps left out. The step text is at most 64 KiB in all;
 - for a session: its last 50 traces as turns (each trace's input and output) and the steps of its last 5 traces.
 
 A sensitive trace has no transcript, and neither has a session that holds one.
@@ -441,6 +441,9 @@ spec:
       choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
     - name: no_loops
       question: Did it avoid repeating a step without progress?
+      choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
+    - name: grounded
+      question: Is the final answer supported by what its tools and retrieval returned?
       choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
 ---
 kind: judge

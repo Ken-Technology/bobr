@@ -43,7 +43,7 @@ bobr otel exporter delete local --reason "moved to another backend"
 | `--legacy` | off | also write the older names: `gen_ai.system`, `gen_ai.usage.prompt_tokens` and `gen_ai.usage.completion_tokens`, on attempt spans only |
 | `--disable` | off | keep the exporter but send it nothing |
 
-Keep a header such as an API key out of the settings: store it as a secret and name the secret. `bobr secret set` reads the value from standard input with `--value -`:
+Keep a header such as an API key out of the settings: store it as a secret and name the secret. `bobr secret set` is CLI-only, so the value stays out of an agent's transcript; it reads the value from standard input with `--value -`:
 
 ```sh
 printf '%s' 'x-api-key=<your backend key>' | bobr secret set otel-headers --value -
@@ -113,7 +113,7 @@ Each span is read by the attribute families below. A span that one of them calls
 - A span that is not a model call (an agent, a tool, a chain, a retriever) is `skipped_not_model`, and the outer span around the Vercel AI SDK's model call is `skipped_outer_span`. Both are kept in the trace store, so `bobr traces show` has them ([Traces](traces.md)).
 - A span sent again (same trace id and span id) adds no row: `duplicate`.
 
-The row's operation is the first of the operation attributes that holds a value (`observability.ingest.operation_attributes` replaces the built-in list), else `service.name` and the span's operation word, like `shop-api.chat`. An operation the registry does not hold goes to the group in `bobr.group`, or to `unsorted`; a project takes 1,000 such new names a day, and past that the rows go to `unsorted.overflow`. The model is bobr's model of that name, and the vendor the registered vendor whose name, `otel_provider` or adapter matches the span's provider.
+The row's operation is the first of the operation attributes that holds a value (`observability.ingest.operation_attributes` replaces the built-in list), else `service.name` and the span's operation word, like `shop-api.chat`. An operation the registry does not hold goes to the group in `bobr.group`, or to `unsorted`; each bobr process takes 1,000 such new names per project a day, and past that the rows go to `unsorted.overflow`. The count is kept in memory, so a restart starts it again and two processes take up to 2,000. The model is bobr's model of that name, and the vendor the registered vendor whose name, `otel_provider` or adapter matches the span's provider.
 
 Ingest never writes the registry. Its rows are untrusted (`trusted` false), are priced from bobr's own price table (`cost_usd`; the span's own cost is kept as `vendor_cost_usd`), are never exported again by an exporter, and do not count toward budgets. Cache tokens a model has no cache price for are billed at its input price and the cost is marked `estimate`. A sensitive operation's text is never kept (`text_dropped_sensitive`).
 
@@ -345,7 +345,7 @@ bobr view delete errs
 
 A duration in `--since` is kept relative to now, so the view always shows the last 24 hours. `bobr query --view NAME` runs a view; flags given beside it override the view's.
 
-Every project has eight presets, shared views that cannot be changed or deleted: `cost-by-operation`, `errors-by-vendor`, `p95-latency-by-model`, `cache-share-by-operation`, `wasted-cost-by-vendor`, `ttft-by-operation`, `unpriced-calls-by-model` and `price-drift-by-model`.
+Every project has eleven presets, shared views that cannot be changed or deleted: `cost-by-operation`, `errors-by-vendor`, `p95-latency-by-model`, `cache-share-by-operation`, `wasted-cost-by-vendor`, `ttft-by-operation`, `unpriced-calls-by-model`, `price-drift-by-model`, and three over the trace store ([Traces](traces.md#analytics-and-alerts-on-traces)): `cost-per-trace-by-name`, `tool-errors-by-tool` and `slowest-steps-by-name`.
 
 ### Rollups
 
@@ -374,7 +374,7 @@ bobr delete alert support-errors --reason "not needed"
 
 | Field | What it is |
 | -- | -- |
-| `measure` | a measure of the analytics catalog |
+| `measure` | a measure of the analytics catalog or of the trace catalog ([Traces](traces.md#analytics-and-alerts-on-traces)) |
 | `where` | a filter in the grammar above |
 | `by` | a dimension: each of its values is a series of its own, up to the top 50 (`_other` is never one) |
 | `window` | how far back each pass reads: from `1m` to `24h` |
@@ -482,7 +482,7 @@ Each process checks its own counters every minute and reports: ledger rows spill
 | `bobr_alerts_firing` | gauge | `project`, `alert` |
 | `bobr_notify_total` | counter | `project`, `channel`, `outcome` |
 
-The Go runtime and process basics (`go_goroutines`, `process_start_time_seconds` and the rest) come with them. A project keeps at most 200 `operation` label values, and 200 `model` values on `bobr_attempts_total`; later ones are counted under `_other`, so a caller cannot grow the series without end. Each process counts its own calls and spans, so sum the counters across processes; `bobr_alerts_firing` reads the stored states, so every process reports the same value.
+The Go runtime and process basics (`go_goroutines`, `process_start_time_seconds` and the rest) come with them. A project keeps at most 200 `operation` label values, and 200 `model` values on `bobr_attempts_total`; later ones are counted under `_other`, so a caller cannot grow the series without end. Each process counts its own calls and spans, so sum the counters across processes; `bobr_alerts_firing` reads the stored states, so every process reports the same value. The metrics with no `project` label, the `bobr_ledger_*` counters and the runtime basics, are the whole process's: every project's `read` key sees them, so on an instance that serves several projects they show every project's ledger writes together.
 
 ## The SDKs and trace context
 
