@@ -5,6 +5,8 @@ package respcache
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,6 +201,54 @@ func TestFlightAbandoned(t *testing.T) {
 	f.Done("k", "c9", e)
 	if w := within(t, waiter, 2*time.Second); w.e != e || w.timedOut {
 		t.Errorf("the new flight's waiter: %+v", w)
+	}
+}
+
+// TestFlightClockSetBack: a clock that reads before the flight started does not stretch a wait past the limit.
+func TestFlightClockSetBack(t *testing.T) {
+	f, clock := testFlights(50 * time.Millisecond)
+	f.Join("k", "c1")
+	wait := mustJoin(t, f, "k", "c2")
+	clock.Add(-time.Hour)
+	if w := within(t, waitAsync(context.Background(), wait), 2*time.Second); w.e != nil || !w.timedOut {
+		t.Fatalf("wait: %+v, want nil, true", w)
+	}
+}
+
+// TestSingleFlightClock: the cache's flights age on a clock with a monotonic reading, not the cache's clock.
+func TestSingleFlightClock(t *testing.T) {
+	h := newHarness(t, nil, WithSingleFlight(0))
+	if s := h.c.waiter.(*flights).now().String(); !strings.Contains(s, "m=") {
+		t.Fatalf("the flights' clock reads %s, with no monotonic reading", s)
+	}
+}
+
+// TestFlightSweep: once sweepFlights flights are open, the next leader drops those past the limit, keeps the
+// others, and the sweep after that waits for twice the flights left.
+func TestFlightSweep(t *testing.T) {
+	f, clock := testFlights(time.Second)
+	for i := range sweepFlights - 1 {
+		f.Join("old"+strconv.Itoa(i), "c") // leaders that never reach Done
+	}
+	clock.Add(time.Second)
+	f.Join("live", "c1")
+	if len(f.m) != sweepFlights {
+		t.Fatalf("%d flights before the sweep, want %d", len(f.m), sweepFlights)
+	}
+	f.Join("new", "c2")
+	if len(f.m) != 2 || f.leader("live") != "c1" || f.leader("new") != "c2" {
+		t.Fatalf("%d flights after the sweep, leaders %q and %q; want live and new only", len(f.m), f.leader("live"), f.leader("new"))
+	}
+	if f.sweepAt != sweepFlights {
+		t.Errorf("next sweep at %d, want %d", f.sweepAt, sweepFlights)
+	}
+
+	// The sweep at sweepFlights flights within the limit drops none, so the next one waits for twice as many.
+	for i := range sweepFlights {
+		f.Join("busy"+strconv.Itoa(i), "c")
+	}
+	if len(f.m) != sweepFlights+2 || f.sweepAt != 2*sweepFlights {
+		t.Errorf("%d flights, next sweep at %d; want %d and %d", len(f.m), f.sweepAt, sweepFlights+2, 2*sweepFlights)
 	}
 }
 

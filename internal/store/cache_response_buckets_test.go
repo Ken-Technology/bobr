@@ -13,7 +13,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
-// TestListCacheSlots: the entries under one base key, pinned to project and scope, come back without their answers.
+// TestListCacheSlots: the entries under one base key, pinned to project and scope, come back without their answers;
+// slot 0's key is the base key itself.
 func TestListCacheSlots(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
@@ -27,6 +28,8 @@ func TestListCacheSlots(t *testing.T) {
 		e.ExpiresAt = e.CreatedAt.Add(time.Hour)
 		want = append(want, e)
 	}
+	want[0].Key = base // slot 0's key is the base key itself
+
 	other := testCacheEntry(30) // another base key
 	otherScope := testCacheEntry(40)
 	otherScope.BaseKey, otherScope.Scope = base, core.CacheScopeOfTenant("t2")
@@ -34,9 +37,12 @@ func TestListCacheSlots(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := st.ListCacheSlots(ctx, "demo", core.CacheScopeOfTenant("t1"), base)
+	got, broken, err := st.ListCacheSlots(ctx, "demo", core.CacheScopeOfTenant("t1"), base)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(broken) != 0 {
+		t.Errorf("broken %x, want none", broken)
 	}
 	if len(got) != 3 {
 		t.Fatalf("%d slots, want 3: %+v", len(got), got)
@@ -68,23 +74,27 @@ func TestListCacheSlots(t *testing.T) {
 		project, scope string
 		base           []byte
 	}{{"other", core.CacheScopeOfTenant("t1"), base}, {"demo", core.CacheSharedScope, base}, {"demo", core.CacheScopeOfTenant("t1"), bytes.Repeat([]byte{0xb1}, 32)}} {
-		got, err := st.ListCacheSlots(ctx, c.project, c.scope, c.base)
-		if err != nil || len(got) != 0 {
+		got, broken, err := st.ListCacheSlots(ctx, c.project, c.scope, c.base)
+		if err != nil || len(got) != 0 || len(broken) != 0 {
 			t.Errorf("project %s scope %s base %x: %d slots, %v; want none", c.project, c.scope, c.base[:1], len(got), err)
 		}
 	}
-	got, err = st.ListCacheSlots(ctx, "demo", core.CacheScopeOfTenant("t2"), base)
+	got, _, err = st.ListCacheSlots(ctx, "demo", core.CacheScopeOfTenant("t2"), base)
 	if err != nil || len(got) != 1 || !bytes.Equal(got[0].Key, otherScope.Key) {
 		t.Errorf("scope t2: %+v %v, want the one entry of that scope", got, err)
 	}
 
-	// A row whose component hashes do not decode is left out, so its slot reads as free; the others still list.
+	// A row whose component hashes do not decode is left out, so its slot reads as free, and its key comes back
+	// as broken; the others still list.
 	if _, err := st.Pool().Exec(ctx, `UPDATE response_cache SET parts = '\x01' WHERE key = $1`, want[1].Key); err != nil {
 		t.Fatal(err)
 	}
-	got, err = st.ListCacheSlots(ctx, "demo", core.CacheScopeOfTenant("t1"), base)
+	got, broken, err = st.ListCacheSlots(ctx, "demo", core.CacheScopeOfTenant("t1"), base)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("with one corrupt row: %d slots, %v; want 2", len(got), err)
+	}
+	if len(broken) != 1 || !bytes.Equal(broken[0], want[1].Key) {
+		t.Errorf("broken %x, want the corrupt row's key %x", broken, want[1].Key)
 	}
 	for _, e := range got {
 		if bytes.Equal(e.Key, want[1].Key) {
