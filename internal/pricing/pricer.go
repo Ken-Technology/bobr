@@ -28,6 +28,8 @@ import (
 //     else at per_unit. unit_name only labels vendor_unit and is never priced.
 //   - When the price has a unit kind and the usage names another, the units are not priced, and
 //     the cost is an estimate.
+//   - A call served through a bridge (the fact bridge) bills its tokens only: its units are never
+//     priced. On a price with no token rates, it costs 0 as an estimate.
 //   - When bobr counted the units or the tokens itself (units_counted), a cost above 0 is an estimate.
 //   - When nothing the call used has a price (tokens on a unit-only price, or units at a unit
 //     price of 0 and no tokens), the cost is an estimate.
@@ -46,6 +48,9 @@ func (Pricer) Cost(model core.ModelSpec, rv core.RouteVendor, u core.Usage) (flo
 	p := model.Price
 	if rv.Price != nil {
 		p = *rv.Price // replaces the model's price whole
+	}
+	if u.Facts[core.FactBridge] != "" {
+		u.Units = 0 // a bridged call bills its chat tokens; its units (OCR pages) are only the record
 	}
 	tokenPriced := p.Input > 0 || p.CacheRead > 0 || p.CacheWrite > 0 || p.CacheWriteLong > 0 || p.Reasoning > 0 || p.Output > 0 ||
 		p.AudioInput > 0 || p.ImageInput > 0 || p.AudioOutput > 0 || p.ImageOutput > 0

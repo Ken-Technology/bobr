@@ -1576,6 +1576,30 @@ test("outcome returns a timeout as timeout, and any other failure as client_erro
     ["bobr: outcome not stored: timeout (status 0)", "bobr: outcome not stored: client_error (status 0)", "bobr: outcome not stored: client_error (status 0)"]);
 });
 
+test("outcome reads a 200 {} as zero counts, and a 200 that is not a JSON object as bad_response", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const empty = await outcomes(() => Response.json({})).client.outcome({ name: "reply", unit: "u0042" });
+  assert.deepEqual(empty, { inserted: 0, duplicates: 0 }, "no error: bobr answered, with no counts");
+  for (const answer of [() => new Response("<html>not bobr</html>", { headers: { "content-type": "text/html" } }), () => Response.json([1, 2])]) {
+    const out = await outcomes(answer).client.outcome({ name: "reply", unit: "u0042" });
+    assert.deepEqual([out.inserted, out.duplicates, out.error?.code, out.error?.status], [0, 0, "bad_response", 200]);
+  }
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")),
+    ["bobr: outcome not stored: bad_response (status 200)", "bobr: outcome not stored: bad_response (status 200)"]);
+});
+
+test("outcome and score log a code that is not one of bobr's as http_<status>", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const forged = () => Response.json({ error: { code: "x\nbobr: forged line", message: "no" } }, { status: 400 });
+  const r = rig({ gateway: (url) => (url.endsWith("/v1/outcomes") || url.endsWith("/v1/scores") ? forged() : undefined) });
+  const out = await r.client.outcome({ name: "reply", unit: "u0042" });
+  const scored = await r.client.score("c", { name: "n", value: 1 });
+  assert.equal(out.error?.code, "x\nbobr: forged line", "the error keeps the code as sent");
+  assert.equal(!scored.ok && scored.error.code, "x\nbobr: forged line");
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")),
+    ["bobr: outcome not stored: http_400 (status 400)", "bobr: score failed: http_400 (400)"]);
+});
+
 test("score posts the body of R20", async () => {
   const stored = { id: "s1", call_id: "c", name: "n", value: 1, state: "scored", source: "feedback", external_id: "e", created_at: "2026-11-24T10:03:00Z", rubric: "later" };
   const r = rig({ gateway: (url) => (url.endsWith("/v1/scores") ? Response.json({ scores: [stored] }) : undefined) });
