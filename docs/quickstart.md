@@ -62,6 +62,7 @@ print(raw.headers["X-Bobr-Vendor"])
 
 ```text output
 <any>
+...
 fake-a
 ```
 

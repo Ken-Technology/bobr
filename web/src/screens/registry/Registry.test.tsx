@@ -328,6 +328,33 @@ describe('registry: screens', () => {
     expect(warn.classList.contains('rg-warn')).toBe(true);
     expect(screen.queryByText('Tier 1')).toBeNull();
   });
+
+  it('runs a family\'s current model: names the family and that model, its thinking levels and its route', async () => {
+    const family: Objects = {
+      ...OBJECTS,
+      operation: OBJECTS.operation.map((o) => (o.name === 'support.reply'
+        ? obj('operation', 'support.reply', { group: 'support', type: 'chat', settings: { model: 'swift', thinking: 'low' } })
+        : o)),
+      model: [...OBJECTS.model, obj('model', 'swift-2', {
+        types: ['chat'], capabilities: { thinking_levels: ['low', 'high'] }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-swift-2' }] }],
+      })],
+      family: [obj('family', 'swift', { catalog_family: 'acme/swift', current: 'swift-2', follow: 'latest' })],
+    };
+    renderWithApp({ routes: routes([], family), hash: '#/operations/support.reply' });
+    const link = await screen.findByRole('link', { name: 'swift' });
+    expect(link.getAttribute('href')).toBe('#/families/swift');
+    expect(link.closest('.model')?.textContent).toBe('Family swift, on swift-2');
+    expect(screen.getByRole('link', { name: 'swift-2' }).getAttribute('href')).toBe('#/models/swift-2');
+    expect(screen.queryByText('This model is not in the registry.')).toBeNull();
+    expect(screen.getByText('Served by fake-a')).toBeTruthy();
+    expect([...document.querySelectorAll('.lad-l span.x')].map((x) => x.textContent)).toEqual(['None', 'Minimal', 'Medium', 'Max']);
+
+    cleanup();
+    renderWithApp({ routes: routes([], family), hash: '#/operations/support.reply/route' });
+    expect(await screen.findByText('a-swift-2')).toBeTruthy();
+    expect(screen.getByText(', family swift', { exact: false }).textContent).toBe('Route for swift-2, family swift');
+    expect(screen.queryByText(/is in the registry/)).toBeNull();
+  });
 });
 
 const CHANGES = {

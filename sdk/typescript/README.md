@@ -104,6 +104,8 @@ With no cached config, or no key for that vendor, the call fails with `gateway_u
 
 When your app traces with OpenTelemetry, a call or stream made inside a span joins that span's trace with no code change. When you set no `traceparent`, the client sends the active span's `traceparent`, and its `tracestate` when that is printable ASCII of at most 512 bytes, so bobr's spans for the call land in your trace. This needs `@opentelemetry/api` 1.1 or later, an optional peer dependency the client loads on its first call, and a registered context manager, which any OpenTelemetry SDK sets up. Without them a call carries no trace context and works as before. A `traceparent` you set yourself, with your `tracestate` when you set one, overrides the active span; a `tracestate` without a `traceparent` is never sent. Every result carries `traceId`: bobr's `X-Bobr-Trace-Id` (`""` when absent), or on a direct call the trace id of its ledger row.
 
+If you bundle your app with esbuild, Rollup or Vite, mark `@opentelemetry/api` as external (esbuild: `--external:@opentelemetry/api`), so the client loads it from `node_modules` at run time and the build passes with or without it. webpack needs nothing: the client's import tells it to leave the package to run time.
+
 ## Tracing
 
 Four helpers trace your agent: `trace`, `span`, `tool` and `retrieval`. Each opens an OpenTelemetry span through your own OpenTelemetry setup, with the `bobr.*` and `gen_ai.*` attributes bobr reads, so your OTLP exporter sends a trace bobr stores and shows. Point the exporter at bobr with `otlpConfig`:

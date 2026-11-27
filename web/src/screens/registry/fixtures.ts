@@ -317,16 +317,18 @@ export const PRESETS: S['Preset'][] = [
   preset('vllm', 'openai', 'http://localhost:8000/v1', ['chat', 'embedding', 'rerank'], 'https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html', { dialect: { thinking: 'chat_template_kwargs' } }),
   preset('xai', 'openai', 'https://api.x.ai/v1', ['chat', 'image'], 'https://docs.x.ai/docs/api-reference', { dialect: { thinking: 'reasoning_effort' } }),
 ];
+// ADAPTERS is what GET /admin/v1/adapters answers on the real binary.
 const adapter = (name: string, types: S['OperationType'][], auth: string[], key_header: string, dialects = false): S['AdapterInfo'] => ({ name, types, auth, key_header, dialects });
 export const ADAPTERS: S['AdapterInfo'][] = [
   adapter('anthropic', ['chat'], ['header', 'google_service_account'], 'x-api-key'),
   adapter('bedrock', ['chat'], ['header', 'aws_sigv4'], 'Authorization'),
   adapter('deepgram', ['transcription', 'speech'], ['header'], 'Authorization'),
-  adapter('elevenlabs', ['speech', 'transcription'], ['header'], 'xi-api-key'),
+  adapter('elevenlabs', ['transcription', 'speech'], ['header'], 'xi-api-key'),
   adapter('gemini', ['chat', 'embedding'], ['header', 'google_service_account'], 'x-goog-api-key'),
-  adapter('mapped', [], ['header'], 'Authorization'),
+  adapter('mapped', ['chat', 'embedding', 'rerank', 'evaluation', 'ocr', 'image', 'transcription'], ['header'], 'Authorization'),
   adapter('mistral', ['ocr'], ['header'], 'Authorization'),
-  adapter('openai', ['chat', 'embedding', 'rerank'], ['header'], '', true),
+  adapter('openai', ['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image'], ['header'], '', true),
+  adapter('wire', ['evaluation', 'chat', 'embedding', 'rerank', 'transcription', 'speech', 'ocr', 'image'], ['header'], ''),
 ];
 export const FAKE_J: VendorSpec = {
   adapter: 'mapped', base_url: 'http://127.0.0.1:9923', key_header: 'X-Judge-Key',

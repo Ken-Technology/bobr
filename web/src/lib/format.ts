@@ -9,6 +9,7 @@ const usd2 = fixed(2);
 const usd4 = fixed(4);
 const usdSmall = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 2, maximumSignificantDigits: 2 });
 const whole = fixed(0);
+const upTo2 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function signed(n: number, body: string): string {
@@ -34,6 +35,11 @@ export function moneyShort(usd: number): string {
 // count is "1,204".
 export function count(n: number): string {
   return whole.format(n);
+}
+
+// units is a billed unit count, which may be fractional (seconds of audio): "1,200", "12.5", "3.52".
+export function units(n: number): string {
+  return upTo2.format(n);
 }
 
 // tokens is "980", "1.2k", "3.4M".
