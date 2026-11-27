@@ -510,3 +510,186 @@ func TestQueueBound(t *testing.T) {
 		t.Errorf("a second Take answered %d alerts, want none", len(again))
 	}
 }
+
+// overAlert is an over alert of budget b in the window starting at start.
+func overAlert(kind core.BudgetAlertKind, start time.Time) core.BudgetAlert {
+	return core.BudgetAlert{Project: "demo", Budget: "b", DefHash: "h1", WindowStart: start, Kind: kind, Spent: 10, Limit: 10,
+		Metric: core.BudgetUSD, Mode: core.BudgetEnforce}
+}
+
+// blockingNotifier answers each Notify when its context ends, after telling started.
+type blockingNotifier struct{ started chan struct{} }
+
+func (b *blockingNotifier) Notify(ctx context.Context, project, channel string, n core.Notification) error {
+	b.started <- struct{}{}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestStopMidRound(t *testing.T) {
+	e := newAlertEnv(t, map[string]string{"b": `{"notify":["ops"],"limit":10}`})
+	window := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	e.s.Fire(overAlert(core.BudgetAlertOver, window))
+	e.s.Fire(overAlert(core.BudgetAlertBlocked, window))
+	ctx, cancel := context.WithCancel(context.Background())
+	n := &blockingNotifier{started: make(chan struct{}, 2)}
+	done := make(chan error, 1)
+	go func() { done <- e.s.alertRound(ctx, n) }()
+	<-n.started // the first send is under way when bobr stops
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("round answered %v, want context.Canceled", err)
+	}
+	// The send cut short is recorded, and the alert not sent yet was never claimed: no alert of a
+	// budget with a channel looks kept.
+	listed := e.alerts(t, core.BudgetAlertFilter{})
+	if len(listed) != 1 || listed[0].Kind != core.BudgetAlertOver || listed[0].DeliveredAt != nil || listed[0].DeliveryError != "ops: context canceled" {
+		t.Fatalf("listed %+v, want only the over alert, with delivery_error %q", listed, "ops: context canceled")
+	}
+}
+
+// failClaims is a store whose first fails ClaimAlert calls answer an error.
+type failClaims struct {
+	core.Store
+	mu    sync.Mutex
+	fails int
+}
+
+func (f *failClaims) ClaimAlert(ctx context.Context, a core.BudgetAlert) (int64, bool, error) {
+	f.mu.Lock()
+	fail := f.fails > 0
+	if fail {
+		f.fails--
+	}
+	f.mu.Unlock()
+	if fail {
+		return 0, false, errors.New("connection reset")
+	}
+	return f.Store.ClaimAlert(ctx, a)
+}
+
+func TestFailedClaimFiresAgain(t *testing.T) {
+	e := newAlertEnv(t, map[string]string{"b": `{"notify":["ops"],"limit":10}`})
+	e.s = New(Options{Store: &failClaims{Store: e.st, fails: 1}, Registry: registry.New(e.st, time.Hour, slog.New(slog.DiscardHandler)),
+		Clock: e.clock, Node: core.NewID()})
+	blocked := overAlert(core.BudgetAlertBlocked, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))
+	e.s.Fire(blocked)
+	if sent := e.round(t); len(sent) != 0 {
+		t.Fatalf("a failed claim sent %+v", sent)
+	}
+	if listed := e.alerts(t, core.BudgetAlertFilter{}); len(listed) != 0 {
+		t.Fatalf("listed %+v after a failed claim, want none", listed)
+	}
+	// The call path fires the same crossing again: it is queued, claimed and sent.
+	e.clock.add(5 * time.Second)
+	e.s.Fire(blocked)
+	sent := e.round(t)
+	if len(sent) != 1 || dataOf(t, sent[0].note).Kind != core.BudgetAlertBlocked {
+		t.Fatalf("after the failed claim, the next Fire sent %+v, want the blocked alert", sent)
+	}
+}
+
+// panicNotifier panics on its first Notify and records the rest.
+type panicNotifier struct {
+	recNotifier
+	calls int
+}
+
+func (p *panicNotifier) Notify(ctx context.Context, project, channel string, n core.Notification) error {
+	p.calls++
+	if p.calls == 1 {
+		panic("channel bug")
+	}
+	return p.recNotifier.Notify(ctx, project, channel, n)
+}
+
+func TestSendPanicRecovered(t *testing.T) {
+	e := newAlertEnv(t, map[string]string{"b": `{"notify":["ops"],"limit":10}`})
+	var logs strings.Builder
+	e.s = New(Options{Store: e.st, Registry: registry.New(e.st, time.Hour, slog.New(slog.DiscardHandler)), Clock: e.clock, Node: core.NewID(),
+		Log: slog.New(slog.NewTextHandler(&logs, nil))})
+	window := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	e.s.Fire(overAlert(core.BudgetAlertOver, window))
+	e.s.Fire(overAlert(core.BudgetAlertBlocked, window))
+	n := &panicNotifier{}
+	if err := e.s.alertRound(context.Background(), n); err != nil {
+		t.Fatal(err)
+	}
+	if sent := n.take(); len(sent) != 1 || dataOf(t, sent[0].note).Kind != core.BudgetAlertBlocked {
+		t.Fatalf("sent %+v, want the round to go on to the blocked alert", sent)
+	}
+	if out := logs.String(); !strings.Contains(out, "budget: sending an alert panicked") || !strings.Contains(out, "channel bug") {
+		t.Errorf("logs:\n%s\nwant the panic logged", out)
+	}
+}
+
+// deadlineNotifier records how long each Notify had left.
+type deadlineNotifier struct {
+	left []time.Duration
+}
+
+func (d *deadlineNotifier) Notify(ctx context.Context, project, channel string, n core.Notification) error {
+	dl, ok := ctx.Deadline()
+	if !ok {
+		d.left = append(d.left, -1)
+		return nil
+	}
+	d.left = append(d.left, time.Until(dl))
+	return nil
+}
+
+func TestChannelTimeout(t *testing.T) {
+	e := newAlertEnv(t, map[string]string{"b": `{"notify":["a","b"],"limit":10}`})
+	e.s.Fire(overAlert(core.BudgetAlertOver, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)))
+	n := &deadlineNotifier{}
+	if err := e.s.alertRound(context.Background(), n); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.left) != 2 {
+		t.Fatalf("%d Notify calls, want one per channel", len(n.left))
+	}
+	for i, left := range n.left {
+		if left <= notifyTimeout-time.Second || left > notifyTimeout {
+			t.Errorf("channel %d had %v left, want its own %v", i, left, notifyTimeout)
+		}
+	}
+}
+
+func TestSeenKeysLeaveAtWindowEnd(t *testing.T) {
+	e := newAlertEnv(t, map[string]string{"b": `{"notify":["ops"],"limit":10}`})
+	march, april, may := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	inMarch := overAlert(core.BudgetAlertOver, march)
+	e.s.Fire(inMarch)
+	if sent := e.round(t); len(sent) != 1 {
+		t.Fatalf("sent %+v, want the March over", sent)
+	}
+
+	// The March window ends. Fire adds a key without a scan: the round drops the ended ones.
+	e.clock.add(21 * 24 * time.Hour) // 2026-04-01 12:00
+	inApril := overAlert(core.BudgetAlertOver, april)
+	e.s.Fire(inApril)
+	if !e.s.seen(keyOf(inMarch)) {
+		t.Error("Fire dropped the March key: pruning is the alerts round's job")
+	}
+	if sent := e.round(t); len(sent) != 1 || !dataOf(t, sent[0].note).WindowStart.Equal(april) {
+		t.Fatalf("sent %+v, want the April over", sent)
+	}
+	if e.s.seen(keyOf(inMarch)) {
+		t.Error("the round kept the March key after its window ended")
+	}
+
+	// A queued alert whose window ends before the round is claimed and sent, and its key does not come back.
+	blocked := overAlert(core.BudgetAlertBlocked, april)
+	e.s.Fire(blocked)
+	e.clock.add(30 * 24 * time.Hour) // 2026-05-01 12:00
+	if sent := e.round(t); len(sent) != 1 || dataOf(t, sent[0].note).Kind != core.BudgetAlertBlocked {
+		t.Fatalf("sent %+v, want the April blocked", sent)
+	}
+	if e.s.seen(keyOf(blocked)) || e.s.seen(keyOf(inApril)) {
+		t.Error("the round left an April key in the seen set after its window ended")
+	}
+	e.s.Fire(overAlert(core.BudgetAlertOver, may))
+	if !e.s.seen(keyOf(overAlert(core.BudgetAlertOver, may))) {
+		t.Error("the May over is not in the seen set")
+	}
+}

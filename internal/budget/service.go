@@ -122,22 +122,18 @@ type firedSet struct {
 	seen map[fireKey]time.Time
 }
 
-// fire is Fire with the end of the alert's window known. Adding an alert drops the ones whose window ended.
+// fire is Fire with the end of the alert's window known. The alerts round drops the keys whose window
+// ended (pruneSeen), so adding one costs a map lookup.
 func (s *Service) fire(a core.BudgetAlert, end time.Time) {
 	now := s.clock.Now()
 	if a.FiredAt.IsZero() {
 		a.FiredAt = now
 	}
-	k := fireKey{a.Kind, a.Project, a.Budget, a.DefHash, a.Bucket, a.WindowStart.UTC(), a.Fraction}
+	k := keyOf(a)
 	s.fired.mu.Lock()
 	if _, ok := s.fired.seen[k]; ok {
 		s.fired.mu.Unlock()
 		return
-	}
-	for old, oldEnd := range s.fired.seen {
-		if !oldEnd.IsZero() && !now.Before(oldEnd) {
-			delete(s.fired.seen, old)
-		}
 	}
 	s.fired.seen[k] = end
 	s.fired.mu.Unlock()

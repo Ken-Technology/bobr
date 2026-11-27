@@ -69,13 +69,29 @@ func TestPrivacyCheckRequirements(t *testing.T) {
 
 	// An empty project: [] and [], never null.
 	b, err := json.Marshal(PrivacyCheck(&Snapshot{}, nil, PrivacyCheckFilter{}))
-	if err != nil || string(b) != `{"requirements":[],"unmet":[]}` {
+	if err != nil || string(b) != `{"requirements":[],"unmet":[],"skipped":[]}` {
 		t.Errorf("an empty project: %s %v", b, err)
 	}
 	// A met requirement with no unmet pair: met_by is [] only when nothing meets it.
 	b, _ = json.Marshal(PrivacyCheck(checkSnap(), nil, PrivacyCheckFilter{}))
-	if string(b) != `{"requirements":[{"scope":"operation support.private","need":"zdr","met_by":["fake-z"]}],"unmet":[]}` {
+	if string(b) != `{"requirements":[{"scope":"operation support.private","need":"zdr","met_by":["fake-z"]}],"unmet":[],"skipped":[]}` {
 		t.Errorf("the step 5 project: %s", b)
+	}
+}
+
+// An object that does not decode may set a requirement the check cannot see: each settings, group, operation and
+// override object the snapshot skipped is named in skipped, whatever the filters, and no other kind is.
+func TestPrivacyCheckSkipped(t *testing.T) {
+	snap := checkSnap()
+	snap.SkippedNames = map[Kind][]string{
+		KindOverride: {"eu-tenant", "pin"}, KindOperation: {"billing.old"}, KindGroup: {"legal"}, KindSettings: {"project"},
+		KindVendor: {"fake-old"}, KindModel: {"old-1"},
+	}
+	want := []string{"settings project", "group legal", "operation billing.old", "override eu-tenant", "override pin"}
+	for _, f := range []PrivacyCheckFilter{{}, {Operation: "support.private"}, {Tenant: "t-us"}} {
+		if got := PrivacyCheck(snap, nil, f).Skipped; !slices.Equal(got, want) {
+			t.Errorf("filter %+v: skipped = %q, want %q", f, got, want)
+		}
 	}
 }
 

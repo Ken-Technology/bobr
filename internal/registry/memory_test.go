@@ -351,3 +351,96 @@ func TestMemoryWarnsOnceAboutSkippedObjects(t *testing.T) {
 		t.Fatalf("%d warnings after every object decodes again, want still 2", n)
 	}
 }
+
+// flakyStore holds one project, demo, at change 1. A load fails while err is set. A load that starts while hold
+// is set sends on started, then waits for hold to close; it reads err when it starts.
+type flakyStore struct {
+	core.Store
+	mu      sync.Mutex
+	err     error
+	hold    chan struct{}
+	started chan struct{}
+}
+
+func (s *flakyStore) set(err error, hold chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.err, s.hold = err, hold
+}
+
+func (s *flakyStore) ListProjects(context.Context) ([]string, error) { return []string{"demo"}, nil }
+
+func (s *flakyStore) LastChangeID(context.Context, string) (int64, error) { return 1, nil }
+
+func (s *flakyStore) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, error) {
+	s.mu.Lock()
+	err, hold := s.err, s.hold
+	s.mu.Unlock()
+	if hold != nil {
+		s.started <- struct{}{}
+		<-hold
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &core.Snapshot{Project: project, LastChangeID: 1}, nil
+}
+
+// TestMemoryStale: a failed load makes a held project stale; only a load that started after it clears the mark,
+// and the poll keeps loading a stale project even when its change id has not moved.
+func TestMemoryStale(t *testing.T) {
+	st := &flakyStore{started: make(chan struct{}, 1)}
+	m := registry.New(st, 20*time.Millisecond, slog.New(slog.DiscardHandler))
+	down := errors.New("database down")
+
+	st.set(down, nil)
+	if _, err := m.Snapshot("demo"); err == nil || m.Stale("demo") {
+		t.Fatalf("a failed first load: err %v, stale %v; want an error and nothing stale (nothing is held)", err, m.Stale("demo"))
+	}
+	st.set(nil, nil)
+	if _, err := m.Snapshot("demo"); err != nil || m.Stale("demo") {
+		t.Fatalf("first load: err %v, stale %v", err, m.Stale("demo"))
+	}
+
+	st.set(down, nil)
+	if err := m.Refresh(context.Background(), "demo"); err == nil || !m.Stale("demo") {
+		t.Fatalf("a failed reload: err %v, stale %v; want stale", err, m.Stale("demo"))
+	}
+	st.set(nil, nil)
+	if err := m.Refresh(context.Background(), "demo"); err != nil || m.Stale("demo") {
+		t.Fatalf("a reload after it: err %v, stale %v; want not stale", err, m.Stale("demo"))
+	}
+
+	// A load that started before the failed one may have read the database before the write: it clears nothing.
+	hold := make(chan struct{})
+	st.set(nil, hold)
+	early := make(chan error)
+	go func() { early <- m.Refresh(context.Background(), "demo") }()
+	<-st.started
+	st.set(down, nil)
+	if err := m.Refresh(context.Background(), "demo"); err == nil || !m.Stale("demo") {
+		t.Fatalf("a failed reload: err %v, stale %v; want stale", err, m.Stale("demo"))
+	}
+	st.set(nil, nil)
+	close(hold)
+	if err := <-early; err != nil || !m.Stale("demo") {
+		t.Fatalf("a load that started before the failed one: err %v, stale %v; want still stale", err, m.Stale("demo"))
+	}
+
+	// The held snapshot is at the store's change id, so only the stale mark makes the poll load it again.
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	for deadline := time.Now().Add(2 * time.Second); m.Stale("demo"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the poll did not clear the stale mark within 2 seconds")
+		}
+	}
+}

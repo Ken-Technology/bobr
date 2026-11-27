@@ -5,6 +5,8 @@ package verdict_test
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -37,6 +39,16 @@ func driftHistory(question, kind string, days int, choice string, n, abstained i
 // driftOptions are the defaults the route uses, with min.
 func driftOptions(min int64) verdict.DriftOptions {
 	return verdict.DriftOptions{Today: driftToday, Days: 14, Min: min, Threshold: 0.15}
+}
+
+// driftReport is verdict.Drift's report, failing the test on an error.
+func driftReport(t *testing.T, rows []core.VerdictDaily, o verdict.DriftOptions) []verdict.DriftRow {
+	t.Helper()
+	report, err := verdict.Drift(rows, o)
+	if err != nil {
+		t.Fatalf("Drift: %v", err)
+	}
+	return report
 }
 
 // driftFind returns the report's row of the question, kind and vendor back days before driftToday.
@@ -91,7 +103,7 @@ func TestDriftWindow(t *testing.T) {
 func TestDriftBooleanShift(t *testing.T) {
 	rows := append(driftHistory("b2b", core.EvalBoolean, 14, "", 100, 0, 90),
 		driftRow("b2b", core.EvalBoolean, "fake-w1", "judge-1", 0, "", 10, 1, 2))
-	report := verdict.Drift(rows, driftOptions(5))
+	report := driftReport(t, rows, driftOptions(5))
 	r := driftFind(t, report, "b2b", core.EvalBoolean, "fake-w1", 0)
 	if driftNum(t, "baseline", r.Baseline) != 0.9 || driftNum(t, "value", r.Value) != 0.222222 || r.BaselineN != 1400 ||
 		r.N != 10 || r.Abstained != 1 || r.AbstainRate != 0.1 || driftNum(t, "baseline_abstain_rate", r.BaselineAbstainRate) != 0 {
@@ -111,21 +123,21 @@ func TestDriftBooleanShift(t *testing.T) {
 	}
 
 	// 9 answers today is under min 50: no flag, though the values are the same.
-	r = driftFind(t, verdict.Drift(rows, driftOptions(50)), "b2b", core.EvalBoolean, "fake-w1", 0)
+	r = driftFind(t, driftReport(t, rows, driftOptions(50)), "b2b", core.EvalBoolean, "fake-w1", 0)
 	if driftNum(t, "value", r.Value) != 0.222222 || driftNum(t, "baseline", r.Baseline) != 0.9 {
 		t.Fatalf("min 50: %+v", r)
 	}
 	driftFlags(t, r)
 
 	// Both sides of the min rule: 9 answers today flag at min 9; 100 answers in the baseline do not at min 101.
-	driftFlags(t, driftFind(t, verdict.Drift(rows, driftOptions(9)), "b2b", core.EvalBoolean, "fake-w1", 0), "shift", "abstain")
+	driftFlags(t, driftFind(t, driftReport(t, rows, driftOptions(9)), "b2b", core.EvalBoolean, "fake-w1", 0), "shift", "abstain")
 	o := driftOptions(9)
 	o.Threshold = 0.7
-	driftFlags(t, driftFind(t, verdict.Drift(rows, o), "b2b", core.EvalBoolean, "fake-w1", 0), "abstain")
+	driftFlags(t, driftFind(t, driftReport(t, rows, o), "b2b", core.EvalBoolean, "fake-w1", 0), "abstain")
 	twoDays := append(driftHistory("b2b", core.EvalBoolean, 1, "", 100, 0, 90),
 		driftRow("b2b", core.EvalBoolean, "fake-w1", "judge-1", 0, "", 200, 0, 20))
-	driftFlags(t, driftFind(t, verdict.Drift(twoDays, driftOptions(101)), "b2b", core.EvalBoolean, "fake-w1", 0))
-	driftFlags(t, driftFind(t, verdict.Drift(twoDays, driftOptions(100)), "b2b", core.EvalBoolean, "fake-w1", 0), "shift")
+	driftFlags(t, driftFind(t, driftReport(t, twoDays, driftOptions(101)), "b2b", core.EvalBoolean, "fake-w1", 0))
+	driftFlags(t, driftFind(t, driftReport(t, twoDays, driftOptions(100)), "b2b", core.EvalBoolean, "fake-w1", 0), "shift")
 }
 
 func TestDriftNoBaseline(t *testing.T) {
@@ -138,7 +150,7 @@ func TestDriftNoBaseline(t *testing.T) {
 		// A day with no answer at all is no row.
 		driftRow("empty", core.EvalBoolean, "fake-w1", "judge-1", 0, "", 0, 0, 0),
 	}
-	report := verdict.Drift(rows, driftOptions(5))
+	report := driftReport(t, rows, driftOptions(5))
 	r := driftFind(t, report, "b2b", core.EvalBoolean, "fake-w1", 0)
 	if r.Baseline != nil || r.BaselineAbstainRate != nil || r.BaselineN != 0 || driftNum(t, "value", r.Value) != 0.1 {
 		t.Fatalf("a first day: %+v", r)
@@ -179,7 +191,7 @@ func TestDriftNoBaseline(t *testing.T) {
 	if len(report) != 4 {
 		t.Fatalf("%d rows, want 4: %+v", len(report), report)
 	}
-	if got := verdict.Drift(nil, driftOptions(5)); got == nil || len(got) != 0 {
+	if got := driftReport(t, nil, driftOptions(5)); got == nil || len(got) != 0 {
 		t.Fatalf("no rows: %#v, want an empty slice", got)
 	}
 }
@@ -193,7 +205,7 @@ func TestDriftPooledBaseline(t *testing.T) {
 		// 15 days back: outside today's baseline, inside yesterday's.
 		driftRow("b2b", core.EvalBoolean, "fake-w1", "judge-1", 15, "", 1000, 0, 0),
 	}
-	report := verdict.Drift(rows, driftOptions(5))
+	report := driftReport(t, rows, driftOptions(5))
 	r := driftFind(t, report, "b2b", core.EvalBoolean, "fake-w1", 0)
 	if driftNum(t, "baseline", r.Baseline) != 0.818182 || r.BaselineN != 110 || driftNum(t, "value", r.Value) != 0.8 {
 		t.Fatalf("today: %+v, want a baseline of 90/110", r)
@@ -213,7 +225,7 @@ func TestDriftAbstain(t *testing.T) {
 	// The same baseline and a day at 0.14: not flagged.
 	rows = append(rows, driftHistory("small", core.EvalBoolean, 14, "", 100, 5, 50)...)
 	rows = append(rows, driftRow("small", core.EvalBoolean, "fake-w1", "judge-1", 0, "", 100, 14, 45))
-	report := verdict.Drift(rows, driftOptions(50))
+	report := driftReport(t, rows, driftOptions(50))
 	r := driftFind(t, report, "rise", core.EvalBoolean, "fake-w1", 0)
 	if r.AbstainRate != 0.15 || driftNum(t, "baseline_abstain_rate", r.BaselineAbstainRate) != 0.05 {
 		t.Fatalf("rise: %+v", r)
@@ -226,13 +238,13 @@ func TestDriftAbstain(t *testing.T) {
 	driftFlags(t, r)
 
 	// The min rule counts n, abstained answers included: today's 100 under min 101, then the baseline's 100 under min 101.
-	driftFlags(t, driftFind(t, verdict.Drift(rows, driftOptions(101)), "rise", core.EvalBoolean, "fake-w1", 0))
+	driftFlags(t, driftFind(t, driftReport(t, rows, driftOptions(101)), "rise", core.EvalBoolean, "fake-w1", 0))
 	oneDay := []core.VerdictDaily{
 		driftRow("rise", core.EvalBoolean, "fake-w1", "judge-1", 1, "", 100, 5, 50),
 		driftRow("rise", core.EvalBoolean, "fake-w1", "judge-1", 0, "", 300, 45, 135),
 	}
-	driftFlags(t, driftFind(t, verdict.Drift(oneDay, driftOptions(101)), "rise", core.EvalBoolean, "fake-w1", 0))
-	driftFlags(t, driftFind(t, verdict.Drift(oneDay, driftOptions(100)), "rise", core.EvalBoolean, "fake-w1", 0), "abstain")
+	driftFlags(t, driftFind(t, driftReport(t, oneDay, driftOptions(101)), "rise", core.EvalBoolean, "fake-w1", 0))
+	driftFlags(t, driftFind(t, driftReport(t, oneDay, driftOptions(100)), "rise", core.EvalBoolean, "fake-w1", 0), "abstain")
 }
 
 func TestDriftChoice(t *testing.T) {
@@ -252,7 +264,7 @@ func TestDriftChoice(t *testing.T) {
 		driftRow("segment", core.EvalChoice, "fake-w1", "judge-1", 0, "mid", 30, 0, 0),
 		driftRow("segment", core.EvalChoice, "fake-w1", "judge-1", 0, "ent", 20, 0, 0),
 	}
-	report := verdict.Drift(rows, driftOptions(50))
+	report := driftReport(t, rows, driftOptions(50))
 	r := driftFind(t, report, "size", core.EvalChoice, "fake-w1", 0)
 	if driftNum(t, "value", r.Value) != 0.6 || driftNum(t, "baseline", r.Baseline) != 0 || r.N != 125 || r.Abstained != 25 ||
 		r.AbstainRate != 0.2 || r.BaselineN != 100 {
@@ -285,7 +297,7 @@ func TestDriftChoice(t *testing.T) {
 	driftFlags(t, r, "shift")
 	o := driftOptions(50)
 	o.Threshold = 0.25
-	driftFlags(t, driftFind(t, verdict.Drift(rows, o), "segment", core.EvalChoice, "fake-w1", 0))
+	driftFlags(t, driftFind(t, driftReport(t, rows, o), "segment", core.EvalChoice, "fake-w1", 0))
 }
 
 // driftMapsEqual reports whether two distributions have the same options and shares.
@@ -311,7 +323,7 @@ func TestDriftScore(t *testing.T) {
 	// A mean that moved 0.1: no shift.
 	rows = append(rows, driftHistory("budget", core.EvalScore, 14, "", 100, 0, 200)...)
 	rows = append(rows, driftRow("budget", core.EvalScore, "fake-w1", "judge-1", 0, "", 100, 0, 210))
-	report := verdict.Drift(rows, driftOptions(50))
+	report := driftReport(t, rows, driftOptions(50))
 	r := driftFind(t, report, "intent", core.EvalScore, "fake-w1", 0)
 	if driftNum(t, "value", r.Value) != 1.2 || driftNum(t, "baseline", r.Baseline) != 1 || r.Distribution != nil {
 		t.Fatalf("intent: %+v", r)
@@ -347,7 +359,7 @@ func TestDriftDisagree(t *testing.T) {
 		driftRow("size", core.EvalChoice, "fake-w2", "judge-1", 0, "small", 40, 0, 0),
 		driftRow("size", core.EvalChoice, "fake-w2", "judge-1", 0, "large", 60, 0, 0),
 	}
-	report := verdict.Drift(rows, driftOptions(50))
+	report := driftReport(t, rows, driftOptions(50))
 	w1 := driftFind(t, report, "b2b", core.EvalBoolean, "fake-w1", 0)
 	w2 := driftFind(t, report, "b2b", core.EvalBoolean, "fake-w2", 0)
 	w3 := driftFind(t, report, "b2b", core.EvalBoolean, "fake-w3", 0)
@@ -371,7 +383,7 @@ func TestDriftDisagree(t *testing.T) {
 	driftFlags(t, driftFind(t, report, "b2b", core.EvalBoolean, "fake-w1", 1))
 	driftFlags(t, driftFind(t, report, "b2b", core.EvalBoolean, "fake-w2", 1))
 	// With min 10 they disagree.
-	low := verdict.Drift(rows, driftOptions(10))
+	low := driftReport(t, rows, driftOptions(10))
 	driftFlags(t, driftFind(t, low, "b2b", core.EvalBoolean, "fake-w2", 1), "disagree")
 	// The choice vendors disagree by their distributions.
 	for _, vendor := range []string{"fake-w1", "fake-w2"} {
@@ -383,7 +395,7 @@ func TestDriftDisagree(t *testing.T) {
 	}
 	o := driftOptions(50)
 	o.Threshold = 0.31
-	driftFlags(t, driftFind(t, verdict.Drift(rows, o), "size", core.EvalChoice, "fake-w1", 0))
+	driftFlags(t, driftFind(t, driftReport(t, rows, o), "size", core.EvalChoice, "fake-w1", 0))
 
 	// Rows come sorted by question, kind, vendor and day.
 	var got []string
@@ -409,7 +421,7 @@ func TestDriftRounding(t *testing.T) {
 		driftRow("size", core.EvalChoice, "fake-w1", "judge-1", 0, "a", 1, 0, 0),
 		driftRow("size", core.EvalChoice, "fake-w1", "judge-1", 0, "b", 2, 0, 0),
 	}
-	report := verdict.Drift(rows, driftOptions(1))
+	report := driftReport(t, rows, driftOptions(1))
 	r := driftFind(t, report, "b2b", core.EvalBoolean, "fake-w1", 0)
 	if *r.Value != 0.75 || *r.Baseline != 0.333333 || r.AbstainRate != 0.428571 {
 		t.Fatalf("b2b: %+v", r)
@@ -432,4 +444,22 @@ func driftOr0(p *float64) float64 {
 		return 0
 	}
 	return *p
+}
+
+// A report reads at most MaxDriftSeries series: question ids are the caller's, and each is its own series.
+func TestDriftSeriesCap(t *testing.T) {
+	var rows []core.VerdictDaily
+	for i := range verdict.MaxDriftSeries {
+		rows = append(rows, driftRow(fmt.Sprintf("q%d", i), core.EvalBoolean, "fake-w1", "judge-1", 0, "", 1, 0, 1))
+	}
+	if report := driftReport(t, rows, driftOptions(5)); len(report) != verdict.MaxDriftSeries {
+		t.Fatalf("%d rows at the cap, want %d", len(report), verdict.MaxDriftSeries)
+	}
+	// Another day of a series it has is no new series; one more vendor is.
+	rows = append(rows, driftRow("q0", core.EvalBoolean, "fake-w1", "judge-1", 1, "", 1, 0, 1))
+	driftReport(t, rows, driftOptions(5))
+	rows = append(rows, driftRow("q0", core.EvalBoolean, "fake-w2", "judge-2", 0, "", 1, 0, 1))
+	if report, err := verdict.Drift(rows, driftOptions(5)); !errors.Is(err, verdict.ErrTooManySeries) || report != nil {
+		t.Fatalf("over the cap: %d rows, err %v; want ErrTooManySeries", len(report), err)
+	}
 }

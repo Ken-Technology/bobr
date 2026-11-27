@@ -28,6 +28,8 @@ const rate = (r: number | null) => (r === null ? '-' : percent(r));
 
 export function Responses({ open, query }: { open?: string; query: URLSearchParams }) {
   const win = windowOf(query.get('window'));
+  // On this screen the Responses tab keeps the window.
+  const tabs = CACHE_TABS.map((t) => (t.value === 'responses' ? { ...t, href: link(win) } : t));
   // The window ends when it was chosen, so the request stays the same until another is chosen.
   const range = useMemo(() => crWindow(win, new Date()), [win]);
   const stats = useApi<CacheStats>('/admin/v1/cache/stats', range);
@@ -51,10 +53,10 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
       <PageHeader
         icon="layers"
         title="Cache"
-        tabs={<Tabs className="hide-phone" value="responses" tabs={CACHE_TABS} />}
+        tabs={<Tabs className="hide-phone" value="responses" tabs={tabs} />}
         actions={<Segmented<CrWindowName> label="Window" value={win} options={WINDOWS} onChange={(w) => navigate(link(w, open))} />}
       />
-      <Tabs className="cr-subtabs" value="responses" tabs={CACHE_TABS} />
+      <Tabs className="cr-subtabs" value="responses" tabs={tabs} />
       <div className="scroll">
         <div className="content">{body}</div>
       </div>
