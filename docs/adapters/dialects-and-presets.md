@@ -30,7 +30,7 @@ The `openai` adapter serves every host that speaks Chat Completions. A vendor de
 error: invalid: model small-q: vendor fake-q sends thinking as an on and off toggle (enable_thinking), so the model declares at most none and one other level
 ```
 
-A model that declares no thinking levels never gets a thinking field, whatever the dialect.
+A model that declares no thinking levels never gets a thinking field, whatever the dialect. An OpenAI-format caller's own `reasoning`, `thinking`, `enable_thinking` or `chat_template_kwargs` field is never sent: the dialect writes the call's level in its own form.
 
 **Reasoning text.** The adapter reads a host's reasoning from `reasoning_content`, else from `reasoning`, whichever is a non-empty string, and returns it as thinking parts.
 
