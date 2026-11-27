@@ -4,7 +4,6 @@
 package bedrock
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -300,7 +299,7 @@ func (s *converseStream) event(typ string, payload []byte) (*core.Chunk, error) 
 		if !present(ev.Usage) {
 			return nil, nil
 		}
-		u := usage(bytes.Clone(ev.Usage)) // the payload buffer is reused: Raw must not point into it
+		u := usage(ev.Usage)
 		c := s.chunk()
 		c.Usage = &u
 		return c, nil

@@ -184,7 +184,7 @@ error: invalid: model judge-chat: vendor fake-a: via chat needs json_schema in t
 
 ## Media
 
-**Input.** A transcription takes its audio by multipart (`file`), or as JSON with `url` or `data` (standard base64, or a base64 data URI); `mime` names its type. A URL goes to the vendor as it is when the vendor takes URLs (`deepgram`, `elevenlabs` for an `https` URL only, `wire`, and `mapped`, which passes it in `req.url`). Otherwise bobr fetches it through the outbound client: no redirects, and never from a private, loopback or link-local address.
+**Input.** A transcription takes its audio by multipart (`file`), or as JSON with `url` or `data` (standard base64, or a base64 data URI); `mime` names its type. A URL goes to the vendor as it is when the vendor takes URLs (`deepgram`, `elevenlabs` for an `https` URL only, `wire`, and `mapped`, which passes it in `req.url`). `deepgram` refuses with `bad_request` a URL that names `localhost` or a private, loopback or link-local IP address, so a self-hosted Deepgram never fetches one for a caller. Otherwise bobr fetches it through the outbound client: no redirects, and never from a private, loopback or link-local address.
 
 | Setting | Default | What it does |
 | -- | -- | -- |

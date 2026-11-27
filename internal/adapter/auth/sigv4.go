@@ -47,19 +47,19 @@ var sigV4Fields = []string{"access_key_id", "secret_access_key", "session_token"
 // checkSigV4Secret checks an AWS key before it is stored and returns it compact. Its errors wrap
 // core.ErrInvalid and never hold any part of the secret.
 func checkSigV4Secret(_ core.VendorSpec, secret []byte) ([]byte, error) {
-	if _, err := parseSigV4Key(secret); err != nil {
+	if _, err := sigV4ParseKey(secret); err != nil {
 		return nil, err
 	}
 	var out bytes.Buffer
-	if err := json.Compact(&out, secret); err != nil { // parseSigV4Key has decoded it, so this cannot fail
+	if err := json.Compact(&out, secret); err != nil { // sigV4ParseKey has decoded it, so this cannot fail
 		return nil, core.Errorf(core.ErrInvalid, "the AWS key must be a JSON object with access_key_id and secret_access_key")
 	}
 	return out.Bytes(), nil
 }
 
-// parseSigV4Key decodes an AWS key strictly: a JSON object of string fields, no field but the three known,
+// sigV4ParseKey decodes an AWS key strictly: a JSON object of string fields, no field but the three known,
 // access_key_id and secret_access_key set.
-func parseSigV4Key(secret []byte) (sigV4Key, error) {
+func sigV4ParseKey(secret []byte) (sigV4Key, error) {
 	notObject := core.Errorf(core.ErrInvalid, "the AWS key must be a JSON object with access_key_id and secret_access_key")
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(secret, &fields); err != nil || fields == nil {
@@ -108,7 +108,7 @@ func signSigV4(ctx context.Context, _ *http.Client, req *http.Request, t core.Ta
 	if service == "" {
 		service = "bedrock"
 	}
-	key, err := parseSigV4Key([]byte(t.APIKey))
+	key, err := sigV4ParseKey([]byte(t.APIKey))
 	if err != nil {
 		return &core.VendorError{Kind: core.ErrServer, Message: "bobr: the vendor's secret is not an AWS key"}
 	}
