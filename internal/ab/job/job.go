@@ -87,7 +87,7 @@ func (j *run) project(ctx context.Context, p api.Parts, project string, now time
 	}
 
 	env := report.Env{Store: p.Store, Phases: phase.New(p.Store), Metrics: metrics.Default, Now: p.Clock.Now}
-	hook := ab.HookEnv{Store: p.Store, Notifier: p.Notifier, Refresh: p.Registry.Refresh}
+	hook := ab.HookEnv{Store: p.Store, Notifier: p.Notifier, Refresh: p.Registry.Refresh, Now: p.Clock.Now}
 	for _, name := range slices.Sorted(maps.Keys(snap.Experiments)) {
 		if ctx.Err() != nil {
 			return
