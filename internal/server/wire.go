@@ -366,7 +366,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.alerts", Every: time.Minute,
 		Run: func(ctx context.Context, a *api.API) error {
 			ap := a.Parts()
-			return obsalerts.Pass(ctx, ap.Store, ap.Notifier, ap.Clock.Now(), ap.Log)
+			return obsalerts.Pass(ctx, ap.Store, ap.Notifier, ap.Clock.Now(), cfg.PublicURL, ap.Log)
 		}})
 
 	channels := notify.New(p.Store, p.Box, client, p.Log)
@@ -385,7 +385,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 
 	// observability: OTLP ingest (task 08)
-	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL})
+	ingest := otlp.New(p.Store, p.Registry, p.Capturer, p.Clock, log, otlp.Options{PublicURL: cfg.PublicURL, Pricer: p.Pricer})
 	p.Ingest = ingest
 	p.Metrics = append(p.Metrics, ingest)
 	p.Metrics = append(p.Metrics, ingest.SpanMetrics()) // observability: trace store outcomes (task 43)

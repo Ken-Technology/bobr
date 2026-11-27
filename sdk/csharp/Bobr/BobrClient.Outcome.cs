@@ -3,7 +3,9 @@
 
 using System.Diagnostics;
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Bobr;
 
@@ -34,8 +36,10 @@ public sealed partial class BobrClient
                 {
                     throw await OpenAi.ErrorFrom(response, cancellationToken);
                 }
-                return await ReadJsonAsync(response, root => new OutcomeResult(
-                    (int)OpenAi.Num(OpenAi.Get(root, "inserted")), (int)OpenAi.Num(OpenAi.Get(root, "duplicates"))), cancellationToken);
+                // A 200 that is not a JSON object is the wrong server, or a proxy's page: bad_response, never zero counts.
+                return await ReadJsonAsync(response, root => root.ValueKind == JsonValueKind.Object
+                    ? new OutcomeResult((int)OpenAi.Num(OpenAi.Get(root, "inserted")), (int)OpenAi.Num(OpenAi.Get(root, "duplicates")))
+                    : throw new JsonException("bobr's outcome answer is not a JSON object"), cancellationToken);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -50,9 +54,17 @@ public sealed partial class BobrClient
         {
             error = new BobrException("client_error", e.Message, 0);
         }
-        Trace.TraceWarning("bobr: outcome not stored: {0} (status {1})", error.Code, error.Status);
+        Trace.TraceWarning("bobr: outcome not stored: {0} (status {1})", LogCode(error), error.Status);
         return new OutcomeResult(0, 0, error);
     }
+
+    // LogCode is an error's code for a warning line: the code when it looks like one of bobr's (1 to 64 of a-z, 0-9, '_',
+    // '.' and '-'), else http_<status>. The code comes from the answer's body, so one from a proxy or the wrong server
+    // cannot write a line of its own into the app's log. The error itself keeps the code as sent.
+    internal static string LogCode(BobrException e) => LogCodePattern().IsMatch(e.Code) ? e.Code : $"http_{e.Status}";
+
+    [GeneratedRegex(@"^[a-z0-9_.-]{1,64}\z")]
+    private static partial Regex LogCodePattern();
 
     // OutcomesBody is {"outcomes": [<the outcome>]} in bobr's snake_case, its empty fields left out.
     static string OutcomesBody(Outcome outcome)

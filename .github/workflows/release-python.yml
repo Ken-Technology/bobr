@@ -11,8 +11,10 @@ name: release-python
 # environment, attests each file's build provenance, and publishes both through
 # PyPI trusted publishing (OIDC, no token), with PEP 740 attestations.
 # release.yml runs on tags v*, which a tag sdk/python/v* never matches.
-# A pull request that touches the SDK or these release files is a dry run: it
-# builds and checks, and never publishes.
+# A pull request that touches the SDK, this workflow or a script the build runs
+# (scripts/release-python.sh and the pinned uv it gets from scripts/uv.sh and
+# scripts/bootstrap-uv.sh) is a dry run: it builds and checks, and never
+# publishes.
 
 on:
   push:
@@ -21,6 +23,8 @@ on:
     paths:
       - sdk/python/**
       - scripts/release-python.sh
+      - scripts/uv.sh
+      - scripts/bootstrap-uv.sh
       - .github/workflows/release-python.yml
 
 permissions: {}
@@ -33,7 +37,7 @@ jobs:
   build:
     name: build
     # The repo variable BOBR_RELEASE_RUNNER picks the runner, as in release.yml.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_RELEASE_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_RELEASE_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -65,7 +69,7 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sdk/python/v')
     # Always a GitHub-hosted runner: the publish action runs in a container, and
     # the runner BOBR_RELEASE_RUNNER names may have no Docker.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
       name: pypi

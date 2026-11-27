@@ -4,11 +4,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { navEntries } from '../../shell/screens';
+import { fixtures as callFixtures, SCORED } from '../calls/fixtures';
 import { fixtures } from './fixtures';
 import * as index from './index';
-import type { CacheAlert, CacheCalibration, CacheExplanation, CachePlanRecord, CacheReportRow, CacheTier, CallRow } from './types';
+import type { CacheAlert, CacheCalibration, CacheExplanation, CachePlanRecord, CacheReportRow, CacheTier, CallList, CallRow } from './types';
 
 function row(operation: string, tier: CacheTier, more: Partial<CacheReportRow> = {}): CacheReportRow {
   return {
@@ -245,6 +246,49 @@ describe('prompt cache', () => {
     expect(list?.query.toString()).toBe('operation=support.reply&status=ok&limit=100');
   });
 
+  it('keeps every miss when one explanation fails', async () => {
+    const broken: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/calls/call-1/cache', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the explain failed' } } }),
+    };
+    renderWithApp({ routes: [broken, ...ALL], hash: '#/prompt-cache/support.reply' });
+    const drawer = await screen.findByRole('complementary', { name: 'support.reply' });
+    const misses = within(drawer).getByRole('region', { name: 'Recent misses' });
+    expect((await within(misses).findByText('no explanation')).closest('a')!.getAttribute('href')).toBe('#/calls/call-1');
+    expect(within(misses).getByText('no fingerprint').closest('a')!.getAttribute('href')).toBe('#/calls/call-3');
+    expect(within(misses).queryByText('the explain failed')).toBeNull();
+    expect(within(misses).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  // The stylesheet names only the screen's own pc- classes, and the kit's parts only through one of them.
+  it('styles only its own pc- classes', async () => {
+    // Vitest hands a test every stylesheet as an empty string, so this one is read from disk. The app's
+    // types leave Node's out, hence the module name in a variable and the one function named.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/prompt-cache.css`, 'utf8');
+    const kit = new Set(['pbody']); // the body of the kit's Panel, reached through pc-panel
+    const classes = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]);
+    expect(classes).toContain('pc-tier-hot');
+    expect(classes.filter((c) => c !== 'pc' && !c.startsWith('pc-') && !kit.has(c))).toEqual([]);
+
+    const { user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
+    const reply = await screen.findByRole('article', { name: 'support.reply' });
+    expect(document.querySelector('.pc-group .pc-tier.pc-tier-hot')).toBeTruthy();
+    expect(reply.querySelector('.pc-share.pc-pred .pc-bar i')).toBeTruthy();
+    expect(reply.querySelector('.pc-share.pc-ach .pc-bar i')).toBeTruthy();
+    expect(document.querySelector('.hdr .pc-win button')).toBeTruthy();
+
+    await user.click(within(reply).getByRole('button', { name: 'Open support.reply' }));
+    const drawer = await screen.findByRole('complementary', { name: 'support.reply' });
+    await waitFor(() => expect(drawer.querySelector('.pc-mark.pc-achieved')).toBeTruthy());
+    expect(drawer.querySelector('.pc-mark.pc-predicted')).toBeTruthy();
+    expect([...drawer.querySelectorAll('.pc-legend .pc-key')].map((k) => k.className)).toEqual(
+      ['pc-key pc-predicted', 'pc-key pc-modeled', 'pc-key pc-achieved']);
+    expect(await within(drawer).findByText('reverted')).toBeTruthy();
+    expect(within(drawer).getByText('reverted').closest('.pc-ph')!.querySelector('.pc-sp')).toBeTruthy();
+  });
+
   it('says when prediction is not on this server yet', async () => {
     renderWithApp({ routes: [notBuilt('/admin/v1/cache/report', '/admin/v1/cache/report'), ...ALL], hash: '#/prompt-cache' });
     expect(await screen.findByText('Prediction is not on this server yet')).toBeTruthy();
@@ -320,7 +364,7 @@ describe('prompt cache demo fixtures', () => {
     const misses: FixtureRoute = {
       method: 'GET',
       path: '/admin/v1/calls',
-      reply: () => ({ body: { calls: [{ ...call('demo-1', 10, 0), started_at: new Date().toISOString() }], next_cursor: '' } }),
+      reply: () => ({ body: { calls: [{ ...call(SCORED, 10, 0), started_at: new Date().toISOString() }], next_cursor: '' } }),
     };
     const { user } = renderWithApp({ routes: [...fixtures, misses], hash: '#/prompt-cache' });
     await screen.findByRole('article', { name: 'support.reply' });
@@ -344,7 +388,26 @@ describe('prompt cache demo fixtures', () => {
     const fits = within(drawer).getByRole('region', { name: 'Vendor fit' });
     expect((await within(fits).findAllByRole('row')).length).toBe(3);   // fake-a and fake-b serve support.reply
     const recent = within(drawer).getByRole('region', { name: 'Recent misses' });
-    expect((await within(recent).findByRole('link')).getAttribute('href')).toBe('#/calls/demo-1');
+    expect((await within(recent).findByRole('link')).getAttribute('href')).toBe(`#/calls/${SCORED}`);
     await waitFor(() => expect(recent.querySelector('.pc-cause, .muted')).toBeTruthy());
+    expect(within(recent).queryByText('no explanation')).toBeNull();
+  });
+
+  it('explain each call on the vendor of its last attempt', async () => {
+    const answer = fixtureTransport([...fixtures, ...callFixtures]);
+    const get = async <T,>(path: string, query: Record<string, string> = {}) => {
+      const out = await answer({ method: 'GET', path, query: new URLSearchParams(query), headers: {} });
+      return { status: out.status, body: JSON.parse(out.body) as T };
+    };
+    const { body } = await get<CallList>('/admin/v1/calls', { status: 'ok', limit: '500' });
+    const vendors = new Set<string>();
+    for (const c of body.calls) {
+      const e = (await get<CacheExplanation>(`/admin/v1/calls/${c.call_id}/cache`)).body;
+      if (!e.prompt_cache) continue;
+      expect([c.call_id, e.prompt_cache.vendor]).toEqual([c.call_id, c.vendor]);
+      vendors.add(e.prompt_cache.vendor);
+    }
+    expect(vendors.size).toBeGreaterThan(1);
+    expect((await get('/admin/v1/calls/no-such-call/cache')).status).toBe(404);
   });
 });

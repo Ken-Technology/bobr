@@ -114,6 +114,8 @@ export function BatchTargets({ query }: { query: URLSearchParams }) {
     body = <EmptyState title="No targets yet">Targets come from models whose route has flex or batch entries.</EmptyState>;
   } else if (res.data) {
     body = <Table targets={sortTargets(res.data.targets)} />;
+  } else if (res.loading) {
+    body = <p className="bt-wait" aria-busy="true">Loading targets</p>;
   }
 
   return (

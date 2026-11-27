@@ -35,7 +35,7 @@ func CheckEvalRequest(req *EvalRequest) error {
 	items := make(map[string]bool, len(req.Items))
 	for i, it := range req.Items {
 		if !evalIDOK(it.ID) {
-			return fmt.Errorf("items[%d].id must be 1 to 128 characters", i)
+			return fmt.Errorf("items[%d].id must be 1 to 128 characters, with no control characters", i)
 		}
 		if items[it.ID] {
 			return fmt.Errorf("items[%d].id repeats an earlier item's id", i)
@@ -59,7 +59,7 @@ func CheckEvalRequest(req *EvalRequest) error {
 	questions := make(map[string]bool, len(req.Questions))
 	for i, q := range req.Questions {
 		if !evalIDOK(q.ID) {
-			return fmt.Errorf("questions[%d].id must be 1 to 128 characters", i)
+			return fmt.Errorf("questions[%d].id must be 1 to 128 characters, with no control characters", i)
 		}
 		if questions[q.ID] {
 			return fmt.Errorf("questions[%d].id repeats an earlier question's id", i)
@@ -92,10 +92,11 @@ func CheckEvalRequest(req *EvalRequest) error {
 	return nil
 }
 
-// evalIDOK reports whether id is 1 to MaxEvalIDLen characters.
+// evalIDOK reports whether id is 1 to MaxEvalIDLen characters of UTF-8 with no control character. The verdict
+// store turns NUL and bytes that are not UTF-8 into U+FFFD, so two ids it would store as one never both pass.
 func evalIDOK(id string) bool {
 	n := utf8.RuneCountInString(id)
-	return n >= 1 && n <= MaxEvalIDLen
+	return n >= 1 && n <= MaxEvalIDLen && utf8.ValidString(id) && !strings.ContainsFunc(id, unicode.IsControl)
 }
 
 // evalLabelsOK reports whether labels holds 2 to MaxEvalOptions distinct, non-empty strings.
