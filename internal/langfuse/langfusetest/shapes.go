@@ -13,7 +13,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -59,10 +58,23 @@ func Parse(files map[string][]byte) (Types, error) {
 	return ts, nil
 }
 
-// fixtures are the types of internal/langfuse/testdata/shapes_*.json, read once.
+// fixtures are the types of internal/langfuse/testdata/shapes_*.json, read once. The module root is found from the
+// test's working directory (its package folder): with -trimpath a source file's path is not a path on disk.
 var fixtures = sync.OnceValues(func() (Types, error) {
-	_, file, _, _ := runtime.Caller(0)
-	paths, err := filepath.Glob(filepath.Join(filepath.Dir(file), "..", "testdata", "shapes_*.json"))
+	root, err := os.Getwd()
+	for err == nil {
+		if _, statErr := os.Stat(filepath.Join(root, "go.mod")); statErr == nil {
+			break
+		}
+		if filepath.Dir(root) == root {
+			return nil, errors.New("langfusetest: no go.mod above the working directory")
+		}
+		root = filepath.Dir(root)
+	}
+	if err != nil {
+		return nil, err
+	}
+	paths, err := filepath.Glob(filepath.Join(root, "internal", "langfuse", "testdata", "shapes_*.json"))
 	if err != nil || len(paths) == 0 {
 		return nil, errors.New("langfusetest: no testdata/shapes_*.json")
 	}
