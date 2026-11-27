@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"hash"
 	"regexp"
@@ -155,6 +156,30 @@ func TestApplyCallerHintWins(t *testing.T) {
 	}
 	if got := strings.Join(applyHints(req), " "); got != "tool:0=0" {
 		t.Errorf("hints %q, want only the caller's tool:0=0", got)
+	}
+}
+
+// TestApplyCallerTopLevelHintWins checks a caller's automatic caching in Anthropic's format (a top-level
+// cache_control) counts as a hint, and the same field in another format does not.
+func TestApplyCallerTopLevelHintWins(t *testing.T) {
+	plan := applyTestPlan(core.CachePlan{Breakpoints: []string{"system"}, Affinity: "tenant"})
+	req := applyTestRequest()
+	req.Format, req.Extra = "anthropic", map[string]json.RawMessage{"cache_control": json.RawMessage(`{"type":"ephemeral"}`)}
+	if id := applyRun(applyTestInput(), plan, nil, req, nil); id != 42 {
+		t.Fatalf("plan id %d, want 42 (the key was set)", id)
+	}
+	if h := applyHints(req); len(h) != 0 {
+		t.Errorf("hints %v next to the caller's top-level cache_control, want none", h)
+	}
+	if !strings.HasPrefix(req.PromptCacheKey, "bobr-ten-") {
+		t.Errorf("PromptCacheKey %q, want a tenant key", req.PromptCacheKey)
+	}
+
+	req = applyTestRequest()
+	req.Format, req.Extra = "openai", map[string]json.RawMessage{"cache_control": json.RawMessage(`{"type":"ephemeral"}`)}
+	applyRun(applyTestInput(), plan, nil, req, nil)
+	if got := strings.Join(applyHints(req), " "); got != "system:1=300" {
+		t.Errorf("openai format: hints %q, want system:1=300", got)
 	}
 }
 
