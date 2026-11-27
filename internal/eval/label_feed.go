@@ -429,10 +429,11 @@ func (s *Service) callCandidates(ctx context.Context, project, rubric string, sp
 	return cands, skipped, nil
 }
 
-// traceCandidates checks a trace source and answers its n items: the stored traces it names or its where picks
-// (at most core.FromTracesMaxRead, newest first), or on a session rubric their sessions, the smallest by
-// sampleKey. A trace not stored or sensitive, a trace with no session on a session rubric and a session with a
-// sensitive trace count in skipped.
+// traceCandidates checks a trace source and answers its n items (n defaults to 50, or to the number of ids named):
+// the stored traces it names or its where picks (at most core.FromTracesMaxRead, newest first), or on a session
+// rubric their sessions, the smallest by sampleKey that their transcripts would not refuse. A trace not stored or
+// sensitive, or with a zero-retention call, a trace with no session on a session rubric and a session with such
+// a trace count in skipped, each once; those past the first n kept are not checked.
 func (s *Service) traceCandidates(ctx context.Context, project, rubric string, spec core.RubricSpec, in core.TraceLabelSource) ([]labelCandidate, int, error) {
 	switch {
 	case len(in.TraceIDs) > 0 && in.Where != "":
@@ -489,37 +490,45 @@ func (s *Service) traceCandidates(ctx context.Context, project, rubric string, s
 	var ids []string
 	for _, sum := range sums {
 		switch {
-		case sum.Sensitive, session && sum.SessionID == "":
+		case session && sum.SessionID == "":
 			skipped++
-		case session:
+		case session: // a session with a sensitive trace is refused by its check below, once
 			ids = append(ids, sum.SessionID)
+		case sum.Sensitive:
+			skipped++
 		default:
 			ids = append(ids, sum.TraceID)
 		}
 	}
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
-	if session {
-		kept := ids[:0]
-		for _, id := range ids {
-			_, list, err := s.store.GetSession(ctx, project, id)
-			if err != nil && !errors.Is(err, core.ErrNotFound) {
-				return nil, 0, err
-			}
-			if err != nil || slices.ContainsFunc(list, func(t core.TraceSummary) bool { return t.Sensitive }) {
-				skipped++
-				continue
-			}
-			kept = append(kept, id)
-		}
-		ids = kept
-	}
 	slices.SortFunc(ids, func(a, b string) int {
 		ka, kb := sampleKey(a), sampleKey(b)
 		return bytes.Compare(ka[:], kb[:])
 	})
+	n := cmp.Or(in.N, defaultLabelCalls)
+	if in.N == 0 && len(in.TraceIDs) > 0 {
+		n = len(in.TraceIDs) // every id named
+	}
+	// Checked in sample order until n are kept, as their transcripts will be: a sensitive span, a sensitive or
+	// zero-retention row, or on a session any sensitive trace, counts in skipped. No text is read.
+	check := traces.CheckTrace
+	if session {
+		check = traces.CheckSession
+	}
 	var cands []labelCandidate
-	for _, id := range ids[:min(len(ids), cmp.Or(in.N, defaultLabelCalls))] {
+	for _, id := range ids {
+		if len(cands) == n {
+			break
+		}
+		err := check(ctx, s.store, project, id)
+		if _, refused := traces.RefusalReason(err); refused {
+			skipped++
+			continue
+		}
+		if err != nil {
+			return nil, 0, err
+		}
 		c := keyedCandidate(project, rubric, spec, traceKey(session, id), "", "", reasonSample)
 		if session {
 			c.item.SessionID = id
@@ -605,7 +614,8 @@ func (s *Service) callRow(ctx context.Context, project, callID string) (*core.Ca
 }
 
 // openTrace opens a trace or session item: its transcript, built now, as a case from traces holds it, and the
-// result and run it came from when it has them. Any error building the transcript answers errTextGone.
+// result and run it came from when it has them. A transcript refused or not found answers errTextGone; any other
+// error is answered as it is, so a passing failure does not expire the item.
 func (s *Service) openTrace(ctx context.Context, project string, it *core.LabelItem) (*labelText, error) {
 	var rd core.CaptureReader // nil when captures are off: the transcript then has no text
 	if a := s.API(); a != nil {
@@ -616,8 +626,11 @@ func (s *Service) openTrace(ctx context.Context, project string, it *core.LabelI
 		id, build = it.SessionID, traces.SessionTranscript
 	}
 	tr, err := build(ctx, s.store, rd, project, id)
-	if err != nil {
+	if _, gone := traces.RefusalReason(err); gone {
 		return nil, errTextGone
+	}
+	if err != nil {
+		return nil, err
 	}
 	c := traceCase(session, id, "", tr)
 	t := &labelText{input: c.Input, output: c.Recorded, trace: tr, callID: it.CallID}

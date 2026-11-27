@@ -55,41 +55,15 @@ func Transcript(ctx context.Context, st core.Store, rd core.CaptureReader, proje
 // SessionTranscript builds a session's transcript from its traces: a turn for each of its last
 // TranscriptMaxTurns traces, and the steps of its last TranscriptStepTraces.
 func SessionTranscript(ctx context.Context, st core.Store, rd core.CaptureReader, project, sessionID string) (*core.TraceTranscript, error) {
-	var sums []core.TraceSummary
-	f := core.TraceFilter{Where: []core.Filter{{Key: "session", Op: core.FilterEq, Values: []string{sessionID}}}, Limit: 200}
-	for {
-		page, next, err := st.ListTraces(ctx, project, f)
-		if err != nil {
-			return nil, err
-		}
-		if sums = append(sums, page...); len(sums) >= core.FromTracesMaxRead || next == "" {
-			break
-		}
-		f.Cursor = next
+	sums, kept, err := sessionTraces(ctx, st, project, sessionID)
+	if err != nil {
+		return nil, err
 	}
-	sums = sums[:min(len(sums), core.FromTracesMaxRead)]
-	switch {
-	case len(sums) == 0:
-		return nil, core.Errorf(core.ErrNotFound, "session %s is not stored", sessionID)
-	case slices.ContainsFunc(sums, func(s core.TraceSummary) bool { return s.Sensitive }):
-		return nil, &Refused{core.SkipTraceSensitive}
-	}
-	slices.SortFunc(sums, func(a, b core.TraceSummary) int {
-		return cmp.Or(a.StartedAt.Compare(b.StartedAt), strings.Compare(a.TraceID, b.TraceID))
-	})
 	var nanos int64
 	for _, s := range sums {
 		nanos += int64(math.Round(s.CostUSD * 1e9))
 	}
 	last := sums[len(sums)-1]
-	kept := sums[max(0, len(sums)-core.TranscriptMaxTurns):]
-	// Every kept trace is checked before any text is read: a later trace's zero-retention row refuses the session
-	// before an earlier trace's text is in memory.
-	for _, s := range kept {
-		if _, err := loadTrace(ctx, st, project, s.TraceID); err != nil && !errors.Is(err, core.ErrNotFound) {
-			return nil, err
-		}
-	}
 	tr := &core.TraceTranscript{SessionID: sessionID, Name: kept[0].Name, CostUSD: float64(nanos) / 1e9, Steps: []core.TranscriptStep{},
 		DurationMS: last.StartedAt.Add(time.Duration(last.DurationMS) * time.Millisecond).Sub(sums[0].StartedAt).Milliseconds(),
 		Tenant:     sums[0].Tenant}
@@ -118,6 +92,54 @@ func SessionTranscript(ctx context.Context, st core.Store, rd core.CaptureReader
 	}
 	finish(tr)
 	return tr, textCheck(tr)
+}
+
+// sessionTraces lists a session's traces, oldest first, and answers them and the last TranscriptMaxTurns of them,
+// the ones its transcript reads. It refuses the session, reading no text, when a trace listed is sensitive or a
+// kept one is refused by loadTrace: a later trace's zero-retention row refuses it before an earlier trace's text
+// is read.
+func sessionTraces(ctx context.Context, st core.Store, project, sessionID string) (sums, kept []core.TraceSummary, err error) {
+	f := core.TraceFilter{Where: []core.Filter{{Key: "session", Op: core.FilterEq, Values: []string{sessionID}}}, Limit: 200}
+	for {
+		page, next, err := st.ListTraces(ctx, project, f)
+		if err != nil {
+			return nil, nil, err
+		}
+		if sums = append(sums, page...); len(sums) >= core.FromTracesMaxRead || next == "" {
+			break
+		}
+		f.Cursor = next
+	}
+	sums = sums[:min(len(sums), core.FromTracesMaxRead)]
+	switch {
+	case len(sums) == 0:
+		return nil, nil, core.Errorf(core.ErrNotFound, "session %s is not stored", sessionID)
+	case slices.ContainsFunc(sums, func(s core.TraceSummary) bool { return s.Sensitive }):
+		return nil, nil, &Refused{core.SkipTraceSensitive}
+	}
+	slices.SortFunc(sums, func(a, b core.TraceSummary) int {
+		return cmp.Or(a.StartedAt.Compare(b.StartedAt), strings.Compare(a.TraceID, b.TraceID))
+	})
+	kept = sums[max(0, len(sums)-core.TranscriptMaxTurns):]
+	for _, s := range kept {
+		if _, err := loadTrace(ctx, st, project, s.TraceID); err != nil && !errors.Is(err, core.ErrNotFound) {
+			return nil, nil, err
+		}
+	}
+	return sums, kept, nil
+}
+
+// CheckTrace answers what Transcript would refuse a trace with before reading its text (a *Refused, or an error
+// wrapping core.ErrNotFound), another error, or nil. It reads no text, and does not check for no_text.
+func CheckTrace(ctx context.Context, st core.Store, project, traceID string) error {
+	_, err := loadTrace(ctx, st, project, traceID)
+	return err
+}
+
+// CheckSession is CheckTrace for SessionTranscript.
+func CheckSession(ctx context.Context, st core.Store, project, sessionID string) error {
+	_, _, err := sessionTraces(ctx, st, project, sessionID)
+	return err
 }
 
 func textCheck(tr *core.TraceTranscript) error {

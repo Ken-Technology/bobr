@@ -31,7 +31,7 @@ func init() {
 			{Name: "where", Kind: ArgString, Help: "the trace filter that picks the traces, with --since"},
 			{Name: "since", Kind: ArgString, Help: "with --from-calls or --where: calls or traces since then: 7d, a duration back from now (24h) or an RFC 3339 time"},
 			{Name: "until", Kind: ArgString, Help: "with --from-calls or --where: calls or traces until then, written as --since (default now)"},
-			{Name: "n", Kind: ArgInt, Help: "with --from-calls or --from-traces: how many calls or traces to queue, 1 to 1000 (default 50)"},
+			{Name: "n", Kind: ArgInt, Help: "with --from-calls or --from-traces: how many calls or traces to queue, 1 to 1000 (default 50, or every --trace given)"},
 		},
 		Mutates: true,
 		Build:   func(v Values) (Request, error) { return labelEnqueueRequest(v, time.Now()) },
