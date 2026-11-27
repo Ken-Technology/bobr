@@ -107,10 +107,10 @@ The key needs the `call` role; its name becomes the rows' `caller`. The route ta
 
 ### What becomes a row
 
-Each span is read by the attribute families below. A span that one of them calls a model call becomes one row, with `source` `otel`; every other span is counted and skipped:
+Each span is read by the attribute families below. A span that one of them calls a model call becomes one row, with `source` `otel`; every other span gets no row and is counted as below. A span that is not a model call is still kept in the trace store ([Traces](traces.md)):
 
 - A span bobr's gateway already recorded is skipped (`skipped_gateway`): one that carries `bobr.call_id`, or whose `server.address` is the host of `BOBR_PUBLIC_URL` or of `observability.ingest.gateway_hosts` in the settings. An app that traces its vendor client pointed at bobr is never counted twice.
-- A span that is not a model call (an agent, a tool, a chain, a retriever) is `skipped_not_model`, and the outer span around the Vercel AI SDK's model call is `skipped_outer_span`.
+- A span that is not a model call (an agent, a tool, a chain, a retriever) is `skipped_not_model`, and the outer span around the Vercel AI SDK's model call is `skipped_outer_span`. Both are kept in the trace store, so `bobr traces show` has them ([Traces](traces.md)).
 - A span sent again (same trace id and span id) adds no row: `duplicate`.
 
 The row's operation is the first of the operation attributes that holds a value (`observability.ingest.operation_attributes` replaces the built-in list), else `service.name` and the span's operation word, like `shop-api.chat`. An operation the registry does not hold goes to the group in `bobr.group`, or to `unsorted`; a project takes 1,000 such new names a day, and past that the rows go to `unsorted.overflow`. The model is bobr's model of that name, and the vendor the registered vendor whose name, `otel_provider` or adapter matches the span's provider.

@@ -48,7 +48,7 @@ func StartEmpty(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 // startEmpty is StartEmpty; keepLog keeps the log as StartKeepingLog says.
 func startEmpty(t testing.TB, keepLog bool, tweaks []func(*api.Parts)) *Server {
 	t.Helper()
-	log := testLog(t, keepLog) // first: its cleanup then runs after the server has stopped
+	log := withCaptured(testLog(t, keepLog)) // first: its cleanup then runs after the server has stopped
 	st := testdb.Store(t)
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)

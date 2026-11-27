@@ -36,7 +36,7 @@ func (s *Server) Second(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 		log = slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})).With("process", "second")
 	}
 	cfg := config.Config{MasterKey: s.masterKey, Listen: "127.0.0.1:0", LogLevel: "info"}
-	srv, err := server.Build(cfg, st, log, "test", tweaks...)
+	srv, err := server.Build(cfg, st, withCaptured(log), "test", tweaks...)
 	if err != nil {
 		t.Fatalf("servertest: second process: build: %v", err)
 	}
