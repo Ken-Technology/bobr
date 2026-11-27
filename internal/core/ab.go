@@ -697,6 +697,7 @@ const (
 	UnitColOutputTokens    UnitColumn = "output_tokens"
 	UnitColReasoningTokens UnitColumn = "reasoning_tokens"
 	UnitColCacheReadTokens UnitColumn = "cache_read_tokens"
+	UnitColPromptTokens    UnitColumn = "prompt_tokens" // input, cache read and both cache write tokens
 	UnitColCacheHits       UnitColumn = "cache_hits"
 	UnitColOne             UnitColumn = "one" // 1 per unit
 )
@@ -744,7 +745,8 @@ type UnitOutcome struct {
 	Matured       bool    // its window has passed
 }
 
-// UnitScore is one unit's scores of one name, for one judge version and source.
+// UnitScore is one unit's scores of one name, for one judge version and source. A call scored by both a person
+// and the app is one call with Source "feedback,human".
 type UnitScore struct {
 	Unit, Variant, Source, Judge string
 	Version                      int64
