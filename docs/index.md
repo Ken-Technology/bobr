@@ -40,6 +40,7 @@ bobr is Apache-2.0. You run it on your own servers, next to your own Postgres. Y
 
 - [Quickstart](quickstart.md): bring bobr up on your machine with a fake vendor and make a first call.
 - [Install](install.md): run bobr from a release, as a binary, or from source.
+- [Local start](install.md#local-start): run bobr on your machine with `bobr up`, with Postgres in Docker.
 - [How a call is resolved](concepts/how-a-call-is-resolved.md): how bobr picks the model and the vendor for each call.
 - [Call API](surfaces/call-api.md): the routes your apps call.
 - [CLI](cli.md): the `bobr` command, its output and its exit codes.

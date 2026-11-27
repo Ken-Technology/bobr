@@ -109,6 +109,8 @@ type Parts struct {
 	Spans   core.SpanExporter    // span export; nil reads as simple.Spans
 	Ingest  core.SpanIngester    // OTLP ingest; nil reads as simple.Ingest
 	Metrics []core.MetricsSource // what GET /metrics reads
+	// TraceMedia seals span media (secretbox purpose "trace_media"); nil answers GET /admin/v1/media/{id} as not built.
+	TraceMedia core.SecretBox
 
 	TraceComments core.SecretBox // seals comment bodies (secretbox purpose "trace_comments"); nil answers the comment routes as not built
 

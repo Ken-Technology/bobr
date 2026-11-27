@@ -60,9 +60,6 @@ func run() error {
 			full = len(f.Content)
 		}
 	}
-	if full > docgen.LLMsFullLimit {
-		fmt.Fprintf(os.Stderr, "docgen: warning: llms-full.txt is %d KB, over %d KB\n", kb(full), kb(docgen.LLMsFullLimit))
-	}
 	fmt.Printf("docs: %d files, llms-full.txt %d KB\n", len(files), kb(full))
 	return nil
 }

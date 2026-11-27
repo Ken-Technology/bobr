@@ -15,7 +15,7 @@ fakevendor: ["-cache", "auto"]
 ---
 ```
 
-- `test` is required: `demo` (the page runs on a fresh demo stack in CI) or `none` (nothing runs).
+- `test` is required: `demo` (the page runs on a fresh demo stack in CI) or `none` (nothing runs). A recipe, a page under `recipes/`, is always `test: demo`.
 - `fakevendor` is optional: a list of extra flags for the page's fake vendor.
 
 No other key. The page's title is its first `# ` heading; its summary is its first paragraph.

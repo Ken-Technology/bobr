@@ -164,3 +164,86 @@ func TestTitleAndSummary(t *testing.T) {
 		}
 	}
 }
+
+// setLLMsFullLimit sets LLMsFullLimit to n for the test.
+func setLLMsFullLimit(t *testing.T, n int) {
+	old := LLMsFullLimit
+	LLMsFullLimit = n
+	t.Cleanup(func() { LLMsFullLimit = old })
+}
+
+// llmsFullFixture is llmsFixture with a second generated page and the reference pages between the others
+// in nav.yaml, and the size of its whole llms-full.txt.
+func llmsFullFixture(t *testing.T) (string, []Generator, int) {
+	root, gen := llmsFixture(t)
+	writeTree(t, root, map[string]string{"docs/nav.yaml": `sections: [Start, Reference]
+pages:
+  - {path: index.md, section: Start, title: Home, owner: t}
+  - {path: reference/gen.md, section: Reference, title: Generated, owner: t}
+  - {path: plain.md, section: Reference, title: Plain in the menu, owner: t}
+  - {path: reference/two.md, section: Reference, title: Two, owner: t}
+`})
+	two := Generator{Name: "two", Run: func(Input) ([]File, error) {
+		return []File{{Path: "reference/two.md", Content: Page("Second page", "The second summary.", "## More\n\n"+strings.Repeat("Words. ", 40))}}, nil
+	}}
+	gens := []Generator{gen, two}
+	files, err := generate(gens, Input{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, gens, len(fileContent(t, files, "llms-full.txt"))
+}
+
+const (
+	llmsFullIndex = "<!-- index.md -->\n# What bobr is\n\nbobr runs every AI call\nyour app makes.\n\n" +
+		"```sh\nbobr status\n```\n\n```text\nready\n```\n\n~~~python\nprint(1)\n~~~\n"
+	llmsFullPlain = "<!-- plain.md -->\n```sh\n# not a title\n```\n\n# Plain page\n\n- a list comes first\n\n| a | table |\n\n## A heading\n\nThe plain summary.\n"
+)
+
+func TestLLMSFullUnderLimitIsWhole(t *testing.T) {
+	root, gens, size := llmsFullFixture(t)
+	setLLMsFullLimit(t, size)
+	files, err := generate(gens, Input{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := llmsFullIndex + "\n" +
+		"<!-- reference/gen.md -->\n# Generated page\n\nThe generated summary.\n\nThis page is generated from the code by `make docs`: do not edit it.\n\n## Part\n\nText.\n" +
+		"\n" + llmsFullPlain + "\n" +
+		"<!-- reference/two.md -->\n# Second page\n\nThe second summary.\n\nThis page is generated from the code by `make docs`: do not edit it.\n\n## More\n\n" +
+		strings.TrimSpace(strings.Repeat("Words. ", 40)) + "\n"
+	if got := fileContent(t, files, "llms-full.txt"); got != want {
+		t.Fatalf("llms-full.txt =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestLLMSFullCutsReferencePagesWhenOver(t *testing.T) {
+	root, gens, size := llmsFullFixture(t)
+	setLLMsFullLimit(t, size-1)
+	files, err := generate(gens, Input{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := llmsFullIndex + "\n" +
+		"<!-- reference/gen.md -->\nSee reference/gen.md: The generated summary.\n" +
+		"\n" + llmsFullPlain + "\n" +
+		"<!-- reference/two.md -->\nSee reference/two.md: The second summary.\n"
+	if got := fileContent(t, files, "llms-full.txt"); got != want {
+		t.Fatalf("llms-full.txt =\n%s\nwant\n%s", got, want)
+	}
+	if got := fileContent(t, files, "llms.txt"); !strings.Contains(got, "- [Second page](reference/two.md): The second summary.\n") {
+		t.Errorf("llms.txt changed:\n%s", got)
+	}
+}
+
+func TestLLMSFullFailsWhenStillOver(t *testing.T) {
+	root, gens, _ := llmsFullFixture(t)
+	writeTree(t, root, map[string]string{"docs/plain.md": "# Plain page\n\n" + strings.Repeat("A long line of words.\n", 200)})
+	setLLMsFullLimit(t, 1024)
+	_, err := generate(gens, Input{Root: root})
+	want := "llms-full.txt is 5 KB, over the 1 KB limit, after the reference pages were cut to links; the five biggest pages: " +
+		"plain.md (5 KB), index.md (1 KB), reference/gen.md (1 KB), reference/two.md (1 KB)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("generate: %v\nwant the error %s", err, want)
+	}
+}

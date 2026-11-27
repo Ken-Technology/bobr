@@ -4,9 +4,20 @@ test: none
 
 # Install
 
-This page runs bobr three ways: with Docker Compose from a release, as a release binary against a Postgres you run, or from source. It also shows how to check that a release you downloaded is the one the project built. bobr stores everything in Postgres 17, the only database it runs on.
+This page runs bobr four ways: on your machine with `bobr up`, with Docker Compose from a release, as a release binary against a Postgres you run, or from source. It also shows how to check that a release you downloaded is the one the project built. bobr stores everything in Postgres 17, the only database it runs on.
 
 To follow the other pages of these docs on the demo stack, you need Docker with Compose 2.24 or later, `make`, `curl` and `jq`. The [Quickstart](quickstart.md) brings the demo stack up. Every variable this page sets is described in [Configuration](run/configuration.md).
+
+## Local start
+
+`bobr up` runs bobr on your machine with one command. It needs the `bobr` binary, from a release archive or `make build`, and Docker. bobr runs in your own process, on `127.0.0.1`, and its store, Postgres 17, runs in a Docker container that `bobr up` starts, reuses and stops, with the data in a Docker volume. On a new database it creates a project and its admin key, prints the key once and saves it as `bobr init` does. With `--fake` it also runs the fake vendor and registers an operation on it, so a first call needs no vendor account. Without Docker it exits 3: run `bobr serve` against a Postgres you run instead, as below.
+
+```sh
+bobr up --fake
+bobr up --dir ~/bobr-two --port 8081 --project demo --no-open --json
+```
+
+`--dir` is the folder for its keys and lock file (default `~/.bobr`, one local start per folder), `--port` the port it serves on (default `8080`), `--project` the project a new database gets (default `default`), `--no-open` leaves the browser closed, and `--json` prints the URL, the container, the volume and the admin key as JSON. [Observability](observability.md#local-start) has the rest: what it makes, how it stops, and how to move a local start to a server.
 
 ## Docker Compose from a release
 

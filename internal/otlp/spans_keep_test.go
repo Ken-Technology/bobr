@@ -110,7 +110,7 @@ func TestKeepAgentRun(t *testing.T) {
 				w.id, w.name, w.typ, parent)
 		}
 		if s.Service != "shop-agent" || s.Caller != "app-1" || !s.ReceivedAt.Equal(received) || s.Sensitive ||
-			(i != 1 && s.HasText) || s.ID != wantRowID(srv.Project, agentTrace, s.SpanID, s.StartedAt) {
+			s.HasText != (i != 5) || s.ID != wantRowID(srv.Project, agentTrace, s.SpanID, s.StartedAt) {
 			t.Errorf("span %d: %+v", i, s)
 		}
 		if i != 4 && (s.Status != core.SpanStatusUnset || s.Level != core.SpanLevelDefault) {
@@ -122,7 +122,8 @@ func TestKeepAgentRun(t *testing.T) {
 		s2.Model != "small-1" || s2.ViaGateway || s2.LatencyMS != 800 || !s2.StartedAt.Equal(rows[0].StartedAt) {
 		t.Errorf("S2: %+v, row %s %s", s2, rows[0].ID, rows[0].Operation)
 	}
-	// S2's text is its row's capture (task 10 captures its gen_ai messages); the other spans keep none yet (task 44).
+	// S2's text is its row's capture (task 10 captures its gen_ai messages); S1, S3, S4 and S5 keep theirs as captures
+	// under their own ids (task 44, span_text_test.go); S6 has none.
 	if !rows[0].HasCapture || s2.HasText != rows[0].HasCapture {
 		t.Errorf("S2 has_text %v, row has_capture %v, want both true", s2.HasText, rows[0].HasCapture)
 	}
