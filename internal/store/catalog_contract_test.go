@@ -29,8 +29,8 @@ var catalogBuilt = map[string]bool{
 	"OffersFor": true, "PutListings": true, "ListListings": true, "AddReview": true,
 	"UsageSums": true, "ListNotices": true, "GetNotice": true, // catalog task 04: catalog_message.go
 	"AddMove": true, "ListMoves": true, "UpdateMove": true, "AddNotice": true, "HasNotice": true, // catalog task 03: catalog_moves.go
-	"ListReview": true, "ResolveReview": true, // catalog task 07: catalog_review.go
-	"UnavailableStreaks": true, "MarkGone": true, // catalog task 21: catalog_gone.go
+	"ListReview": true, "ResolveReview": true, "CountOpenReview": true, // catalog task 07: catalog_review.go
+	"UnavailableStreaks": true, "MarkGone": true, "ClearLedgerGone": true, // catalog task 21: catalog_gone.go
 	"DriftSums":  true,                  // catalog task 23: catalog_drift.go
 	"AddHistory": true, "History": true, // catalog task 14: catalog_history.go
 	"CatalogCounts": true,                     // catalog task 13: catalog_status.go
@@ -43,8 +43,8 @@ var catalogBuilt = map[string]bool{
 // ErrNotBuilt, which is a not-found error, and touches no database.
 func TestCatalogStubsAnswerNotBuilt(t *testing.T) {
 	iface := reflect.TypeFor[core.CatalogStore]()
-	if n := iface.NumMethod(); n != 35 {
-		t.Fatalf("core.CatalogStore has %d methods, want 35", n)
+	if n := iface.NumMethod(); n != 37 {
+		t.Fatalf("core.CatalogStore has %d methods, want 37", n)
 	}
 	st := reflect.ValueOf(&PG{})
 	ctx := reflect.ValueOf(context.Background())

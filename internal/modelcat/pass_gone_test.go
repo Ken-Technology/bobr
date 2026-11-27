@@ -135,3 +135,51 @@ func TestGonePassReadsTheLastDay(t *testing.T) {
 		t.Errorf("notices %+v from a streak older than a day, want none", ns)
 	}
 }
+
+// TestLedgerGoneClearsAfterAGoodCall: a call that ends ok on the vendor after the mark clears it at the next pass,
+// and a later streak marks the listing again. A cache hit and a row an app posted do not clear it.
+func TestLedgerGoneClearsAfterAGoodCall(t *testing.T) {
+	e := retireEnv(t)
+	retireInsert(t, e, goneStreakRows("fake-a", "swift-2")...)
+	goneRunPass(t, e) // marks the listing gone at now
+	if l := goneListing(t, e, "fake-a", "swift-2"); l.GoneReason != "ledger" {
+		t.Fatalf("listing %+v, want gone by ledger", l)
+	}
+
+	hit := retireCall("swift-2", "support.pinned", -10*time.Minute, 0)
+	hit.CacheStatus = core.CacheHit
+	posted := retireCall("swift-2", "support.pinned", -20*time.Minute, 0)
+	posted.Trusted, posted.Source = false, core.SourceIngest
+	retireInsert(t, e, hit, posted)
+	e.clock.Add(time.Hour)
+	goneRunPass(t, e)
+	if l := goneListing(t, e, "fake-a", "swift-2"); l.GoneReason != "ledger" {
+		t.Fatalf("listing %+v after a cache hit and a posted row, want still gone", l)
+	}
+
+	retireInsert(t, e, retireCall("swift-2", "support.pinned", -30*time.Minute, 0.00008))
+	goneRunPass(t, e)
+	if l := goneListing(t, e, "fake-a", "swift-2"); !l.GoneSince.IsZero() || l.GoneReason != "" {
+		t.Fatalf("listing %+v after an ok call, want back", l)
+	}
+	if ns := goneNotices(t, e); len(ns) != 1 {
+		t.Errorf("%d model.gone notices, want still 1", len(ns))
+	}
+
+	// Five unavailable attempts after the ok call: gone again, with a second notice.
+	var rows []core.CallRow
+	for i := range 5 {
+		r := retireCall("swift-2", "support.pinned", -40*time.Minute-time.Duration(i)*3*time.Minute, 0)
+		r.Status, r.ErrorKind, r.CostSource = "error", core.ErrUnavailable, core.CostNone
+		rows = append(rows, r)
+	}
+	retireInsert(t, e, rows...)
+	e.clock.Add(time.Hour)
+	goneRunPass(t, e)
+	if l := goneListing(t, e, "fake-a", "swift-2"); l.GoneReason != "ledger" || !l.GoneSince.Equal(e.clock.Now()) {
+		t.Fatalf("listing %+v, want gone again since %v", l, e.clock.Now())
+	}
+	if ns := goneNotices(t, e); len(ns) != 2 {
+		t.Errorf("%d model.gone notices, want 2", len(ns))
+	}
+}

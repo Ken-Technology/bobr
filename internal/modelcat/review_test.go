@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,12 +107,13 @@ func TestReviewOpenedOnePerRun(t *testing.T) {
 		t.Fatalf("a run that opened nothing: %+v %v", rr.Notices, err)
 	}
 
-	// A server run: the runner calls the step once per project; one notice goes to the admin project, demo.
+	// A server run: the runner calls the step once per project; the admin project, demo, gets one notice for the
+	// server's items and its own, and other, which got none, gets none.
 	e.clock.Add(time.Minute)
 	started := e.clock.Now()
 	e.openItem(t, "", "conflict", "offer:demo-a/swift-2", `{}`, started)
 	e.openItem(t, "", "guard", "demo:source:demo", `{}`, started)
-	e.openItem(t, "demo", "hold", "family:swift", `{}`, started) // a project's item is not the server run's
+	e.openItem(t, "demo", "hold", "family:swift", `{}`, started)
 	rr = RunResult{Run: core.CatalogRun{ID: 43, Source: "demo", StartedAt: started, Status: "ok"}}
 	for _, p := range []string{"demo", "other"} {
 		if err := reviewOpened(ctx, e.s, p, &rr, RunOptions{}); err != nil {
@@ -119,11 +121,84 @@ func TestReviewOpenedOnePerRun(t *testing.T) {
 		}
 	}
 	if len(rr.Notices) != 1 || rr.Notices[0].Project != "demo" ||
-		rr.Notices[0].Text != "Run 43 of source demo opened 2 review items: 1 conflict, 1 guard.\nSee them: bobr catalog review list" {
+		rr.Notices[0].Text != "Run 43 of source demo opened 3 review items: 1 conflict, 1 guard, 1 hold.\nSee them: bobr catalog review list" {
 		t.Fatalf("server run notices %+v", rr.Notices)
 	}
 	if got := e.reviewNotices(t, "other"); len(got) != 0 {
 		t.Fatalf("other got %+v", got)
+	}
+}
+
+// TestReviewOpenedForProjectItemsAfterAServerRun: the planner opens items in every project after a server run, and
+// each project whose items the run opened gets its own review.opened.
+func TestReviewOpenedForProjectItemsAfterAServerRun(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	createProject(t, e.st, "other")
+	ctx := context.Background()
+	e.openItem(t, "other", "hold", "family:swift", `{}`, now)
+	e.openItem(t, "other", "probe", "family:swift:acme/swift-3", `{}`, now)
+	rr := RunResult{Run: core.CatalogRun{ID: 7, Source: "demo", StartedAt: now, Status: "ok"}}
+	for _, p := range []string{"demo", "other"} {
+		if err := reviewOpened(ctx, e.s, p, &rr, RunOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := e.reviewNotices(t, "other")
+	if len(got) != 1 || got[0].Subject != "run:7" ||
+		got[0].Text != "Run 7 of source demo opened 2 review items: 1 hold, 1 probe.\nSee them: bobr catalog review list" {
+		t.Fatalf("other's notices %+v, want one for its two items", got)
+	}
+	if got := e.reviewNotices(t, "demo"); len(got) != 0 {
+		t.Errorf("demo's notices %+v, want none: the run opened nothing there", got)
+	}
+}
+
+// TestReviewOpenedCountsPast500: the count is not ListReview's page of 500.
+func TestReviewOpenedCountsPast500(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	for i := range 501 {
+		if _, ok, err := e.st.AddReview(ctx, core.ReviewItem{Project: "demo", Kind: "unmatched", Subject: fmt.Sprintf("fake-a/m-%d", i),
+			Details: json.RawMessage(`{}`), OpenedAt: now}); err != nil || !ok {
+			t.Fatalf("AddReview %d: %v %v", i, ok, err)
+		}
+	}
+	rr := RunResult{Run: core.CatalogRun{ID: 9, Source: "vendors", Project: "demo", StartedAt: now, Status: "ok"}}
+	if err := reviewOpened(ctx, e.s, "demo", &rr, RunOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rr.Notices) != 1 || !strings.HasPrefix(rr.Notices[0].Text, "Run 9 of source vendors opened 501 review items: 501 unmatched.") {
+		t.Fatalf("notices %+v, want one counting 501 items", rr.Notices)
+	}
+}
+
+// cancelAfterRunStore cancels the caller's context once a run's source state is written: the caller has gone
+// while the run ends.
+type cancelAfterRunStore struct {
+	core.Store
+	cancel context.CancelFunc
+}
+
+func (c cancelAfterRunStore) PutSourceState(ctx context.Context, st core.SourceState) error {
+	err := c.Store.PutSourceState(ctx, st)
+	c.cancel()
+	return err
+}
+
+// TestAcceptGuardAfterTheCallerHasGone: the run is written, so the items it accepts are written too.
+func TestAcceptGuardAfterTheCallerHasGone(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	item := e.openItem(t, "", "guard", "demo:source:demo", `{"run_id": 1, "source": "demo", "guard": "churn"}`, now)
+	e.s.store = cancelAfterRunStore{Store: e.st, cancel: cancel}
+	act := ReviewAction{Project: "demo", Role: core.RoleAdmin, ID: item.ID, Actor: "admin", ActorKind: "key", Reason: "the churn is real"}
+	run, it, err := e.s.AcceptGuard(ctx, act, item)
+	if err != nil || run.Status != "ok" || it.Status != "accepted" {
+		t.Fatalf("accept: %+v %+v %v, want the run ok and the item accepted", run, it, err)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("the caller's context was not canceled: the test proves nothing")
 	}
 }
 
