@@ -839,7 +839,7 @@ A product that lets each customer call bobr from its own servers hands out one k
 ACME_APP_KEY=$(bobr key create acme-app --role call --tenant acme --grant tenant_keys --reason "acme calls bobr from its own servers" --json | jq -r .key)
 ```
 
-This key calls only as tenant `acme`: a call with no tenant gets `acme`, and a call for another tenant is 403 `forbidden`. It sets keys and picks only for `acme`. It reaches only the call routes, `GET /v1/models`, `GET /admin/v1/resolve`, the picks routes and its own tenant's key routes; every other route is 403, `/mcp` and `POST /v1/ledger/calls` included. Grants go only on `call` and `change` keys, and only an admin creates keys.
+This key calls only as tenant `acme`: a call with no tenant gets `acme`, and a call for another tenant is 403 `forbidden`. It sets keys and picks only for `acme`. It reaches only the call routes, `GET /v1/models`, `GET /admin/v1/resolve`, the budget check (`GET /admin/v1/budget-check`, for its own tenant), the picks routes and its own tenant's key routes; every other route is 403, `/mcp` and `POST /v1/ledger/calls` included. Grants go only on `call` and `change` keys, and only an admin creates keys.
 
 ```sh
 printf '%s' "$TENANT_VENDOR_KEY" | BOBR_KEY=$ACME_APP_KEY bobr tenant-key set beta fake-k --value -

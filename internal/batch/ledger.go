@@ -34,7 +34,7 @@ type attempt struct {
 	Started  time.Time
 	Ended    time.Time
 	Prepared *prepared        // nil when the row was never prepared
-	Budget   *core.BudgetMark // from the admission
+	Budget   *core.BudgetMark // from the admission, else exemptMark's
 	Move     core.RowMove     // the row's move; recordAttempt sets its Attempt, SyncEquivUSD and UnpricedLane
 	Settle   func(float64)    // nil for none
 }

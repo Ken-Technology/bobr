@@ -86,7 +86,7 @@ type CachePlanner interface {
 
 // BudgetMark says how a budget acted on one attempt.
 type BudgetMark struct {
-	Action    string     // BudgetRerouted, BudgetSwitched, BudgetOver or BudgetBlocked
+	Action    string     // BudgetRerouted, BudgetSwitched, BudgetOver, BudgetBlocked or BudgetExempt
 	Budget    string     // the budget's name
 	Bucket    string     // the bucket, such as "tenant=t1"; "" for a budget with no split
 	Used      float64    // the share of the limit used: 0.83 for 83%
