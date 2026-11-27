@@ -9,6 +9,7 @@ package catalog
 import (
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -146,7 +147,8 @@ type Command struct {
 	// Exit picks the exit code of a 2xx answer from its body: 0, 7 (a check failed) or 8 (a check
 	// could not decide), or 5 and 6 (a call inside the answer failed, as cli.ExitAPI and cli.ExitAPIRetry).
 	// Nil exits 0. The CLI calls it after it has printed the body; the MCP server answers the body and marks
-	// it a tool error only on 5 and 6.
+	// it a tool error only on 5 and 6. A check that can be undecided returns 8, never 0, for a body without the
+	// field it decides on, so a CI gate does not pass on an answer it cannot read.
 	Exit func(body []byte) int
 	// CLIOnly keeps the command off MCP: the CLI runs it, and the MCP server neither lists nor serves it.
 	CLIOnly bool
@@ -276,8 +278,9 @@ func ParseValue(k ArgKind, s string) (any, error) {
 		}
 		return n, nil
 	case ArgFloat:
+		// NaN and Inf parse, but no argument means them, and JSON cannot carry them.
 		f, err := strconv.ParseFloat(s, 64)
-		if err != nil {
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 			return nil, fmt.Errorf("%q is not a number", s)
 		}
 		return f, nil
