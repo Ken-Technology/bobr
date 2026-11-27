@@ -31,10 +31,10 @@ func readNav(root string) (nav, error) {
 	var n nav
 	data, err := os.ReadFile(filepath.Join(root, "docs", "nav.yaml"))
 	if err != nil {
-		return n, fmt.Errorf("docgen: %w", err)
+		return n, err
 	}
 	if err := yaml.Unmarshal(data, &n); err != nil {
-		return n, fmt.Errorf("docgen: docs/nav.yaml: %w", err)
+		return n, fmt.Errorf("docs/nav.yaml: %w", err)
 	}
 	return n, nil
 }

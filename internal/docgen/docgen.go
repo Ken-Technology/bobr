@@ -99,7 +99,7 @@ func generate(gens []Generator, in Input) ([]File, error) {
 	add := func(name string, out []File) error {
 		for _, f := range out {
 			if other, dup := from[f.Path]; dup {
-				return fmt.Errorf("docgen: generators %s and %s both make %s", other, name, f.Path)
+				return fmt.Errorf("generators %s and %s both make %s", other, name, f.Path)
 			}
 			from[f.Path] = name
 			files = append(files, f)
@@ -109,7 +109,7 @@ func generate(gens []Generator, in Input) ([]File, error) {
 	for _, g := range gens {
 		out, err := g.Run(in)
 		if err != nil {
-			return nil, fmt.Errorf("docgen: generator %s: %w", g.Name, err)
+			return nil, fmt.Errorf("generator %s: %w", g.Name, err)
 		}
 		if err := add(g.Name, out); err != nil {
 			return nil, err
@@ -166,7 +166,7 @@ func checkPath(p string) error {
 	ok := p == llmsPath || p == llmsFullPath ||
 		(strings.HasPrefix(p, "reference/") && len(p) > len("reference/") && path.Clean(p) == p)
 	if !ok || strings.Contains(p, "..") || strings.Contains(p, `\`) {
-		return fmt.Errorf("docgen: refusing to write %q: a generated file is under reference/, or is llms.txt or llms-full.txt", p)
+		return fmt.Errorf("refusing to write %q: a generated file is under reference/, or is llms.txt or llms-full.txt", p)
 	}
 	return nil
 }
