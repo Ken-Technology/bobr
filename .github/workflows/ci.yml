@@ -42,8 +42,8 @@ jobs:
     name: changes
     # The repo variable BOBR_CI_RUNNER picks the runner, as a JSON string or
     # label list, without a commit. Unset means ubuntu-latest. A pull request
-    # from a fork always runs on a hosted runner.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    # from another repository, such as a fork, always runs on a hosted runner.
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 5
     outputs:
       go: ${{ steps.changes.outputs.go }}
@@ -86,7 +86,7 @@ jobs:
     # Runs when the change touches Go, or when the changes job failed, so that
     # this required check fails too.
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.go == 'true') }}
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 30
     env:
       # The port make test-db creates bobr-test-pg on. 0 lets Docker pick a free
@@ -127,7 +127,7 @@ jobs:
     name: sdk-csharp
     needs: changes
     if: needs.changes.outputs.sdk_csharp == 'true'
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
       BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
@@ -157,7 +157,7 @@ jobs:
     name: sdk-typescript
     needs: changes
     if: needs.changes.outputs.sdk_typescript == 'true'
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
       BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
@@ -184,7 +184,7 @@ jobs:
     name: python
     needs: changes
     if: needs.changes.outputs.python == 'true'
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
       BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
@@ -239,7 +239,7 @@ jobs:
     name: web
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 15
     defaults:
       run:
@@ -280,7 +280,7 @@ jobs:
     name: docs
     needs: changes
     if: needs.changes.outputs.docs == 'true'
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 30
     env:
       BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
@@ -307,7 +307,7 @@ jobs:
     name: docs-compose
     needs: changes
     if: needs.changes.outputs.docs_compose == 'true'
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 30
     env:
       BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}

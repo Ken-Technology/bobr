@@ -271,7 +271,7 @@ BOBR_LISTEN=127.0.0.1:8080 bin/bobr serve
 
 Then, in another shell, `bin/bobr init --project demo` saves the admin key in your home folder for the next `bin/bobr` commands.
 
-Each archive holds `LICENSE` and `THIRD_PARTY_NOTICES`, the licenses of the code the binary bundles; the image holds both in `/usr/share/doc/bobr/`.
+Each archive holds `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES`, the licenses of the code the binary bundles; the image holds all three in `/usr/share/doc/bobr/`.
 
 Each archive also holds `fakevendor`, the fake vendor of [First call](#first-call), and the image holds it in `/usr/local/bin/fakevendor`, which the compose profile `fake` runs.
 
