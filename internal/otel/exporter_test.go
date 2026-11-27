@@ -5,22 +5,29 @@ package otel
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/otel/oteltest"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
+	coltracepb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/collector/trace/v1"
+	tracepb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/trace/v1"
 )
 
 // ShortWaits shortens the queue's waits for one test (batchWait 20 ms, postTimeout 200 ms, retries after 10, 20
@@ -371,6 +378,160 @@ func TestBatch512OrOneSecond(t *testing.T) {
 	}
 	if took := time.Since(start); took < batchWait {
 		t.Errorf("a lone call went out after %s, before batchWait %s: it was not batched", took, batchWait)
+	}
+}
+
+// capRcv is a traces endpoint that answers 413 to a body over limit bytes after gunzip (0: no limit). It records
+// each request's size and spans, and counts the spans it took by bobr.call_id.
+type capRcv struct {
+	URL   string
+	limit int
+	mu    sync.Mutex
+	reqs  []capReq
+	took  map[string]int
+}
+
+type capReq struct{ size, spans int }
+
+func startCapRcv(t *testing.T, limit int) *capRcv {
+	r := &capRcv{limit: limit, took: map[string]int{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		zr, err := gzip.NewReader(req.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		body, err := io.ReadAll(zr)
+		var msg coltracepb.ExportTraceServiceRequest
+		if err == nil {
+			err = proto.Unmarshal(body, &msg)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var spans []*tracepb.Span
+		for _, rs := range msg.GetResourceSpans() {
+			for _, ss := range rs.GetScopeSpans() {
+				spans = append(spans, ss.GetSpans()...)
+			}
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.reqs = append(r.reqs, capReq{size: len(body), spans: len(spans)})
+		if r.limit > 0 && len(body) > r.limit {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		for _, s := range spans {
+			id, _ := attrsOf(s)["bobr.call_id"].(string)
+			r.took[id]++
+		}
+	}))
+	t.Cleanup(srv.Close)
+	r.URL = srv.URL + "/v1/traces"
+	return r
+}
+
+func (r *capRcv) requests() []capReq {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.reqs)
+}
+
+func (r *capRcv) spansOf(callID string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.took[callID]
+}
+
+// bigCall is testCall with n attempts, each with the capture of bigCapture: in full mode each attempt span carries
+// three text attributes cut to maxContentBytes, about 768 KiB.
+func bigCall(n int) core.CallEnd {
+	end := okEnd()
+	end.Rows = nil
+	for i := 1; i <= n; i++ {
+		end.Rows = append(end.Rows, okRow(fmt.Sprintf("%s-%d", testCall, i), i))
+	}
+	return end
+}
+
+func bigCapture(t *testing.T) *fakeCaptures {
+	long := strings.Repeat("a", maxContentBytes+1)
+	return newCaptures(t, core.Request{System: []core.ContentPart{text(long)},
+		Messages: []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{text(long)}}}},
+		core.Response{Content: []core.ContentPart{text(long)}, FinishReason: "stop"})
+}
+
+// TestExportByteCap: a POST holds at most batchBytes of spans; a batch over it goes out in more POSTs.
+func TestExportByteCap(t *testing.T) {
+	rcv := startCapRcv(t, 0)
+	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL, Content: core.ContentFull}}, nil)
+	e.d.Captures = bigCapture(t)
+	e.q.w.post = 10 * time.Second // a POST of megabytes can take longer than 200 ms on a busy machine
+	e.CallEnded(bigCall(7))       // 8 spans, about 5.3 MiB
+	flush(t, e)
+	reqs := rcv.requests()
+	if len(reqs) < 2 || rcv.spansOf(testCall) != 8 {
+		t.Fatalf("%d requests %+v, %d spans taken; want 8 spans in 2 or more POSTs", len(reqs), reqs, rcv.spansOf(testCall))
+	}
+	for _, r := range reqs {
+		if r.size > batchBytes {
+			t.Errorf("a POST of %d bytes, over %d", r.size, batchBytes)
+		}
+	}
+	if c := countsOf(laneOf(e, "local")); c.sent != 8 || c.failed != 0 {
+		t.Errorf("counts %+v, want 8 spans sent", c)
+	}
+}
+
+// TestExport413Split: a backend that answers 413 gets the POST again in halves, down to one span; only a span
+// still too large alone fails. One large call never costs the small calls of its batch their spans.
+func TestExport413Split(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		limit       int
+		sent, faild int64
+	}{
+		// Each attempt span of the large call fits alone: every span arrives.
+		{"each span fits", 1 << 20, 43, 0},
+		// Neither attempt span of the large call fits alone: those two fail, the rest arrive.
+		{"a span too large alone", 512 << 10, 41, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rcv := startCapRcv(t, tc.limit)
+			e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL, Content: core.ContentFull}}, nil)
+			e.d.Captures = bigCapture(t)
+			e.q.w.post = 10 * time.Second
+			e.q.w.batch = 300 * time.Millisecond // the 21 calls go out in one batch
+			e.CallEnded(bigCall(2))              // 3 spans, about 1.5 MiB
+			var small []string
+			for i := range 20 {
+				end := okEnd()
+				id := fmt.Sprintf("0195f0a8-7c3e-7000-8000-%012d", 100+i)
+				end.CallID, end.Rows = id, []core.CallRow{okRow(id, 1)}
+				end.Rows[0].CallID = id
+				e.CallEnded(end)
+				small = append(small, id)
+			}
+			flush(t, e)
+			reqs := rcv.requests()
+			if len(reqs) == 0 || reqs[0].spans != 43 || reqs[0].size <= tc.limit {
+				t.Fatalf("first request %+v; want the whole batch of 43 spans over %d bytes, or the test proves nothing", reqs, tc.limit)
+			}
+			for _, id := range small {
+				if n := rcv.spansOf(id); n != 2 {
+					t.Errorf("small call %s: %d spans arrived, want 2", id, n)
+				}
+			}
+			l := laneOf(e, "local")
+			if c := countsOf(l); c.sent != tc.sent || c.failed != tc.faild {
+				t.Errorf("counts %+v, want %d sent and %d failed", c, tc.sent, tc.faild)
+			}
+			if tc.faild > 0 && !strings.Contains(lastError(l), "413") {
+				t.Errorf("last error %q, want the 413", lastError(l))
+			}
+		})
 	}
 }
 

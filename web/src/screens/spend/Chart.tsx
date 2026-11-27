@@ -115,7 +115,7 @@ export function Chart({ days, current, previous, label, previousLabel, monthName
           )}
           {current.length > 0 && (h === null || h <= last) && <circle className="g-dot" r={4.5} cx={x(dot)} cy={y(current[dot])} />}
           <rect
-            className="spend-hit"
+            className={onOpen ? 'spend-hit' : undefined}
             x={L}
             y={0}
             width={Math.max(0, W - L - R)}

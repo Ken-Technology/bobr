@@ -5,7 +5,7 @@ test: none
 
 The fake vendor stands in for real AI vendors in every test, so no test makes a paid call. It speaks the OpenAI chat, embeddings and models formats, the Anthropic messages and models formats, and a rerank format. It answers with replies a test scripts and records every request it gets.
 
-A Go test starts one in-process with `fakevendor.Start(t)` and scripts it with `Script`, `SetDefault`, `SetRules` and `Requests` (code in `internal/fakevendor`). A test in another process or container, a shell script or a person runs the command `bin/fakevendor` and scripts it over HTTP with the control routes under `/_fake/`. Both change the same state: the routes are thin wrappers over the Go methods.
+A Go test starts one in-process with `fakevendor.Start(t)` and scripts it with `Script`, `SetDefault`, `SetRules` and `Requests` (code in `internal/fakevendor`). A Go program that sets the `Vendor` fields before any request is answered uses `fakevendor.Listen(addr)`, sets them, then calls `Serve`: a request that comes in before `Serve` waits. `New` is `Listen` then `Serve`. A test in another process or container, a shell script or a person runs the command `bin/fakevendor` and scripts it over HTTP with the control routes under `/_fake/`. Both change the same state: the routes are thin wrappers over the Go methods.
 
 ## Start it
 
@@ -24,14 +24,16 @@ The release archives hold `fakevendor` next to `bobr`, and the bobr image holds 
 | `-listen` | `127.0.0.1:9901` | the address to listen on |
 | `-key` | none | the key every vendor-path request must carry, as `Authorization: Bearer <key>` or bare in any header (`x-api-key`, `api-key`). A request that carries neither it nor one of `-keys` gets a 401 in the format's error shape. With `-key` and `-keys` both empty, no key is checked. |
 | `-keys` | none | more keys, comma-separated, that a request may carry instead of `-key`, such as `-keys tk-acme,tk-globex`. See [Keys](#keys) |
-| `-delay` | `0` | the default answer's delay, a Go duration such as `300ms` |
+| `-delay` | `0` | the default answer's delay, a Go duration such as `300ms`. `POST /_fake/reset` keeps it |
 | `-max-inflight` | `0` | above 0: a chat, messages, embeddings or rerank request that would make more than this many in flight gets a 429 with `Retry-After: 1` |
 | `-ratelimit-requests` | `0` | above 0: OpenAI-format answers carry the `x-ratelimit-*-requests` headers for this many requests a minute |
 | `-ratelimit-tokens` | `0` | above 0: OpenAI-format answers carry the `x-ratelimit-*-tokens` headers for this many tokens a minute |
 | `-rules` | none | a JSON file of [rules](#rules), loaded at start. `POST /_fake/reset` brings them back |
-| `-seed` | `1` | seeds the random source that picks which answers of a rule with a `flip` use its other text |
+| `-seed` | `1` | seeds the random source that picks which answers of a rule with a `flip` use its other text; 0 means 1 |
 
-`-delay` sets the starting default answer. `PUT /_fake/default` with `{}` and `POST /_fake/reset` bring back the built-in default, which has no delay.
+`-delay` sets the starting default answer, and `POST /_fake/reset` brings it back. `PUT /_fake/default` with `{}` brings back the built-in default, which has no delay.
+
+The command sets every flag before it answers its first request, and prints its URL after.
 
 ## Vendor paths
 
@@ -53,7 +55,7 @@ The release archives hold `fakevendor` next to `bobr`, and the bobr image holds 
 | `GET /v1/models` | OpenAI or Anthropic | the list `PUT /_fake/models` set; see below |
 | `/hook`, `/hook/...` | none | the webhook receiver; see below |
 
-The built-in answer says `Hello from the fake vendor.`, finishes with `stop` and reports 12 prompt and 5 completion tokens. Each vendor-path request takes the next queued reply; when the queue has none for its path, the first [rule](#rules) it matches answers, else the default. A path the fake does not know also takes the next queued reply or the first rule it matches: one with a `body` answers it, otherwise it gets a 404.
+The built-in answer says `Hello from the fake vendor.`, finishes with `stop` and reports 12 prompt and 5 completion tokens. Each vendor-path request takes the next queued reply; when the queue has none for its path, the first [rule](#rules) it matches answers, else the default. A path the fake does not know also takes the next queued reply or the first rule it matches: one with a `body` answers it, otherwise it gets a 404. A path not in clean form, such as `//v1/chat/completions`, `/v1/chat//completions` or one with a `.` or `..` element, is a path the fake does not know: it is logged as sent, not redirected to the clean path.
 
 ```sh
 curl 127.0.0.1:9901/v1/chat/completions -H 'Authorization: Bearer sk-fake-a' \
@@ -69,7 +71,7 @@ The routes under `/_fake/` take no key, are not recorded and never take a script
 | `POST /_fake/script` | a JSON array of entries | appends the entries to the reply queue; answers `{"queued": <queue length>}` |
 | `PUT /_fake/default` | one entry | replaces the default answer for every request the queue does not answer; `{}` restores the built-in default |
 | `GET /_fake/requests` | none; optional `?path=<exact path>` | answers `{"count": <n>, "requests": [<request>, ...]}`, oldest first, only that path when given |
-| `POST /_fake/reset` | none | clears the queue, the default, the request log, the model list, the missing models and the rate-limit counts; brings back the keys and the rules the fake started with, and seeds the rules' random source again |
+| `POST /_fake/reset` | none | clears the queue, the default, the request log, the model list, the missing models and the rate-limit counts; brings back the keys, the rules and the `-delay` default the fake started with, and seeds the rules' random source again |
 | `PUT /_fake/models` | a JSON array of models | sets the list `GET /v1/models` answers |
 | `PUT /_fake/missing` | a JSON array of model ids | every chat, messages and embeddings request naming one of them answers 404 model not found; `[]` clears it |
 | `PUT /_fake/keys` | a JSON array of keys | replaces the accepted keys (`-key` and `-keys` together); `[]` turns the key check off. Answers `{"keys": <count>}` |
@@ -115,7 +117,7 @@ Each request in the list:
 | `path` | the path, without the query |
 | `query` | the raw query string, `""` for none |
 | `headers` | an object of each header's canonical name to its values joined with `", "`, the `Authorization` value included |
-| `body` | the body as a JSON value when it is JSON, else as text, `""` when empty |
+| `body` | the body as a JSON value when it is JSON in valid UTF-8, else as text with U+FFFD for each byte that is not valid UTF-8, `""` when empty |
 | `received_at` | when it arrived, RFC 3339 with nanoseconds, UTC |
 | `answered_at` | when its answer was written, in the same form; absent while the answer is still being written |
 
@@ -177,8 +179,8 @@ An entry is one answer, for `POST /_fake/script` and `PUT /_fake/default`. Every
 | `body` | string | sent as is, with `status` and `Content-Type: application/json`, instead of a built answer |
 | `text` | string | the built answer's text |
 | `finish_reason` | string | the built answer's finish reason, in OpenAI's terms (`stop`, `length`, `tool_calls`, `content_filter`); Anthropic answers map it to their `stop_reason` |
-| `usage` | object: `prompt`, `completion`, `cached`, `reasoning`, `cache_write`, `cache_write_long` (numbers), `cost` (number), `completion_span` (number) | the built answer's usage, in OpenAI's terms: `prompt` includes `cached`, `cache_write` and `cache_write_long`, and `completion` includes `reasoning`. `cached` is the prompt tokens read from the vendor's prompt cache; `cache_write` and `cache_write_long` are the prompt tokens written to it at the short and at the long lifetime (Anthropic's 5 minutes and 1 hour). A negative count, or `cached + cache_write + cache_write_long` above `prompt`, answers 400. See [Prompt cache in the usage](#prompt-cache-in-the-usage). `cost` adds a `cost` field to the OpenAI usage object, the way OpenRouter reports one. `completion_span` above 0 makes the completion tokens `completion + (h mod completion_span)`, where `h` is the first 4 bytes of the SHA-256 of the last user message's text as a big-endian number, so answers to different prompts cost different amounts |
-| `stream` | object: `pieces` (array of strings), `gap` (duration string), `break_after` (number) | shapes a streamed OpenAI chat answer: one chunk per piece (absent splits the text before each space), `gap` before each piece after the first. `break_after` above 0 ends the stream after that many pieces with no finish chunk, no usage and no `[DONE]` |
+| `usage` | object: `prompt`, `completion`, `cached`, `reasoning`, `cache_write`, `cache_write_long` (numbers), `cost` (number), `completion_span` (number) | the built answer's usage, in OpenAI's terms: `prompt` includes `cached`, `cache_write` and `cache_write_long`, and `completion` includes `reasoning`. `cached` is the prompt tokens read from the vendor's prompt cache; `cache_write` and `cache_write_long` are the prompt tokens written to it at the short and at the long lifetime (Anthropic's 5 minutes and 1 hour). A negative count, or `cached + cache_write + cache_write_long` above `prompt`, answers 400. In Go, a `Reply.Usage` or a `Vendor.UsageFor` result like that makes the vendor-path request answer the format's 500, so the test fails instead of reading a negative count. See [Prompt cache in the usage](#prompt-cache-in-the-usage). `cost` adds a `cost` field to the OpenAI usage object, the way OpenRouter reports one. `completion_span` above 0 makes the completion tokens `completion + (h mod completion_span)`, where `h` is the first 4 bytes of the SHA-256 of the last user message's text as a big-endian number, so answers to different prompts cost different amounts |
+| `stream` | object: `pieces` (array of strings), `gap` (duration string), `break_after` (number) | shapes a streamed OpenAI chat answer: one chunk per piece (absent splits the text before each space), `gap` before each piece after the first (a client that leaves during a gap ends the answer, and its `-max-inflight` slot is free at once). `break_after` above 0 ends the stream after that many pieces with no finish chunk, no usage and no `[DONE]` |
 | `count` | number, 1 to 10000 | `/_fake/script` only: queue the entry this many times; absent is 1 |
 | `path` | string | `/_fake/script` only: only a request on this exact path takes the entry; a request on another path passes it by and takes the first entry it matches |
 
@@ -209,7 +211,7 @@ The formats report the cache counts the way the real vendors do:
 | Anthropic `/v1/messages`, plain and in the streamed `message_start` | `input_tokens`: `prompt` minus `cached`, `cache_write` and `cache_write_long`; `cache_read_input_tokens`: `cached`; `cache_creation_input_tokens`: `cache_write + cache_write_long`; and `cache_creation`: `{"ephemeral_5m_input_tokens": <cache_write>, "ephemeral_1h_input_tokens": <cache_write_long>}`, two zeros when there are no writes |
 | OpenAI chat | `prompt_tokens`: `prompt`, and `prompt_tokens_details.cached_tokens`: `cached`. OpenAI reports no cache writes, so neither does the fake |
 | Gemini `generateContent` | `promptTokenCount`: `prompt`; `cachedContentTokenCount`: `cached`; `thoughtsTokenCount`: `reasoning`; `candidatesTokenCount`: `completion` minus `reasoning`. Gemini reports no cache writes, so neither does the fake |
-| Bedrock `converse`, and the streamed `metadata` | `inputTokens`: `prompt` minus `cached`, `cache_write` and `cache_write_long`, never below 0; `cacheReadInputTokens`: `cached`; `cacheWriteInputTokens`: `cache_write + cache_write_long`; `outputTokens`: `completion`; `totalTokens`: the sum of the four |
+| Bedrock `converse`, and the streamed `metadata` | `inputTokens`: `prompt` minus `cached`, `cache_write` and `cache_write_long`; `cacheReadInputTokens`: `cached`; `cacheWriteInputTokens`: `cache_write + cache_write_long`; `outputTokens`: `completion`; `totalTokens`: the sum of the four |
 
 So `{"prompt": 100, "cached": 20, "cache_write": 30, "cache_write_long": 10}` answers on `/v1/messages` with `input_tokens` 40, `cache_read_input_tokens` 20, `cache_creation_input_tokens` 40, and `cache_creation` 30 and 10. In Go the same counts are `Usage.Cached`, `Usage.CacheWrite` and `Usage.CacheWriteLong`, in a `Reply` or from `Vendor.UsageFor`.
 
@@ -237,7 +239,7 @@ A rule is a standing answer: it answers every request it matches, for as long as
 | `path` | the request's path is exactly this |
 | `model` | the JSON body's `model` field is exactly this |
 | `contains` | any string value anywhere in the JSON body contains this text, case-sensitive (a field's name is not a value); for a body that is not JSON, the body's text does |
-| `fields` | an object of top-level body field to value, such as `{"reasoning_effort": "high"}`: each named field is present and, read as text, equals the value. A JSON string reads as its value, anything else as its JSON, in the rule and in the body: `{"n": 2}` matches `"n": 2` and `"n": "2"` |
+| `fields` | an object of top-level body field to value, such as `{"reasoning_effort": "high"}`: each named field is present and, read as text, equals the value. A JSON string reads as its value, anything else as its compact JSON with an object's keys sorted and numbers as written, in the rule and in the body: `{"n": 2}` matches `"n": 2` and `"n": "2"`, not `"n": 2.0` |
 
 A rule matches when every condition it sets holds. A rule with no condition matches every request.
 
@@ -311,7 +313,7 @@ bin/fakevendor -listen 127.0.0.1:9901 -max-inflight 1 -delay 300ms &
 for i in 1 2; do curl -s -o /dev/null -w '%{http_code}\n' 127.0.0.1:9901/v1/chat/completions -d '{"model":"m-1"}' & done; wait
 ```
 
-**Rate-limit headers** (`-ratelimit-requests` and `-ratelimit-tokens`, `Vendor.RateLimit`): above 0, every answer on an OpenAI-format path (chat and embeddings) carries `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests` and `x-ratelimit-reset-requests`, and the same three for `-tokens`. Remaining is the limit minus the requests, or the prompt plus completion tokens answered, in the current UTC minute, never below 0. Reset is the seconds left in that minute with an `s` suffix, like `42s`. The fake only reports the limits; it does not refuse a request over them (script a 429 for that).
+**Rate-limit headers** (`-ratelimit-requests` and `-ratelimit-tokens`, `Vendor.RateLimit`): above 0, every answer on an OpenAI-format path (chat and embeddings) carries `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests` and `x-ratelimit-reset-requests`, and the same three for `-tokens`. Remaining is the limit minus the requests, or the prompt plus completion tokens answered, in the current UTC minute, never below 0. Reset is the seconds left in that minute with an `s` suffix, like `42s`. A request refused for its key gets none of these headers and is not counted. The fake only reports the limits; it does not refuse a request over them (script a 429 for that).
 
 ```sh
 bin/fakevendor -listen 127.0.0.1:9901 -ratelimit-requests 3 -ratelimit-tokens 1000 &

@@ -51,6 +51,18 @@ describe('graph layout', () => {
     expect(l.width).toBeGreaterThan(repeat.label.x); // the bounds hold the loop
   });
 
+  it('arcs leaving one node nest, each next one 16 px further out', () => {
+    // b repeats, and b goes back to a: two arcs leave b's right side.
+    const l = layoutGraph(graph([gnode('a'), gnode('b')],
+      [gedge('a', 'b'), gedge('b', 'b', 'next', { back: true }), gedge('b', 'a', 'next', { back: true })]));
+    const [first, second] = l.edges.filter((e) => e.arc);
+    // control is the x of an arc's first control point; a cubic reaches 3/4 of the way to it.
+    const control = (path: string) => Number(path.match(/C (-?[\d.]+)/)![1]);
+    const b = placed(l, 'b');
+    expect(control(first.path) * 0.75 + (b.x + 200) * 0.25).toBeCloseTo(b.x + 200 + 40, 0);
+    expect((control(second.path) - control(first.path)) * 0.75).toBeCloseTo(16, 0);
+  });
+
   it('places boxes 24 px apart in a layer, centered on the widest, and layers 96 px apart', () => {
     const l = layoutGraph(graphWide(3));
     const [root, ...tools] = l.nodes;

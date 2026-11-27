@@ -191,11 +191,6 @@ func TestBedrockFakeAnswers(t *testing.T) {
 		out.Usage.CacheWriteInputTokens != 40 || out.Usage.OutputTokens != 9 || out.Usage.TotalTokens != 109 {
 		t.Errorf("cache writes: %+v", out.Usage)
 	}
-	// inputTokens never goes below 0, even when a Go test scripts more cached tokens than prompt tokens.
-	v.Script(Reply{Usage: &Usage{Prompt: 5, Completion: 1, Cached: 10}})
-	if _, out = send(); out.Usage.InputTokens != 0 || out.Usage.CacheReadInputTokens != 10 || out.Usage.TotalTokens != 11 {
-		t.Errorf("cached above prompt: %+v", out.Usage)
-	}
 
 	v.Script(Reply{FinishReason: "content_filter"})
 	if _, out = send(); out.StopReason != "content_filtered" {

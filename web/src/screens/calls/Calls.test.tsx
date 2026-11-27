@@ -215,9 +215,15 @@ describe('calls', () => {
     expect(rows).toHaveLength(3);
     expect(rows[0].textContent).toContain('$0.0123');
 
+    expect(screen.queryByRole('button', { name: 'Show attempts' })).toBeNull(); // call A has one row loaded
+
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(screen.getAllByRole('link', { name })).toHaveLength(4)); // A1 joins call A, D is new
     expect(screen.getAllByRole('link', { name })[0].textContent).toContain('$0.0163');
+    // The older attempt gives call A its chevron, with both attempts under it in attempt order.
+    expect(screen.getAllByRole('button', { name: 'Show attempts' })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Show attempts' }));
+    expect([...document.querySelectorAll('.ctr.sub .c-op')].map((e) => e.textContent)).toEqual(['Attempt 1', 'Attempt 2']);
     const more = calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!;
     expect(more.query.get('cursor')).toBe('p2');
     expect(more.query.get('limit')).toBe('100');
@@ -353,6 +359,20 @@ describe('calls: the filter grammar', () => {
     expect(calls.slice(before).some((c) => c.path === '/admin/v1/calls')).toBe(false);
   });
 
+  it('an error under the field goes when the filter changes from outside', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/calls' });
+    await screen.findAllByRole('link', { name: /support\.reply/ });
+    await user.type(field(), 'since:yesterday{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe('since takes a date (2026-11-20) or a time.');
+    expect(field().getAttribute('aria-invalid')).toBe('true');
+
+    await user.click(screen.getByRole('button', { name: 'Failed' }));
+    expect(window.location.hash).toBe('#/calls?outcome=failed');
+    await waitFor(() => expect(field().value).toBe('outcome:failed'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(field().getAttribute('aria-invalid')).toBeNull();
+  });
+
   it('shows tier, attempt, cache and TTFT', async () => {
     const B2 = row({ id: B, call_id: B, operation: 'support.classify', model: 'small-1', vendor: 'fake-b', started_at: '2026-11-23T11:50:00Z', cache_status: 'hit', stream: true, ttft_ms: 420 });
     const list: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [A2, A1, B2], next_cursor: '' } }) };
@@ -376,6 +396,14 @@ describe('calls: the filter grammar', () => {
     expect(b.querySelector('.c-att .fbk')).toBeNull();
     expect(cell(b, 'c-cache')).toBe('hit');
     expect(cell(b, 'c-ttft')).toBe('420 ms');
+  });
+
+  it('a TTFT of 0 shows as none', async () => {
+    const B0 = row({ id: B, call_id: B, operation: 'support.classify', stream: true, ttft_ms: 0 });
+    const list: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [B0], next_cursor: '' } }) };
+    renderWithApp({ routes: [list], hash: '#/calls' });
+    const b = await screen.findByRole('link', { name: /support\.classify/ });
+    expect(b.querySelector('.c-ttft')?.textContent).toBe('-');
   });
 
   it('attempts open under the chevron', async () => {

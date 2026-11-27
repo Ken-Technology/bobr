@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 )
@@ -67,8 +66,8 @@ func bedrockStreamAnswer(w http.ResponseWriter, req Request, r Reply) {
 		return
 	}
 	for i, p := range pieces {
-		if i > 0 && sr.Gap > 0 {
-			time.Sleep(sr.Gap)
+		if i > 0 && !wait(req.in.Context(), sr.Gap) { // a client that leaves during a gap frees its slot at once
+			return
 		}
 		if !send("contentBlockDelta", map[string]any{"contentBlockIndex": 0, "delta": map[string]any{"text": p}}) {
 			return

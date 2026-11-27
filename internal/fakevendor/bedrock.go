@@ -139,12 +139,12 @@ func bedrockStop(finish string) string {
 
 // bedrockUsage is Converse's usage object for a reply's usage u, nil meaning 12 input and 5 output tokens. As
 // Bedrock does, inputTokens leaves out the cache reads (cacheReadInputTokens, u.Cached) and the cache writes
-// (cacheWriteInputTokens, u.CacheWrite plus u.CacheWriteLong), never going below 0; totalTokens adds all four.
+// (cacheWriteInputTokens, u.CacheWrite plus u.CacheWriteLong); totalTokens adds all four.
 func bedrockUsage(u *Usage) map[string]any {
 	in, out, read, write := 12, 5, 0, 0
 	if u != nil {
 		read, write = u.Cached, u.CacheWrite+u.CacheWriteLong
-		in, out = max(0, u.Prompt-read-write), u.Completion
+		in, out = u.Prompt-read-write, u.Completion
 	}
 	return map[string]any{"inputTokens": in, "outputTokens": out, "totalTokens": in + out + read + write,
 		"cacheReadInputTokens": read, "cacheWriteInputTokens": write}
