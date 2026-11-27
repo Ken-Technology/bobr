@@ -590,8 +590,9 @@ func TestObservabilityAcceptance(t *testing.T) {
 	// has an attribute whose name holds messages or a status description, no body the receiver got holds 7731, and
 	// GET /admin/v1/calls/<call id>/capture answers 404."
 	if !t.Run("06 sensitive", func(t *testing.T) {
+		const secret = "acceptance secret 7731"
 		srv.MustCLI(t, "op", "add", "support.secret", "--group", "support", "--sensitive", "--reason", "test")
-		resp, body := chat(t, srv, callKey, "support.secret", `{"model":"small-1","messages":[{"role":"user","content":"acceptance secret 7731"}]}`)
+		resp, body := chat(t, srv, callKey, "support.secret", `{"model":"small-1","messages":[{"role":"user","content":"`+secret+`"}]}`)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%d: %s", resp.StatusCode, body)
 		}
@@ -606,8 +607,10 @@ func TestObservabilityAcceptance(t *testing.T) {
 				t.Errorf("span %s has the status description %q", s.Name, s.StatusMessage)
 			}
 		}
-		if n := be.holding("7731"); n != 0 {
-			t.Errorf("%d bodies hold 7731", n)
+		// The whole text, not its digits: a body carries ids and times as text (a UUID attribute, a JSON span's
+		// startTimeUnixNano), and one of them can hold 7731.
+		if n := be.holding(secret); n != 0 {
+			t.Errorf("%d bodies hold %q", n, secret)
 		}
 		if resp, body := srv.Do(t, "GET", "/admin/v1/calls/"+callID+"/capture", ""); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("GET the capture of the sensitive call: %d %s, want 404", resp.StatusCode, body)

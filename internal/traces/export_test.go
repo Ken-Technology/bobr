@@ -414,7 +414,9 @@ func TestBuildSensitiveCarriesNoText(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, _ := f.deps.Spans.JSON(req)
-		if strings.Contains(string(body), "7731") {
+		// The whole text, not its digits: the body carries ids and times (a span's startTimeUnixNano), and one of
+		// them can hold 7731.
+		if strings.Contains(string(body), "secret 7731") {
 			t.Errorf("%s: the export holds the secret: %s", content, body)
 		}
 		s := spansOf(req)[secret]
