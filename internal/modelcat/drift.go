@@ -74,10 +74,7 @@ func (s *Service) Drift(ctx context.Context, project string, days int) (DriftRep
 	out := DriftReport{Days: days, Rows: []DriftRow{}}
 	for _, sum := range sums {
 		spec, ok := specs[driftKey{sum.Model, sum.ModelVersion}]
-		rv, found := routeVendor(spec, sum.Vendor)
-		if !found {
-			rv = core.RouteVendor{Vendor: sum.Vendor}
-		}
+		rv := driftRouteVendor(spec, sum.Vendor)
 		// Cost is linear in each class, so the summed usage priced once is the sum of the calls' list costs.
 		list, source := pricing.Pricer{}.Cost(spec, rv, core.Usage{InputTokens: sum.InputTokens,
 			CacheReadTokens: sum.CacheReadTokens, CacheWriteTokens: sum.CacheWriteTokens,
@@ -105,8 +102,27 @@ func (s *Service) Drift(ctx context.Context, project string, days int) (DriftRep
 	return out, nil
 }
 
+// driftRouteVendor is the route entry that prices vendor's sync calls of spec: its first entry for vendor on the
+// sync lane, else its first entry for vendor, else none (the model's own price).
+func driftRouteVendor(spec core.ModelSpec, vendor string) core.RouteVendor {
+	first, found := core.RouteVendor{Vendor: vendor}, false
+	for _, tier := range spec.Route {
+		for _, rv := range tier.Vendors {
+			switch {
+			case rv.Vendor != vendor:
+			case rv.LaneOf() == core.LaneSync:
+				return rv
+			case !found:
+				first, found = rv, true
+			}
+		}
+	}
+	return first
+}
+
 // driftModelAt answers the spec of each model version the sums ran on: the snapshot's model when it is at that
-// version, else the version's change row. A version it cannot find (0, never written, or a delete) is left out.
+// version, else the version's change row. A version it cannot find (0, never written, or a delete) or decode (a
+// row an older bobr wrote) is left out, and its calls count as unpriced.
 func (s *Service) driftModelAt(ctx context.Context, project string, sums []core.UsageSum) (map[driftKey]core.ModelSpec, error) {
 	snap, err := s.registry.Snapshot(project)
 	if err != nil {
@@ -134,7 +150,9 @@ func (s *Service) driftModelAt(ctx context.Context, project string, sums []core.
 	for _, c := range changes {
 		var spec core.ModelSpec
 		if err := json.Unmarshal(c.After, &spec); err != nil {
-			return nil, fmt.Errorf("model %s version %d does not decode: %w", c.Name, c.Version, err)
+			s.log.Debug("price drift: a model version does not decode; its calls are unpriced", "project", project,
+				"model", c.Name, "version", c.Version, "err", err)
+			continue
 		}
 		specs[driftKey{c.Name, c.Version}] = spec
 	}

@@ -287,10 +287,11 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Name:  "catalog.notices",
 		Every: 10 * time.Second,
 		Run: func(ctx context.Context, a *api.API) error {
-			if a.Parts().Catalog == nil {
+			ap := a.Parts()
+			if ap.Catalog == nil {
 				return nil
 			}
-			return a.Parts().Catalog.Deliver(ctx, a.Parts().Notifier)
+			return ap.Catalog.Deliver(ctx, ap.Notifier)
 		},
 	})
 	// The 7-day measure: each hour, in one process at a time, the moves made 7 days ago or more and not measured yet.
