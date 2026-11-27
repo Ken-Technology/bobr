@@ -78,7 +78,7 @@ func (a *API) getExperimentReport(w http.ResponseWriter, r *http.Request) {
 					stored.Phases, stored.State = len(phases), spec.WithDefaults().State
 					// A replay can start or finish after the report was stored: read the newest one now. The
 					// verdict never reads it.
-					if stored.Replay, err = replay.Latest(ctx, a.p.Store, project, name, k); err != nil {
+					if stored.Replay, err = replay.Latest(ctx, a.p.Store, project, name, ph); err != nil {
 						a.writeStoreError(w, FormatAdmin, err)
 						return
 					}
