@@ -21,13 +21,15 @@ class SSEDecoder:
 
     def __init__(self) -> None:
         self._line = bytearray()  # the unfinished last line, as bytes, so a character split across feeds decodes whole
-        self._after_cr = False  # the last feed ended in a \r: a \n at the start of the next one belongs to it
 
     def feed(self, data: bytes) -> list[str]:
-        """The payloads of the lines data completes."""
+        """The payloads of the lines data completes.
+
+        A \\r ends its line at once, so a chunk goes out without waiting for the next feed. When a \\r\\n is split
+        across two feeds, the \\n then ends an empty line, which holds no payload, so the output is the same.
+        """
         out: list[str] = []
-        pos = 1 if self._after_cr and data[:1] == b"\n" else 0
-        self._after_cr = False
+        pos = 0
         while pos < len(data):
             m = _EOL.search(data, pos)
             if m is None:  # the line goes on in the next feed
@@ -39,15 +41,12 @@ class SSEDecoder:
             self._line.clear()
             _payload(line, out)
             pos = m.end()
-            # A \r ends its line at once, so a chunk goes out without waiting for the next feed.
-            self._after_cr = m.group() == b"\r" and pos == len(data)
         return out
 
     def end(self) -> list[str]:
         """The payload of a last line with no newline."""
         out: list[str] = []
         line, self._line = bytes(self._line), bytearray()
-        self._after_cr = False
         _payload(line, out)
         return out
 

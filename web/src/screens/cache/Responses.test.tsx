@@ -112,6 +112,8 @@ describe('cache: responses', () => {
     await waitFor(() => expect(pageStats(calls).at(-1)!.query.get('since')).toBe('2026-11-24T12:00:00Z'));
     expect(pageStats(calls).at(-1)!.query.get('until')).toBe('2026-11-25T12:00:00Z');
     expect(screen.getByRole('button', { name: '24 h' }).getAttribute('aria-pressed')).toBe('true');
+    // The Responses tab, in the header and on a phone, keeps the window.
+    expect(screen.getAllByRole('link', { name: 'Responses' }).map((a) => a.getAttribute('href'))).toEqual(['#/cache?window=24h', '#/cache?window=24h']);
 
     cleanup();
     const again = renderWithApp({ routes: [stats()], hash: '#/cache?window=30d' });
@@ -148,6 +150,30 @@ describe('cache: responses', () => {
 
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
     expect(window.location.hash).toBe('#/cache?window=7d');
+  });
+
+  it("says nothing of bypasses before the window's stats answer", async () => {
+    const day = stats();
+    const broken: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/cache/stats',
+      reply: (req, m) => (req.query.has('operation')
+        ? day.reply(req, m)
+        : { status: 500, body: { error: { code: 'internal', message: 'the ledger did not answer' } } }),
+    };
+    renderWithApp({ routes: [broken, resolve('tenant')], hash: '#/cache/support.reply?window=7d' });
+    const panel = await drawer('support.reply');
+    expect(await screen.findByText('the ledger did not answer')).toBeTruthy();
+    await within(panel).findByRole('img', { name: 'Nov 25: 2 hits, 2 misses, 1 bypass, 0 refreshes, 0 other' });
+    expect(within(panel).queryByText('No call bypassed the cache in this window.')).toBeNull();
+    expect(within(panel).queryByRole('list', { name: 'Bypass reasons' })).toBeNull();
+  });
+
+  it("counts an operation's calls in its drawer when every one was off", async () => {
+    renderWithApp({ routes: [stats([REPLY, op('support.off', { calls: 10, statuses: { off: 10 } })]), resolve('tenant')], hash: '#/cache/support.off?window=7d' });
+    const panel = await drawer('support.off');
+    expect(await within(panel).findByText('10 calls · - hit rate · $0.00 saved')).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Operations' })).getAllByRole('button')).toHaveLength(1);
   });
 
   it("warns when the operation's answers are shared by every tenant", async () => {
@@ -231,7 +257,8 @@ describe('cache: responses', () => {
   });
 
   it('shows an empty state when no call used the cache', async () => {
-    renderWithApp({ routes: [stats([op('support.idle')])], hash: '#/cache' });
+    // Every call of support.off was off and nothing is stored: it is not a use of the cache.
+    renderWithApp({ routes: [stats([op('support.idle'), op('support.off', { calls: 10, statuses: { off: 10 } })])], hash: '#/cache' });
     expect(await screen.findByText('No call used the response cache in this window.')).toBeTruthy();
     expect(screen.getByText('bobr op set <op> --cache-response on --reason ...')).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Operations' })).toBeNull();
