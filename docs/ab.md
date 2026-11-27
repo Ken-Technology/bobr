@@ -104,6 +104,61 @@ Because assignment is sticky, a ramp from 10% to 50% moves only units of `defaul
 
 `bobr ab stop draft-concise` stops the test and leaves the weights as they are.
 
+## The eval gate
+
+An operation or a group can ask for a passing eval before a variant gets more traffic. Set `settings.eval_gate` to one of three values:
+
+- `required`: bobr refuses a raise of a variant's weight until that variant has a passing eval.
+- `advisory`: bobr lets the raise through and lists what failed.
+- `off`: bobr checks nothing. Unset means `off`, and bobr sets no gate by itself.
+
+```sh
+bobr set operation support.draft --patch '{"settings": {"eval_gate": "required"}}' --reason "gate raises"
+```
+
+The operation's own value wins, then its group's, then the project defaults'. The stored values decide: a write cannot lift its own gate in the same batch. Lowering a gate needs the `admin` role.
+
+`required` holds on every write path and for every role below `admin`: `bobr ab start`, `bobr ab ramp`, `bobr ab conclude --ship`, `bobr variant add --weight`, `bobr variant set --weight`, `bobr set operation`, `bobr op set`, `bobr apply` and the routes behind them.
+
+**What counts as a raise.** A variant is raised when its weight after the write is above its weight before. A variant the operation did not have counts as 0 before. These are never checked:
+
+- the stable variant: `default` while its weight is above 0, else the variant with the highest weight. Shipping the control of a test raises it.
+- a new operation, a name never written before: nothing runs on it yet. An operation deleted and created again is checked against its spec before the delete.
+- a revert, such as `bobr audit revert`: it goes back to a state that was valid before.
+- a lowered weight.
+- a settings change at the same weight.
+
+**What counts as a passing eval.** The default suites of the operation are its suites with `default: true`. For each one, bobr takes the newest finished server run (`done`, `stopped` or `failed`) that compares `variant:<v>` and started after the variant's settings last changed. Runs still running or paused are passed over, and client runs never count. The gate must answer `pass` on every default suite. A judge counts only at calibration status `gate`; below it, the suite's code checks decide. A raise that also changes the variant's settings always fails: no run can have tested settings that are not written yet.
+
+**The order that works.** Add the variant at weight 0, run the eval, then raise it:
+
+```sh
+bobr variant add support.draft concise --model small-2 --weight 0 --reason "new arm"
+bobr eval gate --suite draft-quality --candidate variant:concise
+bobr ab start draft-concise --weights default=90,concise=10 --reason "canary"
+```
+
+`bobr variant set support.draft concise --weight 10` works in place of `bobr ab start` outside a test.
+
+**A refusal** answers 409 `check_failed`, and the CLI exits 5. The error lists one check named `eval_gate` per variant that failed, with a message such as:
+
+```text
+variant concise of support.draft: suite draft-quality has no finished server run of variant:concise since its settings changed
+```
+
+Nothing is written. A dry run is refused the same way.
+
+**Advisory.** Under `advisory`, the raise is applied and audited as usual. Its answer lists each failed check in `warnings`, and the CLI prints each after its normal output:
+
+```text
+operation support.draft is now version 7 (change 112)
+warn: eval_gate: variant concise of support.draft: operation support.draft has no default suite
+```
+
+The exit code stays 0. With `--json`, the CLI prints only the body, which holds the same checks in `warnings`.
+
+**Admins.** A write with an `admin` key skips the gate, as it skips the prompts promotion checks. Its change row is the record of who raised the weight and why.
+
 ## Read the report
 
 ```sh
