@@ -16002,8 +16002,8 @@ components:
           description: The batch factor is the 0.5 default.
     CacheAlert:
       type: object
-      description: One cache alert event, at most one per project, type, operation, variant and day.
-      required: [id, project, type, operation, variant, day, body, created_at, delivered]
+      description: One cache alert event, at most one per project, type, operation, variant, vendor and day.
+      required: [id, project, type, operation, variant, vendor, day, body, created_at, delivered]
       properties:
         id:
           type: integer
@@ -16016,6 +16016,9 @@ components:
           type: string
         variant:
           type: string
+        vendor:
+          type: string
+          description: The vendor the event is about, empty for an event that is not per vendor, such as cache.tier_changed.
         day:
           type: string
           format: date-time
