@@ -295,6 +295,37 @@ func TestPromptLabelRoute(t *testing.T) {
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 }
 
+// TestPromptLabelRouteLocked: below admin, the label route refuses a locked prompt with 403 before it runs the
+// checks, as the generic write does, so a move to a failing version answers forbidden, not check_failed, and lists
+// no checks. An admin still gets the checks.
+func TestPromptLabelRouteLocked(t *testing.T) {
+	srv, change, _ := promoKeys(t)
+	promoSettings(t, srv, `{"prompts":{"locked":["support/reply-system"]}}`)
+	put := func(label, body string, header ...string) (*http.Response, []byte) {
+		t.Helper()
+		return srv.Do(t, "PUT", "/admin/v1/prompts/support%2Freply-system/labels/"+label, body,
+			append([]string{core.HeaderReason, "locked test"}, header...)...)
+	}
+
+	for _, label := range []string{"production", "staging"} {
+		resp, body := put(label, `{"version":3}`, "Authorization", "Bearer "+change)
+		wantError(t, resp, body, http.StatusForbidden, "forbidden", "prompt support/reply-system is locked; only an admin may change it or its labels")
+		if at(decode(t, body), "error", "checks") != nil {
+			t.Fatalf("the lock refusal of %s lists checks: %s", label, body)
+		}
+	}
+	if got := promoLabels(t, srv, "support/reply-system"); len(got) != 1 || got["production"] != 1 {
+		t.Fatalf("the refused moves wrote labels %v", got)
+	}
+
+	resp, body := put("production", `{"version":3}`)
+	wantError(t, resp, body, http.StatusConflict, "check_failed", "")
+	resp, body = put("production", `{"version":3,"force":true}`)
+	if resp.StatusCode != http.StatusOK || promoLabels(t, srv, "support/reply-system")["production"] != 3 {
+		t.Fatalf("admin forces production to v3: %d %s", resp.StatusCode, body)
+	}
+}
+
 // rolesReadKey creates a read key and returns it.
 func rolesReadKey(t *testing.T, srv *servertest.Server) string {
 	t.Helper()
@@ -527,7 +558,7 @@ func TestPromptList(t *testing.T) {
 	if b := all[0]; !sameJSON(t, at(b, "labels"), `{}`) || !sameJSON(t, at(b, "bindings"), `[]`) {
 		t.Fatalf("other/b's summary: %v", b)
 	}
-	for _, q := range []string{"?prefix=support/", "?label=production", "?tag=x", "?q=A"} {
+	for _, q := range []string{"?prefix=support/", "?label=production", "?tag=x", "?q=A", "?q=ALPHA"} {
 		if got := names(list(q)); len(got) != 1 || got[0] != "support/a" {
 			t.Errorf("list %s: %v, want support/a", q, got)
 		}
@@ -543,6 +574,15 @@ func TestPromptList(t *testing.T) {
 	labeled := list("?full=true&label=production")
 	if len(labeled) != 1 || at(labeled[0], "version") != 1.0 || at(labeled[0], "spec", "text") != "Hi {{name}}" {
 		t.Fatalf("list ?full=true&label=production: %v", labeled)
+	}
+	// latest keeps every prompt, and with full=true gives each one's newest version.
+	if got := names(list("?label=latest")); len(got) != 2 {
+		t.Errorf("list ?label=latest: %v, want both prompts", got)
+	}
+	latest := list("?full=true&label=latest")
+	if len(latest) != 2 || at(latest[1], "version") != 2.0 || at(latest[1], "spec", "text") != "Hello {{name}}" ||
+		at(latest[0], "version") != 1.0 || at(latest[0], "spec", "text") != "Bye" {
+		t.Fatalf("list ?full=true&label=latest: %v", latest)
 	}
 
 	out := srv.MustCLI(t, "prompt", "list")

@@ -274,6 +274,76 @@ describe('budgets screen', () => {
     expect(button(drawer, 'Save').disabled).toBe(true);
   });
 
+  it('says when the check finds nothing to change', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    await user.click(await screen.findByRole('button', { name: 'Edit fake-a-monthly' }));
+    const drawer = await drawerOf('Edit budget fake-a-monthly');
+    await within(drawer).findByLabelText('Spec');
+    await user.type(within(drawer).getByLabelText('Reason'), 'Look only');
+    await user.click(button(drawer, 'Check'));
+    expect(await within(drawer).findByText('Nothing to change: the spec is the same.')).toBeTruthy();
+    expect(within(drawer).queryByText('Save makes this change')).toBeNull();
+    expect(button(drawer, 'Save').disabled).toBe(true);
+    expect(writes(calls).filter((c) => c.method === 'PUT').every((c) => c.query.get('dry_run') === 'true')).toBe(true);
+  });
+
+  it('previews the ten most spent buckets, then how many more', async () => {
+    // Twelve buckets, in no order: tenant=t-1 spent 1, tenant=t-2 spent 2, and so on.
+    const spent = [5, 12, 1, 9, 3, 11, 7, 2, 10, 4, 8, 6];
+    const preview: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/budget-preview',
+      reply: () => ({
+        body: {
+          windows: [{
+            start: '2026-11-01T00:00:00Z', end: '2026-12-01T00:00:00Z',
+            buckets: spent.map((s) => ({ bucket: `tenant=t-${s}`, spent: s, limit: 20, crossed: [], days: [], calls_after_limit: 0 })),
+          }],
+        },
+      }),
+    };
+    const { user } = renderWithApp({ hash: '#/budgets', routes: [preview, ...budgetFixtures()] });
+    await user.click(await screen.findByRole('button', { name: 'New budget' }));
+    const drawer = await drawerOf('New budget');
+    await user.type(within(drawer).getByLabelText('Name'), 'each-tenant');
+    await user.type(within(drawer).getByLabelText('Reason'), 'Cap each tenant');
+    await setSpec(user, drawer, JSON.stringify({ split_by: ['tenant'], limit: 20 }));
+    await user.click(button(drawer, 'Check'));
+    const shown = await within(drawer).findByLabelText('Preview');
+    const names = within(shown).getAllByText(/^tenant=t-/).map((e) => e.textContent);
+    expect(names).toEqual(['tenant=t-12', 'tenant=t-11', 'tenant=t-10', 'tenant=t-9', 'tenant=t-8', 'tenant=t-7', 'tenant=t-6', 'tenant=t-5', 'tenant=t-4', 'tenant=t-3']);
+    expect(within(shown).getByText('and 2 more')).toBeTruthy();
+  });
+
+  it('shows a failed preview and still saves', async () => {
+    const failed: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/budget-preview',
+      reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the ledger did not answer' } } }),
+    };
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: [failed, ...budgetFixtures()] });
+    const drawer = await openFakeA(user);
+    await user.click(button(drawer, 'Check'));
+    expect(await within(drawer).findByText('Preview: the ledger did not answer')).toBeTruthy();
+    expect(within(drawer).getByText('limit: 5 to 1000')).toBeTruthy();
+    expect(button(drawer, 'Save').disabled).toBe(false);
+    await user.click(button(drawer, 'Save'));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Edit budget fake-a-monthly' })).toBeNull());
+    expect(writes(calls).filter((c) => c.method === 'PUT' && c.query.get('dry_run') === null)).toHaveLength(1);
+  });
+
+  it('shows a list that did not load, with a retry', async () => {
+    let fail = true;
+    const routes = budgetFixtures();
+    const flaky = override(routes, 'GET', (req, m) => (
+      fail ? { status: 500, body: { error: { code: 'internal', message: 'the store did not answer' } } } : routes[0].reply(req, m)
+    ));
+    const { user } = renderWithApp({ hash: '#/budgets', routes: [flaky, ...routes] });
+    expect(await screen.findByText('the store did not answer')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Budgets' })).toBeNull();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: 'metered-op' })).toBeTruthy();
+  });
+
   it('shows no edit control to a read user', async () => {
     for (const role of ['read', 'change'] as const) {
       renderWithApp({ hash: '#/budgets', routes: [signedInAs(role), ...budgetFixtures()] });

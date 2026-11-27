@@ -424,7 +424,8 @@ eu-tenant: support.pickable needs region=eu; no vendor meets it: fake-a (region:
       ]
     },
     // two more pairs: support.mixed and support.pickable
-  ]
+  ],
+  "skipped": []
 }
 ```
 
@@ -448,6 +449,8 @@ operation support.private: zdr, met by fake-z
 1 requirements, 0 unmet
 exit 0
 ```
+
+An object stored in a form the server cannot read, such as one a newer bobr wrote before a rollback, is left out of the registry the server holds, and its privacy requirement still applies. bobr reads that requirement from the object on its own (with an override's tenant, entity, operation and group) and narrows every call the object reaches. When even that part cannot be read, each call the object could reach is refused with 503 `unavailable`, and nothing is sent. `bobr privacy check` lists such objects under `skipped`, one line each in the text form, and exits 7 while there are any. Fix the object (`bobr get` shows it as stored) or delete it to clear it.
 
 ## Picks
 

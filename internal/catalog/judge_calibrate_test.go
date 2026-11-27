@@ -97,4 +97,11 @@ func TestJudgeCalibratePrintsARun(t *testing.T) {
 	if want := "calibration run " + run.ID + " is running\nnext: bobr judge status helpful\n"; got != want {
 		t.Errorf("a run printed\n%s\nwant\n%s", got, want)
 	}
+
+	// A run that stopped says why: bobr judge status shows nothing new for it.
+	run.Status, run.StopReason = core.RunStopped, core.StopBudget
+	got = printed(t, mustFind(t, "judge", "calibrate"), run)
+	if want := "calibration run " + run.ID + " is stopped\n  stop reason: budget\nnext: bobr judge status helpful\n"; got != want {
+		t.Errorf("a stopped run printed\n%s\nwant\n%s", got, want)
+	}
 }

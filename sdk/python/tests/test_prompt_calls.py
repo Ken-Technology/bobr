@@ -7,13 +7,16 @@ transport, with httpx.MockTransport for bobr and the vendor."""
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
+from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
 
 import bobr
+from bobr._errors import InvalidOption
 from bobr.transport import BobrTransport
 
 URL = "http://bobr.test"
@@ -46,12 +49,12 @@ COMPLETION: dict[str, Any] = {
 }
 
 
-def config(prompt: dict[str, Any] | None) -> dict[str, Any]:
+def config(prompt: dict[str, Any] | None, settings: dict[str, Any] | None = None) -> dict[str, Any]:
     resolved: dict[str, Any] = {
         "operation": "support.reply",
         "group": "support",
         "variant": "default",
-        "settings": {},
+        "settings": settings or {},
         "model_name": "small-1",
         "model_version": 1,
         "model": {"route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "small-1"}]}]},
@@ -67,6 +70,7 @@ class World:
     def __init__(self, prompt: dict[str, Any] | None = None) -> None:
         self.down = False
         self.prompt = prompt
+        self.settings: dict[str, Any] = {}  # the resolved config's settings
         self.bobr: list[httpx.Request] = []
         self.vendor: list[httpx.Request] = []
 
@@ -76,7 +80,7 @@ class World:
             return httpx.Response(200, json=COMPLETION)
         self.bobr.append(request)
         if request.url.path == "/admin/v1/resolve":
-            return httpx.Response(200, json=config(self.prompt))
+            return httpx.Response(200, json=config(self.prompt, self.settings))
         if self.down:
             raise httpx.ConnectError("refused", request=request)
         if json.loads(request.content).get("stream"):
@@ -109,6 +113,30 @@ def test_variables_go_in_the_body() -> None:
         assert json.loads(world.chat().content)["bobr_variables"] == {"customer_name": "Bo"}
         client.call("support.reply", [])
         assert "bobr_variables" not in json.loads(world.chat().content)
+
+
+def test_bad_variables_are_refused_before_sending() -> None:
+    """P7 on the gateway path: a value that is not a string, a number or a boolean raises InvalidOption naming its
+    variable, as on the direct path, and nothing is sent. NaN is not JSON either."""
+    world = World()
+    bad_values: list[dict[str, Any]] = [
+        {"when": datetime.date(2026, 1, 1)},
+        {"price": Decimal("1.5")},
+        {"n": float("nan")},
+        {"big": 10**400},
+        {"none": None},
+    ]
+    with bobr.Client(url=URL, key="k", transport=httpx.MockTransport(world.handle)) as client:
+        for bad in bad_values:
+            with pytest.raises(InvalidOption) as e:
+                client.call("support.reply", [], variables={"ok": "x", **bad})
+            assert (e.value.code, e.value.status) == ("invalid", 0)
+            assert e.value.message == f"variables {next(iter(bad))} must be strings, numbers or booleans"
+            with pytest.raises(InvalidOption), client.stream("support.reply", [], variables=bad) as s:
+                list(s)
+        with pytest.raises(ValueError):
+            client.call("support.reply", [], temperature=float("nan"))
+    assert world.bobr == []
 
 
 def test_prompt_sends_its_header() -> None:
@@ -179,6 +207,29 @@ def test_direct_call_missing_variable() -> None:
             assert r.via == "direct" and world.vendor_body()["messages"] == [{"role": "system", "content": "Hello Ana"}]
 
     asyncio.run(main())
+
+
+@pytest.mark.parametrize(
+    ("binding", "ref"),
+    [
+        ({"name": "support/reply-system", "version": 2}, "support/reply-system@v2"),
+        ({"name": "support/reply-system", "label": "staging"}, "support/reply-system@staging"),
+        ({"name": "support/reply-system"}, "support/reply-system@production"),
+    ],
+)
+def test_direct_call_unserved_binding(binding: dict[str, Any], ref: str) -> None:
+    """A binding the cached config holds no prompt for is one bobr could not serve: not_found, as the gateway
+    answers, with nothing sent and no row queued."""
+    world = World()
+    world.settings = {"prompt": binding}
+    with world.client() as client:
+        with pytest.raises(bobr.Error) as e:
+            client.call("support.reply", [{"role": "user", "content": "Hi"}], variables={"customer_name": "Ana"})
+        assert (e.value.code, e.value.status) == ("not_found", 0)
+        assert f"binds prompt {ref}, which bobr could not serve" in e.value.message
+        with pytest.raises(bobr.Error, match="could not serve"), client.stream("support.reply", []) as s:
+            list(s)
+        assert world.vendor == [] and client._state.queue == []  # pyright: ignore[reportPrivateUsage]
 
 
 def test_transport_reads_bobr_variables() -> None:

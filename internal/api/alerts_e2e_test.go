@@ -154,7 +154,7 @@ func TestAlertsRoute(t *testing.T) {
 	ctx := context.Background()
 	notifier := &recordingNotifier{}
 	now := time.Now().UTC()
-	if err := alerts.Pass(ctx, srv.Store, notifier, now, slog.New(slog.DiscardHandler)); err != nil {
+	if err := alerts.Pass(ctx, srv.Store, notifier, now, "", slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
 	if len(notifier.sent) != 1 || notifier.sent[0].Title != "support-errors firing (vendor fake-a)" {
@@ -173,7 +173,7 @@ func TestAlertsRoute(t *testing.T) {
 	}
 
 	// Ten minutes on, the window is empty: with min_calls 0 the series resolves.
-	if err := alerts.Pass(ctx, srv.Store, notifier, now.Add(10*time.Minute), slog.New(slog.DiscardHandler)); err != nil {
+	if err := alerts.Pass(ctx, srv.Store, notifier, now.Add(10*time.Minute), "", slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
 	events := alertsEvents(t, srv, "support-errors", "")

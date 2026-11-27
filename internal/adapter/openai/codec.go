@@ -320,12 +320,18 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	}
 	if same {
 		for k, v := range req.Extra {
-			if _, written := out[k]; !written && k != "stream" && k != "service_tier" {
+			if _, written := out[k]; !written && k != "stream" && k != "service_tier" && !thinkingField[k] {
 				out[k] = v
 			}
 		}
 	}
 	return json.Marshal(out)
+}
+
+// thinkingField is every key a thinking form writes. A caller's own is never sent: writeThinking writes the
+// registry's level in the vendor's form, and a model that declares no levels gets no thinking field at all.
+var thinkingField = map[string]bool{
+	"reasoning_effort": true, "reasoning": true, "thinking": true, "enable_thinking": true, "chat_template_kwargs": true,
 }
 
 // asksLongCache reports whether any cache hint of req, on a tool, a system part or a message part, asks for
@@ -374,10 +380,19 @@ func encodeContent(parts []core.ContentPart, raw bool) (any, error) {
 		case p.Type == core.PartImage:
 			out = append(out, map[string]any{"type": "image_url", "image_url": map[string]string{"url": p.ImageURL}})
 		default:
-			return nil, fmt.Errorf("a %s part cannot be sent to an OpenAI-format vendor", cut(string(p.Type), 40))
+			return nil, fmt.Errorf("%s cannot be sent to an OpenAI-format vendor", aPart(p.Type))
 		}
 	}
 	return out, nil
+}
+
+// aPart names a part of type t in an error: "a <type> part" (the type cut to 40 bytes) when the type is plain,
+// else "a part of that type". A native call's caller chooses the type, which may hold control characters.
+func aPart(t core.PartType) string {
+	if !plainKey(string(t)) {
+		return "a part of that type"
+	}
+	return "a " + cut(string(t), 40) + " part"
 }
 
 // plainKey reports whether a name the caller sent is short and plain enough to name back in an error:

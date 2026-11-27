@@ -3,14 +3,16 @@
 
 // The capacity screen: the members of every pool tier with what bobr learned of their limits, by
 // model or by vendor, and the billing holds in force. It reads GET /admin/v1/capacity again every
-// 30 seconds while open. It is read-only: an admin changes capacity and holds with the CLI.
-import { type ReactNode, useEffect, useState } from 'react';
+// 30 seconds while open; a reload that fails keeps the last answer on screen, under a note. It is
+// read-only: an admin changes capacity and holds with the CLI.
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { ApiError } from '../../api/client';
 import { ago, count, percent, timeOfDay } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { navigate } from '../../shell/route';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filterHref, filtersFrom } from '../../ui/filter';
-import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
 import {
   barScale, byModel, byVendor, type CapacityList, type CapacityMember, holdLeft, holdOf, isNotBuilt, keyText, learned,
   limitText, newestSave, rateText, sourceLabel, type VendorHold,
@@ -33,6 +35,11 @@ export function Capacity({ query }: { query: URLSearchParams }) {
   const [free, setFree] = useState('');
   const list = useApi<CapacityList>('/admin/v1/capacity', filters);
   const { reload } = list;
+  // The last answer for these filters, which a failed reload leaves on screen.
+  const key = JSON.stringify(filters);
+  const last = useRef<{ key: string; data: CapacityList } | undefined>(undefined);
+  if (list.data) last.current = { key, data: list.data };
+  const data = list.data ?? (last.current?.key === key ? last.current.data : undefined);
 
   useEffect(() => {
     const t = setInterval(reload, RELOAD_MS);
@@ -47,23 +54,33 @@ export function Capacity({ query }: { query: URLSearchParams }) {
 
   const now = new Date();
   let body: ReactNode = null;
-  if (list.error) {
+  if (data) {
+    body = (
+      <>
+        {list.error !== undefined && (
+          <p className="cap-stale" role="alert">
+            Could not refresh: {list.error instanceof ApiError ? list.error.message : 'Something went wrong.'}{' '}
+            <Button size="xs" onClick={reload}>Try again</Button>
+          </p>
+        )}
+        <Lists data={data} view={view} filtered={Object.keys(filters).length > 0} now={now} />
+      </>
+    );
+  } else if (list.error) {
     body = isNotBuilt(list.error) ? (
       <EmptyState title="Capacity is not available yet">This bobr does not report learned limits yet.</EmptyState>
     ) : (
       <ErrorState error={list.error} onRetry={reload} />
     );
-  } else if (list.data) {
-    body = <Lists data={list.data} view={view} filtered={Object.keys(filters).length > 0} now={now} />;
   }
-  const saved = list.data && !list.error ? newestSave(list.data.members) : undefined;
+  const saved = data ? newestSave(data.members ?? []) : undefined;
 
   return (
     <div className="cap">
       <PageHeader icon="gauge" title="Capacity" />
       <div className="scroll">
         <div className="content">
-          {list.data && !list.error && (
+          {data && (
             <p className="cap-saved">
               {saved && <>Numbers saved {ago(saved, now)}. </>}
               Each bobr process saves its learned limits every 30 seconds.
@@ -82,7 +99,9 @@ export function Capacity({ query }: { query: URLSearchParams }) {
 }
 
 function Lists({ data, view, filtered, now }: { data: CapacityList; view: View; filtered: boolean; now: Date }) {
-  const { members, holds } = data;
+  // The contract says arrays; a null from the server shows as none, not a blank page.
+  const members = data.members ?? [];
+  const holds = data.holds ?? [];
   const none = filtered ? (
     <EmptyState title="No pool members match these filters." />
   ) : (

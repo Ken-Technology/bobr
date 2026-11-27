@@ -124,7 +124,10 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Pick = cmp.Or(bp, in.Pick)
 	// prompts: the top-level variables go on the request, where the fill step reads them. A number or a
-	// boolean is written as JSON writes it; request.variables takes strings only.
+	// boolean is written as JSON writes it; request.variables takes strings only. A value the parse refuses goes
+	// to the fill step as it came, in bobr_variables (set below, after nativeRefusal reads request.extra), so the
+	// refusal and its row name the prompt and its version, as on the OpenAI and Anthropic routes.
+	var badVars json.RawMessage
 	if v := bytes.TrimSpace(body.Variables); len(v) > 0 && string(v) != "null" {
 		switch {
 		case body.Request == nil:
@@ -134,12 +137,11 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 			bad(http.StatusBadRequest, "invalid", "variables are set at the top level and in request; send them once")
 			return
 		}
-		vars, err := core.ParseVariables(v)
-		if err != nil {
-			bad(http.StatusBadRequest, "invalid", err.Error()) // names the variables, never their values
-			return
+		if vars, err := core.ParseVariables(v); err != nil {
+			badVars = v
+		} else {
+			body.Request.Variables = vars
 		}
-		body.Request.Variables = vars
 	}
 	if !body.Privacy.Empty() {
 		// tenancy: the body's requirement, in the header's form; the pipeline checks it as it checks the header. A bad
@@ -178,6 +180,9 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.Request.Format = "native"
+	if badVars != nil {
+		body.Request.Extra = map[string]json.RawMessage{"bobr_variables": badVars}
+	}
 	// With no X-Bobr-Session, request.session_id is the session: it goes on in.Session so the pipeline checks
 	// it. Trimmed in place, a blank one is no session and the pipeline's own fallback finds nothing unchecked.
 	body.Request.SessionID = strings.TrimSpace(body.Request.SessionID)

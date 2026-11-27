@@ -47,7 +47,7 @@ bobr audit list --kind operation --name support.triage --limit 1 --json |
 ```
 
 ```text output
-operation support.triage is now version 2 (change <any>)
+operation support.triage is now version <any> (change <any>)
 actor=agent-1 on_behalf_of=OPS-2 reason=triage misses double charges
 ```
 
@@ -68,7 +68,7 @@ BOBR_KEY="$AGENT_KEY" bobr vendor add fake-c --adapter openai --base-url "$BOBR_
 }
 ```
 
-A `change` key may write models, model families, groups, operations, overrides, and the objects of prompts, experiments, evals and alerts. Everything else needs an `admin` key: vendors, the project's settings, budgets, keys and secrets. Even on the kinds it may write, these changes need an `admin` key: marking an operation sensitive or not, any capture setting, a looser privacy requirement or tenant key mode, a locked model family, and an operation's budget model. The server decides by role, so a skill or a script cannot get around it.
+A `change` key may write models, model families, groups, operations, overrides, and the objects of prompts, experiments, evals and alerts. Everything else needs an `admin` key: vendors, the project's settings, budgets, keys and secrets. Even on the kinds it may write, these changes need an `admin` key: marking an operation sensitive or not, any capture setting, a looser privacy requirement on a group, an operation, a variant or an override, any change to a model's privacy claims, a tenant key mode, a locked model family, and an operation's budget model. The server decides by role, so a skill or a script cannot get around it.
 
 ## 4. Install the skills
 
@@ -125,7 +125,7 @@ rm -r "$tmp"
 ```
 
 ```text output
-operation support.triage is now version 3 (change <any>)
+operation support.triage is now version <any> (change <any>)
 ```
 
 ## See also

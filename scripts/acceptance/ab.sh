@@ -18,6 +18,8 @@
 #   BOBR_AB_KEEP=1        leave the stack running at the end and print how to reach and stop it
 #   BOBR_AB_SKIP_SDKS=1   skip step 16, the SDK cases (CI's SDK jobs run the same cases)
 #
+# Step 18 checks the data the app's screens show. A bobr built without its web app (make build alone) shows no
+# screen, so the step then counts as skipped, with how to see them: run make web first to count it as passed.
 # Steps 19 and 20 need the evals workstream: while their route is not built, each is skipped with the reason.
 # Step 21 needs the eval_gate setting: while the server refuses it, the step is skipped with the reason.
 
@@ -516,7 +518,7 @@ passed
 
 step 3 "Draft"
 as change
-want_exit "bobr set experiment draft-concise" 0 bobr set experiment draft-concise --spec '{"operation": "support.draft", "primary": {"metric": "cost_per_call"}, "guardrails": [{"metric": "error_rate", "max_worse": 0.02}], "metrics": ["outcome:reply"], "outcome_window_seconds": 60, "mde": 0.05}' --reason "ab demo" --on-behalf-of "ab demo"
+want_exit "bobr set experiment draft-concise" 0 bobr set experiment draft-concise --spec '{"operation": "support.draft", "primary": {"metric": "cost_per_call"}, "guardrails": [{"metric": "error_rate", "max_worse": 0.02}], "metrics": ["outcome:reply", "score:thumbs"], "outcome_window_seconds": 60, "mde": 0.05}' --reason "ab demo" --on-behalf-of "ab demo"
 want_eq "state" draft "$(show '.spec.state // "draft"')"
 want_eq "audit rows of kind experiment" 1 "$(audit_count experiment)"
 want_exit "bobr resolve u0001" 0 bobr resolve --op support.draft --unit u0001 --json
@@ -898,13 +900,14 @@ want_eq "phases" 3 "$(j '.phases | length')"
 want_eq "events with a drain" 1 "$(j '[.events[] | select(.type == "drain")] | length')"
 want_eq "events with a conclude" 1 "$(j '[.events[] | select(.type == "conclude")] | length')"
 if curl -fsS "$BOBR/" | grep -q 'built without its web app'; then
-	echo "ab.sh: this bobr was built without its web app. To see the screens, run make web, then this script again" \
-		"with BOBR_AB_KEEP=1; or run the app against this server: cd web && BOBR_URL=$BOBR pnpm dev, and open" \
-		"#/experiments/draft-concise?phase=2 on the address it prints." >&2
+	why="the checks of the data behind the screens passed, but this bobr was built without its web app, so no screen was shown."
+	why+=" To see them, run make web, then this script again with BOBR_AB_KEEP=1; or run the app against this server:"
+	why+=" cd web && BOBR_URL=$BOBR pnpm dev, and open #/experiments/draft-concise?phase=2 on the address it prints"
+	skipped 18 "$why"
 else
 	echo "ab.sh: the app: $BOBR/#/experiments and $BOBR/#/experiments/draft-concise?phase=2" >&2
+	passed
 fi
-passed
 
 # ---- Step 19 ----
 
@@ -929,7 +932,7 @@ else
 	want_between "score:thumbs of concise" 0.45 0.55 "$(arm score:thumbs concise value)"
 	want_eq "score:thumbs verdict" worse "$(change_of score:thumbs verdict)"
 	want_eq "score:thumbs role" decides "$(r '.metrics[] | select(.metric == "score:thumbs") | .role')"
-	want_eq "score:thumbs source" feedback "$(r '.metrics[] | select(.metric == "score:thumbs") | .source // "feedback"')"
+	want_eq "score:thumbs sources" '["feedback"]' "$(r -c '.metrics[] | select(.metric == "score:thumbs") | .scores.sources')"
 	passed
 fi
 
@@ -956,6 +959,8 @@ else
 	step 20 "Replay"
 	want_exit "bobr ab replay" 0 bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --on-behalf-of "ab demo" --json
 	run=$(j '.run_id // .run // .id')
+	# The cases the replay added, per arm. bobr eval results would hide the holdout cases from the change key.
+	replay_cases=$(j '[.cases[]?] | add')
 	if [ -z "$run" ] || [ "$run" = null ]; then
 		fail "bobr ab replay: run id" "a run id" "$OUT"
 	fi
@@ -966,8 +971,8 @@ else
 	report --phase 2
 	want_eq "replay: run id" "$run" "$(r .replay.run_id)"
 	want_exit "bobr eval show" 0 bobr eval show "$run" --json
-	want_eq "replay: cases" 20 "$(j '[.cases // .results // [] | length] | first')"
-	want_eq "replay: candidates" "variant:concise variant:default" "$(j '[.candidates[] | (.name? // .)] | sort | join(" ")')"
+	want_eq "replay: cases" 20 "$replay_cases"
+	want_eq "replay: candidates" "variant:concise variant:default" "$(j '[.candidates[].raw] | sort | join(" ")')"
 	want_near "replay: paired diff of concise" -1.0 "$(r '[.replay.summary.diffs[]? | select(.variant == "concise") | .diff] | first // "missing"')" 0.00005
 	want_eq "replay: changed arms" concise "$(r '.replay.changed | join(",")')"
 	want_eq "replay: a gate answer" true "$(r '.replay.gate != null')"

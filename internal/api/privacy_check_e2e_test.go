@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -172,6 +173,68 @@ func TestAcceptanceStep7(t *testing.T) {
 	s.srv.MustCLI(t, "delete", "override", "eu-tenant", "--reason", "test")
 	if rep, code = privacyCheckReport(t, s.srv); code != 0 || len(rep.Unmet) != 0 || len(rep.Requirements) != 1 {
 		t.Errorf("after the override is deleted: exit %d, %+v", code, rep)
+	}
+}
+
+// An override that does not decode, as a rollback past a newer bobr leaves it, keeps its requirement: a call of its
+// tenant that no vendor meets is still refused privacy_unmet with nothing sent, and bobr privacy check names the
+// override under skipped and exits 7. When even its requirement cannot be read, the calls it reaches are refused
+// unavailable, and the calls it does not reach run as before.
+func TestPrivacyFailsClosedOnSkippedOverride(t *testing.T) {
+	s := step5(t)
+	ctx := context.Background()
+	corrupt := func(update string) {
+		t.Helper()
+		if _, err := s.srv.Store.Pool().Exec(ctx, `UPDATE registry_objects SET spec = `+update+`
+			WHERE project = 'demo' AND kind = 'override' AND name = 'eu-tenant'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.srv.Parts.Registry.Refresh(ctx, "demo"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	corrupt(`spec || '{"field_from_a_newer_bobr":"x"}'`)
+
+	seenA := len(s.a.Requests())
+	resp, body := s.call(t, "support.reply", "t-eu")
+	if resp.StatusCode != http.StatusBadRequest || at(decode(t, body), "error", "code") != "privacy_unmet" {
+		t.Fatalf("support.reply for t-eu with eu-tenant skipped: %d %s", resp.StatusCode, body)
+	}
+	if len(s.a.Requests()) != seenA {
+		t.Fatal("fake-a, which declares no region, got t-eu's call")
+	}
+	resp, body = s.call(t, "support.private", "t-eu")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-z" || resp.Header.Get(core.HeaderPrivacy) != "zdr, region=eu" {
+		t.Fatalf("support.private for t-eu with eu-tenant skipped: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+	if resp, body = s.call(t, "support.reply", "t1"); resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderPrivacy) != "" {
+		t.Fatalf("support.reply for t1: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+
+	rep, code := privacyCheckReport(t, s.srv)
+	if code != 7 || !slices.Equal(rep.Skipped, []string{"override eu-tenant"}) {
+		t.Errorf("privacy check with eu-tenant skipped: exit %d, skipped %q", code, rep.Skipped)
+	}
+	stdout, _, code := s.srv.CLI(t, "privacy", "check", "--op", "support.private")
+	want := "operation support.private: zdr, met by fake-z\n" +
+		"override eu-tenant: stored in a form this server cannot read; its privacy requirement is not checked\n" +
+		"1 requirements, 0 unmet, 1 skipped\n"
+	if code != 7 || stdout != want {
+		t.Errorf("privacy check --op support.private: exit %d\n got %q\nwant %q", code, stdout, want)
+	}
+
+	// A requirement with a field this binary does not know may require more: every call the override reaches is
+	// refused, even one a vendor would meet.
+	corrupt(`jsonb_set(spec, '{settings,privacy,from_a_newer_bobr}', 'true')`)
+	seenZ := len(s.z.Requests())
+	resp, body = s.call(t, "support.private", "t-eu")
+	wantError(t, resp, body, http.StatusServiceUnavailable, "unavailable",
+		"privacy cannot be checked: override eu-tenant is stored in a form this server cannot read")
+	if len(s.z.Requests()) != seenZ {
+		t.Fatal("fake-z got the call whose requirement cannot be read")
+	}
+	if resp, body = s.call(t, "support.private", "t1"); resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-z" {
+		t.Fatalf("support.private for t1, which eu-tenant does not reach: %d %s", resp.StatusCode, body)
 	}
 }
 

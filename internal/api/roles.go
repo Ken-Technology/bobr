@@ -54,12 +54,13 @@ func (a *API) checkRole(w http.ResponseWriter, rt Route, p core.Principal) bool 
 	return false
 }
 
-// checkAdmin answers 403 and returns false when core.NeedsAdmin says the write in needs admin
-// (its before is the live object's spec) and the caller is below admin, except a write budgetGrantWrite
-// allows. Below admin, it first answers 409 when in expects another version than the one read here, so
-// the rule always judges the version the write lands on. It writes nothing, dry run or not. A store
-// error is answered too, and returns false. version is the version of the object it read, 0 when there
-// is none; an admin skips the read and gets 0.
+// checkAdmin answers 403 and returns false when the caller is below admin and the write in either touches
+// what the project setting admin_only locks (adminOnlyRefusal, read from the project's snapshot; checked first,
+// so its message wins) or needs admin by core.NeedsAdmin (its before is the live object's spec), except a
+// NeedsAdmin write budgetGrantWrite allows. Below admin, it first answers 409 when in expects another version
+// than the one read here, so the rules always judge the version the write lands on. It writes nothing, dry run
+// or not. A store error, reading the object or the snapshot, is answered too, and returns false. version is
+// the version of the object it read, 0 when there is none; an admin skips the read and gets 0.
 func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObject) (version int64, ok bool) {
 	if RoleAtLeast(principal(r).Role, core.RoleAdmin) {
 		return 0, true // the rule cannot refuse an admin: skip the read

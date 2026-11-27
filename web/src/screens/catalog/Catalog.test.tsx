@@ -69,6 +69,22 @@ describe('catalog list', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
+  it('offers Try again only when asking again can help', async () => {
+    const refused: FixtureRoute = {
+      method: 'GET', path: MODELS,
+      reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'status is ga, preview, deprecated or retired' } } }),
+    };
+    renderWithApp({ routes: [refused, ...fixtures], hash: '#/catalog?status=beta' });
+    expect(await screen.findByText('status is ga, preview, deprecated or retired')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    cleanup();
+
+    const down: FixtureRoute = { method: 'GET', path: MODELS, reply: () => ({ status: 503, body: { error: { code: 'unavailable', message: 'the catalog store is down' } } }) };
+    renderWithApp({ routes: [down, ...fixtures], hash: '#/catalog' });
+    expect(await screen.findByText('the catalog store is down')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
   it('says when the catalog is empty and when nothing matches', async () => {
     const empty: FixtureRoute = { method: 'GET', path: MODELS, reply: (req) => ({ body: modelsAnswer(req.query, 50, []) }) };
     renderWithApp({ routes: [empty, ...fixtures], hash: '#/catalog' });
@@ -177,7 +193,8 @@ describe('one identity', () => {
     const fact = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
     expect(fact('Released')).toBe('2026-11-20');
     expect(fact('Open weights')).toBe('No');
-    expect(fact('Input')).toBe('text, image');
+    expect(fact('Input modalities')).toBe('text, image');
+    expect(fact('Output modalities')).toBe('text');
     expect(fact('Context window')).toBe('200k');
     expect(fact('Source')).toBe('file');
   });
@@ -208,5 +225,20 @@ describe('one identity', () => {
     renderWithApp({ routes: fixtures, hash: '#/catalog/acme/nope' });
     expect(await screen.findByText('catalog model acme/nope does not exist')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All of the catalog' }).getAttribute('href')).toBe('#/catalog');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('offers Try again on an identity only when asking again can help', async () => {
+    const answer = (status: number, code: string, message: string): FixtureRoute => ({
+      method: 'GET', path: `${MODELS}/acme/swift-3`, reply: () => ({ status, body: { error: { code, message } } }),
+    });
+    renderWithApp({ routes: [answer(400, 'invalid', 'acme/swift-3 is not a catalog id'), ...fixtures], hash: '#/catalog/acme/swift-3' });
+    expect(await screen.findByText('acme/swift-3 is not a catalog id')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    cleanup();
+
+    renderWithApp({ routes: [answer(500, 'internal', 'the catalog store is down'), ...fixtures], hash: '#/catalog/acme/swift-3' });
+    expect(await screen.findByText('the catalog store is down')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 });

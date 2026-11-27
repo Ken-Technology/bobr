@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -152,7 +153,7 @@ func (s *aoServer) specBody(t *testing.T, kind, name string, edit func(map[strin
 	return string(b)
 }
 
-// maxTokens sets settings.max_tokens of a spec to n.
+// aoMaxTokens sets settings.max_tokens of a spec to n.
 func aoMaxTokens(n int) func(map[string]any) {
 	return func(spec map[string]any) {
 		settings, _ := spec["settings"].(map[string]any)
@@ -164,7 +165,7 @@ func aoMaxTokens(n int) func(map[string]any) {
 	}
 }
 
-// inGroup sets settings.max_tokens to 256 and the group of an operation spec to group.
+// aoInGroup sets settings.max_tokens to 256 and the group of an operation spec to group.
 func aoInGroup(group string) func(map[string]any) {
 	return func(spec map[string]any) {
 		aoMaxTokens(256)(spec)
@@ -449,4 +450,39 @@ func TestAdminOnlyCLI(t *testing.T) {
 	if got := s.opMaxTokens(t, "support.private"); got != 512.0 {
 		t.Fatalf("support.private max_tokens %v, want 512", got)
 	}
+}
+
+// While the settings object does not decode, the list cannot be read, so the lock fails closed: a change key's write
+// to an operation, a group or an override is refused on the object routes and apply, and writes nothing. An admin
+// still writes.
+func TestAdminOnlySettingsDoNotDecode(t *testing.T) {
+	s := aoStart(t, []string{"support.private"})
+	refsCorrupt(t, s.Server, core.KindSettings, "project")
+	if err := s.Parts.Registry.Refresh(context.Background(), "demo"); err != nil {
+		t.Fatal(err)
+	}
+	const cannot = " cannot be checked: the project settings do not decode (project setting admin_only)"
+	override := `{"tenant":"t9","operation":"support.private","settings":{"max_tokens":256}}`
+
+	s.refused(t, s.change, "PUT", "/admin/v1/objects/override/ao-after", `{"spec":`+override+`}`, "override ao-after"+cannot)
+	s.refused(t, s.change, "PUT", "/admin/v1/objects/operation/support.private",
+		s.specBody(t, "operation", "support.private", aoMaxTokens(256)), "operation support.private"+cannot)
+	// support.reply may not be listed, but the list cannot be read.
+	s.refused(t, s.change, "PUT", "/admin/v1/objects/operation/support.reply",
+		s.specBody(t, "operation", "support.reply", aoMaxTokens(256)), "operation support.reply"+cannot)
+	s.refused(t, s.change, "PUT", "/admin/v1/objects/group/support", s.specBody(t, "group", "support", aoMaxTokens(256)),
+		"group support"+cannot)
+	s.refused(t, s.change, "POST", "/admin/v1/apply",
+		`[{"kind":"override","name":"ao-after","spec":`+override+`}]`, "override ao-after"+cannot)
+
+	if names := s.overrideNames(t); len(names) != 0 {
+		t.Fatalf("overrides %v, want none", names)
+	}
+	for _, op := range []string{"support.private", "support.reply"} {
+		if got := s.opMaxTokens(t, op); got != 512.0 {
+			t.Fatalf("%s max_tokens %v, want 512", op, got)
+		}
+	}
+	s.status(t, s.admin, http.StatusOK, "PUT", "/admin/v1/objects/operation/support.private",
+		s.specBody(t, "operation", "support.private", aoMaxTokens(256)))
 }

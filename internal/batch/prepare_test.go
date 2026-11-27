@@ -5,6 +5,7 @@ package batch
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
+	"github.com/Ken-Technology/bobr/internal/adapter/openai"
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/pricing"
@@ -260,5 +263,48 @@ func TestPrepareRowCustomID(t *testing.T) {
 	p, fail, _ := prepareRow(context.Background(), tk, job, prepResolved(), prepTarget(), r)
 	if fail != nil || p.Item.CustomID != "r10-1" || p.Item.Type != core.TypeEmbedding || p.Item.Request != nil || !reflect.DeepEqual(p.Item.Embed, emb) {
 		t.Fatalf("embedding item %+v %+v", p.Item, fail)
+	}
+}
+
+// The caller's identity fields in a row's request (user, metadata, safety_identifier) never reach the vendor's
+// batch file, which the vendor keeps for its batch window; the other fields a codec passes through still do. A
+// security rule.
+func TestPrepareRowDropsIdentityFields(t *testing.T) {
+	tk := prepTick(t)
+	job := &core.BatchJob{ID: core.NewID(), Project: "p1", Operation: "support.reply"}
+	encoders := map[string]func(*core.Request, core.Target) ([]byte, error){
+		"openai": openai.EncodeRequest, "anthropic": anthropic.EncodeRequest,
+	}
+	for format, encode := range encoders {
+		req := callerRequest("text of row 4")
+		req.Format = format
+		req.Extra = map[string]json.RawMessage{"user": json.RawMessage(`"user-0@example.com"`),
+			"metadata": json.RawMessage(`{"customer":"acme-0","user_id":"u-0"}`), "safety_identifier": json.RawMessage(`"sid-0"`),
+			"top_k": json.RawMessage(`7`), "seed": json.RawMessage(`7`)}
+		p, fail, _ := prepareRow(context.Background(), tk, job, prepResolved(), prepTarget(), sealedRow(t, tk, job.ID, 4, 0, req))
+		if fail != nil {
+			t.Fatalf("%s: prepare failed: %+v", format, fail)
+		}
+		line, err := encode(p.Item.Request, prepTarget())
+		if err != nil {
+			t.Fatalf("%s: %v", format, err)
+		}
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(line, &body); err != nil {
+			t.Fatalf("%s: %v: %s", format, err, line)
+		}
+		for _, k := range []string{"user", "metadata", "safety_identifier"} {
+			if _, ok := body[k]; ok {
+				t.Errorf("%s: the vendor line holds %q: %s", format, k, line)
+			}
+		}
+		for _, id := range []string{"user-0@example.com", "acme-0", "u-0", "sid-0"} {
+			if strings.Contains(string(line), id) {
+				t.Errorf("%s: the vendor line holds the caller's %q: %s", format, id, line)
+			}
+		}
+		if _, ok := body[map[string]string{"openai": "seed", "anthropic": "top_k"}[format]]; !ok {
+			t.Errorf("%s: a field the codec passes through was dropped: %s", format, line)
+		}
 	}
 }
