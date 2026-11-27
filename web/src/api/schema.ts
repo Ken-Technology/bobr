@@ -827,7 +827,8 @@ export interface paths {
          * @description Rows are stored with `trusted=false`, `source="ingest"` and `caller`
          *     set to the key's name, whatever the body says, in the key's project,
          *     and never count toward a budget or a limit. A row whose `external_id` already exists in the project is
-         *     skipped. Rows posted here are stored untrusted, and bobr prices each
+         *     skipped. A trusted row with the same `external_id`, such as an
+         *     import's, later takes the posted row's place. Rows posted here are stored untrusted, and bobr prices each
          *     from its price table: `cost_usd`, `cost_source` and
          *     `usage.vendor_cost_usd` are not used for the cost. An import keeps
          *     them. Usage buckets do not overlap: an
@@ -1126,7 +1127,10 @@ export interface paths {
          * Import call rows as NDJSON
          * @description One CallRow JSON object per line, LF or CRLF, blank lines skipped. Every
          *     line needs `external_id`, so an import can run again: a row whose
-         *     `external_id` already exists in the project is skipped. Rows are stored
+         *     `external_id` the project already holds in a trusted row is skipped.
+         *     An untrusted row with that `external_id`, posted to
+         *     `POST /v1/ledger/calls`, is the same call: the imported row replaces
+         *     it and counts as inserted. Rows are stored
          *     with `trusted=true` and `source="import"`; `caller` is kept from the
          *     row, or set to the name of the key or person importing when the row
          *     has none. Rows go in the key's project, by the same rules as
