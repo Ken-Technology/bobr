@@ -5,6 +5,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -297,7 +298,10 @@ func TestPickListPages(t *testing.T) {
 	if picks := listAll(t, st, "demo", core.PickFilter{Tenant: "t9"}); picks == nil {
 		t.Error("an empty page is nil, want an empty slice")
 	}
-	for _, f := range []core.PickFilter{{Cursor: "xyz"}, {Cursor: "!!"}, {Limit: 501}, {Limit: -1}} {
+	// A forged cursor of four values that are not UTF-8 is refused as one this route never gave, not sent to
+	// Postgres, which refuses it as text: a 500 and an ERROR line in its log.
+	forged := base64.RawURLEncoding.EncodeToString([]byte("\xff\x00\x00t1\x00"))
+	for _, f := range []core.PickFilter{{Cursor: "xyz"}, {Cursor: "!!"}, {Cursor: forged}, {Limit: 501}, {Limit: -1}} {
 		if _, _, err := st.ListPicks(ctx, "demo", f); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("filter %+v: %v, want ErrInvalid", f, err)
 		}

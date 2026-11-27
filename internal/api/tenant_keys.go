@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -56,7 +55,7 @@ type tenantKeyList struct {
 }
 
 const (
-	msgTenantKeyWriter = "setting or revoking a tenant key needs the admin role or the tenant_keys grant"
+	msgTenantKeyWriter = "setting a tenant key, changing its mode or revoking it needs the admin role or the tenant_keys grant"
 	msgTenantKeyReader = "listing a tenant's keys needs the read role or a key bound to that tenant"
 	msgTenantPlain     = "tenant must be 1 to 256 bytes of plain text"
 	msgTenantStored    = "tenant must be 1 to 256 bytes of plain text, with no space at either end"
@@ -112,15 +111,6 @@ func keyHint(key string) string {
 	return key[len(key)-4:]
 }
 
-// validKeyRegion reports whether s is a region a key may declare: 1 to 64 characters of a-z, 0-9 and single dashes,
-// starting and ending with a letter or digit.
-func validKeyRegion(s string) bool {
-	if s == "" || len(s) > 64 || s[0] == '-' || s[len(s)-1] == '-' || strings.Contains(s, "--") {
-		return false
-	}
-	return !strings.ContainsFunc(s, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') })
-}
-
 // checkTenantKeyPrivacy checks a key's claims and answers nil for no claims at all. A key describes the tenant's own
 // account: account-level claims with their evidence, and regions. A "request" claim and its fields are features of
 // the vendor's API, so they come from the vendor object, never from a key. core does not export its validator of
@@ -145,7 +135,7 @@ func checkTenantKeyPrivacy(v *core.VendorPrivacy) (*core.VendorPrivacy, error) {
 	}
 	for _, r := range v.Regions {
 		switch {
-		case !validKeyRegion(r):
+		case !core.ValidRegion(r):
 			return nil, fmt.Errorf("region %q must be lowercase letters, digits and dashes", cut(r, 64))
 		case r == "none" || strings.HasPrefix(r, "none-"):
 			return nil, fmt.Errorf("region %q is reserved: none is what two requirements with no region in common narrow to", r)
@@ -172,21 +162,6 @@ func cut(s string, n int) string {
 		return s[:n]
 	}
 	return s
-}
-
-// tenantKeyChangeJSON is what the store's change row of a tenant key holds (store.tenantKeyJSON): never the key.
-// A dry run builds its change with it, so the two must keep the same fields and shape.
-func tenantKeyChangeJSON(k core.TenantKey) []byte {
-	b, _ := json.Marshal(struct {
-		ID       string              `json:"id"`
-		Tenant   string              `json:"tenant"`
-		Vendor   string              `json:"vendor"`
-		Hint     string              `json:"hint"`
-		Verified string              `json:"verified"`
-		Mode     core.TenantKeyMode  `json:"mode"`
-		Privacy  *core.VendorPrivacy `json:"privacy,omitempty"`
-	}{k.ID, k.Tenant, k.Vendor, k.Hint, k.Verified, k.Mode, k.Privacy})
-	return b
 }
 
 // tenantKeyTarget reads what every write route takes, in order: the audit headers, the caller's right to write the
@@ -267,7 +242,7 @@ func (a *API) putTenantKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
-	if err := checkKeyModeBody(body.Mode, true); err != nil {
+	if err := core.CheckKeyMode(body.Mode, true); err != nil {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
@@ -322,14 +297,14 @@ func (a *API) putTenantKey(w http.ResponseWriter, r *http.Request) {
 		var before []byte
 		switch {
 		case live != nil:
-			before = tenantKeyChangeJSON(*live)
+			before = core.TenantKeyChangeJSON(*live)
 			if k.Mode == "" {
 				k.Mode = live.Mode
 			}
 		case k.Mode == "":
 			k.Mode = core.KeyModeFallback
 		}
-		ch, err := a.tenantKeyDryRun(r.Context(), project, tenant, vendor, before, tenantKeyChangeJSON(k), audit)
+		ch, err := a.tenantKeyDryRun(r.Context(), project, tenant, vendor, before, core.TenantKeyChangeJSON(k), audit)
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
@@ -347,14 +322,6 @@ func (a *API) putTenantKey(w http.ResponseWriter, r *http.Request) {
 	a.refresh(r, project) // this process routes the tenant's calls on the new key at once
 	a.p.Log.Info("tenant key set", "project", project, "tenant", tenant, "vendor", vendor, "id", stored.ID, "verified", stored.Verified)
 	writeJSON(w, http.StatusOK, tenantKeyWrite{TenantKey: stored, Change: ch})
-}
-
-// checkKeyModeBody refuses a mode other than fallback and exclusive (and "" unless allowEmpty).
-func checkKeyModeBody(m core.TenantKeyMode, allowEmpty bool) error {
-	if m == core.KeyModeFallback || m == core.KeyModeExclusive || (allowEmpty && m == "") {
-		return nil
-	}
-	return fmt.Errorf("mode must be fallback or exclusive, not %q", cut(string(m), 64))
 }
 
 // tenantKeyVendor reads the vendor of a mode change or a revoke: only a valid name, since a key of a vendor that was
@@ -384,7 +351,7 @@ func (a *API) patchTenantKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
-	if err := checkKeyModeBody(body.Mode, false); err != nil {
+	if err := core.CheckKeyMode(body.Mode, false); err != nil {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
@@ -405,7 +372,7 @@ func (a *API) patchTenantKey(w http.ResponseWriter, r *http.Request) {
 		}
 		next := *live
 		next.Mode = body.Mode
-		ch, err := a.tenantKeyDryRun(r.Context(), project, tenant, vendor, tenantKeyChangeJSON(*live), tenantKeyChangeJSON(next), audit)
+		ch, err := a.tenantKeyDryRun(r.Context(), project, tenant, vendor, core.TenantKeyChangeJSON(*live), core.TenantKeyChangeJSON(next), audit)
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
@@ -449,7 +416,7 @@ func (a *API) deleteTenantKey(w http.ResponseWriter, r *http.Request) {
 			writeError(w, FormatAdmin, http.StatusNotFound, "not_found", fmt.Sprintf("this tenant has no live key for %s", vendor))
 			return
 		}
-		ch, err := a.tenantKeyDryRun(r.Context(), project, tenant, vendor, tenantKeyChangeJSON(*live), nil, audit)
+		ch, err := a.tenantKeyDryRun(r.Context(), project, tenant, vendor, core.TenantKeyChangeJSON(*live), nil, audit)
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return

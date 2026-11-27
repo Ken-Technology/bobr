@@ -341,8 +341,9 @@ export interface paths {
         put?: never;
         /**
          * Create an API key
-         * @description Writes a change of kind `key` whose `after` holds only the key's name
-         *     and role. A key's name is never reused in the project, revoked keys
+         * @description Writes a change of kind `key` whose `after` holds the key's name and
+         *     role, and its `tenant` and `grants` when it has them, never the
+         *     secret. A key's name is never reused in the project, revoked keys
          *     included: a taken name answers 409. With `dry_run=true`, the request is
          *     checked the same way, no key is minted, nothing is stored, and the
          *     answer is 200 with the change the write would make, with `id` 0.
@@ -368,8 +369,9 @@ export interface paths {
         post?: never;
         /**
          * Revoke an API key
-         * @description Writes a change of kind `key` whose `before` holds only the key's name
-         *     and role. Revoking a revoked key writes nothing and answers the key as
+         * @description Writes a change of kind `key` whose `before` holds the key's name and
+         *     role, and its `tenant` and `grants` when it has them, never the
+         *     secret. Revoking a revoked key writes nothing and answers the key as
          *     it is, with or without `dry_run`. With `dry_run=true`, nothing is
          *     written and the answer is the change the revoke would make, with `id`
          *     0.
@@ -14103,7 +14105,7 @@ export interface operations {
     getSpend: {
         parameters: {
             query?: {
-                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key. */
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment` and `tenant`, rows without one sum under an empty key. */
                 by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
@@ -17600,8 +17602,8 @@ export interface operations {
                 entity?: string;
                 operation?: string;
                 group?: string;
-                /** @description Page size. Default 50, max 500. */
-                limit?: components["parameters"]["Limit"];
+                /** @description Picks per page. Default 100, max 500. */
+                limit?: number;
                 /** @description Opaque, the `next_cursor` of the previous page. */
                 cursor?: string;
             };

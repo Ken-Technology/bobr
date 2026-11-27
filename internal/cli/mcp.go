@@ -13,9 +13,10 @@ import (
 	"github.com/Ken-Technology/bobr/internal/mcp"
 )
 
-// mcpSummary is the line bobr help prints for bobr mcp.
+// mcpSummary is the line bobr help prints for bobr mcp. It names every CLI-only command of the catalog and the
+// local commands an agent might look for.
 const mcpSummary = "serve the commands as MCP tools on stdin and stdout, for a coding agent " +
-	"(not vendor key set, secret set, price set, price import or ledger import)"
+	"(not vendor key set, secret set, tenant-key set, label import, price set, price import or ledger import)"
 
 func init() {
 	registerLocal(localCommand{path: []string{"mcp"}, usage: "mcp", summary: mcpSummary, run: runMCP})

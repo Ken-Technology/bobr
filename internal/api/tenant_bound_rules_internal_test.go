@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -73,49 +74,59 @@ func TestCheckTenantBound(t *testing.T) {
 }
 
 // boundQuery fills a missing tenant query with the key's, refuses another tenant with 403 forbidden, and leaves
-// every other route and every unbound key alone.
+// every other route and every unbound key alone. It does so on each route of tenantQueryPatterns.
 func TestBoundQuery(t *testing.T) {
 	bound := core.Principal{Project: "demo", Name: "acme-app", Kind: "key", Role: core.RoleCall, Tenant: "acme"}
-	resolve := Route{Pattern: "GET /admin/v1/resolve", Role: core.RoleCall, Format: FormatAdmin}
 	models := Route{Pattern: "GET /v1/models", Role: core.RoleCall, Format: FormatOpenAI}
-	do := func(rt Route, p core.Principal, target string) (*http.Request, *httptest.ResponseRecorder, bool) {
+	do := func(rt Route, p core.Principal, query string) (*http.Request, *httptest.ResponseRecorder, bool) {
 		t.Helper()
-		r := httptest.NewRequest(http.MethodGet, target, nil)
+		method, path, _ := strings.Cut(rt.Pattern, " ")
+		r := httptest.NewRequest(method, path+"?"+query, nil)
 		w := httptest.NewRecorder()
 		return r, w, boundQuery(w, r, rt, p)
 	}
 
-	// No tenant: the key's is added, the other values kept.
-	r, w, ok := do(resolve, bound, "/admin/v1/resolve?operation=support.reply&entity=t-7")
-	q, _ := url.ParseQuery(r.URL.RawQuery)
-	if !ok || w.Body.Len() != 0 || q.Get("tenant") != "acme" || q.Get("operation") != "support.reply" || q.Get("entity") != "t-7" {
-		t.Errorf("no tenant: ok %v, query %q, body %s", ok, r.URL.RawQuery, w.Body)
+	patterns := []string{"GET /admin/v1/resolve", "GET /admin/v1/picks", "DELETE /admin/v1/picks"}
+	if len(patterns) != len(tenantQueryPatterns) {
+		t.Fatalf("tenantQueryPatterns has %d routes, the test covers %d", len(tenantQueryPatterns), len(patterns))
 	}
-	// The key's own tenant passes as it is.
-	r, w, ok = do(resolve, bound, "/admin/v1/resolve?operation=support.reply&tenant=acme")
-	if !ok || w.Body.Len() != 0 || r.URL.RawQuery != "operation=support.reply&tenant=acme" {
-		t.Errorf("own tenant: ok %v, query %q, body %s", ok, r.URL.RawQuery, w.Body)
-	}
-	// Another tenant is 403 forbidden.
-	_, w, ok = do(resolve, bound, "/admin/v1/resolve?operation=support.reply&tenant=other")
-	var ans struct {
-		Error struct{ Code string } `json:"error"`
-	}
-	if ok || w.Code != http.StatusForbidden || json.Unmarshal(w.Body.Bytes(), &ans) != nil || ans.Error.Code != "forbidden" {
-		t.Errorf("other tenant: ok %v, %d %s", ok, w.Code, w.Body)
+	for _, pattern := range patterns {
+		if !tenantQueryPatterns[pattern] {
+			t.Fatalf("%s is not in tenantQueryPatterns", pattern)
+		}
+		rt := Route{Pattern: pattern, Role: core.RoleCall, Format: FormatAdmin}
+		// No tenant: the key's is added, the other values kept.
+		r, w, ok := do(rt, bound, "operation=support.reply&entity=t-7")
+		q, _ := url.ParseQuery(r.URL.RawQuery)
+		if !ok || w.Body.Len() != 0 || q.Get("tenant") != "acme" || q.Get("operation") != "support.reply" || q.Get("entity") != "t-7" {
+			t.Errorf("%s, no tenant: ok %v, query %q, body %s", pattern, ok, r.URL.RawQuery, w.Body)
+		}
+		// The key's own tenant passes as it is.
+		r, w, ok = do(rt, bound, "operation=support.reply&tenant=acme")
+		if !ok || w.Body.Len() != 0 || r.URL.RawQuery != "operation=support.reply&tenant=acme" {
+			t.Errorf("%s, own tenant: ok %v, query %q, body %s", pattern, ok, r.URL.RawQuery, w.Body)
+		}
+		// Another tenant is 403 forbidden.
+		_, w, ok = do(rt, bound, "operation=support.reply&tenant=other")
+		var ans struct {
+			Error struct{ Code string } `json:"error"`
+		}
+		if ok || w.Code != http.StatusForbidden || json.Unmarshal(w.Body.Bytes(), &ans) != nil || ans.Error.Code != "forbidden" {
+			t.Errorf("%s, other tenant: ok %v, %d %s", pattern, ok, w.Code, w.Body)
+		}
+		// An unbound key changes nothing.
+		unbound := bound
+		unbound.Tenant = ""
+		for _, query := range []string{"operation=support.reply", "operation=support.reply&tenant=other"} {
+			r, w, ok = do(rt, unbound, query)
+			if !ok || w.Body.Len() != 0 || r.URL.RawQuery != query {
+				t.Errorf("%s, unbound %s: ok %v, query %q, body %s", pattern, query, ok, r.URL.RawQuery, w.Body)
+			}
+		}
 	}
 	// A route that takes no tenant query is never looked at.
-	r, w, ok = do(models, bound, "/v1/models?tenant=other")
+	r, w, ok := do(models, bound, "tenant=other")
 	if !ok || w.Body.Len() != 0 || r.URL.RawQuery != "tenant=other" {
 		t.Errorf("models: ok %v, query %q, body %s", ok, r.URL.RawQuery, w.Body)
-	}
-	// An unbound key changes nothing.
-	unbound := bound
-	unbound.Tenant = ""
-	for _, target := range []string{"/admin/v1/resolve?operation=support.reply", "/admin/v1/resolve?operation=support.reply&tenant=other"} {
-		r, w, ok = do(resolve, unbound, target)
-		if !ok || w.Body.Len() != 0 || "/admin/v1/resolve?"+r.URL.RawQuery != target {
-			t.Errorf("unbound %s: ok %v, query %q, body %s", target, ok, r.URL.RawQuery, w.Body)
-		}
 	}
 }

@@ -609,8 +609,9 @@ paths:
       tags: [admin]
       summary: Create an API key
       description: |
-        Writes a change of kind `key` whose `after` holds only the key's name
-        and role. A key's name is never reused in the project, revoked keys
+        Writes a change of kind `key` whose `after` holds the key's name and
+        role, and its `tenant` and `grants` when it has them, never the
+        secret. A key's name is never reused in the project, revoked keys
         included: a taken name answers 409. With `dry_run=true`, the request is
         checked the same way, no key is minted, nothing is stored, and the
         answer is 200 with the change the write would make, with `id` 0.
@@ -659,8 +660,9 @@ paths:
       tags: [admin]
       summary: Revoke an API key
       description: |
-        Writes a change of kind `key` whose `before` holds only the key's name
-        and role. Revoking a revoked key writes nothing and answers the key as
+        Writes a change of kind `key` whose `before` holds the key's name and
+        role, and its `tenant` and `grants` when it has them, never the
+        secret. Revoking a revoked key writes nothing and answers the key as
         it is, with or without `dry_run`. With `dry_run=true`, nothing is
         written and the answer is the change the revoke would make, with `id`
         0.
@@ -997,7 +999,7 @@ paths:
       parameters:
         - name: by
           in: query
-          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run` and `experiment`, rows without one sum under an empty key.
+          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment` and `tenant`, rows without one sum under an empty key.
           schema:
             type: string
             enum:
@@ -4773,7 +4775,14 @@ paths:
           schema:
             type: string
             maxLength: 256
-        - $ref: "#/components/parameters/Limit"
+        - name: limit
+          in: query
+          description: Picks per page. Default 100, max 500.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
         - name: cursor
           in: query
           description: Opaque, the `next_cursor` of the previous page.
