@@ -483,11 +483,12 @@ For each suite of the operation with a floor, bobr reads the newest run of the s
 - is on the gate's split (`gate.split`, default `holdout`);
 - has the candidate `model:<model>`, written exactly so: `model:tiny-1,thinking=low` is another candidate than `model:tiny-1`, and a `variant:` or `settings:` candidate that happens to use the model does not count either. The switch runs the operation's own settings on the cheaper model, which is what `model:<model>` measures.
 
-The newest such run decides, even when an older one cleared. bobr looks at the suite's newest 200 done server runs; when none of them is such a run, the model does not clear. In the run that decides, the model's candidate clears when
+The newest such run decides, even when an older one cleared. bobr looks at the suite's newest 200 done server runs of kind run, and its newest 200 rescores, so the suite's online and backfill runs never push the model's run out; when none of them is such a run, the model does not clear. In the run that decides, the model's candidate clears when
 
 - the lower bound of its score's 95% interval is at or above the floor. A model that scores 0.88 on 25 cases has a lower bound near 0.70, so it does not clear a floor of 0.8: the point estimate never clears it;
-- it has at least the gate's `min_n` scored cases (default 20);
-- its generation errors are at most the gate's `max_errors` share of its cases (default 0.1).
+- it has at least the gate's `min_n` scored cases (default 20). With `repeats`, the scored items count over the run's repeats: 19 cases run twice are 19 cases, not 38;
+- its generation errors are at most the gate's `max_errors` share of its items (default 0.1);
+- when the full score counts, its grader errors are at most the gate's `max_grader_errors` share of its items (default 0.1).
 
 The score is the one the gate counts (see [Which score counts](#which-score-counts)): the full score when every judge of the suite is at status `gate`, else the code score. The model must clear every suite of the operation that has a floor.
 

@@ -70,9 +70,10 @@ func floorNums(n, errs int, score, lo, hi float64) core.CandidateSummary {
 func floorClearing() core.CandidateSummary { return floorNums(25, 0, 1, 0.867, 1) }
 
 // floorRun is a run floorSeed writes. Zero values: candidate model:tiny-1 against the baseline stable, executor
-// server, status done, kind run, split holdout, the suite floorSuiteSpec(floorOp, 0.8, judge) copied.
+// server, status done, kind run, split holdout, repeats 1, the suite floorSuiteSpec(floorOp, 0.8, judge) copied.
 type floorRun struct {
 	candidate, executor, status, kind, split string
+	repeats                                  int
 	judge                                    bool
 	nums                                     core.CandidateSummary // the candidate's numbers; Candidate is filled in
 }
@@ -89,7 +90,7 @@ func floorSeed(t *testing.T, srv *servertest.Server, r floorRun) *core.EvalRun {
 	base.Candidate, nums.Candidate = core.CandidateStable, cand.Raw
 	now := time.Now().UTC()
 	run := &core.EvalRun{ID: core.NewID(), Project: srv.Project, Kind: promoOr(r.kind, core.RunKindRun), Suite: floorSuite,
-		Specs: core.RunSpecs{Suite: &suite}, Dataset: "support-gold", Split: promoOr(r.split, core.SplitHoldout), Repeats: 1,
+		Specs: core.RunSpecs{Suite: &suite}, Dataset: "support-gold", Split: promoOr(r.split, core.SplitHoldout), Repeats: max(r.repeats, 1),
 		Candidates: []core.Candidate{{Kind: core.CandidateStable, Raw: core.CandidateStable}, cand}, Baseline: core.CandidateStable,
 		Executor: promoOr(r.executor, core.ExecutorServer), Status: promoOr(r.status, core.RunDone), CapUSD: 1,
 		Summary:   &core.RunSummary{Candidates: []core.CandidateSummary{base, nums}},
@@ -150,18 +151,40 @@ func TestFloorRunClears(t *testing.T) {
 
 func TestFloorLowerBoundDecides(t *testing.T) {
 	srv := floorSetup(t, 0.8)
-	// 22 of 25 (Wilson): the point estimate clears 0.8, the lower bound does not.
-	floorSeed(t, srv, floorRun{nums: floorNums(25, 0, 0.88, 0.700, 0.958)})
+	// 22 of 25 (Wilson): the point estimate clears 0.8, the lower bound does not. The suite has no judge, so the
+	// full score counts: the code score, 1.0 [0.867, 1.0], does not decide.
+	nums := floorNums(25, 0, 0.88, 0.700, 0.958)
+	code, codeLow, codeHigh := 1.0, 0.867, 1.0
+	nums.CodeScore, nums.CodeLow, nums.CodeHigh = &code, &codeLow, &codeHigh
+	floorSeed(t, srv, floorRun{nums: nums})
 	if floorAsk(t, eval.QualityFloor(srv.Store), srv, "tiny-1") {
-		t.Error("0.88 [0.700, 0.958] clears floor 0.8 on its point estimate")
+		t.Error("0.88 [0.700, 0.958] clears floor 0.8, on its point estimate or on the code score")
 	}
 }
 
 func TestFloorTooFewCases(t *testing.T) {
 	srv := floorSetup(t, 0.8)
-	floorSeed(t, srv, floorRun{nums: floorNums(19, 0, 1, 0.832, 1)})
-	if floorAsk(t, eval.QualityFloor(srv.Store), srv, "tiny-1") {
-		t.Error("19 scored items, fewer than min_n 20, clear")
+	// tiny-1: 19 of 25 items scored, the other 6 unscored: 1.0 [0.832, 1.0]. The code score is on all 25, but the
+	// full score counts.
+	nums := floorNums(25, 0, 1, 0.832, 1)
+	nums.Scored, nums.Unscored = 19, 6
+	codeLow := 0.867
+	nums.CodeLow = &codeLow
+	floorSeed(t, srv, floorRun{nums: nums})
+	// tiny-2: 19 cases with 2 repeats each, 38 items: min_n counts cases.
+	floorSeed(t, srv, floorRun{candidate: "model:tiny-2", repeats: 2, nums: floorNums(38, 0, 1, 0.832, 1)})
+	qf := eval.QualityFloor(srv.Store)
+	for _, model := range []string{"tiny-1", "tiny-2"} {
+		if floorAsk(t, qf, srv, model) {
+			t.Errorf("%s: 19 cases scored, fewer than min_n 20, clear", model)
+		}
+	}
+	// gate: {} means min_n 20.
+	spec := floorSuiteSpec(floorOp, 0.8, false)
+	spec.Gate = core.GateSpec{}
+	floorPutSuite(t, srv, floorSuite, spec)
+	if floorAsk(t, qf, srv, "tiny-1") {
+		t.Error("with gate {}, 19 cases scored, fewer than the default min_n 20, clear")
 	}
 }
 
@@ -173,6 +196,18 @@ func TestFloorTooManyErrors(t *testing.T) {
 	}
 }
 
+func TestFloorTooManyGraderErrors(t *testing.T) {
+	srv := floorSetup(t, 0.8)
+	// 20 of 25 items scored, all passing: 1.0 [0.839, 1.0]; the other 5 are grader errors (0.2, above
+	// max_grader_errors 0.1). The suite has no judge, so the judges count and grader errors are counted.
+	nums := floorNums(25, 0, 1, 0.839, 1)
+	nums.Scored, nums.GraderErrors, nums.CodeScored = 20, 5, 20
+	floorSeed(t, srv, floorRun{nums: nums})
+	if floorAsk(t, eval.QualityFloor(srv.Store), srv, "tiny-1") {
+		t.Error("5 grader errors of 25 items, above max_grader_errors 0.1, clear")
+	}
+}
+
 func TestFloorNewestRunDecides(t *testing.T) {
 	srv := floorSetup(t, 0.8)
 	failing := floorNums(25, 0, 0.6, 0.407, 0.766)
@@ -181,12 +216,38 @@ func TestFloorNewestRunDecides(t *testing.T) {
 	floorSeed(t, srv, floorRun{candidate: "model:tiny-2", nums: failing})
 	floorSeed(t, srv, floorRun{candidate: "model:tiny-1", nums: failing})
 	floorSeed(t, srv, floorRun{candidate: "model:tiny-2", nums: floorClearing()})
+	// The same across kinds. tiny-3: an older clearing run, then a newer failing rescore. tiny-4: an older failing
+	// rescore, then a newer clearing run.
+	floorSeed(t, srv, floorRun{candidate: "model:tiny-3", nums: floorClearing()})
+	floorSeed(t, srv, floorRun{candidate: "model:tiny-4", kind: core.RunKindRescore, nums: failing})
+	floorSeed(t, srv, floorRun{candidate: "model:tiny-3", kind: core.RunKindRescore, nums: failing})
+	floorSeed(t, srv, floorRun{candidate: "model:tiny-4", nums: floorClearing()})
 	qf := eval.QualityFloor(srv.Store)
-	if floorAsk(t, qf, srv, "tiny-1") {
-		t.Error("tiny-1 clears on an older run although its newest run fails")
+	for _, c := range []struct {
+		model string
+		want  bool
+	}{{"tiny-1", false}, {"tiny-2", true}, {"tiny-3", false}, {"tiny-4", true}} {
+		if got := floorAsk(t, qf, srv, c.model); got != c.want {
+			t.Errorf("%s: clears %v, want %v (its newest run decides)", c.model, got, c.want)
+		}
 	}
-	if !floorAsk(t, qf, srv, "tiny-2") {
-		t.Error("tiny-2 does not clear although its newest run clears")
+}
+
+func TestFloorOnlineRunsDoNotCrowdOut(t *testing.T) {
+	srv := floorSetup(t, 0.8)
+	floorSeed(t, srv, floorRun{nums: floorClearing()})
+	// 200 newer done server runs of the suite that do not count, as an online job or backfills leave them. They
+	// fail, so one read as the newest run would decide false too.
+	failing := floorNums(25, 0, 0.6, 0.407, 0.766)
+	for i := range 200 {
+		kind := core.RunKindOnline
+		if i%2 == 1 {
+			kind = core.RunKindBackfill
+		}
+		floorSeed(t, srv, floorRun{kind: kind, nums: failing})
+	}
+	if !floorAsk(t, eval.QualityFloor(srv.Store), srv, "tiny-1") {
+		t.Error("200 newer online and backfill runs pushed tiny-1's clearing run out of the window")
 	}
 }
 
@@ -239,6 +300,44 @@ var errFloorStore = errors.New("the runs cannot be read")
 
 func (floorFailingStore) ListEvalRuns(context.Context, string, core.RunFilter) ([]core.EvalRun, string, error) {
 	return nil, "", errFloorStore
+}
+
+// floorExtraSuites is the store with more suite objects listed, written as raw specs.
+type floorExtraSuites struct {
+	core.Store
+	extra []core.Object
+}
+
+func (s floorExtraSuites) ListObjects(ctx context.Context, project string, kind core.Kind) ([]core.Object, error) {
+	objs, err := s.Store.ListObjects(ctx, project, kind)
+	if kind == core.KindSuite {
+		objs = append(objs, s.extra...)
+	}
+	return objs, err
+}
+
+func TestFloorSuiteThatDoesNotDecode(t *testing.T) {
+	srv := floorSetup(t, 0.8)
+	floorSeed(t, srv, floorRun{nums: floorClearing()})
+	// Each spec has a field this version does not know, as a later version may write.
+	suite := func(name, spec string) core.Object {
+		return core.Object{Project: srv.Project, Kind: core.KindSuite, Name: name, Version: 1, Spec: json.RawMessage(spec)}
+	}
+	for _, c := range []struct {
+		name, spec string
+		want       bool
+	}{
+		{"another operation", `{"operation": "support.promo", "dataset": "promo-gold", "floor": 0.9, "later": 1}`, true},
+		{"no floor", `{"operation": "support.reply", "dataset": "support-gold", "later": 1}`, true},
+		{"a floor on the operation", `{"operation": "support.reply", "dataset": "support-gold", "floor": 0.9, "later": 1}`, false},
+		{"not an object", `[1]`, false},
+	} {
+		qf := eval.QualityFloor(floorExtraSuites{srv.Store, []core.Object{suite("later-quality", c.spec)}})
+		ok, err := qf.Clears(context.Background(), srv.Project, floorOp, "tiny-1")
+		if ok != c.want || (err != nil) == c.want {
+			t.Errorf("%s: %v %v, want %v and an error only when not cleared", c.name, ok, err, c.want)
+		}
+	}
 }
 
 func TestFloorStoreErrorNotCleared(t *testing.T) {
