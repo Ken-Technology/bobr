@@ -245,6 +245,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Evals = evalsvc
 	p.Bind = append(p.Bind, evalsvc.Bind)
 	p.Jobs = append(p.Jobs, evalsvc.Jobs()...)
+	p.QualityFloor = eval.QualityFloor(p.Store)
 
 	// ab: the experiments.
 	p.Jobs = append(p.Jobs, abjob.Job(alerts.Notify{}, alerts.AutoStop{}))
