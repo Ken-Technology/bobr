@@ -62,9 +62,10 @@ func StepsText(tr *core.TraceTranscript) string {
 	var lines []string
 	for i, s := range tr.Steps {
 		indent := strings.Repeat("  ", max(s.Depth-1, 0))
-		line := fmt.Sprintf("%s%d. %s %s %s", indent, i+1, s.Type, s.Name, s.Status)
+		// Name and ErrorType are free text from ingest: they stay on the step's line too.
+		line := fmt.Sprintf("%s%d. %s %s %s", indent, i+1, s.Type, oneLine.Replace(s.Name), s.Status)
 		if s.ErrorType != "" {
-			line += " " + s.ErrorType
+			line += " " + oneLine.Replace(s.ErrorType)
 		}
 		lines = append(lines, fmt.Sprintf("%s %dms", line, s.LatencyMS))
 		if s.Input != "" {

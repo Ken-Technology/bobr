@@ -61,6 +61,14 @@ func TestStepsText(t *testing.T) {
 	if got := StepsText(&core.TraceTranscript{}); got != "(no steps)" {
 		t.Errorf("no step: %q", got)
 	}
+
+	// A name or an error type with line breaks stays on the step's line.
+	tr = tTranscript()
+	tr.Steps = tr.Steps[3:4]
+	tr.Steps[0].Name, tr.Steps[0].ErrorType, tr.Steps[0].Output = "execute_tool\nrefund", "Permission\r\nDenied", ""
+	if got, want := StepsText(tr), "1. tool execute_tool refund error Permission Denied 100ms"; got != want {
+		t.Errorf("line breaks in the name and error type: %q, want %q", got, want)
+	}
 }
 
 func TestTurnsText(t *testing.T) {

@@ -105,12 +105,7 @@ func (s *judgeScorer) Score(ctx context.Context, x *Exec, it *Item, out *core.Re
 		}
 		return Scored{State: state, Value: value, Scores: scores}, nil
 	}
-	mac := evaljudge.VerdictMAC(x.Svc.keys, run.Project, rj.RubricVersion, it.Case, out)
-	if tr != nil && mac != "" {
-		// A verdict on a trace is reused only for the same transcript.
-		b, _ := json.Marshal(tr) // a transcript always marshals
-		mac = x.Svc.keys.MAC(run.Project, []byte("trace-verdict"), []byte(mac), b)
-	}
+	mac := judgeMAC(x.Svc.keys, run.Project, rj.RubricVersion, it.Case, out)
 	mv := s.modelVersion
 
 	if r := x.Reuser(); r != nil && mac != "" {
@@ -205,6 +200,17 @@ func readVerdict(r core.RubricSpec, text, errKind string, jsonMode bool) (v eval
 		v = missingVerdict(r)
 	}
 	return v, failure
+}
+
+// judgeMAC is the verdict fingerprint of an output: judge.VerdictMAC, and on an item with a transcript the MAC
+// over it and the transcript, so a verdict on a trace is reused only for the same transcript.
+func judgeMAC(k core.EvalKeys, project string, rubricVersion int64, c core.Case, out *core.Response) string {
+	mac := evaljudge.VerdictMAC(k, project, rubricVersion, c, out)
+	if c.Trace != nil && mac != "" {
+		b, _ := json.Marshal(c.Trace) // a transcript always marshals
+		mac = k.MAC(project, []byte("trace-verdict"), []byte(mac), b)
+	}
+	return mac
 }
 
 // missingVerdict is a verdict with every criterion of r in Missing.

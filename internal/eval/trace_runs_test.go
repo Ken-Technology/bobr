@@ -454,8 +454,12 @@ func TestTraceOnlineRound(t *testing.T) {
 		t.Errorf("context.skipped %v, want trace_sensitive 1", s)
 	}
 
-	// A later round adds no second result for $R.
+	// A later round adds no second result for $R. Its window (the run's until, +4m - 10s] holds no settled vip
+	// trace, so it starts no run at all.
 	trRound(t, e, written.Add(4*time.Minute))
+	if runs := trRuns(t, e, "agent-online", core.RunKindTraceOnline); len(runs) != 1 {
+		t.Errorf("the round at +4m, whose window holds no settled vip trace, left %d trace_online runs, want 1", len(runs))
+	}
 	scored := 0
 	for _, r := range trRuns(t, e, "agent-online", core.RunKindTraceOnline) {
 		e.Wait(t, r.ID)
@@ -533,16 +537,33 @@ func TestTraceOnlineSettleAndGap(t *testing.T) {
 		t.Errorf("the gap run scored %v, want %v", got, gap)
 	}
 
-	// A suite whose newest trace_online run is paused gets no new run, though a new trace settled.
-	if _, err := e.Srv.Store.Pool().Exec(ctx, `UPDATE eval_runs SET status = 'paused' WHERE id = $1`, first.ID); err != nil {
-		t.Fatal(err)
+	// A suite whose newest trace_online run is paused, or running, gets no new run, though a trace settled after
+	// that run's window (its until is end + 1m1s). Once the run is done, the same round starts one.
+	setStatus := func(status string) {
+		t.Helper()
+		// Another owner with a fresh lease: no process here takes a running run over within a minute.
+		if _, err := e.Srv.Store.Pool().Exec(ctx, `UPDATE eval_runs SET status = $2, owner = 'another-process', heartbeat_at = now()
+			WHERE id = $1`, first.ID, status); err != nil {
+			t.Fatal(err)
+		}
 	}
-	trTraces(t, e, "settle", 0x101, 1, func(int) time.Time { return time.Now() })
+	trTraces(t, e, "settle", 0x101, 1, func(int) time.Time { return end.Add(2 * time.Minute) })
 	trSettle(t, e)
-	trRound(t, e, time.Now().Add(10*time.Minute))
-	if runs := trRuns(t, e, "settle", ""); len(runs) != 1 {
-		t.Errorf("the suite with a paused run has %d runs, want 1", len(runs))
+	later := end.Add(10 * time.Minute)
+	for _, status := range []string{core.RunPaused, core.RunRunning} {
+		setStatus(status)
+		trRound(t, e, later)
+		if runs := trRuns(t, e, "settle", ""); len(runs) != 1 {
+			t.Fatalf("the suite whose newest run is %s has %d runs after a round, want 1", status, len(runs))
+		}
 	}
+	setStatus(core.RunDone)
+	trRound(t, e, later)
+	runs = trRuns(t, e, "settle", core.RunKindTraceOnline)
+	if len(runs) != 2 {
+		t.Fatalf("the suite whose newest run is done has %d runs after the round, want 2", len(runs))
+	}
+	e.Wait(t, runs[0].ID)
 }
 
 // 200 items a trace_online run, 500 a trace_backfill run, 1,000 traces read.
@@ -664,5 +685,82 @@ func TestTraceStartCheck(t *testing.T) {
 	}
 	if len(runs) != 0 {
 		t.Errorf("the refused starts left %d runs", len(runs))
+	}
+}
+
+// A trace judge calibrates: a calibration run's suite has no subject, so the trace start check leaves its judges
+// alone. Its labelled example holds no transcript, so every criterion is a grader_error and no judge call is made.
+func TestTraceJudgeCalibration(t *testing.T) {
+	ctx := context.Background()
+	e := trEnv(t)
+	trApply(t, e)
+	st, project, dataset := e.Srv.Store, e.Srv.Project, core.LabelsDataset("agent-quality")
+	audit := core.Audit{Reason: "label agent-quality", Actor: "ana@example.com", ActorKind: "user"}
+	if _, _, err := st.CreateDataset(ctx, project, core.Dataset{Name: dataset, Kind: core.DatasetLabels, Rubric: "agent-quality"},
+		audit, false); err != nil {
+		t.Fatal(err)
+	}
+	c := evaltest.Case("x-01", "Where is order 1234?")
+	c.Recorded = &core.Response{Content: []core.ContentPart{{Type: core.PartText, Text: "Order 1234 ships today."}}}
+	c.Expected, _ = json.Marshal([]core.CaseLabel{{Labeler: "ana@example.com", At: time.Now().UTC(),
+		Choices: map[string]string{"right_tools": "yes", "no_loops": "yes", "grounded": "yes"}}}) // labels always marshal
+	if _, _, err := st.PutCases(ctx, e.Keys(), project, dataset, []core.Case{c}, audit, false); err != nil {
+		t.Fatal(err)
+	}
+
+	p := core.Principal{Project: project, Name: "admin", Kind: "key", Role: core.RoleAdmin}
+	started, err := e.Srv.Parts.Evals.Start(ctx, p, core.StartRun{Kind: core.RunKindCalibration, Judge: "agent-judge"})
+	if err != nil {
+		t.Fatalf("calibrate agent-judge: %v", err)
+	}
+	run := e.Wait(t, started.ID)
+	results := e.Results(t, run.ID)
+	if len(results) != 1 {
+		t.Fatalf("run %s (%s): %d results, want 1", run.ID, run.Status, len(results))
+	}
+	var criteria []string
+	for _, sc := range results[0].Scores {
+		if sc.Criterion == "" {
+			continue
+		}
+		criteria = append(criteria, sc.Criterion)
+		if sc.State != core.StateGraderError || sc.Reason != "the item has no transcript" {
+			t.Errorf("criterion %s: %s %q, want grader_error \"the item has no transcript\"", sc.Criterion, sc.State, sc.Reason)
+		}
+	}
+	if slices.Sort(criteria); !slices.Equal(criteria, []string{"grounded", "no_loops", "right_tools"}) {
+		t.Errorf("criteria %v, want the three of agent-quality", criteria)
+	}
+	if texts, _ := judgeRequests(t, e); len(texts) != 0 {
+		t.Errorf("%d judge requests, want none", len(texts))
+	}
+}
+
+// trBox is a SecretBox that seals nothing: the verdict fingerprint uses only the master key.
+type trBox struct{}
+
+func (trBox) Seal(p, _ []byte) ([]byte, error) { return p, nil }
+func (trBox) Open(s, _ []byte) ([]byte, error) { return s, nil }
+
+// The verdict fingerprint of a trace item covers its transcript: the same case and output with transcripts that
+// differ in one step give two fingerprints, so neither reuses the other's verdict.
+func TestTraceVerdictMAC(t *testing.T) {
+	k := core.NewEvalKeys(trBox{}, bytes.Repeat([]byte{0x42}, 32))
+	out := &core.Response{Content: []core.ContentPart{{Type: core.PartText, Text: "Order 1234 ships today."}}}
+	transcript := func(status string) *core.TraceTranscript {
+		return &core.TraceTranscript{TraceID: trT, Input: "Where is order 1234?", Output: "Order 1234 ships today.",
+			Steps: []core.TranscriptStep{{SpanID: "00f067aa0ba90205", Depth: 1, Type: core.SpanTypeTool, Name: "execute_tool refund", Status: status}}}
+	}
+	c := evaltest.Case("t-"+trT, "Where is order 1234?")
+	plain := eval.JudgeMAC(k, "demo", 1, c, out)
+	c.Trace = transcript("error")
+	failed := eval.JudgeMAC(k, "demo", 1, c, out)
+	if again := eval.JudgeMAC(k, "demo", 1, c, out); again != failed {
+		t.Fatalf("the same transcript gave %q and %q", failed, again)
+	}
+	c.Trace = transcript("ok")
+	ok := eval.JudgeMAC(k, "demo", 1, c, out)
+	if failed == plain || ok == plain || failed == ok {
+		t.Errorf("fingerprints: no transcript %s, a failed step %s, the step ok %s; want three different", plain, failed, ok)
 	}
 }

@@ -8,3 +8,6 @@ var TraceOnlineRound = traceOnlineRound
 
 // OnlineShare is a trace or session id's online sample value for a suite.
 var OnlineShare = onlineShare
+
+// JudgeMAC is the verdict fingerprint the judge scorer reuses verdicts by.
+var JudgeMAC = judgeMAC

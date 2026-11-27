@@ -261,10 +261,11 @@ func traceEndHook(_ context.Context, x *Exec) error {
 type loopStarted struct{}
 
 // traceStartCheck checks a run against its suite's subject. A call suite takes no trace run kind and no trace
-// scorer. A trace or session suite's backfill runs as trace_backfill (a catalog command sends one request and
-// cannot read the suite first); only the loop starts its trace_online runs and it has no online run; its runs take
-// the candidate recorded; a trace run needs a window; its dataset holds cases of its subject and its where parses.
-// Every judge's rubric answers the suite's subject. Every refusal is ErrInvalid.
+// scorer; nothing else is checked on it, so a calibration run (whose suite has no subject) of a trace judge passes.
+// A trace or session suite's backfill runs as trace_backfill (a catalog command sends one request and cannot read
+// the suite first); only the loop starts its trace_online runs and it has no online run; its runs take the
+// candidate recorded; a trace run needs a window; its dataset holds cases of its subject, its where parses and
+// every judge's rubric answers its subject, checked in that order. Every refusal is ErrInvalid.
 func traceStartCheck(ctx context.Context, x *Exec, _ core.Principal) error {
 	run := x.Run
 	suite := run.Specs.Suite
@@ -275,12 +276,6 @@ func traceStartCheck(ctx context.Context, x *Exec, _ core.Principal) error {
 		return nil
 	}
 	subject := cmp.Or(suite.Subject, core.SubjectCall)
-	for _, name := range slices.Sorted(maps.Keys(run.Specs.Judges)) {
-		rj := run.Specs.Judges[name]
-		if rs := cmp.Or(rj.Rubric.Subject, core.SubjectCall); rs != subject {
-			return core.Errorf(core.ErrInvalid, "judge %s answers rubric %s of subject %s: suite %s is a %s suite", name, rj.Spec.Rubric, rs, run.Suite, subject)
-		}
-	}
 	if subject == core.SubjectCall {
 		if traceRunKind(run.Kind) {
 			return core.Errorf(core.ErrInvalid, "suite %s is a call suite: %s runs need a trace or session suite", run.Suite, run.Kind)
@@ -340,6 +335,12 @@ func traceStartCheck(ctx context.Context, x *Exec, _ core.Principal) error {
 	}
 	if _, err := traces.ParseWhere(suite.Where); err != nil {
 		return core.Errorf(core.ErrInvalid, "suite %s: where does not parse: %v", run.Suite, err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(run.Specs.Judges)) {
+		rj := run.Specs.Judges[name]
+		if rs := cmp.Or(rj.Rubric.Subject, core.SubjectCall); rs != subject {
+			return core.Errorf(core.ErrInvalid, "judge %s answers rubric %s of subject %s: suite %s is a %s suite", name, rj.Spec.Rubric, rs, run.Suite, subject)
+		}
 	}
 	return nil
 }
