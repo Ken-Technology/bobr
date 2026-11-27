@@ -76,6 +76,12 @@ bobr op set support.triage --sensitive --reason "docs: triage reads account deta
 operation support.triage is now version <any> (change <any>)
 ```
 
+The same write deletes the text bobr already kept for the operation: its captures and its response cache entries. The call captured above has no capture now, and clearing the flag later does not bring it back:
+
+```sh test exit=5
+bobr calls capture "$id"
+```
+
 `capture` is still true on the operation, and still nothing is kept:
 
 ```sh test
