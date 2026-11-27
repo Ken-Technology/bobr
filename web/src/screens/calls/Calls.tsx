@@ -208,10 +208,13 @@ function QueryBar({ value, refused, onApply }: { value: string; refused?: string
   const [errors, setErrors] = useState<string[]>([]);
   const errId = useId();
 
-  // Follow a change from outside, a link or the back button, unless the text already says the same.
+  // Follow a change from outside, a link or the back button, unless the text already says the same;
+  // replacing the text drops its errors, which were about the text replaced.
   useEffect(() => {
-    const same = (a: string) => JSON.stringify(readText(a).view) === JSON.stringify(readText(value).view);
-    setText((t) => (same(t) ? t : value));
+    if (JSON.stringify(readText(text).view) === JSON.stringify(readText(value).view)) return;
+    setText(value);
+    setErrors([]);
+    // Only value: the text typed since the last change is the person's own.
   }, [value]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
