@@ -313,6 +313,29 @@ func TestConfigHashLeavesOutLabels(t *testing.T) {
 	}
 }
 
+// The eval gate belongs to the operation, not to a call: a gate in the resolved settings, such as the copy
+// of the project defaults the resolver starts from, never changes the config hash.
+func TestConfigHashIgnoresEvalGate(t *testing.T) {
+	res, err := registry.ResolveFrom(resolveSnap(), core.ResolveInput{Project: "demo", Operation: "support.reply"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gated := *res
+	gated.Settings.EvalGate = core.EvalGateRequired
+	if got := registry.ConfigHash(&gated); got != res.ConfigHash {
+		t.Fatalf("with eval_gate required: %q, want %q", got, res.ConfigHash)
+	}
+	snap := resolveSnap()
+	snap.Settings.Defaults.EvalGate = core.EvalGateRequired
+	fromDefaults, err := registry.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: "support.reply"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fromDefaults.ConfigHash != res.ConfigHash {
+		t.Fatalf("with the project defaults' eval_gate: %q, want %q", fromDefaults.ConfigHash, res.ConfigHash)
+	}
+}
+
 // Every override rank, each pair in both name orders: the narrower one always applies last.
 func TestResolveOverrideRanks(t *testing.T) {
 	snap := resolveSnap()

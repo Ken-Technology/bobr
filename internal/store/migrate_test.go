@@ -29,7 +29,7 @@ func TestMigrateTwiceIsANoOp(t *testing.T) {
 	}
 	rows, _ := st.Pool().Query(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[int32])
-	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 100, 300, 400, 500, 600, 606, 609, 700, 800, 900, 901, 902, 903, 1000, 1001, 1011, 1100}) {
+	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 100, 300, 400, 500, 600, 606, 609, 700, 800, 900, 901, 902, 903, 904, 1000, 1001, 1011, 1100}) {
 		t.Fatalf("schema_migrations: %v %v", versions, err)
 	}
 	rows, _ = st.Pool().Query(ctx, `SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`)
@@ -42,8 +42,8 @@ func TestMigrateTwiceIsANoOp(t *testing.T) {
 		"eval_calibrations", "eval_cases", "eval_datasets", "eval_label_items", "eval_results", "eval_runs", "eval_scores",
 		"export_health", "family_moves", "ingest_stats", "notices", "picks", "projects", "registry_changes", "registry_objects",
 		"response_cache", "review_items", "schema_migrations", "secrets", "spans", "tenant_keys", "test_spend_days",
-		"test_spend_runs", "trace_comments", "trace_media", "traces", "traces_dirty", "vendor_bills", "vendor_capacity",
-		"vendor_holds", "vendor_listings", "verdict_daily", "views"}
+		"test_spend_runs", "trace_comments", "trace_media", "trace_search_projects", "trace_text_dirty", "trace_text_index",
+		"traces", "traces_dirty", "vendor_bills", "vendor_capacity", "vendor_holds", "vendor_listings", "verdict_daily", "views"}
 	if err != nil || !slices.Equal(tables, want) {
 		t.Fatalf("tables %v (%v), want %v", tables, err, want)
 	}

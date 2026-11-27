@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Ken-Technology/bobr/internal/ab"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -154,7 +155,8 @@ func (a *API) writeObject(w http.ResponseWriter, r *http.Request, in core.PutObj
 	if in.ExpectedVersion == nil && !RoleAtLeast(principal(r).Role, core.RoleAdmin) {
 		in.ExpectedVersion = &version
 	}
-	obj, ch, err := a.p.Store.Put(r.Context(), in)
+	var warnings []core.CheckResult
+	obj, ch, err := a.p.Store.Put(ab.CollectWarnings(r.Context(), &warnings), in)
 	if errors.Is(err, core.ErrNoChange) {
 		writeJSON(w, http.StatusOK, struct {
 			Error   errorDetail  `json:"error"`
@@ -171,7 +173,8 @@ func (a *API) writeObject(w http.ResponseWriter, r *http.Request, in core.PutObj
 		a.refresh(r, in.Project)
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Object *core.Object `json:"object"`
-		Change *core.Change `json:"change"`
-	}{obj, ch})
+		Object   *core.Object       `json:"object"`
+		Change   *core.Change       `json:"change"`
+		Warnings []core.CheckResult `json:"warnings,omitempty"`
+	}{obj, ch, warnings})
 }

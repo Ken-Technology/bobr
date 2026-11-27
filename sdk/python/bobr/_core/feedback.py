@@ -102,22 +102,28 @@ def outcome(
 
 def score(
     state: State,
-    call_id: str,
+    call_id: str | None = None,
     *,
     name: str,
     value: float | None = None,
     choice: str | None = None,
     comment: str | None = None,
     external_id: str | None = None,
+    trace_id: str | None = None,
+    span_id: str | None = None,
+    session_id: str | None = None,
 ) -> Generator[HTTPRequest, HTTPResponse | NoAnswer, ScoreResult]:
-    """R20: post one score on a call to /v1/scores: call_id and name, and each other field that is set."""
+    """R20: post one score to /v1/scores: its targets (a call, or a trace, a span or a session), its name, and each
+    other field that is set. bobr refuses a target it does not take with a 400."""
+    target: dict[str, Any] = {"call_id": call_id, "trace_id": trace_id, "span_id": span_id, "session_id": session_id}
     fields: dict[str, Any] = {
         "value": value if _number(value) else None,
         "choice": choice,
         "comment": comment,
         "external_id": external_id,
     }
-    item = {"call_id": call_id, "name": name, **{k: v for k, v in fields.items() if v is not None and v != ""}}
+    given = {k: v for k, v in target.items() if v is not None and v != ""}
+    item = {**given, "name": name, **{k: v for k, v in fields.items() if v is not None and v != ""}}
     out: object = yield from _post(state, "/v1/scores", {"scores": [item]})
     scores: object = cast(dict[str, Any], out).get("scores") if isinstance(out, dict) else None
     first: object = cast(list[object], scores)[0] if isinstance(scores, list) and scores else None

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # ab.sh runs the A/B acceptance test end to end on a machine with Docker: it builds bobr, starts its own
-# Postgres, bobr and the fake vendors, runs the 20 steps of the A/B workstream in order and checks every
+# Postgres, bobr and the fake vendors, runs the 21 steps of the A/B workstream in order and checks every
 # number. It stops at the first failure and prints the step, the check, the value it wanted and the value
 # it got. Run it from anywhere:
 #
@@ -19,6 +19,7 @@
 #   BOBR_AB_SKIP_SDKS=1   skip step 16, the SDK cases (CI's SDK jobs run the same cases)
 #
 # Steps 19 and 20 need the evals workstream: while their route is not built, each is skipped with the reason.
+# Step 21 needs the eval_gate setting: while the server refuses it, the step is skipped with the reason.
 
 # Functions here run through traps, helpers and $@; jq programs use $ names in single quotes.
 # shellcheck disable=SC2317,SC2016
@@ -967,7 +968,7 @@ else
 	want_exit "bobr eval show" 0 bobr eval show "$run" --json
 	want_eq "replay: cases" 20 "$(j '[.cases // .results // [] | length] | first')"
 	want_eq "replay: candidates" "variant:concise variant:default" "$(j '[.candidates[] | (.name? // .)] | sort | join(" ")')"
-	want_near "replay: paired diff of concise" -1.0 "$(r '.replay.summary.concise.diff // .replay.summary.diff // "missing"')" 0.00005
+	want_near "replay: paired diff of concise" -1.0 "$(r '[.replay.summary.diffs[]? | select(.variant == "concise") | .diff] | first // "missing"')" 0.00005
 	want_eq "replay: changed arms" concise "$(r '.replay.changed | join(",")')"
 	want_eq "replay: a gate answer" true "$(r '.replay.gate != null')"
 	as admin
@@ -976,6 +977,56 @@ else
 	want_exit "bobr ab replay of a sensitive operation" 5 bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --json
 	as admin
 	want_exit "unmark support.draft" 0 bobr op set support.draft --sensitive=false --reason "ab demo: replay check done"
+	passed
+fi
+
+# ---- Step 21 ----
+
+# names_draft_concise MESSAGE prints yes when MESSAGE names support.draft and concise.
+names_draft_concise() {
+	if [[ $1 == *support.draft* && $1 == *concise* ]]; then echo yes; else echo "no: $1"; fi
+}
+# newest_op_change prints the id of the newest change row of kind operation.
+newest_op_change() {
+	bobr audit list --kind operation --limit 1 --json | jq -r '.changes[0].id'
+}
+dry_line='^dry run: operation support\.draft would be version [0-9]+; nothing was written$'
+as admin
+gate_skip=""
+if ! bobr set operation support.draft --patch '{"settings": {"eval_gate": "required"}}' --reason "gate" --dry-run >"$WORK/out" 2>&1; then
+	gate_skip="the server does not accept eval_gate in an operation's settings: $(head -c 300 "$WORK/out")"
+fi
+if [ -n "$gate_skip" ]; then
+	skipped 21 "$gate_skip"
+else
+	step 21 "The eval gate"
+	want_exit "admin: gate required" 0 bobr set operation support.draft --patch '{"settings": {"eval_gate": "required"}}' --reason "gate"
+	as change
+	newest=$(newest_op_change)
+	want_exit "change key: raise concise under required" 5 bobr variant set support.draft concise --weight 10 --reason "raise" --json
+	want_eq "refused raise: code" check_failed "$(j .error.code)"
+	want_eq "refused raise: checks" 1 "$(j '.error.checks | length')"
+	want_eq "refused raise: check name" eval_gate "$(j '.error.checks[0].name')"
+	want_eq "refused raise: message" yes "$(names_draft_concise "$(j '.error.checks[0].message')")"
+	want_eq "newest operation change after the refusal" "$newest" "$(newest_op_change)"
+	want_exit "change key: lower default" 0 bobr variant set support.draft default --weight 90 --reason "lower" --dry-run
+	want_eq "lowered weight: lines" 1 "$(wc -l <<<"$OUT" | tr -d ' ')"
+	want_eq "lowered weight: the one change" 1 "$(grep -cE "$dry_line" <<<"$OUT")"
+	as admin
+	want_exit "admin: raise concise under required" 0 bobr variant set support.draft concise --weight 10 --reason "raise" --dry-run
+	want_eq "admin raise: lines" 1 "$(wc -l <<<"$OUT" | tr -d ' ')"
+	want_eq "admin raise: the one change" 1 "$(grep -cE "$dry_line" <<<"$OUT")"
+	want_exit "admin: gate advisory" 0 bobr set operation support.draft --patch '{"settings": {"eval_gate": "advisory"}}' --reason "gate"
+	as change
+	want_exit "change key: raise concise under advisory" 0 bobr variant set support.draft concise --weight 10 --reason "raise" --dry-run
+	want_eq "advisory raise: lines" 2 "$(wc -l <<<"$OUT" | tr -d ' ')"
+	want_eq "advisory raise: the one change" 1 "$(head -n 1 <<<"$OUT" | grep -cE "$dry_line")"
+	warn_line=$(sed -n 2p <<<"$OUT")
+	want_eq "advisory raise: warn line" "warn: eval_gate: " "${warn_line:0:17}"
+	want_eq "advisory raise: warning" yes "$(names_draft_concise "$warn_line")"
+	want_eq "weight of concise after the dry runs" 0 "$(weight concise)"
+	as admin
+	want_exit "admin: unset the gate" 0 bobr set operation support.draft --patch '{"settings": {"eval_gate": null}}' --reason "gate"
 	passed
 fi
 

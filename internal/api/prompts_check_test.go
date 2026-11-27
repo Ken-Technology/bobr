@@ -62,10 +62,13 @@ func promoChanges(t *testing.T, srv *servertest.Server) int {
 
 const promoCheckPath = "/admin/v1/prompts/support%2Freply-system/check"
 
+// promoEvalGateOff is the result of the evals' promotion check (wire.go) when no eval_gate is set.
+const promoEvalGateOff = `{"name":"eval_gate","ok":true,"message":"the eval gate is off for support/reply-system"}`
+
 // promoStep9Checks are the results of moving production from v1 to v3.
 const promoStep9Checks = `[{"name":"render","ok":true,"message":"1 example renders"},` +
 	`{"name":"variables","ok":false,"message":"v3 needs variable plan, which v1 does not declare"},` +
-	`{"name":"includes","ok":true,"message":"no includes"}]`
+	`{"name":"includes","ok":true,"message":"no includes"},` + promoEvalGateOff + `]`
 
 func TestCheckRouteReports(t *testing.T) {
 	srv := promoStart(t)
@@ -83,7 +86,7 @@ func TestCheckRouteReports(t *testing.T) {
 	resp, body = srv.Do(t, "POST", promoCheckPath, `{"version": 3, "label": "staging"}`, asReader...)
 	if resp.StatusCode != http.StatusOK || !sameJSON(t, decode(t, body), `{"name":"support/reply-system","label":"staging",`+
 		`"from_version":0,"version":3,"protected":false,"ok":true,"checks":[{"name":"render","ok":true,"message":"1 example renders"},`+
-		`{"name":"variables","ok":true,"message":"new label"},{"name":"includes","ok":true,"message":"no includes"}]}`) {
+		`{"name":"variables","ok":true,"message":"new label"},{"name":"includes","ok":true,"message":"no includes"},`+promoEvalGateOff+`]}`) {
 		t.Fatalf("check v3 at staging: %d %s", resp.StatusCode, body)
 	}
 
@@ -120,11 +123,12 @@ func TestCheckRouteAdvisory(t *testing.T) {
 	resp, body := srv.Do(t, "POST", promoCheckPath, `{"version": 3, "label": "staging"}`, "Authorization", "Bearer "+reader)
 	if resp.StatusCode != http.StatusOK || at(decode(t, body), "ok") != true || !sameJSON(t, at(decode(t, body), "checks"),
 		`[{"name":"render","ok":true,"message":"1 example renders"},{"name":"variables","ok":true,"message":"new label"},`+
-			`{"name":"includes","ok":true,"message":"no includes"},{"name":"evals","ok":false,"message":"score fell","advisory":true}]`) {
+			`{"name":"includes","ok":true,"message":"no includes"},`+promoEvalGateOff+`,`+
+			`{"name":"evals","ok":false,"message":"score fell","advisory":true}]`) {
 		t.Fatalf("check v3 at staging with an advisory check: %d %s", resp.StatusCode, body)
 	}
 	resp, body = srv.Do(t, "POST", promoCheckPath, `{"version": 3}`, "Authorization", "Bearer "+reader)
-	if resp.StatusCode != http.StatusOK || at(decode(t, body), "ok") != false || len(at(decode(t, body), "checks").([]any)) != 4 {
+	if resp.StatusCode != http.StatusOK || at(decode(t, body), "ok") != false || len(at(decode(t, body), "checks").([]any)) != 5 {
 		t.Fatalf("check v3 at production with an advisory check: %d %s", resp.StatusCode, body)
 	}
 }

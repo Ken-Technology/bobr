@@ -99,6 +99,10 @@ func TestTraceRoutesNotBuilt(t *testing.T) {
 		if strings.HasSuffix(pattern, "/scores") { // built by task 50: trace_scores_test.go
 			continue
 		}
+		if strings.HasSuffix(pattern, "/otlp") || strings.HasPrefix(pattern, "POST /admin/v1/traces/") ||
+			strings.HasPrefix(pattern, "DELETE /admin/v1/traces/") { // built by task 52: traces_export_test.go
+			continue
+		}
 		switch pattern { // built by task 48: sessions_test.go
 		case "GET /admin/v1/sessions", "GET /admin/v1/sessions/{session_id}", "GET /admin/v1/users", "GET /admin/v1/users/{user_id}":
 			continue

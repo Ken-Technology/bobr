@@ -238,6 +238,14 @@ export async function errorFrom(res: Response): Promise<BobrError> {
   );
 }
 
+// transportError is the type and text of the error a body's read threw, then its cause's in parentheses: fetch
+// throws "TypeError: terminated" for a connection that broke, and keeps the socket's own error as its cause.
+function transportError(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const cause = e.cause instanceof Error ? ` (${e.cause.name}: ${e.cause.message})` : "";
+  return `${e.name}: ${e.message}${cause}`;
+}
+
 // maxLine is the longest stream line sse reads, in characters: the reference driver's 16 MiB.
 const maxLine = 16 << 20;
 
@@ -257,7 +265,7 @@ export async function* sse(body: ReadableStream<Uint8Array> | null, callId: stri
         read = await reader.read();
       } catch (e) {
         if (signal?.aborted) throw signal.reason;
-        throw ended(`the stream broke before data: [DONE]: ${e instanceof Error ? e.message : String(e)}`);
+        throw ended(`the stream broke before data: [DONE]: ${transportError(e)}`);
       }
       const lines = (read.done ? decoder.decode() : decoder.decode(read.value, { stream: true })).split("\n");
       lines[0] = rest + lines[0];

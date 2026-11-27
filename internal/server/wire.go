@@ -77,7 +77,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	// part below is built on the wrapped store.
 
 	// prompts: the prompt guard.
-	st = prompts.Wrap(st, log, prompts.DefaultChecks()...)
+	st = prompts.Wrap(st, log, append(prompts.DefaultChecks(), eval.PromotionCheck(st))...)
 
 	// ab: the experiment state guard.
 	st = ab.Guard(st)
@@ -299,6 +299,19 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		Run: func(ctx context.Context, a *api.API) error {
 			if c := a.Parts().Catalog; c != nil {
 				return c.Measure(ctx)
+			}
+			return nil
+		},
+	})
+	// Move evals: after a move the catalog compares the old and the new model through the eval service; each
+	// minute, in one process at a time, catalog.evals polls the running compares and reports each that ended.
+	p.Catalog.Evaluator = evalsvc
+	p.Jobs = append(p.Jobs, api.Job{
+		Name:  "catalog.evals",
+		Every: time.Minute,
+		Run: func(ctx context.Context, a *api.API) error {
+			if c := a.Parts().Catalog; c != nil {
+				return c.PollEvals(ctx)
 			}
 			return nil
 		},

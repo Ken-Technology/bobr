@@ -90,6 +90,32 @@ func TestPrintABWrite(t *testing.T) {
 	}
 }
 
+// The failed checks of an advisory eval gate print after the write's usual lines, one warn: line each.
+func TestPrintWarnings(t *testing.T) {
+	const msg = "variant concise of support.draft: suite draft-quality has no finished server run of variant:concise since its settings changed"
+	warnings := `,"warnings":[{"name":"eval_gate","ok":false,"message":"` + msg + `","advisory":true}]`
+	write := `{"object":{"kind":"operation","name":"support.draft","version":4},"change":{"id":51,"kind":"operation","name":"support.draft","version":4}`
+	abWrite := `{"objects":[{"kind":"operation","name":"support.draft","version":4}],` +
+		`"changes":[{"id":51,"kind":"operation","name":"support.draft","version":4}]`
+	line := "operation support.draft is now version 4 (change 51)\n"
+	for _, tc := range []struct {
+		name  string
+		print func(*bytes.Buffer, []byte) error
+		body  string
+		want  string
+	}{
+		{"printWrite", func(b *bytes.Buffer, body []byte) error { return printWrite(b, body) }, write + warnings + "}", line + "warn: eval_gate: " + msg + "\n"},
+		{"printWrite", func(b *bytes.Buffer, body []byte) error { return printWrite(b, body) }, write + "}", line},
+		{"printABWrite", func(b *bytes.Buffer, body []byte) error { return printABWrite(b, body) }, abWrite + warnings + "}", line + "warn: eval_gate: " + msg + "\n"},
+		{"printABWrite", func(b *bytes.Buffer, body []byte) error { return printABWrite(b, body) }, abWrite + "}", line},
+	} {
+		var out bytes.Buffer
+		if err := tc.print(&out, []byte(tc.body)); err != nil || out.String() != tc.want {
+			t.Errorf("%s(%s) = %q, %v; want %q", tc.name, tc.body, out.String(), err, tc.want)
+		}
+	}
+}
+
 func TestPrintExperiment(t *testing.T) {
 	body := `{"name":"draft-concise","version":3,"spec":{"operation":"support.draft","primary":{"metric":"cost_per_call"},"state":"running",` +
 		`"started_at":"2026-11-24T10:00:00Z"},"phases":[{"number":1,"start":"2026-11-24T10:00:00.123456Z","end":"2026-11-24T10:20:00Z",` +

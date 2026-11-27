@@ -1964,9 +1964,14 @@ export interface paths {
         put?: never;
         /**
          * Replay a phase's arms on an eval suite
-         * @description Starts an eval run of the phase's arms on a sample of the suite's
-         *     dataset, under the project's replay spend cap. A replay writes no
-         *     registry object: this takes no `X-Bobr-Reason` and has no dry run.
+         * @description Builds a dataset `ab.<experiment>.p<phase>-<unix seconds>` from the
+         *     phase's captured calls, a share of the sample per arm, and starts an
+         *     eval run of the suite on it: the control as the baseline and each
+         *     other arm as a candidate, each run as the registry holds it now. The
+         *     run's cap is the smaller of the project's `ab.replay_cap_usd` and
+         *     `tests.run_cap_usd`. The dataset is written with the request's
+         *     reason. With `dry_run=true`, nothing is written and the answer says
+         *     what the replay would do, with an empty `run_id`.
          */
         post: operations["replayExperiment"];
         delete?: never;
@@ -3885,7 +3890,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List scores in Langfuse's shape
+         * @description Langfuse's score list (`GET /api/public/v2/scores`), on its v1 path
+         *     too. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+         *     nothing, and answers only the key's project.
+         */
+        get: operations["langfuseListScores"];
         put?: never;
         /**
          * Take in Langfuse scores
@@ -5094,6 +5105,264 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/traces/{trace_id}/graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The trace id, 32 lowercase hex. */
+                trace_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * A trace drawn as steps and edges
+         * @description The trace as an agent graph: one node per step (`aggregated`) or
+         *     per run of a step (`expanded`), with `calls` edges from a step to the
+         *     steps its runs started and `next` edges between siblings, and the
+         *     loops it found. Cost comes from the ledger rows. It holds no text. A
+         *     read: it changes nothing.
+         */
+        get: operations["getTraceGraph"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/datasets/{name}/from-traces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add cases from traces or sessions
+         * @description Makes a case of each trace (or session, for a session dataset) the
+         *     body picks: by `trace_ids`, or by `where` over a time range, with
+         *     `sample` taking a stable sample. A case's input and output are the
+         *     trace's, and its transcript is sealed beside them. A sensitive trace,
+         *     one with no text kept, or one that is not found is skipped and
+         *     counted by reason. Writes a change of kind `dataset` unless nothing
+         *     changed. With `dry_run=true`, nothing is written and the answer
+         *     holds the counts the write would make.
+         */
+        post: operations["addCasesFromTraces"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/traces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List traces in Langfuse's shape
+         * @description Langfuse's `GET /api/public/traces` over the trace store, newest
+         *     first. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+         *     nothing, and answers only the key's project.
+         */
+        get: operations["langfuseListTraces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/traces/{traceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                traceId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One trace in Langfuse's shape
+         * @description Langfuse's `GET /api/public/traces/{traceId}`: the trace with its
+         *     observations and scores. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+         *     nothing, and answers only the key's project.
+         */
+        get: operations["langfuseGetTrace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List observations in Langfuse's shape
+         * @description Langfuse's `GET /api/public/observations`: spans and gateway calls
+         *     as observations. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+         *     nothing, and answers only the key's project.
+         */
+        get: operations["langfuseListObservations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/observations/{observationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                observationId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One observation in Langfuse's shape
+         * @description Langfuse's `GET /api/public/observations/{observationId}`: a span,
+         *     or a gateway call node. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+         *     nothing, and answers only the key's project.
+         */
+        get: operations["langfuseGetObservation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List sessions in Langfuse's shape
+         * @description Langfuse's `GET /api/public/sessions`. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+         *     nothing, and answers only the key's project.
+         */
+        get: operations["langfuseListSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One session in Langfuse's shape
+         * @description Langfuse's `GET /api/public/sessions/{sessionId}`: the session with
+         *     its traces. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+         *     nothing, and answers only the key's project.
+         */
+        get: operations["langfuseGetSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/v2/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List scores in Langfuse's shape
+         * @description Langfuse's `GET /api/public/v2/scores`, the same answer as
+         *     `GET /api/public/scores`. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+         *     nothing, and answers only the key's project.
+         */
+        get: operations["langfuseListScoresV2Path"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/v2/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List observations in Langfuse's v2 shape
+         * @description Langfuse's `GET /api/public/v2/observations`, paged by cursor. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+         *     nothing, and answers only the key's project.
+         */
+        get: operations["langfuseListObservationsV2"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/v3/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List scores in Langfuse's v3 shape
+         * @description Langfuse's `GET /api/public/v3/scores`, paged by cursor. Errors are Langfuse's `{"message", "error"}`. A read: it changes
+         *     nothing, and answers only the key's project.
+         */
+        get: operations["langfuseListScoresV3"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     change: {
@@ -5579,6 +5848,22 @@ export interface components {
             prompt?: components["schemas"]["PromptRef"];
             cache?: components["schemas"]["CachePolicy"];
             capture?: boolean;
+            /**
+             * @description How much the evals gate counts before a production move it guards:
+             *     `off` (also when unset) does not ask it, `advisory` shows its answer
+             *     and never refuses, `required` refuses anything but `pass`. Set on an
+             *     operation, a group or the project defaults; a variant, an override or
+             *     a call's override that sets it answers 400 `invalid`. An operation
+             *     reads its own, else its group's, else the project defaults'. It is
+             *     never merged into a call's settings and never changes a config hash.
+             *     Lowering it on an operation or a group, or deleting one that sets
+             *     `required` or `advisory`, needs the admin role. So does any write
+             *     that leaves an operation reading a less strict gate than before,
+             *     such as `off` over its group's `required` or a move to a group with
+             *     no gate, and creating an operation set below the gate it inherits.
+             * @enum {string}
+             */
+            eval_gate?: "required" | "advisory" | "off";
             privacy?: components["schemas"]["PrivacyNeed"];
             picks?: components["schemas"]["PickPolicy"];
             tenant_keys?: components["schemas"]["TenantKeyUse"];
@@ -7056,13 +7341,33 @@ export interface components {
             duplicates: number;
         };
         ReplayResponse: {
+            /** @description The eval run; empty on a dry run. */
             run_id: string;
             dataset: string;
+            /** @description The phase replayed. */
+            phase: number;
+            /** @description The cases added per arm; each arm's share on a dry run. */
+            cases: {
+                [key: string]: number;
+            };
+            /** @description The control, as `variant:<name>`. */
+            baseline: string;
+            /** @description Each arm as `variant:<name>`, the control first. */
+            candidates: string[];
+            /**
+             * @description The arms whose settings changed since the phase. The run ran their
+             *     current settings.
+             */
+            changed: string[];
+            /** @description The run's spend cap in USD. */
+            cap_usd: number;
         };
         /** @description The objects an A/B write wrote and their changes, in one transaction. */
         ABWriteResult: {
             objects: components["schemas"]["Object"][];
             changes: components["schemas"]["Change"][];
+            /** @description The failed checks of an advisory eval gate. The write was applied. Left out when none. */
+            warnings?: components["schemas"]["CheckResult"][];
         };
         /** @description Start takes it with or without `weights`; ramp needs `weights`. */
         WeightsRequest: {
@@ -8191,6 +8496,8 @@ export interface components {
         WriteResult: {
             object: components["schemas"]["Object"];
             change: components["schemas"]["Change"];
+            /** @description The failed checks of an advisory eval gate. The write was applied. Left out when none. */
+            warnings?: components["schemas"]["CheckResult"][];
         };
         /**
          * @description The answer to a dry run of a key or secret write: the change the write
@@ -10359,11 +10666,11 @@ export interface components {
         /** @enum {string} */
         CandidateKind: "variant" | "stable" | "settings" | "file" | "runner" | "recorded" | "recorded_run";
         /** @enum {string} */
-        ScorerType: "regex" | "exact" | "contains" | "json_valid" | "json_schema" | "json_fields" | "numeric" | "length" | "judge" | "pairwise";
+        ScorerType: "regex" | "exact" | "contains" | "json_valid" | "json_schema" | "json_fields" | "numeric" | "length" | "judge" | "pairwise" | "trace_tools" | "trace_loops" | "trace_limits";
         /** @enum {string} */
         JudgeKind: "classify" | "pairwise";
         /** @enum {string} */
-        RunKind: "run" | "calibration" | "backfill" | "online" | "rescore" | "import";
+        RunKind: "run" | "calibration" | "backfill" | "online" | "rescore" | "import" | "trace_backfill" | "trace_online";
         /** @enum {string} */
         RunStatus: "running" | "paused" | "done" | "stopped" | "failed";
         /**
@@ -10392,6 +10699,7 @@ export interface components {
             criteria: components["schemas"]["Criterion"][];
             codes?: components["schemas"]["Code"][];
             calibration?: components["schemas"]["CalibrationBar"];
+            subject?: components["schemas"]["EvalSubject"];
         };
         /** @description One question of a rubric, answered with one of its choices. */
         Criterion: {
@@ -10437,10 +10745,15 @@ export interface components {
             /** @description Absent uses the built-in template of the kind. */
             template?: string;
         };
-        /** @description A suite object - what good means for one operation. */
+        /**
+         * @description A suite object - what good means for one operation, or for whole
+         *     traces or sessions. A call suite names its operation and dataset; a
+         *     trace or session suite names no operation, and its dataset is
+         *     optional.
+         */
         SuiteSpec: {
-            operation: string;
-            dataset: string;
+            operation?: string;
+            dataset?: string;
             scorers: components["schemas"]["ScorerSpec"][];
             /** @description Absent or 0 means 0.5. */
             item_pass?: number;
@@ -10454,6 +10767,9 @@ export interface components {
             promotes?: string[];
             /** @description The operation's quality floor in [0, 1]. Absent or 0 means none. */
             floor?: number;
+            subject?: components["schemas"]["EvalSubject"];
+            /** @description A trace or session suite's trace filter, which picks the traces for backfill and online scoring. */
+            where?: string;
         };
         /** @description One scorer of a suite, run in suite order. */
         ScorerSpec: {
@@ -10477,6 +10793,11 @@ export interface components {
             max?: number | null;
             /** @description The judge of a judge or pairwise scorer. */
             judge?: string;
+            /** @description The tools of a trace_tools scorer. */
+            tools?: string[];
+            match?: components["schemas"]["ToolMatch"];
+            /** @description The limits of a trace_loops or trace_limits scorer. */
+            limits?: components["schemas"]["TraceLimits"] | null;
         };
         /** @description A suite's gate rule. */
         GateSpec: {
@@ -10507,11 +10828,18 @@ export interface components {
             /** @description A Go duration such as "1h", at least 1m. */
             every: string;
             label_per_day?: number;
+            /**
+             * @description A trace or session suite's wait after a trace ends (a session's
+             *     last trace) before it is scored, a Go duration from 10s to 24h.
+             *     Absent means 2m for a trace suite and 10m for a session suite.
+             */
+            settle?: string;
         };
         /** @description A named set of cases. `cases`, `dev` and `holdout` count its live cases. */
         Dataset: {
             name: string;
             kind: components["schemas"]["DatasetKind"];
+            subject?: components["schemas"]["EvalSubject"];
             operation?: string;
             rubric?: string;
             description?: string;
@@ -10533,6 +10861,8 @@ export interface components {
             expected?: unknown;
             recorded?: components["schemas"]["Response"] | null;
             meta?: components["schemas"]["CaseMeta"];
+            /** @description A trace or session case's transcript. */
+            trace?: components["schemas"]["TraceTranscript"] | null;
             /** Format: date-time */
             valid_from?: string;
         };
@@ -10544,6 +10874,10 @@ export interface components {
             call_id?: string;
             /** @description A labelled example's case id or call id, whose output it answered. */
             source_case?: string;
+            /** @description A trace case's trace. */
+            trace_id?: string;
+            /** @description A session case's session. */
+            session_id?: string;
         };
         /** @description One person's labels of a labelled example. */
         CaseLabel: {
@@ -10584,6 +10918,11 @@ export interface components {
         StartRun: {
             kind?: components["schemas"]["RunKind"];
             suite?: string;
+            /**
+             * @description A run's dataset, on the suite's operation. Absent or empty means
+             *     the suite's own dataset. Only a run of kind `run` takes it.
+             */
+            dataset?: string;
             /** @description A calibration run's judge. */
             judge?: string;
             candidates?: string[];
@@ -10684,6 +11023,8 @@ export interface components {
             /** Format: date-time */
             case_valid_from?: string | null;
             call_id?: string;
+            trace_id?: string;
+            session_id?: string;
             candidate: string;
             repeat: number;
             split: components["schemas"]["EvalSplit"];
@@ -10838,6 +11179,8 @@ export interface components {
             subject_key: string;
             result_id?: string;
             call_id?: string;
+            trace_id?: string;
+            session_id?: string;
             priority: number;
             reason: string;
             labels_needed: number;
@@ -10865,6 +11208,8 @@ export interface components {
             reason: string;
             input: components["schemas"]["Request"];
             output: string;
+            /** @description A trace or session item's transcript. */
+            trace?: components["schemas"]["TraceTranscript"] | null;
             call_id?: string;
             run_id?: string;
             case_id?: string;
@@ -10943,6 +11288,7 @@ export interface components {
         };
         PutDatasetRequest: {
             kind: components["schemas"]["DatasetKind"];
+            subject?: components["schemas"]["EvalSubject"];
             operation?: string;
             rubric?: string;
             description?: string;
@@ -11163,6 +11509,7 @@ export interface components {
             rubric: string;
             run?: string;
             calls?: components["schemas"]["EnqueueCalls"];
+            traces?: components["schemas"]["TraceLabelSource"];
         };
         EnqueueCalls: {
             operation?: string;
@@ -11687,6 +12034,12 @@ export interface components {
             sample?: number;
             /** @description Spans of a trace past this many are dropped and counted, 1 to 100,000. 0 or absent means 10,000. */
             max_spans_per_trace?: number;
+            /**
+             * @description Index the words of span and call text for the trace list's `text`,
+             *     `input` and `output` keys. Off by default: the index holds the
+             *     words unsealed, in Postgres, and costs space and write time.
+             */
+            search_text?: boolean;
         };
         /** @description One span an app sent, as the trace store keeps it. It never holds text. */
         SpanRecord: {
@@ -11845,6 +12198,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             stale?: boolean;
+            /** @description The indexed text a positive text term matched, at most 20. Answered only with a text term. */
+            matches?: components["schemas"]["TraceTextMatch"][];
         };
         /** @description One session, the traces and calls that share a session id. */
         SessionSummary: {
@@ -12070,6 +12425,11 @@ export interface components {
         };
         /** @description What a send sent, or on a dry run would send. */
         TraceSendResult: {
+            exporter: string;
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            until: string;
             /** Format: int64 */
             traces: number;
             /** Format: int64 */
@@ -12236,6 +12596,204 @@ export interface components {
         };
         SkillList: {
             skills: components["schemas"]["SkillSummary"][];
+        };
+        /**
+         * @description How a trace graph draws a trace - one node per step, or one per run of a step.
+         * @enum {string}
+         */
+        GraphMode: "aggregated" | "expanded";
+        /**
+         * @description A graph edge's kind - a step to a step its runs started, or to the step that started next.
+         * @enum {string}
+         */
+        GraphEdgeKind: "calls" | "next";
+        /**
+         * @description What one eval item is - a call or case, a whole trace, or a whole session. Absent means call.
+         * @enum {string}
+         */
+        EvalSubject: "call" | "trace" | "session";
+        /**
+         * @description How a trace_tools scorer compares the tools a trace ran with its list. Absent means superset.
+         * @enum {string}
+         */
+        ToolMatch: "superset" | "subset" | "unordered" | "strict" | "in_order" | "none";
+        /**
+         * @description The side of a capture a text search matched.
+         * @enum {string}
+         */
+        TextSide: "input" | "output";
+        /** @description A trace drawn as steps and edges. It holds no text. */
+        TraceGraph: {
+            trace_id: string;
+            mode: components["schemas"]["GraphMode"];
+            nodes: components["schemas"]["GraphNode"][];
+            edges: components["schemas"]["GraphEdge"][];
+            /** @description Nodes folded into "other <type>" nodes. */
+            folded: number;
+            /** @description The trace reached max_spans_per_trace, or a graph cap cut it. */
+            truncated: boolean;
+            /** @description The trace summary was built on the spot. */
+            stale?: boolean;
+        };
+        /** @description One step (aggregated) or one run of a step (expanded). */
+        GraphNode: {
+            /** @description "type:name" when aggregated; the span id or call node id when expanded. */
+            id: string;
+            type: string;
+            name: string;
+            /** @description Runs. */
+            count: number;
+            /** @description Runs that failed. */
+            errors: number;
+            /** Format: int64 */
+            total_ms: number;
+            /** Format: int64 */
+            p95_ms: number;
+            /** @description The ledger rows placed on its runs. */
+            cost_usd: number;
+            /** Format: int64 */
+            input_tokens: number;
+            /** Format: int64 */
+            output_tokens: number;
+            /** @description The ledger rows under its runs; a step nested in itself counts once. */
+            subtree_cost_usd: number;
+            /** Format: date-time */
+            first_started_at: string;
+            /** @description The most runs under one run of its parent. */
+            max_in_parent: number;
+            /** @description The most runs in a row among its siblings. */
+            max_in_a_row: number;
+            /** @description max_in_parent is above 9 or max_in_a_row above 4. */
+            loop: boolean;
+            /** @description The first 20 runs in tree order. */
+            span_ids: string[];
+            /** @description On an "other <type>" node, how many nodes it holds. */
+            folded?: number;
+        };
+        /** @description An edge between two graph nodes. */
+        GraphEdge: {
+            from: string;
+            to: string;
+            kind: components["schemas"]["GraphEdgeKind"];
+            count: number;
+            /** @description A next edge that closes a loop. */
+            back: boolean;
+            /** @description A calls edge whose child runs hold a failed step. */
+            failing: boolean;
+        };
+        /** @description A trace or a session as an eval reads it - input, final output and steps. */
+        TraceTranscript: {
+            trace_id?: string;
+            session_id?: string;
+            name?: string;
+            input: string;
+            output: string;
+            /**
+             * Format: int64
+             * @description The trace's, or a session's first start to last end.
+             */
+            duration_ms: number;
+            /** @description The trace's ledger cost, or the sum of a session's traces. */
+            cost_usd: number;
+            steps: components["schemas"]["TranscriptStep"][];
+            /** @description A session's traces; absent for a trace. */
+            turns?: components["schemas"]["TranscriptTurn"][];
+            steps_dropped?: number;
+            truncated?: boolean;
+        };
+        /** @description One step below the root - a span, a call node, or a span and its one call node through bobr. */
+        TranscriptStep: {
+            /** @description The span id, or a call node's node id. */
+            span_id: string;
+            parent_span_id?: string;
+            /** @description The root's children are 1. */
+            depth: number;
+            type: string;
+            name: string;
+            tool?: string;
+            agent?: string;
+            model?: string;
+            /** @description ok, error or unset. */
+            status: string;
+            error_type?: string;
+            /** Format: int64 */
+            latency_ms: number;
+            cost_usd: number;
+            input?: string;
+            output?: string;
+        };
+        /** @description One trace of a session. */
+        TranscriptTurn: {
+            trace_id: string;
+            input?: string;
+            output?: string;
+            status: string;
+            /** Format: date-time */
+            started_at: string;
+        };
+        /** @description One indexed text a positive text term matched. It never holds the text. */
+        TraceTextMatch: {
+            /** @description Absent for a gateway call. */
+            span_id?: string;
+            /** @description The call id whose capture holds the text; absent for a span with no ledger row. */
+            call_id?: string;
+            /** @description The step's name - the span's name, or the call's operation. */
+            name?: string;
+            side: components["schemas"]["TextSide"];
+        };
+        /**
+         * @description The limits of a trace_loops scorer (max_in_parent, max_in_a_row) or a
+         *     trace_limits scorer (the other five).
+         */
+        TraceLimits: {
+            max_in_parent?: number;
+            max_in_a_row?: number;
+            max_steps?: number;
+            max_calls?: number;
+            max_errors?: number;
+            max_cost_usd?: number;
+            /** Format: int64 */
+            max_duration_ms?: number;
+        };
+        /** @description The traces to put on the label queue - by id, or by the trace filter over a time range. */
+        TraceLabelSource: {
+            trace_ids?: string[];
+            /** @description The trace filter's base keys. */
+            where?: string;
+            /** Format: date-time */
+            since?: string;
+            /** Format: date-time */
+            until?: string;
+            n?: number;
+        };
+        /** @description The traces or sessions to make cases of - by id, or by the trace filter over a time range. */
+        TraceCaseSource: {
+            /** @description At most 100. */
+            trace_ids?: string[];
+            /** @description The trace filter's base keys. Needs `since`. */
+            where?: string;
+            /** Format: date-time */
+            since?: string;
+            /** Format: date-time */
+            until?: string;
+            /** @description Cases to take, 1 to 500. Absent or 0 means 500. */
+            sample?: number;
+            /** @description Absent, or `recorded` to copy each output into the case's expected answer. */
+            expected?: string;
+        };
+        /** @description How many cases a write from traces added, changed and left unchanged, and the traces or sessions it skipped by reason. */
+        TraceCaseCounts: {
+            added: number;
+            changed: number;
+            unchanged: number;
+            /** @description Skipped traces or sessions by reason - trace_sensitive, no_text or not_found. */
+            skipped: {
+                [key: string]: number;
+            };
+        };
+        /** @description An answer of a Langfuse read route, in Langfuse's own shape. */
+        LangfuseRead: {
+            [key: string]: unknown;
         };
     };
     responses: {
@@ -16461,8 +17019,16 @@ export interface operations {
     };
     replayExperiment: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
             path: {
                 /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
                 name: components["parameters"]["ObjectName"];
@@ -19468,6 +20034,57 @@ export interface operations {
             403: components["responses"]["LangfuseFailed"];
         };
     };
+    langfuseListScores: {
+        parameters: {
+            query?: {
+                /** @description The page, from 1. Absent means 1. */
+                page?: number;
+                /** @description Rows per page, at most 100. Absent means 50. */
+                limit?: number;
+                userId?: string;
+                name?: string;
+                source?: string;
+                dataType?: string;
+                /** @description Only scores made at or after this time. */
+                fromTimestamp?: string;
+                /** @description Only scores made before this time. */
+                toTimestamp?: string;
+                environment?: string[];
+                value?: number;
+                /** @description How `value` compares: `<`, `>`, `<=`, `>=`, `!=` or `=`. */
+                operator?: string;
+                /** @description Score ids, comma-separated. */
+                scoreIds?: string;
+                traceTags?: string[];
+                traceId?: string;
+                sessionId?: string;
+                observationId?: string;
+                datasetRunId?: string;
+                configId?: string;
+                queueId?: string;
+                /** @description The field groups to answer, comma-separated. */
+                fields?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer in Langfuse's shape. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseRead"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+        };
+    };
     langfuseScores: {
         parameters: {
             query?: never;
@@ -21122,6 +21739,413 @@ export interface operations {
                 };
             };
             default: components["responses"]["BatchOpenAIError"];
+        };
+    };
+    getTraceGraph: {
+        parameters: {
+            query?: {
+                /** @description How the graph draws the trace. Absent means `aggregated`. */
+                mode?: components["schemas"]["GraphMode"];
+            };
+            header?: never;
+            path: {
+                /** @description The trace id, 32 lowercase hex. */
+                trace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The graph. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceGraph"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addCasesFromTraces: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /** @description The issue or person an agent acts for. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceCaseSource"];
+            };
+        };
+        responses: {
+            /** @description How many cases were added, changed and left unchanged, and the traces or sessions skipped by reason. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceCaseCounts"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    langfuseListTraces: {
+        parameters: {
+            query?: {
+                /** @description The page, from 1. Absent means 1. */
+                page?: number;
+                /** @description Rows per page, at most 100. Absent means 50. */
+                limit?: number;
+                userId?: string;
+                name?: string;
+                sessionId?: string;
+                tags?: string[];
+                version?: string;
+                release?: string;
+                environment?: string[];
+                /** @description Only traces that started at or after this time. */
+                fromTimestamp?: string;
+                /** @description Only traces that started before this time. */
+                toTimestamp?: string;
+                orderBy?: string;
+                /** @description The field groups to answer, comma-separated. */
+                fields?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer in Langfuse's shape. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseRead"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseGetTrace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                traceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer in Langfuse's shape. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseRead"];
+                };
+            };
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+            404: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseListObservations: {
+        parameters: {
+            query?: {
+                /** @description The page, from 1. Absent means 1. */
+                page?: number;
+                /** @description Rows per page, at most 100. Absent means 50. */
+                limit?: number;
+                name?: string;
+                userId?: string;
+                type?: string;
+                traceId?: string;
+                version?: string;
+                parentObservationId?: string;
+                level?: string;
+                environment?: string[];
+                /** @description Only observations that started at or after this time. */
+                fromStartTime?: string;
+                /** @description Only observations that started before this time. */
+                toStartTime?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer in Langfuse's shape. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseRead"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseGetObservation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                observationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer in Langfuse's shape. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseRead"];
+                };
+            };
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+            404: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseListSessions: {
+        parameters: {
+            query?: {
+                /** @description The page, from 1. Absent means 1. */
+                page?: number;
+                /** @description Rows per page, at most 100. Absent means 50. */
+                limit?: number;
+                /** @description Only sessions that started at or after this time. */
+                fromTimestamp?: string;
+                /** @description Only sessions that started before this time. */
+                toTimestamp?: string;
+                environment?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer in Langfuse's shape. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseRead"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseGetSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer in Langfuse's shape. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseRead"];
+                };
+            };
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+            404: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseListScoresV2Path: {
+        parameters: {
+            query?: {
+                /** @description The page, from 1. Absent means 1. */
+                page?: number;
+                /** @description Rows per page, at most 100. Absent means 50. */
+                limit?: number;
+                userId?: string;
+                name?: string;
+                source?: string;
+                dataType?: string;
+                /** @description Only scores made at or after this time. */
+                fromTimestamp?: string;
+                /** @description Only scores made before this time. */
+                toTimestamp?: string;
+                environment?: string[];
+                value?: number;
+                /** @description How `value` compares: `<`, `>`, `<=`, `>=`, `!=` or `=`. */
+                operator?: string;
+                /** @description Score ids, comma-separated. */
+                scoreIds?: string;
+                traceTags?: string[];
+                traceId?: string;
+                sessionId?: string;
+                observationId?: string;
+                datasetRunId?: string;
+                configId?: string;
+                queueId?: string;
+                /** @description The field groups to answer, comma-separated. */
+                fields?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer in Langfuse's shape. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseRead"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseListObservationsV2: {
+        parameters: {
+            query?: {
+                /** @description Opaque, the cursor of the previous page. */
+                cursor?: string;
+                /** @description Rows per page, at most 1000. Absent means 50. */
+                limit?: number;
+                /** @description The field groups to answer, comma-separated. */
+                fields?: string;
+                /** @description The metadata keys to answer in full, comma-separated. */
+                expandMetadata?: string;
+                /** @description A JSON list of Langfuse filter conditions. */
+                filter?: string;
+                name?: string;
+                userId?: string;
+                type?: string;
+                traceId?: string;
+                version?: string;
+                parentObservationId?: string;
+                level?: string;
+                environment?: string[];
+                /** @description Only observations that started at or after this time. */
+                fromStartTime?: string;
+                /** @description Only observations that started before this time. */
+                toStartTime?: string;
+                sessionId?: string;
+                isRootObservation?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer in Langfuse's shape. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseRead"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
+        };
+    };
+    langfuseListScoresV3: {
+        parameters: {
+            query?: {
+                /** @description Opaque, the cursor of the previous page. */
+                cursor?: string;
+                /** @description Rows per page, at most 100. Absent means 50. */
+                limit?: number;
+                /** @description The field groups to answer, comma-separated. */
+                fields?: string;
+                id?: string;
+                name?: string;
+                environment?: string[];
+                authorUserId?: string;
+                source?: string;
+                dataType?: string;
+                value?: number;
+                valueMin?: number;
+                valueMax?: number;
+                traceId?: string;
+                sessionId?: string;
+                observationId?: string;
+                experimentId?: string;
+                /** @description Only scores made at or after this time. */
+                fromTimestamp?: string;
+                /** @description Only scores made before this time. */
+                toTimestamp?: string;
+                configId?: string;
+                queueId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer in Langfuse's shape. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseRead"];
+                };
+            };
+            400: components["responses"]["LangfuseFailed"];
+            401: components["responses"]["LangfuseFailed"];
+            403: components["responses"]["LangfuseFailed"];
         };
     };
     changeWebhook: {

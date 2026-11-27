@@ -5,7 +5,7 @@
 // fresh test database, a fake vendor fake-a, the registry of acceptance step 2 with the variant cases'
 // operations (fixtures.go) and a gateway proxy it can stop and start; then it drives an SDK through the
 // driver protocol (sdk/testcases/README.md) and checks what the SDK answered and what the vendor, the
-// gateway and the ledger saw.
+// gateway and the ledger saw. A case that fails prints the tail of bobr's log (servertest.StartKeepingLog).
 package runner
 
 import (
@@ -95,7 +95,7 @@ func caseWorkers() int {
 // The config message is step 0.
 func RunCase(t *testing.T, c Case, newDriver func(t *testing.T) Driver) []string {
 	t.Helper()
-	srv := servertest.Start(t, lockResolver, fastBatchTick)
+	srv := servertest.StartKeepingLog(t, lockResolver, fastBatchTick) // a failed case prints the log's tail
 	fakeA := fakevendor.Start(t)
 	srv.RegisterSlice(t, fakeA, nil)
 	registerCaseOperations(t, srv)

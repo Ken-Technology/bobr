@@ -76,6 +76,9 @@ var contractArgs = map[string][]string{
 	"cache purge": {"--all", "--reason", "test"},
 	// traces settings needs at least one setting to change.
 	"traces settings": {"--sample", "0.5", "--reason", "test"},
+	// traces send's --since must be a time or a duration; traces delete needs a trace id or a filter.
+	"traces send":   {"local", "--since", "1h"},
+	"traces delete": {"0af7651916cd43dd8448eb211c80319c", "--reason", "test"},
 
 	"cache simulate": {"--op", "support.reply", "--lever", "ttl=long"},
 }
@@ -107,6 +110,7 @@ var contractNotAudited = map[string]string{
 	"batch plan":   "a plan changes nothing: the route has no dry run",
 
 	"otel replay": "exports stored calls again: it changes no config",
+	"traces send": "exports stored traces again: it changes no config",
 
 	// observability: the channels.
 	"channel test": "sends a test notification to the channel: it changes no config",
@@ -156,6 +160,12 @@ func init() {
 // evals 22: score add posts a score on a call without being a Write command.
 func init() {
 	contractNotAudited["score add"] = "posts a score on a call, which is data like an outcome: it changes no config"
+}
+
+// evals 13: eval backfill's --since must be a time ago or a time, and it posts without being a Write command.
+func init() {
+	contractArgs["eval backfill"] = []string{"--suite", "sample-1", "--since", "1h"}
+	contractNotAudited["eval backfill"] = "starts a run; changes no config"
 }
 
 // observability 51: a comment command needs one target, and add and delete send without being Write commands.
