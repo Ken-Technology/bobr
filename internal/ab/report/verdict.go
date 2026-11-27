@@ -99,9 +99,10 @@ func judge(sp core.ExperimentSpec, m ab.Metric, better string, d stats.Diff, c *
 // is better (the whole interval below 0). A better winner beats an equivalent one; then the larger
 // improvement on the primary wins, ties by name.
 //
-// The status: better when the winner is better; equivalent when the winner is equivalent (and so cheaper),
-// or when every treatment is equivalent (then with no winner); worse when every treatment is worse; else
-// undecided. Decided is true for better, worse, equivalent and guardrail.
+// The status: better when the winner is better; equivalent when the winner is equivalent (and so cheaper).
+// With no winner, when every treatment is decided (worse or equivalent, none of them cheaper), the status is
+// the best of them: equivalent when any treatment is equivalent, else worse. Else undecided. Decided is true
+// for better, worse, equivalent and guardrail.
 func Decide(r *core.Report) core.Verdict {
 	v := core.Verdict{Status: core.StatusUndecided}
 	var primary *core.MetricResult
@@ -160,11 +161,13 @@ func Decide(r *core.Report) core.Verdict {
 		}
 		return 0
 	}
-	allWorse, allEquivalent := true, true
+	// settled is true while every treatment is worse or equivalent: decided, and a winner only when
+	// equivalent and cheaper. anyEquivalent is true when one of them is equivalent.
+	settled, anyEquivalent := true, false
 	winRank, best := 0, 0.0
 	for _, c := range primary.Comparisons {
-		allWorse = allWorse && c.Verdict == core.VerdictWorse
-		allEquivalent = allEquivalent && c.Verdict == core.VerdictEquivalent
+		settled = settled && (c.Verdict == core.VerdictWorse || c.Verdict == core.VerdictEquivalent)
+		anyEquivalent = anyEquivalent || c.Verdict == core.VerdictEquivalent
 		k := rank(c)
 		if k == 0 {
 			continue
@@ -177,9 +180,9 @@ func Decide(r *core.Report) core.Verdict {
 	switch {
 	case winRank == 2:
 		v.Status, v.Decided = core.StatusBetter, true
-	case winRank == 1, allEquivalent:
+	case winRank == 1, settled && anyEquivalent:
 		v.Status, v.Decided = core.StatusEquivalent, true
-	case allWorse:
+	case settled:
 		v.Status, v.Decided = core.StatusWorse, true
 	}
 	return v

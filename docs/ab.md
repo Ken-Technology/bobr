@@ -187,7 +187,7 @@ An interval is the range the true change lies in, at the experiment's `alpha`. W
 Each treatment gets `better`, `worse`, `equivalent` (with `mde` set, its whole relative interval is inside plus or minus `mde`) or `undecided`, on each metric. The experiment's verdict comes from the primary metric:
 
 - `better`: a treatment is better, and it is the winner.
-- `equivalent`: the winner is equivalent on the primary metric and cheaper, or every treatment is equivalent.
+- `equivalent`: the winner is equivalent on the primary metric and cheaper, or, with no winner, every treatment is equivalent or worse and at least one is equivalent.
 - `worse`: every treatment is worse.
 - `undecided`: not yet.
 - `untrustworthy`: the split check failed, so no number on the report can be trusted.
