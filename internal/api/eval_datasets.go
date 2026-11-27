@@ -13,6 +13,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -67,6 +68,7 @@ func (a *API) putDataset(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Kind        string `json:"kind"`
+		Subject     string `json:"subject"`
 		Operation   string `json:"operation"`
 		Rubric      string `json:"rubric"`
 		Description string `json:"description"`
@@ -75,12 +77,19 @@ func (a *API) putDataset(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err.Error())
 		return
 	}
-	if body.Kind != "" && body.Kind != core.DatasetCases {
+	switch {
+	case body.Kind != "" && body.Kind != core.DatasetCases:
 		badRequest(w, "a labels dataset is written only by the label queue and label import")
+		return
+	case body.Subject != "" && !slices.Contains(core.EvalSubjects, body.Subject):
+		badRequest(w, "subject must be call, trace or session")
+		return
+	case body.Subject != "" && body.Subject != core.SubjectCall && body.Operation != "":
+		badRequest(w, fmt.Sprintf("a %s dataset names no operation", body.Subject))
 		return
 	}
 	d, ch, err := a.createCasesDataset(r.Context(), principal(r).Project, core.Dataset{
-		Name: r.PathValue("name"), Operation: body.Operation, Rubric: body.Rubric, Description: body.Description,
+		Name: r.PathValue("name"), Subject: body.Subject, Operation: body.Operation, Rubric: body.Rubric, Description: body.Description,
 	}, audit, dryRun)
 	if err != nil {
 		a.writeEvalError(w, err)

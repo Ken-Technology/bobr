@@ -541,3 +541,137 @@ func TestListDatasets(t *testing.T) {
 		t.Fatalf("empty project: %#v %v", none, err)
 	}
 }
+
+// A dataset's subject: trace and session datasets name no operation, a call dataset needs one, and another
+// subject for a live name is the conflict.
+func TestDatasetSubject(t *testing.T) {
+	ctx := context.Background()
+	st, _ := dsSetup(t)
+	d, ch, err := st.CreateDataset(ctx, "demo", core.Dataset{Name: "agent-gold", Subject: core.SubjectTrace}, dsAudit, false)
+	if err != nil || ch == nil || d.Subject != core.SubjectTrace || d.Operation != "" || d.Kind != core.DatasetCases {
+		t.Fatalf("create a trace dataset: %+v %+v %v", d, ch, err)
+	}
+	if after := dsSnapshot(t, dsChanges(t, st, "agent-gold")[0].After); after["subject"] != "trace" {
+		t.Errorf("the change's after: %v", after)
+	}
+	if after := dsSnapshot(t, dsChanges(t, st, "gold")[0].After); after["subject"] != nil {
+		t.Errorf("a call dataset's change names its subject: %v", after)
+	}
+	got, err := st.GetDataset(ctx, "demo", "agent-gold")
+	if err != nil || got.Subject != core.SubjectTrace {
+		t.Fatalf("get: %+v %v", got, err)
+	}
+	all, err := st.ListDatasets(ctx, "demo")
+	if err != nil || len(all) != 2 || all[0].Name != "agent-gold" || all[0].Subject != "trace" || all[1].Subject != core.SubjectCall {
+		t.Fatalf("list: %+v %v", all, err)
+	}
+	if again, ch, err := st.CreateDataset(ctx, "demo", core.Dataset{Name: "agent-gold", Subject: core.SubjectTrace}, dsAudit, false); err != nil || ch != nil || again.Subject != "trace" {
+		t.Fatalf("create again: %+v %+v %v", again, ch, err)
+	}
+	if _, _, err := st.CreateDataset(ctx, "demo", core.Dataset{Name: "agent-gold", Subject: core.SubjectSession}, dsAudit, false); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("another subject: %v, want the conflict", err)
+	}
+	for _, c := range []struct {
+		d    core.Dataset
+		want string
+	}{
+		{core.Dataset{Name: "x", Subject: core.SubjectTrace, Operation: "support.reply"}, "a trace dataset names no operation"},
+		{core.Dataset{Name: "x", Subject: core.SubjectSession, Operation: "support.reply"}, "a session dataset names no operation"},
+		{core.Dataset{Name: "x", Subject: core.SubjectCall}, "a cases dataset needs an operation"},
+		{core.Dataset{Name: "x", Subject: "robot", Operation: "support.reply"}, "dataset subject must be call, trace or session"},
+	} {
+		if _, _, err := st.CreateDataset(ctx, "demo", c.d, dsAudit, false); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%+v: %v, want %q", c.d, err, c.want)
+		}
+	}
+}
+
+// A trace case keeps its transcript sealed; a call case's MAC is evals 03's; each dataset holds its own subject's
+// cases only; a revert keeps the transcript.
+func TestTraceCaseStorage(t *testing.T) {
+	ctx := context.Background()
+	st, k := dsSetup(t)
+	if _, _, err := st.CreateDataset(ctx, "demo", core.Dataset{Name: "agent-gold", Subject: core.SubjectTrace}, dsAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	const id = "t-0af7651916cd43dd8448eb211c80319c"
+	tr := &core.TraceTranscript{TraceID: "0af7651916cd43dd8448eb211c80319c", Input: "Where is order 1234?", Output: "Order 1234 ships today.",
+		DurationMS: 2000, Steps: []core.TranscriptStep{{SpanID: "00f067aa0ba90204", Depth: 1, Type: "tool", Name: "execute_tool refund",
+			Status: "error", Input: `{"order_id":"1234"}`}}}
+	c := dsCase(id, "Where is order 1234?")
+	c.Trace, c.Meta.TraceID = tr, tr.TraceID
+	if counts, _, err := st.PutCases(ctx, k, "demo", "agent-gold", []core.Case{c}, dsAudit, false); err != nil || counts.Added != 1 {
+		t.Fatalf("put: %+v %v", counts, err)
+	}
+	if counts, _, err := st.PutCases(ctx, k, "demo", "agent-gold", []core.Case{c}, dsAudit, false); err != nil || counts.Unchanged != 1 {
+		t.Fatalf("put again: %+v %v", counts, err)
+	}
+	read := func() *core.TraceTranscript {
+		t.Helper()
+		cases, _, err := st.ListCases(ctx, k, "demo", "agent-gold", core.CaseFilter{})
+		if err != nil || len(cases) != 1 || cases[0].ID != id {
+			t.Fatalf("list: %+v %v", cases, err)
+		}
+		return cases[0].Trace
+	}
+	if got := read(); !reflect.DeepEqual(got, tr) {
+		t.Fatalf("transcript %+v, want %+v", got, tr)
+	}
+	var raw []byte
+	var mac string
+	if err := st.Pool().QueryRow(ctx, `SELECT trace, content_mac FROM eval_cases WHERE project = 'demo' AND dataset = 'agent-gold'
+		AND valid_to IS NULL`).Scan(&raw, &mac); err != nil {
+		t.Fatal(err)
+	}
+	in, _ := json.Marshal(c.Input)
+	meta, _ := json.Marshal(c.Meta)
+	if len(raw) == 0 || bytes.Contains(raw, []byte("order 1234")) || bytes.Contains(raw, []byte("refund")) ||
+		mac == k.MAC("demo", []byte("case"), in, nil, nil, meta) {
+		t.Fatalf("the trace column is not sealed, or the MAC leaves the transcript out: %q", raw)
+	}
+
+	// A call case fingerprints exactly as before, and keeps no transcript.
+	call := dsCase("c-plain", "hello")
+	if _, _, err := st.PutCases(ctx, k, "demo", "gold", []core.Case{call}, dsAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	raw = []byte("x")
+	if err := st.Pool().QueryRow(ctx, `SELECT trace, content_mac FROM eval_cases WHERE project = 'demo' AND dataset = 'gold'
+		AND id = 'c-plain'`).Scan(&raw, &mac); err != nil {
+		t.Fatal(err)
+	}
+	in, _ = json.Marshal(call.Input)
+	meta, _ = json.Marshal(call.Meta)
+	if raw != nil || mac != k.MAC("demo", []byte("case"), in, nil, nil, meta) {
+		t.Fatalf("a call case: trace %q, mac %s", raw, mac)
+	}
+
+	for _, w := range []struct {
+		dataset string
+		c       core.Case
+		want    string
+	}{
+		{"gold", c, "case " + id + " has a trace: dataset gold holds call cases"},
+		{"agent-gold", call, "case c-plain has no trace: dataset agent-gold holds trace cases"},
+	} {
+		if _, _, err := st.PutCases(ctx, k, "demo", w.dataset, []core.Case{w.c}, dsAudit, false); !errors.Is(err, core.ErrInvalid) || err.Error() != w.want {
+			t.Errorf("%s into %s: %v, want %q", w.c.ID, w.dataset, err, w.want)
+		}
+	}
+
+	changed := *tr
+	changed.Output = "Order 1234 ships tomorrow."
+	c.Trace = &changed
+	if counts, _, err := st.PutCases(ctx, k, "demo", "agent-gold", []core.Case{c}, dsAudit, false); err != nil || counts.Changed != 1 {
+		t.Fatalf("change the transcript: %+v %v", counts, err)
+	}
+	if got := read(); got.Output != changed.Output {
+		t.Fatalf("changed transcript %+v", got)
+	}
+	if counts, _, err := st.RevertDataset(ctx, "demo", "agent-gold", time.Time{}, dsAudit, false); err != nil || counts.Changed != 1 {
+		t.Fatalf("revert: %+v %v", counts, err)
+	}
+	if got := read(); !reflect.DeepEqual(got, tr) {
+		t.Fatalf("after the revert: %+v, want %+v", got, tr)
+	}
+}

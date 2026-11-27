@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -154,7 +155,7 @@ func TestDatasetAddBuild(t *testing.T) {
 	if !ok {
 		t.Fatal("no command dataset add")
 	}
-	if _, err := add.Prepare(catalog.Values{"name": "gold"}); err == nil || err.Error() != "--file or --from-calls is required" {
+	if _, err := add.Prepare(catalog.Values{"name": "gold"}); err == nil || err.Error() != "--file, --from-calls or --from-traces is required" {
 		t.Fatalf("no --file: %v", err)
 	}
 	if _, err := add.Prepare(catalog.Values{"name": "gold", "file": "{\"id\":\"a\"}\n\nnot json\n"}); err == nil || err.Error() != "line 3 is not JSON" {
@@ -262,8 +263,8 @@ func TestDatasetAddFileAndCallsRefused(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--from-calls", "--since", "1h", "--file", dsExampleFile}, "give --file or --from-calls, not both"},
-		{nil, "--file or --from-calls is required"},
+		{[]string{"--from-calls", "--since", "1h", "--file", dsExampleFile}, "give one of --file, --from-calls and --from-traces"},
+		{nil, "--file, --from-calls or --from-traces is required"},
 		{[]string{"--from-calls"}, "--since is required with --from-calls"},
 		{[]string{"--file", dsExampleFile, "--since", "1h"}, "--since needs --from-calls"},
 		{[]string{"--from-calls", "--since", "7x"}, "--since must be a time ago"},
@@ -391,11 +392,17 @@ func TestDatasetAddFromTrace(t *testing.T) {
 
 func TestDatasetTraceNeedsFromCalls(t *testing.T) {
 	srv := servertest.Start(t)
-	for _, args := range [][]string{{"--trace", "4af7651916cd43dd8448eb211c80319c"}, {"--trace-where", "name:support-bot"},
-		{"--file", dsExampleFile, "--trace", "4af7651916cd43dd8448eb211c80319c"}} {
-		_, errOut, code := srv.CLI(t, append([]string{"dataset", "add", "gold"}, args...)...)
-		if code != 2 || !strings.Contains(errOut, "--trace and --trace-where go with --from-calls") {
-			t.Errorf("dataset add gold %v: exit %d, stderr %q; want 2", args, code, errOut)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--trace", "4af7651916cd43dd8448eb211c80319c"}, "--trace goes with --from-calls or --from-traces"},
+		{[]string{"--trace-where", "name:support-bot"}, "--trace-where goes with --from-calls"},
+		{[]string{"--file", dsExampleFile, "--trace", "4af7651916cd43dd8448eb211c80319c"}, "--trace goes with --from-calls or --from-traces"},
+	} {
+		_, errOut, code := srv.CLI(t, append([]string{"dataset", "add", "gold"}, c.args...)...)
+		if code != 2 || !strings.Contains(errOut, c.want) {
+			t.Errorf("dataset add gold %v: exit %d, stderr %q; want 2 and %q", c.args, code, errOut, c.want)
 		}
 	}
 	_, errOut, code := srv.CLI(t, "dataset", "add", "gold", "--from-calls", "--trace-where", "name:support-bot")
@@ -407,5 +414,78 @@ func TestDatasetTraceNeedsFromCalls(t *testing.T) {
 	if body, _ := json.Marshal(req.Body); err != nil || !strings.Contains(string(body), `"trace_where":"name:support-bot"`) ||
 		!strings.Contains(string(body), `"since":"`) {
 		t.Fatalf("request %+v %v", req, err)
+	}
+}
+
+func TestDatasetCreateSubject(t *testing.T) {
+	create, _, _ := catalog.Find([]string{"dataset", "create"})
+	req, err := create.Prepare(catalog.Values{"name": "d", "subject": "trace"})
+	body, _ := json.Marshal(req.Body)
+	if err != nil || req.Method != "PUT" || req.Path != "/admin/v1/eval/datasets/d" || string(body) != `{"description":"","kind":"cases","operation":"","subject":"trace"}` {
+		t.Fatalf("--subject trace: %+v %s %v", req, body, err)
+	}
+	req, err = create.Prepare(catalog.Values{"name": "d", "op": "support.reply"})
+	if body, _ := json.Marshal(req.Body); err != nil || strings.Contains(string(body), "subject") {
+		t.Fatalf("a call dataset: %s %v", body, err)
+	}
+	srv := servertest.Start(t)
+	for args, want := range map[string]string{"": "--op is required for a call dataset", "--subject call": "--op is required for a call dataset",
+		"--subject robot": "--subject takes call, trace or session"} {
+		_, errOut, code := srv.CLI(t, append([]string{"dataset", "create", "d"}, strings.Fields(args)...)...)
+		if code != 2 || !strings.Contains(errOut, want) {
+			t.Errorf("dataset create d %s: exit %d, stderr %q; want 2 and %q", args, code, errOut, want)
+		}
+	}
+	srv.MustCLI(t, "dataset", "create", "agent-gold", "--subject", "trace")
+	if out := srv.MustCLI(t, "dataset", "show", "agent-gold"); !regexp.MustCompile(`(?m)^kind +cases\nsubject +trace$`).MatchString(out) {
+		t.Errorf("dataset show:\n%s", out)
+	}
+}
+
+func TestDatasetAddFromTracesFlags(t *testing.T) {
+	add, _, _ := catalog.Find([]string{"dataset", "add"})
+	const a, b = "4af7651916cd43dd8448eb211c80319c", "5af7651916cd43dd8448eb211c80319c"
+	req, err := add.Prepare(catalog.Values{"name": "g", "from-traces": true, "trace": []string{a, b}, "sample": 3, "expected": "recorded"})
+	body, _ := json.Marshal(req.Body)
+	if err != nil || req.Method != "POST" || req.Path != "/admin/v1/eval/datasets/g/from-traces" ||
+		string(body) != `{"expected":"recorded","sample":3,"trace_ids":["`+a+`","`+b+`"]}` {
+		t.Fatalf("--from-traces --trace A --trace B: %+v %s %v", req, body, err)
+	}
+	req, err = add.Prepare(catalog.Values{"name": "g", "from-traces": true, "where": "tag:vip,loop", "since": "1h", "until": "2026-10-01"})
+	var got map[string]any
+	if body, _ := json.Marshal(req.Body); err != nil || json.Unmarshal(body, &got) != nil || got["where"] != "tag:vip,loop" ||
+		got["until"] != "2026-10-01T00:00:00Z" || got["since"] == nil || got["trace_ids"] != nil {
+		t.Fatalf("--where: %s %v", body, err)
+	}
+	if _, err := add.Prepare(catalog.Values{"name": "g", "from-calls": true, "trace": []string{a, b}}); err == nil || err.Error() != "--from-calls takes one --trace" {
+		t.Fatalf("--from-calls with two --trace: %v", err)
+	}
+	req, err = add.Prepare(catalog.Values{"name": "g", "from-calls": true, "trace": []string{a}})
+	if body, _ := json.Marshal(req.Body); err != nil || string(body) != `{"trace":"`+a+`"}` {
+		t.Fatalf("--from-calls --trace A: %s %v", body, err)
+	}
+	srv := servertest.Start(t)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--where", "tag:vip", "--since", "1h"}, "--where goes with --from-traces"},
+		{[]string{"--from-calls", "--since", "1h", "--where", "tag:vip"}, "--where goes with --from-traces"},
+		{[]string{"--from-traces", "--where", "tag:vip"}, "--since is required with --where"},
+		{[]string{"--trace", a}, "--trace goes with --from-calls or --from-traces"},
+		{[]string{"--file", dsExampleFile, "--from-traces", "--trace", a}, "give one of --file, --from-calls and --from-traces"},
+		{[]string{"--from-calls", "--from-traces", "--trace", a}, "give one of --file, --from-calls and --from-traces"},
+		{[]string{"--from-traces", "--trace", a, "--op", "support.reply"}, "--op goes with --from-calls"},
+		{[]string{"--from-traces", "--trace", a, "--trace-where", "name:x"}, "--trace-where goes with --from-calls"},
+	} {
+		_, errOut, code := srv.CLI(t, append([]string{"dataset", "add", "gold"}, c.args...)...)
+		if code != 2 || !strings.Contains(errOut, c.want) {
+			t.Errorf("dataset add gold %v: exit %d, stderr %q; want 2 and %q", c.args, code, errOut, c.want)
+		}
+	}
+	var printed strings.Builder
+	if err := add.Print(&printed, []byte(`{"added":1,"changed":0,"unchanged":2,"skipped":{"trace_sensitive":1,"no_text":3}}`)); err != nil ||
+		printed.String() != "added 1, changed 0, unchanged 2\nskipped: no_text 3, trace_sensitive 1\nnext: bobr dataset show <name>\n" {
+		t.Fatalf("print: %q %v", printed.String(), err)
 	}
 }

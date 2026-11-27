@@ -45,6 +45,7 @@ func changeJSON(v any) ([]byte, error) {
 // datasetSnapshot is a dataset change row's before or after: settings and counts, never case text.
 type datasetSnapshot struct {
 	Kind        string `json:"kind"`
+	Subject     string `json:"subject,omitempty"` // trace or session; "" for a call dataset, whose change rows stay as they were
 	Operation   string `json:"operation,omitempty"`
 	Rubric      string `json:"rubric,omitempty"`
 	Description string `json:"description,omitempty"`
@@ -68,6 +69,10 @@ func snapshotDataset(ctx context.Context, tx pgx.Tx, project, name string) (*dat
 }
 
 func snapshotOf(d core.Dataset) *datasetSnapshot {
-	return &datasetSnapshot{Kind: d.Kind, Operation: d.Operation, Rubric: d.Rubric, Description: d.Description,
+	subject := d.Subject
+	if subject == core.SubjectCall {
+		subject = ""
+	}
+	return &datasetSnapshot{Kind: d.Kind, Subject: subject, Operation: d.Operation, Rubric: d.Rubric, Description: d.Description,
 		Cases: d.Cases, Dev: d.Dev, Holdout: d.Holdout}
 }

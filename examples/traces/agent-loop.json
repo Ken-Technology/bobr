@@ -1,0 +1,469 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "shop-agent"}}
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {"name": "shop-agent.tracing"},
+          "spans": [
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "a3ce929d0e0e4736",
+              "parentSpanId": "",
+              "name": "invoke_agent loop-bot",
+              "kind": 1,
+              "startTimeUnixNano": "1767229200000000000",
+              "endTimeUnixNano": "1767229213000000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "invoke_agent"}},
+                {"key": "gen_ai.agent.name", "value": {"stringValue": "loop-bot"}},
+                {"key": "bobr.session", "value": {"stringValue": "sess-60"}},
+                {"key": "bobr.user", "value": {"stringValue": "user-9"}},
+                {"key": "bobr.tags", "value": {"arrayValue": {"values": [{"stringValue": "loop"}]}}},
+                {"key": "bobr.input", "value": {"stringValue": "Find order 5678"}},
+                {"key": "bobr.output", "value": {"stringValue": "I could not find order 5678."}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c000000000001",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229201000000000",
+              "endTimeUnixNano": "1767229201400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c000000000001",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229201500000000",
+              "endTimeUnixNano": "1767229201600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c000000000002",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229202000000000",
+              "endTimeUnixNano": "1767229202400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c000000000002",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229202500000000",
+              "endTimeUnixNano": "1767229202600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c000000000003",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229203000000000",
+              "endTimeUnixNano": "1767229203400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c000000000003",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229203500000000",
+              "endTimeUnixNano": "1767229203600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c000000000004",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229204000000000",
+              "endTimeUnixNano": "1767229204400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c000000000004",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229204500000000",
+              "endTimeUnixNano": "1767229204600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c000000000005",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229205000000000",
+              "endTimeUnixNano": "1767229205400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c000000000005",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229205500000000",
+              "endTimeUnixNano": "1767229205600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c000000000006",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229206000000000",
+              "endTimeUnixNano": "1767229206400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c000000000006",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229206500000000",
+              "endTimeUnixNano": "1767229206600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c000000000007",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229207000000000",
+              "endTimeUnixNano": "1767229207400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c000000000007",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229207500000000",
+              "endTimeUnixNano": "1767229207600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c000000000008",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229208000000000",
+              "endTimeUnixNano": "1767229208400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c000000000008",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229208500000000",
+              "endTimeUnixNano": "1767229208600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c000000000009",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229209000000000",
+              "endTimeUnixNano": "1767229209400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c000000000009",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229209500000000",
+              "endTimeUnixNano": "1767229209600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c00000000000a",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229210000000000",
+              "endTimeUnixNano": "1767229210400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c00000000000a",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229210500000000",
+              "endTimeUnixNano": "1767229210600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c00000000000b",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229211000000000",
+              "endTimeUnixNano": "1767229211400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c00000000000b",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229211500000000",
+              "endTimeUnixNano": "1767229211600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "ca7c00000000000c",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "chat",
+              "kind": 3,
+              "startTimeUnixNano": "1767229212000000000",
+              "endTimeUnixNano": "1767229212400000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "small-1"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "30"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Find order 5678\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Looking up order 5678.\"}]}]"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "spanId": "100c00000000000c",
+              "parentSpanId": "a3ce929d0e0e4736",
+              "name": "execute_tool lookup_order",
+              "kind": 1,
+              "startTimeUnixNano": "1767229212500000000",
+              "endTimeUnixNano": "1767229212600000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "lookup_order"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"order_id\":\"5678\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"status\":\"not_found\"}"}}
+              ],
+              "status": {}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
