@@ -60,10 +60,10 @@ export function byName(list: ApiObject[], name: string | undefined): ApiObject |
 }
 
 export type Source = 'variant' | 'operation' | 'group' | 'project';
-export type SettingKey = 'model' | 'vendors' | 'thinking' | 'max_tokens' | 'temperature' | 'prompt' | 'cache' | 'capture';
+export type SettingKey = 'model' | 'vendors' | 'thinking' | 'max_tokens' | 'temperature' | 'prompt' | 'cache' | 'capture' | 'eval_gate';
 export interface Effective { value: unknown; source: Source }
 
-export const SETTING_KEYS: SettingKey[] = ['model', 'vendors', 'thinking', 'max_tokens', 'temperature', 'prompt', 'cache', 'capture'];
+export const SETTING_KEYS: SettingKey[] = ['model', 'vendors', 'thinking', 'max_tokens', 'temperature', 'prompt', 'cache', 'capture', 'eval_gate'];
 export const THINKING_LADDER: ThinkingLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'max'];
 
 // isSet mirrors the server: an empty string or list, a max_tokens of 0 and an absent pointer are not set.
@@ -76,7 +76,8 @@ function isSet(key: SettingKey, v: unknown): boolean {
 
 // effectiveSettings is what an operation (or one of its variants) runs: each field from the
 // narrowest level that sets it. A level that sets a different model and no vendors drops the
-// vendors it inherited, because a vendor order belongs to the model it was written for.
+// vendors it inherited, because a vendor order belongs to the model it was written for. The
+// eval_gate comes from the operation, its group or the project, never a variant, as the server reads it.
 export function effectiveSettings(op: OperationSpec, group?: GroupSpec, project?: SettingsSpec, variant?: Variant): Partial<Record<SettingKey, Effective>> {
   const out: Partial<Record<SettingKey, Effective>> = {};
   const levels: [Source, Settings | undefined][] = [
@@ -89,6 +90,7 @@ export function effectiveSettings(op: OperationSpec, group?: GroupSpec, project?
     if (!s) continue;
     if (isSet('model', s.model) && s.model !== out.model?.value) delete out.vendors;
     for (const key of SETTING_KEYS) {
+      if (key === 'eval_gate' && source === 'variant') continue;
       if (isSet(key, s[key])) out[key] = { value: s[key], source };
     }
   }

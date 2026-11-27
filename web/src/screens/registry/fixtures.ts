@@ -16,7 +16,8 @@ const at = (hoursAgo: number) => new Date(LOADED - hoursAgo * HOUR).toISOString(
 const vendor = (x: string, adapter: string) => ({ adapter, base_url: `https://fake-${x}.example.com/v1`, key_ref: `fake-${x}-key` });
 
 const SEEDS: [ObjectKind, string, unknown][] = [
-  ['group', 'support', { settings: { model: 'small-1' }, owners: ['ana@example.com'] }],
+  // The support group requires the evals gate before a production move; lead.fit turns it off for itself.
+  ['group', 'support', { settings: { model: 'small-1', eval_gate: 'required' }, owners: ['ana@example.com'] }],
   ['group', 'search', { owners: ['ana@example.com'] }],
   ['group', 'agents', { owners: ['ana@example.com'] }],
   ['operation', 'support.reply', {
@@ -27,7 +28,7 @@ const SEEDS: [ObjectKind, string, unknown][] = [
   }],
   ['operation', 'support.classify', { group: 'support', type: 'chat' }],
   // An evaluation operation, so the verdict drift screen (#/drift) has data in the demo.
-  ['operation', 'lead.fit', { group: 'support', type: 'evaluation' }],
+  ['operation', 'lead.fit', { group: 'support', type: 'evaluation', settings: { eval_gate: 'off' } }],
   ['operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'embed-1' } }],
   ['operation', 'search.rerank', { group: 'search', type: 'rerank', settings: { model: 'small-2' } }],
   ['operation', 'agents.plan', {
