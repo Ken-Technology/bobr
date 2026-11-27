@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
@@ -157,7 +158,7 @@ func texts(s *Span) (system []core.ContentPart, input []core.Message, output []c
 				for _, msg := range msgs {
 					fOutput = append(fOutput, msg.parts...)
 					if fFinish == "" {
-						fFinish = finishReason(msg.finish)
+						fFinish = ledger.FinishReason(msg.finish)
 					}
 				}
 			}

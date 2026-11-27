@@ -5,7 +5,8 @@
 
 Each method sends one request to bobr's admin API with the bobr key: never retried (R13), never sent to a vendor,
 and with no fallback, since there is nothing to fall back on. A tenant key goes only in the body of the one request
-that sets it: the SDK keeps no copy, and it never appears in a repr, a log line or an error.
+that sets it: the SDK keeps no copy, and it never appears in a repr, a log line or an error. Every write takes
+on_behalf_of, sent as X-Bobr-On-Behalf-Of: who the write acts for, kept in bobr's audit with its reason.
 """
 
 # The helpers run their client's core loop on its state.
@@ -45,6 +46,7 @@ class TenantKeys:
         mode: str | None = None,
         dry_run: bool = False,
         reason: str | None = None,
+        on_behalf_of: str | None = None,
     ) -> dict[str, Any]:
         """Store the tenant's key for vendor (PUT /admin/v1/tenants/{tenant}/keys/{vendor}).
 
@@ -66,11 +68,19 @@ class TenantKeys:
             mode=mode,
             dry_run=dry_run,
             reason=reason,
+            on_behalf_of=on_behalf_of,
         )
         return c._run(gen)
 
     def set_mode(
-        self, tenant: str, vendor: str, mode: str, *, dry_run: bool = False, reason: str | None = None
+        self,
+        tenant: str,
+        vendor: str,
+        mode: str,
+        *,
+        dry_run: bool = False,
+        reason: str | None = None,
+        on_behalf_of: str | None = None,
     ) -> dict[str, Any]:
         """Change the live key's mode in place, fallback or exclusive (PATCH /admin/v1/tenants/{tenant}/keys/{vendor}).
 
@@ -79,19 +89,34 @@ class TenantKeys:
         for another mode, before anything is sent.
         """
         c = self._client
-        return c._run(tenancy.tenant_keys_set_mode(c._state, tenant, vendor, mode, dry_run=dry_run, reason=reason))
+        gen = tenancy.tenant_keys_set_mode(
+            c._state, tenant, vendor, mode, dry_run=dry_run, reason=reason, on_behalf_of=on_behalf_of
+        )
+        return c._run(gen)
 
-    def list(self, tenant: str) -> builtins.list[TenantKey]:
-        """One page of the tenant's live keys, with their health (GET /admin/v1/tenants/{tenant}/keys)."""
-        return self._client._run(tenancy.tenant_keys_list(self._client._state, tenant))
+    def list(self, tenant: str | None = None, *, vendor: str | None = None) -> builtins.list[TenantKey]:
+        """Every live key with its health: the tenant's (GET /admin/v1/tenants/{tenant}/keys), or with no tenant every
+        tenant's (GET /admin/v1/tenant-keys); vendor keeps one vendor's. Pages are read by next_cursor."""
+        return self._client._run(tenancy.tenant_keys_list(self._client._state, tenant, vendor=vendor))
 
-    def revoke(self, tenant: str, vendor: str, *, dry_run: bool = False, reason: str | None = None) -> dict[str, Any]:
+    def revoke(
+        self,
+        tenant: str,
+        vendor: str,
+        *,
+        dry_run: bool = False,
+        reason: str | None = None,
+        on_behalf_of: str | None = None,
+    ) -> dict[str, Any]:
         """Revoke the tenant's live key for vendor (DELETE /admin/v1/tenants/{tenant}/keys/{vendor}).
 
         reason: sent as X-Bobr-Reason; bobr refuses a write without one.
         """
         c = self._client
-        return c._run(tenancy.tenant_keys_revoke(c._state, tenant, vendor, dry_run=dry_run, reason=reason))
+        gen = tenancy.tenant_keys_revoke(
+            c._state, tenant, vendor, dry_run=dry_run, reason=reason, on_behalf_of=on_behalf_of
+        )
+        return c._run(gen)
 
 
 class Picks:
@@ -114,6 +139,7 @@ class Picks:
         entity: str | None = None,
         dry_run: bool = False,
         reason: str | None = None,
+        on_behalf_of: str | None = None,
     ) -> dict[str, Any]:
         """Store a pick, an upsert (PUT /admin/v1/picks). Exactly one of operation and group, else ValueError.
 
@@ -129,6 +155,7 @@ class Picks:
             entity=entity,
             dry_run=dry_run,
             reason=reason,
+            on_behalf_of=on_behalf_of,
         )
         return c._run(gen)
 
@@ -140,7 +167,7 @@ class Picks:
         tenant: str | None = None,
         entity: str | None = None,
     ) -> builtins.list[Pick]:
-        """One page of the stored picks (GET /admin/v1/picks)."""
+        """Every stored pick that matches (GET /admin/v1/picks). Pages are read by next_cursor."""
         c = self._client
         return c._run(tenancy.picks_list(c._state, operation=operation, group=group, tenant=tenant, entity=entity))
 
@@ -153,6 +180,7 @@ class Picks:
         entity: str | None = None,
         dry_run: bool = False,
         reason: str | None = None,
+        on_behalf_of: str | None = None,
     ) -> dict[str, Any]:
         """Delete a stored pick (DELETE /admin/v1/picks). Exactly one of operation and group, else ValueError.
 
@@ -160,7 +188,14 @@ class Picks:
         """
         c = self._client
         gen = tenancy.picks_delete(
-            c._state, operation=operation, group=group, tenant=tenant, entity=entity, dry_run=dry_run, reason=reason
+            c._state,
+            operation=operation,
+            group=group,
+            tenant=tenant,
+            entity=entity,
+            dry_run=dry_run,
+            reason=reason,
+            on_behalf_of=on_behalf_of,
         )
         return c._run(gen)
 
@@ -186,6 +221,7 @@ class AsyncTenantKeys:
         mode: str | None = None,
         dry_run: bool = False,
         reason: str | None = None,
+        on_behalf_of: str | None = None,
     ) -> dict[str, Any]:
         """Store the tenant's key for vendor: TenantKeys.set, awaited."""
         c = self._client
@@ -200,27 +236,46 @@ class AsyncTenantKeys:
             mode=mode,
             dry_run=dry_run,
             reason=reason,
+            on_behalf_of=on_behalf_of,
         )
         return await c._run(gen)
 
     async def set_mode(
-        self, tenant: str, vendor: str, mode: str, *, dry_run: bool = False, reason: str | None = None
+        self,
+        tenant: str,
+        vendor: str,
+        mode: str,
+        *,
+        dry_run: bool = False,
+        reason: str | None = None,
+        on_behalf_of: str | None = None,
     ) -> dict[str, Any]:
         """Change the live key's mode in place: TenantKeys.set_mode, awaited."""
         c = self._client
-        gen = tenancy.tenant_keys_set_mode(c._state, tenant, vendor, mode, dry_run=dry_run, reason=reason)
+        gen = tenancy.tenant_keys_set_mode(
+            c._state, tenant, vendor, mode, dry_run=dry_run, reason=reason, on_behalf_of=on_behalf_of
+        )
         return await c._run(gen)
 
-    async def list(self, tenant: str) -> builtins.list[TenantKey]:
-        """One page of the tenant's live keys: TenantKeys.list, awaited."""
-        return await self._client._run(tenancy.tenant_keys_list(self._client._state, tenant))
+    async def list(self, tenant: str | None = None, *, vendor: str | None = None) -> builtins.list[TenantKey]:
+        """Every live key: TenantKeys.list, awaited."""
+        return await self._client._run(tenancy.tenant_keys_list(self._client._state, tenant, vendor=vendor))
 
     async def revoke(
-        self, tenant: str, vendor: str, *, dry_run: bool = False, reason: str | None = None
+        self,
+        tenant: str,
+        vendor: str,
+        *,
+        dry_run: bool = False,
+        reason: str | None = None,
+        on_behalf_of: str | None = None,
     ) -> dict[str, Any]:
         """Revoke the tenant's live key for vendor: TenantKeys.revoke, awaited."""
         c = self._client
-        return await c._run(tenancy.tenant_keys_revoke(c._state, tenant, vendor, dry_run=dry_run, reason=reason))
+        gen = tenancy.tenant_keys_revoke(
+            c._state, tenant, vendor, dry_run=dry_run, reason=reason, on_behalf_of=on_behalf_of
+        )
+        return await c._run(gen)
 
 
 class AsyncPicks:
@@ -242,6 +297,7 @@ class AsyncPicks:
         entity: str | None = None,
         dry_run: bool = False,
         reason: str | None = None,
+        on_behalf_of: str | None = None,
     ) -> dict[str, Any]:
         """Store a pick: Picks.set, awaited."""
         c = self._client
@@ -254,6 +310,7 @@ class AsyncPicks:
             entity=entity,
             dry_run=dry_run,
             reason=reason,
+            on_behalf_of=on_behalf_of,
         )
         return await c._run(gen)
 
@@ -265,7 +322,7 @@ class AsyncPicks:
         tenant: str | None = None,
         entity: str | None = None,
     ) -> builtins.list[Pick]:
-        """One page of the stored picks: Picks.list, awaited."""
+        """Every stored pick that matches: Picks.list, awaited."""
         c = self._client
         return await c._run(
             tenancy.picks_list(c._state, operation=operation, group=group, tenant=tenant, entity=entity)
@@ -280,10 +337,18 @@ class AsyncPicks:
         entity: str | None = None,
         dry_run: bool = False,
         reason: str | None = None,
+        on_behalf_of: str | None = None,
     ) -> dict[str, Any]:
         """Delete a stored pick: Picks.delete, awaited."""
         c = self._client
         gen = tenancy.picks_delete(
-            c._state, operation=operation, group=group, tenant=tenant, entity=entity, dry_run=dry_run, reason=reason
+            c._state,
+            operation=operation,
+            group=group,
+            tenant=tenant,
+            entity=entity,
+            dry_run=dry_run,
+            reason=reason,
+            on_behalf_of=on_behalf_of,
         )
         return await c._run(gen)

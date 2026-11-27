@@ -224,10 +224,12 @@ func runSample(ctx context.Context, spec core.VendorSpec, n int, s core.Sample) 
 		return res
 	}
 
-	out, field, err := mapAnswer(ctx, k, p, req, vars)
-	if out != nil {
+	// The answer only when the mapping built one: a failed check shows it, but a zero answer that only carries the
+	// usage would show an answer the mapping never gave.
+	out, built, field, err := mapAnswer(ctx, k, p, req, vars)
+	res.Usage = k.usage(out)
+	if built {
 		res.Answer, _ = json.Marshal(out)
-		res.Usage = k.usage(out)
 	}
 	if err != nil {
 		return fail(field, message(err))
@@ -249,31 +251,35 @@ func mapRequest(ctx context.Context, p *programs, vars map[string]any) ([]byte, 
 }
 
 // mapAnswer builds the canonical answer of a 2xx vendor answer: the usage mapping first, so a later failure keeps
-// what the vendor billed, then the response mapping and the type's decode and check. On a failure it returns the
-// answer it has (a zero one when none decoded) carrying the usage, the field that failed, and the error.
-func mapAnswer(ctx context.Context, k kind, p *programs, req any, vars map[string]any) (any, string, error) {
+// what the vendor billed, then the response mapping and the type's decode and check. It always returns an answer
+// that carries the usage; built says the response mapping's output decoded into it, and is false for the zero
+// answer it returns when none did. On a failure it also returns the field that failed and the error.
+func mapAnswer(ctx context.Context, k kind, p *programs, req any, vars map[string]any) (any, bool, string, error) {
 	var usage *core.Usage
 	if p.usage != nil {
 		v, err := eval(ctx, p.usage, vars)
 		if err != nil {
-			return k.zero(core.Usage{}), "usage", err
+			return k.zero(core.Usage{}), false, "usage", err
 		}
 		u, err := decodeUsage(v)
 		if err != nil {
-			return k.zero(core.Usage{}), "usage", err
+			return k.zero(core.Usage{}), false, "usage", err
 		}
 		usage = &u
 	}
+	u := core.Usage{}
+	if usage != nil {
+		u = *usage
+	}
 	v, err := eval(ctx, p.response, vars)
 	if err != nil {
-		u := core.Usage{}
-		if usage != nil {
-			u = *usage
-		}
-		return k.zero(u), "response", err
+		return k.zero(u), false, "response", err
 	}
 	out, err := k.decode(req, v, usage)
-	return out, "response", err
+	if out == nil {
+		return k.zero(u), false, "response", err
+	}
+	return out, true, "response", err
 }
 
 // vendorKind runs the error mapping: the kind it names, or "" for the standard table. A failure, a value that is

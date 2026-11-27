@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -174,14 +175,10 @@ func runOnFreshStack(t *testing.T, root string, p *Page, blocks *int) {
 		t.Fatalf("examples/demo/setup.sh wrote no admin key: %v", err)
 	}
 
-	env := envMap(baseEnv())
-	setAll(env, map[string]string{
+	env := pageEnv(t, root, map[string]string{
 		"BOBR_URL": bobrURL, "BOBR_KEY": strings.TrimSpace(string(key)), "BOBR_FAKE_URL": fakeURL,
 		"BOBR_DEMO_DIR": tmp, "HOME": tmp, "PATH": path,
 	})
-	if hasPython(p) {
-		setAll(env, uvEnv(t, root))
-	}
 	n, f := Run(t.Context(), p, RunOptions{Dir: root, Env: env})
 	*blocks = n
 	if f != nil {
@@ -252,9 +249,19 @@ func refuseDemoDir(t *testing.T, root string) {
 	}
 }
 
-func hasPython(p *Page) bool {
-	return slices.ContainsFunc(p.Blocks, func(b Block) bool { return b.Run && b.Lang == "python" })
+// pageEnv is the environment of a fresh stack page's first block: this process's without its BOBR_
+// variables, with set on top and uv pointed at the real home folder (findUV). Every page gets uv's
+// variables, not only one with a python block: an sh block may run scripts/uv.sh too, and with HOME the
+// page's temporary folder it would download uv and Python into that folder.
+func pageEnv(t *testing.T, root string, set map[string]string) map[string]string {
+	env := envMap(baseEnv())
+	setAll(env, set)
+	setAll(env, findUV(t, root))
+	return env
 }
+
+// findUV is uvEnv; a test puts a fake in its place.
+var findUV = uvEnv
 
 var (
 	uvOnce sync.Once
@@ -441,26 +448,45 @@ func (p *proc) waitURL(t *testing.T) string {
 	return ""
 }
 
-// waitHealthy waits up to 30 seconds for GET <url>/healthz to answer 200.
+// waitHealthy waits up to 30 seconds for bobr to log that it is serving and for GET <url>/healthz to
+// answer 200.
 func (p *proc) waitHealthy(t *testing.T, url string) {
 	t.Helper()
+	if err := p.healthy(url, 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// serving is in the line bobr logs once it holds its port (internal/server).
+const serving = "bobr is serving"
+
+// healthy is waitHealthy's wait. freePort closed the port before bobr bound it, so another server may
+// have taken it, and then bobr fails to bind it and exits. Until bobr has logged that it serves, a 200
+// may be that server's, so it does not count.
+func (p *proc) healthy(url string, wait time.Duration) error {
 	client := &http.Client{Timeout: 2 * time.Second}
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(wait)
 	for {
-		resp, err := client.Get(url + "/healthz")
-		if err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return
+		ok, last := false, fmt.Sprintf("it has not logged %q", serving)
+		if strings.Contains(p.output(), serving) {
+			resp, err := client.Get(url + "/healthz")
+			if err != nil {
+				last = err.Error()
+			} else {
+				resp.Body.Close()
+				ok, last = resp.StatusCode == http.StatusOK, resp.Status
 			}
 		}
 		select {
 		case <-p.exited:
-			t.Fatalf("%s exited before GET /healthz answered 200", p.name)
+			return fmt.Errorf("%s exited before GET /healthz answered 200", p.name)
 		default:
 		}
+		if ok {
+			return nil
+		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%s: GET %s/healthz did not answer 200 within 30 seconds (last: %v)", p.name, url, err)
+			return fmt.Errorf("%s: GET %s/healthz did not answer 200 within %s (last: %s)", p.name, url, wait, last)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -485,4 +511,53 @@ func (w *firstLine) Write(b []byte) (int, error) {
 		}
 	}
 	return len(b), nil
+}
+
+// Every fresh stack page's environment points uv at the real home folder, a page without a python block
+// too: its sh blocks may run scripts/uv.sh, and HOME is the page's temporary folder.
+func TestPageEnvPointsUVAtTheRealHome(t *testing.T) {
+	uv := map[string]string{
+		"BOBR_UV_HOME":          "/home/someone/.local/share/bobr/uv/1.0",
+		"UV_CACHE_DIR":          "/home/someone/.cache/uv",
+		"UV_PYTHON_INSTALL_DIR": "/home/someone/.local/share/uv/python",
+	}
+	findUV = func(*testing.T, string) map[string]string { return uv }
+	t.Cleanup(func() { findUV = uvEnv })
+	env := pageEnv(t, "", map[string]string{"HOME": "/tmp/page", "BOBR_URL": "http://127.0.0.1:1"})
+	for k, v := range uv {
+		if env[k] != v {
+			t.Errorf("%s = %q, want %q", k, env[k], v)
+		}
+	}
+	if env["HOME"] != "/tmp/page" || env["BOBR_URL"] != "http://127.0.0.1:1" {
+		t.Errorf("HOME = %q, BOBR_URL = %q", env["HOME"], env["BOBR_URL"])
+	}
+}
+
+// A 200 on bobr's port counts only once bobr has logged that it serves there, and not after bobr exited:
+// until then it may come from another server that took the port.
+func TestHealthyWaitsForBobrToServe(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer other.Close()
+	newProc := func(logged string, exited bool) *proc {
+		p := &proc{name: "bobr", exited: make(chan struct{})}
+		p.out.WriteString(logged)
+		if exited {
+			close(p.exited)
+		}
+		return p
+	}
+
+	starting := newProc(`{"level":"INFO","msg":"migrations applied"}`+"\n", false)
+	if err := starting.healthy(other.URL, 500*time.Millisecond); err == nil || !strings.Contains(err.Error(), "has not logged") {
+		t.Errorf("bobr still starting: %v", err)
+	}
+	failed := newProc(`{"level":"ERROR","msg":"listen tcp: address already in use"}`+"\n", true)
+	if err := failed.healthy(other.URL, 5*time.Second); err == nil || !strings.Contains(err.Error(), "exited") {
+		t.Errorf("bobr exited: %v", err)
+	}
+	serving := newProc(`{"level":"INFO","msg":"bobr is serving","listen":"127.0.0.1:1"}`+"\n", false)
+	if err := serving.healthy(other.URL, 5*time.Second); err != nil {
+		t.Errorf("bobr serving: %v", err)
+	}
 }

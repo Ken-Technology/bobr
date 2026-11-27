@@ -27,11 +27,11 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
    - Never retry a write blind: read the object again first, then decide.
    - `bobr eval gate` and `bobr ab verdict` answer with exits of their own: 0 decided and passing, 7 decided and failing, 8 not decided yet. Read the answer and its numbers from the JSON all the same.
 4. **The server decides what a key may change; you still ask before you raise production traffic.** A `change` key cannot touch vendors, keys, secrets, project settings, capture or sensitive settings. A locked object stays with admins. `bobr variant rm` refuses an arm of a running experiment. Ask the person for a written yes before you raise production traffic (a variant weight above 0, an A/B start or ramp, a switch of the operation) or delete anything you did not create, unless the instructions you run under say otherwise. The contract's `promote` line, which the person set, is such an instruction.
-5. **Spend is capped by the server.** Every eval call counts against the project's test spend caps, `tests.run_cap_usd` and `tests.daily_cap_usd` in `bobr get settings --json` (a new project starts at 5 USD per run and 50 USD a day). A run that reaches the daily cap pauses until the next UTC day. You may pass a lower `--cap`, never a higher one. The climb's own total is in its contract, and each run's `--cap` is at most what is left of it.
+5. **Spend is capped by the server.** Every eval call counts against the project's test spend caps, `tests.run_cap_usd` and `tests.daily_cap_usd` in `bobr get settings --json` (absent or 0 means the defaults: 5 USD per run and 50 USD a day). A run that reaches the daily cap pauses until the next UTC day. You may pass a lower `--cap`, never a higher one. The climb's own total is in its contract, and each run's `--cap` is at most what is left of it. Never pass `--cap 0`: bobr reads it as no cap given and uses the suite's or the project's run cap. When nothing of the total is left, stop on the budget.
 6. **Captured text never leaves bobr.** A sensitive operation (`spec.sensitive`) or a zero-retention one (`spec.settings.privacy.zdr`) has no captured text: its dataset comes from a file the person gives. A climb's files cite case ids and run ids, never the text of a case or an answer, not even a label.
 7. **Receipts.** Every number in the contract, the ledger and the scorecard is copied from a command output saved under `.bobr-climb/<run>/`, and names that file.
-8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_` (`bobr variant add` is `variant_add`), with the same arguments. A command `bobr schema` marks `"mcp": false` has no tool: `bobr eval run`, `bobr eval gate`, `bobr ab verdict` and `bobr skills install`. With MCP only, start each run with `eval_start` and read it with `eval_show` until its `status` is no longer `running`, read an experiment's verdict from `ab_report`, and ask the person to run the gate.
-9. **Follow the operation's eval gate.** Before a promote that moves production traffic (`ab` or `live`), read `spec.settings.eval_gate` in `bobr op show <op> --json`, or its group's (`bobr get group <group> --json`) when the operation sets none. Unset means `off`.
+8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_`, with each `-` made `_` (`bobr variant add` is `variant_add`, `bobr dataset rm-case` is `dataset_rm_case`), with the same arguments. A command `bobr schema` marks `"mcp": false` has no tool: `bobr eval run`, `bobr eval gate`, `bobr ab verdict` and `bobr skills install`. With MCP only, start each run with `eval_start` and read it with `eval_show` until its `status` is no longer `running`, read an experiment's verdict from `ab_report`, and ask the person to run the gate.
+9. **Follow the operation's eval gate.** Before a promote that moves production traffic (`ab` or `live`), read `spec.settings.eval_gate` in `bobr op show <op> --json`, or its group's (`bobr get group <group> --json`) when the operation sets none, or else the project default, `spec.defaults.eval_gate` in `bobr get settings --json`. Unset there too means `off`.
    - `required`: a passing `bobr eval gate --suite <suite> --candidate variant:<best> --baseline variant:<live>` (exit 0) comes first. A failing (7) or undecided (8) one stops the promote: the result stays `pending`, and you report why.
    - `advisory`: run the gate, write its answer into the scorecard, and let the person decide.
    - `off`: the confirm is enough.
@@ -67,9 +67,9 @@ bobr ab list --op <op> --state running --json > .bobr-climb/<run>/experiments.js
 - `op.json`: `spec.settings` (model, thinking, `eval_gate`), `spec.variants` (an operation that lists none has one, `default`, at weight 100: that is `<live>`), `spec.group`, `spec.sensitive` and `spec.settings.privacy`.
 - `experiments.json`: an experiment listed here stops the climb (see "When to use it").
 - `settings.json`: `spec.tests` holds the test caps (Rule 5).
-- The gate: `spec.settings.eval_gate`, else `bobr get group <group> --json > .bobr-climb/<run>/group.json` and its `spec.settings.eval_gate`, else `off`.
+- The gate: `spec.settings.eval_gate`, else `bobr get group <group> --json > .bobr-climb/<run>/group.json` and its `spec.settings.eval_gate`, else `spec.defaults.eval_gate` in `settings.json`, else `off`.
 
-Write `contract.md` from the template: the operation; the goal in the owner's words; the primary metric (the suite's score on the dev split, or cost per good answer, the cost per call over the score); the bar; the guardrails (cost per call, p95 latency and error rate, each with its limit, by default at most 2 times the baseline's cost per call, at most 2 times its p95 latency or 1000 ms, whichever is higher (a fast local vendor answers in about 0 ms, and a pure ratio of that is noise), and an error rate of at most 0.02); the surface (which variant settings may change: model, thinking, max tokens, prompt version, temperature, cache policy); the budget (8 rounds by default, and a total in USD within the test caps); `promote: none | ab | live` (`none` by default; `ab` names its share and primary metric); and the gate as read above.
+Write `contract.md` from the template: the operation; the goal in the owner's words; the primary metric (the suite's score on the dev split, or cost per good answer, the cost per call over the score); the bar; the guardrails (cost per call, p95 latency and error rate, each with its limit, by default at most 2 times the baseline's cost per call, at most 2 times its p95 latency or 50 ms, whichever is higher (a fast local vendor answers in about 0 ms, and a pure ratio of that is noise), and an error rate of at most 0.02); the surface (which variant settings may change: model, thinking, max tokens, prompt version, temperature, cache policy); the budget (8 rounds by default, and a total in USD within the test caps); `promote: none | ab | live` (`none` by default; `ab` names its share and primary metric); and the gate as read above.
 
 Show the contract to the person and wait for their yes before round 1. When the person's request already sets the bar, the budget and the promote line, it is that yes: write "Confirmed by the person on: <date>, in their request" and go on.
 
@@ -105,19 +105,21 @@ In `aa.json`, `id` is the run id and `summary.candidates[0]` holds `score`, its 
 [.calls[] | select(.variant == $variant)] as $c
 | ($c | length) as $n
 | ($c | map(.latency_ms) | sort) as $l
-| {calls: $n,
+| if $n == 0 then {calls: 0} else
+  {calls: $n,
    cost_per_call: (($c | map(.cost_usd) | add) / $n),
    p95_ms: $l[(($n * 0.95) | ceil) - 1],
    error_rate: (($c | map(select(.status != "ok")) | length) / $n)}
+  end
 ```
 
 ```sh
 jq -c --arg variant <live> -f .bobr-climb/<run>/guard.jq .bobr-climb/<run>/round-0/calls.json > .bobr-climb/<run>/round-0/guard.json
 ```
 
-A run with more than 500 calls pages on: read `next_cursor` and pass it with `--cursor` until it is empty, then join the pages.
+A run with more than 500 calls pages on: read `next_cursor` and pass it with `--cursor` until it is empty, then join the pages. A run whose answers bobr all reused made no calls, and its `guard.json` is `{"calls": 0}`: read the guardrails from the run that made those answers.
 
-**Red.** A candidate that must be worse, a much smaller model (`bobr list model --json`), must score below the baseline by more than the noise floor:
+**Red.** A candidate that must be worse must score below the baseline by more than the noise floor: a much smaller model (`bobr list model --json`), or, for an operation already on the smallest one, a weight-0 variant whose `--prompt` names a version of its prompt without the instructions (`--candidate variant:<that variant>`):
 
 ```sh
 bobr eval run --suite <suite> --candidate model:<much smaller model> --split dev --cap <cap> --json > .bobr-climb/<run>/round-0/red.json
@@ -141,7 +143,7 @@ Each round changes exactly one setting of the surface from the best kept round. 
    ```
 
    In the dry run, `changes[0].after` must differ from `changes[0].before` only by the new variant, at weight 0 (on an operation that listed no variants, its `default` shows up too, at weight 100: that is no change). The settings flags are `--model`, `--thinking`, `--max-tokens`, `--temperature`, `--prompt <name>@<label>` and the `--cache-*` flags. `changes[0].id` in `variant.json` is the change id: write it in the ledger with `bobr audit revert <change-id>`.
-3. **Run the eval** with the round's variant as the candidate and the best kept one as the baseline, capped at what is left of the budget (the contract's total minus the `total.cost_usd` of every spend file so far, and never above `tests.run_cap_usd`):
+3. **Run the eval** with the round's variant as the candidate and the best kept one as the baseline, capped at what is left of the budget (the contract's total minus the `total.cost_usd` of every spend file so far, and never above `tests.run_cap_usd`; never 0, Rule 5):
 
    ```sh
    bobr eval run --suite <suite> --candidate variant:climb-<run>-r<n> --baseline variant:<best> --split dev --cap <what is left> --json > .bobr-climb/<run>/round-<n>/eval.json
@@ -183,7 +185,7 @@ bobr eval run --suite <suite> --candidate variant:<best> --baseline variant:<liv
 bobr spend --run <run-id> --json > .bobr-climb/<run>/confirm/spend.json
 ```
 
-A key below `admin` sees the holdout's totals only, which is all the confirm needs: never ask for a held-out case. The confirm passes when the candidate's holdout score reproduces its dev score: within the noise floor of it, or above it. What the confirm guards against is a round tuned to the dev cases, and that shows as a drop; on a small holdout one case can move the score by more than the noise floor, so a holdout score above the dev score passes too, and the scorecard gives both. Save both numbers and the check to `confirm/numbers.json`.
+A key below `admin` sees the holdout's totals only, which is all the confirm needs: never ask for a held-out case. The confirm passes when the candidate's holdout score reproduces its dev score, within the noise floor of it or above it, and is not below the baseline's holdout score, in the same run, by more than the noise floor. What the confirm guards against is a round tuned to the dev cases, and that shows as a drop; on a small holdout one case can move the score by more than the noise floor, so a holdout score above the dev score passes too, and the scorecard gives both. Save the three numbers and both checks to `confirm/numbers.json`.
 
 If you can start a fresh sub-agent, let it run the confirm blind: flip a coin to name the two variants `A` and `B`, write the coin's result in the ledger, and give the sub-agent only the command with those names and the question which one scored higher. It never sees the climb's numbers. Decode its answer with the coin, and write the coin flip in the scorecard. Without a sub-agent, run it yourself and say so.
 
@@ -227,7 +229,7 @@ For `ab` and `live`, follow the gate first (Rule 9). Then:
   bobr ab verdict climb-<run> --json
   ```
 
-  Each write runs for real after its dry run, and its change id goes into the scorecard. `max_worse` with `relative: true` is a share of the control's value: 1 is 2 times the control's cost per call. `bobr ab verdict` exits 0 (a treatment wins), 7 (decided, no winner) or 8 (not decided yet); write the exit and its numbers into the scorecard. The result stays `pending` until the verdict decides.
+  Each write runs for real after its dry run, and its change ids go into the scorecard: `bobr set` answers its id at `change.id`, and `bobr ab start` answers `changes[]`, one change per object it wrote (the operation's weights and the experiment), each with its `id`. `max_worse` with `relative: true` is a share of the control's value: 1 is 2 times the control's cost per call. `bobr ab verdict` exits 0 (a treatment wins), 7 (decided, no winner) or 8 (not decided yet); write the exit and its numbers into the scorecard. The result stays `pending` until the verdict decides.
 - **`live`**: switch the operation to the winning settings, a dry run first, and write the change id with its revert:
 
   ```sh
@@ -235,7 +237,7 @@ For `ab` and `live`, follow the gate first (Rule 9). Then:
   bobr op set <op> --thinking <level> --reason "climb <run>: <the change>" --on-behalf-of "<issue or person>" --json
   ```
 
-  Then print `bobr audit revert <change-id>` in the scorecard.
+  Then print `bobr audit revert <change-id>` in the scorecard. When the winning setting has no `bobr op set` flag, such as a prompt version, build the same document as for `none` and run `bobr apply .bobr-climb/<run>/promote.yaml` with the reason and who it is for, as a dry run, then for real; its answer holds the change ids.
 
 Then remove the variants this climb created, and only those, each with a dry run first:
 
@@ -244,7 +246,7 @@ bobr variant rm <op> climb-<run>-r<n> --reason "climb <run> done" --on-behalf-of
 bobr variant rm <op> climb-<run>-r<n> --reason "climb <run> done" --on-behalf-of "<issue or person>" --json
 ```
 
-Under `promote: ab` the winning variant is an arm of the running experiment, and `variant rm` refuses it with 409 `in_experiment`: leave it, and say so in the scorecard. Remove the others.
+Under `promote: ab` the winning variant is an arm of the running experiment, and `variant rm` refuses it with a 409 whose `error.code` is `conflict` and whose message starts `in_experiment:`: leave it, and say so in the scorecard. Remove the others.
 
 Last, check what the climb touched: `bobr audit list --kind operation --name <op> --json` shows only its own `climb-<run>-*` writes at weight 0, each with a reason and who it was for, then their removals, and, unless the contract promoted `ab` or `live`, no change to the operation's live settings or weights.
 
@@ -258,7 +260,7 @@ Last, check what the climb touched: `bobr audit list --kind operation --name <op
 | 403 `forbidden`, "held-out case" | the case is held out from keys below `admin` | use the holdout's totals only; never look for the case |
 | 403 `forbidden` on a `--cap` | the cap is above the project's run cap | pass a lower one |
 | 403 `forbidden` on a write | the change is kept for an admin, or the object is locked | stop and report it |
-| 409 `in_experiment` from `bobr variant rm` | the variant is an arm of a running experiment | leave it; say so in the scorecard |
+| 409 `conflict` from `bobr variant rm`, message starting `in_experiment:` | the variant is an arm of a running experiment | leave it; say so in the scorecard |
 | 409 `check_failed` or `eval_gate` on a promote | the operation's gate wants an eval first | run `bobr eval gate`, then retry the promote once (Rule 9) |
 
 ## Exit codes

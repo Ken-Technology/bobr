@@ -80,15 +80,20 @@ func reasoningText(content, alt json.RawMessage) string {
 	return ""
 }
 
+// maxVendorCost bounds the cost a host may report: the ledger's numeric(18,9) holds less than 1e9 USD, and a
+// row must never fail on what a vendor sent.
+const maxVendorCost = 1e9
+
 // vendorCost reads usage.cost, the cost an OpenRouter-style host reports, from an answer or a chunk. A missing
-// or negative cost, or one that is not a number, is nil.
+// or negative cost, one of maxVendorCost or more, or one that is not a number, is nil: the price table prices
+// the call instead.
 func vendorCost(body []byte) *float64 {
 	var v struct {
 		Usage struct {
 			Cost *float64 `json:"cost"`
 		} `json:"usage"`
 	}
-	if json.Unmarshal(body, &v) != nil || v.Usage.Cost == nil || !(*v.Usage.Cost >= 0) {
+	if json.Unmarshal(body, &v) != nil || v.Usage.Cost == nil || !(*v.Usage.Cost >= 0 && *v.Usage.Cost < maxVendorCost) {
 		return nil
 	}
 	return v.Usage.Cost

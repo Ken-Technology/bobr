@@ -69,7 +69,7 @@ This section lists where the catalog's facts come from, how often each source ru
 
 | Source | Gives | Creates identities | Default | Every | Data license |
 | -- | -- | -- | -- | -- | -- |
-| `seed` | A snapshot of models.dev and LiteLLM embedded in the binary at release | yes (models.dev part) | on | once, into an empty catalog | MIT, kept in [NOTICE](../NOTICE) |
+| `seed` | A snapshot of models.dev and LiteLLM embedded in the binary at release | yes (models.dev part) | on | only into an empty catalog (`bobr catalog source list` shows `1h`, which the seed does not use) | MIT, kept in [NOTICE](../NOTICE) |
 | `modelsdev` | `https://models.dev/api.json`: identities, families, offers per host, prices with cache, reasoning levels, status | yes | on | 6 h | MIT |
 | `litellm` | `https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json`: deprecation date, successor, limits, cross-checks | no | on | 6 h | MIT (never anything under `litellm/enterprise/`) |
 | `openrouter` | `https://openrouter.ai/api/v1/models`: expiry dates, prices, cross-checks | no | off | 6 h | Their terms: fetched, never shipped |
@@ -181,7 +181,7 @@ Catalog source demo was guarded: run 41 wrote nothing, and the catalog keeps its
 Each problem is an open guard item (bobr catalog review list). Accepting one, as admin in the catalog admin project, runs the source again without its guards.
 ```
 
-Accepting a `guard` item runs its source again with the guards skipped, then accepts every open guard item of that source. It needs `admin` in the catalog admin project. If that run does not end `ok`, the item stays open.
+Accepting a `guard` item runs its source again with the guards skipped, then accepts every open guard item of that source. It needs `admin` in the catalog admin project. The items are accepted when that run ends `ok` or `not_modified`; any other end, `failed` say, leaves them open.
 
 ## The review queue
 
@@ -338,7 +338,25 @@ Undo: bobr family revert swift --reason "<why>"
 
 **Seven days later.** The job `catalog.measure` runs each hour. For each move made 7 days ago or more and not reverted, it sends `family.measured`: the new model's real cost and tokens per call over those 7 days against the old model's 30 days before the move, measured against the prediction.
 
-**The eval report.** It runs when the evals workstream's move hook is installed, which this server does not have yet. Once it is, each moved operation with a test set gets a compare of the old and the new model, under the project's monthly move-eval cap (`catalog.eval_monthly_cap_usd`, 0 means 100 USD a month). The move never waits for it, and it never reverts anything by itself. Until then each moved operation reads "has no test set", as above.
+**The eval report.** After a move, each moved operation whose default suite (`default: true`, see [Suites and scorers](evals.md#suites-and-scorers)) exists gets a compare: a run of that suite with baseline `model:<old>` and candidate `model:<new>`, both on the stable variant's settings. An operation with no default suite reads "has no test set", as above. The message says what happened, one `Eval:` line per moved operation:
+
+```text
+Eval: running on support.reply (3 cases, cap $5.00).
+Eval: support.triage has no test set.
+Eval: support.summary not run: move evals reached this month's cap of $100.00.
+```
+
+The runs go under the project's test spend caps (`tests.run_cap_usd`, 5 USD a run, and `tests.daily_cap_usd`, 50 USD a day, in a new project; see [Test spend caps](evals.md#test-spend-caps)). A run that reaches the daily cap pauses and resumes the next UTC day. On top of them, the project's move evals spend at most `catalog.eval_monthly_cap_usd` in one UTC calendar month (0 means 100 USD). Before each compare, bobr adds up what this month's move evals hold: the spend of each compare that ended, and the cap of each one still running or lost. It starts the compare only while that is below the monthly cap, and the run's cap is the smallest of `tests.run_cap_usd`, the suite's `cap_usd` and what is left, so the month never spends past its cap. A move starts at most 20 runs.
+
+The move never waits for a compare, and a compare that cannot start never stops it: its line says why. The job `catalog.evals` reads the running compares each minute, in one process at a time, and sends `family.eval_reported` for each that ended: both models' scores with the interval, cost per call and p50 latency, the spend and the gate's answer. A report never moves or reverts anything by itself:
+
+```text
+swift eval on support.reply ended: swift-2 against swift-3 (run 41).
+swift-2: score 0.82 (0.71 to 0.90), $0.0012 per call, p50 840 ms.
+swift-3: score 0.86 (0.76 to 0.93), $0.0018 per call, p50 910 ms.
+Spend: $0.0123. Gate: pass.
+This report does not move or revert swift. Undo the move: bobr family revert swift --reason "<why>"
+```
 
 ## Notices
 
@@ -352,7 +370,7 @@ The types:
 | `family.reverted` | A family was moved back |
 | `family.waiting` | A newer member is not served yet |
 | `family.held` | A newer member would break a call |
-| `family.eval_reported` | The move evals finished (needs the evals move hook) |
+| `family.eval_reported` | A move's eval run ended |
 | `family.measured` | Seven days after a move |
 | `price.changed` | The catalog changed a registry model's price |
 | `price.drift` | A vendor billed off its listed price |
@@ -427,7 +445,7 @@ no model retires within 90 days
 
 **Drift.** `bobr catalog drift` (`--days N`, 1 to 90, default 7) compares the cost a vendor reported with the cost at the row's price, per vendor, model and model version, over production rows. A ratio outside 0.9 to 1.1 over at least 10 calls sends `price.drift`, at most weekly per vendor and model. Drift reads costs and token sums only and never writes a price.
 
-Today two adapters fill a vendor-reported cost: `openai` on a vendor whose `dialect` sets `cost_field: openrouter` (it asks the host for its cost and reads `usage.cost`), and `mapped` when its usage mapping gives `vendor_cost_usd`. Until a vendor reports one, drift has no rows and says so:
+Today three adapters fill a vendor-reported cost: `openai` on a vendor whose `dialect` sets `cost_field: openrouter` (it asks the host for its cost and reads `usage.cost`), `mapped` when its usage mapping gives `vendor_cost_usd`, and `wire` when the vendor's usage carries `vendor_cost_usd`. Until a vendor reports one, drift has no rows and says so:
 
 ```text
 no vendor reported a cost in the last 7 days; drift needs a vendor that reports the cost of each call
@@ -463,7 +481,7 @@ This section lists every catalog, family and notice command, with the role it ne
 | `bobr notice show <id>` | One notice and its delivery | `read` |
 | `bobr model import <name> <identity> --tier <tier>` | A model from an identity | `change` |
 
-The generic commands work on families, catalog sources and vendor bindings, with the examples above:
+The generic commands work on families, catalog source objects and vendor bindings, with the examples above:
 
 ```sh
 bobr get family swift
@@ -474,6 +492,8 @@ bobr revert family swift --reason "undo the last write"
 ```
 
 `bobr revert family swift` reverts the last change row of the family, whatever wrote it. `bobr family revert swift` reverts the last move.
+
+A built-in source has no `catalog_source` object until a write makes one, so `bobr set catalog_source openrouter --patch ...` answers `not_found` for it. Turn it on or off with `bobr catalog source enable` or `disable`, which write the object (see [Sources](#sources)).
 
 Every write takes `--reason`, `--on-behalf-of` and `--dry-run`. Every command takes `--json` and `--curl`. Each is also an MCP tool, named by its words joined with `_`: `catalog_sync`, `family_move`, `notice_list`. See [cli.md](cli.md) and [mcp.md](mcp.md).
 
@@ -542,6 +562,7 @@ This section runs the catalog end to end against a local server and two fake ven
 **Setup.** Build with `make build`, then start two fake vendors ([fake-vendor.md](fake-vendor.md)) and a server with public fetches off. `-listen 127.0.0.1:0` picks a free port: read it from the line each fake prints. `sk-fake-a` and `sk-fake-b` are the fakes' fixed test keys, not real ones.
 
 ```sh
+export PATH="$PWD/bin:$PATH"   # so bobr below is the one make build made
 bin/fakevendor -listen 127.0.0.1:0 -key sk-fake-a &   # fake vendor at http://127.0.0.1:44545
 bin/fakevendor -listen 127.0.0.1:0 -key sk-fake-b &   # fake vendor at http://127.0.0.1:39169
 FAKE_A=http://127.0.0.1:44545 FAKE_B=http://127.0.0.1:39169

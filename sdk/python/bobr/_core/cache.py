@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import cast
 
+from bobr._errors import InvalidOption
 from bobr._types import CacheOptions, CacheResult
 
 MAX_AGE_SECONDS = 31536000
@@ -18,8 +19,8 @@ def cache_control(options: CacheOptions | None) -> str:
     """The X-Bobr-Cache-Control value of a call's cache options: no-cache, no-store and max-age=<n>, in that
     order, joined by ", ". "" when nothing is set: then no header goes.
 
-    Raises ValueError when max_age_seconds is set and is not a whole number from 0 to 31536000 (a bool is not
-    one), so a bad option fails before anything is sent instead of being ignored by bobr.
+    Raises InvalidOption (a ValueError, code invalid) when max_age_seconds is set and is not a whole number from 0
+    to 31536000 (a bool is not one), so a bad option fails before anything is sent instead of being ignored by bobr.
     """
     if options is None:
         return ""
@@ -31,7 +32,7 @@ def cache_control(options: CacheOptions | None) -> str:
     age = cast(object, options.max_age_seconds)  # checked: a caller may pass any value
     if age is not None:
         if isinstance(age, bool) or not isinstance(age, int) or not 0 <= age <= MAX_AGE_SECONDS:
-            raise ValueError(f"max_age_seconds must be a whole number from 0 to {MAX_AGE_SECONDS}")
+            raise InvalidOption("invalid", f"max_age_seconds must be a whole number from 0 to {MAX_AGE_SECONDS}")
         directives.append(f"max-age={age}")
     return ", ".join(directives)
 
