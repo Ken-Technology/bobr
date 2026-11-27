@@ -77,6 +77,20 @@ describe('prompt detail', () => {
     expect(screen.getByText('{placeholder: history}')).toBeTruthy();
   });
 
+  it('shows a deleted version as deleted, with no link to open it', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompts/onboarding%2Fwelcome' });
+    const list = await screen.findByRole('region', { name: 'Versions' });
+    await waitFor(() => expect(list.querySelectorAll('.pr-ver')).toHaveLength(3));
+    const deleted = within(list).getByText('v2').closest('.pr-ver')!;
+    expect(deleted.tagName).toBe('DIV');
+    expect(deleted.className).toBe('pr-ver del');
+    expect(deleted.textContent).toContain('deleted');
+    expect(deleted.textContent).toContain('Not used yet');
+    expect([...list.querySelectorAll('a.pr-ver')].map((a) => a.getAttribute('href'))).toEqual([
+      '#/prompts/onboarding%2Fwelcome?version=3', '#/prompts/onboarding%2Fwelcome?version=1',
+    ]);
+  });
+
   it('loads older versions with More', async () => {
     const paged: FixtureRoute = {
       method: 'GET',
@@ -168,12 +182,15 @@ describe('prompt detail', () => {
     }
   });
 
-  it('shows Edit and Try only when the editor and the playground exist', async () => {
-    renderWithApp({ routes: promptFixtures(), hash: REPLY });
-    await screen.findByRole('region', { name: 'Versions' });
-    await waitFor(() => expect(document.querySelector('.pr-title')!.textContent).toContain('production v1'));
-    expect(!!screen.queryByRole('link', { name: 'Edit' })).toBe(!!findScreen('prompt-edit'));
-    expect(!!screen.queryByRole('link', { name: 'Try' })).toBe(!!findScreen('playground'));
+  it('links Edit to the editor, and Try to the playground at the version shown', async () => {
+    // Both screens exist; Detail shows each link only when its screen does.
+    expect(findScreen('prompt-edit') && findScreen('playground')).toBeTruthy();
+    const { user } = renderWithApp({ routes: promptFixtures(), hash: REPLY });
+    expect((await screen.findByRole('link', { name: 'Edit' })).getAttribute('href')).toBe('#/prompt-edit/support%2Freply-system');
+    expect((await screen.findByRole('link', { name: 'Try' })).getAttribute('href')).toBe('#/playground?prompt=support%2Freply-system&version=3');
+    await waitFor(() => expect(versionLink(1)).toBeTruthy());
+    await user.click(versionLink(1));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Try' }).getAttribute('href')).toBe('#/playground?prompt=support%2Freply-system&version=1'));
   });
 
   it('says when the prompt does not exist', async () => {

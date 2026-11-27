@@ -73,6 +73,8 @@ describe('variables and includes of a spec', () => {
     expect(declaredOrInferred(text)).toEqual([{ name: 'name', required: true }, { name: 'product', required: true }]);
     const declared: PromptSpec = { ...text, variables: [{ name: 'name' }, { name: 'product', required: false, default: 'bobr' }] };
     expect(declaredOrInferred(declared)).toBe(declared.variables);
+    // A chat prompt's are those of every message, each once.
+    expect(declaredOrInferred(chat)).toEqual([{ name: 'customer', required: true }, { name: 'product', required: true }, { name: 'question', required: true }]);
   });
 });
 

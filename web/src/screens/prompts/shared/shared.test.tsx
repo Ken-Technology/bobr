@@ -211,6 +211,15 @@ describe('SaveVersion', () => {
     expect(await screen.findByText('This prompt changed since you opened it. Reload to see the newest version.')).toBeTruthy();
   });
 
+  it('shows the message of any other refusal', async () => {
+    const { onSaved, user } = renderSave([put(() => ({ status: 400, body: { error: { code: 'invalid', message: 'variables: product is declared twice' } } }))]);
+    await user.type(await screen.findByLabelText('Message'), 'Declare product');
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('variables: product is declared twice');
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it('turns Save off for a key below change, and on for a change key', async () => {
     const { calls } = renderSave([signedInAs('read')]);
     const save = await screen.findByRole('button', { name: 'Save' });
