@@ -10,7 +10,9 @@ type OtelApi = typeof import("@opentelemetry/api");
 
 const maxTraceState = 512; // bytes; the W3C limit, and a header that may travel
 
-let load: () => Promise<unknown> = () => import("@opentelemetry/api");
+// webpackIgnore leaves the import to run time, so an app bundled with webpack builds without the package; @vite-ignore
+// keeps Vite from warning about it. Other bundlers need the package marked external (the README says so).
+let load: () => Promise<unknown> = () => import(/* webpackIgnore: true */ /* @vite-ignore */ "@opentelemetry/api");
 let api: Promise<OtelApi | undefined> | undefined;
 
 // scopeKey holds the tracing helpers' scope (R21) in an OpenTelemetry context: the session of the nearest trace that
@@ -37,7 +39,8 @@ export function setOtelLoaderForTests(loader: () => Promise<unknown>): void {
 
 // activeTrace is the trace context of the span active in the caller's async context, or undefined when there is
 // none, it is invalid, or the app has no @opentelemetry/api. Its trace state comes along only when it is not empty,
-// printable ASCII and at most 512 bytes. It never throws.
+// printable ASCII and at most 512 bytes; one that cannot be read is left out, and the traceparent still goes. It never
+// throws.
 export async function activeTrace(): Promise<{ traceparent: string; tracestate?: string } | undefined> {
   const a = await loadOtel();
   if (!a) return undefined;
@@ -46,7 +49,12 @@ export async function activeTrace(): Promise<{ traceparent: string; tracestate?:
     if (!sc || !a.isSpanContextValid(sc)) return undefined;
     const flags = (sc.traceFlags & 0xff).toString(16).padStart(2, "0");
     const traceparent = `00-${sc.traceId.toLowerCase()}-${sc.spanId.toLowerCase()}-${flags}`;
-    const state = sc.traceState?.serialize();
+    let state: string | undefined;
+    try {
+      state = sc.traceState?.serialize();
+    } catch {
+      state = undefined;
+    }
     const travels = typeof state === "string" && state !== "" && state.length <= maxTraceState && /^[\x20-\x7e]*$/.test(state);
     return travels ? { traceparent, tracestate: state } : { traceparent };
   } catch {

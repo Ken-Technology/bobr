@@ -147,8 +147,8 @@ func ingestBody(t *testing.T, rows ...map[string]any) string {
 }
 
 // TestIngestCalls: posted rows are stored untrusted in the key's project, empty fields are filled, bobr
-// prices each row (these name no model, so they cost 0) while the vendor's cost stays in usage, a row
-// posted twice is skipped, and one bad row refuses the whole request.
+// prices each row (these name no model, so they cost 0) while the vendor's cost stays in usage, a vendor's
+// finish reason is mapped, a row posted twice is skipped, and one bad row refuses the whole request.
 func TestIngestCalls(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
@@ -160,7 +160,7 @@ func TestIngestCalls(t *testing.T) {
 		map[string]any{"external_id": "ingest-b", "operation": "support.other", "started_at": hourAgo, "status": "error",
 			"error_kind": "server_error", "sensitive": true, "error_message": "the vendor saw ingest-secret-text"},
 		map[string]any{"external_id": "ingest-c", "operation": "support.reply", "started_at": hourAgo, "status": "ok",
-			"finish_reason": "stop", "tier": 1,
+			"finish_reason": "eos", "tier": 1, // a vendor's own word for stop, as an SDK's direct call posts it
 			"usage":    map[string]any{"input_tokens": 60, "cache_read_tokens": 40, "output_tokens": 5, "vendor_cost_usd": 0.002},
 			"cost_usd": 0.5, "cost_source": "price_table"},
 	)
@@ -229,7 +229,6 @@ func TestIngestCalls(t *testing.T) {
 		{"cost too large", ingestBody(t, ingestRow(map[string]any{"cost_usd": 1e9, "cost_source": "estimate"})), "calls[0]: cost_usd"},
 		{"negative vendor cost", ingestBody(t, ingestRow(map[string]any{"usage": map[string]any{"vendor_cost_usd": -1}})), "calls[0]: usage.vendor_cost_usd"},
 		{"bad status", ingestBody(t, ingestRow(map[string]any{"status": "maybe"})), "calls[0]: status"},
-		{"bad finish_reason", ingestBody(t, ingestRow(map[string]any{"finish_reason": "done"})), "calls[0]: finish_reason"},
 		{"control character", ingestBody(t, ingestRow(map[string]any{"tenant": "acme\nfake"})), "calls[0]: tenant"},
 		{"raw over 4 KiB", ingestBody(t, ingestRow(map[string]any{"usage": map[string]any{"raw": bigRaw}})), "calls[0]: usage.raw"},
 		{"raw not an object", ingestBody(t, ingestRow(map[string]any{"usage": map[string]any{"raw": []int{1}}})), "calls[0]: usage.raw"},

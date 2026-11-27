@@ -4,12 +4,14 @@
 // Package gate decides whether a route vendor may be tried now: a circuit breaker and the route's limits,
 // kept per project, model and vendor, and a circuit per project and vendor, in this process's memory. Each is
 // also kept per credential: a tenant key's own (Route.Credential) apart from the operator's key (""), so one
-// tenant's dead key never blocks the vendor for the operator or another tenant.
+// tenant's dead key never blocks the vendor for the operator or another tenant. A tenant key's entries go once no
+// try has used them for two hours, so a revoked or rotated key's id does not stay for the life of the process.
 //
 // Two server processes each keep their own state, so a deployment with two copies sets each limit at half.
 package gate
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 	"time"
@@ -27,6 +29,11 @@ type Options struct {
 // maxOpen is the longest any circuit stays open, whatever Retry-After said.
 const maxOpen = time.Hour
 
+// idleDrop is how long a tenant key's entries sit unused before the gate drops them. By then any circuit they
+// opened has closed (maxOpen) and their buckets are full again (at most an hour of tpm debt), so the next try finds
+// them as new; only a count of straight failures under the threshold, or a trial not yet taken, is forgotten.
+const idleDrop = 2 * maxOpen
+
 // slowTimeout is how long a try must have run for its timeout to count, unless the route vendor's
 // timeout_ms is shorter: a shorter try that timed out met the caller's own deadline.
 const slowTimeout = 5 * time.Second
@@ -40,6 +47,7 @@ type Gate struct {
 	mu      sync.Mutex
 	states  map[key]*state
 	vendors map[vendorKey]*circuit
+	swept   time.Time // the last sweep
 }
 
 var _ core.Gate = (*Gate)(nil)
@@ -54,6 +62,7 @@ type circuit struct {
 	openUntil time.Time // zero while the circuit is closed
 	trial     bool      // the one trial after a cool-down is in flight
 	gen       int       // bumped each time the circuit opens
+	used      time.Time // the last Allow or done that touched it
 }
 
 // state is what the gate keeps for one project, model and vendor.
@@ -106,13 +115,12 @@ func (g *Gate) Allow(t core.Target) (done func(u core.Usage, err *core.VendorErr
 	defer g.mu.Unlock()
 	now := g.clock.Now()
 	lim := t.Route.Limits
-
-	vk := vendorKey{t.Project, t.Vendor, t.Route.Credential}
-	vc := g.vendors[vk]
-	if vc == nil {
-		vc = &circuit{}
-		g.vendors[vk] = vc
+	if now.Sub(g.swept) >= maxOpen {
+		g.sweep(now)
 	}
+
+	vc := g.vendorCircuit(vendorKey{t.Project, t.Vendor, t.Route.Credential})
+	vc.used = now
 	if now.Before(vc.openUntil) {
 		return nil, &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: vc.openUntil.Sub(now),
 			Message: "bobr: circuit open for every model of " + t.Vendor + onKey(t)}
@@ -124,6 +132,7 @@ func (g *Gate) Allow(t core.Target) (done func(u core.Usage, err *core.VendorErr
 		st = &state{}
 		g.states[k] = st
 	}
+	st.used = now
 	isTrial := false
 	if !st.openUntil.IsZero() {
 		switch {
@@ -195,43 +204,60 @@ type admitted struct {
 	isTrial bool
 }
 
+// line is one log line about a circuit. The gate writes it after releasing its lock: a log handler that blocks
+// (a full stderr pipe) must not hold up every call through the gateway.
+type line struct {
+	level slog.Level
+	msg   string
+	args  []any
+}
+
 // done ends one allowed try: it gives back the concurrency slot, charges the tokens, and updates the circuits.
 func (g *Gate) done(a admitted, u core.Usage, err *core.VendorError) {
+	for _, l := range g.settle(a, u, err) {
+		g.log.Log(context.Background(), l.level, l.msg, l.args...)
+	}
+}
+
+// settle is done's work under the gate's lock. It returns the lines to log once the lock is released.
+func (g *Gate) settle(a admitted, u core.Usage, err *core.VendorError) (lines []line) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.clock.Now()
 	t, st := a.t, a.st
 
 	st.inFlight--
+	st.used = now
 	if a.lim.TPM > 0 {
 		st.tpm.fill(now, a.lim.TPM)
 		st.tpm.tokens -= float64(u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.CacheWriteLongTokens +
 			u.ReasoningTokens + u.OutputTokens)
-		// At most one hour of debt, as a circuit opens for at most one hour: a vendor that reports absurd usage
-		// must not block the route for years, nor overflow the wait Retry-After reads.
-		st.tpm.tokens = max(st.tpm.tokens, -60*float64(a.lim.TPM))
 	}
 
-	// The account failed: skip every model of the vendor, whatever the generation.
+	// The account failed: skip every model of the vendor, whatever the generation. Only the failure that
+	// opens the circuit logs: others in flight together only push its end a little later.
 	if err != nil && (err.Kind == core.ErrBilling || err.Kind == core.ErrAuth) {
 		d := min(max(g.o.VendorCoolDown, err.RetryAfter), maxOpen)
-		vc := g.vendors[vendorKey{t.Project, t.Vendor, t.Route.Credential}]
+		vc := g.vendorCircuit(vendorKey{t.Project, t.Vendor, t.Route.Credential}) // a sweep may have dropped it
+		wasOpen := now.Before(vc.openUntil)
 		if until := now.Add(d); until.After(vc.openUntil) {
-			vc.openUntil = until
-			g.log.Warn("vendor circuit open", logArgs(t, "project", t.Project, "vendor", t.Vendor, "kind", string(err.Kind),
-				"cool_down", d.String())...)
+			vc.openUntil, vc.used = until, now
+			if !wasOpen {
+				lines = append(lines, line{slog.LevelWarn, "vendor circuit open", logArgs(t, "project", t.Project, "vendor", t.Vendor,
+					"kind", string(err.Kind), "cool_down", d.String())})
+			}
 		}
 	}
 
 	if a.gen != st.gen {
-		return // the circuit opened while this try ran
+		return lines // the circuit opened while this try ran
 	}
 	switch {
 	case err == nil:
 		st.failures = 0
 		if !st.openUntil.IsZero() {
 			st.openUntil = time.Time{}
-			g.log.Info("circuit closed", logArgs(t, "project", t.Project, "model", t.Model, "vendor", t.Vendor)...)
+			lines = append(lines, line{slog.LevelInfo, "circuit closed", logArgs(t, "project", t.Project, "model", t.Model, "vendor", t.Vendor)})
 		}
 		st.trial = false
 	case g.counts(err, now.Sub(a.start), t.Route.TimeoutMS):
@@ -243,14 +269,42 @@ func (g *Gate) done(a admitted, u core.Usage, err *core.VendorError) {
 		if !a.isTrial && !trip {
 			st.failures++
 			if st.failures < g.o.Threshold {
-				return
+				return lines
 			}
 		}
 		d = st.open(now, d)
-		g.log.Warn("circuit open", logArgs(t, "project", t.Project, "model", t.Model, "vendor", t.Vendor, "kind", string(err.Kind),
-			"cool_down", d.String())...)
+		lines = append(lines, line{slog.LevelWarn, "circuit open", logArgs(t, "project", t.Project, "model", t.Model, "vendor", t.Vendor,
+			"kind", string(err.Kind), "cool_down", d.String())})
 	default:
 		st.trial = false // a neutral end: the next try is the trial
+	}
+	return lines
+}
+
+// vendorCircuit is the vendor circuit of k, made when there is none.
+func (g *Gate) vendorCircuit(k vendorKey) *circuit {
+	vc := g.vendors[k]
+	if vc == nil {
+		vc = &circuit{}
+		g.vendors[k] = vc
+	}
+	return vc
+}
+
+// sweep drops each tenant key's route state with no try in flight, and each tenant key's vendor circuit, that no
+// try has touched for idleDrop. A revoked or rotated key's id is never tried again. The operator's entries stay:
+// the registry bounds them.
+func (g *Gate) sweep(now time.Time) {
+	g.swept = now
+	for k, st := range g.states {
+		if k.credential != "" && st.inFlight == 0 && now.Sub(st.used) >= idleDrop {
+			delete(g.states, k)
+		}
+	}
+	for k, vc := range g.vendors {
+		if k.credential != "" && now.Sub(vc.used) >= idleDrop {
+			delete(g.vendors, k)
+		}
 	}
 }
 
@@ -263,11 +317,11 @@ func (g *Gate) counts(err *core.VendorError, ran time.Duration, timeoutMS int) b
 	if err.Kind != core.ErrTimeout {
 		return true
 	}
-	need := slowTimeout
-	if route := time.Duration(timeoutMS) * time.Millisecond; route > 0 && route < need {
-		need = route
+	// Compare in milliseconds: a huge timeout_ms times time.Millisecond would wrap to a tiny duration.
+	if timeoutMS > 0 && int64(timeoutMS) < slowTimeout.Milliseconds() {
+		return ran >= time.Duration(timeoutMS)*time.Millisecond
 	}
-	return ran >= need
+	return ran >= slowTimeout
 }
 
 // open opens c at now for d, at most maxOpen, starts a new generation, and returns the time it opened for.
@@ -282,6 +336,10 @@ func (c *circuit) open(now time.Time, d time.Duration) time.Duration {
 
 // fill brings b up to date at now for a limit of perMinute: a new bucket starts full,
 // and a changed limit keeps the tokens the bucket holds, at most the new size.
+//
+// It keeps at most one hour of debt at the current limit, as a circuit opens for at most one hour: a vendor
+// that reports absurd usage, or a limit lowered after a try ran up debt at the old one, must not block the
+// route for years, nor overflow the wait Retry-After reads.
 func (b *bucket) fill(now time.Time, perMinute int) {
 	full := float64(perMinute)
 	if !b.set {
@@ -292,7 +350,7 @@ func (b *bucket) fill(now time.Time, perMinute int) {
 		b.tokens = min(full, b.tokens+now.Sub(b.at).Seconds()*full/60)
 		b.at = now
 	}
-	b.tokens = min(b.tokens, full) // a lowered limit
+	b.tokens = min(max(b.tokens, -60*full), full) // the debt floor; and a lowered limit
 }
 
 // wait is how long until b holds one token at perMinute.
@@ -309,12 +367,15 @@ func (b *bucket) wait(perMinute int) time.Duration {
 // the vendor now instead of after VendorCoolDown. The route circuits stay as they are.
 func (g *Gate) CloseVendor(project, vendor, credential string) {
 	g.mu.Lock()
-	defer g.mu.Unlock()
 	vc := g.vendors[vendorKey{project, vendor, credential}]
-	if vc == nil || vc.openUntil.IsZero() {
+	closed := vc != nil && !vc.openUntil.IsZero()
+	if closed {
+		vc.openUntil = time.Time{}
+	}
+	g.mu.Unlock()
+	if !closed {
 		return
 	}
-	vc.openUntil = time.Time{}
 	t := core.Target{Project: project, Vendor: vendor, Route: core.RouteVendor{Credential: credential}}
 	g.log.Info("vendor circuit closed", logArgs(t, "project", project, "vendor", vendor)...)
 }

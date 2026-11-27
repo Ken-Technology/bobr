@@ -63,6 +63,7 @@ type problemKey struct{ problem, project, name string }
 type problem struct {
 	problemKey
 	title, text, severity string
+	stretch               *stretch // an exporter's: raised once the problem goes to the health channel
 }
 
 // healthData is the Data of a health notification.
@@ -121,12 +122,11 @@ func (h *Health) Round(ctx context.Context, st core.Store, n core.Notifier, sour
 	}
 
 	var problems []problem
-	add := func(p problem) bool {
+	add := func(p problem) {
 		if last, ok := h.notified[p.problemKey]; ok && now.Sub(last) < healthRepeat {
-			return false
+			return
 		}
 		problems = append(problems, p)
-		return true
 	}
 	if spilled > 0 || lost > 0 {
 		title, severity := "ledger rows spilled", "warning"
@@ -136,7 +136,7 @@ func (h *Health) Round(ctx context.Context, st core.Store, n core.Notifier, sour
 		text := fmt.Sprintf("This process spilled %s ledger rows to its spill file and lost %s since the last check. "+
 			"Spilled rows are written later; lost rows are gone.", num(spilled), num(lost))
 		for _, project := range projects {
-			add(problem{problemKey{"ledger", project, ""}, title, text, severity})
+			add(problem{problemKey{"ledger", project, ""}, title, text, severity, nil})
 		}
 	}
 	for _, k := range slices.SortedFunc(maps.Keys(mergeKeys(sent, bad)), func(a, b exporterKey) int {
@@ -156,20 +156,20 @@ func (h *Health) Round(ctx context.Context, st core.Store, n core.Notifier, sour
 		}
 		s.bad += bad[k]
 		if !s.raised && !s.start.Add(exporterStretch).After(now) {
-			s.raised = add(problem{problemKey{"exporter", k.project, k.exporter}, "exporter " + k.exporter + " is failing",
-				fmt.Sprintf("Exporter %s has sent nothing for 10 minutes; %s spans failed or were dropped.", k.exporter, num(s.bad)), "warning"})
+			add(problem{problemKey{"exporter", k.project, k.exporter}, "exporter " + k.exporter + " is failing",
+				fmt.Sprintf("Exporter %s has sent nothing for 10 minutes; %s spans failed or were dropped.", k.exporter, num(s.bad)), "warning", s})
 		}
 	}
 	for k, v := range failed {
 		if v > 0 {
 			add(problem{problemKey{"channel", k[0], k[1]}, "channel " + k[1] + " is failing",
-				fmt.Sprintf("Channel %s failed %s times since the last check.", k[1], num(v)), "warning"})
+				fmt.Sprintf("Channel %s failed %s times since the last check.", k[1], num(v)), "warning", nil})
 		}
 	}
 	for project, v := range rejected {
 		if v > 0 {
 			add(problem{problemKey{"ingest", project, ""}, "ingest hit its limit",
-				fmt.Sprintf("Ingest refused %s spans over its limit since the last check (observability.ingest.max_spans_per_minute).", num(v)), "warning"})
+				fmt.Sprintf("Ingest refused %s spans over its limit since the last check (observability.ingest.max_spans_per_minute).", num(v)), "warning", nil})
 		}
 	}
 	slices.SortFunc(problems, func(a, b problem) int {
@@ -197,6 +197,9 @@ func (h *Health) Round(ctx context.Context, st core.Store, n core.Notifier, sour
 			continue
 		}
 		h.notified[p.problemKey] = now
+		if p.stretch != nil {
+			p.stretch.raised = true // only now: a round that could not reach the health channel raises it again
+		}
 		data, _ := json.Marshal(healthData{Instance: h.instance, Problem: p.problem, Project: p.project, Name: p.name})
 		err := n.Notify(ctx, p.project, hc, core.Notification{Kind: "health", Title: "bobr health: " + p.title, Text: p.text,
 			Severity: p.severity, At: now, Link: "/#/observability", Data: data})

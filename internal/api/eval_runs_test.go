@@ -5,8 +5,11 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
@@ -87,6 +90,38 @@ func TestRunRoutes(t *testing.T) {
 
 	resp, body = e.Srv.Do(t, "POST", "/admin/v1/eval/runs/"+first.ID+"/stop", "")
 	dsWant(t, "stop a done run", resp, body, http.StatusConflict, "is already done")
+}
+
+// TestListRunsEveryContractKind lists runs by each kind the contract's listRuns offers, the trace kinds
+// included: each answers 200, and only kind run finds the one run started here.
+func TestListRunsEveryContractKind(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromFile("../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []any
+	for _, p := range doc.Paths.Value("/admin/v1/eval/runs").Get.Parameters {
+		if p.Value.In == "query" && p.Value.Name == "kind" {
+			kinds = p.Value.Schema.Value.Enum
+		}
+	}
+	if len(kinds) == 0 {
+		t.Fatal("api/openapi.yaml: listRuns has no kind enum")
+	}
+	e := rtEnv(t, 1)
+	e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	for _, k := range kinds {
+		kind := fmt.Sprint(k)
+		resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs?kind="+kind, "")
+		dsWant(t, "list kind="+kind, resp, body, http.StatusOK)
+		want := 0
+		if kind == core.RunKindRun {
+			want = 1
+		}
+		if n := len(dsDecode[rtRuns](t, body).Runs); n != want {
+			t.Errorf("list kind=%s: %d runs, want %d", kind, n, want)
+		}
+	}
 }
 
 func TestListResultsHoldout(t *testing.T) {

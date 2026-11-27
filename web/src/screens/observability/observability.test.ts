@@ -20,32 +20,40 @@ describe('mergeHealth', () => {
       row('c', { exporter: 'tempo', sent: 5 }),
     ]);
     expect(merged.local).toEqual({
-      sent: 2184, dropped: 3, failed: 1, instances: 2,
+      sent: 2184, dropped: 3, failed: 1,
       last_success_at: '2026-11-25T11:59:30Z', last_error_at: '2026-11-25T10:00:00Z', last_error: 'newer',
     });
     expect(merged.tempo.sent).toBe(5);
     expect(merged.tempo.last_success_at).toBeUndefined();
+  });
+
+  it('takes a name that is also a built-in object key as a name', () => {
+    expect(mergeHealth([])['constructor']).toBeUndefined();
+    const merged = mergeHealth([row('a', { exporter: 'constructor', sent: 3 }), row('b', { exporter: 'constructor', sent: 4 })]);
+    expect(Object.hasOwn(merged, 'constructor')).toBe(true);
+    expect(merged['constructor']).toEqual({ sent: 7, dropped: 0, failed: 0 });
+    expect('sent' in Object).toBe(false); // nothing was written onto the global Object
   });
 });
 
 describe('healthTone', () => {
   const now = new Date('2026-11-25T12:00:00Z');
   it('is ok when the newest success is within 10 minutes and newer than the newest error', () => {
-    expect(healthTone({ sent: 1, dropped: 0, failed: 0, instances: 1, last_success_at: '2026-11-25T11:51:00Z' }, now)).toBe('ok');
+    expect(healthTone({ sent: 1, dropped: 0, failed: 0, last_success_at: '2026-11-25T11:51:00Z' }, now)).toBe('ok');
     expect(healthTone({
-      sent: 1, dropped: 0, failed: 0, instances: 1, last_success_at: '2026-11-25T11:55:00Z', last_error_at: '2026-11-25T11:50:00Z',
+      sent: 1, dropped: 0, failed: 0, last_success_at: '2026-11-25T11:55:00Z', last_error_at: '2026-11-25T11:50:00Z',
     }, now)).toBe('ok');
   });
   it('is fail when the newest error is newer than the newest success, or there is no success', () => {
     expect(healthTone({
-      sent: 1, dropped: 0, failed: 1, instances: 1, last_success_at: '2026-11-25T11:55:00Z', last_error_at: '2026-11-25T11:56:00Z',
+      sent: 1, dropped: 0, failed: 1, last_success_at: '2026-11-25T11:55:00Z', last_error_at: '2026-11-25T11:56:00Z',
     }, now)).toBe('fail');
-    expect(healthTone({ sent: 0, dropped: 0, failed: 1, instances: 1, last_error_at: '2026-11-25T08:00:00Z' }, now)).toBe('fail');
+    expect(healthTone({ sent: 0, dropped: 0, failed: 1, last_error_at: '2026-11-25T08:00:00Z' }, now)).toBe('fail');
   });
   it('is none when no instance reported, and warn when the last success is older than 10 minutes', () => {
     expect(healthTone(undefined, now)).toBe('none');
-    expect(healthTone({ sent: 0, dropped: 0, failed: 0, instances: 1 }, now)).toBe('none');
-    expect(healthTone({ sent: 1, dropped: 0, failed: 0, instances: 1, last_success_at: '2026-11-25T11:49:00Z' }, now)).toBe('warn');
+    expect(healthTone({ sent: 0, dropped: 0, failed: 0 }, now)).toBe('none');
+    expect(healthTone({ sent: 1, dropped: 0, failed: 0, last_success_at: '2026-11-25T11:49:00Z' }, now)).toBe('warn');
   });
 });
 
@@ -87,6 +95,7 @@ describe('the forms', () => {
   it('needs a reason a header can carry', () => {
     expect(reasonProblem('  ')).toBe('Say why you make this change.');
     expect(reasonProblem('ok\nnot')).toMatch(/A request header cannot carry/);
+    expect(reasonProblem('ok\tnot')).toMatch(/A request header cannot carry/);
     expect(reasonProblem('new exporter')).toBeUndefined();
   });
 

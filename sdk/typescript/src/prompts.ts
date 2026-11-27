@@ -146,8 +146,10 @@ export class Prompt {
   readonly isFallback: boolean;
   readonly raw?: ResolvedPrompt; // bobr's JSON as sent; undefined for a fallback
 
-  // A Prompt from bobr's JSON. label is the label asked; absent, it is the JSON's own.
+  // A Prompt from bobr's JSON, on a copy of it: a caller that changes the prompt never changes the cache. label is
+  // the label asked; absent, it is the JSON's own.
   constructor(raw: ResolvedPrompt, label?: string) {
+    raw = structuredClone(raw);
     this.raw = raw;
     this.name = typeof raw.name === "string" ? raw.name : "";
     this.version = typeof raw.version === "number" ? raw.version : 0;
@@ -191,6 +193,12 @@ interface Entry {
   prompt: ResolvedPrompt;
   etag?: string; // the ETag of the 200 answer, sent as If-None-Match by a refresh
   at: number; // when it was fetched or last revalidated, in Unix milliseconds; 0 for stale
+}
+
+// promptETag is the ETag bobr's GET /v1/prompts/{name} sends with p (P3): the first 16 hex characters of the
+// SHA-256 of "<version> <hash>", quoted.
+export function promptETag(p: ResolvedPrompt): string {
+  return `"${createHash("sha256").update(`${p.version} ${p.hash}`).digest("hex").slice(0, 16)}"`;
 }
 
 // isPrompt says whether bobr's answer is a prompt: a JSON object with its name, version and hash.
@@ -240,7 +248,7 @@ export class Prompts {
         why = `bobr at ${this.host.url} answered ${res.status} with no X-Bobr-Call-Id`;
         res.body?.cancel().catch(() => {});
       }
-      if (fallback !== undefined) return Prompt.fallback(name, asked, version, fallback);
+      if (fallback != null) return Prompt.fallback(name, asked, version, fallback); // null is no fallback, as undefined is
       throw new BobrError("gateway_unreachable", `${why}, and no copy of prompt ${key} is cached`, 0);
     }
     if (res.status !== 200) throw await errorFrom(res);
@@ -251,7 +259,8 @@ export class Prompts {
   }
 
   // preload fetches every prompt at a label (default production) in one request and stores each under
-  // <name>@<label> with the ETag "<its hash>" (P3). It returns how many it stored. A failure stores nothing.
+  // <name>@<label> with the ETag bobr sends for it alone (promptETag, P3). It returns how many it stored. A failure
+  // stores nothing.
   async preload(opts: PreloadOptions = {}): Promise<number> {
     const label = opts.label || "production";
     const res = await this.host.get(`/v1/prompts?${new URLSearchParams({ label })}`, {});
@@ -260,7 +269,7 @@ export class Prompts {
     const json = await readJson(res);
     const list = isObject(json) && Array.isArray(json.prompts) ? json.prompts : undefined;
     if (!list || !list.every(isPrompt)) throw new BobrError("bad_response", "bobr's answer is not a list of prompts", 200);
-    await Promise.all(list.map((p) => this.store(`${p.name}@${label}`, p, `"${p.hash}"`)));
+    await Promise.all(list.map((p) => this.store(`${p.name}@${label}`, p, promptETag(p))));
     return list.length;
   }
 

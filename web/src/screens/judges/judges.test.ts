@@ -126,6 +126,20 @@ describe('driftPoints', () => {
   it('is empty with no calibration', () => {
     expect(driftPoints(calibrations['helpful-pair'])).toEqual([]);
   });
+
+  it('orders by time, not by text', () => {
+    // Go drops trailing zeros, so .5Z sorts before 00Z as text though it is later; +02:00 is two hours earlier.
+    const a = answer({
+      version: 2,
+      calibration: cal('late', 2, 24, [0.5], { created_at: '2026-11-24T09:00:00.5Z' }),
+      history: [
+        cal('mid', 2, 24, [0.6]), cal('early', 2, 24, [0.7], { created_at: '2026-11-24T10:00:00+02:00' }),
+        cal('v1-old', 1, 24, [0.7], { status: 'advisory' }), cal('v1-new', 1, 24, [0.7], { status: 'gate', reason: '', created_at: '2026-11-24T09:00:00.5Z' }),
+      ],
+    });
+    expect(driftPoints(a).map((p) => p.lower)).toEqual([0.7, 0.6, 0.5]);
+    expect(versionStatuses(a)[1]).toEqual({ version: 1, status: 'gate', reason: undefined, calibrated: '2026-11-24T09:00:00.5Z' });
+  });
 });
 
 describe('formatting', () => {

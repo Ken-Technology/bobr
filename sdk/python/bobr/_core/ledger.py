@@ -144,7 +144,8 @@ def enqueue(state: State, row: CallRow) -> Generator[Effect, Any, None]:
         if len(state.queue) > MAX_QUEUE:
             del state.queue[: len(state.queue) - MAX_QUEUE]  # the oldest go
         snapshot = list(state.queue) if state.config_path else []
-    yield from _save(state, snapshot)
+        seq = _next_seq(state)
+    yield from _save(state, snapshot, seq)
 
 
 def post_after_success(state: State) -> Generator[Effect, Any, None]:
@@ -197,8 +198,9 @@ def post_queue(state: State) -> Generator[Effect, Any, None]:
                 state.queue[:] = [r for r in state.queue if id(r) not in gone]
                 changed = len(state.queue) != before
                 snapshot = list(state.queue)
+                seq = _next_seq(state)
             if changed:
-                yield from _save(state, snapshot)
+                yield from _save(state, snapshot, seq)
     except Exception:  # a call never fails for its bookkeeping (R11)
         return
 
@@ -253,12 +255,19 @@ def rows_from_bytes(data: bytes | None) -> list[CallRow]:
         return []
 
 
-def _save(state: State, snapshot: list[CallRow]) -> Generator[Effect, Any, None]:
-    """With a config path, write the queue file (R12). A failed write is ignored."""
+def _next_seq(state: State) -> int:
+    """The seq of a queue snapshot taken now. Call it under state.lock, with the snapshot."""
+    state.file_seq += 1
+    return state.file_seq
+
+
+def _save(state: State, snapshot: list[CallRow], seq: int) -> Generator[Effect, Any, None]:
+    """With a config path, write the queue file (R12): the snapshot seq, unless a later one is already on disk.
+    A failed write is ignored."""
     if not state.config_path:
         return
     try:
-        yield WriteFile(queue_path(state.config_path), queue_bytes(snapshot))
+        yield WriteFile(queue_path(state.config_path), queue_bytes(snapshot), seq)
     except Exception:
         return
 
