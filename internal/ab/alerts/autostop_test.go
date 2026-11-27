@@ -438,6 +438,41 @@ func TestAutoStopOtherErrorReturned(t *testing.T) {
 	}
 }
 
+func TestAutoStopRefreshErrorReturned(t *testing.T) {
+	m := newMem(opSpec, runningExp)
+	down := errors.New("registry down")
+	env := ab.HookEnv{Store: ab.Guard(m), Notifier: simple.Notifier{},
+		Refresh: func(context.Context, string) error { return down }}
+	err := (alerts.AutoStop{}).AfterReport(context.Background(), env, breach("concise"))
+	if !errors.Is(err, down) || !strings.Contains(err.Error(), "auto-stop of experiment exp1: refresh after the write") {
+		t.Fatalf("err %v, want the refresh's error, wrapped", err)
+	}
+	if m.written != 1 {
+		t.Fatalf("written %d, want the write kept", m.written)
+	}
+}
+
+// The experiment's ended_at is the server's clock (HookEnv.Now), as stop and conclude use, not the wall clock.
+func TestAutoStopEndedAtFromClock(t *testing.T) {
+	m := newMem(opSpec, runningExp)
+	at := time.Date(2026, 3, 2, 3, 4, 5, 0, time.FixedZone("UTC+2", 2*3600))
+	env := ab.HookEnv{Store: ab.Guard(m), Notifier: simple.Notifier{}, Now: func() time.Time { return at }}
+	if err := (alerts.AutoStop{}).AfterReport(context.Background(), env, breach("concise")); err != nil {
+		t.Fatal(err)
+	}
+	calls := m.putCalls()
+	if len(calls) != 1 || len(calls[0]) != 2 {
+		t.Fatalf("PutMany calls %+v, want one of two puts", calls)
+	}
+	var exp core.ExperimentSpec
+	if err := json.Unmarshal(calls[0][1].Spec, &exp); err != nil {
+		t.Fatal(err)
+	}
+	if exp.EndedAt == nil || !exp.EndedAt.Equal(at) || exp.EndedAt.Location() != time.UTC {
+		t.Fatalf("ended_at %v, want %v in UTC", exp.EndedAt, at.UTC())
+	}
+}
+
 func TestAutoStopArmAlreadyAtZero(t *testing.T) {
 	atZero := `{"group":"support","type":"chat","variants":[{"name":"default","weight":100},{"name":"concise","weight":0}]}`
 	m := newMem(atZero, runningExp)

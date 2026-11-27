@@ -169,6 +169,10 @@ A candidate is one way to produce an answer:
 
 The CLI reads the file of a `settings:` or `file:` candidate and sends its text, so the file only has to exist where you run the command.
 
+A `settings:` candidate can pin any saved version of a prompt, labelled or not, such as `{"prompt": {"name": "support/reply-system", "version": 3}}`. The server reads that version once per run and fills it into the run's own calls, never into a judge's. A run the CLI executes (one with a `runner:` candidate) sends the settings with each call instead, and a call fills only a version that a label or a binding holds, or the newest, so each item on an older version fails with `not_found`.
+
+A `file:` candidate runs the stored prompts. A file whose `prompt` or `prompt_labels` documents differ from the stored ones is refused with 400 `invalid`; to measure a new prompt version, save it and pin it in a `settings:` candidate. Documents equal to the stored ones, as `bobr export` writes them, pass.
+
 ### start and run
 
 ```sh
@@ -320,7 +324,7 @@ A trace or session suite names no `operation`. It takes a `where`, a [trace filt
 A trace or session item is read as a transcript, built from the trace store and the captures when a case is made or an item is scored, never on the call path:
 - the input and the final output, from the root span's text, each cut to 32 KiB;
 - the steps below the root in the order they started, each with its type, name, tool, status, error type, latency and cost, and its input and output cut to 4 KiB a side. A span that went through bobr and its gateway call are one step;
-- at most 200 steps: past that, the first 150, the last 50 and every failed step between them, with the count left out. The step text is at most 64 KiB in all;
+- at most 200 steps: past that, the first 150, the last 50 and every failed step between them, followed by a line that counts the steps left out. The step text is at most 64 KiB in all;
 - for a session: its last 50 traces as turns (each trace's input and output) and the steps of its last 5 traces.
 
 A sensitive trace has no transcript, and neither has a session that holds one.
@@ -441,6 +445,9 @@ spec:
       choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
     - name: no_loops
       question: Did it avoid repeating a step without progress?
+      choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
+    - name: grounded
+      question: Is the final answer supported by what its tools and retrieval returned?
       choices: [{key: "yes", score: 1}, {key: "no", score: 0}]
 ---
 kind: judge
@@ -580,7 +587,7 @@ That candidate's gate answer, the one `bobr eval gate` gives, must be `pass`. A 
 
 ### Make the run before the move
 
-Pin the new version in a settings file, and run the suite with it as the candidate against `stable`, what production serves now:
+Pin the new version in a settings file, and run the suite with it as the candidate against `stable`, what production serves now. The version needs no label: the run reads it from the store.
 
 ```sh
 echo '{"prompt": {"name": "support/reply-system", "version": 3}}' > reply-v3.json
@@ -664,7 +671,7 @@ A budget whose `switch_to` names a family switches to the family's current model
 
 ### When it counts
 
-Every bobr process asks once a minute, for each operation a budget can switch and each model it can switch to, and keeps the answers. A new run counts within a minute, and so does a new budget or switch model: until bobr has asked about a pair, even on an operation with no floor, the model counts as not cleared. A read that fails counts as not cleared too. A call whose model does not clear does what it would do with no switch.
+Every bobr process asks once a minute, for each operation a budget can switch and each model it can switch to, and keeps the answers. A new run counts within a minute. A new budget or switch model is asked about within 2 seconds: until bobr has asked about a pair, even on an operation with no floor, the model counts as not cleared. A read that fails counts as not cleared too. A call whose model does not clear does what it would do with no switch.
 
 ## Runners
 

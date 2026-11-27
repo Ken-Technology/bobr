@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/ab"
 	"github.com/Ken-Technology/bobr/internal/ab/phase"
@@ -47,13 +48,19 @@ func (a *API) getExperiment(w http.ResponseWriter, r *http.Request) {
 }
 
 // startExperiment answers POST /admin/v1/experiments/{name}/start: starts a draft experiment, and with weights sets
-// its operation's variant weights, in one audited write.
+// its operation's variant weights, in one audited write. It holds the A/B lock from its first read to the write, so
+// the one-per-operation and max_running checks still hold when it writes.
 func (a *API) startExperiment(w http.ResponseWriter, r *http.Request) {
 	ctx, project, name := r.Context(), principal(r).Project, r.PathValue("name")
 	base, weights, ok := a.weightsWrite(w, r)
 	if !ok {
 		return
 	}
+	unlock, ok := a.lockAB(w, r, project)
+	if !ok {
+		return
+	}
+	defer unlock()
 	expObj, stored, ok := a.readExperiment(w, r, project, name)
 	if !ok {
 		return
@@ -124,14 +131,14 @@ func (a *API) startExperiment(w http.ResponseWriter, r *http.Request) {
 
 	var puts []core.PutObject
 	if changed {
-		put, err := withField(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
+		put, err := ab.WithFields(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
 		}
 		puts = append(puts, put)
 	}
-	put, err := withField(base, core.KindExperiment, name, expObj,
+	put, err := ab.WithFields(base, core.KindExperiment, name, expObj,
 		map[string]any{"state": core.ExperimentRunning, "started_at": a.p.Clock.Now().UTC()})
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
@@ -152,7 +159,7 @@ func (a *API) rampExperiment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "weights is required")
 		return
 	}
-	_, stored, ok := a.readExperiment(w, r, project, name)
+	expObj, stored, ok := a.readExperiment(w, r, project, name)
 	if !ok {
 		return
 	}
@@ -172,14 +179,59 @@ func (a *API) rampExperiment(w http.ResponseWriter, r *http.Request) {
 	}
 	var puts []core.PutObject
 	if changed {
-		put, err := withField(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
+		put, err := ab.WithFields(base, core.KindOperation, spec.Operation, opObj, map[string]any{"variants": variants})
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
 		}
 		puts = append(puts, put)
 	}
-	a.writeExperimentPuts(w, r, puts)
+	// The experiment as read, unchanged: the store checks its version and writes nothing, so a stop or an
+	// auto-stop that landed since the check above refuses the ramp with a version conflict.
+	pin, err := withField(base, core.KindExperiment, name, expObj, nil)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	a.writeExperimentPuts(w, r, append(puts, pin))
+}
+
+// The A/B lock: how long start and variant remove wait for it, and how often they try.
+const (
+	abLockWait = 10 * time.Second
+	abLockPoll = 20 * time.Millisecond
+)
+
+// lockAB takes project's A/B lock, which start and variant remove hold from their reads of the running experiments
+// to their write. Without it two of them could both pass their checks before either writes: two starts on one
+// operation, a start past max_running, or the removal of an arm of an experiment that started after the check.
+// It is the store's lock, so it holds across processes. It tries for up to abLockWait, then answers 409 busy
+// itself and returns false; it answers a store error itself too.
+func (a *API) lockAB(w http.ResponseWriter, r *http.Request, project string) (unlock func(), ok bool) {
+	wait := time.NewTimer(abLockWait)
+	defer wait.Stop()
+	tick := time.NewTicker(abLockPoll)
+	defer tick.Stop()
+	for {
+		unlock, ok, err := a.p.Store.TryLock(r.Context(), "ab.write:"+project)
+		switch {
+		case err != nil:
+			a.writeStoreError(w, FormatAdmin, err)
+			return nil, false
+		case ok:
+			return unlock, true
+		}
+		select {
+		case <-tick.C:
+		case <-wait.C:
+			writeError(w, FormatAdmin, http.StatusConflict, "conflict",
+				fmt.Sprintf("busy: another experiment write on project %s is still running; try again", project))
+			return nil, false
+		case <-r.Context().Done():
+			writeError(w, FormatAdmin, http.StatusConflict, "conflict", "busy: the request ended while it waited for the A/B lock")
+			return nil, false
+		}
+	}
 }
 
 // weightsWrite reads what start and ramp share: the audit headers into a PutObject with no kind or name yet, and
@@ -271,32 +323,6 @@ func withWeights(op string, vs []core.Variant, weights map[string]int) ([]core.V
 		}
 	}
 	return out, changed, nil
-}
-
-// withField is base as a write of kind and name: the stored spec of obj with each field of set replaced, and
-// obj's version expected. Every other field stays as stored.
-func withField(base core.PutObject, kind core.Kind, name string, obj *core.Object, set map[string]any) (core.PutObject, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(obj.Spec, &fields); err != nil {
-		return core.PutObject{}, err
-	}
-	if fields == nil {
-		fields = map[string]json.RawMessage{}
-	}
-	for k, v := range set {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return core.PutObject{}, err
-		}
-		fields[k] = b
-	}
-	spec, err := json.Marshal(fields)
-	if err != nil {
-		return core.PutObject{}, err
-	}
-	version := obj.Version
-	base.Kind, base.Name, base.Spec, base.ExpectedVersion = kind, name, spec, &version
-	return base, nil
 }
 
 // writeExperimentPuts checks each put's role, writes them in one transaction marked as a state change, refreshes

@@ -15,8 +15,9 @@ import (
 // rows; rows join a cut in the order the plan places them (sequence order within a partition), so the cut that
 // decides whether a batch target has room is the cut the plan sends. A batch target's rows are cut at MaxRows
 // rows and MaxBytes bytes (0: no cap), each chunk in a wave: the vendor's first FreeSlots chunks of the plan are
-// wave 0, the next MaxActive wave 1, and so on; wave 0 closes early once its chunks would pass QueuedTokens
-// input tokens (-1: no cap). A sync or flex target's rows are cut every 1,000 rows.
+// wave 0, the next MaxActive wave 1, and so on; wave 0 closes early to a vendor model once its chunks of that
+// vendor model would pass QueuedTokens input tokens (-1: no cap). A sync or flex target's rows are cut every
+// 1,000 rows.
 
 // syncChunkRows is the most rows of a sync or flex chunk.
 const syncChunkRows = 1_000
@@ -35,19 +36,20 @@ type cut struct {
 	chunks []chunk
 }
 
-// waveState is one vendor's batch chunks in the plan so far: the wave of the last chunk opened, the chunks
-// opened in that wave, and the input tokens in wave 0's chunks.
+// waveState is one vendor's batch chunks in the plan so far: the wave of the last chunk opened and the chunks
+// opened in that wave, counted per vendor as max_active is; and the input tokens in wave 0's chunks, per vendor
+// model as queued_tokens is.
 type waveState struct {
 	wave, inWave int
-	tokens0      int64
+	tokens0      map[string]int64
 }
 
 func isBatch(t core.PlanTarget) bool { return t.Key.Lane == core.LaneBatch }
 
-// tokensFit reports whether r's input tokens still fit in wave 0's token budget.
+// tokensFit reports whether r's input tokens still fit in wave 0's token budget of t's vendor model.
 func (s *waveState) tokensFit(t core.PlanTarget, r core.PlanRow) bool {
 	q := t.Capacity.QueuedTokens
-	return q < 0 || s.tokens0+int64(r.EstInputTokens) <= q
+	return q < 0 || s.tokens0[t.Key.VendorModel]+int64(r.EstInputTokens) <= q
 }
 
 // next is the wave a new chunk for row r opens in: the current wave while it has a free chunk (wave 0:
@@ -87,7 +89,7 @@ func (c *cut) roomIn(ch *chunk, r core.PlanRow) bool {
 }
 
 // slotFor is where r would go: the last chunk when it has room (open true), else a new chunk in wave. A batch
-// row only joins a wave 0 chunk within the vendor's token budget. s is nil for sync and flex.
+// row only joins a wave 0 chunk within its vendor model's token budget. s is nil for sync and flex.
 func (c *cut) slotFor(r core.PlanRow, s *waveState) (open bool, wave int) {
 	if n := len(c.chunks); n > 0 {
 		ch := &c.chunks[n-1]
@@ -120,7 +122,7 @@ func (c *cut) add(r core.PlanRow, s *waveState) {
 	ch.rows = append(ch.rows, r)
 	ch.bytes += r.Bytes
 	if s != nil && ch.wave == 0 {
-		s.tokens0 += int64(r.EstInputTokens)
+		s.tokens0[c.t.Key.VendorModel] += int64(r.EstInputTokens)
 	}
 }
 

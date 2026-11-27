@@ -7,8 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
+	"math"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -84,8 +87,13 @@ const defaultStreamIdle = 60 * time.Second
 // sink.Chunk in order. A failure before it leaves the attempt uncommitted, so the router may try another vendor.
 // Until commit, the shorter of the route vendor's timeout_ms and the call's first-token deadline bounds the
 // attempt; after it only the call's deadline does. The router's own deadline on ctx is dropped, so a long answer
-// is never cut at timeout_ms. The server's idle timeout bounds every wait for a chunk, the first included. The
-// call's idle deadline, when shorter, bounds each gap between two chunks, so it starts at the vendor's first one.
+// is never cut at timeout_ms. The server's idle timeout bounds every wait for a chunk, the first included: that
+// wait starts before ChatStream, which waits on the vendor too. The call's idle deadline, when shorter, bounds each
+// gap between two chunks, so it starts at the vendor's first one.
+//
+// A panic in the adapter's stream or in the sink ends the attempt as a server_error, committed or not, so the
+// attempt's row is written and the inbound route ends the stream with its error event. Only the panic's type and
+// the stack are logged: its value might hold request or answer text.
 func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Target, req *core.Request, sink StreamSink,
 	start StreamStart, lim streamLimits) (out streamResult) {
 	began := time.Now()
@@ -94,7 +102,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	stopCall := context.AfterFunc(call, func() { cancel(context.Cause(call)) })
 	defer stopCall()
 	var noContent *time.Timer
-	first, firstCause := time.Duration(t.Route.TimeoutMS)*time.Millisecond, errNoContent
+	first, firstCause := routeTimeout(t.Route.TimeoutMS), errNoContent
 	if lim.FirstToken > 0 && (first <= 0 || lim.FirstToken < first) {
 		first, firstCause = lim.FirstToken, errFirstToken
 	}
@@ -121,6 +129,12 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	gone := func() *core.VendorError {
 		return &core.VendorError{Kind: core.ErrCanceled, Message: "bobr: the caller went away"}
 	}
+	defer func() {
+		if v := recover(); v != nil {
+			a.p.Log.Error("panic", "call_id", start.CallID, "vendor", t.Vendor, "type", fmt.Sprintf("%T", v), "stack", string(debug.Stack()))
+			out.Err, out.Usage, out.Response = &core.VendorError{Kind: core.ErrServer, Message: "bobr: the attempt panicked"}, usage, nil
+		}
+	}()
 
 	st, err := ad.ChatStream(sctx, t, req)
 	var ve *core.VendorError
@@ -137,9 +151,12 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		out.Err = &core.VendorError{Kind: core.ErrServer, Message: "bobr: " + err.Error()}
 	}
 
-	for out.Err == nil {
+	for waits := 0; out.Err == nil; waits++ {
 		// Only the wait on the vendor counts toward the idle timeout, never the time the sink takes to write.
-		idleTimer.Reset(idle)
+		// The first wait goes on from before ChatStream.
+		if waits > 0 {
+			idleTimer.Reset(idle)
+		}
 		c, err := st.Next(sctx)
 		idleTimer.Stop()
 		if err == nil && lim.Idle > 0 && lim.Idle < idle {
@@ -330,6 +347,12 @@ func assembleToolCalls(calls map[int]*streamedCall) []core.ToolCall {
 		out = append(out, core.ToolCall{ID: sc.id, Name: sc.name, Arguments: args})
 	}
 	return out
+}
+
+// routeTimeout is a route vendor's timeout_ms as a Duration. It is capped first, in 64 bits on every platform:
+// a larger value would wrap to a Duration that is negative, which would drop the bound, or far too short.
+func routeTimeout(ms int) time.Duration {
+	return time.Duration(min(int64(ms), math.MaxInt64/int64(time.Millisecond))) * time.Millisecond
 }
 
 // streamTimeoutError is the error of a streamed attempt whose context ended with cause.

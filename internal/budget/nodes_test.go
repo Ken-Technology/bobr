@@ -57,3 +57,19 @@ func TestNodesJobHeartbeats(t *testing.T) {
 		t.Fatalf("live nodes after Close %+v, want none", live)
 	}
 }
+
+// The binary's version, given in Options, is what the node saves.
+func TestNodesJobSavesTheGivenVersion(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	if err := nodesJob(t, New(Options{Store: st, Node: "n1", Version: "v1.2.3"})).Run(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	live, err := st.LiveNodes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(live) != 1 || live[0].Version != "v1.2.3" {
+		t.Errorf("live nodes %+v, want n1 with version v1.2.3", live)
+	}
+}

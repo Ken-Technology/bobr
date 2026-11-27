@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -145,5 +146,77 @@ func TestStreamHoldsNoEmptyChunks(t *testing.T) {
 	defer sink.mu.Unlock()
 	if len(sink.got) != 2 || sink.got[0].Content[0].Text != "hi" || sink.got[1].FinishReason != "stop" {
 		t.Fatalf("the sink got %d chunks, want the text and the finish", len(sink.got))
+	}
+}
+
+// sleepCtx waits d, or until ctx ends, as an adapter's wait on the vendor does.
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// slowAdapter streams its chunks after it waits open in ChatStream, as for the vendor's headers, and first
+// before the first chunk.
+type slowAdapter struct {
+	chunkAdapter
+	open, first time.Duration
+}
+
+func (a slowAdapter) ChatStream(ctx context.Context, _ core.Target, _ *core.Request) (core.Stream, error) {
+	if err := sleepCtx(ctx, a.open); err != nil {
+		return nil, err
+	}
+	return &slowStream{chunkStream: chunkStream{chunks: a.chunks}, first: a.first}, nil
+}
+
+type slowStream struct {
+	chunkStream
+	first time.Duration
+}
+
+func (s *slowStream) Next(ctx context.Context) (*core.Chunk, error) {
+	if s.next == 0 {
+		if err := sleepCtx(ctx, s.first); err != nil {
+			return nil, err
+		}
+	}
+	return s.chunkStream.Next(ctx)
+}
+
+// streamOn runs one streamed attempt on ad to target t, with the server's idle timeout idle.
+func streamOn(idle time.Duration, ad core.Adapter, t core.Target) streamResult {
+	a := New(Parts{Log: slog.New(slog.DiscardHandler), Clock: fixedClock{}, Ledger: &rows{}, StreamIdleTimeout: idle})
+	ctx := context.Background()
+	return a.sendStream(ctx, ctx, ad, t, &core.Request{}, &slowSink{}, StreamStart{CallID: core.NewID()}, streamLimits{})
+}
+
+// A timeout_ms too large for a Duration bounds nothing: it never wraps to a bound that ends the stream at once.
+// 18446744073710 ms wrapped to under a millisecond, and the largest int to a negative Duration.
+func TestStreamHugeTimeoutMS(t *testing.T) {
+	chunks := []*core.Chunk{{ID: "r1", Content: textParts("hi")}, {FinishReason: "stop"}}
+	for _, ms := range []int{18446744073710, math.MaxInt} {
+		out := streamOn(time.Minute, slowAdapter{chunkAdapter: chunkAdapter{chunks: chunks}, first: 50 * time.Millisecond},
+			core.Target{Route: core.RouteVendor{TimeoutMS: ms}})
+		if out.Err != nil || out.Response == nil || out.Response.Content[0].Text != "hi" {
+			t.Fatalf("timeout_ms %d: err %+v, response %+v", ms, out.Err, out.Response)
+		}
+	}
+}
+
+// The server's idle timeout bounds the wait for the first chunk from before ChatStream: a vendor that takes most
+// of it to answer the request, then most of it again to send its first chunk, has been idle for longer than it.
+func TestStreamIdleTimeoutCountsTheRequest(t *testing.T) {
+	const idle = 500 * time.Millisecond
+	chunks := []*core.Chunk{{ID: "r1", Content: textParts("hi")}, {FinishReason: "stop"}}
+	out := streamOn(idle, slowAdapter{chunkAdapter: chunkAdapter{chunks: chunks}, open: 350 * time.Millisecond, first: 350 * time.Millisecond},
+		core.Target{})
+	if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != "bobr: the stream sent nothing for 500ms" || out.Committed {
+		t.Fatalf("err %+v, committed %v; want the idle timeout before any content", out.Err, out.Committed)
 	}
 }

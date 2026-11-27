@@ -17,14 +17,17 @@ import (
 
 // Batch rows: the batch_rows table. Row text arrives sealed; this file never opens it.
 
-func (s *PG) AddBatchRows(ctx context.Context, project, jobID string, rows []core.BatchRow, maxRows, maxBytes int64) (int, int, error) {
+func (s *PG) AddBatchRows(ctx context.Context, project, jobID string, rows []core.BatchRow, maxRows, maxBytes int64, caps core.BatchCaps) (int, int, error) {
 	if !isUUID(jobID) {
 		return 0, 0, jobNotFound(jobID)
 	}
 	var added, skipped int
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		if err := lockBatchCaps(ctx, tx, project); err != nil {
+			return err
+		}
 		var err error
-		added, skipped, err = insertRows(ctx, tx, project, jobID, rows, maxRows, maxBytes)
+		added, skipped, err = insertRows(ctx, tx, project, jobID, rows, maxRows, maxBytes, caps.MaxStoredBytes)
 		return err
 	})
 	if err != nil {
@@ -35,8 +38,9 @@ func (s *PG) AddBatchRows(ctx context.Context, project, jobID string, rows []cor
 
 // insertRows adds rows to a job that takes rows, under the job's row lock: a custom id already in the job
 // or earlier in rows is skipped, the rest get the next sequence numbers and state queued, and the job's
-// counts and bytes grow by them. Past maxRows rows or maxBytes bytes in the job it stores nothing.
-func insertRows(ctx context.Context, tx pgx.Tx, project, jobID string, rows []core.BatchRow, maxRows, maxBytes int64) (int, int, error) {
+// counts and bytes grow by them. Rows kept that would pass maxStored bytes across the project (0 checks
+// nothing), or maxRows rows or maxBytes bytes in the job, store nothing. The caller holds lockBatchCaps.
+func insertRows(ctx context.Context, tx pgx.Tx, project, jobID string, rows []core.BatchRow, maxRows, maxBytes, maxStored int64) (int, int, error) {
 	var state string
 	var open bool
 	var countsRaw []byte
@@ -103,6 +107,17 @@ func insertRows(ctx context.Context, tx pgx.Tx, project, jobID string, rows []co
 	for _, r := range keep {
 		addBytes += r.Bytes
 	}
+	if maxStored > 0 && len(keep) > 0 {
+		var stored int64
+		if err := tx.QueryRow(ctx, `SELECT coalesce(sum(bytes), 0)::bigint FROM batch_jobs WHERE project = $1`, project).Scan(&stored); err != nil {
+			return 0, 0, err
+		}
+		if stored+addBytes > maxStored {
+			return 0, 0, core.Errorf(core.ErrConflict,
+				"project %s stores %d bytes of batch row text; these rows would pass batch.max_stored_bytes (%d)",
+				project, stored, maxStored)
+		}
+	}
 	if total, size := counts.Total+int64(len(keep)), bytes+addBytes; total > maxRows || size > maxBytes {
 		return 0, 0, core.Errorf(core.ErrInvalid,
 			"a job holds at most %d rows and %d bytes of request text; this add would make %d rows and %d bytes",
@@ -166,7 +181,7 @@ func scanRow(row pgx.Row) (core.BatchRow, error) {
 	return r, nil
 }
 
-func (s *PG) BatchResults(ctx context.Context, project, jobID string, f core.ResultFilter) ([]core.BatchRow, string, error) {
+func (s *PG) BatchResults(ctx context.Context, project, jobID string, f core.ResultFilter, open func(core.BatchRow) error) ([]core.BatchRow, string, error) {
 	if !isUUID(jobID) {
 		return nil, "", jobNotFound(jobID)
 	}
@@ -220,7 +235,18 @@ func (s *PG) BatchResults(ctx context.Context, project, jobID string, f core.Res
 			out = out[:limit]
 			next = strconv.FormatInt(out[limit-1].Seq, 10)
 		}
-		return takeSensitiveText(ctx, tx, jobID, out)
+		if err := takeSensitiveText(ctx, tx, jobID, out); err != nil {
+			return err
+		}
+		if open != nil {
+			// Inside the transaction: a row that does not open rolls the page's deletes back.
+			for _, r := range out {
+				if err := open(r); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, "", err
@@ -228,9 +254,10 @@ func (s *PG) BatchResults(ctx context.Context, project, jobID string, f core.Res
 	return out, next, nil
 }
 
-// takeSensitiveText deletes the text of the page's terminal sensitive rows that still hold some. A row
-// whose text another read deleted first (the update does not return its seq) is answered with no text,
-// so two reads at once never both get a sensitive answer. It takes no row lock beyond the update's own.
+// takeSensitiveText deletes the text of the page's terminal sensitive rows that still hold some, and takes the
+// bytes of each request it deletes off the job's bytes. A row whose text another read deleted first (the update
+// does not return its seq) is answered with no text, so two reads at once never both get a sensitive answer. It
+// locks the job's row before the rows' own, in the order the scheduler's row moves take them.
 func takeSensitiveText(ctx context.Context, tx pgx.Tx, jobID string, page []core.BatchRow) error {
 	var seqs []int64
 	asked := map[int64]bool{}
@@ -243,25 +270,41 @@ func takeSensitiveText(ctx context.Context, tx pgx.Tx, jobID string, page []core
 	if len(seqs) == 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `UPDATE batch_rows SET request = NULL, result = NULL
-		WHERE job_id = $1 AND seq = ANY($2) AND sensitive AND state = ANY($3)
-			AND (request IS NOT NULL OR result IS NOT NULL)
-		RETURNING seq`, jobID, seqs, terminalRowStates)
+	if err := lockJob(ctx, tx, jobID); err != nil {
+		return err
+	}
+	// old reads each row's request as it was before the update, which RETURNING cannot see: only a request the
+	// update deletes still counts in the job's bytes.
+	rows, err := tx.Query(ctx, `WITH old AS (
+			SELECT seq, CASE WHEN request IS NOT NULL THEN bytes ELSE 0 END AS bytes FROM batch_rows
+			WHERE job_id = $1 AND seq = ANY($2) AND sensitive AND state = ANY($3)
+				AND (request IS NOT NULL OR result IS NOT NULL)
+			FOR UPDATE)
+		UPDATE batch_rows r SET request = NULL, result = NULL FROM old
+		WHERE r.job_id = $1 AND r.seq = old.seq
+		RETURNING r.seq, old.bytes`, jobID, seqs, terminalRowStates)
 	if err != nil {
 		return err
 	}
 	taken := map[int64]bool{}
+	var freed int64
 	for rows.Next() {
-		var seq int64
-		if err := rows.Scan(&seq); err != nil {
+		var seq, b int64
+		if err := rows.Scan(&seq, &b); err != nil {
 			rows.Close()
 			return err
 		}
 		taken[seq] = true
+		freed += b
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
+	}
+	if freed > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE batch_jobs SET bytes = greatest(bytes - $2, 0) WHERE id = $1`, jobID, freed); err != nil {
+			return err
+		}
 	}
 	for i := range page {
 		if asked[page[i].Seq] && !taken[page[i].Seq] {

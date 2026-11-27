@@ -119,8 +119,9 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 		t = core.TypeChat
 	}
 	if in.Operation != "" && !core.ValidName(in.Operation) {
+		// The operation comes in the header, the native body or a route's query: the message names none of them.
 		return nil, core.Errorf(core.ErrInvalid,
-			"%s must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit", core.HeaderOperation)
+			"operation must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
 	}
 	if in.Operation == "" && in.RequestedModel == "" {
 		return nil, core.Errorf(core.ErrInvalid, "name the operation in the %s header, or a model in the request", core.HeaderOperation)
@@ -168,8 +169,10 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	}
 	// A new operation, or one still in group unsorted, runs the model the caller asked for: it beats the
 	// project defaults and the unsorted group, and loses to a model set on the operation, a variant or an
-	// override. MergeSettings drops the vendor order of the model it replaces.
-	if (!known || res.Group == core.UnsortedGroup) && in.RequestedModel != "" {
+	// override. MergeSettings drops the vendor order of the model it replaces. When neither level sets a
+	// model, there is none to replace: a vendor order set there with no model stays, and the caller's model
+	// is taken below, as for any operation that sets no model.
+	if (!known || res.Group == core.UnsortedGroup) && in.RequestedModel != "" && s.Model != "" {
 		s = core.MergeSettings(s, core.Settings{Model: in.RequestedModel})
 	}
 	if known {

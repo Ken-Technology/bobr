@@ -17,7 +17,9 @@ import (
 // event's detail as the step that wrote it did, invents nothing, and reads no row text: events, chunks and ledger
 // rows hold none.
 
-var explainMaxEvents = 5000 // package-level so tests can lower it
+// explainMaxEvents and explainMaxChunks are the most events, and the most chunks, an explain reads and answers: the
+// oldest. Package-level so tests can lower them.
+var explainMaxEvents, explainMaxChunks = 5000, 5000
 
 // explainMaxCalls is the most ledger rows of one row an explain answers.
 const explainMaxCalls = 500
@@ -38,9 +40,10 @@ type explainer struct{ deps Deps }
 
 var _ core.JobExplainer = (*explainer)(nil)
 
-// Explain answers the job p may see (another project's, or another call key's, is not found), its chunks, its
-// events oldest first (at most explainMaxEvents), the plan decisions and the escalations among them, and with
-// customID that row: its id, its state and its ledger rows in attempt order.
+// Explain answers the job p may see (another project's, or another call key's, is not found), its chunks oldest
+// first (at most explainMaxChunks), its events oldest first (at most explainMaxEvents), the plan decisions and the
+// escalations among them, and with customID that row: its id, its state and its ledger rows in attempt order.
+// The store reads no more than the caps; the job's counts still say what happened past them.
 func (x *explainer) Explain(ctx context.Context, p core.Principal, jobID, customID string) (*core.BatchExplain, error) {
 	st := x.deps.Store
 	job, err := st.GetBatchJob(ctx, p.Project, jobID)
@@ -50,16 +53,13 @@ func (x *explainer) Explain(ctx context.Context, p core.Principal, jobID, custom
 	if !visible(p, job) {
 		return nil, core.Errorf(core.ErrNotFound, "batch job %s does not exist", jobID)
 	}
-	chunks, err := st.ListChunks(ctx, job.ID)
+	chunks, err := st.FirstChunks(ctx, p.Project, job.ID, explainMaxChunks)
 	if err != nil {
 		return nil, err
 	}
-	events, err := st.ListBatchEvents(ctx, p.Project, job.ID)
+	events, err := st.FirstBatchEvents(ctx, p.Project, job.ID, explainMaxEvents)
 	if err != nil {
 		return nil, err
-	}
-	if len(events) > explainMaxEvents {
-		events = events[:explainMaxEvents] // the oldest; the job's counts still say what happened
 	}
 	out := &core.BatchExplain{Job: *job, Chunks: chunks, Events: events, Plans: []core.BatchEvent{}, Escalations: []core.BatchEvent{}}
 	if out.Chunks == nil {

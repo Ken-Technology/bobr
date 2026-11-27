@@ -389,7 +389,7 @@ func TestLearnerFedBySendOnly(t *testing.T) {
 	if err := p.Wrap(&fakeInner{sends: []string{"alpha"}}).Do(context.Background(), snap, res, core.RouteHints{}, rateLimited, noAttempt); err != nil {
 		t.Fatal(err)
 	}
-	if l := limitNow(p, ma); !near(l, 2.8) {
+	if l := limitNow(p, ma); !nearly(l, 2.8) {
 		t.Errorf("alpha L = %v after a 429, want 2.8", l)
 	}
 	if n := inFlightOf(p, ma); n != 0 {
@@ -879,7 +879,7 @@ func TestChangedBoundsTakeEffect(t *testing.T) {
 	if err := p.Wrap(&fakeInner{sends: []string{"alpha"}}).Do(context.Background(), snap, res16, core.RouteHints{}, okSend, noAttempt); err != nil {
 		t.Fatal(err)
 	}
-	if l := limitNow(p, ma); !near(l, 8.125) {
+	if l := limitNow(p, ma); !nearly(l, 8.125) {
 		t.Errorf("L = %v after a success under the raised ceiling, want 8 + 1/8", l)
 	}
 	// An entry with the old ceiling still holds the member to it.

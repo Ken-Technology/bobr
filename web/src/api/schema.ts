@@ -4723,7 +4723,10 @@ export interface paths {
          * Start a draft job
          * @description Starts the job's clock and its rows. A job that is not a draft
          *     answers 409 `conflict`; a job whose `max_cost_usd` cannot cover its
-         *     rows answers 409 `budget_exceeded`.
+         *     rows answers 409 `budget_exceeded`. When the job's operation says
+         *     `no_batch` since the create, the start answers 400 `batch_refused`
+         *     and the draft ends `canceled`; when the operation is no longer
+         *     registered, 404 and the job stays a draft.
          */
         post: operations["startBatchJob"];
         delete?: never;
@@ -4746,8 +4749,9 @@ export interface paths {
         put?: never;
         /**
          * Stop an open job from taking rows
-         * @description The job keeps running the rows it has. A job that is not open
-         *     answers 409 `conflict`.
+         * @description The job keeps running the rows it has. A running job that is
+         *     already closed, or a canceling job, answers 200 with the job as it
+         *     is; a draft, or a job that ended, answers 409 `conflict`.
          */
         post: operations["closeBatchJob"];
         delete?: never;
@@ -4773,7 +4777,8 @@ export interface paths {
          * @description Its vendor batches are cancelled and its rows that had not finished
          *     end `canceled`; rows already answered keep their answers. Cancelling
          *     a job another key created needs the `change` role (403 `forbidden`
-         *     below it). The body is optional.
+         *     below it). A job that already ended answers 409 `conflict`. The body
+         *     is optional; one over 4 KiB answers 413.
          */
         post: operations["cancelBatchJob"];
         delete?: never;
@@ -4890,9 +4895,10 @@ export interface paths {
         };
         /**
          * Why a job ran as it did
-         * @description The job, its chunks and its events (oldest first, at most 5,000), the
-         *     plan decisions and the escalations among them, and with `custom_id`
-         *     that row's state and its ledger rows (at most 500). Never row text.
+         * @description The job, its chunks and its events (oldest first, at most 5,000 of
+         *     each), the plan decisions with their cost and feasibility table and
+         *     the escalations among them, and with `custom_id` that row's state and
+         *     its ledger rows (at most 500). Never row text.
          *     A row whose job's results expired answers 404; the job and its events
          *     stay 90 days after it ended.
          */
@@ -4916,7 +4922,8 @@ export interface paths {
          * Every target with its measured numbers or priors
          * @description One entry per route entry (vendor and lane) of every model, with its
          *     turnaround, failure and latency numbers, and the vendor batches it
-         *     has in flight.
+         *     has in flight. A `model` that is not registered answers 404; a
+         *     `vendor` with no target answers an empty list.
          */
         get: operations["batchTargets"];
         put?: never;
@@ -6668,12 +6675,21 @@ export interface components {
          */
         BatchExplain: {
             job: components["schemas"]["BatchJob"];
+            /** @description The job's chunks, oldest first, at most 5,000. */
             chunks: components["schemas"]["BatchChunk"][];
             /** @description The job's events, oldest first, at most 5,000. */
             events: components["schemas"]["BatchEvent"][];
             /**
-             * @description The `planned` events: each plan decision, with its detail as the
-             *     planner wrote it.
+             * @description The `planned` events: each plan decision. Its `detail` holds
+             *     `chunks` (each chunk made: `chunk_id`, `target` as `vendor@lane`,
+             *     `rows`); `targets`, the cost table (each target that got rows, as
+             *     `POST /v1/batch/plan` answers it: `target`, `rows`, `at_risk`,
+             *     `est_usd`, `est_finish`, `stats_source`); `notes`, the feasibility
+             *     table (why a target was not used, or what a group needed: `code`
+             *     such as `batch_too_slow` or `no_capacity`, `target`, `rows`,
+             *     `detail`); the plan's `est_usd` and `stats_source`; and
+             *     `omitted`, the targets and notes left out past the first 50 of
+             *     each.
              */
             plans: components["schemas"]["BatchEvent"][];
             /** @description The `cancel_ahead`, `escalated` and `budget_exceeded` events. */
@@ -6712,9 +6728,10 @@ export interface components {
         TargetView: {
             target: components["schemas"]["TargetKey"];
             model: string;
+            /** @description The entry's tier in the model's whole route, as the route reads. A plan's `tier` counts the tiers of one lane only, without the tiers that have no entry in that lane, so the two differ when a lane is missing from a tier. */
             tier: number;
             stats: components["schemas"]["TargetStats"];
-            /** @description Its vendor batches submitting, running or canceling. */
+            /** @description Its vendor batches planned, submitting, running or canceling. */
             in_flight: number;
             /** @description The vendor's effective `max_active`; 0 for sync and flex. */
             max_active: number;
@@ -10816,7 +10833,7 @@ export interface components {
             /** @description The operation's quality floor in [0, 1]. Absent or 0 means none. */
             floor?: number;
             subject?: components["schemas"]["EvalSubject"];
-            /** @description A trace or session suite's trace filter, which picks the traces for backfill and online scoring. */
+            /** @description A trace or session suite's trace filter, which picks the traces for backfill and online scoring. At most 2048 bytes of UTF-8, so text outside ASCII allows fewer characters than `maxLength`. */
             where?: string;
         };
         /** @description One scorer of a suite, run in suite order. */
@@ -11622,6 +11639,11 @@ export interface components {
             value?: number;
             choice?: string;
             comment?: string;
+            /**
+             * @description A repeat with the same `external_id` replaces the app's score that
+             *     holds it. An imported score or a score on a run result that holds
+             *     it is never replaced: the request answers 409.
+             */
             external_id?: string;
         };
         ScoreList: {
@@ -12851,7 +12873,7 @@ export interface components {
         };
         /** @description The traces or sessions to make cases of - by id, or by the trace filter over a time range. */
         TraceCaseSource: {
-            /** @description At most 100. */
+            /** @description At most 100. Set `trace_ids` or `where`, not both. */
             trace_ids?: string[];
             /** @description The trace filter's base keys. Needs `since`. */
             where?: string;
@@ -12861,8 +12883,11 @@ export interface components {
             until?: string;
             /** @description Cases to take, 1 to 500. Absent or 0 means 500. */
             sample?: number;
-            /** @description Absent, or `recorded` to copy each output into the case's expected answer. */
-            expected?: string;
+            /**
+             * @description Absent or empty, or `recorded` to copy each output into the case's expected answer.
+             * @enum {string}
+             */
+            expected?: "" | "recorded";
         };
         /** @description How many cases a write from traces added, changed and left unchanged, and the traces or sessions it skipped by reason. */
         TraceCaseCounts: {
@@ -14030,8 +14055,8 @@ export interface operations {
                 cursor?: string;
                 /**
                  * @description The filter grammar of `POST /admin/v1/query`'s `where`, ANDed with
-                 *     the other parameters. Until the grammar is built on the call list,
-                 *     a non-empty `q` answers 400 `invalid`.
+                 *     the other parameters. An unknown key or a bad term answers 400
+                 *     `invalid`.
                  */
                 q?: string;
             };
@@ -16211,7 +16236,7 @@ export interface operations {
                 status?: components["schemas"]["ResultStatus"];
                 /** @description Answer the results after the result with this id. */
                 cursor?: string;
-                /** @description Page size. Absent means every result. */
+                /** @description Page size, 1 to 1000. Absent means 1000. */
                 limit?: number;
             };
             header?: never;
@@ -16765,6 +16790,19 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description A score's `external_id` belongs to an imported score or a score on
+             *     a run result, which a posted score cannot replace. Nothing of the
+             *     request is stored. Code `conflict`.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listCallScores: {
@@ -19125,10 +19163,11 @@ export interface operations {
                 };
             };
             /**
-             * @description The database did not take the spans in time, or the server was
-             *     already ingesting two requests for a second, with `Retry-After`
-             *     (gRPC code 14, `UNAVAILABLE`, in the request's encoding): nothing
-             *     of the request was taken; send it again. Or bobr cannot check keys
+             * @description The server was already ingesting two requests for a second (with
+             *     `Retry-After: 1`), or the database did not take the spans in time
+             *     (no `Retry-After`); either is gRPC code 14, `UNAVAILABLE`, in the
+             *     request's encoding: nothing of the request was taken; send it
+             *     again. Or bobr cannot check keys
              *     right now (code
              *     `unavailable` with `Retry-After`, as on every route).
              */
@@ -20203,6 +20242,20 @@ export interface operations {
             400: components["responses"]["LangfuseFailed"];
             401: components["responses"]["LangfuseFailed"];
             403: components["responses"]["LangfuseFailed"];
+            /**
+             * @description A score's id, as external id `langfuse:<id>`, belongs to an
+             *     imported score or a score on a run result, which a posted score
+             *     cannot replace. Nothing of the request is stored. In Langfuse's
+             *     format.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LangfuseError"];
+                };
+            };
             413: components["responses"]["LangfuseFailed"];
         };
     };
@@ -21329,7 +21382,7 @@ export interface operations {
                     "application/json": components["schemas"]["BatchJob"];
                 };
             };
-            400: components["responses"]["Invalid"];
+            400: components["responses"]["BatchInvalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -21394,6 +21447,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["BatchConflict"];
+            413: components["responses"]["BatchTooLarge"];
         };
     };
     batchJobResults: {
@@ -21574,6 +21628,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     repollBatchChunk: {

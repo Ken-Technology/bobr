@@ -26,7 +26,7 @@ func repollFixture(t *testing.T, srv *servertest.Server, states ...core.ChunkSta
 	}
 	job, _, err := srv.Store.CreateBatchJob(ctx, core.BatchJob{ID: core.NewID(), Project: srv.Project, Operation: "support.reply",
 		State: core.JobDraft, Source: core.JobSourceNative, Spec: core.BatchJobSpec{Operation: "support.reply"}, Open: true,
-		CreatedBy: "admin", CreatedByKind: "key"}, "", rows)
+		CreatedBy: "admin", CreatedByKind: "key"}, "", rows, core.BatchCaps{})
 	if err != nil {
 		t.Fatal(err)
 	}

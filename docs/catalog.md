@@ -103,7 +103,7 @@ bobr catalog source list
 
 **Fetch rules.** A public source fetches only the URL its settings name: the built-in one or the mirror an admin set. A vendor list goes only to that vendor's own base URL. A redirect is followed only to the same host, never from https to http, and at most three times. A body is capped at 32 MB for a public catalog and 5 MB for a listing, and a fetch times out after 20 seconds.
 
-**Failure.** A source that fails keeps its last good data. Three failed runs in a row, or 24 hours without a good run, send one `catalog.stale` (to the catalog admin project for a shared source, to the project for its `vendors`). A sync never stops the server from starting and never touches a call.
+**Failure.** A source that fails keeps its last good data. Three failed runs in a row, or 24 hours without a good run (twice the source's interval, when that is longer), send one `catalog.stale` (to the catalog admin project for a shared source, to the project for its `vendors`). A sync never stops the server from starting and never touches a call.
 
 **Nothing is deleted.** A model or offer missing from a source keeps its row. A vendor listing that leaves out an id twice in a row marks it `gone_since`, with `gone_reason` `listing`. A public source's offer keeps the facts the source leaves empty: models.dev gives no retire dates, so it never clears the one LiteLLM filled. A catalog file's offer is what the file says.
 
@@ -537,7 +537,7 @@ This section lists the environment variables and project settings the catalog re
 | -- | -- | -- |
 | `catalog.probe` | unset, which is true | false: a move sends no probe |
 | `catalog.notify` | none: notices are only kept | The channels notices go to, at most 20 |
-| `catalog.eval_monthly_cap_usd` | 0, which means 100 USD a month | The most the project's move evals spend in one UTC calendar month |
+| `catalog.eval_monthly_cap_usd` | 0, which means 100 USD a month | The most the project's move evals spend in one UTC calendar month. Two moves at the same moment can each start evals for the room left, so the month can end up to that room over |
 
 A settings write needs `admin`.
 
