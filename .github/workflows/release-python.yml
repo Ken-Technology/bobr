@@ -11,8 +11,10 @@ name: release-python
 # environment, attests each file's build provenance, and publishes both through
 # PyPI trusted publishing (OIDC, no token), with PEP 740 attestations.
 # release.yml runs on tags v*, which a tag sdk/python/v* never matches.
-# A pull request that touches the SDK or these release files is a dry run: it
-# builds and checks, and never publishes.
+# A pull request that touches the SDK, this workflow or a script the build runs
+# (scripts/release-python.sh and the pinned uv it gets from scripts/uv.sh and
+# scripts/bootstrap-uv.sh) is a dry run: it builds and checks, and never
+# publishes.
 
 on:
   push:
@@ -21,6 +23,8 @@ on:
     paths:
       - sdk/python/**
       - scripts/release-python.sh
+      - scripts/uv.sh
+      - scripts/bootstrap-uv.sh
       - .github/workflows/release-python.yml
 
 permissions: {}
