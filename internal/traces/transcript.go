@@ -84,7 +84,8 @@ func SessionTranscript(ctx context.Context, st core.Store, rd core.CaptureReader
 	last := sums[len(sums)-1]
 	kept := sums[max(0, len(sums)-core.TranscriptMaxTurns):]
 	tr := &core.TraceTranscript{SessionID: sessionID, Name: kept[0].Name, CostUSD: float64(nanos) / 1e9, Steps: []core.TranscriptStep{},
-		DurationMS: last.StartedAt.Add(time.Duration(last.DurationMS) * time.Millisecond).Sub(sums[0].StartedAt).Milliseconds()}
+		DurationMS: last.StartedAt.Add(time.Duration(last.DurationMS) * time.Millisecond).Sub(sums[0].StartedAt).Milliseconds(),
+		Tenant:     sums[0].Tenant}
 	for i, s := range kept {
 		t, err := traceTranscript(ctx, st, rd, project, s.TraceID, i >= len(kept)-core.TranscriptStepTraces)
 		turn := core.TranscriptTurn{TraceID: s.TraceID, Status: s.Status, StartedAt: s.StartedAt}
@@ -172,7 +173,8 @@ func traceTranscript(ctx context.Context, st core.Store, rd core.CaptureReader, 
 		return nil, &Refused{core.SkipTraceSensitive}
 	}
 	ordered, depth := Ordered(spans)
-	tr := &core.TraceTranscript{TraceID: id, Name: sum.Name, DurationMS: sum.DurationMS, CostUSD: sum.CostUSD, Steps: []core.TranscriptStep{}}
+	tr := &core.TraceTranscript{TraceID: id, Name: sum.Name, DurationMS: sum.DurationMS, CostUSD: sum.CostUSD, Steps: []core.TranscriptStep{},
+		Tenant: sum.Tenant}
 	if len(ordered) > ts.MaxSpansPerTrace {
 		ordered, depth, tr.Truncated = ordered[:ts.MaxSpansPerTrace], depth[:ts.MaxSpansPerTrace], true
 	}
