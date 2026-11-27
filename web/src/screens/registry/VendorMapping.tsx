@@ -5,7 +5,7 @@
 // and a test pane that runs the samples on the server against the edited, unsaved spec. The browser checks
 // only that each JSON field parses; the server runs the expressions.
 import './vendor-forms.css';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, VendorSpec } from '../../api/types';
@@ -59,8 +59,9 @@ export function VendorMappingPanel({ object, onClose, onSaved }: { object: ApiOb
   const [runs, setRuns] = useState<Record<string, Run>>({});
   const [busy, setBusy] = useState(false);
 
-  // build is the edited spec: the stored spec with its mapping and samples replaced.
-  function build(): { spec: VendorSpec } | { problem: string } {
+  // parsedSamples is the samples as the spec holds them, or the problem of the first that does not parse. It
+  // is worked out once per edit of a sample, not on every keystroke elsewhere: samples can be megabytes.
+  const parsedSamples = useMemo((): { samples: Sample[] } | { problem: string } => {
     const out: Sample[] = [];
     for (const [i, s] of samples.entries()) {
       const req = parsed(s.request);
@@ -73,6 +74,12 @@ export function VendorMappingPanel({ object, onClose, onSaved }: { object: ApiOb
         ...(s.headers ? { headers: s.headers } : {}), response: resp.value,
       });
     }
+    return { samples: out };
+  }, [samples]);
+
+  // built is the edited spec: the stored spec with its mapping and samples replaced. builtText is it as JSON.
+  const built = useMemo((): { spec: VendorSpec } | { problem: string } => {
+    if ('problem' in parsedSamples) return parsedSamples;
     const mapping: Record<string, Mapping> = {};
     for (const t of types) {
       const m = maps[t];
@@ -81,16 +88,16 @@ export function VendorMappingPanel({ object, onClose, onSaved }: { object: ApiOb
         ...(m.usage.trim() ? { usage: m.usage } : {}), ...(m.error.trim() ? { error: m.error } : {}),
       };
     }
-    return { spec: { ...stored, mapping, samples: out } };
-  }
+    return { spec: { ...stored, mapping, samples: parsedSamples.samples } };
+  }, [parsedSamples, maps, object]); // stored and types come from object
+  const builtText = useMemo(() => ('spec' in built ? JSON.stringify(built.spec) : null), [built]);
 
   async function runSamples() {
-    const built = build();
     if ('problem' in built) {
       setRuns((r) => ({ ...r, [type]: { text: '', error: built.problem } }));
       return;
     }
-    const text = JSON.stringify(built.spec);
+    const text = builtText!;
     setBusy(true);
     try {
       const answer = await api.send<TestAnswer>('POST', `/admin/v1/vendors/${encodeURIComponent(object.name)}/test`, { type, spec: built.spec });
@@ -113,9 +120,8 @@ export function VendorMappingPanel({ object, onClose, onSaved }: { object: ApiOb
   const m = maps[type];
   const setMap = (patch: Partial<MapForm>) => setMaps((all) => ({ ...all, [type]: { ...all[type], ...patch } }));
   const setSample = (id: number, patch: Partial<SampleForm>) => setSamples((all) => all.map((s) => (s.id === id ? { ...s, ...patch } : s)));
-  const built = build();
   const run = runs[type];
-  const stale = run?.answer !== undefined && ('problem' in built || JSON.stringify(built.spec) !== run.text);
+  const stale = run?.answer !== undefined && builtText !== run.text;
   const area = (label: string, value: string, onChange: (v: string) => void, more: { hint?: string; error?: string; rows?: number } = {}) => (
     <Field label={label} hint={more.hint} error={more.error}>
       <textarea className="input mono vf-code" rows={more.rows ?? 3} spellCheck={false} value={value} onChange={(e) => onChange(e.target.value)} />
@@ -182,7 +188,7 @@ export function VendorMappingPanel({ object, onClose, onSaved }: { object: ApiOb
           )}
         </div>
 
-        <SaveBar name={object.name} version={object.version} before={object.spec} build={build} onSaved={() => { onSaved(); onClose(); }} />
+        <SaveBar name={object.name} version={object.version} before={object.spec} built={built} onSaved={() => { onSaved(); onClose(); }} />
       </div>
     </Panel>
   );

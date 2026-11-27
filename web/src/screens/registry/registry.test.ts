@@ -131,6 +131,15 @@ describe('changes', () => {
     expect(changedPaths({ x: [1, 2] }, { x: [1, 2] })).toEqual([]);
   });
 
+  it('compares the objects in an array with no regard to key order', () => {
+    // The server's dry-run before comes from Postgres, which orders keys its own way; its after keeps the written order.
+    const before = { samples: [{ type: 'chat', request: { a: 1, b: { c: 1, d: 2 } }, status: 200 }] };
+    const after = { samples: [{ status: 200, request: { b: { d: 2, c: 1 }, a: 1 }, type: 'chat' }] };
+    expect(changedPaths(before, after)).toEqual([]);
+    expect(changeLines(before, { ...after, path: '/v2' })).toEqual(['path: set to /v2']);
+    expect(changedPaths({ x: [{ a: 1, b: 2 }] }, { x: [{ b: 2, a: 3 }] })).toEqual([{ path: 'x', before: [{ a: 1, b: 2 }], after: [{ b: 2, a: 3 }] }]);
+  });
+
   it('reaches the leaves of an object that appears or goes away', () => {
     expect(changedPaths({}, { settings: { max_tokens: 512 } })).toEqual([{ path: 'settings.max_tokens', after: 512 }]);
   });
