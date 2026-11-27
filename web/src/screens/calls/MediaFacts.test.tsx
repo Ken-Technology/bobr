@@ -24,6 +24,11 @@ describe('MediaFacts', () => {
     expect(container.textContent).not.toContain('Counted by bobr');
   });
 
+  it('shows a transcription\'s 12.5 seconds as 12.5', () => {
+    render(<MediaFacts a={{ ...row({ units: 12.5, unit_kind: 'second' }), type: 'transcription' }} />);
+    expect(screen.getByText('12.5 seconds')).toBeTruthy();
+  });
+
   it('marks counted units as an estimate', () => {
     render(<MediaFacts a={row({ units: 3, unit_kind: 'page', units_counted: true })} />);
     expect(screen.getByText('3 pages')).toBeTruthy();
@@ -37,6 +42,11 @@ describe('MediaFacts', () => {
     expect(unitWords(3, 'minute')).toBe('3 minute');
     expect(unitWords(5)).toBe('5 units');
     expect(unitWords(1200, 'second')).toBe('1,200 seconds');
+    // Seconds of audio are fractional: they show as billed, not rounded to a whole number.
+    expect(unitWords(0.4, 'second')).toBe('0.4 seconds');
+    expect(unitWords(3.52, 'second')).toBe('3.52 seconds');
+    expect(unitWords(1.4, 'second')).toBe('1.4 seconds');
+    expect(unitWords(1.001, 'second')).toBe('1 second');
 
     const { container } = render(<MediaFacts a={row({ units: 1, unit_kind: 'image', facts: { size: '1024x1792', quality: 'hd' } })} />);
     expect(screen.getByText('1 image')).toBeTruthy();

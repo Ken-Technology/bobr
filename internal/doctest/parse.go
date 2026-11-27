@@ -61,7 +61,8 @@ type fence struct {
 
 // Parse reads a page's front matter and fenced blocks. Every error names the file and the line.
 func Parse(path string, data []byte) (*Page, error) {
-	lines := strings.Split(string(data), "\n")
+	// An editor may start the file with a UTF-8 byte order mark; the page's first line is still its ---.
+	lines := strings.Split(strings.TrimPrefix(string(data), "\ufeff"), "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimSuffix(l, "\r")
 	}

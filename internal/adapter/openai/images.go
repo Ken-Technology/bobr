@@ -37,13 +37,23 @@ type imageRequest struct {
 	OutputFormat   string `json:"output_format,omitempty"`
 }
 
-// imageAnswer is the part of an image answer bobr reads. Other fields are ignored.
+// imageAnswer is the part of an image answer bobr reads. Other fields are ignored. created, size and quality
+// are read with imageLenient: a copying host's wrong type there must not turn a paid answer into bad_output.
 type imageAnswer struct {
-	Created int64           `json:"created"`
+	Created json.RawMessage `json:"created"`
 	Data    *[]imageDatum   `json:"data"` // nil: not an image answer
-	Size    string          `json:"size"`
-	Quality string          `json:"quality"`
+	Size    json.RawMessage `json:"size"`
+	Quality json.RawMessage `json:"quality"`
 	Usage   json.RawMessage `json:"usage"`
+}
+
+// imageLenient is raw decoded as a T, or T's zero value when raw is missing or not a T.
+func imageLenient[T any](raw json.RawMessage) T {
+	var v, zero T
+	if json.Unmarshal(raw, &v) != nil {
+		return zero
+	}
+	return v
 }
 
 // imageDatum is one image of an answer.
@@ -112,16 +122,7 @@ func imageNewRequest(ctx context.Context, t core.Target, body []byte) (*http.Req
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Accept", "application/json")
-	if t.APIKey != "" {
-		if t.KeyHeader != "" {
-			hr.Header.Set(t.KeyHeader, t.APIKey)
-		} else {
-			hr.Header.Set("Authorization", "Bearer "+t.APIKey)
-		}
-	}
-	for k, v := range t.Headers {
-		hr.Header.Set(k, v)
-	}
+	setVendorHeaders(hr.Header, t)
 	return hr, nil
 }
 
@@ -147,7 +148,7 @@ func imageDecode(status int, raw []byte, req *core.ImageRequest) (*core.ImageRes
 		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: status, Message: "the vendor's answer is not an image answer"}
 	}
 	data := *answer.Data
-	out := &core.ImageResponse{Created: max(0, answer.Created), Images: make([]core.ImageData, 0, len(data))}
+	out := &core.ImageResponse{Created: max(0, imageLenient[int64](answer.Created)), Images: make([]core.ImageData, 0, len(data))}
 	for _, d := range data {
 		out.Images = append(out.Images, core.ImageData{URL: d.URL, B64JSON: d.B64JSON, RevisedPrompt: d.RevisedPrompt})
 	}
@@ -162,7 +163,7 @@ func imageDecode(status int, raw []byte, req *core.ImageRequest) (*core.ImageRes
 // request's), and the tokens when the answer reports them. Each count is at least 0, and a modality's count at
 // most its total. Facts never come from the prompt.
 func imageUsageOf(answer *imageAnswer, req *core.ImageRequest) core.Usage {
-	size, quality := answer.Size, answer.Quality
+	size, quality := imageLenient[string](answer.Size), imageLenient[string](answer.Quality)
 	if size == "" {
 		size = req.Size
 	}
