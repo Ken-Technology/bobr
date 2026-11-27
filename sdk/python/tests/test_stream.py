@@ -728,6 +728,43 @@ def test_chunk_gap_longer_than_timeout(kind: str, monkeypatch: pytest.MonkeyPatc
     assert took >= 0.9  # the gap really passed, three times the timeout
 
 
+def stalled_error(release: threading.Event) -> Callable[[BaseHTTPRequestHandler, int], None]:
+    """A 500 whose JSON body stops halfway, and holds the rest until release is set or HOLD passes."""
+
+    def handle(h: BaseHTTPRequestHandler, n: int) -> None:
+        body = json.dumps({"error": {"code": "upstream_error", "message": "the vendor failed"}}).encode()
+        h.send_response(500)
+        h.send_header("Content-Type", "application/json")
+        h.send_header("X-Bobr-Call-Id", "e1")
+        h.send_header("Content-Length", str(len(body)))
+        h.end_headers()
+        h.wfile.write(body[:10])
+        h.wfile.flush()
+        release.wait(HOLD)
+        h.wfile.write(body[10:])
+        h.wfile.flush()
+
+    return handle
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_error_body_keeps_the_timeout(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """R6 lifts the timeout for an event stream's body only: a 500 whose body stalls ends after the timeout with
+    what was read. The server holds the rest until the client has given up, so no clock decides: a client that
+    waited would read the whole body and raise its code, upstream_error."""
+    record_hooks(monkeypatch)
+    calls = record_direct(monkeypatch)
+    release = threading.Event()
+    with serve(stalled_error(release)) as url:
+        try:
+            with pytest.raises(bobr.APIError) as err:
+                read_stream(kind, url)
+        finally:
+            release.set()
+    assert (err.value.code, err.value.status, err.value.call_id) == ("http_500", 500, "e1")
+    assert calls == []
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_header_wait_still_bounded(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
     record_hooks(monkeypatch)
