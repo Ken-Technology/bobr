@@ -148,8 +148,8 @@ type TextOwner struct {
 	CaptureID string    // the capture's key: a span's id, or a gateway call's call id
 	Project   string    // the capture's project
 	MarkedAt  time.Time // the first mark's time; RequeueTextDirty keeps it
-	Found     bool      // a stored span, or a ledger row inside a trace, owns the capture
-	TraceID   string    // the owner's trace
+	Found     bool      // a stored span, or a ledger row, owns the capture
+	TraceID   string    // the owner's trace; "" for a call outside a trace, which is never indexed
 	SpanID    string    // the owning span's id; "" for a gateway call
 	CallID    string    // the call id whose rows hold the text; "" for a span with no row
 	Operation string    // the call's operation, or the span's
