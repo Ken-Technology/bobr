@@ -23,6 +23,10 @@ type BudgetStore interface {
 	// process (plus every other process's committed rows), so the caller drops its own entries
 	// up to seq.
 	BudgetState(ctx context.Context, project string, keys []BudgetKey) (counts []BudgetCount, seq uint64, err error)
+	// BudgetSpend reads the counted spend of each key as BudgetState does, without its lock: it
+	// neither waits on ledger batches nor makes them wait. For a reader that keeps no entries of its
+	// own, such as the budget check.
+	BudgetSpend(ctx context.Context, project string, keys []BudgetKey) ([]BudgetCount, error)
 
 	// budgets 03: leases for hard budgets
 
@@ -38,7 +42,7 @@ type BudgetStore interface {
 	// budgets 04: hold estimates
 
 	// RecentTryCosts returns the counted tries started since since, at most perKey of each
-	// project, operation, model and vendor, newest first.
+	// project, operation, model and vendor, oldest first.
 	RecentTryCosts(ctx context.Context, since time.Time, perKey int) ([]TryCost, error)
 
 	// budgets 05: alerts

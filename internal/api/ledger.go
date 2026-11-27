@@ -142,12 +142,18 @@ func (a *API) importCalls(w http.ResponseWriter, r *http.Request) {
 // ingestSnapshot returns the project's registry snapshot, or an empty one when it cannot be read:
 // a row then gets group unsorted and type external, and an untrusted row costs 0 with source none.
 func (a *API) ingestSnapshot(project string) *core.Snapshot {
+	if snap, ok := a.readSnapshot(project); ok {
+		return snap
+	}
+	return &core.Snapshot{}
+}
+
+// readSnapshot returns the project's registry snapshot, false when there is no registry or it cannot be
+// read. A rule that keeps text only when no operation is sensitive reads it, and keeps no text on false.
+func (a *API) readSnapshot(project string) (*core.Snapshot, bool) {
 	if a.p.Registry == nil {
-		return &core.Snapshot{}
+		return nil, false
 	}
 	snap, err := a.p.Registry.Snapshot(project)
-	if err != nil || snap == nil {
-		return &core.Snapshot{}
-	}
-	return snap
+	return snap, err == nil && snap != nil
 }

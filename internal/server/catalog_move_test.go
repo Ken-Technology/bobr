@@ -38,10 +38,27 @@ func (c *manualClock) Now() time.Time {
 	return c.t
 }
 
-// manualServer is the server of these tests and its catalog's clock.
+// manualServer is the server of these tests, its catalog's clock and folder, and fake vendor fake-a.
 type manualServer struct {
 	*servertest.Server
 	clock *manualClock
+	dir   string
+	a     *fakevendor.Vendor
+}
+
+// catalog writes a demo catalog file as the file source's and runs that source.
+func (m *manualServer) catalog(t *testing.T, file string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "catalog", file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(m.dir, "demo.yaml"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rr, err := m.Parts.Catalog.Run(context.Background(), "demo", "", modelcat.RunOptions{}); err != nil || rr.Run.Status != "ok" {
+		t.Fatalf("%s run: %+v %v", file, rr.Run, err)
+	}
 }
 
 // sync runs bobr catalog sync --source vendors a minute after the last run, so the once-a-minute limit lets it.
@@ -64,24 +81,16 @@ const manualSwift2 = `{"catalog": "acme/swift-2", "types": ["chat"], "capabiliti
 // sync, which moves swift to swift-3.
 func manualStart(t *testing.T) *manualServer {
 	t.Helper()
-	dir := t.TempDir()
-	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "catalog", "demo-v2.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "demo.yaml"), data, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	clock := &manualClock{t: time.Now().UTC()}
+	m := &manualServer{clock: &manualClock{t: time.Now().UTC()}, dir: t.TempDir()}
 	srv := servertest.Start(t, func(p *api.Parts) {
 		p.Catalog = modelcat.New(modelcat.Options{Store: p.Store, Registry: p.Registry, Box: p.Box, Client: outbound.NewClient(false),
-			Clock: clock, Log: p.Log, Config: config.Config{CatalogDir: dir}})
+			Clock: m.clock, Log: p.Log, Config: config.Config{CatalogDir: m.dir}})
 	})
+	m.Server = srv
 	srv.MustCLI(t, "set", "catalog_source", "demo", "--spec", `{"kind": "file", "location": "demo.yaml"}`, "--reason", "r")
-	if rr, err := srv.Parts.Catalog.Run(context.Background(), "demo", "", modelcat.RunOptions{}); err != nil || rr.Run.Status != "ok" {
-		t.Fatalf("demo run: %+v %v", rr.Run, err)
-	}
+	m.catalog(t, "demo-v2.yaml")
 	a, b := fakevendor.Start(t), fakevendor.Start(t)
+	m.a = a
 	srv.RegisterSlice(t, a, b)
 	a.SetModels(fakevendor.Model{ID: "swift-1"}, fakevendor.Model{ID: "swift-2"}, fakevendor.Model{ID: "swift-3"})
 	srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"catalog": {"provider": "demo-a"}}`, "--reason", "r")
@@ -91,7 +100,6 @@ func manualStart(t *testing.T) *manualServer {
 		"--reason", "r")
 	srv.MustCLI(t, "set", "family", "locked-swift", "--spec", `{"catalog_family": "acme/swift", "current": "swift-2", "locked": true}`,
 		"--reason", "r")
-	m := &manualServer{Server: srv, clock: clock}
 	m.sync(t)
 	if got := manualCurrent(t, m, "swift"); got != "swift-3" {
 		t.Fatalf("after the vendors sync family swift is on %s, want swift-3", got)
@@ -171,6 +179,11 @@ func TestFamilyRevertAndMoveBack(t *testing.T) {
 	}
 	revertChange := manualChanges(t, srv, "swift")[0]
 
+	// demo-v3 adds acme/swift-4, which has no tools, and fake-a lists it. swift-2 was added by hand and declares no
+	// tools, but the catalog says acme/swift-2 has them on fake-a: the planner holds swift-4 and stays on swift-2.
+	srv.catalog(t, "demo-v3.yaml")
+	srv.a.SetModels(fakevendor.Model{ID: "swift-1"}, fakevendor.Model{ID: "swift-2"}, fakevendor.Model{ID: "swift-3"},
+		fakevendor.Model{ID: "swift-4"})
 	srv.sync(t)
 	if got := manualCurrent(t, srv, "swift"); got != "swift-2" {
 		t.Fatalf("after a second vendors sync family swift is on %s, want swift-2", got)
@@ -181,6 +194,13 @@ func TestFamilyRevertAndMoveBack(t *testing.T) {
 	}
 	if !slices.Equal(st.Skipped, []string{"acme/swift-3"}) {
 		t.Errorf("status skipped %q, want [acme/swift-3]", st.Skipped)
+	}
+	if want := (core.FamilyWait{Model: "acme/swift-4", Reason: "acme/swift-4 lacks tools, which swift-2 has"}); st.Waiting == nil ||
+		*st.Waiting != want {
+		t.Errorf("status waiting %+v, want %+v", st.Waiting, want)
+	}
+	if holds := manualHolds(t, srv); len(holds) != 1 || holds[0].Subject != "family:swift:acme/swift-4" || holds[0].Status != "open" {
+		t.Errorf("hold items %+v, want one open on acme/swift-4", holds)
 	}
 
 	out = srv.MustCLI(t, "family", "move", "swift", "--to", "swift-3", "--reason", "back")
@@ -207,6 +227,26 @@ func TestFamilyRevertAndMoveBack(t *testing.T) {
 	if revertChange.Actor != admin.Actor || revertChange.ActorKind != "key" || revertChange.Reason != "test revert" {
 		t.Errorf("revert change %+v, want the admin key %s", revertChange, admin.Actor)
 	}
+
+	// A move to the identity the planner held ends the hold: its item closes.
+	srv.MustCLI(t, "family", "move", "swift", "--to", "acme/swift-4", "--reason", "no tool calls")
+	if got := manualCurrent(t, srv, "swift"); got != "swift-4" {
+		t.Fatalf("after the move to acme/swift-4 family swift is on %s, want swift-4", got)
+	}
+	if holds := manualHolds(t, srv); len(holds) != 1 || holds[0].Status != "closed" || holds[0].ResolvedBy != "catalog" ||
+		holds[0].Reason != "family swift moved to acme/swift-4" {
+		t.Errorf("hold items %+v, want the one on acme/swift-4 closed by catalog", holds)
+	}
+}
+
+// manualHolds lists project demo's hold items of any status, newest first.
+func manualHolds(t *testing.T, srv *manualServer) []core.ReviewItem {
+	t.Helper()
+	items, err := srv.Store.ListReview(context.Background(), core.ReviewQuery{Project: "demo", Status: "all", Kind: "hold"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return items
 }
 
 func TestFamilyMoveRoles(t *testing.T) {
@@ -215,7 +255,7 @@ func TestFamilyMoveRoles(t *testing.T) {
 	reader := manualKey(t, srv, "reader", core.RoleRead)
 	post := func(key, path, body string, header ...string) (*http.Response, []byte) {
 		t.Helper()
-		return srv.Do(t, "POST", path, body, append([]string{"Authorization", "Bearer " + key, core.HeaderReason, "test"}, header...)...)
+		return srv.Do(t, "POST", path, body, append([]string{"Authorization", "Bearer " + key, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1"}, header...)...)
 	}
 	const lockedMsg = "this change to family locked-swift needs the admin role"
 
@@ -224,7 +264,7 @@ func TestFamilyMoveRoles(t *testing.T) {
 	resp, body = post(changer, "/admin/v1/families/locked-swift/revert", "")
 	wantAdminError(t, resp, body, http.StatusForbidden, "forbidden", lockedMsg)
 	srv.Env["BOBR_KEY"] = changer
-	out, errOut, code := srv.CLI(t, "family", "move", "locked-swift", "--to", "swift-2", "--reason", "test")
+	out, errOut, code := srv.CLI(t, "family", "move", "locked-swift", "--to", "swift-2", "--reason", "test", "--on-behalf-of", "OPS-1")
 	srv.Env["BOBR_KEY"] = srv.AdminKey
 	if code == 0 || !strings.Contains(errOut, lockedMsg) {
 		t.Errorf("change key CLI move of locked-swift: exit %d, stdout %q, stderr %q; want the 403", code, out, errOut)

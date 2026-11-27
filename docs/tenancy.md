@@ -18,6 +18,7 @@ export BOBR_DATABASE_URL='postgres://bobr:bobr@127.0.0.1:5432/bobr?sslmode=disab
 export BOBR_MASTER_KEY=$(openssl rand -base64 32)
 export BOBR_URL=http://127.0.0.1:8080
 BOBR_LISTEN=127.0.0.1:8080 bobr serve &
+until curl -sf "$BOBR_URL/healthz" > /dev/null; do sleep 0.2; done   # wait until bobr answers
 bobr init --project demo
 ```
 
@@ -164,7 +165,7 @@ next page: --cursor 17
 ```sh
 bobr get model mixed-1 --json | jq -c .spec.route
 P='{"route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "mixed-1", "privacy": {"regions": ["eu-central-1"]}}]}, {"vendors": [{"vendor": "fake-r", "vendor_model": "mixed-1"}]}]}'
-BOBR_KEY=$CHANGE_KEY bobr set model mixed-1 --patch "$P" --reason "fake-a serves mixed-1 from its EU deployment"
+BOBR_KEY=$CHANGE_KEY bobr set model mixed-1 --patch "$P" --reason "fake-a serves mixed-1 from its EU deployment" --on-behalf-of OPS-4
 bobr set model mixed-1 --patch "$P" --reason "fake-a serves mixed-1 from its EU deployment"
 bobr resolve --op support.mixed --privacy region=eu | tail -2
 ```
@@ -263,7 +264,7 @@ So an override cannot drop an operation's `zdr`. To loosen a requirement, an adm
 **Who may.** A `change` key may add or narrow a requirement. Removing or widening one needs `admin`; below it, the write is 403 `forbidden` (CLI exit 5):
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy none --reason "drop zdr"
+BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy none --reason "drop zdr" --on-behalf-of OPS-4
 ```
 
 ```text
@@ -293,7 +294,7 @@ X-Bobr-Vendor: fake-z
 {"vendor":"fake-z","privacy":"zdr","privacy_met":true,"sensitive":true}
 ```
 
-The row's `privacy` is the requirement in header form, with its items in a fixed order (`zdr, no-training, region=eu`); it is `""`, left out of the JSON, for none. `privacy_met` is true for an attempt sent to an entry that met it. It is false, and left out too, on every row without a requirement, so read it only where `privacy` is set.
+The row's `privacy` is the requirement in header form, with its items in a fixed order (`zdr, no-training, region=eu`); it is `""`, left out of the JSON, for none. `privacy_met` is true for an attempt sent to an entry that met it. It is false, and left out too, on every row without a requirement and on a row with status `refused` (nothing was sent), so read it only where `privacy` is set and the status is not `refused`.
 
 A streamed answer carries `X-Bobr-Privacy` as well. It leaves out `X-Bobr-Payer` ([Who paid](#who-paid)):
 
@@ -334,11 +335,12 @@ X-Bobr-Vendor: fake-r
 {"messages":[{"role":"user","content":"Say hello."}],"model":"mixed-1"}
 ```
 
-**No entry left** is HTTP 400 with `error.code` `privacy_unmet`. The message names the requirement and each vendor with its reason, never a key or a prompt. Nothing is sent, and the call writes one row with status `refused` and error kind `privacy`. Neither fake vendor gets a request:
+**No entry left** is HTTP 400 with `error.code` `privacy_unmet`. The message names the requirement and each vendor with its reason, never a key or a prompt. Nothing is sent, and the call writes one row with status `refused` and error kind `privacy`. Neither fake vendor gets a request: `fake-a` still has none, and `fake-r` still has the two from above:
 
 ```sh
 ask -H 'X-Bobr-Operation: support.mixed' -H 'X-Bobr-Privacy: region=eu'
 curl -s "$FAKE_A/_fake/requests?path=/v1/chat/completions" | jq .count
+curl -s "$FAKE_R/_fake/requests?path=/v1/chat/completions" | jq .count
 bobr resolve --op support.mixed --privacy region=eu --explain
 ```
 
@@ -346,6 +348,7 @@ bobr resolve --op support.mixed --privacy region=eu --explain
 HTTP/1.1 400 Bad Request
 {"error":{"message":"privacy: no vendor of model mixed-1 meets region=eu: fake-a (region: none declared), fake-r (region: us is not in eu)","type":"invalid_request_error","param":null,"code":"privacy_unmet"}}
 0
+2
 error: privacy_unmet: no vendor of model mixed-1 meets region=eu: fake-a (region: none declared), fake-r (region: us is not in eu)
 ```
 
@@ -548,7 +551,7 @@ X-Bobr-Vendor: fake-a
 Which pick wins: the per-call pick, else the narrowest stored pick (tenant and entity, then entity, then tenant; at each, an operation over a group). Picks apply after overrides. When the list drops the stored model, the pick goes stale: the operation's model serves, the call never fails, and the row shows `picked` different from `model`:
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick own-1=own-key --reason "alt-1 leaves the list"
+BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick own-1=own-key --reason "alt-1 leaves the list" --on-behalf-of OPS-4
 ask -H 'X-Bobr-Operation: support.pickable' -H 'X-Bobr-Tenant: t2'
 sleep 1
 bobr calls list --op support.pickable --tenant t2 --limit 1 --json | jq -c '.calls[0] | {model, picked}'
@@ -579,7 +582,7 @@ error: invalid: a pick change cannot be reverted
 Put `alt-1` back on the list, and `t2`'s pick serves again:
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick alt-1 --pick own-1=own-key --reason "alt-1 is back"
+BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick alt-1 --pick own-1=own-key --reason "alt-1 is back" --on-behalf-of OPS-4
 ```
 
 ### Forcing a model
@@ -622,7 +625,9 @@ Set tenant key tk_3bwf6ypvevxmnrjjylsqtbxiwy for acme on fake-k: hint me-1, veri
 
 It prints the key's id (`tk_...`), its hint (the last 4 characters) and its mode, never the key. Its flags are `--value -`, `--no-verify`, `--mode fallback|exclusive`, `--zdr account`, `--no-training account`, `--region` (repeat it) and `--evidence`. It is a CLI command only, never an MCP tool: a key typed into an agent ends up in its transcript. Its route is `PUT /admin/v1/tenants/{tenant}/keys/{vendor}` with `{key, verify, privacy, mode}`.
 
-**Checked when set.** bobr lists models at the vendor with the key: `GET {base_url}/models` with the vendor's key header and a 10-second timeout. A 2xx answer stores it with `verified: ok`. A 401 or 403 refuses it, as above: 400 `invalid`, nothing stored. Anything else (no list route, a 5xx, a timeout) stores it with `verified: unverified`, and the answer says so. It never sends a completion, so the check costs nothing. `--no-verify` skips it.
+**Checked when set.** bobr lists models at the vendor with the key: `GET {base_url}/models` (`{base_url}/v1/models` for an `anthropic` vendor, whose base URL has no `/v1`) with the vendor's key header and a 10-second timeout. A 2xx answer stores it with `verified: ok`. A 401 or 403 refuses it, as above: 400 `invalid`, nothing stored. Anything else (no list route, a redirect, a 429 or 5xx, a timeout) stores it with `verified: unverified`, and the answer says so. It never sends a completion, so the check costs nothing. `--no-verify` skips it.
+
+`verified: ok` proves only that the vendor's model list answered 2xx to the key, not that a call on it will work: a vendor whose list is public answers 2xx to any key. A vendor that answers a bad key with 400, not 401 or 403, gets it stored as `unverified`, not refused. The key's first calls are the real check, and its health in `bobr tenant-key list` shows how they went.
 
 `acme`'s calls now run on its key, and the answer says the tenant paid:
 
@@ -642,6 +647,7 @@ Bearer acme-1
 **Replace, revoke and list.** Setting a new key replaces the old one: the old row is revoked and the new one gets a new id, so each ledger row points at the exact key that served it. `bobr tenant-key revoke <tenant> <vendor>` revokes the key and shreds the stored value ([When a tenant's key fails](#when-a-tenants-key-fails) runs it). `bobr tenant-key list` shows each live key's vendor, id, hint, `verified`, mode and when it was set, and its health from the ledger: the last successful call, the last error kind and time, and the calls in the last 30 days. `--json` also holds its claims (`privacy`) and who set it (`created_by`). Give it a tenant, or none for the whole project, and `--vendor` to keep one vendor.
 
 ```sh
+sleep 1   # the health columns read the ledger, which trails the call above by a moment
 bobr tenant-key list acme
 bobr tenant-key list acme --json | grep -q acme-1 && echo "key shown" || echo "key not shown"
 ```
@@ -726,7 +732,7 @@ acme    fake-k  tk_s2ls377gixfbfwtmeykezrzlsq  dead  unverified  exclusive  2026
 The mode is the tenant's choice, so a `change` key cannot switch it. As admin, switch it to `fallback`: the next call skips the open circuit and runs on the operator's key, marked as fallen back:
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr tenant-key mode acme fake-k fallback --reason "acme turned fallback on"
+BOBR_KEY=$CHANGE_KEY bobr tenant-key mode acme fake-k fallback --reason "acme turned fallback on" --on-behalf-of OPS-4
 bobr tenant-key mode acme fake-k fallback --reason "acme turned fallback on"
 ask -H 'X-Bobr-Operation: support.byok' -H 'X-Bobr-Tenant: acme'
 sleep 1
@@ -734,7 +740,7 @@ bobr calls list --op support.byok --tenant acme --limit 2 --json | jq -c '.calls
 ```
 
 ```text
-error: forbidden: setting or revoking a tenant key needs the admin role or the tenant_keys grant
+error: forbidden: setting a tenant key, changing its mode or revoking it needs the admin role or the tenant_keys grant
 Tenant key tk_s2ls377gixfbfwtmeykezrzlsq for acme on fake-k is now in mode fallback.
 HTTP/1.1 200 OK
 X-Bobr-Fell-Back: true
@@ -755,8 +761,10 @@ The second thing is the operation's setting `tenant_keys`, on a project, group, 
 
 Setting `tenant_keys` needs `change`. To require a customer's own key on every call, add an override for that tenant with no operation and `--tenant-keys required`. A pick of an `own_key` model behaves as `required` for that call, whatever the setting and the key's mode. A call for a tenant with a key has `no_direct_fallback`, like a privacy call.
 
+A tenant key never changes a call's config hash: bobr hashes the route as it would run on the operator's keys, so a key, its rotation or its claims never split a config. In a [batch job](cli.md#batch-jobs), a vendor batch runs on the operator's key. So a row whose call runs only on the tenant's own key (an `exclusive` key, or `required`) never goes to a vendor batch: the plan puts it on sync with the note `privacy_unmet`. With every key in the route in `fallback` mode, the row may go to a vendor batch, which the operator pays for.
+
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.byok --tenant-keys required --reason "support.byok runs only on customer keys"
+BOBR_KEY=$CHANGE_KEY bobr op set support.byok --tenant-keys required --reason "support.byok runs only on customer keys" --on-behalf-of OPS-4
 ask -H 'X-Bobr-Operation: support.byok' -H 'X-Bobr-Tenant: t1'
 bobr resolve --op support.byok --tenant acme | tail -3
 ```
@@ -791,6 +799,7 @@ X-Bobr-Vendor: fake-k
 Each row has `payer` (`operator` or `tenant`) and `tenant_key_id`, and so does each attempt of the native answer. A non-streamed answer has `X-Bobr-Payer`. A streamed one leaves it out, because its headers go out before any attempt ends. The cost is still priced from the price table, so spend splits by payer:
 
 ```sh
+sleep 1   # the ledger trails the call above by a moment
 bobr calls list --payer tenant
 bobr spend --by payer --op support.byok --json | jq -c '.rows[] | {key, calls, cost_usd, errors}'
 bobr spend --by tenant --payer tenant --json | jq -c '.rows[] | {key, calls}'
@@ -842,7 +851,7 @@ A product that lets each customer call bobr from its own servers hands out one k
 ACME_APP_KEY=$(bobr key create acme-app --role call --tenant acme --grant tenant_keys --reason "acme calls bobr from its own servers" --json | jq -r .key)
 ```
 
-This key calls only as tenant `acme`: a call with no tenant gets `acme`, and a call for another tenant is 403 `forbidden`. It sets keys and picks only for `acme`. It reaches only the call routes, `GET /v1/models`, `GET /admin/v1/resolve`, the picks routes and its own tenant's key routes; every other route is 403, `/mcp` and `POST /v1/ledger/calls` included. Grants go only on `call` and `change` keys, and only an admin creates keys.
+This key calls only as tenant `acme`: a call with no tenant gets `acme`, and a call for another tenant is 403 `forbidden`. It sets keys and picks only for `acme`. It reaches only the call routes, `GET /v1/models`, `GET /admin/v1/resolve`, the budget check (`GET /admin/v1/budget-check`, for its own tenant), the picks routes and its own tenant's key routes; every other route is 403, `/mcp` and `POST /v1/ledger/calls` included. Grants go only on `call` and `change` keys, and only an admin creates keys.
 
 ```sh
 printf '%s' "$TENANT_VENDOR_KEY" | BOBR_KEY=$ACME_APP_KEY bobr tenant-key set beta fake-k --value -
@@ -888,10 +897,10 @@ Below `admin`, a write (put, patch, delete, revert, and each object of `bobr app
 - while the list is not empty, any override that names no operation and no group, since it applies to every operation.
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy zdr,no-training --reason "add no-training"
-BOBR_KEY=$CHANGE_KEY bobr override add t3-small --tenant t3 --model small-1 --reason "t3 runs small-1"
-BOBR_KEY=$CHANGE_KEY bobr override add t3-support --tenant t3 --group support --model small-1 --reason "t3 runs small-1"
-BOBR_KEY=$CHANGE_KEY bobr op set support.mixed --privacy no-training --reason "support.mixed never trains"
+BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy zdr,no-training --reason "add no-training" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr override add t3-small --tenant t3 --model small-1 --reason "t3 runs small-1" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr override add t3-support --tenant t3 --group support --model small-1 --reason "t3 runs small-1" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr op set support.mixed --privacy no-training --reason "support.mixed never trains" --on-behalf-of OPS-4
 ```
 
 ```text
@@ -901,7 +910,7 @@ error: forbidden: override t3-support reaches group support, which holds admin-o
 operation support.mixed is now version 2 (change 46)
 ```
 
-It does not lock the model and vendor objects an operation names: vendor writes already need `admin`, and a model write is the model's owner's call. Clear it when you are done:
+It does not lock the model and vendor objects an operation names: vendor writes already need `admin`, and a model write is the model's owner's call. Nor does it lock a group because it holds a listed operation: a `change` key may still edit group `support`, and `support.private` inherits each setting it does not set itself. To lock what an operation inherits, list its group too, or set those fields on the operation. Clear it when you are done:
 
 ```sh
 bobr set settings project --patch '{"admin_only": null}' --reason "unlock support.private"
@@ -918,7 +927,21 @@ bobr set settings project --patch '{"admin_only": null}' --reason "unlock suppor
 | Set or revoke a tenant key, or change its mode | `admin`, or a key with the grant `tenant_keys` |
 | List tenant keys | `read`, or a key bound to that tenant |
 
-An agent over MCP goes through the same server checks ([MCP server](mcp.md)): the client decides nothing.
+An agent over MCP goes through the same server checks ([MCP server](mcp.md)): the client decides nothing. Every write tool also needs a `reason`, which the CLI fills in by itself: without one the tool answers `usage` and sends nothing. Here the `change` key stores a pick for `t4` over MCP, on standard input:
+
+```sh
+pick_over_mcp() {
+  echo '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "pick_set", "arguments": '"$1"', "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}}' |
+    BOBR_KEY=$CHANGE_KEY bobr mcp | jq -c '.result.content[0].text | fromjson | .error // {kind: .change.kind, name: .change.name}'
+}
+pick_over_mcp '{"op": "support.pickable", "tenant": "t4", "model": "small-1"}'
+pick_over_mcp '{"op": "support.pickable", "tenant": "t4", "model": "small-1", "reason": "t4 asked for small-1"}'
+```
+
+```text
+{"code":"usage","message":"reason is required: say why this change is made; it is stored on the change"}
+{"kind":"pick","name":"operation=support.pickable tenant=t4"}
+```
 
 ## Errors
 

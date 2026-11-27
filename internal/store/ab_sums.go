@@ -22,8 +22,8 @@ import (
 // reportTimeout is the statement timeout of a report query.
 const reportTimeout = "60s"
 
-// unitColumns maps each unit column a metric may read to its column in the CTE u of armSumsSQL. Only these
-// names ever reach the SQL: a caller's string never does.
+// unitColumns maps each unit column a metric may read to its column in unitSumsSQL. Only these names ever
+// reach the SQL: a caller's string never does.
 var unitColumns = map[core.UnitColumn]string{
 	core.UnitColCalls:           "calls",
 	core.UnitColOKCalls:         "ok_calls",
@@ -37,6 +37,7 @@ var unitColumns = map[core.UnitColumn]string{
 	core.UnitColOutputTokens:    "output_tokens",
 	core.UnitColReasoningTokens: "reasoning_tokens",
 	core.UnitColCacheReadTokens: "cache_read_tokens",
+	core.UnitColPromptTokens:    "prompt_tokens",
 	core.UnitColCacheHits:       "cache_hits",
 	core.UnitColOne:             "one",
 }
@@ -50,21 +51,28 @@ var unitKeys = map[core.UnitKind]string{
 	core.UnitCall:   "''",
 }
 
-// phaseCallsSQL is the start of every report query over one phase: the CTEs r and c. ukey is the ledger
-// column of the unit key, from unitKeys; extra adds columns to c, each after a comma. The arguments are the
-// project, the experiment and the phase's start and end.
+// phaseRowsSQL picks one phase's rows of one experiment, for callsSQL. The arguments are the project, the
+// experiment and the phase's start and end. Its test that experiment is not empty lets the planner use the
+// partial index calls_experiment.
+const phaseRowsSQL = `project = $1 AND experiment = $2 AND experiment <> '' AND started_at >= $3 AND started_at < $4`
+
+// callsSQL is the start of every A/B query over the ledger: the CTEs r and c. ukey is the ledger column of the
+// unit key, from unitKeys; rows picks the rows, such as phaseRowsSQL; extra adds columns to c, each after a
+// comma. The report's queries, the score query and the planner all start here, so they count the same rows
+// and give a call the same unit.
 //
-//   - r: the phase's rows that count: trusted gateway rows of the experiment, with no run tag and no named
-//     variant. Its test that experiment is not empty lets the planner use the partial index calls_experiment.
+//   - r: of the rows picked, the ones that count: trusted gateway rows, with no run tag and no named variant.
 //   - c: one line per call, over its attempts. Its unit is the unit key, or the call's id when it has none:
-//     such a call is a unit of its own.
-func phaseCallsSQL(ukey, extra string) string {
+//     such a call is a unit of its own. prompt_tokens is every prompt token: input, cache read and both
+//     cache writes (core.Usage counts input tokens without the cache).
+func callsSQL(ukey, rows, extra string) string {
 	return `
 WITH r AS (
 	SELECT call_id, attempt, variant, model, started_at, status, stream, cost_usd, latency_ms, ttft_ms, cache_status,
-		input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, ` + ukey + ` AS ukey
+		input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens,
+		` + ukey + ` AS ukey
 	FROM calls
-	WHERE project = $1 AND experiment = $2 AND experiment <> '' AND started_at >= $3 AND started_at < $4
+	WHERE ` + rows + `
 		AND source = 'gateway' AND trusted AND run = '' AND NOT variant_forced
 ), c AS (
 	SELECT call_id, min(variant) AS variant, min(ukey) AS ukey,
@@ -75,19 +83,18 @@ WITH r AS (
 		bool_or(status = 'ok' AND stream) AS streamed_ok,
 		sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
 		sum(reasoning_tokens) AS reasoning_tokens, sum(cache_read_tokens) AS cache_read_tokens,
+		sum(input_tokens + cache_read_tokens + cache_write_tokens + cache_write_long_tokens) AS prompt_tokens,
 		bool_or(cache_status = 'hit') AS cache_hit` + extra + `
 	FROM r GROUP BY call_id
 )`
 }
 
-// armSumsSQL is the rest of the sums query (spec section 6), after phaseCallsSQL. %[1]s is the per-metric
-// select list over u, six columns per metric, and %[2]s the outer one.
-//
-//   - u: one line per (arm, unit).
-//   - f: each unit's arm of first call; x: the units seen in more than one arm.
-const armSumsSQL = `, u AS (
-	SELECT variant, unit,
-		count(*)::float8 AS calls,
+// phaseCallsSQL is the start of every report query over one phase: callsSQL over phaseRowsSQL.
+func phaseCallsSQL(ukey, extra string) string { return callsSQL(ukey, phaseRowsSQL, extra) }
+
+// unitSumsSQL is the per-unit sums over c, one column for each name in unitColumns. armSumsSQL's u and the
+// planner's u both select it, so a unit column added here is in both.
+const unitSumsSQL = `count(*)::float8 AS calls,
 		count(*) FILTER (WHERE ok)::float8 AS ok_calls,
 		count(*) FILTER (WHERE NOT ok)::float8 AS error_calls,
 		count(*) FILTER (WHERE attempts > 1)::float8 AS fallback_calls,
@@ -97,8 +104,18 @@ const armSumsSQL = `, u AS (
 		count(*) FILTER (WHERE streamed_ok)::float8 AS ttft_calls,
 		sum(input_tokens)::float8 AS input_tokens, sum(output_tokens)::float8 AS output_tokens,
 		sum(reasoning_tokens)::float8 AS reasoning_tokens, sum(cache_read_tokens)::float8 AS cache_read_tokens,
+		sum(prompt_tokens)::float8 AS prompt_tokens,
 		count(*) FILTER (WHERE cache_hit)::float8 AS cache_hits,
-		1::float8 AS one,
+		1::float8 AS one`
+
+// armSumsSQL is the rest of the sums query (spec section 6), after phaseCallsSQL. %[1]s is the per-metric
+// select list over u, six columns per metric, and %[2]s the outer one.
+//
+//   - u: one line per (arm, unit).
+//   - f: each unit's arm of first call; x: the units seen in more than one arm.
+const armSumsSQL = `, u AS (
+	SELECT variant, unit,
+		` + unitSumsSQL + `,
 		min(first_at) AS first_at
 	FROM c GROUP BY 1, 2
 ), f AS (

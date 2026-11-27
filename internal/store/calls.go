@@ -64,7 +64,7 @@ func placeholders(n int) string {
 // maxIndexedText bytes (a btree refuses an entry over about 2.7 KB), and dimensions outside an
 // integer column's range are written as 0.
 func callArgs(r core.CallRow) []any {
-	text := func(s string) string { return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "") }
+	text := cleanText
 	indexed := func(s string) string { return cutText(text(s), maxIndexedText) }
 	dimensions := r.Dimensions
 	if dimensions < 0 || dimensions > math.MaxInt32 {
@@ -96,6 +96,11 @@ func callArgs(r core.CallRow) []any {
 		text(cmp.Or(r.Payer, core.PayerOperator)), indexed(r.TenantKeyID), text(r.Privacy), r.PrivacyMet, text(r.Picked),
 		text(u.UnitKind), dimensions, text(r.SchemaMode), text(string(r.ThinkingCaller)),
 		factsJSON(u.Facts, text), u.UnitsCounted, u.AudioInputTokens, u.ImageInputTokens, u.AudioOutputTokens, u.ImageOutputTokens}
+}
+
+// cleanText is s as a text column of a ledger row stores it: invalid bytes become U+FFFD, and NULs are dropped.
+func cleanText(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
 }
 
 // factsJSON is a usage's facts as the facts column stores them: each key and value cleaned like the other text
@@ -163,7 +168,8 @@ func scanCall(row pgx.Row) (core.CallRow, error) {
 }
 
 // InsertCalls stores every row in one batch and returns how many it stored.
-// A row whose (project, external_id) is taken is skipped and counts 0.
+// A row whose (project, external_id) is taken is skipped and counts 0, except that a trusted row takes the
+// place of an untrusted row with its external_id (dropUntrustedTwins).
 func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error) {
 	if len(rows) == 0 {
 		return 0, nil
@@ -192,6 +198,9 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 		if err := lockBudgetCounts(ctx, tx, sorted); err != nil {
 			return err
 		}
+		if err := dropUntrustedTwins(ctx, tx, sorted); err != nil {
+			return err
+		}
 		br := tx.SendBatch(ctx, b)
 		for i := range rows {
 			tag, err := br.Exec()
@@ -216,6 +225,70 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 	return n, nil
 }
 
+// dropUntrustedTwins deletes the untrusted rows (an app's posted rows) whose (project, external_id) a trusted row
+// of rows holds, so the trusted row is stored in their place: the same external_id is the same call, and a
+// posted row must never hide an imported one. A trusted row already stored stays, so a posted row that meets it
+// is still skipped. Untrusted rows count toward no budget, so no count changes.
+//
+// When it deleted a row, it marks dirty the hours of the rows it deleted and of rows, taking each hour's shared
+// lock first as the insert trigger does, in project and hour order. The trigger then finds each mark it adds
+// already there, so the transaction still adds its marks in that one order, as every insert does. It also marks
+// the traces of the rows it deleted, whose summaries counted them.
+func dropUntrustedTwins(ctx context.Context, tx pgx.Tx, rows []core.CallRow) error {
+	var projects, externalIDs []string
+	for _, r := range rows {
+		if r.Trusted && r.ExternalID != "" { // cleaned as callArgs stores them
+			projects = append(projects, cleanText(r.Project))
+			externalIDs = append(externalIDs, cleanText(r.ExternalID))
+		}
+	}
+	if len(externalIDs) == 0 {
+		return nil
+	}
+	type twin struct {
+		project, traceID string
+		at               time.Time
+	}
+	deleted, _ := tx.Query(ctx, `DELETE FROM calls c USING unnest($1::text[], $2::text[]) AS t(project, external_id)
+		WHERE c.project = t.project AND c.external_id = t.external_id AND NOT c.trusted
+		RETURNING c.project, c.trace_id, c.started_at`, projects, externalIDs)
+	twins, err := pgx.CollectRows(deleted, func(r pgx.CollectableRow) (twin, error) {
+		var t twin
+		return t, r.Scan(&t.project, &t.traceID, &t.at)
+	})
+	if err != nil || len(twins) == 0 {
+		return err
+	}
+	var hourProjects, traceProjects, traceIDs []string
+	var hourTimes []time.Time
+	for _, t := range twins {
+		hourProjects, hourTimes = append(hourProjects, t.project), append(hourTimes, t.at)
+		if t.traceID != "" {
+			traceProjects, traceIDs = append(traceProjects, t.project), append(traceIDs, t.traceID)
+		}
+	}
+	for _, r := range rows {
+		hourProjects, hourTimes = append(hourProjects, cleanText(r.Project)), append(hourTimes, r.StartedAt)
+	}
+	const hours = `SELECT DISTINCT project COLLATE "C" AS project, date_trunc('hour', at, 'UTC') AS hour
+		FROM unnest($1::text[], $2::timestamptz[]) AS u(project, at)`
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtext('bobr.rollup'), calls_hour_lock_key(h.project, h.hour))
+		FROM (`+hours+`) AS h`, hourProjects, hourTimes); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO calls_hourly_dirty (project, hour) `+hours+`
+		ORDER BY 1, 2 ON CONFLICT DO NOTHING`, hourProjects, hourTimes); err != nil {
+		return err
+	}
+	if len(traceIDs) == 0 {
+		return nil
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO traces_dirty (project, trace_id)
+		SELECT DISTINCT project COLLATE "C", trace_id COLLATE "C" FROM unnest($1::text[], $2::text[]) AS u(project, trace_id)
+		ORDER BY 1, 2 ON CONFLICT DO NOTHING`, traceProjects, traceIDs)
+	return err
+}
+
 // GetCall returns the row whose id is id. A call id finds the call's first attempt.
 func (s *PG) GetCall(ctx context.Context, project, id string) (*core.CallRow, error) {
 	if !core.ValidID(id) {
@@ -228,7 +301,11 @@ func (s *PG) GetCall(ctx context.Context, project, id string) (*core.CallRow, er
 	return &r, nil
 }
 
-// ListCalls returns rows newest first, one page at a time.
+// errCallListTimeout is what a page of the call list with q answers when the statement timeout cancelled it.
+var errCallListTimeout = core.Errorf(core.ErrInvalid, "the call list ran past 15 seconds; narrow the window or the filter")
+
+// ListCalls returns rows newest first, one page at a time. A list with q (f.Where) reads in a read-only
+// transaction with the analytics statement timeout (15 seconds).
 func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) ([]core.CallRow, string, error) {
 	if f.CallID != "" && !core.ValidID(f.CallID) {
 		return []core.CallRow{}, "", nil
@@ -254,6 +331,14 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		if eq.v != "" {
 			cond(eqSQL(eq.col), eq.v)
 		}
+	}
+	if f.IDs != nil {
+		// No row has an id that is not a UUID.
+		ids := slices.DeleteFunc(slices.Clone(f.IDs), func(id string) bool { return !core.ValidID(id) })
+		if len(ids) == 0 {
+			return []core.CallRow{}, "", nil
+		}
+		cond("id = ANY($%d::uuid[])", ids)
 	}
 	if f.Tier != nil {
 		cond("tier = $%d", *f.Tier)
@@ -285,9 +370,23 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		where = append(where, fmt.Sprintf("(started_at, id) < ($%d, $%d)", len(args)-1, len(args)))
 	}
 	args = append(args, limit+1)
-	rows, _ := s.pool.Query(ctx, `SELECT `+selectCallColumns+` FROM calls WHERE `+strings.Join(where, " AND ")+
-		fmt.Sprintf(` ORDER BY started_at DESC, id DESC LIMIT $%d`, len(args)), args...)
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.CallRow, error) { return scanCall(row) })
+	sql := `SELECT ` + selectCallColumns + ` FROM calls WHERE ` + strings.Join(where, " AND ") +
+		fmt.Sprintf(` ORDER BY started_at DESC, id DESC LIMIT $%d`, len(args))
+	var out []core.CallRow
+	read := func(q querier) error {
+		rows, _ := q.Query(ctx, sql, args...)
+		var err error
+		out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.CallRow, error) { return scanCall(row) })
+		return err
+	}
+	var err error
+	if len(f.Where) > 0 {
+		// q can filter on what no index covers (a prefix, a NOT, tokens, cost), so one page may read every row of
+		// the project: it reads under the analytics statement timeout, as the trace list does.
+		err = s.inReadTx(ctx, queryTimeout, errCallListTimeout, func(tx pgx.Tx) error { return read(tx) })
+	} else {
+		err = read(s.pool)
+	}
 	if err != nil {
 		return nil, "", err
 	}

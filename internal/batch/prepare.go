@@ -5,7 +5,9 @@ package batch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/registry"
@@ -28,9 +30,9 @@ type prepared struct {
 	Prompt        core.PromptUse
 }
 
-// prepareRow opens the row's text and prepares it as Call prepares a request for target t. A failure
-// answers a RowFailure (kind bad_request) and, for a prompt fill error, refused true; its message never
-// holds the row's text.
+// prepareRow opens the row's text and prepares it as Call prepares a request for target t, less the caller's
+// identity fields (identityFields), which never go to a vendor batch. A failure answers a RowFailure (kind
+// bad_request) and, for a prompt fill error, refused true; its message never holds the row's text.
 func prepareRow(ctx context.Context, tk *Tick, job *core.BatchJob, res *core.Resolved, t core.Target, row core.BatchRow) (p prepared, fail *RowFailure, refused bool) {
 	key := core.TargetKey{Vendor: t.Vendor, VendorModel: t.VendorModel, Lane: core.LaneBatch}
 	failed := func(msg string) *RowFailure {
@@ -51,6 +53,7 @@ func prepareRow(ctx context.Context, tk *Tick, job *core.BatchJob, res *core.Res
 
 	// The registry wins over the request: Call's rules, in Call's order.
 	req := *text.Request
+	req.Extra = withoutIdentity(req.Extra)
 	if res.Settings.MaxTokens > 0 {
 		req.MaxTokens = res.Settings.MaxTokens
 	}
@@ -77,6 +80,29 @@ func prepareRow(ctx context.Context, tk *Tick, job *core.BatchJob, res *core.Res
 	p.ThinkingAsked, p.ThinkingSent = asked, req.Thinking
 	p.Item = core.BatchItem{CustomID: id, Type: core.TypeChat, Request: &req}
 	return p, nil, false
+}
+
+// identityFields are the request fields in which a caller names its end user or its own records. The vendor keeps
+// a batch's lines for its batch window, so they stay in bobr, as the caller's custom_id, tenant and entity do; a
+// live call still sends them.
+var identityFields = []string{"user", "metadata", "safety_identifier"}
+
+// withoutIdentity is extra without identityFields. extra itself is not changed.
+func withoutIdentity(extra map[string]json.RawMessage) map[string]json.RawMessage {
+	var out map[string]json.RawMessage
+	for _, k := range identityFields {
+		if _, ok := extra[k]; !ok {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(extra)
+		}
+		delete(out, k)
+	}
+	if out == nil {
+		return extra
+	}
+	return out
 }
 
 // errClass names an error by its class only, for a log line: a prompt filler's text may quote row variables.

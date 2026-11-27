@@ -606,7 +606,7 @@ func TestMapLangfuseAgent(t *testing.T) {
 	if resp, answer := srv.Do(t, "POST", "/otlp/v1/traces", string(body), "Content-Type", "application/json"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("post: %d %s", resp.StatusCode, answer)
 	}
-	spans := traceSpans(t, srv, "4bf92f3577b34da6a3ce929d0e0e4736")
+	spans := traceSpans(t, srv, "5bf92f3577b34da6a3ce929d0e0e4736")
 	if len(spans) != 4 {
 		t.Fatalf("%d spans, want 4", len(spans))
 	}

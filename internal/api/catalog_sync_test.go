@@ -313,7 +313,7 @@ func TestCatalogSyncRoles(t *testing.T) {
 		t.Fatalf("a read key reads the catalog: %d %s", resp.StatusCode, body)
 	}
 	change := registryChangeKey(t, srv.Server)
-	resp, body = srv.Do(t, "POST", "/admin/v1/catalog/sync?source=demo", "", "Authorization", "Bearer "+change, core.HeaderReason, "r")
+	resp, body = srv.Do(t, "POST", "/admin/v1/catalog/sync?source=demo", "", "Authorization", "Bearer "+change, core.HeaderReason, "r", core.HeaderOnBehalf, "OPS-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("a change key: %d %s", resp.StatusCode, body)
 	}

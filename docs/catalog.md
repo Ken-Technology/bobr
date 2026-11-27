@@ -84,6 +84,8 @@ bobr catalog source enable openrouter --reason "cross-check prices, terms read"
 bobr catalog source list
 ```
 
+`bobr catalog source list` shows how each source's last run ended under `LAST RUN` (`last_status` in the API). `bobr catalog status` shows a source whose last run was `guarded` as `guarded`, even when an earlier run was good.
+
 **How a run works.** The job `catalog.fetch` looks every minute, in one process at a time, for sources that are due. Each source keeps a fixed slot: its interval plus a small wait below a tenth of it. Fetch state (ETag, Last-Modified, the last good run, failures in a row, the last error) lives in a table, not in the object, so a fetch writes no change row. A run fetches with `If-None-Match` and `If-Modified-Since`, stores the SHA-256 of what it got, and writes its batch in one transaction or not at all. Only one run of a source happens at a time, across all bobr processes. A sync that meets a running source lists it under `running`. A run ends `ok`, `failed`, `guarded`, `dry_run` or `not_modified` (it is `running` until then).
 
 **Manual sync.** `bobr catalog sync` runs every source that is on, the project's `vendors` last, never `seed`. `--source` names one source, and repeats for several. A source that ran less than a minute ago answers 429 `limited` with `Retry-After`:
@@ -101,13 +103,13 @@ bobr catalog source list
 
 **Fetch rules.** A public source fetches only the URL its settings name: the built-in one or the mirror an admin set. A vendor list goes only to that vendor's own base URL. A redirect is followed only to the same host, never from https to http, and at most three times. A body is capped at 32 MB for a public catalog and 5 MB for a listing, and a fetch times out after 20 seconds.
 
-**Failure.** A source that fails keeps its last good data. Three failed runs in a row, or 24 hours without a good run, send one `catalog.stale` (to the catalog admin project for a shared source, to the project for its `vendors`). A sync never stops the server from starting and never touches a call.
+**Failure.** A source that fails keeps its last good data. Three failed runs in a row, or 24 hours without a good run (twice the source's interval, when that is longer), send one `catalog.stale` (to the catalog admin project for a shared source, to the project for its `vendors`). A sync never stops the server from starting and never touches a call.
 
-**Nothing is deleted.** A model or offer missing from a source keeps its row. A vendor listing that leaves out an id twice in a row marks it `gone_since`, with `gone_reason` `listing`.
+**Nothing is deleted.** A model or offer missing from a source keeps its row. A vendor listing that leaves out an id twice in a row marks it `gone_since`, with `gone_reason` `listing`. A public source's offer keeps the facts the source leaves empty: models.dev gives no retire dates, so it never clears the one LiteLLM filled. A catalog file's offer is what the file says.
 
-**Offline.** With `BOBR_CATALOG_OFFLINE` set to true, no public source is fetched: `bobr catalog status` and `bobr catalog source list` show them skipped as `offline`, and a sync of one is refused. The seed fetches nothing, so it still loads. The job `catalog.seed` loads it a minute after the server starts (or a minute after the first project is made) into a catalog that holds no model, and `ready` turns true then. A catalog that already holds a model, from a file source say, is never seeded.
+**Offline.** With `BOBR_CATALOG_OFFLINE` set to true, no public source is fetched: `bobr catalog status` and `bobr catalog source list` show them skipped as `offline`, and a sync of one is refused. The seed fetches nothing, so it still loads. The job `catalog.seed` loads it a minute after the server starts (or a minute after the first project is made) into a catalog that holds no model, and `ready` turns true then. A catalog that already holds a model, from a file source say, is never seeded. The seed waits while a `modelsdev` run is running, so it never writes its snapshot over that run's data. A seed run that fails is tried again 2 minutes after it started, then after twice as long for each failure in a row, at most an hour.
 
-**The seed.** `make seed` fetches models.dev's `api.json` and LiteLLM's `model_prices_and_context_window.json`, gzips them into `internal/modelcat/seed/`, and checks they parse. The release workflow runs it, so each release embeds a fresh seed. bobr itself never fetches the seed. [NOTICE](../NOTICE) names both files and their MIT licenses.
+**The seed.** `make seed` fetches models.dev's `api.json` and LiteLLM's `model_prices_and_context_window.json`, gzips them into `internal/modelcat/seed/`, writes the day into `date.txt` there, and checks they parse. Each seed price has that day as its `as_of`. The release workflow runs it, so each release embeds a fresh seed. bobr itself never fetches the seed. [NOTICE](../NOTICE) names both files and their MIT licenses.
 
 ## A private catalog file
 
@@ -169,9 +171,11 @@ Guards check a shared source's batch before anything is written. Vendor lists ha
 | Guard | Trips when |
 | -- | -- |
 | Empty or shrunk | The batch is empty, or has fewer than 80% of the source's last good count of models or offers |
-| Churn | More than 10 models created, 10 models gone, or 15 models and offers changed in one run of a public source (not its first run) |
-| Price unit | A token price outside 0.001 to 1,000 USD per million, or more than 3x up or down from the stored value. A price equal to the stored one is no change |
+| Churn | More than 10 models created, 10 models gone, or 15 models and offers changed in one run of a public source (not its first run). The cap on changes is 1% of the batch's offers when that is more than 15. A price whose `as_of` alone moved is no change |
+| Price unit | A token price outside 0.001 to 1,000 USD per million, or more than 3x up or down from the value the source last wrote. A price equal to the stored one is no change. Only a price the run writes is checked: a higher-ranked link (a catalog file's) keeps its price. A source's first good run checks the range only, so a price is never measured against the seed's |
 | Disagreement | Two sources differ by more than 25% on the same offer's price |
+
+A disagreement on a price the run does not write, such as LiteLLM's (an attach-only source writes no price) or models.dev's on an offer a catalog file linked, does not stop the run: the stored price stays, and the run opens a `guard` item that says so.
 
 The notice reads like this:
 
@@ -191,7 +195,7 @@ This section lists what bobr will not decide alone, and how a person decides it.
 | -- | -- | -- |
 | `unmatched` | A vendor lists an id no rule matched, or a moving alias | Project |
 | `conflict` | Two sources link one offer to two identities | Server |
-| `guard` | A run tripped a guard | Server |
+| `guard` | A run tripped a guard, or a source disagreed on a price the run kept | Server |
 | `hold` | A family's newer member would break a call through the family, or its model name is taken | Project |
 | `tie` | Two newer members of a family share a release date, or one shares the current model's | Project |
 | `probe` | Three probes of a family's candidate failed in a row | Project |
@@ -232,7 +236,7 @@ A family object looks like this:
 error: conflict: model swift: a family named swift exists; a model and a family cannot share a name
 ```
 
-A family still named by settings cannot be deleted. A write whose settings name a family is checked against the family's current model (vendor orders, operation types).
+A family still named by settings cannot be deleted. A write whose settings name a family is checked against the family's current model (vendor orders, operation types). A vendor order on a family stays valid after other writes too: moving the family to a model whose route lacks an ordered vendor, or dropping that vendor from the current model's route, is refused, as for settings that name the model.
 
 **Embeddings never follow.** A write that makes an embedding operation name a family is refused, and such a call answers 400 `invalid`, because vectors from two models do not compare:
 
@@ -263,7 +267,7 @@ After each run that ends `ok`, for each project and each family that follows, on
 2. **Newer.** It was released after the current model's identity. Never a downgrade. A member released the same day is a `tie` item.
 3. **Served.** At least one vendor in the current model's route lists it now. Never another vendor of the project.
 4. **Not moved to before.** The family never moved to it, so after a revert the planner does not move back by itself.
-5. **Capability.** It keeps every call through the family working: each operation type used, tools, JSON schema and streaming the current model has, a context window at least the 30-day 99th percentile of the family's input tokens, and every vendor order that applies names only vendors that serve it. A loss is a `hold` item and a `family.held` notice.
+5. **Capability.** It keeps every call through the family working: each operation type used, tools, JSON schema and streaming the current model has, a context window at least the 30-day 99th percentile of the family's input tokens, and every vendor order that applies names only vendors that serve it, in the route of the model the family would move to. A loss is a `hold` item and a `family.held` notice.
 6. **Probe.** After the model is built, it answers one probe call through the gateway: the fixed text "Reply with OK.", operation `bobr.probe`, run tag `catalog-probe-<UTC date>` (kept out of production spend), at most 16 output tokens, capture off, on the first route vendor that serves it. A call that answers (status `ok`) passes and counts for 24 hours. A probe runs at most once per vendor and model per UTC day, and 20 per project per UTC day. A failure holds the move to the next run; three in a row open a `probe` item. `settings.catalog.probe: false` turns the probe off for a project.
 
 A newer member that is not served yet, or that would lose a capability, shows on `bobr family status <name>` as `waiting` with its reason, with one `family.waiting` or `family.held` notice the first time:
@@ -293,7 +297,7 @@ Prices per vendor:
 **Revert and manual move.**
 
 - `bobr family revert <name>` sets `current` back to the model before the last move, marks the move `reverted` and sends `family.reverted`. The model it leaves is kept.
-- `bobr family move <name> --to <model>` moves now, to a model of the project or a catalog identity. It skips gates 2 to 5 and prints what they would have held. Gate 1 still refuses a member that is not `ga`. It builds the model when needed, keeps the probe, and sends the same message, with trigger `person`.
+- `bobr family move <name> --to <model>` moves now, to a model of the project or a catalog identity. It skips gates 2 to 5 and prints what they would have held. Gate 1 still refuses a member that is not `ga`, and a move whose new model's route lacks a vendor that a vendor order on the family names is refused, because the store refuses that write. It builds the model when needed, keeps the probe, and sends the same message, with trigger `person`.
 - Both need `change`, or `admin` on a locked family, and `--reason`.
 - `bobr revert family <name>` (the generic revert of the last change row) also works, and gate 4 keeps the planner from moving back.
 - A direct write of the family object records no move and sends no notice.
@@ -533,7 +537,7 @@ This section lists the environment variables and project settings the catalog re
 | -- | -- | -- |
 | `catalog.probe` | unset, which is true | false: a move sends no probe |
 | `catalog.notify` | none: notices are only kept | The channels notices go to, at most 20 |
-| `catalog.eval_monthly_cap_usd` | 0, which means 100 USD a month | The most the project's move evals spend in one UTC calendar month |
+| `catalog.eval_monthly_cap_usd` | 0, which means 100 USD a month | The most the project's move evals spend in one UTC calendar month. Two moves at the same moment can each start evals for the room left, so the month can end up to that room over |
 
 A settings write needs `admin`.
 

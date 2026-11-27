@@ -545,7 +545,9 @@ func TestJobTotalsUnpricedLane(t *testing.T) {
 	}
 }
 
-// ActiveChunks counts the project's vendor batches in flight by vendor: submitting, running and canceling.
+// ActiveChunks counts the project's vendor batches in flight by vendor: planned, submitting, running and
+// canceling. A planned chunk goes out in the round that made it, so it holds a slot: another job's plan must not
+// hand that slot out again.
 func TestActiveChunks(t *testing.T) {
 	ctx := context.Background()
 	st := batchStore(t)
@@ -556,9 +558,9 @@ func TestActiveChunks(t *testing.T) {
 	}
 	syncChunk := mustChunk(t, st, newChunk(job, "fake-a", core.LaneSync), []int64{4})
 	setChunkState(t, st, syncChunk.ID, core.ChunkRunning)
-	mustChunk(t, st, newChunk(job, "fake-b", core.LaneBatch), []int64{5}) // planned: not in flight
+	mustChunk(t, st, newChunk(job, "fake-b", core.LaneBatch), []int64{5}) // planned: in flight
 	got, err := st.ActiveChunks(ctx, "p1")
-	if err != nil || len(got) != 1 || got["fake-a"] != 3 {
+	if err != nil || len(got) != 2 || got["fake-a"] != 3 || got["fake-b"] != 1 {
 		t.Fatalf("ActiveChunks: %v, %v", got, err)
 	}
 	if got, err := st.ActiveChunks(ctx, "p2"); err != nil || len(got) != 0 {

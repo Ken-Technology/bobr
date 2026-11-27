@@ -6,6 +6,7 @@ package modelcat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -181,12 +182,13 @@ type SourceInfo struct {
 	BuiltIn      bool             `json:"built_in"`
 	Version      int64            `json:"version"` // the catalog_source object's version; 0 with no object
 	State        core.SourceState `json:"state"`
-	Skipped      string           `json:"skipped"` // "" when it runs; else offline, disabled or not built yet
+	LastStatus   string           `json:"last_status"` // the status of its last run (State.LastRun); "" when it never ran
+	Skipped      string           `json:"skipped"`     // "" when it runs; else offline, disabled or not built yet
 }
 
 // Sources lists the built-in sources, then the catalog admin project's other sources by name, each with its
-// state; vendors with project's. A project other than the catalog admin project sees a URL location without
-// its query.
+// state and its last run's status; vendors with project's. A project other than the catalog admin project sees a
+// URL location without its query.
 func (s *Service) Sources(ctx context.Context, project string) ([]SourceInfo, error) {
 	admin, objs, err := s.adminObjects(ctx)
 	if err != nil {
@@ -213,12 +215,20 @@ func (s *Service) Sources(ctx context.Context, project string) ([]SourceInfo, er
 		if err != nil {
 			return nil, err
 		}
+		last := ""
+		if st.LastRun > 0 {
+			run, err := s.store.GetRun(ctx, st.LastRun)
+			if err != nil && !errors.Is(err, core.ErrNotFound) {
+				return nil, err
+			}
+			last = run.Status
+		}
 		location := spec.Location
 		if project != admin {
 			location = sharedLocation(location)
 		}
 		out = append(out, SourceInfo{Name: name, Kind: spec.Kind, Location: location, Enabled: *spec.Enabled,
-			EverySeconds: spec.EverySeconds, BuiltIn: builtIn, Version: version, State: st, Skipped: s.skipReason(spec)})
+			EverySeconds: spec.EverySeconds, BuiltIn: builtIn, Version: version, State: st, LastStatus: last, Skipped: s.skipReason(spec)})
 	}
 	return out, nil
 }

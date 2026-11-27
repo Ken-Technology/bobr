@@ -163,6 +163,52 @@ func TestRevertMovesBack(t *testing.T) {
 	}
 }
 
+// The family write of a revert has landed: a move row that can no longer be marked is only logged. The snapshot
+// is refreshed, the notice sent and the answer has no error. The write carries the caller's role.
+func TestRevertFinishesWhenTheMoveRowFails(t *testing.T) {
+	s, st := manualSetup(t, "latest", "swift-3")
+	manualPlanMove(t, s, st)
+	st.afterPut = func(in core.PutObject) {
+		if in.Kind == core.KindFamily && in.Actor == "admin" {
+			st.moves = nil // the row is gone: UpdateMove answers not found
+		}
+	}
+	req := revertReq(st.snap.FamilyVersion["swift"])
+	req.ActorRole = core.RoleChange
+	res, err := s.Revert(context.Background(), req)
+	if err != nil {
+		t.Fatalf("revert: %v, want no error once the family is written", err)
+	}
+	if got := st.snap.Families["swift"].Current; got != "swift-2" {
+		t.Fatalf("family swift is on %s, want swift-2", got)
+	}
+	if put := st.puts[len(st.puts)-1]; put.Kind != core.KindFamily || put.ActorRole != core.RoleChange {
+		t.Errorf("family write %+v, want role change", put)
+	}
+	if snap, err := s.registry.Snapshot("demo"); err != nil || snap.Families["swift"].Current != "swift-2" {
+		t.Errorf("the registry's snapshot has swift on %s (%v), want swift-2: not refreshed", snap.Families["swift"].Current, err)
+	}
+	if res.Move.Status != "moved" {
+		t.Errorf("answered move %+v, want the row as read: it was not marked", res.Move)
+	}
+	if reverted := manualNotices(st, "family.reverted"); len(reverted) != 1 || res.Notice == nil || res.Notice.ID != reverted[0].ID {
+		t.Errorf("family.reverted notices %+v, answer's %+v; want one", reverted, res.Notice)
+	}
+}
+
+// A person's move writes the family with the caller's role.
+func TestMoveToCarriesTheRole(t *testing.T) {
+	s, st := manualSetup(t, "off", "swift-3")
+	req := manualReq("acme/swift-3")
+	req.ActorRole = core.RoleChange
+	if _, err := s.MoveTo(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if put := st.puts[len(st.puts)-1]; put.Kind != core.KindFamily || put.ActorRole != core.RoleChange {
+		t.Errorf("family write %+v, want role change", put)
+	}
+}
+
 func TestRevertRefuses(t *testing.T) {
 	ctx := context.Background()
 

@@ -65,8 +65,12 @@ func (a *PlanApplier) Apply(_ context.Context, in core.PlanInput, plan *core.Cac
 	return plan.ID
 }
 
-// applyHasHint reports whether the caller marked any tool, system part or message part.
+// applyHasHint reports whether the caller marked any tool, system part or message part, or, in Anthropic's
+// format, turned on automatic caching with a top-level cache_control (kept in Extra; the adapter sends it as is).
 func applyHasHint(req *core.Request) bool {
+	if _, top := req.Extra["cache_control"]; top && req.Format == "anthropic" {
+		return true
+	}
 	for _, t := range req.Tools {
 		if t.Cache != nil {
 			return true

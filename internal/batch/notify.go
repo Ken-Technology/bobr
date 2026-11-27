@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -22,7 +23,7 @@ import (
 // notifyTimeout is the most one channel's send takes; package-level so tests can shorten it.
 var notifyTimeout = 10 * time.Second
 
-// eventWriteTimeout is the most the write of one notified event takes.
+// eventWriteTimeout is the most the read of the ended job, and the write of one notified event, takes.
 const eventWriteTimeout = 5 * time.Second
 
 // eventNotified is the event of one send of a job's end.
@@ -39,8 +40,11 @@ func init() {
 // batch.notify at once, each under its own notifyTimeout, then writes one notified event per channel in the
 // order the setting lists them. It never fails the round: what goes wrong is a Warn line or an event's error.
 func (jobAnnouncer) Announce(ctx context.Context, t *Tick, job *core.BatchJob) {
-	// The job as stored, so its state, counts, cost and end time are final.
-	fresh, err := t.store().GetBatchJob(ctx, job.Project, job.ID)
+	// The job as stored, so its state, counts, cost and end time are final. Read with its own context, so a stop
+	// that came after the job's end still writes the notified events, each send failing at once.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), eventWriteTimeout)
+	fresh, err := t.store().GetBatchJob(rctx, job.Project, job.ID)
+	cancel()
 	if err != nil {
 		t.log().Warn("batch: an ended job could not be read; its end is not announced", "job", job.ID, "err", err)
 		return
@@ -73,6 +77,8 @@ func (jobAnnouncer) Announce(ctx context.Context, t *Tick, job *core.BatchJob) {
 			defer func() {
 				if recover() != nil { // a channel's panic is its send's error, never the process's end
 					errs[i] = errors.New("the channel's send panicked")
+					// The stack names the bug; the panic value is never logged, as it might hold the job's data.
+					t.log().Warn("batch: a channel's send panicked", "job", fresh.ID, "channel", channel, "stack", string(debug.Stack()))
 				}
 			}()
 			sctx, cancel := context.WithTimeout(ctx, notifyTimeout)

@@ -154,11 +154,11 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request) {
 }
 
 // keyBindingProblem is the message refusing a tenant or grants a key of role may not carry, or "": the tenant must
-// be plain text of at most 256 bytes, each grant one core.ValidGrant knows, given once, and only call and change
-// keys carry either. The store's CreateKey checks the same rules with the same messages.
+// be one a call can carry (core.ValidTenant), each grant one core.ValidGrant knows, given once, and only call and
+// change keys carry either. The store's CreateKey checks the same rules with the same messages.
 func keyBindingProblem(role core.Role4Key, tenant string, grants []string) string {
-	if !plainText(tenant, maxCallField) {
-		return "tenant must be at most 256 bytes of plain text"
+	if !core.ValidTenant(tenant) {
+		return "tenant must be at most 256 bytes of plain text, with no space at either end"
 	}
 	for i, g := range grants {
 		if !core.ValidGrant(g) {
@@ -183,7 +183,7 @@ func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create
 		return nil, err
 	}
 	name, role := key.Name, key.Role
-	nameRole, _ := json.Marshal(struct {
+	keyFields, _ := json.Marshal(struct {
 		Name   string        `json:"name"`
 		Role   core.Role4Key `json:"role"`
 		Tenant string        `json:"tenant,omitempty"`
@@ -196,7 +196,7 @@ func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create
 		if slices.ContainsFunc(keys, func(k core.APIKey) bool { return k.Name == name }) {
 			return nil, core.Errorf(core.ErrExists, "key %s already exists", name)
 		}
-		ch.After = nameRole
+		ch.After = keyFields
 		return ch, nil
 	}
 	otherAdmin := slices.ContainsFunc(keys, func(k core.APIKey) bool {
@@ -212,6 +212,6 @@ func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create
 	if len(prev) > 0 {
 		ch.Version = prev[0].Version + 1
 	}
-	ch.Before = nameRole
+	ch.Before = keyFields
 	return ch, nil
 }

@@ -57,9 +57,10 @@ func runInit(ctx context.Context, env Env, args []string) int {
 		return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("%s exists; pass --force to replace it, or set BOBR_KEY instead", path), "")
 	}
 	c, err := connection(env.Getenv)
-	if err != nil {
+	if err != nil && !errors.Is(err, errKeyControl) {
 		// An existing config file that fails to read, or whose key is for
 		// another URL: init sends no key, and --force replaces the file.
+		// A key it cannot send keeps the URL connection read: the saved one.
 		c = conn{url: trimURL(env.Getenv("BOBR_URL"))}
 	}
 	if c.url == "" {

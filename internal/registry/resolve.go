@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -118,8 +119,9 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 		t = core.TypeChat
 	}
 	if in.Operation != "" && !core.ValidName(in.Operation) {
+		// The operation comes in the header, the native body or a route's query: the message names none of them.
 		return nil, core.Errorf(core.ErrInvalid,
-			"%s must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit", core.HeaderOperation)
+			"operation must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
 	}
 	if in.Operation == "" && in.RequestedModel == "" {
 		return nil, core.Errorf(core.ErrInvalid, "name the operation in the %s header, or a model in the request", core.HeaderOperation)
@@ -167,8 +169,10 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 	}
 	// A new operation, or one still in group unsorted, runs the model the caller asked for: it beats the
 	// project defaults and the unsorted group, and loses to a model set on the operation, a variant or an
-	// override. MergeSettings drops the vendor order of the model it replaces.
-	if (!known || res.Group == core.UnsortedGroup) && in.RequestedModel != "" {
+	// override. MergeSettings drops the vendor order of the model it replaces. When neither level sets a
+	// model, there is none to replace: a vendor order set there with no model stays, and the caller's model
+	// is taken below, as for any operation that sets no model.
+	if (!known || res.Group == core.UnsortedGroup) && in.RequestedModel != "" && s.Model != "" {
 		s = core.MergeSettings(s, core.Settings{Model: in.RequestedModel})
 	}
 	if known {
@@ -321,4 +325,69 @@ func ConfigHash(res *core.Resolved) string {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])
+}
+
+// CallConfigHash is ConfigHash of a copy of res with Dropped nil and its route as it runs on the operator's keys,
+// so a tenant key, or its rotation, never splits a config. An entry on a tenant key (Credential set) is left out
+// when the route also holds the operator entry it was copied from (a fallback key), and else stands as that entry:
+// no credential, and the claims (Privacy) of the matching entry of model, the route of res's model in the snapshot
+// (none when model has no such entry). The tenancy resolver wrapper and the batch lane resolver set ConfigHash with
+// it. It never writes into res.
+func CallConfigHash(res *core.Resolved, model []core.Tier) string {
+	c := *res
+	c.Dropped = nil
+	c.Model.Route = operatorRoute(res.Model.Route, model)
+	return ConfigHash(&c)
+}
+
+// operatorRoute is route as CallConfigHash hashes it: route itself when no entry runs on a tenant key; else new
+// tiers, each tenant-key entry left out or standing as its operator entry, and a tier left with no entry dropped.
+func operatorRoute(route, model []core.Tier) []core.Tier {
+	keyed := slices.ContainsFunc(route, func(t core.Tier) bool {
+		return slices.ContainsFunc(t.Vendors, func(rv core.RouteVendor) bool { return rv.Credential != "" })
+	})
+	if !keyed {
+		return route
+	}
+	var out []core.Tier
+	for _, tier := range route {
+		var kept []core.RouteVendor
+		for _, rv := range tier.Vendors {
+			if rv.Credential != "" {
+				if _, ok := operatorEntry(route, rv, false); ok {
+					continue // a fallback key: the operator's own entry is in the route too
+				}
+				rv.Credential, rv.Privacy = "", nil
+				if op, ok := operatorEntry(model, rv, true); ok {
+					rv.Privacy = op.Privacy
+				}
+			}
+			kept = append(kept, rv)
+		}
+		if len(kept) > 0 {
+			out = append(out, core.Tier{Vendors: kept, Pool: tier.Pool})
+		}
+	}
+	return out
+}
+
+// operatorEntry is the first entry of route on the operator's key that is rv but for its credential and claims,
+// and but for Send when anySend is set (a snapshot's entries have none; the privacy filter sets it on a call's).
+func operatorEntry(route []core.Tier, rv core.RouteVendor, anySend bool) (core.RouteVendor, bool) {
+	bare := func(e core.RouteVendor) core.RouteVendor {
+		e.Credential, e.Privacy = "", nil
+		if anySend {
+			e.Send = nil
+		}
+		return e
+	}
+	want := bare(rv)
+	for _, tier := range route {
+		for _, e := range tier.Vendors {
+			if e.Credential == "" && reflect.DeepEqual(bare(e), want) {
+				return e, true
+			}
+		}
+	}
+	return core.RouteVendor{}, false
 }

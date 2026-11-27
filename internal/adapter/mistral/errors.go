@@ -44,8 +44,9 @@ func classify(status int, h http.Header, body []byte) *core.VendorError {
 	return ve
 }
 
-// vendorMessage is the first that is set of the error body's message (a string), error.message, and detail (a
-// string, or the msg of its first element when it is an array). "" when none is.
+// vendorMessage is the first that is set of the error body's message (a string, or the detail of an object, as
+// Mistral wraps a 422), error.message, and detail. A detail is a string, or the msg of its first element when it
+// is an array; the element's input, which echoes the request, is never read. "" when none is set.
 func vendorMessage(body []byte) string {
 	var e struct {
 		Message json.RawMessage `json:"message"`
@@ -59,19 +60,34 @@ func vendorMessage(body []byte) string {
 	if json.Unmarshal(e.Message, &s) == nil && s != "" {
 		return s
 	}
+	var wrapped struct {
+		Detail json.RawMessage `json:"detail"`
+	}
+	if json.Unmarshal(e.Message, &wrapped) == nil {
+		if s := detailMessage(wrapped.Detail); s != "" {
+			return s
+		}
+	}
 	var nested struct {
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(e.Error, &nested) == nil && nested.Message != "" {
 		return nested.Message
 	}
-	if json.Unmarshal(e.Detail, &s) == nil && s != "" {
+	return detailMessage(e.Detail)
+}
+
+// detailMessage is a validation detail's text: the detail itself when it is a string, else the msg of its first
+// element when it is an array. "" when it is neither.
+func detailMessage(detail json.RawMessage) string {
+	var s string
+	if json.Unmarshal(detail, &s) == nil {
 		return s
 	}
 	var list []struct {
 		Msg string `json:"msg"`
 	}
-	if json.Unmarshal(e.Detail, &list) == nil && len(list) > 0 {
+	if json.Unmarshal(detail, &list) == nil && len(list) > 0 {
 		return list[0].Msg
 	}
 	return ""

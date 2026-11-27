@@ -285,4 +285,16 @@ func TestReportStoredAndFresh(t *testing.T) {
 	if later := getReport(t, srv, "?phase=1"); !later.ComputedAt.Equal(final.ComputedAt) || later.End == nil || later.Stale {
 		t.Fatalf("a later read of phase 1 computed at %s, want the stored final report of %s", later.ComputedAt, final.ComputedAt)
 	}
+
+	// A third phase, then a stop: the stored report of phase 1 shows the experiment's phase count and state now.
+	if status, v := abPost(t, srv, "/admin/v1/experiments/draft-concise/ramp", `{"weights":{"default":50,"concise":50}}`); status != http.StatusOK {
+		t.Fatalf("second ramp: %d %v", status, v)
+	}
+	if status, v := abPost(t, srv, "/admin/v1/experiments/draft-concise/stop", ""); status != http.StatusOK {
+		t.Fatalf("stop: %d %v", status, v)
+	}
+	if later := getReport(t, srv, "?phase=1"); !later.ComputedAt.Equal(final.ComputedAt) || later.Phases != 3 || later.State != core.ExperimentStopped {
+		t.Fatalf("phase 1 after a third phase and a stop: computed at %s, phases %d, state %s; want the stored report, 3, stopped",
+			later.ComputedAt, later.Phases, later.State)
+	}
 }

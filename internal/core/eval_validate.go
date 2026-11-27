@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+// MaxCapUSD is the largest test spend cap in USD: a suite's cap_usd, a run's and each cap of the tests settings.
+// The counters hold amounts below 1e9.
+const MaxCapUSD = 1_000_000
+
 // The checks of the evals specs, in field order. A zero value a field documents as its default passes: each check
 // applies to the value with its default filled. A message quotes names and numbers only, never text such as a
 // question, a template or a pattern.
@@ -100,7 +104,7 @@ func (s *SuiteSpec) validate(p *problems) {
 	}
 	inRange(p, "item_pass", s.ItemPass, 0, 1)
 	inRange(p, "repeats", float64(s.Repeats), 0, 10)
-	atLeastZero(p, "cap_usd", s.CapUSD)
+	inRange(p, "cap_usd", s.CapUSD, 0, MaxCapUSD)
 
 	g := &s.Gate
 	switch g.Split {

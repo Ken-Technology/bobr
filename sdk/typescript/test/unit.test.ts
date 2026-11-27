@@ -770,6 +770,18 @@ test("R12: a resolve writes the config file with mode 0600, and a new client on 
   assert.equal(second.resolves().length, 0);
 });
 
+test("R12: a config file key of an older form is dropped, not loaded and saved back forever", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configPath = join(dir, "bobr-config.json");
+  const keys = ["support.reply\u0000\u0000", "support.other\u0000\u0000\u0000", "support.other\u0000\u0000\u0000\u0000alt-1\u0000zdr"];
+  await writeFile(configPath, JSON.stringify(Object.fromEntries(keys.map((k) => [k, { resolved, at: Date.now() }]))), { mode: 0o600 });
+  const r = rig({ options: { configPath } });
+  await r.client.resolve({ operation: "support.reply" }); // writes the file again
+  const file = JSON.parse(await readFile(configPath, "utf8"));
+  assert.deepEqual(Object.keys(file).sort(), [keys[1], keys[2], "support.reply\u0000\u0000\u0000"]);
+});
+
 test("R12: a config file that is not JSON, or in a folder that does not exist, is ignored", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -1628,4 +1640,14 @@ test("score returns bobr's error, and a failure before sending as local", async 
   const failed = await broken.client.score("c", { name: "n", value: 1, comment: "private words" });
   assert.deepEqual(!failed.ok && [failed.error.code, failed.error.status], ["local", 0]);
   assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")), ["bobr: score failed: invalid (400)", "bobr: score failed: local (0)"]);
+});
+
+test("score refuses a value that is not finite before sending", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const r = rig({ gateway: (url) => (url.endsWith("/v1/scores") ? Response.json({ scores: [{ id: "s1" }] }) : undefined) });
+  for (const value of [NaN, Infinity, -Infinity]) { // JSON has no NaN: it would go as null, and a choice beside it stored alone
+    const out = await r.client.score("c", { name: "n", value, choice: "good" });
+    assert.deepEqual(!out.ok && [out.error.code, out.error.status, out.error.message], ["local", 0, "value must be a finite number"], String(value));
+  }
+  assert.equal(r.seen.length, 0);
 });

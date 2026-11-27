@@ -11,14 +11,14 @@ import (
 )
 
 func init() {
-	addText("price.drift", renderDrift)
+	addText("price.drift", driftText)
 }
 
-// renderDrift is the price.drift text, from its data:
+// driftText is the price.drift text, from its data:
 //
 //	fake-a billed swift-3 at 2.00 times its listed price over 7 days: $0.0018 reported against $0.0009 at bobr's price, over 10 calls.
 //	Check fake-a's price page, then swift-3's price: bobr price history swift-3
-func renderDrift(n core.Notice) string {
+func driftText(n core.Notice) string {
 	var d driftData
 	if err := json.Unmarshal(n.Data, &d); err != nil || d.Vendor == "" || d.Model == "" {
 		return n.Type + ": " + n.Subject

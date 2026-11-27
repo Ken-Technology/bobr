@@ -29,7 +29,8 @@ type explainQuery struct {
 var explainQueries = []explainQuery{
 	{"cost", "Explain a cost change: what cost most more than in the window before",
 		core.GrainAttempts, []string{"cost_usd"}, "delta:cost_usd"},
-	{"cache", "Explain a cache change: what lost the most cache hits against the window before",
+	{"cache", "Explain a cache change: what lost the most cache hits against the window before. " +
+		"For one call's cache outcome, see bobr cache explain",
 		core.GrainAttempts, []string{"cache_share", "cache_read_tokens"}, "-delta:cache_share"},
 	{"errors", "Explain errors: what failed most more than in the window before",
 		core.GrainCalls, []string{"failed_calls", "error_rate"}, "delta:failed_calls"},

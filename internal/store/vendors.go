@@ -14,8 +14,9 @@ import (
 )
 
 // checkVendors refuses a write whose settings name a vendor order
-// (Settings.Vendors) the model does not route to, and a write that puts an
-// operation on a model that does not serve the operation's type. The model a
+// (Settings.Vendors) the model does not route to, a write that puts an
+// operation on a model that does not serve the operation's type, and a model
+// write whose route vendor sets timeout_ms above core.MaxTimeoutMS. The model a
 // block applies to is the nearest one set, from the block itself outwards: a
 // variant, its operation, the group, the project defaults; for an override,
 // its own, then those of the operation or group it names. A block whose model
@@ -23,10 +24,12 @@ import (
 // that does not exist is refused by checkRefs; checkVendors skips such a block
 // only because checkRefs reports it.
 //
-// An operation still in group unsorted, and an override that names one, runs
+// An operation still in group unsorted, or an override that names one, runs
 // the model a call names over the group's and the project defaults'
-// (registry.ResolveFrom), so a model set only on those two levels is not
-// checked against the operation's type.
+// (registry.ResolveFrom), and its vendor order then applies to that model. So
+// a block whose model is set only on those two levels is checked against
+// neither the operation's type nor the vendor order: the resolver checks each
+// call's own model.
 //
 // The type is checked on each block of an operation (its own settings, or each
 // variant's when it has variants, since every call runs one) and of an
@@ -49,6 +52,9 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 	decoded, err := core.DecodeSpec(in.Kind, in.Spec)
 	if err != nil {
 		return nil // check already refused it
+	}
+	if err := checkTimeouts(decoded); err != nil {
+		return err
 	}
 	if err := s.checkAdapterTypes(ctx, tx, in, decoded, batch); err != nil {
 		return err
@@ -140,7 +146,10 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 			}
 		}
 		// The group and the project defaults are always the last two levels of an operation's chain.
-		typed := opType != "" && !(i == 0 && untypedFirst) && !(unsorted && at >= len(chain)-2)
+		if unsorted && at >= len(chain)-2 {
+			continue
+		}
+		typed := opType != "" && !(i == 0 && untypedFirst)
 		if len(chain[0].Vendors) == 0 && !typed {
 			continue
 		}
@@ -176,6 +185,24 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 		}
 		if _, err := core.EffectiveRoute(label, m.Route, chain[0].Vendors); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// checkTimeouts refuses a model whose route vendor sets timeout_ms above core.MaxTimeoutMS. It is a write check,
+// not part of core.DecodeSpec, so a model stored with more before the bound still loads.
+func checkTimeouts(decoded any) error {
+	m, ok := decoded.(*core.ModelSpec)
+	if !ok {
+		return nil
+	}
+	for i, tier := range m.Route {
+		for j, rv := range tier.Vendors {
+			if rv.TimeoutMS > core.MaxTimeoutMS {
+				return core.Errorf(core.ErrInvalid, "invalid model spec: route[%d].vendors[%d].timeout_ms: must be <= %d (one hour), got %d",
+					i, j, core.MaxTimeoutMS, rv.TimeoutMS)
+			}
 		}
 	}
 	return nil

@@ -223,8 +223,8 @@ func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun)
 		}
 		capUSD = ts.RunCapOrDefault()
 	}
-	if capUSD < 0 {
-		return nil, core.Errorf(core.ErrInvalid, "cap_usd must be at least 0")
+	if capUSD < 0 || capUSD > core.MaxCapUSD {
+		return nil, core.Errorf(core.ErrInvalid, "cap_usd must be between 0 and %d", core.MaxCapUSD)
 	}
 
 	// The specs: the suite and every judge its scorers name, and the request's judge.

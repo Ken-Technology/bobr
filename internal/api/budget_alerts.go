@@ -15,8 +15,8 @@ import (
 func (a *API) listBudgetAlerts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
-	if msg := textFilters(q, "budget"); msg != "" {
-		bad(msg)
+	if b := q.Get("budget"); b != "" && !core.ValidName(b) {
+		bad("budget must be a budget name: 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
 		return
 	}
 	f := core.BudgetAlertFilter{Project: principal(r).Project, Budget: q.Get("budget"), Kind: core.BudgetAlertKind(q.Get("kind")), Limit: 100}

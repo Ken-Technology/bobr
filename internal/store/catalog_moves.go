@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -127,25 +128,67 @@ func (s *PG) ListMoves(ctx context.Context, project, family string) ([]core.Move
 	return moves, nil
 }
 
-// UpdateMove sets a move's status, measured, measured_at and evals, found by project and id.
+// UpdateMove sets a move's status, measured, measured_at and evals, found by project and id. A move only goes
+// forward, so a writer that read the row before another wrote it never undoes that write: a reverted move stays
+// reverted, a measure once written is kept, and a compare that ended is kept over the same run still running and
+// is never dropped (moveEvalsForward).
 func (s *PG) UpdateMove(ctx context.Context, m core.Move) error {
-	measured, err := measuredJSON(m.Measured)
-	if err != nil {
+	if _, err := measuredJSON(m.Measured); err != nil {
 		return err
 	}
-	evals, err := evalsJSON(m.Evals)
-	if err != nil {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		cur, err := scanMove(tx.QueryRow(ctx, `SELECT `+moveColumns+` FROM family_moves WHERE project = $1 AND id = $2 FOR UPDATE`,
+			m.Project, m.ID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return core.Errorf(core.ErrNotFound, "move %d does not exist", m.ID)
+		}
+		if err != nil {
+			return err
+		}
+		if cur.Status == "reverted" {
+			m.Status = cur.Status
+		}
+		if cur.Measured != nil || cur.MeasuredAt != nil {
+			m.Measured, m.MeasuredAt = cur.Measured, cur.MeasuredAt
+		}
+		measured, err := measuredJSON(m.Measured)
+		if err != nil {
+			return err
+		}
+		evals, err := evalsJSON(moveEvalsForward(cur.Evals, m.Evals))
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE family_moves SET status = $3, measured = $4, measured_at = $5, evals = $6
+			WHERE project = $1 AND id = $2`, m.Project, m.ID, m.Status, measured, m.MeasuredAt, evals)
 		return err
+	})
+}
+
+// moveEvalsForward is the evals written over stored: next, where each compare of stored that ended (done, or with
+// an error) replaces the same run still running in next, then the compares of stored that next lacks.
+func moveEvalsForward(stored, next []core.CompareResult) []core.CompareResult {
+	ended := map[string]core.CompareResult{}
+	for _, e := range stored {
+		if e.Done || e.Error != "" {
+			ended[e.ID] = e
+		}
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE family_moves SET status = $3, measured = $4, measured_at = $5, evals = $6
-		WHERE project = $1 AND id = $2`, m.Project, m.ID, m.Status, measured, m.MeasuredAt, evals)
-	if err != nil {
-		return err
+	out := make([]core.CompareResult, 0, max(len(next), len(stored)))
+	seen := map[string]bool{}
+	for _, e := range next {
+		if old, ok := ended[e.ID]; ok && !e.Done && e.Error == "" {
+			e = old
+		}
+		seen[e.ID] = true
+		out = append(out, e)
 	}
-	if tag.RowsAffected() == 0 {
-		return core.Errorf(core.ErrNotFound, "move %d does not exist", m.ID)
+	for _, e := range stored {
+		if !seen[e.ID] {
+			out = append(out, e)
+		}
 	}
-	return nil
+	return out
 }
 
 // AddNotice stores a notice and returns it with its id: empty data is {}, nil deliveries {}, and a zero next

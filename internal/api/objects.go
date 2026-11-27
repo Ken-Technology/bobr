@@ -30,12 +30,21 @@ func objectKind(r *http.Request) (core.Kind, error) {
 const maxAuditField = 1000
 
 // audited reads what every audited write takes: X-Bobr-Reason (required), X-Bobr-On-Behalf-Of and ?dry_run.
-// Each header must be at most 1,000 bytes of valid UTF-8 with no control characters.
+// A write by the change role names who it is for: a key must send X-Bobr-On-Behalf-Of, and a signed-in person
+// who sends none acts for themselves. A call key's tenant writes (picks, tenant keys, a budget grant) are for its
+// tenant and need none. Each header must be at most 1,000 bytes of valid UTF-8 with no control characters.
 func audited(r *http.Request) (reason, onBehalfOf string, dryRun bool, err error) {
 	reason = strings.TrimSpace(r.Header.Get(core.HeaderReason))
 	onBehalfOf = strings.TrimSpace(r.Header.Get(core.HeaderOnBehalf))
 	if reason == "" {
 		return "", "", false, errors.New(core.HeaderReason + " is required")
+	}
+	if p, ok := PrincipalFrom(r.Context()); ok && onBehalfOf == "" && p.Role == core.RoleChange {
+		if p.Kind != "user" {
+			return "", "", false, errors.New(core.HeaderOnBehalf +
+				" is required for a change key: name the person or issue the change is for")
+		}
+		onBehalfOf = p.Name
 	}
 	for _, h := range [][2]string{{core.HeaderReason, reason}, {core.HeaderOnBehalf, onBehalfOf}} {
 		if !plainText(h[1], maxAuditField) {
@@ -144,9 +153,10 @@ func (a *API) objectWrite(w http.ResponseWriter, r *http.Request) (core.PutObjec
 		Actor: p.Name, ActorKind: p.Kind, ActorRole: p.Role, OnBehalfOf: onBehalfOf, DryRun: dryRun}, true
 }
 
-// writeObject runs one registry write and answers it. Below admin, a write with no expected
-// version is pinned to the version the role check read, so a write that lands in between
-// (an admin turning sensitive on, say) answers conflict instead of being undone.
+// writeObject runs one registry write and answers it. Below admin, the write is pinned to the
+// version the role check read (checkAdmin already answered conflict for any other expected
+// version), so a write that lands in between (an admin turning sensitive on, say) answers
+// conflict instead of being undone.
 func (a *API) writeObject(w http.ResponseWriter, r *http.Request, in core.PutObject) {
 	a.writeObjectWith(w, r, in, "the spec equals the stored one", nil)
 }
@@ -159,7 +169,7 @@ func (a *API) writeObjectWith(w http.ResponseWriter, r *http.Request, in core.Pu
 	if !ok {
 		return
 	}
-	if in.ExpectedVersion == nil && !RoleAtLeast(principal(r).Role, core.RoleAdmin) {
+	if !RoleAtLeast(principal(r).Role, core.RoleAdmin) {
 		in.ExpectedVersion = &version
 	}
 	obj, ch, err := a.p.Store.Put(ab.CollectWarnings(r.Context(), &warnings), in)

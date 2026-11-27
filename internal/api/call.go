@@ -355,10 +355,11 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if firstSend.IsZero() {
 			firstSend = start
 		}
+		// Also when the attempt panics: the router reports it as failed, and the call's overhead ends here.
+		defer func() { lastEnd = time.Now() }()
 		att.Usage, att.Err = a.attempt(ctx, snap, t, in.Hop, do)
 		att.Usage, att.Err = a.boundUsage(rs.Model, t.Route, att.Usage, att.Err)
-		lastEnd = time.Now()
-		att.Latency = lastEnd.Sub(start)
+		att.Latency = time.Since(start)
 		if att.Err != nil {
 			att.HTTPStatus = att.Err.HTTPStatus
 		} else {
@@ -454,9 +455,11 @@ func inputTokens(req *core.Request) int {
 }
 
 // attempt makes one attempt at t through do: it finds the adapter, opens the
-// vendor's key from the snapshot, sets X-Bobr-Hop, and turns every failure
-// into a *core.VendorError whose message never holds the key. The usage comes
-// back with an error too, when the vendor billed an answer bobr refused.
+// key from the snapshot (the tenant key t's route entry names, which must be
+// filed under t's vendor, else the vendor's own key), sets X-Bobr-Hop, and
+// turns every failure into a *core.VendorError whose message never holds the
+// key. The usage comes back with an error too, when the vendor billed an
+// answer bobr refused.
 func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, hop int,
 	do func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error)) (core.Usage, *core.VendorError) {
 	if err := ctx.Err(); err != nil {

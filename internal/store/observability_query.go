@@ -41,11 +41,12 @@ func (s *PG) queryGate() *analytics.Gate {
 	return g.(*analytics.Gate)
 }
 
-// Query answers an analytics query (analytics.Run) in a read-only transaction of its own, so an analytics
-// read never takes part in a write and never blocks the call path. A project that already runs
+// Query answers an analytics query (analytics.Run) at now, the caller's clock: the end of a window with no until,
+// and the hour the planner takes as the current one. It runs in a read-only transaction of its own, so an
+// analytics read never takes part in a write and never blocks the call path. A project that already runs
 // analytics.MaxConcurrent queries in this process gets analytics.ErrBusy. A statement past the timeout answers an
 // ErrInvalid error; any other database error is returned as it is.
-func (s *PG) Query(ctx context.Context, project string, q core.QuerySpec) (*core.QueryResult, error) {
+func (s *PG) Query(ctx context.Context, project string, q core.QuerySpec, now time.Time) (*core.QueryResult, error) {
 	leave, ok := s.queryGate().Enter(project)
 	if !ok {
 		return nil, analytics.ErrBusy
@@ -53,7 +54,7 @@ func (s *PG) Query(ctx context.Context, project string, q core.QuerySpec) (*core
 	defer leave()
 	run, done := s.queryRunner(ctx)
 	defer done()
-	return analytics.Run(ctx, project, q, time.Now().UTC(), run)
+	return analytics.Run(ctx, project, q, now.UTC(), run)
 }
 
 // queryRunner returns the Runner of one query and done, which ends its transaction (queryTx). The transaction

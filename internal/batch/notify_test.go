@@ -4,10 +4,12 @@
 package batch_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -81,29 +83,11 @@ func annSched(t *testing.T, n core.Notifier, channels ...string) *sched {
 }
 
 // annVendorSched is annSched with the server's own notifier, whose vendor batches go through the openai batch
-// adapter to fake-a, the fake vendor, in place of memAdapter: newSched without its adapter swap.
+// adapter to fake-a, the fake vendor, in place of memAdapter.
 func annVendorSched(t *testing.T, channels ...string) *sched {
 	t.Helper()
 	h := &sched{mem: &memAdapter{}, clock: &shiftClock{}}
-	h.srv = servertest.Start(t, func(p *api.Parts) {
-		p.Clock = h.clock
-		p.Bind = append(p.Bind, func(a *api.API) { h.api = a })
-		p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool {
-			if j.Name == batch.JobName {
-				h.job = j
-				return true
-			}
-			return false
-		})
-	})
-	if h.job.Run == nil || h.api == nil {
-		t.Fatal("the server has no batch.scheduler job")
-	}
-	h.a = fakevendor.Start(t)
-	h.srv.RegisterSlice(t, h.a, nil)
-	// expected_minutes lets the planner fit a vendor batch in the default deadline, as newSched does.
-	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":{"expected_minutes":1}}`, "--reason", "r")
-	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", batchRoute, "--reason", "r")
+	h.startServer(t, `{}`)
 	annSetup(t, h.srv, channels)
 	return h
 }
@@ -405,41 +389,123 @@ func TestAnnounceDataHoldsNoRowText(t *testing.T) {
 	}
 }
 
-// A channel that blocks is cut off by notifyTimeout while the other answers at once: Announce returns soon,
-// and both sends have events, the slow one's error naming the deadline.
+// Four channels that block are each cut off by notifyTimeout while a fifth answers at once. The sends run at the
+// same time, so Announce returns well before the 1.2 seconds four sends in turn would take, and every send has
+// an event, each slow one's error naming the deadline.
 func TestAnnounceSlowChannelIsBounded(t *testing.T) {
-	batch.SetNotifyTimeout(t, 100*time.Millisecond)
-	rec := &annNotifier{block: map[string]bool{"slow": true}}
+	batch.SetNotifyTimeout(t, 300*time.Millisecond)
+	slow := []string{"slow1", "slow2", "slow3", "slow4"}
+	rec := &annNotifier{block: map[string]bool{}}
+	for _, c := range slow {
+		rec.block[c] = true
+	}
 	h := annSched(t, rec) // no batch.notify yet: the job ends unannounced
 	job := h.start(t, annSpec, annRows(2)...)
 	j := h.annRun(t, job.ID, core.JobCompleted)
-	annNotify(t, h.srv, "slow", "ops")
+	annNotify(t, h.srv, append(slices.Clone(slow), "ops")...)
 	start := time.Now()
 	batch.Announce(context.Background(), h.srv.Parts.Batch, j)
 	if took := time.Since(start); took > time.Second {
 		t.Fatalf("Announce took %s", took)
 	}
-	if sends := rec.sent(); len(sends) != 2 {
-		t.Fatalf("%d sends, want 2", len(sends))
+	if sends := rec.sent(); len(sends) != 5 {
+		t.Fatalf("%d sends, want 5", len(sends))
 	}
 	ev := annEvents(t, h, job.ID)
-	if len(ev) != 2 || ev[0]["channel"] != "slow" || !strings.Contains(ev[0]["error"], "deadline") || ev[1]["channel"] != "ops" {
+	if len(ev) != 5 || ev[4]["channel"] != "ops" {
 		t.Fatalf("notified events %v", ev)
 	}
-	if _, ok := ev[1]["error"]; ok {
-		t.Fatalf("the fast channel's event has an error: %v", ev[1])
+	for i, c := range slow {
+		if ev[i]["channel"] != c || !strings.Contains(ev[i]["error"], "deadline") {
+			t.Errorf("notified event %d %v", i, ev[i])
+		}
+	}
+	if _, ok := ev[4]["error"]; ok {
+		t.Fatalf("the fast channel's event has an error: %v", ev[4])
 	}
 }
 
-// A channel's error of 2,000 characters is kept cut to 500.
+// A channel's error of 2,000 characters is kept cut to 500, and one with a NUL byte and a byte that is not UTF-8
+// is kept cleaned: Postgres refuses a NUL in jsonb, so the event would not be written.
 func TestAnnounceErrorIsCut(t *testing.T) {
-	rec := &annNotifier{errs: map[string]error{"ops": errors.New(strings.Repeat("é", 2000))}}
-	h := annSched(t, rec, "ops")
+	rec := &annNotifier{errs: map[string]error{"ops": errors.New(strings.Repeat("é", 2000)), "team": errors.New("bad\x00byte\xff")}}
+	h := annSched(t, rec, "ops", "team")
 	job := h.start(t, annSpec, annRows(2)...)
 	h.annRun(t, job.ID, core.JobCompleted)
 	ev := annEvents(t, h, job.ID)
-	if len(ev) != 1 || ev[0]["error"] != strings.Repeat("é", 500) {
+	if len(ev) != 2 || ev[0]["error"] != strings.Repeat("é", 500) || ev[1]["channel"] != "team" || ev[1]["error"] != "badbyte\uFFFD" {
+		t.Fatalf("notified events %q", ev)
+	}
+}
+
+// A stop that comes between the job's end and its announce still leaves the channel's event: the job is read
+// with its own context, and the send, cut off at once, keeps the context's error.
+func TestAnnounceAfterStopKeepsEvent(t *testing.T) {
+	rec := &annNotifier{block: map[string]bool{"ops": true}}
+	h := annSched(t, rec) // no batch.notify yet: the job ends unannounced
+	job := h.start(t, annSpec, annRows(2)...)
+	j := h.annRun(t, job.ID, core.JobCompleted)
+	annNotify(t, h.srv, "ops")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	batch.Announce(ctx, h.srv.Parts.Batch, j)
+	ev := annEvents(t, h, job.ID)
+	if len(ev) != 1 || ev[0]["channel"] != "ops" || ev[0]["error"] != context.Canceled.Error() {
 		t.Fatalf("notified events %v", ev)
+	}
+}
+
+// annPanics is a notifier whose every send panics with marker.
+type annPanics struct{ marker string }
+
+func (p annPanics) Notify(context.Context, string, string, core.Notification) error { panic(p.marker) }
+
+// annLog is a log's text, safe for the server's goroutines to write at once.
+type annLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *annLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *annLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// A channel whose send panics: its event keeps the error, and one Warn line names the job, the channel and the
+// stack for whoever finds the bug, never the panic's value.
+func TestAnnounceChannelPanicIsLogged(t *testing.T) {
+	const marker = "MARKER-PANIC-VALUE"
+	logs := &annLog{}
+	h := newSched(t, `{}`, func(p *api.Parts) {
+		p.Notifier = annPanics{marker: marker}
+		p.Log = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	})
+	annSetup(t, h.srv, []string{"ops"})
+	job := h.start(t, annSpec, annRows(2)...)
+	h.annRun(t, job.ID, core.JobCompleted)
+	ev := annEvents(t, h, job.ID)
+	if len(ev) != 1 || ev[0]["channel"] != "ops" || ev[0]["error"] != "the channel's send panicked" {
+		t.Fatalf("notified events %v", ev)
+	}
+	var lines []string
+	for line := range strings.Lines(logs.String()) {
+		if strings.Contains(line, "a channel's send panicked") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "level=WARN") || !strings.Contains(lines[0], "job="+job.ID) ||
+		!strings.Contains(lines[0], "channel=ops") || !strings.Contains(lines[0], "stack=") {
+		t.Fatalf("Warn lines %q", lines)
+	}
+	if strings.Contains(logs.String(), marker) {
+		t.Fatal("the log holds the panic's value")
 	}
 }
 
