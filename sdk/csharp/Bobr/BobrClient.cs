@@ -12,9 +12,9 @@ using System.Text.RegularExpressions;
 namespace Bobr;
 
 /// <summary>
-/// A thin client for one bobr gateway: call, stream, resolve, report, flush, outcome and check budgets. When the gateway
-/// is down, a call goes straight to the operation's first vendor with the last resolved config and the app's own key
-/// for it, and its ledger row is posted once the gateway answers again. The client never retries.
+/// A thin client for one bobr gateway: call, stream, resolve, report, flush, outcome, score and check budgets. When the
+/// gateway is down, a call goes straight to the operation's first vendor with the last resolved config and the app's own
+/// key for it, and its ledger row is posted once the gateway answers again. The client never retries.
 /// </summary>
 public sealed partial class BobrClient : IDisposable
 {
