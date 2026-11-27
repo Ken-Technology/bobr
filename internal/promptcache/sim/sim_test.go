@@ -396,9 +396,13 @@ func TestRejectsBadInput(t *testing.T) {
 		{"negative tokens per byte", func(in *Input) { in.Calls[0].TokensPerByte = -1 }, "sim: call 0 (c0): tokens per byte"},
 		{"negative tool blocks", func(in *Input) { in.Calls[0].ToolBlocks = -1 }, "sim: call 0 (c0): tool blocks"},
 		{"negative replicas", func(in *Input) { v := in.Vendors["v"]; v.Replicas = -1; in.Vendors["v"] = v }, "sim: vendor v: replicas"},
+		{"too many replicas", func(in *Input) { v := in.Vendors["v"]; v.Replicas = maxReplicas + 1; in.Vendors["v"] = v }, "sim: vendor v: replicas"},
 		{"stickiness above 1", func(in *Input) { v := in.Vendors["v"]; v.Stickiness = 1.5; in.Vendors["v"] = v }, "sim: vendor v: stickiness"},
 		{"negative slots", func(in *Input) { in.Options.Slots = -1 }, "sim: slots"},
 		{"negative seeds", func(in *Input) { in.Options.Seeds = -1 }, "sim: seeds"},
+		{"too many seeds", func(in *Input) { in.Options.Seeds = maxSeeds + 1 }, "sim: seeds"},
+		{"too many prompt tokens", func(in *Input) { in.Calls[0].TokensPerByte = 1e300 }, "sim: call 0 (c0): prompt tokens"},
+		{"zero start in replay", func(in *Input) { in.Calls[1].Start = time.Time{} }, "sim: call 1 (c1): start"},
 		{"negative hold", func(in *Input) { in.Options.Hold = -1 }, "sim: hold"},
 	} {
 		in := good()
@@ -406,6 +410,116 @@ func TestRejectsBadInput(t *testing.T) {
 		if _, err := Run(in); err == nil || !strings.HasPrefix(err.Error(), tc.want) {
 			t.Errorf("%s: error %v, want one starting %q", tc.name, err, tc.want)
 		}
+	}
+}
+
+func TestScheduleNeedsNoStart(t *testing.T) {
+	// Schedule mode starts calls as slots free up, so calls without a Start (the batch predictor's) run.
+	calls := serial(2)
+	for i := range calls {
+		calls[i].Start = time.Time{}
+	}
+	r := run(t, openaiV(), calls, Options{Mode: ModeSchedule})
+	if got := r.Calls[1].ReadTokens; got != 1920 {
+		t.Errorf("read %g, want 1920", got)
+	}
+}
+
+func TestAutoReadBelowMinimum(t *testing.T) {
+	// b shares a's first 2,000 bytes: a live chain of 384 tokens in whole blocks, under the minimum of 1,024.
+	calls := []Call{
+		{ID: "a", Vendor: "v", Start: t0, Latency: time.Second, PromptBytes: 8400, Marks: SyntheticMarks(8000, 400, 1, 1)},
+		{ID: "b", Vendor: "v", Start: t0.Add(10 * time.Second), Latency: time.Second, PromptBytes: 8400, Marks: SyntheticMarks(2000, 6400, 1, 2)},
+	}
+	wantRW(t, run(t, openaiV(), calls, Options{}), 1, 0, 2048)
+}
+
+// scheduleStarts is when each of four 1-second calls starts in schedule mode with slots slots.
+func scheduleStarts(t *testing.T, slots int) []time.Duration {
+	t.Helper()
+	calls := make([]Call, 4)
+	for i := range calls {
+		calls[i] = sigCall(i, uint64(i+1), 0, time.Second)
+	}
+	var out []time.Duration
+	for _, c := range run(t, openaiV(), calls, Options{Mode: ModeSchedule, Slots: slots}).Calls {
+		out = append(out, c.Start.Sub(t0))
+	}
+	return out
+}
+
+func TestScheduleSlots(t *testing.T) {
+	if got, want := scheduleStarts(t, 2), []time.Duration{0, 0, time.Second, time.Second}; !reflect.DeepEqual(got, want) {
+		t.Errorf("2 slots: starts %v, want %v", got, want)
+	}
+}
+
+func TestScheduleSlotsAboveCalls(t *testing.T) {
+	// More slots than calls: every call starts at once, and no slot is made for nothing.
+	if got, want := scheduleStarts(t, math.MaxInt), []time.Duration{0, 0, 0, 0}; !reflect.DeepEqual(got, want) {
+		t.Errorf("starts %v, want %v", got, want)
+	}
+}
+
+func TestOneCachePerVendor(t *testing.T) {
+	calls := serial(3)
+	calls[1].Vendor = "w"
+	r, err := Run(Input{Calls: calls, Vendors: map[string]Vendor{"v": openaiV(), "w": openaiV()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []float64{0, 0, 1920} { // w has not seen the prompt; v has
+		if got := r.Calls[i].ReadTokens; got != want {
+			t.Errorf("call %d read %g, want %g", i, got, want)
+		}
+	}
+}
+
+func TestFirstByteCappedAtEnd(t *testing.T) {
+	// A first byte recorded after the end: the write is readable at the end, not later.
+	first := sigCall(0, 1, 0, time.Second)
+	first.FirstByte = 5 * time.Second
+	v := openaiV()
+	v.Rules.ReadableAt = core.ReadableAtFirstByte
+	r := run(t, v, []Call{first, sigCall(1, 1, 2*time.Second, time.Second)}, Options{})
+	if got := r.Calls[1].ReadTokens; got != 1920 {
+		t.Errorf("read %g, want 1920", got)
+	}
+	if got := r.Calls[0].End; !got.Equal(t0.Add(time.Second)) {
+		t.Errorf("end t0+%s, want t0+1s", got.Sub(t0))
+	}
+}
+
+func TestLifetimeLongestOverSeeds(t *testing.T) {
+	// b shares a's first part, which a wrote at 1 hour, and adds its own at 5 minutes, on one of two
+	// replicas: on a's it writes only its own part (5 minutes), on the other both (1 hour). Over two seeds
+	// its lifetime is the longer of the two seeds' own, in either order.
+	v := anthropicV()
+	v.Replicas = 2
+	calls := []Call{
+		bpCall("a", 0, []part{seed5000, {400, 2}}, map[int]string{0: long}),
+		bpCall("b", 10*time.Second, []part{seed5000, {400, 3}}, map[int]string{0: long, 1: short}),
+	}
+	lifetime := func(seed uint64, seeds int) time.Duration {
+		return run(t, v, calls, Options{Seeds: seeds, Seed: seed}).Calls[1].Lifetime
+	}
+	one := make([]time.Duration, 65)
+	for seed := range one {
+		one[seed] = lifetime(uint64(seed), 1)
+	}
+	done := map[[2]time.Duration]bool{}
+	for seed := range len(one) - 1 {
+		pair := [2]time.Duration{one[seed], one[seed+1]}
+		if done[pair] {
+			continue
+		}
+		done[pair] = true
+		if got, want := lifetime(uint64(seed), 2), max(pair[0], pair[1]); got != want {
+			t.Errorf("seeds %d and %d, one by one %v: lifetime %s, want %s", seed, seed+1, pair, got, want)
+		}
+	}
+	if len(done) != 4 {
+		t.Fatalf("seed pairs found %v, want the four orders of 5m0s and 1h0m0s", done)
 	}
 }
 

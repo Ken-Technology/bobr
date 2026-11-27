@@ -85,7 +85,7 @@ func TestReplayExperiment(t *testing.T) {
 
 	// A dry run answers what the replay would do and writes nothing.
 	resp, body := postReplay(t, srv, replayPath+"?dry_run=true", `{"suite":"draft-quality","sample":20}`,
-		"Authorization", change, core.HeaderReason, "replay")
+		"Authorization", change, core.HeaderReason, "replay", core.HeaderOnBehalf, "OPS-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("dry run: %d %s", resp.StatusCode, body)
 	}
@@ -101,7 +101,7 @@ func TestReplayExperiment(t *testing.T) {
 		t.Fatalf("after the dry run: dataset %d, %d runs; want no dataset and no run", resp.StatusCode, len(runner.runs()))
 	}
 
-	resp, body = postReplay(t, srv, replayPath, `{"suite":"draft-quality","sample":20}`, "Authorization", change, core.HeaderReason, "replay")
+	resp, body = postReplay(t, srv, replayPath, `{"suite":"draft-quality","sample":20}`, "Authorization", change, core.HeaderReason, "replay", core.HeaderOnBehalf, "OPS-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("replay: %d %s", resp.StatusCode, body)
 	}
@@ -244,7 +244,7 @@ func TestReplayRunsOnTheEvalService(t *testing.T) {
 	}
 
 	change := "Bearer " + rolesKeys(t, srv)[core.RoleChange]
-	resp, body := postReplay(t, srv, replayPath, `{"suite":"draft-quality","phase":1,"sample":20}`, "Authorization", change, core.HeaderReason, "replay")
+	resp, body := postReplay(t, srv, replayPath, `{"suite":"draft-quality","phase":1,"sample":20}`, "Authorization", change, core.HeaderReason, "replay", core.HeaderOnBehalf, "OPS-1")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("replay: %d %s", resp.StatusCode, body)
 	}

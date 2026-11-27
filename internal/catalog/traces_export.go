@@ -15,7 +15,8 @@ import (
 )
 
 // bobr traces send and bobr traces delete (observability task 52). traces send changes no config, so it is not
-// a Write command, and its dry-run is its own, as otel replay's is. traces delete is an audited write.
+// a Write command, and its dry-run is its own, as otel replay's is; it sends stored traces to an outside endpoint,
+// so it Mutates, as otel replay does. traces delete is an audited write.
 
 func init() {
 	register(Command{
@@ -28,8 +29,9 @@ func init() {
 			{Name: "where", Kind: ArgString, Help: "only the traces this trace filter selects (the grammar of bobr traces list --where)"},
 			{Name: "dry-run", Kind: ArgBool, Help: "count the traces and spans, send nothing"},
 		},
-		Build: buildTracesSend,
-		Print: printTracesSend,
+		Mutates: true,
+		Build:   buildTracesSend,
+		Print:   printTracesSend,
 	})
 	register(Command{
 		Path:        []string{"traces", "delete"},
@@ -37,7 +39,7 @@ func init() {
 		Write:       true,
 		NeedsReason: true,
 		Args: []Arg{
-			{Name: "trace_id", Kind: ArgString, Positional: true, Help: "the trace to delete; leave it out to delete by --where and --since"},
+			{Name: "trace-id", Kind: ArgString, Positional: true, Help: "the trace to delete; leave it out to delete by --where and --since"},
 			{Name: "where", Kind: ArgString, Help: "delete the traces this trace filter selects, at most 100,000"},
 			{Name: "since", Kind: ArgString, Help: "with --where: traces started at or after this, an RFC 3339 time or a duration back from now"},
 			{Name: "until", Kind: ArgString, Help: "with --where: traces started before this, in the same forms"},
@@ -95,10 +97,10 @@ func printTracesSend(w io.Writer, body []byte) error {
 func buildTracesDelete(v Values) (Request, error) {
 	filter := v.Has("where") || v.Has("since") || v.Has("until")
 	switch {
-	case v.Has("trace_id") && filter:
+	case v.Has("trace-id") && filter:
 		return Request{}, errors.New("name a trace id or a filter, not both")
-	case v.Has("trace_id"):
-		return Request{Method: "DELETE", Path: "/admin/v1/traces/" + url.PathEscape(v.String("trace_id"))}, nil
+	case v.Has("trace-id"):
+		return Request{Method: "DELETE", Path: "/admin/v1/traces/" + url.PathEscape(v.String("trace-id"))}, nil
 	case !v.Has("where") || !v.Has("since"):
 		return Request{}, errors.New("name a trace id, or --where and --since")
 	}
@@ -127,8 +129,8 @@ func printTracesDelete(w io.Writer, v Values, body []byte) error {
 	switch {
 	case v.Bool("dry-run"):
 		_, err = fmt.Fprintf(w, "%d traces would be deleted\n", d.Traces)
-	case v.Has("trace_id"):
-		_, err = fmt.Fprintf(w, "deleted trace %s: %s\n", v.String("trace_id"), counts)
+	case v.Has("trace-id"):
+		_, err = fmt.Fprintf(w, "deleted trace %s: %s\n", v.String("trace-id"), counts)
 	default:
 		_, err = fmt.Fprintf(w, "deleted %d traces: %s\n", d.Traces, counts)
 	}

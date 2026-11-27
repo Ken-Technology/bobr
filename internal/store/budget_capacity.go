@@ -19,13 +19,16 @@ import (
 // saves what it learned of each vendor credential and vendor model to vendor_capacity, one row per
 // process. The rows outlive the process, so a restart starts from what was learned.
 
-// Heartbeat inserts the process's row, or moves its last_seen to now() and sets its version. It also
+// Heartbeat inserts the process's row, or moves its last_seen to now() and sets its version. Then it
 // deletes node rows silent for an hour, and vendor_capacity rows older than 7 days that are not the
-// newest row of their (credential, vendor model).
+// newest row of their (credential, vendor model). The row is written first, on its own, so a failed
+// cleanup (a lock wait, a timeout) still keeps the process live; the cleanup's error is returned.
 func (s *PG) Heartbeat(ctx context.Context, n core.NodeInfo) error {
+	if _, err := s.pool.Exec(ctx, `INSERT INTO budget_nodes (id, started_at, last_seen, version) VALUES ($1, now(), now(), $2)
+		ON CONFLICT (id) DO UPDATE SET last_seen = now(), version = EXCLUDED.version`, n.ID, n.Version); err != nil {
+		return err
+	}
 	b := &pgx.Batch{}
-	b.Queue(`INSERT INTO budget_nodes (id, started_at, last_seen, version) VALUES ($1, now(), now(), $2)
-		ON CONFLICT (id) DO UPDATE SET last_seen = now(), version = EXCLUDED.version`, n.ID, n.Version)
 	b.Queue(`DELETE FROM budget_nodes WHERE last_seen < now() - interval '1 hour'`)
 	b.Queue(`DELETE FROM vendor_capacity c WHERE c.updated_at < now() - interval '7 days'
 		AND EXISTS (SELECT 1 FROM vendor_capacity n

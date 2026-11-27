@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/promptcache/sim"
-	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/respcache"
 )
 
@@ -79,7 +79,7 @@ func (e *Explainer) Explain(ctx context.Context, project, callID string) (*core.
 	}
 	// The call's config as the registry resolves it now. When it no longer resolves (the operation, its variant
 	// or its model left the registry), the policy is nil and each vendor's rules are its adapter's.
-	rs, err := registry.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: row.Operation, Variant: row.Variant,
+	rs, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: row.Operation, Variant: row.Variant,
 		Type: row.Type, Tenant: row.Tenant, Entity: row.Entity, UnitKey: row.UnitKey})
 	if err != nil {
 		e.log.Debug("cache explain: the call's operation does not resolve", "project", project, "call_id", callID, "error", err)
@@ -179,17 +179,18 @@ func (e *Explainer) explainPrompt(ctx context.Context, project string, snap *cor
 	if err != nil {
 		return nil, err
 	}
-	p, shared := explainLongest(c, prev)
+	v := explainRules(snap, rs, c.Vendor, c.VendorModel)
+	p, shared := explainPrevious(c, v, prev)
 	if p != nil {
 		out.PreviousCallID = p.CallID
-		out.SharedTokens = int64(math.Round(float64(shared) * explainTokensPerByte(c)))
+		out.SharedTokens = explainSharedTokens(c, shared)
 		out.FirstDifference = shared
 		if shared >= c.PromptBytes {
 			out.FirstDifference = -1
 		}
 	}
 	out.ModeledTokens = e.explainModeled(ctx, project, snap, rs, prev, c)
-	out.Cause = explainCause(c, explainRules(snap, rs, c.Vendor, c.VendorModel), p, shared, out.SharedTokens)
+	out.Cause = explainCause(c, v, p, shared, out.SharedTokens)
 	return out, nil
 }
 
@@ -213,17 +214,42 @@ func explainShared(a, b []core.Mark) (shared int, ok bool) {
 	return shared, ok
 }
 
-// explainLongest is the previous call (prev is newest first) sharing the longest prefix with c, the latest on a
-// tie, and the bytes they share; nil when no previous call shares a mark with c.
-func explainLongest(c core.PrefixCall, prev []core.PrefixCall) (*core.PrefixCall, int) {
-	var best *core.PrefixCall
-	most := 0
+// explainPrevious is the previous call explain names for c, and the bytes they share: of the calls whose entry c
+// could have read on its vendor v (explainReadable), the one sharing the longest prefix with c; when there is none,
+// of every previous call. prev is newest first, each a call that succeeded; the latest wins a tie. nil when no
+// previous call shares a mark with c. A call c could have read gives the cause worth acting on (other_replica or
+// prefix_changed), where an older call sharing more would only say expired.
+func explainPrevious(c core.PrefixCall, v explainVendor, prev []core.PrefixCall) (*core.PrefixCall, int) {
+	var best, readable *core.PrefixCall
+	most, mostReadable := 0, 0
 	for i := range prev {
-		if s, ok := explainShared(prev[i].Marks, c.Marks); ok && (best == nil || s > most) {
+		s, ok := explainShared(prev[i].Marks, c.Marks)
+		if !ok {
+			continue
+		}
+		if best == nil || s > most {
 			best, most = &prev[i], s
 		}
+		if (readable == nil || s > mostReadable) && explainReadable(c, v, prev[i], explainSharedTokens(c, s)) {
+			readable, mostReadable = &prev[i], s
+		}
+	}
+	if readable != nil {
+		return readable, mostReadable
 	}
 	return best, most
+}
+
+// explainReadable reports whether c could have read p's entry on c's vendor v: p ran on that vendor, the two share
+// at least the vendor's minimum (and at least one token), and p's entry was readable and not expired when c's
+// attempt started.
+func explainReadable(c core.PrefixCall, v explainVendor, p core.PrefixCall, sharedTokens int64) bool {
+	return p.Vendor == c.Vendor && sharedTokens > 0 && sharedTokens >= int64(v.rules.MinTokens) && explainTiming(c, v, p) == ""
+}
+
+// explainSharedTokens is shared bytes of c's prompt in tokens, at c's own tokens per byte.
+func explainSharedTokens(c core.PrefixCall, shared int) int64 {
+	return int64(math.Round(float64(shared) * explainTokensPerByte(c)))
 }
 
 // explainPromptTokens is the prompt tokens the ledger holds for a call's last attempt: its four prompt counts.
@@ -304,6 +330,18 @@ func explainCause(c core.PrefixCall, v explainVendor, p *core.PrefixCall, shared
 	case p.Vendor != c.Vendor:
 		return core.CauseOtherVendor
 	}
+	if cause := explainTiming(c, v, *p); cause != "" {
+		return cause
+	}
+	if v.rules.Mode == core.PromptCacheBreakpoints && !explainCachePoint(*p, v.adapter, shared) {
+		return core.CausePrefixChanged
+	}
+	return core.CauseOtherReplica
+}
+
+// explainTiming is in_flight when p's entry on vendor v was not readable yet when c's attempt started, expired when
+// its lifetime had ended by then, else "".
+func explainTiming(c core.PrefixCall, v explainVendor, p core.PrefixCall) core.CacheMissCause {
 	end := p.AttemptAt.Add(time.Duration(p.LatencyMS) * time.Millisecond)
 	readable := end
 	if v.rules.ReadableAt == core.ReadableAtFirstByte && p.TTFTMS > 0 {
@@ -319,10 +357,7 @@ func explainCause(c core.PrefixCall, v explainVendor, p *core.PrefixCall, shared
 	if c.AttemptAt.Sub(end) > explainSeconds(ttl) {
 		return core.CauseExpired
 	}
-	if v.rules.Mode == core.PromptCacheBreakpoints && !explainCachePoint(*p, v.adapter, shared) {
-		return core.CausePrefixChanged
-	}
-	return core.CauseOtherReplica
+	return ""
 }
 
 // explainCachePoint reports whether a cache point of p lies within the first shared bytes: one of its breakpoints

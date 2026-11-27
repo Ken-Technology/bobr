@@ -152,6 +152,17 @@ func TestPlanCapacity(t *testing.T) {
 	if p.AtRisk != 156 || p.Rows != 600 {
 		t.Fatalf("rows %d at risk %d", p.Rows, p.AtRisk)
 	}
+
+	// The at-risk finish counts the rows a target already has in the plan. fake-a (400 rows a minute, p95 20 s)
+	// takes its 600 in 90 s and would finish 100 more at 125 s; fake-b (1,200 a minute, p95 115 s) can take none
+	// in time but would finish the 100 alone at 120 s, so they go to fake-b. Counting only the 100, fake-a's 35 s
+	// would win.
+	ts = demoTargets(sync...)
+	ts[0].Capacity.RowsPerMinute = 400
+	ts[1].Capacity.RowsPerMinute, ts[1].Stats.LatencyP95MS = 1_200, 115_000
+	p = Planner{}.Plan(input(140*time.Second, sync, core.EscalateAuto, rowsOf(0, 700), ts))
+	checkPlacement(t, p, map[string]int{"fake-a@sync": 600, "fake-b@sync at_risk": 100},
+		map[string]int{"no_capacity fake-a@sync": 100, "no_capacity fake-b@sync": 700})
 }
 
 // QueuedTokens closes wave 0 once its chunks would pass the budget; -1 sets no cap.
@@ -181,6 +192,17 @@ func TestPlanQueuedTokens(t *testing.T) {
 	a.Capacity.QueuedTokens = 2_500
 	p := Planner{}.Plan(input(100*time.Second, nil, "", rowsOf(0, 60), []core.PlanTarget{a}))
 	checkPlacement(t, p, map[string]int{"fake-a@batch": 25, "fake-a@batch at_risk": 35}, map[string]int{"no_capacity fake-a@batch": 35})
+
+	// The budget is per vendor model: two vendor models of one vendor each enqueue 20 rows (2,000 tokens) in wave 0,
+	// though together they pass 2,500.
+	b := a
+	b.Key.VendorModel = "large-1"
+	in := input(0, nil, "", rowsOf(0, 20), []core.PlanTarget{a})
+	in.Groups = append(in.Groups, core.PlanGroup{Model: "large-1", Rows: rowsOf(20, 20), Targets: []core.PlanTarget{b}})
+	sizes, finishes = chunks(Planner{}.Plan(in))
+	if !slices.Equal(sizes, []int{10, 10, 10, 10}) || !slices.Equal(finishes, []time.Duration{m, m, m, m}) {
+		t.Fatalf("two vendor models: sizes %v finishes %v", sizes, finishes)
+	}
 }
 
 // The notes: lane_not_allowed, excluded with the excluding rows, privacy_unmet copied from its group, one note

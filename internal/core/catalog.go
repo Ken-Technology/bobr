@@ -11,7 +11,8 @@ import (
 )
 
 // ValidIdentity reports whether s is a catalog identity or catalog family: "<lab>/<name>", the lab a ValidName,
-// the name 1 to 200 bytes of ASCII letters, digits and . _ - : + @, at most 256 bytes in all.
+// the name 1 to 200 bytes of ASCII letters, digits and . _ - : + @ that starts with a letter or digit (so never
+// "." or ".."), at most 256 bytes in all.
 func ValidIdentity(s string) bool {
 	if len(s) > 256 {
 		return false
@@ -23,7 +24,7 @@ func ValidIdentity(s string) bool {
 	for i := 0; i < len(name); i++ {
 		switch c := name[i]; {
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case strings.IndexByte("._-:+@", c) >= 0:
+		case i > 0 && strings.IndexByte("._-:+@", c) >= 0:
 		default:
 			return false
 		}

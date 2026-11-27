@@ -64,7 +64,7 @@ func (a *API) postResults(w http.ResponseWriter, r *http.Request) {
 	}
 	var in postResultsRequest
 	if err := readJSON(w, r, maxClientBody, &in); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	keys := make([]core.ReuseKey, len(in.Reuse))
@@ -96,7 +96,7 @@ func (a *API) finishRun(w http.ResponseWriter, r *http.Request) {
 	}
 	var in finishRunRequest
 	if err := readJSON(w, r, maxClientBody, &in); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	p := principal(r)

@@ -155,8 +155,60 @@ func TestImportRefusals(t *testing.T) {
 	dsWant(t, "an importer's error", resp, body, http.StatusBadRequest, `"code":"invalid"`, "line 1")
 	resp, body = e.Srv.Do(t, "POST", "/admin/v1/eval/import?format=json", eiBody(t, kit, kitMap), eiKey(t, e, "read")...)
 	dsWant(t, "a read key", resp, body, http.StatusForbidden)
+	// Text the store would refuse, or a terminal would run, is refused before the run is created.
+	codes := `"c"` + strings.Repeat(`,"c"`, 128)
+	for _, c := range []struct{ name, result, want string }{
+		{"a NUL in a score name", `{"case_id":"c01","candidate":"stable","scores":[{"name":"n\u0000x","state":"scored","value":1}]}`,
+			"result 0: score 0: its name must be at most 256 bytes of text with no control characters"},
+		{"an escape in a criterion", `{"case_id":"c01","candidate":"stable","scores":[{"name":"n","criterion":"\u001b[2J","state":"scored","value":1}]}`,
+			"result 0: score 0: its criterion"},
+		{"a NUL in a choice", `{"case_id":"c01","candidate":"stable","scores":[{"name":"n","choice":"\u0000","state":"scored"}]}`,
+			"result 0: score 0: its choice"},
+		{"a NUL in a judge", `{"case_id":"c01","candidate":"stable","scores":[{"name":"n","judge":"j\u0000","state":"scored"}]}`,
+			"result 0: score 0: its judge"},
+		{"a NUL in a code", `{"case_id":"c01","candidate":"stable","scores":[{"name":"n","codes":["ok","\u0000"],"state":"scored"}]}`,
+			"result 0: score 0: a code"},
+		{"129 codes", `{"case_id":"c01","candidate":"stable","scores":[{"name":"n","codes":[` + codes + `],"state":"scored"}]}`,
+			"result 0: score 0: at most 128 codes"},
+		{"a NUL in an error kind", `{"case_id":"c01","candidate":"stable","status":"error","error_kind":"t\u0000"}`,
+			"result 0: its error_kind"},
+		{"a NUL in decided_by", `{"case_id":"c01","candidate":"stable","decided_by":"d\u0000"}`,
+			"result 0: its decided_by"},
+	} {
+		resp, body = e.Srv.Do(t, "POST", "/admin/v1/eval/import?format=bobr", eiBody(t, eiBobr(c.result), ""))
+		dsWant(t, c.name, resp, body, http.StatusBadRequest, `"code":"invalid"`, c.want)
+	}
 	if runs, _, err := e.Srv.Store.ListEvalRuns(context.Background(), e.Srv.Project, core.RunFilter{}); err != nil || len(runs) != 0 {
 		t.Fatalf("the refusals made runs: %+v %v", runs, err)
+	}
+}
+
+// eiBobr is a bobr export of one run with no case lines and a result line for each result object.
+func eiBobr(results ...string) string {
+	lines := []string{`{"type":"run","run":{"id":"r1"}}`}
+	for _, r := range results {
+		lines = append(lines, `{"type":"result","result":`+r+`}`)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Scores that are not all 0 or 1 get a bootstrap interval, as a server run's do, so the score sits inside it.
+func TestImportBootstrapInterval(t *testing.T) {
+	e := evaltest.Start(t)
+	var results []string
+	for _, id := range []string{"c01", "c02", "c03"} {
+		results = append(results, `{"case_id":"`+id+`","candidate":"stable","status":"ok","state":"scored","score":0.6}`)
+	}
+	resp, body := e.Srv.Do(t, "POST", "/admin/v1/eval/import?format=bobr", eiBody(t, eiBobr(results...), ""))
+	dsWant(t, "import", resp, body, http.StatusOK)
+	ans := dsDecode[eiAnswer](t, body)
+	if len(ans.Runs) != 1 || ans.Runs[0].Summary == nil || len(ans.Runs[0].Summary.Candidates) != 1 {
+		t.Fatalf("import answered %s", body)
+	}
+	cs := ans.Runs[0].Summary.Candidates[0]
+	near := func(v *float64) bool { return v != nil && *v > 0.6-1e-9 && *v < 0.6+1e-9 }
+	if cs.Interval != "bootstrap" || !near(cs.Score) || !near(cs.Low) || !near(cs.High) || *cs.Low > *cs.Score+1e-12 || *cs.High < *cs.Score-1e-12 {
+		t.Fatalf("summary %+v, want score 0.6 with a bootstrap interval around it", cs)
 	}
 }
 

@@ -4,7 +4,7 @@ test: none
 
 # C# SDK
 
-The C# SDK is a thin .NET client for one bobr gateway: it makes chat calls, streams them, resolves configs and reports ledger rows, and when the gateway is down it calls the operation's first vendor directly with your app's own key and reports the call later. This page covers `BobrClient`, its options, its five methods, the fallback and its errors.
+The C# SDK is a thin .NET client for one bobr gateway: it makes chat calls, streams them, resolves configs and reports ledger rows, and when the gateway is down it calls the operation's first vendor directly with your app's own key and reports the call later. This page covers `BobrClient`, its options, its five methods, batch jobs, the fallback and its errors.
 
 It targets .NET 10 and references no package: `HttpClient` and `System.Text.Json` come with the framework. It follows the rules R1 to R15 that every bobr SDK follows, written in `sdk/testcases/README.md` in the repo, and passes the shared test cases there.
 
@@ -40,7 +40,7 @@ using var bobr = new BobrClient();
 | `ResolveTtl` | 5 minutes | How long a resolved config counts as fresh. |
 | `ConfigPath` | none | A file that keeps the resolved configs, and the queue of rows, across restarts. Without it they live in memory only. |
 
-The client is `IDisposable`: dispose it when your app is done with it. An `HttpClient` you pass in is used as is and never disposed. Give it `Timeout = Timeout.InfiniteTimeSpan`, since the client applies its own timeout, and `AllowAutoRedirect = false`, so a call is sent once and a key header never goes to another host. The client's own `HttpClient` does both.
+The client is `IDisposable`: dispose it when your app is done with it. An `HttpClient` you pass in is used as is and never disposed. Build it on a `SocketsHttpHandler` with `AllowAutoRedirect = false`, so a call is sent once and a key header never goes to another host, and `ActivityHeadersPropagator = null`, so .NET adds no trace headers of its own. Give it `Timeout = Timeout.InfiniteTimeSpan`, since the client applies its own timeout. The client's own `HttpClient` does all three.
 
 ## CallAsync
 
@@ -88,7 +88,7 @@ Every value sent as a header (the operation, the scope, the run, the variant and
 
 ## StreamAsync
 
-`StreamAsync(request, cancellationToken)` takes the same `CallRequest` and returns an `IAsyncEnumerable<StreamEvent>`. Each `StreamEvent(Text, Result)` is either a piece of text as it arrives, or, last, the call's result with `Text` null. A stream's `CostUsd` is null: bobr sends no cost on a stream. The cost is on the call's ledger row.
+`StreamAsync(request, cancellationToken)` takes the same `CallRequest` and returns an `IAsyncEnumerable<StreamEvent>`. Each `StreamEvent(Text, Result)` is either a piece of text as it arrives, or, last, the call's result with `Text` null. A stream through the gateway has `CostUsd` null: bobr sends no cost on a stream, and the cost is on the call's ledger row. A stream that fell back to a direct call has the cost the client computed.
 
 ```cs
 var request = new CallRequest { Operation = "support.triage", Messages = [new Message("user", "I was charged twice this month.")] };
@@ -167,13 +167,62 @@ A call that names a variant falls back only on that variant's own config. The di
 
 With `ConfigPath`, the client writes its resolved configs to that file after every change, with mode 0600, and loads them when it starts, so an app that starts while bobr is down can still fall back. The queue of rows is kept next to it in `<ConfigPath>.queue`, written before a direct call returns. Neither file holds a key. On Unix the client ignores either file when its group or other users may read, write or run it: another local user could plant a `base_url` there that receives your vendor key. Give each process its own `ConfigPath`: processes that share one overwrite each other's files.
 
+## Batch jobs
+
+`bobr.Batch` runs [batch jobs](../batch.md): many rows of one operation by a deadline, each on the cheapest lane that meets it.
+
+| Method | What it does |
+| -- | -- |
+| `SubmitAsync(BatchSubmit)` | creates a job, adds `Rows` in pages of at most `PageRows` (10,000, the most bobr takes) and 32 MiB, and starts it. When an add or the start fails, it cancels the job with the reason `submit failed` and throws the first error |
+| `OpenAsync(BatchOpen)` | creates and starts an open job, which takes rows with `AddAsync` until `CloseAsync` |
+| `PlanAsync(BatchSubmit)` | answers which lane and vendor would run each row, at what estimated cost, as a `JsonElement`; stores nothing |
+| `GetAsync(id)` | reads a job you already have the id of |
+
+`BatchSubmit` and `BatchOpen` have `Operation` (required), `Within` (a duration such as `"4h"`) or `Deadline` (a `DateTimeOffset`), `Lanes` (`sync`, `flex`, `batch`; null means all), `Escalate` (`never` or `auto`, which needs `MaxCostUsd`), `MaxCostUsd`, `Confidence` and `MaxConcurrency`. `BatchSubmit` adds `Rows` and `PageRows`; `BatchOpen` adds `MinChunkRows` and `MaxWaitS`. A row is a `JsonObject` in bobr's row shape, sent as given: `custom_id`, and `request` (a chat row) or `embed`, with optional `tenant`, `entity` and `unit`.
+
+Each method but `PlanAsync` returns a `BatchJobHandle`: `Id`, `Job` (the last `BatchJob` bobr answered: `Id`, `State` and the whole JSON as `Raw`), `Added` and `Skipped` (what `SubmitAsync` added and skipped, 0 otherwise), and these methods:
+
+| Method | What it does |
+| -- | -- |
+| `AddAsync(rows)` | adds rows to an open job, in pages as `SubmitAsync` does; returns a `BatchAddResult(Added, Skipped)` |
+| `CloseAsync()` | stops an open job from taking rows; it runs the ones it has |
+| `CancelAsync(reason)` | cancels the job; the reason is optional |
+| `RefreshAsync()` | reads the job again |
+| `WaitAsync(firstDelay, maxDelay)` | reads the job after 1 second, then after each delay doubled up to 30 seconds, until it is `completed` or `canceled`, and returns it |
+| `ResultsAsync(state, limit)` | an `IAsyncEnumerable<BatchRowResult>` over every finished row's result, page by page (up to 1,000 a page) |
+
+```cs
+using System.Text.Json.Nodes;
+
+var rows = tickets.Select((text, i) => new JsonObject
+{
+    ["custom_id"] = $"ticket-{i}",
+    ["request"] = new JsonObject
+    {
+        ["messages"] = new JsonArray(new JsonObject
+        {
+            ["role"] = "user",
+            ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
+        }),
+    },
+}).ToList();
+var job = await bobr.Batch.SubmitAsync(new BatchSubmit { Operation = "support.triage", Rows = rows, Within = "4h" });
+var done = await job.WaitAsync();
+await foreach (var r in job.ResultsAsync())
+{
+    Console.WriteLine($"{r.CustomId} {r.State} {r.Lane} {r.CostUsd}");
+}
+```
+
+A `BatchRowResult` has `CustomId`, `State`, `Lane`, `CostUsd` and the whole JSON as `Raw` (`response` or `embedding`, `error`, `attempts`). A state or lane the SDK does not know stays a string. Jobs have no fallback: a job needs bobr to track its vendor batches, so with bobr down every batch method throws `gateway_unreachable` with `Status` 0, sends nothing to a vendor and queues no ledger row. No method retries a request.
+
 ## Cancellation
 
 Every method takes a `CancellationToken`. A cancelled token throws `OperationCanceledException` and never falls back: the call stops, and the client does not call the vendor directly.
 
 ## Traces
 
-A call made while an `Activity` is current joins that activity's trace. When you set no `TraceParent`, the client sends the current activity's `traceparent`, and its `tracestate` when that is printable ASCII of at most 512 bytes. Only a W3C activity counts, the .NET default. The client reads `Activity.Current` and needs no package. A `TraceParent` you set wins over the activity.
+A call made while an `Activity` is current joins that activity's trace. When you set no `TraceParent`, the client sends the current activity's `traceparent`, and its `tracestate` when that is printable ASCII of at most 512 bytes. Only a W3C activity counts, the .NET default. The client reads `Activity.Current` and needs no package. A `TraceParent` you set wins over the activity. An `HttpClient` you pass in needs `ActivityHeadersPropagator = null` on its handler, or .NET may add the current activity's `tracestate` beside the `TraceParent` you set.
 
 ## Errors
 

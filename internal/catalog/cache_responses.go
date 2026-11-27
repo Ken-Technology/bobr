@@ -21,7 +21,7 @@ func init() {
 		Summary: "Show the response cache per operation: calls by cache status, hit rate, bypass reasons, saved USD and time, entries and bytes",
 		Args: []Arg{
 			{Name: "op", Kind: ArgString, Help: "only this operation"},
-			{Name: "since", Kind: ArgString, Default: "7d", Help: "only calls started at or after this: a duration back from now (10m, 7d), a date (2026-10-01, midnight UTC) or an RFC 3339 time"},
+			{Name: "since", Kind: ArgString, Help: "only calls started at or after this: a duration back from now (10m, 7d), a date (2026-10-01, midnight UTC) or an RFC 3339 time (default 7d, or 7 days before --until)"},
 			{Name: "until", Kind: ArgString, Help: "only calls started before this: a duration back from now, a date or an RFC 3339 time (default now)"},
 		},
 		Build: func(v Values) (Request, error) {
@@ -38,6 +38,11 @@ func init() {
 					}
 					q.Set(k, t)
 				}
+			}
+			// With --until alone the server takes the 7 days before it; a since of 7 days before now would end
+			// the window before it starts for any --until older than that.
+			if !q.Has("since") && !q.Has("until") {
+				q.Set("since", now.Add(-7*24*time.Hour).UTC().Format(time.RFC3339))
 			}
 			return Request{Method: "GET", Path: "/admin/v1/cache/stats", Query: q}, nil
 		},

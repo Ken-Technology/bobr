@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -14,12 +15,16 @@ import (
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-// cliAs runs the CLI with key as BOBR_KEY, and puts the admin key back after.
+// cliAs runs the CLI with key as BOBR_KEY, and puts the admin key back after. A write, one that gives --reason,
+// names who it is for with --on-behalf-of OPS-1, as a change key's write must.
 func cliAs(t *testing.T, srv *servertest.Server, key string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	admin := srv.Env["BOBR_KEY"]
 	srv.Env["BOBR_KEY"] = key
 	defer func() { srv.Env["BOBR_KEY"] = admin }()
+	if slices.Contains(args, "--reason") && !slices.Contains(args, "--on-behalf-of") {
+		args = slices.Concat(args, []string{"--on-behalf-of", "OPS-1"})
+	}
 	return srv.CLI(t, args...)
 }
 
@@ -171,6 +176,68 @@ func TestAcceptanceStep7(t *testing.T) {
 	}
 }
 
+// An override that does not decode, as a rollback past a newer bobr leaves it, keeps its requirement: a call of its
+// tenant that no vendor meets is still refused privacy_unmet with nothing sent, and bobr privacy check names the
+// override under skipped and exits 7. When even its requirement cannot be read, the calls it reaches are refused
+// unavailable, and the calls it does not reach run as before.
+func TestPrivacyFailsClosedOnSkippedOverride(t *testing.T) {
+	s := step5(t)
+	ctx := context.Background()
+	corrupt := func(update string) {
+		t.Helper()
+		if _, err := s.srv.Store.Pool().Exec(ctx, `UPDATE registry_objects SET spec = `+update+`
+			WHERE project = 'demo' AND kind = 'override' AND name = 'eu-tenant'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.srv.Parts.Registry.Refresh(ctx, "demo"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	corrupt(`spec || '{"field_from_a_newer_bobr":"x"}'`)
+
+	seenA := len(s.a.Requests())
+	resp, body := s.call(t, "support.reply", "t-eu")
+	if resp.StatusCode != http.StatusBadRequest || at(decode(t, body), "error", "code") != "privacy_unmet" {
+		t.Fatalf("support.reply for t-eu with eu-tenant skipped: %d %s", resp.StatusCode, body)
+	}
+	if len(s.a.Requests()) != seenA {
+		t.Fatal("fake-a, which declares no region, got t-eu's call")
+	}
+	resp, body = s.call(t, "support.private", "t-eu")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-z" || resp.Header.Get(core.HeaderPrivacy) != "zdr, region=eu" {
+		t.Fatalf("support.private for t-eu with eu-tenant skipped: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+	if resp, body = s.call(t, "support.reply", "t1"); resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderPrivacy) != "" {
+		t.Fatalf("support.reply for t1: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+
+	rep, code := privacyCheckReport(t, s.srv)
+	if code != 7 || !slices.Equal(rep.Skipped, []string{"override eu-tenant"}) {
+		t.Errorf("privacy check with eu-tenant skipped: exit %d, skipped %q", code, rep.Skipped)
+	}
+	stdout, _, code := s.srv.CLI(t, "privacy", "check", "--op", "support.private")
+	want := "operation support.private: zdr, met by fake-z\n" +
+		"override eu-tenant: stored in a form this server cannot read; its privacy requirement is not checked\n" +
+		"1 requirements, 0 unmet, 1 skipped\n"
+	if code != 7 || stdout != want {
+		t.Errorf("privacy check --op support.private: exit %d\n got %q\nwant %q", code, stdout, want)
+	}
+
+	// A requirement with a field this binary does not know may require more: every call the override reaches is
+	// refused, even one a vendor would meet.
+	corrupt(`jsonb_set(spec, '{settings,privacy,from_a_newer_bobr}', 'true')`)
+	seenZ := len(s.z.Requests())
+	resp, body = s.call(t, "support.private", "t-eu")
+	wantError(t, resp, body, http.StatusServiceUnavailable, "unavailable",
+		"privacy cannot be checked: override eu-tenant is stored in a form this server cannot read")
+	if len(s.z.Requests()) != seenZ {
+		t.Fatal("fake-z got the call whose requirement cannot be read")
+	}
+	if resp, body = s.call(t, "support.private", "t1"); resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-z" {
+		t.Fatalf("support.private for t1, which eu-tenant does not reach: %d %s", resp.StatusCode, body)
+	}
+}
+
 func TestPrivacyCheckRoute(t *testing.T) {
 	s := step5(t)
 	read := "Bearer " + tenancyKey(t, s.srv, "viewer-1", core.RoleRead)
@@ -199,7 +266,7 @@ func TestChangeKeyCannotLoosenOverMCP(t *testing.T) {
 	s := step5(t)
 	change := "Bearer " + tenancyKey(t, s.srv, "agent-1", core.RoleChange)
 	status, out := mcpSend(t, s.srv, "tools/call", map[string]any{"name": "op_set",
-		"arguments": map[string]any{"name": "support.private", "privacy": "none", "reason": "test"}}, "Authorization", change)
+		"arguments": map[string]any{"name": "support.private", "privacy": "none", "reason": "test", "on-behalf-of": "OPS-1"}}, "Authorization", change)
 	res, _ := out["result"].(map[string]any)
 	if status != http.StatusOK || res["isError"] != true || !strings.Contains(mcpText(res), `"forbidden"`) ||
 		!strings.Contains(mcpText(res), "needs the admin role") {
@@ -207,7 +274,7 @@ func TestChangeKeyCannotLoosenOverMCP(t *testing.T) {
 	}
 	// The API answers the same 403.
 	resp, body := s.srv.Do(t, "PUT", "/admin/v1/objects/operation/support.private",
-		`{"spec":{"group":"support","type":"chat","settings":{"model":"private-1"}}}`, "Authorization", change, core.HeaderReason, "test")
+		`{"spec":{"group":"support","type":"chat","settings":{"model":"private-1"}}}`, "Authorization", change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "this change to operation support.private needs the admin role")
 
 	status, out = mcpSend(t, s.srv, "tools/list", nil, "Authorization", change)
@@ -229,18 +296,18 @@ func TestRouteEntryClaimNeedsAdmin(t *testing.T) {
 	s := step5(t)
 	change := "Bearer " + tenancyKey(t, s.srv, "agent-1", core.RoleChange)
 	spec := `{"spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1","privacy":{"zdr":"account","evidence":"test DPA"}}]}]}}`
-	resp, body := s.srv.Do(t, "PUT", "/admin/v1/objects/model/claim-1", spec, "Authorization", change, core.HeaderReason, "test")
+	resp, body := s.srv.Do(t, "PUT", "/admin/v1/objects/model/claim-1", spec, "Authorization", change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "this change to model claim-1 needs the admin role")
 	// A plain model is a change key's to write.
 	plain := `{"spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}}`
-	if resp, body = s.srv.Do(t, "PUT", "/admin/v1/objects/model/plain-1", plain, "Authorization", change, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+	if resp, body = s.srv.Do(t, "PUT", "/admin/v1/objects/model/plain-1", plain, "Authorization", change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("a change key's plain model: %d %s", resp.StatusCode, body)
 	}
 	if resp, body = s.srv.Do(t, "PUT", "/admin/v1/objects/model/claim-1", spec, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("the admin's model with a claim: %d %s", resp.StatusCode, body)
 	}
 	// Removing the claim needs admin too.
-	resp, body = s.srv.Do(t, "PUT", "/admin/v1/objects/model/claim-1", plain, "Authorization", change, core.HeaderReason, "test")
+	resp, body = s.srv.Do(t, "PUT", "/admin/v1/objects/model/claim-1", plain, "Authorization", change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 }
 
@@ -279,7 +346,7 @@ func TestChangeKeyCannotLeaveGroupRequirement(t *testing.T) {
 		t.Errorf("a change key deletes support.mixed: exit %d, stderr %q", code, stderr)
 	}
 	apply := `[{"kind":"operation","name":"support.mixed","spec":{"group":"misc","type":"chat","settings":{"model":"mixed-1"}}}]`
-	resp, body := s.srv.Do(t, "POST", "/admin/v1/apply", apply, "Authorization", "Bearer "+change, core.HeaderReason, "test",
+	resp, body := s.srv.Do(t, "POST", "/admin/v1/apply", apply, "Authorization", "Bearer "+change, core.HeaderReason, "test", core.HeaderOnBehalf, "OPS-1",
 		"Content-Type", "application/json")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", refused)
 

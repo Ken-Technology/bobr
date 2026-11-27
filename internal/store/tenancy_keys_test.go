@@ -249,6 +249,24 @@ func TestTenantKeyListPages(t *testing.T) {
 	if err != nil || !slices.Equal(names(page), []string{"b/fake-a"}) || next != "" {
 		t.Fatalf("page 2: %q, next %q, %v", names(page), next, err)
 	}
+	// One key a page: a page also breaks inside one tenant, between its vendors.
+	var walk []string
+	for cursor, n := "", 0; ; n++ {
+		if n == 5 {
+			t.Fatalf("the limit-1 walk has not ended: %q", walk)
+		}
+		page, cursor, err = st.ListTenantKeys(ctx, "demo", "", "", 1, cursor)
+		if err != nil || len(page) > 1 {
+			t.Fatalf("limit-1 page %d: %q, %v", n, names(page), err)
+		}
+		walk = append(walk, names(page)...)
+		if cursor == "" {
+			break
+		}
+	}
+	if !slices.Equal(walk, []string{"a/fake-a", "a/fake-b", "b/fake-a"}) {
+		t.Errorf("the limit-1 walk: %q", walk)
+	}
 	if got := names(tkList(t, st, "demo", "a", "")); !slices.Equal(got, []string{"a/fake-a", "a/fake-b"}) {
 		t.Errorf("tenant a: %q", got)
 	}
@@ -261,7 +279,7 @@ func TestTenantKeyListPages(t *testing.T) {
 	for _, c := range []struct {
 		limit  int
 		cursor string
-	}{{0, "xyz"}, {0, "!!"}, {501, ""}, {-1, ""}} {
+	}{{0, "xyz"}, {0, "!!"}, {0, base64.RawURLEncoding.EncodeToString([]byte("\xff\x00fake-a"))}, {501, ""}, {-1, ""}} {
 		if _, _, err := st.ListTenantKeys(ctx, "demo", "", "", c.limit, c.cursor); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("limit %d, cursor %q: %v, want ErrInvalid", c.limit, c.cursor, err)
 		}
@@ -369,6 +387,8 @@ func TestTenantKeyInputChecks(t *testing.T) {
 		"an empty tenant":            func(k *core.TenantKey, _ *core.Audit) { k.Tenant = "" },
 		"a tenant with a line break": func(k *core.TenantKey, _ *core.Audit) { k.Tenant = "acme\n" },
 		"a tenant of 257 bytes":      func(k *core.TenantKey, _ *core.Audit) { k.Tenant = strings.Repeat("a", 257) },
+		"a tenant with a space":      func(k *core.TenantKey, _ *core.Audit) { k.Tenant = " acme" },
+		"a tenant ending in a tab":   func(k *core.TenantKey, _ *core.Audit) { k.Tenant = "acme\t" },
 		"vendor Bad Name":            func(k *core.TenantKey, _ *core.Audit) { k.Vendor = "Bad Name" },
 		"no sealed value":            func(k *core.TenantKey, _ *core.Audit) { k.Sealed = nil },
 		"verified maybe":             func(k *core.TenantKey, _ *core.Audit) { k.Verified = "maybe" },

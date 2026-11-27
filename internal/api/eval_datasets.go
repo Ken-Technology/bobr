@@ -40,7 +40,8 @@ func datasetAudit(r *http.Request) (core.Audit, bool, error) {
 	return core.Audit{Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}, dryRun, nil
 }
 
-func badRequest(w http.ResponseWriter, message string) {
+// adminBadRequest answers 400 invalid with message, in the admin format.
+func adminBadRequest(w http.ResponseWriter, message string) {
 	writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", message)
 }
 
@@ -63,7 +64,7 @@ func (a *API) listDatasets(w http.ResponseWriter, r *http.Request) {
 func (a *API) putDataset(w http.ResponseWriter, r *http.Request) {
 	audit, dryRun, err := datasetAudit(r)
 	if err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	var body struct {
@@ -74,18 +75,18 @@ func (a *API) putDataset(w http.ResponseWriter, r *http.Request) {
 		Description string `json:"description"`
 	}
 	if err := readJSON(w, r, 64<<10, &body); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	switch {
 	case body.Kind != "" && body.Kind != core.DatasetCases:
-		badRequest(w, "a labels dataset is written only by the label queue and label import")
+		adminBadRequest(w, "a labels dataset is written only by the label queue and label import")
 		return
 	case body.Subject != "" && !slices.Contains(core.EvalSubjects, body.Subject):
-		badRequest(w, "subject must be call, trace or session")
+		adminBadRequest(w, "subject must be call, trace or session")
 		return
 	case body.Subject != "" && body.Subject != core.SubjectCall && body.Operation != "":
-		badRequest(w, fmt.Sprintf("a %s dataset names no operation", body.Subject))
+		adminBadRequest(w, fmt.Sprintf("a %s dataset names no operation", body.Subject))
 		return
 	}
 	d, ch, err := a.createCasesDataset(r.Context(), principal(r).Project, core.Dataset{
@@ -128,7 +129,7 @@ func (a *API) getDataset(w http.ResponseWriter, r *http.Request) {
 func (a *API) deleteDataset(w http.ResponseWriter, r *http.Request) {
 	audit, dryRun, err := datasetAudit(r)
 	if err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	p, name := principal(r), r.PathValue("name")
@@ -155,7 +156,7 @@ func (a *API) listCases(w http.ResponseWriter, r *http.Request) {
 	if v := q.Get("as_of"); v != "" {
 		t, err := time.Parse(time.RFC3339, v)
 		if err != nil {
-			badRequest(w, "as_of must be an RFC 3339 time")
+			adminBadRequest(w, "as_of must be an RFC 3339 time")
 			return
 		}
 		f.AsOf = t
@@ -164,14 +165,14 @@ func (a *API) listCases(w http.ResponseWriter, r *http.Request) {
 	switch split {
 	case "", core.SplitDev, core.SplitHoldout, core.SplitAll:
 	default:
-		badRequest(w, "split must be dev, holdout or all")
+		adminBadRequest(w, "split must be dev, holdout or all")
 		return
 	}
 	includeHoldout := false
 	if v := q.Get("include_holdout"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			badRequest(w, "include_holdout must be true or false")
+			adminBadRequest(w, "include_holdout must be true or false")
 			return
 		}
 		includeHoldout = b
@@ -181,7 +182,7 @@ func (a *API) listCases(w http.ResponseWriter, r *http.Request) {
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > maxCaseLimit {
-			badRequest(w, "limit must be 1 to 5000")
+			adminBadRequest(w, "limit must be 1 to 5000")
 			return
 		}
 		f.Limit = n
@@ -189,7 +190,7 @@ func (a *API) listCases(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	switch {
 	case !includeHoldout && split == core.SplitHoldout:
-		badRequest(w, "held-out cases need include_holdout=true")
+		adminBadRequest(w, "held-out cases need include_holdout=true")
 		return
 	case !includeHoldout:
 		f.Split = core.SplitDev
@@ -220,7 +221,7 @@ func (a *API) writableCases(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	if d.Kind == core.DatasetLabels {
-		badRequest(w, fmt.Sprintf("dataset %s is written only by the label queue and label import", name))
+		adminBadRequest(w, fmt.Sprintf("dataset %s is written only by the label queue and label import", name))
 		return false
 	}
 	return true
@@ -229,7 +230,7 @@ func (a *API) writableCases(w http.ResponseWriter, r *http.Request) bool {
 func (a *API) putCases(w http.ResponseWriter, r *http.Request) {
 	audit, dryRun, err := datasetAudit(r)
 	if err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	if !a.writableCases(w, r) {
@@ -238,11 +239,11 @@ func (a *API) putCases(w http.ResponseWriter, r *http.Request) {
 	var cases []core.Case
 	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/x-ndjson" {
 		if cases, err = readCaseLines(w, r); err != nil {
-			badRequest(w, err.Error())
+			adminBadRequest(w, err.Error())
 			return
 		}
 	} else if err := readJSON(w, r, maxCasesBody, &cases); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	p := principal(r)
@@ -271,6 +272,11 @@ func readCaseLines(w http.ResponseWriter, r *http.Request) ([]core.Case, error) 
 		dec.DisallowUnknownFields()
 		var c core.Case
 		if err := dec.Decode(&c); err != nil {
+			// The body limit cuts the line it falls in, and the scanner answers that cut line before its error.
+			var tooLarge *http.MaxBytesError
+			if errors.As(sc.Err(), &tooLarge) {
+				return nil, fmt.Errorf("the body is larger than %d bytes", maxCasesBody)
+			}
 			return nil, fmt.Errorf("line %d: %v", n, err)
 		}
 		if _, err := dec.Token(); err != io.EOF {
@@ -294,7 +300,7 @@ func readCaseLines(w http.ResponseWriter, r *http.Request) ([]core.Case, error) 
 func (a *API) deleteCase(w http.ResponseWriter, r *http.Request) {
 	audit, dryRun, err := datasetAudit(r)
 	if err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	if !a.writableCases(w, r) {

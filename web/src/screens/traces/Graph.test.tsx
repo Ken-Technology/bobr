@@ -6,7 +6,10 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { AGENT_TRACE, fixtures } from './fixtures';
-import { AGENT_REFUND, AGENT_ROOT, graphAgentRun, graphFixtures, graphWide, LOOP_CHAT, LOOP_LOOKUP, LOOP_TRACE } from './fixtures_graph';
+import {
+  AGENT_REFUND, AGENT_ROOT, gnode, graphAgentRun, graphAgentRunExpanded, graphFixtures, graphWide, LOOP_CHAT, LOOP_LOOKUP, LOOP_TRACE,
+} from './fixtures_graph';
+import { layoutGraph } from './graphLayout';
 
 const routes = [...graphFixtures, ...fixtures];
 const hashOf = (trace: string) => `#/traces/t/${trace}?tab=graph`;
@@ -16,6 +19,13 @@ const nodeNamed = (svg: HTMLElement, name: string) => nodesOf(svg).find((g) => g
 const edgesOf = (svg: HTMLElement) => [...svg.querySelectorAll<SVGPathElement>('path.graph-edge')];
 const graphRoute = (reply: FixtureRoute['reply']): FixtureRoute => ({ method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}/graph`, reply });
 const modes = () => screen.getByRole('group', { name: 'Graph mode' });
+// box is the drawing's viewBox as numbers: x, y, width, height.
+const box = (svg: HTMLElement) => svg.getAttribute('viewBox')!.split(' ').map(Number);
+// fit is the viewBox Fit gives a graph: the layout and 24 px round it.
+const fit = (g: Parameters<typeof layoutGraph>[0]) => {
+  const l = layoutGraph(g);
+  return [-24, -24, l.width + 48, l.height + 48];
+};
 
 describe('trace view: graph', () => {
   afterEach(() => {
@@ -161,6 +171,72 @@ describe('trace view: graph', () => {
     expect(svg.getAttribute('viewBox')!.split(' ').map(Number)[2]).toBeCloseTo(w / 1.1);
     await user.click(screen.getByRole('button', { name: 'Fit' }));
     expect(svg.getAttribute('viewBox')).toBe(fit);
+  });
+
+  it('the wheel stops the page scrolling, and zoom stays between a twentieth and four times the fitted width', async () => {
+    renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
+    const svg = await drawing();
+    const [, , w, h] = box(svg);
+    expect(fireEvent.wheel(svg, { deltaY: 100 })).toBe(false); // its default, the page's scroll, is prevented
+    for (let i = 0; i < 40; i++) fireEvent.wheel(svg, { deltaY: 100 });
+    expect(box(svg)[2]).toBeCloseTo(w * 4);
+    expect(box(svg)[3]).toBeCloseTo(h * 4);
+    for (let i = 0; i < 80; i++) fireEvent.wheel(svg, { deltaY: -100 });
+    expect(box(svg)[2]).toBeCloseTo(w / 20);
+    expect(box(svg)[3]).toBeCloseTo(h / 20);
+  });
+
+  it('a mode change starts the new layout fitted', async () => {
+    const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
+    const svg = await drawing();
+    expect(box(svg)).toEqual(fit(graphAgentRun));
+    fireEvent.wheel(svg, { deltaY: 100 });
+    expect(box(svg)).not.toEqual(fit(graphAgentRun));
+    await user.click(within(modes()).getByRole('button', { name: 'Expanded' }));
+    await waitFor(() => expect(box(screen.getByRole('group', { name: 'Agent graph' }))).toEqual(fit(graphAgentRunExpanded)));
+  });
+
+  it('dragging the background pans; a right button does not', async () => {
+    renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
+    const svg = await drawing();
+    const [x, y, w] = box(svg);
+    // jsdom lays nothing out, so a pixel is one viewBox unit.
+    fireEvent.pointerDown(svg, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(svg, { pointerId: 1, pointerType: 'mouse', clientX: 110, clientY: 120 });
+    fireEvent.pointerUp(svg, { pointerId: 1, pointerType: 'mouse', button: 0 });
+    expect(box(svg).slice(0, 3)).toEqual([x - 10, y - 20, w]);
+
+    fireEvent.pointerDown(svg, { pointerId: 1, pointerType: 'mouse', button: 2, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(svg, { pointerId: 1, pointerType: 'mouse', clientX: 150, clientY: 150 });
+    expect(box(svg).slice(0, 3)).toEqual([x - 10, y - 20, w]);
+  });
+
+  it('a pinch with one finger on a node zooms; a node pressed alone does not pan and stays a click', async () => {
+    const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
+    const svg = await drawing();
+    const root = nodesOf(svg)[0];
+    const before = box(svg);
+    fireEvent.pointerDown(root, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(svg, { pointerId: 1, pointerType: 'mouse', clientX: 40, clientY: 40 });
+    fireEvent.pointerUp(svg, { pointerId: 1, pointerType: 'mouse', button: 0 });
+    expect(box(svg)).toEqual(before);
+    await user.click(root);
+    expect(await screen.findByRole('complementary', { name: 'invoke_agent support-bot' })).toBeTruthy();
+
+    // Fingers 100 px apart, the first on a node, move to 200 px apart: the drawing zooms in twice.
+    fireEvent.pointerDown(root, { pointerId: 11, pointerType: 'touch', button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerDown(svg, { pointerId: 12, pointerType: 'touch', button: 0, clientX: 100, clientY: 0 });
+    fireEvent.pointerMove(svg, { pointerId: 12, pointerType: 'touch', clientX: 200, clientY: 0 });
+    expect(box(svg)[2]).toBeCloseTo(before[2] / 2);
+    expect(box(svg)[3]).toBeCloseTo(before[3] / 2);
+  });
+
+  it('a long name is cut by characters, never inside an emoji', async () => {
+    const name = `${'x'.repeat(21)}${'\u{1F600}'.repeat(5)}`; // 26 characters, 31 UTF-16 units: one past the 25 that fit
+    const one = graphRoute(() => ({ body: { ...graphAgentRun, nodes: [gnode('a', { name })], edges: [] } }));
+    renderWithApp({ routes: [one, ...routes], hash: hashOf(AGENT_TRACE) });
+    const svg = await drawing();
+    expect(svg.querySelector('.graph-name')!.textContent).toBe(`${'x'.repeat(21)}\u{1F600}...`);
   });
 
   it('at 390 px the drawing fills the width and the toolbar stays above it', async () => {

@@ -25,6 +25,20 @@ const (
 	evalsModel = `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"judge-1"}]}]}`
 )
 
+// evalsWrite is a write of the object kind name in project demo, by the admin key; spec "" deletes it.
+func evalsWrite(kind core.Kind, name, spec string) core.PutObject {
+	return core.PutObject{Project: "demo", Kind: kind, Name: name, Spec: json.RawMessage(spec), Delete: spec == "",
+		Reason: "test", Actor: "admin", ActorKind: "key"}
+}
+
+// evalsPut writes the object kind name, which must succeed.
+func evalsPut(t *testing.T, st *store.PG, kind core.Kind, name, spec string) {
+	t.Helper()
+	if _, _, err := st.Put(context.Background(), evalsWrite(kind, name, spec)); err != nil {
+		t.Fatalf("put %s %s: %v", kind, name, err)
+	}
+}
+
 // evalsObjs is refsClean, model judge-1, rubric helpful and judge helpful, with extra added.
 func evalsObjs(extra map[store.ObjKey]string) map[store.ObjKey]json.RawMessage {
 	objs := map[store.ObjKey]json.RawMessage{}
@@ -125,7 +139,7 @@ func TestEvalsRefRuleInList(t *testing.T) {
 func TestEvalRefsThroughTheStore(t *testing.T) {
 	ctx := context.Background()
 	st := refsStore(t)
-	abPut(t, st, core.KindModel, "judge-1", evalsModel)
+	evalsPut(t, st, core.KindModel, "judge-1", evalsModel)
 	last := func() int64 {
 		t.Helper()
 		id, err := st.LastChangeID(ctx, "demo")
@@ -136,11 +150,11 @@ func TestEvalRefsThroughTheStore(t *testing.T) {
 	}
 
 	before := last()
-	_, _, err := st.Put(ctx, abWrite(core.KindJudge, "stray", `{"rubric":"missing","kind":"classify","model":"judge-1"}`))
+	_, _, err := st.Put(ctx, evalsWrite(core.KindJudge, "stray", `{"rubric":"missing","kind":"classify","model":"judge-1"}`))
 	if want := "this change names objects that do not exist: judge stray names rubric missing, which does not exist"; !errors.Is(err, core.ErrInvalid) || err.Error() != want {
 		t.Errorf("a judge on a missing rubric: got %v, want invalid %q", err, want)
 	}
-	_, _, err = st.Put(ctx, abWrite(core.KindSuite, "s", evalsSuite))
+	_, _, err = st.Put(ctx, evalsWrite(core.KindSuite, "s", evalsSuite))
 	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "suite s names judge helpful, which does not exist") {
 		t.Errorf("a suite on a missing judge: got %v, want invalid naming judge helpful", err)
 	}
@@ -153,14 +167,14 @@ func TestEvalRefsThroughTheStore(t *testing.T) {
 
 	// One batch, each object before what it names.
 	if _, _, err := st.PutMany(ctx, []core.PutObject{
-		abWrite(core.KindSuite, "support-quality", evalsSuite),
-		abWrite(core.KindJudge, "helpful", evalsJudge),
-		abWrite(core.KindRubric, "helpful", evalsRubric),
+		evalsWrite(core.KindSuite, "support-quality", evalsSuite),
+		evalsWrite(core.KindJudge, "helpful", evalsJudge),
+		evalsWrite(core.KindRubric, "helpful", evalsRubric),
 	}); err != nil {
 		t.Fatalf("a suite, its judge and the judge's rubric in one batch: %v", err)
 	}
 	// A new version of the judge passes.
-	abPut(t, st, core.KindJudge, "helpful", `{"rubric":"helpful","kind":"classify","panel":["judge-1","small-1"]}`)
+	evalsPut(t, st, core.KindJudge, "helpful", `{"rubric":"helpful","kind":"classify","panel":["judge-1","small-1"]}`)
 
 	before = last()
 	for _, c := range []struct {
@@ -172,7 +186,7 @@ func TestEvalRefsThroughTheStore(t *testing.T) {
 		{core.KindModel, "small-1", "model small-1 is still used by group support, judge helpful, operation support.reply"},
 		{core.KindJudge, "helpful", "judge helpful is still used by suite support-quality"},
 	} {
-		_, _, err := st.Put(ctx, abWrite(c.kind, c.name, ""))
+		_, _, err := st.Put(ctx, evalsWrite(c.kind, c.name, ""))
 		if !errors.Is(err, core.ErrConflict) || err.Error() != c.want {
 			t.Errorf("delete %s %s: got %v, want conflict %q", c.kind, c.name, err, c.want)
 		}
@@ -182,7 +196,7 @@ func TestEvalRefsThroughTheStore(t *testing.T) {
 	}
 	// Deleting the users first, in the same batch, is fine.
 	if _, _, err := st.PutMany(ctx, []core.PutObject{
-		abWrite(core.KindRubric, "helpful", ""), abWrite(core.KindJudge, "helpful", ""), abWrite(core.KindSuite, "support-quality", ""),
+		evalsWrite(core.KindRubric, "helpful", ""), evalsWrite(core.KindJudge, "helpful", ""), evalsWrite(core.KindSuite, "support-quality", ""),
 	}); err != nil {
 		t.Fatalf("delete a rubric, its judge and the suite on it: %v", err)
 	}

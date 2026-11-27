@@ -220,7 +220,7 @@ func promoChangeKey(t *testing.T, srv *servertest.Server) *servertest.Server {
 // of want in stderr.
 func promoMove(t *testing.T, as *servertest.Server, prompt string, code int, want ...string) {
 	t.Helper()
-	out, errOut, got := as.CLI(t, "set", "prompt_labels", prompt, "--patch", `{"labels": {"production": 2}}`, "--reason", "promote")
+	out, errOut, got := as.CLI(t, "set", "prompt_labels", prompt, "--patch", `{"labels": {"production": 2}}`, "--reason", "promote", "--on-behalf-of", "OPS-1")
 	if got != code {
 		t.Fatalf("move %s: exit %d, want %d; stdout %q, stderr %q", prompt, got, code, out, errOut)
 	}
@@ -339,6 +339,26 @@ func TestPromotionSkipsUnfinishedRuns(t *testing.T) {
 	promoSeed(t, srv, promoRun{status: core.RunPaused, results: promoOn(2, 6)})
 	if r := promoCheck(t, srv.Project, srv.Store); !r.OK || r.Message != "suite reply-quality passed on run "+done.ID {
 		t.Fatalf("check: %+v, want a pass on run %s", r, done.ID)
+	}
+}
+
+// TestPromotionOnlineRunsDoNotHideTheGateRun: an online suite writes a run per window. More of them than the check
+// reads of one kind still leave the gate run, of kind run, in its window.
+func TestPromotionOnlineRunsDoNotHideTheGateRun(t *testing.T) {
+	srv := promoSetup(t, core.EvalGateRequired, promoSuite)
+	gate, _ := promoSeed(t, srv, promoRun{pass: true, results: promoOn(2, 6)})
+	ctx := context.Background()
+	for range 201 {
+		now := time.Now().UTC()
+		online := &core.EvalRun{ID: core.NewID(), Project: srv.Project, Kind: core.RunKindOnline, Suite: promoSuite,
+			Split: core.SplitAll, Repeats: 1, Candidates: []core.Candidate{{Kind: core.CandidateRecorded, Raw: core.CandidateRecorded}},
+			Executor: core.ExecutorServer, Status: core.RunDone, CapUSD: 1, CreatedBy: "bobr", CreatedByKind: "server", FinishedAt: &now}
+		if err := srv.Store.CreateRun(ctx, online); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := promoCheck(t, srv.Project, srv.Store); !r.OK || r.Message != "suite reply-quality passed on run "+gate.ID {
+		t.Fatalf("check after 201 online runs: %+v, want a pass on run %s", r, gate.ID)
 	}
 }
 

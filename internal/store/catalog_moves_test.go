@@ -95,6 +95,69 @@ func TestMovesRoundTrip(t *testing.T) {
 	}
 }
 
+// Writers of a move read the row, then write all of it: a write from an older read never undoes a newer one.
+func TestUpdateMoveOnlyGoesForward(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	t0 := time.Date(2026, 11, 23, 14, 5, 0, 0, time.UTC)
+	running := []core.CompareResult{{ID: "run-1", Operation: "support.reply", Cases: 12}, {ID: "run-2", Operation: "triage", Cases: 5}}
+	stale, err := st.AddMove(ctx, core.Move{Project: "demo", Family: "swift", FromModel: "swift-2", ToModel: "swift-3",
+		ToCatalog: "acme/swift-3", Trigger: "catalog", Status: "moved", Evals: running, CreatedAt: t0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() core.Move {
+		t.Helper()
+		moves, err := st.ListMoves(ctx, "demo", "swift")
+		if err != nil || len(moves) != 1 {
+			t.Fatalf("ListMoves = %+v %v", moves, err)
+		}
+		return moves[0]
+	}
+	write := func(m core.Move) {
+		t.Helper()
+		if err := st.UpdateMove(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A poll ends run-1, a revert lands, then the measure writes.
+	polled := read()
+	polled.Evals = []core.CompareResult{{ID: "run-1", Operation: "support.reply", Cases: 12, Done: true}, running[1]}
+	write(polled)
+	reverted := read()
+	reverted.Status = "reverted"
+	write(reverted)
+	at := t0.Add(7 * 24 * time.Hour)
+	measured := read()
+	measured.Measured, measured.MeasuredAt = json.RawMessage(`{"delta_monthly_usd": 0.4}`), &at
+	write(measured)
+
+	// Every writer that read before them writes again.
+	write(stale)
+	polled.Evals = polled.Evals[1:] // a writer that lacks run-1
+	write(polled)
+
+	got := read()
+	if got.Status != "reverted" {
+		t.Errorf("status %q, want reverted: a revert is never undone", got.Status)
+	}
+	if string(got.Measured) != `{"delta_monthly_usd": 0.4}` || got.MeasuredAt == nil || !got.MeasuredAt.Equal(at) {
+		t.Errorf("measured %s at %v, want the measure kept", got.Measured, got.MeasuredAt)
+	}
+	want := []core.CompareResult{{ID: "run-2", Operation: "triage", Cases: 5}, {ID: "run-1", Operation: "support.reply", Cases: 12, Done: true}}
+	if !reflect.DeepEqual(got.Evals, want) {
+		t.Errorf("evals %+v, want %+v: an ended compare is never set back to running or dropped", got.Evals, want)
+	}
+
+	// A compare still running moves on to its end.
+	got.Evals[0].Error = "run run-2 does not exist"
+	write(got)
+	if again := read(); again.Evals[0].Error == "" {
+		t.Errorf("evals %+v, want run-2 lost", again.Evals)
+	}
+}
+
 func TestNoticeAddAndHas(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)

@@ -94,12 +94,8 @@ func Run(ctx context.Context, cfg Config) (Summary, error) {
 	}
 	client := cfg.Client
 	if client == nil {
-		tr := http.DefaultTransport.(*http.Transport).Clone()
-		tr.MaxIdleConnsPerHost = parallel
-		defer tr.CloseIdleConnections()
-		// No redirects: the tool sends only to the gateway it is given, and a 3xx is counted as an answer.
-		client = &http.Client{Timeout: 120 * time.Second, Transport: tr,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		client = defaultClient(parallel)
+		defer client.CloseIdleConnections()
 	}
 
 	sum := Summary{Statuses: map[int]int{}}
@@ -144,11 +140,31 @@ func Run(ctx context.Context, cfg Config) (Summary, error) {
 	return sum, nil
 }
 
+// defaultClient is the client Run uses when Config.Client is nil: a 120 s timeout, and parallel idle connections
+// kept to the gateway.
+// The tool sends only to the gateway it is given: no proxy from the environment, which could carry the key
+// elsewhere, and no redirects, so a 3xx is counted as an answer.
+func defaultClient(parallel int) *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	tr.MaxIdleConnsPerHost = parallel
+	return &http.Client{Timeout: 120 * time.Second, Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
 // check validates cfg and returns the chat completions URL.
 func (cfg Config) check() (string, error) {
 	u, err := url.Parse(cfg.Gateway)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return "", errors.New("traffic: --gateway must be an http or https URL")
+	}
+	if strings.ContainsAny(cfg.Gateway, "?#") {
+		return "", errors.New("traffic: --gateway cannot have a query or a fragment")
+	}
+	for _, f := range []struct{ flag, value string }{{"key", cfg.Key}, {"op", cfg.Op}, {"tenant", cfg.Tenant}} {
+		if hasControl(f.value) {
+			return "", fmt.Errorf("traffic: --%s has a control character", f.flag)
+		}
 	}
 	switch {
 	case cfg.Key == "":
@@ -169,6 +185,16 @@ func (cfg Config) check() (string, error) {
 		return "", errors.New("traffic: --gap cannot be negative")
 	}
 	return strings.TrimRight(cfg.Gateway, "/") + "/v1/chat/completions", nil
+}
+
+// hasControl reports whether s has a byte below 0x20 or 0x7f, which a header value cannot carry.
+func hasControl(s string) bool {
+	for i := range len(s) {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 // message is one chat message of a request body.

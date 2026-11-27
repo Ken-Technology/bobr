@@ -160,7 +160,7 @@ func renderMoved(n core.Notice) string {
 
 	if len(m.Evals) > 0 {
 		for _, e := range m.Evals {
-			add("Eval: %s", e)
+			add("Eval: %s.", strings.TrimSuffix(e, "."))
 		}
 	} else {
 		for _, op := range m.Moved {

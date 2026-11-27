@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // The control routes under /_fake/ let a test in another process script the fake: they take no key, are not
@@ -238,7 +239,7 @@ func controlRequests(v *Vendor, w http.ResponseWriter, r *http.Request) {
 		for name, values := range q.Header {
 			l.Headers[name] = strings.Join(values, ", ")
 		}
-		if json.Valid(q.Body) {
+		if utf8.Valid(q.Body) && json.Valid(q.Body) { // json.Valid passes bad UTF-8 in a string; as text it becomes U+FFFD
 			l.Body = json.RawMessage(q.Body)
 		}
 		if !q.AnsweredAt.IsZero() {

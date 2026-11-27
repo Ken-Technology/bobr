@@ -31,6 +31,7 @@ type member struct {
 	// Guarded by Pool.mu.
 	initial         float64 // where the learner starts again after a reset: the last pool's initial, else 4
 	min, ceiling    float64 // the learner's bounds: the lowest min and the highest ceiling of its entries
+	lastHi          float64 // the ceiling of the entry last planned with it: a save holds L to it
 	learner         *Learner
 	inFlight        int
 	coolUntil       time.Time // a vendor 429 asked to wait until then: the gate holds the member's circuit open
@@ -62,9 +63,12 @@ var _ core.Router = (*router)(nil)
 // route as configured would have served. It runs on a fresh copy, waiting for a free slot in what is left
 // of its queue_ms, only when the run's last failure cooled a pool member down (a vendor 429 or the gate's
 // open circuit, with a Retry-After): only then does the copy change. After any other failure a fresh copy
-// would fail the same way, so the call runs as configured, and that run is its last. A call waits queue_ms
-// at most over all its runs, and runs maxPasses times at most, the last as configured. Its error is the
-// last run's, or, when that run sent nothing, the error of the last run that did, as the engine's is.
+// would fail the same way, so the call runs as configured, and that run is its last. A run whose every pool
+// member got a try, the last answering a vendor 429 with a Retry-After, also runs again on a fresh copy
+// when the cool-down ends before the call's queue_ms and its deadline do: it waits for the cool-down at the
+// front of its queue, as it held a slot before the waiting calls, so the pool absorbs the 429. A call waits
+// queue_ms at most over all its runs, and runs maxPasses times at most, the last as configured. Its error
+// is the last run's, or, when that run sent nothing, the error of the last run that did, as the engine's is.
 func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints,
 	send core.Send, onAttempt func(core.Attempt)) error {
 	if !hasPool(res.Model.Route) {
@@ -77,8 +81,9 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	var members map[entry]*member
 	var sentErr error // the error of the last run that sent a try to a vendor
 	fresh := true     // the next run goes on a fresh copy; false: as configured
+	front := false    // the next run waits at the front of its queue: a vendor 429 took the call's slot
 	for pass := 1; ; pass++ {
-		run, tr := res, &tracker{sent: map[*member]bool{}}
+		run, tr := res, &tracker{sent: map[*member]bool{}, front: front}
 		if fresh && pass < maxPasses {
 			var err error
 			start := time.Now()
@@ -98,7 +103,13 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		}
 		again := false
 		if err != nil && run != res && ctx.Err() == nil {
-			again, fresh = r.p.rescue(tr, members)
+			left := queue
+			if dl, ok := ctx.Deadline(); ok {
+				left = min(left, time.Until(dl))
+			}
+			var first bool
+			again, fresh, first = r.p.rescue(tr, members, left)
+			front = front || first
 		}
 		if !again {
 			if err != nil && !sent && sentErr != nil {
@@ -204,7 +215,7 @@ func (p *Pool) memberLocked(credential, vm string, spec core.PoolSpec, rv core.R
 	}
 	lo, hi := boundsOf(spec, rv)
 	if m := p.members[key]; m != nil {
-		m.initial = initial
+		m.initial, m.lastHi = initial, hi
 		if lo < m.min || hi > m.ceiling {
 			m.min, m.ceiling = min(m.min, lo), max(m.ceiling, hi)
 			m.learner.Widen(m.min, m.ceiling)
@@ -216,7 +227,7 @@ func (p *Pool) memberLocked(credential, vm string, spec core.PoolSpec, rv core.R
 	if seeded {
 		start = s
 	}
-	m := &member{key: key, credential: credential, vendorModel: vm, initial: initial, min: lo, ceiling: hi,
+	m := &member{key: key, credential: credential, vendorModel: vm, initial: initial, min: lo, ceiling: hi, lastHi: hi,
 		lastUsed: now, project: project, vendor: rv.Vendor, seeded: seeded}
 	m.learner = NewLearner(start, m.min, m.ceiling, p.o.Clock)
 	p.members[key] = m
@@ -342,10 +353,11 @@ func queueKey(ms []*member) string {
 
 // take builds the route copy of one run of a call. When the first tier is a pool, its free slots go first
 // come, first served: a call whose turn has not come (the slots free now, less those reserved, are no more
-// than the calls queued before it) joins the queue of its members (key), and waits for a slot to free or a
-// cool-down to end, until until and never past ctx. At most 4 times the members' total slots wait per
-// queue: past that, and when its wait is over, a call goes on with what the tier has now, its members with
-// room, or the tier as configured when none has.
+// than the calls queued before it) joins the queue of its members (key), at its back, or at its front for a
+// run that tr marks front, and waits for a slot to free or a cool-down to end, until until and never past
+// ctx. At most 4 times the members' total slots wait per queue, unless every member cools down: past that,
+// and when its wait is over, a call goes on with what the tier has now, its members with room, or the tier
+// as configured when none has.
 //
 // A call that goes on with the pool's first tier reserves one of its slots, in tr, until the run's first
 // attempt: calls planned at the same moment, or woken by the same free slot, then see each other, instead
@@ -373,16 +385,22 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 						ahead = i
 					}
 				}
-				room, slots, cool := roomLocked(rt[0], tiers[0], now)
+				room, slots, cool, allCool := roomLocked(rt[0], tiers[0], now)
 				room -= p.reserved[key]
 				wake = min(wake, cool)
-				if room <= ahead && wake > 0 && ctx.Err() == nil && (queued || ahead < 4*slots) {
+				// While every member cools down, the tier as configured meets the gate's open circuit: the
+				// call waits for the cool-down to end, however many wait before it.
+				if room <= ahead && wake > 0 && ctx.Err() == nil && (queued || allCool || ahead < 4*slots) {
 					if !queued {
 						if q == nil {
 							q = &queue{members: tiers[0], freed: make(chan struct{})}
 							p.queues[key] = q
 						}
-						q.waiters, queued = append(q.waiters, me), true
+						if tr.front {
+							q.waiters, queued = slices.Insert(q.waiters, 0, me), true
+						} else {
+							q.waiters, queued = append(q.waiters, me), true
+						}
 					}
 					for _, m := range tiers[0] {
 						m.lastUsed = now
@@ -415,9 +433,10 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 }
 
 // roomLocked is the free slots of a pool tier's members now (a member cooling down has none), their total
-// slots, and how long until the first cool-down ends (a day when none does). p.mu is held.
-func roomLocked(tier core.Tier, ms []*member, now time.Time) (room, slots int, cool time.Duration) {
-	cool = 24 * time.Hour
+// slots, how long until the first cool-down ends (a day when none does), and whether every member cools
+// down. p.mu is held.
+func roomLocked(tier core.Tier, ms []*member, now time.Time) (room, slots int, cool time.Duration, allCool bool) {
+	cool, allCool = 24*time.Hour, len(ms) > 0
 	for j, m := range ms {
 		_, s := limitOf(m, *tier.Pool, tier.Vendors[j])
 		slots += s
@@ -425,9 +444,10 @@ func roomLocked(tier core.Tier, ms []*member, now time.Time) (room, slots int, c
 			cool = min(cool, d)
 			continue
 		}
+		allCool = false
 		room += max(0, s-m.inFlight)
 	}
-	return room, slots, cool
+	return room, slots, cool, allCool
 }
 
 // dequeueLocked takes me out of its queue (key), and wakes the calls behind it. p.mu is held.
@@ -446,7 +466,8 @@ func (p *Pool) dequeueLocked(key string, me *waiter) {
 // tracker is what one run of a call did with its pool members: the slot it reserved, the members it sent
 // to, whether it sent anything, whether a stream committed, and the last attempt's failure.
 type tracker struct {
-	key string // the queue whose slot the run holds until its first attempt; "" for none. Guarded by Pool.mu
+	key   string // the queue whose slot the run holds until its first attempt; "" for none. Guarded by Pool.mu
+	front bool   // the run waits at the front of its queue: the call's last run lost its slot to a vendor 429
 
 	mu         sync.Mutex
 	sent       map[*member]bool
@@ -455,7 +476,7 @@ type tracker struct {
 	failed     bool
 	lastKind   core.ErrorKind
 	lastRoute  core.RouteVendor
-	lastCooled bool // the last attempt's failure cooled its pool member down: a fresh copy leaves it out
+	lastCooled *member // the pool member the last attempt's failure cooled down, or nil: a fresh copy leaves it out
 }
 
 // sentAny reports whether a try of the run went to a vendor.
@@ -508,7 +529,7 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 		})
 		tr.mu.Lock()
 		tr.committed = tr.committed || att.Committed
-		tr.failed, tr.lastRoute, tr.lastCooled = att.Err != nil, att.Target.Route, m != nil
+		tr.failed, tr.lastRoute, tr.lastCooled = att.Err != nil, att.Target.Route, m
 		if att.Err != nil {
 			tr.lastKind = att.Err.Kind
 		}
@@ -519,30 +540,40 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 
 // rescue reports whether a failed run of a call runs again, and whether on a fresh copy. It runs again
 // when nothing was committed, the last failure is one the engine moves past (not a stop, and not bobr's
-// own budget, privacy or expiry), and a pool member got no try in the run. It runs on a fresh copy only
-// when that failure cooled its pool member down; after any other one the copy would be the same and fail
-// the same way, so it runs as configured. A panic answers false.
-func (p *Pool) rescue(tr *tracker, members map[entry]*member) (again, fresh bool) {
+// own budget, privacy or expiry), and either a pool member got no try in the run, or the last failure is a
+// vendor 429 whose cool-down of its member ends within left, what the call may still wait. It runs on a
+// fresh copy only when that failure cooled its pool member down; after any other one the copy would be the
+// same and fail the same way, so it runs as configured. After the 429 the fresh copy waits for the
+// cool-down at the front of its queue (front). A panic answers false.
+func (p *Pool) rescue(tr *tracker, members map[entry]*member, left time.Duration) (again, fresh, front bool) {
 	defer func() {
 		if recover() != nil {
-			again, fresh = false, false
+			again, fresh, front = false, false, false
 		}
 	}()
 	tr.mu.Lock()
-	defer tr.mu.Unlock()
-	if tr.committed || !tr.failed || route.ActionFor(tr.lastRoute, tr.lastKind) == core.ActionStop {
-		return false, false
-	}
-	switch tr.lastKind {
-	case core.ErrBudget, core.ErrPrivacy, core.ErrExpired:
-		return false, false
-	}
+	committed, failed, kind, rv, cooled := tr.committed, tr.failed, tr.lastKind, tr.lastRoute, tr.lastCooled
+	untried := false
 	for _, m := range members {
-		if !tr.sent[m] {
-			return true, tr.lastCooled
-		}
+		untried = untried || !tr.sent[m]
 	}
-	return false, false
+	tr.mu.Unlock()
+	if committed || !failed || route.ActionFor(rv, kind) == core.ActionStop {
+		return false, false, false
+	}
+	switch kind {
+	case core.ErrBudget, core.ErrPrivacy, core.ErrExpired:
+		return false, false, false
+	}
+	if untried {
+		return true, cooled != nil, false
+	}
+	if kind != core.ErrRateLimit || cooled == nil {
+		return false, false, false
+	}
+	var wait time.Duration
+	p.locked(func() { wait = cooled.coolUntil.Sub(p.now()) })
+	return wait < left, wait < left, wait < left
 }
 
 // watch wraps send to count the tries in flight of each pool member and feed its learner with each try

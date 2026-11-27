@@ -18,7 +18,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
 
-func header(kv ...string) http.Header {
+func rlHeader(kv ...string) http.Header {
 	h := http.Header{}
 	for i := 0; i < len(kv); i += 2 {
 		h.Set(kv[i], kv[i+1])
@@ -27,7 +27,7 @@ func header(kv ...string) http.Header {
 }
 
 func TestParseOpenAIHeaders(t *testing.T) {
-	h := header(
+	h := rlHeader(
 		"x-ratelimit-limit-requests", "6000",
 		"x-ratelimit-remaining-requests", "5999",
 		"x-ratelimit-reset-requests", "1s",
@@ -42,7 +42,7 @@ func TestParseOpenAIHeaders(t *testing.T) {
 		t.Errorf("parseRateLimit = %+v, %v, want %+v, true", rl, ok, want)
 	}
 
-	rl, ok = parseRateLimit(header("x-ratelimit-reset-tokens", "20ms", "x-ratelimit-remaining-tokens", "5"), time.Now())
+	rl, ok = parseRateLimit(rlHeader("x-ratelimit-reset-tokens", "20ms", "x-ratelimit-remaining-tokens", "5"), time.Now())
 	if !ok || rl.ResetTokens != 20*time.Millisecond || rl.RemainingTokens != 5 {
 		t.Errorf("tokens only: %+v, %v", rl, ok)
 	}
@@ -52,7 +52,7 @@ func TestParseAnthropicHeaders(t *testing.T) {
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
 
-	h := header(
+	h := rlHeader(
 		"anthropic-ratelimit-requests-limit", "4000",
 		"anthropic-ratelimit-requests-remaining", "3999",
 		"anthropic-ratelimit-requests-reset", at(30*time.Second),
@@ -72,7 +72,7 @@ func TestParseAnthropicHeaders(t *testing.T) {
 	}
 
 	// Without tokens-*: the input or output three, whichever has the smaller remaining share.
-	h = header(
+	h = rlHeader(
 		"anthropic-ratelimit-requests-limit", "4000",
 		"anthropic-ratelimit-requests-remaining", "3999",
 		"anthropic-ratelimit-requests-reset", at(-time.Minute), // in the past: 0
@@ -107,14 +107,14 @@ func TestParseBadHeaders(t *testing.T) {
 	if rl, ok := parseRateLimit(http.Header{}, time.Now()); ok || rl != (core.VendorRateLimit{}) {
 		t.Errorf("no headers: %+v, %v, want nothing, false", rl, ok)
 	}
-	if _, ok := parseRateLimit(header("content-type", "application/json", "retry-after", "1"), time.Now()); ok {
+	if _, ok := parseRateLimit(rlHeader("content-type", "application/json", "retry-after", "1"), time.Now()); ok {
 		t.Error("headers with no rate limit: ok true")
 	}
-	if _, ok := parseRateLimit(header("x-ratelimit-reset-requests", "1s"), time.Now()); ok {
+	if _, ok := parseRateLimit(rlHeader("x-ratelimit-reset-requests", "1s"), time.Now()); ok {
 		t.Error("only a reset: ok true, want false (no limit or remaining stated)")
 	}
 
-	rl, ok := parseRateLimit(header(
+	rl, ok := parseRateLimit(rlHeader(
 		"x-ratelimit-limit-requests", "lots",
 		"x-ratelimit-remaining-requests", "-5",
 		"x-ratelimit-reset-requests", "soon",
@@ -127,7 +127,7 @@ func TestParseBadHeaders(t *testing.T) {
 		t.Errorf("bad values: %+v, %v, want %+v, true", rl, ok, want)
 	}
 
-	rl, _ = parseRateLimit(header(
+	rl, _ = parseRateLimit(rlHeader(
 		"anthropic-ratelimit-requests-limit", "4000",
 		"anthropic-ratelimit-requests-remaining", "x",
 		"anthropic-ratelimit-requests-reset", "tomorrow",
@@ -144,8 +144,8 @@ func rateLimited(t *testing.T, requests, tokens int) *fakevendor.Vendor {
 	return v
 }
 
-// send posts body to url with client and returns the answer and its whole body.
-func send(t *testing.T, ctx context.Context, client *http.Client, url, body string) (*http.Response, string) {
+// postChat posts body to url with client and returns the answer and its whole body.
+func postChat(t *testing.T, ctx context.Context, client *http.Client, url, body string) (*http.Response, string) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(body))
 	if err != nil {
@@ -173,7 +173,7 @@ func TestRateLimitTransportReports(t *testing.T) {
 	const answer = `{"id":"chatcmpl-1","object":"chat.completion","choices":[]}`
 	v.Script(fakevendor.Reply{Body: answer})
 	ctx, read := core.WatchRateLimit(context.Background())
-	resp, body := send(t, ctx, client, v.URL+"/v1/chat/completions", chatBody)
+	resp, body := postChat(t, ctx, client, v.URL+"/v1/chat/completions", chatBody)
 	rl, ok := read()
 	if !ok || rl.LimitRequests != 6000 || rl.LimitTokens != 1000000 || rl.RemainingRequests != 5999 {
 		t.Errorf("report = %+v, %v, want 6000 requests and 1000000 tokens", rl, ok)
@@ -186,7 +186,7 @@ func TestRateLimitTransportReports(t *testing.T) {
 	}
 
 	// A request with no watch works.
-	if resp, _ := send(t, context.Background(), client, v.URL+"/v1/chat/completions", chatBody); resp.StatusCode != http.StatusOK {
+	if resp, _ := postChat(t, context.Background(), client, v.URL+"/v1/chat/completions", chatBody); resp.StatusCode != http.StatusOK {
 		t.Errorf("with no watch: status %d", resp.StatusCode)
 	}
 
@@ -216,7 +216,7 @@ func TestRateLimitTransportReports(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	ctx, read = core.WatchRateLimit(context.Background())
-	resp, _ = send(t, ctx, client, busy.URL+"/v1/chat/completions", chatBody)
+	resp, _ = postChat(t, ctx, client, busy.URL+"/v1/chat/completions", chatBody)
 	rl, ok = read()
 	if resp.StatusCode != http.StatusTooManyRequests {
 		t.Errorf("second request at once: status %d, want 429", resp.StatusCode)
@@ -232,7 +232,7 @@ func TestRateLimitTransportReports(t *testing.T) {
 	// A vendor that sends no rate-limit header reports nothing.
 	plain := fakevendor.Start(t)
 	ctx, read = core.WatchRateLimit(context.Background())
-	if resp, _ := send(t, ctx, client, plain.URL+"/v1/chat/completions", chatBody); resp.StatusCode != http.StatusOK {
+	if resp, _ := postChat(t, ctx, client, plain.URL+"/v1/chat/completions", chatBody); resp.StatusCode != http.StatusOK {
 		t.Errorf("plain vendor: status %d", resp.StatusCode)
 	}
 	if rl, ok := read(); ok {
@@ -299,7 +299,7 @@ func TestRateLimitTransportAnthropic(t *testing.T) {
 	}})
 	client := &http.Client{Transport: RateLimitTransport(http.DefaultTransport)}
 	ctx, read := core.WatchRateLimit(context.Background())
-	resp, _ := send(t, ctx, client, v.URL+"/v1/messages", `{"model":"m-1","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
+	resp, _ := postChat(t, ctx, client, v.URL+"/v1/messages", `{"model":"m-1","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
 	rl, ok := read()
 	if resp.StatusCode != http.StatusOK || !ok || rl.LimitRequests != 4000 || rl.RemainingRequests != 3999 ||
 		rl.LimitTokens != 400000 || rl.RemainingTokens != 399000 || rl.ResetRequests < 59*time.Minute || rl.ResetRequests > time.Hour {
@@ -314,7 +314,7 @@ func TestRateLimitTransportNil(t *testing.T) {
 	}
 	v := rateLimited(t, 6000, 0)
 	ctx, read := core.WatchRateLimit(context.Background())
-	if resp, _ := send(t, ctx, &http.Client{Transport: rt}, v.URL+"/v1/chat/completions", chatBody); resp.StatusCode != http.StatusOK {
+	if resp, _ := postChat(t, ctx, &http.Client{Transport: rt}, v.URL+"/v1/chat/completions", chatBody); resp.StatusCode != http.StatusOK {
 		t.Errorf("status %d, want 200", resp.StatusCode)
 	}
 	if rl, ok := read(); !ok || rl.LimitRequests != 6000 {
@@ -339,7 +339,7 @@ func (f bareTransport) RoundTrip(r *http.Request) (*http.Response, error) { retu
 
 func TestRateLimitTransportPassesThrough(t *testing.T) {
 	// The inner answer and error come back as they are.
-	resp := &http.Response{StatusCode: 503, Header: header("x-ratelimit-limit-requests", "10", "x-ratelimit-remaining-requests", "0"),
+	resp := &http.Response{StatusCode: 503, Header: rlHeader("x-ratelimit-limit-requests", "10", "x-ratelimit-remaining-requests", "0"),
 		Body: io.NopCloser(strings.NewReader("busy"))}
 	failure := errors.New("connection reset")
 	stub := &stubTransport{resp: resp, err: failure}
