@@ -178,11 +178,13 @@ func putVendorBills(ctx context.Context, tx pgx.Tx, project string, rows []billJ
 }
 
 // ReconcileBills compares each vendor's bill per UTC day with the ledger, for the days in [f.Since, f.Until),
-// which are UTC midnights. A row comes for each vendor and day that has ledger rows or a bill, by vendor, then
-// by day. The difference is billed - LedgerUSD, the cost of every ledger row, trusted or not, divided by the
-// larger of the two: the vendor bills every call made with its key, including the direct calls an SDK makes
-// while the gateway is down, whose rows arrive untrusted through /v1/ledger/calls. The trusted cost is shown
-// next to it. A day with no bill has nothing to check: no billed amount, a difference of 0 and no flag.
+// which are UTC midnights. Only the rows the operator paid count: a call made with a tenant's own vendor key
+// (payer tenant) is on the tenant's bill from that vendor, not the operator's. A row comes for each vendor and
+// day that has such ledger rows or a bill, by vendor, then by day. The difference is billed - LedgerUSD, the
+// cost of every such ledger row, trusted or not, divided by the larger of the two: the vendor bills every call
+// made with its key, including the direct calls an SDK makes while the gateway is down, whose rows arrive
+// untrusted through /v1/ledger/calls. The trusted cost is shown next to it. A day with no bill has nothing to
+// check: no billed amount, a difference of 0 and no flag.
 func (s *PG) ReconcileBills(ctx context.Context, f core.BillFilter) ([]core.BillReconcileRow, error) {
 	tolerance := f.Tolerance
 	if tolerance == 0 {
@@ -205,7 +207,7 @@ func (s *PG) ReconcileBills(ctx context.Context, f core.BillFilter) ([]core.Bill
 		         SUM(cost_usd) AS all_usd
 		  FROM calls
 		  WHERE project = $1 AND started_at >= $2::timestamptz AND started_at < $3::timestamptz AND vendor <> ''
-		    AND ($4::text = '' OR vendor = $4::text)
+		    AND ($4::text = '' OR vendor = $4::text) AND `+budgetPayer+` = 'operator'
 		  GROUP BY 1, 2
 		), bills AS (
 		  SELECT vendor, day, amount_usd FROM vendor_bills
@@ -226,9 +228,11 @@ func (s *PG) ReconcileBills(ctx context.Context, f core.BillFilter) ([]core.Bill
 			return r, nil
 		}
 		billed := *r.BilledUSD
-		// Rounded before the comparison, so a bill typed from the ledger's own rounded number is not flagged.
-		r.Diff = roundTo(billed-r.LedgerUSD, 1e6)
-		if larger := max(billed, r.LedgerUSD); larger > 0 {
+		// The ledger is taken with 6 decimals, as checkBills stores a bill, and the difference is rounded too, so
+		// a bill copied from the ledger's own number differs by 0. A sum of numeric costs is finite, so it parses.
+		ledger, _ := strconv.ParseFloat(strconv.FormatFloat(r.LedgerUSD, 'f', 6, 64), 64)
+		r.Diff = roundTo(billed-ledger, 1e6)
+		if larger := max(billed, ledger); larger > 0 {
 			r.DiffPct = roundTo(r.Diff/larger, 1e4)
 		}
 		r.Flag = math.Abs(r.DiffPct) > tolerance

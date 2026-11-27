@@ -24,7 +24,7 @@ func init() {
 		Summary: "Import what each vendor billed per day from a CSV file with the header vendor,day,amount_usd, and record the change",
 		Args: []Arg{
 			{Name: "file", Kind: ArgString, Positional: true, Required: true, File: true,
-				Help: "the CSV file: a header vendor,day,amount_usd, then one row per vendor and UTC day; - for standard input"},
+				Help: "the CSV file: a header vendor,day,amount_usd, then one row per vendor and UTC day; on the CLI, - reads standard input"},
 		},
 		Write:       true,
 		NeedsReason: true,
