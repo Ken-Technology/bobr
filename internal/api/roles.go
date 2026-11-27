@@ -56,9 +56,10 @@ func (a *API) checkRole(w http.ResponseWriter, rt Route, p core.Principal) bool 
 
 // checkAdmin answers 403 and returns false when core.NeedsAdmin says the write in needs admin
 // (its before is the live object's spec) and the caller is below admin, except a write budgetGrantWrite
-// allows, which answers 409 instead when it expects another version than the one read here. It writes nothing,
-// dry run or not. A store error is answered too, and returns false. version is the version of
-// the object it read, 0 when there is none; an admin skips the read and gets 0.
+// allows. Below admin, it first answers 409 when in expects another version than the one read here, so
+// the rule always judges the version the write lands on. It writes nothing, dry run or not. A store
+// error is answered too, and returns false. version is the version of the object it read, 0 when there
+// is none; an admin skips the read and gets 0.
 func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObject) (version int64, ok bool) {
 	if RoleAtLeast(principal(r).Role, core.RoleAdmin) {
 		return 0, true // the rule cannot refuse an admin: skip the read
@@ -69,6 +70,18 @@ func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObje
 		before, version = obj.Spec, obj.Version
 	case !errors.Is(err, core.ErrNotFound):
 		a.writeStoreError(w, FormatAdmin, err)
+		return 0, false
+	}
+	if in.ExpectedVersion != nil && *in.ExpectedVersion != version {
+		state := fmt.Sprintf("is at version %d", version)
+		switch {
+		case version == 0:
+			state = "does not exist"
+		case *in.ExpectedVersion == 0:
+			state = fmt.Sprintf("already exists, at version %d", version)
+		}
+		a.writeStoreError(w, FormatAdmin, core.Errorf(core.ErrVersionConflict, "%s %s %s; the write expected version %d",
+			in.Kind, in.Name, state, *in.ExpectedVersion))
 		return 0, false
 	}
 	if !in.Delete {
@@ -88,7 +101,7 @@ func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObje
 		return version, true
 	}
 	if budgetGrantWrite(r, in, before, after) { // budgets: a budget-limits grant, held to the version read here
-		return version, a.budgetGrantPinned(w, in, version)
+		return version, true
 	}
 	writeError(w, FormatAdmin, http.StatusForbidden, "forbidden",
 		fmt.Sprintf("this change to %s %s needs the admin role", in.Kind, in.Name))

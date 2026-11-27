@@ -27,7 +27,7 @@ Every write is a change row, whichever way it came: the CLI, the MCP server, the
 - its version before and after, and the spec before and after;
 - who: the key's name or the member's email (or `gateway` when bobr wrote it itself), and which of those it was;
 - the reason, from `--reason`;
-- who the change is made for, from `--on-behalf-of`: an issue or a person an agent acts for;
+- who the change is made for, from `--on-behalf-of`: an issue or a person. A `change` key must give it, or bobr refuses the write with `invalid`; a member signed in to the web app who gives none makes the change for themselves;
 - the time.
 
 API keys and secrets leave change rows too, holding only the key's name and role or the secret's name, never a key or a secret value.

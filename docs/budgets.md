@@ -132,7 +132,7 @@ bobr revert budget support-tenants --reason "t1 stays on the plan for now"
 **Who may write.** Every write needs the `admin` role. A `change` key, which agents hold, can read, explain, preview, check and list alerts, and is refused on every write with 403 `forbidden` (exit 5):
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr set budget support-tenants --patch '{"limit": 1000}' --reason "more room"
+BOBR_KEY=$CHANGE_KEY bobr set budget support-tenants --patch '{"limit": 1000}' --reason "more room" --on-behalf-of OPS-4
 ```
 
 ```text

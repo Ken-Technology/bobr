@@ -106,12 +106,14 @@ func TestChangesList(t *testing.T) {
 	}
 
 	for query, msg := range map[string]string{
-		"kind=nope":  `unknown kind "nope"`,
-		"limit=0":    "limit must be a number from 1 to 500",
-		"limit=501":  "limit must be a number from 1 to 500",
-		"limit=x":    "limit must be a number from 1 to 500",
-		"cursor=abc": "cursor is not valid",
-		"cursor=0":   "cursor is not valid",
+		"kind=nope":   `unknown kind "nope"`,
+		"limit=0":     "limit must be a number from 1 to 500",
+		"limit=501":   "limit must be a number from 1 to 500",
+		"limit=x":     "limit must be a number from 1 to 500",
+		"cursor=abc":  "cursor is not valid",
+		"cursor=0":    "cursor is not valid",
+		"cursor=%2B5": "cursor is not valid",
+		"limit=%2B5":  "limit must be a number from 1 to 500",
 	} {
 		resp, body := srv.Do(t, "GET", "/admin/v1/changes?"+query, "")
 		wantError(t, resp, body, http.StatusBadRequest, "invalid", msg)
@@ -138,11 +140,12 @@ func TestChangesRevertByID(t *testing.T) {
 	resp, body := srv.Do(t, "GET", "/admin/v1/objects/group/billing", "")
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "")
 
-	// Reverting the create again, once the object is gone, changes nothing.
+	// Reverting the create again, once the object is gone, changes nothing. The answer has the version the
+	// object was deleted at.
 	resp, body = revert(create.ID)
 	if resp.StatusCode != http.StatusOK || at(decode(t, body), "changed") != false ||
 		at(decode(t, body), "error", "code") != "no_change" || at(decode(t, body), "error", "message") != "group billing is already deleted" ||
-		at(decode(t, body), "object", "deleted") != true || at(decode(t, body), "object", "version") != float64(create.Version) {
+		at(decode(t, body), "object", "deleted") != true || at(decode(t, body), "object", "version") != float64(undo.Version) {
 		t.Fatalf("revert of a create already undone: %d %s", resp.StatusCode, body)
 	}
 	if _, has := decode(t, body)["object"].(map[string]any)["spec"]; has {
@@ -167,7 +170,7 @@ func TestChangesRevertByID(t *testing.T) {
 
 	resp, body = srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", create.ID), "")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
-	for _, id := range []string{"abc", "0", "-1"} {
+	for _, id := range []string{"abc", "0", "-1", "+5", "%2B5"} {
 		resp, body = changesWrite(t, srv, "POST", "/admin/v1/changes/"+id+"/revert", "")
 		wantError(t, resp, body, http.StatusBadRequest, "invalid", "change id must be a positive number")
 	}
@@ -177,6 +180,14 @@ func TestChangesRevertByID(t *testing.T) {
 	keys, _ := changesPage(t, srv, "kind=key")
 	resp, body = revert(keys[0].ID)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "a key change cannot be reverted")
+
+	resp, body = changesWrite(t, srv, "PUT", "/admin/v1/secrets/hook-secret", `{"value":"s3cret"}`)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("secret: %d %s", resp.StatusCode, body)
+	}
+	secrets, _ := changesPage(t, srv, "kind=secret")
+	resp, body = revert(secrets[0].ID)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "a secret change cannot be reverted")
 }
 
 func TestChangesAdminCheck(t *testing.T) {
@@ -195,7 +206,7 @@ func TestChangesAdminCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	asChanger := func(method, path, body string) (*http.Response, []byte) {
-		return changesWrite(t, srv, method, path, body, "Authorization", "Bearer "+plaintext)
+		return changesWrite(t, srv, method, path, body, "Authorization", "Bearer "+plaintext, core.HeaderOnBehalf, "OPS-1")
 	}
 
 	vendor, _ := changesPage(t, srv, "kind=vendor&name=fake-a&limit=1")
@@ -215,6 +226,22 @@ func TestChangesAdminCheck(t *testing.T) {
 		t.Fatalf("patch change: %+v", ch)
 	}
 	changesWritten(t)(asChanger("POST", fmt.Sprintf("/admin/v1/changes/%d/revert", ch.ID), ""))
+
+	// Reverting the create of a vendor that is already deleted still needs admin: the role check runs before
+	// the answer that there is nothing to delete.
+	srv.MustCLI(t, "vendor", "add", "fake-z", "--adapter", "openai", "--base-url", "http://127.0.0.1:9/v1")
+	_, create := changesWritten(t)(changesWrite(t, srv, "DELETE", "/admin/v1/objects/vendor/fake-z", ""))
+	created, _ := changesPage(t, srv, fmt.Sprintf("kind=vendor&name=fake-z&cursor=%d", create.ID))
+	if len(created) != 1 || created[0].Before != nil {
+		t.Fatalf("the vendor's create: %+v", created)
+	}
+	resp, body = asChanger("POST", fmt.Sprintf("/admin/v1/changes/%d/revert", created[0].ID), "")
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "this change to vendor fake-z needs the admin role")
+	resp, body = changesWrite(t, srv, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", created[0].ID), "")
+	if resp.StatusCode != http.StatusOK || at(decode(t, body), "error", "code") != "no_change" ||
+		at(decode(t, body), "object", "version") != float64(create.Version) {
+		t.Fatalf("an admin's revert of the deleted vendor's create: %d %s", resp.StatusCode, body)
+	}
 }
 
 // staleStore answers GetObject with the object one version older than it is, as if a write
@@ -247,7 +274,7 @@ func TestWriteBelowAdminIsPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	asChanger := func(method, path, body string) (*http.Response, []byte) {
-		return changesWrite(t, srv, method, path, body, "Authorization", "Bearer "+plaintext)
+		return changesWrite(t, srv, method, path, body, "Authorization", "Bearer "+plaintext, core.HeaderOnBehalf, "OPS-1")
 	}
 
 	last := changesLast(t, srv)

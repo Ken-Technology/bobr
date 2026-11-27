@@ -38,7 +38,7 @@ agent-1 change
 
 ## 2. The agent changes a setting
 
-A `change` key may switch an operation's model, thinking level or other settings. Each change needs a reason, and `--on-behalf-of` names the issue or person the agent acts for, so the audit trail says who asked:
+A `change` key may switch an operation's model, thinking level or other settings. Each change needs a reason, and `--on-behalf-of` to name the issue or person the agent acts for, so the audit trail says who asked; bobr refuses a `change` key's write without it:
 
 ```sh test
 BOBR_KEY="$AGENT_KEY" bobr op set support.triage --thinking high --reason "triage misses double charges" --on-behalf-of OPS-2
@@ -56,7 +56,7 @@ actor=agent-1 on_behalf_of=OPS-2 reason=triage misses double charges
 Adding a vendor needs the `admin` role, so bobr answers `forbidden`, and the CLI exits 5:
 
 ```sh test exit=5
-BOBR_KEY="$AGENT_KEY" bobr vendor add fake-c --adapter openai --base-url "$BOBR_FAKE_URL/v1" --reason "try another vendor" --json
+BOBR_KEY="$AGENT_KEY" bobr vendor add fake-c --adapter openai --base-url "$BOBR_FAKE_URL/v1" --reason "try another vendor" --on-behalf-of OPS-2 --json
 ```
 
 ```text output
