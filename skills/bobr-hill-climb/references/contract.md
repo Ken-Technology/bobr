@@ -19,13 +19,13 @@ Each is read from the calls the round's eval run made with the round's variant: 
 | Metric | How it is read | Limit |
 | -- | -- | -- |
 | cost per call | the sum of `cost_usd` over the rows, over their count | <at most N times the baseline's> |
-| p95 latency | the 95th percentile of `latency_ms` over the rows | <at most N times the baseline's, or a floor in ms (1000 by default), whichever is higher> |
+| p95 latency | the 95th percentile of `latency_ms` over the rows | <at most N times the baseline's, or a floor in ms (50 by default), whichever is higher> |
 | error rate | the rows whose `status` is not `ok`, over their count | <at most a share, like 0.02> |
 
 Surface: <the settings a round may change: model, thinking, max tokens, prompt version, temperature, cache policy>
 Budget: <rounds, 8 by default> rounds and <USD> USD, within the project's `tests.run_cap_usd` and `tests.daily_cap_usd`.
 Promote: <none (the default); ab, with its share and primary metric, like "ab, 10%, outcome:resolved"; or live>
-Gate: <required, advisory or off: settings.eval_gate of the operation, else of its group, as read at the start>
+Gate: <required, advisory or off: settings.eval_gate of the operation, else of its group, else defaults.eval_gate of the project settings, else off, as read at the start>
 
 ## Sealed eval
 

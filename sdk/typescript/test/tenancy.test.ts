@@ -95,7 +95,7 @@ test("sends pick and privacy headers", async () => {
 
 test("refuses a bad region before sending", async () => {
   const r = rig();
-  for (const region of ["eu,zdr", "EU", "-eu", "", "a".repeat(65), "region=eu"]) {
+  for (const region of ["eu,zdr", "EU", "-eu", "", "a".repeat(65), "region=eu", "eu\n"]) {
     await assert.rejects(r.client.call({ ...ask, privacy: { regions: [region] } }),
       isError("invalid", 0, (e) => e.message === `privacy region ${JSON.stringify(region)} must be lowercase letters, digits and dashes`));
   }
@@ -284,6 +284,44 @@ test("writes need a reason", async () => {
   assert.equal(sent.headers.get("x-bobr-on-behalf-of"), "TICKET-9");
   assert.equal(sent.body, undefined);
   assert.equal(sent.headers.has("content-type"), false);
+});
+
+test("reason headers must be printable ASCII", async () => {
+  const r = rig({ gateway: () => Response.json({ tenant_key: {}, change: null }) });
+  for (const [header, opts] of [
+    ["X-Bobr-Reason", { reason: "wünscht" }],
+    ["X-Bobr-Reason", { reason: "a\r\nb" }],
+    ["X-Bobr-Reason", { reason: "顧客" }],
+    ["X-Bobr-On-Behalf-Of", { reason: "r", onBehalfOf: "Zoë" }],
+  ] as const) {
+    const printable = isError("invalid", 0, (e) => e.message === `${header} must be printable ASCII: it travels as a header`);
+    await assert.rejects(r.client.tenantKeys.revoke("acme", "fake-a", opts), printable);
+    await assert.rejects(r.client.picks.set({ group: "support", tenant: "t2", model: "alt-1", ...opts }), printable);
+  }
+  assert.equal(r.seen.length, 0);
+});
+
+// A tenant or vendor of "." or ".." is a dot segment: fetch drops it from the path, so ".." would reach another
+// route (DELETE /admin/v1/tenants/../keys/<id> is DELETE /admin/v1/keys/<id>, an API key).
+test("a tenant or vendor that is empty, . or .. is refused before sending", async () => {
+  const r = rig({ gateway: () => Response.json({ tenant_key: {}, change: null, keys: [], next_cursor: "" }) });
+  for (const name of ["", ".", ".."]) {
+    const tenant = isError("invalid", 0, (e) => e.message === "tenant must not be empty, . or ..");
+    const vendor = isError("invalid", 0, (e) => e.message === "vendor must not be empty, . or ..");
+    await assert.rejects(r.client.tenantKeys.set(name, "fake-a", { key: "sk-test-1", reason: "r" }), tenant);
+    await assert.rejects(r.client.tenantKeys.set("acme", name, { key: "sk-test-1", reason: "r" }), vendor);
+    await assert.rejects(r.client.tenantKeys.setMode(name, "fake-a", "fallback", { reason: "r" }), tenant);
+    await assert.rejects(r.client.tenantKeys.setMode("acme", name, "fallback", { reason: "r" }), vendor);
+    await assert.rejects(r.client.tenantKeys.revoke(name, "fake-a", { reason: "r" }), tenant);
+    await assert.rejects(r.client.tenantKeys.revoke("acme", name, { reason: "r" }), vendor);
+    if (name !== "") await assert.rejects(r.client.tenantKeys.list(name), tenant); // no tenant lists the project's keys
+  }
+  assert.equal(r.seen.length, 0);
+  // A dot inside a name is no dot segment.
+  await r.client.tenantKeys.revoke("...", "fake.a", { reason: "r" });
+  assert.equal(r.seen.at(-1)!.url, "http://bobr.test/admin/v1/tenants/.../keys/fake.a");
+  await r.client.tenantKeys.list("a/..");
+  assert.equal(r.seen.at(-1)!.url, "http://bobr.test/admin/v1/tenants/a%2F../keys");
 });
 
 test("lists", async () => {

@@ -147,6 +147,20 @@ describe('calls: tenancy', () => {
     expect(screen.queryByText(/me-1/)).toBeNull();
   });
 
+  for (const tenant of ['..', '.']) {
+    it(`a tenant named ${tenant} reads no key route`, async () => {
+      // What a browser does: it drops "." and ".." from a path, so ".." reaches GET /admin/v1/keys,
+      // which answers a list of API keys.
+      const browser: FixtureRoute = { method: 'GET', path: /\/\.\.?\//, reply: () => ({ body: { keys: [{ id: KEY, hint: 'api1' }] } }) };
+      const r = row({ id: A, call_id: A, tenant, payer: 'tenant', tenant_key_id: KEY });
+      const { calls } = renderWithApp({ routes: [browser, list([r]), detail(r)], hash: `#/calls/${A}` });
+      expect(await screen.findByText(`key ${KEY}`)).toBeTruthy();
+      expect(meta().textContent).toContain('Paid by tenant');
+      expect(calls.filter((c) => /\/keys(\/|$)/.test(new URL(c.path, 'http://h').pathname))).toEqual([]);
+      expect(screen.queryByText(/hint/)).toBeNull();
+    });
+  }
+
   it('a refused privacy call', async () => {
     const r = row({
       id: A, call_id: A, status: 'refused', error_kind: 'privacy', privacy: 'region=eu', privacy_met: false, cost_usd: 0, latency_ms: 0, payer: 'operator',

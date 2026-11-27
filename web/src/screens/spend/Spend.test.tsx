@@ -142,6 +142,7 @@ describe('spend', () => {
     await user.click(screen.getByRole('button', { name: 'b' }));
     expect(window.location.hash).toBe('#/spend?by=variant&key=b');
     const plot = screen.getByRole('img', { name: 'Daily spend of b, November 2026 against October 2026' }).querySelector('rect')!;
+    expect(plot.classList.contains('spend-hit')).toBe(false); // no pointer cursor on a day that opens nothing
     plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
     await user.pointer({ keys: '[MouseLeft]', target: plot, coords: { clientX: 1 * 29 } });
     expect(window.location.hash).toBe('#/spend?by=variant&key=b');
@@ -250,6 +251,7 @@ describe('spend', () => {
     const { user } = renderWithApp({ routes: [spend], hash: '#/spend?key=support' });
     const plot = (await screen.findByRole('img', { name: 'Daily spend of support, November 2026 against October 2026' }))
       .querySelector('rect')!;
+    expect(plot.classList.contains('spend-hit')).toBe(true); // a day opens its calls: the pointer cursor
     // jsdom lays nothing out: give the plot 29 px per day from x 0.
     plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
     await user.pointer({ target: plot, coords: { clientX: 22 * 29 } });

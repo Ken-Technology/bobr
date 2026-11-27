@@ -4,6 +4,7 @@
 package budget
 
 import (
+	"math"
 	"sync"
 	"time"
 
@@ -148,9 +149,17 @@ func (e *exposure) drop(f *flight) {
 	}
 }
 
-// counted takes the rows of one count-hook call: each row ends the oldest flight under its call id and
-// vendor, and adds to each bucket it counts toward, by the store's rules, until a refresh reads it.
+// counted takes the rows of one count-hook call: each trusted row ends the oldest flight under its call
+// id and vendor, and adds to each bucket it counts toward, by the store's rules, until a refresh reads it.
+// An untrusted row ends no flight: any call key may post one with a live call's id.
 func (e *exposure) counted(rows []core.CallRow, budgets func(project string) map[string]core.BudgetSpec) {
+	// The store counts the call in its seq before it calls the hook, so take the number first: a panic
+	// in the budget lookup below must not leave the two counters apart.
+	e.mu.Lock()
+	e.seq++
+	seq := e.seq
+	e.mu.Unlock()
+
 	type budget struct {
 		name, hash string
 		spec       core.BudgetSpec
@@ -169,10 +178,9 @@ func (e *exposure) counted(rows []core.CallRow, budgets func(project string) map
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.seq++
 	for _, r := range rows {
 		k := flightKey{r.CallID, r.Vendor}
-		if fs := e.flights[k]; len(fs) > 0 {
+		if fs := e.flights[k]; r.Trusted && len(fs) > 0 {
 			e.drop(fs[0])
 			if len(fs) == 1 {
 				delete(e.flights, k)
@@ -191,7 +199,7 @@ func (e *exposure) counted(rows []core.CallRow, budgets func(project string) map
 			}
 			start, _ := b.spec.WindowAt(r.StartedAt)
 			bk := bucketKey{budget: b.name, hash: b.hash, bucket: bucket, window: start}
-			e.own = append(e.own, ownEntry{project: r.Project, key: bk, amount: amount, seq: e.seq})
+			e.own = append(e.own, ownEntry{project: r.Project, key: bk, amount: amount, seq: seq})
 			s := e.sum(r.Project, bk)
 			s.own += amount
 			s.nOwn++
@@ -218,6 +226,10 @@ func (e *exposure) refreshed(project string, seq uint64) {
 	clear(e.own[len(kept):])
 	e.own = kept
 }
+
+// forget drops the project's own entries, for a project with no budgets left or no longer listed: no
+// refresh of it will read their rows.
+func (e *exposure) forget(project string) { e.refreshed(project, math.MaxUint64) }
 
 // amount answers one bucket's own and in-flight amounts. It first drops the flights whose until passed.
 func (e *exposure) amount(project string, k bucketKey, now time.Time) (own, inFlight float64) {

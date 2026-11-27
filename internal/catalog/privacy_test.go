@@ -34,8 +34,10 @@ func TestPrivacyCheckCommand(t *testing.T) {
 	}
 
 	for body, want := range map[string]int{
-		privacyReport:                    exitCheckFailed,
-		`{"requirements":[],"unmet":[]}`: 0,
+		privacyReport:                                                     exitCheckFailed,
+		`{"requirements":[],"unmet":[]}`:                                  0,
+		`{"requirements":[],"unmet":[],"skipped":[]}`:                     0,
+		`{"requirements":[],"unmet":[],"skipped":["override eu-tenant"]}`: exitCheckFailed, // a requirement the check cannot see
 		`{"requirements":[{"scope":"operation support.private","need":"zdr","met_by":["fake-z"]}],"unmet":[]}`: 0,
 		`{"ok":true}`: 0, // a body that is no report says nothing failed, as for the other checks
 	} {
@@ -58,6 +60,20 @@ func TestPrivacyCheckCommand(t *testing.T) {
 		"2 requirements, 2 unmet\n"
 	if out.String() != want {
 		t.Errorf("printed:\n%s\nwant:\n%s", out.String(), want)
+	}
+
+	out.Reset()
+	skipped := `{"requirements":[{"scope":"operation support.private","need":"zdr","met_by":["fake-z"]}],"unmet":[],` +
+		`"skipped":["settings project","override eu-tenant"]}`
+	if err := c.Print(&out, []byte(skipped)); err != nil {
+		t.Fatal(err)
+	}
+	want = "operation support.private: zdr, met by fake-z\n" +
+		"settings project: stored in a form this server cannot read; its privacy requirement is not checked\n" +
+		"override eu-tenant: stored in a form this server cannot read; its privacy requirement is not checked\n" +
+		"1 requirements, 0 unmet, 2 skipped\n"
+	if out.String() != want {
+		t.Errorf("printed with skipped objects:\n%s\nwant:\n%s", out.String(), want)
 	}
 }
 

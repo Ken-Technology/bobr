@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from bobr._core import call, cost, ids, ledger, prompts, resolve, tenancy
 from bobr._core.effects import Effect, HTTPRequest, HTTPResponse, NoAnswer
 from bobr._core.state import State
-from bobr._errors import GatewayUnreachable, Timeout, VendorError
+from bobr._errors import Error, GatewayUnreachable, Timeout, VendorError
 from bobr._types import Message, Price, Resolved, Result, Usage
 
 _NO_USAGE = Usage(
@@ -189,6 +189,22 @@ def direct_call(state: State, req: call.CallRequest) -> Generator[Effect, Any, R
     plan = _plan(state, req, cached.resolved if cached is not None else None)
     v, key = plan.vendor, plan.key
     bound = plan.resolved.get("prompt")
+    binding: object = _obj(plan.resolved.get("settings")).get("prompt")
+    if not isinstance(bound, dict) and isinstance(binding, dict):
+        # P8: a binding with no prompt is one bobr could not serve, which the gateway refuses with not_found; so does
+        # this, before anything is sent or queued.
+        b = cast(dict[str, object], binding)
+        version, label = b.get("version"), b.get("label")
+        ref = f"{b.get('name')}@" + (
+            f"v{version}"
+            if isinstance(version, int) and not isinstance(version, bool) and version > 0
+            else (label if isinstance(label, str) and label else "production")
+        )
+        raise Error(
+            "not_found",
+            f"bobr at {state.url} is down, and operation {json.dumps(req.operation, ensure_ascii=False)} binds prompt "
+            f"{ref}, which bobr could not serve when the config was cached",
+        )
     if isinstance(bound, dict):  # P8: the fill step; a render error raises before anything is sent or queued
         filled = prompts.fill_messages(bound, req.variables or {}, req.messages)
         req = dataclasses.replace(req, messages=cast(list[Message], filled))

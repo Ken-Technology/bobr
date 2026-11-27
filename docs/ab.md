@@ -169,7 +169,7 @@ bobr ab report draft-concise --phase 1
 bobr ab report draft-concise --fresh
 ```
 
-bobr stores a report of each running experiment every `ab.report_every_seconds` (300 by default). A plain read answers the newest stored report of the phase, the current one unless `--phase` says otherwise. `--fresh` computes it now. `bobr ab history draft-concise --metric cost_per_call` shows one metric's hourly values over a phase.
+bobr stores a report of each running experiment every `ab.report_every_seconds` (300 by default), and a final report of the last phase once the experiment stops or concludes. Those are the reports that send alerts and run auto-stop (below). A plain read answers the newest stored report of the phase, the current one unless `--phase` says otherwise. `--fresh` computes it now and stores it too, but sends no alert, and it never holds back the next stored report. `bobr ab history draft-concise --metric cost_per_call` shows one metric's hourly values over a phase.
 
 Each metric is computed per unit, then per arm. Clustering by unit keeps the intervals honest: one busy unit's hundred calls are not a hundred independent samples. The report shows, per metric, each arm's value with its interval, and each treatment's change against the control with its interval and its verdict.
 

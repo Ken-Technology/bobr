@@ -158,6 +158,9 @@ func TestTranscribeUsageForms(t *testing.T) {
 		want   core.Usage
 	}{
 		{"duration", answerJSON(`{"text":"a","usage":{"type":"duration","seconds":7}}`), core.Usage{Units: 7, UnitKind: core.UnitSecond}},
+		// A copying host that leaves seconds out still bills the answer's own duration.
+		{"duration, no seconds", answerJSON(`{"text":"a","duration":4.5,"usage":{"type":"duration"}}`), core.Usage{Units: 4.5, UnitKind: core.UnitSecond}},
+		{"duration, seconds 0", answerJSON(`{"text":"a","duration":4.5,"usage":{"type":"duration","seconds":0}}`), core.Usage{Units: 4.5, UnitKind: core.UnitSecond}},
 		{"tokens", answerFile(t, "transcribe_tokens.json"), core.Usage{InputTokens: 14, OutputTokens: 45, AudioInputTokens: 14}},
 		{"no usage, a duration", answerJSON(`{"text":"a","duration":3.5}`), core.Usage{Units: 3.5, UnitKind: core.UnitSecond}},
 		{"no usage, no duration", answerJSON(`{"text":""}`), core.Usage{}},
@@ -329,6 +332,18 @@ func TestSpeakGolden(t *testing.T) {
 		t.Fatalf("sent %s", got()[1].Body)
 	}
 	if resp.Usage.Units != 5 || resp.Usage.Facts[core.FactVoice] != strings.Repeat("v", 64) {
+		t.Fatalf("usage = %+v", resp.Usage)
+	}
+
+	// A voice with a control character is sent as it is, but makes no fact: the store would drop every fact.
+	if resp, err = New(nil).Speak(context.Background(), tg, &core.SpeakRequest{Input: "hi", Voice: "al\u0001loy"}); err != nil {
+		t.Fatal(err)
+	}
+	sent = nil
+	if err := json.Unmarshal(got()[2].Body, &sent); err != nil || sent["voice"] != "al\u0001loy" {
+		t.Fatalf("sent %s", got()[2].Body)
+	}
+	if resp.Usage.Units != 2 || resp.Usage.Facts != nil {
 		t.Fatalf("usage = %+v", resp.Usage)
 	}
 }
