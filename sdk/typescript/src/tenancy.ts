@@ -81,7 +81,21 @@ export interface PickList {
 // never sent to a vendor. It answers bobr's JSON, or throws a BobrError (R4).
 export type AdminSend = (method: string, path: string, query: Record<string, string | undefined>, body?: unknown, audit?: AuditOptions) => Promise<unknown>;
 
-const enc = encodeURIComponent; // a tenant may hold / or spaces
+// segment is a tenant or a vendor as one path segment, escaped: a tenant may hold / or spaces. An empty name, "." or
+// ".." throws invalid before anything is sent: fetch drops a dot segment from the path, so the request would reach
+// another route (/admin/v1/tenants/../keys/<id> is /admin/v1/keys/<id>, an API key). Escaping the dots does not help:
+// the URL standard reads %2e%2e as "..".
+function segment(what: "tenant" | "vendor", name: string): string {
+  if (typeof name !== "string" || name === "" || name === "." || name === "..") {
+    throw new BobrError("invalid", `${what} must not be empty, . or ..`, 0);
+  }
+  return encodeURIComponent(name);
+}
+
+// keyPath is the route of a tenant's key for one vendor.
+function keyPath(tenant: string, vendor: string): string {
+  return `/admin/v1/tenants/${segment("tenant", tenant)}/keys/${segment("vendor", vendor)}`;
+}
 
 // A write's audit options; a caller with none gets the "a reason is required" refusal.
 function audit(o: AuditOptions | undefined): AuditOptions {
@@ -105,6 +119,7 @@ export class TenantKeys {
   // needs the admin role or the tenant_keys grant; bobr checks it.
   async set(tenant: string, vendor: string, opts: AuditOptions & { key: string; verify?: boolean; mode?: TenantKeyMode;
     privacy?: { zdr?: "account"; noTraining?: "account"; regions?: string[]; evidence?: string } }): Promise<TenantKeyWrite> {
+    const path = keyPath(tenant, vendor);
     const body: Record<string, unknown> = { key: opts?.key };
     if (opts?.verify !== undefined) body.verify = opts.verify;
     if (opts?.mode !== undefined) body.mode = opts.mode;
@@ -118,7 +133,7 @@ export class TenantKeys {
       body.privacy = claims;
     }
     try {
-      return (await this.send("PUT", `/admin/v1/tenants/${enc(tenant)}/keys/${enc(vendor)}`, {}, body, audit(opts))) as TenantKeyWrite;
+      return (await this.send("PUT", path, {}, body, audit(opts))) as TenantKeyWrite;
     } catch (e) {
       // bobr never echoes a key; a proxy in front of it might. The key stays out of the error either way.
       const key = opts?.key;
@@ -132,19 +147,19 @@ export class TenantKeys {
   // setMode changes the live key's mode in place: PATCH /admin/v1/tenants/<tenant>/keys/<vendor>.
   async setMode(tenant: string, vendor: string, mode: TenantKeyMode, opts: AuditOptions): Promise<TenantKeyWrite> {
     if (mode !== "fallback" && mode !== "exclusive") throw new BobrError("invalid", "mode must be fallback or exclusive", 0);
-    return (await this.send("PATCH", `/admin/v1/tenants/${enc(tenant)}/keys/${enc(vendor)}`, {}, { mode }, audit(opts))) as TenantKeyWrite;
+    return (await this.send("PATCH", keyPath(tenant, vendor), {}, { mode }, audit(opts))) as TenantKeyWrite;
   }
 
   // list answers one page of live keys: one tenant's, or with no tenant every tenant's of the project.
   async list(tenant?: string, opts: { vendor?: string; limit?: number; cursor?: string } = {}): Promise<TenantKeyList> {
-    const path = tenant ? `/admin/v1/tenants/${enc(tenant)}/keys` : "/admin/v1/tenant-keys";
+    const path = tenant ? `/admin/v1/tenants/${segment("tenant", tenant)}/keys` : "/admin/v1/tenant-keys";
     const query = { vendor: opts.vendor, limit: opts.limit === undefined ? undefined : String(opts.limit), cursor: opts.cursor };
     return (await this.send("GET", path, query)) as TenantKeyList;
   }
 
   // revoke revokes the tenant's live key for a vendor: DELETE /admin/v1/tenants/<tenant>/keys/<vendor>.
   async revoke(tenant: string, vendor: string, opts: AuditOptions): Promise<TenantKeyWrite> {
-    return (await this.send("DELETE", `/admin/v1/tenants/${enc(tenant)}/keys/${enc(vendor)}`, {}, undefined, audit(opts))) as TenantKeyWrite;
+    return (await this.send("DELETE", keyPath(tenant, vendor), {}, undefined, audit(opts))) as TenantKeyWrite;
   }
 }
 
