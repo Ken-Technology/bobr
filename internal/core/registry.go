@@ -1100,6 +1100,11 @@ func (s *OverrideSpec) validate(p *problems) {
 	if s.Tenant == "" && s.Entity == "" {
 		p.add("tenant", "set at least one of tenant and entity")
 	}
+	for _, f := range [][2]string{{"tenant", s.Tenant}, {"entity", s.Entity}} {
+		if !ValidTenant(f[1]) {
+			p.add(f[0], "must be at most 256 bytes of plain text, with no space at either end")
+		}
+	}
 	s.Settings.validate(p, "settings")
 	noEvalGate(p, "settings", s.Settings)
 }
