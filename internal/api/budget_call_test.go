@@ -119,6 +119,7 @@ func TestBudgetOver(t *testing.T) {
 func TestBudgetBlocked(t *testing.T) {
 	srv, fakeA, fakeB := budgetSlice(t)
 	putBudget(t, srv, "op-cap", `{"match":{"operation":["support.metered"]},"limit":2,"hard":true}`)
+	srv.WaitBudgetState(t)
 	for call := 1; call <= 2; call++ {
 		if resp, body := budgetCall(t, srv, "support.metered", "metered-1"); resp.StatusCode != http.StatusOK {
 			t.Fatalf("call %d: %d %s", call, resp.StatusCode, body)
