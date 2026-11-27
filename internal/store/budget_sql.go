@@ -98,7 +98,8 @@ func newBudgetQuery(project string, spec core.BudgetSpec, start, end time.Time, 
 		for i, k := range notSentKinds {
 			kinds[i], _ = quoteString(string(k)) // constants without a NUL: never fails
 		}
-		q.amount = "(CASE WHEN status = 'ok' OR (status = 'error' AND error_kind NOT IN (" + strings.Join(kinds, ", ") + ")) THEN 1 ELSE 0 END)"
+		// A row that names no vendor, such as a response-cache hit, was sent to none.
+		q.amount = "(CASE WHEN vendor <> '' AND (status = 'ok' OR (status = 'error' AND error_kind NOT IN (" + strings.Join(kinds, ", ") + "))) THEN 1 ELSE 0 END)"
 	default:
 		q.amount = "cost_usd"
 	}

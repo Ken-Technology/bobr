@@ -13,9 +13,10 @@ import (
 // Hold estimates: the ledger's recent tries, which seed the budget hold estimator.
 
 // RecentTryCosts answers, for every project, the newest perKey tries per (project, operation, model,
-// vendor) started at since or later, oldest first. A try is a trusted row sent to a vendor: status ok,
-// or error with an error kind other than budget, limited, circuit_open and privacy. Its Tokens is input
-// + cache read + cache write + long cache write + reasoning + output tokens.
+// vendor) started at since or later, oldest first. A try is a trusted row sent to a vendor: it names its
+// vendor (a response-cache hit names none), with status ok, or error with an error kind other than budget,
+// limited, circuit_open and privacy. Its Tokens is input + cache read + cache write + long cache write +
+// reasoning + output tokens.
 func (s *PG) RecentTryCosts(ctx context.Context, since time.Time, perKey int) ([]core.TryCost, error) {
 	// error_kind is NOT NULL DEFAULT '', so an ok row's '' passes the NOT IN.
 	rows, _ := s.pool.Query(ctx, `
@@ -25,7 +26,7 @@ func (s *PG) RecentTryCosts(ctx context.Context, since time.Time, perKey int) ([
 				started_at,
 				row_number() OVER (PARTITION BY project, operation, model, vendor ORDER BY started_at DESC, id DESC) AS rn
 			FROM calls
-			WHERE started_at >= $1 AND trusted AND status IN ('ok', 'error')
+			WHERE started_at >= $1 AND trusted AND vendor <> '' AND status IN ('ok', 'error')
 				AND error_kind NOT IN ('budget', 'limited', 'circuit_open', 'privacy')
 		) t
 		WHERE rn <= $2

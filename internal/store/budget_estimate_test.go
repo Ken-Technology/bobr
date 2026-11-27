@@ -46,7 +46,10 @@ func TestRecentTryCosts(t *testing.T) {
 	untrusted.Trusted, untrusted.Source = false, core.SourceIngest
 	refused := estimateRow("other", "fake-b", 9, at(41))
 	refused.Status, refused.ErrorKind = "refused", core.ErrRefused
-	rows = append(rows, old, untrusted, refused)
+	// A response-cache hit reached no vendor: the gateway writes it with none, and it would add the key other/.
+	hit := estimateRow("other", "", 0, at(46))
+	hit.VendorModel, hit.CacheStatus, hit.CacheHitOf = "", core.CacheHit, first.CallID
+	rows = append(rows, old, untrusted, refused, hit)
 	for i, kind := range []core.ErrorKind{core.ErrBudget, core.ErrLimited, core.ErrCircuitOpen, core.ErrPrivacy} {
 		r := estimateRow("other", "fake-b", 9, at(42+i))
 		r.Status, r.ErrorKind = "error", kind
@@ -71,7 +74,7 @@ func TestRecentTryCosts(t *testing.T) {
 		byKey[c.Project+"/"+c.Vendor] = append(byKey[c.Project+"/"+c.Vendor], c)
 	}
 	if len(byKey) != 2 {
-		t.Fatalf("keys %v, want demo/fake-a and other/fake-b", len(byKey))
+		t.Fatalf("%d keys %v, want demo/fake-a and other/fake-b: the cache hit is left out", len(byKey), byKey)
 	}
 
 	a := byKey["demo/fake-a"]
