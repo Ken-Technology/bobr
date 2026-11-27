@@ -453,14 +453,7 @@ func (p *planWait) planned(jobID string, queued int64, now time.Time, tick time.
 	p.by[jobID] = planDelay{until: now.Add(wait), wait: wait, queued: queued}
 }
 
-// plannedChunk is one chunk in a planned event.
-type plannedChunk struct {
-	ChunkID string `json:"chunk_id"`
-	Target  string `json:"target"`
-	Rows    int    `json:"rows"`
-}
-
-// makeChunks makes one planned chunk per assignment and writes the planned event.
+// makeChunks makes one planned chunk per assignment and writes the planned event (plan_event.go).
 func (t *Tick) makeChunks(ctx context.Context, job *core.BatchJob, plan core.BatchPlan) error {
 	var errs []error
 	made := []plannedChunk{}
@@ -479,7 +472,7 @@ func (t *Tick) makeChunks(ctx context.Context, job *core.BatchJob, plan core.Bat
 		}
 	}
 	if len(made) > 0 {
-		t.event(ctx, job.ID, eventPlanned, rows, map[string]any{"chunks": made})
+		t.event(ctx, job.ID, eventPlanned, rows, plannedDetail(plan, made))
 	}
 	return errors.Join(errs...)
 }

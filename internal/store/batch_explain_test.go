@@ -6,6 +6,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -44,8 +45,9 @@ func TestBatchRowRef(t *testing.T) {
 	if _, _, _, err = st.BatchRowRef(ctx, "p1", "not-a-uuid", "a/b c"); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("a bad job id: %v, want not found", err)
 	}
-	// An unknown custom_id of a job whose results are kept is not found, not expired.
-	if _, _, expired, err = st.BatchRowRef(ctx, "p1", jobID, "zzz"); !errors.Is(err, core.ErrNotFound) || expired {
+	// An unknown custom_id of a job whose results are kept is not found, not expired, in explain's words.
+	if _, _, expired, err = st.BatchRowRef(ctx, "p1", jobID, "zzz"); !errors.Is(err, core.ErrNotFound) || expired ||
+		err.Error() != "row zzz is not in job "+jobID {
 		t.Fatalf("unknown custom_id: expired %v, %v; want not found, not expired", expired, err)
 	}
 
@@ -64,5 +66,76 @@ func TestBatchRowRef(t *testing.T) {
 	// Still another project's job: not expired, since it is not found at all.
 	if _, _, expired, err = st.BatchRowRef(ctx, "p2", jobID, "a/b c"); !errors.Is(err, core.ErrNotFound) || expired {
 		t.Fatalf("another project after expiry: expired %v, %v", expired, err)
+	}
+}
+
+// FirstBatchEvents and FirstChunks read a job's oldest events and chunks up to the limit, in the order
+// ListBatchEvents and ListChunks answer them, every one at limit 0, and none of another project's job.
+func TestFirstEventsAndChunks(t *testing.T) {
+	st := batchStore(t)
+	ctx := context.Background()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := st.Pool().Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	jobID := core.NewID()
+	exec(`INSERT INTO batch_jobs (id, project, operation, state, spec, created_by, created_by_kind)
+		VALUES ($1, 'p1', 'support.reply', 'completed', '{"operation":"support.reply"}', 'k1', 'key')`, jobID)
+	kinds := []string{"created", "started", "planned", "submitted", "completed"}
+	for _, k := range kinds {
+		if err := st.AddBatchEvent(ctx, core.BatchEvent{JobID: jobID, Kind: k}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var chunkIDs []string
+	for i := range 4 {
+		id := core.NewID()
+		chunkIDs = append(chunkIDs, id)
+		exec(`INSERT INTO batch_chunks (id, job_id, project, lane, model, vendor, vendor_model, state, created_at)
+			VALUES ($1, $2, 'p1', 'sync', 'small-1', 'fake-a', 'small-1', 'ended', now() - make_interval(hours => $3))`, id, jobID, 4-i)
+	}
+	eventKinds := func(es []core.BatchEvent) []string {
+		out := make([]string, len(es))
+		for i, e := range es {
+			out[i] = e.Kind
+		}
+		return out
+	}
+	chunkIDsOf := func(cs []core.BatchChunk) []string {
+		out := make([]string, len(cs))
+		for i, c := range cs {
+			out[i] = c.ID
+		}
+		return out
+	}
+
+	if es, err := st.FirstBatchEvents(ctx, "p1", jobID, 3); err != nil || !slices.Equal(eventKinds(es), kinds[:3]) {
+		t.Fatalf("3 events: %v %v, want %v", eventKinds(es), err, kinds[:3])
+	}
+	if es, err := st.FirstBatchEvents(ctx, "p1", jobID, 0); err != nil || !slices.Equal(eventKinds(es), kinds) {
+		t.Fatalf("every event: %v %v", eventKinds(es), err)
+	}
+	if cs, err := st.FirstChunks(ctx, "p1", jobID, 2); err != nil || !slices.Equal(chunkIDsOf(cs), chunkIDs[:2]) {
+		t.Fatalf("2 chunks: %v %v, want the oldest %v", chunkIDsOf(cs), err, chunkIDs[:2])
+	}
+	all, err := st.ListChunks(ctx, jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cs, err := st.FirstChunks(ctx, "p1", jobID, 0); err != nil || !slices.Equal(chunkIDsOf(cs), chunkIDsOf(all)) || !slices.Equal(chunkIDsOf(cs), chunkIDs) {
+		t.Fatalf("every chunk: %v %v, want %v as ListChunks", chunkIDsOf(cs), err, chunkIDs)
+	}
+
+	// Another project's job, and an id that is no UUID, have none.
+	if es, err := st.FirstBatchEvents(ctx, "p2", jobID, 3); err != nil || len(es) != 0 {
+		t.Fatalf("another project's events: %d %v", len(es), err)
+	}
+	if cs, err := st.FirstChunks(ctx, "p2", jobID, 3); err != nil || len(cs) != 0 {
+		t.Fatalf("another project's chunks: %d %v", len(cs), err)
+	}
+	if cs, err := st.FirstChunks(ctx, "p1", "not-a-uuid", 3); err != nil || len(cs) != 0 {
+		t.Fatalf("a bad job id: %d %v", len(cs), err)
 	}
 }
