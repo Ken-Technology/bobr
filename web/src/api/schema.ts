@@ -2064,8 +2064,10 @@ export interface paths {
         head?: never;
         /**
          * Change a variant's weight or settings
-         * @description A field that is set replaces that field of the variant. With
-         *     `dry_run=true`, nothing is written.
+         * @description `weight`, when set, replaces the variant's weight. `settings` is a
+         *     JSON merge patch on the variant's own settings: a field given
+         *     replaces that field, a field set to null is removed, and a field
+         *     left out stays. With `dry_run=true`, nothing is written.
          */
         patch: operations["setVariant"];
         trace?: never;
@@ -5877,7 +5879,8 @@ export interface components {
             vendors?: string[];
             thinking?: components["schemas"]["ThinkingLevel"];
             max_tokens?: number;
-            temperature?: number;
+            /** @description Null is the same as absent; in a merge patch it removes the field. */
+            temperature?: number | null;
             prompt?: components["schemas"]["PromptRef"];
             cache?: components["schemas"]["CachePolicy"];
             capture?: boolean;
@@ -5908,6 +5911,10 @@ export interface components {
         };
         Variant: {
             name: string;
+            /**
+             * @description The variant's share of traffic, against the sum of the operation's weights. Absent is 0.
+             * @default 0
+             */
             weight: number;
             settings?: components["schemas"]["Settings"];
         };
@@ -7437,7 +7444,12 @@ export interface components {
             /** @default 50 */
             sample: number;
         };
-        /** @description A field that is set replaces that field of the variant. */
+        /**
+         * @description Give weight or settings, or both. `weight` replaces the variant's
+         *     weight. `settings` is a JSON merge patch on the variant's own
+         *     settings: a field given replaces that field, a field set to null is
+         *     removed, and a field left out stays.
+         */
         VariantPatch: {
             weight?: number;
             settings?: components["schemas"]["Settings"];

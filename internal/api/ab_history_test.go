@@ -109,7 +109,8 @@ func TestExperimentHistory(t *testing.T) {
 	for q, msg := range map[string]string{
 		"":                                  "metric is required",
 		"?phase=1":                          "metric is required",
-		"?metric=nope":                      "metric nope is not a metric name",
+		"?metric=nope":                      "metric must be a metric name",
+		"?metric=%00":                       "metric must be a metric name",
 		"?metric=cost_per_call&phase=0":     "phase must be a whole number of at least 1",
 		"?metric=cost_per_call&phase=first": "phase must be a whole number of at least 1",
 	} {

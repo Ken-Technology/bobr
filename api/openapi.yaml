@@ -4259,8 +4259,10 @@ paths:
       tags: [admin]
       summary: Change a variant's weight or settings
       description: |
-        A field that is set replaces that field of the variant. With
-        `dry_run=true`, nothing is written.
+        `weight`, when set, replaces the variant's weight. `settings` is a
+        JSON merge patch on the variant's own settings: a field given
+        replaces that field, a field set to null is removed, and a field
+        left out stays. With `dry_run=true`, nothing is written.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -12090,8 +12092,9 @@ components:
           type: integer
           minimum: 0
         temperature:
-          type: number
+          type: [number, "null"]
           minimum: 0
+          description: Null is the same as absent; in a merge patch it removes the field.
         prompt:
           $ref: "#/components/schemas/PromptRef"
         cache:
@@ -12138,13 +12141,16 @@ components:
     Variant:
       type: object
       additionalProperties: false
-      required: [name, weight]
+      required: [name]
       properties:
         name:
           type: string
         weight:
           type: integer
           minimum: 0
+          maximum: 1000000
+          default: 0
+          description: The variant's share of traffic, against the sum of the operation's weights. Absent is 0.
         settings:
           $ref: "#/components/schemas/Settings"
     OperationSpec:
@@ -14670,6 +14676,7 @@ components:
           additionalProperties:
             type: integer
             minimum: 0
+            maximum: 1000000
     ConcludeRequest:
       type: object
       required: [ship]
@@ -14693,12 +14700,17 @@ components:
           default: 50
     VariantPatch:
       type: object
-      description: A field that is set replaces that field of the variant.
+      description: |
+        Give weight or settings, or both. `weight` replaces the variant's
+        weight. `settings` is a JSON merge patch on the variant's own
+        settings: a field given replaces that field, a field set to null is
+        removed, and a field left out stays.
       additionalProperties: false
       properties:
         weight:
           type: integer
           minimum: 0
+          maximum: 1000000
         settings:
           $ref: "#/components/schemas/Settings"
     PostOutcomesRequest:

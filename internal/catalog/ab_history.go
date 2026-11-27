@@ -90,7 +90,8 @@ func printHistory(w io.Writer, body []byte) error {
 	return nil
 }
 
-// printExperiments prints the experiment list as a table, "-" for an empty cell.
+// printExperiments prints the experiment list as a table, "-" for an empty cell. SPLIT, VERDICT and PRIMARY come
+// from the newest stored report, so when that report is of an earlier phase, PHASE names it: "2 (report 1)".
 func printExperiments(w io.Writer, body []byte) error {
 	var out struct {
 		Experiments []core.ExperimentSummary `json:"experiments"`
@@ -108,6 +109,9 @@ func printExperiments(w io.Writer, body []byte) error {
 		phase, weights := "-", "-"
 		if e.Phase != nil {
 			phase = strconv.Itoa(e.Phase.Number)
+			if e.ReportPhase > 0 && e.ReportPhase != e.Phase.Number {
+				phase += fmt.Sprintf(" (report %d)", e.ReportPhase)
+			}
 			var ws []string
 			for _, name := range slices.Sorted(maps.Keys(e.Phase.Weights)) {
 				ws = append(ws, fmt.Sprintf("%s %d", name, e.Phase.Weights[name]))

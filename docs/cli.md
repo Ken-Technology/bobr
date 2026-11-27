@@ -507,7 +507,7 @@ An experiment is created as a draft with the generic `bobr set experiment <name>
 
 | Command | Flags | What it does |
 | -- | -- | -- |
-| `bobr variant add <op> <name>` | `--weight` (default 0), `--model`, `--thinking`, `--max-tokens`, `--temperature`, `--prompt name@label` | add a variant, at weight 0 unless `--weight` says otherwise |
+| `bobr variant add <op> <name>` | `--weight` (default 0, at most 1000000), `--model`, `--thinking`, `--max-tokens`, `--temperature`, `--prompt name@label` | add a variant, at weight 0 unless `--weight` says otherwise |
 | `bobr variant set <op> <name>` | `--weight` and the settings flags of `variant add` | change one variant: its weight or its settings; settings not given stay |
 | `bobr variant rm <op> <name>` | | remove a variant; refused for the control or a weighted arm of a running experiment |
 | `bobr variant list <op>` | | list the variants with their weights and live share |
@@ -515,12 +515,12 @@ An experiment is created as a draft with the generic `bobr set experiment <name>
 | `bobr ab ramp <name>` | `--weights default=50,concise=50`, required | change a running experiment's weights, which starts a new phase |
 | `bobr ab stop <name>` | | stop a running experiment; the weights stay as they are |
 | `bobr ab conclude <name>` | `--ship V`, required | ship V at 100 and every other variant at 0; the experiment cannot start again |
-| `bobr ab list` | `--op`, `--state` | the experiments with their current phase and the summary of their newest stored report |
+| `bobr ab list` | `--op`, `--state` | the experiments with their current phase and the summary of their newest stored report; the phase reads `2 (report 1)` when that report is of an earlier phase |
 | `bobr ab show <name>` | | one experiment with every phase and its events |
 | `bobr ab report <name>` | `--phase N`, `--fresh` | the report of a phase: the newest stored one, or with `--fresh` one computed now |
 | `bobr ab verdict <name>` | `--phase N` | CLI-only: the verdict as JSON, with the exit codes below |
 | `bobr ab history <name>` | `--metric M`, required; `--phase N` | one metric's hourly values over a phase |
-| `bobr ab plan` | `--op O --metric M --mde 0.05`, required; `--share` (default 1), `--since` (default 14d) | the units per arm and the days a 50/50 test needs, from the operation's ledger |
+| `bobr ab plan` | `--op O --metric M --mde 0.05`, required; `--alpha` (default 0.05), `--power` (default 0.8), `--share` (default 1), `--since` (default 14d), `--variant` (default every variant), `--unit` (default unit) | the units per arm and the days a 50/50 test needs, from the operation's ledger |
 | `bobr ab replay <name>` | `--suite S`, required; `--phase N` (the newest when left out), `--sample` (default 50, at most 1000) | run every arm of a phase on the same captured inputs, as an eval run of the suite under the replay's spend cap; the phase's report shows the newest replay |
 | `bobr outcome add` | `--name`, required; one of `--unit`, `--tenant`, `--entity` or `--call`; `--value` (default 1), `--at`, `--external-id` | report one outcome by hand, for tests and backfills |
 | `bobr outcome list` | `--name`, `--unit`, `--tenant`, `--entity`, `--since` | list outcomes, newest first |

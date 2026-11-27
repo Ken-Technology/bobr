@@ -21,3 +21,11 @@ func TestReportEvidence(t *testing.T) {
 		}
 	}
 }
+
+// ab report stores the report it computes (with --fresh, or on a first read of a phase), and that report moves the
+// report job's clock: it Mutates, so its MCP tool is not read-only, and it is not a Write.
+func TestABReportMutates(t *testing.T) {
+	if c := mustFind(t, "ab", "report"); !c.Mutates || c.Write || c.CLIOnly {
+		t.Fatalf("ab report: mutates %v, write %v, CLI only %v; want mutates on MCP, and no write", c.Mutates, c.Write, c.CLIOnly)
+	}
+}

@@ -540,6 +540,9 @@ const UnsortedGroup = "unsorted"
 // DefaultVariant is the variant name of an operation that declares none.
 const DefaultVariant = "default"
 
+// MaxWeight is the most weight one variant may have, so the sum of an operation's weights never wraps around.
+const MaxWeight = 1_000_000
+
 // ValidName reports whether s is a legal object name: 1-128 chars of [a-z0-9._-], starting with a letter or digit.
 func ValidName(s string) bool {
 	if len(s) == 0 || len(s) > 128 {
@@ -1085,8 +1088,10 @@ func (s *OperationSpec) validate(p *problems) {
 		seen[v.Name] = true
 		if v.Weight < 0 {
 			p.add(field+".weight", "must be >= 0")
+		} else if v.Weight > MaxWeight {
+			p.add(field+".weight", "must be at most %d", MaxWeight)
 		}
-		sum += v.Weight
+		sum += min(v.Weight, MaxWeight)
 		v.Settings.validate(p, field+".settings")
 		noEvalGate(p, field+".settings", v.Settings)
 	}

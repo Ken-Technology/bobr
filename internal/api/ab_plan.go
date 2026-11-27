@@ -155,7 +155,7 @@ func planInput(r *http.Request, op core.OperationSpec, now time.Time) (core.ABPl
 
 	if q.Has("variant") {
 		in.Variant = q.Get("variant")
-		names := []string{"default"}
+		names := []string{core.DefaultVariant}
 		if len(op.Variants) > 0 {
 			names = names[:0]
 			for _, v := range op.Variants {
