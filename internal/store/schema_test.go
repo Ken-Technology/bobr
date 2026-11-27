@@ -516,7 +516,10 @@ var wantIndexes = []string{
 
 	// batch: 1000
 	"batch_jobs_project", "batch_jobs_due", "batch_jobs_idempotency", "batch_rows_custom_id", "batch_rows_state", "batch_rows_chunk",
-	"batch_chunks_job", "batch_chunks_active", "batch_chunks_ended", "batch_events_job", "batch_files_project",
+	"batch_chunks_job", "batch_chunks_active", "batch_events_job", "batch_files_project",
+
+	// batch: 1020, which put batch_chunks_samples in place of 1000's batch_chunks_ended
+	"batch_chunks_samples", "calls_project_lane_time",
 
 	// tenancy: 1100
 	"tenant_keys_live",

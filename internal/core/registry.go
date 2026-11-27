@@ -1155,6 +1155,17 @@ func (s *SettingsSpec) validate(p *problems) {
 	if s.Observability != nil {
 		s.Observability.validate(p)
 	}
+	// evals: the test spend caps.
+	if t := s.Tests; t != nil {
+		for _, f := range []struct {
+			name string
+			v    float64
+		}{{"run_cap_usd", t.RunCapUSD}, {"daily_cap_usd", t.DailyCapUSD}, {"playground_daily_cap_usd", t.PlaygroundDailyCapUSD}} {
+			if f.v < 0 || f.v > MaxCapUSD {
+				p.add("tests."+f.name, "must be between 0 and %d, got %g", MaxCapUSD, f.v)
+			}
+		}
+	}
 
 	// adapters: verdict retention.
 	if s.VerdictDays < 0 || s.VerdictDays > 3650 {

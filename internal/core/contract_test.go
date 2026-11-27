@@ -205,7 +205,7 @@ var contractCases = []contractCase{
 		always: "id project name role prefix created_at"},
 	{name: "Resolved",
 		value: Resolved{Operation: "o", Group: "g", Variant: "v", Type: TypeChat, Sensitive: true, Settings: sett,
-			ModelName: "m1", ModelVersion: 3, Prompt: &resolved, PromptLatest: map[string]int64{"support/a": 3},
+			ModelName: "m1", ModelVersion: 3, Prompt: &resolved, PromptLatest: map[string]int64{"support/a": 3}, PromptFromOverride: true,
 			Model: model, ConfigHash: "h", Vendors: map[string]VendorEndpoint{"v1": endpoint},
 			Experiment: "x1", NoDirectFallback: true, BudgetSwitch: &budSwitch, Privacy: &need, Picked: "m2", Dropped: []RouteDrop{drop}, Lane: LaneFlex},
 		keys: "operation group variant type sensitive settings model_name model_version prompt model config_hash vendors experiment no_direct_fallback " +
