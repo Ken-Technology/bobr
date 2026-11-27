@@ -71,7 +71,7 @@ bobr set vendor vendor-a --patch '{"batch": {"max_active": 10, "expected_minutes
 | `api` | the vendor's adapter | `openai` (OpenAI, Azure, Together and other OpenAI-compatible batch APIs) or `anthropic` (message batches) |
 | `max_active` | 20 | vendor batches in flight per project |
 | `expected_minutes` | the window | the turnaround bobr assumes until it has measured 10 batches |
-| `cancel_minutes` | 10 | the time bobr assumes a cancel takes until it has measured one |
+| `cancel_minutes` | 10 | the time bobr assumes a cancel takes, until it has measured the vendor's own |
 | `window_hours` | 24 | the completion window, at most 168; an `anthropic` API takes only 24 |
 | `max_rows`, `max_bytes` | the API's own | rows and bytes per vendor batch: 50,000 rows and 200 MB for `openai`, 100,000 rows and 256 MB for `anthropic` |
 | `queued_tokens` | no cap | input tokens queued at the vendor per vendor model |
@@ -126,7 +126,7 @@ Rows no target can take in time are `at_risk`: with `auto` they go to the fastes
 A failed row follows its route entry's rule for the failure kind (the entry's `on`, else the defaults), as a live call does:
 
 - `expired`, `server_error`, `rate_limit`, `timeout`, `unavailable`, `empty_output`, `bad_output`, `billing`, `auth`, `context_length`, `budget` and `privacy` go back to `queued` with that target left out for the row. The next plan picks the next target that fits, in any allowed lane.
-- `bad_request`, `refused` and a cancel by you fail the row, with the kind and the vendor's message.
+- `bad_request` and `refused` stop: the row fails, with the kind and the vendor's message.
 - A rule `retry` keeps the same target, at most twice.
 
 A row is placed at most 4 times; then it fails with its last kind. A vendor batch that fails as a whole (its create refused, or its status `failed`) writes one ledger row per row with that kind, and each row follows the rules. A vendor batch still running an hour past its window is cancelled and its rows move on. After a crash or a restart, a batch sent just before is found at the vendor before anything is sent again.
