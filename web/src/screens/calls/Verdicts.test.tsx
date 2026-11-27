@@ -87,7 +87,15 @@ describe('call panel verdicts', () => {
     ];
     renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: stated } })), hash: `#/calls/${E}` });
     let table = await screen.findByRole('table');
-    expect(cells(table)).toEqual([['yes, 90% *', 'small, 60%']]);
+    expect(cells(table)).toEqual([['yes, 90% *', 'small, 60% *']]);
+    expect(screen.getByText(STATED)).toBeTruthy();
+    cleanup();
+
+    // A call that asks only choice questions marks the confidence the model stated, and says what * means.
+    const choices = [verdict('c1', 'size', { kind: 'choice', value_text: 'small', confidence: 0.7, probability_source: 'stated' })];
+    renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: choices } })), hash: `#/calls/${E}` });
+    table = await screen.findByRole('table');
+    expect(cells(table)).toEqual([['small, 70% *']]);
     expect(screen.getByText(STATED)).toBeTruthy();
     cleanup();
 

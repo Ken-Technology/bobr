@@ -84,13 +84,16 @@ func (q *runQueue) add(project, id string) {
 	}
 }
 
-// cancel cancels a run this process executes, with cause; it does nothing for any other run.
-func (q *runQueue) cancel(id string, cause error) {
+// cancel cancels a run this process executes, with cause, and reports whether it did; it does nothing
+// for any other run.
+func (q *runQueue) cancel(id string, cause error) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if c := q.running[id]; c != nil {
+	c := q.running[id]
+	if c != nil {
 		c(cause)
 	}
+	return c != nil
 }
 
 // startedRun is a run taken from the queue, with its context.
@@ -250,35 +253,13 @@ func (s *Service) executeItems(ctx context.Context, x *Exec) ([]*Item, runEnd) {
 	if err != nil {
 		return nil, failed(err)
 	}
-	planner, ok := plannerFor(run.Kind)
-	if !ok {
-		return nil, failed(fmt.Errorf("run kind %s is not supported", run.Kind))
-	}
-	plan, err := planner.Plan(ctx, x)
+	plan, err := planItems(ctx, x)
 	if err != nil {
 		return nil, failed(err)
 	}
-	byID := make(map[string]*Item, len(plan))
-	for _, it := range plan {
-		byID[it.ResultID] = it
-	}
-
-	// The results of an earlier execution are finished: their items are not run again.
-	existing, _, err := s.store.ListResults(ctx, run.Project, core.EvalResultFilter{RunID: run.ID})
+	pairs, err := s.loadFinished(ctx, x, plan)
 	if err != nil {
 		return plan, failed(err)
-	}
-	pairs := newPairState(run)
-	for _, r := range existing {
-		it := byID[r.ID]
-		if it == nil {
-			it = &Item{ResultID: r.ID, Case: core.Case{ID: r.CaseID}, Candidate: candidateOf(run, r.Candidate), Repeat: r.Repeat, Split: r.Split, CallID: r.CallID}
-		}
-		x.finished = append(x.finished, Outcome{Item: it, Result: r})
-		pairs.index[r.ID] = len(x.finished) - 1
-		if r.Status == core.ResultOK || r.Status == core.ResultReused {
-			pairs.stored[r.ID] = true
-		}
 	}
 
 	// The suite's scorers, built once.
@@ -304,6 +285,12 @@ func (s *Service) executeItems(ctx context.Context, x *Exec) ([]*Item, runEnd) {
 			}
 			return plan, failed(fmt.Errorf("scorer %s: type %s is not built in this version", spec.Name, spec.Type))
 		}
+	}
+	if err := s.scoreLeftPairs(ctx, x, pairs, pairScorers); err != nil {
+		if ctx.Err() != nil {
+			return plan, runEnd{} // the run is stopping, or the server is
+		}
+		return plan, failed(err)
 	}
 
 	var remaining []*Item
@@ -360,7 +347,7 @@ func (s *Service) executeItems(ctx context.Context, x *Exec) ([]*Item, runEnd) {
 				pairs.index[d.o.Result.ID] = len(x.finished) - 1
 				x.mu.Unlock()
 				if d.out != nil {
-					pairs.memory[d.o.Result.ID] = pairOutput{out: d.out, noStore: d.noStore}
+					pairs.keep(d.o.Result.ID, pairOutput{out: d.out, noStore: d.noStore})
 				}
 				if end.status != "" {
 					continue // the run is ending: an item that finished meanwhile is kept, and nothing else runs
@@ -399,6 +386,79 @@ func (s *Service) executeItems(ctx context.Context, x *Exec) ([]*Item, runEnd) {
 		end = runEnd{status: core.RunDone}
 	}
 	return plan, end
+}
+
+// planItems answers the run's plan from the planner of its kind.
+func planItems(ctx context.Context, x *Exec) ([]*Item, error) {
+	planner, ok := plannerFor(x.Run.Kind)
+	if !ok {
+		return nil, fmt.Errorf("run kind %s is not supported", x.Run.Kind)
+	}
+	return planner.Plan(ctx, x)
+}
+
+// loadFinished puts the results of earlier executions in x.finished, each with its item of plan when
+// the plan has it: they are finished, and their items are not run again. It answers the pair state
+// that knows them.
+func (s *Service) loadFinished(ctx context.Context, x *Exec, plan []*Item) (*pairState, error) {
+	run := x.Run
+	byID := make(map[string]*Item, len(plan))
+	for _, it := range plan {
+		byID[it.ResultID] = it
+	}
+	existing, _, err := s.store.ListResults(ctx, run.Project, core.EvalResultFilter{RunID: run.ID})
+	if err != nil {
+		return nil, err
+	}
+	pairs := newPairState(run)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	for _, r := range existing {
+		it := byID[r.ID]
+		if it == nil {
+			it = &Item{ResultID: r.ID, Case: core.Case{ID: r.CaseID}, Candidate: candidateOf(run, r.Candidate), Repeat: r.Repeat, Split: r.Split, CallID: r.CallID}
+		}
+		x.finished = append(x.finished, Outcome{Item: it, Result: r})
+		pairs.index[r.ID] = len(x.finished) - 1
+		if r.Status == core.ResultOK || r.Status == core.ResultReused {
+			pairs.stored[r.ID] = true
+		}
+	}
+	return pairs, nil
+}
+
+// scoreLeftPairs scores each pair whose candidate's result an earlier execution recorded with no score
+// from a pair scorer, when the baseline's result is recorded too: that execution ended between the
+// item that completed the pair and its pair scoring (a pause decided on that item, or the server
+// stopping), so the pair is scored now, before any item runs.
+func (s *Service) scoreLeftPairs(ctx context.Context, x *Exec, ps *pairState, scorers []builtPair) error {
+	run := x.Run
+	if run.Baseline == "" || len(scorers) == 0 || len(ps.stored) == 0 {
+		return nil
+	}
+	names := make(map[string]bool, len(scorers))
+	for _, b := range scorers {
+		names[b.Spec.Name] = true
+	}
+	scores, err := s.store.ListScores(ctx, s.keys, run.Project, core.ScoreFilter{RunID: run.ID})
+	if err != nil {
+		return err
+	}
+	paired := map[string]bool{}
+	for _, sc := range scores {
+		if names[sc.Name] {
+			paired[sc.ResultID] = true
+		}
+	}
+	for _, o := range x.Finished() {
+		if o.Result.Candidate == run.Baseline || paired[o.Result.ID] || !ps.stored[o.Result.ID] {
+			continue
+		}
+		if err := s.scorePairs(ctx, x, o.Item, ps, scorers); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // candidateOf answers the run's candidate written raw, or one with only Raw set.
@@ -500,9 +560,17 @@ func (s *Service) runItem(ctx context.Context, x *Exec, it *Item, scorers []buil
 
 	var sc itemScore
 	if status != core.ResultError {
+		// An output generated here is paid for: an end of the run that comes while it is scored still lets
+		// it be scored and recorded, so it is never generated twice. Any other item is dropped.
+		sctx := ctx
+		if it.Output == nil && status == core.ResultOK {
+			var cancel context.CancelFunc
+			sctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), finishWait)
+			defer cancel()
+		}
 		var err error
-		sc, err = scoreItem(ctx, x, it, out, scorers)
-		if ctx.Err() != nil {
+		sc, err = scoreItem(sctx, x, it, out, scorers)
+		if sctx.Err() != nil {
 			return itemDone{} // a scorer cut short decided nothing
 		}
 		if err != nil {
@@ -535,8 +603,11 @@ func (s *Service) runItem(ctx context.Context, x *Exec, it *Item, scorers []buil
 		r.Output = nil
 		r.Scores = withoutText(r.Scores)
 	}
-	// The write outlives a stop that comes now: the item has finished and its calls are paid.
-	if _, err := s.store.PutResults(context.WithoutCancel(ctx), s.keys, []core.EvalResult{r}); err != nil {
+	// The write outlives a stop that comes now: the item has finished and its calls are paid. It is
+	// bounded as the run's end is, so a stuck database cannot hold the run.
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishWait)
+	defer cancel()
+	if _, err := s.store.PutResults(wctx, s.keys, []core.EvalResult{r}); err != nil {
 		return itemDone{err: err}
 	}
 	return itemDone{o: &Outcome{Item: it, Result: r, Budgets: budgets}, out: out, noStore: noStore}
@@ -557,17 +628,33 @@ type pairOutput struct {
 	noStore bool
 }
 
-// pairState is what the pairs of one execution need: the outputs in memory, the results stored with
-// an output before it, and where each finished result sits in x.finished.
+// pairState is what the pairs of one execution need: whether the run pairs, the outputs in memory, the
+// results stored with an output before it, and where each finished result sits in x.finished.
 type pairState struct {
 	run    *core.EvalRun
+	on     bool // the run has a baseline and its suite a pair scorer
 	memory map[string]pairOutput
 	stored map[string]bool
 	index  map[string]int
 }
 
 func newPairState(run *core.EvalRun) *pairState {
-	return &pairState{run: run, memory: map[string]pairOutput{}, stored: map[string]bool{}, index: map[string]int{}}
+	on := false
+	if suite := run.Specs.Suite; suite != nil && run.Baseline != "" {
+		on = slices.ContainsFunc(suite.Scorers, func(sc core.ScorerSpec) bool {
+			_, item := scorerFor(sc.Type)
+			_, pair := pairScorerFor(sc.Type)
+			return pair && !item
+		})
+	}
+	return &pairState{run: run, on: on, memory: map[string]pairOutput{}, stored: map[string]bool{}, index: map[string]int{}}
+}
+
+// keep holds a finished item's output for its pairs. A run that does not pair holds none.
+func (ps *pairState) keep(id string, po pairOutput) {
+	if ps.on {
+		ps.memory[id] = po
+	}
 }
 
 // output answers a finished item's output: from memory, or stored by an earlier execution. ok is
@@ -595,12 +682,17 @@ func (s *Service) pairOutput(ctx context.Context, ps *pairState, id string) (pai
 // case and repeat when it is a candidate's, with every candidate's when it is the baseline's. Each pair
 // runs once, as soon as both outputs exist in this execution; its scores go on the candidate's result
 // and its cost onto the candidate's outcome, so the run's spend counts it.
+//
+// A pair's cost lives only in memory: nothing updates a stored result's cost, so eval_results.cost_usd
+// never counts it, and after a resume the pairs of earlier executions drop out of the candidates' cost
+// in the summary and out of the spend a pause writes. The spend an ended run writes comes from its
+// ledger rows (testSpendEnd), which count every pair's judge calls.
 func (s *Service) scorePairs(ctx context.Context, x *Exec, it *Item, ps *pairState, scorers []builtPair) error {
 	run := x.Run
 	if run.Baseline == "" || len(scorers) == 0 {
 		return nil
 	}
-	if _, ok := ps.memory[it.ResultID]; !ok {
+	if _, ok := ps.memory[it.ResultID]; !ok && !ps.stored[it.ResultID] {
 		return nil // an item with no output pairs with nothing
 	}
 	baseItem := func(cand *Item) *Item {
@@ -658,7 +750,10 @@ func (s *Service) scorePairs(ctx context.Context, x *Exec, it *Item, ps *pairSta
 				scores = withoutText(scores)
 			}
 			if len(scores) > 0 {
-				if err := s.store.PutScores(context.WithoutCancel(ctx), s.keys, scores); err != nil {
+				wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishWait)
+				err := s.store.PutScores(wctx, s.keys, scores)
+				cancel()
+				if err != nil {
 					return err
 				}
 			}
@@ -676,21 +771,29 @@ func (s *Service) scorePairs(ctx context.Context, x *Exec, it *Item, ps *pairSta
 }
 
 // finish writes how the run ended: skipped results for a stop, the summary, the end hooks and the
-// run's last update. A pause writes its status and the summary so far, and runs no end hook.
+// run's last update. A pause writes its status and the summary so far, and runs no end hook. A stop
+// written meanwhile (from another process, or after this execution decided its end) wins: a pause
+// then ends as a stop does, and a done or failed run is written stopped with the stop's reason.
 func (s *Service) finish(ctx context.Context, x *Exec, plan []*Item, end runEnd) {
 	// The run's own context may have ended with a stop: its last writes do not.
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishWait)
 	defer cancel()
 	run := x.Run
-	now := s.clock.Now().UTC()
-	switch end.status {
-	case core.RunPaused:
+	if end.status == core.RunPaused {
 		run.Status, run.StopReason, run.ResumeAt = core.RunPaused, end.stop.Reason, end.stop.ResumeAt
 		run.Summary, run.SpentUSD = summarize(x), spent(x)
-		if err := s.store.UpdateRun(wctx, run, core.RunRunning); err != nil {
-			s.log.Warn("eval: a paused run could not be written", "run", run.ID, "err", err)
+		err := s.store.UpdateRun(wctx, run, core.RunRunning)
+		reason, stopped := s.stoppedMeanwhile(wctx, run, err)
+		if !stopped {
+			if err != nil {
+				s.log.Warn("eval: a paused run could not be written", "run", run.ID, "err", err)
+			}
+			return
 		}
-		return
+		end = runEnd{status: core.RunStopped, stop: &Stop{Status: core.RunStopped, Reason: reason}}
+	}
+	now := s.clock.Now().UTC()
+	switch end.status {
 	case core.RunStopped:
 		if err := s.skipRest(wctx, x, plan); err != nil {
 			s.log.Warn("eval: the skipped items of a stopped run could not be written", "run", run.ID, "err", err)
@@ -709,9 +812,53 @@ func (s *Service) finish(ctx context.Context, x *Exec, plan []*Item, end runEnd)
 			s.log.Warn("eval: an end hook failed", "run", run.ID, "hook", i, "err", err)
 		}
 	}
-	if err := s.store.UpdateRun(wctx, run, core.RunRunning, core.RunStopped); err != nil {
+	ifStatus := []string{core.RunRunning}
+	if run.Status == core.RunStopped {
+		ifStatus = append(ifStatus, core.RunStopped) // Stop wrote the status first
+	}
+	err := s.store.UpdateRun(wctx, run, ifStatus...)
+	if reason, stopped := s.stoppedMeanwhile(wctx, run, err); stopped {
+		run.Status, run.StopReason = core.RunStopped, reason
+		err = s.store.UpdateRun(wctx, run, core.RunStopped)
+	}
+	if err != nil {
 		s.log.Warn("eval: the end of a run could not be written", "run", run.ID, "err", err)
 	}
+}
+
+// stoppedMeanwhile reports whether err, from a write of the run's end, is a conflict with a stop
+// written since, and answers that stop's reason.
+func (s *Service) stoppedMeanwhile(ctx context.Context, run *core.EvalRun, err error) (string, bool) {
+	if !errors.Is(err, core.ErrConflict) {
+		return "", false
+	}
+	stored, err := s.store.GetEvalRun(ctx, run.Project, run.ID)
+	if err != nil || stored.Status != core.RunStopped {
+		return "", false
+	}
+	return cmp.Or(stored.StopReason, core.StopRequested), true
+}
+
+// endStopped ends a run Stop stopped that no execution ends: it plans the run again, takes the results
+// it has, and ends it as finish ends a stopped run. When the plan or the results cannot be read, no
+// item is skipped; the rest of the end is still written, so the end hooks close the run's counter.
+// The pair costs of earlier executions are not in its summary (see scorePairs).
+func (s *Service) endStopped(ctx context.Context, run *core.EvalRun) {
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishWait)
+	defer cancel()
+	x := &Exec{Run: run, Svc: s}
+	if a := s.API(); a != nil {
+		x.Caller = a
+	}
+	plan, err := planItems(wctx, x)
+	if err != nil {
+		s.log.Warn("eval: a stopped run could not be planned; no item is skipped", "run", run.ID, "err", err)
+	}
+	if _, err := s.loadFinished(wctx, x, plan); err != nil {
+		s.log.Warn("eval: a stopped run's results could not be read; no item is skipped", "run", run.ID, "err", err)
+		plan = nil
+	}
+	s.finish(wctx, x, plan, runEnd{status: core.RunStopped, stop: &Stop{Status: core.RunStopped, Reason: run.StopReason}})
 }
 
 // skipRest records a skipped result for every planned item that has none.

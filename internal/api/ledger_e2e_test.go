@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/cli"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
@@ -147,8 +148,8 @@ func ingestBody(t *testing.T, rows ...map[string]any) string {
 }
 
 // TestIngestCalls: posted rows are stored untrusted in the key's project, empty fields are filled, bobr
-// prices each row (these name no model, so they cost 0) while the vendor's cost stays in usage, a row
-// posted twice is skipped, and one bad row refuses the whole request.
+// prices each row (these name no model, so they cost 0) while the vendor's cost stays in usage, a vendor's
+// finish reason is mapped, a row posted twice is skipped, and one bad row refuses the whole request.
 func TestIngestCalls(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
@@ -160,7 +161,7 @@ func TestIngestCalls(t *testing.T) {
 		map[string]any{"external_id": "ingest-b", "operation": "support.other", "started_at": hourAgo, "status": "error",
 			"error_kind": "server_error", "sensitive": true, "error_message": "the vendor saw ingest-secret-text"},
 		map[string]any{"external_id": "ingest-c", "operation": "support.reply", "started_at": hourAgo, "status": "ok",
-			"finish_reason": "stop", "tier": 1,
+			"finish_reason": "eos", "tier": 1, // a vendor's own word for stop, as an SDK's direct call posts it
 			"usage":    map[string]any{"input_tokens": 60, "cache_read_tokens": 40, "output_tokens": 5, "vendor_cost_usd": 0.002},
 			"cost_usd": 0.5, "cost_source": "price_table"},
 	)
@@ -229,7 +230,6 @@ func TestIngestCalls(t *testing.T) {
 		{"cost too large", ingestBody(t, ingestRow(map[string]any{"cost_usd": 1e9, "cost_source": "estimate"})), "calls[0]: cost_usd"},
 		{"negative vendor cost", ingestBody(t, ingestRow(map[string]any{"usage": map[string]any{"vendor_cost_usd": -1}})), "calls[0]: usage.vendor_cost_usd"},
 		{"bad status", ingestBody(t, ingestRow(map[string]any{"status": "maybe"})), "calls[0]: status"},
-		{"bad finish_reason", ingestBody(t, ingestRow(map[string]any{"finish_reason": "done"})), "calls[0]: finish_reason"},
 		{"control character", ingestBody(t, ingestRow(map[string]any{"tenant": "acme\nfake"})), "calls[0]: tenant"},
 		{"raw over 4 KiB", ingestBody(t, ingestRow(map[string]any{"usage": map[string]any{"raw": bigRaw}})), "calls[0]: usage.raw"},
 		{"raw not an object", ingestBody(t, ingestRow(map[string]any{"usage": map[string]any{"raw": []int{1}}})), "calls[0]: usage.raw"},
@@ -541,7 +541,7 @@ func TestIngestImportLaterBatch(t *testing.T) {
 	}
 }
 
-// TestIngestPricedByBobr: a call key cannot make up spend. A posted row is priced from bobr's price
+// TestIngestPricedByBobr: a call key cannot set the cost. A posted row is priced from bobr's price
 // table whatever cost it claims, a row naming a model bobr does not know costs 0, an admin's import
 // keeps its own cost, and spend splits the rows by trusted.
 func TestIngestPricedByBobr(t *testing.T) {
@@ -627,5 +627,28 @@ func TestIngestPricedByBobr(t *testing.T) {
 	}
 	if r := stored()["priced-import"]; r.CostUSD != 250000 || r.CostSource != core.CostVendorReported || !r.Trusted {
 		t.Errorf("imported row: cost %v %q, trusted %v; want 250000 vendor_reported, trusted", r.CostUSD, r.CostSource, r.Trusted)
+	}
+}
+
+// flatPricer prices every attempt at 0.25 USD, source estimate, whatever its model, entry and usage.
+type flatPricer struct{}
+
+func (flatPricer) Cost(core.ModelSpec, core.RouteVendor, core.Usage) (float64, core.CostSource) {
+	return 0.25, core.CostEstimate
+}
+
+// TestIngestPricedByTheServersPricer: a posted row is priced by the pricer the server prices its own attempts
+// with, not by a pricer of its own.
+func TestIngestPricedByTheServersPricer(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.Pricer = flatPricer{} })
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	row := ingestRow(map[string]any{"external_id": "priced-by-server", "model": "small-1", "vendor": "fake-a",
+		"usage": map[string]any{"input_tokens": 12, "output_tokens": 5}})
+	if resp, got := srv.Do(t, "POST", "/v1/ledger/calls", ingestBody(t, row)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("ingest: %d %s", resp.StatusCode, got)
+	}
+	rows, _, err := srv.Store.ListCalls(context.Background(), srv.Project, core.CallFilter{ExternalID: "priced-by-server"})
+	if err != nil || len(rows) != 1 || rows[0].CostUSD != 0.25 || rows[0].CostSource != core.CostEstimate {
+		t.Fatalf("posted row: %+v, %v; want cost 0.25 estimate, from the server's pricer", rows, err)
 	}
 }

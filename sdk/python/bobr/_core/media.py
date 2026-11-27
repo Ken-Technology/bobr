@@ -89,7 +89,7 @@ def _post(
     """Send body once (R13) with R2's headers, and return the 200 answer and its JSON object."""
     if scope.model:
         body["model"] = scope.model
-    data = json.dumps(body, separators=(",", ":")).encode()
+    data = json.dumps(body, separators=(",", ":"), allow_nan=False).encode()  # NaN is not JSON: raise, send nothing
     answer: object = yield HTTPRequest("POST", f"{state.url}{path}", call.call_headers(state, scope), data)
     if not isinstance(answer, (HTTPResponse, NoAnswer)):
         raise TypeError(f"an HTTPRequest was answered with {type(answer).__name__}")
@@ -112,17 +112,10 @@ def _post(
 
 
 def _call_fields(resp: HTTPResponse) -> dict[str, Any]:
-    """The call fields of a 200 answer's headers, read by R2's reader itself: it reads the headers alone when
-    the body is an empty object, so these fields read exactly as a chat call's do."""
-    r = call.read_result(HTTPResponse(200, resp.headers, b"{}"))
-    return {
-        "call_id": r.call_id,
-        "vendor": r.vendor,
-        "model": r.model,
-        "variant": r.variant,
-        "cost_usd": r.cost_usd,
-        "fell_back": r.fell_back,
-    }
+    """The call fields of a 200 answer's headers, read by R2's header reader, so they read exactly as a chat
+    call's do."""
+    fields = call.header_fields(resp.headers)
+    return {k: fields[k] for k in ("call_id", "vendor", "model", "variant", "cost_usd", "fell_back")}
 
 
 def _bad(resp: HTTPResponse, message: str) -> BadResponse:

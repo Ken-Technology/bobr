@@ -43,6 +43,12 @@ describe('detailLines', () => {
     expect(other.startsWith('note: yyy')).toBe(true);
     expect(cut('short')).toBe('short');
   });
+
+  it('never splits a character of two units', () => {
+    // The emoji's two units sit at 6 and 7; a cut at 7 would keep only the first.
+    expect(cut('abcdef😀ghijk', 10)).toBe('abcdef...');
+    expect(cut('abcde😀ghijkl', 10)).toBe('abcde😀...');
+  });
 });
 
 describe('suggestionsOf', () => {

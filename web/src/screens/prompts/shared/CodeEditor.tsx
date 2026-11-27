@@ -12,8 +12,8 @@
 // root of its host element: its look comes from the theme below, its size and border from
 // prompts.css on the host. CodeMirror sets inline styles only through the CSSOM, which the CSP
 // allows too.
-import { useEffect, useRef } from 'react';
-import type { AnnotationType, Extension } from '@codemirror/state';
+import { useEffect, useRef, useState } from 'react';
+import type { AnnotationType, Compartment, Extension } from '@codemirror/state';
 import type { DecorationSet, EditorView, ViewUpdate } from '@codemirror/view';
 import { scanTemplate } from './template';
 
@@ -76,13 +76,21 @@ function parts(state: CodeMirror['state'], v: CodeMirror['view']): Omit<CodeMirr
 
 let loading: Promise<CodeMirror> | undefined;
 
-// loadCodeMirror loads CodeMirror once, for every editor.
+// loadCodeMirror loads CodeMirror once, for every editor. A load that fails is forgotten, so the next
+// editor tries again: a tab left open across an upgrade asks for chunk names the server no longer has.
 export function loadCodeMirror(): Promise<CodeMirror> {
   loading ??= Promise.all([import('@codemirror/state'), import('@codemirror/view'), import('@codemirror/commands')]).then(
     ([state, view, commands]) => ({ state, view, commands, ...parts(state, view) }),
+    (e: unknown) => {
+      loading = undefined;
+      throw e;
+    },
   );
   return loading;
 }
+
+// NOT_LOADED is what an editor's box says when CodeMirror did not load.
+export const NOT_LOADED = 'The editor did not load. Reload the page.';
 
 // shadowParent is a new element inside host's shadow root, for an editor to mount in.
 export function shadowParent(host: HTMLElement): { root: ShadowRoot; parent: HTMLDivElement } {
@@ -100,11 +108,13 @@ export function CodeEditor({ value, onChange, label, minLines = 3 }: {
   minLines?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const view = useRef<{ view: EditorView; cm: CodeMirror } | null>(null);
-  const latest = useRef({ value, onChange });
-  latest.current = { value, onChange };
-  // The view is made once, read only or not and labelled as the first render says.
-  const first = useRef({ readOnly: !onChange, label, minLines });
+  const view = useRef<{ view: EditorView; cm: CodeMirror; access: Compartment } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const readOnly = !onChange;
+  // The view is made once, from the newest props when CodeMirror has loaded. Its height stays the one
+  // it was made with; read only and the label follow the props (the effect below).
+  const latest = useRef({ value, onChange, readOnly, label, minLines });
+  latest.current = { value, onChange, readOnly, label, minLines };
 
   useEffect(() => {
     let live = true;
@@ -112,7 +122,8 @@ export function CodeEditor({ value, onChange, label, minLines = 3 }: {
     void loadCodeMirror().then((cm) => {
       if (!live || !host.current) return;
       const { root, parent } = shadowParent(host.current);
-      const at = first.current;
+      const at = latest.current;
+      const access = new cm.state.Compartment();
       const v = new cm.view.EditorView({
         root,
         parent,
@@ -122,8 +133,7 @@ export function CodeEditor({ value, onChange, label, minLines = 3 }: {
             cm.commands.history(),
             cm.view.keymap.of([...cm.commands.defaultKeymap, ...cm.commands.historyKeymap]),
             cm.view.EditorView.lineWrapping,
-            cm.state.EditorState.readOnly.of(at.readOnly),
-            cm.view.EditorView.contentAttributes.of({ 'aria-label': at.label }),
+            access.of(accessOf(cm, at.readOnly, at.label)),
             cm.view.EditorView.updateListener.of((u) => {
               if (u.docChanged && !u.transactions.some((t) => t.annotation(cm.fromParent))) latest.current.onChange?.(u.state.doc.toString());
             }),
@@ -134,8 +144,8 @@ export function CodeEditor({ value, onChange, label, minLines = 3 }: {
         }),
       });
       made = { view: v, parent };
-      view.current = { view: v, cm };
-    });
+      view.current = { view: v, cm, access };
+    }, () => live && setFailed(true));
     return () => {
       live = false;
       made?.view.destroy();
@@ -143,6 +153,11 @@ export function CodeEditor({ value, onChange, label, minLines = 3 }: {
       view.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const at = view.current;
+    at?.view.dispatch({ effects: at.access.reconfigure(accessOf(at.cm, readOnly, label)) });
+  }, [readOnly, label]);
 
   // A new value from the parent replaces the text in one transaction.
   useEffect(() => {
@@ -152,5 +167,11 @@ export function CodeEditor({ value, onChange, label, minLines = 3 }: {
     }
   }, [value]);
 
-  return <div ref={host} className={onChange ? 'pr-code' : 'pr-code ro'} />;
+  // CodeMirror mounts in a shadow root only once it loaded, so a message in the box shows.
+  return <div ref={host} className={onChange ? 'pr-code' : 'pr-code ro'}>{failed && <p className="pr-err" role="alert">{NOT_LOADED}</p>}</div>;
+}
+
+// accessOf is whether an editor takes typing, and its aria-label.
+function accessOf(cm: CodeMirror, readOnly: boolean, label: string): Extension {
+  return [cm.state.EditorState.readOnly.of(readOnly), cm.view.EditorView.contentAttributes.of({ 'aria-label': label })];
 }

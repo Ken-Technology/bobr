@@ -193,6 +193,12 @@ func TestRefusedRequests(t *testing.T) {
 			"an image with no URL (a file source) cannot be sent to an OpenAI-format vendor"},
 		"long part type": {&core.Request{Format: "anthropic", Messages: user1(core.ContentPart{Type: core.PartType(strings.Repeat("a", 50)),
 			Raw: json.RawMessage(`{}`)})}, "a " + strings.Repeat("a", 40) + " part cannot be sent to an OpenAI-format vendor"},
+		// A native call's caller chooses the type: one that is not plain is not named back.
+		"unplain part type": {&core.Request{Messages: user1(core.ContentPart{Type: "x y\u0001\u001b[31mRED"})},
+			"a part of that type cannot be sent to an OpenAI-format vendor"},
+		"unplain tool result part": {&core.Request{Messages: []core.Message{{Role: core.RoleTool, ToolCallID: "c1",
+			Content: []core.ContentPart{{Type: "x y\u0001\u001b[31mRED"}}}}},
+			"a tool result with a part of that type cannot be sent to an OpenAI-format vendor"},
 	} {
 		_, err := openai.EncodeRequest(c.req, core.Target{VendorModel: "m"})
 		if err == nil || (c.want != "" && err.Error() != c.want) {

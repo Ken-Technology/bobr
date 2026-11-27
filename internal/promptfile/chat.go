@@ -48,11 +48,12 @@ type section struct {
 	start, end  int
 }
 
-// parseChat reads the body of a chat prompt file into messages. \r\n line ends read as \n.
-func parseChat(body string) ([]core.PromptMessage, error) {
+// parseChat reads the body of a chat prompt file into messages. \r\n line ends read as \n. first is the file's
+// line number of the body's first line, so an error names the line of the file.
+func parseChat(body string, first int) ([]core.PromptMessage, error) {
 	body = strings.ReplaceAll(body, "\r\n", "\n")
 	var sections []section
-	for pos, n := 0, 1; pos < len(body); n++ {
+	for pos, n := 0, first; pos < len(body); n++ {
 		line, next := body[pos:], len(body)
 		if i := strings.IndexByte(line, '\n'); i >= 0 {
 			line, next = line[:i], pos+i+1
