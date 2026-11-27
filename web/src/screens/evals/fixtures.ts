@@ -64,7 +64,7 @@ export const calibrations: Record<string, CalibrationAnswer> = {
   } satisfies CalibrationAnswer,
 };
 
-// The runs.
+// The runs. A run with a baseline lists it first, in candidates and in its summary, as the server does.
 
 function cand(candidate: string, over: Partial<CandidateSummary>): CandidateSummary {
   return {
@@ -108,15 +108,15 @@ const PAIRWISE = {
 const allRuns: EvalRun[] = [
   run('run-q3', {
     suite: 'support-quality', status: 'running', created_at: hoursAgo(0.2), spent_usd: 0.0231,
-    candidates: [{ kind: 'variant', raw: 'variant:concise' }, { kind: 'variant', raw: 'variant:default' }], baseline: 'variant:default',
+    candidates: [{ kind: 'variant', raw: 'variant:default' }, { kind: 'variant', raw: 'variant:concise' }], baseline: 'variant:default',
   }),
   run('run-q2', {
     suite: 'support-quality', created_at: hoursAgo(5), finished_at: hoursAgo(4.9), spent_usd: 0.1364,
-    candidates: [{ kind: 'variant', raw: 'variant:concise' }, { kind: 'variant', raw: 'variant:default' }], baseline: 'variant:default',
+    candidates: [{ kind: 'variant', raw: 'variant:default' }, { kind: 'variant', raw: 'variant:concise' }], baseline: 'variant:default',
     summary: {
       candidates: [
-        cand('variant:concise', { scored: 33, passed: 32, grader_errors: 1, score: 0.97, low: 0.847, high: 0.995, code_scored: 34, code_score: 1, code_low: 0.898, code_high: 1, cost_usd: 0.0655, latency_p50_ms: 640, latency_p95_ms: 1180 }),
         cand('variant:default', { scored: 33, passed: 31, grader_errors: 1, score: 0.939, low: 0.804, high: 0.983, code_scored: 34, code_score: 1, code_low: 0.898, code_high: 1, cost_usd: 0.0709 }),
+        cand('variant:concise', { scored: 33, passed: 32, grader_errors: 1, score: 0.97, low: 0.847, high: 0.995, code_scored: 34, code_score: 1, code_low: 0.898, code_high: 1, cost_usd: 0.0655, latency_p50_ms: 640, latency_p95_ms: 1180 }),
       ],
       // The stored summary lists dev flips only.
       diffs: [CONCISE_VS_DEFAULT],
@@ -137,11 +137,11 @@ const allRuns: EvalRun[] = [
   }),
   run('run-pair-1', {
     suite: 'support-pairwise', created_at: hoursAgo(30), finished_at: hoursAgo(29.8), spent_usd: 0.0934,
-    candidates: [{ kind: 'settings', raw: 'model:small-2' }, { kind: 'variant', raw: 'variant:default' }], baseline: 'variant:default',
+    candidates: [{ kind: 'variant', raw: 'variant:default' }, { kind: 'settings', raw: 'model:small-2' }], baseline: 'variant:default',
     summary: {
       candidates: [
-        cand('model:small-2', { score: 0.5, low: 0.5, high: 0.5, interval: 'bootstrap', cost_usd: 0.0512, latency_p50_ms: 540, latency_p95_ms: 910 }),
         cand('variant:default', { score: 0.5, low: 0.5, high: 0.5, interval: 'bootstrap', cost_usd: 0.0422 }),
+        cand('model:small-2', { score: 0.5, low: 0.5, high: 0.5, interval: 'bootstrap', cost_usd: 0.0512, latency_p50_ms: 540, latency_p95_ms: 910 }),
       ],
       pairwise: [PAIRWISE],
     },
