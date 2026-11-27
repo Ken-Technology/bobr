@@ -1930,8 +1930,8 @@ paths:
         exactly one of `text`, `json` and `parts` (text and image parts). A
         question is `boolean`, `choice` (with 2 to 32 `options`) or `score`
         (with 2 to 32 `levels`, lowest first). Limits: 1 to 100 items, 1 to 32
-        questions, at most 1000 pairs, ids of 1 to 128 characters. `extra` goes
-        to the vendor as it is.
+        questions, at most 1000 pairs, ids of 1 to 128 characters with no
+        control characters. `extra` goes to the vendor as it is.
 
         bobr checks every answer before it accepts the attempt: every pair is
         answered exactly once; the kind matches; a choice is one of the
@@ -2492,6 +2492,9 @@ paths:
         (for a choice question, the total variation distance between their
         two distributions). `shift` and `disagree` count answered verdicts;
         `abstain` counts every answer.
+
+        A report reads at most 10,000 series (question, kind and vendor): an
+        operation over that answers 400, and `question` narrows it to one.
       x-bobr-role: read
       security:
         - bearerAuth: []
@@ -2508,7 +2511,7 @@ paths:
           description: One question id. Empty is every question.
           schema:
             type: string
-            maxLength: 256
+            maxLength: 128
         - name: days
           in: query
           description: How many days the report shows, ending today (UTC).
@@ -4802,9 +4805,10 @@ paths:
         set, with the vendors that meet each, and every pair no vendor of its
         route meets: an override and an operation it reaches, or an
         operation's own requirement. `operation` keeps only that operation;
-        `tenant` keeps only the overrides of that tenant. Needs the `read`
-        role. The CLI's `bobr privacy check` exits 7 when `unmet` is not
-        empty.
+        `tenant` keeps only the overrides of that tenant. `skipped` names
+        the objects the server cannot read, whose requirements the check
+        cannot see. Needs the `read` role. The CLI's `bobr privacy check`
+        exits 7 when `unmet` or `skipped` is not empty.
       x-bobr-role: read
       parameters:
         - name: operation
@@ -6804,7 +6808,9 @@ paths:
       description: |
         With `dry_run`, answers how many calls and spans would be sent and
         sends nothing. Otherwise answers 202 and goes on sending after the
-        answer.
+        answer, until the window is done or bobr stops. Each bobr process
+        sends one replay to an exporter at a time: another to the same
+        exporter answers 409 until the first ends.
       x-bobr-role: admin
       requestBody:
         required: true
@@ -6833,6 +6839,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/analytics/rebuild:
     post:
@@ -12532,7 +12540,7 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-          description: Unique among the call's items.
+          description: Unique among the call's items. No control characters.
         text:
           type: string
         json:
@@ -12551,7 +12559,7 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-          description: Unique among the call's questions.
+          description: Unique among the call's questions. No control characters.
         kind:
           type: string
           enum:
@@ -16442,7 +16450,11 @@ components:
           $ref: "#/components/schemas/Change"
         warnings:
           type: array
-          description: The failed checks of an advisory eval gate. The write was applied. Left out when none.
+          description: |
+            The failed checks of an advisory eval gate, and `registry_reload` when this process could not
+            reload the registry after the write: it serves the old registry, and its exporters send no
+            text, until a reload succeeds (the poll tries every 2 seconds). The write was applied. Left
+            out when none.
           items:
             $ref: "#/components/schemas/CheckResult"
     DryRunResult:
@@ -17863,6 +17875,17 @@ components:
                 description: "Why each route entry falls short, in route order, such as `fake-r (region: us is not in eu)`."
                 items:
                   type: string
+        skipped:
+          type: array
+          description: |
+            Each settings, group, operation and override object stored in a
+            form this server cannot read (such as one a newer version wrote),
+            as `<kind> <name>`, whatever the filters: the check cannot see
+            what it requires. Calls still fail closed on it: a call to a
+            skipped operation, or one a skipped object reaches whose
+            requirement cannot be read, is refused with `unavailable`.
+          items:
+            type: string
 
     # ---- The model catalog (internal/core/catalog.go, and its kinds in internal/core/registry.go) ----
 
@@ -22616,7 +22639,10 @@ components:
           description: |
             By outcome: accepted, duplicate, skipped_gateway,
             skipped_not_model, skipped_outer_span, text_dropped_sensitive,
-            rejected_invalid, rejected_limit.
+            rejected_invalid, rejected_limit, and the trace store's
+            span_stored, span_duplicate, span_dropped_sampled,
+            span_dropped_limit, span_dropped_time,
+            span_text_dropped_sensitive and score_imported.
           additionalProperties:
             type: integer
             format: int64

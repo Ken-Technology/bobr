@@ -10,7 +10,7 @@ import { ago, count, dateShort, money, percent, tokens } from '../../lib/format'
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { ErrorState, Kbd, Panel, Pill } from '../../ui/kit';
-import { type PcShares, pcChips, pcDayLabel, pcDayShares, pcDays, pcMisses, pcNotBuilt, pcPts } from './data';
+import { type PcShares, pcChips, pcDayLabel, pcDayShares, pcDays, pcFits, pcMisses, pcNotBuilt, pcPts } from './data';
 import type { CacheCalibrationList, CacheExplanation, CachePlanList, CachePlanRecord, CacheReport, CacheReportRow, CallList } from './types';
 
 interface Read<T> { data?: T; error?: unknown; reload(): void }
@@ -74,10 +74,10 @@ export function Drawer({ operation, rows, since, until, plans, onClose }: Drawer
   const days = useMemo(() => pcDays(since, until), [since, until]);
   const daily = useAll<CacheReport>(days.map((d) => ({ path: '/admin/v1/cache/report', query: { operation, since: d.since, until: d.until } })));
   const dayRows = daily.data?.flatMap((r) => r.rows);
-  // vendors are the ones in the operation's rows, from the page's report or the days', once either has
-  // answered; when the days failed there are none to wait for.
+  // served is the operation's rows from the page's report and the days', once either has answered; when
+  // the days failed there are none to wait for.
   const answered = rows !== undefined || dayRows !== undefined || daily.error !== undefined;
-  const vendors = answered ? new Set([...(rows ?? []), ...(dayRows ?? [])].map((r) => r.vendor)) : undefined;
+  const served = answered ? [...(rows ?? []), ...(dayRows ?? [])] : undefined;
   const variants = new Set([...(rows ?? []), ...(dayRows ?? [])].map((r) => r.variant));
 
   return (
@@ -98,7 +98,7 @@ export function Drawer({ operation, rows, since, until, plans, onClose }: Drawer
         <History operation={operation} many={variants.size > 1} />
       </Section>
       <Section title="Vendor fit">
-        <Fit vendors={vendors} />
+        <Fit rows={served} />
       </Section>
       <Section title="Recent misses">
         <Misses operation={operation} />
@@ -223,28 +223,36 @@ function Plan({ p, many }: { p: CachePlanRecord; many: boolean }) {
   );
 }
 
-// Fit is the newest fit of each vendor model whose vendor serves the operation.
-function Fit({ vendors }: { vendors?: Set<string> }) {
+const NO_FIT = 'No fit yet: replicas count as 1';
+
+// Fit is the newest fit of each vendor and vendor model the operation runs on; one with none says so.
+function Fit({ rows }: { rows?: CacheReportRow[] }) {
   const cal = useApi<CacheCalibrationList>('/admin/v1/cache/calibrations');
   const fail = failure(cal.error, cal.reload);
   if (fail) return fail;
-  if (!cal.data || !vendors) return null;
-  const fits = cal.data.calibrations.filter((c) => vendors.has(c.vendor));
-  if (!fits.length) return <p className="pc-none">No fit yet: replicas count as 1</p>;
+  if (!cal.data || !rows) return null;
+  const fits = pcFits(cal.data.calibrations, rows);
+  if (!fits.some((f) => f.fit)) return <p className="pc-none">{NO_FIT}</p>;
   return (
     <table className="pc-table">
       <thead>
         <tr><th>Vendor</th><th>Replicas</th><th>Stickiness</th><th>Error</th><th>Calls</th><th>Computed</th></tr>
       </thead>
       <tbody>
-        {fits.map((c) => (
-          <tr key={c.id}>
-            <td><span className="mono">{c.vendor}</span><span className="pc-sub mono">{c.vendor_model}</span></td>
-            <td className="pc-replicas">{count(c.replicas)}</td>
-            <td>{percent(c.stickiness)}</td>
-            <td>{pcPts(c.error)}</td>
-            <td>{count(c.calls)}</td>
-            <td title={c.computed_at}>{ago(c.computed_at)}</td>
+        {fits.map(({ vendor, vendor_model, fit: c }) => (
+          <tr key={JSON.stringify([vendor, vendor_model])}>
+            <td><span className="mono">{vendor}</span><span className="pc-sub mono">{vendor_model}</span></td>
+            {c ? (
+              <>
+                <td className="pc-replicas">{count(c.replicas)}</td>
+                <td>{percent(c.stickiness)}</td>
+                <td>{pcPts(c.error)}</td>
+                <td>{count(c.calls)}</td>
+                <td title={c.computed_at}>{ago(c.computed_at)}</td>
+              </>
+            ) : (
+              <td colSpan={5} className="muted">{NO_FIT}</td>
+            )}
           </tr>
         ))}
       </tbody>

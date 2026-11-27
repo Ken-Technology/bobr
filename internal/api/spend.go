@@ -87,13 +87,11 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	// The store's last row is the total, answered on its own.
+	// The store's last row is the total, answered on its own. The store always sends it, even when no row
+	// matches, so the rows left are never nil and answer [] when empty.
 	var total core.SpendRow
 	if n := len(rows); n > 0 && rows[n-1].Total {
 		rows, total = rows[:n-1], rows[n-1]
-	}
-	if rows == nil {
-		rows = []core.SpendRow{}
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Rows  []core.SpendRow `json:"rows"`
