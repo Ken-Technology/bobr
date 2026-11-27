@@ -49,7 +49,7 @@ unsorted
 
 ## The headers a call can send
 
-Every value is at most 256 bytes of UTF-8 with no control characters, unless the table says otherwise.
+The operation, tenant, entity, unit, session, variant, run and prompt values are each at most 256 bytes of UTF-8 with no control characters.
 
 | Header | What it does |
 | -- | -- |
@@ -355,7 +355,7 @@ Each format has its own error body:
 | Anthropic | `/v1/messages` | `{"type": "error", "error": {"type", "message"}}`: `type` is Anthropic's error type for the status |
 | Native | `/v1/calls`, `/v1/rerank`, `/v2/rerank`, `/v1/ledger/calls` | `{"error": {"code", "message", "kind"}}`: `code` is `vendor_error` when a vendor failed, with the error kind in `kind` |
 
-bobr's own codes are `unauthorized` (401), `forbidden` (403), `invalid` (400, or 413 for a body over 32 MiB), `not_found` (404), `canceled` (499, the caller went away), `limited` (503, bobr holds too many request bodies), `unavailable` (503), `loop` (508) and `internal` (500). A budget that refuses the call answers 429 `budget_exceeded`.
+bobr's own codes are `unauthorized` (401), `forbidden` (403), `invalid` (400, or 413 for a body over 32 MiB), `not_found` (404), `canceled` (499, the caller went away), `limited` (503, bobr holds too many request bodies), `unavailable` (503), `loop` (508) and `internal` (500). A budget that refuses the call answers 429 `budget_exceeded`. The tenancy features add `privacy_unmet` (400, no vendor meets the call's privacy requirement), `pick_not_allowed` (400), `tenant_key_required` (400) and `tenant_key_rejected` (502, the tenant's own vendor key failed).
 
 When every attempt failed, the error kind of the last vendor the call was sent to sets the status:
 
@@ -368,7 +368,7 @@ When every attempt failed, the error kind of the last vendor the call was sent t
 | 503 | `limited`, `circuit_open` |
 | 504 | `timeout`, `expired` |
 
-On `/v1/messages` the kind `unavailable` answers 404 instead, which Anthropic's clients never retry. `Retry-After` gives the seconds to wait when the kind is `rate_limit`, `limited` or `circuit_open`.
+On `/v1/messages` the kind `unavailable` answers 404 instead, which Anthropic's clients never retry. `Retry-After` gives the seconds to wait when the kind is `rate_limit`, `limited` or `circuit_open`, and on a `budget_exceeded` answer when the budget says when it resets.
 
 An answer that carries `X-Bobr-Call-Id` is final. The gateway already walked the operation's route, trying each vendor it allows, and a blind retry would bill the call again. Read `x-should-retry`: it is `true` only when bobr held the call back before any vendor was billed, and then `Retry-After` says when to try again. This error came from bobr, so it has a call id and says not to retry:
 

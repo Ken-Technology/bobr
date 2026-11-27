@@ -43,7 +43,8 @@ type Arg struct {
 }
 
 // Values are parsed arguments, keyed by Arg.Name. A key is present only when the caller gave the
-// argument or the Arg has a Default. Value types by ArgKind: string, int, float64, bool, []string.
+// argument or the Arg has a Default, or is a file name SetFileName recorded. Value types by ArgKind: string, int,
+// float64, bool, []string.
 type Values map[string]any
 
 // String returns a string argument, or "".
@@ -103,6 +104,14 @@ func (v Values) Has(name string) bool {
 	return ok
 }
 
+// SetFileName records the name of the file the CLI read the File argument name from. Its key holds a space, so it
+// is never an argument's.
+func (v Values) SetFileName(name, file string) { v[name+" file"] = file }
+
+// FileName returns the name of the file the File argument name was read from: "" for standard input, and on the
+// MCP server, which takes the content itself.
+func (v Values) FileName(name string) string { return v.String(name + " file") }
+
 // Request is the admin API call a command makes.
 type Request struct {
 	Method string            // "GET", "PUT", "POST", "DELETE"
@@ -143,8 +152,9 @@ type Command struct {
 	Exit func(body []byte) int
 	// CLIOnly keeps the command off MCP: the CLI runs it, and the MCP server neither lists nor serves it.
 	CLIOnly bool
-	// Mutates marks a command that stores data without being a Write (an outcome), so the MCP server does not
-	// list it as read-only. A Write always mutates.
+	// Mutates marks a command that stores data without being a Write (an outcome), or that sends data or a test
+	// message to an outside endpoint (otel replay, channel test), so the MCP server does not list it as read-only.
+	// A Write always mutates.
 	Mutates bool
 }
 

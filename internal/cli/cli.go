@@ -176,6 +176,7 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 				b, err = io.ReadAll(env.Stdin)
 			} else {
 				b, err = os.ReadFile(path)
+				v.SetFileName(a.Name, path)
 			}
 			if err != nil {
 				return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("read %s: %v", path, err), "")

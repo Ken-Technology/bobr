@@ -4,19 +4,20 @@
 // The verdict drift screen: per operation and question, each vendor's daily value against its
 // baseline (the 14 days before), the days each flag fell on, and the same numbers as a table. It
 // reads GET /admin/v1/verdicts/drift and writes nothing, so every role sees all of it.
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import type { OperationSpec } from '../../api/types';
 import { useApi } from '../../lib/useApi';
 import { navigate } from '../../shell/route';
 import { Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pill } from '../../ui/kit';
 import { specOf, useRegistry } from '../registry/registry';
-import { DriftChart, short } from './DriftChart';
+import { dayNumber, DriftChart, short } from './DriftChart';
 import { type DriftAnswer, type DriftGroup, type DriftPoint, type DriftSeries, driftQuery, flagDays, groupDrift, valid } from './drift';
 
 const DAYS = [7, 14, 30, 90];
 const FLAGS = ['shift', 'abstain', 'disagree'];
 const TONE: Record<string, 'amber' | 'neutral' | 'violet'> = { shift: 'amber', abstain: 'neutral', disagree: 'violet' };
 const SHOWN_DAYS = 6;
+const DAY = 86_400_000;
 
 const byFlag = (a: string, b: string) => (FLAGS.indexOf(a) + 1 || 99) - (FLAGS.indexOf(b) + 1 || 99) || a.localeCompare(b);
 const num = (v: number | null) => (v === null ? '-' : v.toFixed(2));
@@ -34,13 +35,16 @@ export function DriftPage({ query }: { query: URLSearchParams }) {
   });
 
   // The questions each operation's answers held, so one picked question keeps the others in its list.
-  const seen = useRef(new Map<string, Set<string>>());
-  if (drift.data) {
-    const known = seen.current.get(operation) ?? new Set<string>();
-    for (const row of drift.data.rows) known.add(row.question);
-    seen.current.set(operation, known);
-  }
-  const questions = sorted([...(seen.current.get(operation) ?? []), ...(f.question ? [f.question] : [])]);
+  const [seen, setSeen] = useState(() => new Map<string, string[]>());
+  useEffect(() => {
+    const rows = drift.data?.rows;
+    if (!rows?.length) return;
+    setSeen((m) => {
+      const known = sorted([...(m.get(operation) ?? []), ...rows.map((r) => r.question)]);
+      return known.length === m.get(operation)?.length ? m : new Map(m).set(operation, known);
+    });
+  }, [drift.data, operation]);
+  const questions = sorted([...(seen.get(operation) ?? []), ...(f.question ? [f.question] : [])]);
 
   // go writes changes into the address; undefined removes a parameter. The route's new query asks again.
   const go = (changes: Record<string, string | undefined>) => {
@@ -59,7 +63,19 @@ export function DriftPage({ query }: { query: URLSearchParams }) {
   else if (drift.error) body = <ErrorState error={drift.error} onRetry={drift.reload} />;
   else if (!drift.data) body = wait;
   else if (!drift.data.rows.length) body = <EmptyState title="No verdicts in these days." />;
-  else body = groupDrift(drift.data.rows).map((g) => <GroupCard key={`${g.operation} ${g.question} ${g.kind}`} group={g} threshold={f.threshold} />);
+  else {
+    // Every card spans the days asked for, ending today (UTC), and any day the answer holds outside them; every
+    // card colors a vendor the same.
+    const rows = drift.data.rows;
+    const range: [number, number] = [Math.floor(Date.now() / DAY) - f.days + 1, Math.floor(Date.now() / DAY)];
+    for (const row of rows) {
+      const d = dayNumber(row.day);
+      if (d < range[0]) range[0] = d;
+      if (d > range[1]) range[1] = d;
+    }
+    const vendors = sorted(rows.map((row) => row.vendor));
+    body = groupDrift(rows).map((g) => <GroupCard key={`${g.operation} ${g.question} ${g.kind}`} group={g} threshold={f.threshold} range={range} vendors={vendors} />);
+  }
 
   return (
     <div className="dr">
@@ -82,15 +98,16 @@ export function DriftPage({ query }: { query: URLSearchParams }) {
                 </Field>
                 <Field label="Days">
                   <select className="input" value={f.days} onChange={(e) => go({ days: e.target.value })}>
-                    {[...new Set([...DAYS, f.days])].sort((a, b) => a - b).map((d) => <option key={d} value={d}>{d} days</option>)}
+                    {[...new Set([...DAYS, f.days])].sort((a, b) => a - b).map((d) => <option key={d} value={d}>{d} {d === 1 ? 'day' : 'days'}</option>)}
                   </select>
                 </Field>
-                <NumberField label="Min answers" value={f.min} step="1" ok={(n) => valid('min', n)} onCommit={(n) => go({ min: String(n) })} />
-                <NumberField label="Threshold" value={f.threshold} step="0.01" ok={(n) => valid('threshold', n)} onCommit={(n) => go({ threshold: String(n) })} />
+                <NumberField label="Min answers" value={f.min} step="1" inputMode="numeric" ok={(n) => valid('min', n)} onCommit={(n) => go({ min: String(n) })} />
+                <NumberField label="Threshold" value={f.threshold} step="0.01" inputMode="decimal" ok={(n) => valid('threshold', n)} onCommit={(n) => go({ threshold: String(n) })} />
               </div>
               <p className="dr-note">
-                A flag needs {f.min} answers on the day and in its baseline, the 14 days before. Shift: the value moved {f.threshold} or
-                more from the baseline. Abstain: the abstain rate rose by 0.1 or more. Disagree: two vendors differ by {f.threshold} or more.
+                Shift needs {f.min} answered verdicts on the day and in its baseline, the 14 days before; abstain needs {f.min} answers
+                on both; disagree needs {f.min} answered verdicts from each vendor that day. Shift: the value moved {f.threshold} or more
+                from the baseline. Abstain: the abstain rate rose by 0.1 or more. Disagree: two vendors differ by {f.threshold} or more.
               </p>
             </>
           )}
@@ -103,7 +120,9 @@ export function DriftPage({ query }: { query: URLSearchParams }) {
 
 // NumberField keeps what is typed and writes it on Enter or on leaving the field, when the report
 // accepts it; otherwise it goes back to the value in use.
-function NumberField({ label, value, step, ok, onCommit }: { label: string; value: number; step: string; ok(n: number): boolean; onCommit(n: number): void }) {
+function NumberField({ label, value, step, inputMode, ok, onCommit }: {
+  label: string; value: number; step: string; inputMode: 'numeric' | 'decimal'; ok(n: number): boolean; onCommit(n: number): void;
+}) {
   const [text, setText] = useState(String(value));
   const [was, setWas] = useState(value);
   if (was !== value) {
@@ -121,7 +140,7 @@ function NumberField({ label, value, step, ok, onCommit }: { label: string; valu
       <input
         className="input"
         type="number"
-        inputMode="decimal"
+        inputMode={inputMode}
         step={step}
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -132,7 +151,7 @@ function NumberField({ label, value, step, ok, onCommit }: { label: string; valu
   );
 }
 
-function GroupCard({ group, threshold }: { group: DriftGroup; threshold: number }) {
+function GroupCard({ group, threshold, range, vendors }: { group: DriftGroup; threshold: number; range: [number, number]; vendors: string[] }) {
   const rows = group.series
     .flatMap((s) => s.points.map((p) => ({ vendor: s.vendor, ...p })))
     .sort((a, b) => b.day.localeCompare(a.day) || a.vendor.localeCompare(b.vendor));
@@ -142,7 +161,7 @@ function GroupCard({ group, threshold }: { group: DriftGroup; threshold: number 
         <Pill tone="neutral">{group.kind}</Pill>
       </CardHeader>
       <div className="dr-body">
-        <DriftChart group={group} threshold={threshold} />
+        <DriftChart group={group} threshold={threshold} range={range} vendors={vendors} />
         <ul className="dr-flags" aria-label={`Flags of ${group.question}`}>
           {group.series.map((s) => <VendorFlags key={s.vendor} series={s} />)}
         </ul>

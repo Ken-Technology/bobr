@@ -78,6 +78,31 @@ func TestUsageAndLocalCommands(t *testing.T) {
 	}
 }
 
+// TestPromptSetTextFile: prompt set --file passes the file's name, so a .txt file that starts with a --- line is a
+// text prompt byte for byte, not front matter.
+func TestPromptSetTextFile(t *testing.T) {
+	dir := t.TempDir()
+	const text = "---\n---\nHi {{name}}\n"
+	for name, want := range map[string]string{"a.txt": text, "a.prompt.md": "Hi {{name}}\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		env := map[string]string{"HOME": dir, "BOBR_URL": "http://127.0.0.1:9", "BOBR_KEY": "bobr_test"}
+		stdout, stderr, code := run(env, "", "prompt", "set", "a", "--file", filepath.Join(dir, name), "--curl", "--json")
+		var out struct{ Curl string }
+		if err := json.Unmarshal([]byte(stdout), &out); code != 0 || err != nil {
+			t.Fatalf("%s: exit %d, %v\nstdout: %s\nstderr: %s", name, code, err, stdout, stderr)
+		}
+		body, err := json.Marshal(map[string]any{"spec": core.PromptSpec{Type: "text", Text: want}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.Curl, string(body)) {
+			t.Errorf("%s: curl %s\nwant the body %s", name, out.Curl, body)
+		}
+	}
+}
+
 func TestConnection(t *testing.T) {
 	srv := servertest.Start(t)
 

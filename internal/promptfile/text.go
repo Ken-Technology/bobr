@@ -144,7 +144,8 @@ func parseFrontMatter(head, body string) (File, error) {
 	case "", "text":
 		spec.Type, spec.Text = "text", body
 	case "chat":
-		msgs, err := parseChat(body)
+		// The body follows the opening --- line, the YAML lines and the closing --- line.
+		msgs, err := parseChat(body, strings.Count(head, "\n")+3)
 		if err != nil {
 			return File{}, err
 		}

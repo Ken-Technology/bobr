@@ -291,6 +291,75 @@ func TestImageTransportError(t *testing.T) {
 	}
 }
 
+// A copying host's wrong type on created, size or quality never throws away a paid answer: the field is ignored,
+// and the facts come from the request.
+func TestImageLenientFields(t *testing.T) {
+	for _, fields := range []string{`"created": 1713833628.5, "size": 1024, "quality": ["hd"]`,
+		`"created": "today", "size": null, "quality": {"name": "hd"}`} {
+		srv, _ := imageServer(t, 200, nil, []byte(`{`+fields+`, "data": [{"b64_json": "aGk="}, {"b64_json": "aGk="}]}`))
+		req := &core.ImageRequest{Prompt: "p", Size: "1024x1024", Quality: "hd"}
+		out, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), req)
+		if err != nil {
+			t.Fatalf("%s: %v", fields, err)
+		}
+		u := out.Usage
+		if out.Created != 0 || len(out.Images) != 2 || u.Units != 2 || u.Facts[core.FactSize] != "1024x1024" || u.Facts[core.FactQuality] != "hd" {
+			t.Errorf("%s: created %d, %d images, usage %+v", fields, out.Created, len(out.Images), u)
+		}
+	}
+}
+
+// An answer cut off half way is server_error "the answer ended early"; a cancel or a deadline while the answer is
+// read ends the call as canceled or timeout.
+func TestImageCutOffOrCanceled(t *testing.T) {
+	cut := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		conn, buf, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = buf.WriteString("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{\"data\": [")
+		_ = buf.Flush()
+	}))
+	t.Cleanup(cut.Close)
+	_, err := New(cut.Client()).Image(context.Background(), imageTarget(cut, "m"), &core.ImageRequest{Prompt: "p"})
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrServer || ve.Message != "the answer ended early" {
+		t.Fatalf("cut off: got %v, want server_error: the answer ended early", err)
+	}
+
+	// The answer's head and a part of its body come, then the body stalls until the call ends.
+	headed := make(chan struct{}, 2)
+	done := make(chan struct{})
+	stall := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data": [`)
+		w.(http.Flusher).Flush()
+		headed <- struct{}{}
+		select {
+		case <-r.Context().Done():
+		case <-done:
+		}
+	}))
+	t.Cleanup(stall.Close)
+	t.Cleanup(func() { close(done) }) // runs first, so Close never waits on a stalled answer
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-headed; cancel() }()
+	_, err = New(stall.Client()).Image(ctx, imageTarget(stall, "m"), &core.ImageRequest{Prompt: "p"})
+	if !errors.As(err, &ve) || ve.Kind != core.ErrCanceled {
+		t.Fatalf("canceled: got %v, want canceled", err)
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_, err = New(stall.Client()).Image(ctx, imageTarget(stall, "m"), &core.ImageRequest{Prompt: "p"})
+	if !errors.As(err, &ve) || ve.Kind != core.ErrTimeout {
+		t.Fatalf("deadline: got %v, want timeout", err)
+	}
+}
+
 func TestImageRegistered(t *testing.T) {
 	if !slices.Contains(core.ServedTypes(core.VendorSpec{Adapter: "openai"}), core.TypeImage) {
 		t.Errorf("the openai adapter serves %v, want image among them", core.ServedTypes(core.VendorSpec{Adapter: "openai"}))

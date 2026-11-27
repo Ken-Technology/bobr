@@ -76,7 +76,8 @@ The choice depends only on the call, so every bobr process, and a replay, makes 
 Exporting never slows a call: the call ends, then its spans wait in a queue. Each exporter has its own queue in each process, so a slow backend holds up no other.
 
 - A queue holds 10,000 calls. A call that finds it full is dropped and counted.
-- A batch goes out when it holds 512 spans, or one second after its first call.
+- A batch goes out when it holds 512 spans, or one second after its first call. One POST holds at most 512 spans and 4 MiB of them (protobuf, before gzip), so a batch of large `full` spans goes out in more POSTs.
+- A backend that answers 413 gets the spans again in halves, down to one span. Only a span too large to send alone is dropped, and it counts as failed.
 - Each POST has 10 seconds. After a 429, 502, 503 or 504, or no answer at all, bobr tries again after 1, 4 and 16 seconds, and honors a `Retry-After` of up to 60 seconds. After the last try the batch is dropped and its spans count as failed.
 
 ### Status, test, replay and the trace link
