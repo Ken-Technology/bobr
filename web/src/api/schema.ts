@@ -8334,7 +8334,7 @@ export interface components {
              * @description What the model of the vendor's cache says the call could have read.
              */
             modeled_tokens: number;
-            /** @description The previous call that shares the longest prefix with this one. */
+            /** @description The previous successful call that shares the longest prefix with this one. A call whose prompt-cache entry this one could still have read (same vendor, readable and not expired, sharing at least the vendor's minimum) comes before any other. */
             previous_call_id?: string;
             /** Format: int64 */
             shared_tokens: number;

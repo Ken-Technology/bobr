@@ -92,7 +92,7 @@ Read `prompt_cache`:
 
 - `cause`: why the call read what it did (the table below).
 - `read_tokens`: what the vendor read; `modeled_tokens`: what the simulator says it could have.
-- `previous_call_id`: the earlier call sharing the longest start with this one.
+- `previous_call_id`: the earlier successful call sharing the longest start with this one. A call whose cache entry this one could still have read (same vendor, readable and not expired, sharing at least the vendor's minimum) is named before any other, so an older call sharing more but long expired does not hide the real cause.
 - `shared_tokens`: how much they share, in tokens.
 - `first_difference`: the last mark both prompts share, in bytes, in the fingerprint's order (model and settings, tools, system parts, messages); -1 when one prompt is a prefix of the other; 0, with no `previous_call_id`, when no earlier call shares a mark. Marks sit at the end of each part and every 256 bytes (a wider step on very long prompts), so the prompts part ways somewhere between this mark and the next one, not exactly at it.
 
