@@ -5,11 +5,15 @@ package importers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -135,8 +139,34 @@ var fieldPath = regexp.MustCompile(`^[a-z0-9_.]{1,64}$`)
 // lineError names a line that does not decode, and the field when it is one of the format's own.
 func lineError(n int, err error) error {
 	var typeErr *json.UnmarshalTypeError
-	if errors.As(err, &typeErr) && fieldPath.MatchString(typeErr.Field) {
-		return fmt.Errorf("line %d: field %s has the wrong type", n, typeErr.Field)
+	if errors.As(err, &typeErr) {
+		if field := ownField(reflect.TypeFor[exportLine](), typeErr.Field); fieldPath.MatchString(field) {
+			return fmt.Errorf("line %d: field %s has the wrong type", n, field)
+		}
 	}
 	return fmt.Errorf("line %d is not a JSON object of the export", n)
+}
+
+// ownField answers the part of a decode error's field path that names fields of t: it ends at the first map,
+// whose keys are the file's own text, and before any name t does not hold.
+func ownField(t reflect.Type, path string) string {
+	var kept []string
+	for name := range strings.SplitSeq(path, ".") {
+		for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
+			t = t.Elem()
+		}
+		if t.Kind() != reflect.Struct {
+			break
+		}
+		i := slices.IndexFunc(reflect.VisibleFields(t), func(f reflect.StructField) bool {
+			tag, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			return f.IsExported() && !f.Anonymous && tag != "-" && cmp.Or(tag, f.Name) == name
+		})
+		if i < 0 {
+			break
+		}
+		kept = append(kept, name)
+		t = reflect.VisibleFields(t)[i].Type
+	}
+	return strings.Join(kept, ".")
 }

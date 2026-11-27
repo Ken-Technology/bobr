@@ -120,7 +120,7 @@ func (a *API) enqueueLabels(w http.ResponseWriter, r *http.Request) {
 	}
 	var in EnqueueLabelsRequest
 	if err := readJSON(w, r, maxLabelBody, &in); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	res, err := ls.EnqueueLabels(r.Context(), principal(r), in)
@@ -144,11 +144,11 @@ func (a *API) nextLabel(w http.ResponseWriter, r *http.Request) {
 		Rubric string `json:"rubric"`
 	}
 	if err := readJSON(w, r, maxLabelBody, &in); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	if in.Rubric == "" {
-		badRequest(w, "rubric is required")
+		adminBadRequest(w, "rubric is required")
 		return
 	}
 	task, err := ls.NextLabel(r.Context(), p, in.Rubric)
@@ -172,7 +172,7 @@ func (a *API) submitLabel(w http.ResponseWriter, r *http.Request) {
 	}
 	var in SubmitLabelRequest
 	if err := readJSON(w, r, maxLabelBody, &in); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	jc, err := ls.SubmitLabel(r.Context(), p, r.PathValue("item"), in)
