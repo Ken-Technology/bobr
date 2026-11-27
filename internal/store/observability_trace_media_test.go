@@ -6,12 +6,15 @@ package store_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/langfuse"
 	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
@@ -113,6 +116,38 @@ func TestGetMedia(t *testing.T) {
 	upper, _ := getMedia(t, st, "demo", strings.ToUpper(id))
 	if upper.ID != id {
 		t.Fatalf("an upper-case id answers %q", upper.ID)
+	}
+}
+
+// An item is found by its UUID and by the media id a Langfuse SDK computes from its SHA-256; another project's
+// item and an id that differs past its first 16 bytes are not.
+func TestGetMediaByLangfuseID(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	item := func(project, data string) (core.TraceMedia, string) {
+		sum := sha256.Sum256([]byte(data))
+		m := mediaItem(project, "a", time.Now().Add(time.Hour))
+		m.SHA256, m.Source = hex.EncodeToString(sum[:]), core.MediaSourceUpload
+		return m, langfuse.MediaID(sum)
+	}
+	m, lfID := item("demo", "a PNG")
+	id, _ := putMediaItem(t, st, m, []byte("sealed"))
+	for _, by := range []string{id, lfID} {
+		if got, sealed := getMedia(t, st, "demo", by); got.ID != id || got.SHA256 != m.SHA256 || string(sealed) != "sealed" {
+			t.Fatalf("by %s: %+v %q", by, got, sealed)
+		}
+	}
+	other, otherLF := item("other", "another PNG")
+	putMediaItem(t, st, other, []byte("x"))
+
+	// The last character's low 4 bits are past the first 16 bytes: the prefix matches, the whole id does not.
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	v := strings.IndexByte(alphabet, lfID[21])
+	past := lfID[:21] + string(alphabet[v&0x30|(v+1)&0x0f])
+	for _, c := range []struct{ project, id string }{{"other", lfID}, {"demo", otherLF}, {"demo", past}} {
+		if _, _, err := st.GetMedia(ctx, c.project, c.id); !errors.Is(err, core.ErrNotFound) || err.Error() != "media "+c.id+" does not exist" {
+			t.Errorf("%s %s: %v, want not found", c.project, c.id, err)
+		}
 	}
 }
 
