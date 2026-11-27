@@ -11888,6 +11888,7 @@ components:
         timeout_ms:
           type: integer
           minimum: 0
+          maximum: 3600000
           description: |
             The most one attempt at this vendor may take, up to the first chunk
             of a stream. 0 or absent means only the call's own deadline.
