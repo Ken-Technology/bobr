@@ -23,6 +23,7 @@ type RunOptions struct {
 	DryRun     bool        // diff and guard, write nothing; the run ends dry_run
 	SkipGuards bool        // write even when a guard trips (accepting a guard review item)
 	Prober     core.Prober // what the planner probes with; nil: no probe can pass
+	limited    bool        // Sync: answer *LimitedError, under the source's lock, when the source ran less than a minute ago
 }
 
 // RunResult is one run and what its after-run steps did.
@@ -165,6 +166,12 @@ func (s *Service) Run(ctx context.Context, name, project string, opts RunOptions
 	prev, err := s.store.GetSourceState(ctx, state)
 	if err != nil {
 		return RunResult{}, err
+	}
+	if opts.limited {
+		// Sync checked before it took the lock; another sync may have run the source since.
+		if err := s.limited(ctx, name, prev); err != nil {
+			return RunResult{}, err
+		}
 	}
 	run, err := s.store.StartRun(ctx, name, runProject, s.clock.Now())
 	if err != nil {
