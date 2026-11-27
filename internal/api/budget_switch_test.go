@@ -104,6 +104,7 @@ func spendTwo(t *testing.T, srv *servertest.Server) {
 func TestBudgetSwitchesModel(t *testing.T) {
 	srv := switchSlice(t)
 	putBudget(t, srv, "chat-credits", creditsSpec("small-1"))
+	srv.WaitBudgetState(t)
 	spendTwo(t, srv)
 	resp, body := chatCall(t, srv, "t-sw")
 	wantSwitched(t, srv, "call 3", resp, body)
@@ -135,6 +136,7 @@ func TestBudgetSwitchesModel(t *testing.T) {
 	if err := srv.Parts.Registry.Refresh(context.Background(), srv.Project); err != nil {
 		t.Fatal(err)
 	}
+	srv.WaitBudgetState(t)
 	resp, body = chatCall(t, srv, "t-sw")
 	wantExceeded(t, "the call after switch_to was cleared", resp, body)
 }
@@ -143,6 +145,7 @@ func TestBudgetSwitchOperationModel(t *testing.T) {
 	srv := switchSlice(t)
 	putBudget(t, srv, "chat-credits", creditsSpec(""))
 	srv.MustCLI(t, "set", "operation", "support.chat", "--patch", `{"budget_model":"small-1"}`, "--reason", "test")
+	srv.WaitBudgetState(t)
 	spendTwo(t, srv)
 	resp, body := chatCall(t, srv, "t-sw")
 	wantSwitched(t, srv, "call 3", resp, body)
@@ -154,6 +157,7 @@ func TestBudgetSwitchFamilyOnOwnModel(t *testing.T) {
 	srv := switchSlice(t)
 	srv.MustCLI(t, "set", "family", "cheap", "--spec", `{"catalog_family": "acme/cheap", "current": "metered-1"}`, "--reason", "test")
 	putBudget(t, srv, "chat-credits", creditsSpec("cheap"))
+	srv.WaitBudgetState(t)
 	spendTwo(t, srv)
 	resp, body := chatCall(t, srv, "t-sw")
 	wantExceeded(t, "call 3, with switch_to on a family whose current model is metered-1", resp, body)
@@ -214,6 +218,7 @@ func TestBudgetSwitchFloor(t *testing.T) {
 	}
 
 	putBudget(t, srv, "chat-credits", creditsSpec("small-1"))
+	srv.WaitBudgetState(t)
 	spendTwo(t, srv)
 	round()
 	resp, body := chatCall(t, srv, "t-sw")
