@@ -97,8 +97,8 @@ func cancelRevoked(ctx context.Context, t *Tick, job *core.BatchJob) error {
 }
 
 // findHalfSubmitted looks up each chunk left submitting for longer than submitGrace at its vendor, with the
-// vendor's own key: found, the chunk runs with that vendor batch; not found, it goes back to planned and the next
-// submit sends it again.
+// vendor's own key: found, the chunk runs with that vendor batch; not found, or found but held by another chunk,
+// it goes back to planned and the next submit sends it again.
 func findHalfSubmitted(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot) error {
 	chunks, err := t.store().StaleSubmitting(ctx, job.ID, t.Now.Add(-submitGrace))
 	if err != nil {
@@ -135,24 +135,30 @@ func findChunk(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snap
 		}
 		return nil
 	}
-	if ref == nil || ref.ID == "" {
-		moved, err := t.store().ResetChunk(ctx, c.ID)
-		if err != nil || !moved {
+	msg := "batch: a chunk left submitting is not at its vendor; it is sent again"
+	if ref != nil && ref.ID != "" {
+		moved, err := t.store().AdoptChunk(ctx, c.ID, *ref, t.Now)
+		if err != nil {
 			return err
 		}
-		// No vendor batch holds its rows: the admissions of a submit that got no answer are settled with 0
-		// before the next submit admits the rows again.
-		settleRest(c.ID)
-		t.log().Warn("batch: a chunk left submitting is not at its vendor; it is sent again", "job", job.ID, "chunk", c.ID, "vendor", c.Vendor)
-		t.event(ctx, job.ID, eventResubmitted, c.Rows, nil, c.ID)
-		return nil
+		if moved {
+			t.log().Info("batch: a chunk left submitting was found at its vendor", "job", job.ID, "chunk", c.ID, "vendor_batch_id", ref.ID)
+			t.event(ctx, job.ID, eventRecovered, c.Rows, map[string]string{"vendor_batch_id": ref.ID}, c.ID)
+			return nil
+		}
+		// Refused: another chunk holds that batch, so it is not this chunk's, and the chunk is sent again; or the
+		// chunk is no longer submitting, and the reset below changes nothing.
+		msg = "batch: the vendor batch found for a chunk left submitting is another chunk's; the chunk is sent again"
 	}
-	moved, err := t.store().AdoptChunk(ctx, c.ID, *ref, t.Now)
+	moved, err := t.store().ResetChunk(ctx, c.ID)
 	if err != nil || !moved {
 		return err
 	}
-	t.log().Info("batch: a chunk left submitting was found at its vendor", "job", job.ID, "chunk", c.ID, "vendor_batch_id", ref.ID)
-	t.event(ctx, job.ID, eventRecovered, c.Rows, map[string]string{"vendor_batch_id": ref.ID}, c.ID)
+	// No vendor batch holds its rows: the admissions of a submit that got no answer are settled with 0
+	// before the next submit admits the rows again.
+	settleRest(c.ID)
+	t.log().Warn(msg, "job", job.ID, "chunk", c.ID, "vendor", c.Vendor)
+	t.event(ctx, job.ID, eventResubmitted, c.Rows, nil, c.ID)
 	return nil
 }
 

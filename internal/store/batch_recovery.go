@@ -39,7 +39,8 @@ func (s *PG) AdoptChunk(ctx context.Context, chunkID string, ref core.VendorBatc
 	}
 	return s.chunkCAS(ctx, `UPDATE batch_chunks SET state = 'running', vendor_batch_id = $2, vendor_files = $3,
 			submitted_at = coalesce(submitted_at, $4), next_poll_at = $4, poll_lease_until = NULL
-		WHERE id = $1 AND state = 'submitting'`, chunkID, ref.ID, files, now)
+		WHERE id = $1 AND state = 'submitting'
+			AND NOT EXISTS (SELECT 1 FROM batch_chunks o WHERE o.vendor_batch_id = $2 AND o.id <> $1)`, chunkID, ref.ID, files, now)
 }
 
 func (s *PG) ResetChunk(ctx context.Context, chunkID string) (bool, error) {

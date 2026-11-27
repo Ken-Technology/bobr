@@ -16,7 +16,9 @@ type BatchRecoveryStore interface {
 	// submitted_at when set, else its created_at. Oldest first.
 	StaleSubmitting(ctx context.Context, jobID string, before time.Time) ([]BatchChunk, error)
 	// AdoptChunk moves a submitting chunk to running with ref's id and files, submitted_at kept or set to now,
-	// and next_poll_at now (compare-and-set on submitting). false when it was no longer submitting.
+	// and next_poll_at now (compare-and-set on submitting). false when it was no longer submitting, or when
+	// another chunk, of any job or project, holds ref's id: Anthropic's Find matches by request count alone, so it
+	// can answer another chunk's batch, and adopting it would join that chunk's answers to these rows.
 	AdoptChunk(ctx context.Context, chunkID string, ref VendorBatchRef, now time.Time) (bool, error)
 	// ResetChunk moves a submitting chunk back to planned (compare-and-set). Its rows stay in it. Its
 	// created_at becomes now, so a later lookup's 5 minutes count from the submit that follows.

@@ -32,6 +32,8 @@ type memAdapter struct {
 	cancelErrs  []error                                      // what Cancel answers, one per call, before it succeeds
 	cancelCalls int
 	deletes     []string
+
+	findRows bool // set: Find answers the one batch of that many items, as the anthropic adapter's count match does
 }
 
 // memUsage is what the vendor bills for each row memAdapter answers by default.
@@ -155,9 +157,23 @@ func (m *memAdapter) Cancel(_ context.Context, _ core.Target, ref core.VendorBat
 }
 
 // Find answers the batch made for the chunk, as a lookup by the bobr_chunk metadata does; nil when there is none.
-func (m *memAdapter) Find(_ context.Context, _ core.Target, chunkID string, _ time.Time, _ int) (*core.VendorBatchRef, error) {
+// With findRows it answers the one batch of rows items instead, as the anthropic adapter's count match does.
+func (m *memAdapter) Find(_ context.Context, _ core.Target, chunkID string, _ time.Time, rows int) (*core.VendorBatchRef, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.findRows {
+		var found *core.VendorBatchRef
+		for _, b := range m.batches {
+			if len(b.Items) != rows {
+				continue
+			}
+			if found != nil {
+				return nil, nil
+			}
+			found = &core.VendorBatchRef{ID: b.ID}
+		}
+		return found, nil
+	}
 	for _, b := range m.batches {
 		if b.ChunkID == chunkID {
 			return &core.VendorBatchRef{ID: b.ID, Files: []string{b.ID + "_in"}}, nil

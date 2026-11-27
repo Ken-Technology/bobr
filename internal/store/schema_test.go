@@ -522,6 +522,9 @@ var wantIndexes = []string{
 	// batch: 1020, which put batch_chunks_samples in place of 1000's batch_chunks_ended
 	"batch_chunks_samples", "calls_project_lane_time",
 
+	// batch: 1012
+	"batch_chunks_vendor_batch",
+
 	// tenancy: 1100
 	"tenant_keys_live",
 }

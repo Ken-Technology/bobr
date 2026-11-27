@@ -38,7 +38,7 @@ func repollFixture(t *testing.T, srv *servertest.Server, states ...core.ChunkSta
 		}
 		batchID := ""
 		if st == core.ChunkAbandoned || st == core.ChunkCanceling || st == core.ChunkRunning {
-			batchID = "batch_" + c.ID[:8]
+			batchID = "batch_" + c.ID
 		}
 		if _, err := srv.Store.Pool().Exec(ctx, `UPDATE batch_chunks SET state = $2, vendor_batch_id = $3, ended_at = now(),
 			next_poll_at = now() + interval '1 day' WHERE id = $1`, c.ID, string(st), batchID); err != nil {
