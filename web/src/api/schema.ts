@@ -4802,7 +4802,9 @@ export interface paths {
          * @description Without `state`, only rows in a terminal state (succeeded, failed,
          *     canceled). A sensitive job's row text is deleted by the first read
          *     of its result: a later read answers `text_deleted: true` and no
-         *     response. `read` and above see every job's results.
+         *     response. `read` and above see every job's results, except a
+         *     sensitive job's: those go only to the key or user that created the
+         *     job, and anyone else gets 403 `forbidden` with nothing deleted.
          */
         get: operations["batchJobResults"];
         put?: never;
@@ -5036,7 +5038,10 @@ export interface paths {
          * A file's lines
          * @description An output or error file's lines, built from the job's rows in
          *     OpenAI's batch output shape, one JSON object per line. An input file
-         *     answers 400, as at OpenAI.
+         *     answers 400, as at OpenAI. Reading a sensitive job's output or error
+         *     file is a read of its results, so it goes only to the key or user
+         *     that created the job: anyone else gets 403 `forbidden` with nothing
+         *     deleted.
          */
         get: operations["getFileContent"];
         put?: never;
@@ -21767,6 +21772,7 @@ export interface operations {
                     "application/jsonl": string;
                 };
             };
+            403: components["responses"]["BatchOpenAIError"];
             default: components["responses"]["BatchOpenAIError"];
         };
     };
