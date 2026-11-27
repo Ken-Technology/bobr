@@ -213,8 +213,8 @@ func (a *API) weightsWrite(w http.ResponseWriter, r *http.Request) (core.PutObje
 		}
 	}
 	p := principal(r)
-	return core.PutObject{Project: p.Project, Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf, DryRun: dryRun},
-		body.Weights, true
+	return core.PutObject{Project: p.Project, Reason: reason, Actor: p.Name, ActorKind: p.Kind, ActorRole: p.Role, OnBehalfOf: onBehalfOf,
+		DryRun: dryRun}, body.Weights, true
 }
 
 // readExperiment reads and decodes one experiment. A missing one answers 404. It answers an error itself and
@@ -307,7 +307,8 @@ func (a *API) writeExperimentPuts(w http.ResponseWriter, r *http.Request, puts [
 			return
 		}
 	}
-	objs, changes, err := a.p.Store.PutMany(ab.StateChange(r.Context()), puts)
+	var warnings []core.CheckResult
+	objs, changes, err := a.p.Store.PutMany(ab.CollectWarnings(ab.StateChange(r.Context()), &warnings), puts)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
@@ -322,7 +323,8 @@ func (a *API) writeExperimentPuts(w http.ResponseWriter, r *http.Request, puts [
 		changes = []core.Change{}
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Objects []core.Object `json:"objects"`
-		Changes []core.Change `json:"changes"`
-	}{objs, changes})
+		Objects  []core.Object      `json:"objects"`
+		Changes  []core.Change      `json:"changes"`
+		Warnings []core.CheckResult `json:"warnings,omitempty"`
+	}{objs, changes, warnings})
 }

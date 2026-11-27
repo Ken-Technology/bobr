@@ -62,7 +62,7 @@ def stream(state: State, req: call.CallRequest) -> Generator[Effect, Any, Result
     while True:
         data = yield ReadBody()
         if isinstance(data, NoAnswer):  # the body broke after the headers
-            raise _ended(call_id)
+            raise _broke(data, call_id)
         try:
             payloads = decoder.feed(data) if data else decoder.end()
         except StreamError as e:  # a line longer than MAX_LINE: the same error, with the call id
@@ -166,5 +166,11 @@ def _chunk_error(err: dict[str, Any], call_id: str) -> StreamError:
 
 
 def _ended(call_id: str) -> StreamError:
-    """R3: the error of a body that ended or broke before [DONE]."""
-    return StreamError("stream_error", "the stream ended before [DONE]", status=200, call_id=call_id)
+    """R3: the error of a body that ended before [DONE]: the server closed it as if it were whole."""
+    return StreamError("stream_error", "the stream ended before data: [DONE]", status=200, call_id=call_id)
+
+
+def _broke(answer: NoAnswer, call_id: str) -> StreamError:
+    """R3: the error of a body whose connection broke before [DONE], with the transport error's type and text."""
+    why = f"{answer.detail}: {answer.text}" if answer.text else answer.detail
+    return StreamError("stream_error", f"the stream broke before data: [DONE]: {why}", status=200, call_id=call_id)

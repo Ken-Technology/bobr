@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/Ken-Technology/bobr/internal/ab"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -139,6 +140,7 @@ func (a *API) editVariants(w http.ResponseWriter, r *http.Request, edit func(op 
 	}
 	var objs []core.Object
 	var changes []core.Change
+	var warnings []core.CheckResult
 	if !reflect.DeepEqual(after, before) {
 		base := core.PutObject{Project: p.Project, Reason: reason, Actor: p.Name, ActorKind: p.Kind, ActorRole: p.Role,
 			OnBehalfOf: onBehalfOf, DryRun: dryRun}
@@ -150,7 +152,7 @@ func (a *API) editVariants(w http.ResponseWriter, r *http.Request, edit func(op 
 		if _, ok := a.checkAdmin(w, r, put); !ok {
 			return
 		}
-		if objs, changes, err = a.p.Store.PutMany(r.Context(), []core.PutObject{put}); err != nil {
+		if objs, changes, err = a.p.Store.PutMany(ab.CollectWarnings(r.Context(), &warnings), []core.PutObject{put}); err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
 		}
@@ -165,9 +167,10 @@ func (a *API) editVariants(w http.ResponseWriter, r *http.Request, edit func(op 
 		changes = []core.Change{}
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Objects []core.Object `json:"objects"`
-		Changes []core.Change `json:"changes"`
-	}{objs, changes})
+		Objects  []core.Object      `json:"objects"`
+		Changes  []core.Change      `json:"changes"`
+		Warnings []core.CheckResult `json:"warnings,omitempty"`
+	}{objs, changes, warnings})
 }
 
 // patchSettings applies patch, a JSON merge patch, to s. A field the settings do not have is ErrInvalid.

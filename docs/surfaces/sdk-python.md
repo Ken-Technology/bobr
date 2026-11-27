@@ -289,7 +289,7 @@ Every error the SDK raises is a `bobr.Error` with six fields: `code`, `message`,
 | `GatewayUnreachable` | `gateway_unreachable` | The gateway is down and the client cannot call the vendor directly, or a method that needs bobr got no answer. |
 | `VendorError` | `vendor_error` | The direct call to the vendor failed; `status` is the vendor's. |
 | `Timeout` | `timeout` | No response headers within `timeout`. |
-| `StreamError` | `stream_error`, or the code of an error chunk | A stream broke before its end. |
+| `StreamError` | `stream_error`, or the code of an error chunk | A stream broke before its end. Its message says which: `the stream ended before data: [DONE]` when the body ended, `the stream broke before data: [DONE]: <type>: <text>` when the connection broke. |
 | `BadResponse` | `bad_response` | A 200 answer that is not a JSON object. |
 | `APIError` | bobr's code, or `http_<status>` | Any other error answer from bobr. |
 | `AuthError` | bobr's code | An `APIError` with status 401 or 403. |

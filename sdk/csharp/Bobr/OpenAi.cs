@@ -315,7 +315,8 @@ static partial class OpenAi
     }
 
     // ReadSse is R3's reader: each data: line that holds JSON is one chunk, until data: [DONE].
-    // Any other line is skipped. A body that ends before [DONE] is a stream_error.
+    // Any other line is skipped. A body that ends before [DONE] is a stream_error, and so is one whose
+    // connection breaks, with the transport error's type and text in the message.
     internal static async IAsyncEnumerable<JsonElement> ReadSse(Stream body, string callId, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var reader = new StreamReader(body, Encoding.UTF8);
@@ -328,7 +329,7 @@ static partial class OpenAi
             }
             catch (Exception e) when (e is IOException or HttpRequestException)
             {
-                throw new BobrException("stream_error", "the stream broke before data: [DONE]: " + e.Message, 200, callId: callId);
+                throw new BobrException("stream_error", $"the stream broke before data: [DONE]: {e.GetType().Name}: {e.Message}", 200, callId: callId);
             }
             if (line is null)
             {

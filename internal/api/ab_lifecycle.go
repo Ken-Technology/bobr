@@ -135,5 +135,6 @@ func auditedPut(w http.ResponseWriter, r *http.Request) (core.PutObject, bool) {
 		return core.PutObject{}, false
 	}
 	p := principal(r)
-	return core.PutObject{Project: p.Project, Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf, DryRun: dryRun}, true
+	return core.PutObject{Project: p.Project, Reason: reason, Actor: p.Name, ActorKind: p.Kind, ActorRole: p.Role, OnBehalfOf: onBehalfOf,
+		DryRun: dryRun}, true
 }
