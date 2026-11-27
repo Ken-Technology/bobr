@@ -145,7 +145,7 @@ Sort the ticket for {{product}}.
 Category:
 ```
 
-One blank line between sections is a separator, not content, and the file's last line end is not content either. A file with no blank line between sections reads the same. So a file bobr writes reads back as the prompt it was written from, and pushing it unchanged makes no new version. `bobr prompt set support/triage --file triage.prompt.md --reason "first version"` sets a prompt from the file.
+One blank line between sections is a separator, not content, and the file's last line end is not content either. A file with no blank line between sections reads the same. So a file bobr writes reads back as the prompt it was written from, and pushing it unchanged makes no new version. More blank lines are content: a second blank line before the next section, or a blank line after the last section's text, leaves a line end at the end of that message. Anthropic-format vendors refuse a last assistant message that ends in a line end. `bobr prompt set support/triage --file triage.prompt.md --reason "first version"` sets a prompt from the file.
 
 A chat prompt file cannot hold three things, and bobr refuses to write a prompt that has one, naming the message by its position:
 
@@ -193,10 +193,10 @@ bobr never sends a prompt with a blank where a value should be. These calls are 
 | -- | -- | -- |
 | A required variable is missing | 400 `invalid` | `support/reply-system v3 needs variable plan`, or `needs variables a, b` for more |
 | A value is an object, an array or null | 400 `invalid` | names the prompt, the version and the bad variables, never a value |
-| Variables are sent twice | 400 `invalid` | `variables` and `request.variables`, or `variables` and `bobr_variables` |
+| Variables are sent twice | 400 `invalid` | `variables` and `request.variables` |
 | The bound prompt cannot be served | 404 `not_found` | `operation support.reply binds prompt support/reply-system@production, which this server cannot serve: ...` |
 
-A prompt cannot be served when it, its label or its version does not exist, or when it failed to load. Each refusal writes one ledger row with status `refused`. Once bobr knows the prompt, the row carries its name and version, so the refusals of each version can be counted.
+A prompt cannot be served when it, its label or its version does not exist, or when it failed to load. Each refusal writes one ledger row with status `refused`. Once bobr knows the prompt, the row carries its name and version, so the refusals of each version can be counted. A missing variable and a bad value are refused only when the call has a prompt to fill: on an operation that binds none, bobr does not check the variables.
 
 ## Prompts an app renders itself
 
@@ -214,7 +214,7 @@ The playground and the eval runner can run a call with a prompt the operation do
 
 ## Security and privacy
 
-- Prompt text is configuration. Every key with role `read` can read it, and an export writes it out. Never put a secret in a prompt; pass it as a variable if a call needs it.
+- Prompt text is configuration. Every key with role `read` can read it, and an export writes it out. Never put a secret in a prompt. A variable is no place for one either: its value goes to the vendor in the rendered prompt and is kept in the call's capture, unless the operation is sensitive.
 - Variable values are never logged, and are never an attribute of a span bobr exports. Logs and refusals name variables, never their values.
 - Values are kept only where the call's text is kept: its capture, and an agent trace that holds the call, under the same privacy and retention rules.
 - A sensitive call stores no variable values: it has no capture, and its rows carry only the prompt's name and version.

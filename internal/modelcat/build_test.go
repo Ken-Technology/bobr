@@ -189,6 +189,34 @@ func (f *catStore) AddReview(_ context.Context, it core.ReviewItem) (core.Review
 	return it, true, nil
 }
 
+// ListReview lists the items of the query's project and the server's, newest first.
+func (f *catStore) ListReview(_ context.Context, q core.ReviewQuery) ([]core.ReviewItem, error) {
+	status := cmp.Or(q.Status, "open")
+	out := []core.ReviewItem{}
+	for _, r := range slices.Backward(f.reviews) {
+		if (r.Project == q.Project || r.Project == "") && (status == "all" || r.Status == status) && (q.Kind == "" || r.Kind == q.Kind) &&
+			(q.ID == 0 || r.ID == q.ID) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// ResolveReview gives an open item the project can see a status, as the store's close does.
+func (f *catStore) ResolveReview(_ context.Context, project string, id int64, status, by, reason string, at time.Time) (core.ReviewItem, error) {
+	for i, r := range f.reviews {
+		if r.ID != id || r.Project != project && r.Project != "" {
+			continue
+		}
+		if r.Status != "open" {
+			return core.ReviewItem{}, core.Errorf(core.ErrConflict, "review item %d is already %s", id, r.Status)
+		}
+		f.reviews[i].Status, f.reviews[i].ResolvedAt, f.reviews[i].ResolvedBy, f.reviews[i].Reason = status, at, by, reason
+		return f.reviews[i], nil
+	}
+	return core.ReviewItem{}, core.Errorf(core.ErrNotFound, "review item %d does not exist", id)
+}
+
 func (f *catStore) AddNotice(ctx context.Context, n core.Notice) (core.Notice, error) {
 	if err := ctx.Err(); err != nil {
 		return core.Notice{}, err

@@ -408,10 +408,10 @@ func TestChangeKeyCannotWriteBudgets(t *testing.T) {
 	before := len(changes())
 
 	for _, args := range [][]string{
-		{"set", "budget", "b1", "--patch", `{"limit":2000}`, "--reason", "r"},
-		{"set", "budget", "b9", "--spec", `{"match":{"vendor":["fake-a"]},"limit":1}`, "--reason", "r"},
-		{"delete", "budget", "b1", "--reason", "r"},
-		{"revert", "budget", "b1", "--reason", "r"},
+		{"set", "budget", "b1", "--patch", `{"limit":2000}`, "--reason", "r", "--on-behalf-of", "OPS-1"},
+		{"set", "budget", "b9", "--spec", `{"match":{"vendor":["fake-a"]},"limit":1}`, "--reason", "r", "--on-behalf-of", "OPS-1"},
+		{"delete", "budget", "b1", "--reason", "r", "--on-behalf-of", "OPS-1"},
+		{"revert", "budget", "b1", "--reason", "r", "--on-behalf-of", "OPS-1"},
 	} {
 		out, _, code := bsAs(t, srv, agent, append(args, "--json")...)
 		if code != 5 || bsErrorCode(out) != "forbidden" {
@@ -449,7 +449,7 @@ func TestChangeKeyCannotWriteBudgets(t *testing.T) {
 		t.Errorf("budget_list over MCP as a change key: %d %v", status, out)
 	}
 	status, out = mcpSend(t, srv, "tools/call", map[string]any{"name": "set",
-		"arguments": map[string]any{"kind": "budget", "name": "b1", "patch": `{"limit":2000}`, "reason": "r"}}, auth...)
+		"arguments": map[string]any{"kind": "budget", "name": "b1", "patch": `{"limit":2000}`, "reason": "r", "on-behalf-of": "OPS-1"}}, auth...)
 	if res, _ := out["result"].(map[string]any); status != http.StatusOK || res == nil || res["isError"] != true || !strings.Contains(mcpText(res), `"forbidden"`) {
 		t.Errorf("set budget over MCP as a change key: %d %v, want a forbidden tool error", status, out)
 	}

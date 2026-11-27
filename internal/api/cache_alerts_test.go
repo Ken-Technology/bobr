@@ -120,6 +120,12 @@ func TestCacheAlertsRoute(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || at(decode(t, body), "error", "code") != "invalid" {
 		t.Errorf("since=yesterday: %d %s, want 400 invalid", resp.StatusCode, body)
 	}
+	// An operation that is not an operation name is refused before the store sees it, as cache/stats does.
+	for _, op := range []string{"%FF", "%00", "Bad%20Name"} {
+		resp, body = srv.Do(t, "GET", "/admin/v1/cache/alerts?operation="+op, "")
+		wantError(t, resp, body, http.StatusBadRequest, "invalid",
+			"operation must be an operation name: 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
+	}
 }
 
 func TestCacheAlertsWired(t *testing.T) {
@@ -133,7 +139,7 @@ func TestCacheAlertsWired(t *testing.T) {
 	}
 	ev := core.CacheAlert{Project: srv.Project, Type: core.AlertTierChanged, Operation: "support.reply",
 		Day: time.Now().UTC(), Body: json.RawMessage(`{"old_tier":"warm","new_tier":"cold"}`)}
-	if err := alerter.Raise(context.Background(), srv.Parts.Notifier, ev); err != nil {
+	if _, err := alerter.Raise(context.Background(), srv.Parts.Notifier, ev); err != nil {
 		t.Fatal(err)
 	}
 	if got := rec.got(); len(got) != 1 || got[0] != "ops" {
@@ -175,7 +181,7 @@ func TestCacheAlertsNoChannel(t *testing.T) {
 	ev := core.CacheAlert{Project: srv.Project, Type: core.AlertBelowPrediction, Operation: "support.reply",
 		Day: time.Now().UTC(), Body: json.RawMessage(`{"vendor":"fake-a","predicted_read":0.82,"achieved_read":0.41,"calls":600}`)}
 	for range 2 {
-		if err := alerter.Raise(context.Background(), srv.Parts.Notifier, ev); err != nil {
+		if _, err := alerter.Raise(context.Background(), srv.Parts.Notifier, ev); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -258,6 +258,43 @@ public class RulesTests
         Assert.Equal(["Hel", "lo ", "there"], texts);
     }
 
+    [Fact]
+    public async Task AStreamLineOver16MiBIsAStreamError()
+    {
+        var body = $"data: {new string('a', OpenAi.MaxLine)}\n\n" + StreamBody;
+        var bobr = new FakeBobr { Gateway = Answer(HttpStatusCode.OK, body, "text/event-stream", BobrHeaders) };
+        using var client = bobr.Client();
+
+        var e = await Assert.ThrowsAsync<BobrException>(() => Collect(client.StreamAsync(Ask, Ct)));
+        Assert.Equal(("stream_error", "a stream line is longer than 16 MiB", 200, "c1"), (e.Code, e.Message, e.Status, e.CallId));
+    }
+
+    [Fact]
+    public async Task AStreamLineEndsAtLfCrLfOrCrInAnyRead()
+    {
+        // A line longer than one read, and with TrickleStream one byte per read, so every \r\n is split across two reads.
+        var bytes = Encoding.UTF8.GetBytes("data: {\"n\":1}\r\ndata: {\"n\":2}\rdata: {\"n\":3}\n\r\n" +
+            $"data: {{\"n\":\"{new string('b', 70_000)}\"}}\r\ndata: [DONE]\r\n");
+        foreach (var body in new[] { new MemoryStream(bytes), new TrickleStream(bytes) })
+        {
+            var chunks = new List<JsonElement>();
+            await foreach (var chunk in OpenAi.ReadSse(body, "c1", Ct))
+            {
+                chunks.Add(chunk);
+            }
+            Assert.Equal(["1", "2", "3", new string('b', 70_000)], chunks.Select(c => c.GetProperty("n").ToString()));
+        }
+    }
+
+    // TrickleStream gives its bytes one at a time.
+    sealed class TrickleStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override int Read(byte[] buffer, int offset, int count) => base.Read(buffer, offset, Math.Min(count, 1));
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            base.ReadAsync(buffer[..Math.Min(buffer.Length, 1)], cancellationToken);
+    }
+
     // BreakingStream gives its bytes, then throws the IOException of a connection that broke.
     sealed class BreakingStream(byte[] bytes) : MemoryStream(bytes)
     {
@@ -776,7 +813,7 @@ public class RulesTests
         Assert.Equal(("direct", "default"), (stable.Via, stable.Variant));
         var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask with { Variant = "b" }, Ct));
         Assert.Equal(("gateway_unreachable", 0), (e.Code, e.Status));
-        Assert.Contains("no config is cached", e.Message);
+        Assert.EndsWith("no config is cached for operation support.reply (variant \"b\")", e.Message); // not the stable config's miss
         Assert.Equal(2, bobr.Count("https://vendor.test/"));
 
         // Variant goes through the printable-ASCII check of the other scope headers, before anything is sent.
@@ -859,8 +896,20 @@ public class RulesTests
     public void AVendorKeyMayGoOverHttpsOrToALoopbackAddress(string baseUrl)
     {
         var config = Resolved.Parse(JsonSerializer.Deserialize<JsonElement>(ResolvedJson.Replace("https://vendor.test/v1/", baseUrl)));
-        var target = Direct.Plan(config, new Dictionary<string, string> { ["fake-a"] = "sk-a" }, "support.reply", "down");
+        var target = Direct.Plan(config, new Dictionary<string, string> { ["fake-a"] = "sk-a" }, Ask, "down");
         Assert.Equal(("fake-a", baseUrl), (target.Vendor, target.Endpoint.BaseUrl));
+    }
+
+    [Fact]
+    public void NoCachedConfigNamesTheScopeItWasLookedUpFor()
+    {
+        var keys = new Dictionary<string, string> { ["fake-a"] = "sk-a" };
+        var e = Assert.Throws<BobrException>(() => Direct.Plan(null, keys, Ask, "down"));
+        Assert.Equal(("gateway_unreachable", "the gateway is down (down) and no config is cached for operation support.reply"), (e.Code, e.Message));
+
+        var scoped = Ask with { Tenant = "t1", Entity = "e1", Variant = "cand", Pick = "alt-1", Privacy = new PrivacyNeed { Zdr = true } };
+        e = Assert.Throws<BobrException>(() => Direct.Plan(null, keys, scoped, "down"));
+        Assert.EndsWith("no config is cached for operation support.reply (tenant \"t1\", entity \"e1\", variant \"cand\", pick \"alt-1\", privacy \"zdr\")", e.Message);
     }
 
     [Theory]
@@ -871,7 +920,7 @@ public class RulesTests
     public void ABaseUrlThatIsNotAnHttpUrlIsGatewayUnreachable(string baseUrl)
     {
         var config = Resolved.Parse(JsonSerializer.Deserialize<JsonElement>(ResolvedJson.Replace("https://vendor.test/v1/", baseUrl)));
-        var e = Assert.Throws<BobrException>(() => Direct.Plan(config, new Dictionary<string, string> { ["fake-a"] = "sk-a" }, "support.reply", "down"));
+        var e = Assert.Throws<BobrException>(() => Direct.Plan(config, new Dictionary<string, string> { ["fake-a"] = "sk-a" }, Ask, "down"));
         Assert.Equal(("gateway_unreachable", 0), (e.Code, e.Status));
         Assert.EndsWith("the cached config's endpoint for vendor fake-a is not a valid http or https URL", e.Message);
         Assert.DoesNotContain("p@", e.Message);
@@ -1072,6 +1121,41 @@ public class RulesTests
         lock (seen)
         {
             Assert.Equal(["POST /v1/chat/completions"], seen); // R13: sent once, and nothing went to the new location
+        }
+    }
+
+    [Fact]
+    public async Task AConfigFileKeyOfAnOlderFormIsDropped()
+    {
+        var dir = Directory.CreateTempSubdirectory("bobr-sdk-test-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "bobr-config.json");
+            var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var file = new JsonObject();
+            foreach (var key in new[] { "support.reply\0\0", "support.other\0\0\0", "support.other\0\0\0\0alt-1\0zdr" })
+            {
+                file[key] = new JsonObject { ["resolved"] = JsonNode.Parse(ResolvedJson), ["at"] = at };
+            }
+            File.WriteAllText(path, file.ToJsonString());
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+
+            var bobr = new FakeBobr();
+            using (var client = bobr.Client(configPath: path))
+            {
+                await client.ResolveAsync(new ResolveQuery { Operation = "support.reply" }, Ct); // writes the file again
+            }
+
+            // The three-value key of an older SDK never matches a lookup, so it is not kept; four and six values are.
+            var keys = JsonNode.Parse(File.ReadAllText(path))!.AsObject().Select(p => p.Key).Order(StringComparer.Ordinal);
+            Assert.Equal(["support.other\0\0\0", "support.other\0\0\0\0alt-1\0zdr", "support.reply\0\0\0"], keys);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
         }
     }
 

@@ -103,14 +103,11 @@ func Collect(ctx context.Context, st core.Store, rd core.CaptureReader, project 
 		c := core.Case{ID: caseID, Trace: tr,
 			Input:    core.Request{Messages: []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: tr.Input}}}}},
 			Recorded: &core.Response{Content: []core.ContentPart{{Type: core.PartText, Text: tr.Output}}}}
-		first := tr.TraceID
+		c.Meta.Tenant = tr.Tenant // the trace's, or the session's first trace's
 		if in.Subject == core.SubjectSession {
-			c.Meta.SessionID, first = id, tr.Turns[0].TraceID
+			c.Meta.SessionID = id
 		} else {
 			c.Meta.TraceID = id
-		}
-		if s, err := st.GetTrace(ctx, project, first); err == nil {
-			c.Meta.Tenant = s.Tenant
 		}
 		if in.Expected {
 			c.Expected, _ = json.Marshal(c.Recorded) // a Response always marshals

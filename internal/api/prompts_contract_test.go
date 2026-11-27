@@ -138,13 +138,13 @@ func TestPromptWriteActorRole(t *testing.T) {
 	}
 
 	created := step("object put", core.RoleChange, "PUT", "/admin/v1/objects/prompt/support%2Fa",
-		`{"spec":{"type":"text","text":"Hi {{name}}"}}`, "Authorization", "Bearer "+changeKey)
+		`{"spec":{"type":"text","text":"Hi {{name}}"}}`, rolesAs(changeKey)...)
 	createID, _ := at(decode(t, created), "change", "id").(float64)
 	step("patch", core.RoleAdmin, "PATCH", "/admin/v1/objects/prompt/support%2Fa", `{"patch":{"text":"Hello {{name}}"}}`)
 	step("delete", core.RoleAdmin, "DELETE", "/admin/v1/objects/prompt/support%2Fa", "")
 	step("object revert", core.RoleAdmin, "POST", "/admin/v1/objects/prompt/support%2Fa/revert", "")
 	step("change revert", core.RoleChange, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", int64(createID)), "",
-		"Authorization", "Bearer "+changeKey)
+		rolesAs(changeKey)...)
 	step("apply", core.RoleAdmin, "POST", "/admin/v1/apply", `[{"kind":"prompt","name":"support/b","spec":{"type":"text","text":"Hi"}}]`,
 		"Content-Type", "application/json")
 }

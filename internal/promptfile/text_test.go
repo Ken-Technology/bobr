@@ -194,6 +194,20 @@ func TestChatFileRoundTrip(t *testing.T) {
 		!strings.HasPrefix(err.Error(), "t.prompt.md: a chat prompt file starts with a section line") {
 		t.Errorf("Parse of a chat file with text first: err = %v", err)
 	}
+	// A line error counts the lines of the file, front matter included: the bad line is the file's eighth.
+	for _, data := range []string{
+		"---\nname: a\ntype: chat\n---\n## user\nHi\n\n## placeholder: two words\n",
+		"\xef\xbb\xbf---\r\nname: a\r\ntype: chat\r\n---\r\n## user\r\nHi\r\n\r\n## placeholder: two words\r\n",
+	} {
+		if _, err := Parse("t.prompt.md", []byte(data)); err == nil ||
+			err.Error() != "t.prompt.md: line 8: two words is not a placeholder name: letters, digits and _" {
+			t.Errorf("Parse(%q): err = %v, want line 8", data, err)
+		}
+	}
+	if _, err := Parse("t.prompt.md", []byte("---\ntype: chat\n---\n## placeholder: x y\n")); err == nil ||
+		!strings.HasPrefix(err.Error(), "t.prompt.md: line 4: ") {
+		t.Errorf("Parse of a bad first line: err = %v, want line 4", err)
+	}
 	bad := File{Spec: core.PromptSpec{Type: "chat", Messages: []core.PromptMessage{{Role: core.RoleUser, Content: "Hi\r\n"}}}}
 	if _, err := Format(bad); err == nil || err.Error() != "message 1 holds a carriage return, which a prompt file does not keep" {
 		t.Errorf("Format of a carriage return: err = %v", err)

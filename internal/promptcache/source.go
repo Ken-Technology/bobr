@@ -33,6 +33,7 @@ type PlanCache struct {
 	store sourceStore
 	log   *slog.Logger
 
+	loadMu   sync.Mutex // held for a whole Load, so the reload that starts last finishes last
 	mu       sync.RWMutex
 	plans    map[sourceKey]core.CachePlanRecord
 	loadedAt time.Time
@@ -60,8 +61,10 @@ func (c *PlanCache) Plan(project, operation, variant string) (core.CachePlanReco
 }
 
 // Load replaces the plans with the store's active plans. On an error it keeps the plans it had, warns at
-// most once a minute and returns the error.
+// most once a minute and returns the error. Loads run one at a time: an older read never replaces a newer one.
 func (c *PlanCache) Load(ctx context.Context) error {
+	c.loadMu.Lock()
+	defer c.loadMu.Unlock()
 	recs, err := c.store.ActiveCachePlans(ctx)
 	if err != nil {
 		c.mu.Lock()

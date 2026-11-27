@@ -53,10 +53,10 @@ func gateSet(t *testing.T, srv *servertest.Server, kind, name, level string) {
 	srv.MustCLI(t, "set", kind, name, "--patch", `{"settings":{"eval_gate":"`+level+`"}}`, "--reason", "gate")
 }
 
-// gateDo sends one request with key and X-Bobr-Reason: test, and returns the status and the raw body.
+// gateDo sends one request as key (rolesAs) with X-Bobr-Reason: test, and returns the status and the raw body.
 func gateDo(t *testing.T, srv *servertest.Server, key, method, path, body string) (int, []byte) {
 	t.Helper()
-	resp, raw := srv.Do(t, method, path, body, "Authorization", "Bearer "+key, core.HeaderReason, "test")
+	resp, raw := srv.Do(t, method, path, body, rolesAs(key, core.HeaderReason, "test")...)
 	return resp.StatusCode, raw
 }
 

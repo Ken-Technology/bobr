@@ -20,6 +20,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
@@ -32,9 +33,19 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
-		fmt.Fprintln(os.Stderr, "fakevendor:", err)
+		fmt.Fprintln(os.Stderr, errorLine(err))
 		os.Exit(2)
 	}
+}
+
+// errorLine is err as the command prints it, led by "fakevendor: " once: the package's own errors already
+// start with it.
+func errorLine(err error) string {
+	msg := err.Error()
+	if strings.HasPrefix(msg, "fakevendor: ") {
+		return msg
+	}
+	return "fakevendor: " + msg
 }
 
 // run starts a fake vendor as args say, prints its URL to out and serves until ctx ends.
@@ -42,7 +53,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("fakevendor", flag.ContinueOnError)
 	listen := fs.String("listen", "127.0.0.1:9901", "the address to listen on")
 	key := fs.String("key", "", "the key every vendor-path request must carry, unless it carries one of -keys; a request without one gets a 401")
-	delay := fs.Duration("delay", 0, "the default answer's delay, a Go duration such as 300ms")
+	delay := fs.Duration("delay", 0, "the default answer's delay, a Go duration such as 300ms; POST /_fake/reset keeps it")
 	maxInFlight := fs.Int("max-inflight", 0, "above 0: a chat, messages, embeddings or rerank request that would make more than this many in flight gets a 429")
 	rateRequests := fs.Int("ratelimit-requests", 0, "above 0: OpenAI-format answers carry x-ratelimit-*-requests headers for this many requests a minute")
 	rateTokens := fs.Int("ratelimit-tokens", 0, "above 0: OpenAI-format answers carry x-ratelimit-*-tokens headers for this many tokens a minute")
@@ -56,7 +67,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if *delay < 0 || *maxInFlight < 0 || *rateRequests < 0 || *rateTokens < 0 {
 		return errors.New("-delay, -max-inflight and the -ratelimit flags cannot be negative")
 	}
-	v, err := fakevendor.New(*listen)
+	// Listen, not New: the flags are all applied before the first request is answered.
+	v, err := fakevendor.Listen(*listen)
 	if err != nil {
 		return err
 	}
@@ -65,11 +77,14 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	v.MaxInFlight = *maxInFlight
 	v.RateLimit.Requests, v.RateLimit.Tokens = *rateRequests, *rateTokens
 	if *delay > 0 {
-		v.SetDefault(fakevendor.Reply{Delay: *delay})
+		def := fakevendor.Reply{Delay: *delay}
+		v.SetDefault(def)
+		v.OnReset = append(v.OnReset, func() { v.SetDefault(def) }) // POST /_fake/reset keeps -delay
 	}
 	if err := apply(v); err != nil {
 		return err
 	}
+	v.Serve()
 	fmt.Fprintf(out, "fake vendor at %s\n", v.URL)
 	<-ctx.Done()
 	return nil

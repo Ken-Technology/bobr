@@ -97,6 +97,7 @@ type explainCall struct {
 	tenant      string
 	parts       core.ComponentHashes
 	project     string // "" means demo
+	failed      bool   // the attempt failed with a 429
 }
 
 // explainBase is a call on fake-a of 4,096 bytes at 0.25 tokens a byte, whose first 3,072 bytes every prompt shares.
@@ -117,11 +118,15 @@ func explainSeed(t *testing.T, st *store.PG, calls ...explainCall) {
 		if project == "" {
 			project = "demo"
 		}
-		rows = append(rows, core.CallRow{ID: c.id, CallID: c.id, Attempt: 1, Project: project, StartedAt: c.start,
+		row := core.CallRow{ID: c.id, CallID: c.id, Attempt: 1, Project: project, StartedAt: c.start,
 			Operation: "support.reply", Group: "support", Variant: "default", Type: core.TypeChat, Model: "small-1", ModelVersion: 1,
 			Vendor: c.vendor, VendorModel: "m1", Status: "ok", HTTPStatus: 200, FinishReason: "stop", Usage: c.usage,
 			CostSource: core.CostPriceTable, LatencyMS: c.latency.Milliseconds(), TTFTMS: c.ttft.Milliseconds(),
-			CacheStatus: c.status, CacheReason: c.reason, Tenant: c.tenant, Trusted: true, Source: "gateway", Lane: core.LaneSync})
+			CacheStatus: c.status, CacheReason: c.reason, Tenant: c.tenant, Trusted: true, Source: "gateway", Lane: core.LaneSync}
+		if c.failed {
+			row.Status, row.ErrorKind, row.HTTPStatus, row.FinishReason = "error", core.ErrRateLimit, 429, ""
+		}
+		rows = append(rows, row)
 		if c.bytes > 0 {
 			fps = append(fps, core.Fingerprint{CallID: c.id, Project: project, Operation: "support.reply", Variant: "default",
 				StartedAt: c.start, PromptBytes: c.bytes, Signature: 7, Affinity: c.affinity, Breakpoints: c.breakpoints,
@@ -334,6 +339,151 @@ func TestExplainPicksTheLongestPrefix(t *testing.T) {
 	got := explainOf(t, st, explainSnapshot(explainAutoRules, true, core.CacheScopeTenant), c.id).PromptCache
 	if got == nil || got.PreviousCallID != later.id || got.FirstDifference != 3072 || got.SharedTokens != 768 {
 		t.Fatalf("prompt half %+v, want previous %s (the later of the two sharing 3,072 bytes), 768 tokens", got, later.id)
+	}
+}
+
+// TestExplainPrefersACallItCouldRead checks explain names, of the calls the explained one could have read, the one
+// sharing the longest prefix, before an older twin sharing more whose entry expired and a newer call on another vendor.
+func TestExplainPrefersACallItCouldRead(t *testing.T) {
+	st := testdb.Store(t)
+	twin := explainBase(explainT0.Add(-10*time.Second), 2)            // the whole prompt, long expired
+	readable := explainBase(explainT0.Add(-1500*time.Millisecond), 1) // 3,072 bytes, ended 1 s ago
+	other := explainBase(explainT0.Add(-1200*time.Millisecond), 2)    // the whole prompt, on fake-b
+	other.vendor = "fake-b"
+	c := explainBase(explainT0, 2)
+	explainSeed(t, st, twin, readable, other, c)
+	got := explainOf(t, st, explainSnapshot(explainAutoRules, true, core.CacheScopeTenant), c.id).PromptCache
+	if got == nil || got.PreviousCallID != readable.id || got.FirstDifference != 3072 || got.SharedTokens != 768 ||
+		got.Cause != core.CauseOtherReplica {
+		t.Fatalf("prompt half %+v, want previous %s (the call it could have read), 3,072 bytes, 768 tokens, other_replica",
+			got, readable.id)
+	}
+
+	// With none it could have read, the call sharing the longest prefix, the latest on a tie: the one on fake-b.
+	st = testdb.Store(t)
+	c = explainBase(explainT0, 2)
+	explainSeed(t, st, twin, other, c)
+	got = explainOf(t, st, explainSnapshot(explainAutoRules, true, core.CacheScopeTenant), c.id).PromptCache
+	if got == nil || got.PreviousCallID != other.id || got.FirstDifference != -1 || got.Cause != core.CauseOtherVendor {
+		t.Fatalf("prompt half %+v, want previous %s on fake-b, the whole prompt shared, other_vendor", got, other.id)
+	}
+}
+
+// TestExplainSkipsFailedCalls checks a previous call whose attempt failed is neither named nor replayed: the vendor
+// cached nothing for it.
+func TestExplainSkipsFailedCalls(t *testing.T) {
+	st := testdb.Store(t)
+	p := explainBase(explainT0.Add(-1500*time.Millisecond), 1)      // 3,072 bytes
+	failed := explainBase(explainT0.Add(-1000*time.Millisecond), 2) // the whole prompt, but a 429
+	failed.failed = true
+	c := explainBase(explainT0, 2)
+	explainSeed(t, st, p, failed, c)
+	got := explainOf(t, st, explainSnapshot(explainAutoRules, true, core.CacheScopeTenant), c.id).PromptCache
+	if got == nil || got.PreviousCallID != p.id || got.FirstDifference != 3072 {
+		t.Fatalf("prompt half %+v, want previous %s sharing 3,072 bytes, not the failed call", got, p.id)
+	}
+	if want := explainReplay(t, st, 1, 0, p.id, c.id); got.ModeledTokens != want {
+		t.Errorf("modeled %d tokens, want %d from replaying P and C alone", got.ModeledTokens, want)
+	}
+}
+
+// explainReplay is the read tokens sim's replay gives the last of the calls, each at 0.25 tokens a byte, on fake-a's
+// vendor model m1 with the auto rules and the given replicas and stickiness.
+func explainReplay(t *testing.T, st *store.PG, replicas int, stickiness float64, ids ...string) int64 {
+	t.Helper()
+	var calls []sim.Call
+	for _, id := range ids {
+		pc, err := st.GetFingerprint(context.Background(), "demo", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call := sim.FromPrefixCall(*pc, 0.25)
+		call.Vendor = "fake-a\x00m1"
+		calls = append(calls, call)
+	}
+	res, err := sim.Run(sim.Input{Calls: calls, Options: sim.Options{Mode: sim.ModeReplay}, Vendors: map[string]sim.Vendor{
+		"fake-a\x00m1": {Adapter: "openai", Rules: explainAutoRules, Replicas: replicas, Stickiness: stickiness}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return int64(math.Round(res.Calls[len(res.Calls)-1].ReadTokens))
+}
+
+// explainNoFits is a store whose calibration fits do not load.
+type explainNoFits struct{ *store.PG }
+
+func (explainNoFits) ListCacheCalibrations(context.Context, string) ([]core.CacheCalibration, error) {
+	return nil, errors.New("the store is down")
+}
+
+// TestExplainModeledUsesTheNewestFit checks the replay runs fake-a's vendor model at its newest fit's replicas and
+// stickiness, and at 1 replica and stickiness 1 when the fits do not load.
+func TestExplainModeledUsesTheNewestFit(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	p, c := explainBase(explainT0.Add(-time.Second), 1), explainBase(explainT0, 2)
+	explainSeed(t, st, p, c)
+	for i, fit := range []struct {
+		replicas   int
+		stickiness float64
+	}{{1, 1}, {4, 0}} {
+		at := explainT0.Add(time.Duration(i-2) * time.Hour)
+		if _, err := st.PutCacheCalibration(ctx, core.CacheCalibration{Project: "demo", Vendor: "fake-a", VendorModel: "m1",
+			Replicas: fit.replicas, Stickiness: fit.stickiness, Calls: 500, WindowStart: at.Add(-time.Hour), WindowEnd: at,
+			ComputedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one, four := explainReplay(t, st, 1, 1, p.id, c.id), explainReplay(t, st, 4, 0, p.id, c.id)
+	if one == four {
+		t.Fatalf("1 and 4 replicas both model %d tokens: the case cannot tell them apart", one)
+	}
+	snap := explainSnapshot(explainAutoRules, true, core.CacheScopeTenant)
+	if got := explainOf(t, st, snap, c.id).PromptCache; got == nil || got.ModeledTokens != four {
+		t.Errorf("prompt half %+v, want %d modeled tokens from the newest fit (4 replicas)", got, four)
+	}
+	got, err := NewExplainer(explainNoFits{st}, explainRegistry{snap}, nil).Explain(ctx, "demo", c.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PromptCache == nil || got.PromptCache.ModeledTokens != one {
+		t.Errorf("fits that do not load: prompt half %+v, want %d modeled tokens (1 replica)", got.PromptCache, one)
+	}
+}
+
+// TestExplainVendorLeftTheRoute checks a vendor the route no longer names has its adapter's default rules.
+func TestExplainVendorLeftTheRoute(t *testing.T) {
+	st := testdb.Store(t)
+	snap := explainSnapshot(explainAutoRules, true, core.CacheScopeTenant)
+	snap.Vendors["fake-c"] = core.VendorSpec{Adapter: "anthropic"}
+	p, c := explainBase(explainT0.Add(-6*time.Second), 1), explainBase(explainT0, 2)
+	p.vendor, c.vendor = "fake-c", "fake-c"
+	p.shared, c.shared = 4096, 4096
+	explainSeed(t, st, p, c)
+	// Anthropic's defaults: breakpoints from 1,024 tokens, kept 300 s. P set no breakpoint, so the vendor kept nothing
+	// of it: prefix_changed. The route's rules would say expired (2 s), and no rules no_cache.
+	got := explainOf(t, st, snap, c.id).PromptCache
+	if got == nil || got.PreviousCallID != p.id || got.Cause != core.CausePrefixChanged {
+		t.Fatalf("prompt half %+v, want previous %s and prefix_changed", got, p.id)
+	}
+}
+
+// TestExplainCallNoLongerResolves checks a call whose operation left the registry is still explained, each vendor
+// at its adapter's default rules whatever the model's capabilities said.
+func TestExplainCallNoLongerResolves(t *testing.T) {
+	st := testdb.Store(t)
+	snap := explainSnapshot(explainAutoRules, false, core.CacheScopeTenant)
+	delete(snap.Operations, "support.reply")
+	p, c := explainBase(explainT0.Add(-6*time.Second), 1), explainBase(explainT0, 2)
+	p.shared, c.shared = 4096, 4096
+	c.status, c.reason = core.CacheMiss, "not_found"
+	explainSeed(t, st, p, c)
+	// fake-a's openai defaults: automatic from 1,024 tokens, kept 300 s, so a call 5.5 s old was there to read:
+	// other_replica. The route's rules would say expired (2 s), and the model's capability no_cache.
+	got := explainOf(t, st, snap, c.id)
+	if got.ResponseCache.Status != core.CacheMiss || got.PromptCache == nil || got.PromptCache.PreviousCallID != p.id ||
+		got.PromptCache.Cause != core.CauseOtherReplica {
+		t.Fatalf("explanation %+v, prompt half %+v; want a miss, previous %s and other_replica", got.ResponseCache, got.PromptCache, p.id)
 	}
 }
 

@@ -138,8 +138,19 @@ func TestResolveReview(t *testing.T) {
 		t.Fatalf("no such item: %v", err)
 	}
 	fresh := addReview(t, st, "demo", "unmatched", "fake-a/swift-latest")
-	if _, err = st.ResolveReview(ctx, "demo", fresh.ID, "closed", "admin", "r", at); !errors.Is(err, core.ErrInvalid) {
-		t.Fatalf("status closed: %v, want ErrInvalid", err)
+	if _, err = st.ResolveReview(ctx, "demo", fresh.ID, "done", "admin", "r", at); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("status done: %v, want ErrInvalid", err)
+	}
+
+	// closed is bobr's: an item that no longer applies, such as a hold on a model the family moved to.
+	held := addReview(t, st, "demo", "hold", "family:swift:acme/swift-4")
+	got, err = st.ResolveReview(ctx, "demo", held.ID, "closed", "catalog", "family swift moved to acme/swift-4", at)
+	if err != nil || got.Status != "closed" || got.ResolvedBy != "catalog" || got.Reason != "family swift moved to acme/swift-4" ||
+		!got.ResolvedAt.Equal(at) {
+		t.Fatalf("closing a hold: %+v %v", got, err)
+	}
+	if _, err = st.ResolveReview(ctx, "demo", held.ID, "closed", "catalog", "again", at); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("closing it again: %v, want ErrConflict", err)
 	}
 
 	// A server item resolves from any project's call; the caller checks the role.

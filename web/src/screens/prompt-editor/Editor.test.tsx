@@ -49,7 +49,7 @@ const variableNames = () => within(screen.getByRole('table', { name: 'Variables'
 const sent = (calls: ApiRequest[], method: string, path?: string) => calls.filter((c) => c.method === method && (!path || c.path === path));
 const renders = (calls: ApiRequest[]) => sent(calls, 'POST', '/admin/v1/prompts/render');
 const headers = (table: string) => within(screen.getByRole('table', { name: table })).getAllByRole('columnheader').map((h) => h.textContent);
-const prefixText = (n: number, total: number) => `${n} characters can be cached before the first variable` + (total > n ? `, of ${total}` : '');
+const prefixText = (n: number, total: number) => `${n} bytes can be cached before the first variable` + (total > n ? `, of ${total}` : '');
 
 // save opens the save dialog, types message and saves; it waits for the PUT.
 async function save(user: UserEvent, calls: ApiRequest[], message: string) {
@@ -142,7 +142,15 @@ describe('prompt editor', () => {
     // A draft the server refuses says why in place of the prefix.
     write(view, '', 0, view.state.doc.length);
     expect(await screen.findByText('The draft is not valid yet: text: is required for a text prompt', undefined, { timeout: 3000 })).toBeTruthy();
-    expect(screen.queryByText(/characters can be cached/)).toBeNull();
+    expect(screen.queryByText(/bytes can be cached/)).toBeNull();
+  });
+
+  it('counts the cacheable prefix in bytes, as the route does', async () => {
+    renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    const view = await editorOf('Template');
+    // "Café. " is 6 characters and 7 bytes: the é takes two.
+    write(view, 'Café. ', 0);
+    expect(await screen.findByText(`21 bytes can be cached before the first variable, of ${V2.length + 7}`, undefined, { timeout: 3000 })).toBeTruthy();
   });
 
   it('drops a render answer for a draft that is no longer current', async () => {

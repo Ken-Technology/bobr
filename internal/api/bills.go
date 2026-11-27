@@ -63,10 +63,21 @@ func (a *API) putBills(w http.ResponseWriter, r *http.Request) {
 		vendors = append(vendors, b.Vendor)
 	}
 	slices.Sort(vendors)
-	a.p.Log.Info("bills imported", "project", p.Project, "rows", len(rows), "vendors", slices.Compact(vendors),
-		"written", ans.Imported, "dry_run", dryRun)
+	vendors = slices.Compact(vendors)
+	msg := "bills imported"
+	switch {
+	case dryRun:
+		msg = "bills import dry run"
+	case ch == nil:
+		msg = "bills import changed nothing"
+	}
+	a.p.Log.Info(msg, "project", p.Project, "rows", len(rows), "vendor_count", len(vendors),
+		"vendors", vendors[:min(len(vendors), maxLoggedVendors)], "written", ans.Imported, "dry_run", dryRun)
 	writeJSON(w, http.StatusOK, ans)
 }
+
+// maxLoggedVendors is how many vendors, by name, the bills import log line lists: an import may name 10,000.
+const maxLoggedVendors = 20
 
 // parseBills reads a bills file: the header vendor,day,amount_usd (trimmed, any case), then one row per
 // vendor and day. Blank lines are skipped and fields are trimmed. An error names the line of the file.

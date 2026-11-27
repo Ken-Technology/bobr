@@ -12,8 +12,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// TestReplaysSaveAndLatest: LatestReplay answers the newest replay of one phase of one experiment in one project,
-// and an error wrapping ErrNotFound for a phase with none.
+// TestReplaysSaveAndLatest: LatestReplay answers the newest replay of one phase of one experiment in one project
+// that started at or after the phase's start, and an error wrapping ErrNotFound for a phase with none.
 func TestReplaysSaveAndLatest(t *testing.T) {
 	ctx := context.Background()
 	st := reportStore(t)
@@ -37,7 +37,7 @@ func TestReplaysSaveAndLatest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := st.LatestReplay(ctx, "demo", "draft-concise", 2)
+	got, err := st.LatestReplay(ctx, "demo", "draft-concise", 2, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,13 +45,22 @@ func TestReplaysSaveAndLatest(t *testing.T) {
 		time.Since(got.StartedAt) > time.Hour || got.Summary != nil || got.Gate != nil || got.Changed != nil {
 		t.Fatalf("latest of phase 2 = %+v, want run-newer of demo", got)
 	}
-	if got, err := st.LatestReplay(ctx, "demo", "draft-concise", 1); err != nil || got.RunID != "run-phase-1" || got.Phase != 1 {
+	if got, err := st.LatestReplay(ctx, "demo", "draft-concise", 1, time.Time{}); err != nil || got.RunID != "run-phase-1" || got.Phase != 1 {
 		t.Fatalf("latest of phase 1 = %+v, %v; want run-phase-1", got, err)
 	}
-	if got, err := st.LatestReplay(ctx, "demo", "draft-concise", 3); !errors.Is(err, core.ErrNotFound) {
+	if got, err := st.LatestReplay(ctx, "demo", "draft-concise", 3, time.Time{}); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("latest of phase 3 = %+v, %v; want an error wrapping ErrNotFound", got, err)
 	}
-	if got, err := st.LatestReplay(ctx, "demo", "other-experiment", 2); !errors.Is(err, core.ErrNotFound) {
+	if got, err := st.LatestReplay(ctx, "demo", "other-experiment", 2, time.Time{}); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("latest of another experiment = %+v, %v; want an error wrapping ErrNotFound", got, err)
+	}
+
+	// A phase that started after every replay of its number: the replays are an earlier experiment's of the same
+	// name. One that started at the newest replay's start still has it.
+	if none, err := st.LatestReplay(ctx, "demo", "draft-concise", 2, got.StartedAt.Add(time.Microsecond)); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("latest of a phase that started after the replays = %+v, %v; want an error wrapping ErrNotFound", none, err)
+	}
+	if again, err := st.LatestReplay(ctx, "demo", "draft-concise", 2, got.StartedAt); err != nil || again.RunID != "run-newer" {
+		t.Fatalf("latest of a phase that started at the newest replay = %+v, %v; want run-newer", again, err)
 	}
 }

@@ -4,10 +4,13 @@
 package core_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -62,5 +65,52 @@ func TestAdaptersCapturedMedia(t *testing.T) {
 	}
 	if fetched {
 		t.Error("DescribeMedia called Fetch")
+	}
+}
+
+// A data: URI keeps its media type only when it looks like one, type/subtype of at most 127 bytes; a URI with no
+// comma keeps none. Otherwise the caller's MIME stands, so no caller text but a media type reaches the capture.
+func TestAdaptersCapturedMediaType(t *testing.T) {
+	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+	sum := sha256.Sum256(png)
+	hashed := core.CapturedMedia{Role: "input", MIME: "image/jpeg", Size: 8, SHA256: hex.EncodeToString(sum[:])}
+	long := strings.Repeat("a", 64) + "/" + strings.Repeat("b", 63) // 128 bytes
+	for _, tc := range []struct {
+		uri  string
+		want core.CapturedMedia
+	}{
+		{"data:" + strings.Repeat("a", 1<<20), core.CapturedMedia{Role: "input", MIME: "image/jpeg"}},
+		{"data:image/png", core.CapturedMedia{Role: "input", MIME: "image/jpeg"}},
+		{"data:image/png;base64", core.CapturedMedia{Role: "input", MIME: "image/jpeg"}},
+		{"data:" + long + ";base64,iVBORw0KGgo=", hashed},
+		{"data:" + long[1:] + ";base64,iVBORw0KGgo=", core.CapturedMedia{Role: "input", MIME: long[1:], Size: 8, SHA256: hashed.SHA256}},
+		{"data:not a type;base64,iVBORw0KGgo=", hashed},
+		{"data:image/png/x;base64,iVBORw0KGgo=", hashed},
+		{"data:image/;base64,iVBORw0KGgo=", hashed},
+		{"data:/png;base64,iVBORw0KGgo=", hashed},
+		{"data:image/p\u0000ng;base64,iVBORw0KGgo=", hashed},
+		{"data:image/svg+xml;charset=utf-8,<svg/>", core.CapturedMedia{Role: "input", MIME: "image/svg+xml"}},
+	} {
+		if c := core.DescribeMedia("input", core.MediaInput{URL: tc.uri, MIME: "image/jpeg"}); c != tc.want {
+			t.Errorf("%.40q: got MIME %.60q size %d, want %+v", tc.uri, c.MIME, c.Size, tc.want)
+		}
+	}
+}
+
+// A base64 data: URI is hashed as it is decoded: describing 8 MiB of media holds no second copy of it.
+func TestAdaptersCapturedMediaStreams(t *testing.T) {
+	raw := bytes.Repeat([]byte("bobr-pdf"), 1<<20)
+	uri := "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(raw)
+	sum := sha256.Sum256(raw)
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	c := core.DescribeMedia("input", core.MediaInput{URL: uri})
+	runtime.ReadMemStats(&after)
+	if c != (core.CapturedMedia{Role: "input", MIME: "application/pdf", Size: int64(len(raw)), SHA256: hex.EncodeToString(sum[:])}) {
+		t.Errorf("descriptor %+v", c)
+	}
+	if n := after.TotalAlloc - before.TotalAlloc; n > 1<<20 {
+		t.Errorf("describing %d bytes of media allocated %d bytes", len(raw), n)
 	}
 }

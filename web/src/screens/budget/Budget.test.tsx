@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
-import { ticks } from '../budgets/budgets';
+import { type BudgetStatus, dateTime, dayIn, ticks } from '../budgets/budgets';
 import { budgetFixtures } from '../budgets/fixtures';
 import { budgetAlerts, budgetDetailFixtures, budgetDetails } from './fixtures';
 import * as detail from './index';
@@ -33,6 +33,34 @@ const bucketGets = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GE
 const bucketLinks = () => within(screen.getByRole('table', { name: 'Buckets' })).getAllByRole('row').slice(1)
   .map((r) => within(r).getByRole('link').textContent);
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('.card') as HTMLElement;
+const wholeGets = (calls: ApiRequest[]) => bucketGets(calls).filter((c) => !c.query.has('bucket') && !c.query.has('cursor'));
+const previews = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview');
+
+// settle lets the answers already on their way land and draw.
+const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
+
+// heldDetail answers the budget detail as routes do, after gate opens when hold(req) is true, and
+// with change(body) applied to its answer.
+function heldDetail(routes: FixtureRoute[], hold: (req: ApiRequest) => boolean, gate: Promise<void>, change = (b: BudgetStatus) => b): FixtureRoute {
+  const detail = routes.find((r) => r.method === 'GET' && r.path instanceof RegExp && r.path.test('/admin/v1/budgets/x'))!;
+  return {
+    method: 'GET', path: detail.path,
+    reply: async (req, m) => {
+      if (hold(req)) await gate;
+      const out = await detail.reply(req, m);
+      return out.status ? out : { body: change(out.body as BudgetStatus) };
+    },
+  };
+}
+
+// opened is a promise and the function that resolves it.
+function opened(): { gate: Promise<void>; open(): void } {
+  let open!: () => void;
+  const gate = new Promise<void>((r) => {
+    open = r;
+  });
+  return { gate, open };
+}
 
 describe('budget detail screen', () => {
   it('registers #/budget under the Budgets entry, with no entry of its own', () => {
@@ -66,8 +94,8 @@ describe('budget detail screen', () => {
 
     cleanup();
     renderWithApp({ hash: '#/budget/fc', routes: routesAt(now) });
-    const starts = budgetDetails(now).get('fc')!.status.spec.starts_at!;
-    expect(await screen.findByText(`Window: total since ${dateShort(starts)}`)).toBeTruthy();
+    const fc = budgetDetails(now).get('fc')!.status.spec;
+    expect(await screen.findByText(`Window: total since ${dayIn(fc.starts_at!, fc.timezone)}`)).toBeTruthy();
     expect(screen.getByText('Limit $500.00 in total')).toBeTruthy();
     expect(screen.queryByText(/^Resets/)).toBeNull();
   });
@@ -115,6 +143,105 @@ describe('budget detail screen', () => {
     expect(await screen.findByText('Show all buckets')).toBeTruthy();
     await waitFor(() => expect(bucketGets(calls).some((c) => c.query.get('bucket') === 'tenant=t-a')).toBe(true));
     expect(await screen.findByRole('img', { name: /^Spend \$0\.9000 of \$3\.00 in bucket tenant=t-a so far this month/ })).toBeTruthy();
+  });
+
+  it('keeps the page, the loaded buckets and the search while a bucket loads', async () => {
+    const routes = routesAt();
+    const { gate, open } = opened();
+    const held = heldDetail(routes, (req) => req.query.get('bucket') === 'tenant=t-a', gate);
+    const { calls, user } = renderWithApp({ hash: '#/budget/tenant-cap', routes: [held, ...routes] });
+    await screen.findByRole('table', { name: 'Buckets' });
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(bucketLinks()).toHaveLength(5));
+    const search = screen.getByLabelText('Search buckets') as HTMLInputElement;
+    await user.type(search, 'tenant=');
+
+    await user.click(screen.getByRole('link', { name: 'tenant=t-a' }));
+    expect(location.hash).toBe('#/budget/tenant-cap?bucket=tenant%3Dt-a');
+    // The bucket's answer is held: the page still shows the budget, with every loaded row.
+    await settle();
+    expect(screen.queryByText('Loading the budget')).toBeNull();
+    expect(screen.getByText('Showing', { exact: false }).textContent).toBe('Showing tenant=t-big, the bucket closest to running out.');
+    expect(bucketLinks()).toHaveLength(5);
+
+    open();
+    expect(await screen.findByRole('img', { name: /in bucket tenant=t-a so far/ })).toBeTruthy();
+    // The table read the whole budget again; its first page is the same, so the loaded pages stay.
+    await waitFor(() => expect(wholeGets(calls)).toHaveLength(2));
+    await settle();
+    expect(bucketLinks()).toHaveLength(5);
+    expect(search.value).toBe('tenant=');
+
+    await user.click(screen.getByRole('link', { name: 'Show all buckets' }));
+    await waitFor(() => expect(screen.queryByText('Show all buckets')).toBeNull());
+    await settle();
+    expect(wholeGets(calls)).toHaveLength(3);
+    expect(bucketLinks()).toHaveLength(5);
+    // The spec never changed, so the preview was asked once.
+    expect(previews(calls)).toHaveLength(1);
+  });
+
+  it('reloads after a save and drops a page asked before it', async () => {
+    const routes = routesAt();
+    const { gate, open } = opened();
+    let saved = false;
+    // After the save, every bucket's limit is 4.
+    const four = (b: BudgetStatus) => (saved ? { ...b, buckets: b.buckets?.map((r) => ({ ...r, limit: 4, used: r.spent / 4 })) } : b);
+    const held = heldDetail(routes, (req) => req.query.has('cursor'), gate, four);
+    const { calls, user } = renderWithApp({ hash: '#/budget/tenant-cap', routes: [held, ...routes] });
+    await screen.findByRole('table', { name: 'Buckets' });
+    await user.click(screen.getByRole('button', { name: 'Load more' })); // held until after the save
+    await waitFor(() => expect(bucketGets(calls).some((c) => c.query.has('cursor'))).toBe(true));
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const drawer = await screen.findByRole('complementary', { name: 'Edit budget tenant-cap' });
+    const box = (await within(drawer).findByLabelText('Spec')) as HTMLTextAreaElement;
+    const edited = box.value.replace('"limit": 3', '"limit": 4');
+    expect(edited).not.toBe(box.value);
+    await user.clear(box);
+    await user.click(box);
+    await user.paste(edited);
+    await user.type(within(drawer).getByLabelText('Reason'), 'Raise the per-tenant cap');
+    await user.click(within(drawer).getByRole('button', { name: 'Check' }));
+    await within(drawer).findByText('Save makes this change');
+    saved = true;
+    await user.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Edit budget tenant-cap' })).toBeNull());
+
+    // The save reloads the budget and its explain, and the new first page starts the pages again.
+    await waitFor(() => expect(wholeGets(calls)).toHaveLength(2));
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/budgets/tenant-cap/explain')).toHaveLength(2);
+    const table = screen.getByRole('table', { name: 'Buckets' });
+    await waitFor(() => expect(within(table).getAllByText('$4.00')).toHaveLength(3));
+
+    // The page asked before the save lands now: it belongs to the old pages, so it is dropped.
+    open();
+    await settle();
+    expect(bucketLinks()).toEqual(['tenant=t-new', 'tenant=t-sw', 'tenant=t-big']);
+    expect((screen.getByRole('button', { name: 'Load more' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('shows the time and amount of the nearest point under the pointer', async () => {
+    const now = new Date();
+    const { user } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt(now) });
+    const chart = await screen.findByRole('img', { name: /^Spend \$4\.10 of \$5\.00/ });
+    const hit = chart.querySelector('rect.bdt-hit') as SVGRectElement;
+    // jsdom lays nothing out: give the plot 100 px from x 0, so x 0 is the window's start and x 100 its end.
+    hit.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 236, right: 100, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
+    const tip = () => document.querySelector('.bdt-tip.on');
+    const status = budgetDetails(now).get('fake-a-monthly')!.status;
+
+    await user.pointer({ target: hit, coords: { clientX: 0 } });
+    expect(tip()!.querySelector('.d')!.textContent).toBe(dateTime(status.window_start));
+    expect(tip()!.querySelector('.r')!.textContent).toBe('Spent$0.00');
+
+    // The window's end is nearest the forecast's end: the limit, the day it runs out.
+    await user.pointer({ target: hit, coords: { clientX: 100 } });
+    expect(tip()!.querySelector('.d')!.textContent).toBe(dateTime(status.forecast!.runs_out_at!));
+    expect(tip()!.querySelector('.r')!.textContent).toBe('Forecast$5.00');
+
+    await user.unhover(hit);
+    expect(tip()).toBeNull();
   });
 
   it('shows the alert timeline with delivery state', async () => {
@@ -258,6 +385,12 @@ describe('budget detail screen', () => {
     expect(await screen.findByText('No budget named nope')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All budgets' }).getAttribute('href')).toBe('#/budgets');
     expect(screen.queryByRole('heading', { name: 'Alerts' })).toBeNull();
+  });
+
+  it('decodes the name once, so a % in the address names a budget', async () => {
+    const { calls } = renderWithApp({ hash: '#/budget/100%25', routes: routesAt() });
+    expect(await screen.findByText('No budget named 100%')).toBeTruthy();
+    expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/budgets/100%25')).toBe(true);
   });
 
   it('edits from the detail for an admin only', async () => {

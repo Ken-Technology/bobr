@@ -157,6 +157,37 @@ func TestHeartbeatPrunesOldCapacity(t *testing.T) {
 	}
 }
 
+// A cleanup that fails does not undo the heartbeat: the node stays live.
+func TestHeartbeatSurvivesAFailedCleanup(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+
+	// Another session holds vendor_capacity, so the cleanup's delete waits until the heartbeat's context ends.
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `LOCK TABLE vendor_capacity IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if err := st.Heartbeat(short, core.NodeInfo{ID: "n1", Version: "v1"}); err == nil {
+		t.Fatal("Heartbeat with its cleanup blocked answered nil, want the cleanup's error")
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	live, err := st.LiveNodes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := nodeIDs(live); !slices.Equal(got, []string{"n1"}) {
+		t.Errorf("live nodes after a heartbeat whose cleanup failed %v, want [n1]", got)
+	}
+}
+
 func TestLeaveNode(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)

@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"hash/fnv"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"sync"
@@ -27,6 +28,7 @@ import (
 func init() {
 	addControl("cache", controlCache)
 	addFlags(cacheFlags)
+	onClose = append(onClose, func(v *Vendor) { caches.Delete(v) })
 }
 
 // CacheConfig is the fake vendor's own prompt cache. The zero value is off.
@@ -53,7 +55,8 @@ type CacheStats struct {
 }
 
 // caches holds each vendor's cache slot, made by its first SetCache with a mode: *Vendor -> *cacheSlot. The
-// slot holds nil while the cache is off, so the hooks that first SetCache installed then do nothing.
+// slot holds nil while the cache is off, so the hooks that first SetCache installed then do nothing. Close drops
+// the vendor's slot.
 var caches sync.Map
 
 type cacheSlot = atomic.Pointer[promptCache]
@@ -169,7 +172,8 @@ func cacheOf(v *Vendor) *promptCache {
 	return nil
 }
 
-// check refuses a mode, an affinity or a negative number the cache does not know.
+// check refuses a mode, an affinity or a negative number the cache does not know, and a BlockTokens so large
+// that its bytes overflow the block loop in serve.
 func (c CacheConfig) check() error {
 	if c.Mode != "" && c.Mode != "auto" && c.Mode != "breakpoints" {
 		return fmt.Errorf("fakevendor: cache mode must be auto or breakpoints, got %q", c.Mode)
@@ -185,6 +189,9 @@ func (c CacheConfig) check() error {
 		if n.value < 0 {
 			return fmt.Errorf("fakevendor: cache %s cannot be negative", n.name)
 		}
+	}
+	if c.BlockTokens > math.MaxInt32 {
+		return fmt.Errorf("fakevendor: cache BlockTokens %d is too large", c.BlockTokens)
 	}
 	return nil
 }

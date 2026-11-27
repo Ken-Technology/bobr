@@ -55,7 +55,7 @@ func TestPutCalibrationWithStatusChange(t *testing.T) {
 	c := calibration(2, core.JudgeGate)
 	c.RunID = run.ID
 	ch := statusRow(c, core.JudgeUncalibrated)
-	if err := st.PutCalibration(ctx, c, ch); err != nil {
+	if err := st.PutCalibration(ctx, c, "", ch); err != nil {
 		t.Fatal(err)
 	}
 	if ch.ID == 0 || ch.CreatedAt.IsZero() {
@@ -84,16 +84,17 @@ func TestPutCalibrationWithStatusChange(t *testing.T) {
 	}
 
 	// Without a change: the calibration only.
-	if err := st.PutCalibration(ctx, calibration(2, core.JudgeGate), nil); err != nil {
+	again := calibration(2, core.JudgeGate)
+	if err := st.PutCalibration(ctx, again, c.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if rows := judgeStatusRows(t, st); len(rows) != 1 {
 		t.Fatalf("%d judge_status rows after a write with no change, want 1", len(rows))
 	}
-	if err := st.PutCalibration(ctx, calibration(2, "unknown"), nil); err == nil {
-		t.Fatal("a calibration with an unknown status was written")
+	if err := st.PutCalibration(ctx, calibration(2, "unknown"), again.ID, nil); err == nil || errors.Is(err, core.ErrConflict) {
+		t.Fatalf("a calibration with an unknown status: %v, want refused by its status", err)
 	}
-	if err := st.PutCalibration(ctx, core.Calibration{ID: "not-an-id", Project: "demo", Judge: "helpful", Status: core.JudgeGate}, nil); !errors.Is(err, core.ErrInvalid) {
+	if err := st.PutCalibration(ctx, core.Calibration{ID: "not-an-id", Project: "demo", Judge: "helpful", Status: core.JudgeGate}, "", nil); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("a calibration with a bad id: %v, want invalid", err)
 	}
 }
@@ -104,7 +105,7 @@ func TestPutCalibrationRollsBackTogether(t *testing.T) {
 	c := calibration(1, core.JudgeAdvisory)
 	ch := statusRow(c, core.JudgeUncalibrated)
 	ch.Project = "nowhere" // the change row's project does not exist: the transaction fails as a whole
-	if err := st.PutCalibration(ctx, c, ch); err == nil {
+	if err := st.PutCalibration(ctx, c, "", ch); err == nil {
 		t.Fatal("a change row of a project that does not exist was written")
 	}
 	if _, err := st.LatestCalibration(ctx, "demo", "helpful", 1); !errors.Is(err, core.ErrNotFound) {
@@ -116,16 +117,18 @@ func TestLatestAndListCalibrations(t *testing.T) {
 	ctx := context.Background()
 	st, _ := dsSetup(t)
 	var written []core.Calibration
+	latest := map[int64]string{}
 	for _, v := range []int64{1, 2, 1, 2} {
 		c := calibration(v, core.JudgeAdvisory)
-		if err := st.PutCalibration(ctx, c, nil); err != nil {
+		if err := st.PutCalibration(ctx, c, latest[v], nil); err != nil {
 			t.Fatal(err)
 		}
 		written = append(written, c)
+		latest[v] = c.ID
 	}
 	other := calibration(1, core.JudgeGate)
 	other.Judge = "tone"
-	if err := st.PutCalibration(ctx, other, nil); err != nil {
+	if err := st.PutCalibration(ctx, other, "", nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -156,5 +159,37 @@ func TestLatestAndListCalibrations(t *testing.T) {
 	}
 	if list, err := st.ListCalibrations(ctx, "demo", "nobody", 0); err != nil || list == nil || len(list) != 0 {
 		t.Fatalf("list of a judge with none: %v %v, want an empty list", list, err)
+	}
+}
+
+// Two calibrations of one judge version read the same latest calibration: the second write is refused, with
+// nothing written, so its judge_status row is never one read against an older calibration.
+func TestPutCalibrationRefusesAStaleRead(t *testing.T) {
+	ctx := context.Background()
+	st, _ := dsSetup(t)
+	first, second := calibration(2, core.JudgeGate), calibration(2, core.JudgeAdvisory)
+	if err := st.PutCalibration(ctx, first, "", statusRow(first, core.JudgeUncalibrated)); err != nil {
+		t.Fatal(err)
+	}
+	// second was measured when the judge had no calibration, so its row says uncalibrated to advisory.
+	if err := st.PutCalibration(ctx, second, "", statusRow(second, core.JudgeUncalibrated)); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("a write after a stale read: %v, want a conflict", err)
+	}
+	if got, err := st.LatestCalibration(ctx, "demo", "helpful", 2); err != nil || got.ID != first.ID {
+		t.Fatalf("latest after the refused write: %+v %v, want %s", got, err, first.ID)
+	}
+	if rows := judgeStatusRows(t, st); len(rows) != 1 {
+		t.Fatalf("%d judge_status rows, want the first write's only", len(rows))
+	}
+	// Read again: gate to advisory.
+	if err := st.PutCalibration(ctx, second, first.ID, statusRow(second, core.JudgeGate)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.LatestCalibration(ctx, "demo", "helpful", 2); err != nil || got.ID != second.ID {
+		t.Fatalf("latest: %+v %v, want %s", got, err, second.ID)
+	}
+	// Another version's calibrations are not this one's.
+	if err := st.PutCalibration(ctx, calibration(3, core.JudgeGate), "", nil); err != nil {
+		t.Fatalf("the first calibration of v3: %v", err)
 	}
 }

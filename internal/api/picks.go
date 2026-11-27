@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
@@ -92,6 +93,18 @@ func pickInput(p core.Principal, pk *core.Pick) *pickRefusal {
 	return nil
 }
 
+// pickStored checks the tenant and entity of a pick to store with core.ValidTenant, so a pick is stored only for
+// values a call can carry. Delete and list keep pickInput's check, so a pick stored before this rule can still be
+// found and deleted.
+func pickStored(pk core.Pick) *pickRefusal {
+	for _, f := range [][2]string{{"tenant", pk.Tenant}, {"entity", pk.Entity}} {
+		if !core.ValidTenant(f[1]) {
+			return invalidPick("%s must be at most %d bytes of plain text, with no space at either end", f[0], maxCallField)
+		}
+	}
+	return nil
+}
+
 // pickScope checks the scope of a pick to write or delete: exactly one of operation and group, and a tenant, an
 // entity or both. The messages are the store's.
 func pickScope(pk core.Pick) *pickRefusal {
@@ -109,11 +122,12 @@ func pickScope(pk core.Pick) *pickRefusal {
 // pickAllowed checks model against the effective allow-list of the pick's scope and answers the 400 message when it
 // is not allowed, or an error for a scope that does not exist.
 //
-// An operation pick is checked against what registry.ResolveFrom answers for the operation's stable variant, for
-// this tenant and entity: the operation's own model and merged settings before any pick. The resolver chain is not
-// used, since it would apply the stored pick itself. A group pick has no operation, so registry.GroupSettings gives
-// its list. Each call checks again against its own variant's list, so a registry write between this check and the
-// store write, which can make the pick stale at once, is harmless: a stale pick never fails a call.
+// An operation pick is checked against what modelcat.ResolveFrom answers for the operation's stable variant, for
+// this tenant and entity: the operation's own model (a family's current model) and merged settings before any
+// pick. The resolver chain is not used, since it would apply the stored pick itself. A group pick has no
+// operation, so registry.GroupSettings gives its list. Each call checks again against its own variant's list, so a
+// registry write between this check and the store write, which can make the pick stale at once, is harmless: a
+// stale pick never fails a call.
 func (a *API) pickAllowed(snap *core.Snapshot, pk core.Pick) (msg string, err error) {
 	var own, scope string
 	var policy *core.PickPolicy
@@ -127,7 +141,7 @@ func (a *API) pickAllowed(snap *core.Snapshot, pk core.Pick) (msg string, err er
 		if t == "" {
 			t = core.TypeChat
 		}
-		res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: snap.Project, Operation: pk.Operation, Type: t,
+		res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: snap.Project, Operation: pk.Operation, Type: t,
 			Tenant: pk.Tenant, Entity: pk.Entity, Fallback: true})
 		if err != nil {
 			return "", err
@@ -236,6 +250,10 @@ func (a *API) putPick(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	pk := core.Pick{Project: p.Project, Operation: body.Operation, Group: body.Group, Tenant: body.Tenant, Entity: body.Entity, Model: body.Model}
 	if bad := pickInput(p, &pk); bad != nil {
+		bad.write(w)
+		return
+	}
+	if bad := pickStored(pk); bad != nil {
 		bad.write(w)
 		return
 	}

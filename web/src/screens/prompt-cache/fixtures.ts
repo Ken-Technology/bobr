@@ -7,6 +7,7 @@
 // this file only explains them. Only fixtures mode loads it.
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { callVendor } from '../calls/fixtures';
 import type {
   CacheAlert, CacheAlertList, CacheCalibrationList, CacheExplanation, CacheMissCause, CachePlanList, CachePlanRecord, CacheReport,
   CacheReportRow, CacheTier,
@@ -188,8 +189,9 @@ const ALERTS = [
 
 const CAUSES: CacheMissCause[] = ['first_call', 'expired', 'in_flight', 'other_vendor', 'other_replica', 'prefix_changed', 'below_minimum'];
 
-// explain is a call's invented cache outcome, picked from its id so the same call always gets the same one.
-function explain(id: string): CacheExplanation {
+// explain is a call's invented cache outcome, picked from its id so the same call always gets the same one,
+// on vendor, the vendor of the call's last attempt.
+function explain(id: string, vendor: string): CacheExplanation {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   if (h % 6 === 0) return { call_id: id, response_cache: { status: 'off' } }; // no fingerprint was recorded
@@ -199,7 +201,7 @@ function explain(id: string): CacheExplanation {
     call_id: id,
     response_cache: { status: 'off' },
     prompt_cache: {
-      vendor: 'fake-a', read_tokens: 0, modeled_tokens: cause === 'first_call' || cause === 'below_minimum' ? 0 : modeled,
+      vendor, read_tokens: 0, modeled_tokens: cause === 'first_call' || cause === 'below_minimum' ? 0 : modeled,
       ...(cause !== 'first_call' && { previous_call_id: `0194a3c0-5e1d-7a00-8000-${(h % 0xffffff).toString(16).padStart(12, '0')}` }),
       shared_tokens: cause === 'first_call' ? 0 : modeled + (h % 5) * 64,
       first_difference: cause === 'prefix_changed' ? 2400 + (h % 900) : -1,
@@ -240,6 +242,10 @@ export const fixtures: FixtureRoute[] = [
   {
     method: 'GET',
     path: /^\/admin\/v1\/calls\/([^/]+)\/cache$/,
-    reply: (_req, m) => ({ body: explain(decodeURIComponent(m![1]).toLowerCase()) }),
+    reply: (_req, m) => {
+      const id = decodeURIComponent(m![1]).toLowerCase();
+      const vendor = callVendor(id);
+      return vendor ? { body: explain(id, vendor) } : { status: 404, body: { error: { code: 'not_found', message: 'no call with this id' } } };
+    },
   },
 ];

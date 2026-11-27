@@ -193,6 +193,41 @@ func TestRunSamplesReportsEach(t *testing.T) {
 	}
 }
 
+// A sample shows an answer only when the response mapping built one: a mapping that fails or gives what does not
+// decode shows none, one that decodes and fails the type's check shows it. The usage is kept in every case.
+func TestRunSamplesShowsOnlyABuiltAnswer(t *testing.T) {
+	response := judgeX(t).Mapping[core.TypeEvaluation].Response
+	for _, c := range []struct {
+		name, response, err string
+		answer              bool
+	}{
+		{"mapping fails", strings.ReplaceAll(response, "resp.body.results", "resp.body.result"), "no such key: result", false},
+		{"does not decode", `{"verdicts": [], "score": 1.0}`, "the answer does not decode", false},
+		{"check fails", `{"verdicts": []}`, "has no answer", true},
+	} {
+		spec := withMapping(judgeX(t), func(m *core.Mapping) { m.Response = c.response })
+		res, err := RunSamples(context.Background(), spec, core.TypeEvaluation)
+		if err != nil || len(res) != 1 || res[0].Passed ||
+			!strings.HasPrefix(res[0].Error, "mapping.evaluation.response: sample 1: ") || !strings.Contains(res[0].Error, c.err) {
+			t.Fatalf("%s: %+v %v", c.name, res, err)
+		}
+		if got := res[0].Answer != nil; got != c.answer {
+			t.Errorf("%s: answer %s, want one: %v", c.name, res[0].Answer, c.answer)
+		}
+		if u := res[0].Usage; u == nil || u.Units != 1 || u.UnitKind != core.UnitVendorUnit {
+			t.Errorf("%s: usage %+v", c.name, res[0].Usage)
+		}
+	}
+
+	// A failed usage mapping shows no answer either, and a zero usage.
+	spec := withMapping(judgeX(t), func(m *core.Mapping) { m.Usage = `{"units": double(resp.body.billing.credit)}` })
+	res, err := RunSamples(context.Background(), spec, core.TypeEvaluation)
+	if err != nil || len(res) != 1 || res[0].Passed || res[0].Answer != nil || res[0].Usage == nil || res[0].Usage.Units != 0 ||
+		!strings.HasPrefix(res[0].Error, "mapping.evaluation.usage: sample 1: ") {
+		t.Fatalf("usage fails: %+v %v", res, err)
+	}
+}
+
 func TestServedIsTheMappingKeys(t *testing.T) {
 	spec := core.VendorSpec{Adapter: core.AdapterMapped, Mapping: map[core.OperationType]core.Mapping{
 		core.TypeRerank: {}, core.TypeChat: {}, core.TypeOCR: {}, core.TypeEvaluation: {},

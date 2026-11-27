@@ -81,7 +81,11 @@ func (a *API) reviewAction(w http.ResponseWriter, r *http.Request) (modelcat.Rev
 	const limit = 4 << 10
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf("the body is larger than %d bytes", limit))
+		msg := "the body could not be read: " + err.Error()
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			msg = fmt.Sprintf("the body is larger than %d bytes", limit)
+		}
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg)
 		return modelcat.ReviewAction{}, nil, false
 	}
 	p := principal(r)
@@ -280,10 +284,13 @@ func (a *API) rejectReview(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, res)
 		return
 	}
-	// An unmatched item is always a project's, so a reopen needs no scope check.
+	// Unmatched items are projects' today; a server-wide one would need the admin role in the catalog admin project.
 	item, err := cat.Item(r.Context(), act.Project, act.ID)
 	if err == nil && (item.Kind != "unmatched" || item.Status != "rejected") {
 		err = core.Errorf(core.ErrConflict, "review item %d is not a rejected unmatched item, so it cannot be reopened", item.ID)
+	}
+	if err == nil {
+		err = cat.CheckScope(r.Context(), act, item, "reopening")
 	}
 	if err == nil {
 		item, err = cat.Resolve(r.Context(), act, item, "open")
@@ -292,7 +299,8 @@ func (a *API) rejectReview(w http.ResponseWriter, r *http.Request) {
 		a.writeReviewError(w, err)
 		return
 	}
-	a.p.Log.Info("review item reopened", "project", act.Project, "id", act.ID, "by", act.Actor, "reason", act.Reason,
-		"dry_run", act.DryRun)
+	if !act.DryRun {
+		a.p.Log.Info("review item reopened", "project", act.Project, "id", act.ID, "by", act.Actor, "reason", act.Reason)
+	}
 	writeJSON(w, http.StatusOK, reviewResult{Item: item})
 }

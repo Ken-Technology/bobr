@@ -945,3 +945,47 @@ func TestBucketCapAdmit(t *testing.T) {
 		t.Fatalf("a soft budget at its cap: %+v, want admitted", adm)
 	}
 }
+
+// A tenant over 128 characters, or one with a comma, names no bucket. A hard budget refuses its attempts,
+// as past its bucket cap, with no time to retry and one unbucketed alert; a soft budget lets them go with
+// no money in flight and alerts once.
+func TestUnbucketedAdmit(t *testing.T) {
+	tenants := []string{strings.Repeat("a", 129), "a,b"}
+	e := newLeaseEnv(t, map[string]string{
+		"tenant-cap":  `{"split_by":["tenant"],"limit":1,"hard":true}`,
+		"tenant-soft": `{"split_by":["tenant"],"limit":1}`,
+	}, oneHold{}, "n1")
+	n := e.nodes[0]
+	for i, tenant := range tenants {
+		in := e.input(t, fmt.Sprintf("c%d", i))
+		in.Tenant = tenant
+		adm := n.s.Admitter().Admit(context.Background(), in)
+		wantRefused(t, adm, "tenant-cap", "budget tenant-cap cannot name a bucket for this call")
+		if adm.Refused.RetryAfter != 0 || adm.Budget.Bucket != "" || adm.Budget.Used != 0 || adm.Budget.Remaining != 0 {
+			t.Errorf("tenant %.10q: refusal %+v mark %+v, want no retry, no bucket and no numbers", tenant, adm.Refused, adm.Budget)
+		}
+	}
+	if got := n.spy.leases("tenant-cap"); got != 0 {
+		t.Errorf("%d grants, want none", got)
+	}
+	kinds := map[string]int{}
+	for _, a := range n.alerts.Take() {
+		kinds[a.Budget+" "+string(a.Kind)]++
+	}
+	if kinds["tenant-cap unbucketed"] != 1 || kinds["tenant-soft unbucketed"] != 1 || len(kinds) != 2 {
+		t.Fatalf("alerts %v, want one unbucketed alert per budget", kinds)
+	}
+
+	soft := newLeaseEnv(t, map[string]string{"tenant-soft": `{"split_by":["tenant"],"limit":1}`}, oneHold{}, "n1")
+	sn := soft.nodes[0]
+	for i, tenant := range tenants {
+		in := soft.input(t, fmt.Sprintf("c%d", i))
+		in.Tenant = tenant
+		if adm := sn.s.Admitter().Admit(context.Background(), in); adm.Refused != nil || adm.Settle != nil || adm.Budget != nil {
+			t.Fatalf("tenant %.10q on a soft budget: %+v, want admitted with no money in flight", tenant, adm)
+		}
+	}
+	if alerts := sn.alerts.Take(); len(alerts) != 1 || alerts[0].Kind != core.BudgetAlertUnbucketed || alerts[0].Budget != "tenant-soft" {
+		t.Fatalf("alerts %+v, want one unbucketed alert", alerts)
+	}
+}

@@ -165,6 +165,60 @@ public class OutcomeTests
     }
 
     [Fact]
+    public async Task ThrowsOnANullOutcome()
+    {
+        using var warnings = new Warnings();
+        var (client, handler) = Rig(_ => FakeHandler.Json("""{"inserted":1,"duplicates":0}"""));
+        using (client)
+        {
+            await Assert.ThrowsAsync<ArgumentNullException>(() => client.OutcomeAsync(null!, Ct));
+        }
+        Assert.Empty(handler.Seen);
+        Assert.Empty(warnings.Lines);
+    }
+
+    [Fact]
+    public async Task ReadsAnEmptyObjectAsZeroCountsAndAnAnswerThatIsNotAnObjectAsBadResponse()
+    {
+        using var warnings = new Warnings();
+        var (empty, _) = Rig(_ => FakeHandler.Json("{}"));
+        using (empty)
+        {
+            Assert.Equal(new OutcomeResult(0, 0), await empty.OutcomeAsync(new Outcome("reply") { Unit = "u0042" }, Ct));
+        }
+        foreach (var answer in new Func<HttpResponseMessage>[]
+        {
+            () => FakeHandler.Json("[1,2]"),
+            () => FakeHandler.Answer(HttpStatusCode.OK, "<html>not bobr</html>", "text/html"),
+        })
+        {
+            var (client, _) = Rig(_ => answer());
+            using (client)
+            {
+                var result = await client.OutcomeAsync(new Outcome("reply") { Unit = "u0042" }, Ct);
+                Assert.Equal((0, 0, "bad_response", 200), (result.Inserted, result.Duplicates, result.Error?.Code, result.Error?.Status));
+            }
+        }
+        Assert.Equal(["bobr: outcome not stored: bad_response (status 200)", "bobr: outcome not stored: bad_response (status 200)"], warnings.Lines);
+    }
+
+    [Fact]
+    public async Task OutcomeAndScoreLogACodeThatIsNotBobrsAsHttpStatus()
+    {
+        using var warnings = new Warnings();
+        var (client, _) = Rig(_ => FakeHandler.Answer(HttpStatusCode.BadRequest,
+            """{"error":{"code":"x\nbobr: forged line","message":"no"}}""", "application/json"));
+        using (client)
+        {
+            var outcome = await client.OutcomeAsync(new Outcome("reply") { Unit = "u0042" }, Ct);
+            var score = await client.ScoreAsync("c", new ScoreInput("n", Value: 1), Ct);
+            Assert.Equal("x\nbobr: forged line", outcome.Error?.Code); // the error keeps the code as sent
+            Assert.Equal("x\nbobr: forged line", score.Error?.Code);
+        }
+        Assert.Equal(["bobr: outcome not stored: http_400 (status 400)", "bobr: score failed: http_400 (400)"], warnings.Lines);
+    }
+
+    [Fact]
     public async Task ReturnsATimeoutAsTimeoutAndAnyOtherFailureAsClientError()
     {
         using var warnings = new Warnings();
