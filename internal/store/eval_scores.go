@@ -57,8 +57,9 @@ func (s *PG) UpsertCallScores(ctx context.Context, k core.EvalKeys, scores []cor
 		}
 	}
 	// Write the kept scores in external id order, so two batches that share ids lock their rows in
-	// the same order and cannot deadlock. Each answer is written back by index: the order of scores
-	// does not change.
+	// the same order and cannot deadlock. Each answer is written back by index, and each score's
+	// created_at is the batch's start plus its index in microseconds, so a batch still lists in
+	// request order.
 	order := make([]int, 0, len(scores))
 	for i, sc := range scores {
 		if sc.ExternalID == "" || last[sc.ExternalID] == i {
@@ -68,9 +69,13 @@ func (s *PG) UpsertCallScores(ctx context.Context, k core.EvalKeys, scores []cor
 	slices.SortStableFunc(order, func(a, b int) int { return strings.Compare(scores[a].ExternalID, scores[b].ExternalID) })
 	err = s.writeTx(ctx, nil, func(tx pgx.Tx) error {
 		upserted = 0
+		var start time.Time
+		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&start); err != nil {
+			return err
+		}
 		for _, i := range order {
 			sc := &scores[i]
-			if err := upsertCallScore(ctx, tx, k, sc); err != nil {
+			if err := upsertCallScore(ctx, tx, k, sc, start.Add(time.Duration(i)*time.Microsecond)); err != nil {
 				return err
 			}
 			upserted++
@@ -88,10 +93,10 @@ func (s *PG) UpsertCallScores(ctx context.Context, k core.EvalKeys, scores []cor
 	return upserted, nil
 }
 
-// upsertCallScore writes one score in tx and sets its stored id and created time. It replaces only a
-// feedback score with no result: an imported score, or one on a run result, under the same external id
-// is ErrConflict, so a posted score cannot take it from its run.
-func upsertCallScore(ctx context.Context, tx pgx.Tx, k core.EvalKeys, sc *core.Score) error {
+// upsertCallScore writes one score in tx with created_at at, and sets its stored id and created time. It
+// replaces only a feedback score with no result: an imported score, or one on a run result, under the
+// same external id is ErrConflict, so a posted score cannot take it from its run.
+func upsertCallScore(ctx context.Context, tx pgx.Tx, k core.EvalKeys, sc *core.Score, at time.Time) error {
 	id := sc.ID
 	if id == "" {
 		id = core.NewID()
@@ -120,7 +125,7 @@ func upsertCallScore(ctx context.Context, tx pgx.Tx, k core.EvalKeys, sc *core.S
 	err = tx.QueryRow(ctx, `INSERT INTO eval_scores (id, project, result_id, call_id, run_id, name, criterion, source,
 		rubric, rubric_version, judge, judge_version, judge_model_version, labeler, state, choice, codes, value, reason,
 		comment, output_mac, external_id, created_at, trace_id, span_id, session_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, clock_timestamp(),
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $26,
 			$23, $24, $25)
 		ON CONFLICT (project, external_id) WHERE external_id IS NOT NULL DO UPDATE SET
 			result_id = EXCLUDED.result_id, call_id = EXCLUDED.call_id, run_id = EXCLUDED.run_id, name = EXCLUDED.name,
@@ -135,7 +140,7 @@ func upsertCallScore(ctx context.Context, tx pgx.Tx, k core.EvalKeys, sc *core.S
 		id, sc.Project, nullID(sc.ResultID), nullID(sc.CallID), nullID(sc.RunID), sc.Name, sc.Criterion, sc.Source,
 		sc.Rubric, sc.RubricVersion, sc.Judge, sc.JudgeVersion, sc.JudgeModelVersion, sc.Labeler, sc.State, sc.Choice,
 		codesJSON, sc.Value, reason, comment, sc.OutputMAC, nullText(sc.ExternalID),
-		nullText(sc.TraceID), nullText(sc.SpanID), nullText(sc.SessionID)).Scan(&sc.ID, &createdAt)
+		nullText(sc.TraceID), nullText(sc.SpanID), nullText(sc.SessionID), at).Scan(&sc.ID, &createdAt)
 	if errors.Is(err, pgx.ErrNoRows) { // the DO UPDATE's WHERE kept the row as it was
 		return core.Errorf(core.ErrConflict, "external_id %q belongs to an imported score or one on a run result, which a posted score cannot replace", sc.ExternalID)
 	}

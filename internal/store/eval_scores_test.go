@@ -193,3 +193,24 @@ func TestUpsertCallScoresOppositeOrders(t *testing.T) {
 		}
 	}
 }
+
+// A batch lists in request order, though its scores are written in external id order.
+func TestUpsertCallScoresListInRequestOrder(t *testing.T) {
+	ctx := context.Background()
+	st, keys := dsSetup(t)
+	call := core.NewID()
+	batch := []core.Score{callScore(call, "first", 1, "", "c"), callScore(call, "second", 1, "", "a"),
+		callScore(call, "third", 1, "", ""), callScore(call, "fourth", 1, "", "b")}
+	if _, err := st.UpsertCallScores(ctx, keys, batch); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.ListCallScores(ctx, keys, "demo", call)
+	if err != nil || len(got) != 4 {
+		t.Fatalf("ListCallScores: %v, %+v", err, got)
+	}
+	for i, sc := range got {
+		if sc.ID != batch[i].ID || !sc.CreatedAt.Equal(batch[i].CreatedAt) {
+			t.Fatalf("listed %s at %d, want %s: %+v", sc.Name, i, batch[i].Name, got)
+		}
+	}
+}
