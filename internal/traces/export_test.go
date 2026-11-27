@@ -98,21 +98,6 @@ func flushCaptures(t *testing.T, srv *servertest.Server) {
 	}
 }
 
-// spanTextCapture stores an app span's text, in the stored shape, under its stored id and marks it has_text, for a
-// span whose text ingest does not keep (a sensitive one).
-func spanTextCapture(t *testing.T, srv *servertest.Server, trace, spanID, input, output string) {
-	t.Helper()
-	var id string
-	if err := srv.Store.Pool().QueryRow(t.Context(), `UPDATE spans SET has_text = true WHERE project = 'demo' AND trace_id = $1
-		AND span_id = $2 RETURNING id::text`, trace, spanID).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	if !srv.Parts.Capturer.Capture(t.Context(), core.CallRow{CallID: id, Project: "demo"}, []byte(input), []byte(output)) {
-		t.Fatal("capture refused")
-	}
-	flushCaptures(t, srv)
-}
-
 func newExportFixture(t *testing.T) exportFixture {
 	t.Helper()
 	ctx := t.Context()
@@ -393,14 +378,26 @@ func TestBuildContentModes(t *testing.T) {
 	}
 }
 
-// A sensitive span and a sensitive gateway call carry no text, no reference and no status message in any mode.
+// A sensitive span and a sensitive gateway call carry no text, no reference and no status message in any mode,
+// even when the span has text stored. Ingest keeps no text of a span sent sensitive, so the span is sent plain,
+// ingest keeps its text as it keeps any span's, and the span is then marked sensitive.
 func TestBuildSensitiveCarriesNoText(t *testing.T) {
 	f := newExportFixture(t)
 	const trace, secret = "6af7651916cd43dd8448eb211c80319c", "b000000000000001"
 	start := time.Now().UTC().Add(-time.Minute)
 	post(t, f.srv, f.srv.AdminKey, otlpSpan(trace, secret, "", "lookup", 1, start, `{"code":2,"message":"secret 7731 failed"}`,
-		[]string{kv("bobr.sensitive", true), kv("bobr.input", "secret 7731"), kv("app.step", "lookup")}))
-	spanTextCapture(t, f.srv, trace, secret, `{"bobr.input":"secret 7731"}`, `{"status_message":"secret 7731 failed"}`)
+		[]string{kv("bobr.input", "secret 7731"), kv("app.step", "lookup")}))
+	flushCaptures(t, f.srv)
+	var id string
+	var hasText bool
+	if err := f.srv.Store.Pool().QueryRow(t.Context(), `UPDATE spans SET sensitive = true WHERE project = 'demo' AND trace_id = $1
+		AND span_id = $2 RETURNING id::text, has_text`, trace, secret).Scan(&id, &hasText); err != nil || !hasText {
+		t.Fatalf("the span has no text stored (%v): ingest keeps a plain span's text", err)
+	}
+	if req, resp, _, err := f.deps.Text.Read(t.Context(), "demo", id); err != nil ||
+		!strings.Contains(string(req), "secret 7731") || !strings.Contains(string(resp), "secret 7731 failed") {
+		t.Fatalf("the span's stored text: %q %q %v", req, resp, err)
+	}
 	if _, err := f.srv.Store.InsertCalls(t.Context(), gatewayRows(trace, secret, start.Add(time.Second), true)); err != nil {
 		t.Fatal(err)
 	}
@@ -502,10 +499,11 @@ func (s *capStore) ListTraces(_ context.Context, _ string, f core.TraceFilter) (
 	return page, "", nil
 }
 
-// fakeSpans counts the rows CallSpans gets and the requests Send gets.
+// fakeSpans counts the rows CallSpans gets and the requests Send gets, and answers err to each Send.
 type fakeSpans struct {
 	traces.Spans
 	rows, sent int
+	err        error
 }
 
 func (f *fakeSpans) CallSpans(_ context.Context, _, _ string, _ bool, rows []core.CallRow) (*tracepb.ResourceSpans, error) {
@@ -515,6 +513,9 @@ func (f *fakeSpans) CallSpans(_ context.Context, _, _ string, _ bool, rows []cor
 
 func (f *fakeSpans) Send(context.Context, string, string, *coltracepb.ExportTraceServiceRequest) (int, error) {
 	f.sent++
+	if f.err != nil {
+		return 0, f.err
+	}
 	return 1, nil
 }
 
@@ -581,5 +582,21 @@ func TestSendPacesAndDryRun(t *testing.T) {
 	res, err = traces.Send(ctx, traces.ExportDeps{Store: &capStore{rows: 1}, Spans: sp}, log, "demo", in)
 	if !errors.Is(err, context.DeadlineExceeded) || sp.sent > 51 || sp.sent == 0 || res.Traces != int64(sp.sent) {
 		t.Fatalf("a run of 150 stopped at half a second: %d sent, %+v %v", sp.sent, res, err)
+	}
+}
+
+// A send whose exporter is removed or disabled while it runs stops at the next trace, rather than building and
+// failing every trace left in the window.
+func TestSendStopsWithoutExporter(t *testing.T) {
+	for _, gone := range []error{
+		core.Errorf(core.ErrNotFound, `exporter "local" does not exist`),
+		core.Errorf(core.ErrInvalid, `exporter "local" is disabled; enable it with bobr otel exporter set first`),
+	} {
+		sp := &fakeSpans{err: gone}
+		in := traces.SendInput{Exporter: "local", Content: core.ContentNone, Since: time.Now().Add(-time.Hour), Until: time.Now()}
+		res, err := traces.Send(t.Context(), traces.ExportDeps{Store: &capStore{rows: 1}, Spans: sp}, slog.New(slog.DiscardHandler), "demo", in)
+		if !errors.Is(err, gone) || sp.sent != 1 || res.Traces != 0 || res.Spans != 0 {
+			t.Errorf("%v: %d of 150 traces posted, %+v %v; want the send stopped at the first", gone, sp.sent, res, err)
+		}
 	}
 }

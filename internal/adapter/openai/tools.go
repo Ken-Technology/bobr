@@ -265,7 +265,7 @@ func encodeToolTurn(m core.Message, raw bool) (any, error) {
 		var text strings.Builder
 		for _, p := range m.Content {
 			if p.Type != core.PartText {
-				return nil, fmt.Errorf("a tool result with a %s part cannot be sent to an OpenAI-format vendor", cut(string(p.Type), 40))
+				return nil, fmt.Errorf("a tool result with %s cannot be sent to an OpenAI-format vendor", aPart(p.Type))
 			}
 			text.WriteString(p.Text)
 		}

@@ -24,7 +24,7 @@ func init() {
 	addControl("rules", controlRules)
 	addFlags(func(fs *flag.FlagSet) func(v *Vendor) error {
 		file := fs.String("rules", "", "a JSON file of rules, as PUT /_fake/rules takes them, loaded at start; POST /_fake/reset brings them back")
-		seed := fs.Int64("seed", 1, "seeds the random source that picks which answers of a rule with a flip use its text")
+		seed := fs.Int64("seed", 1, "seeds the random source that picks which answers of a rule with a flip use its text; 0 means 1")
 		return func(v *Vendor) error {
 			v.Seed = *seed
 			if *file == "" {
@@ -51,7 +51,7 @@ type Rule struct {
 	Path     string            // the request's path is exactly this
 	Model    string            // the JSON body's "model" is exactly this
 	Contains string            // a string value anywhere in the JSON body contains this, case-sensitive; for a body that is not JSON, its text does
-	Fields   map[string]string // each named top-level body field is present and, read as text (a JSON string's value, else its JSON), equals the value
+	Fields   map[string]string // each named top-level body field is present and, read as text (a JSON string's value, else its JSON with an object's keys sorted), equals the value
 	Flip     *Flip             // when set, a share of the rule's answers use another text
 }
 
@@ -91,14 +91,13 @@ func (v *Vendor) ruleSet() *ruleState {
 	return v.rules
 }
 
-// rule returns the answer of the first rule req matches. The caller holds mu.
-func (v *Vendor) rule(req *Request) (Reply, bool) {
+// rule returns the answer of the first rule a request on path with body b matches. The caller holds mu.
+func (v *Vendor) rule(path string, b *body) (Reply, bool) {
 	if v.rules == nil || len(v.rules.list) == 0 {
 		return Reply{}, false
 	}
-	b := readBody(req.Body)
 	for _, r := range v.rules.list {
-		if !r.matches(req.Path, b) {
+		if !r.matches(path, b) {
 			continue
 		}
 		reply := r.Reply
@@ -122,30 +121,34 @@ func (rs *ruleState) draw(seed int64) float64 {
 	return rs.rng.Float64()
 }
 
-// body is a request body as rules read it.
+// body is a request body as the queue's Contains and the rules read it: parsed on first use, and only once.
 type body struct {
 	raw    []byte
+	parsed bool
 	json   bool
-	value  any                        // the decoded JSON
-	fields map[string]json.RawMessage // its top-level fields, when it is an object
+	value  any // the decoded JSON, with numbers as json.Number
 }
 
-func readBody(raw []byte) body {
-	b := body{raw: raw}
-	if json.Unmarshal(raw, &b.value) == nil {
-		b.json = true
-		_ = json.Unmarshal(raw, &b.fields)
+// parse decodes b on its first call.
+func (b *body) parse() {
+	if !b.parsed {
+		b.parsed = true
+		b.value, b.json = decodeJSON(b.raw)
 	}
-	return b
 }
 
-// matches reports whether a request on path with body b meets each condition r sets.
-func (r Rule) matches(path string, b body) bool {
+// matches reports whether a request on path with body b meets each condition r sets. It parses b only when r
+// has a condition on it.
+func (r Rule) matches(path string, b *body) bool {
 	if r.Path != "" && r.Path != path {
 		return false
 	}
+	if r.Model == "" && r.Contains == "" && len(r.Fields) == 0 {
+		return true
+	}
+	b.parse()
+	obj, _ := b.value.(map[string]any)
 	if r.Model != "" {
-		obj, _ := b.value.(map[string]any)
 		if model, _ := obj["model"].(string); model != r.Model {
 			return false
 		}
@@ -154,8 +157,8 @@ func (r Rule) matches(path string, b body) bool {
 		return false
 	}
 	for name, want := range r.Fields {
-		raw, ok := b.fields[name]
-		if !ok || asText(raw) != want {
+		value, ok := obj[name]
+		if !ok || asText(value) != want {
 			return false
 		}
 	}
@@ -164,11 +167,26 @@ func (r Rule) matches(path string, b body) bool {
 
 // contains reports whether a string value anywhere in b, a JSON body, contains s, case-sensitive; for a body
 // that is not JSON, whether its text does.
-func (b body) contains(s string) bool {
+func (b *body) contains(s string) bool {
+	b.parse()
 	if b.json {
 		return holds(b.value, s)
 	}
 	return bytes.Contains(b.raw, []byte(s))
+}
+
+// decodeJSON decodes raw, which must be exactly one JSON value, keeping each number as written (json.Number).
+func decodeJSON(raw []byte) (any, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil {
+		return nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, false
+	}
+	return v, true
 }
 
 // holds reports whether v, a decoded JSON value, has a string value anywhere in it that contains s.
@@ -188,18 +206,17 @@ func holds(v any, s string) bool {
 	return false
 }
 
-// asText reads a JSON value as text: a string's value, else its compact JSON.
-func asText(raw json.RawMessage) string {
-	raw = bytes.TrimSpace(raw)
-	var s string
-	if len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, &s) == nil {
+// asText reads a decoded JSON value as text: a string's value, else its compact JSON, with numbers as written
+// and an object's keys sorted. A rule's field and a body's field are read the same way.
+func asText(v any) string {
+	if s, ok := v.(string); ok {
 		return s
 	}
 	var out bytes.Buffer
-	if json.Compact(&out, raw) != nil {
-		return string(raw)
-	}
-	return out.String()
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+	return strings.TrimSuffix(out.String(), "\n")
 }
 
 // ruleEntry is a Rule as PUT /_fake/rules and the -rules file take it in JSON: an entry with conditions.
@@ -234,7 +251,8 @@ func rulesOf(entries []ruleEntry) ([]Rule, error) {
 		if len(e.Fields) > 0 {
 			r.Fields = make(map[string]string, len(e.Fields))
 			for name, raw := range e.Fields {
-				r.Fields[name] = asText(raw)
+				value, _ := decodeJSON(raw) // raw is one JSON value: the entry decoded
+				r.Fields[name] = asText(value)
 			}
 		}
 		if e.Flip != nil {
