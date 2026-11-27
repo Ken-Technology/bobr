@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,14 +53,30 @@ func TestOtelStatusRoute(t *testing.T) {
 			t.Errorf("row %d: %+v, want %+v", i, got, want)
 		}
 	}
-	// Ingest is not built yet: every outcome reads 0.
-	if day := time.Now().UTC().Format(time.DateOnly); st.Ingest.Day != day || len(st.Ingest.Counts) != len(core.IngestOutcomes) {
+	// Nothing ingested today: every outcome of the ledger rows and of the trace store reads 0.
+	outcomes := slices.Concat(core.IngestOutcomes, core.SpanOutcomes)
+	if day := time.Now().UTC().Format(time.DateOnly); st.Ingest.Day != day || len(st.Ingest.Counts) != len(outcomes) {
 		t.Errorf("ingest %+v, want day %s with every outcome", st.Ingest, day)
 	}
-	for _, o := range core.IngestOutcomes {
+	for _, o := range outcomes {
 		if n, ok := st.Ingest.Counts[o]; !ok || n != 0 {
 			t.Errorf("ingest count %s: %d (%v), want 0", o, n, ok)
 		}
+	}
+	// The trace store's outcomes are counted in the same rows, and shown with the others.
+	if err := srv.Store.AddIngestStats(context.Background(), srv.Project, time.Now(),
+		map[string]int64{"skipped_not_model": 3, core.OutcomeSpanStored: 7, core.OutcomeScoreImported: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "otel", "status", "--json")), &st); err != nil {
+		t.Fatal(err)
+	}
+	if c := st.Ingest.Counts; c["skipped_not_model"] != 3 || c[core.OutcomeSpanStored] != 7 || c[core.OutcomeScoreImported] != 2 ||
+		c[core.OutcomeSpanDuplicate] != 0 || len(c) != len(outcomes) {
+		t.Errorf("ingest counts %v", c)
+	}
+	if out := srv.MustCLI(t, "otel", "status"); !strings.Contains(out, ": skipped_not_model 3, span_stored 7, score_imported 2\n") {
+		t.Errorf("otel status:\n%s", out)
 	}
 
 	resp, body = srv.Do(t, "GET", "/admin/v1/otel/status", "", "Authorization", "Bearer "+keys[core.RoleCall])
