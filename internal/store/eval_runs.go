@@ -26,7 +26,7 @@ const evalRunColumns = `id, project, kind, suite, suite_version, specs, dataset,
 // resultColumns is every column of eval_results but output, in the order scanResult reads them.
 const resultColumns = `id, run_id, project, case_id, case_valid_from, call_id, candidate, repeat, split, config_hash,
 	status, error_kind, gen_call_id, score, code_score, state, decided_by, cost_usd, gen_cost_usd, latency_ms, reused_from,
-	output_mac, output_expires_at, created_at`
+	output_mac, output_expires_at, created_at, trace_id, session_id`
 
 // scoreColumns is every column of eval_scores, in the order scanScore reads them.
 const scoreColumns = `id, project, result_id, call_id, run_id, name, criterion, source, rubric, rubric_version, judge,
@@ -284,12 +284,14 @@ func (s *PG) PutResults(ctx context.Context, k core.EvalKeys, results []core.Eva
 			var id string
 			err := tx.QueryRow(ctx, `INSERT INTO eval_results (id, run_id, project, case_id, case_valid_from, call_id,
 				candidate, repeat, split, config_hash, status, error_kind, gen_call_id, score, code_score, state, decided_by,
-				cost_usd, gen_cost_usd, latency_ms, reused_from, output, output_mac, output_expires_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+				cost_usd, gen_cost_usd, latency_ms, reused_from, output, output_mac, output_expires_at, trace_id, session_id)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
+					$25, $26)
 				ON CONFLICT (run_id, case_id, candidate, repeat) DO NOTHING RETURNING id`,
 				r.ID, r.RunID, r.Project, r.CaseID, r.CaseValidFrom, nullID(r.CallID),
 				r.Candidate, r.Repeat, r.Split, r.ConfigHash, r.Status, r.ErrorKind, nullID(r.GenCallID), r.Score, r.CodeScore,
 				r.State, r.DecidedBy, r.CostUSD, r.GenCostUSD, r.LatencyMS, nullID(r.ReusedFrom), output, mac, r.OutputExpiresAt,
+				nullText(r.TraceID), nullText(r.SessionID),
 			).Scan(&id)
 			switch {
 			case errors.Is(err, pgx.ErrNoRows):
@@ -303,6 +305,9 @@ func (s *PG) PutResults(ctx context.Context, k core.EvalKeys, results []core.Eva
 				sc.ResultID, sc.RunID, sc.Project = r.ID, r.RunID, r.Project
 				if r.CallID != "" {
 					sc.CallID = r.CallID
+				}
+				if sc.TraceID == "" && sc.SessionID == "" { // a result over a trace or a session: its scores show there
+					sc.TraceID, sc.SessionID = r.TraceID, r.SessionID
 				}
 				scores[i] = sc
 			}
@@ -348,12 +353,13 @@ func insertScores(ctx context.Context, tx pgx.Tx, k core.EvalKeys, scores []core
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO eval_scores (id, project, result_id, call_id, run_id, name, criterion, source,
 			rubric, rubric_version, judge, judge_version, judge_model_version, labeler, state, choice, codes, value, reason,
-			comment, output_mac, external_id, created_at)
+			comment, output_mac, external_id, created_at, trace_id, span_id, session_id)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
-			COALESCE($23::timestamptz, clock_timestamp()))`,
+			COALESCE($23::timestamptz, clock_timestamp()), $24, $25, $26)`,
 			sc.ID, sc.Project, nullID(sc.ResultID), nullID(sc.CallID), nullID(sc.RunID), sc.Name, sc.Criterion, sc.Source,
 			sc.Rubric, sc.RubricVersion, sc.Judge, sc.JudgeVersion, sc.JudgeModelVersion, sc.Labeler, sc.State, sc.Choice,
-			codesJSON, sc.Value, reason, comment, sc.OutputMAC, nullText(sc.ExternalID), nullTime(sc.CreatedAt))
+			codesJSON, sc.Value, reason, comment, sc.OutputMAC, nullText(sc.ExternalID), nullTime(sc.CreatedAt),
+			nullText(sc.TraceID), nullText(sc.SpanID), nullText(sc.SessionID))
 		if err != nil {
 			return pgError(err, "", fmt.Sprintf("score %s already exists", sc.ID))
 		}
@@ -363,17 +369,17 @@ func insertScores(ctx context.Context, tx pgx.Tx, k core.EvalKeys, scores []core
 
 func scanResult(row pgx.Row) (core.EvalResult, error) {
 	var r core.EvalResult
-	var callID, genCallID, reusedFrom *string
+	var callID, genCallID, reusedFrom, traceID, sessionID *string
 	err := row.Scan(&r.ID, &r.RunID, &r.Project, &r.CaseID, &r.CaseValidFrom, &callID, &r.Candidate, &r.Repeat, &r.Split,
 		&r.ConfigHash, &r.Status, &r.ErrorKind, &genCallID, &r.Score, &r.CodeScore, &r.State, &r.DecidedBy, &r.CostUSD,
-		&r.GenCostUSD, &r.LatencyMS, &reusedFrom, &r.OutputMAC, &r.OutputExpiresAt, &r.CreatedAt)
+		&r.GenCostUSD, &r.LatencyMS, &reusedFrom, &r.OutputMAC, &r.OutputExpiresAt, &r.CreatedAt, &traceID, &sessionID)
 	if err != nil {
 		return r, err
 	}
 	for _, f := range []struct {
 		from *string
 		to   *string
-	}{{callID, &r.CallID}, {genCallID, &r.GenCallID}, {reusedFrom, &r.ReusedFrom}} {
+	}{{callID, &r.CallID}, {genCallID, &r.GenCallID}, {reusedFrom, &r.ReusedFrom}, {traceID, &r.TraceID}, {sessionID, &r.SessionID}} {
 		if f.from != nil {
 			*f.to = *f.from
 		}

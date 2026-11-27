@@ -17,7 +17,7 @@ func init() {
 	RegisterStartCheck(refCheck)
 }
 
-// refCheck refuses a run that names an object that does not exist: the suite's operation (in the live snapshot),
+// refCheck refuses a run that names an object that does not exist: a call suite's operation (in the live snapshot),
 // the run's dataset (a backfill or online run reads calls, not its dataset), the judge of each judge and pairwise
 // scorer and every judge the run copied (a calibration run's own), and each of those judges' rubric and models. A
 // model name exists as a model or a family. The store's reference rule keeps most of these out of the registry;
@@ -55,7 +55,8 @@ func refCheck(ctx context.Context, x *Exec, _ core.Principal) error {
 		if err != nil {
 			return err
 		}
-		if _, ok := snap.Operations[suite.Operation]; !ok && suite.Operation != "" { // a calibration run's suite names none
+		// A calibration run's suite names no operation, and a trace or session suite has none.
+		if _, ok := snap.Operations[suite.Operation]; !ok && suite.Operation != "" && !traceSubject(suite.Subject) {
 			add(core.KindOperation, suite.Operation)
 		}
 		for _, sc := range suite.Scorers {

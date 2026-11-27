@@ -43,6 +43,7 @@ func (s *RubricSpec) validate(p *problems) {
 		inRange(p, "calibration.min_kappa", *s.Calibration.MinKappa, -1, 1)
 	}
 	inRange(p, "calibration.double_label_share", s.Calibration.DoubleLabelShare, 0, 1)
+	ValidateEvalSubject(p, s)
 }
 
 func (s *JudgeSpec) validate(p *problems) {
@@ -81,8 +82,13 @@ func (s *JudgeSpec) validate(p *problems) {
 }
 
 func (s *SuiteSpec) validate(p *problems) {
-	validName(p, "operation", s.Operation)
-	validName(p, "dataset", s.Dataset)
+	// ValidateEvalSubject requires the operation of a call suite; a trace or session suite needs no dataset.
+	if s.Operation != "" {
+		validName(p, "operation", s.Operation)
+	}
+	if s.Dataset != "" || s.Subject == "" || s.Subject == SubjectCall {
+		validName(p, "dataset", s.Dataset)
+	}
 	if len(s.Scorers) == 0 {
 		p.add("scorers", "needs at least one scorer")
 	}
@@ -136,6 +142,7 @@ func (s *SuiteSpec) validate(p *problems) {
 		}
 	}
 	inRange(p, "floor", s.Floor, 0, 1)
+	ValidateEvalSubject(p, s)
 }
 
 // scorerType is one scorer type with the fields of its own it needs and those it may set.
@@ -144,8 +151,9 @@ type scorerType struct {
 	needs, may []string
 }
 
-// scorerTypes are the ten scorer types, in the order of their constants. A scorer that sets a field its type does
-// not read is refused, so a typo in a type is caught when the suite is written.
+// scorerTypes are the thirteen scorer types, in the order of their constants. A scorer that sets a field its type
+// does not read is refused, so a typo in a type is caught when the suite is written. The trace types read none of
+// these fields: ValidateEvalSubject checks their tools, match and limits.
 var scorerTypes = []scorerType{
 	{ScorerRegex, []string{"pattern"}, nil},
 	{ScorerExact, nil, []string{"value"}},
@@ -157,6 +165,9 @@ var scorerTypes = []scorerType{
 	{ScorerLength, nil, []string{"min", "max"}},
 	{ScorerJudge, []string{"judge"}, nil},
 	{ScorerPairwise, []string{"judge"}, nil},
+	{ScorerTraceTools, nil, nil},
+	{ScorerTraceLoops, nil, nil},
+	{ScorerTraceLimits, nil, nil},
 }
 
 // readers names the scorer types that read field as a message says it: "a regex scorer", "an exact or contains

@@ -513,6 +513,7 @@ func (s *Service) runItem(ctx context.Context, x *Exec, it *Item, scorers []buil
 
 	r := core.EvalResult{
 		ID: it.ResultID, RunID: run.ID, Project: run.Project, CaseID: it.Case.ID, CallID: it.CallID,
+		TraceID: it.Case.Meta.TraceID, SessionID: it.Case.Meta.SessionID,
 		Candidate: it.Candidate.Raw, Repeat: it.Repeat, Split: it.Split, ConfigHash: hash, Status: status,
 		ErrorKind: errorKind, GenCallID: genCallID, Score: sc.Score, CodeScore: sc.CodeScore, State: sc.State,
 		DecidedBy: sc.DecidedBy, CostUSD: genCost + sc.CostUSD, GenCostUSD: genCost, LatencyMS: latency,
@@ -650,6 +651,8 @@ func (s *Service) scorePairs(ctx context.Context, x *Exec, it *Item, ps *pairSta
 				if candResult.CallID != "" {
 					scores[i].CallID = candResult.CallID
 				}
+				scores[i].TraceID = cmp.Or(scores[i].TraceID, cand.Case.Meta.TraceID)
+				scores[i].SessionID = cmp.Or(scores[i].SessionID, cand.Case.Meta.SessionID)
 			}
 			if noStore {
 				scores = withoutText(scores)
@@ -727,6 +730,7 @@ func (s *Service) skipRest(ctx context.Context, x *Exec, plan []*Item) error {
 			continue
 		}
 		r := core.EvalResult{ID: it.ResultID, RunID: run.ID, Project: run.Project, CaseID: it.Case.ID, CallID: it.CallID,
+			TraceID: it.Case.Meta.TraceID, SessionID: it.Case.Meta.SessionID,
 			Candidate: it.Candidate.Raw, Repeat: it.Repeat, Split: it.Split, Status: core.ResultSkipped}
 		if !it.Case.ValidFrom.IsZero() {
 			t := it.Case.ValidFrom

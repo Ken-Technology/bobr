@@ -4,9 +4,15 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
+	"os"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // validateRow is one spec and the field its one problem names; "" means the spec is valid.
@@ -197,7 +203,11 @@ func TestSuiteValidate(t *testing.T) {
 		{"promotes an empty name", suite(re, `,"promotes":[""]`), "promotes[0]"},
 	})
 
-	_, err := DecodeSpec(KindSuite, json.RawMessage(suite(`{"name":"same","type":"exact","pattern":"x"}`, "")))
+	_, err := DecodeSpec(KindSuite, json.RawMessage(`{"dataset":"support-gold","scorers":[`+re+`]}`))
+	if want := "invalid suite spec: operation: required on a call suite"; errString(err) != want {
+		t.Errorf("no operation: got %q, want %q", errString(err), want)
+	}
+	_, err = DecodeSpec(KindSuite, json.RawMessage(suite(`{"name":"same","type":"exact","pattern":"x"}`, "")))
 	if want := "invalid suite spec: scorers[0].pattern: only a regex scorer reads pattern"; errString(err) != want {
 		t.Errorf("pattern on an exact scorer: got %q, want %q", errString(err), want)
 	}
@@ -216,7 +226,7 @@ func TestSuiteValidate(t *testing.T) {
 func TestEvalSpecsCollectEveryProblem(t *testing.T) {
 	_, err := DecodeSpec(KindSuite, json.RawMessage(`{"dataset":"support-gold","scorers":[{"name":"n","type":"regex","pattern":"x"}],`+
 		`"repeats":11,"floor":1.5}`))
-	want := "invalid suite spec: operation: is required; repeats: must be between 0 and 10, got 11; floor: must be between 0 and 1, got 1.5"
+	want := "invalid suite spec: repeats: must be between 0 and 10, got 11; floor: must be between 0 and 1, got 1.5; operation: required on a call suite"
 	if errString(err) != want {
 		t.Errorf("got %q, want %q", errString(err), want)
 	}
@@ -233,5 +243,69 @@ func TestEvalExampleSpecsStillDecode(t *testing.T) {
 		if _, err := DecodeSpec(kind, json.RawMessage(spec)); err != nil {
 			t.Errorf("%s: %v", kind, err)
 		}
+	}
+}
+
+// TestTraceSuiteValidate: the subject rules a suite and a rubric meet through ValidateEvalSubject (task 75).
+func TestTraceSuiteValidate(t *testing.T) {
+	// Every document of examples/traces/agent-evals.yaml validates.
+	b, err := os.ReadFile("../../examples/traces/agent-evals.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec, n := yaml.NewDecoder(bytes.NewReader(b)), 0
+	for ; ; n++ {
+		var doc struct {
+			Kind string         `yaml:"kind"`
+			Name string         `yaml:"name"`
+			Spec map[string]any `yaml:"spec"`
+		}
+		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		spec, err := json.Marshal(doc.Spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := DecodeSpec(Kind(doc.Kind), spec); err != nil {
+			t.Errorf("%s %s: %v", doc.Kind, doc.Name, err)
+		}
+	}
+	if n != 8 {
+		t.Errorf("agent-evals.yaml has %d documents, want 8", n)
+	}
+
+	tr := func(scorers, extra string) string {
+		return `{"subject":"trace","scorers":[` + scorers + `]` + extra + `}`
+	}
+	loops := `{"name":"loops","type":"trace_loops"}`
+	checkValidate(t, KindSuite, []validateRow{
+		{"a trace suite with no dataset", tr(loops, ""), ""},
+		{"a session suite with a dataset", `{"subject":"session","dataset":"sessions","scorers":[` + loops + `]}`, ""},
+		{"a trace suite with a bad dataset name", tr(loops, `,"dataset":"Agent Gold"`), "dataset"},
+		{"a call suite with no dataset", `{"operation":"support.reply","scorers":[{"name":"n","type":"regex","pattern":"x"}]}`, "dataset"},
+		{"a trace suite with an operation", tr(loops, `,"operation":"support.reply"`), "operation"},
+		{"pattern on trace_tools", tr(`{"name":"t","type":"trace_tools","tools":["refund"],"pattern":"x"}`, ""), "scorers[0].pattern"},
+		{"judge on trace_limits", tr(`{"name":"l","type":"trace_limits","limits":{"max_errors":0},"judge":"j"}`, ""), "scorers[0].judge"},
+		{"a call suite with a trace_loops scorer", suite(loops, ""), "scorers[0].type"},
+		{"settle 5s", tr(loops, `,"online":{"share":1,"every":"1m","settle":"5s"}`), "online.settle"},
+		{"tools on a regex scorer", suite(`{"name":"n","type":"regex","pattern":"x","tools":["refund"]}`, ""), "scorers[0].tools"},
+	})
+	for _, c := range []struct{ spec, want string }{
+		{tr(loops, `,"operation":"support.reply"`), "operation: a trace suite names no operation"},
+		{tr(`{"name":"t","type":"trace_tools","tools":["refund"],"pattern":"x"}`, ""), "scorers[0].pattern: only a regex scorer reads pattern"},
+		{suite(loops, ""), "scorers[0].type: trace_loops reads a trace: the suite's subject must be trace or session"},
+		{tr(loops, `,"online":{"share":1,"every":"1m","settle":"5s"}`), "online.settle: must be from 10s to 24h, got 5s"},
+	} {
+		_, err := DecodeSpec(KindSuite, json.RawMessage(c.spec))
+		if want := "invalid suite spec: " + c.want; errString(err) != want {
+			t.Errorf("%s: got %q, want %q", c.spec, errString(err), want)
+		}
+	}
+	_, err = DecodeSpec(KindRubric, json.RawMessage(`{"subject":"span","criteria":[`+criterion("helpful", "")+`]}`))
+	if want := `invalid rubric spec: subject: must be call, trace or session, got "span"`; errString(err) != want {
+		t.Errorf("a rubric of subject span: got %q, want %q", errString(err), want)
 	}
 }

@@ -5,6 +5,7 @@ package eval
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -78,16 +79,38 @@ func newJudgeScorer(x *Exec, spec core.ScorerSpec) (Scorer, error) {
 		s.members = append(s.members, judgeModel{name: name, jsonMode: m.Capabilities.JSONSchema || m.Capabilities.Tools})
 		s.modelVersion += rj.ModelVersions[name]
 	}
+	if s.tmpl == "" && traceSubject(rj.Rubric.Subject) {
+		s.tmpl = evaljudge.TraceTemplate
+	}
 	if s.tmpl == "" {
 		s.tmpl = evaljudge.ClassifyTemplate
 	}
 	return s, nil
 }
 
+// traceSubject reports whether a rubric or suite subject is trace or session.
+func traceSubject(subject string) bool {
+	return subject == core.SubjectTrace || subject == core.SubjectSession
+}
+
 // Score asks the judge about one output, or reuses an earlier verdict on it.
 func (s *judgeScorer) Score(ctx context.Context, x *Exec, it *Item, out *core.Response) (Scored, error) {
 	run, rj := x.Run, s.rj
+	tr := it.Case.Trace
+	if tr == nil && traceSubject(rj.Rubric.Subject) {
+		// A trace or session rubric grades a transcript: with none, no call is made.
+		scores, state, value := verdictScores(s.spec, s.spec.Judge, rj, s.modelVersion, evaljudge.PanelVerdict{Verdict: missingVerdict(rj.Rubric)}, "")
+		for i := range scores {
+			scores[i].Reason = "the item has no transcript"
+		}
+		return Scored{State: state, Value: value, Scores: scores}, nil
+	}
 	mac := evaljudge.VerdictMAC(x.Svc.keys, run.Project, rj.RubricVersion, it.Case, out)
+	if tr != nil && mac != "" {
+		// A verdict on a trace is reused only for the same transcript.
+		b, _ := json.Marshal(tr) // a transcript always marshals
+		mac = x.Svc.keys.MAC(run.Project, []byte("trace-verdict"), []byte(mac), b)
+	}
 	mv := s.modelVersion
 
 	if r := x.Reuser(); r != nil && mac != "" {
@@ -143,8 +166,14 @@ func (s *judgeScorer) Score(ctx context.Context, x *Exec, it *Item, out *core.Re
 // verdict then lists every criterion in Missing.
 func (s *judgeScorer) ask(ctx context.Context, x *Exec, it *Item, out *core.Response, m judgeModel) (v evaljudge.Verdict, failure string, cost float64, budget *core.BudgetMark) {
 	rj := s.rj
+	input, steps, turns := evaljudge.InputText(it.Case.Input), "", ""
+	if tr := it.Case.Trace; tr != nil {
+		input, steps, turns = tr.Input, evaljudge.StepsText(tr), evaljudge.TurnsText(tr)
+	}
 	prompt := evaljudge.Fill(s.tmpl, map[string]string{
-		"input":        evaljudge.InputText(it.Case.Input),
+		"input":        input,
+		"steps":        steps,
+		"turns":        turns,
 		"output":       outputText(out),
 		"expected":     evaljudge.ExpectedText(it.Case.Expected),
 		"criteria":     evaljudge.CriteriaText(rj.Rubric),
@@ -173,12 +202,18 @@ func readVerdict(r core.RubricSpec, text, errKind string, jsonMode bool) (v eval
 		v = evaljudge.ParseText(r, text)
 	}
 	if failure != "" {
-		v = evaljudge.Verdict{}
-		for _, c := range r.Criteria {
-			v.Missing = append(v.Missing, c.Name)
-		}
+		v = missingVerdict(r)
 	}
 	return v, failure
+}
+
+// missingVerdict is a verdict with every criterion of r in Missing.
+func missingVerdict(r core.RubricSpec) evaljudge.Verdict {
+	var v evaljudge.Verdict
+	for _, c := range r.Criteria {
+		v.Missing = append(v.Missing, c.Name)
+	}
+	return v
 }
 
 // callJudge makes one judge call through the gateway: operation "eval.judge." + judgeName, with the

@@ -1,0 +1,5 @@
+[
+  {"model": "judge-1", "contains": "not_found", "text": "{\"right_tools\": {\"reason\": \"It looked up the order the request named.\", \"choice\": \"yes\"}, \"no_loops\": {\"reason\": \"It ran the same lookup again and again with the same result.\", \"choice\": \"no\"}, \"grounded\": {\"reason\": \"The answer says what the lookup returned.\", \"choice\": \"yes\"}}", "usage": {"prompt": 10, "completion": 4}},
+  {"model": "judge-1", "contains": "right_tools", "text": "{\"right_tools\": {\"reason\": \"It called the tools the request needed.\", \"choice\": \"yes\"}, \"no_loops\": {\"reason\": \"No step repeats without progress.\", \"choice\": \"yes\"}, \"grounded\": {\"reason\": \"The answer follows from what the tools returned.\", \"choice\": \"yes\"}}", "usage": {"prompt": 10, "completion": 4}},
+  {"model": "judge-1", "contains": "resolved", "text": "{\"resolved\": {\"reason\": \"The user got an answer to the question.\", \"choice\": \"yes\"}}", "usage": {"prompt": 10, "completion": 4}}
+]
