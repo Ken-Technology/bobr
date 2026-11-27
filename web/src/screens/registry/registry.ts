@@ -242,11 +242,11 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
 
 // headerProblem says why s cannot travel in a request header, or undefined when it can. The
 // reason and on-behalf-of go in headers as their UTF-8 bytes, so any language fits; a control
-// character does not.
+// character, a tab too, does not: the server refuses every one (plainText in internal/api/call.go).
 export function headerProblem(s: string): string | undefined {
   const bad = [...s].find((c) => {
     const n = c.codePointAt(0)!;
-    return n === 0x7f || (n < 0x20 && n !== 0x09);
+    return n === 0x7f || n < 0x20;
   });
   return bad === undefined ? undefined : `A request header cannot carry "${bad}". Use plain letters, digits and punctuation.`;
 }
