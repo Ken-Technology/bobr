@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"reflect"
 	"strings"
 	"sync"
@@ -111,7 +112,7 @@ func cacheAlertObject(t *testing.T, raw json.RawMessage) map[string]any {
 func TestRaiseSendsToEachChannel(t *testing.T) {
 	al, st, _ := cacheAlertSetup(t, "ops", "hook")
 	rec := &cacheAlertNotifier{}
-	if err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
+	if _, err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
 		t.Fatal(err)
 	}
 	wantData := map[string]any{"type": "cache.below_prediction", "operation": "support.reply", "variant": "b",
@@ -165,8 +166,12 @@ func TestRaiseClaimsOnce(t *testing.T) {
 	other := ev
 	other.Body = json.RawMessage(`{"calls": 900}`)
 	for i, e := range []core.CacheAlert{ev, ev, other} {
-		if err := al.Raise(context.Background(), rec, e); err != nil {
+		claimed, err := al.Raise(context.Background(), rec, e)
+		if err != nil {
 			t.Fatalf("raise %d: %v", i, err)
+		}
+		if claimed != (i == 0) {
+			t.Errorf("raise %d claimed %v, want only the first to claim", i, claimed)
 		}
 	}
 	if rows := cacheAlertList(t, st, "demo"); len(rows) != 1 || cacheAlertObject(t, rows[0].Body)["calls"] != float64(600) {
@@ -177,9 +182,75 @@ func TestRaiseClaimsOnce(t *testing.T) {
 	}
 }
 
+// cacheAlertCtxNotifier hands each send's context to its function and answers nil.
+type cacheAlertCtxNotifier func(ctx context.Context)
+
+func (f cacheAlertCtxNotifier) Notify(ctx context.Context, _, _ string, _ core.Notification) error {
+	f(ctx)
+	return nil
+}
+
+// A round that stops while the channels answer still stores what they answered.
+func TestRaiseStoresPastAStoppedRound(t *testing.T) {
+	al, st, _ := cacheAlertSetup(t, "ops")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	claimed, err := al.Raise(ctx, cacheAlertCtxNotifier(func(context.Context) { cancel() }), cacheAlertEvent())
+	if err != nil || !claimed {
+		t.Fatalf("raise: claimed %v, %v; want claimed and stored", claimed, err)
+	}
+	if d := cacheAlertList(t, st, "demo")[0].Delivered["ops"]; d.State != "sent" {
+		t.Errorf("delivered.ops = %+v, want sent", d)
+	}
+}
+
+// Each channel gets at most 10 seconds, however long the round has.
+func TestRaiseSendDeadline(t *testing.T) {
+	al, _, _ := cacheAlertSetup(t, "ops")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	defer cancel()
+	var left time.Duration
+	ok := false
+	n := cacheAlertCtxNotifier(func(ctx context.Context) {
+		var dl time.Time
+		dl, ok = ctx.Deadline()
+		left = time.Until(dl)
+	})
+	if _, err := al.Raise(ctx, n, cacheAlertEvent()); err != nil {
+		t.Fatal(err)
+	}
+	if !ok || left <= 0 || left > alertNotifyTimeout {
+		t.Errorf("send deadline set %v, %v left; want at most %v", ok, left, alertNotifyTimeout)
+	}
+}
+
+// A claimed event logs one Info line, without its body; an event kept before logs nothing.
+func TestRaiseLogsOnce(t *testing.T) {
+	st := testdb.Store(t)
+	var buf strings.Builder
+	al := NewAlerts(st, &cacheAlertRegistry{notify: []string{"ops"}}, cacheAlertClock{cacheAlertNow},
+		slog.New(slog.NewJSONHandler(&buf, nil)))
+	for range 2 {
+		if _, err := al.Raise(context.Background(), &cacheAlertNotifier{}, cacheAlertEvent()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("log lines %q, want one", lines)
+	}
+	want := map[string]any{"level": "INFO", "msg": "cache alert", "project": "demo", "type": "cache.below_prediction",
+		"operation": "support.reply", "variant": "b", "day": "2026-11-20", "delivered": "ops=sent"}
+	got := cacheAlertObject(t, json.RawMessage(lines[0]))
+	delete(got, "time")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("log line %v, want %v and nothing of the body", got, want)
+	}
+}
+
 func TestRaiseKeepsNotFound(t *testing.T) {
 	al, st, _ := cacheAlertSetup(t, "hook")
-	if err := al.Raise(context.Background(), simple.Notifier{}, cacheAlertEvent()); err != nil {
+	if _, err := al.Raise(context.Background(), simple.Notifier{}, cacheAlertEvent()); err != nil {
 		t.Fatal(err)
 	}
 	rows := cacheAlertList(t, st, "demo")
@@ -195,7 +266,7 @@ func TestRaiseKeepsNotFound(t *testing.T) {
 func TestRaiseKeepsFailure(t *testing.T) {
 	al, st, _ := cacheAlertSetup(t, "ops", "hook")
 	rec := &cacheAlertNotifier{errs: map[string]error{"ops": errors.New("boom")}}
-	if err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
+	if _, err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
 		t.Fatal(err)
 	}
 	rows := cacheAlertList(t, st, "demo")
@@ -209,7 +280,7 @@ func TestRaiseKeepsFailure(t *testing.T) {
 		t.Errorf("delivered.hook = %+v, want sent", d)
 	}
 	before := len(rec.got())
-	if err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
+	if _, err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
 		t.Fatal(err)
 	}
 	if after := len(rec.got()); after != before {
@@ -221,7 +292,7 @@ func TestRaiseCutsLongErrors(t *testing.T) {
 	al, st, _ := cacheAlertSetup(t, "ops")
 	long := "a" + strings.Repeat("é", 400) // 801 bytes; byte 500 is inside a rune
 	rec := &cacheAlertNotifier{errs: map[string]error{"ops": errors.New(long)}}
-	if err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
+	if _, err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
 		t.Fatal(err)
 	}
 	d := cacheAlertList(t, st, "demo")[0].Delivered["ops"]
@@ -232,7 +303,7 @@ func TestRaiseCutsLongErrors(t *testing.T) {
 
 func TestRaiseNoNotifier(t *testing.T) {
 	al, st, _ := cacheAlertSetup(t, "ops")
-	if err := al.Raise(context.Background(), nil, cacheAlertEvent()); err != nil {
+	if _, err := al.Raise(context.Background(), nil, cacheAlertEvent()); err != nil {
 		t.Fatal(err)
 	}
 	if d := cacheAlertList(t, st, "demo")[0].Delivered["ops"]; d.State != "not_found" || d.Error != "this server has no notifier" {
@@ -243,7 +314,7 @@ func TestRaiseNoNotifier(t *testing.T) {
 func TestRaiseNoChannels(t *testing.T) {
 	al, st, _ := cacheAlertSetup(t)
 	rec := &cacheAlertNotifier{}
-	if err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
+	if _, err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
 		t.Fatal(err)
 	}
 	rows := cacheAlertList(t, st, "demo")
@@ -259,7 +330,7 @@ func TestRaiseSettingsError(t *testing.T) {
 	al, st, reg := cacheAlertSetup(t, "ops")
 	reg.set([]string{"ops"}, errors.New("registry unreachable"))
 	rec := &cacheAlertNotifier{}
-	err := al.Raise(context.Background(), rec, cacheAlertEvent())
+	_, err := al.Raise(context.Background(), rec, cacheAlertEvent())
 	if err == nil || !strings.Contains(err.Error(), "demo") {
 		t.Fatalf("raise: %v, want an error naming the project", err)
 	}
@@ -270,7 +341,7 @@ func TestRaiseSettingsError(t *testing.T) {
 		t.Fatalf("sends %+v, want none", sends)
 	}
 	reg.set([]string{"ops"}, nil)
-	if err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
+	if _, err := al.Raise(context.Background(), rec, cacheAlertEvent()); err != nil {
 		t.Fatal(err)
 	}
 	if rows := cacheAlertList(t, st, "demo"); len(rows) != 1 || rows[0].Delivered["ops"].State != "sent" {
@@ -319,7 +390,7 @@ func TestRaiseSeverityAndText(t *testing.T) {
 		if c.text != "" {
 			ev.Day = day
 		}
-		if err := al.Raise(context.Background(), rec, ev); err != nil {
+		if _, err := al.Raise(context.Background(), rec, ev); err != nil {
 			t.Fatalf("case %d: %v", i, err)
 		}
 		sends := rec.got()
@@ -366,7 +437,7 @@ func TestRaiseRefusesBadEvent(t *testing.T) {
 	} {
 		ev := good
 		edit(&ev)
-		if err := al.Raise(context.Background(), rec, ev); !errors.Is(err, core.ErrInvalid) {
+		if _, err := al.Raise(context.Background(), rec, ev); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("%s: %v, want an error wrapping ErrInvalid", name, err)
 		}
 	}

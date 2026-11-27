@@ -35,6 +35,7 @@ const (
 	predictOpBudget    = 10 * time.Second
 	predictMinCalls    = 50    // fewer history calls than this: the window stands in, the tier is unknown
 	predictMaxCalls    = 50000 // calls per read, the newest kept
+	predictPlanRows    = 1000  // a variant's plans read to find one a row ran under
 	predictAlertGap    = 0.10  // achieved this far below predicted raises cache.below_prediction
 	predictAlertCalls  = 200   // ... on at least this many calls
 	predictJobEvery    = 10 * time.Minute
@@ -124,12 +125,19 @@ func predictRatio(pc core.PrefixCall) float64 {
 	return float64(tok) / float64(pc.PromptBytes)
 }
 
-// predictRun replays calls, as recorded, against vendors: the one place that calls sim.Run. Result.Calls is in
-// the order of calls.
-func predictRun(calls []core.PrefixCall, vendors map[string]sim.Vendor) (sim.Result, error) {
+// predictRun replays calls against vendors: the one place that calls sim.Run. With plan nil they replay as
+// recorded; else with plan applied as the levers apply it (simulate's path), and with warm first held hold (5 s
+// when 0) when the plan has it. Result.Calls is in the order of calls.
+func predictRun(calls []core.PrefixCall, vendors map[string]sim.Vendor, plan *core.CachePlan, hold time.Duration) (sim.Result, error) {
 	in := sim.Input{Calls: make([]sim.Call, len(calls)), Vendors: vendors, Options: sim.Options{Mode: sim.ModeReplay}}
 	for i, pc := range calls {
 		in.Calls[i] = sim.FromPrefixCall(pc, predictRatio(pc))
+		if plan != nil {
+			in.Calls[i] = leversApply(in.Calls[i], pc, *plan)
+		}
+	}
+	if plan != nil && plan.WarmFirst {
+		in.Options.WarmFirst, in.Options.Hold = true, cmp.Or(hold, leversDefaultHold)
 	}
 	res, err := sim.Run(in)
 	if err != nil {
@@ -208,15 +216,15 @@ func predictMajorModel(calls []core.PrefixCall, vendor string) string {
 	return best
 }
 
-// predictVendors is the simulator's vendors of an operation variant's calls, with each vendor's calibration id.
-// Rules come from the variant's effective route (its first entry of the vendor), else the adapter's defaults;
-// replicas and stickiness from the newest fit of the vendor model most of the vendor's calls ran on, else 1 and
-// 1 with id 0. A vendor missing from the snapshot is left out, so its calls drop. An error means the variant
-// does not resolve.
-func predictVendors(snap *core.Snapshot, op, variant string, calls []core.PrefixCall, fits []core.CacheCalibration) (map[string]sim.Vendor, map[string]int64, error) {
+// predictVendors is the simulator's vendors of an operation variant's calls, with each vendor's calibration id,
+// and the variant's hold_ms. Rules come from the variant's effective route (its first entry of the vendor), else
+// the adapter's defaults; replicas and stickiness from the newest fit of the vendor model most of the vendor's
+// calls ran on, else 1 and 1 with id 0. A vendor missing from the snapshot is left out, so its calls drop. An
+// error means the variant does not resolve.
+func predictVendors(snap *core.Snapshot, op, variant string, calls []core.PrefixCall, fits []core.CacheCalibration) (map[string]sim.Vendor, map[string]int64, time.Duration, error) {
 	res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: snap.Project, Operation: op, Variant: variant})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	vendors, ids := map[string]sim.Vendor{}, map[string]int64{}
 	for _, pc := range calls {
@@ -252,7 +260,7 @@ func predictVendors(snap *core.Snapshot, op, variant string, calls []core.Prefix
 		}
 		vendors[pc.Vendor] = v
 	}
-	return vendors, ids, nil
+	return vendors, ids, res.Settings.Cache.Hold(), nil
 }
 
 // predictOnVendors is the calls whose vendor is in vendors.
@@ -277,26 +285,31 @@ func predictByVariant(calls []core.PrefixCall) ([]string, map[string][]core.Pref
 	return names, by
 }
 
-// predictPredicted replays history under plan q (the calls that ran under it when they number 50 or more, else
-// all of them) and gives each vendor's predicted read and write shares. runs caches the replays by the calls
-// replayed (-1: all of them).
-func predictPredicted(history []core.PrefixCall, q int64, vendors map[string]sim.Vendor, runs map[int64]map[string][2]*float64) (map[string][2]*float64, error) {
-	sel, key := history, int64(-1)
+// predictPredicted replays history under plan q and gives each vendor's predicted read and write shares: the
+// calls that ran under q, as sent, when they number 50 or more; else all of them with plan (q's levers) applied,
+// warm first held hold, or as sent when plan is nil (no plan, or one no longer stored). runs caches the replays
+// by plan (-1: all of them as sent).
+func predictPredicted(history []core.PrefixCall, q int64, plan *core.CachePlan, hold time.Duration, vendors map[string]sim.Vendor,
+	runs map[int64]map[string][2]*float64) (map[string][2]*float64, error) {
+	sel, key, apply := history, int64(-1), (*core.CachePlan)(nil)
 	var under []core.PrefixCall
 	for _, pc := range history {
 		if pc.CachePlanID == q {
 			under = append(under, pc)
 		}
 	}
-	if len(under) >= predictMinCalls {
+	switch {
+	case len(under) >= predictMinCalls:
 		sel, key = under, q
+	case plan != nil:
+		key, apply = q, plan
 	}
 	if got, ok := runs[key]; ok {
 		return got, nil
 	}
 	out := map[string][2]*float64{}
 	if len(sel) > 0 {
-		res, err := predictRun(sel, vendors)
+		res, err := predictRun(sel, vendors, apply, hold)
 		if err != nil {
 			return nil, err
 		}
@@ -325,7 +338,8 @@ type predictProject struct {
 	name   string
 	snap   *core.Snapshot
 	fits   []core.CacheCalibration
-	plans  map[[2]string]int64 // the active plan id by operation and variant
+	plans  map[[2]string]int64       // the active plan id by operation and variant
+	levers map[int64]*core.CachePlan // plans by id as read (planOf); nil for one the store does not have
 	limits core.CacheLimits
 }
 
@@ -342,19 +356,44 @@ func (r *Reporter) load(ctx context.Context, project string) (*predictProject, e
 	if err != nil {
 		return nil, err
 	}
-	return &predictProject{name: project, snap: snap, fits: fits, plans: map[[2]string]int64{}, limits: snap.Settings.CacheLimits()}, nil
+	return &predictProject{name: project, snap: snap, fits: fits, plans: map[[2]string]int64{}, levers: map[int64]*core.CachePlan{},
+		limits: snap.Settings.CacheLimits()}, nil
 }
 
-// calls reads the counted calls of op that started in [since, until). When the read hit predictMaxCalls, so the
-// store kept only the newest calls, cutFrom is the first day the read can describe: the day after the oldest
-// call's when the read reaches a later day (the oldest call's day was read only in part), else the oldest call's
-// day, of which the read holds the newest calls. When the read was not cut, cutFrom is zero.
+// planOf is plan id of op's variant: nil for id 0, or for a plan the store no longer has, whose calls then
+// replay as sent. A plan not known yet is read with the variant's history, once a pass.
+func (r *Reporter) planOf(ctx context.Context, pp *predictProject, op, variant string, id int64) (*core.CachePlan, error) {
+	if id == 0 {
+		return nil, nil
+	}
+	if p, ok := pp.levers[id]; ok {
+		return p, nil
+	}
+	recs, err := r.store.CachePlanHistory(ctx, pp.name, op, variant, predictPlanRows)
+	if err != nil {
+		return nil, err
+	}
+	for _, rec := range recs {
+		pp.levers[rec.ID] = &rec.Plan
+	}
+	if _, ok := pp.levers[id]; !ok {
+		pp.levers[id] = nil
+	}
+	return pp.levers[id], nil
+}
+
+// calls reads the counted calls of op that started in [since, until). When more than predictMaxCalls started
+// then, the read is cut to the newest predictMaxCalls, and cutFrom is the first day it can describe: the day after
+// the oldest call's when the read reaches a later day (the oldest call's day was read only in part), else the
+// oldest call's day, of which the read holds the newest calls. When the read was not cut, cutFrom is zero.
 func (r *Reporter) calls(ctx context.Context, project, op string, since, until time.Time) (kept []core.PrefixCall, cutFrom time.Time, err error) {
-	got, err := r.store.PrefixCalls(ctx, core.PrefixQuery{Project: project, Operation: op, Since: since, Until: until, Limit: predictMaxCalls})
+	// One call more than kept tells a window of exactly predictMaxCalls calls, read whole, from a cut one.
+	got, err := r.store.PrefixCalls(ctx, core.PrefixQuery{Project: project, Operation: op, Since: since, Until: until, Limit: predictMaxCalls + 1})
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	if len(got) >= predictMaxCalls {
+	if len(got) > predictMaxCalls {
+		got = got[len(got)-predictMaxCalls:] // oldest first: the newest stay
 		byStart := func(a, b core.PrefixCall) int { return a.StartedAt.Compare(b.StartedAt) }
 		cutFrom = predictDayOf(slices.MinFunc(got, byStart).StartedAt)
 		if predictDayOf(slices.MaxFunc(got, byStart).StartedAt).After(cutFrom) {
@@ -545,7 +584,7 @@ func (r *Reporter) predictOp(ctx context.Context, pp *predictProject, op string,
 	_, histByVariant := predictByVariant(before)
 	for _, variant := range names {
 		wcalls, hcalls := byVariant[variant], histByVariant[variant]
-		vendors, ids, err := predictVendors(pp.snap, op, variant, append(slices.Clone(hcalls), wcalls...), pp.fits)
+		vendors, ids, hold, err := predictVendors(pp.snap, op, variant, append(slices.Clone(hcalls), wcalls...), pp.fits)
 		if err != nil {
 			r.log.Debug("cache predictions: variant does not resolve", "project", pp.name, "operation", op, "variant", variant, "err", err)
 			continue
@@ -560,7 +599,7 @@ func (r *Reporter) predictOp(ctx context.Context, pp *predictProject, op string,
 		for _, pc := range wcalls {
 			out.reach = out.reach || predictReaches(pc, vendors)
 		}
-		modeled, err := predictRun(wcalls, vendors)
+		modeled, err := predictRun(wcalls, vendors, nil, 0)
 		if err != nil {
 			return predictOut{}, err
 		}
@@ -587,7 +626,11 @@ func (r *Reporter) predictOp(ctx context.Context, pp *predictProject, op string,
 			g := groups[k]
 			var p [2]*float64
 			if known == nil || !known(k) {
-				pred, err := predictPredicted(hcalls, k.plan, vendors, runs)
+				plan, err := r.planOf(ctx, pp, op, variant, k.plan)
+				if err != nil {
+					return predictOut{}, err
+				}
+				pred, err := predictPredicted(hcalls, k.plan, plan, hold, vendors, runs)
 				if err != nil {
 					return predictOut{}, err
 				}
@@ -644,25 +687,28 @@ type predictTierBody struct {
 
 // predictAlerts raises cache.below_prediction for each row whose achieved read share is more than 0.10 below its
 // predicted one on at least 200 calls, and cache.tier_changed when newTier differs from a stored oldTier, on day.
-// A failed raise is logged at Warn. It returns how many raises succeeded; with no notifier it raises nothing.
+// A failed raise is logged at Warn. It returns how many events this call claimed, not those kept before; with no
+// notifier it raises nothing.
 func (r *Reporter) predictAlerts(ctx context.Context, n core.Notifier, project, op string, rows []core.CachePrediction,
 	oldTier, newTier core.CacheTier, day time.Time) int {
 	if n == nil {
 		return 0
 	}
 	now := r.clock.Now()
-	raised := 0
+	claimed := 0
 	raise := func(ev core.CacheAlert, body any) {
 		b, err := json.Marshal(body)
+		ok := false
 		if err == nil {
 			ev.Body, ev.Project, ev.Operation, ev.CreatedAt = b, project, op, now
-			err = r.alerter.Raise(ctx, n, ev)
+			ok, err = r.alerter.Raise(ctx, n, ev)
+		}
+		if ok {
+			claimed++
 		}
 		if err != nil {
 			r.log.Warn("cache predictions: raise an alert", "project", project, "operation", op, "type", ev.Type, "err", err)
-			return
 		}
-		raised++
 	}
 	for _, row := range rows {
 		if row.Calls < predictAlertCalls || row.PredictedRead == nil || row.AchievedRead == nil ||
@@ -676,7 +722,7 @@ func (r *Reporter) predictAlerts(ctx context.Context, n core.Notifier, project, 
 	if oldTier != "" && newTier != "" && newTier != oldTier {
 		raise(core.CacheAlert{Type: core.AlertTierChanged, Day: predictDayOf(day)}, predictTierBody{OldTier: oldTier, NewTier: newTier})
 	}
-	return raised
+	return claimed
 }
 
 // ---- Refresh ----
@@ -864,6 +910,7 @@ func (r *Reporter) roundProject(ctx context.Context, n core.Notifier, project st
 	for _, rec := range plans {
 		if rec.Project == project {
 			pp.plans[[2]string{rec.Operation, rec.Variant}] = rec.ID
+			pp.levers[rec.ID] = &rec.Plan
 		}
 	}
 	ops := make([]string, 0, len(days))
@@ -993,7 +1040,7 @@ func (r *Reporter) predictAhead(pp *predictProject, op string, day time.Time, hi
 	reach := false
 	names, byVariant := predictByVariant(hist)
 	for _, variant := range names {
-		vendors, ids, err := predictVendors(pp.snap, op, variant, byVariant[variant], pp.fits)
+		vendors, ids, hold, err := predictVendors(pp.snap, op, variant, byVariant[variant], pp.fits)
 		if err != nil {
 			r.log.Debug("cache predictions: variant does not resolve", "project", pp.name, "operation", op, "variant", variant, "err", err)
 			continue
@@ -1019,7 +1066,7 @@ func (r *Reporter) predictAhead(pp *predictProject, op string, day time.Time, hi
 				share.add(stored[i].PredictedRead, float64(count[v]))
 				continue
 			}
-			pred, err := predictPredicted(calls, plan, vendors, runs)
+			pred, err := predictPredicted(calls, plan, pp.levers[plan], hold, vendors, runs)
 			if err != nil {
 				return nil, predictMean{}, false, err
 			}
