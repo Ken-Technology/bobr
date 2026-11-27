@@ -5,6 +5,7 @@ package modelcat
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -121,5 +122,30 @@ func TestTemplateAfterPersonAndOffer(t *testing.T) {
 	got, by, why, err := s.match(context.Background(), "fake-a", vc, core.ListedModel{ID: "swift-latest"}, nil)
 	if err != nil || got != "" || by != "" || why != "moving alias" {
 		t.Errorf("swift-latest: %q %q %q %v, want a moving alias", got, by, why, err)
+	}
+}
+
+// failingCatalog fails every catalog read with a store error that is not ErrNotFound.
+type failingCatalog struct{ core.Store }
+
+func (failingCatalog) GetCatalogModel(context.Context, string) (core.CatalogModel, error) {
+	return core.CatalogModel{}, errors.New("the database is down")
+}
+
+// TestTemplateStoreError: a store error other than not found fails the match, so a database error never reads
+// as an unmatched id. The vendor's canonical id, which the offer rule checks in the catalog, fails it the same way.
+func TestTemplateStoreError(t *testing.T) {
+	st := failingCatalog{}
+	s := New(Options{Store: st, Registry: registry.New(st, time.Minute, slog.New(slog.DiscardHandler)), Client: &http.Client{}})
+	vc := templates(core.IDTemplate{Labs: []string{"acme"}, Template: "{model}"})
+	if got, err := templateMatch(context.Background(), s, matchInput{Vendor: "fake-a", Catalog: vc, ID: "swift-3"}); err == nil ||
+		!strings.Contains(err.Error(), "the database is down") || got != "" {
+		t.Errorf("templateMatch = %q %v, want the store error", got, err)
+	}
+	for _, l := range []core.ListedModel{{ID: "swift-3"}, {ID: "swift-x", Canonical: "acme/swift-x"}} {
+		identity, by, why, err := s.match(context.Background(), "fake-a", vc, l, nil)
+		if err == nil || !strings.Contains(err.Error(), "the database is down") || identity != "" || by != "" || why != "" {
+			t.Errorf("match(%+v) = %q %q %q %v, want the store error and no reason", l, identity, by, why, err)
+		}
 	}
 }

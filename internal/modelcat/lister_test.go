@@ -55,7 +55,8 @@ func TestOpenAILister(t *testing.T) {
 func TestOpenAIListerSkipsBadIDs(t *testing.T) {
 	s := fetchService(t, config.Config{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"object":"list","data":[{"id":""},{"id":"a\u0001b"},{"id":"` + strings.Repeat("x", 257) + `"},{"id":"ok-1","owned_by":"x"}]}`))
+		w.Write([]byte(`{"object":"list","data":[{"id":""},{"id":"a\u0001b"},{"id":"` + strings.Repeat("x", 257) + `"},{"id":"ok-1","owned_by":"x"},` +
+			`{"id":"swift 2"},{"id":"swift\u00a02"},{"id":"a\u202eb"},{"id":"a\u200bb"},{"id":"a\ufeffb"}]}`))
 	}))
 	t.Cleanup(srv.Close)
 	got, err := listers["openai"](s).List(context.Background(), core.Target{Vendor: "v", Adapter: "openai", BaseURL: srv.URL})

@@ -150,6 +150,7 @@ type ListedModel struct {
 	DeprecatedAt string // YYYY-MM-DD
 	RetiresAt    string // YYYY-MM-DD
 	Successor    string // the vendor's id of its successor
+	Canonical    string // the vendor's own canonical id of the entry, when it is an identity (<lab>/<model>)
 }
 
 // Listing is one id a vendor of the project lists, and the identity it matched.

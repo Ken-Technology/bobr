@@ -135,11 +135,13 @@ func (s *Service) fetchPublic(ctx context.Context, rawURL string, prev core.Sour
 		SHA256: hex.EncodeToString(sum[:])}, nil
 }
 
-// fetchListing fetches a vendor's list: GET t.BaseURL + path, with the vendor's key the way its calls send it
-// and its headers. The key goes only to that base URL, and no error text holds it. A vendor whose secret is not
-// a header key (another auth mode, a service-account key say) or that is on a platform is refused before any
-// request: its secret must never be sent as a key.
-func (s *Service) fetchListing(ctx context.Context, t core.Target, path string, header http.Header) ([]byte, error) {
+// fetchListing fetches a vendor's list: GET t.BaseURL + path, with the lister's header, then the vendor's key,
+// then the vendor's headers, so a vendor header can replace any of them, as on a call. The key goes in the
+// vendor's key_header when set, else in keyHeader, the lister's own default ("" means Authorization: Bearer):
+// the list endpoint is the lister's API, whatever the vendor's adapter is. The key goes only to that base URL,
+// and no error text holds it. A vendor whose secret is not a header key (another auth mode, a service-account
+// key say) or that is on a platform is refused before any request: its secret must never be sent as a key.
+func (s *Service) fetchListing(ctx context.Context, t core.Target, path string, header http.Header, keyHeader string) ([]byte, error) {
 	if (t.VendorSpec.Auth != "" && t.VendorSpec.Auth != core.AuthHeader) || t.VendorSpec.Platform != "" {
 		return nil, errors.New("bobr lists only vendors whose key goes in a header") // the listers name the vendor
 	}
@@ -147,18 +149,18 @@ func (s *Service) fetchListing(ctx context.Context, t core.Target, path string, 
 	for k, vs := range header {
 		h[http.CanonicalHeaderKey(k)] = vs
 	}
-	for k, v := range t.Headers {
-		h.Set(k, v)
-	}
 	if t.APIKey != "" {
-		switch info, _ := core.LookupAdapter(t.Adapter); {
+		switch {
 		case t.KeyHeader != "":
 			h.Set(t.KeyHeader, t.APIKey)
-		case info.KeyHeader != "":
-			h.Set(info.KeyHeader, t.APIKey)
+		case keyHeader != "":
+			h.Set(keyHeader, t.APIKey)
 		default:
 			h.Set("Authorization", "Bearer "+t.APIKey)
 		}
+	}
+	for k, v := range t.Headers {
+		h.Set(k, v)
 	}
 	resp, body, err := s.get(ctx, strings.TrimRight(t.BaseURL, "/")+path, h, maxListingBody)
 	if err == nil && resp.StatusCode != http.StatusOK {
