@@ -49,6 +49,8 @@ func init() {
 		Path:    []string{"channel", "test"},
 		Summary: "Send one test notification to a channel and show what it answered",
 		Args:    []Arg{channelNameArg},
+		// It posts to the channel's webhook, so its MCP tool is not read-only.
+		Mutates: true,
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "POST", Path: "/admin/v1/channels/" + url.PathEscape(v.String("name")) + "/test"}, nil
 		},

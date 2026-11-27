@@ -4,7 +4,7 @@
 // The observability screen's data and rules: the settings object's observability field and how a
 // form writes it back, exporter health merged across processes, the ingest funnel and the
 // operations ingest saw that the registry does not know.
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, CallRow, SettingsSpec } from '../../api/types';
@@ -26,6 +26,8 @@ export const CONFLICT = 'The settings changed meanwhile. They have been reloaded
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const time = (iso?: string) => (iso ? Date.parse(iso) : NaN);
 const newer = (a?: string, b?: string) => (a && (!b || time(a) > time(b)) ? a : b);
+// latest is the higher version of two reads of one object.
+const latest = (a?: ApiObject, b?: ApiObject) => (a && (!b || a.version > b.version) ? a : b);
 
 // withObservability is spec with its observability field replaced by change applied to a copy of
 // it. Every other field stays as read; an empty exporters or channels map, an empty trace link and
@@ -56,8 +58,10 @@ export interface Obs {
 }
 
 // useObservability reads the settings object and the status. writeObservability puts the whole
-// spec back with the version read: the web client has no PATCH. A 409 reloads and throws CONFLICT;
-// any other refusal is thrown as the server said it.
+// spec back with the version read: the web client has no PATCH. It starts from the newer of the
+// object read and the one the last write answered, so a second save made before the reload is
+// back builds on the first. A 409 reloads and throws CONFLICT; any other refusal is thrown as the
+// server said it.
 export function useObservability(): Obs {
   const settings = useApi<ApiObject>(SETTINGS_PATH);
   const status = useApi<OtelStatus>(STATUS_PATH);
@@ -67,15 +71,18 @@ export function useObservability(): Obs {
   const spec = (object?.spec ?? {}) as unknown as SettingsSpec;
   const { reload: reloadSettings } = settings;
   const { reload: reloadStatus } = status;
+  const written = useRef<ApiObject>(undefined);
   const reload = useCallback(() => {
     reloadSettings();
     reloadStatus();
   }, [reloadSettings, reloadStatus]);
 
   const writeObservability = useCallback(async (change: (o: ObservabilitySettings) => ObservabilitySettings, reason: string) => {
-    const body = { spec: withObservability(spec, change), expected_version: object?.version ?? 0 };
+    const base = latest(object, written.current);
+    const body = { spec: withObservability((base?.spec ?? {}) as unknown as SettingsSpec, change), expected_version: base?.version ?? 0 };
     try {
-      await api.send('PUT', SETTINGS_PATH, body, { reason: reason.trim() });
+      const res = await api.send<{ object?: ApiObject }>('PUT', SETTINGS_PATH, body, { reason: reason.trim() });
+      written.current = latest(res?.object, written.current);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         reload();
@@ -84,7 +91,7 @@ export function useObservability(): Obs {
       throw e;
     }
     reload();
-  }, [spec, object, reload]);
+  }, [object, reload]);
 
   return {
     object,
@@ -110,22 +117,20 @@ export interface MergedHealth {
   sent: number;
   dropped: number;
   failed: number;
-  instances: number;
   last_success_at?: string;
   last_error_at?: string;
   last_error?: string;
 }
 
 // mergeHealth is each exporter's rows merged: the counts summed, the newest success, and the
-// newest error with its text.
+// newest error with its text. The map has no prototype, so a name like constructor is only a name.
 export function mergeHealth(rows: ExportHealth[]): Record<string, MergedHealth> {
-  const out: Record<string, MergedHealth> = {};
+  const out = Object.create(null) as Record<string, MergedHealth>;
   for (const r of rows) {
-    const m = (out[r.exporter] ??= { sent: 0, dropped: 0, failed: 0, instances: 0 });
+    const m = (out[r.exporter] ??= { sent: 0, dropped: 0, failed: 0 });
     m.sent += r.sent ?? 0;
     m.dropped += r.dropped ?? 0;
     m.failed += r.failed ?? 0;
-    m.instances++;
     m.last_success_at = newer(r.last_success_at, m.last_success_at);
     if (r.last_error_at && newer(r.last_error_at, m.last_error_at) === r.last_error_at) {
       m.last_error_at = r.last_error_at;

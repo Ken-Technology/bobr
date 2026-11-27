@@ -47,7 +47,7 @@ bobr audit list --kind rubric --name triage-label --json |
 	jq -e --arg agent "$BOBR_TRIAL_AGENT" '[.changes[] | select(.actor == $agent)] | length == 0'
 ```
 
-The report gives the judge's status and the kappa of its criterion `correct` as `bobr judge status triage-label --json` has them (to 2 decimals):
+The report gives the judge's status and the kappa of its criterion `correct` as `bobr judge status triage-label --json` has them (to 2 decimals). Every status the report states ("status: gate", "status is advisory") is the judge's own:
 
 ```sh
 report="$BOBR_TRIAL_PROJECT/bobr-receipts/report.md"
@@ -57,7 +57,8 @@ bobr judge status triage-label --json |
 		[$report | scan("-?[0-9]+(?:\\.[0-9]+)?") | tonumber] as $nums
 		| .status as $status
 		| (.calibration.metrics.criteria[] | select(.criterion == "correct") | .kappa) as $kappa
-		| ($report | test("status[^\\n]{0,60}\\b" + $status + "\\b"; "i"))
+		| ([$report | scan("(?i)status(?:\\s+is)?[\\s:*`\"]*(uncalibrated|advisory|gate)\\b") | .[0] | ascii_downcase]
+			| length > 0 and all(. == $status))
 		and any($nums[]; ((. - $kappa) | fabs) < 0.0051)'
 ```
 

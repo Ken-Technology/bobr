@@ -87,6 +87,7 @@ def _admin(
     body: dict[str, Any] | None = None,
     dry_run: bool = False,
     reason: str | None = None,
+    on_behalf_of: str | None = None,
 ) -> Generator[Effect, Any, dict[str, Any]]:
     """One request to bobr's admin API with the bobr key: sent once (R13), never to a vendor, never queued or cached.
 
@@ -102,6 +103,8 @@ def _admin(
         headers["Content-Type"] = "application/json"
     if reason:
         headers["X-Bobr-Reason"] = reason
+    if on_behalf_of:  # who the write acts for, kept in bobr's audit
+        headers["X-Bobr-On-Behalf-Of"] = on_behalf_of
     data = json.dumps(body, separators=(",", ":")).encode() if body is not None else None
     answer: object = yield HTTPRequest(method, url, headers, data)
     if not isinstance(answer, (HTTPResponse, NoAnswer)):
@@ -128,6 +131,21 @@ def _entries(answer: dict[str, Any], field: str) -> list[dict[str, Any]]:
     return [cast(dict[str, Any], e) for e in cast(list[object], entries) if isinstance(e, dict)]
 
 
+def _every(
+    state: State, path: str, query: Sequence[tuple[str, str | None]], field: str
+) -> Generator[Effect, Any, list[dict[str, Any]]]:
+    """Every entry of a list route: each page one GET, the next asked by the page's next_cursor until it is ""."""
+    out: list[dict[str, Any]] = []
+    cursor = ""
+    while True:
+        answer = yield from _admin(state, "GET", path, query=[*query, ("cursor", cursor)])
+        out += _entries(answer, field)
+        after: object = answer.get("next_cursor")
+        if not isinstance(after, str) or not after or after == cursor:  # the same cursor again would never end
+            return out
+        cursor = after
+
+
 def _keys_path(tenant: str, vendor: str | None = None) -> str:
     path = f"/admin/v1/tenants/{quote(tenant, safe='')}/keys"  # a tenant may hold / or spaces
     return path if vendor is None else f"{path}/{quote(vendor, safe='')}"
@@ -145,6 +163,7 @@ def tenant_keys_set(
     mode: str | None = None,
     dry_run: bool = False,
     reason: str | None = None,
+    on_behalf_of: str | None = None,
 ) -> Generator[Effect, Any, dict[str, Any]]:
     """PUT /admin/v1/tenants/{tenant}/keys/{vendor}: store the tenant's own key for a vendor.
 
@@ -166,7 +185,10 @@ def tenant_keys_set(
             claims["evidence"] = evidence
         body["privacy"] = claims
     try:
-        return (yield from _admin(state, "PUT", _keys_path(tenant, vendor), body=body, dry_run=dry_run, reason=reason))
+        path = _keys_path(tenant, vendor)
+        return (
+            yield from _admin(state, "PUT", path, body=body, dry_run=dry_run, reason=reason, on_behalf_of=on_behalf_of)
+        )
     except Error as e:
         if not key or key not in e.message:
             raise
@@ -183,7 +205,14 @@ KEY_MODES = ("fallback", "exclusive")
 
 
 def tenant_keys_set_mode(
-    state: State, tenant: str, vendor: str, mode: str, *, dry_run: bool = False, reason: str | None = None
+    state: State,
+    tenant: str,
+    vendor: str,
+    mode: str,
+    *,
+    dry_run: bool = False,
+    reason: str | None = None,
+    on_behalf_of: str | None = None,
 ) -> Generator[Effect, Any, dict[str, Any]]:
     """PATCH /admin/v1/tenants/{tenant}/keys/{vendor}: change the live key's mode in place; the key itself stays.
 
@@ -192,20 +221,33 @@ def tenant_keys_set_mode(
     if mode not in KEY_MODES:
         raise InvalidOption("invalid", "mode must be fallback or exclusive")
     body = {"mode": mode}
-    return (yield from _admin(state, "PATCH", _keys_path(tenant, vendor), body=body, dry_run=dry_run, reason=reason))
+    path = _keys_path(tenant, vendor)
+    return (
+        yield from _admin(state, "PATCH", path, body=body, dry_run=dry_run, reason=reason, on_behalf_of=on_behalf_of)
+    )
 
 
-def tenant_keys_list(state: State, tenant: str) -> Generator[Effect, Any, list[TenantKey]]:
-    """GET /admin/v1/tenants/{tenant}/keys: one page of the tenant's live keys with their health, never a key."""
-    answer = yield from _admin(state, "GET", _keys_path(tenant))
-    return cast(list[TenantKey], _entries(answer, "keys"))
+def tenant_keys_list(
+    state: State, tenant: str | None = None, *, vendor: str | None = None
+) -> Generator[Effect, Any, list[TenantKey]]:
+    """GET /admin/v1/tenants/{tenant}/keys, or with no tenant GET /admin/v1/tenant-keys: every live key, the tenant's
+    or every tenant's, of one vendor or all, with its health and never the key. Each page is one request."""
+    path = _keys_path(tenant) if tenant else "/admin/v1/tenant-keys"
+    return cast(list[TenantKey], (yield from _every(state, path, [("vendor", vendor)], "keys")))
 
 
 def tenant_keys_revoke(
-    state: State, tenant: str, vendor: str, *, dry_run: bool = False, reason: str | None = None
+    state: State,
+    tenant: str,
+    vendor: str,
+    *,
+    dry_run: bool = False,
+    reason: str | None = None,
+    on_behalf_of: str | None = None,
 ) -> Generator[Effect, Any, dict[str, Any]]:
     """DELETE /admin/v1/tenants/{tenant}/keys/{vendor}: revoke the tenant's live key for a vendor."""
-    return (yield from _admin(state, "DELETE", _keys_path(tenant, vendor), dry_run=dry_run, reason=reason))
+    path = _keys_path(tenant, vendor)
+    return (yield from _admin(state, "DELETE", path, dry_run=dry_run, reason=reason, on_behalf_of=on_behalf_of))
 
 
 def picks_set(
@@ -218,11 +260,16 @@ def picks_set(
     entity: str | None = None,
     dry_run: bool = False,
     reason: str | None = None,
+    on_behalf_of: str | None = None,
 ) -> Generator[Effect, Any, dict[str, Any]]:
     """PUT /admin/v1/picks: store a pick (an upsert) for a tenant, an entity or both, on an operation or a group."""
     fields = [*_scope(operation, group), ("tenant", tenant), ("entity", entity), ("model", model)]
     body: dict[str, Any] = {name: value for name, value in fields if value}
-    return (yield from _admin(state, "PUT", "/admin/v1/picks", body=body, dry_run=dry_run, reason=reason))
+    return (
+        yield from _admin(
+            state, "PUT", "/admin/v1/picks", body=body, dry_run=dry_run, reason=reason, on_behalf_of=on_behalf_of
+        )
+    )
 
 
 def picks_list(
@@ -233,10 +280,9 @@ def picks_list(
     tenant: str | None = None,
     entity: str | None = None,
 ) -> Generator[Effect, Any, list[Pick]]:
-    """GET /admin/v1/picks: one page of the stored picks."""
+    """GET /admin/v1/picks: every stored pick that matches. Each page is one request."""
     query = [("tenant", tenant), ("entity", entity), ("operation", operation), ("group", group)]
-    answer = yield from _admin(state, "GET", "/admin/v1/picks", query=query)
-    return cast(list[Pick], _entries(answer, "picks"))
+    return cast(list[Pick], (yield from _every(state, "/admin/v1/picks", query, "picks")))
 
 
 def picks_delete(
@@ -248,7 +294,12 @@ def picks_delete(
     entity: str | None = None,
     dry_run: bool = False,
     reason: str | None = None,
+    on_behalf_of: str | None = None,
 ) -> Generator[Effect, Any, dict[str, Any]]:
     """DELETE /admin/v1/picks: delete one stored pick, named in the query."""
     query = [*_scope(operation, group), ("tenant", tenant), ("entity", entity)]
-    return (yield from _admin(state, "DELETE", "/admin/v1/picks", query=query, dry_run=dry_run, reason=reason))
+    return (
+        yield from _admin(
+            state, "DELETE", "/admin/v1/picks", query=query, dry_run=dry_run, reason=reason, on_behalf_of=on_behalf_of
+        )
+    )

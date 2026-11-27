@@ -18,6 +18,15 @@ public sealed partial class BobrClient
     {
         var target = Direct.Plan(CachedConfig(request.Operation, request.Tenant, request.Entity, request.Variant, request.Pick, Tenancy.PrivacyHeader(request.Privacy)),
             _vendorKeys, request, down);
+        // P8: a binding with no prompt is one bobr could not serve, which the gateway refuses with not_found; so does
+        // this, before anything is sent or queued.
+        if (target.Config.Prompt is null && OpenAi.Get(OpenAi.Get(target.Config.Raw, "settings"), "prompt") is { ValueKind: JsonValueKind.Object } binding)
+        {
+            var (name, label, version) = (OpenAi.Str(OpenAi.Get(binding, "name")), OpenAi.Str(OpenAi.Get(binding, "label")), OpenAi.Num(OpenAi.Get(binding, "version")));
+            var reference = version > 0 ? $"{name}@v{version}" : $"{name}@{(label.Length > 0 ? label : "production")}";
+            throw new BobrException("not_found",
+                $"the gateway is down ({down}) and operation {request.Operation} binds prompt {reference}, which bobr could not serve when the config was cached", 0);
+        }
         if (target.Config.Prompt is { } bound) // P8: render the bound prompt as the fill step would; a refusal sends nothing and queues no row
         {
             request = request with { Messages = PromptTemplate.FillMessages(bound, request.Variables ?? PromptTemplate.Empty, request.Messages) };
