@@ -28,7 +28,7 @@ func TestLedgerMetricsRegistered(t *testing.T) {
 		{"input_tokens", core.UnitColInputTokens, core.UnitColCalls, core.BetterLower},
 		{"output_tokens", core.UnitColOutputTokens, core.UnitColCalls, core.BetterLower},
 		{"reasoning_tokens", core.UnitColReasoningTokens, core.UnitColCalls, core.BetterLower},
-		{"cache_read_share", core.UnitColCacheReadTokens, core.UnitColInputTokens, core.BetterHigher},
+		{"cache_read_share", core.UnitColCacheReadTokens, core.UnitColPromptTokens, core.BetterHigher},
 		{"response_cache_hit_rate", core.UnitColCacheHits, core.UnitColCalls, core.BetterHigher},
 		{"calls_per_unit", core.UnitColCalls, core.UnitColOne, core.BetterNone},
 	}

@@ -32,18 +32,22 @@ import (
 const verdictDraft = `{"operation":"support.draft","primary":{"metric":"cost_per_call"},"guardrails":[{"metric":"error_rate","max_worse":0.02}]}`
 
 // verdictDemo is bobr with operation support.draft (default on small-1, concise with max_tokens 256) and the
-// draft experiment draft-concise. The report job is taken out, so only the test's reads compute and store reports:
-// a plain read answers the stored report, and a job round between a phase's start and the test's write of its
-// calls would store a report of the phase with no calls (no_control).
-func verdictDemo(t *testing.T) *servertest.Server {
+// draft experiment draft-concise, whose spec is spec (verdictDraft when empty). The report job is taken out, so
+// only the test's reads compute and store reports: a plain read answers the stored report, and a job round
+// between a phase's start and the test's write of its calls would store a report of the phase with no calls
+// (no_control).
+func verdictDemo(t *testing.T, spec string) *servertest.Server {
 	t.Helper()
+	if spec == "" {
+		spec = verdictDraft
+	}
 	srv := servertest.Start(t, func(p *api.Parts) {
 		p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool { return j.Name == "ab.report" })
 	})
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	verdictDo(t, srv, "PUT", "/admin/v1/objects/operation/support.draft", `{"spec":{"group":"support","type":"chat","settings":{"model":"small-1"},`+
 		`"variants":[{"name":"default","weight":100},{"name":"concise","weight":0,"settings":{"max_tokens":256}}]}}`)
-	verdictDo(t, srv, "PUT", "/admin/v1/objects/experiment/draft-concise", `{"spec":`+verdictDraft+`}`)
+	verdictDo(t, srv, "PUT", "/admin/v1/objects/experiment/draft-concise", `{"spec":`+spec+`}`)
 	return srv
 }
 
@@ -77,6 +81,14 @@ func verdictCost(arm, unit string) float64 {
 		return 400*3e-6 + float64(150+h%100)*15e-6
 	}
 	return 400*0.5e-6 + float64(60+h%40)*2e-6
+}
+
+// verdictSwapped gives each arm the other arm's cost: concise costs more.
+func verdictSwapped(arm, unit string) float64 {
+	if arm == "default" {
+		return verdictCost("concise", unit)
+	}
+	return verdictCost("default", unit)
 }
 
 // verdictCalls writes one call for each unit u<from> to u<to> that keep picks straight to the ledger, as the
@@ -129,7 +141,7 @@ func verdictRun(t *testing.T, srv *servertest.Server, want int, args ...string) 
 }
 
 func TestABVerdictExitCodes(t *testing.T) {
-	srv := verdictDemo(t)
+	srv := verdictDemo(t, "")
 
 	// Phase 1 at 90/10, then phase 2 at 50/50: 1,010 and 990 units.
 	p1 := verdictPhase(t, srv, "start", 90, 10)
@@ -213,20 +225,44 @@ func TestABVerdictNoWinner(t *testing.T) {
 		// Both arms cost as default does: the interval holds 0.
 		{"undecided", func(_, unit string) float64 { return verdictCost("default", unit) }, cli.ExitUndecided, core.StatusUndecided},
 		// The arms' costs swapped: concise costs more.
-		{"worse", func(arm, unit string) float64 {
-			if arm == "default" {
-				return verdictCost("concise", unit)
-			}
-			return verdictCost("default", unit)
-		}, cli.ExitCheckFailed, core.StatusWorse},
+		{"worse", verdictSwapped, cli.ExitCheckFailed, core.StatusWorse},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			srv := verdictDemo(t)
+			srv := verdictDemo(t, "")
 			start := verdictPhase(t, srv, "start", 50, 50)
 			verdictCalls(t, srv, 1, 2000, 50, 50, start, c.cost, nil)
 			v := verdictRun(t, srv, c.exit, "draft-concise")
 			if v.Verdict.Status != c.status || v.Verdict.Winner != "" || v.Verdict.Decided != (c.exit == cli.ExitCheckFailed) || v.Phase != 1 {
 				t.Fatalf("%+v, want status %s with no winner", v, c.status)
+			}
+		})
+	}
+}
+
+// TestABVerdictGuardrailAndEquivalent: a broken guardrail exits 7 with no winner, even with nothing else decided;
+// a treatment equivalent on the primary and cheaper is the winner and exits 0. Every call takes 100 ms, so
+// latency_ms is the same in both arms.
+func TestABVerdictGuardrailAndEquivalent(t *testing.T) {
+	for _, c := range []struct {
+		name, spec     string
+		cost           func(arm, unit string) float64
+		exit           int
+		status, winner string
+	}{
+		// latency_ms is undecided with no mde; concise costs far more than the guardrail's 0.001 a call.
+		{"guardrail", `{"operation":"support.draft","primary":{"metric":"latency_ms"},"guardrails":[{"metric":"cost_per_call","max_worse":0.001}]}`,
+			verdictSwapped, cli.ExitCheckFailed, core.StatusGuardrail, ""},
+		// latency_ms is equivalent within 5%, and concise is cheaper.
+		{"equivalent and cheaper", `{"operation":"support.draft","primary":{"metric":"latency_ms"},"mde":0.05}`,
+			verdictCost, cli.ExitOK, core.StatusEquivalent, "concise"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := verdictDemo(t, c.spec)
+			start := verdictPhase(t, srv, "start", 50, 50)
+			verdictCalls(t, srv, 1, 2000, 50, 50, start, c.cost, nil)
+			v := verdictRun(t, srv, c.exit, "draft-concise")
+			if v.Verdict.Status != c.status || v.Verdict.Winner != c.winner || !v.Verdict.Decided || v.Phase != 1 {
+				t.Fatalf("%+v, want status %s, winner %q, decided", v, c.status, c.winner)
 			}
 		})
 	}

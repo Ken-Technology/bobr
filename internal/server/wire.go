@@ -433,6 +433,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 		return api.Parts{}, err
 	}
 	p.MediaUploadKey = mediaUploadKey
+	p.PublicURL = cfg.PublicURL
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)

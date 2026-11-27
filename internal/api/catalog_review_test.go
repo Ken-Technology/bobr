@@ -20,6 +20,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
 // reviewItems is the answer of the review list.
@@ -487,5 +488,83 @@ func TestReviewUndoReject(t *testing.T) {
 	_, stderr, code := srv.CLI(t, "catalog", "review", "reject", id, "--undo", "--reason", "t")
 	if code == 0 || !strings.Contains(stderr, "is not a rejected unmatched item, so it cannot be reopened") {
 		t.Fatalf("a second --undo: exit %d, %q", code, stderr)
+	}
+}
+
+// A server-wide unmatched item, should one ever exist, is reopened only with the admin role in the catalog admin
+// project, as any server-wide item is accepted or rejected.
+func TestReviewUndoServerItemNeedsAdminProject(t *testing.T) {
+	srv := startCatalog(t, config.Config{})
+	ctx := context.Background()
+	it, _, err := srv.Store.AddReview(ctx, core.ReviewItem{Kind: "unmatched", Subject: "fake-a/swift-x",
+		Details: json.RawMessage(`{"vendor": "fake-a", "id": "swift-x", "reason": "no rule matched"}`), OpenedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.Store.ResolveReview(ctx, "", it.ID, "rejected", "admin", "r", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	change := registryChangeKey(t, srv.Server)
+	resp, body := reviewPost(t, srv, it.ID, "reject", "?undo=true", "", "Authorization", "Bearer "+change)
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "reopening an unmatched needs the admin role in project demo")
+	if got := bySubject(t, reviewList(t, srv, "", ""), "fake-a/swift-x"); got.Status != "rejected" {
+		t.Fatalf("after a refused reopen the item is %s", got.Status)
+	}
+	if got := mustReview(t, srv, it.ID, "reject", "?undo=true", ""); got.Item.Status != "open" {
+		t.Fatalf("reopen as demo's admin: %+v", got.Item)
+	}
+}
+
+// A dry-run reopen logs nothing: only a reopen that was written is logged.
+func TestReviewUndoDryRunLogsNothing(t *testing.T) {
+	log := servertest.CaptureLog(t)
+	srv, _, items := step3(t)
+	alias := bySubject(t, items, "fake-a/swift-latest")
+	mustReview(t, srv, alias.ID, "reject", "", "")
+	const line = `"msg":"review item reopened"`
+	if got := mustReview(t, srv, alias.ID, "reject", "?undo=true&dry_run=true", ""); got.Item.Status != "open" {
+		t.Fatalf("dry-run reopen: %+v", got.Item)
+	}
+	if strings.Contains(log.String(), line) {
+		t.Fatal("a dry-run reopen logged that the item was reopened")
+	}
+	mustReview(t, srv, alias.ID, "reject", "?undo=true", "")
+	if !strings.Contains(log.String(), line) {
+		t.Fatal("a reopen logged nothing")
+	}
+}
+
+// Accepting a guard a real run tripped runs the source again with the guards skipped: the new price is written.
+func TestReviewAcceptGuardSkipsTheGuards(t *testing.T) {
+	srv := startCatalog(t, config.Config{})
+	if res := srv.demoSource(t); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
+		t.Fatalf("demo-v1: %+v", res.Runs)
+	}
+	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "catalog", "demo-v1.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// demo-a/swift-2's input from 2 to 20: more than 3x, so the price guard trips.
+	jumped := strings.Replace(string(data), "price: {input: 2, output: 8}", "price: {input: 20, output: 8}", 1)
+	if err := os.WriteFile(filepath.Join(srv.dir, "demo.yaml"), []byte(jumped), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv.clock.Add(time.Minute)
+	if res := srv.syncCLI(t, "demo"); len(res.Runs) != 1 || res.Runs[0].Status != "guarded" {
+		t.Fatalf("the jumped price: %+v, want guarded", res.Runs)
+	}
+	guards := reviewList(t, srv, "?status=open&kind=guard", "")
+	price := bySubject(t, guards, "demo:offer:demo-a/swift-2 price.input")
+
+	got := mustReview(t, srv, price.ID, "accept", "", "", core.HeaderReason, "the new price is right")
+	if got.Run == nil || got.Run.Status != "ok" {
+		t.Fatalf("accept: run %+v, want ok", got.Run)
+	}
+	d := srv.show(t, "acme/swift-2")
+	if i := slices.IndexFunc(d.Offers, func(o core.Offer) bool { return o.Provider == "demo-a" }); i < 0 || d.Offers[i].Price.Input != 20 {
+		t.Fatalf("acme/swift-2 offers %+v, want demo-a at input 20", d.Offers)
+	}
+	if open := reviewList(t, srv, "?status=open&kind=guard", ""); len(open) != 0 {
+		t.Errorf("guards still open after the accept: %+v", open)
 	}
 }

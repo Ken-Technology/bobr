@@ -13,6 +13,7 @@ import (
 	"math"
 	"mime"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -31,8 +32,8 @@ import (
 const (
 	otlpMaxBody     = 8 << 20  // as sent
 	otlpMaxInflated = 64 << 20 // after gunzip
-	// otlpInFlight is how many requests the process unzips and ingests at once. One can hold a few hundred
-	// MiB while its spans are decoded, and the gateway's calls share the process's memory.
+	// otlpInFlight is how many requests the process reads, unzips and ingests at once. One can hold a few
+	// hundred MiB while its spans are decoded, and the gateway's calls share the process's memory.
 	otlpInFlight = 2
 	// otlpWait is how long a request waits for its turn before it is answered 503 with Retry-After: 1,
 	// which OTLP exporters retry.
@@ -62,24 +63,41 @@ func (a *API) otlpTraces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, otlpMaxBody))
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			otlpError(w, isJSON, http.StatusRequestEntityTooLarge, "the body is larger than 8 MiB", 0)
-		} else {
-			otlpError(w, isJSON, http.StatusBadRequest, "the body could not be read", 0)
-		}
+	if r.ContentLength > otlpMaxBody {
+		otlpError(w, isJSON, http.StatusRequestEntityTooLarge, "the body is larger than 8 MiB", 0)
 		return
 	}
+
+	// The body is read only once the request has its turn, so the requests waiting for one hold no body. It
+	// must arrive within bodyTimeout, so a slow client cannot keep the turn. The deadline is set before the
+	// wait, so net/http's own read of a refused body is bounded too. It ends with the read, as readCallBody's
+	// does (net/http also clears it when a body ends): left on the connection, it would cancel the ingest.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(bodyTimeout))
 	ctx, cancel := context.WithTimeout(r.Context(), otlpWait)
-	err = a.otlp.Acquire(ctx, 1)
+	err := a.otlp.Acquire(ctx, 1)
 	cancel()
 	if err != nil {
+		p := principal(r)
+		a.p.Log.Debug("otlp: refused, the server is ingesting other spans", "project", p.Project, "key", p.Name)
 		otlpError(w, isJSON, http.StatusServiceUnavailable, "the server is ingesting other spans; retry", time.Second)
 		return
 	}
 	defer a.otlp.Release(1)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, otlpMaxBody))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooLarge):
+			otlpError(w, isJSON, http.StatusRequestEntityTooLarge, "the body is larger than 8 MiB", 0)
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			otlpError(w, isJSON, http.StatusBadRequest, "the body did not arrive within 60 seconds", 0)
+		default:
+			otlpError(w, isJSON, http.StatusBadRequest, "the body could not be read", 0)
+		}
+		return
+	}
+	_ = rc.SetReadDeadline(time.Time{})
 	if gzipped {
 		zr, err := gzip.NewReader(bytes.NewReader(body))
 		if err != nil {

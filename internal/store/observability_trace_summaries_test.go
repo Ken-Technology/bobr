@@ -270,6 +270,64 @@ func TestRefreshNoLongerListed(t *testing.T) {
 	}
 }
 
+// A trace deleted while a refresh of it runs stays deleted. The deletion holds the project lock with the trace's
+// spans and summary gone when the refresh starts, and commits once the refresh waits on it: the refresh must not
+// write the summary back from spans it read before the deletion committed.
+func TestRefreshRacingDelete(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	store.SetSettleWait(t, 0) // the deletion in flight is not waited for
+	spans, _ := agentRun("demo")
+	putTrace(t, st, spans, nil) // no ledger rows, so nothing lists the trace once its spans are gone
+	refresh(t, st, 1)
+	getTrace(t, st, "demo", traceT)
+	if _, err := st.PutSpans(ctx, []core.SpanRecord{sumSpan("demo", 9, "00f067aa0ba90209", sumRoot, "late", 100, 200)}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := store.LockProjectWrites(ctx, tx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{`DELETE FROM spans WHERE project = 'demo' AND trace_id = $1`,
+		`DELETE FROM traces WHERE project = 'demo' AND trace_id = $1`} {
+		if _, err := tx.Exec(ctx, sql, traceT); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := st.RefreshTraces(ctx, 1000)
+		done <- err
+	}()
+	// The refresh waits on the deletion: on its lock, or on the summary row it deleted.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var waiting int
+		if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the refresh never waited on the deletion")
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if sum, err := st.GetTrace(ctx, "demo", traceT); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("GetTrace after the deletion: %+v %v, want not found", sum, err)
+	}
+}
+
 func putMedia(t *testing.T, st *store.PG, project, traceID, spanID string, created, expires time.Time) string {
 	t.Helper()
 	id := core.NewID()

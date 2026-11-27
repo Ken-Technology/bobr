@@ -108,17 +108,37 @@ func TestCatalogReviewPrint(t *testing.T) {
 	accept := `{"item": {"id": 12, "status": "accepted"}, "run": null, "change": {"id": 30, "kind": "vendor", "name": "fake-a",
 		"before": {"adapter": "openai", "catalog": {"provider": "demo-a"}},
 		"after": {"adapter": "openai", "catalog": {"provider": "demo-a", "map": {"Swift-2": "acme/swift-2"}}}}}`
-	if got := render(func(w *bytes.Buffer) error { return printReviewAccept(w, []byte(accept)) }); got != "accepted review item 12\nvendor fake-a now maps Swift-2 to acme/swift-2\n" {
+	if got := render(func(w *bytes.Buffer) error { return printReviewAccept(w, Values{}, []byte(accept)) }); got != "accepted review item 12\nvendor fake-a now maps Swift-2 to acme/swift-2\n" {
 		t.Errorf("accept of an unmatched id printed %q", got)
 	}
 	guard := `{"item": {"id": 10, "status": "accepted"}, "change": null, "run": {"id": 9, "source": "demo", "status": "ok"}}`
-	if got := render(func(w *bytes.Buffer) error { return printReviewAccept(w, []byte(guard)) }); got != "accepted review item 10\nran demo again: run 9 ok\n" {
+	if got := render(func(w *bytes.Buffer) error { return printReviewAccept(w, Values{}, []byte(guard)) }); got != "accepted review item 10\nran demo again: run 9 ok\n" {
 		t.Errorf("accept of a guard printed %q", got)
 	}
 	for status, want := range map[string]string{"rejected": "rejected review item 12\n", "open": "reopened review item 12\n"} {
 		body := `{"item": {"id": 12, "status": "` + status + `"}, "change": null, "run": null}`
-		if got := render(func(w *bytes.Buffer) error { return printReviewReject(w, []byte(body)) }); got != want {
+		if got := render(func(w *bytes.Buffer) error { return printReviewReject(w, Values{}, []byte(body)) }); got != want {
 			t.Errorf("reject answering %s printed %q, want %q", status, got, want)
+		}
+	}
+
+	// A dry run says what would happen and that nothing was written.
+	dry := Values{"dry-run": true}
+	dryAccept := strings.Replace(accept, `"id": 30`, `"id": 0`, 1)
+	if got := render(func(w *bytes.Buffer) error { return printReviewAccept(w, dry, []byte(dryAccept)) }); got !=
+		"dry run: review item 12 would be accepted; nothing was written\nvendor fake-a would map Swift-2 to acme/swift-2\n" {
+		t.Errorf("dry-run accept of an unmatched id printed %q", got)
+	}
+	dryGuard := `{"item": {"id": 10, "status": "accepted"}, "change": null, "run": {"id": 9, "source": "demo", "status": "dry_run"}}`
+	if got := render(func(w *bytes.Buffer) error { return printReviewAccept(w, dry, []byte(dryGuard)) }); got !=
+		"dry run: review item 10 would be accepted; nothing was written\nran demo again as a dry run: run 9 dry_run\n" {
+		t.Errorf("dry-run accept of a guard printed %q", got)
+	}
+	for status, want := range map[string]string{"rejected": "dry run: review item 12 would be rejected; nothing was written\n",
+		"open": "dry run: review item 12 would be reopened; nothing was written\n"} {
+		body := `{"item": {"id": 12, "status": "` + status + `"}, "change": null, "run": null}`
+		if got := render(func(w *bytes.Buffer) error { return printReviewReject(w, dry, []byte(body)) }); got != want {
+			t.Errorf("dry-run reject answering %s printed %q, want %q", status, got, want)
 		}
 	}
 }

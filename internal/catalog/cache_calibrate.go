@@ -39,13 +39,13 @@ func init() {
 			}
 			return Request{Method: "POST", Path: "/admin/v1/cache/calibrate", Body: body}, nil
 		},
-		Print: printCacheCalibrations,
+		Print: cacheCalibratePrint,
 	})
 }
 
-// printCacheCalibrations prints {"calibrations": [...]} as a table: vendor, model, replicas, stickiness, the error in
+// cacheCalibratePrint prints {"calibrations": [...]} as a table: vendor, model, replicas, stickiness, the error in
 // percentage points with one decimal, and calls. A dry run's fits (id 0) end with a line saying nothing was stored.
-func printCacheCalibrations(w io.Writer, body []byte) error {
+func cacheCalibratePrint(w io.Writer, body []byte) error {
 	var ans struct {
 		Calibrations []core.CacheCalibration `json:"calibrations"`
 	}

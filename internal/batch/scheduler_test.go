@@ -61,6 +61,15 @@ func newSched(t *testing.T, vendorBatch string, tweaks ...func(*api.Parts)) *sch
 	t.Helper()
 	h := &sched{mem: &memAdapter{}, clock: &shiftClock{}}
 	t.Cleanup(batch.SwapAdapter("openai", h.mem))
+	h.startServer(t, vendorBatch, tweaks...)
+	return h
+}
+
+// startServer starts h's server on h's clock, its batch.scheduler job taken out for h.round, with fake-a given
+// vendorBatch as its batch block and model small-1 the batch route. Its vendor batches go through the openai
+// batch adapter as it stands: newSched swaps in h.mem first.
+func (h *sched) startServer(t *testing.T, vendorBatch string, tweaks ...func(*api.Parts)) {
+	t.Helper()
 	h.srv = servertest.Start(t, append([]func(*api.Parts){func(p *api.Parts) {
 		p.Clock = h.clock
 		p.Bind = append(p.Bind, func(a *api.API) { h.api = a })
@@ -89,7 +98,6 @@ func newSched(t *testing.T, vendorBatch string, tweaks ...func(*api.Parts)) *sch
 	b, _ := json.Marshal(block)
 	h.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"batch":`+string(b)+`}`, "--reason", "r")
 	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", batchRoute, "--reason", "r")
-	return h
 }
 
 // row is one chat row of the job's operation, with its text "text of <id>".
@@ -316,14 +324,15 @@ func TestRoundEndsChunk(t *testing.T) {
 }
 
 // A vendor batch that failed fails its chunk with the vendor's message and each row through the Outcome step, with
-// kind server_error: the batch-only job has no target left once fake-a@batch is excluded.
+// kind server_error: the batch-only job has no target left once fake-a@batch is excluded. The chunk's counts say
+// every row failed, none running.
 func TestRoundFailedBatchGoesToOutcome(t *testing.T) {
 	h := newSched(t, `{}`)
 	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "failed", Total: 3, Message: "quota"}})
 	job := h.start(t, batchOnlySpec, chatRows("a", "b", "c")...)
 	h.round(t)
 	c := h.pollAgain(t, job.ID)
-	if c.State != core.ChunkFailed || c.Error != "quota" || c.EndedAt == nil {
+	if c.State != core.ChunkFailed || c.Error != "quota" || c.EndedAt == nil || c.Counts != (core.RowCounts{Total: 3, Failed: 3}) {
 		t.Fatalf("chunk %+v", c)
 	}
 	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'failed' AND error_kind = 'server_error'
@@ -345,7 +354,8 @@ func TestRoundSubmitErrorFailsChunk(t *testing.T) {
 	job := h.start(t, batchOnlySpec, chatRows("a", "b")...)
 	h.round(t)
 	c := h.onlyChunk(t, job.ID)
-	if c.State != core.ChunkFailed || c.Error == "" || strings.Contains(c.Error, "sk-fake-a") || !strings.Contains(c.Error, "Incorrect API key") {
+	if c.State != core.ChunkFailed || c.Error == "" || strings.Contains(c.Error, "sk-fake-a") || !strings.Contains(c.Error, "Incorrect API key") ||
+		c.Counts != (core.RowCounts{Total: 2, Failed: 2}) {
 		t.Fatalf("chunk %+v", c)
 	}
 	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'failed' AND error_kind = 'auth'
@@ -356,6 +366,189 @@ func TestRoundSubmitErrorFailsChunk(t *testing.T) {
 		if strings.Contains(string(e.Detail), "sk-fake-a") {
 			t.Errorf("event %s holds the key: %s", e.Kind, e.Detail)
 		}
+	}
+}
+
+// A create that got no answer (a timeout: no HTTP status) may have made the vendor batch: the chunk stays
+// submitting with no row failed, and once submitGrace passed, recovery finds the batch by its chunk and the chunk
+// runs with it. Nothing is sent twice. A money rule.
+func TestRoundSubmitNoAnswerFindsBatch(t *testing.T) {
+	h := newSched(t, `{}`)
+	h.mem.lostAnswer = &core.VendorError{Kind: core.ErrTimeout, Message: "timed out"}
+	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 2}})
+	job := h.start(t, batchOnlySpec, chatRows("a", "b")...)
+	h.round(t)
+	c := h.onlyChunk(t, job.ID)
+	if c.State != core.ChunkSubmitting || c.VendorBatchID != "" || h.rowsIn(t, job.ID, core.RowRunning) != 2 {
+		t.Fatalf("after a create with no answer: chunk %+v, %d rows running", c, h.rowsIn(t, job.ID, core.RowRunning))
+	}
+	sent := h.mem.submitted()
+	if len(sent) != 1 || sent[0].ChunkID != c.ID {
+		t.Fatalf("vendor batches %+v", sent)
+	}
+
+	h.clock.add(6 * time.Minute) // past submitGrace
+	h.round(t)
+	c = h.onlyChunk(t, job.ID)
+	if c.State != core.ChunkRunning || c.VendorBatchID != sent[0].ID {
+		t.Fatalf("after recovery: chunk %+v, want running with %s", c, sent[0].ID)
+	}
+	if n := len(h.mem.submitted()); n != 1 {
+		t.Fatalf("%d vendor batches, want 1", n)
+	}
+	if e := h.eventOf(t, job.ID, "recovered"); e.ChunkID != c.ID {
+		t.Fatalf("recovered event %+v", e)
+	}
+	if n := h.rowsIn(t, job.ID, core.RowRunning); n != 2 {
+		t.Fatalf("%d rows running, want 2", n)
+	}
+}
+
+// A create whose connection failed made no vendor batch: the chunk stays submitting, then recovery finds no batch
+// for it and sends it again once the vendor answers. The first submit's admissions are settled with 0 before the
+// rows are admitted again, so no budget hold is left behind. A money rule.
+func TestRoundSubmitNoAnswerSendsAgain(t *testing.T) {
+	adm := &recAdmitter{}
+	h := newSched(t, `{}`, func(p *api.Parts) { p.Admitter = adm })
+	h.mem.submitErr = &core.VendorError{Kind: core.ErrServer, Message: "connection failed"}
+	job := h.start(t, batchOnlySpec, chatRows("a", "b")...)
+	h.round(t)
+	if c := h.onlyChunk(t, job.ID); c.State != core.ChunkSubmitting || h.rowsIn(t, job.ID, core.RowFailed) != 0 {
+		t.Fatalf("after a create with no answer: chunk %+v, %d rows failed", c, h.rowsIn(t, job.ID, core.RowFailed))
+	}
+
+	h.mem.submitErr = nil
+	h.clock.add(6 * time.Minute) // past submitGrace
+	h.round(t)
+	sent := h.mem.submitted()
+	c := h.onlyChunk(t, job.ID)
+	if len(sent) != 1 || c.State != core.ChunkRunning || c.VendorBatchID != sent[0].ID || len(sent[0].Items) != 2 {
+		t.Fatalf("chunk %+v, vendor batches %+v", c, sent)
+	}
+	h.eventOf(t, job.ID, "resubmitted")
+	adm.mu.Lock()
+	inputs, settled := slices.Clone(adm.inputs), adm.settled
+	adm.mu.Unlock()
+	if len(inputs) != 4 {
+		t.Fatalf("%d admissions, want 4", len(inputs))
+	}
+	for _, in := range inputs[:2] {
+		if got := settled[in.CallID]; !slices.Equal(got, []float64{0}) {
+			t.Errorf("row %s: settled %v, want its first admission settled with 0", in.CallID, got)
+		}
+	}
+}
+
+// A submit bobr refused before sending (kind bad_request, no HTTP status) fails the chunk at once: no vendor batch
+// can exist, so nothing waits for recovery.
+func TestRoundSubmitRefusalFailsAtOnce(t *testing.T) {
+	h := newSched(t, `{}`)
+	h.mem.submitErr = &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the vendor batch is over its row or byte limit"}
+	job := h.start(t, batchOnlySpec, chatRows("a", "b")...)
+	h.round(t)
+	if c := h.onlyChunk(t, job.ID); c.State != core.ChunkFailed {
+		t.Fatalf("chunk %+v", c)
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'failed' AND error_kind = 'bad_request'`, job.ID); n != 2 {
+		t.Fatalf("%d rows failed with bad_request, want 2", n)
+	}
+}
+
+// A round that stopped between a failed vendor batch's chunk move and its rows' move left the rows running in the
+// failed chunk: the next round fails them as the failed batch would have (server_error, the chunk's error), the
+// chunk's counts then say none runs, and the job completes.
+func TestRoundSweepsFailedChunkRows(t *testing.T) {
+	h := newSched(t, `{}`)
+	job := h.start(t, batchOnlySpec, chatRows("a", "b", "c")...)
+	h.round(t)
+	c := h.onlyChunk(t, job.ID)
+	sqlExec(t, h.srv, `UPDATE batch_chunks SET state = 'failed', error = 'quota', ended_at = now(), counts = '{"total":3,"running":3}'
+		WHERE id = $1`, c.ID)
+	h.nextTick()
+	h.round(t)
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'failed' AND error_kind = 'server_error'
+		AND error_message = 'quota'`, job.ID); n != 3 {
+		t.Fatalf("%d rows failed with server_error, want 3", n)
+	}
+	if c := h.onlyChunk(t, job.ID); c.State != core.ChunkFailed || c.Counts != (core.RowCounts{Total: 3, Failed: 3}) {
+		t.Fatalf("chunk %+v", c)
+	}
+	h.nextTick()
+	h.round(t)
+	if j := h.getJob(t, job.ID); j.State != core.JobCompleted || j.Counts.Failed != 3 {
+		t.Fatalf("job %+v", j)
+	}
+}
+
+// stealWarmer hands the job's lease to another node while the first vendor batch is being sent, as when a send
+// outlasts the lease.
+type stealWarmer struct {
+	next  batch.Warmer
+	steal func(jobID string)
+	once  sync.Once
+}
+
+func (w *stealWarmer) Warm(ctx context.Context, t *batch.Tick, job *core.BatchJob, ch *core.BatchChunk, rows []core.BatchRow, items []core.BatchItem) {
+	w.next.Warm(ctx, t, job, ch, rows, items)
+	w.once.Do(func() { w.steal(job.ID) })
+}
+
+// The job's lease is renewed before each chunk is sent: once another process took the job during a send, the
+// round sends no other chunk and leaves it planned. A money rule.
+func TestSubmitRenewsLeasePerChunk(t *testing.T) {
+	var h *sched
+	w := &stealWarmer{steal: func(jobID string) {
+		sqlExec(t, h.srv, `UPDATE batch_jobs SET lease_node = 'other-node', lease_until = now() + interval '1 minute' WHERE id = $1`, jobID)
+	}}
+	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { w.next, s.Warmer = s.Warmer, w })
+	h = newSched(t, `{"max_rows":1}`)
+	job := h.start(t, batchOnlySpec, chatRows("a", "b")...)
+	h.round(t)
+	if sent := h.mem.submitted(); len(sent) != 1 {
+		t.Fatalf("%d vendor batches sent after the lease was lost, want 1", len(sent))
+	}
+	states := map[core.ChunkState]int{}
+	for _, c := range h.chunks(t, job.ID) {
+		states[c.State]++
+	}
+	if states[core.ChunkRunning] != 1 || states[core.ChunkPlanned] != 1 {
+		t.Fatalf("chunk states %v, want one running and one planned", states)
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_jobs WHERE id = $1 AND lease_node = 'other-node'`, job.ID); n != 1 {
+		t.Fatal("the round took the lease back")
+	}
+}
+
+// countPlanner counts the plans made.
+type countPlanner struct {
+	core.Planner
+	n *atomic.Int32
+}
+
+func (p countPlanner) Plan(in core.BatchPlanInput) core.BatchPlan {
+	p.n.Add(1)
+	return p.Planner.Plan(in)
+}
+
+// A job whose queued rows cannot be placed, fake-a being at max_active, is planned again only after a wait that
+// doubles from one tick, not every tick.
+func TestPlanBacksOff(t *testing.T) {
+	var plans atomic.Int32
+	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Planner = countPlanner{Planner: s.Planner, n: &plans} })
+	h := newSched(t, `{"max_active":1,"max_rows":1}`)
+	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 1}})
+	job := h.start(t, replySpec, chatRows("a", "b", "c")...)
+	h.round(t) // a is placed
+	// Round 2 places nothing and waits a tick; round 3 places nothing and waits two; round 4 is inside that wait.
+	for i, want := range []int32{2, 3, 3, 4} {
+		h.nextTick()
+		h.round(t)
+		if got := plans.Load(); got != want {
+			t.Fatalf("round %d: %d plans, want %d", i+2, got, want)
+		}
+	}
+	if n := h.rowsIn(t, job.ID, core.RowQueued); n != 2 {
+		t.Fatalf("%d rows queued, want 2", n)
 	}
 }
 

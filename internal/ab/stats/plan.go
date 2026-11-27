@@ -78,7 +78,12 @@ func PlanUnits(mode string, delta, sigma2, alpha, power float64) (int, error) {
 }
 
 // PlanDays is ceil(2n / (unitsPerDay * share)), with unitsPerDay below 1 counted as 1. share is in (0, 1].
-// A quotient within 1e-9 above a whole number counts as that number: floating point, not a day.
+// A quotient within 1e-9 above a whole number counts as that number: floating point, not a day. A count of
+// days past what an int holds (a tiny share) is math.MaxInt.
 func PlanDays(n int, unitsPerDay, share float64) int {
-	return int(math.Ceil(2*float64(n)/(math.Max(unitsPerDay, 1)*share) - 1e-9))
+	d := math.Ceil(2*float64(n)/(math.Max(unitsPerDay, 1)*share) - 1e-9)
+	if d >= math.MaxInt || math.IsNaN(d) {
+		return math.MaxInt
+	}
+	return int(d)
 }

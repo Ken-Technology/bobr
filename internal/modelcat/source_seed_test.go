@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/modelcat/seed"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -65,6 +67,16 @@ func TestSeedParses(t *testing.T) {
 	for _, m := range b.Models {
 		if m.Source != "seed" {
 			t.Fatalf("model %s has source %q, want seed", m.ID, m.Source)
+		}
+	}
+	// Each price says the day make seed read it.
+	day := strings.TrimSpace(seed.Date)
+	if _, err := time.Parse(time.DateOnly, day); err != nil || seed.Date != day+"\n" {
+		t.Fatalf("seed date %q: want YYYY-MM-DD and a line break, as make seed writes it", seed.Date)
+	}
+	for _, o := range b.Offers {
+		if p := o.Price; !p.IsZero() && (p.AsOf != day || p.SourceURL != "https://models.dev/api.json") {
+			t.Fatalf("offer %s/%s price %+v: want as_of %s, read at https://models.dev/api.json", o.Provider, o.ProviderModel, p, day)
 		}
 	}
 	ll, err := seedGunzip("litellm.json.gz", seed.LiteLLM)
@@ -141,6 +153,94 @@ func TestSeedSkipsFilledCatalog(t *testing.T) {
 	}
 	if n := e.count(t, "catalog_models", ""); n != 2 {
 		t.Errorf("%d models after a seed run on a filled catalog, want 2", n)
+	}
+}
+
+// The seed runs under modelsdev's lock: while a models.dev run holds it, the seed waits, so it never writes a
+// snapshot over what that run writes.
+func TestSeedWaitsForModelsDev(t *testing.T) {
+	e := newDBEnv(t, config.Config{CatalogOffline: true})
+	ctx := context.Background()
+	other, err := store.Open(ctx, e.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Close)
+	unlock, ok, err := other.TryLock(ctx, "catalog.source:modelsdev")
+	if err != nil || !ok {
+		t.Fatalf("TryLock: %v %v", ok, err)
+	}
+	if err := e.s.Seed(ctx, nil); err != nil {
+		t.Fatalf("Seed while modelsdev runs: %v, want nil", err)
+	}
+	if _, err := e.s.Run(ctx, "seed", "", RunOptions{SkipGuards: true}); !errors.Is(err, ErrRunning) {
+		t.Fatalf("seed run while modelsdev runs: %v, want ErrRunning", err)
+	}
+	if runs, n := seedRuns(t, e), e.count(t, "catalog_models", ""); len(runs) != 0 || n != 0 {
+		t.Fatalf("seed runs %+v and %d models while modelsdev runs, want none", runs, n)
+	}
+	unlock()
+	if err := e.s.Seed(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if runs := seedRuns(t, e); len(runs) != 1 || runs[0].Status != "ok" {
+		t.Fatalf("seed runs %+v after the unlock, want one ok", runs)
+	}
+}
+
+// A seed run that fails is an error, and Seed tries again 2 minutes after its start, then after twice as long
+// for each failure in a row, at most an hour; the next good run loads the seed.
+func TestSeedFailedRun(t *testing.T) {
+	e := newDBEnv(t, config.Config{CatalogOffline: true})
+	ctx := context.Background()
+	saved := seed.ModelsDev
+	t.Cleanup(func() { seed.ModelsDev = saved })
+	seed.ModelsDev = []byte("not gzip")
+
+	seedOnce := func(wantRuns int, wantErr bool) {
+		t.Helper()
+		err := e.s.Seed(ctx, nil)
+		runs := seedRuns(t, e)
+		if len(runs) != wantRuns || (err != nil) != wantErr {
+			t.Fatalf("Seed: %v, %d runs %+v; want %d runs, an error %v", err, len(runs), runs, wantRuns, wantErr)
+		}
+		if wantErr && (runs[0].Status != "failed" || err.Error() != fmt.Sprintf("catalog seed run %d failed: %s", runs[0].ID, runs[0].Error) ||
+			!strings.Contains(runs[0].Error, "seed file modelsdev.json.gz is not gzip")) {
+			t.Fatalf("Seed: %v, last run %+v; want the failed run named", err, runs[0])
+		}
+	}
+	seedOnce(1, true)
+	if st, err := e.st.GetSourceState(ctx, "seed"); err != nil || st.Failures != 1 || st.LastOKRun != 0 {
+		t.Fatalf("state %+v %v, want one failure", st, err)
+	}
+	e.clock.Add(time.Minute)
+	seedOnce(1, false) // a minute after: it waits
+	e.clock.Add(time.Minute)
+	seedOnce(2, true) // 2 minutes after
+	e.clock.Add(3 * time.Minute)
+	seedOnce(2, false)
+	e.clock.Add(time.Minute)
+	seedOnce(3, true) // 4 minutes after the second
+	if n := e.count(t, "catalog_models", ""); n != 0 {
+		t.Fatalf("%d models after failed seed runs", n)
+	}
+
+	seed.ModelsDev = saved
+	e.clock.Add(7 * time.Minute)
+	seedOnce(3, false)
+	e.clock.Add(time.Minute)
+	seedOnce(4, false) // 8 minutes after the third: it loads
+	if runs := seedRuns(t, e); runs[0].Status != "ok" || e.count(t, "catalog_models", "") <= 500 {
+		t.Fatalf("seed runs %+v, want the last one ok with the seed loaded", runs)
+	}
+	if st, _ := e.st.GetSourceState(ctx, "seed"); st.Failures != 0 {
+		t.Errorf("state %+v, want no failures after a good run", st)
+	}
+
+	for failures, want := range map[int]time.Duration{1: 2 * time.Minute, 2: 4 * time.Minute, 5: 32 * time.Minute, 6: time.Hour, 40: time.Hour} {
+		if got := seedRetry(failures); got != want {
+			t.Errorf("seedRetry(%d) = %v, want %v", failures, got, want)
+		}
 	}
 }
 

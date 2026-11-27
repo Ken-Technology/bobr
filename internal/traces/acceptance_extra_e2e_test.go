@@ -40,11 +40,7 @@ const (
 	LRoot = "a3ce929d0e0e4736"                 // its root, invoke_agent loop-bot
 	R     = "7a1b2c3d4e5f60718293a4b5c6d7e8f9" // agent-run-3.json: support-bot, tag vip, session sess-70
 	V     = "8b9cadbecfd0e1f2031425364758697a" // agent-secret-vip.json: support.secret, tag vip
-
-	// lfMoved is the trace id langfuse-agent.json is posted under here. Finding: task 59's langfuse-agent.json and
-	// task 74's agent-loop.json carry the same trace id, L, so posting both as the steps say makes one trace of the
-	// two. The Setup moves the Langfuse SDK trace to this id; every step reads it only by its session sess-50.
-	lfMoved = "5bf92f3577b34da6a3ce929d0e0e4736"
+	LF    = "5bf92f3577b34da6a3ce929d0e0e4736" // langfuse-agent.json: research-agent, session sess-50
 )
 
 // extraJobs runs every eval and observability job at most a second apart, as evals 28's shorten does for the eval
@@ -361,12 +357,12 @@ func TestTraceAcceptanceExtra(t *testing.T) {
 		return ok && len(tr.Spans) == 3
 	})
 	srv.MustCLI(t, "set", "settings", "project", "--patch", `{"defaults":{"capture":null}}`, "--reason", "test")
-	// Step 7: the Langfuse SDK trace, under its own trace id (see lfMoved).
+	// Step 7: the Langfuse SDK trace.
 	raw, err := os.ReadFile(filepath.Join("..", "..", "examples", "traces", "langfuse-agent.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	lfBody, err := shiftTimes(bytes.ReplaceAll(raw, []byte(L), []byte(lfMoved)), time.Now())
+	lfBody, err := shiftTimes(raw, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +382,7 @@ func TestTraceAcceptanceExtra(t *testing.T) {
 	var tSum core.TraceSummary
 	waitFor(t, 30*time.Second, "no stored summaries of T (6 spans), L (25), S, agent-run-2 and the Langfuse trace", func() bool {
 		ok := true
-		for id, spans := range map[string]int{T: 6, L: 25, secretTrace: 4, run2Trace: 3, lfMoved: 4} {
+		for id, spans := range map[string]int{T: 6, L: 25, secretTrace: 4, run2Trace: 3, LF: 4} {
 			tr, found := show(t, srv, id)
 			ok = ok && found && len(tr.Spans) == spans && !tr.Trace.Stale
 			if id == T {

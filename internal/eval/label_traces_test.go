@@ -466,3 +466,107 @@ func TestFeedFromTraceOnline(t *testing.T) {
 		t.Fatalf("CountOnlineLabels: %d, %v; want 1", n, err)
 	}
 }
+
+// Submitting a session item writes human scores on the session, the example s-<session> into labels.<rubric> of
+// subject session, and answers the judge's choices read from the session's scores.
+func TestSubmitSessionLabel(t *testing.T) {
+	ctx := context.Background()
+	le := ltEnv(t)
+	run := trBackfill(t, le.Env, "session-quality")
+	judged := trRunScores(t, le.Env, core.ScoreTarget{SessionID: "sess-42"}, run.ID)
+	if len(judged) != 1 || judged[0].Criterion != "resolved" || judged[0].Choice == "" {
+		t.Fatalf("the judge's scores on sess-42: %+v", judged)
+	}
+	if res, out := le.enqueue(t, `{"rubric":"session-quality","traces":{"trace_ids":`+ltIDs(trT)+`}}`, http.StatusOK); res.Added != 1 {
+		t.Fatalf("enqueue sess-42: %s", out)
+	}
+	task, out := le.ltNext(t, "session-quality")
+	if task == nil || task.Trace == nil || task.Trace.SessionID != "sess-42" {
+		t.Fatalf("next: %s, want sess-42", out)
+	}
+	jc := le.submit(t, "", task.ID, `{"choices":{"resolved":"no"}}`)
+	if jc == nil || jc.Judge != "session-judge" || !maps.Equal(jc.Choices, map[string]string{"resolved": judged[0].Choice}) {
+		t.Fatalf("judge %+v, want session-judge with resolved %s", jc, judged[0].Choice)
+	}
+	scores, err := le.Srv.Store.ListTargetScores(ctx, le.Keys(), le.Srv.Project, core.ScoreTarget{SessionID: "sess-42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var human []core.Score
+	for _, sc := range scores {
+		if sc.Source == core.ScoreSourceHuman {
+			human = append(human, sc)
+		}
+	}
+	if len(human) != 1 || human[0].SessionID != "sess-42" || human[0].TraceID != "" || human[0].Criterion != "resolved" ||
+		human[0].Choice != "no" || human[0].Rubric != "session-quality" {
+		t.Fatalf("human scores %+v, want resolved no on sess-42", human)
+	}
+	var d core.Dataset
+	if err := json.Unmarshal([]byte(le.Srv.MustCLI(t, "dataset", "show", "labels.session-quality", "--json")), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Subject != core.SubjectSession || d.Kind != core.DatasetLabels || d.Rubric != "session-quality" || d.Cases != 1 {
+		t.Fatalf("dataset %+v, want a labels dataset of subject session with 1 case", d)
+	}
+	cases, _, err := le.Srv.Store.ListCases(ctx, le.Keys(), le.Srv.Project, "labels.session-quality", core.CaseFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 1 || cases[0].ID != "s-sess-42" || cases[0].Meta.SessionID != "sess-42" || cases[0].Trace == nil ||
+		cases[0].Trace.SessionID != "sess-42" {
+		t.Fatalf("cases %+v, want s-sess-42 of session sess-42", cases)
+	}
+}
+
+// A session enqueue checks sessions in sample order until n are kept, and a session reached through a sensitive
+// trace and a plain one counts once in skipped.
+func TestEnqueueSessionsChecked(t *testing.T) {
+	le := ltEnv(t)
+	const secret = "9b9cadbecfd0e1f2031425364758697a" // a sensitive turn of sess-70, $R's session
+	at := time.Now().Add(-2 * time.Minute)
+	trPostJSON(t, le.Env, fmt.Appendf(nil, `{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"shop-agent"}}]},
+		"scopeSpans":[{"spans":[{"traceId":%q,"spanId":"f000000000000002","name":"invoke_agent secret-bot","kind":1,
+		"startTimeUnixNano":"%d","endTimeUnixNano":"%d","attributes":[{"key":"gen_ai.operation.name","value":{"stringValue":"invoke_agent"}},
+		{"key":"bobr.operation","value":{"stringValue":"support.secret"}},{"key":"bobr.session","value":{"stringValue":"sess-70"}},
+		{"key":"bobr.input","value":{"stringValue":"secret 7"}}]}]}]}]}`, secret, at.UnixNano(), at.Add(time.Second).UnixNano()))
+	trSettle(t, le.Env)
+	if bytes.Compare(ltSampleKey("sess-42"), ltSampleKey("sess-70")) >= 0 {
+		t.Fatal("the test needs sess-42's sample key before sess-70's")
+	}
+	body := `{"rubric":"session-quality","traces":{"trace_ids":` + ltIDs(trR, secret) + `}}`
+	if res, out := le.enqueue(t, body, http.StatusOK); res != (api.EnqueueLabelsResult{Skipped: 1}) {
+		t.Fatalf("sess-70 through a plain and a sensitive trace: %s, want skipped 1", out)
+	}
+	body = `{"rubric":"session-quality","traces":{"trace_ids":` + ltIDs(trT, trR) + `,"n":1}}`
+	if res, out := le.enqueue(t, body, http.StatusOK); res != (api.EnqueueLabelsResult{Added: 1}) {
+		t.Fatalf("n 1 over sess-42 and sess-70: %s, want sess-42 added and sess-70 never checked", out)
+	}
+}
+
+// With trace ids and no n every id is taken; a trace with a zero-retention call is skipped, as its transcript is
+// refused.
+func TestEnqueueTraceIDsAll(t *testing.T) {
+	e := trEnv(t)
+	trApply(t, e)
+	le := &labelEnv{Env: e, change: labelKey(t, e, "labels-change", core.RoleChange)}
+	ids := trTraces(t, e, "many", 0x30000, 61, func(int) time.Time { return time.Now().Add(-time.Minute) })
+	zdr := ids[60]
+	id := core.NewID()
+	if _, err := e.Srv.Store.InsertCalls(context.Background(), []core.CallRow{{ID: id, CallID: id, Attempt: 1, Project: e.Srv.Project,
+		StartedAt: time.Now().Add(-time.Minute), Operation: "support.reply", Type: core.TypeChat, Model: "small-1", Vendor: "fake-a",
+		VendorModel: "small-1", Status: "ok", CostSource: core.CostPriceTable, Source: core.SourceGateway, Lane: core.LaneSync,
+		TraceID: zdr, ParentSpanID: fmt.Sprintf("%016x", 0x30000+60), Privacy: "zdr"}}); err != nil {
+		t.Fatal(err)
+	}
+	trSettle(t, e)
+	if res, out := le.enqueue(t, `{"rubric":"agent-quality","traces":{"trace_ids":`+ltIDs(ids...)+`}}`, http.StatusOK); res !=
+		(api.EnqueueLabelsResult{Added: 60, Skipped: 1}) {
+		t.Fatalf("61 ids, one with a zero-retention call: %s, want added 60 and skipped 1", out)
+	}
+	for _, it := range le.ltItems(t, "agent-quality") {
+		if it.traceID == zdr {
+			t.Fatal("the trace with a zero-retention call is queued")
+		}
+	}
+}

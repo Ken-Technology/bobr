@@ -5,6 +5,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -57,14 +58,20 @@ func (a *API) langfuseProjects(w http.ResponseWriter, r *http.Request) {
 	}{[]project{{ID: p, Name: p, Metadata: map[string]any{}, Organization: org{ID: "bobr", Name: "bobr"}}}})
 }
 
-// langfuseBody decodes a body of at most 4 MiB into v, ignoring fields it does not know (the SDKs add fields over
-// time). It writes the error and answers false when the body does not decode.
+// langfuseBody decodes a body of at most 4 MiB, one JSON value, into v, ignoring fields it does not know (the SDKs
+// add fields over time). It writes the error and answers false when the body does not decode.
 func langfuseBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, langfuseMaxBody)).Decode(v)
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, langfuseMaxBody))
+	err := dec.Decode(v)
+	if err == nil {
+		if _, err = dec.Token(); err == io.EOF {
+			return true
+		} else if err == nil {
+			err = errors.New("data after the JSON value")
+		}
+	}
 	var tooLarge *http.MaxBytesError
 	switch {
-	case err == nil:
-		return true
 	case errors.As(err, &tooLarge):
 		writeError(w, FormatLangfuse, http.StatusRequestEntityTooLarge, "too_large", "the body is larger than 4 MiB")
 	case errors.Is(err, io.EOF):
@@ -124,6 +131,21 @@ func scoreFromLangfuse(s langfuse.Score) (scoreInput, error) {
 	}
 	if s.DatasetRunID != "" {
 		return bad("scores on dataset runs are not supported")
+	}
+	// The target, in Langfuse's names: checkScore's messages name bobr's fields.
+	switch {
+	case s.ObservationID != "" && s.TraceID == "":
+		return bad("observationId needs traceId")
+	case s.TraceID == "" && s.SessionID == "":
+		return bad("set traceId or sessionId")
+	case s.TraceID != "" && s.SessionID != "":
+		return bad("set traceId or sessionId, not both")
+	case s.TraceID != "" && !traces.ValidTraceID(s.TraceID):
+		return bad("traceId must be 32 lowercase hex characters, not all zeros")
+	case s.ObservationID != "" && !traces.ValidSpanID(s.ObservationID):
+		return bad("observationId must be 16 lowercase hex characters, not all zeros")
+	case !plainText(s.SessionID, maxCallField):
+		return bad("sessionId must be at most 256 bytes of valid UTF-8, with no control characters")
 	}
 	if s.ID != "" {
 		in.ExternalID = "langfuse:" + s.ID
@@ -300,16 +322,15 @@ func (a *API) langfuseMediaStart(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, project := r.Context(), principal(r).Project
 	if in.ObservationID != "" {
-		spans, err := a.p.Store.TraceSpans(ctx, project, in.TraceID)
-		if err != nil && !errors.Is(err, core.ErrNotFound) {
+		key := [2]string{in.TraceID, in.ObservationID}
+		sensitive, err := a.p.Store.SensitiveSpans(ctx, project, [][2]string{key})
+		if err != nil {
 			a.writeStoreError(w, FormatLangfuse, err)
 			return
 		}
-		for _, s := range spans {
-			if s.SpanID == in.ObservationID && s.Sensitive {
-				writeError(w, FormatLangfuse, http.StatusBadRequest, "invalid", "media is not kept on a sensitive span")
-				return
-			}
+		if sensitive[key] {
+			writeError(w, FormatLangfuse, http.StatusBadRequest, "invalid", "media is not kept on a sensitive span")
+			return
 		}
 	}
 	now := a.p.Clock.Now()
@@ -333,20 +354,25 @@ func (a *API) langfuseMediaStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	link := mediaUploadURL(r, a.p.MediaUploadKey, project, ans.MediaID, now.Add(mediaUploadLinkLife))
+	link := mediaUploadURL(r, a.p.PublicURL, a.p.MediaUploadKey, project, ans.MediaID, now.Add(mediaUploadLinkLife))
 	ans.UploadURL = &link
 	writeJSON(w, http.StatusOK, ans)
 }
 
-// mediaUploadURL is the signed upload link of a media item, on the host the request came to.
-func mediaUploadURL(r *http.Request, key []byte, project, mediaID string, expires time.Time) string {
-	scheme := "http"
-	if proto, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ","); r.TLS != nil || strings.EqualFold(strings.TrimSpace(proto), "https") {
-		scheme = "https"
+// mediaUploadURL is the signed upload link of a media item, on BOBR_PUBLIC_URL when it is set (a proxy may rewrite
+// Host), else on the host the request came to.
+func mediaUploadURL(r *http.Request, publicURL string, key []byte, project, mediaID string, expires time.Time) string {
+	base := strings.TrimRight(publicURL, "/")
+	if base == "" {
+		scheme := "http"
+		if proto, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ","); r.TLS != nil || strings.EqualFold(strings.TrimSpace(proto), "https") {
+			scheme = "https"
+		}
+		base = scheme + "://" + r.Host
 	}
 	exp := strconv.FormatInt(expires.Unix(), 10)
 	q := url.Values{"project": {project}, "expires": {exp}, "token": {hex.EncodeToString(mediaUploadMAC(key, project, mediaID, exp))}}
-	return scheme + "://" + r.Host + "/api/public/media/" + url.PathEscape(mediaID) + "/upload?" + q.Encode()
+	return base + "/api/public/media/" + url.PathEscape(mediaID) + "/upload?" + q.Encode()
 }
 
 // mediaUploadMAC is the HMAC-SHA256 an upload link carries as its token: project, media id and expiry.
@@ -357,7 +383,9 @@ func mediaUploadMAC(key []byte, project, mediaID, expires string) []byte {
 }
 
 // langfuseMediaUpload takes a media item's bytes; the signed token in the query stands for the key. The bytes must
-// match the start's length and SHA-256; they are sealed as span media is.
+// match the start's SHA-256; they are sealed as span media is. While it reads them, the upload holds their size
+// of the budget call bodies share (Parts.BodyBudget), so parallel uploads cannot run the process out of memory:
+// it waits up to 5 seconds for room, else answers 503.
 func (a *API) langfuseMediaUpload(w http.ResponseWriter, r *http.Request) {
 	if a.p.MediaUploadKey == nil || a.p.TraceMedia == nil {
 		a.notBuilt(w, r)
@@ -375,6 +403,22 @@ func (a *API) langfuseMediaUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatLangfuse, http.StatusForbidden, "forbidden", "the upload link has expired")
 		return
 	}
+	budget := a.p.BodyBudget
+	if budget <= 0 {
+		budget = bodyBudget
+	}
+	hold := min(int64(traces.MediaMaxBytes), budget)
+	if r.ContentLength >= 0 {
+		hold = min(hold, r.ContentLength) // net/http ends the body there
+	}
+	wait, cancel := context.WithTimeout(r.Context(), bodyWait)
+	err = a.bodies.Acquire(wait, hold)
+	cancel()
+	if err != nil {
+		writeError(w, FormatLangfuse, http.StatusServiceUnavailable, "limited", "the server is holding too many request bodies; try again")
+		return
+	}
+	defer a.bodies.Release(hold)
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, traces.MediaMaxBytes))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
@@ -394,12 +438,14 @@ func (a *API) langfuseMediaUpload(w http.ResponseWriter, r *http.Request) {
 	case held != nil:
 		w.WriteHeader(http.StatusOK)
 		return
-	case int64(len(data)) != m.Size:
-		writeError(w, FormatLangfuse, http.StatusBadRequest, "invalid", fmt.Sprintf("the upload has %d bytes; its start named %d", len(data), m.Size))
-		return
 	}
+	// The SHA-256 names the bytes, so a first start that named the wrong length cannot block the right bytes.
 	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != m.SHA256 {
-		writeError(w, FormatLangfuse, http.StatusBadRequest, "invalid", "the upload's SHA-256 does not match its start")
+		msg := "the upload's SHA-256 does not match its start"
+		if int64(len(data)) != m.Size {
+			msg = fmt.Sprintf("the upload has %d bytes; its start named %d", len(data), m.Size)
+		}
+		writeError(w, FormatLangfuse, http.StatusBadRequest, "invalid", msg)
 		return
 	}
 	sealed, err := a.p.TraceMedia.Seal(data, traces.MediaAAD(project, m.SHA256))

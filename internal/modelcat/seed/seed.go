@@ -18,3 +18,9 @@ var ModelsDev []byte
 //
 //go:embed litellm.json.gz
 var LiteLLM []byte
+
+// Date is the UTC day `make seed` fetched the two files, YYYY-MM-DD and a line break: the day the seed's prices
+// were read.
+//
+//go:embed date.txt
+var Date string

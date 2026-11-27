@@ -6,17 +6,20 @@ package server_test
 import (
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/eval"
 	"github.com/Ken-Technology/bobr/internal/eval/testspend"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 	"github.com/Ken-Technology/bobr/internal/simple"
 )
 
-// TestWireBindsEvals: Wire sets the eval service, its keys and its outbound client, and the test spend
-// admitter is first in the admitter chain.
+// TestWireBindsEvals: Wire sets the eval service, bound to the built API, its keys and its outbound client, and
+// the test spend admitter is first in the admitter chain.
 func TestWireBindsEvals(t *testing.T) {
 	srv := servertest.Start(t)
-	if srv.Parts.Evals == nil {
-		t.Error("Parts.Evals is nil")
+	if svc, ok := srv.Parts.Evals.(*eval.Service); !ok {
+		t.Errorf("Parts.Evals is %T, want *eval.Service", srv.Parts.Evals)
+	} else if svc.API() == nil {
+		t.Error("the eval service is not bound: API() is nil")
 	}
 	if srv.Parts.EvalHTTP == nil {
 		t.Error("Parts.EvalHTTP is nil")
