@@ -33,9 +33,6 @@ func init() {
 const exportPageRows = 500
 
 func runCallsExport(ctx context.Context, env Env, args []string) int {
-	// Standard output holds only the rows, so no error is printed there as JSON, whatever the command line
-	// holds: localUsageError and localUnreachable read --json from env.Args.
-	env.Args = nil
 	fs := flag.NewFlagSet("bobr calls export", flag.ContinueOnError)
 	since := fs.String("since", "", "only rows started at or after this time: an RFC 3339 time or a duration back from now like 1h or 7d (default: every row)")
 	until := fs.String("until", "", "only rows started before this time: an RFC 3339 time or a duration back from now like 1h or 7d")
@@ -43,8 +40,12 @@ func runCallsExport(ctx context.Context, env Env, args []string) int {
 	fs.Bool("json", false, "not taken: the rows are already JSON, one per line")
 	pos, code, ok := localParse(env, callsExport, fs, args)
 	if !ok {
-		return code
+		return code // a flag it cannot read is a usage error, in JSON under --json, as for every local command
 	}
+	// From here standard output holds only the rows, so no error is printed there as JSON, whatever the
+	// command line holds: localUsageError and localUnreachable read --json from env.Args, and a value like
+	// --where -json reads as one.
+	env.Args = nil
 	if localGiven(fs)["json"] {
 		return localUsageError(env, callsExport, fs, "takes no --json; its output is already JSON, one row per line")
 	}
