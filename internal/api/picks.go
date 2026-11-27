@@ -92,6 +92,18 @@ func pickInput(p core.Principal, pk *core.Pick) *pickRefusal {
 	return nil
 }
 
+// pickStored checks the tenant and entity of a pick to store with core.ValidTenant, so a pick is stored only for
+// values a call can carry. Delete and list keep pickInput's check, so a pick stored before this rule can still be
+// found and deleted.
+func pickStored(pk core.Pick) *pickRefusal {
+	for _, f := range [][2]string{{"tenant", pk.Tenant}, {"entity", pk.Entity}} {
+		if !core.ValidTenant(f[1]) {
+			return invalidPick("%s must be at most %d bytes of plain text, with no space at either end", f[0], maxCallField)
+		}
+	}
+	return nil
+}
+
 // pickScope checks the scope of a pick to write or delete: exactly one of operation and group, and a tenant, an
 // entity or both. The messages are the store's.
 func pickScope(pk core.Pick) *pickRefusal {
@@ -236,6 +248,10 @@ func (a *API) putPick(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	pk := core.Pick{Project: p.Project, Operation: body.Operation, Group: body.Group, Tenant: body.Tenant, Entity: body.Entity, Model: body.Model}
 	if bad := pickInput(p, &pk); bad != nil {
+		bad.write(w)
+		return
+	}
+	if bad := pickStored(pk); bad != nil {
 		bad.write(w)
 		return
 	}

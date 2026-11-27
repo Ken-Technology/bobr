@@ -384,6 +384,8 @@ func TestTenantKeyBadInput(t *testing.T) {
 		{"an unknown field", tkPath("acme", "fake-a"), `{"key":"acme-1","base_url":"http://x"}`, nil, http.StatusBadRequest, "invalid"},
 		{"no reason", tkPath("acme", "fake-a"), `{"key":"acme-1"}`, []string{core.HeaderReason, ""}, http.StatusBadRequest, "invalid"},
 		{"a tenant of 257 bytes", tkPath(strings.Repeat("t", 257), "fake-a"), `{"key":"acme-1"}`, nil, http.StatusBadRequest, "invalid"},
+		{"a tenant with a space", tkPath(" acme", "fake-a"), `{"key":"acme-1"}`, nil, http.StatusBadRequest, "invalid"},
+		{"a tenant ending in a space", tkPath("acme ", "fake-a"), `{"key":"acme-1"}`, nil, http.StatusBadRequest, "invalid"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			resp, body := tkDo(t, srv, "PUT", c.path, c.body, c.header...)

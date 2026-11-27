@@ -150,11 +150,11 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request) {
 }
 
 // keyBindingProblem is the message refusing a tenant or grants a key of role may not carry, or "": the tenant must
-// be plain text of at most 256 bytes, each grant one core.ValidGrant knows, given once, and only call and change
-// keys carry either. The store's CreateKey checks the same rules with the same messages.
+// be one a call can carry (core.ValidTenant), each grant one core.ValidGrant knows, given once, and only call and
+// change keys carry either. The store's CreateKey checks the same rules with the same messages.
 func keyBindingProblem(role core.Role4Key, tenant string, grants []string) string {
-	if !plainText(tenant, maxCallField) {
-		return "tenant must be at most 256 bytes of plain text"
+	if !core.ValidTenant(tenant) {
+		return "tenant must be at most 256 bytes of plain text, with no space at either end"
 	}
 	for i, g := range grants {
 		if !core.ValidGrant(g) {

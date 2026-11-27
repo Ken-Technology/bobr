@@ -175,6 +175,13 @@ func TestDecodeSpec(t *testing.T) {
 		{"override both targets", KindOverride, `{"tenant":"t1","operation":"op1","group":"g1","settings":{}}`, "at most one"},
 		{"override no target", KindOverride, `{"tenant":"t1","settings":{}}`, ""},
 		{"override no tenant or entity", KindOverride, `{"operation":"op1","settings":{}}`, "tenant"},
+		// A tenant or entity a call can never carry: calls trim X-Bobr-Tenant and X-Bobr-Entity.
+		{"override tenant leading space", KindOverride, `{"tenant":" acme","settings":{}}`, "tenant: must be at most 256 bytes of plain text, with no space at either end"},
+		{"override tenant trailing tab", KindOverride, `{"tenant":"acme\t","settings":{}}`, "tenant: must be at most 256 bytes"},
+		{"override entity trailing space", KindOverride, `{"tenant":"acme","entity":"e1 ","settings":{}}`, "entity: must be at most 256 bytes"},
+		{"override tenant control character", KindOverride, `{"tenant":"a\u0000b","settings":{}}`, "tenant: must be at most 256 bytes"},
+		{"override tenant 257 bytes", KindOverride, `{"tenant":"` + strings.Repeat("t", 257) + `","settings":{}}`, "tenant: must be at most 256 bytes"},
+		{"override tenant inner space", KindOverride, `{"tenant":"acme corp","settings":{}}`, ""},
 
 		// Thinking must be on the ladder or empty, at every level.
 		{"thinking empty", KindOperation, `{"group":"g1","type":"chat","settings":{"thinking":""}}`, ""},
