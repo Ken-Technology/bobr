@@ -6714,7 +6714,7 @@ export interface components {
             model: string;
             tier: number;
             stats: components["schemas"]["TargetStats"];
-            /** @description Its vendor batches submitting, running or canceling. */
+            /** @description Its vendor batches planned, submitting, running or canceling. */
             in_flight: number;
             /** @description The vendor's effective `max_active`; 0 for sync and flex. */
             max_active: number;

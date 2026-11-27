@@ -13409,7 +13409,7 @@ components:
           $ref: "#/components/schemas/TargetStats"
         in_flight:
           type: integer
-          description: Its vendor batches submitting, running or canceling.
+          description: Its vendor batches planned, submitting, running or canceling.
         max_active:
           type: integer
           description: The vendor's effective `max_active`; 0 for sync and flex.

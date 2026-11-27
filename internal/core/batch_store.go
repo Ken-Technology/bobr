@@ -116,8 +116,8 @@ type BatchSchedulerStore interface {
 	AppendAttempts(ctx context.Context, jobID string, moves []RowMove) ([]int64, error)
 	// AddJobTotals adds d to the job's totals and to totals.by_lane[lane]: money recorded with no row move.
 	AddJobTotals(ctx context.Context, jobID, lane string, d LaneTotals) error
-	// ActiveChunks counts the project's vendor batches (batch-lane chunks) in submitting, running or
-	// canceling, by vendor.
+	// ActiveChunks counts the project's vendor batches (batch-lane chunks) in planned, submitting, running or
+	// canceling, by vendor: a planned chunk is sent in the round that made it, so it holds a max_active slot.
 	ActiveChunks(ctx context.Context, project string) (map[string]int, error)
 }
 
