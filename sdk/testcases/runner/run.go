@@ -399,6 +399,8 @@ func (r *caseRun) step(s Step) []string {
 		return r.expectTrace(s.ExpectTrace)
 	case s.ExpectOTLP != nil:
 		return r.expectOTLP(s.ExpectOTLP)
+	case s.WaitBudgetState:
+		r.srv.WaitBudgetState(r.t)
 	}
 	return nil
 }

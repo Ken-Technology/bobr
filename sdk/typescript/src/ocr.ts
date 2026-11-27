@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The OCR call of R18: the body of POST /v1/ocr, in Mistral's shape, and the reader of its answer.
+import { BobrError } from "./errors.js";
 import { callInfo, num } from "./evaluate.js";
 import { isObject, str } from "./openai.js";
 import type { OcrRequest, OcrResult } from "./types.js";
@@ -21,9 +22,11 @@ export function ocrBody(req: OcrRequest): Record<string, unknown> {
 }
 
 // readOcr is R18's OCR result: each page's index, markdown and images (as bobr sent them), and pages_processed
-// from usage_info (0 when absent). Each field is read with its own type; unknown fields are ignored.
+// from usage_info (0 when absent). Each field is read with its own type; unknown fields are ignored. An answer
+// without a pages array is not an OCR answer: bad_response, as in the C# and Python SDKs.
 export function readOcr(json: Record<string, unknown>, h: Headers): OcrResult {
-  const pages = Array.isArray(json.pages) ? json.pages.filter(isObject) : [];
+  if (!Array.isArray(json.pages)) throw new BobrError("bad_response", "bobr's OCR answer has no pages array", 200, { callId: h.get("x-bobr-call-id") ?? "" });
+  const pages = json.pages.filter(isObject);
   const info = isObject(json.usage_info) ? json.usage_info : {};
   return {
     ...callInfo(h),
