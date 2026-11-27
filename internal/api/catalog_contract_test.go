@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
 const familySwift = `{"catalog_family":"acme/swift","current":"small-1","follow":"latest"}`
@@ -156,24 +158,15 @@ func TestVendorCatalogBinding(t *testing.T) {
 	}
 }
 
-// Every catalog route answers 404 not_found "<pattern> is not built yet" until its task merges.
+// A server built without the catalog service answers its routes 404 not_found "<pattern> is not built yet".
 func TestCatalogRoutesNotBuilt(t *testing.T) {
-	srv := refsSlice(t)
-	patterns := []string{}
-	fill := strings.NewReplacer("{lab}", "acme", "{model}", "swift-3", "{line}", "swift", "{name}", "swift", "{id}", "1")
-	for _, pattern := range patterns {
-		method, path, _ := strings.Cut(pattern, " ")
-		var resp *http.Response
-		var body []byte
-		if method == http.MethodGet {
-			resp, body = srv.Do(t, method, fill.Replace(path), "")
-		} else {
-			resp, body = srv.Do(t, method, fill.Replace(path), "{}", core.HeaderReason, "r")
-		}
-		if resp.StatusCode != http.StatusNotFound || at(decode(t, body), "error", "code") != "not_found" ||
-			at(decode(t, body), "error", "message") != pattern+" is not built yet" {
-			t.Errorf("%s: %d %s, want 404 not_found %q", pattern, resp.StatusCode, body, pattern+" is not built yet")
-		}
+	srv := servertest.Start(t, func(p *api.Parts) { p.Catalog = nil })
+	for _, c := range []struct{ method, path, pattern string }{
+		{"GET", "/admin/v1/catalog/review", "GET /admin/v1/catalog/review"},
+		{"POST", "/admin/v1/families/swift/revert", "POST /admin/v1/families/{name}/revert"},
+	} {
+		resp, body := srv.Do(t, c.method, c.path, "", core.HeaderReason, "r")
+		wantError(t, resp, body, http.StatusNotFound, "not_found", c.pattern+" is not built yet")
 	}
 }
 

@@ -36,7 +36,7 @@ type fakeStore struct {
 	objects  map[string]json.RawMessage // "<kind>/<name>"
 	changes  []core.Change              // oldest first, ids from 1
 	saved    []savedReplay
-	replay   *core.ReplaySummary // what LatestReplay answers; nil answers an error wrapping ErrNotFound
+	replay   *core.ReplaySummary // what LatestReplay answers from its since on; nil answers an error wrapping ErrNotFound
 	replayEr error               // when set, what LatestReplay answers
 	runs     map[string]*core.EvalRun
 	datasets map[string]bool // the live datasets by name
@@ -72,11 +72,11 @@ func (s *fakeStore) SaveReplay(_ context.Context, project, experiment string, ph
 	return nil
 }
 
-func (s *fakeStore) LatestReplay(context.Context, string, string, int) (*core.ReplaySummary, error) {
+func (s *fakeStore) LatestReplay(_ context.Context, _, _ string, _ int, since time.Time) (*core.ReplaySummary, error) {
 	if s.replayEr != nil {
 		return nil, s.replayEr
 	}
-	if s.replay == nil {
+	if s.replay == nil || s.replay.StartedAt.Before(since) {
 		return nil, core.Errorf(core.ErrNotFound, "no replay")
 	}
 	r := *s.replay

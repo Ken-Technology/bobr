@@ -23,7 +23,8 @@ Run the bobr server. Settings come from the environment:
   BOBR_LOG_LEVEL        debug, info, warn or error (default info)
   BOBR_SHUTDOWN_TIMEOUT how long a stop waits for the calls in flight, as a
                         duration like 120s or 5m (default 120s)
-  BOBR_STREAM_IDLE_TIMEOUT how long a streamed answer may go without a chunk, as
+  BOBR_STREAM_IDLE_TIMEOUT
+                        how long a streamed answer may go without a chunk, as
                         a duration like 60s (default 60s)
   BOBR_OUTBOUND_PRIVATE allow or deny: whether vendor and webhook URLs may reach
                         loopback and private addresses (default allow)

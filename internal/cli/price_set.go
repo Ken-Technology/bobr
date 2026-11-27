@@ -25,7 +25,7 @@ import (
 func init() {
 	registerLocal(localCommand{
 		path: []string{"price", "set"},
-		usage: "price set <model> [--vendor V] [--input N] [--cache-read N] [--cache-write N] [--cache-write-long N] " +
+		usage: "price set <model> [--vendor V] [--lane L] [--input N] [--cache-read N] [--cache-write N] [--cache-write-long N] " +
 			"[--reasoning N] [--output N] [--audio-input N] [--image-input N] [--audio-output N] [--image-output N] " +
 			"[--per-unit N] [--unit-kind K] [--unit-name S] [--rule 'k=v,k=v:N']... [--source-url U] [--as-of D] [--clear] [--force] " +
 			"[--reason R] [--on-behalf-of X] [--dry-run] [--json]",
@@ -205,6 +205,7 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 	c, _, _ := findLocal([]string{"price", "set"})
 	fs := flag.NewFlagSet("bobr price set", flag.ContinueOnError)
 	vendor := fs.String("vendor", "", "change this route vendor's price override instead of the model's price")
+	lane := fs.String("lane", "", "with --vendor, change only the vendor's entry in this lane: sync, flex or batch (default: every lane's)")
 	rates := map[string]*float64{}
 	for _, r := range []struct{ name, help string }{
 		{"input", "USD per million input tokens"},
@@ -247,6 +248,14 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 	given := localGiven(fs)
 	if given["vendor"] && !core.ValidName(*vendor) {
 		return localUsageError(env, c, fs, fmt.Sprintf("--vendor must be a vendor name, got %q", *vendor))
+	}
+	if given["lane"] {
+		switch {
+		case !given["vendor"]:
+			return localUsageError(env, c, fs, "--lane picks one of a route vendor's entries: give --vendor too")
+		case *lane != core.LaneSync && *lane != core.LaneFlex && *lane != core.LaneBatch:
+			return localUsageError(env, c, fs, fmt.Sprintf("--lane must be sync, flex or batch, got %q", *lane))
+		}
 	}
 	priceFlags := false
 	for _, name := range []string{"input", "cache-read", "cache-write", "cache-write-long", "reasoning", "output",
@@ -331,7 +340,7 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 		for i := range spec.Route {
 			for j := range spec.Route[i].Vendors {
 				rv := &spec.Route[i].Vendors[j]
-				if rv.Vendor != *vendor {
+				if rv.Vendor != *vendor || (*lane != "" && rv.LaneOf() != *lane) {
 					continue
 				}
 				found = true
@@ -349,6 +358,9 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 				}
 				rv.Price = &p
 			}
+		}
+		if !found && *lane != "" {
+			return priceLocalError(env, *jsonOut, fmt.Sprintf("vendor %s has no %s entry in the route of model %s", *vendor, *lane, model))
 		}
 		if !found {
 			return priceLocalError(env, *jsonOut, fmt.Sprintf("vendor %s is not in the route of model %s", *vendor, model))

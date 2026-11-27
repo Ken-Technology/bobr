@@ -48,9 +48,10 @@ func (s *panicStream) Next(ctx context.Context) (*core.Chunk, error) {
 	return c, err
 }
 
-// A panic after a stream's headers ends it with an error event, code internal, and no [DONE]: never with a body
-// that ends as if it were whole. The panic is logged once, at error level, with the call's id. A panic before
-// the headers is still the route's 500 internal.
+// An adapter's panic after a stream's headers is the attempt's server_error: the stream ends with its error event
+// and no [DONE], never with a body that ends as if it were whole. The panic is logged once, at error level, with
+// the call's id, its type and the stack, never its value. A panic before the headers is the attempt's
+// server_error too, answered as a call that is not streamed, with the call's id.
 func TestStreamPanicAfterContent(t *testing.T) {
 	logs := &logBuffer{}
 	after := &atomic.Int64{}
@@ -68,8 +69,8 @@ func TestStreamPanicAfterContent(t *testing.T) {
 	if text, _, _ := streamText(t, events[:1]); text == "" {
 		t.Fatalf("first event %s has no text", events[0])
 	}
-	streamErrorEvent(t, events[1], "internal")
-	if !strings.Contains(events[1], `"message":"internal error; the server log has the details"`) {
+	streamErrorEvent(t, events[1], "server_error")
+	if !strings.Contains(events[1], `"message":"vendor fake-a: server_error: bobr: the attempt panicked"`) {
 		t.Fatalf("error event %s", events[1])
 	}
 	var panics []map[string]any
@@ -83,15 +84,16 @@ func TestStreamPanicAfterContent(t *testing.T) {
 		t.Fatalf("%d panic lines, want 1:\n%s", len(panics), logs.String())
 	}
 	callID := resp.Header.Get(core.HeaderCallID)
-	if p := panics[0]; p["level"] != "ERROR" || p["route"] != "POST /v1/chat/completions" || p["call_id"] != callID ||
-		p["panic"] != "the test adapter trips" || !strings.Contains(p["stack"].(string), "panicStream") {
+	if p := panics[0]; p["level"] != "ERROR" || p["call_id"] != callID || p["vendor"] != "fake-a" || p["type"] != "string" ||
+		p["panic"] != nil || !strings.Contains(p["stack"].(string), "panicStream") {
 		t.Fatalf("panic line %v, want call id %s", p, callID)
 	}
 
 	after.Store(0)
 	resp = streamPost(t, srv, streamSayHi)
 	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusInternalServerError || !strings.Contains(string(body), `"code":"internal"`) {
-		t.Fatalf("a panic before the headers: %d %s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(body), `"code":"server_error"`) ||
+		resp.Header.Get(core.HeaderCallID) == "" {
+		t.Fatalf("a panic before the headers: %d %v %s", resp.StatusCode, resp.Header, body)
 	}
 }

@@ -95,6 +95,8 @@ func TestCreateKeyBindingRules(t *testing.T) {
 		"grant given twice":   {Role: core.RoleCall, Grants: []string{core.GrantTenantKeys, core.GrantTenantKeys}},
 		"tenant line break":   {Role: core.RoleCall, Tenant: "ac\nme"},
 		"tenant of 257 bytes": {Role: core.RoleCall, Tenant: strings.Repeat("t", 257)},
+		"tenant with a space": {Role: core.RoleCall, Tenant: " acme"},
+		"tenant with a tab":   {Role: core.RoleCall, Tenant: "acme\t"},
 		"read budget-limits":  {Role: core.RoleRead, Grants: []string{core.BudgetLimitsGrant("ai-allowance")}},
 	} {
 		k.ID, k.Project, k.Name, k.Prefix = core.NewID(), "demo", "refused", "bobr_refused"
@@ -118,6 +120,11 @@ func TestCreateKeyBindingRules(t *testing.T) {
 		if _, err := st.CreateKey(ctx, k, "hash-"+k.ID, audit); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want %q, got %v", want, err)
 		}
+	}
+	spaced := core.APIKey{ID: core.NewID(), Project: "demo", Name: "refused", Role: core.RoleCall, Prefix: "bobr_refused", Tenant: "acme "}
+	if _, err := st.CreateKey(ctx, spaced, "hash-spaced", audit); err == nil ||
+		err.Error() != "tenant must be at most 256 bytes of plain text, with no space at either end" {
+		t.Errorf("a tenant ending in a space: %v", err)
 	}
 
 	change := core.APIKey{ID: core.NewID(), Project: "demo", Name: "acme-agent", Role: core.RoleChange, Prefix: "bobr_acmeagt",

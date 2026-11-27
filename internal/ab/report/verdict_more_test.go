@@ -167,6 +167,13 @@ func TestFixedModeWaitsForPlannedSize(t *testing.T) {
 	if v := r.Verdict; v.Status != core.StatusUndecided || v.Decided || v.Winner != "" || v.Arms["concise"] != core.VerdictUndecided {
 		t.Fatalf("verdict before the planned size = %+v, want undecided", v)
 	}
+	// Each metric that waits says why; a descriptive one does not wait.
+	for metric, want := range map[string]string{"cost_per_call": "fixed mode reads once, at 1000 units per arm",
+		"error_rate": "fixed mode reads once, at 1000 units per arm", "calls_per_unit": ""} {
+		if m := metricOf(t, r, metric); m.Note != want {
+			t.Errorf("%s note before the planned size %q, want %q", metric, m.Note, want)
+		}
+	}
 
 	// 100 more in each arm: 1,050 and 1,000. The smaller arm reaches the planned size.
 	d.sumCalls(3001, 6000, 50, 50, start.CreatedAt, nil, upTo(map[string]int{"default": 100, "concise": 100}), sums)
@@ -178,6 +185,9 @@ func TestFixedModeWaitsForPlannedSize(t *testing.T) {
 	}
 	if v := r.Verdict; v.Status != core.StatusBetter || !v.Decided || v.Winner != "concise" {
 		t.Fatalf("verdict at the planned size = %+v, want better, winner concise", v)
+	}
+	if m := metricOf(t, r, "cost_per_call"); m.Note != "" {
+		t.Errorf("cost_per_call note at the planned size %q, want none", m.Note)
 	}
 
 	// The interval is d ± 1.96·sqrt(V), with d and V from the rows written.
@@ -205,6 +215,9 @@ func TestFixedModeWaitsForPlannedSize(t *testing.T) {
 	r = d.reportWith(metrics.Default, func(sp *core.ExperimentSpec) { sp.PlannedUnits = 0 })
 	if c := comparison(t, r, "cost_per_call"); c.Verdict != core.VerdictUndecided || r.Verdict.Status != core.StatusUndecided || r.Verdict.Decided {
 		t.Errorf("fixed mode with no planned_units: %+v, verdict %+v; want undecided", c, r.Verdict)
+	}
+	if m := metricOf(t, r, "cost_per_call"); m.Note != "fixed mode needs planned_units" {
+		t.Errorf("cost_per_call note with no planned_units %q, want %q", m.Note, "fixed mode needs planned_units")
 	}
 }
 
@@ -286,9 +299,9 @@ func TestDecideEquivalent(t *testing.T) {
 		{"every arm equivalent, none cheaper",
 			of([]core.Comparison{cm("a", eq, 0), cm("b", eq, 0)}, []core.Comparison{cm("a", und, -1), cm("b", worse, 1)}),
 			core.StatusEquivalent, "", true},
-		{"an equivalent not cheaper beside a worse arm",
+		{"an equivalent not cheaper beside a worse arm: every arm decided, no winner",
 			of([]core.Comparison{cm("a", eq, 0), cm("b", worse, -1)}, []core.Comparison{cm("a", und, 0), cm("b", better, -1)}),
-			core.StatusUndecided, "", false},
+			core.StatusEquivalent, "", true},
 		{"no cost_per_call: not cheaper",
 			&core.Report{Metrics: []core.MetricResult{{Metric: "outcome:reply", Better: core.BetterHigher, Role: core.MetricDecides,
 				Comparisons: []core.Comparison{cm("a", eq, 0), cm("b", und, 0)}}}},

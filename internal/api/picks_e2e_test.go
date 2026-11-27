@@ -175,6 +175,8 @@ func TestPickWriteChecks(t *testing.T) {
 		{`{"operation":"support.pickable","tenant":"t2"}`, 400, "invalid", "model is required"},
 		{`{"operation":"support.pickable","tenant":"t2\n","model":"alt-1"}`, 400, "invalid", "tenant must be at most 256 bytes of plain text"},
 		{`{"operation":"support.pickable","entity":"` + strings.Repeat("e", 257) + `","model":"alt-1"}`, 400, "invalid", "entity must be at most 256 bytes of plain text"},
+		{`{"operation":"support.pickable","tenant":" t2","model":"alt-1"}`, 400, "invalid", "tenant must be at most 256 bytes of plain text, with no space at either end"},
+		{`{"operation":"support.pickable","entity":"e9 ","model":"alt-1"}`, 400, "invalid", "entity must be at most 256 bytes of plain text, with no space at either end"},
 		{`{"operation":"Bad Name","tenant":"t2","model":"alt-1"}`, 400, "invalid", ""},
 		{`{"operation":"support.pickable","tenant":"t2","model":"Bad Name"}`, 400, "invalid", ""},
 		{`{"operation":"support.pickable","tenant":"t2","model":"alt-1","extra":1}`, 400, "invalid", ""},

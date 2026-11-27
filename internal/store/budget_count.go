@@ -183,7 +183,21 @@ func (s *PG) BudgetState(ctx context.Context, project string, keys []core.Budget
 	s.budgets.hookMu.Lock()
 	seq = s.budgets.seq
 	s.budgets.hookMu.Unlock()
+	counts, err = s.readSpend(ctx, project, keys)
+	if err != nil {
+		return nil, 0, err
+	}
+	return counts, seq, nil
+}
 
+// BudgetSpend reads the counted spend of each key as BudgetState does, without the budgets lock: a
+// batch may commit during the read, so it answers no seq.
+func (s *PG) BudgetSpend(ctx context.Context, project string, keys []core.BudgetKey) ([]core.BudgetCount, error) {
+	return s.readSpend(ctx, project, keys)
+}
+
+// readSpend is the read of BudgetState and BudgetSpend.
+func (s *PG) readSpend(ctx context.Context, project string, keys []core.BudgetKey) ([]core.BudgetCount, error) {
 	type defKey struct{ budget, hash string }
 	type windowKey struct {
 		budget, hash string
@@ -205,7 +219,7 @@ func (s *PG) BudgetState(ctx context.Context, project string, keys []core.Budget
 		var amount float64
 		if err := rows.Scan(&k.budget, &k.hash, &k.window, &bucket, &amount); err != nil {
 			rows.Close()
-			return nil, 0, err
+			return nil, err
 		}
 		k.window = k.window.UTC()
 		if spent[k] == nil {
@@ -215,7 +229,7 @@ func (s *PG) BudgetState(ctx context.Context, project string, keys []core.Budget
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	counting := map[defKey]bool{}
 	rows, _ = s.pool.Query(ctx, `SELECT budget, def_hash FROM budget_defs WHERE project = $1 AND counted_at IS NULL`, project)
@@ -223,16 +237,16 @@ func (s *PG) BudgetState(ctx context.Context, project string, keys []core.Budget
 		var k defKey
 		if err := rows.Scan(&k.budget, &k.hash); err != nil {
 			rows.Close()
-			return nil, 0, err
+			return nil, err
 		}
 		counting[k] = true
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 
-	counts = make([]core.BudgetCount, len(keys))
+	counts := make([]core.BudgetCount, len(keys))
 	for i, k := range keys {
 		buckets := spent[windowKey{k.Budget, k.DefHash, k.WindowStart.UTC()}]
 		if buckets == nil {
@@ -240,5 +254,5 @@ func (s *PG) BudgetState(ctx context.Context, project string, keys []core.Budget
 		}
 		counts[i] = core.BudgetCount{Key: k, Counting: counting[defKey{k.Budget, k.DefHash}], Buckets: buckets}
 	}
-	return counts, seq, nil
+	return counts, nil
 }

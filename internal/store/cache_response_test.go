@@ -23,7 +23,7 @@ func testCacheEntry(key byte) core.CacheEntry {
 		Key: bytes.Repeat([]byte{key}, 32), BaseKey: bytes.Repeat([]byte{key + 1}, 32),
 		Project: "demo", Scope: core.CacheScopeOfTenant("t1"), Operation: "support.reply", Variant: "default",
 		Parts:  core.ComponentHashes{System: 1, Messages: 2, Parameters: 3, Extra: 4, Model: 5},
-		Answer: []byte("sealed answer"), SizeBytes: 13, SourceCallID: core.NewID(), Vendor: "fake-a", VendorModel: "small-1",
+		Answer: []byte("sealed answer"), SizeBytes: 13, SourceCallID: core.NewID(), SourceTenant: "t1", Vendor: "fake-a", VendorModel: "small-1",
 		CostUSD: 0.000022, Tokens: 17, LatencyMS: 120, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
 	}
 }
@@ -49,6 +49,7 @@ func TestCacheEntryRoundTrip(t *testing.T) {
 	if !bytes.Equal(got.Key, want.Key) || !bytes.Equal(got.BaseKey, want.BaseKey) || got.Project != want.Project ||
 		got.Scope != want.Scope || got.Operation != want.Operation || got.Variant != want.Variant || got.Parts != want.Parts ||
 		!bytes.Equal(got.Answer, want.Answer) || got.SizeBytes != want.SizeBytes || got.SourceCallID != want.SourceCallID ||
+		got.SourceTenant != want.SourceTenant ||
 		got.Vendor != want.Vendor || got.VendorModel != want.VendorModel || got.CostUSD != want.CostUSD ||
 		got.Tokens != want.Tokens || got.LatencyMS != want.LatencyMS || !got.CreatedAt.Equal(want.CreatedAt) ||
 		!got.ExpiresAt.Equal(want.ExpiresAt) || got.Hits != 0 || got.LastHitAt != nil {

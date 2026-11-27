@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -97,16 +98,21 @@ func wantForecast(t *testing.T, budget string, got, want core.BudgetForecast) {
 func forecastAt(t time.Time) *time.Time { return &t }
 
 func TestForecastTotal(t *testing.T) {
-	budgets := map[string]string{"b": `{"match":{"operation":["support.forecast"]},"limit":100,"window":"total","starts_at":"2026-11-10T10:00:00Z"}`}
+	const total = `"match":{"operation":["support.forecast"]},"window":"total","starts_at":"2026-11-10T10:00:00Z"`
+	budgets := map[string]string{"b": `{` + total + `,"limit":100}`, "far": `{` + total + `,"limit":1000}`}
 	st := forecastStore(t, budgets)
 	insertRows(t, st, forecastDaily("fake-a", "", 10)...)
 
 	got := forecastOf(t, st, budgets)
-	if len(got) != 1 || len(got["b"]) != 1 {
-		t.Fatalf("forecasts %+v, want one for budget b", got)
+	if len(got) != 2 || len(got["b"]) != 1 || len(got["far"]) != 1 {
+		t.Fatalf("forecasts %+v, want one for each budget", got)
 	}
+	// b runs out in 3 days: within the 7 days a total budget forecasts.
 	wantForecast(t, "b", got["b"][0], core.BudgetForecast{Bucket: "", Spent: 70, Remaining: 30, RatePerDay: 10,
 		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(3 * forecastDay)), RunsOutInWindow: true})
+	// far runs out in 93 days: past those 7 days, so not in the window.
+	wantForecast(t, "far", got["far"][0], core.BudgetForecast{Bucket: "", Spent: 70, Remaining: 930, RatePerDay: 10,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(93 * forecastDay))})
 }
 
 func TestForecastShortWindow(t *testing.T) {
@@ -171,6 +177,28 @@ func TestForecastSplit(t *testing.T) {
 		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(93 * forecastDay))})
 }
 
+// Buckets that run out at the same time are listed in bucket order.
+func TestForecastTieBreak(t *testing.T) {
+	budgets := map[string]string{"b": `{"match":{"operation":["support.forecast"]},"split_by":["tenant"],"limit":100}`}
+	st := forecastStore(t, budgets)
+	var rows []core.CallRow
+	for _, tenant := range []string{"t6", "t3", "t5", "t1", "t4", "t2"} {
+		rows = append(rows, forecastDaily("fake-a", tenant, 1)...)
+	}
+	insertRows(t, st, rows...)
+	got := forecastOf(t, st, budgets)["b"]
+	var buckets []string
+	for _, f := range got {
+		buckets = append(buckets, f.Bucket)
+		if f.RunsOutAt == nil || !f.RunsOutAt.Equal(*got[0].RunsOutAt) {
+			t.Fatalf("forecasts %+v, want every bucket running out at the same time", got)
+		}
+	}
+	if want := []string{"tenant=t1", "tenant=t2", "tenant=t3", "tenant=t4", "tenant=t5", "tenant=t6"}; !slices.Equal(buckets, want) {
+		t.Errorf("buckets in the order %v, want %v", buckets, want)
+	}
+}
+
 func TestForecastNotInWindow(t *testing.T) {
 	budgets := map[string]string{"b": `{"match":{"operation":["support.forecast"]},"limit":1000}`}
 	st := forecastStore(t, budgets)
@@ -209,6 +237,51 @@ func TestForecastCallsMetric(t *testing.T) {
 	got := forecastOf(t, st, budgets)
 	wantForecast(t, "b", got["b"][0], core.BudgetForecast{Spent: 5, Remaining: 95, RatePerDay: 5.0 / 7,
 		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(time.Duration(95 / (5.0 / 7) * float64(forecastDay))))})
+}
+
+// The tokens metric adds the six token counts of each row, as counting does: audio and image input are part of
+// the input tokens, never added again.
+func TestForecastTokensMetric(t *testing.T) {
+	const js = `{"match":{"operation":["support.forecast"]},"metric":"tokens","limit":1000}`
+	budgets := map[string]string{"b": js}
+	st := forecastStore(t, budgets)
+	row := forecastRow("fake-a", "", 0.5, forecastNow.Add(-22*time.Hour))
+	row.Usage = core.Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 4, CacheWriteLongTokens: 8, ReasoningTokens: 16,
+		OutputTokens: 32, AudioInputTokens: 64, ImageInputTokens: 128}
+	insertRows(t, st, row)
+	var spec core.BudgetSpec
+	if err := json.Unmarshal([]byte(js), &spec); err != nil {
+		t.Fatal(err)
+	}
+	if amount := spec.RowAmount(row); amount != 63 {
+		t.Fatalf("the row's amount is %v, want 63", amount)
+	}
+	got := forecastOf(t, st, budgets)
+	if len(got["b"]) != 1 {
+		t.Fatalf("forecasts %+v, want one for budget b", got)
+	}
+	wantForecast(t, "b", got["b"][0], core.BudgetForecast{Spent: 63, Remaining: 937, RatePerDay: 9,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(time.Duration(937.0 / 9 * float64(forecastDay))))})
+}
+
+// An exempt entry keeps its model's rows out of the rate only while it is live, now: rows on the model of an
+// entry that expired count, and rows on the model of a live one do not.
+func TestForecastExemptEntries(t *testing.T) {
+	const scope = `"match":{"operation":["support.forecast"]},"limit":1000`
+	st := forecastStore(t, map[string]string{"b": `{` + scope + `}`})
+	when := forecastNow.Add(-22 * time.Hour)
+	live := forecastRow("fake-a", "", 5, when)
+	live.Model = "small-2"
+	insertRows(t, st, forecastRow("fake-a", "", 7, when), live)
+	got := forecastOf(t, st, map[string]string{"b": `{` + scope + `,"exempt":[` +
+		`{"models":["small-1"],"until":"` + forecastNow.Add(-2*forecastDay).Format(time.RFC3339) + `"},` +
+		`{"models":["small-2"],"until":"` + forecastNow.Add(forecastDay).Format(time.RFC3339) + `"}]}`})
+	if len(got["b"]) != 1 {
+		t.Fatalf("forecasts %+v, want one for budget b", got)
+	}
+	// The small-1 row only. The entries change the count hash, so nothing is counted under it yet.
+	wantForecast(t, "b", got["b"][0], core.BudgetForecast{Spent: 0, Remaining: 1000, RatePerDay: 1,
+		Since: forecastNow.Add(-7 * forecastDay), RunsOutAt: forecastAt(forecastNow.Add(1000 * forecastDay))})
 }
 
 func TestForecastNoSpend(t *testing.T) {

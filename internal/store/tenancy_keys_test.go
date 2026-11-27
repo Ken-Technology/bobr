@@ -369,6 +369,8 @@ func TestTenantKeyInputChecks(t *testing.T) {
 		"an empty tenant":            func(k *core.TenantKey, _ *core.Audit) { k.Tenant = "" },
 		"a tenant with a line break": func(k *core.TenantKey, _ *core.Audit) { k.Tenant = "acme\n" },
 		"a tenant of 257 bytes":      func(k *core.TenantKey, _ *core.Audit) { k.Tenant = strings.Repeat("a", 257) },
+		"a tenant with a space":      func(k *core.TenantKey, _ *core.Audit) { k.Tenant = " acme" },
+		"a tenant ending in a tab":   func(k *core.TenantKey, _ *core.Audit) { k.Tenant = "acme\t" },
 		"vendor Bad Name":            func(k *core.TenantKey, _ *core.Audit) { k.Vendor = "Bad Name" },
 		"no sealed value":            func(k *core.TenantKey, _ *core.Audit) { k.Sealed = nil },
 		"verified maybe":             func(k *core.TenantKey, _ *core.Audit) { k.Verified = "maybe" },

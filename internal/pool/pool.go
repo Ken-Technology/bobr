@@ -48,7 +48,7 @@ type Pool struct {
 	members  map[string]*member // by credential + "\x00" + vendor model
 	queues   map[string]*queue  // the calls waiting for a free slot, first come first, by queueKey of their members
 	reserved map[string]int     // the calls given a slot that have not made their first attempt, likewise
-	seed     map[string]float64 // where a new member starts, by member key: the first round's load
+	seed     map[string]float64 // where a new member starts, by member key: the last round's load
 	loaded   bool               // the first round's load is done
 	live     int                // the live processes, this one included; at least 1
 	warnAt   time.Time          // the last Warn of a failed route copy
@@ -92,10 +92,10 @@ func (p *Pool) Jobs() []api.Job {
 		Run: func(ctx context.Context, _ *api.API) error { return p.round(ctx) }}}
 }
 
-// round counts the live processes, loads the saved capacity (the first round seeds new members from it,
-// later rounds forget the members that were reset), saves this process's members, and forgets the idle
-// ones. A store method that is not built yet counts as nothing saved and no live process. It returns the
-// other store errors; a panic is logged and dropped.
+// round counts the live processes, loads the saved capacity (each round seeds new members from it, and
+// rounds after the first forget the members that were reset), saves this process's members, and forgets
+// the idle ones. A store method that is not built yet counts as nothing saved and no live process. It
+// returns the other store errors; a panic is logged and dropped.
 func (p *Pool) round(ctx context.Context) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
@@ -143,17 +143,19 @@ func (p *Pool) round(ctx context.Context) (err error) {
 	return errors.Join(errs...)
 }
 
-// load takes the saved rows. The first time, it builds the seed: for each (credential, vendor model), the
+// load takes the saved rows. Each time, it builds the seed afresh: for each (credential, vendor model), the
 // sum of the live processes' limits (this one left out) divided by their number plus one; with no live
-// process, the newest row's limit. After that, a (credential, vendor model) was reset when it has no row
-// left: the store keeps the newest row of each until a reset deletes them all. Its seed is dropped, so a
-// member made later starts at its initial; and a member this process saved that has no row of this process
-// any more, or one that started from a seed whose rows are gone, starts again at its initial.
+// process, the newest row's limit. So a member made later starts from what is saved now, never from an
+// older load that a reset has since cleared and another process's save has since replaced. After the first
+// time, a (credential, vendor model) was reset when it has no row left: the store keeps the newest row of
+// each until a reset deletes them all. It has no seed, so a member made later starts at its initial; and a
+// member this process saved that has no row of this process any more, or one that started from a seed whose
+// rows are gone, starts again at its initial.
 func (p *Pool) load(rows []core.VendorCapacity, nodes []core.NodeInfo) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.seed = seedFrom(rows, nodes, p.o.Node)
 	if !p.loaded {
-		p.seed = seedFrom(rows, nodes, p.o.Node)
 		p.loaded = true
 		return
 	}
@@ -163,11 +165,6 @@ func (p *Pool) load(rows []core.VendorCapacity, nodes []core.NodeInfo) {
 		kept[key] = true
 		if r.Node == p.o.Node {
 			mine[key] = true
-		}
-	}
-	for key := range p.seed {
-		if !kept[key] {
-			delete(p.seed, key)
 		}
 	}
 	for key, m := range p.members {
@@ -219,8 +216,9 @@ func seedFrom(rows []core.VendorCapacity, nodes []core.NodeInfo, self string) ma
 	return seed
 }
 
-// save writes one row per member of this process. A member is marked saved only when the write went
-// through, so a failed write never reads as a reset later.
+// save writes one row per member of this process, its learned limit held to the ceiling of the entry last
+// planned with it (what that entry's calls are held to), so a lowered limits.concurrency shows at once. A
+// member is marked saved only when the write went through, so a failed write never reads as a reset later.
 func (p *Pool) save(ctx context.Context) error {
 	if p.o.Store == nil {
 		return nil
@@ -231,7 +229,7 @@ func (p *Pool) save(ctx context.Context) error {
 		for _, m := range p.members {
 			st := m.learner.State()
 			rows = append(rows, core.VendorCapacity{Credential: m.credential, VendorModel: m.vendorModel, Node: p.o.Node,
-				Project: m.project, Vendor: m.vendor, Concurrency: st.Concurrency, RPM: st.RPM, TPM: st.TPM,
+				Project: m.project, Vendor: m.vendor, Concurrency: min(st.Concurrency, m.lastHi), RPM: st.RPM, TPM: st.TPM,
 				InFlight: m.inFlight, LimitsSource: st.Source, LastRateLimitAt: st.LastRateLimitAt})
 			ms = append(ms, m)
 		}

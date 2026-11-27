@@ -419,7 +419,7 @@ bobr set operation support.triage --patch '{"settings": {"max_tokens": 128}}' --
 
 ## Batch jobs
 
-A batch job runs one operation on many rows by a deadline, each row on the cheapest lane (`sync`, `flex` or a vendor's `batch` API) that meets it. Every batch command but `batch submit` is one request and an MCP tool of its words joined by `_` (`batch_create`, `batch_add`, `batch_start`, `batch_close`, `batch_cancel`, `batch_list`, `batch_show`, `batch_results`, `batch_repoll`). A job is not registry config, so the job commands are not audited writes: they take no `--dry-run`, and the `--reason` of `batch cancel` is stored on the job, not on an audit change. `batch repoll` is the one exception: it needs `--reason`, takes `--on-behalf-of` and `--dry-run`, and stores both on the job's `repoll` event, not on an audit change.
+A batch job runs one operation on many rows by a deadline, each row on the cheapest lane (`sync`, `flex` or a vendor's `batch` API) that meets it; [Batch jobs](batch.md) explains lanes, deadlines and escalation. Every batch command but `batch submit` is one request and an MCP tool of its words joined by `_` (`batch_create`, `batch_add`, `batch_start`, `batch_close`, `batch_cancel`, `batch_list`, `batch_show`, `batch_results`, `batch_plan`, `batch_explain`, `batch_targets`, `batch_repoll`). A job is not registry config, so the job commands are not audited writes: they take no `--dry-run`, and the `--reason` of `batch cancel` is stored on the job, not on an audit change. `batch repoll` is the one exception: it needs `--reason`, takes `--on-behalf-of` and `--dry-run`, and stores both on the job's `repoll` event, not on an audit change.
 
 | Command | Request | What it does |
 | -- | -- | -- |
@@ -432,6 +432,9 @@ A batch job runs one operation on many rows by a deadline, each row on the cheap
 | `bobr batch show <id>` | `GET /v1/batch/jobs/{id}` | shows a job: its state, row counts and cost |
 | `bobr batch results <id>` | `GET /v1/batch/jobs/{id}/results` | shows the rows' results in the order they were added, up to 1,000 a page; the optional `--state` filters them, `--after` and `--limit` page them |
 | `bobr batch submit <file> --op <operation>` | several | creates, fills and starts a job from a file of any size; CLI only |
+| `bobr batch plan --rows FILE --op <operation>` | `POST /v1/batch/plan` | shows the lane, vendor, estimated cost and finish bobr would plan for up to 10,000 rows started now, next to their cost all on sync, with a note for each target it left out; stores nothing. It takes the flags of `batch create` that shape a plan: `--within`, `--deadline`, `--lanes`, `--escalate`, `--max-cost`, `--confidence` and `--max-concurrency` |
+| `bobr batch explain <id>` | `GET /admin/v1/batch/jobs/{id}/explain` | lists the job's events, oldest first: each plan, vendor batch, failover, escalation and notification. With `--row <custom_id>`, also that row's attempts from the ledger. Role `read` |
+| `bobr batch targets` | `GET /admin/v1/batch/targets` | lists each target (a vendor's route entry in one lane) with its turnaround, cancel time, row failure rate, latency, flex busy rate and batches in flight, `measured` or `prior`; filter with `--model` and `--vendor`. Role `read` |
 | `bobr batch repoll <chunk> --reason R` | `POST /admin/v1/batch/chunks/{id}/repoll` | polls an abandoned or canceling vendor batch again, so its billed answers are taken; another state is 409 `conflict`. Role `change` |
 
 A job of another `call` key answers `not_found`. The flags of `batch create` set its spec, and only the flags given are sent:
@@ -462,6 +465,29 @@ A job of another `call` key answers `not_found`. The flags of `batch create` set
 5. With `--wait` it reads the job every 2 seconds until it is `completed` or `canceled`, then prints it and exits 0, whatever its rows did: the job's `counts` say how many succeeded, failed or were canceled. Without `--json`, each read prints a progress line on stderr.
 
 A request that fails exits with its code (3 to 6, as above). When the job was already created, stderr also says `job <id> is left as it is; cancel it with: bobr batch cancel <id>`. Ctrl-C exits 1 and, once the job is created, names it as above; a job it stops waiting for runs on.
+
+`bobr batch plan` prints one line per target it would use, then the totals, then its notes; with `--json` it prints the plan as bobr sent it (`targets`, `rows`, `at_risk`, `est_usd`, `sync_equivalent_usd`, `est_finish`, `stats_source`, `notes` and one `assignments` entry per chunk):
+
+```text
+TARGET        ROWS  AT_RISK  EST_USD  EST_FINISH            STATS
+fake-a@batch  100   0        $0.0021  2026-11-27T18:05:00Z  prior
+
+total: 100 rows, 0 at risk, $0.0021 (all on sync: $0.0042), finish 2026-11-27T18:05:00Z, stats prior
+```
+
+A model's flex and batch lanes are entries of its route, and two local commands edit one entry, reading the model and writing it back with the version they read (a `--patch` would replace the whole route). They need role `change`, take `--reason`, `--on-behalf-of`, `--dry-run` and `--json`, and are CLI only: an agent edits a route with the `get` and `set` tools.
+
+| Command | What it does |
+| -- | -- |
+| `bobr model lane add MODEL --vendor V --lane flex\|batch --tier N` | adds the vendor's entry on that lane as the last entry of tier N, counted from 0. `--vendor-model` defaults to the vendor's sync entry in that tier, `--service-tier` sets what goes on the wire (such as `flex`), and `--price-input`, `--price-output`, `--price-cache-read` and `--price-cache-write` set the lane's own price. A second entry for the same vendor and lane is refused, exit 5 |
+| `bobr model lane remove MODEL --vendor V --lane flex\|batch` | removes the vendor's entry on that lane, and a tier it leaves empty. A sync entry is never removed |
+
+```sh
+bobr model lane add small-1 --vendor fake-a --lane batch --tier 0 --price-input 0.5 --price-output 1 --reason "batch at half price"
+bobr model lane remove small-1 --vendor fake-a --lane batch --reason "no batch for small-1"
+```
+
+A vendor's `batch` block, an operation's `flex` setting and the project's `batch` settings go through `get` and `set`, like any registry field: for example `bobr set vendor fake-a --patch '{"batch": {"max_active": 10, "expected_minutes": 60}}' --reason "fake-a takes batches"`.
 
 ## `bobr privacy check`
 
@@ -560,7 +586,7 @@ These commands send spans to your trace backend, report on the ledger, and watch
 | `bobr traces settings --search-text` | admin | turn full-text search over span and call text `on` or `off`. Its help names what on weakens: the words sit unsealed in the database, its WAL, replicas and backups, stay in backups after the text expires, and keep any secret the redactor missed ([Full-text search](traces.md#full-text-search)) | `bobr traces settings --search-text on --reason "find traces by their text"` |
 | `bobr dataset create <name> --subject` | change | make a dataset of `call` (the default), `trace` or `session` cases; a trace or session dataset needs no `--op` | `bobr dataset create agent-gold --subject trace` |
 | `bobr dataset add <name> --from-traces` | change | make one case per trace, or per session on a session dataset: `--trace` (repeat it, up to 100), or `--where` with `--since` and `--until` (at most 1,000 traces read); `--sample N` (at most 500) and `--expected recorded`. Sensitive traces and traces with no text are skipped | `bobr dataset add agent-gold --from-traces --where 'tag:vip' --since 24h` |
-| `bobr label enqueue --from-traces` | change | queue traces for people to label on a trace rubric, or their sessions on a session rubric: `--trace` (repeat it), or `--where` with `--since` and `--until`; `--n` 1 to 1000 (default 50). Sensitive traces are skipped | `bobr label enqueue --rubric agent-quality --from-traces --where 'tag:vip' --since 24h` |
+| `bobr label enqueue --from-traces` | change | queue traces for people to label on a trace rubric, or their sessions on a session rubric: `--trace` (repeat it), or `--where` with `--since` and `--until`; `--n` 1 to 1000 (default 50, or every `--trace` given). Sensitive traces and traces with a zero-retention call are skipped | `bobr label enqueue --rubric agent-quality --from-traces --where 'tag:vip' --since 24h` |
 | `bobr eval backfill` on a trace or session suite | change | the server runs it as a `trace_backfill` run over the traces (or sessions) that ended in the window and that the suite's `where` picks ([Evals](evals.md#backfill-and-online)) | `bobr eval backfill --suite agent-quality --since 24h --sample 1` |
 
 Alerts are registry objects, written with the generic commands: `bobr set alert <name> --spec <json>` or `--patch <json>`, and `bobr get`, `bobr list`, `bobr delete` and `bobr revert` with kind `alert`.

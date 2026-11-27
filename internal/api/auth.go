@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -44,7 +45,8 @@ func (a *API) wrap(rt Route) http.Handler {
 				if v == http.ErrAbortHandler {
 					panic(v)
 				}
-				a.p.Log.Error("panic", "route", rt.Pattern, "panic", v, "stack", string(debug.Stack()))
+				// The type and the stack only: the value might hold request text.
+				a.p.Log.Error("panic", "route", rt.Pattern, "type", fmt.Sprintf("%T", v), "stack", string(debug.Stack()))
 				if rec.status == 0 {
 					writeError(rec, rt.Format, http.StatusInternalServerError, "internal", "internal error; the server log has the details")
 				}
@@ -93,8 +95,8 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 	}
 	if key == "" {
 		msg := "missing API key"
-		// The web app's session, on admin routes only, and never for a request that sent Authorization.
-		if r.Header.Get("Authorization") == "" && strings.HasPrefix(r.URL.Path, "/admin/") {
+		// The web app's session, on admin routes only, and never for a request that sent Authorization, even empty.
+		if len(r.Header.Values("Authorization")) == 0 && strings.HasPrefix(r.URL.Path, "/admin/") {
 			p, ok, err := a.fromSession(r)
 			if err != nil {
 				writeError(w, f, http.StatusForbidden, "forbidden", err.Error())

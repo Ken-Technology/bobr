@@ -732,9 +732,11 @@ paths:
         through the API. A value with a control
         character, such as a line break at its end, is 400 `invalid`. Writes a change of kind
         `secret` whose `after` holds only the secret's name, and so does
-        `before` when it replaces one. With `dry_run=true`, the request is
-        checked the same way, nothing is stored, and the answer is 200 with the
-        change the write would make, with `id` 0.
+        `before` when it replaces one. The answer names the vendors whose
+        `key_ref` is the secret, and warns when none is but a vendor has the
+        secret's name: that vendor sends no key, or another secret. With
+        `dry_run=true`, the request is checked the same way, nothing is stored,
+        and the answer also holds the change the write would make, with `id` 0.
       x-bobr-role: admin
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -748,13 +750,11 @@ paths:
               $ref: "#/components/schemas/PutSecretRequest"
       responses:
         "200":
-          description: A dry run. Nothing was stored.
+          description: Stored; on a dry run, nothing was stored.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DryRunResult"
-        "204":
-          description: Stored.
+                $ref: "#/components/schemas/PutSecretResult"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -920,8 +920,8 @@ paths:
           in: query
           description: |
             The filter grammar of `POST /admin/v1/query`'s `where`, ANDed with
-            the other parameters. Until the grammar is built on the call list,
-            a non-empty `q` answers 400 `invalid`.
+            the other parameters. An unknown key or a bad term answers 400
+            `invalid`.
           schema:
             type: string
             maxLength: 2048
@@ -3134,10 +3134,12 @@ paths:
             type: string
         - name: limit
           in: query
-          description: Page size. Absent means every result.
+          description: Page size, 1 to 1000. Absent means 1000.
           schema:
             type: integer
             minimum: 1
+            maximum: 1000
+            default: 1000
       responses:
         "200":
           description: The results, by case id, then candidate, then repeat.
@@ -3739,6 +3741,15 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            A score's `external_id` belongs to an imported score or a score on
+            a run result, which a posted score cannot replace. Nothing of the
+            request is stored. Code `conflict`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /admin/v1/calls/{id}/scores:
     parameters:
@@ -4968,9 +4979,9 @@ paths:
         Needs the `change` role. Writes one model object whose `catalog` is
         the identity, routed to the named vendors of the project, tier by
         tier, with the prices of their offers. A vendor the project does not
-        have, or one that serves no offer of the model, answers `invalid`; a
-        model name that is taken answers `conflict`. With `dry_run=true`,
-        nothing is written.
+        have, or one with no current listing matched to the model, answers
+        `invalid`; a model name that is taken answers `conflict`. With
+        `dry_run=true`, nothing is written.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -5009,7 +5020,7 @@ paths:
         description: The product line inside the lab, the part of `<lab>/<line>` after the slash.
         schema:
           type: string
-          pattern: "^[A-Za-z0-9._:+@-]{1,200}$"
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._:+@-]{0,199}$"
     get:
       operationId: catalogFamily
       tags: [admin]
@@ -6491,10 +6502,11 @@ paths:
                 description: A `google.rpc.Status`, protobuf-encoded.
         "503":
           description: |
-            The database did not take the spans in time, or the server was
-            already ingesting two requests for a second, with `Retry-After`
-            (gRPC code 14, `UNAVAILABLE`, in the request's encoding): nothing
-            of the request was taken; send it again. Or bobr cannot check keys
+            The server was already ingesting two requests for a second (with
+            `Retry-After: 1`), or the database did not take the spans in time
+            (no `Retry-After`); either is gRPC code 14, `UNAVAILABLE`, in the
+            request's encoding: nothing of the request was taken; send it
+            again. Or bobr cannot check keys
             right now (code
             `unavailable` with `Retry-After`, as on every route).
           headers:
@@ -7687,6 +7699,16 @@ paths:
           $ref: "#/components/responses/LangfuseFailed"
         "403":
           $ref: "#/components/responses/LangfuseFailed"
+        "409":
+          description: |
+            A score's id, as external id `langfuse:<id>`, belongs to an
+            imported score or a score on a run result, which a posted score
+            cannot replace. Nothing of the request is stored. In Langfuse's
+            format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LangfuseError"
         "413":
           $ref: "#/components/responses/LangfuseFailed"
     get:
@@ -7898,8 +7920,9 @@ paths:
       summary: Upload a media item's bytes
       description: |
         The upload URL `POST /api/public/media` answers. It takes no key:
-        `project`, `expires` and `token` sign it. Errors are Langfuse's
-        `{"message", "error"}`.
+        `project`, `expires` and `token` sign it. The bytes count against
+        the budget request bodies share: 503 when it has no room. Errors are
+        Langfuse's `{"message", "error"}`.
       x-bobr-role: none
       security: []
       parameters:
@@ -7935,6 +7958,8 @@ paths:
         "404":
           $ref: "#/components/responses/LangfuseFailed"
         "413":
+          $ref: "#/components/responses/LangfuseFailed"
+        "503":
           $ref: "#/components/responses/LangfuseFailed"
 
   /api/public/media/{id}:
@@ -8930,12 +8955,14 @@ paths:
       description: |
         Needs the `read` role. Compares each day a vendor billed with the
         ledger's rows for that vendor and UTC day, and flags the days whose
-        difference is above the tolerance. The difference is taken against
-        every ledger row, trusted or not: the vendor bills every call made
-        with its key, including an SDK's direct calls while the gateway was
-        down, whose rows arrive untrusted. The trusted cost is shown next to
-        it. A day with ledger rows and no bill has no `billed_usd` and is not
-        flagged.
+        difference is above the tolerance. Only the rows the operator paid
+        count: a call made with a tenant's own vendor key (payer `tenant`) is
+        on the tenant's bill, not the operator's. The difference is taken
+        against every such ledger row, trusted or not: the vendor bills every
+        call made with its key, including an SDK's direct calls while the
+        gateway was down, whose rows arrive untrusted. The trusted cost is
+        shown next to it. A day with ledger rows and no bill has no
+        `billed_usd` and is not flagged.
       x-bobr-role: read
       parameters:
         - name: since
@@ -9157,7 +9184,10 @@ paths:
       description: |
         Starts the job's clock and its rows. A job that is not a draft
         answers 409 `conflict`; a job whose `max_cost_usd` cannot cover its
-        rows answers 409 `budget_exceeded`.
+        rows answers 409 `budget_exceeded`. When the job's operation says
+        `no_batch` since the create, the start answers 400 `batch_refused`
+        and the draft ends `canceled`; when the operation is no longer
+        registered, 404 and the job stays a draft.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -9169,7 +9199,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/BatchJob"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/BatchInvalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -9187,8 +9217,9 @@ paths:
       tags: [batch]
       summary: Stop an open job from taking rows
       description: |
-        The job keeps running the rows it has. A job that is not open
-        answers 409 `conflict`.
+        The job keeps running the rows it has. A running job that is
+        already closed, or a canceling job, answers 200 with the job as it
+        is; a draft, or a job that ended, answers 409 `conflict`.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -9221,7 +9252,8 @@ paths:
         Its vendor batches are cancelled and its rows that had not finished
         end `canceled`; rows already answered keep their answers. Cancelling
         a job another key created needs the `change` role (403 `forbidden`
-        below it). The body is optional.
+        below it). A job that already ended answers 409 `conflict`. The body
+        is optional; one over 4 KiB answers 413.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -9248,6 +9280,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/BatchConflict"
+        "413":
+          $ref: "#/components/responses/BatchTooLarge"
 
   /v1/batch/jobs/{id}/results:
     parameters:
@@ -9413,9 +9447,10 @@ paths:
       tags: [batch]
       summary: Why a job ran as it did
       description: |
-        The job, its chunks and its events (oldest first, at most 5,000), the
-        plan decisions and the escalations among them, and with `custom_id`
-        that row's state and its ledger rows (at most 500). Never row text.
+        The job, its chunks and its events (oldest first, at most 5,000 of
+        each), the plan decisions with their cost and feasibility table and
+        the escalations among them, and with `custom_id` that row's state and
+        its ledger rows (at most 500). Never row text.
         A row whose job's results expired answers 404; the job and its events
         stay 90 days after it ended.
       x-bobr-role: read
@@ -9450,7 +9485,8 @@ paths:
       description: |
         One entry per route entry (vendor and lane) of every model, with its
         turnaround, failure and latency numbers, and the vendor batches it
-        has in flight.
+        has in flight. A `model` that is not registered answers 404; a
+        `vendor` with no target answers an empty list.
       x-bobr-role: read
       parameters:
         - name: model
@@ -9476,6 +9512,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/batch/chunks/{id}/repoll:
     parameters:
@@ -10885,7 +10923,7 @@ components:
       description: A model inside its lab, the part of a catalog identity after the slash.
       schema:
         type: string
-        pattern: "^[A-Za-z0-9._:+@-]{1,200}$"
+        pattern: "^[A-Za-z0-9][A-Za-z0-9._:+@-]{0,199}$"
     CatalogID:
       name: id
       in: path
@@ -11864,6 +11902,7 @@ components:
         timeout_ms:
           type: integer
           minimum: 0
+          maximum: 3600000
           description: |
             The most one attempt at this vendor may take, up to the first chunk
             of a stream. 0 or absent means only the call's own deadline.
@@ -13316,6 +13355,7 @@ components:
           $ref: "#/components/schemas/BatchJob"
         chunks:
           type: array
+          description: The job's chunks, oldest first, at most 5,000.
           items:
             $ref: "#/components/schemas/BatchChunk"
         events:
@@ -13326,8 +13366,16 @@ components:
         plans:
           type: array
           description: |
-            The `planned` events: each plan decision, with its detail as the
-            planner wrote it.
+            The `planned` events: each plan decision. Its `detail` holds
+            `chunks` (each chunk made: `chunk_id`, `target` as `vendor@lane`,
+            `rows`); `targets`, the cost table (each target that got rows, as
+            `POST /v1/batch/plan` answers it: `target`, `rows`, `at_risk`,
+            `est_usd`, `est_finish`, `stats_source`); `notes`, the feasibility
+            table (why a target was not used, or what a group needed: `code`
+            such as `batch_too_slow` or `no_capacity`, `target`, `rows`,
+            `detail`); the plan's `est_usd` and `stats_source`; and
+            `omitted`, the targets and notes left out past the first 50 of
+            each.
           items:
             $ref: "#/components/schemas/BatchEvent"
         escalations:
@@ -13391,11 +13439,15 @@ components:
           type: string
         tier:
           type: integer
+          description: >-
+            The entry's tier in the model's whole route, as the route reads. A plan's `tier` counts the tiers
+            of one lane only, without the tiers that have no entry in that lane, so the two differ when a
+            lane is missing from a tier.
         stats:
           $ref: "#/components/schemas/TargetStats"
         in_flight:
           type: integer
-          description: Its vendor batches submitting, running or canceling.
+          description: Its vendor batches planned, submitting, running or canceling.
         max_active:
           type: integer
           description: The vendor's effective `max_active`; 0 for sync and flex.
@@ -16193,7 +16245,7 @@ components:
           description: What the model of the vendor's cache says the call could have read.
         previous_call_id:
           type: string
-          description: The previous call that shares the longest prefix with this one.
+          description: The previous successful call that shares the longest prefix with this one. A call whose prompt-cache entry this one could still have read (same vendor, readable and not expired, sharing at least the vendor's minimum) comes before any other.
         shared_tokens:
           type: integer
           format: int64
@@ -16470,7 +16522,7 @@ components:
     DryRunResult:
       type: object
       description: |
-        The answer to a dry run of a key or secret write: the change the write
+        The answer to a dry run of a key create or revoke: the change the write
         would make, with `id` 0. Nothing was written.
       required: [change]
       properties:
@@ -16545,6 +16597,26 @@ components:
         value:
           type: string
           minLength: 1
+    PutSecretResult:
+      type: object
+      description: |
+        The answer to a secret write. `vendors` names each vendor whose
+        `key_ref` is the secret, sorted, and is empty when none is.
+      required: [vendors]
+      properties:
+        vendors:
+          type: array
+          items:
+            type: string
+        warning:
+          type: string
+          description: |
+            Set when no vendor's `key_ref` is the secret but a vendor has the
+            secret's name: its `key_ref` is empty, so it sends no key, or names
+            another secret. The CLI prints it. Left out otherwise.
+        change:
+          $ref: "#/components/schemas/Change"
+          description: On a dry run only, the change the write would make, with `id` 0.
     SecretInfo:
       type: object
       description: A secret as listed. Its value is never shown.
@@ -18673,8 +18745,8 @@ components:
             type: string
     CatalogSourceInfo:
       type: object
-      description: One source, its settings and its fetch state.
-      required: [name, kind, location, enabled, every_seconds, built_in, version, state, skipped]
+      description: One source, its settings, its fetch state and how its last run ended.
+      required: [name, kind, location, enabled, every_seconds, built_in, version, state, last_status, skipped]
       properties:
         name:
           type: string
@@ -18694,6 +18766,20 @@ components:
           description: The catalog_source object's version; 0 with no object.
         state:
           $ref: "#/components/schemas/SourceState"
+        last_status:
+          type: string
+          description: |
+            The status of the source's last run (`state.last_run`), empty
+            when it never ran. `guarded` means that run tripped a guard and
+            wrote nothing, though an earlier run may have been good.
+          enum:
+            - ""
+            - running
+            - ok
+            - failed
+            - guarded
+            - dry_run
+            - not_modified
         skipped:
           type: string
           description: Empty when it runs; else `offline`, `disabled`, or another reason it does not.
@@ -18916,6 +19002,7 @@ components:
     CatalogImport:
       type: object
       additionalProperties: false
+      required: [name, tiers]
       properties:
         name:
           type: string
@@ -19637,7 +19724,7 @@ components:
           description: Absent when the vendor's bill for the day was not imported.
         diff:
           type: number
-          description: billed_usd - ledger_usd (all rows), rounded to 6 decimals. 0 when there is no bill.
+          description: billed_usd - ledger_usd (all rows), rounded to 6 decimals, with ledger_usd first taken at 6 decimals as a bill is stored, so a bill copied from ledger_usd differs by 0. 0 when there is no bill.
         diff_pct:
           type: number
           description: diff / the larger of billed_usd and ledger_usd, rounded to 4 decimals. 0 when both are 0 or there is no bill.
@@ -20616,7 +20703,7 @@ components:
         where:
           type: string
           maxLength: 2048
-          description: A trace or session suite's trace filter, which picks the traces for backfill and online scoring.
+          description: A trace or session suite's trace filter, which picks the traces for backfill and online scoring. At most 2048 bytes of UTF-8, so text outside ASCII allows fewer characters than `maxLength`.
     ScorerSpec:
       type: object
       description: One scorer of a suite, run in suite order.
@@ -22081,6 +22168,10 @@ components:
           type: string
         external_id:
           type: string
+          description: |
+            A repeat with the same `external_id` replaces the app's score that
+            holds it. An imported score or a score on a run result that holds
+            it is never replaced: the request answers 409.
     ScoreList:
       type: object
       required: [scores]
@@ -24243,9 +24334,12 @@ components:
       properties:
         trace_ids:
           type: array
-          description: At most 100.
+          description: At most 100. Set `trace_ids` or `where`, not both.
+          maxItems: 100
           items:
             type: string
+            pattern: "^[0-9a-f]{32}$"
+            description: A trace id, 32 lowercase hex characters, not all zeros.
         where:
           type: string
           description: The trace filter's base keys. Needs `since`.
@@ -24257,10 +24351,15 @@ components:
           format: date-time
         sample:
           type: integer
+          minimum: 0
+          maximum: 500
           description: Cases to take, 1 to 500. Absent or 0 means 500.
         expected:
           type: string
-          description: Absent, or `recorded` to copy each output into the case's expected answer.
+          enum:
+            - ""
+            - recorded
+          description: Absent or empty, or `recorded` to copy each output into the case's expected answer.
     TraceCaseCounts:
       type: object
       description: How many cases a write from traces added, changed and left unchanged, and the traces or sessions it skipped by reason.

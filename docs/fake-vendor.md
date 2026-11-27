@@ -327,7 +327,7 @@ bin/fakevendor -listen 127.0.0.1:9902 -cache breakpoints -cache-min 256 -cache-t
 | Flag | Default | Meaning |
 | -- | -- | -- |
 | `-cache` | off | `auto` or `breakpoints`. Without it the cache is off, and any of the six flags below stops the fake with an error |
-| `-cache-block` | `128` | `auto` mode: the tokens in one cached block |
+| `-cache-block` | `128` | `auto` mode: the tokens in one cached block, at most 2147483647 |
 | `-cache-min` | `1024` | the shortest prefix, in tokens, the cache writes or reads |
 | `-cache-ttl` | `5m` | an entry's life, renewed by each read; in `breakpoints` mode, that of a block marked without `"ttl": "1h"` |
 | `-cache-long-ttl` | `1h` | `breakpoints` mode: the life of a block marked `"ttl": "1h"` |
@@ -360,11 +360,11 @@ curl 127.0.0.1:9901/_fake/cache
 
 `requests` counts the answers whose usage the cache gave. The token counts are exactly what those answers reported, and `read_share` is `read_tokens / prompt_tokens`, 0 with no tokens. With the cache off it answers `"mode": "off"` and zeros. `DELETE /_fake/cache` empties the cache, zeroes the totals and answers the zeroed totals; `POST /_fake/reset` does the same and seeds the replica draw again. In Go: `Vendor.CacheStats()` and `Vendor.ClearCache()`.
 
-**What it does not model.** One cache per replica, with no spreading of a busy prefix to other replicas when one overflows, and no size limit. The 20-block lookback counts every block, marked or not. Tokens are bytes divided by 4, not a real tokenizer. A call that answers out of order (it arrived before another but answers after it) reads the cache as the other calls left it, so it can miss an entry another call rewrote meanwhile. Every 1,000 requests the fake drops the entries that have expired.
+**What it does not model.** One cache per replica, with no spreading of a busy prefix to other replicas when one overflows, and no size limit. The 20-block lookback counts every block, marked or not. Tokens are bytes divided by 4, not a real tokenizer. A call that answers out of order (it arrived before another but answers after it) reads the cache as the other calls left it, so it can miss an entry another call rewrote meanwhile. Every 1,000 requests the fake drops the entries that have expired. The totals count every answer whose usage the cache gave, even one that never carried it to the client: an OpenAI stream without `stream_options.include_usage`, or one that `break_after` cut short.
 
 ## Batches
 
-The fake runs vendor batches the way a vendor's batch API does, so a test of bobr's batch scheduler makes no paid call. Each vendor keeps its own batch state: the scripts queued for the next batches, every batch it received and the files it holds. OpenAI's file and batch endpoints are below; other batch formats share the same state and scripts.
+The fake runs vendor batches the way a vendor's batch API does, so a test of bobr's batch scheduler makes no paid call. Each vendor keeps its own batch state: the scripts queued for the next batches, every batch it received and the files it holds. OpenAI's file and batch endpoints and Anthropic's message batch endpoints are below; both formats share the same state and scripts.
 
 A batch runs on the wall clock. Each batch takes the oldest queued script when it is created; with none queued it ends at once, every row answered, so its first status read finds it ended. Each answered row gets the fake's own answer for the row's `url` and `body`, as if it had been sent alone: a chat row the chat answer, an embeddings row the embeddings answer, a model `PUT /_fake/missing` names its 404, and a url the fake does not serve a 404. A row's usage is the vendor's (`Vendor.UsageFor`, the [prompt cache](#prompt-cache)); scripted replies and rules do not answer rows.
 
@@ -388,7 +388,7 @@ A script has six fields, each optional:
 
 A cancel that reaches a batch after it ended only counts. A script with another `fail`, or a number below 0 or above 2592000 (30 days), answers 400.
 
-A record lists one batch as the fake received it: `id`, `format` (`openai`), `endpoint`, `completion_window`, `metadata`, `rows`, `custom_ids`, `urls` and `bodies` (each row's, in the order received), `status` (its state now: `running`, `canceling`, `ended`, `canceled`, `expired` or `failed`), `cancels` (cancel requests received), `deleted_files` (the ids of its files deleted) and `created_at`.
+A record lists one batch as the fake received it: `id`, `format` (`openai` or `anthropic`), `endpoint`, `completion_window` and `metadata` (OpenAI's only), `rows`, `custom_ids`, `urls` and `bodies` (each row's, in the order received), `status` (its state now: `running`, `canceling`, `ended`, `canceled`, `expired` or `failed`), `cancels` (cancel requests received), `deleted_files` (the ids of its files deleted) and `created_at`.
 
 ```sh
 curl -X POST 127.0.0.1:9901/_fake/batch -d '{"delay_s": 2, "expire": 1}'
@@ -410,6 +410,19 @@ curl 127.0.0.1:9901/_fake/batch
 
 The batch object has `id`, `object` `batch`, `endpoint`, `input_file_id`, `completion_window`, `status` (`in_progress` while it runs, `cancelling`, `completed` when it ended, `cancelled`, `expired`, `failed`), `output_file_id`, `error_file_id`, `request_counts` (`total`, `completed`, `failed`), `metadata`, `created_at` and `errors` (`{"data": [{"code": "server_error", "message": "the fake batch failed"}]}` when it failed). Once the batch ended, expired or was canceled, the output file holds a line for each row answered 200 and the error file one for each other row; each id is null while its file would be empty. An answered line is `{"id": "batch_req_<n>", "custom_id", "response": {"status_code", "request_id", "body"}, "error": null}`; an expired or canceled row's line is `{"id", "custom_id", "response": null, "error": {"code": "batch_expired" | "batch_cancelled", "message"}}`.
 
+**Anthropic's endpoints.** Each checks the key, is recorded and answers in Anthropic's shapes, errors included:
+
+| Path | Answer |
+| -- | -- |
+| `POST /v1/messages/batches` | `{"requests": [{"custom_id", "params"}]}`: 1 to 100,000 requests, each `custom_id` 1 to 64 of `a-z`, `A-Z`, `0-9`, `_` and `-` and used once, each `params` a Messages API body, else 400. Makes a batch `msgbatch_fake_<n>` with the next script and answers its object, `in_progress`. A script's `create_500` answers 500 |
+| `GET /v1/messages/batches` | `limit` (1 to 100, default 20) and `after_id` (a batch id); newest first; `{data, has_more, first_id, last_id}` |
+| `GET /v1/messages/batches/{id}` | the batch object, or 404 |
+| `POST /v1/messages/batches/{id}/cancel` | counts the cancel; the batch object |
+| `GET /v1/messages/batches/{id}/results` | once the batch has ended, one JSONL line per row, `{"custom_id", "result"}`, in reverse request order, so a reader that assumes request order fails; 400 while it is still processing |
+| `DELETE /v1/messages/batches/{id}` | once the batch has ended, `{id, type: "message_batch_deleted"}`, and the batch's own id is added to its record's `deleted_files` (a message batch has no files); after that the batch answers 404 and is left out of the list. 400 before it has ended |
+
+The batch object has `id`, `type` `message_batch`, `processing_status` (`in_progress`, `canceling`, or `ended`, which a batch that expired, failed or was canceled is too), `request_counts` (`processing`, `succeeded`, `errored`, `canceled`, `expired`), `created_at`, `expires_at` (24 hours after the create), `ended_at`, `cancel_initiated_at`, `archived_at` (always null) and `results_url`, null until the batch has ended. A row's `result` is `{"type": "succeeded", "message": <the messages answer>}`, `{"type": "errored", "error": <the error answer>}`, `{"type": "expired"}` or `{"type": "canceled"}`. A batch whose script says `failed` has every row errored with an `api_error`. In the record, each row's `url` is `/v1/messages`.
+
 **Queued replies.** The file and batch endpoints are vendor paths: each takes the next queued reply for its path, else the first [rule](#rules) it matches, as chat does. While a test runs batches, queue each reply with a `path`, so a reply meant for a chat call is not taken by a batch request; a reply with a `body` or a status other than 200 answers a batch endpoint in its place.
 
 ## Adding vendor emulation (contributors)
@@ -420,6 +433,7 @@ A workstream adds what it emulates as a new file in `internal/fakevendor`, witho
 - **Per-format key check.** By default a format accepts an accepted key bare in any header or as `Authorization: Bearer <key>`. A vendor that sends its key another way sets `carries func(r *http.Request, key string) bool` on its format; the fake calls it for each accepted key. Two helpers in `keys.go` cover the common ways: `tokenAuth("Token")` accepts `Authorization: Token <key>` (the scheme in any case), and `queryKey("key")` accepts the key in the `key` query parameter or bare in any header, as `x-goog-api-key` sends it. For example `addFormat("POST /v1/listen", format{answer: ..., fail: ..., carries: tokenAuth("Token")})`.
 - **Named controls.** `addControl(name, func(v *Vendor, w http.ResponseWriter, r *http.Request))` serves `/_fake/<name>` and everything under it, on every vendor, with no key and no recording. Use it for a feature's own controls, such as a batch's state.
 - **Reset.** `POST /_fake/reset` (and `Vendor.Reset`) clears the built-in state, then calls each func in `Vendor.OnReset`. A feature that keeps state per vendor appends one, before the first request or while it holds the vendor's lock.
+- **Close.** `Vendor.Close` stops the server, then calls each func in `onClose` with the vendor. A feature that keeps state per vendor in a package map appends one in `init()` that drops the vendor's entry, as `cache.go` does.
 - **Command flags.** `addFlags(func(fs *flag.FlagSet) func(v *Vendor) error)`, called in `init()`, defines a feature's flags on the command's flag set and returns the func that applies their parsed values to the vendor (nil when there is nothing to apply). The command calls `DefineFlags(fs)` before it parses its flags and the func it returns once the vendor is made, before it prints its URL; the features' funcs run in the order they were added, and the first error stops the command. `keys.go` (`-keys`) and `rules.go` (`-rules`, `-seed`) are examples.
 - **Usage of a built answer.** `Vendor.UsageFor func(Request) *Usage`, when set, gives the usage of a built answer whose reply has none; returning nil means the default 12 and 5. A scripted or rule's `usage` wins over it. A fake prompt cache fills `Usage.Cached`, `Usage.CacheWrite` and `Usage.CacheWriteLong` through it; the formats report them as [above](#prompt-cache-in-the-usage).
 

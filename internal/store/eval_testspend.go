@@ -26,10 +26,14 @@ var errSpendRefused = errors.New("refused")
 // isPlayground reports whether run is a playground tag, which the playground's daily cap also counts.
 func isPlayground(run string) bool { return strings.HasPrefix(run, core.PlaygroundRunPrefix) }
 
+// maxStoredCap is the largest cap a counter's cap_usd, numeric(18,9), holds. A larger cap is stored as
+// this one, so a cap set before core.MaxCapUSD bounded the settings still opens its counter.
+const maxStoredCap = `999999999`
+
 // OpenTestRun creates the run's counter with capUSD, or sets the cap of the one there and opens it again
 // when it was closed (a resumed client run).
 func (s *PG) OpenTestRun(ctx context.Context, project, run string, capUSD float64) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO test_spend_runs (project, run, cap_usd) VALUES ($1, $2, $3::numeric)
+	_, err := s.pool.Exec(ctx, `INSERT INTO test_spend_runs (project, run, cap_usd) VALUES ($1, $2, least($3::numeric, `+maxStoredCap+`))
 		ON CONFLICT (project, run) DO UPDATE SET cap_usd = EXCLUDED.cap_usd, closed = false, updated_at = now()`, project, run, capUSD)
 	if err != nil {
 		return fmt.Errorf("test spend: open run %s: %w", run, err)
@@ -44,7 +48,7 @@ func (s *PG) OpenTestRun(ctx context.Context, project, run string, capUSD float6
 func (s *PG) Reserve(ctx context.Context, project, run string, day time.Time, estUSD, runCapUSD, dailyCapUSD, playgroundCapUSD float64) (refusedBy string, err error) {
 	date := day.Format(time.DateOnly)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO test_spend_runs (project, run, cap_usd) VALUES ($1, $2, $3::numeric)
+		if _, err := tx.Exec(ctx, `INSERT INTO test_spend_runs (project, run, cap_usd) VALUES ($1, $2, least($3::numeric, `+maxStoredCap+`))
 			ON CONFLICT (project, run) DO NOTHING`, project, run, runCapUSD); err != nil {
 			return err
 		}

@@ -31,14 +31,13 @@ var (
 // evalLimit reads the query limit: def when absent, else a whole number from 1 to most. ok is false,
 // with the answer written, for any other value.
 func evalLimit(w http.ResponseWriter, r *http.Request, def, most int) (int, bool) {
-	v := r.URL.Query().Get("limit")
-	if v == "" {
-		return def, true
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n < 1 || n > most {
-		badRequest(w, "limit must be 1 to "+strconv.Itoa(most))
+	n, ok := queryLimit(r.URL.Query().Get("limit"), most)
+	switch {
+	case !ok:
+		adminBadRequest(w, "limit must be 1 to "+strconv.Itoa(most))
 		return 0, false
+	case n == 0:
+		return def, true
 	}
 	return n, true
 }
@@ -48,7 +47,7 @@ func evalLimit(w http.ResponseWriter, r *http.Request, def, most int) (int, bool
 func evalEnum(w http.ResponseWriter, r *http.Request, name string, allowed []string) (string, bool) {
 	v := r.URL.Query().Get(name)
 	if v != "" && !slices.Contains(allowed, v) {
-		badRequest(w, name+" must be one of "+evalJoinOr(allowed))
+		adminBadRequest(w, name+" must be one of "+evalJoinOr(allowed))
 		return "", false
 	}
 	return v, true
@@ -108,7 +107,7 @@ func (a *API) startRun(w http.ResponseWriter, r *http.Request) {
 	}
 	var in core.StartRun
 	if err := readJSON(w, r, maxStartRunBody, &in); err != nil {
-		badRequest(w, err.Error())
+		adminBadRequest(w, err.Error())
 		return
 	}
 	p := principal(r)
@@ -174,8 +173,8 @@ func (a *API) listResults(w http.ResponseWriter, r *http.Request) {
 	if f.Status, ok = evalEnum(w, r, "status", resultStatuses); !ok {
 		return
 	}
-	// The contract: an absent limit answers every result.
-	if f.Limit, ok = evalLimit(w, r, 0, maxListResults); !ok {
+	// An absent limit answers a page of the most results, never a whole run at once.
+	if f.Limit, ok = evalLimit(w, r, maxListResults, maxListResults); !ok {
 		return
 	}
 	sees := core.SeesHoldout(p)

@@ -177,17 +177,22 @@ func decodeAnswer(status int, raw []byte) (*core.OCRResponse, error) {
 	return out, nil
 }
 
+// maxUsageRaw is the largest usage_info kept in Usage.Raw. A larger one, or one holding \u0000 (which Postgres
+// jsonb cannot store), is left out: a row must never fail on what a vendor sent.
+const maxUsageRaw = 4 << 10
+
 // usage is the usage of an answer: usage_info.pages_processed pages when it is above 0, else the pages
-// returned, counted by bobr. Raw is the usage_info object as sent.
+// returned, counted by bobr. Raw is the usage_info object as sent, when it is at most maxUsageRaw bytes with no
+// \u0000; the pages are read from it either way.
 func usage(info json.RawMessage, pages int) core.Usage {
 	u := core.Usage{UnitKind: core.UnitPage}
-	if t := bytes.TrimSpace(info); len(t) > 0 && t[0] == '{' {
+	if t := bytes.TrimSpace(info); len(t) > 0 && t[0] == '{' && len(info) <= maxUsageRaw && !bytes.Contains(info, []byte(`\u0000`)) {
 		u.Raw = info
 	}
 	var n struct {
 		PagesProcessed float64 `json:"pages_processed"`
 	}
-	if u.Raw != nil && json.Unmarshal(info, &n) == nil && n.PagesProcessed > 0 {
+	if json.Unmarshal(info, &n) == nil && n.PagesProcessed > 0 {
 		u.Units = n.PagesProcessed
 		return u
 	}

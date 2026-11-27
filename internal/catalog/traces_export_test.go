@@ -7,10 +7,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/otel/oteltest"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -73,5 +75,21 @@ func TestTracesSendAndDeleteCommands(t *testing.T) {
 	}
 	if list, _, err := srv.Store.ListTraces(ctx, "demo", core.TraceFilter{}); err != nil || len(list) != 1 || list[0].TraceID != kept {
 		t.Fatalf("after the deletes: %v %+v", err, list)
+	}
+}
+
+// traces delete names its trace trace-id, as traces show and traces graph do, so an MCP caller passes the same
+// argument to all three.
+func TestTracesDeleteTraceID(t *testing.T) {
+	for _, path := range [][]string{{"traces", "show"}, {"traces", "graph"}, {"traces", "delete"}} {
+		cmd, _, ok := catalog.Find(path)
+		if !ok || !slices.ContainsFunc(cmd.AllArgs(), func(a catalog.Arg) bool { return a.Positional && a.Name == "trace-id" }) {
+			t.Errorf("bobr %s: found %v; want a positional trace-id", strings.Join(path, " "), ok)
+		}
+	}
+	cmd, _, _ := catalog.Find([]string{"traces", "delete"})
+	req, err := cmd.Prepare(catalog.Values{"trace-id": showTrace, "reason": "r"})
+	if err != nil || req.Method != "DELETE" || req.Path != "/admin/v1/traces/"+showTrace {
+		t.Fatalf("traces delete with trace-id: %v %s %s", err, req.Method, req.Path)
 	}
 }

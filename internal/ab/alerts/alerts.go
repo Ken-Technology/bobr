@@ -23,8 +23,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// notifyTimeout is the longest one channel's delivery of one alert may take.
-const notifyTimeout = 10 * time.Second
+// notifyTimeout is the longest one channel's delivery of one alert may take. A var so a test can shorten it.
+var notifyTimeout = 10 * time.Second
 
 // maxErrorBytes is the most of a delivery error kept on the report.
 const maxErrorBytes = 256
@@ -34,7 +34,9 @@ const maxErrorBytes = 256
 //
 // "Once" reads r.Alerts: the job starts each report of a phase with the alerts of the phase's newest stored
 // report, so a type listed there was sent before, and Notify keeps no state of its own. Every delivery state is
-// final: a channel that answered an error, ErrNotFound included, is recorded with it and not sent to again.
+// final: a channel that answered an error, ErrNotFound included, is recorded with it and not sent to again. Only
+// an alert that the job's context ending (a shutdown) cut short before any channel had it is not recorded: the
+// next round sends it, and no channel gets it twice.
 type Notify struct{}
 
 var _ ab.ReportHook = Notify{}
@@ -45,8 +47,10 @@ type alert struct {
 }
 
 // AfterReport sends each alert due on r to every channel of the project's ab.notify and appends one
-// core.ReportAlert per type to r.Alerts. A failed delivery is recorded, not returned. It returns an error only when
-// it cannot read the project's channels; it then records nothing, so the next round tries again.
+// core.ReportAlert per type to r.Alerts. A failed delivery is recorded, not returned. It returns an error when it
+// cannot read the project's channels, and then records nothing, or when ctx ends: it then sends no further alert,
+// and records the one it was sending only if a channel had it. A send that hit its own notifyTimeout is recorded
+// as failed.
 func (Notify) AfterReport(ctx context.Context, env ab.HookEnv, r *core.Report) error {
 	due := dueAlerts(r)
 	if len(due) == 0 {
@@ -56,7 +60,11 @@ func (Notify) AfterReport(ctx context.Context, env ab.HookEnv, r *core.Report) e
 	if err != nil {
 		return fmt.Errorf("alerts of experiment %s: %w", r.Experiment, err)
 	}
+	ended := func() error { return fmt.Errorf("alerts of experiment %s: %w", r.Experiment, ctx.Err()) }
 	for _, a := range due {
+		if ctx.Err() != nil {
+			return ended()
+		}
 		data, err := json.Marshal(struct {
 			Experiment string `json:"experiment"`
 			Phase      int    `json:"phase"`
@@ -70,6 +78,9 @@ func (Notify) AfterReport(ctx context.Context, env ab.HookEnv, r *core.Report) e
 		deliveries := make([]core.AlertDelivery, 0, len(chans))
 		for _, ch := range chans {
 			deliveries = append(deliveries, deliver(ctx, env.Notifier, r.Project, ch, n))
+		}
+		if ctx.Err() != nil && !slices.ContainsFunc(deliveries, func(d core.AlertDelivery) bool { return d.Sent }) {
+			return ended() // cut short before any channel had it: a canceled send is not a final failure
 		}
 		r.Alerts = append(r.Alerts, core.ReportAlert{Type: a.typ, At: r.ComputedAt, Channels: deliveries})
 	}
@@ -132,7 +143,7 @@ func dueAlerts(r *core.Report) []alert {
 			if _, ok := byArm[g.Variant]; !ok {
 				arms = append(arms, g.Variant)
 			}
-			byArm[g.Variant] = append(byArm[g.Variant], guardrailText(g))
+			byArm[g.Variant] = append(byArm[g.Variant], guardrailText(g, betterOf(r, g.Metric)))
 		}
 		parts := make([]string, 0, len(arms))
 		for _, a := range arms {
@@ -157,10 +168,12 @@ func brokenGuardrails(r *core.Report) []core.GuardrailResult {
 	return out
 }
 
-// guardrailText is one guardrail result as "<metric> <change> [<low>, <high>], limit <max_worse>", such as
-// "error_rate +0.25 [+0.13, +0.37], limit +0.02". A relative one is in percent: "latency_ms +30% [+27%, +33%],
-// limit +25%". A missing number prints as "-". The alert and the auto-stop reason both use it.
-func guardrailText(g core.GuardrailResult) string {
+// guardrailText is one guardrail result as "<metric> <change> [<low>, <high>], limit <limit>", such as
+// "error_rate +0.25 [+0.13, +0.37], limit +0.02". The limit is the change max_worse allows in the bad direction:
+// on a metric where higher is better (better is core.BetterHigher) it is negative, "outcome:reply -0.25 [-0.37,
+// -0.13], limit -0.02". A relative one is in percent: "latency_ms +30% [+27%, +33%], limit +25%". A missing
+// number prints as "-". The alert and the auto-stop reason both use it.
+func guardrailText(g core.GuardrailResult, better string) string {
 	show := num
 	if g.Relative {
 		show = func(v *float64) string {
@@ -170,7 +183,21 @@ func guardrailText(g core.GuardrailResult) string {
 			return signed(*v*100) + "%"
 		}
 	}
-	return fmt.Sprintf("%s %s [%s, %s], limit %s", g.Metric, show(g.Change), show(g.Low), show(g.High), show(&g.MaxWorse))
+	limit := g.MaxWorse
+	if better == core.BetterHigher {
+		limit = -limit
+	}
+	return fmt.Sprintf("%s %s [%s, %s], limit %s", g.Metric, show(g.Change), show(g.Low), show(g.High), show(&limit))
+}
+
+// betterOf is the direction of metric on r (core.BetterLower, BetterHigher or BetterNone), or "" when r has no
+// result for it.
+func betterOf(r *core.Report, metric string) string {
+	i := slices.IndexFunc(r.Metrics, func(m core.MetricResult) bool { return m.Metric == metric })
+	if i < 0 {
+		return ""
+	}
+	return r.Metrics[i].Better
 }
 
 // num is signed(*v), or "-" for a missing number.

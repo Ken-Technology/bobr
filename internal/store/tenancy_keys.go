@@ -76,19 +76,13 @@ func checkKeyMode(m core.TenantKeyMode, allowEmpty bool) error {
 	return core.Errorf(core.ErrInvalid, "mode must be fallback or exclusive, not %q", m)
 }
 
-// validTenant reports whether t is a tenant as calls send it: 1 to 256 bytes of valid UTF-8 with no control character.
-func validTenant(t string) bool {
-	return t != "" && len(t) <= 256 && utf8.ValidString(t) &&
-		!strings.ContainsFunc(t, func(r rune) bool { return r < 0x20 || r == 0x7f })
-}
-
 // checkTenantKey refuses a key PutTenantKey cannot store. It never quotes the tenant: ids, names and numbers only.
 func checkTenantKey(k core.TenantKey) error {
 	switch {
 	case !strings.HasPrefix(k.ID, "tk_") || len(k.ID) != 29:
 		return core.Errorf(core.ErrInvalid, "a tenant key id is tk_ and 26 characters")
-	case !validTenant(k.Tenant):
-		return core.Errorf(core.ErrInvalid, "tenant must be 1 to 256 bytes of plain text")
+	case k.Tenant == "" || !core.ValidTenant(k.Tenant):
+		return core.Errorf(core.ErrInvalid, "tenant must be 1 to 256 bytes of plain text, with no space at either end")
 	case !core.ValidName(k.Vendor):
 		return invalidName("vendor", k.Vendor)
 	case len(k.Sealed) == 0:
