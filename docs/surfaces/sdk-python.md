@@ -332,7 +332,7 @@ A call made inside an OpenTelemetry span joins that span's trace, and `result.tr
 
 ## Cache and budgets
 
-`cache=bobr.CacheOptions(no_cache=False, no_store=False, max_age_seconds=None)` on `call`, `stream`, `operation` or `bobr.headers` sends `X-Bobr-Cache-Control`: `no_cache` skips the stored answer and stores the fresh one, `no_store` neither reads nor stores one, and `max_age_seconds` (0 to 31536000) accepts a stored answer at most that old. `result.cache` says what bobr did; a direct call has no cache.
+`cache=bobr.CacheOptions(no_cache=False, no_store=False, max_age_seconds=None)` on `call`, `stream`, `operation` or `bobr.headers` sends `X-Bobr-Cache-Control`: `no_cache` skips the stored answer and stores the fresh one, `no_store` neither reads nor stores one, and `max_age_seconds` (0 to 31536000) accepts a stored answer at most that old. Any other `max_age_seconds` raises `ValueError` (a `bobr.Error` with code `invalid`) before anything is sent, where the TypeScript and C# SDKs leave `max-age` out and send the call. `result.cache` says what bobr did; a direct call has no cache.
 
 `result.budget` is a `BudgetMark` when a budget acted on the call: `name`, `bucket`, `used` (the share of the limit), `remaining`, `resets` (Unix seconds, `None` for a total window) and `action` (`rerouted`, `over`, `blocked` or `switched`). A call a hard budget blocks raises `RateLimited` (429, code `budget_exceeded`) with its call id and `retry_after_ms`: it never falls back.
 
@@ -346,20 +346,20 @@ client.check_budgets(operation, *, tenant=None, entity=None) -> bobr.BudgetCheck
 
 `pick="<model>"` runs a model from the operation's allow-list, sent as `X-Bobr-Pick`. `privacy=bobr.PrivacyNeed(zdr=False, no_training=False, regions=())` sets what the vendor must meet, sent as `X-Bobr-Privacy`. bobr refuses a call it cannot serve that way with a final code, which never falls back: `bobr.PRIVACY_UNMET`, `bobr.PICK_NOT_ALLOWED`, `bobr.TENANT_KEY_REQUIRED` and `bobr.TENANT_KEY_REJECTED`, all in `bobr.FINAL_CODES`.
 
-`client.tenant_keys` manages a tenant's own vendor keys, and `client.picks` stores picks. Each write takes `reason`, sent as `X-Bobr-Reason` (bobr refuses a write without one), and `dry_run`:
+`client.tenant_keys` manages a tenant's own vendor keys, and `client.picks` stores picks. Each write takes `reason`, sent as `X-Bobr-Reason` (bobr refuses a write without one), `on_behalf_of`, sent as `X-Bobr-On-Behalf-Of` (who the write acts for, kept in the audit), and `dry_run`:
 
 ```python
-client.tenant_keys.set(tenant, vendor, key, *, verify=True, privacy=None, evidence=None, mode=None, dry_run=False, reason=None) -> dict
-client.tenant_keys.set_mode(tenant, vendor, mode, *, dry_run=False, reason=None) -> dict
-client.tenant_keys.list(tenant) -> list[bobr.TenantKey]
-client.tenant_keys.revoke(tenant, vendor, *, dry_run=False, reason=None) -> dict
+client.tenant_keys.set(tenant, vendor, key, *, verify=True, privacy=None, evidence=None, mode=None, dry_run=False, reason=None, on_behalf_of=None) -> dict
+client.tenant_keys.set_mode(tenant, vendor, mode, *, dry_run=False, reason=None, on_behalf_of=None) -> dict
+client.tenant_keys.list(tenant=None, *, vendor=None) -> list[bobr.TenantKey]
+client.tenant_keys.revoke(tenant, vendor, *, dry_run=False, reason=None, on_behalf_of=None) -> dict
 
-client.picks.set(model, *, operation=None, group=None, tenant=None, entity=None, dry_run=False, reason=None) -> dict
+client.picks.set(model, *, operation=None, group=None, tenant=None, entity=None, dry_run=False, reason=None, on_behalf_of=None) -> dict
 client.picks.list(*, operation=None, group=None, tenant=None, entity=None) -> list[bobr.Pick]
-client.picks.delete(*, operation=None, group=None, tenant=None, entity=None, dry_run=False, reason=None) -> dict
+client.picks.delete(*, operation=None, group=None, tenant=None, entity=None, dry_run=False, reason=None, on_behalf_of=None) -> dict
 ```
 
-A tenant key goes only in the body of the request that sets it: the SDK keeps no copy. `mode` is `fallback` or `exclusive`. A pick names exactly one of `operation` and `group`. See [Tenancy](../tenancy.md).
+A tenant key goes only in the body of the request that sets it: the SDK keeps no copy. `mode` is `fallback` or `exclusive`. `tenant_keys.list` with no tenant lists every tenant's keys, and `vendor` keeps one vendor's; both lists return every entry, reading bobr's pages one request at a time. A pick names exactly one of `operation` and `group`. See [Tenancy](../tenancy.md).
 
 ```python
 client.tenant_keys.set("acme", "fake-a", acme_key, reason="acme brings its own key")
@@ -390,10 +390,11 @@ for row in job.results():
 ```python
 client.prompts.get(name, *, label=None, version=None, fallback=None) -> bobr.Prompt
 client.prompts.preload(*, label="production") -> int
+client.prompts.idle() -> None
 prompt.render(variables=None) -> str | list[dict]
 ```
 
-`get` returns the prompt at `label` (`production` by default) or `version`, from the client's cache when it holds a fresh copy (`prompt_ttl`), and keeps a copy in `cache_dir` when you set one. While bobr is down and nothing is cached it returns `fallback` (a text, or messages) with `is_fallback` true; with no fallback it raises `GatewayUnreachable`. `preload` fetches every prompt at a label in one request. A `Prompt` has `name`, `version`, `label`, `type` (`text` or `chat`), `hash`, `is_fallback`, `text`, `messages` and `variables`, and `render` fills its `{{ variable }}` slots.
+`get` returns the prompt at `label` (`production` by default) or `version`, from the client's cache when it holds a fresh copy (`prompt_ttl`), and keeps a copy in `cache_dir` when you set one. While bobr is down and nothing is cached it returns `fallback` (a text, or messages) with `is_fallback` true; with no fallback it raises `GatewayUnreachable`. `preload` fetches every prompt at a label in one request. A stale copy is returned at once while a background refresh runs; `idle` waits for every refresh in flight, and `flush()` waits for them too before it posts the ledger queue. A `Prompt` has `name`, `version`, `label`, `type` (`text` or `chat`), `hash`, `is_fallback`, `text`, `messages` and `variables`, and `render` fills its `{{ variable }}` slots.
 
 On a call, `prompt=` names the prompt the call used (`X-Bobr-Prompt`), and `variables=` fills the prompt the operation's registry entry binds, on the gateway. See [Prompts](../prompts.md).
 

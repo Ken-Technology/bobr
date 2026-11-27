@@ -465,6 +465,30 @@ def test_write_file_effect(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("kind", KINDS)
+def test_queue_file_never_goes_back(kind: str, tmp_path: Any) -> None:
+    """Two direct calls race: A takes its snapshot first, B second, and B's write lands first. A's older snapshot
+    must not overwrite B's, or B's row is lost from disk though B wrote before it returned (R12)."""
+    config_path = str(tmp_path / "bobr.json")
+
+    def snapshot(client: Any, call_id: str) -> WriteFile:
+        gen = ledger.enqueue(client._state, CallRow(id=call_id))
+        effect = next(gen)
+        assert isinstance(effect, WriteFile)
+        return effect
+
+    async def body() -> list[str]:
+        client = make(kind, completion, config_path=config_path)
+        a = snapshot(client, "a")
+        b = snapshot(client, "b")
+        await go(client._perform(b))
+        await go(client._perform(a))  # the older snapshot, late
+        await go(client.close())
+        return [r.get("id", "") for r in ledger.rows_from_bytes(_configfile.read(ledger.queue_path(config_path)))]
+
+    assert run(body()) == ["a", "b"]
+
+
+@pytest.mark.parametrize("kind", KINDS)
 def test_client_loads_both_files(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
     reads: list[str] = []
     parsed: list[bytes | None] = []

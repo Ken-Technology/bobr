@@ -39,16 +39,35 @@ func Bindings(ctx context.Context, st core.Store, project string) ([]Binding, er
 // Protected reports whether label is protected in project (its settings object's prompts.protected_labels,
 // default production).
 func Protected(ctx context.Context, st core.Store, project, label string) (bool, error) {
+	s, err := promptSettings(ctx, st, project)
+	if err != nil {
+		return false, err
+	}
+	return protected(s, label), nil
+}
+
+// Locked reports whether prompt name is locked in project (its settings object's prompts.locked), the test the
+// guard's lock rule makes.
+func Locked(ctx context.Context, st core.Store, project, name string) (bool, error) {
+	s, err := promptSettings(ctx, st, project)
+	if err != nil {
+		return false, err
+	}
+	return locked(s, name), nil
+}
+
+// promptSettings reads the prompts block of project's settings object: nil when there is no settings object.
+func promptSettings(ctx context.Context, st core.Store, project string) (*core.PromptSettings, error) {
 	obj, err := st.GetObject(ctx, project, core.KindSettings, "project")
 	switch {
 	case errors.Is(err, core.ErrNotFound):
-		return protected(nil, label), nil
+		return nil, nil
 	case err != nil:
-		return false, err
+		return nil, err
 	}
 	spec, ok := decode[core.SettingsSpec](core.KindSettings, obj.Spec)
 	if !ok {
-		return false, core.Errorf(core.ErrUnreadable, "settings project does not decode")
+		return nil, core.Errorf(core.ErrUnreadable, "settings project does not decode")
 	}
-	return protected(spec.Prompts, label), nil
+	return spec.Prompts, nil
 }

@@ -114,6 +114,11 @@ func Normalize(row *core.CallRow, ops map[string]core.OperationSpec, models map[
 	if row.HTTPStatus < 0 || row.HTTPStatus > 599 {
 		return errors.New("http_status must be from 0 to 599")
 	}
+	if source == core.SourceIngest {
+		// An app's row for a call it made itself, such as an SDK's direct call when the gateway is down, carries
+		// the vendor's own finish reason. It is mapped, never refused: refusing it would lose the attempt's row.
+		row.FinishReason = FinishReason(row.FinishReason)
+	}
 	switch row.FinishReason {
 	case "", "stop", "length", "tool_calls", "content_filter":
 	default:
@@ -271,6 +276,23 @@ func Normalize(row *core.CallRow, ops map[string]core.OperationSpec, models map[
 		}
 	}
 	return nil
+}
+
+// FinishReason maps a vendor's finish reason to the ledger's: stop, end_turn, stop_sequence, eos and
+// eos_token are stop; length and max_tokens are length; tool_calls, tool_use and function_call are
+// tool_calls; content_filter and safety are content_filter; anything else is "". Case does not matter.
+func FinishReason(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "stop", "end_turn", "stop_sequence", "eos", "eos_token":
+		return "stop"
+	case "length", "max_tokens":
+		return "length"
+	case "tool_calls", "tool_use", "function_call":
+		return "tool_calls"
+	case "content_filter", "safety":
+		return "content_filter"
+	}
+	return ""
 }
 
 // ingestPrice prices an untrusted row from bobr's price table: the model named by the row's model, and

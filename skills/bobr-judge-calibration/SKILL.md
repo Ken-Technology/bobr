@@ -20,10 +20,10 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
    - Never retry a write blind: read the object again first, then decide.
    - `bobr eval gate` answers with exits of its own: 0 decided and passing, 7 decided and failing, 8 not decided yet. Read its answer and its numbers from the JSON all the same.
 4. **The server decides what a key may change; you still ask first.** A `change` key cannot touch vendors, keys, secrets, project settings, capture or sensitive settings, and it cannot label or import labels: labels come only from people. Ask the person for a written yes before you delete anything you did not create, and before you apply a new rubric or judge version (see step 6). Calibration moves no production traffic.
-5. **Spend is capped by the server.** A calibration's judge calls count against the project's test spend caps, `tests.run_cap_usd` and `tests.daily_cap_usd` in `bobr get settings --json` (a new project starts at 5 USD per run and 50 USD a day). You may lower a cap, never raise it.
+5. **Spend is capped by the server.** A calibration's judge calls count against the project's test spend caps, `tests.run_cap_usd` and `tests.daily_cap_usd` in `bobr get settings --json` (absent or 0 means the defaults: 5 USD per run and 50 USD a day). You may lower a cap, never raise it.
 6. **Captured text never leaves bobr.** Labelled examples are kept sealed in the dataset `labels.<rubric>`. A sensitive or zero-retention operation's calls are never queued for labels. Cite item, case and run ids in your report, never their text, not even a short label.
 7. **Receipts.** Every number in your report is copied from a command output you saved to a file, and the report names that file.
-8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_` (`bobr judge calibrate` is `judge_calibrate`, `bobr label queues` is `label_queues`), with the same arguments. A command `bobr schema` marks `"mcp": false` has no tool: `bobr label import`, `bobr eval run`, `bobr eval gate` and `bobr skills install`. With MCP only, ask the person to run those.
+8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_`, with each `-` made `_` (`bobr judge calibrate` is `judge_calibrate`, `bobr label queues` is `label_queues`, `bobr dataset rm-case` is `dataset_rm_case`), with the same arguments. A command `bobr schema` marks `"mcp": false` has no tool: `bobr label import`, `bobr eval run`, `bobr eval gate` and `bobr skills install`. With MCP only, ask the person to run those.
 9. **Follow the operation's eval gate.** See "The eval gate" below. Calibration changes no gate setting: that is the person's call.
 
 ## How calibration works
@@ -79,7 +79,7 @@ bobr get rubric <rubric> --json > bobr-receipts/rubric.json
 bobr judge status <judge> --json > bobr-receipts/status-before.json
 ```
 
-- `judge.json`: `version`, and in `spec`: `rubric` (the rubric's name), `kind` (`classify`, or `pairwise`, which stays advisory: it is not calibrated yet) and `model` (or `panel`).
+- `judge.json`: `version`, and in `spec`: `rubric` (the rubric's name), `kind` (`classify`, or `pairwise`, which stays advisory: it is not calibrated yet) and `model` (or `panel`, or `runner`, a subscription runner).
 - `rubric.json`: `spec.criteria[]`, each with `name`, `question`, `choices[]` (`key`, `score`) and `ordinal`; `spec.codes` when it has codes; and `spec.calibration`, the bar: `min_labels` and `min_kappa`.
 - `status-before.json`: `status`, `reason`, `version`, `min_labels` and `min_kappa` (with the defaults filled in), and `calibration`, the newest calibration of this version (`null` when there is none).
 
@@ -105,7 +105,7 @@ bobr label enqueue --rubric <rubric> --from-run <run> --json > bobr-receipts/enq
 bobr label enqueue --rubric <rubric> --from-calls --op <op> --since 7d --n <n> --json > bobr-receipts/enqueue-calls.json
 ```
 
-Pick `<n>` so the queue holds about twice the held-out labels still missing. Each answer counts `added`, `duplicates` and `skipped`. Then tell the person, in plain words:
+`<run>` is a run from that list, never a calibration run: a calibration run's items are labelled already, and queuing it adds each of them again. Pick `<n>` so the queue holds about twice the held-out labels still missing. Each answer counts `added`, `duplicates` and `skipped`. Then tell the person, in plain words:
 
 - the judge stays advisory until people label, and a gate goes on without its scores meanwhile;
 - the items wait in the app's Labels screen for anyone with role `change` or above, and the judge's choices stay hidden until each label is in;
@@ -183,7 +183,7 @@ Copy each number as the JSON gives it, rounded to 2 decimals at most, and name i
 
 ## The eval gate
 
-When the person asks whether a judge can gate an operation, read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read its group's: `spec.group` names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. Unset means `off`.
+When the person asks whether a judge can gate an operation, read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read its group's: `spec.group` names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. When neither sets it, read the project default, `spec.defaults.eval_gate` in `bobr get settings --json`. Unset there too means `off`.
 
 - `required`: a passing `bobr eval gate` (exit 0) comes before a change of the operation. The judge's scores count in it only at status `gate`; below `gate` the gate passes or fails on the code checks and shows the judge's scores.
 - `advisory` or `off`: the gate never fails on a judge.

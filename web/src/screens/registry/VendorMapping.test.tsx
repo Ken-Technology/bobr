@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -166,16 +166,21 @@ describe('vendors: the mapping editor', () => {
     expect(writes).toHaveLength(0);
 
     await user.type(screen.getByLabelText('Reason'), 'the judge moved');
+    await user.type(screen.getByLabelText('On behalf of'), 'TICKET-12');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('mapping.evaluation.path: /score to /score2')).toBeTruthy();
+    // The samples did not change: their keys are in another order than the stored ones, which is no change.
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['mapping.evaluation.path: /score to /score2']);
     expect(writes).toHaveLength(1);
     expect(writes[0].query.get('dry_run')).toBe('true');
+    expect(writes[0].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-12');
 
     const lists = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/vendor').length;
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1].query.get('dry_run')).toBeNull();
     expect(writes[1].headers['X-Bobr-Reason']).toBe('the judge moved');
+    expect(writes[1].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-12');
     const body = JSON.parse(writes[1].body!);
     expect(body.expected_version).toBe(3);
     expect(body.spec).toEqual({ ...FAKE_J, mapping: { evaluation: { ...evaluation, path: '/score2' } } });
@@ -191,6 +196,49 @@ describe('vendors: the mapping editor', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(message);
     expect(screen.getByLabelText('Path')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+
+    // Once the person changes the mapping, the message about the old one goes.
+    await user.type(field('Response'), ' ');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.type(field('Response'), '{Backspace}');
+    expect(screen.getByRole('alert').textContent).toBe(message);
+  });
+
+  it("a refused save shows the server's message and keeps the editor open", async () => {
+    const message = 'vendor fake-j: mapping.evaluation.path must start with /';
+    const { user, writes } = await open(PASSED, (req, m) => (req.query.get('dry_run') === 'true'
+      ? { body: { object: obj(m![1], JSON.parse(req.body!).spec, 4), change: { id: 0, project: 'demo', kind: 'vendor', name: m![1], version: 4, before: FAKE_J, after: JSON.parse(req.body!).spec, reason: 'x', actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-11-23T12:00:00Z' } } }
+      : { status: 400, body: { error: { code: 'invalid', message } } }));
+    await user.type(field('Path'), '2');
+    await user.type(screen.getByLabelText('Reason'), 'the judge moved');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText('mapping.evaluation.path: /score to /score2')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+    expect(writes).toHaveLength(2);
+    expect(writes[1].query.get('dry_run')).toBeNull();
+    expect(screen.getByLabelText('Path')).toBeTruthy();
+  });
+
+  it('offers the methods and sends the one picked', async () => {
+    const { user, tests } = await open();
+    const method = field('Method') as unknown as HTMLSelectElement;
+    expect([...method.options].map((o) => o.value)).toEqual(['POST', 'PUT', 'GET']);
+    await user.selectOptions(method, 'PUT');
+    await user.click(screen.getByRole('button', { name: 'Run samples' }));
+    await waitFor(() => expect(tests).toHaveLength(1));
+    expect(JSON.parse(tests[0].body!).spec.mapping.evaluation.method).toBe('PUT');
+  });
+
+  it('a keystroke outside the samples does not parse them again', async () => {
+    const { user } = await open();
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      await user.type(screen.getByLabelText('Reason'), 'the judge moved');
+      expect(parse).not.toHaveBeenCalled();
+    } finally {
+      parse.mockRestore();
+    }
   });
 
   it('tells the person to reopen the editor on a conflict', async () => {

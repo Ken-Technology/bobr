@@ -156,8 +156,18 @@ public sealed partial class BobrClient
         {
             Id = OpenAi.Str(OpenAi.Get(root, "id")),
             Verdicts = [.. Objects(verdicts).Select(v => new Verdict(OpenAi.Str(OpenAi.Get(v, "item")), [.. Objects(OpenAi.Get(v, "answers")).Select(ReadAnswer)]))],
-            Usage = new EvalUsage(Number(OpenAi.Get(usage, "units")) ?? 0, OpenAi.Str(OpenAi.Get(usage, "unit_kind")),
-                OpenAi.Get(usage, "units_counted").ValueKind == JsonValueKind.True),
+            Usage = new EvalUsage
+            {
+                InputTokens = Count(OpenAi.Get(usage, "input_tokens"), long.MaxValue),
+                CacheReadTokens = Count(OpenAi.Get(usage, "cache_read_tokens"), long.MaxValue),
+                CacheWriteTokens = Count(OpenAi.Get(usage, "cache_write_tokens"), long.MaxValue),
+                CacheWriteLongTokens = Count(OpenAi.Get(usage, "cache_write_long_tokens"), long.MaxValue),
+                ReasoningTokens = Count(OpenAi.Get(usage, "reasoning_tokens"), long.MaxValue),
+                OutputTokens = Count(OpenAi.Get(usage, "output_tokens"), long.MaxValue),
+                Units = Number(OpenAi.Get(usage, "units")) ?? 0,
+                UnitKind = OpenAi.Str(OpenAi.Get(usage, "unit_kind")),
+                UnitsCounted = OpenAi.Get(usage, "units_counted").ValueKind == JsonValueKind.True,
+            },
             CallId = call.CallId,
             Vendor = call.Vendor,
             Model = call.Model,
@@ -202,6 +212,14 @@ public sealed partial class BobrClient
         array.ValueKind == JsonValueKind.Array ? array.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object) : [];
 
     static double? Number(JsonElement e) => e.ValueKind == JsonValueKind.Number && e.TryGetDouble(out var n) && double.IsFinite(n) ? n : null;
+
+    // Count is a count or an index bobr sent: its whole part, 0 when it is absent, not a finite number or below 0, and
+    // max when it is larger, so a broken answer never wraps it and never fails the read.
+    static long Count(JsonElement e, long max)
+    {
+        var n = Number(e) ?? 0;
+        return n <= 0 ? 0 : n >= max ? max : (long)n;
+    }
 
     static string? Text(JsonElement e) => e.ValueKind == JsonValueKind.String ? e.GetString() : null;
 }

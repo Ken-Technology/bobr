@@ -15,7 +15,7 @@ import logging
 import math
 from collections.abc import Generator
 from datetime import datetime, timezone
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from bobr._core import call
 from bobr._core.effects import HTTPRequest, HTTPResponse, NoAnswer
@@ -30,12 +30,12 @@ _OWN_CODE = {"outcome": "client_error", "score": "local"}
 _WARNING = {"outcome": "bobr: outcome not stored: %s (status %s)", "score": "bobr: score failed: %s (%s)"}
 
 
-def not_stored(what: str, e: Exception) -> Error:
+def not_stored(what: Literal["outcome", "score"], e: Exception) -> Error:
     """The error to keep for a failed outcome or score: e when it is an SDK error, else one with the SDK's own code,
     e's text as the message and status 0. Logs one warning line on the logger bobr, naming the code and status
     and nothing of the outcome or score."""
-    error = e if isinstance(e, Error) else Error(_OWN_CODE.get(what, "client_error"), str(e) or type(e).__name__)
-    _log.warning(_WARNING.get(what, f"bobr: {what} not stored: %s (status %s)"), error.code, error.status)
+    error = e if isinstance(e, Error) else Error(_OWN_CODE[what], str(e) or type(e).__name__)
+    _log.warning(_WARNING[what], error.code, error.status)
     return error
 
 
@@ -122,7 +122,8 @@ def score(
         "comment": comment,
         "external_id": external_id,
     }
-    given = {k: v for k, v in target.items() if v is not None and v != ""}
+    # R20: a call id given as a string is always sent, "" too; an empty trace, span or session id is left out.
+    given = {k: v for k, v in target.items() if v is not None and (k == "call_id" or v != "")}
     item = {**given, "name": name, **{k: v for k, v in fields.items() if v is not None and v != ""}}
     out: object = yield from _post(state, "/v1/scores", {"scores": [item]})
     scores: object = cast(dict[str, Any], out).get("scores") if isinstance(out, dict) else None
