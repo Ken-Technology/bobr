@@ -85,17 +85,23 @@ func newRequest(ctx context.Context, t core.Target, body []byte, accept string) 
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Accept", accept)
+	setVendorHeaders(hr.Header, t)
+	return hr, nil
+}
+
+// setVendorHeaders sets the headers every request to the vendor carries: its key, in t.KeyHeader as it is or
+// else as Authorization: Bearer, then t.Headers.
+func setVendorHeaders(h http.Header, t core.Target) {
 	if t.APIKey != "" {
 		if t.KeyHeader != "" {
-			hr.Header.Set(t.KeyHeader, t.APIKey)
+			h.Set(t.KeyHeader, t.APIKey)
 		} else {
-			hr.Header.Set("Authorization", "Bearer "+t.APIKey)
+			h.Set("Authorization", "Bearer "+t.APIKey)
 		}
 	}
 	for k, v := range t.Headers {
-		hr.Header.Set(k, v)
+		h.Set(k, v)
 	}
-	return hr, nil
 }
 
 // classify turns a vendor's error answer into a VendorError.
