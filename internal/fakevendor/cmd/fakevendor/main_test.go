@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -172,5 +173,19 @@ func TestRunRefusesABadRulesFile(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%q: no error", args)
 		}
+	}
+}
+
+func TestErrorLine(t *testing.T) {
+	// The package's own errors already start with "fakevendor: ".
+	err := run(context.Background(), []string{"-listen", "127.0.0.1:0", "-cache", "sometimes"}, io.Discard)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if got, want := errorLine(err), `fakevendor: cache mode must be auto or breakpoints, got "sometimes"`; got != want {
+		t.Errorf("errorLine %q, want %q", got, want)
+	}
+	if got, want := errorLine(errors.New(`unexpected argument "x"`)), `fakevendor: unexpected argument "x"`; got != want {
+		t.Errorf("errorLine %q, want %q", got, want)
 	}
 }

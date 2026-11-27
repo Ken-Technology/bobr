@@ -185,8 +185,17 @@ func Start(t testing.TB) *Vendor {
 	return v
 }
 
-// Close stops the server and drops its connections.
-func (v *Vendor) Close() { _ = v.srv.Close() }
+// onClose holds what a feature file drops when a vendor closes, such as the vendor's entry in a package map.
+// A feature appends one in init().
+var onClose []func(v *Vendor)
+
+// Close stops the server and drops its connections, then runs each onClose func.
+func (v *Vendor) Close() {
+	_ = v.srv.Close()
+	for _, f := range onClose {
+		f(v)
+	}
+}
 
 // Script queues replies. Each request takes the next one its path and body match; when none does, the first rule it
 // matches answers, else the default reply.

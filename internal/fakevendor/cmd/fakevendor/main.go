@@ -20,6 +20,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
@@ -32,9 +33,19 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
-		fmt.Fprintln(os.Stderr, "fakevendor:", err)
+		fmt.Fprintln(os.Stderr, errorLine(err))
 		os.Exit(2)
 	}
+}
+
+// errorLine is err as the command prints it, led by "fakevendor: " once: the package's own errors already
+// start with it.
+func errorLine(err error) string {
+	msg := err.Error()
+	if strings.HasPrefix(msg, "fakevendor: ") {
+		return msg
+	}
+	return "fakevendor: " + msg
 }
 
 // run starts a fake vendor as args say, prints its URL to out and serves until ctx ends.
