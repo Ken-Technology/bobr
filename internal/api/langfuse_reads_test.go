@@ -335,8 +335,10 @@ func TestLangfuseGetTrace(t *testing.T) {
 	_, body := lfRead(t, srv, fx.read, "/api/public/traces/"+lfSecretTrace)
 	langfusetest.Check(t, "TraceWithFullDetails", body)
 	var secret map[string]json.RawMessage
+	// The whole text, not its digits: every text of agent-secret.json holds "secret 7731", and the body carries
+	// ids, times and costs, one of which can hold 7731.
 	if err := json.Unmarshal(body, &secret); err != nil || string(secret["input"]) != "null" || string(secret["output"]) != "null" ||
-		secret["metadata"] != nil || strings.Contains(string(body), "7731") {
+		secret["metadata"] != nil || strings.Contains(string(body), "secret 7731") {
 		t.Errorf("$S: %s", body)
 	}
 	var sObs []map[string]json.RawMessage

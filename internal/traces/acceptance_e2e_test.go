@@ -20,7 +20,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -383,20 +382,11 @@ func (r *receiver) sent() [][]byte {
 	return slices.Clone(r.bodies)
 }
 
-// lone7731 is 7731 standing alone, not inside a run of digits or an id: a timestamp's fraction and a UUIDv7's
-// third group (7 and three random hex digits) hold 7731 by chance.
-var lone7731 = regexp.MustCompile(`(^|[^0-9A-Za-z.-])7731([^0-9A-Za-z-]|$)`)
-
-// findSecret answers where s holds step 5's secret: "secret 7731", as every text of agent-secret.json holds it, or
-// 7731 standing alone; -1 when it holds neither.
+// findSecret answers where s holds step 5's secret, "secret 7731", as every text of agent-secret.json holds it;
+// -1 when it does not. The whole text, not its digits: ids, times, sizes, latencies and a protobuf body's raw bytes
+// can hold 7731 by chance, standing alone too.
 func findSecret(s string) int {
-	if i := strings.Index(s, "secret 7731"); i >= 0 {
-		return i
-	}
-	if loc := lone7731.FindStringIndex(s); loc != nil {
-		return loc[0]
-	}
-	return -1
+	return strings.Index(s, "secret 7731")
 }
 
 // spanIDs answers the span ids of one trace the receiver got.
@@ -839,12 +829,12 @@ func TestTraceAcceptance(t *testing.T) {
 			"the servers' log":          logs.String(),
 		} {
 			if i := findSecret(text); i >= 0 {
-				t.Errorf("%s holds 7731: %q", what, text[max(0, i-200):min(len(text), i+100)])
+				t.Errorf("%s holds the secret: %q", what, text[max(0, i-200):min(len(text), i+100)])
 			}
 		}
 		for _, b := range rcv.sent() {
 			if i := findSecret(string(b)); i >= 0 {
-				t.Errorf("a body the receiver got holds 7731: %q", b[max(0, i-200):min(len(b), i+100)])
+				t.Errorf("a body the receiver got holds the secret: %q", b[max(0, i-200):min(len(b), i+100)])
 			}
 		}
 		if len(rcv.sent()) == 0 {
