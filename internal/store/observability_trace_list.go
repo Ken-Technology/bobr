@@ -74,11 +74,20 @@ func (s *PG) ListTraces(ctx context.Context, project string, f core.TraceFilter)
 	if !f.Until.IsZero() {
 		sql += ` AND t.started_at < ` + param(f.Until)
 	}
-	where, err := traces.WhereSQL("t", f.Where, &args)
+	rest, terms, err := traces.TextTerms(f.Where)
+	if err != nil {
+		return nil, "", err
+	}
+	where, err := traces.WhereSQL("t", rest, &args)
 	if err != nil {
 		return nil, "", err
 	}
 	sql += ` AND (` + where + `)`
+	timeout, slow := queryTimeout, errTraceListTimeout
+	if len(terms) > 0 { // task 73: the text terms, under their own timeout
+		sql += ` AND ` + traces.TextWhereSQL("t", terms, &args)
+		timeout, slow = textSearchTimeout, core.ErrTextSearchSlow
+	}
 	dir, cmp := "ASC", ">"
 	if o.desc {
 		dir, cmp = "DESC", "<"
@@ -92,14 +101,18 @@ func (s *PG) ListTraces(ctx context.Context, project string, f core.TraceFilter)
 	}
 	sql += ` ORDER BY ` + o.col + ` ` + dir + `, t.trace_id ` + dir + ` LIMIT ` + strconv.Itoa(limit+1)
 
-	out, err := s.readTraces(ctx, sql, args)
+	out, err := s.readTraces(ctx, sql, args, timeout, slow)
 	if err != nil {
 		return nil, "", err
 	}
-	if len(out) <= limit {
+	next := len(out) > limit
+	out = out[:min(len(out), limit)]
+	if err := s.setMatches(ctx, project, out, terms); err != nil {
+		return nil, "", err
+	}
+	if !next {
 		return out, "", nil
 	}
-	out = out[:limit]
 	last := out[limit-1]
 	var v string
 	switch order {
@@ -149,29 +162,61 @@ func decodeTraceCursor(c, order, typ string) (any, string, error) {
 	}
 }
 
-// readTraces runs the list's statement in a read-only transaction of its own with the statement timeout of
-// analytics queries (queryTimeout), as Query does.
-func (s *PG) readTraces(ctx context.Context, sql string, args []any) ([]core.TraceSummary, error) {
+// textSearchTimeout is the statement timeout of a list with a text term. A test shortens it.
+var textSearchTimeout = core.TextSearchTimeout
+
+// setMatches sets each summary's Matches from the positive text terms of every group, when there is one.
+func (s *PG) setMatches(ctx context.Context, project string, out []core.TraceSummary, terms [][]core.TextTerm) error {
+	var positive []core.TextTerm
+	for _, g := range terms {
+		for _, t := range g {
+			if !t.Negate {
+				positive = append(positive, t)
+			}
+		}
+	}
+	if len(positive) == 0 || len(out) == 0 {
+		return nil
+	}
+	ids := make([]string, len(out))
+	for i, t := range out {
+		ids[i] = t.TraceID
+	}
+	matches, err := s.TraceTextMatches(ctx, project, ids, positive)
+	for i := range out {
+		out[i].Matches = matches[out[i].TraceID]
+	}
+	return err
+}
+
+// readTraces runs the list's statement in a read-only transaction of its own with the statement timeout d, as
+// Query does; a statement the timeout cancelled answers slow.
+func (s *PG) readTraces(ctx context.Context, sql string, args []any, d time.Duration, slow error) ([]core.TraceSummary, error) {
+	out := []core.TraceSummary{}
+	err := s.inReadTx(ctx, d, slow, func(tx pgx.Tx) error {
+		rows, _ := tx.Query(ctx, sql, args...)
+		list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (core.TraceSummary, error) { return scanTrace(r) })
+		out = append(out, list...)
+		return err
+	})
+	return out, err
+}
+
+// inReadTx runs fn in a read-only transaction of its own with the statement timeout d; a statement the timeout
+// cancelled while the caller still waits answers slow.
+func (s *PG) inReadTx(ctx context.Context, d time.Duration, slow error, fn func(pgx.Tx) error) error {
 	tx, err := s.pool.BeginTx(ctx, queryTx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }() // nothing was written
-	ms := strconv.FormatInt(queryTimeout.Milliseconds(), 10)
-	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '"+ms+"ms'"); err != nil {
-		return nil, err
+	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '"+strconv.FormatInt(d.Milliseconds(), 10)+"ms'"); err != nil {
+		return err
 	}
-	rows, _ := tx.Query(ctx, sql, args...)
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (core.TraceSummary, error) { return scanTrace(r) })
+	err = fn(tx)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "57014" && ctx.Err() == nil {
-		return nil, errTraceListTimeout // query_canceled with the caller still waiting: the statement timeout
+		return slow // query_canceled with the caller still waiting: the statement timeout
 	}
-	if err != nil {
-		return nil, err
-	}
-	if out == nil {
-		out = []core.TraceSummary{}
-	}
-	return out, nil
+	return err
 }

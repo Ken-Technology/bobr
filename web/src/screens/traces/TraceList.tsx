@@ -16,7 +16,7 @@ import { Button, EmptyState, ErrorState, Icon, PageHeader, Pill, Segmented, Stat
 import { type ViewList, words } from '../analytics/analytics';
 import '../analytics/analytics.css';
 import { SaveView, ViewsMenu } from '../analytics/ViewsMenu';
-import { at, listHref, listQuery, type ListParams, ORDERS, RANGES, type TraceSummary, traceTokens, usePaged, when } from './list';
+import { at, listHref, listQuery, type ListParams, matchHref, ORDERS, RANGES, type TraceSummary, traceTokens, usePaged, when } from './list';
 import './list.css';
 
 const TABS = [
@@ -123,6 +123,28 @@ function FilterField({ value, error, onApply }: { value: string; error?: string;
   );
 }
 
+// MAX_CHIPS is how many match chips a row shows before "+N".
+const MAX_CHIPS = 5;
+
+// Matches are a trace's text matches as chips, "<step> · <side>", each opening the trace at that step.
+function Matches({ t }: { t: TraceSummary }) {
+  const all = t.matches ?? [];
+  if (!all.length) return null;
+  return (
+    <span className="tl-matches" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+      {all.slice(0, MAX_CHIPS).map((m, i) => {
+        const name = m.name || m.span_id || m.call_id;
+        return (
+          <a key={i} href={matchHref(t.trace_id, m)} aria-label={`open ${name}, ${m.side} matched`}>
+            <Pill>{`${name} · ${m.side}`}</Pill>
+          </a>
+        );
+      })}
+      {all.length > MAX_CHIPS && <Pill>{`+${all.length - MAX_CHIPS}`}</Pill>}
+    </span>
+  );
+}
+
 const KEYS = ['q', 'since', 'until', 'order', 'range', 'view'] as const;
 const NEWEST = '-started_at';
 const traceHref = (t: TraceSummary) => href('traces', 't', t.trace_id);
@@ -192,7 +214,7 @@ export function TraceList({ query }: { query: URLSearchParams }) {
       </div>
       <Paged list={{ ...list, error: refused ? undefined : list.error }} empty="No traces in this range">
         <Table label="Traces" rows={list.rows} to={traceHref} cols={[
-          ['Time', (t) => when(t.started_at, now), 'tl-muted'], ['Name', (t) => <a href={traceHref(t)}>{t.name || t.trace_id}</a>],
+          ['Time', (t) => when(t.started_at, now), 'tl-muted'], ['Name', (t) => <><a href={traceHref(t)}>{t.name || t.trace_id}</a><Matches t={t} /></>],
           ['User', (t) => <IdLink kind="users" id={t.user_id} />], ['Session', (t) => <IdLink kind="sessions" id={t.session_id} />],
           ['Duration', (t) => duration(t.duration_ms), 'r'], ['Steps', (t) => count(t.spans), 'r'], ['Calls', (t) => count(t.calls), 'r'],
           ['Cost', (t) => money(t.cost_usd), 'r'], ['Tokens', (t) => tokens(traceTokens(t)), 'r'], ['Errors', (t) => <Errors n={t.errors} />, 'r'],
@@ -201,7 +223,7 @@ export function TraceList({ query }: { query: URLSearchParams }) {
         <Cards label="Trace cards" rows={list.rows} to={traceHref}
           head={(t) => <><b>{t.name || t.trace_id}</b><Status tone={t.status === 'error' ? 'fail' : 'ok'}>{t.status}</Status></>}
           facts={(t) => [when(t.started_at, now), duration(t.duration_ms), money(t.cost_usd), plural(t.spans, 'step'), plural(t.calls, 'call')]}
-          links={(t) => <><IdLink kind="users" id={t.user_id} /><IdLink kind="sessions" id={t.session_id} /></>} />
+          links={(t) => <><IdLink kind="users" id={t.user_id} /><IdLink kind="sessions" id={t.session_id} /><Matches t={t} /></>} />
       </Paged>
     </div>
   );
