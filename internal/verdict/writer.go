@@ -176,7 +176,9 @@ func (w *Writer) run() {
 	}
 }
 
-// writeQueued takes everything queued and writes it in order, at most BatchSize rows per InsertVerdicts.
+// writeQueued takes everything queued and writes it in order, at most BatchSize rows per InsertVerdicts. Each
+// InsertVerdicts holds whole calls only, so a call whose rows fail to store (two of its ids the store cleans to
+// one) never takes another call's rows with it. A call over BatchSize alone is written in parts of its own.
 func (w *Writer) writeQueued() {
 	w.mu.Lock()
 	batches := w.queue
@@ -185,37 +187,46 @@ func (w *Writer) writeQueued() {
 	if len(batches) == 0 {
 		return
 	}
-	for part := range slices.Chunk(w.fill(batches), w.o.BatchSize) {
+	var part []core.VerdictRow
+	days := map[string]int{} // verdict_days by project, read once per round
+	for _, b := range batches {
+		rows := w.fill(b, days)
+		if len(part) > 0 && len(part)+len(rows) > w.o.BatchSize {
+			w.write(part)
+			part = nil
+		}
+		if len(rows) > w.o.BatchSize {
+			for own := range slices.Chunk(rows, w.o.BatchSize) {
+				w.write(own)
+			}
+			continue
+		}
+		part = append(part, rows...)
+	}
+	if len(part) > 0 {
 		w.write(part)
 	}
 }
 
-// fill is the rows of batches with each batch's fields: the call's ids, the probability source, CreatedAt and
-// ExpiresAt, verdict_days after CreatedAt.
-func (w *Writer) fill(batches []core.VerdictBatch) []core.VerdictRow {
-	total := 0
-	for _, b := range batches {
-		total += len(b.Rows)
+// fill is the rows of b with the batch's fields: the call's ids, the probability source, CreatedAt and
+// ExpiresAt, verdict_days after CreatedAt. days caches verdict_days by project.
+func (w *Writer) fill(b core.VerdictBatch, days map[string]int) []core.VerdictRow {
+	created := b.At.UTC()
+	if b.At.IsZero() {
+		created = w.clock.Now().UTC()
 	}
-	rows := make([]core.VerdictRow, 0, total)
-	days := map[string]int{} // by project, read once per round
-	for _, b := range batches {
-		created := b.At.UTC()
-		if b.At.IsZero() {
-			created = w.clock.Now().UTC()
-		}
-		d, ok := days[b.Project]
-		if !ok {
-			d = w.days(b.Project)
-			days[b.Project] = d
-		}
-		expires := created.AddDate(0, 0, d) // d x 24 h: the time is UTC
-		for _, r := range b.Rows {
-			r.CallID, r.Project, r.Operation, r.Vendor, r.VendorModel = b.CallID, b.Project, b.Operation, b.Vendor, b.VendorModel
-			r.Source = cmp.Or(r.Source, b.Source, core.ProbabilityVendor)
-			r.CreatedAt, r.ExpiresAt = created, expires
-			rows = append(rows, r)
-		}
+	d, ok := days[b.Project]
+	if !ok {
+		d = w.days(b.Project)
+		days[b.Project] = d
+	}
+	expires := created.AddDate(0, 0, d) // d x 24 h: the time is UTC
+	rows := make([]core.VerdictRow, 0, len(b.Rows))
+	for _, r := range b.Rows {
+		r.CallID, r.Project, r.Operation, r.Vendor, r.VendorModel = b.CallID, b.Project, b.Operation, b.Vendor, b.VendorModel
+		r.Source = cmp.Or(r.Source, b.Source, core.ProbabilityVendor)
+		r.CreatedAt, r.ExpiresAt = created, expires
+		rows = append(rows, r)
 	}
 	return rows
 }
