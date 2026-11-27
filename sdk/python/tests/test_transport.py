@@ -13,9 +13,11 @@ resolve, the ledger post and the direct call to the vendor.
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import re
-from collections.abc import Callable, Mapping
+import zlib
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from typing import Any, cast
 from urllib.parse import parse_qs
 
@@ -30,7 +32,7 @@ from bobr._core import cost, resolve
 from bobr._core.call import read_error
 from bobr._core.usage import from_openai
 from bobr._types import Price, Usage
-from bobr.transport import AsyncBobrTransport, BobrTransport
+from bobr.transport import AsyncBobrTransport, BobrTransport, _Ending
 
 URL = "http://bobr.test"
 BOBR_KEY = "bobr_test-key-7f3a91"
@@ -546,6 +548,79 @@ def test_stream_error_chunk_runs_no_bookkeeping() -> None:
     client.close()
 
 
+class Pieces(httpx.SyncByteStream, httpx.AsyncByteStream):
+    """A body sent a few bytes at a time, as a proxy streams it."""
+
+    def __init__(self, body: bytes, size: int = 7) -> None:
+        self._pieces = [body[i : i + size] for i in range(0, len(body), size)]
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield from self._pieces
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for piece in self._pieces:
+            yield piece
+
+
+def encoded_stream(encoding: str, body: bytes) -> Handler:
+    """bobr's answer, an event stream, as a proxy in front of it sends it: compressed with encoding."""
+    compress = {"gzip": gzip.compress, "deflate": zlib.compress}[encoding]
+
+    def gateway(request: httpx.Request) -> httpx.Response:
+        headers = {"Content-Type": "text/event-stream", "Content-Encoding": encoding, **GATEWAY_HEADERS}
+        return httpx.Response(200, headers=headers, stream=Pieces(compress(body)))
+
+    return gateway
+
+
+def test_compressed_stream_bookkeeping() -> None:
+    # A proxy in front of bobr gzips or deflates the event stream: the app reads it decoded, and so does the
+    # transport, so the refresh runs after a stream that ended with [DONE], and not after an error chunk.
+    plain = sse_stream(httpx.Request("POST", URL)).read()
+    error = b'data: {"error": {"code": "server_error", "message": "vendor broke"}}\n\ndata: [DONE]\n\n'
+    for encoding in ("gzip", "deflate"):
+        world = World(encoded_stream(encoding, plain))
+        client = world.client()
+        oa = world.openai(client)
+        stream = oa.chat.completions.create(
+            model="small-1", messages=MESSAGES, stream=True, extra_headers=bobr.headers(OP)
+        )
+        assert "".join(c.choices[0].delta.content or "" for c in stream) == "billing"
+        stream.close()
+        client.flush()
+        assert len(world.resolves) == 1, encoding
+
+        world.gateway = encoded_stream(encoding, error)
+        client._state.configs.clear()
+        stream = oa.chat.completions.create(
+            model="small-1", messages=MESSAGES, stream=True, extra_headers=bobr.headers(OP)
+        )
+        with pytest.raises(openai.APIError) as e:
+            list(stream)
+        caught(e.value)
+        stream.close()
+        client.flush()
+        assert len(world.resolves) == 1, encoding
+        client.close()
+
+
+def test_stream_in_another_encoding_ends_at_its_end() -> None:
+    # An encoding the transport does not read: the stream is a success once read to its end, as any body.
+    def ending(encoding: str) -> _Ending:
+        headers = {"Content-Type": "text/event-stream", "Content-Encoding": encoding}
+        return _Ending(httpx.Response(200, headers=headers, stream=httpx.ByteStream(b"")))
+
+    other = ending("br")
+    other.saw(b"\x1b\x00\xf8\x25")
+    assert not other.ok
+    other.end()
+    assert other.ok
+    broken = ending("gzip")  # a body zlib cannot read is no success
+    broken.saw(b"not gzip at all")
+    broken.end()
+    assert not broken.ok
+
+
 # ---- Refusals ----
 
 
@@ -611,6 +686,69 @@ def test_unreadable_body_is_refused() -> None:
         assert isinstance(e.value, httpx.TransportError)  # so the official client wraps it
         assert "cannot be read" in e.value.message
     assert world.vendor_requests == [] and client._state.queue == []
+    client.close()
+
+
+TOOLS: list[Any] = [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}]
+TOOL_HISTORY: list[Any] = [
+    *MESSAGES,
+    {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}],
+    },
+    {"role": "tool", "tool_call_id": "call_1", "content": '{"invoice": "late"}'},
+]
+
+
+def test_direct_call_refuses_what_it_cannot_carry() -> None:
+    # The direct call sends each message's role and content, the model, max tokens, temperature and reasoning
+    # effort. A request that needs more is refused while bobr is down: nothing goes to the vendor or the queue.
+    world = World(refused)
+    client = world.client()
+    resolved(client)
+    oa = world.openai(client)
+    cases: list[tuple[dict[str, Any], str]] = [
+        ({"response_format": {"type": "json_object"}}, "response_format"),
+        ({"tools": TOOLS}, "tools"),
+        ({"tool_choice": "none"}, "tool_choice"),
+        ({"extra_body": {"functions": [TOOLS[0]["function"]]}}, "functions"),
+        ({"extra_body": {"function_call": "auto"}}, "function_call"),
+        ({"n": 2}, "n other than 1"),
+        ({"messages": TOOL_HISTORY}, "a message with tool_calls"),
+        ({"messages": [TOOL_HISTORY[2]]}, "a message with role tool"),
+        ({"messages": [{"role": "function", "name": "lookup", "content": "{}"}]}, "a message with role function"),
+    ]
+    for kw, what in cases:
+        args: dict[str, Any] = {"model": "small-1", "messages": MESSAGES, "extra_headers": bobr.headers(OP), **kw}
+        with pytest.raises(openai.APIConnectionError) as e:
+            oa.chat.completions.create(**args)
+        caught(e.value)
+        cause = e.value.__cause__
+        assert isinstance(cause, bobr.GatewayUnreachable), what
+        assert cause.message == f"bobr at {URL} is down, and the request uses {what}, which a direct call cannot carry"
+    assert world.vendor_requests == [] and client._state.queue == []
+
+    # What a direct call gives anyway still falls back.
+    raw = oa.chat.completions.with_raw_response.create(
+        model="small-1", messages=MESSAGES, response_format={"type": "text"}, n=1, extra_headers=bobr.headers(OP)
+    )
+    assert raw.headers["bobr-via"] == "direct" and len(world.vendor_requests) == 1
+    client.close()
+
+
+def test_gateway_carries_tools_then_refreshes() -> None:
+    # bobr carries the whole body, so the refusal is the direct call's alone: the refresh after it still runs.
+    world = World()
+    client = world.client()
+    oa = world.openai(client)
+    raw = oa.chat.completions.with_raw_response.create(
+        model="small-1", messages=TOOL_HISTORY, tools=TOOLS, extra_headers=bobr.headers(OP)
+    )
+    assert raw.headers["bobr-via"] == "gateway"
+    assert json.loads(world.gateway_requests[0].content)["tools"] == TOOLS
+    client.flush()
+    assert len(world.resolves) == 1
     client.close()
 
 
@@ -752,6 +890,17 @@ def test_async_transport() -> None:
         await stream.close()
         await client.flush()
         assert len(world.resolves) == 2
+
+        # A body the direct call cannot carry, refused with the config held.
+        world.gateway = refused
+        sent = len(world.vendor_requests)
+        with pytest.raises(openai.APIConnectionError) as e:
+            await oa.chat.completions.create(
+                model="small-1", messages=MESSAGES, tools=TOOLS, extra_headers=bobr.headers(OP)
+            )
+        assert isinstance(e.value.__cause__, bobr.GatewayUnreachable)
+        assert "the request uses tools" in e.value.__cause__.message
+        assert len(world.vendor_requests) == sent
 
         # A refusal: the bobr error as the cause.
         client._state.configs.clear()

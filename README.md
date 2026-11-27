@@ -2,14 +2,14 @@
 
 bobr is an open-source, self-hosted control plane for AI calls, written in Go. Every AI call from your apps goes through one gateway. A registry says which model each named operation runs, with variants for A/B tests, and each model carries a route: ordered tiers of vendors with weights, limits and fallback rules. A ledger records one row per vendor attempt, so you can see what every call cost and why it went where it did. Changes to the registry are audited and can be reverted.
 
+**Status:** Early releases. [The latest release](https://github.com/Ken-Technology/bobr/releases/latest) has the image, the archives and `compose.yaml`; [Install from a release](#install-from-a-release) runs it.
+
 ## Docs
 
 The docs live in `docs/`. Start with [the quickstart](docs/quickstart.md); [what bobr is](docs/index.md) gives the overview.
 
 - [Observability](docs/observability.md): spans to your trace backend, spans in from apps that skip the gateway, analytics, alerts, channels and `/metrics`.
 - [Traces](docs/traces.md): agent traces kept whole, with sessions, users, scores, comments, export and deletion.
-
-**Status:** Early releases. [The latest release](https://github.com/Ken-Technology/bobr/releases/latest) has the image, the archives and `compose.yaml`; [Install from a release](#install-from-a-release) runs it.
 
 ## Local start
 
@@ -271,7 +271,7 @@ BOBR_LISTEN=127.0.0.1:8080 bin/bobr serve
 
 Then, in another shell, `bin/bobr init --project demo` saves the admin key in your home folder for the next `bin/bobr` commands.
 
-Each archive holds `LICENSE` and `THIRD_PARTY_NOTICES`, the licenses of the code the binary bundles; the image holds both in `/usr/share/doc/bobr/`.
+Each archive holds `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES`, the licenses of the code the binary bundles; the image holds all three in `/usr/share/doc/bobr/`.
 
 Each archive also holds `fakevendor`, the fake vendor of [First call](#first-call), and the image holds it in `/usr/local/bin/fakevendor`, which the compose profile `fake` runs.
 

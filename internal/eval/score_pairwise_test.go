@@ -4,11 +4,15 @@
 package eval_test
 
 import (
+	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
@@ -223,5 +227,54 @@ func TestPairwiseSensitiveKeepsNoReason(t *testing.T) {
 		if len(scores) != 1 || scores[0].Choice != "tie" || scores[0].Reason != "" {
 			t.Errorf("result %s: pair scores %+v, want a tie with no reason", id, scores)
 		}
+	}
+}
+
+// After a resume, the pairwise summary counts the pairs scored before the pause too: their scores are in
+// the store, not in the resumed execution's memory.
+func TestPairwiseSummaryAfterResume(t *testing.T) {
+	ctx := context.Background()
+	// The run pauses at the first item of c03 or c04 to finish, a candidate's: by then the pairs of c01 and
+	// c02 are scored, and no other pair is complete.
+	var paused atomic.Bool
+	eval.SwapStopRules(t, func(_ *eval.Exec, o *eval.Outcome) *eval.Stop {
+		if id := o.Item.Case.ID; (id == "c03" || id == "c04") && paused.CompareAndSwap(false, true) {
+			return &eval.Stop{Status: core.RunPaused, Reason: core.StopPrecision}
+		}
+		return nil
+	})
+	tie := judgePairSays(`{"helpful": {"choice": "tie"}}`)
+	quick := []fakevendor.Rule{tie,
+		{Model: "small-2", Reply: fakevendor.Reply{Text: "GOOD two"}},
+		{Model: "small-1", Reply: fakevendor.Reply{Text: "GOOD reply"}},
+	}
+	late := func(model, q, text string, d time.Duration) fakevendor.Rule {
+		return fakevendor.Rule{Model: model, Contains: q, Reply: fakevendor.Reply{Text: text, Delay: d}}
+	}
+	e := pairEnv(t, pairJudge(), tie)
+	e.Rules(append([]fakevendor.Rule{
+		late("small-2", "[q03]", "GOOD two", 2*time.Second), late("small-2", "[q04]", "GOOD two", 2*time.Second),
+		late("small-1", "[q03]", "GOOD reply", time.Minute), late("small-1", "[q04]", "GOOD reply", time.Minute),
+	}, quick...)...)
+	run := e.Run(t, pairRun)
+	if run.Status != core.RunPaused {
+		t.Fatalf("status %s (%s), want paused", run.Status, run.StopReason)
+	}
+	pairs := pairScores(t, e, run.ID, "model:small-2")
+	if len(pairs["c01"]) != 1 || len(pairs["c02"]) != 1 || len(pairs["c03"])+len(pairs["c04"]) != 0 {
+		t.Fatalf("pair scores at the pause %+v, want one on c01 and c02 only", pairs)
+	}
+
+	e.Rules(quick...) // the resumed items answer at once
+	svc := e.Srv.Parts.Evals.(*eval.Service)
+	if err := svc.Resume(ctx, e.Srv.Project, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	run = e.Wait(t, run.ID)
+	if run.Status != core.RunDone {
+		t.Fatalf("after the resume: status %s (%s), want done", run.Status, run.StopReason)
+	}
+	if ps := onePairwise(t, run); ps.Pairs != 4 || ps.Ties != 4 || ps.GraderErrors != 0 {
+		t.Fatalf("pairwise entry %+v, want the 4 pairs, 2 from before the pause, all ties", ps)
 	}
 }

@@ -61,6 +61,9 @@ func newJudgeScorer(x *Exec, spec core.ScorerSpec) (Scorer, error) {
 		return nil, fmt.Errorf("scorer %s: judge %s runs on a subscription runner, which only bobr eval run can start", spec.Name, spec.Judge)
 	case len(rj.Rubric.Criteria) == 0:
 		return nil, fmt.Errorf("scorer %s: the rubric %s of judge %s has no criteria", spec.Name, rj.Spec.Rubric, spec.Judge)
+	case len(rj.Rubric.Codes) > 0 && slices.ContainsFunc(rj.Rubric.Criteria, func(c core.Criterion) bool { return c.Name == "codes" }):
+		// The answer's codes property would take that criterion's place.
+		return nil, fmt.Errorf("scorer %s: the rubric %s of judge %s names a criterion codes, which its codes take", spec.Name, rj.Spec.Rubric, spec.Judge)
 	}
 	snap, err := x.Svc.registry.Snapshot(x.Run.Project)
 	if err != nil {
@@ -72,7 +75,7 @@ func newJudgeScorer(x *Exec, spec core.ScorerSpec) (Scorer, error) {
 	}
 	s := &judgeScorer{spec: spec, rj: rj, tmpl: rj.Spec.Template}
 	for _, name := range names {
-		m, ok := snap.Models[name]
+		m, ok := judgeModelSpec(snap, name)
 		if !ok {
 			return nil, fmt.Errorf("scorer %s: model %s does not exist", spec.Name, name)
 		}
@@ -86,6 +89,28 @@ func newJudgeScorer(x *Exec, spec core.ScorerSpec) (Scorer, error) {
 		s.tmpl = evaljudge.ClassifyTemplate
 	}
 	return s, nil
+}
+
+// judgeModelSpec answers the spec of the model a judge names: the model of that name, else the current
+// model of the family of that name, which the gateway runs for the family.
+func judgeModelSpec(snap *core.Snapshot, name string) (core.ModelSpec, bool) {
+	if m, ok := snap.Models[name]; ok {
+		return m, true
+	}
+	if fam, ok := snap.Families[name]; ok && fam.Current != "" {
+		m, ok := snap.Models[fam.Current]
+		return m, ok
+	}
+	return core.ModelSpec{}, false
+}
+
+// keepBudget answers the budget mark of a scorer that made several calls, given the mark so far and the
+// next call's: a blocked mark is kept, as the stop rules act on it, else the last mark that is not nil.
+func keepBudget(cur, next *core.BudgetMark) *core.BudgetMark {
+	if next == nil || (cur != nil && cur.Action == core.BudgetBlocked) {
+		return cur
+	}
+	return next
 }
 
 // traceSubject reports whether a rubric or suite subject is trace or session.
@@ -138,20 +163,22 @@ func (s *judgeScorer) Score(ctx context.Context, x *Exec, it *Item, out *core.Re
 		return Scored{State: state, Value: value, Scores: scores, CostUSD: cost, Budget: budget}, nil
 	}
 
-	// A panel: each member in panel order, then the reduced answer.
+	// A panel: each member in panel order, then the reduced answer. A panel cut short by the run's end
+	// asks no more members and decides nothing: its answers count for nothing.
 	verdicts := make([]evaljudge.Verdict, len(s.members))
 	var cost float64
 	var budget *core.BudgetMark
 	for i, m := range s.members {
-		v, _, c, b := s.ask(ctx, x, it, out, m)
-		verdicts[i], cost = v, cost+c
-		if b != nil {
-			budget = b
+		if err := ctx.Err(); err != nil {
+			return Scored{}, err
 		}
+		v, _, c, b := s.ask(ctx, x, it, out, m)
+		verdicts[i], cost, budget = v, cost+c, keepBudget(budget, b)
 	}
-	if ctx.Err() == nil { // an item cut short by the run's end is dropped: its answers count for nothing
-		tallyPanel(run.ID, s.spec.Judge, rj.Rubric, verdicts)
+	if err := ctx.Err(); err != nil {
+		return Scored{}, err
 	}
+	tallyPanel(run.ID, s.spec.Judge, rj.Rubric, verdicts)
 	scores, state, value := verdictScores(s.spec, s.spec.Judge, rj, mv, evaljudge.Reduce(rj.Rubric, verdicts), mac)
 	return Scored{State: state, Value: value, Scores: scores, CostUSD: cost, Budget: budget}, nil
 }

@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import os
 import threading
+import time
 from collections.abc import Generator, Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import Any, TypeVar, cast
@@ -100,14 +101,39 @@ def _unsendable(name: str) -> ValueError:
 
 
 def _no_body_timeout(resp: httpx.Response) -> None:
-    """R6: lift the read timeout for the body of a response whose headers have arrived.
+    """R6: lift the read timeout for the body of an event stream (a 200 text/event-stream) whose headers have
+    arrived. Any other body, an error's included, keeps it, so one that stalls ends as a timeout.
 
     httpcore takes the body's read timeout from request.extensions["timeout"] when the first body read
     starts, and httpx hands it that same dict, so the timeout still bounded the wait for the headers.
     """
+    if resp.status_code != 200 or not resp.headers.get("content-type", "").startswith("text/event-stream"):
+        return
     timeout: object = resp.request.extensions.get("timeout")
     if isinstance(timeout, dict):
         cast(dict[str, float | None], timeout)["read"] = None
+
+
+def _read_by(resp: httpx.Response, deadline: float) -> bytes:
+    """resp's whole body, or httpx.ReadTimeout once time.monotonic() passes deadline. The read timeout bounds each
+    read, so a body that drips ends too, at most one read past the deadline."""
+    parts: list[bytes] = []
+    for chunk in resp.iter_bytes():
+        parts.append(chunk)
+        if time.monotonic() > deadline:
+            raise httpx.ReadTimeout("the timeout passed before the whole body came", request=resp.request)
+    return b"".join(parts)
+
+
+def _write_file(state: State, effect: WriteFile) -> None:
+    """Write a WriteFile, unless it is a snapshot older than the one last written to its path. The check and the
+    write hold state.file_lock, so two racing snapshots never leave the older one on disk."""
+    with state.file_lock:
+        if effect.seq and effect.seq < state.files_written.get(effect.path, 0):
+            return
+        _configfile.write(effect.path, effect.data)
+        if effect.seq:
+            state.files_written[effect.path] = effect.seq
 
 
 def _body_broke(e: Exception) -> NoAnswer:
@@ -553,12 +579,13 @@ class Client:
                 for thread in running:
                     thread.join()
         if isinstance(effect, WriteFile):
-            _configfile.write(effect.path, effect.data)
+            _write_file(self._state, effect)
             return None
         raise _not_here(effect)  # ReadBody, CloseBody or TextEvent
 
     def _send(self, effect: HTTPRequest) -> HTTPResponse | NoAnswer:
-        """Send one request and read its whole body."""
+        """Send one request and read its whole body; with effect.whole, within the timeout."""
+        deadline = time.monotonic() + self._state.timeout
         try:
             resp = self._http.send(_request(self._http, effect), stream=True)
         except _UNSENDABLE as e:
@@ -567,7 +594,7 @@ class Client:
             return _no_answer(e)
         else:
             try:
-                body = resp.read()
+                body = _read_by(resp, deadline) if effect.whole else resp.read()
             except httpx.RequestError:
                 # The headers came, so bobr answered: a body that broke, stalled or cannot be decoded after
                 # them is an empty body, never a gateway that is down, so the call is not sent a second time

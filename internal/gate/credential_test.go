@@ -108,3 +108,48 @@ func TestLimitsPerCredential(t *testing.T) {
 	}
 	allow(t, g, rpm)(core.Usage{}, nil)
 }
+
+// TestTenantKeyEntriesDropped: a tenant key's entries go once no try has used them for two hours, so a revoked or
+// rotated key's id does not stay for the life of the process. The operator's entries stay, and a try still in
+// flight keeps its route state and can still open its vendor circuit when it ends.
+func TestTenantKeyEntriesDropped(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	a := target("fake-a")
+	wantEntries := func(states, vendors int) {
+		t.Helper()
+		if s, v := g.Entries(); s != states || v != vendors {
+			t.Fatalf("the gate keeps %d route states and %d vendor circuits, want %d and %d", s, v, states, vendors)
+		}
+	}
+
+	if r := try(t, g, onKey(a, "tk_old"), fail(core.ErrAuth)); r != nil { // a failure count and an open vendor circuit
+		t.Fatal(r)
+	}
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatal(r)
+	}
+	busy := allow(t, g, onKey(a, "tk_busy"))
+	wantEntries(3, 3)
+
+	c.Add(2*time.Hour - time.Second)
+	if r := try(t, g, onKey(a, "tk_new"), nil); r != nil {
+		t.Fatal(r)
+	}
+	wantEntries(4, 4) // not idle long enough yet
+
+	c.Add(time.Hour)
+	if r := try(t, g, onKey(a, "tk_new"), nil); r != nil {
+		t.Fatal(r)
+	}
+	// tk_old is gone; tk_busy keeps its route state while its try runs, but not its closed vendor circuit.
+	wantEntries(3, 2)
+
+	busy(core.Usage{}, fail(core.ErrAuth))
+	if r := try(t, g, onKey(a, "tk_busy"), nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("tk_busy after its late auth failure: %+v, want circuit_open", r)
+	}
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("the operator's key was refused: %v", r)
+	}
+}

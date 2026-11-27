@@ -18,7 +18,7 @@ The settings of one call merge from the widest level to the narrowest:
 
 A field a narrower level sets replaces the wider one whole: a group's `cache` policy is not merged field by field with the operation's, the operation's replaces it. A field a level leaves unset keeps the wider one's. One more rule: a level that sets a different `model` and no `vendors` drops the vendor order it inherited, because that order belonged to the other model. And a `privacy` requirement only ever narrows, so a narrower level cannot drop a wider one's.
 
-The model a request names counts only for an operation bobr does not know yet, or one still in the group `unsorted`: then it comes right after the group. For any other operation the registry decides, and a request's `model` is ignored.
+The model a request names counts only for an operation bobr does not know yet, or one still in the group `unsorted`: then it comes right after the group. For any other operation the registry decides: a request's `model` counts only when no level sets one.
 
 See what a call of `support.triage` would run with:
 
@@ -85,7 +85,7 @@ Every answer of the gateway tells your app what ran, in its headers:
 | `X-Bobr-Model` | bobr's name of the model that ran |
 | `X-Bobr-Variant` | the variant that ran |
 | `X-Bobr-Cost` | the cost in USD; absent on a streamed answer, whose headers go out before the cost is known |
-| `X-Bobr-Fell-Back` | `true` when an earlier attempt failed and another vendor answered |
+| `X-Bobr-Fell-Back` | `true` when the call took more than one attempt: an earlier one failed, and a later one, on another vendor or the same one again, answered |
 
 A call as tenant `t1`:
 
