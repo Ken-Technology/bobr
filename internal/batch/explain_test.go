@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -19,10 +20,33 @@ import (
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
-// planDetail is a planned event's detail as a planner writes it: the assignments with their estimated cost, and
-// the feasibility table.
-const planDetail = `{"assignments":[{"target":"fake-a@batch","rows":50,"est_usd":0.01}],` +
-	`"targets":[{"target":"fake-a@sync","feasible":true},{"target":"fake-a@batch","feasible":true}]}`
+// planDetail is a planned event's detail in the shape the scheduler writes: the chunks made, each target's cost,
+// and the notes on the targets not used.
+const planDetail = `{"chunks":[{"chunk_id":"c1","target":"fake-a@batch","rows":50}],` +
+	`"targets":[{"target":{"vendor":"fake-a","vendor_model":"small-1","lane":"batch"},"rows":50,"at_risk":0,` +
+	`"est_usd":0.01,"est_finish":"2026-01-01T00:05:00Z","stats_source":"prior"}],` +
+	`"notes":[{"code":"no_capacity","target":{"vendor":"fake-b","vendor_model":"small-1","lane":"batch"},"rows":50}],` +
+	`"est_usd":0.01,"stats_source":"prior"}`
+
+// planEvent is a planned event's detail as the scheduler writes it.
+type planEvent struct {
+	Chunks      json.RawMessage  `json:"chunks"`
+	Targets     []core.PlanTotal `json:"targets"`
+	Notes       []core.PlanNote  `json:"notes"`
+	Omitted     int              `json:"omitted"`
+	EstUSD      float64          `json:"est_usd"`
+	StatsSource string           `json:"stats_source"`
+}
+
+// planEventOf decodes a planned event's detail.
+func planEventOf(t *testing.T, e core.BatchEvent) planEvent {
+	t.Helper()
+	var out planEvent
+	if err := json.Unmarshal(e.Detail, &out); err != nil {
+		t.Fatalf("planned event detail %s: %v", e.Detail, err)
+	}
+	return out
+}
 
 // reader is a key of role read in project.
 func reader(project string) core.Principal {
@@ -285,9 +309,12 @@ func TestExplainUnknownAndExpiredRow(t *testing.T) {
 
 	sqlExec(t, srv, `DELETE FROM batch_rows WHERE job_id = $1`, job.ID)
 	sqlExec(t, srv, `UPDATE batch_jobs SET results_expire_at = now() - interval '1 hour' WHERE id = $1`, job.ID)
-	_, err = explain(t, srv, reader(srv.Project), job.ID, "a")
-	if want := "row a of job " + job.ID + " is no longer stored: the job's results expired"; !errors.Is(err, core.ErrNotFound) || err.Error() != want {
-		t.Fatalf("expired row: %v, want not found %q", err, want)
+	// Once the rows are deleted, a row that was in the job and one that never was answer alike: expired.
+	for _, id := range []string{"a", "zzz"} {
+		_, err = explain(t, srv, reader(srv.Project), job.ID, id)
+		if want := "row " + id + " of job " + job.ID + " is no longer stored: the job's results expired"; !errors.Is(err, core.ErrNotFound) || err.Error() != want {
+			t.Fatalf("expired row %s: %v, want not found %q", id, err, want)
+		}
 	}
 	out, err := explain(t, srv, reader(srv.Project), job.ID, "")
 	if err != nil || !slices.Equal(kindsOf(out.Events), []string{"planned", "completed"}) {
@@ -295,13 +322,22 @@ func TestExplainUnknownAndExpiredRow(t *testing.T) {
 	}
 }
 
-// The explain answers at most the cap of events, the oldest.
+// The explain answers at most the cap of events and the cap of chunks, the oldest of each.
 func TestExplainCapsEvents(t *testing.T) {
 	batch.SetExplainMaxEvents(t, 3)
+	batch.SetExplainMaxChunks(t, 2)
 	srv := servertest.Start(t)
 	job, _ := storeJob(t, srv, srv.Project)
 	kinds := []string{"created", "started", "planned", "submitted", "completed"}
 	addEvents(t, srv, job.ID, time.Now().UTC().Add(-time.Hour), nil, kinds...)
+	var chunkIDs []string
+	for i := range 4 {
+		id := core.NewID()
+		chunkIDs = append(chunkIDs, id)
+		sqlExec(t, srv, `INSERT INTO batch_chunks (id, job_id, project, lane, model, vendor, vendor_model, state, created_at)
+			VALUES ($1, $2, $3, 'sync', 'small-1', 'fake-a', 'small-1', 'ended', now() - make_interval(hours => $4))`,
+			id, job.ID, srv.Project, 4-i)
+	}
 	out, err := explain(t, srv, reader(srv.Project), job.ID, "")
 	if err != nil {
 		t.Fatal(err)
@@ -311,5 +347,54 @@ func TestExplainCapsEvents(t *testing.T) {
 	}
 	if len(out.Plans) != 1 {
 		t.Fatalf("plans %+v, want the planned event among the 3", out.Plans)
+	}
+	got := make([]string, len(out.Chunks))
+	for i, c := range out.Chunks {
+		got[i] = c.ID
+	}
+	if !slices.Equal(got, chunkIDs[:2]) {
+		t.Fatalf("chunks %v, want the 2 oldest %v", got, chunkIDs[:2])
+	}
+}
+
+// A plan decision carries its cost and feasibility table. A job due in 5 minutes cannot use fake-a's vendor batch,
+// whose turnaround is an hour, so its rows go to sync; its planned event, in explain's plans, says what each target
+// that got rows was to cost and when it was to finish, and that the batch target was too slow.
+func TestExplainPlanCostAndFeasibility(t *testing.T) {
+	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { s.Executor = batch.NoExecutor }) // the sync rows fail at once
+	h := newSched(t, `{"expected_minutes":60}`)
+	job := h.start(t, `{"operation":"support.reply","within":"5m","lanes":["batch","sync"]}`, chatRows("a", "b", "c")...)
+	h.round(t)
+
+	out, err := explain(t, h.srv, reader(h.srv.Project), job.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Plans) != 1 {
+		t.Fatalf("plans %+v, want one", out.Plans)
+	}
+	plan := planEventOf(t, out.Plans[0])
+	rows, sum := 0, 0.0
+	for _, tg := range plan.Targets {
+		if tg.Target.Lane != core.LaneSync || tg.Rows == 0 || tg.EstUSD <= 0 || tg.EstFinish.IsZero() || tg.StatsSource == "" {
+			t.Errorf("target %+v, want a sync target with its rows, cost, finish and stats source", tg)
+		}
+		rows += tg.Rows
+		sum += tg.EstUSD
+	}
+	if rows != 3 || len(plan.Targets) == 0 {
+		t.Fatalf("targets %+v, want the 3 rows on sync", plan.Targets)
+	}
+	if plan.EstUSD <= 0 || math.Abs(plan.EstUSD-sum) > 1e-9 || plan.StatsSource == "" || plan.Omitted != 0 {
+		t.Fatalf("plan est_usd %v (targets sum to %v), stats source %q, omitted %d", plan.EstUSD, sum, plan.StatsSource, plan.Omitted)
+	}
+	slow := core.TargetKey{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneBatch}
+	if !slices.ContainsFunc(plan.Notes, func(n core.PlanNote) bool {
+		return n.Code == "batch_too_slow" && n.Target != nil && *n.Target == slow && n.Rows == 3
+	}) {
+		t.Fatalf("notes %+v, want batch_too_slow on fake-a@batch for 3 rows", plan.Notes)
+	}
+	if strings.Contains(string(out.Plans[0].Detail), "text of") {
+		t.Fatalf("the planned event holds row text: %s", out.Plans[0].Detail)
 	}
 }
