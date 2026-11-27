@@ -14,7 +14,7 @@ import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pa
 import { Changes } from './Changes';
 import { Sensitive } from './Operations';
 import {
-  byName, editRole, effectiveRoute, opView, type OpView, ownSettings, type Registry, specOf, THINKING_LADDER, valueText,
+  byName, editRole, effectiveRoute, opView, type OpView, ownSettings, type Registry, type Served, served, specOf, THINKING_LADDER, valueText,
 } from './registry';
 import {
   effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, NAME, type PickPolicy, type PrivacyCheck, type PrivacyNeed, privacyText,
@@ -82,25 +82,35 @@ function ABTest({ v }: { v: OpView }) {
   );
 }
 
-function ModelCard({ v, model }: { v: OpView; model?: ModelSpec }) {
+// ModelCard shows the model the operation names, or the family it names and the model that family
+// runs now, and the vendors that serve it.
+function ModelCard({ v, run }: { v: OpView; run: Served }) {
   const m = v.settings.model;
-  const name = typeof m?.value === 'string' ? m.value : undefined;
+  const name = run.model;
+  const model = run.spec;
   const { tiers, missing } = effectiveRoute(model, v.settings.vendors?.value as string[] | undefined);
-  const served = tiers.map((t) => (t.vendors ?? []).map((x) => x.vendor).join(' and ')).join(', then ');
+  const by = tiers.map((t) => (t.vendors ?? []).map((x) => x.vendor).join(' and ')).join(', then ');
   return (
     <Card>
       <CardHeader title="Model" />
       <div className="cb">
         {name ? (
           <div className="model">
-            <a className="mono rg-mlink" href={href('models', name)}>{name}</a>
+            {run.family ? (
+              <span>
+                Family <a className="mono rg-mlink" href={href('families', run.family)}>{run.family}</a>, on{' '}
+                <a className="mono rg-mlink" href={href('models', name)}>{name}</a>
+              </span>
+            ) : (
+              <a className="mono rg-mlink" href={href('models', name)}>{name}</a>
+            )}
             {m && m.source !== 'operation' && <span className="muted">{FROM_LABEL[m.source]}</span>}
           </div>
         ) : (
           <p className="muted rg-plain">No model is set for this operation.</p>
         )}
         {name && !model && <div className="foot rg-warn">This model is not in the registry.</div>}
-        {model && !missing && served && <div className="foot">{model.family ? `Family ${model.family}, served` : 'Served'} by {served}</div>}
+        {model && !missing && by && <div className="foot">{model.family && !run.family ? `Family ${model.family}, served` : 'Served'} by {by}</div>}
       </div>
     </Card>
   );
@@ -379,15 +389,17 @@ function TenancyForm({ v, admin, onClose, onNext }: { v: OpView; admin: boolean;
   );
 }
 
+// runOf is what the operation's model setting runs: a family name runs the family's current model.
+const runOf = (r: Registry, v: OpView) => served(r, v.settings.model?.value as string | undefined);
+
 function Overview({ r, v, onEdit, onTenancy }: { r: Registry; v: OpView; onEdit?: (t: EditTarget) => void; onTenancy?: () => void }) {
-  const name = v.settings.model?.value as string | undefined;
-  const model = byName(r.models, name) ? specOf<ModelSpec>(byName(r.models, name)) : undefined;
+  const run = runOf(r, v);
   return (
     <>
       {(v.spec.variants?.length ?? 0) > 1 ? <ABTest v={v} /> : <RunningExperiments name={v.name} line />}
       <div className="two">
-        <ModelCard v={v} model={model} />
-        <ThinkingCard v={v} model={model} />
+        <ModelCard v={v} run={run} />
+        <ThinkingCard v={v} model={run.spec} />
       </div>
       <Card className="rg-gap">
         <CardHeader title="Settings" />
@@ -403,13 +415,13 @@ function Overview({ r, v, onEdit, onTenancy }: { r: Registry; v: OpView; onEdit?
 }
 
 function Route({ r, v }: { r: Registry; v: OpView }) {
-  const name = v.settings.model?.value as string | undefined;
-  const o = byName(r.models, name);
+  const run = runOf(r, v);
+  const name = run.model;
   return (
     <Card>
-      <CardHeader title={name ? <>Route for <span className="mono rg-plain">{name}</span></> : 'Route'} />
+      <CardHeader title={name ? <>Route for <span className="mono rg-plain">{name}</span>{run.family && `, family ${run.family}`}</> : 'Route'} />
       <RouteTiers
-        model={o ? specOf<ModelSpec>(o) : undefined}
+        model={run.spec}
         name={name}
         vendors={v.settings.vendors?.value as string[] | undefined}
         from={v.settings.vendors?.source}

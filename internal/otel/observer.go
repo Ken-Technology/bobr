@@ -25,8 +25,10 @@ import (
 )
 
 // Snapshots is where the exporter reads a project's settings, vendors and sealed secrets. *registry.Memory is one.
+// Stale is true while the held snapshot may miss a change (a reload failed): the exporter then sends no text.
 type Snapshots interface {
 	Snapshot(project string) (*core.Snapshot, error)
+	Stale(project string) bool
 }
 
 // CaptureReader reads a call's capture; *capture.Writer is one. Task 06 uses it for full content.
@@ -125,7 +127,8 @@ func (e *Exporter) headers(project string, snap *core.Snapshot, name string) (ma
 }
 
 // prepare returns the spans the exporter sends for one call, or nil when it does not keep the call:
-// keep (sampler.go), then BuildSpans, then applyContent (content.go), then applyLegacy (legacy.go) when spec.Legacy.
+// keep (sampler.go), then sensitiveNow, then BuildSpans, then applyContent (content.go), then applyLegacy
+// (legacy.go) when spec.Legacy.
 func (e *Exporter) prepare(ctx context.Context, project string, spec core.ExporterSpec, end core.CallEnd, snap *core.Snapshot) []*tracepb.Span {
 	if !keep(spec, end) {
 		return nil
@@ -134,6 +137,7 @@ func (e *Exporter) prepare(ctx context.Context, project string, spec core.Export
 	if snap != nil {
 		in.Vendors = snap.Vendors
 	}
+	end = sensitiveNow(end, snap, e.d.Snapshots.Stale(project))
 	spans := BuildSpans(end, in)
 	if spans == nil {
 		return nil
@@ -143,6 +147,20 @@ func (e *Exporter) prepare(ctx context.Context, project string, spec core.Export
 		applyLegacy(spans)
 	}
 	return spans
+}
+
+// sensitiveNow returns end with its rows copied, each marked sensitive when the snapshot holds its operation
+// sensitive now, and every one while the snapshot is stale. A call resolved before an admin marked its operation
+// sensitive, or while this process could not load that change, then sends no text, no reference and no status
+// description, as the call of a sensitive operation does.
+func sensitiveNow(end core.CallEnd, snap *core.Snapshot, stale bool) core.CallEnd {
+	end.Rows = slices.Clone(end.Rows)
+	for i, r := range end.Rows {
+		if stale || snap != nil && snap.Operations[r.Operation].Sensitive {
+			end.Rows[i].Sensitive = true
+		}
+	}
+	return end
 }
 
 // batchFor wraps spans in one ResourceSpans with the resource (service.name, service.version,

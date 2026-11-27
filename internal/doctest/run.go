@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,8 +47,10 @@ const stderrLines = 20
 const pythonCommand = "scripts/uv.sh run --project sdk/python python -"
 
 // saveEnv is the EXIT trap of every sh block: it writes what the block exported (under set -a, every
-// variable it assigned) back to the page's environment file, leaving out what bash sets itself, and keeps
-// the block's exit code. A block that exits, or that set -e stops, still saves.
+// variable it assigned) to env.next, leaving out what bash sets itself, and keeps the block's exit code.
+// A block that exits, or that set -e stops, still saves. Run moves env.next over the page's environment
+// file after the block, so a block whose own trap on EXIT or exec replaced this one fails, instead of
+// leaving the next block without what it exported.
 const saveEnv = `__bobr_doctest_save() {
 	__bobr_doctest_rc=$?
 	set +a +e +u
@@ -75,6 +78,15 @@ func Run(ctx context.Context, p *Page, o RunOptions) (blocks int, failed *Failur
 	if err := os.WriteFile(envFile, []byte(envScript(o.Env)), 0o600); err != nil {
 		return 0, &Failure{Path: p.Path, Line: 1, Message: fmt.Sprintf("write the environment: %v", err)}
 	}
+	// A block may leave a process running in the background, such as a server the next block uses. Each
+	// block runs in a process group of its own, and the groups still alive after their block are killed
+	// when the page ends, whatever happened.
+	var groups []int
+	defer func() {
+		for _, g := range groups {
+			_ = syscall.Kill(-g, syscall.SIGKILL)
+		}
+	}()
 	for i, b := range p.Blocks {
 		if !b.Run || (b.Setup && !o.RunSetup) {
 			continue
@@ -83,7 +95,11 @@ func Run(ctx context.Context, p *Page, o RunOptions) (blocks int, failed *Failur
 		if err := appendFile(envFile, envScript(o.Pin)); err != nil {
 			return blocks, &Failure{Path: p.Path, Line: b.Line, Message: fmt.Sprintf("write the environment: %v", err)}
 		}
-		if msg := runBlock(ctx, b, o.Dir, tmp, envFile, i, timeout); msg != "" {
+		msg, group := runBlock(ctx, b, o.Dir, tmp, envFile, i, timeout)
+		if group != 0 {
+			groups = append(groups, group)
+		}
+		if msg != "" {
 			return blocks, &Failure{Path: p.Path, Line: b.Line, Message: msg}
 		}
 	}
@@ -106,28 +122,30 @@ func appendFile(path, s string) error {
 	return f.Close()
 }
 
-// runBlock runs one block and returns why it failed, or "".
-func runBlock(ctx context.Context, b Block, dir, tmp, envFile string, i int, timeout time.Duration) string {
+// runBlock runs one block and returns why it failed, or "", and the block's process group when a process
+// of it still runs after the block, or 0.
+func runBlock(ctx context.Context, b Block, dir, tmp, envFile string, i int, timeout time.Duration) (msg string, group int) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	next := filepath.Join(tmp, "env.next")
 	var cmd *exec.Cmd
 	switch b.Lang {
 	case "sh":
 		body := filepath.Join(tmp, fmt.Sprintf("block-%d-line-%d.sh", i, b.Line))
 		script := filepath.Join(tmp, fmt.Sprintf("block-%d.bash", i))
-		wrapper := fmt.Sprintf(saveEnv, quote(envFile)) + ". " + quote(envFile) + "\nset -a\n. " + quote(body) + "\n"
+		wrapper := fmt.Sprintf(saveEnv, quote(next)) + ". " + quote(envFile) + "\nset -a\n. " + quote(body) + "\n"
 		if err := os.WriteFile(body, []byte(b.Body), 0o600); err != nil {
-			return fmt.Sprintf("write the block: %v", err)
+			return fmt.Sprintf("write the block: %v", err), 0
 		}
 		if err := os.WriteFile(script, []byte(wrapper), 0o600); err != nil {
-			return fmt.Sprintf("write the block: %v", err)
+			return fmt.Sprintf("write the block: %v", err), 0
 		}
 		cmd = exec.CommandContext(ctx, "bash", script)
 	case "python":
 		cmd = exec.CommandContext(ctx, "bash", "-c", `. "$1" && exec `+pythonCommand, "bash", envFile)
 		cmd.Stdin = strings.NewReader(b.Body)
 	default:
-		return fmt.Sprintf("a %s block cannot run", b.Lang)
+		return fmt.Sprintf("a %s block cannot run", b.Lang), 0
 	}
 	cmd.Dir = dir
 	// The environment comes only from the file, so a variable a block unsets stays unset.
@@ -140,30 +158,41 @@ func runBlock(ctx context.Context, b Block, dir, tmp, envFile string, i int, tim
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
+	if cmd.Process != nil && syscall.Kill(-cmd.Process.Pid, 0) == nil {
+		group = cmd.Process.Pid // bash led the group, and a process it started still runs
+	}
 
 	if ctx.Err() != nil {
 		why := fmt.Sprintf("timed out after %s", timeout)
 		if errors.Is(ctx.Err(), context.Canceled) {
 			why = "canceled"
 		}
-		return fmt.Sprintf("%s; stderr:%s", why, tail(stderr.String(), stderrLines))
+		return fmt.Sprintf("%s; stderr:%s", why, tail(stderr.String(), stderrLines)), group
 	}
 	code := -1
 	if cmd.ProcessState != nil {
 		code = cmd.ProcessState.ExitCode()
 	}
 	if code < 0 {
-		return fmt.Sprintf("did not exit: %v; stderr:%s", err, tail(stderr.String(), stderrLines))
+		return fmt.Sprintf("did not exit: %v; stderr:%s", err, tail(stderr.String(), stderrLines)), group
 	}
 	if code != b.Exit {
-		return fmt.Sprintf("exit %d, want %d; stderr:%s", code, b.Exit, tail(stderr.String(), stderrLines))
+		return fmt.Sprintf("exit %d, want %d; stderr:%s", code, b.Exit, tail(stderr.String(), stderrLines)), group
+	}
+	if b.Lang == "sh" {
+		if err := os.Rename(next, envFile); errors.Is(err, fs.ErrNotExist) {
+			return "the block saved no environment for the next one: its own trap on EXIT, or an exec, " +
+				"replaced the trap that saves it", group
+		} else if err != nil {
+			return fmt.Sprintf("save the environment: %v", err), group
+		}
 	}
 	if b.Expected != nil {
 		if ok, line, want, got := Match(*b.Expected, stdout.String()); !ok {
-			return fmt.Sprintf("output line %d: want %q, got %q; stdout:%s", line, want, got, tail(stdout.String(), 40))
+			return fmt.Sprintf("output line %d: want %q, got %q; stdout:%s", line, want, got, tail(stdout.String(), 40)), group
 		}
 	}
-	return ""
+	return "", group
 }
 
 // Match reports whether got matches want by the rules of docs/README.md, and when not,

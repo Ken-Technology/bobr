@@ -63,6 +63,12 @@ export function notBuilt(e: unknown): boolean {
   return e instanceof ApiError && e.status === 404 && e.message.endsWith('is not built yet');
 }
 
+// retryable reports whether asking again can answer otherwise: a network failure, a server error or
+// a rate limit. A 4xx is the request itself, and the same request gets the same answer.
+export function retryable(e: unknown): boolean {
+  return !(e instanceof ApiError) || e.status >= 500 || e.status === 429;
+}
+
 // statusTone colors a catalog status: ga is ok, any other status a warning, none nothing.
 export function statusTone(status: string | undefined): 'ok' | 'warn' | 'none' {
   if (!status) return 'none';

@@ -72,6 +72,7 @@ describe('capacity helpers', () => {
     expect(holdLeft(hold('fake-d', '', '2026-11-24T10:08:00Z'), NOW)).toBe('8 min left');
     expect(holdLeft(hold('fake-d', '', '2026-11-24T10:00:30Z'), NOW)).toBe('ending');
     expect(holdLeft(hold('fake-d', '', '2026-11-24T09:59:00Z'), NOW)).toBe('ending');
+    expect(holdLeft(hold('fake-d', '', 'not a time'), NOW)).toBe('ending');
   });
 
   it('keyText and holdOf prefer the operator key', () => {
