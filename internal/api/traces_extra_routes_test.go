@@ -39,12 +39,6 @@ func TestTraceExtraRoutesNotBuilt(t *testing.T) {
 	}
 
 	for _, c := range []struct{ path, pattern string }{
-		{"/api/public/traces", "GET /api/public/traces"},
-		{"/api/public/traces/" + trace, "GET /api/public/traces/{traceId}"},
-		{"/api/public/observations", "GET /api/public/observations"},
-		{"/api/public/observations/00f067aa0ba902b7", "GET /api/public/observations/{observationId}"},
-		{"/api/public/sessions", "GET /api/public/sessions"},
-		{"/api/public/sessions/sess-42", "GET /api/public/sessions/{sessionId}"},
 		{"/api/public/scores", "GET /api/public/scores"},
 		{"/api/public/v2/scores", "GET /api/public/v2/scores"},
 		{"/api/public/v2/observations", "GET /api/public/v2/observations"},

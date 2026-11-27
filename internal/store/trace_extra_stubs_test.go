@@ -13,7 +13,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/store"
 )
 
-// Every method of core.TraceExtraStore answers ErrNotBuilt until its task lands; task 73 built the search ones.
+// Every method of core.TraceExtraStore answers ErrNotBuilt until its task lands; task 73 built the search ones, task 77 ObservationTrace.
 func TestTraceExtraStubs(t *testing.T) {
 	ctx := context.Background()
 	var st *store.PG // the stubs touch nothing
@@ -27,10 +27,9 @@ func TestTraceExtraStubs(t *testing.T) {
 			_, err := st.SettledSessions(ctx, "demo", now.Add(-time.Hour), now, core.TraceFilter{}, 10)
 			return err
 		},
-		"ObservationTrace": func() error { _, err := st.ObservationTrace(ctx, "demo", "00f067aa0ba902b7", now); return err },
 	}
-	if len(calls) != 3 { // task 73 built the seven search methods
-		t.Fatalf("%d methods checked, want the 3 of core.TraceExtraStore still stubbed", len(calls))
+	if len(calls) != 2 { // task 73 built the seven search methods, task 77 ObservationTrace
+		t.Fatalf("%d methods checked, want the 2 of core.TraceExtraStore still stubbed", len(calls))
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, store.ErrNotBuilt) || !errors.Is(err, core.ErrNotFound) {

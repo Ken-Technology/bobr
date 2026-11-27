@@ -1,0 +1,237 @@
+{
+  "Trace": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "id": "string",
+      "timestamp": "datetime",
+      "name": "nullable<string>",
+      "input": "optional<unknown>",
+      "output": "optional<unknown>",
+      "sessionId": "nullable<string>",
+      "release": "nullable<string>",
+      "version": "nullable<string>",
+      "userId": "nullable<string>",
+      "metadata": "optional<map<string, unknown>>",
+      "tags": "list<string>",
+      "public": "boolean",
+      "environment": "string"
+    },
+    "extra": ["createdAt", "updatedAt", "externalId", "bookmarked", "projectId"]
+  },
+  "TraceWithDetails": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "Trace",
+    "fields": {
+      "htmlPath": "string",
+      "latency": "optional<nullable<double>>",
+      "totalCost": "optional<nullable<double>>",
+      "observations": "optional<nullable<list<string>>>",
+      "scores": "optional<nullable<list<string>>>"
+    }
+  },
+  "TraceWithFullDetails": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "Trace",
+    "fields": {
+      "htmlPath": "string",
+      "latency": "optional<nullable<double>>",
+      "totalCost": "optional<nullable<double>>",
+      "observations": "list<ObservationsView>",
+      "scores": "list<ScoreV1>",
+      "_deprecation": "optional<Deprecation>"
+    }
+  },
+  "Observation": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "id": "string",
+      "traceId": "nullable<string>",
+      "type": "string",
+      "name": "nullable<string>",
+      "startTime": "datetime",
+      "endTime": "nullable<datetime>",
+      "completionStartTime": "nullable<datetime>",
+      "model": "nullable<string>",
+      "modelParameters": "unknown",
+      "input": "unknown",
+      "version": "nullable<string>",
+      "metadata": "optional<map<string, unknown>>",
+      "output": "unknown",
+      "usage": "Usage",
+      "level": "ObservationLevel",
+      "statusMessage": "nullable<string>",
+      "parentObservationId": "nullable<string>",
+      "promptId": "nullable<string>",
+      "usageDetails": "map<string, integer>",
+      "costDetails": "map<string, double>",
+      "environment": "string"
+    }
+  },
+  "ObservationsView": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "Observation",
+    "fields": {
+      "promptName": "nullable<string>",
+      "promptVersion": "nullable<integer>",
+      "modelId": "nullable<string>",
+      "inputPrice": "nullable<double>",
+      "outputPrice": "nullable<double>",
+      "totalPrice": "nullable<double>",
+      "calculatedInputCost": "nullable<double>",
+      "calculatedOutputCost": "nullable<double>",
+      "calculatedTotalCost": "nullable<double>",
+      "latency": "nullable<double>",
+      "timeToFirstToken": "nullable<double>"
+    },
+    "extra": ["promptTokens", "completionTokens", "totalTokens", "unit", "usagePricingTierName", "usagePricingTierId"]
+  },
+  "ObservationsViewSingle": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "ObservationsView",
+    "fields": {
+      "_deprecation": "optional<Deprecation>"
+    }
+  },
+  "Usage": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "input": "integer",
+      "output": "integer",
+      "total": "integer",
+      "unit": "nullable<string>",
+      "inputCost": "optional<double>",
+      "outputCost": "optional<double>",
+      "totalCost": "optional<double>"
+    }
+  },
+  "Session": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "id": "string",
+      "createdAt": "datetime",
+      "projectId": "string",
+      "environment": "string"
+    }
+  },
+  "SessionWithTraces": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "Session",
+    "fields": {
+      "traces": "list<Trace>",
+      "_deprecation": "optional<Deprecation>"
+    }
+  },
+  "BaseScoreV1": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "id": "string",
+      "traceId": "string",
+      "name": "string",
+      "source": "ScoreSource",
+      "observationId": "optional<nullable<string>>",
+      "timestamp": "datetime",
+      "createdAt": "datetime",
+      "updatedAt": "datetime",
+      "authorUserId": "nullable<string>",
+      "comment": "nullable<string>",
+      "metadata": "optional<map<string, unknown>>",
+      "configId": "nullable<string>",
+      "queueId": "nullable<string>",
+      "environment": "string"
+    }
+  },
+  "ScoreV1": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "discriminant": "dataType",
+    "union": {
+      "NUMERIC": "NumericScoreV1",
+      "CATEGORICAL": "CategoricalScoreV1",
+      "BOOLEAN": "BooleanScoreV1",
+      "TEXT": "TextScoreV1"
+    }
+  },
+  "NumericScoreV1": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScoreV1",
+    "fields": {
+      "value": "double"
+    }
+  },
+  "CategoricalScoreV1": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScoreV1",
+    "fields": {
+      "value": "double",
+      "stringValue": "string"
+    }
+  },
+  "BooleanScoreV1": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScoreV1",
+    "fields": {
+      "value": "double",
+      "stringValue": "string"
+    }
+  },
+  "TextScoreV1": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "extends": "BaseScoreV1",
+    "fields": {
+      "stringValue": "string"
+    }
+  },
+  "ObservationLevel": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "enum": ["DEBUG", "DEFAULT", "WARNING", "ERROR"]
+  },
+  "ScoreSource": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "enum": ["ANNOTATION", "API", "EVAL"]
+  },
+  "ScoreDataType": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "enum": ["NUMERIC", "BOOLEAN", "CATEGORICAL", "CORRECTION", "TEXT"]
+  },
+  "Deprecation": {
+    "source": "fern/apis/server/definition/commons.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "message": "string",
+      "replacement": "optional<string>",
+      "docsUrl": "optional<string>",
+      "sunsetAt": "optional<string>"
+    }
+  },
+  "MetaResponse": {
+    "source": "fern/apis/server/definition/utils/pagination.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "page": "integer",
+      "limit": "integer",
+      "totalItems": "integer",
+      "totalPages": "integer"
+    }
+  },
+  "Traces": {
+    "source": "fern/apis/server/definition/trace.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "data": "list<TraceWithDetails>",
+      "meta": "MetaResponse",
+      "_deprecation": "optional<Deprecation>"
+    }
+  },
+  "ObservationsViews": {
+    "source": "fern/apis/server/definition/legacy/observations-v1.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "data": "list<ObservationsView>",
+      "meta": "MetaResponse",
+      "_deprecation": "optional<Deprecation>"
+    }
+  },
+  "PaginatedSessions": {
+    "source": "fern/apis/server/definition/sessions.yml@4ca201226d3c4de3614588cd1337ae178f63e74b",
+    "fields": {
+      "data": "list<Session>",
+      "meta": "MetaResponse",
+      "_deprecation": "optional<Deprecation>"
+    }
+  }
+}
