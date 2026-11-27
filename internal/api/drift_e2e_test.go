@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -145,7 +146,7 @@ func TestDriftRouteRules(t *testing.T) {
 		{"days=0", "days"}, {"days=91", "days"}, {"days=1.5", "days"},
 		{"min=0", "min"}, {"min=1000001", "min"}, {"min=many", "min"},
 		{"threshold=0", "threshold"}, {"threshold=1.5", "threshold"}, {"threshold=-0.1", "threshold"}, {"threshold=NaN", "threshold"},
-		{"question=b2b%01", "question"},
+		{"question=b2b%00", "question"}, {"question=b2b%FF", "question"}, {"question=" + strings.Repeat("q", 129), "question"},
 	} {
 		resp, body := srv.Do(t, "GET", path+"?operation=lead.fit&"+tc.query, "")
 		wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
@@ -187,4 +188,47 @@ func TestDriftRouteRules(t *testing.T) {
 	}
 	resp, body = srv.Do(t, "GET", path+"?operation=lead.fit", "", "Authorization", "Bearer "+driftKey(t, srv, "drift-call", core.RoleCall))
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
+}
+
+// The question filter takes any id an evaluation could store, and a report over MaxDriftSeries series answers 400.
+func TestDriftQuestionFilter(t *testing.T) {
+	srv := servertest.Start(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	question := func(id string, rows []core.VerdictRow) []core.VerdictRow {
+		for i := range rows {
+			rows[i].QuestionID = id
+		}
+		return rows
+	}
+	// A tab (stored before ids refused control characters) and 100 three-byte characters: 300 bytes.
+	wide := strings.Repeat("問", 100)
+	for _, id := range []string{"tab\tq", wide, strings.Repeat("é", core.MaxEvalIDLen)} {
+		if err := srv.Store.InsertVerdicts(ctx, question(id, driftVerdicts(srv.Project, now, 1))); err != nil {
+			t.Fatal(err)
+		}
+		resp, body := srv.Do(t, "GET", "/admin/v1/verdicts/drift?operation=lead.fit&question="+url.QueryEscape(id), "")
+		var ans struct{ Rows []verdict.DriftRow }
+		if err := json.Unmarshal(body, &ans); err != nil || resp.StatusCode != http.StatusOK || len(ans.Rows) != 1 ||
+			ans.Rows[0].Question != id {
+			t.Fatalf("question %q: %d %s", id, resp.StatusCode, body)
+		}
+	}
+
+	// One more series than the cap: the report asks for a question, which it then answers.
+	var many []core.VerdictRow
+	for i := range verdict.MaxDriftSeries + 1 {
+		rows := question(fmt.Sprintf("q%d", i), driftVerdicts(srv.Project, now, 1))
+		rows[0].Operation = "lead.many"
+		many = append(many, rows...)
+	}
+	if err := srv.Store.InsertVerdicts(ctx, many); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := srv.Do(t, "GET", "/admin/v1/verdicts/drift?operation=lead.many", "")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", verdict.ErrTooManySeries.Error())
+	resp, body = srv.Do(t, "GET", "/admin/v1/verdicts/drift?operation=lead.many&question=q7", "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"question":"q7"`) {
+		t.Fatalf("one question of many: %d %s", resp.StatusCode, body)
+	}
 }

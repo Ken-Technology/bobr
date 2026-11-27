@@ -33,8 +33,8 @@ type chunkIn struct {
 
 // DecodeChunk reads one chat.completion.chunk, the data of one event. Its error is always a *core.VendorError.
 // An error event (a top-level "error" object) is refused for a content filter, billing for insufficient_quota,
-// and server_error otherwise. Keys bobr does not read (role, refusal, reasoning_content, logprobs and the rest)
-// are ignored.
+// and server_error otherwise, with HTTP status 200: the vendor answered, so its message is the vendor's text.
+// Keys bobr does not read (role, refusal, reasoning_content, logprobs and the rest) are ignored.
 func DecodeChunk(data []byte) (*core.Chunk, error) {
 	var top map[string]json.RawMessage
 	if json.Unmarshal(data, &top) != nil || top == nil {
@@ -46,7 +46,7 @@ func DecodeChunk(data []byte) (*core.Chunk, error) {
 			Code    any    `json:"code"`
 		}
 		_ = json.Unmarshal(top["error"], &e)
-		ve := &core.VendorError{Kind: core.ErrServer, Message: cut(e.Message, 300)}
+		ve := &core.VendorError{Kind: core.ErrServer, HTTPStatus: 200, Message: cut(e.Message, 300)}
 		switch e.Code {
 		case "content_filter", "content_policy_violation":
 			ve.Kind = core.ErrRefused

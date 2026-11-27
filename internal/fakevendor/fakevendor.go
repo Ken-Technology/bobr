@@ -15,8 +15,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -106,6 +108,7 @@ type Vendor struct {
 	missing  []string
 	inFlight int
 	rate     rateWindow
+	ln       net.Listener
 	srv      *http.Server
 	keys     *keyState  // what PUT /_fake/keys set; nil until the first one
 	rules    *ruleState // the rules; nil until the first are set
@@ -141,16 +144,55 @@ type rateWindow struct {
 	requests, tokens int
 }
 
-// New starts a fake vendor listening on addr ("127.0.0.1:0" picks a free port).
+// New starts a fake vendor listening on addr ("127.0.0.1:0" picks a free port): Listen, then Serve.
 func New(addr string) (*Vendor, error) {
+	v, err := Listen(addr)
+	if err != nil {
+		return nil, err
+	}
+	v.Serve()
+	return v, nil
+}
+
+// Listen makes a fake vendor bound to addr that answers nothing until Serve: a request that comes in before
+// waits. A program sets the Vendor's fields in between, so no request is answered before they are set.
+func Listen(addr string) (*Vendor, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	v := &Vendor{URL: "http://" + ln.Addr().String()}
-	v.srv = &http.Server{Handler: v.mux(), ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = v.srv.Serve(ln) }()
+	v := &Vendor{URL: "http://" + ln.Addr().String(), ln: ln}
+	v.srv = &http.Server{Handler: v.handler(), ReadHeaderTimeout: 10 * time.Second}
 	return v, nil
+}
+
+// Serve starts answering requests, in its own goroutine. Call it once.
+func (v *Vendor) Serve() { go func() { _ = v.srv.Serve(v.ln) }() }
+
+// handler is v's mux, except that a path not in clean form, such as //v1/chat/completions or one with a "." or
+// ".." element, goes to serveUnknown: the mux would redirect it to the clean path without logging it.
+func (v *Vendor) handler() http.Handler {
+	m := v.mux()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.EscapedPath(); p != cleanPath(p) {
+			v.serveUnknown(w, r)
+			return
+		}
+		m.ServeHTTP(w, r)
+	})
+}
+
+// cleanPath is p as net/http's ServeMux cleans it before routing: rooted, with no empty, "." or ".." element,
+// and a trailing slash kept.
+func cleanPath(p string) string {
+	if p == "" || p[0] != '/' {
+		p = "/" + p
+	}
+	c := path.Clean(p)
+	if strings.HasSuffix(p, "/") && c != "/" {
+		c += "/"
+	}
+	return c
 }
 
 // mux routes v's requests: the formats, the controls, the webhook receiver and, for any other path, serveUnknown.
@@ -186,7 +228,10 @@ func Start(t testing.TB) *Vendor {
 }
 
 // Close stops the server and drops its connections.
-func (v *Vendor) Close() { _ = v.srv.Close() }
+func (v *Vendor) Close() {
+	_ = v.srv.Close()
+	_ = v.ln.Close() // Serve may not have run
+}
 
 // Script queues replies. Each request takes the next one its path and body match; when none does, the first rule it
 // matches answers, else the default reply.
@@ -242,14 +287,15 @@ func (v *Vendor) serveFormat(f format, w http.ResponseWriter, r *http.Request) {
 
 	switch refuse {
 	case 0:
+	case http.StatusUnauthorized: // a request without a key counts against no rate limit, as on a real vendor
+		f.fail(w, refuse)
+		return
 	case http.StatusNotFound:
 		v.rateHeaders(w, f, 0)
 		f.missing(w, model)
 		return
-	case http.StatusTooManyRequests:
-		w.Header().Set("Retry-After", "1")
-		fallthrough
 	default:
+		w.Header().Set("Retry-After", "1")
 		v.rateHeaders(w, f, 0)
 		f.fail(w, refuse)
 		return
@@ -276,6 +322,13 @@ func (v *Vendor) serveFormat(f format, w http.ResponseWriter, r *http.Request) {
 	in := *req
 	in.in, in.v = r, v
 	reply.Usage = v.usage(in, reply.Usage)
+	if u := reply.Usage; u != nil && u.check() != nil {
+		// A usage set in Go that the routes would refuse, such as more cache tokens than prompt tokens, would
+		// report a negative count: a 500 makes the test that set it fail instead.
+		v.rateHeaders(w, f, 0)
+		f.fail(w, http.StatusInternalServerError)
+		return
+	}
 	v.rateHeaders(w, f, f.tokens(reply.Usage))
 	setHeaders(w, reply)
 	f.answer(w, in, reply)
@@ -327,26 +380,21 @@ func (v *Vendor) answered(req *Request) {
 }
 
 // take removes and returns the first queued reply req matches (its Path and Contains); else it returns the answer
-// of the first rule req matches, else the default. The caller holds mu.
+// of the first rule req matches, else the default. It parses req's body at most once, and only when a queued
+// reply or a rule reads it. The caller holds mu.
 func (v *Vendor) take(req *Request) Reply {
-	var b body
-	read := false // b is read on the first queued reply with Contains
+	b := body{raw: req.Body}
 	for i, r := range v.queue {
 		if r.Path != "" && r.Path != req.Path {
 			continue
 		}
-		if r.Contains != "" {
-			if !read {
-				b, read = readBody(req.Body), true
-			}
-			if !b.contains(r.Contains) {
-				continue
-			}
+		if r.Contains != "" && !b.contains(r.Contains) {
+			continue
 		}
 		v.queue = slices.Delete(v.queue, i, i+1)
 		return r
 	}
-	if r, ok := v.rule(req); ok {
+	if r, ok := v.rule(req.Path, &b); ok {
 		return r
 	}
 	return v.def
