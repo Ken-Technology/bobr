@@ -125,7 +125,7 @@ func TestLangfuseObservationsV2(t *testing.T) {
 		t.Errorf("S1's input: %s", s1["input"])
 	}
 
-	lfOK(t, srv, fx.read, base+"&limit=1000", "ObservationsV2Response", &p)
+	lfOK(t, srv, fx.read, base+"&limit=1000&filter=&isRootObservation=", "ObservationsV2Response", &p)
 	if len(p.Data) != 7 || p.Meta.Cursor != "" {
 		t.Errorf("limit=1000: %v, cursor %q", p.ids(), p.Meta.Cursor)
 	}
@@ -379,6 +379,7 @@ func TestLangfuseListScoresV2(t *testing.T) {
 		"userId=user-7&traceTags=vip": {"resolved", "trace_limits", "helpfulness"}, "traceTags=nope": {}, "name=resolved": {"resolved"},
 		"observationId=" + lfS1: {"helpfulness"}, "environment=staging": {"resolved", "trace_limits", "helpfulness"}, "environment=default": {},
 		"limit=1&page=2": {"trace_limits"}, "fromTimestamp=2099-01-01T00:00:00Z": {},
+		"name=&value=&configId=&userId=&fields=score": {"resolved", "trace_limits", "helpfulness"}, // "" is as if absent
 	} {
 		lfOK(t, srv, fx.read, "/api/public/v2/scores?traceId="+agentTrace+"&"+q, "GetScoresResponse", &p)
 		if !slices.Equal(p.names(), want) {
@@ -480,6 +481,7 @@ func TestLangfuseListScoresV3(t *testing.T) {
 		"dataType=NUMERIC&valueMin=0.5&valueMax=1": {"trace_limits"}, "dataType=NUMERIC&valueMax=0.5": {}, "source=eval": {"resolved", "trace_limits"},
 		"observationId=" + lfS1: {"helpfulness"}, "name=resolved,helpfulness": {"resolved", "helpfulness"}, "configId=x": {},
 		"environment=staging": {"resolved", "trace_limits", "helpfulness"}, "toTimestamp=2020-01-01T00:00:00Z": {},
+		"valueMin=&valueMax=&configId=&id=": {"resolved", "trace_limits", "helpfulness"},
 	} {
 		lfOK(t, srv, fx.read, lfV3+"?traceId="+agentTrace+"&"+q, "GetScoresV3Response", &p)
 		if !slices.Equal(p.names(), want) {

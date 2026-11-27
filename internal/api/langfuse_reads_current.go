@@ -131,7 +131,7 @@ func compare(x float64, op string, y float64) bool {
 // trace, session or run, newest first.
 func (a *API) langfuseListScores(w http.ResponseWriter, r *http.Request) {
 	ctx, project, q := r.Context(), principal(r).Project, r.URL.Query()
-	if q.Has("filter") {
+	if q.Has("filter") { // even empty: task 77's list check refuses any filter
 		langfuseBad(w, "filter is not supported on scores: use the query parameters")
 		return
 	}
@@ -149,11 +149,11 @@ func (a *API) langfuseListScores(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	op, value := q.Get("operator"), math.NaN()
+	op, value, user := q.Get("operator"), math.NaN(), q.Get("userId") // a parameter set to "" is as if absent
 	src, dataType := q.Get("source"), q.Get("dataType")
 	switch {
 	case msg != "":
-	case !withTrace && (q.Has("userId") || q.Has("traceTags")):
+	case !withTrace && (user != "" || len(q["traceTags"]) > 0):
 		msg = "userId and traceTags need fields to hold trace"
 	case src != "" && !slices.Contains([]string{"ANNOTATION", "API", "EVAL"}, src):
 		msg = "source must be ANNOTATION, API or EVAL"
@@ -161,9 +161,9 @@ func (a *API) langfuseListScores(w http.ResponseWriter, r *http.Request) {
 		msg = "dataType must be NUMERIC, BOOLEAN, CATEGORICAL, CORRECTION or TEXT"
 	case op != "" && !slices.Contains([]string{"<", ">", "<=", ">=", "!=", "="}, op):
 		msg = "operator must be one of <, >, <=, >=, !=, ="
-	case op != "" && !q.Has("value"):
+	case op != "" && q.Get("value") == "":
 		msg = "operator needs value"
-	case q.Has("value"):
+	case q.Get("value") != "":
 		var err error
 		if value, err = strconv.ParseFloat(q.Get("value"), 64); err != nil || math.IsNaN(value) {
 			msg = "value must be a number"
@@ -180,7 +180,7 @@ func (a *API) langfuseListScores(w http.ResponseWriter, r *http.Request) {
 	}
 	data := []map[string]any{}
 	var total int64
-	if !q.Has("configId") && !q.Has("queueId") { // bobr's scores have neither
+	if q.Get("configId") == "" && q.Get("queueId") == "" { // bobr's scores have neither
 		list, err := a.readScores(ctx, project, kind, []string{q.Get(kind)})
 		if err != nil {
 			a.langfuseStoreError(w, err)
@@ -189,7 +189,7 @@ func (a *API) langfuseListScores(w http.ResponseWriter, r *http.Request) {
 		ids, obsIDs := q.Get("scoreIds"), q.Get("observationId")
 		for _, sr := range list {
 			v, ok := langfuse.ScoreV2Of(sr.l, sr.s, sr.tr, withTrace)
-			if !ok || q.Has("name") && sr.s.Name != q.Get("name") || src != "" && v["source"] != src || dataType != "" && v["dataType"] != dataType ||
+			if !ok || q.Get("name") != "" && sr.s.Name != q.Get("name") || src != "" && v["source"] != src || dataType != "" && v["dataType"] != dataType ||
 				!l.from.IsZero() && sr.s.CreatedAt.Before(l.from) || !l.to.IsZero() && !sr.s.CreatedAt.Before(l.to) ||
 				len(q["environment"]) > 0 && !slices.Contains(q["environment"], v["environment"].(string)) ||
 				ids != "" && !slices.Contains(strings.Split(ids, ","), sr.s.ID) ||
@@ -202,8 +202,8 @@ func (a *API) langfuseListScores(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 			}
-			if q.Has("userId") || q.Has("traceTags") {
-				if sr.tr == nil || q.Has("userId") && sr.tr.UserID != q.Get("userId") ||
+			if user != "" || len(q["traceTags"]) > 0 {
+				if sr.tr == nil || user != "" && sr.tr.UserID != user ||
 					slices.ContainsFunc(q["traceTags"], func(tag string) bool { return !slices.Contains(sr.tr.Tags, tag) }) {
 					continue
 				}
@@ -263,8 +263,8 @@ func (a *API) langfuseListObservationsV2(w http.ResponseWriter, r *http.Request)
 	var conds []langfuse.Condition
 	var from, to time.Time
 	traceID, where := q.Get("traceId"), url.Values{}
-	textTerms := []string{}
-	if q.Has("filter") {
+	textTerms, byFilter := []string{}, q.Get("filter") != ""
+	if byFilter {
 		if conds, err = langfuse.ParseConditions(q.Get("filter")); err != nil {
 			bad(err.Error())
 			return
@@ -298,7 +298,7 @@ func (a *API) langfuseListObservationsV2(w http.ResponseWriter, r *http.Request)
 		case msg != "":
 		case v != "" && !slices.Contains([]string{"DEBUG", "DEFAULT", "WARNING", "ERROR"}, v):
 			msg = "level must be DEBUG, DEFAULT, WARNING or ERROR"
-		case q.Has("isRootObservation") && q.Get("isRootObservation") != "true" && q.Get("isRootObservation") != "false":
+		case q.Get("isRootObservation") != "" && q.Get("isRootObservation") != "true" && q.Get("isRootObservation") != "false":
 			msg = "isRootObservation must be true or false"
 		}
 		if msg != "" {
@@ -334,7 +334,7 @@ func (a *API) langfuseListObservationsV2(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	keep := func(l *langfuse.Loaded, o langfuse.Observation) bool {
-		if q.Has("filter") {
+		if byFilter {
 			return !slices.ContainsFunc(conds, func(c langfuse.Condition) bool { return !c.Holds(l, o, l.Sum.Matches) })
 		}
 		root := q.Get("isRootObservation")
@@ -485,7 +485,7 @@ func (a *API) langfuseListScoresV3(w http.ResponseWriter, r *http.Request) {
 		msg = m
 	case len(lists["value"]) > 0 && (len(types) != 1 || !slices.Contains([]string{"NUMERIC", "BOOLEAN", "CATEGORICAL"}, types[0])):
 		msg = "value needs one dataType: NUMERIC, BOOLEAN or CATEGORICAL"
-	case (q.Has("valueMin") || q.Has("valueMax")) && (len(types) != 1 || types[0] != "NUMERIC"):
+	case (q.Get("valueMin") != "" || q.Get("valueMax") != "") && (len(types) != 1 || types[0] != "NUMERIC"):
 		msg = "valueMin and valueMax need dataType NUMERIC"
 	}
 	for i, name := range []string{"valueMin", "valueMax"} {
@@ -537,7 +537,7 @@ func (a *API) langfuseListScoresV3(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, meta := []map[string]any{}, map[string]any{"limit": limit}
-	if !q.Has("configId") && !q.Has("queueId") { // bobr's scores have neither
+	if q.Get("configId") == "" && q.Get("queueId") == "" { // bobr's scores have neither
 		list, err := a.readScores(ctx, project, kind, lists[kind])
 		if err != nil {
 			a.langfuseStoreError(w, err)
