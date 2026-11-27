@@ -22,11 +22,16 @@ type Box = { x: number; y: number; w: number; h: number };
 const MODES = [{ value: 'aggregated' as const, label: 'Aggregated' }, { value: 'expanded' as const, label: 'Expanded' }];
 const PAD = 24; // the room Fit leaves round the graph
 const ZOOM = 1.1; // one wheel step
+const ZOOM_IN = 20, ZOOM_OUT = 4; // the view's width stays between the fitted width / ZOOM_IN and * ZOOM_OUT
 const NAME_X = 28, CHAR = 6.6; // where a node's name starts, and the width of a character at its size
 
 const fitOf = (l: Layout): Box => ({ x: -PAD, y: -PAD, w: l.width + 2 * PAD, h: l.height + 2 * PAD });
 const plural = (n: number, one: string) => `${count(n)} ${one}${n === 1 ? '' : 's'}`;
-const cut = (s: string, chars: number) => (s.length > chars ? `${s.slice(0, chars - 3)}...` : s);
+// cut counts code points, so it never splits an emoji or another character outside the BMP.
+const cut = (s: string, chars: number) => {
+  const all = Array.from(s);
+  return all.length > chars ? `${all.slice(0, chars - 3).join('')}...` : s;
+};
 const NAME_CHARS = Math.floor((NODE_W - NAME_X - 6) / CHAR);
 const labelOf = (v: GraphNode) =>
   `${v.name}, ${plural(v.count, 'run')}, ${plural(v.errors, 'error')}, ${duration(v.total_ms)} total, ${money(v.cost_usd)}${v.loop ? ', loop' : ''}`;
@@ -94,11 +99,11 @@ export function Graph({ traceId, onOpenStep }: { traceId: string; onOpenStep: (i
   const svg = useRef<SVGSVGElement | null>(null);
   const current = useRef(layout);
   current.current = layout;
-  // move changes the view of the layout on screen; it reads only refs and setView, so the wheel
-  // listener added once keeps working.
-  const move = useCallback((f: (b: Box) => Box) => setView((v) => {
+  // move changes the view of the layout on screen, f getting it and the fitted box; it reads only refs
+  // and setView, so the wheel listener added once keeps working.
+  const move = useCallback((f: (b: Box, fit: Box) => Box) => setView((v) => {
     const l = current.current;
-    return l && { layout: l, box: f(v?.layout === l ? v.box : fitOf(l)) };
+    return l && { layout: l, box: f(v?.layout === l ? v.box : fitOf(l), fitOf(l)) };
   }), []);
   // at is a screen point in viewBox units and the units per pixel, as the SVG fits the box (meet,
   // centered); with no size (no layout engine) it is the box's center.
@@ -108,9 +113,11 @@ export function Graph({ traceId, onOpenStep }: { traceId: string; onOpenStep: (i
     const s = Math.max(b.w / r.width, b.h / r.height);
     return { x: b.x + (b.w - r.width * s) / 2 + (cx - r.left) * s, y: b.y + (b.h - r.height * s) / 2 + (cy - r.top) * s, s };
   };
-  const zoom = useCallback((cx: number, cy: number, f: number) => move((b) => {
+  // zoom scales the view by f about a screen point, kept between the zoom limits.
+  const zoom = useCallback((cx: number, cy: number, f: number) => move((b, fit) => {
+    const k = Math.min(Math.max(b.w * f, fit.w / ZOOM_IN), fit.w * ZOOM_OUT) / b.w;
     const p = at(b, cx, cy);
-    return { x: p.x - (p.x - b.x) * f, y: p.y - (p.y - b.y) * f, w: b.w * f, h: b.h * f };
+    return { x: p.x - (p.x - b.x) * k, y: p.y - (p.y - b.y) * k, w: b.w * k, h: b.h * k };
   }), [move]);
   // React's wheel listener is passive, so the one that stops the page scroll is added here. A mouse
   // step is 100 px or 3 lines; a trackpad's smaller steps zoom less.
@@ -129,22 +136,25 @@ export function Graph({ traceId, onOpenStep }: { traceId: string; onOpenStep: (i
     };
   }, [zoom]);
 
-  // Pointers down on the drawing: one off the nodes pans, two pinch about their midpoint.
-  const pointers = useRef(new Map<number, Point>());
+  // Pointers down on the drawing, each marked when it started on a node: one off the nodes pans, and
+  // two pinch about their midpoint wherever they started. A press on a node alone stays a click, so it
+  // is never captured. A mouse counts only its main button.
+  const pointers = useRef(new Map<number, Point & { node: boolean }>());
   const down = (e: PointerEvent<SVGSVGElement>) => {
-    const onNode = (e.target as Element).closest('.graph-node');
-    if (onNode && !pointers.current.size) return; // a press on a node is a click
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const node = !!(e.target as Element).closest('.graph-node');
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, node });
+    if (!node) e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const drag = (e: PointerEvent<SVGSVGElement>) => {
     const p = pointers.current;
     const was = p.get(e.pointerId);
     if (!was) return;
-    const now = { x: e.clientX, y: e.clientY };
+    const now = { x: e.clientX, y: e.clientY, node: was.node };
     const other = [...p].find(([id]) => id !== e.pointerId)?.[1];
     p.set(e.pointerId, now);
     if (p.size === 1) {
+      if (was.node) return;
       move((b) => {
         const { s } = at(b, now.x, now.y);
         return { ...b, x: b.x - (now.x - was.x) * s, y: b.y - (now.y - was.y) * s };
