@@ -35,8 +35,8 @@ const maxErrorBytes = 256
 // "Once" reads r.Alerts: the job starts each report of a phase with the alerts of the phase's newest stored
 // report, so a type listed there was sent before, and Notify keeps no state of its own. Every delivery state is
 // final: a channel that answered an error, ErrNotFound included, is recorded with it and not sent to again. Only
-// an alert whose sends were cut short by the job's context ending (a shutdown) is not recorded, so the next round
-// sends it again.
+// an alert that the job's context ending (a shutdown) cut short before any channel had it is not recorded: the
+// next round sends it, and no channel gets it twice.
 type Notify struct{}
 
 var _ ab.ReportHook = Notify{}
@@ -48,8 +48,9 @@ type alert struct {
 
 // AfterReport sends each alert due on r to every channel of the project's ab.notify and appends one
 // core.ReportAlert per type to r.Alerts. A failed delivery is recorded, not returned. It returns an error when it
-// cannot read the project's channels, and then records nothing, or when ctx ends: the alert being sent is then
-// not recorded, so the next round tries again. A send that hit its own notifyTimeout is recorded as failed.
+// cannot read the project's channels, and then records nothing, or when ctx ends: it then sends no further alert,
+// and records the one it was sending only if a channel had it. A send that hit its own notifyTimeout is recorded
+// as failed.
 func (Notify) AfterReport(ctx context.Context, env ab.HookEnv, r *core.Report) error {
 	due := dueAlerts(r)
 	if len(due) == 0 {
@@ -78,8 +79,8 @@ func (Notify) AfterReport(ctx context.Context, env ab.HookEnv, r *core.Report) e
 		for _, ch := range chans {
 			deliveries = append(deliveries, deliver(ctx, env.Notifier, r.Project, ch, n))
 		}
-		if ctx.Err() != nil {
-			return ended() // a canceled send is not a final failure
+		if ctx.Err() != nil && !slices.ContainsFunc(deliveries, func(d core.AlertDelivery) bool { return d.Sent }) {
+			return ended() // cut short before any channel had it: a canceled send is not a final failure
 		}
 		r.Alerts = append(r.Alerts, core.ReportAlert{Type: a.typ, At: r.ComputedAt, Channels: deliveries})
 	}

@@ -447,16 +447,16 @@ func TestChannelTimeoutIsFinal(t *testing.T) {
 	}
 }
 
-// cancelNotifier ends the job's context while sending an alert of type typ, as a shutdown in the middle of a send
-// does, and answers the context's error. Every other send is recorded and answers nil.
+// cancelNotifier ends the job's context while sending an alert of type typ to channel, as a shutdown in the
+// middle of a send does, and answers the context's error. Every other send is recorded and answers nil.
 type cancelNotifier struct {
 	recNotifier
-	typ    string
-	cancel context.CancelFunc
+	typ, channel string
+	cancel       context.CancelFunc
 }
 
 func (c *cancelNotifier) Notify(ctx context.Context, project, channel string, n core.Notification) error {
-	if strings.Contains(string(n.Data), `"type":"`+c.typ+`"`) {
+	if channel == c.channel && strings.Contains(string(n.Data), `"type":"`+c.typ+`"`) {
 		c.cancel()
 		<-ctx.Done()
 		return ctx.Err()
@@ -467,7 +467,7 @@ func (c *cancelNotifier) Notify(ctx context.Context, project, channel string, n 
 func TestCanceledSendNotRecorded(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := &cancelNotifier{typ: core.AlertGuardrail, cancel: cancel}
+	c := &cancelNotifier{typ: core.AlertGuardrail, channel: "ops", cancel: cancel}
 	r := baseReport()
 	r.SplitCheck = core.SplitCheck{Status: core.SplitLeak}
 	r.Guardrails = []core.GuardrailResult{{Metric: "error_rate", MaxWorse: 0.02, Variant: "concise", Broken: true}}
@@ -487,6 +487,22 @@ func TestCanceledSendNotRecorded(t *testing.T) {
 	}
 	if strings.Join(types(r), ",") != "ab.srm,ab.guardrail" {
 		t.Fatalf("alerts %v", types(r))
+	}
+
+	// Cut short after a channel had it: recorded as it stands, so that channel never gets it twice.
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	c = &cancelNotifier{typ: core.AlertSRM, channel: "team", cancel: cancel2}
+	r = baseReport()
+	r.SplitCheck = core.SplitCheck{Status: core.SplitLeak}
+	r.Guardrails = []core.GuardrailResult{{Metric: "error_rate", MaxWorse: 0.02, Variant: "concise", Broken: true}}
+	err = (Notify{}).AfterReport(ctx2, env(settingsStore{notify: []string{"ops", "team"}}, c), r)
+	if !errors.Is(err, context.Canceled) || len(c.calls()) != 1 {
+		t.Fatalf("err %v, %d sends: want context.Canceled after the srm alert reached ops", err, len(c.calls()))
+	}
+	if len(r.Alerts) != 1 || r.Alerts[0].Type != core.AlertSRM || len(r.Alerts[0].Channels) != 2 ||
+		!r.Alerts[0].Channels[0].Sent || r.Alerts[0].Channels[1].Sent {
+		t.Fatalf("alerts %+v, want srm recorded with ops sent and team not, and no guardrail alert", r.Alerts)
 	}
 
 	// A context that ended before: nothing sent, nothing recorded.
