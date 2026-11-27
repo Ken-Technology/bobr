@@ -141,7 +141,7 @@ bobr calls list --op <op> --status error --since <switch time> --json > bobr-rec
 
 Every call since the switch is on the new model, and errors and cost per call are what the canary said. When there are no calls yet, wait and look again.
 
-An override wins over the operation, so a tenant whose override sets a model stays on that model. Save the overrides with `bobr override list --json > bobr-receipts/overrides-after.json`. Name in the report each one that sets `spec.settings.model` and applies to `<op>`: its `spec.operation` is `<op>`, its `spec.group` is the operation's group, or it names neither. Those tenants did not move.
+An override wins over the operation, so a tenant or entity whose override sets a model stays on that model. Save the overrides with `bobr override list --json > bobr-receipts/overrides-after.json`. Name in the report each one that sets `spec.settings.model` and applies to `<op>`: its `spec.operation` is `<op>`, its `spec.group` is the operation's group, or it names neither. Those tenants and entities did not move.
 
 ## 8. Revert
 
