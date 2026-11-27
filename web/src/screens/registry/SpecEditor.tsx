@@ -35,7 +35,7 @@ export function SpecEditor({ kind, object, name: fixed, onClose, onSaved }: {
   const [errors, setErrors] = useState<Errors>({});
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [checked, setChecked] = useState<Checked | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'check' | 'save' | null>(null);
 
   const askName = !object && fixed === undefined;
   const fresh = checked !== null && checked.text === text && checked.name === name && checked.reason === reason;
@@ -62,7 +62,7 @@ export function SpecEditor({ kind, object, name: fixed, onClose, onSaved }: {
       return;
     }
     const at: Checked = { text, name, reason };
-    setBusy(true);
+    setBusy(dryRun ? 'check' : 'save');
     try {
       const res = await api.send<WriteResult | NoChange>(
         'PUT',
@@ -96,12 +96,17 @@ export function SpecEditor({ kind, object, name: fixed, onClose, onSaved }: {
         setAnswer({ error: err instanceof ApiError ? err.message : 'Something went wrong.' });
       }
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
+  // A save on its way lands whether the panel is open or not, so Esc and Close wait for its answer.
+  const close = () => {
+    if (busy !== 'save') onClose();
+  };
+
   return (
-    <Panel title={title} onClose={onClose} className="rg-editor">
+    <Panel title={title} onClose={close} className="rg-editor">
       <form
         className="rg-form"
         onSubmit={(e) => {
@@ -124,8 +129,10 @@ export function SpecEditor({ kind, object, name: fixed, onClose, onSaved }: {
           <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)} />
         </Field>
         <div className="rg-acts">
-          <Button type="submit" disabled={busy}>Check</Button>
-          <Button variant="primary" disabled={!fresh || busy} onClick={() => void send(false)}>Save</Button>
+          <Button type="submit" disabled={busy !== null}>Check</Button>
+          <Button variant="primary" disabled={!fresh || busy !== null} onClick={() => void send(false)}>
+            {busy === 'save' ? 'Saving' : 'Save'}
+          </Button>
         </div>
         {answer && 'lines' in answer && (
           <div className={fresh ? 'rg-answer' : 'rg-answer stale'}>

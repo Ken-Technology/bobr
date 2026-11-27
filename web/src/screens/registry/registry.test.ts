@@ -180,4 +180,13 @@ describe('editing rules', () => {
     expect(headerProblem('a\nb')).toContain('cannot carry');
     expect(headerProblem('a\u007fb')).toContain('cannot carry');
   });
+
+  it('refuses a reason over the server\'s 1,000 bytes, counted as UTF-8 after trimming', () => {
+    expect(headerProblem('a'.repeat(1000))).toBeUndefined();
+    expect(headerProblem(` ${'a'.repeat(1000)} `)).toBeUndefined(); // the client and the server trim the ends
+    expect(headerProblem('a'.repeat(1001))).toBe('Too long: a request header holds at most 1,000 bytes, and this is 1,001. Shorten it.');
+    // 334 Japanese characters are 1,002 bytes: three each.
+    expect(headerProblem('語'.repeat(333))).toBeUndefined();
+    expect(headerProblem('語'.repeat(334))).toContain('this is 1,002');
+  });
 });

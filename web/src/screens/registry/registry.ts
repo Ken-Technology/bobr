@@ -6,6 +6,7 @@
 // lines a change shows.
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
+import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import type {
   ApiObject, GroupSpec, ModelSpec, ObjectKind, OperationSpec, Role4Key, RouteVendor, Settings, SettingsSpec, ThinkingLevel, Tier, Variant,
@@ -240,15 +241,24 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
   alert: { measure: '', window: '5m', condition: { op: '>', value: 0 } },
 };
 
+// MAX_HEADER is the most UTF-8 bytes the server takes in X-Bobr-Reason and X-Bobr-On-Behalf-Of,
+// after it trims the ends (maxAuditField in internal/api/objects.go).
+const MAX_HEADER = 1000;
+
 // headerProblem says why s cannot travel in a request header, or undefined when it can. The
-// reason and on-behalf-of go in headers as their UTF-8 bytes, so any language fits; a control
-// character, a tab too, does not: the server refuses every one (plainText in internal/api/call.go).
+// reason and on-behalf-of go in headers as their UTF-8 bytes, so any language fits, up to 1,000
+// bytes; a control character, a tab too, does not: the server refuses every one (plainText in
+// internal/api/call.go).
 export function headerProblem(s: string): string | undefined {
+  const bytes = new TextEncoder().encode(s.trim()).length;
+  if (bytes > MAX_HEADER) {
+    return `Too long: a request header holds at most ${count(MAX_HEADER)} bytes, and this is ${count(bytes)}. Shorten it.`;
+  }
   const bad = [...s].find((c) => {
     const n = c.codePointAt(0)!;
     return n === 0x7f || n < 0x20;
   });
-  return bad === undefined ? undefined : `A request header cannot carry "${bad}". Use plain letters, digits and punctuation.`;
+  return bad === undefined ? undefined : `A request header cannot carry "${bad}". Remove line breaks, tabs and other control characters.`;
 }
 
 // NAME is what the server accepts as an object name.

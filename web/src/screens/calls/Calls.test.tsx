@@ -7,6 +7,13 @@ import { timeOfDay } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { parseRequest, parseResponse } from './capture';
+
+// The parsers run as they are; the spies count the runs.
+vi.mock('./capture', async (importOriginal) => {
+  const m = await importOriginal<typeof import('./capture')>();
+  return { ...m, parseRequest: vi.fn(m.parseRequest), parseResponse: vi.fn(m.parseResponse) };
+});
 
 const A = '0193a1b2-0000-7000-8000-00000000000a';
 const B = '0193a1b2-0000-7000-8000-00000000000b';
@@ -528,6 +535,37 @@ describe('call panel', () => {
     expect(screen.getByText('800')).toBeTruthy();                    // cached tokens of the final attempt
     expect(screen.getByText('Cut to the capture size limit: the start was kept.')).toBeTruthy();
     expect(calls.some((c) => c.path === `/admin/v1/calls/${A}/capture`)).toBe(true);
+  });
+
+  it('parses the captured text once, not again each time the list behind the panel draws', async () => {
+    const { user } = renderWithApp({ routes, hash: `#/calls/${A}` });
+    expect(await screen.findByText('Where is my order 1042?')).toBeTruthy();
+    vi.mocked(parseRequest).mockClear();
+    vi.mocked(parseResponse).mockClear();
+
+    await user.click(screen.getByRole('button', { name: 'Failed' })); // the list loads again under the open panel
+    expect(await screen.findByText('No failed calls.')).toBeTruthy();
+    expect(screen.getByText('Where is my order 1042?')).toBeTruthy();
+    expect(parseRequest).not.toHaveBeenCalled();
+    expect(parseResponse).not.toHaveBeenCalled();
+  });
+
+  it('listens to the phone breakpoint once, not again on each draw', async () => {
+    const added: string[] = [];
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: false,
+      addEventListener: () => added.push(query),
+      removeEventListener() {},
+    })));
+    try {
+      const { user } = renderWithApp({ routes, hash: '#/calls' });
+      await screen.findAllByRole('link', { name: /support\.reply/ });
+      await user.click(screen.getByRole('button', { name: 'Failed' }));
+      expect(await screen.findByText('No failed calls.')).toBeTruthy();
+      expect(added.filter((q) => q === '(max-width: 767px)')).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('never asks for the text of a sensitive call', async () => {

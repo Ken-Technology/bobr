@@ -378,6 +378,52 @@ describe('registry: changes', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
+  it('drops a page that was still loading when the list loaded again, so no change shows twice', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const back = {
+      ...CHANGES.changes[0], id: 13, version: 4, revert_of: 12, reason: 'too long', on_behalf_of: undefined,
+      before: { settings: { max_tokens: 512 } }, after: { settings: { max_tokens: 256 } }, created_at: '2026-11-23T10:00:00Z',
+    };
+    let reverted = false;
+    const paged: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/changes',
+      reply: async (req) => {
+        if (req.query.get('cursor') === 'p2') {
+          await held; // the second page answers only after the list has loaded again
+          return { body: { changes: [CHANGES.changes[1]], next_cursor: 'p3' } };
+        }
+        return reverted
+          ? { body: { changes: [back, ...CHANGES.changes], next_cursor: 'p3' } }
+          : { body: { changes: [CHANGES.changes[0]], next_cursor: 'p2' } };
+      },
+    };
+    const revert: FixtureRoute = {
+      method: 'POST',
+      path: '/admin/v1/changes/12/revert',
+      reply: () => {
+        reverted = true;
+        return { body: { object: OBJECTS.operation[1], change: back } };
+      },
+    };
+    const { user } = renderWithApp({ routes: [paged, revert, ...routes([])], hash: '#/operations/support.reply/changes' });
+    const entry = (await screen.findByText('settings.max_tokens: 256 to 512')).closest('.chg') as HTMLElement;
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    await user.type(within(entry).getByLabelText('Reason'), 'too long');
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    expect(await screen.findByText('settings.max_tokens: 512 to 256')).toBeTruthy();
+    expect(screen.getAllByText('Created')).toHaveLength(1);
+
+    release();
+    // Load more turns back on once the held page has answered.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Load more' }).hasAttribute('disabled')).toBe(false));
+    expect(screen.getAllByText('Created')).toHaveLength(1);
+  });
+
   it('shows an unknown operation as an empty state with a way back', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/nope.op' });
     expect(await screen.findByText('No operation named nope.op.')).toBeTruthy();
@@ -515,6 +561,37 @@ describe('registry: editing', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByLabelText('Spec')).toBeNull();
     expect(writes).toHaveLength(0);
+  });
+
+  it('stays open on Escape while a save is on its way, and says it is saving', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const writes: ApiRequest[] = [];
+    const [, put] = routes(writes);
+    const slow: FixtureRoute = {
+      ...put,
+      reply: async (req, m) => {
+        if (req.query.get('dry_run') !== 'true') await held;
+        return put.reply(req, m);
+      },
+    };
+    const { user } = renderWithApp({ routes: [slow, ...routes(writes)], hash: '#/operations/support.reply' });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.type(screen.getByLabelText('Reason'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByLabelText('Spec')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByLabelText('Spec')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Saving' }).hasAttribute('disabled')).toBe(true);
+
+    release();
+    await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
+    expect(writes).toHaveLength(2);
   });
 
   it('reverts a change with a reason, then loads the list again', async () => {

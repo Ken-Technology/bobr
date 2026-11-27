@@ -23,7 +23,7 @@ You need Node 24 (`.node-version`) and pnpm; `packageManager` in `package.json` 
 | `src/shell/` | The frame: sidebar, routing, themes, the phone's bar. |
 | `src/ui/` | The component kit and the filter bar. |
 | `src/lib/` | `useApi` and `format.ts`, the only place screens format numbers and times. |
-| `src/screens/<name>/` | One folder per screen: `index.tsx` exports `screens`, `fixtures.ts` may export `fixtures`. The shell finds them; add a screen without editing shared files. |
+| `src/screens/<name>/` | One folder per screen: `index.tsx` exports `screens` and, for a sidebar line, `nav` (see `docs/web.md`); `fixtures.ts` may export `fixtures`. The shell finds them; add a screen without editing shared files. |
 | `src/fixtures/` | The fixtures `pnpm demo` and the tests answer requests from. |
 | `static/index.html` | The page a binary built without the app serves. |
 | `embed.go` | Embeds `static` and serves it. |

@@ -146,7 +146,7 @@ export function SessionProvider(props: { children: ReactNode }) {
     // In either mode: a key kept from key mode must not outlive signing out.
     forgetKey();
     if (mode === 'oidc') {
-      // The server may not have /auth/logout yet; the app signs out all the same.
+      // POST /auth/logout ends the session's cookie; if it fails, the app signs out all the same.
       await api.send('POST', '/auth/logout').catch(() => undefined);
     }
     setS({ status: 'signed-out', mode });

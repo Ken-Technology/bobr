@@ -135,14 +135,17 @@ export function Changes({ kind, name, title, version, onReverted }: {
   }, [key, tick, version]);
 
   const current = pages?.key === key ? pages : null;
+  // more adds the next page to the pages it was asked from. A reload while it loads (a revert, a
+  // save) puts a new first page in place, which the answer does not follow, so it is dropped.
   const more = async () => {
-    if (!current) return;
+    const from = current;
+    if (!from) return;
     setBusy(true);
     try {
-      const l = await api.get<ChangeList>('/admin/v1/changes', { kind, name, limit: PAGE, cursor: current.next });
-      setPages((p) => (p && p.key === key ? { ...p, changes: [...p.changes, ...(l.changes ?? [])], next: l.next_cursor ?? '', more: undefined } : p));
+      const l = await api.get<ChangeList>('/admin/v1/changes', { kind, name, limit: PAGE, cursor: from.next });
+      setPages((p) => (p === from ? { ...p, changes: [...p.changes, ...(l.changes ?? [])], next: l.next_cursor ?? '', more: undefined } : p));
     } catch (e) {
-      setPages((p) => (p && p.key === key ? { ...p, more: e } : p));
+      setPages((p) => (p === from ? { ...p, more: e } : p));
     } finally {
       setBusy(false);
     }

@@ -17,9 +17,11 @@ function signed(n: number, body: string): string {
 
 // money is "$18,426.40"; from $0.01 to $1 it has four decimals, "$0.5000"; under $0.01 it has two
 // significant digits, so a small cost still shows: "$0.0042", "$0.000022", "$0.000010"; 0 is "$0.00".
+// The bounds hold for the value as four decimals round it, so $0.009999 is "$0.0100", as $0.01 is.
 export function money(usd: number): string {
   const a = Math.abs(usd);
-  const f = a === 0 || a >= 1 ? usd2 : a < 0.01 ? usdSmall : usd4;
+  const r = a < 1 ? Number(usd4.format(a)) : a;
+  const f = a === 0 || r >= 1 ? usd2 : r < 0.01 ? usdSmall : usd4;
   return signed(usd, '$' + f.format(a));
 }
 

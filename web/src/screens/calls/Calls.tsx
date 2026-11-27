@@ -36,16 +36,16 @@ function callHref(id: string | undefined, params: Params): string {
 // viewParams is a view as the hash writes it: q, the window, then the screen's own keys.
 const viewParams = (v: View): Params => [['q', v.q], ['since', v.since], ['until', v.until], ['outcome', v.outcome], ['job_id', v.job_id]];
 
-// usePhone follows the phone breakpoint, where the Show control moves under the header.
+// usePhone follows the phone breakpoint, where the Show control moves under the header. Its
+// subscribe and snapshot live out here: a new subscribe each draw would subscribe again each draw.
+function subscribePhone(fn: () => void): () => void {
+  const m = window.matchMedia?.(PHONE);
+  m?.addEventListener('change', fn);
+  return () => m?.removeEventListener('change', fn);
+}
+const isPhone = () => window.matchMedia?.(PHONE).matches ?? false;
 function usePhone(): boolean {
-  return useSyncExternalStore(
-    (fn) => {
-      const m = window.matchMedia?.(PHONE);
-      m?.addEventListener('change', fn);
-      return () => m?.removeEventListener('change', fn);
-    },
-    () => window.matchMedia?.(PHONE).matches ?? false,
-  );
+  return useSyncExternalStore(subscribePhone, isPhone);
 }
 
 // refused is the list's 400: the filter the server would not read, with its message.
