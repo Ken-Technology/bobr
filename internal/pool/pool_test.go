@@ -225,7 +225,7 @@ func TestStartValues(t *testing.T) {
 			if err := p.Wrap(&fakeInner{}).Do(context.Background(), snap, res, core.RouteHints{}, okSend, noAttempt); err != nil {
 				t.Fatal(err)
 			}
-			if l := limitNow(p, memberOf(p, snap, res, 0)); !near(l, c.want) {
+			if l := limitNow(p, memberOf(p, snap, res, 0)); !nearly(l, c.want) {
 				t.Errorf("alpha starts at %v, want %v", l, c.want)
 			}
 		})
@@ -353,6 +353,66 @@ func TestResetBeforeTheMemberIsMade(t *testing.T) {
 	mustRound(t, p)
 	if r := st.lastSave(t)["alpha"]; r.Concurrency != 9 {
 		t.Errorf("with no reset the round saved %+v, want the seed 9", r)
+	}
+}
+
+// A reset that another process saves over before this process's next round: the seed is rebuilt each
+// round, so a member made later starts from the rows saved now, not from the load before the reset.
+func TestSeedFollowsEachRound(t *testing.T) {
+	cred := Fingerprint("http://alpha.test/v1", "sk-alpha")
+	st := &fakeStore{nodes: []core.NodeInfo{{ID: "n-self"}},
+		rows: []core.VendorCapacity{{Credential: cred, VendorModel: "m-1", Node: "n-old", Concurrency: 9}}}
+	p, _ := storePool(st, &logCount{})
+	mustRound(t, p) // the seed: alpha would start at 9
+	// An admin resets alpha, then process n-b serves it and saves its start value 2 before this round.
+	st.set(func(s *fakeStore) {
+		s.nodes = []core.NodeInfo{{ID: "n-self"}, {ID: "n-b"}}
+		s.rows = []core.VendorCapacity{{Credential: cred, VendorModel: "m-1", Node: "n-b", Concurrency: 2}}
+	})
+	mustRound(t, p)
+	snap, res := testSnap(), poolRes(core.PoolSpec{Initial: 2}, alpha(), beta())
+	if err := p.Wrap(&fakeInner{}).Do(context.Background(), snap, res, core.RouteHints{}, okSend, noAttempt); err != nil {
+		t.Fatal(err)
+	}
+	// One other live process at 2: this one starts at its share, 2 / (1 + 1).
+	if l := limitNow(p, memberOf(p, snap, res, 0)); l != 1 {
+		t.Errorf("after the reset alpha starts at %v, want 1 from n-b's row, not the 9 loaded before it", l)
+	}
+	mustRound(t, p)
+	if r := st.lastSave(t)["alpha"]; r.Concurrency != 1 {
+		t.Errorf("the round saved %+v, want 1", r)
+	}
+}
+
+// A lowered limits.concurrency holds the saved limit to the new ceiling, as it holds the calls.
+func TestSaveHoldsLToALoweredCeiling(t *testing.T) {
+	st := &fakeStore{nodes: []core.NodeInfo{{ID: "n-self"}}}
+	p, _ := storePool(st, &logCount{})
+	snap, a := testSnap(), alpha()
+	a.Limits.Concurrency = 64
+	setMember(p, memberOf(p, snap, poolRes(core.PoolSpec{}, a), 0), 60, 0)
+
+	a.Limits.Concurrency = 8
+	inner := &fakeInner{}
+	if err := p.Wrap(inner).Do(context.Background(), snap, poolRes(core.PoolSpec{}, a), core.RouteHints{}, okSend, noAttempt); err != nil {
+		t.Fatal(err)
+	}
+	if c := inner.last().Model.Route[0].Vendors[0].Limits.Concurrency; c != 8 {
+		t.Fatalf("concurrency = %d under the lowered ceiling, want 8", c)
+	}
+	mustRound(t, p)
+	if r := st.lastSave(t)["alpha"]; r.Concurrency != 8 {
+		t.Errorf("saved %+v, want L 60 held to the new ceiling 8", r)
+	}
+	// Raised again, the saved limit is L again. The store keeps the row saved last, so no reset.
+	st.set(func(s *fakeStore) { s.rows = append([]core.VendorCapacity(nil), s.saves[len(s.saves)-1]...) })
+	a.Limits.Concurrency = 64
+	if err := p.Wrap(inner).Do(context.Background(), snap, poolRes(core.PoolSpec{}, a), core.RouteHints{}, okSend, noAttempt); err != nil {
+		t.Fatal(err)
+	}
+	mustRound(t, p)
+	if r := st.lastSave(t)["alpha"]; r.Concurrency != 60 {
+		t.Errorf("saved %+v after the ceiling went back to 64, want L 60", r)
 	}
 }
 

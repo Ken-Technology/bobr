@@ -10,15 +10,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
+	"sync"
 	"time"
+	"weak"
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/prompts"
 	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // The gateway generator: candidates variant, stable and settings call the suite's operation through
-// the gateway in process, with the run's tag, source eval and the response cache off.
+// the gateway in process, with the run's tag, source eval and the response cache off. A candidate whose
+// settings bind a prompt brings that prompt itself, as the playground does: the snapshot holds only
+// labelled, newest and pinned versions, so the run reads the version from the store (prompts.Load) and
+// puts it on its generation calls (prompts.WithDraft).
 
 func init() {
 	for _, kind := range []string{core.CandidateVariant, core.CandidateStable, core.CandidateSettings} {
@@ -82,7 +89,33 @@ func (g gatewayGenerator) ConfigHash(ctx context.Context, x *Exec, it *Item) (st
 	if err != nil {
 		return "", err
 	}
+	p, err := candidatePrompt(ctx, x, it)
+	if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrInvalid) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if p != nil && rs.Type == core.TypeChat {
+		// The prompt the call fills, which the snapshot may not hold: the hash covers its expanded text.
+		rs.Prompt = p
+		rs.ConfigHash = registry.ConfigHash(rs)
+	}
 	return rs.ConfigHash, nil
+}
+
+// candidatePrompt answers the prompt an item's candidate binds in its own settings, read from the store and
+// expanded once per execution of the run (a failed read is tried again by the next item); nil when the candidate
+// binds none. A prompt, label or version that does not exist is an error wrapping core.ErrNotFound.
+func candidatePrompt(ctx context.Context, x *Exec, it *Item) (*core.ResolvedPrompt, error) {
+	o := it.Candidate.Override
+	if o == nil || o.Prompt == nil {
+		return nil, nil
+	}
+	ref := *o.Prompt
+	return execOnce(x, "prompt:"+core.PromptKey(ref), func() (*core.ResolvedPrompt, error) {
+		return prompts.Load(ctx, x.Svc.store, x.Run.Project, ref)
+	})
 }
 
 // Generate makes the item's call through the gateway as the run's creator with role change.
@@ -100,11 +133,24 @@ func (g gatewayGenerator) Generate(ctx context.Context, x *Exec, it *Item) (Gene
 		}
 		return Generation{}, err
 	}
+	p, err := candidatePrompt(ctx, x, it)
+	if err != nil {
+		if kind := errorKind(err); kind != "error" {
+			return Generation{ErrorKind: kind}, nil
+		}
+		return Generation{}, err
+	}
+	callCtx := ctx
+	if p != nil {
+		// On the generation call only: WithDraft reaches every chat call made on the context, and a judge
+		// must keep its own prompt.
+		callCtx = prompts.WithDraft(ctx, p)
+	}
 	run := x.Run
 	req := it.Case.Input
 	meta := it.Case.Meta
 	start := time.Now()
-	res := x.Caller.Call(ctx, api.CallInput{
+	res := x.Caller.Call(callCtx, api.CallInput{
 		Principal: RunPrincipal(run), Operation: run.Specs.Suite.Operation,
 		Tenant: meta.Tenant, Entity: meta.Entity, Unit: meta.Unit, Request: &req,
 		Run: run.ID, Source: core.SourceEval, CacheControl: core.CacheControl{NoCache: true, NoStore: true},
@@ -114,6 +160,43 @@ func (g gatewayGenerator) Generate(ctx context.Context, x *Exec, it *Item) (Gene
 		Output: res.Response, GenCallID: res.CallID, CostUSD: res.CostUSD, LatencyMS: time.Since(start).Milliseconds(),
 		ErrorKind: errorKind(res.Err), Budget: res.Budget, NoStore: res.Resolved != nil && res.Resolved.Sensitive,
 	}, nil
+}
+
+// execValues holds what an execution of a run builds, such as a file: candidate's snapshot or a candidate's
+// prompt. The key holds the Exec weakly, and the entry goes once the Exec is collected, so a resumed run builds
+// it again.
+var execValues sync.Map // execKey -> *execValue
+
+type execKey struct {
+	x   weak.Pointer[Exec]
+	key string
+}
+
+type execValue struct {
+	mu sync.Mutex
+	v  any  // what the first build that succeeded answered
+	ok bool // whether one has
+}
+
+// execOnce answers what build answers for key, and keeps the first value it builds for the rest of the run's
+// execution. A failed build is not kept: the next caller builds again.
+func execOnce[T any](x *Exec, key string, build func() (T, error)) (T, error) {
+	k := execKey{weak.Make(x), key}
+	v, loaded := execValues.LoadOrStore(k, &execValue{})
+	if !loaded {
+		runtime.AddCleanup(x, func(k execKey) { execValues.Delete(k) }, k)
+	}
+	e := v.(*execValue)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.ok {
+		t, err := build()
+		if err != nil {
+			return t, err
+		}
+		e.v, e.ok = t, true
+	}
+	return e.v.(T), nil
 }
 
 // callOverride is the override of the item's call: the candidate's own, and for a held-out item a copy with

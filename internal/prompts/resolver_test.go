@@ -81,6 +81,30 @@ func TestResolverSetsPrompt(t *testing.T) {
 	}
 }
 
+func TestResolverMarksTheCallsOwnBinding(t *testing.T) {
+	snap := promptSnapshot()
+	// The inner resolver answers the merged settings: a@v7, which the snapshot lacks, merged from pin when it is set.
+	pin := core.Settings{Prompt: &core.PromptRef{Name: "a", Version: 7}}
+	for _, c := range []struct {
+		name     string
+		override *core.Settings
+		want     bool
+	}{
+		{"no override", nil, false},
+		{"an override with no prompt", &core.Settings{MaxTokens: 99}, false},
+		{"an override that binds the prompt", &pin, true},
+	} {
+		inner := innerResolved(core.TypeChat, core.Settings{Model: "small-1", Prompt: &core.PromptRef{Name: "a", Version: 7}})
+		res, err := NewResolver(fixedResolver{res: inner}, nil).Resolve(context.Background(), snap, core.ResolveInput{Override: c.override})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if res.PromptFromOverride != c.want || res.ConfigHash != inner.ConfigHash {
+			t.Errorf("%s: PromptFromOverride %v, hash %q; want %v and the inner hash %q", c.name, res.PromptFromOverride, res.ConfigHash, c.want, inner.ConfigHash)
+		}
+	}
+}
+
 func TestResolverLeavesOthers(t *testing.T) {
 	snap := promptSnapshot()
 	bound := core.Settings{Model: "small-1", Prompt: &core.PromptRef{Name: "a"}}

@@ -10837,7 +10837,7 @@ export interface components {
             /** @description The operation's quality floor in [0, 1]. Absent or 0 means none. */
             floor?: number;
             subject?: components["schemas"]["EvalSubject"];
-            /** @description A trace or session suite's trace filter, which picks the traces for backfill and online scoring. */
+            /** @description A trace or session suite's trace filter, which picks the traces for backfill and online scoring. At most 2048 bytes of UTF-8, so text outside ASCII allows fewer characters than `maxLength`. */
             where?: string;
         };
         /** @description One scorer of a suite, run in suite order. */
@@ -12877,7 +12877,7 @@ export interface components {
         };
         /** @description The traces or sessions to make cases of - by id, or by the trace filter over a time range. */
         TraceCaseSource: {
-            /** @description At most 100. */
+            /** @description At most 100. Set `trace_ids` or `where`, not both. */
             trace_ids?: string[];
             /** @description The trace filter's base keys. Needs `since`. */
             where?: string;
@@ -12887,8 +12887,11 @@ export interface components {
             until?: string;
             /** @description Cases to take, 1 to 500. Absent or 0 means 500. */
             sample?: number;
-            /** @description Absent, or `recorded` to copy each output into the case's expected answer. */
-            expected?: string;
+            /**
+             * @description Absent or empty, or `recorded` to copy each output into the case's expected answer.
+             * @enum {string}
+             */
+            expected?: "" | "recorded";
         };
         /** @description How many cases a write from traces added, changed and left unchanged, and the traces or sessions it skipped by reason. */
         TraceCaseCounts: {
@@ -14056,8 +14059,8 @@ export interface operations {
                 cursor?: string;
                 /**
                  * @description The filter grammar of `POST /admin/v1/query`'s `where`, ANDed with
-                 *     the other parameters. Until the grammar is built on the call list,
-                 *     a non-empty `q` answers 400 `invalid`.
+                 *     the other parameters. An unknown key or a bad term answers 400
+                 *     `invalid`.
                  */
                 q?: string;
             };
@@ -16237,7 +16240,7 @@ export interface operations {
                 status?: components["schemas"]["ResultStatus"];
                 /** @description Answer the results after the result with this id. */
                 cursor?: string;
-                /** @description Page size. Absent means every result. */
+                /** @description Page size, 1 to 1000. Absent means 1000. */
                 limit?: number;
             };
             header?: never;
@@ -19164,10 +19167,11 @@ export interface operations {
                 };
             };
             /**
-             * @description The database did not take the spans in time, or the server was
-             *     already ingesting two requests for a second, with `Retry-After`
-             *     (gRPC code 14, `UNAVAILABLE`, in the request's encoding): nothing
-             *     of the request was taken; send it again. Or bobr cannot check keys
+             * @description The server was already ingesting two requests for a second (with
+             *     `Retry-After: 1`), or the database did not take the spans in time
+             *     (no `Retry-After`); either is gRPC code 14, `UNAVAILABLE`, in the
+             *     request's encoding: nothing of the request was taken; send it
+             *     again. Or bobr cannot check keys
              *     right now (code
              *     `unavailable` with `Retry-After`, as on every route).
              */

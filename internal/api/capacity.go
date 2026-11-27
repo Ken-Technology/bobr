@@ -23,7 +23,7 @@ const defaultCeiling = 256
 
 // listCapacity answers one member per entry of each pool tier of the project's models (by model name,
 // tiers and entries in route order), with what the processes saved of its limits, and the project's
-// billing holds. With model=, only that model's (404 when it does not exist); with vendor=, only that
+// billing holds. A pool runs only a tier's sync entries, so its flex and batch entries are no members. With model=, only that model's (404 when it does not exist); with vendor=, only that
 // vendor's members and holds.
 func (a *API) listCapacity(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -81,10 +81,12 @@ func (a *API) listCapacity(w http.ResponseWriter, r *http.Request) {
 			}
 			tierTries := 0
 			for _, rv := range tier.Vendors {
-				tierTries += used[usageKey{name, rv.Vendor, targetModel(name, rv)}].Tries
+				if rv.LaneOf() == core.LaneSync {
+					tierTries += used[usageKey{name, rv.Vendor, targetModel(name, rv)}].Tries
+				}
 			}
 			for _, rv := range tier.Vendors {
-				if vendor != "" && rv.Vendor != vendor {
+				if rv.LaneOf() != core.LaneSync || (vendor != "" && rv.Vendor != vendor) {
 					continue
 				}
 				m := capacityMember(name, rv, *tier.Pool, saved, live)
