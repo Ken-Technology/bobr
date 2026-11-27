@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"maps"
 	"slices"
@@ -357,7 +358,8 @@ type SendResult struct {
 
 // Send pages the matching traces and posts each through d.Spans.Send, at most sendPerSecond a second; a dry run
 // counts the traces and their summaries' spans. A failed POST is logged at Warn with the project, the exporter and
-// the error (never the endpoint, never text) and the run goes on. It returns when the window is done or ctx ends.
+// the error (never the endpoint, never text) and the run goes on. It returns when the window is done, when ctx ends,
+// or when the exporter is removed or disabled (Spans.Send's core.ErrNotFound or core.ErrInvalid).
 func Send(ctx context.Context, d ExportDeps, log *slog.Logger, project string, in SendInput) (SendResult, error) {
 	res := SendResult{Exporter: in.Exporter, Since: in.Since, Until: in.Until, DryRun: in.DryRun}
 	tick := time.NewTicker(time.Second / sendPerSecond)
@@ -383,6 +385,9 @@ func Send(ctx context.Context, d ExportDeps, log *slog.Logger, project string, i
 				var n int
 				n, err = d.Spans.Send(ctx, project, in.Exporter, req)
 				res.Spans += int64(n)
+				if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrInvalid) {
+					return res, err // the exporter was removed or disabled, or its headers broke: no later trace can go
+				}
 			}
 			if err != nil {
 				if ctx.Err() != nil {

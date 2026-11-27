@@ -88,6 +88,8 @@ func TestSendTracesRoute(t *testing.T) {
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "a send covers at most 31 days; this window is 32.0 days")
 	resp, body = send(admin, `{"exporter":"local"}`)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "since is required")
+	resp, body = send(admin, `{"since":"`+since+`"}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "exporter is required")
 	resp, body = send(admin, `{"exporter":"nope","since":"`+since+`"}`)
 	wantError(t, resp, body, http.StatusNotFound, "not_found", `exporter "nope" does not exist`)
 	resp, body = send(admin, `{"exporter":"off","since":"`+since+`"}`)
@@ -129,6 +131,12 @@ func TestDeleteRoutes(t *testing.T) {
 	resp, body = srv.Do(t, "POST", "/admin/v1/traces/delete?dry_run=true", `{"since":"`+since+`"}`, core.HeaderReason, "r")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid",
 		"where is required: to delete traces by age, use retention (bobr traces settings --keep-days)")
+	// A window that holds nothing is refused, not run as a delete of 0 traces.
+	for _, until := range []string{since, time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339)} {
+		resp, body = srv.Do(t, "POST", "/admin/v1/traces/delete", `{"where":"trace_id:`+exportTrace+`","since":"`+since+
+			`","until":"`+until+`","reason":"r"}`)
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", "since must be before until")
+	}
 
 	resp, body = srv.Do(t, "DELETE", path+"?dry_run=true", "", core.HeaderReason, "test")
 	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"traces":1}` {
