@@ -2,14 +2,14 @@
 
 bobr is an open-source, self-hosted control plane for AI calls, written in Go. Every AI call from your apps goes through one gateway. A registry says which model each named operation runs, with variants for A/B tests, and each model carries a route: ordered tiers of vendors with weights, limits and fallback rules. A ledger records one row per vendor attempt, so you can see what every call cost and why it went where it did. Changes to the registry are audited and can be reverted.
 
+**Status:** Early releases. [The latest release](https://github.com/Ken-Technology/bobr/releases/latest) has the image, the archives and `compose.yaml`; [Install from a release](#install-from-a-release) runs it.
+
 ## Docs
 
 The docs live in `docs/`. Start with [the quickstart](docs/quickstart.md); [what bobr is](docs/index.md) gives the overview.
 
 - [Observability](docs/observability.md): spans to your trace backend, spans in from apps that skip the gateway, analytics, alerts, channels and `/metrics`.
 - [Traces](docs/traces.md): agent traces kept whole, with sessions, users, scores, comments, export and deletion.
-
-**Status:** Early releases. [The latest release](https://github.com/Ken-Technology/bobr/releases/latest) has the image, the archives and `compose.yaml`; [Install from a release](#install-from-a-release) runs it.
 
 ## Local start
 

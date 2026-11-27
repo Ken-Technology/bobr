@@ -122,7 +122,8 @@ def score(
         "comment": comment,
         "external_id": external_id,
     }
-    given = {k: v for k, v in target.items() if v is not None and v != ""}
+    # R20: a call id given as a string is always sent, "" too; an empty trace, span or session id is left out.
+    given = {k: v for k, v in target.items() if v is not None and (k == "call_id" or v != "")}
     item = {**given, "name": name, **{k: v for k, v in fields.items() if v is not None and v != ""}}
     out: object = yield from _post(state, "/v1/scores", {"scores": [item]})
     scores: object = cast(dict[str, Any], out).get("scores") if isinstance(out, dict) else None

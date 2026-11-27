@@ -13,7 +13,8 @@ import (
 )
 
 // bobr otel replay exports stored calls again to one exporter. It changes no config, so it is not a Write
-// command, and its dry-run is its own: it counts what the run would send.
+// command, and its dry-run is its own: it counts what the run would send. It sends stored calls, maybe with their
+// text, to an outside endpoint, so it Mutates: its MCP tool is not read-only.
 
 func init() {
 	register(Command{
@@ -26,8 +27,9 @@ func init() {
 			{Name: "where", Kind: ArgString, Help: "only calls with a row that matches this filter (the grammar of bobr query --where)"},
 			{Name: "dry-run", Kind: ArgBool, Help: "count the calls and spans, send nothing"},
 		},
-		Build: buildReplay,
-		Print: printReplay,
+		Mutates: true,
+		Build:   buildReplay,
+		Print:   printReplay,
 	})
 }
 
