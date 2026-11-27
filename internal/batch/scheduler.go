@@ -105,6 +105,7 @@ func (b *Batch) round(ctx context.Context, a *api.API) error {
 	}
 	t := &Tick{API: a, Parts: a.Parts(), Env: b.env, Node: b.env.Node}
 	t.Now = t.clock().Now().UTC()
+	ctx = withRoundPredictions(ctx)
 	b.guard(t, "cleaner", func() error { return b.env.Steps.Cleaner.Clean(ctx, t) })
 	b.guard(t, "late", func() error { return b.env.Steps.Escalator.Late(ctx, t) })
 	leased, err := t.store().TakeDueJobs(ctx, t.Node, t.Now, jobLease, jobsPerRound)
