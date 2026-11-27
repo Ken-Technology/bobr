@@ -5,6 +5,7 @@ package ledger
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -31,11 +32,12 @@ const (
 // POST /otlp/v1/traces. It checks one row and fills what the server owns: the project, caller, trusted and
 // source, the ids and defaults a row may leave out, the group and type from the registry, the cost of an
 // untrusted row from bobr's price table, and an empty error_message on a sensitive row. ops and models are
-// the project's operations and models; either may be nil. caller is the name of the key or person posting
-// the row. It returns the first problem as an error whose text names the field, safe to answer as a 400
-// invalid message.
+// the project's operations and models; either may be nil. pricer is the server's pricer, which prices an
+// untrusted row as it prices a gateway attempt; nil means pricing.Pricer{}. caller is the name of the key
+// or person posting the row. It returns the first problem as an error whose text names the field, safe to
+// answer as a 400 invalid message.
 func Normalize(row *core.CallRow, ops map[string]core.OperationSpec, models map[string]core.ModelSpec,
-	project, caller string, trusted bool, source string, now time.Time) error {
+	pricer core.Pricer, project, caller string, trusted bool, source string, now time.Time) error {
 	// The server owns these, whatever the row says.
 	row.Project, row.Trusted, row.Source, row.HasCapture = project, trusted, source, false
 	// An app cannot claim another caller; an import keeps the caller of each row it carries.
@@ -212,8 +214,9 @@ func Normalize(row *core.CallRow, ops map[string]core.OperationSpec, models map[
 		return err
 	}
 	if !trusted {
-		// An app's cost is checked above but not kept: bobr prices the row, so a call key cannot make up spend.
-		if row.CostUSD, row.CostSource, err = ingestPrice(row, models); err != nil {
+		// An app's cost is checked above but not kept: bobr prices the row from its usage, so a call key
+		// cannot set the cost. It still sets the token counts the cost comes from.
+		if row.CostUSD, row.CostSource, err = ingestPrice(row, models, pricer); err != nil {
 			return err
 		}
 	}
@@ -295,18 +298,22 @@ func FinishReason(s string) string {
 	return ""
 }
 
-// ingestPrice prices an untrusted row from bobr's price table: the model named by the row's model, and
-// its route entry for the row's vendor (and vendor model, when the row sets one), or no entry and so the
-// model's own price. The row's cost_usd, cost_source and usage.vendor_cost_usd are not used; the vendor's
-// cost stays stored in usage. A model that is not registered, or a row with no usage, costs 0 with source none.
-func ingestPrice(row *core.CallRow, models map[string]core.ModelSpec) (float64, core.CostSource, error) {
+// ingestPrice prices an untrusted row from bobr's price table with pricer (nil: pricing.Pricer{}): the model
+// named by the row's model, and its route entry for the row's vendor, vendor model and lane, or no entry and
+// so the model's own price. The row's cost_usd, cost_source and usage.vendor_cost_usd are not used; the
+// vendor's cost stays stored in usage. A model that is not registered, or a row with no usage, costs 0 with
+// source none.
+func ingestPrice(row *core.CallRow, models map[string]core.ModelSpec, pricer core.Pricer) (float64, core.CostSource, error) {
 	model, ok := models[row.Model]
 	if !ok {
 		return 0, core.CostNone, nil
 	}
+	if pricer == nil {
+		pricer = pricing.Pricer{}
+	}
 	u := row.Usage
 	u.VendorCostUSD = nil
-	usd, source := pricing.Pricer{}.Cost(model, ingestRouteEntry(model, row.Vendor, row.VendorModel), u)
+	usd, source := pricer.Cost(model, ingestRouteEntry(model, row.Vendor, row.VendorModel, row.Lane), u)
 	usd, err := ingestMoney("cost_usd", usd)
 	if err != nil {
 		return 0, "", errors.New("usage prices to 1,000,000,000 USD or more, which the ledger cannot store")
@@ -314,15 +321,27 @@ func ingestPrice(row *core.CallRow, models map[string]core.ModelSpec) (float64, 
 	return usd, source, nil
 }
 
-// ingestRouteEntry returns the model's first route entry for vendor, and for vendorModel when it is set,
-// or the zero entry, which prices at the model's own price.
-func ingestRouteEntry(model core.ModelSpec, vendor, vendorModel string) core.RouteVendor {
+// ingestRouteEntry returns the model's first route entry for vendor, and for vendorModel when it is set, on
+// lane ("" is sync, as the ledger stores it); else its first such entry on any lane; else the zero entry,
+// which prices at the model's own price. Each lane of a vendor has its own entry and price.
+func ingestRouteEntry(model core.ModelSpec, vendor, vendorModel, lane string) core.RouteVendor {
+	lane = cmp.Or(lane, core.LaneSync)
+	var first *core.RouteVendor
 	for _, tier := range model.Route {
-		for _, rv := range tier.Vendors {
-			if rv.Vendor == vendor && (vendorModel == "" || rv.VendorModel == vendorModel) {
+		for i, rv := range tier.Vendors {
+			if rv.Vendor != vendor || vendorModel != "" && rv.VendorModel != vendorModel {
+				continue
+			}
+			if rv.LaneOf() == lane {
 				return rv
 			}
+			if first == nil {
+				first = &tier.Vendors[i]
+			}
 		}
+	}
+	if first != nil {
+		return *first
 	}
 	return core.RouteVendor{}
 }
