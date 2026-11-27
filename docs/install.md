@@ -14,10 +14,15 @@ To follow the other pages of these docs on the demo stack, you need Docker with 
 
 ```sh
 bobr up --fake
+```
+
+It runs until you stop it with Ctrl-C. With every flag, a second local start next to the first:
+
+```sh
 bobr up --dir ~/bobr-two --port 8081 --project demo --no-open --json
 ```
 
-`--dir` is the folder for its keys and lock file (default `~/.bobr`, one local start per folder), `--port` the port it serves on (default `8080`), `--project` the project a new database gets (default `default`), `--no-open` leaves the browser closed, and `--json` prints the URL, the container, the volume and the admin key as JSON. [Observability](observability.md#local-start) has the rest: what it makes, how it stops, and how to move a local start to a server.
+`--dir` is the folder for its keys, lock file and ledger spill file (default `~/.bobr`, one local start per folder), `--port` the port it serves on (default `8080`), `--project` the project a new database gets (default `default`), `--no-open` leaves the browser closed, and `--json` prints the URL, the container, the volume and the admin key as JSON. [Observability](observability.md#local-start) has the rest: what it makes, how it stops, and how to move a local start to a server.
 
 ## Docker Compose from a release
 

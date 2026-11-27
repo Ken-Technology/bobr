@@ -1136,12 +1136,19 @@ test("R15: tracestate over 512 bytes, or not printable ASCII, is dropped and nev
   await inSpan(() => r.client.call(ask), { traceState: raw(`a=${"x".repeat(511)}`) }); // 513 bytes
   await inSpan(() => r.client.call(ask), { traceState: raw("a=\u00e9") });
   await inSpan(() => r.client.call(ask), { traceState: raw("a=1\nb=2") });
-  const [fits, long, accented, newline] = r.chats();
+  const broken: otel.TraceState = { ...raw(""), serialize: () => { throw new Error("bad trace state"); } };
+  await inSpan(() => r.client.call(ask), { traceState: broken }); // only the trace state is dropped
+  const [fits, long, accented, newline, unreadable] = r.chats();
   assert.equal(fits.headers.get("tracestate"), `a=${"x".repeat(510)}`);
-  for (const s of [long, accented, newline]) {
+  for (const s of [long, accented, newline, unreadable]) {
     assert.equal(s.headers.get("traceparent"), `00-${spanTrace}-${spanId}-01`);
     assert.equal(s.headers.has("tracestate"), false);
   }
+});
+
+test("R15: the built import of @opentelemetry/api tells bundlers to leave it to run time", async () => {
+  const built = await readFile(new URL("../src/trace.js", import.meta.url), "utf8");
+  assert.match(built, /import\(\/\* webpackIgnore: true \*\/ \/\* @vite-ignore \*\/ "@opentelemetry\/api"\)/);
 });
 
 test("R15: result carries traceId", async () => {

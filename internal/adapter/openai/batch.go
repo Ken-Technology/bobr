@@ -552,16 +552,7 @@ func (b *Batch) do(ctx context.Context, t core.Target, method, path, contentType
 		hr.Header.Set("Content-Type", contentType)
 	}
 	hr.Header.Set("Accept", "application/json")
-	if t.APIKey != "" {
-		if t.KeyHeader != "" {
-			hr.Header.Set(t.KeyHeader, t.APIKey)
-		} else {
-			hr.Header.Set("Authorization", "Bearer "+t.APIKey)
-		}
-	}
-	for k, v := range t.Headers {
-		hr.Header.Set(k, v)
-	}
+	setVendorHeaders(hr.Header, t)
 	resp, err := b.hc.Do(hr)
 	if err != nil {
 		return nil, transportError(ctx, err, false)

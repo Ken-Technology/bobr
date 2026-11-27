@@ -198,7 +198,7 @@ public sealed class Prompts
         }
         foreach (var prompt in prompts)
         {
-            await StoreAsync($"{prompt.Name}@{label}", prompt, $"\"{prompt.Hash}\"");
+            await StoreAsync($"{prompt.Name}@{label}", prompt, ETag(prompt));
         }
         return prompts.Count;
     }
@@ -336,6 +336,11 @@ public sealed class Prompts
         };
         await BobrClient.ReplaceFileAsync(FilePath(_dir, key), file.ToJsonString());
     }
+
+    // ETag is the ETag bobr's GET /v1/prompts/{name} sends with prompt, which a preload stores it under (P3): the first
+    // 16 hex characters of the SHA-256 of "<version> <hash>", quoted.
+    internal static string ETag(ResolvedPrompt prompt) =>
+        "\"" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{prompt.Version.ToString(CultureInfo.InvariantCulture)} {prompt.Hash}")))[..16] + "\"";
 
     static string FilePath(string dir, string key) => Path.Combine(dir, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".json");
 

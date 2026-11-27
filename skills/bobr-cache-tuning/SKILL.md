@@ -23,7 +23,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 5. **Spend is capped by the server.** Test calls count against the project's test spend caps, `tests.run_cap_usd` and `tests.daily_cap_usd` (a new project starts at 5 USD per run and 50 USD a day). You may lower a cap, never raise one. This skill makes no calls of its own: it reads the ledger, the fingerprints and the simulator.
 6. **Captured text never leaves bobr.** bobr keeps prompt fingerprints (keyed hashes, offsets and lengths), never prompt text, and `bobr cache explain` answers with positions and counts. Never ask bobr for a prompt's text. To learn what sits at a position, read the app's own code that builds the prompt. Never copy prompt text into a report. A sensitive or zero-retention operation is fingerprinted too, and the same holds.
 7. **Receipts.** Every number in your report is copied from a command output you saved to a file, and the report names that file.
-8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_` (`bobr cache report` is `cache_report`, `bobr cache plan show` is `cache_plan_show`), with the same arguments. A command `bobr schema` marks `"mcp": false` has no tool: `bobr model cache set`, `bobr skills install` and `bobr vendor key set` among them. With MCP only, change a route vendor's rules with the `get` and `set` tools on the model, or ask the person to run the command.
+8. **MCP tools are the same commands.** Through MCP, each command is the tool named by its words joined with `_`, with each `-` made `_` (`bobr cache report` is `cache_report`, `bobr cache plan show` is `cache_plan_show`, `bobr otel trace-url` is `otel_trace_url`), with the same arguments. A command `bobr schema` marks `"mcp": false` has no tool: `bobr model cache set`, `bobr skills install` and `bobr vendor key set` among them. With MCP only, change a route vendor's rules with the `get` and `set` tools on the model, or ask the person to run the command.
 9. **Follow the operation's eval gate** when you propose a change that can alter answers. See "The eval gate" below.
 
 ## How bobr sees the vendor's prompt cache
@@ -189,7 +189,7 @@ Report in plain words, never with prompt text:
 
 ## The eval gate
 
-A cache setting or a plan changes cost and speed, not answers, so it needs no eval. A reorder of the app's prompt can change answers. When you propose one, read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read the group's: `spec.group` names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. Unset means `off`. Say what the gate is:
+A cache setting or a plan changes cost and speed, not answers, so it needs no eval. A reorder of the app's prompt can change answers. When you propose one, read `spec.settings.eval_gate` in `bobr op show <op> --json`. When the operation sets none, read the group's: `spec.group` names it, and `bobr get group <group> --json` holds `spec.settings.eval_gate`. When neither sets it, read the project default, `spec.defaults.eval_gate` in `bobr get settings --json`. Unset there too means `off`. Say what the gate is:
 
 - `required`: an eval of the reordered prompt comes first; point to the `bobr-evals` skill.
 - `advisory`: an eval is advised; point to the `bobr-evals` skill and let the person decide.
