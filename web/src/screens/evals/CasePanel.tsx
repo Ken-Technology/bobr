@@ -1,14 +1,17 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One case of a run at ?case=<id>: its input and expected answer, each candidate's output side by
-// side, and every score with its reason. Case text, outputs and reasons are only ever React text,
-// never markup; a 403 on a held-out case shows only that it is held out.
+// One case of a run at ?case=<id>: its input, a trace case's steps and expected answer, each candidate's
+// output side by side, and every score with its reason, with a link to the trace while it is kept. Case
+// text, outputs and reasons are only ever React text, never markup; a 403 on a held-out case shows only
+// that it is held out.
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { duration, money } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { href } from '../../shell/route';
 import { EmptyState, ErrorState, Panel, Pill, Status } from '../../ui/kit';
+import { Transcript } from '../../ui/Transcript';
 import { type CaseExplain, candidatesOf, type EvalResult, type EvalRun, fmtScore, type Score } from './evals';
 
 type Part = components['schemas']['ContentPart'];
@@ -95,13 +98,25 @@ function Output({ r }: { r: EvalResult }) {
   );
 }
 
+// TraceLink opens the case's trace while the trace list still holds it.
+function TraceLink({ id }: { id: string }) {
+  const { data } = useApi<components['schemas']['TraceList']>('/admin/v1/traces', { q: `trace_id:${id}`, limit: 1 });
+  if (!data) return null;
+  return data.traces.some((t) => t.trace_id === id)
+    ? <p><a className="link" href={href('traces', 't', id)}>Open trace</a></p>
+    : <p className="muted">Trace no longer kept</p>;
+}
+
 function Explain({ run, data }: { run: EvalRun; data: CaseExplain }) {
   const known = candidatesOf(run);
   const cands = [...known.filter((c) => data.results.some((r) => r.candidate === c)), ...new Set(data.results.map((r) => r.candidate).filter((c) => !known.includes(c)))];
   const c = data.case;
+  const traceId = c?.meta?.trace_id || data.results.find((r) => r.trace_id)?.trace_id;
   return (
     <>
+      {traceId && <TraceLink id={traceId} />}
       {run.dataset && c && <Input system={c.input?.system} messages={c.input?.messages ?? []} />}
+      {c?.trace && <section className="ev-sec"><h3>Steps</h3><Transcript transcript={c.trace} /></section>}
       {run.dataset && c && c.expected !== undefined && c.expected !== null && <Expected value={c.expected} />}
       <section className="ev-sec">
         <h3>Outputs</h3>

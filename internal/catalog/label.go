@@ -20,15 +20,18 @@ import (
 func init() {
 	register(Command{
 		Path:    []string{"label", "enqueue"},
-		Summary: "Queue outputs for people to label on a rubric: a run's stored outputs, or a sample of an operation's production calls",
+		Summary: "Queue outputs for people to label on a rubric: a run's stored outputs, a sample of an operation's production calls, or traces",
 		Args: []Arg{
 			{Name: "rubric", Kind: ArgString, Required: true, Help: "the rubric people label on, from bobr list rubric"},
 			{Name: "from-run", Kind: ArgString, Help: "a run id, from bobr eval list: queue its stored outputs"},
 			{Name: "from-calls", Kind: ArgBool, Help: "queue a sample of production calls; needs --op and --since"},
 			{Name: "op", Kind: ArgString, Help: "with --from-calls: the operation whose calls are sampled"},
-			{Name: "since", Kind: ArgString, Help: "with --from-calls: calls since then: 7d, a duration back from now (24h) or an RFC 3339 time"},
-			{Name: "until", Kind: ArgString, Help: "with --from-calls: calls until then, written as --since (default now)"},
-			{Name: "n", Kind: ArgInt, Help: "with --from-calls: how many calls to queue, 1 to 1000 (default 50)"},
+			{Name: "from-traces", Kind: ArgBool, Help: "queue traces, or the sessions of traces on a session rubric"},
+			{Name: "trace", Kind: ArgList, Help: "a trace id; repeat it"},
+			{Name: "where", Kind: ArgString, Help: "the trace filter that picks the traces, with --since"},
+			{Name: "since", Kind: ArgString, Help: "with --from-calls or --where: calls or traces since then: 7d, a duration back from now (24h) or an RFC 3339 time"},
+			{Name: "until", Kind: ArgString, Help: "with --from-calls or --where: calls or traces until then, written as --since (default now)"},
+			{Name: "n", Kind: ArgInt, Help: "with --from-calls or --from-traces: how many calls or traces to queue, 1 to 1000 (default 50)"},
 		},
 		Mutates: true,
 		Build:   func(v Values) (Request, error) { return labelEnqueueRequest(v, time.Now()) },
@@ -55,14 +58,26 @@ func init() {
 	})
 }
 
-// labelEnqueueRequest builds bobr label enqueue's request: exactly one of --from-run and --from-calls,
-// and --op and --since with --from-calls.
+// labelEnqueueRequest builds bobr label enqueue's request: exactly one of --from-run, --from-calls and
+// --from-traces, --op and --since with --from-calls, and --trace or --where (with --since) with --from-traces.
 func labelEnqueueRequest(v Values, now time.Time) (Request, error) {
 	body := map[string]any{"rubric": v.String("rubric")}
-	fromCalls := v.Bool("from-calls")
+	fromCalls, fromTraces := v.Bool("from-calls"), v.Bool("from-traces")
+	sources := 0
+	for _, set := range []bool{v.Has("from-run"), fromCalls, fromTraces} {
+		if set {
+			sources++
+		}
+	}
 	switch {
-	case v.Has("from-run") == fromCalls:
-		return Request{}, fmt.Errorf("give exactly one of --from-run and --from-calls")
+	case sources != 1:
+		return Request{}, fmt.Errorf("name one source: --from-run, --from-calls or --from-traces")
+	case !fromTraces && (v.Has("trace") || v.Has("where")):
+		return Request{}, fmt.Errorf("--trace and --where go with --from-traces")
+	case !fromCalls && v.Has("op"):
+		return Request{}, fmt.Errorf("--op goes with --from-calls")
+	case fromTraces:
+		return labelTracesRequest(v, body, now)
 	case v.Has("from-run"):
 		body["run"] = v.String("from-run")
 	default:
@@ -85,6 +100,38 @@ func labelEnqueueRequest(v Values, now time.Time) (Request, error) {
 		}
 		body["calls"] = calls
 	}
+	return Request{Method: "POST", Path: "/admin/v1/eval/labels/enqueue", Body: body}, nil
+}
+
+// labelTracesRequest adds bobr label enqueue --from-traces' source to body: the trace ids, or a where with
+// --since, --until and --n.
+func labelTracesRequest(v Values, body map[string]any, now time.Time) (Request, error) {
+	switch {
+	case !v.Has("trace") && !v.Has("where"):
+		return Request{}, fmt.Errorf("--from-traces needs --trace or --where")
+	case v.Has("where") && !v.Has("since"):
+		return Request{}, fmt.Errorf("--since is required with --where")
+	}
+	src := map[string]any{}
+	if v.Has("trace") {
+		src["trace_ids"] = v.List("trace")
+	}
+	if v.Has("where") {
+		src["where"] = v.String("where")
+	}
+	for _, flag := range []string{"since", "until"} {
+		if v.Has(flag) {
+			at, err := labelTime(flag, v.String(flag), now)
+			if err != nil {
+				return Request{}, err
+			}
+			src[flag] = at
+		}
+	}
+	if v.Has("n") {
+		src["n"] = v.Int("n")
+	}
+	body["traces"] = src
 	return Request{Method: "POST", Path: "/admin/v1/eval/labels/enqueue", Body: body}, nil
 }
 

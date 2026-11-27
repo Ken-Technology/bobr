@@ -408,3 +408,21 @@ describe('trace view: the span parameter', () => {
     await within(span).findAllByText(/"order_id": "1234"/); // the span's own panel, with its text
   });
 });
+
+describe('trace view: eval actions', () => {
+  it('the header holds the two actions, disabled on a sensitive trace', async () => {
+    renderWithApp({ routes: fixtures, hash: HASH });
+    let header = (await screen.findByRole('heading', { name: 'invoke_agent support-bot' })).closest('header')!;
+    for (const name of ['Add trace to dataset', 'Send to labels']) {
+      expect((within(header).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
+    }
+    cleanup();
+
+    renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, sensitive: true } }), ...fixtures], hash: HASH });
+    header = (await screen.findByRole('heading', { name: 'invoke_agent support-bot' })).closest('header')!;
+    for (const name of ['Add trace to dataset', 'Send to labels']) {
+      expect((within(header).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(within(header).getByText('Sensitive trace: no dataset or label keeps its text')).toBeTruthy();
+  });
+});

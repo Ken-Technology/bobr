@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money } from '../../lib/format';
@@ -362,5 +362,43 @@ describe('a run', () => {
     await screen.findByText('variant:default', { selector: '.ev-cn' });
     const link = within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Evals' });
     expect(link.getAttribute('aria-current')).toBe('page');
+  });
+});
+
+describe('a run: trace cases', () => {
+  it('a trace case shows its steps and opens the trace', async () => {
+    const id = '0af7651916cd43dd8448eb211c80319c';
+    const base = explains['run-q1']['c12'];
+    const explain = {
+      case: {
+        ...base.case, id: `t-${id}`, meta: { trace_id: id },
+        trace: {
+          trace_id: id, input: 'Where is order 1234?', output: 'Order 1234 ships today.', duration_ms: 2000, cost_usd: 0.5,
+          steps: [
+            { span_id: '00f067aa0ba90202', depth: 1, type: 'tool', name: 'execute_tool lookup_order', status: 'ok', latency_ms: 300, cost_usd: 0 },
+            { span_id: '00f067aa0ba90204', depth: 1, type: 'tool', name: 'execute_tool refund', status: 'error', latency_ms: 500, cost_usd: 0 },
+          ],
+        },
+      },
+      results: base.results.map((r) => ({ ...r, case_id: `t-${id}` })),
+    };
+    const hash = `#/evals/runs/run-q1?case=t-${id}`;
+    const explainRoute = answer('GET', `/admin/v1/eval/runs/run-q1/results/t-${id}`, explain);
+    const { calls } = at(hash, [explainRoute, answer('GET', '/admin/v1/traces', { traces: [{ trace_id: id }] })]);
+    const p = await panel();
+    const steps = await within(p).findByRole('list', { name: 'Steps' });
+    expect(within(p).getByRole('heading', { name: 'Steps', level: 3 })).toBeTruthy();
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(2);
+    const open = await within(p).findByRole('link', { name: 'Open trace' });
+    expect(open.getAttribute('href')).toBe(`#/traces/t/${id}`);
+    const read = calls.find((c) => c.path === '/admin/v1/traces');
+    expect(read?.query.get('q')).toBe(`trace_id:${id}`);
+    expect(read?.query.get('limit')).toBe('1');
+
+    cleanup();
+    at(hash, [explainRoute, answer('GET', '/admin/v1/traces', { traces: [] })]);
+    const gone = await panel();
+    expect(await within(gone).findByText('Trace no longer kept')).toBeTruthy();
+    expect(within(gone).queryByRole('link', { name: 'Open trace' })).toBeNull();
   });
 });

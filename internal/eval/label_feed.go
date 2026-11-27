@@ -20,16 +20,18 @@ import (
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/capture"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/traces"
 )
 
-// The label queue's service side: what goes in (the outputs of a run, or a sample of production
-// calls), in which order and why, and what a person sees and writes. A person sees the input and the
-// output, never a judge's choice; the judge's choice is answered only after the person's submit.
-// Errors name item, run, case and call ids only, never eval text.
+// The label queue's service side: what goes in (the outputs of a run, a sample of production calls, or
+// traces and sessions), in which order and why, and what a person sees and writes. A person sees the input
+// and the output (and a trace's or session's transcript, built when it is handed out), never a judge's
+// choice; the judge's choice is answered only after the person's submit. Errors name item, run, case,
+// call, trace and session ids only, never eval text, and a transcript is never logged.
 
 func init() {
 	RegisterEndHook(func(ctx context.Context, x *Exec) error {
-		if x.Run.Kind != core.RunKindOnline {
+		if x.Run.Kind != core.RunKindOnline && x.Run.Kind != core.RunKindTraceOnline {
 			return nil
 		}
 		// The daily feed never fails the run: a failure is logged and the run ends as it would.
@@ -117,7 +119,19 @@ type labelCandidate struct {
 
 // newCandidate fills an item of rubric over an output from source.
 func newCandidate(project, rubric string, spec core.RubricSpec, source, mac, resultID, callID, reason string) labelCandidate {
-	key := subjectKey(source, mac)
+	return keyedCandidate(project, rubric, spec, subjectKey(source, mac), resultID, callID, reason)
+}
+
+// traceKey is what the queue knows a trace or a session by: trace:<id> or session:<id>.
+func traceKey(session bool, id string) string {
+	if session {
+		return "session:" + id
+	}
+	return "trace:" + id
+}
+
+// keyedCandidate fills an item of rubric known by key.
+func keyedCandidate(project, rubric string, spec core.RubricSpec, key, resultID, callID, reason string) labelCandidate {
 	needed := 1
 	if doubleLabel(key, spec.Calibration.DoubleLabelShare) {
 		needed = 2
@@ -126,21 +140,38 @@ func newCandidate(project, rubric string, spec core.RubricSpec, source, mac, res
 		CallID: callID, Priority: reasonPriority[reason], Reason: reason, LabelsNeeded: needed}}
 }
 
-// EnqueueLabels puts outputs of a run, or of a sample of production calls, into rubric's queue.
+// EnqueueLabels puts outputs of a run, of a sample of production calls, or of traces (or their sessions)
+// into rubric's queue. A trace rubric takes traces, a session rubric sessions and a call rubric calls.
 func (s *Service) EnqueueLabels(ctx context.Context, p core.Principal, in api.EnqueueLabelsRequest) (api.EnqueueLabelsResult, error) {
 	var res api.EnqueueLabelsResult
+	sources := 0
+	for _, set := range []bool{in.Run != "", in.Calls != nil, in.Traces != nil} {
+		if set {
+			sources++
+		}
+	}
 	switch {
 	case in.Rubric == "":
 		return res, core.Errorf(core.ErrInvalid, "rubric is required")
-	case (in.Run == "") == (in.Calls == nil):
-		return res, core.Errorf(core.ErrInvalid, "send exactly one of run and calls")
+	case sources != 1:
+		return res, core.Errorf(core.ErrInvalid, "set one of run, calls and traces")
 	}
 	spec, _, err := s.labelRubric(ctx, p.Project, in.Rubric)
 	if err != nil {
 		return res, err
 	}
+	switch subject := cmp.Or(spec.Subject, core.SubjectCall); {
+	case in.Traces != nil && subject == core.SubjectCall:
+		return res, core.Errorf(core.ErrInvalid, "rubric %s is a call rubric: enqueue calls or a run", in.Rubric)
+	case in.Calls != nil && subject != core.SubjectCall:
+		return res, core.Errorf(core.ErrInvalid, "rubric %s is a %s rubric: enqueue traces or a run", in.Rubric, subject)
+	}
 	var cands []labelCandidate
-	if in.Run != "" {
+	if in.Traces != nil {
+		if cands, res.Skipped, err = s.traceCandidates(ctx, p.Project, in.Rubric, spec, *in.Traces); err != nil {
+			return res, err
+		}
+	} else if in.Run != "" {
 		run, err := s.store.GetEvalRun(ctx, p.Project, in.Run)
 		if err != nil {
 			return res, err
@@ -192,7 +223,10 @@ func (s *Service) resultOutput(ctx context.Context, project string, r *core.Eval
 }
 
 // runCandidates answers an item per result of run with a stored output, in queue order (priority,
-// then the run's result order), and counts the results with none in skipped.
+// then the run's result order), and counts the results with none in skipped. A trace rubric's item is a
+// result's trace (trace:<id>) and a session rubric's its session (session:<id>); a result over no trace or
+// session, or over the other subject, counts in skipped on such a rubric, and one over a trace or session on
+// a call rubric.
 func (s *Service) runCandidates(ctx context.Context, run *core.EvalRun, rubric string, spec core.RubricSpec) ([]labelCandidate, int, error) {
 	list, _, err := s.store.ListResults(ctx, run.Project, core.EvalResultFilter{RunID: run.ID})
 	if err != nil {
@@ -217,15 +251,25 @@ func (s *Service) runCandidates(ctx context.Context, run *core.EvalRun, rubric s
 			skipped++
 			continue
 		}
+		key, traceID, sessionID := subjectKey(cmp.Or(full.CallID, full.CaseID), s.keys.OutputMAC(run.Project, out)), "", ""
+		switch subject := cmp.Or(spec.Subject, core.SubjectCall); {
+		case subject == core.SubjectTrace && full.TraceID != "":
+			key, traceID = traceKey(false, full.TraceID), full.TraceID
+		case subject == core.SubjectSession && full.SessionID != "":
+			key, sessionID = traceKey(true, full.SessionID), full.SessionID
+		case subject != core.SubjectCall || full.TraceID != "" || full.SessionID != "":
+			skipped++
+			continue
+		}
 		var onCall []core.Score
 		if full.CallID != "" {
 			if onCall, err = s.store.ListScores(ctx, s.keys, run.Project, core.ScoreFilter{CallID: full.CallID}); err != nil {
 				return nil, 0, err
 			}
 		}
-		reason := labelReason(full.Scores, onCall, rubric)
-		source := cmp.Or(full.CallID, full.CaseID)
-		cands = append(cands, newCandidate(run.Project, rubric, spec, source, s.keys.OutputMAC(run.Project, out), full.ID, full.CallID, reason))
+		c := keyedCandidate(run.Project, rubric, spec, key, full.ID, full.CallID, labelReason(full.Scores, onCall, rubric))
+		c.item.TraceID, c.item.SessionID = traceID, sessionID
+		cands = append(cands, c)
 	}
 	slices.SortStableFunc(cands, func(a, b labelCandidate) int { return b.item.Priority - a.item.Priority })
 	return cands, skipped, nil
@@ -385,6 +429,108 @@ func (s *Service) callCandidates(ctx context.Context, project, rubric string, sp
 	return cands, skipped, nil
 }
 
+// traceCandidates checks a trace source and answers its n items: the stored traces it names or its where picks
+// (at most core.FromTracesMaxRead, newest first), or on a session rubric their sessions, the smallest by
+// sampleKey. A trace not stored or sensitive, a trace with no session on a session rubric and a session with a
+// sensitive trace count in skipped.
+func (s *Service) traceCandidates(ctx context.Context, project, rubric string, spec core.RubricSpec, in core.TraceLabelSource) ([]labelCandidate, int, error) {
+	switch {
+	case len(in.TraceIDs) > 0 && in.Where != "":
+		return nil, 0, core.Errorf(core.ErrInvalid, "set traces.trace_ids or traces.where, not both")
+	case len(in.TraceIDs) == 0 && in.Where == "":
+		return nil, 0, core.Errorf(core.ErrInvalid, "set traces.trace_ids or traces.where")
+	case len(in.TraceIDs) > core.FromTracesMaxIDs:
+		return nil, 0, core.Errorf(core.ErrInvalid, "at most %d traces.trace_ids", core.FromTracesMaxIDs)
+	case in.Where != "" && in.Since.IsZero():
+		return nil, 0, core.Errorf(core.ErrInvalid, "traces.since is required with traces.where")
+	case !in.Until.IsZero() && !in.Until.After(in.Since):
+		return nil, 0, core.Errorf(core.ErrInvalid, "traces.since must be before traces.until")
+	case in.N < 0 || in.N > maxLabelCalls:
+		return nil, 0, core.Errorf(core.ErrInvalid, "traces.n must be from 0 to %d", maxLabelCalls)
+	}
+	for i, id := range in.TraceIDs {
+		if !traces.ValidTraceID(id) {
+			return nil, 0, core.Errorf(core.ErrInvalid, "traces.trace_ids[%d] must be 32 lowercase hex characters, not all zeros", i)
+		}
+	}
+	where, err := traces.ParseWhere(in.Where)
+	if err != nil {
+		return nil, 0, core.Errorf(core.ErrInvalid, "%s", err.Error())
+	}
+
+	skipped := 0
+	var sums []core.TraceSummary
+	if in.Where != "" {
+		f := core.TraceFilter{Where: where, Since: in.Since, Until: in.Until, Limit: 200}
+		for len(sums) < core.FromTracesMaxRead {
+			page, next, err := s.store.ListTraces(ctx, project, f)
+			if err != nil {
+				return nil, 0, err
+			}
+			if sums = append(sums, page...); next == "" || len(page) == 0 {
+				break
+			}
+			f.Cursor = next
+		}
+		sums = sums[:min(len(sums), core.FromTracesMaxRead)]
+	}
+	for _, id := range in.TraceIDs {
+		sum, err := s.store.GetTrace(ctx, project, id)
+		switch {
+		case errors.Is(err, core.ErrNotFound):
+			skipped++
+		case err != nil:
+			return nil, 0, err
+		default:
+			sums = append(sums, *sum)
+		}
+	}
+	session := spec.Subject == core.SubjectSession
+	var ids []string
+	for _, sum := range sums {
+		switch {
+		case sum.Sensitive, session && sum.SessionID == "":
+			skipped++
+		case session:
+			ids = append(ids, sum.SessionID)
+		default:
+			ids = append(ids, sum.TraceID)
+		}
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if session {
+		kept := ids[:0]
+		for _, id := range ids {
+			_, list, err := s.store.GetSession(ctx, project, id)
+			if err != nil && !errors.Is(err, core.ErrNotFound) {
+				return nil, 0, err
+			}
+			if err != nil || slices.ContainsFunc(list, func(t core.TraceSummary) bool { return t.Sensitive }) {
+				skipped++
+				continue
+			}
+			kept = append(kept, id)
+		}
+		ids = kept
+	}
+	slices.SortFunc(ids, func(a, b string) int {
+		ka, kb := sampleKey(a), sampleKey(b)
+		return bytes.Compare(ka[:], kb[:])
+	})
+	var cands []labelCandidate
+	for _, id := range ids[:min(len(ids), cmp.Or(in.N, defaultLabelCalls))] {
+		c := keyedCandidate(project, rubric, spec, traceKey(session, id), "", "", reasonSample)
+		if session {
+			c.item.SessionID = id
+		} else {
+			c.item.TraceID = id
+		}
+		cands = append(cands, c)
+	}
+	return cands, skipped, nil
+}
+
 // captureReader is the reading side of the capture writer, as internal/api's getCapture asserts it.
 type captureReader interface {
 	Read(ctx context.Context, project, callID string) (request, response []byte, truncated bool, err error)
@@ -426,12 +572,13 @@ func asInput(req core.Request) core.Request {
 type labelText struct {
 	input  core.Request
 	output *core.Response
-	result *core.EvalResult // nil for an item from a call
-	run    *core.EvalRun    // nil for an item from a call
-	callID string           // the call the output answered, when it did
-	caseID string           // the case the output answered, when it did
-	meta   core.CaseMeta    // tenant, entity and unit, when known
-	row    *core.CallRow    // the row of the call that made the output: the generation call or the production call
+	result *core.EvalResult      // nil for an item from a call
+	run    *core.EvalRun         // nil for an item from a call
+	callID string                // the call the output answered, when it did
+	caseID string                // the case the output answered, when it did
+	meta   core.CaseMeta         // tenant, entity and unit, when known
+	row    *core.CallRow         // the row of the call that made the output: the generation call or the production call
+	trace  *core.TraceTranscript // a trace or session item's transcript, built when it is opened
 }
 
 // source is what the item's output answered: its call, else its case.
@@ -457,8 +604,45 @@ func (s *Service) callRow(ctx context.Context, project, callID string) (*core.Ca
 	return &rows[len(rows)-1], nil
 }
 
+// openTrace opens a trace or session item: its transcript, built now, as a case from traces holds it, and the
+// result and run it came from when it has them. Any error building the transcript answers errTextGone.
+func (s *Service) openTrace(ctx context.Context, project string, it *core.LabelItem) (*labelText, error) {
+	var rd core.CaptureReader // nil when captures are off: the transcript then has no text
+	if a := s.API(); a != nil {
+		rd, _ = a.Parts().Capturer.(core.CaptureReader)
+	}
+	session, id, build := it.SessionID != "", it.TraceID, traces.Transcript
+	if session {
+		id, build = it.SessionID, traces.SessionTranscript
+	}
+	tr, err := build(ctx, s.store, rd, project, id)
+	if err != nil {
+		return nil, errTextGone
+	}
+	c := traceCase(session, id, "", tr)
+	t := &labelText{input: c.Input, output: c.Recorded, trace: tr, callID: it.CallID}
+	if it.ResultID == "" {
+		return t, nil
+	}
+	r, err := s.store.GetResult(ctx, s.keys, project, it.ResultID)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		return t, nil
+	case err != nil:
+		return nil, err
+	}
+	if t.run, err = s.store.GetEvalRun(ctx, project, r.RunID); err != nil {
+		return nil, err
+	}
+	t.result, t.caseID = r, r.CaseID
+	return t, nil
+}
+
 // openLabel opens an item's input and output. A text that is gone answers errTextGone.
 func (s *Service) openLabel(ctx context.Context, project string, it *core.LabelItem) (*labelText, error) {
+	if it.TraceID != "" || it.SessionID != "" {
+		return s.openTrace(ctx, project, it)
+	}
 	if it.ResultID == "" {
 		in, out, err := s.callText(ctx, project, it.CallID)
 		if err != nil {
@@ -557,7 +741,7 @@ func (s *Service) NextLabel(ctx context.Context, p core.Principal, rubric string
 			return nil, err
 		}
 		task := &core.LabelTask{ID: it.ID, Rubric: it.Rubric, Reason: it.Reason, Input: t.input, Output: outputText(t.output),
-			CallID: t.callID, CaseID: t.caseID}
+			Trace: t.trace, CallID: t.callID, CaseID: t.caseID}
 		if it.LockedUntil != nil {
 			task.LockedUntil = *it.LockedUntil
 		}
@@ -628,6 +812,9 @@ func (s *Service) SubmitLabel(ctx context.Context, p core.Principal, itemID stri
 		if err := s.store.ExpireLabel(ctx, project, itemID); err != nil {
 			return nil, err
 		}
+		if it.TraceID != "" || it.SessionID != "" {
+			return nil, core.Errorf(core.ErrConflict, "item %s: its trace text is gone", itemID)
+		}
 		return nil, core.Errorf(core.ErrConflict, "label item %s: its text is gone", itemID)
 	}
 	if err != nil {
@@ -643,41 +830,53 @@ func (s *Service) SubmitLabel(ctx context.Context, p core.Principal, itemID stri
 		key := in.Choices[c.Name]
 		i := slices.IndexFunc(c.Choices, func(ch core.Choice) bool { return ch.Key == key })
 		v := c.Choices[i].Score
-		scores = append(scores, core.Score{Project: project, ResultID: it.ResultID, CallID: t.callID, RunID: runID, Name: it.Rubric,
+		scores = append(scores, core.Score{Project: project, ResultID: it.ResultID, CallID: t.callID, RunID: runID,
+			TraceID: it.TraceID, SessionID: it.SessionID, Name: it.Rubric,
 			Criterion: c.Name, Source: core.ScoreSourceHuman, Rubric: it.Rubric, RubricVersion: version, Labeler: p.Name,
 			State: core.StateScored, Choice: key, Value: &v, Codes: in.Codes, OutputMAC: mac})
 	}
 
-	// The labelled example holds every label so far: the live one's, then this person's.
+	// The labelled example holds every label so far: the live one's, then this person's. A trace or session
+	// item's is the case from traces of it (t-<trace id> or its session case id), its source trace:<id> or
+	// session:<id>.
+	meta := t.meta
+	meta.CallID, meta.SourceCase = t.callID, t.source()
+	example := &core.Case{ID: it.SubjectKey, Input: t.input, Recorded: t.output, Meta: meta}
+	if t.trace != nil {
+		c := traceCase(it.SessionID != "", cmp.Or(it.SessionID, it.TraceID), "", t.trace)
+		c.Meta.SourceCase = it.SubjectKey
+		example = &c
+	}
 	var labels []core.CaseLabel
-	live, _, err := s.store.ListCases(ctx, s.keys, project, core.LabelsDataset(it.Rubric), core.CaseFilter{IDs: []string{it.SubjectKey}})
+	live, _, err := s.store.ListCases(ctx, s.keys, project, core.LabelsDataset(it.Rubric), core.CaseFilter{IDs: []string{example.ID}})
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 	case err != nil:
 		return nil, err
 	case len(live) == 1 && len(live[0].Expected) > 0:
 		if err := json.Unmarshal(live[0].Expected, &labels); err != nil {
-			return nil, fmt.Errorf("labelled example %s: its labels do not decode", it.SubjectKey)
+			return nil, fmt.Errorf("labelled example %s: its labels do not decode", example.ID)
 		}
 	}
 	labels = append(labels, core.CaseLabel{Labeler: p.Name, Choices: in.Choices, Codes: in.Codes, At: s.clock.Now().UTC()})
-	expected, err := json.Marshal(labels)
-	if err != nil {
+	if example.Expected, err = json.Marshal(labels); err != nil {
 		return nil, err
 	}
-	meta := t.meta
-	meta.CallID, meta.SourceCase = t.callID, t.source()
-	example := &core.Case{ID: it.SubjectKey, Input: t.input, Expected: expected, Recorded: t.output, Meta: meta}
 	audit := core.Audit{Reason: "label " + it.Rubric, Actor: p.Name, ActorKind: p.Kind}
 	if _, err := s.store.SubmitLabel(ctx, s.keys, project, itemID, scores, example, audit); err != nil {
 		return nil, err
 	}
 
-	f := core.ScoreFilter{ResultID: it.ResultID, Source: core.ScoreSourceJudge}
-	if it.ResultID == "" {
-		f = core.ScoreFilter{CallID: it.CallID, Source: core.ScoreSourceJudge}
+	// The judge's choice: on the item's result when it has one, else on its trace or session, else its call.
+	var judged []core.Score
+	switch {
+	case it.ResultID != "":
+		judged, err = s.store.ListScores(ctx, s.keys, project, core.ScoreFilter{ResultID: it.ResultID, Source: core.ScoreSourceJudge})
+	case it.TraceID != "" || it.SessionID != "":
+		judged, err = s.store.ListTargetScores(ctx, s.keys, project, core.ScoreTarget{TraceID: it.TraceID, SessionID: it.SessionID})
+	default:
+		judged, err = s.store.ListScores(ctx, s.keys, project, core.ScoreFilter{CallID: it.CallID, Source: core.ScoreSourceJudge})
 	}
-	judged, err := s.store.ListScores(ctx, s.keys, project, f)
 	if err != nil {
 		return nil, err
 	}

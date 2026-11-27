@@ -6,6 +6,7 @@ package catalog
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -110,5 +111,50 @@ func TestLabelPrint(t *testing.T) {
 	req, err := queues.Prepare(Values{})
 	if err != nil || req.Method != "GET" || req.Path != "/admin/v1/eval/labels" {
 		t.Fatalf("queues builds %+v, %v", req, err)
+	}
+}
+
+// Observability task 76: label enqueue --from-traces sends the traces source; every misuse is a usage error.
+func TestLabelEnqueueFromTraces(t *testing.T) {
+	const a, b = "0af7651916cd43dd8448eb211c80319c", "7a1b2c3d4e5f60718293a4b5c6d7e8f9"
+	body := labelBody(t, Values{"rubric": "r", "from-traces": true, "trace": []string{a, b}})
+	src, _ := body["traces"].(map[string]any)
+	if len(body) != 2 || body["rubric"] != "r" || len(src) != 1 || !reflect.DeepEqual(src["trace_ids"], []any{a, b}) {
+		t.Fatalf("--trace A --trace B sends %v", body)
+	}
+
+	body = labelBody(t, Values{"rubric": "r", "from-traces": true, "where": "tag:vip", "since": "7d", "n": 10})
+	src, _ = body["traces"].(map[string]any)
+	if src == nil || src["where"] != "tag:vip" || src["n"] != 10.0 || src["until"] != nil || src["trace_ids"] != nil {
+		t.Fatalf("--where --since --n sends %v", body)
+	}
+	since, err := time.Parse(time.RFC3339, src["since"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(since) - 7*24*time.Hour; d < -time.Minute || d > time.Minute {
+		t.Fatalf("since %s is not 7 days back", since)
+	}
+	body = labelBody(t, Values{"rubric": "r", "from-traces": true, "where": "tag:vip", "since": "7d", "until": "1h"})
+	if src, _ = body["traces"].(map[string]any); src["until"] == nil {
+		t.Fatalf("--until sends %v", body)
+	}
+
+	for _, c := range []struct {
+		v    Values
+		want string
+	}{
+		{Values{"rubric": "r"}, "name one source: --from-run, --from-calls or --from-traces"},
+		{Values{"rubric": "r", "from-run": "x", "from-traces": true, "trace": []string{a}}, "name one source: --from-run, --from-calls or --from-traces"},
+		{Values{"rubric": "r", "from-calls": true, "from-traces": true, "trace": []string{a}}, "name one source: --from-run, --from-calls or --from-traces"},
+		{Values{"rubric": "r", "from-run": "x", "trace": []string{a}}, "--trace and --where go with --from-traces"},
+		{Values{"rubric": "r", "from-calls": true, "op": "support.reply", "since": "7d", "where": "tag:vip"}, "--trace and --where go with --from-traces"},
+		{Values{"rubric": "r", "from-traces": true}, "--from-traces needs --trace or --where"},
+		{Values{"rubric": "r", "from-traces": true, "where": "tag:vip"}, "--since is required with --where"},
+		{Values{"rubric": "r", "from-traces": true, "trace": []string{a}, "op": "support.reply"}, "--op goes with --from-calls"},
+	} {
+		if _, err := mustFind(t, "label", "enqueue").Prepare(c.v); err == nil || err.Error() != c.want {
+			t.Errorf("Prepare(%v): %v, want %q", c.v, err, c.want)
+		}
 	}
 }

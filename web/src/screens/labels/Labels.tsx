@@ -10,6 +10,7 @@ import type { ApiObject } from '../../api/types';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Kbd, PageHeader, Pill, Status } from '../../ui/kit';
+import { Transcript } from '../../ui/Transcript';
 import { parseRequest } from '../calls/capture';
 import {
   agreement, blind, choiceForKey, type Criterion, isTyping, type Item, type Marks, NO_TALLY, type NextAnswer, type NextBody,
@@ -107,7 +108,8 @@ export function LabelSession({ rubric }: { rubric: string }) {
       const { item } = await api.send<NextAnswer>('POST', `${QUEUES}/next`, { rubric } satisfies NextBody);
       setWarn('');
       if (item) {
-        setWork({ item: blind(item), marks: {}, codes: [], current: 0 });
+        // A trace or session item keeps its transcript: the steps a person labels from, never a judge's choice.
+        setWork({ item: { ...blind(item), trace: item.trace }, marks: {}, codes: [], current: 0 });
         setView('item');
       } else {
         setWork(null);
@@ -260,7 +262,12 @@ export function LabelSession({ rubric }: { rubric: string }) {
     body = (
       <>
         {queue && <Progress queue={queue} />}
-        <InputCard input={work.item.input} />
+        {work.item.trace ? (
+          <Card className="lb-in">
+            <CardHeader title="Run" />
+            <div className="lb-turns"><Transcript transcript={work.item.trace} /></div>
+          </Card>
+        ) : <InputCard input={work.item.input} />}
         <OutputCard item={work.item} />
         <Card className="lb-crit">
           {criteria.map((c, i) => (

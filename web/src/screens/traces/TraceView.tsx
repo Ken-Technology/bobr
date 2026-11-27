@@ -14,6 +14,7 @@ import { href, navigate, useRoute } from '../../shell/route';
 import { EmptyState, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
 import { CallPanel } from '../calls/CallPanel';
 import '../calls/calls.css';
+import { EvalActions } from './evalActions';
 import { Graph } from './Graph';
 import { traceTokens } from './list';
 import { SpanPanel } from './SpanPanel';
@@ -159,7 +160,9 @@ export function TraceView({ traceId }: { traceId: string }) {
   }
   return (
     <div className="traces-page">
-      <PageHeader icon="hist" title={trace?.name || traceId} crumbs={CRUMBS} />
+      <PageHeader icon="hist" title={trace?.name || traceId} crumbs={CRUMBS} actions={trace && (
+        <EvalActions subject="trace" traceIds={[trace.trace_id]} sensitive={trace.sensitive} name={trace.name} />
+      )} />
       {trace && <Meta t={trace} />}
       {body}
     </div>
