@@ -3439,7 +3439,9 @@ export interface paths {
          * Export a window of stored calls again to one exporter
          * @description With `dry_run`, answers how many calls and spans would be sent and
          *     sends nothing. Otherwise answers 202 and goes on sending after the
-         *     answer.
+         *     answer, until the window is done or bobr stops. Each bobr process
+         *     sends one replay to an exporter at a time: another to the same
+         *     exporter answers 409 until the first ends.
          */
         post: operations["otelReplay"];
         delete?: never;
@@ -19455,6 +19457,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     rebuildAnalytics: {
