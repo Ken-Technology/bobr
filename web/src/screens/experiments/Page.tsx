@@ -499,7 +499,9 @@ function ReplayCard({ r, name }: { r: Report; name: string }) {
 }
 
 // ActionForm ramps, stops or concludes the experiment, with a reason in X-Bobr-Reason. A refusal
-// stays in the form; success closes it and the page reads the experiment and the report again.
+// stays in the form; success closes it and the page reads the experiment and the report again. A write
+// an advisory eval gate let through answers its failed checks: the panel shows them in place of the form
+// until Done, or its close, which also reads the page again, since the write was applied.
 function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail; onClose(): void; onDone(): void }) {
   const current = d.phases.find((p) => p.number === Math.max(...d.phases.map((x) => x.number)));
   // The weights in the phase's variant order, control first; the server's map comes sorted by name.
@@ -512,7 +514,8 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const arms = [...new Set(d.phases.flatMap((p) => p.arms))];
+  const [warnings, setWarnings] = useState<S['CheckResult'][]>();
+  const arms =[...new Set(d.phases.flatMap((p) => p.arms))];
 
   const go = async () => {
     let payload: unknown;
@@ -535,7 +538,8 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
     setBusy(true);
     setError(undefined);
     try {
-      await api.send('POST', `/admin/v1/experiments/${encodeURIComponent(d.name)}/${action}`, payload, { reason: reason.trim() });
+      const res = await api.send<S['ABWriteResult']>('POST', `/admin/v1/experiments/${encodeURIComponent(d.name)}/${action}`, payload, { reason: reason.trim() });
+      if (res.warnings?.length) return setWarnings(res.warnings);
       onDone();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -544,47 +548,58 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
   };
 
   return (
-    <Panel title={`${VERB[action]} ${d.name}`} onClose={onClose} className="exp-panel">
-      <form
-        className="exp-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void go();
-        }}
-      >
-        {action === 'ramp' && (
-          <>
-            <p className="muted exp-hint">A ramp starts a new phase.</p>
-            {weights.map(([k, v], i) => (
-              <Field key={k} label={k}>
-                <input
-                  className="input mono"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={v}
-                  onChange={(e) => setWeights((ws) => ws.map((x, j) => (j === i ? [x[0], e.target.value] : x)))}
-                />
-              </Field>
-            ))}
-          </>
-        )}
-        {action === 'conclude' && (
-          <Field label="Ship">
-            <select className="input" value={ship} onChange={(e) => setShip(e.target.value)}>
-              <option value="">Pick a variant</option>
-              {arms.map((a) => <option key={a} value={a}>{a}</option>)}
-            </select>
-          </Field>
-        )}
-        <Field label="Reason">
-          <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
-        </Field>
-        <div className="exp-acts">
-          <Button type="submit" variant="primary" disabled={busy}>{VERB[action]}</Button>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+    <Panel title={`${VERB[action]} ${d.name}`} onClose={warnings ? onDone : onClose} className="exp-panel">
+      {warnings ? (
+        <div className="exp-form">
+          {warnings.map((w, i) => (
+            <p key={i} className="exp-warn-t exp-warned" role="status">{`Warning: ${w.message ?? w.name}`}</p>
+          ))}
+          <div className="exp-acts">
+            <Button variant="primary" onClick={onDone}>Done</Button>
+          </div>
         </div>
-        {error && <p className="exp-err" role="alert">{error}</p>}
-      </form>
+      ) : (
+        <form
+          className="exp-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void go();
+          }}
+        >
+          {action === 'ramp' && (
+            <>
+              <p className="muted exp-hint">A ramp starts a new phase.</p>
+              {weights.map(([k, v], i) => (
+                <Field key={k} label={k}>
+                  <input
+                    className="input mono"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={v}
+                    onChange={(e) => setWeights((ws) => ws.map((x, j) => (j === i ? [x[0], e.target.value] : x)))}
+                  />
+                </Field>
+              ))}
+            </>
+          )}
+          {action === 'conclude' && (
+            <Field label="Ship">
+              <select className="input" value={ship} onChange={(e) => setShip(e.target.value)}>
+                <option value="">Pick a variant</option>
+                {arms.map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </Field>
+          )}
+          <Field label="Reason">
+            <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
+          </Field>
+          <div className="exp-acts">
+            <Button type="submit" variant="primary" disabled={busy}>{VERB[action]}</Button>
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          </div>
+          {error && <p className="exp-err" role="alert">{error}</p>}
+        </form>
+      )}
     </Panel>
   );
 }
