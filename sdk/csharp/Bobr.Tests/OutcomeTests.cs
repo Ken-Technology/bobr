@@ -10,6 +10,7 @@ namespace Bobr.Tests;
 
 // OutcomeTests covers OutcomeAsync: one outcome posted to POST /v1/outcomes, once, that never throws into the app
 // but for the caller's own cancellation.
+[Collection(TraceWarningsCollection.Name)]
 public class OutcomeTests
 {
     static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -28,7 +29,8 @@ public class OutcomeTests
     static (BobrClient Client, FakeHandler Handler) Rig(Func<HttpRequestMessage, HttpResponseMessage> answer) =>
         Rig((request, _) => Task.FromResult(answer(request)));
 
-    // Warnings records the warning lines Trace writes while it listens. The tests of one class run one at a time.
+    // Warnings records the warning lines Trace writes while it listens. The class runs in the trace warnings
+    // collection, so no other test writes a warning while it listens.
     sealed class Warnings : TraceListener
     {
         readonly List<string> _lines = [];

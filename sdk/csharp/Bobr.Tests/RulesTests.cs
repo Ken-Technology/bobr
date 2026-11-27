@@ -12,6 +12,7 @@ namespace Bobr.Tests;
 
 // RulesTests covers what the shared cases cannot reach: errors (R4), when the gateway is down (R5), the timeout
 // (R6), stream parsing (R3), cost (R9), usage (R10), the queue (R11), the config file (R12) and no retries (R13).
+[Collection(TraceWarningsCollection.Name)]
 public class RulesTests
 {
     static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -1259,7 +1260,8 @@ public class RulesTests
         Assert.Equal([100, 1], batches); // the first request's 100 rows were dropped, the last one posted
     }
 
-    // ScoreWarnings records the score warning lines Trace writes while it listens.
+    // ScoreWarnings records the score warning lines Trace writes while it listens. The class runs in the trace
+    // warnings collection, so no other test writes a warning while it listens.
     sealed class ScoreWarnings : TraceListener
     {
         readonly List<string> _lines = [];
