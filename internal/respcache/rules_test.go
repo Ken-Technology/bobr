@@ -70,6 +70,15 @@ func TestDecide(t *testing.T) {
 		{"data image", func(q *core.CacheQuery) {
 			q.Request.Messages[0].Content = append(q.Request.Messages[0].Content, core.ContentPart{Type: core.PartImage, ImageURL: "data:image/png;base64,AAAA"})
 		}, "", "", true},
+		{"https document", func(q *core.CacheQuery) {
+			q.Request.Messages[0].Content = append(q.Request.Messages[0].Content, core.ContentPart{Type: core.PartDocument, DocumentURL: "https://example.com/policy.pdf"})
+		}, core.CacheBypass, ReasonRemoteContent, false},
+		{"http document in system", func(q *core.CacheQuery) {
+			q.Request.System = append(q.Request.System, core.ContentPart{Type: core.PartDocument, DocumentURL: "Http://example.com/policy.pdf"})
+		}, core.CacheBypass, ReasonRemoteContent, false},
+		{"data document", func(q *core.CacheQuery) {
+			q.Request.Messages[0].Content = append(q.Request.Messages[0].Content, core.ContentPart{Type: core.PartDocument, DocumentURL: "data:application/pdf;base64,AAAA"})
+		}, "", "", true},
 		{"raw part", func(q *core.CacheQuery) {
 			q.Request.Messages[0].Content = append(q.Request.Messages[0].Content, core.ContentPart{Type: "file", Raw: json.RawMessage(`{"type":"file"}`)})
 		}, core.CacheBypass, ReasonRemoteContent, false},

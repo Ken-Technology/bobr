@@ -472,6 +472,7 @@ type CacheEntry struct {
 	Answer       []byte // sealed
 	SizeBytes    int
 	SourceCallID string
+	SourceTenant string // the tenant of the call that wrote it, "" for none: a tenant purge finds its project-scope entries by it
 	Vendor       string
 	VendorModel  string
 	CostUSD      float64
