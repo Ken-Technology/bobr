@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { listQuery, PAGE, type TraceSummary, traceDrillHref, traceTokens } from './list';
+import { byFor, listQuery, PAGE, timeOf, type TraceSummary, traceDrillHref, traceTokens } from './list';
 
 const NOW = new Date('2026-11-24T10:20:00Z');
 const HOUR = 3_600_000;
@@ -37,6 +37,26 @@ describe('trace list', () => {
     expect(none.order).toBe('-started_at');
     expect(none.limit).toBe(PAGE);
     expect(PAGE).toBe(50);
+  });
+
+  it('listQuery leaves out a since or until Date.parse cannot read', () => {
+    const bad = new URLSearchParams('since=foo&until=bar&range=7d');
+    expect([timeOf(bad, 'since'), timeOf(bad, 'until')]).toEqual([undefined, undefined]);
+    const q = listQuery(bad, NOW);
+    expect(Date.parse(String(q.since))).toBe(NOW.getTime() - 168 * HOUR); // the range's, as with no dates
+    expect(q.until).toBeUndefined();
+    const half = listQuery(new URLSearchParams('since=2026-11-01T00:00:00Z&until=soon'), NOW);
+    expect([half.since, half.until]).toEqual(['2026-11-01T00:00:00Z', undefined]);
+  });
+
+  it('byFor keeps a dimension the measure reads, else its first', () => {
+    expect(byFor('trace_cost_usd', 'user')).toBe('user');
+    expect(byFor('trace_cost_usd', 'operation')).toBe('trace_name');
+    expect(byFor('tool_error_rate', 'trace_name')).toBe('span_name');
+    expect(byFor('cost_usd', 'vendor')).toBe('vendor');
+    // Back from a trace measure, a trace dimension does not stay in the address.
+    expect(byFor('cost_usd', 'trace_name')).toBe('operation');
+    expect(byFor('errors', 'span_type')).toBe('operation');
   });
 
   it('traceDrillHref maps a traces measure row', () => {

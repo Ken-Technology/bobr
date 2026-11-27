@@ -770,6 +770,18 @@ test("R12: a resolve writes the config file with mode 0600, and a new client on 
   assert.equal(second.resolves().length, 0);
 });
 
+test("R12: a config file key of an older form is dropped, not loaded and saved back forever", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configPath = join(dir, "bobr-config.json");
+  const keys = ["support.reply\u0000\u0000", "support.other\u0000\u0000\u0000", "support.other\u0000\u0000\u0000\u0000alt-1\u0000zdr"];
+  await writeFile(configPath, JSON.stringify(Object.fromEntries(keys.map((k) => [k, { resolved, at: Date.now() }]))), { mode: 0o600 });
+  const r = rig({ options: { configPath } });
+  await r.client.resolve({ operation: "support.reply" }); // writes the file again
+  const file = JSON.parse(await readFile(configPath, "utf8"));
+  assert.deepEqual(Object.keys(file).sort(), [keys[1], keys[2], "support.reply\u0000\u0000\u0000"]);
+});
+
 test("R12: a config file that is not JSON, or in a folder that does not exist, is ignored", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "bobr-sdk-test-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -1136,12 +1148,19 @@ test("R15: tracestate over 512 bytes, or not printable ASCII, is dropped and nev
   await inSpan(() => r.client.call(ask), { traceState: raw(`a=${"x".repeat(511)}`) }); // 513 bytes
   await inSpan(() => r.client.call(ask), { traceState: raw("a=\u00e9") });
   await inSpan(() => r.client.call(ask), { traceState: raw("a=1\nb=2") });
-  const [fits, long, accented, newline] = r.chats();
+  const broken: otel.TraceState = { ...raw(""), serialize: () => { throw new Error("bad trace state"); } };
+  await inSpan(() => r.client.call(ask), { traceState: broken }); // only the trace state is dropped
+  const [fits, long, accented, newline, unreadable] = r.chats();
   assert.equal(fits.headers.get("tracestate"), `a=${"x".repeat(510)}`);
-  for (const s of [long, accented, newline]) {
+  for (const s of [long, accented, newline, unreadable]) {
     assert.equal(s.headers.get("traceparent"), `00-${spanTrace}-${spanId}-01`);
     assert.equal(s.headers.has("tracestate"), false);
   }
+});
+
+test("R15: the built import of @opentelemetry/api tells bundlers to leave it to run time", async () => {
+  const built = await readFile(new URL("../src/trace.js", import.meta.url), "utf8");
+  assert.match(built, /import\(\/\* webpackIgnore: true \*\/ \/\* @vite-ignore \*\/ "@opentelemetry\/api"\)/);
 });
 
 test("R15: result carries traceId", async () => {
@@ -1555,6 +1574,30 @@ test("outcome returns a timeout as timeout, and any other failure as client_erro
   assert.equal(r.seen.length, 0);
   assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")),
     ["bobr: outcome not stored: timeout (status 0)", "bobr: outcome not stored: client_error (status 0)", "bobr: outcome not stored: client_error (status 0)"]);
+});
+
+test("outcome reads a 200 {} as zero counts, and a 200 that is not a JSON object as bad_response", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const empty = await outcomes(() => Response.json({})).client.outcome({ name: "reply", unit: "u0042" });
+  assert.deepEqual(empty, { inserted: 0, duplicates: 0 }, "no error: bobr answered, with no counts");
+  for (const answer of [() => new Response("<html>not bobr</html>", { headers: { "content-type": "text/html" } }), () => Response.json([1, 2])]) {
+    const out = await outcomes(answer).client.outcome({ name: "reply", unit: "u0042" });
+    assert.deepEqual([out.inserted, out.duplicates, out.error?.code, out.error?.status], [0, 0, "bad_response", 200]);
+  }
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")),
+    ["bobr: outcome not stored: bad_response (status 200)", "bobr: outcome not stored: bad_response (status 200)"]);
+});
+
+test("outcome and score log a code that is not one of bobr's as http_<status>", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const forged = () => Response.json({ error: { code: "x\nbobr: forged line", message: "no" } }, { status: 400 });
+  const r = rig({ gateway: (url) => (url.endsWith("/v1/outcomes") || url.endsWith("/v1/scores") ? forged() : undefined) });
+  const out = await r.client.outcome({ name: "reply", unit: "u0042" });
+  const scored = await r.client.score("c", { name: "n", value: 1 });
+  assert.equal(out.error?.code, "x\nbobr: forged line", "the error keeps the code as sent");
+  assert.equal(!scored.ok && scored.error.code, "x\nbobr: forged line");
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")),
+    ["bobr: outcome not stored: http_400 (status 400)", "bobr: score failed: http_400 (400)"]);
 });
 
 test("score posts the body of R20", async () => {

@@ -42,6 +42,7 @@ const (
 	sourceJudge    = "judge"
 	sourceHuman    = "human"
 	sourceFeedback = "feedback"
+	sourceBoth     = "feedback,human" // the store's source for calls with both: each counts once
 )
 
 // scoreMetric is score:<score>.
@@ -60,7 +61,9 @@ type scoreGroup struct {
 	version       int64
 }
 
-func (g scoreGroup) people() bool { return g.source == sourceHuman || g.source == sourceFeedback }
+func (g scoreGroup) people() bool {
+	return g.source == sourceHuman || g.source == sourceFeedback || g.source == sourceBoth
+}
 
 // UnitValues answers one value per unit of the group it reads: the sum of its calls' mean scores over the calls.
 // The detail names that group and counts every other one. A store that has not built score sums yet (an error
@@ -92,7 +95,7 @@ func (m scoreMetric) UnitValues(ctx context.Context, st core.Store, project stri
 	case slices.ContainsFunc(groups, scoreGroup.people):
 		read = scoreGroup.people
 		for _, src := range []string{sourceFeedback, sourceHuman} {
-			if slices.ContainsFunc(groups, func(g scoreGroup) bool { return g.source == src }) {
+			if slices.ContainsFunc(groups, func(g scoreGroup) bool { return g.source == src || g.source == sourceBoth }) {
 				detail.Sources = append(detail.Sources, src)
 			}
 		}

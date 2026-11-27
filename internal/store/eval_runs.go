@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -490,11 +491,11 @@ func (s *PG) PutScores(ctx context.Context, k core.EvalKeys, scores []core.Score
 	return s.writeTx(ctx, nil, func(tx pgx.Tx) error { return insertScores(ctx, tx, k, scores) })
 }
 
-// ListScores answers scores by run, result or call, oldest first (the oldest f.Limit when it is set),
+// ListScores answers scores by run, result or calls, oldest first (the oldest f.Limit when it is set),
 // with their reasons and comments opened. A text that does not open is named by its field and the score's
 // id only.
 func (s *PG) ListScores(ctx context.Context, k core.EvalKeys, project string, f core.ScoreFilter) ([]core.Score, error) {
-	if f.RunID == "" && f.ResultID == "" && f.CallID == "" {
+	if f.RunID == "" && f.ResultID == "" && f.CallID == "" && len(f.CallIDs) == 0 {
 		return nil, core.Errorf(core.ErrInvalid, "a score filter needs a run, result or call")
 	}
 	if !k.Ready() {
@@ -514,6 +515,14 @@ func (s *PG) ListScores(ctx context.Context, k core.EvalKeys, project string, f 
 			return []core.Score{}, nil // no score is on an id that is not a UUID
 		}
 		where += ` AND ` + c.col + ` = ` + arg(c.v)
+	}
+	if len(f.CallIDs) > 0 {
+		// No score is on an id that is not a UUID.
+		ids := slices.DeleteFunc(slices.Clone(f.CallIDs), func(id string) bool { return !core.ValidID(id) })
+		if len(ids) == 0 {
+			return []core.Score{}, nil
+		}
+		where += ` AND call_id = ANY(` + arg(ids) + `::uuid[])`
 	}
 	if f.Source != "" {
 		where += ` AND source = ` + arg(f.Source)

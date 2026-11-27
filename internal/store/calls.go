@@ -252,8 +252,16 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		{"payer", f.Payer},
 	} {
 		if eq.v != "" {
-			cond(eq.col+" = $%d", eq.v)
+			cond(eqSQL(eq.col), eq.v)
 		}
+	}
+	if f.IDs != nil {
+		// No row has an id that is not a UUID.
+		ids := slices.DeleteFunc(slices.Clone(f.IDs), func(id string) bool { return !core.ValidID(id) })
+		if len(ids) == 0 {
+			return []core.CallRow{}, "", nil
+		}
+		cond("id = ANY($%d::uuid[])", ids)
 	}
 	if f.Tier != nil {
 		cond("tier = $%d", *f.Tier)
@@ -301,6 +309,19 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		next = base64.RawURLEncoding.EncodeToString([]byte(last.StartedAt.Format(time.RFC3339Nano) + "|" + last.ID))
 	}
 	return out, next, nil
+}
+
+// eqSQL is the condition of an equality filter on col, with one placeholder: "col = $%d". A column whose
+// index holds only the rows where it is not empty (run, experiment, job_id, tenant) also gets a test that it
+// is not empty. That keeps the same rows, since a filter's value is never empty, but a reused (generic) plan
+// cannot see the value: without the test it could not prove the partial index covers the filter, and would
+// read every row of the project.
+func eqSQL(col string) string {
+	switch col {
+	case "run", "experiment", "job_id", "tenant":
+		return col + " = $%d AND " + col + " <> ''"
+	}
+	return col + " = $%d"
 }
 
 // taggedSQL is the condition of a Tagged filter: rows with a run tag, or rows without one.

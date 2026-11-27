@@ -520,9 +520,12 @@ const PRESETS: [string, string, string][] = [
   ['ttft-by-operation', 'ttft_p95_ms', 'operation'],
   ['unpriced-calls-by-model', 'unpriced_calls', 'model'],
   ['price-drift-by-model', 'price_drift', 'model'],
+  ['cost-per-trace-by-name', 'cost_per_trace_usd', 'trace_name'],
+  ['tool-errors-by-tool', 'failed_tool_calls', 'tool'],
+  ['slowest-steps-by-name', 'step_latency_p95_ms', 'span_name'],
 ];
 
-// startViews is the demo's list: the eight presets and two views of the signed-in person.
+// startViews is the demo's list: the eleven presets and two views of the signed-in person.
 function startViews(): SavedView[] {
   const at = '2026-11-20T09:00:00Z';
   const view = (name: string, owner: string, query: QuerySpec): SavedView =>

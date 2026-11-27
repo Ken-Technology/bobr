@@ -12,9 +12,9 @@ using System.Text.RegularExpressions;
 namespace Bobr;
 
 /// <summary>
-/// A thin client for one bobr gateway: call, stream, resolve, report, flush, outcome and check budgets. When the gateway
-/// is down, a call goes straight to the operation's first vendor with the last resolved config and the app's own key
-/// for it, and its ledger row is posted once the gateway answers again. The client never retries.
+/// A thin client for one bobr gateway: call, stream, resolve, report, flush, outcome, score and check budgets. When the
+/// gateway is down, a call goes straight to the operation's first vendor with the last resolved config and the app's own
+/// key for it, and its ledger row is posted once the gateway answers again. The client never retries.
 /// </summary>
 public sealed partial class BobrClient : IDisposable
 {
@@ -115,7 +115,7 @@ public sealed partial class BobrClient : IDisposable
             {
                 throw await OpenAi.ErrorFrom(response, cancellationToken);
             }
-            return await ReadJsonAsync(response, root => root.ValueKind == JsonValueKind.Object ? root.Clone() : throw new JsonException("not a JSON object"), cancellationToken);
+            return await ReadJsonAsync(response, root => root.ValueKind == JsonValueKind.Object ? root : throw new JsonException("not a JSON object"), cancellationToken);
         }
     }
 
@@ -476,7 +476,7 @@ public sealed partial class BobrClient : IDisposable
             {
                 throw await OpenAi.ErrorFrom(response, cancellationToken);
             }
-            return await ReadJsonAsync(response, root => root.ValueKind == JsonValueKind.Object ? root.Clone() : throw new JsonException("not a JSON object"), cancellationToken);
+            return await ReadJsonAsync(response, root => root.ValueKind == JsonValueKind.Object ? root : throw new JsonException("not a JSON object"), cancellationToken);
         }
     }
 
@@ -549,7 +549,8 @@ public sealed partial class BobrClient : IDisposable
         return message;
     }
 
-    // ReadJsonAsync reads a success's JSON body; one that is not the JSON expected is a bad_response.
+    // ReadJsonAsync reads a success's JSON body; one that is not the JSON expected is a bad_response. The element read
+    // owns its memory (the deserializer pools nothing), so it outlives the response without a Clone.
     static async Task<T> ReadJsonAsync<T>(HttpResponseMessage response, Func<JsonElement, T> read, CancellationToken cancellationToken)
     {
         try
@@ -771,6 +772,11 @@ public sealed partial class BobrClient : IDisposable
             var loaded = new Dictionary<string, Cached>();
             foreach (var entry in file.RootElement.EnumerateObject())
             {
+                // A key of another form (the three values of an older SDK) never matches a lookup: drop it, or it is saved forever.
+                if (entry.Name.Count(c => c == '\0') is not (3 or 5))
+                {
+                    continue;
+                }
                 var at = DateTimeOffset.FromUnixTimeMilliseconds(entry.Value.GetProperty("at").GetInt64());
                 loaded[entry.Name] = new Cached(Resolved.Parse(entry.Value.GetProperty("resolved")), at);
             }

@@ -5,6 +5,7 @@ package verdict
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -25,7 +26,13 @@ import (
 const (
 	BaselineDays = 14  // the days before a day that make its baseline
 	AbstainRise  = 0.1 // the abstain flag's rise
+	// MaxDriftSeries is the most series (operation, question, kind and vendor) one report reads. Question ids are
+	// the caller's own strings, so an operation can hold any number of them.
+	MaxDriftSeries = 10000
 )
+
+// ErrTooManySeries is Drift's error when the rows hold more than MaxDriftSeries series.
+var ErrTooManySeries = fmt.Errorf("the report would hold more than %d question, kind and vendor series: ask for one question", MaxDriftSeries)
 
 // driftTolerance is how far under a threshold a difference may fall and still reach it, so a move of 0.15 that
 // floating point computes as 0.1499999999 is a move of 0.15.
@@ -138,13 +145,17 @@ type driftCell struct {
 	with     []string           // the vendors it disagrees with
 }
 
-// Drift computes the report from rollup rows. It reads no clock and no store.
-func Drift(rows []core.VerdictDaily, o DriftOptions) []DriftRow {
+// Drift computes the report from rollup rows. It reads no clock and no store. Its only error is
+// ErrTooManySeries.
+func Drift(rows []core.VerdictDaily, o DriftOptions) ([]DriftRow, error) {
 	series := map[driftSeries]map[int64]*driftSums{}
 	for _, r := range rows {
 		k := driftSeries{r.Operation, r.QuestionID, r.Kind, r.Vendor}
 		days := series[k]
 		if days == nil {
+			if len(series) == MaxDriftSeries {
+				return nil, ErrTooManySeries
+			}
 			days = map[int64]*driftSums{}
 			series[k] = days
 		}
@@ -201,7 +212,7 @@ func Drift(rows []core.VerdictDaily, o DriftOptions) []DriftRow {
 		r.Distribution, r.BaselineDistribution = roundMap(r.Distribution), roundMap(r.BaselineDistribution)
 		out = append(out, r)
 	}
-	return out
+	return out, nil
 }
 
 // driftDay is one series' row for day d, with its shift and abstain flags.

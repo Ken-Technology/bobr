@@ -24,13 +24,19 @@ export function familyNotices(all: Notice[], name: string): Notice[] {
     .sort(newestFirst);
 }
 
-// byMove gives each notice to the newest move made at or before it; a notice older than every
-// move goes to before. Every move has a list, possibly empty. Each list is newest first.
+// byMove gives each notice to the move its data.move_id names, when that move is listed; else to
+// the newest move made at or before it, and a notice older than every move goes to before. Every
+// move has a list, possibly empty. Each list is newest first.
 export function byMove(moves: Move[], notices: Notice[]): { before: Notice[]; of: Map<Move['id'], Notice[]> } {
   const sorted = [...moves].sort(newestFirst);
   const of = new Map<Move['id'], Notice[]>(moves.map((m) => [m.id, []]));
   const before: Notice[] = [];
   for (const n of [...notices].sort(newestFirst)) {
+    const named = of.get((n.data as { move_id?: unknown } | undefined)?.move_id as Move['id']);
+    if (named) {
+      named.push(n);
+      continue;
+    }
     const at = Date.parse(n.created_at);
     const m = sorted.find((m) => Date.parse(m.created_at) <= at);
     if (m) of.get(m.id)!.push(n);

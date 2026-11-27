@@ -234,6 +234,24 @@ func TestScorePeopleBeforeJudge(t *testing.T) {
 	}
 }
 
+// A unit's calls scored by both a person and the app come as one group, "feedback,human": they are people's
+// scores, read with the other people's groups, and the detail names both sources.
+func TestScoreBothPeopleSources(t *testing.T) {
+	rows := append(scRows("feedback,human", "", 0, 0), scRows("judge", "helpful", 2, 60)...)
+	st := &scStore{rows: rows, status: map[string]string{"helpful v2": core.JudgeGate}}
+
+	res := scRun(t, "score:helpful", st)
+	wantValues(t, res, scValues)
+	if res.Advisory || len(st.asked) != 0 {
+		t.Errorf("advisory %v, calibrations asked %v; want people's scores to decide", res.Advisory, st.asked)
+	}
+	detail := &core.ScoreDetail{Sources: []string{"feedback", "human"},
+		Others: []core.ScoreGroup{{Source: "judge", Judge: "helpful", JudgeVersion: 2, Calls: 6}}}
+	if !reflect.DeepEqual(res.Scores, detail) {
+		t.Errorf("detail = %+v, want %+v", res.Scores, detail)
+	}
+}
+
 // With no scores, or a store that has not built score sums, the metric answers no values.
 func TestScoreNoScores(t *testing.T) {
 	for _, st := range []*scStore{{}, {err: store.ErrNotBuilt}} {

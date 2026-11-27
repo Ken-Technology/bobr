@@ -528,6 +528,69 @@ def test_tenant_keys_list_and_revoke() -> None:
     assert get2.url.raw_path == b"/admin/v1/tenants/a%2Fb/keys"
 
 
+def test_writes_carry_on_behalf_of() -> None:
+    world = World()
+    world.admin = lambda r: httpx.Response(200, json={"tenant_key": {"id": "k1"}, "change": None})
+    c = client(world)
+    who = "ana@example.com"
+    c.tenant_keys.set("acme", "fake-k", SECRET, reason="r", on_behalf_of=who)
+    c.tenant_keys.set_mode("acme", "fake-k", "exclusive", reason="r", on_behalf_of=who)
+    c.tenant_keys.revoke("acme", "fake-k", reason="r", on_behalf_of=who)
+    c.picks.set("alt-1", group="support", reason="r", on_behalf_of=who)
+    c.picks.delete(group="support", reason="r", on_behalf_of=who)
+    c.picks.delete(group="support", reason="r")
+    c.close()
+    sent = [r.headers.get("X-Bobr-On-Behalf-Of") for r in world.admins()]
+    assert sent == [who] * 5 + [None]
+
+    async def go() -> None:
+        a = bobr.AsyncClient(url=URL, key="k", transport=httpx.MockTransport(world.handler))
+        await a.tenant_keys.set("acme", "fake-k", SECRET, reason="r", on_behalf_of=who)
+        await a.tenant_keys.set_mode("acme", "fake-k", "fallback", reason="r", on_behalf_of=who)
+        await a.tenant_keys.revoke("acme", "fake-k", reason="r", on_behalf_of=who)
+        await a.picks.set("alt-1", group="support", reason="r", on_behalf_of=who)
+        await a.picks.delete(group="support", reason="r", on_behalf_of=who)
+        await a.close()
+
+    world.seen.clear()
+    asyncio.run(go())
+    assert [r.headers.get("X-Bobr-On-Behalf-Of") for r in world.admins()] == [who] * 5
+
+
+def test_lists_read_every_page() -> None:
+    world = World()
+    pages = {
+        "": {"keys": [{"id": "k1"}], "next_cursor": "c1"},
+        "c1": {"keys": [{"id": "k2"}], "next_cursor": "c2"},
+        "c2": {"keys": [{"id": "k3"}], "next_cursor": ""},
+    }
+    world.admin = lambda r: httpx.Response(200, json=pages[query(r).get("cursor", "")])
+    c = client(world)
+    assert c.tenant_keys.list(vendor="fake-k") == [{"id": "k1"}, {"id": "k2"}, {"id": "k3"}]
+    got = [(r.url.path, query(r)) for r in world.admins()]
+    assert got == [
+        ("/admin/v1/tenant-keys", {"vendor": "fake-k"}),  # no tenant: every tenant's keys
+        ("/admin/v1/tenant-keys", {"vendor": "fake-k", "cursor": "c1"}),
+        ("/admin/v1/tenant-keys", {"vendor": "fake-k", "cursor": "c2"}),
+    ]
+    world.seen.clear()
+    world.admin = lambda r: httpx.Response(200, json={"picks": [{"model": "alt-1"}], "next_cursor": "same"})
+    assert c.picks.list(group="support") == [{"model": "alt-1"}] * 2  # a cursor that comes back again ends it
+    assert [query(r) for r in world.admins()] == [{"group": "support"}, {"group": "support", "cursor": "same"}]
+
+    async def go() -> list[Any]:
+        a = bobr.AsyncClient(url=URL, key="k", transport=httpx.MockTransport(world.handler))
+        world.admin = lambda r: httpx.Response(200, json=pages[query(r).get("cursor", "")])
+        keys = await a.tenant_keys.list("acme")
+        await a.close()
+        return keys
+
+    world.seen.clear()
+    assert asyncio.run(go()) == [{"id": "k1"}, {"id": "k2"}, {"id": "k3"}]
+    assert {r.url.path for r in world.admins()} == {"/admin/v1/tenants/acme/keys"}
+    c.close()
+
+
 def test_picks_helpers() -> None:
     world = World()
     pick = {"operation": "support.pickable", "tenant": "t2", "model": "alt-1"}

@@ -75,7 +75,13 @@ func printCalibrate(w io.Writer, body []byte) error {
 		return err
 	}
 	judges := slices.Sorted(maps.Keys(run.Specs.Judges))
-	_, err := fmt.Fprintf(w, "calibration run %s is %s\nnext: bobr judge status %s\n", run.ID, run.Status, strings.Join(judges, " "))
+	var b strings.Builder
+	fmt.Fprintf(&b, "calibration run %s is %s\n", run.ID, run.Status)
+	if run.StopReason != "" {
+		fmt.Fprintf(&b, "  stop reason: %s\n", run.StopReason)
+	}
+	fmt.Fprintf(&b, "next: bobr judge status %s\n", strings.Join(judges, " "))
+	_, err := io.WriteString(w, b.String())
 	return err
 }
 

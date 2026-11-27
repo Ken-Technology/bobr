@@ -20,6 +20,7 @@ import pytest
 import bobr
 from bobr import _batch
 from bobr._core import batch as core_batch
+from bobr._errors import InvalidOption
 
 URL = "http://bobr.test"
 JOB = "/v1/batch/jobs/j1"
@@ -187,6 +188,13 @@ def test_pages_by_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
             core_batch.pages(small, bad, encode)
 
 
+def test_page_limits_are_bobrs() -> None:
+    assert core_batch.MAX_PAGE_BYTES == 32 * 1024 * 1024 - 64  # bobr's 32 MiB body, less the envelope
+    rows: list[bobr.BatchRow] = [{"custom_id": str(i)} for i in range(10_001)]
+    got = core_batch.pages(rows, core_batch.MAX_PAGE_ROWS, core_batch.encode)
+    assert [len(page) for page in got] == [10_000, 1]
+
+
 def test_page_rows_checked_before_anything_is_sent() -> None:
     world = Bobr()
     c = client(world)
@@ -214,6 +222,11 @@ def test_spec_is_snake_case() -> None:
     )
     c.batch.submit("support.reply", ROWS[:1], escalate="never")
     live = c.batch.open("support.reply", within="1h", min_chunk_rows=1000, max_wait_s=60)
+    sent = len(world.seen)
+    with pytest.raises(InvalidOption, match="lanes") as caught:  # never ["s", "y", "n", "c"]
+        c.batch.submit("support.reply", ROWS[:1], lanes="sync")
+    assert (caught.value.code, caught.value.status) == ("invalid", 0)
+    assert len(world.seen) == sent
     c.close()
     specs = [body(r)["spec"] for r in world.to("POST /v1/batch/jobs")]
     assert specs == [
@@ -308,6 +321,11 @@ def test_answers_must_be_json_objects_and_jobs() -> None:
     world.answers[f"GET {JOB}"] = [ok({"state": "running"})]  # no id
     with pytest.raises(bobr.BadResponse):
         c.batch.get("j1")
+    world.answers["POST /v1/batch/jobs"] = [httpx.Response(201, json={"id": "j1"}, headers={"X-Bobr-Call-Id": "b2"})]
+    with pytest.raises(bobr.BadResponse) as bad:  # no state: the answer's own status and call id
+        c.batch.open("support.reply")
+    assert (bad.value.message, bad.value.status, bad.value.call_id) == ("bobr's answer is not a batch job", 201, "b2")
+    world.answers.pop("POST /v1/batch/jobs")
     world.answers[f"GET {JOB}"] = [ok({"id": "j1", "state": "running"}, status=202)]  # only 200 and 201 succeed
     with pytest.raises(bobr.APIError) as caught:
         c.batch.get("j1")
@@ -465,6 +483,29 @@ def test_gateway_down_never_falls_back() -> None:
     with pytest.raises(bobr.UpstreamError):
         c.batch.submit("support.reply", ROWS)
     c.close()
+
+
+def test_timeout_is_not_the_gateway_down() -> None:
+    world = Bobr()
+    adds = [0]
+    handle = world.handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == f"{JOB}/rows":
+            adds[0] += 1
+            if adds[0] == 2:
+                world.seen.append(request)
+                raise httpx.ReadTimeout("timed out", request=request)
+        return handle(request)
+
+    c = bobr.Client(url=URL, key="k", vendor_keys={"fake-a": "sk-a"}, transport=httpx.MockTransport(handler))
+    with pytest.raises(bobr.Timeout) as caught:
+        c.batch.submit("support.reply", ROWS, page_rows=2)
+    c.close()
+    assert (caught.value.code, caught.value.status) == ("timeout", 0)
+    assert world.routes() == ["POST /v1/batch/jobs", f"POST {JOB}/rows", f"POST {JOB}/rows", f"POST {JOB}/cancel"]
+    assert body(world.to(f"POST {JOB}/cancel")[0]) == {"reason": "submit failed"}
+    assert world.vendors() == []
 
 
 # ---- the async client ----

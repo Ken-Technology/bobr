@@ -393,6 +393,24 @@ func TestFakeBatchLineAnswers(t *testing.T) {
 	}
 }
 
+// A row whose usage from UsageFor the routes would refuse answers 500, as a live call does.
+func TestFakeBatchLineBadUsage(t *testing.T) {
+	v := Start(t)
+	v.UsageFor = func(req Request) *Usage {
+		if req.Path != "/v1/chat/completions" {
+			return nil // the file and batch endpoints
+		}
+		return &Usage{Prompt: 2, Cached: 3}
+	}
+	errs := fileLines(t, v, getBatch(t, v, chatBatch(t, v, "r0-1")["id"])["error_file_id"])
+	if len(errs) != 1 {
+		t.Fatalf("error lines %v", errs)
+	}
+	if resp, _ := errs[0]["response"].(map[string]any); resp["status_code"] != 500.0 {
+		t.Fatalf("row %v, want status 500", errs[0])
+	}
+}
+
 // The file endpoints: an upload needs purpose batch, a file reads back and deletes once, and a create refuses
 // an input whose lines are not the batch's endpoint.
 func TestFakeBatchFiles(t *testing.T) {

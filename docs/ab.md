@@ -65,7 +65,7 @@ bobr set experiment draft-concise --reason "test shorter drafts" --spec '{
 | `mode` | `sequential` | `sequential` or `fixed`: see [Read an interval](#read-an-interval) |
 | `auto_stop` | true | whether a broken guardrail drains the arm and stops the test |
 
-The call metrics are `cost_per_call`, `cost_per_ok_call`, `error_rate`, `fallback_rate`, `latency_ms`, `ttft_ms`, `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_share`, `response_cache_hit_rate` and `calls_per_unit`, and the descriptive `latency_p50`, `latency_p95` and `ttft_p95`. Your app brings `outcome:<name>` (the share of units that had the outcome), `outcome_value:<name>` (the sum of its values per unit) and `score:<name>`. A descriptive metric is shown, but is never a primary metric or a guardrail.
+The call metrics are `cost_per_call`, `cost_per_ok_call`, `error_rate`, `fallback_rate`, `latency_ms`, `ttft_ms`, `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_share`, `response_cache_hit_rate` and `calls_per_unit`, and the descriptive `latency_p50`, `latency_p95` and `ttft_p95`. `cache_read_share` is the share of the prompt's tokens (input, cache reads and cache writes) that the vendor's prompt cache served, from 0 to 1. Your app brings `outcome:<name>` (the share of units that had the outcome), `outcome_value:<name>` (the sum of its values per unit) and `score:<name>`. A descriptive metric is shown, but is never a primary metric or a guardrail.
 
 The experiment's `state` is `draft`, `running`, `stopped` or `concluded`. It changes only through `bobr ab start`, `bobr ab stop`, `bobr ab conclude` and auto-stop. Any other write that tries, like `bobr set experiment draft-concise --patch '{"state": "running"}'`, answers `409 conflict`.
 
@@ -167,7 +167,7 @@ bobr ab report draft-concise --phase 1
 bobr ab report draft-concise --fresh
 ```
 
-bobr stores a report of each running experiment every `ab.report_every_seconds` (300 by default). A plain read answers the newest stored report of the phase, the current one unless `--phase` says otherwise. `--fresh` computes it now. `bobr ab history draft-concise --metric cost_per_call` shows one metric's hourly values over a phase.
+bobr stores a report of each running experiment every `ab.report_every_seconds` (300 by default), and a final report of the last phase once the experiment stops or concludes. Those are the reports that send alerts and run auto-stop (below). A plain read answers the newest stored report of the phase, the current one unless `--phase` says otherwise. `--fresh` computes it now and stores it too, but sends no alert, and it never holds back the next stored report. `bobr ab history draft-concise --metric cost_per_call` shows one metric's hourly values over a phase.
 
 Each metric is computed per unit, then per arm. Clustering by unit keeps the intervals honest: one busy unit's hundred calls are not a hundred independent samples. The report shows, per metric, each arm's value with its interval, and each treatment's change against the control with its interval and its verdict.
 
@@ -226,7 +226,7 @@ Pick a window that covers most outcomes: a reply that usually comes within a day
 
 `score:<name>` compares arms on scores from bobr's evals features. Who gave the score decides whether it may decide the verdict:
 
-- a person's or an app's own scores always decide;
+- a person's or an app's own scores always decide, read together: a call that has both counts once, with the mean of its scores;
 - an LLM judge's scores decide only when the judge's calibration status is `gate`;
 - imported scores never decide: they are shown, not trusted.
 

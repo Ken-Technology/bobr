@@ -7,7 +7,9 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/verdict"
@@ -18,8 +20,15 @@ import (
 func (a *API) verdictDrift(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
-	if msg := textFilters(q, "operation", "question"); msg != "" {
+	if msg := textFilters(q, "operation"); msg != "" {
 		bad(msg)
+		return
+	}
+	// A question id is what an evaluation request held, as stored: up to 128 characters of any kind, where the store
+	// turned a NUL into U+FFFD. So a stored id never holds a NUL, and Postgres text takes none.
+	question := q.Get("question")
+	if utf8.RuneCountInString(question) > core.MaxEvalIDLen || !utf8.ValidString(question) || strings.ContainsRune(question, 0) {
+		bad("question must be at most 128 characters of UTF-8, with no NUL")
 		return
 	}
 	op := q.Get("operation")
@@ -56,12 +65,17 @@ func (a *API) verdictDrift(w http.ResponseWriter, r *http.Request) {
 	o.Today = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	first, last := verdict.DriftWindow(o)
 	rows, err := a.p.Store.ListVerdictDaily(r.Context(), core.VerdictFilter{Project: principal(r).Project, Operation: op,
-		Question: q.Get("question"), FirstDay: first, LastDay: last})
+		Question: question, FirstDay: first, LastDay: last})
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	report, err := verdict.Drift(rows, o)
+	if err != nil { // too many series
+		bad(err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		Rows []verdict.DriftRow `json:"rows"`
-	}{verdict.Drift(rows, o)})
+	}{report})
 }

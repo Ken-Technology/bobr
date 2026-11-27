@@ -114,6 +114,7 @@ func (s *Service) refresh(ctx context.Context) error {
 	for p := range s.cache.projects {
 		if !slices.Contains(projects, p) {
 			delete(s.cache.projects, p)
+			s.exp.forget(p)
 		}
 	}
 	s.cache.mu.Unlock()
@@ -146,6 +147,7 @@ func (s *Service) refreshProject(ctx context.Context, project string, now time.T
 	if len(snap.Budgets) == 0 {
 		s.cache.mu.Lock()
 		delete(s.cache.projects, project)
+		s.exp.forget(project)
 		s.cache.mu.Unlock()
 		return nil
 	}

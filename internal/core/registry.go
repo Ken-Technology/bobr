@@ -642,6 +642,82 @@ func decodeStrict(data []byte, v any) error {
 	return nil
 }
 
+// SkippedPrivacy is the privacy requirement of a group, override or settings object that DecodeSpec refuses,
+// read by ReadSkippedPrivacy, so the requirement still applies to the calls the object reaches.
+type SkippedPrivacy struct {
+	Kind Kind
+	Name string
+	// Match is an override's tenant, entity, operation and group; its Settings is not used. When the object
+	// could not be read at all it is empty, so the override reaches every call.
+	Match OverrideSpec
+	Need  *PrivacyNeed // nil when the object sets no requirement
+	// Unreadable is true when the requirement could not be read: a call the object reaches cannot be checked.
+	Unreadable bool
+}
+
+// ReadSkippedPrivacy reads only what an object of kind group, override or settings requires of a vendor:
+// settings.privacy (defaults.privacy for the settings) and an override's match, with unknown fields allowed
+// around them. The requirement itself is decoded strictly and validated: a field this binary does not know there
+// may narrow it. Anything that does not read sets Unreadable. ok is false for any other kind.
+func ReadSkippedPrivacy(kind Kind, name string, spec json.RawMessage) (sp SkippedPrivacy, ok bool) {
+	var err error
+	var raw json.RawMessage
+	switch kind {
+	case KindGroup:
+		var group struct {
+			Settings struct {
+				Privacy json.RawMessage `json:"privacy"`
+			} `json:"settings"`
+		}
+		err = json.Unmarshal(spec, &group)
+		raw = group.Settings.Privacy
+	case KindOverride:
+		var o struct {
+			Tenant    string `json:"tenant"`
+			Entity    string `json:"entity"`
+			Operation string `json:"operation"`
+			Group     string `json:"group"`
+			Settings  struct {
+				Privacy json.RawMessage `json:"privacy"`
+			} `json:"settings"`
+		}
+		err = json.Unmarshal(spec, &o)
+		raw = o.Settings.Privacy
+		if err == nil {
+			sp.Match = OverrideSpec{Tenant: o.Tenant, Entity: o.Entity, Operation: o.Operation, Group: o.Group}
+		}
+	case KindSettings:
+		var settings struct {
+			Defaults struct {
+				Privacy json.RawMessage `json:"privacy"`
+			} `json:"defaults"`
+		}
+		err = json.Unmarshal(spec, &settings)
+		raw = settings.Defaults.Privacy
+	default:
+		return SkippedPrivacy{}, false
+	}
+	sp.Kind, sp.Name = kind, name
+	if err != nil || !bytes.HasPrefix(bytes.TrimSpace(spec), []byte("{")) { // a JSON null reads as an empty object
+		sp.Match, sp.Unreadable = OverrideSpec{}, true
+		return sp, true
+	}
+	if raw = bytes.TrimSpace(raw); len(raw) == 0 || string(raw) == "null" {
+		return sp, true
+	}
+	need := new(PrivacyNeed)
+	var p problems
+	if err = decodeStrict(raw, need); err == nil {
+		validatePrivacyNeed(&p, "privacy", need)
+	}
+	if err != nil || len(p) > 0 {
+		sp.Unreadable = true
+		return sp, true
+	}
+	sp.Need = need
+	return sp, true
+}
+
 // problems collects validation failures, each as "field: what is wrong".
 type problems []string
 
@@ -1081,12 +1157,14 @@ func (s *SettingsSpec) validate(p *problems) {
 	}
 
 	// tenancy: admin_only.
+	// Names are checked one by one only within the cap, so a long list of bad names gives one problem, not one each.
 	if len(s.AdminOnly) > MaxAdminOnly {
 		p.add("admin_only", "lists at most %d names, got %d", MaxAdminOnly, len(s.AdminOnly))
-	}
-	for i, n := range s.AdminOnly {
-		if !ValidName(n) {
-			p.add(fmt.Sprintf("admin_only[%d]", i), "must be an operation or group name, got %q", n)
+	} else {
+		for i, n := range s.AdminOnly {
+			if !ValidName(n) {
+				p.add(fmt.Sprintf("admin_only[%d]", i), "must be an operation or group name, got %q", n)
+			}
 		}
 	}
 }

@@ -213,6 +213,23 @@ func TestBedrockStreamText(t *testing.T) {
 	}
 }
 
+// Usage.Raw never points into the payload buffer, which the next Decode reuses: encoding/json copies a
+// RawMessage as it decodes it.
+func TestBedrockStreamUsageRawOwnsItsBytes(t *testing.T) {
+	payload := []byte(`{"usage":{"inputTokens":12,"outputTokens":5,"totalTokens":17},"metrics":{"latencyMs":10}}`)
+	c, err := (&converseStream{}).event("metadata", payload)
+	if err != nil || c == nil || c.Usage == nil {
+		t.Fatalf("chunk %+v, %v", c, err)
+	}
+	want := string(c.Usage.Raw)
+	for i := range payload {
+		payload[i] = 'x'
+	}
+	if got := string(c.Usage.Raw); got != want || !strings.Contains(got, `"inputTokens":12`) {
+		t.Fatalf("Usage.Raw = %s after the buffer was reused, want %s", got, want)
+	}
+}
+
 func TestBedrockStreamToolCall(t *testing.T) {
 	got, err := drain(t, streamOpen(t, bytes.Join(streamGolden(t, "tool_call"), nil)))
 	if err != io.EOF {
