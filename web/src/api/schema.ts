@@ -11901,7 +11901,10 @@ export interface components {
             /**
              * @description By outcome: accepted, duplicate, skipped_gateway,
              *     skipped_not_model, skipped_outer_span, text_dropped_sensitive,
-             *     rejected_invalid, rejected_limit.
+             *     rejected_invalid, rejected_limit, and the trace store's
+             *     span_stored, span_duplicate, span_dropped_sampled,
+             *     span_dropped_limit, span_dropped_time,
+             *     span_text_dropped_sensitive and score_imported.
              */
             counts: {
                 [key: string]: number;
