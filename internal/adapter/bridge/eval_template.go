@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -67,7 +68,7 @@ func evalPrompt(req *core.EvalRequest) (system string, user []core.ContentPart) 
 	}
 	b.WriteString("\nItems:\n")
 	for i, it := range req.Items {
-		fmt.Fprintf(&b, "[%d] id: %s\n", i+1, it.ID)
+		fmt.Fprintf(&b, "[%d] id: %s\n", i+1, unmark(it.ID))
 		switch {
 		case it.Text != "":
 			writeBlock(&b, it.Text)
@@ -91,12 +92,26 @@ func evalPrompt(req *core.EvalRequest) (system string, user []core.ContentPart) 
 	return system, user
 }
 
-// writeBlock writes s and ends it with a newline when it has none.
+// writeBlock writes s as a block's text, which starts a line, and ends it with a newline when it has none. CRLF
+// line ends become LF, as in writeField, and unmark escapes each line that reads like a block marker, so an
+// item's text cannot end its block or pass itself off as another item. Text with no CRLF and no such line is
+// written as it is, so the prompt stays the one eval/v1 sends (testdata/eval_v1_prompt.txt).
 func writeBlock(b *strings.Builder, s string) {
+	s = unmark("\n" + strings.ReplaceAll(s, "\r\n", "\n"))[1:]
 	b.WriteString(s)
 	if !strings.HasSuffix(s, "\n") {
 		b.WriteString("\n")
 	}
+}
+
+// markerLine is a line break and the start of the next line when that line reads like a block marker of the
+// template, "[2] id: ..." or "[end of item 2]", in any case and after any spaces or tabs. A lone CR counts as a
+// line break: a model may read it as one.
+var markerLine = regexp.MustCompile(`(?i)([\n\r][ \t]*)\[(\d+\] id:|end of item )`)
+
+// unmark puts a backslash before the "[" of each line of s, but its first, that reads like a block marker.
+func unmark(s string) string {
+	return markerLine.ReplaceAllString(s, `${1}\[${2}`)
 }
 
 // writeField writes "   name: value" and each further line of value indented by three spaces.
