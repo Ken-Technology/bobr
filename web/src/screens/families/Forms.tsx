@@ -154,9 +154,10 @@ export function MovePanel({ name, onClose, onDone }: { name: string; onClose(): 
   );
 }
 
-// RevertPanel moves a family back to the model it ran before its last move. The server reverts its
-// own last move and the route takes no version, so the panel reads the moves again first: when the
-// last one is no longer the move it describes, it reverts nothing and the page reads it all again.
+// RevertPanel moves a family back to the model it ran before its last move. The panel sends the move
+// it describes as expected_move, so the server refuses the revert when another move is the last one.
+// It reads the moves again first: when the last one is no longer the move it describes, it reverts
+// nothing and the page reads it all again.
 export function RevertPanel({ name, last, onClose, onDone }: { name: string; last: Move; onClose(): void; onDone(): void }) {
   return (
     <WritePanel
@@ -170,7 +171,7 @@ export function RevertPanel({ name, last, onClose, onDone }: { name: string; las
           onDone();
           throw new ApiError(409, 'conflict', MOVED_SINCE);
         }
-        await api.send('POST', familyPath(name, 'revert'), undefined, opts);
+        await api.send('POST', familyPath(name, 'revert'), { expected_move: last.id }, opts);
         return undefined;
       }}
     >

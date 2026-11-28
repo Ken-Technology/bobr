@@ -6,6 +6,7 @@ package api
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 
@@ -43,7 +44,8 @@ func (a *API) moveFamily(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// revertFamily answers POST /admin/v1/families/{name}/revert. It takes no body: an empty one, or {}.
+// revertFamily answers POST /admin/v1/families/{name}/revert. Its body is empty, {}, or {"expected_move": <id>}:
+// the move the caller saw as the family's last, so that another last move answers conflict and changes nothing.
 func (a *API) revertFamily(w http.ResponseWriter, r *http.Request) {
 	cat := a.catalogService(w, r)
 	if cat == nil {
@@ -53,19 +55,28 @@ func (a *API) revertFamily(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var req struct {
+		ExpectedMove *int64 `json:"expected_move"`
+	}
 	const limit = 4 << 10
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err == nil && len(bytes.TrimSpace(body)) > 0 {
 		r.Body = io.NopCloser(bytes.NewReader(body))
-		err = readJSON(w, r, limit, &struct{}{})
+		err = readJSON(w, r, limit, &req)
+	}
+	var expected int64 // 0: whichever move is last
+	if err == nil && req.ExpectedMove != nil {
+		if expected = *req.ExpectedMove; expected < 1 {
+			err = fmt.Errorf("expected_move must be a move id, 1 or more, not %d", expected)
+		}
 	}
 	if err != nil {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "revert takes no body, or {}: "+err.Error())
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", `revert takes no body, {} or {"expected_move": <move id>}: `+err.Error())
 		return
 	}
 	res, err := cat.Revert(r.Context(), modelcat.RevertRequest{Project: in.Project, Family: in.Name, Version: obj.Version,
-		Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, ActorRole: in.ActorRole, OnBehalfOf: in.OnBehalfOf,
-		DryRun: in.DryRun})
+		ExpectedMove: expected, Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, ActorRole: in.ActorRole,
+		OnBehalfOf: in.OnBehalfOf, DryRun: in.DryRun})
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return

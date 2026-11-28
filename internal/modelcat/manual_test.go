@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -116,7 +117,9 @@ func TestRevertMovesBack(t *testing.T) {
 			st.moves[0].Evals = []core.CompareResult{{ID: "cmp-1", Operation: "support.reply", Done: true}}
 		}
 	}
-	res, err := s.Revert(context.Background(), revertReq(st.snap.FamilyVersion["swift"]))
+	req := revertReq(st.snap.FamilyVersion["swift"])
+	req.ExpectedMove = moveID // the move the caller saw is the last one
+	res, err := s.Revert(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,6 +244,12 @@ func TestRevertRefuses(t *testing.T) {
 	manualPlanMove(t, s, st)
 	refused("old version", s, st, revertReq(st.snap.FamilyVersion["swift"]-1),
 		func(err error) bool { return errors.Is(err, core.ErrVersionConflict) }, "")
+
+	// The caller saw another last move: a newer one landed since, or the one it saw is reverted already.
+	stale := revertReq(0)
+	stale.ExpectedMove = st.moves[0].ID + 1
+	refused("stale expected move", s, st, stale, isConflict,
+		fmt.Sprintf("family swift's last move to revert is move %d, not move %d; read its moves again", st.moves[0].ID, stale.ExpectedMove))
 
 	// The model the move came from is gone.
 	snap := *st.snap

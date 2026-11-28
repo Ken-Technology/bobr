@@ -5643,13 +5643,21 @@ paths:
       summary: Move a family back to the model it ran before its last move
       description: |
         Needs the `change` role, or `admin` on a locked family. A family with
-        no move to revert answers `conflict`. With `dry_run=true`, nothing is
-        written.
+        no move to revert answers `conflict`. With `expected_move`, a family
+        whose last move to revert is another one (a newer move landed, or
+        that one is reverted already) answers `conflict` and nothing changes.
+        With `dry_run=true`, nothing is written.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
         - $ref: "#/components/parameters/OnBehalfOf"
         - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FamilyRevertBody"
       responses:
         "200":
           description: The reverted move, its change and its notice.
@@ -19073,6 +19081,17 @@ components:
         to:
           type: string
           description: A model of the project, or a catalog identity.
+    FamilyRevertBody:
+      type: object
+      additionalProperties: false
+      properties:
+        expected_move:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |
+            The id of the move the caller saw as the family's last. Another
+            last move answers `conflict` and nothing changes.
     FamilyMoveResult:
       type: object
       required: [move, change, notice, would_hold]

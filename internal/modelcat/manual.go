@@ -42,6 +42,7 @@ type MoveResult struct {
 type RevertRequest struct {
 	Project, Family                      string
 	Version                              int64 // the family version the handler read; 0: the version read here
+	ExpectedMove                         int64 // the move the caller saw as the last one; 0: whichever is last
 	Reason, Actor, ActorKind, OnBehalfOf string
 	ActorRole                            core.Role4Key // the caller's role, for the store's role checks on the family write
 	DryRun                               bool
@@ -49,7 +50,9 @@ type RevertRequest struct {
 
 // Revert sets the family's current back to the from_model of its newest move that is not reverted yet, marks
 // that move reverted and sends a family.reverted notice. It never deletes the model it leaves. Gate 40 then keeps
-// the planner from moving the family back to that identity by itself. A dry run writes nothing and sends nothing.
+// the planner from moving the family back to that identity by itself. With ExpectedMove set, another last move
+// (a newer one landed, or that one is reverted already) is a conflict and changes nothing. A dry run writes nothing
+// and sends nothing.
 func (s *Service) Revert(ctx context.Context, req RevertRequest) (MoveResult, error) {
 	obj, fam, err := s.manualFamily(ctx, req.Project, req.Family)
 	if err != nil {
@@ -64,6 +67,10 @@ func (s *Service) Revert(ctx context.Context, req RevertRequest) (MoveResult, er
 		return MoveResult{}, core.Errorf(core.ErrConflict, "family %s has no move to revert", req.Family)
 	}
 	mv := moves[i]
+	if req.ExpectedMove != 0 && mv.ID != req.ExpectedMove {
+		return MoveResult{}, core.Errorf(core.ErrConflict, "family %s's last move to revert is move %d, not move %d; read its moves again",
+			req.Family, mv.ID, req.ExpectedMove)
+	}
 	if fam.Current != mv.ToModel {
 		return MoveResult{}, core.Errorf(core.ErrConflict, "family %s is on %s, not on %s that move %d set; write the family to change it",
 			req.Family, fam.Current, mv.ToModel, mv.ID)
