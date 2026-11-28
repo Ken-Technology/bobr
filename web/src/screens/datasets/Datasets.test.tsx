@@ -29,6 +29,8 @@ describe('datasets', () => {
     expect(labels.textContent).toContain('labels');
     expect(labels.textContent).toContain('15 dev');
     expect(labels.textContent).toContain('19 held out');
+    // A phone shows the counts by side on a second line under the name.
+    expect(labels.querySelector('.ds-sub')!.textContent).toBe('15 dev · 19 held out');
     expect(calls.some((c) => c.path === '/admin/v1/eval/datasets')).toBe(true);
   });
 
