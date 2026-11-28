@@ -908,7 +908,7 @@ type LabelStore interface {
 	EnqueueLabels(ctx context.Context, items []LabelItem) (added int, err error)
 	NextLabel(ctx context.Context, project, rubric, person string, lock time.Duration) (*LabelItem, error)
 	// SubmitLabel writes the person's scores, counts the label on the item and puts example into
-	// labels.<rubric>, in one transaction. a.Actor is the person.
+	// labels.<rubric>, its labels merged into the live version's, in one transaction. a.Actor is the person.
 	SubmitLabel(ctx context.Context, k EvalKeys, project, itemID string, scores []Score, example *Case, a Audit) (*LabelItem, error)
 	SkipLabel(ctx context.Context, project, itemID, person string) error
 	LabelQueues(ctx context.Context, project string) ([]LabelQueue, error)

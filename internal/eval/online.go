@@ -40,14 +40,17 @@ func watermark(last *core.EvalRun, from time.Time) time.Time {
 	return from
 }
 
-// onlineSet answers when the suite's online block was last set: the time of its newest change from a
-// spec with no online block (or none at all) to one with it. An edit that keeps the block does not
-// move it. With no such change in the log, it is the suite's last write.
-func onlineSet(ctx context.Context, s *Service, project string, obj core.Object) (time.Time, error) {
+// onlineSet answers when an edit last moved the suite's watermark: the time of its newest change that
+// moves reports, given the spec before and after (nil for none, or one that does not decode). With no
+// such change in the log, it is the suite's last write.
+func onlineSet(ctx context.Context, s *Service, project string, obj core.Object, moves func(before, after *core.SuiteSpec) bool) (time.Time, error) {
 	const page = 500
-	hasOnline := func(spec json.RawMessage) bool {
+	decode := func(spec json.RawMessage) *core.SuiteSpec {
 		var v core.SuiteSpec
-		return len(spec) > 0 && json.Unmarshal(spec, &v) == nil && v.Online != nil
+		if len(spec) == 0 || json.Unmarshal(spec, &v) != nil {
+			return nil
+		}
+		return &v
 	}
 	var before int64
 	for {
@@ -56,7 +59,7 @@ func onlineSet(ctx context.Context, s *Service, project string, obj core.Object)
 			return time.Time{}, err
 		}
 		for _, c := range changes {
-			if hasOnline(c.After) && !hasOnline(c.Before) {
+			if moves(decode(c.Before), decode(c.After)) {
 				return c.CreatedAt, nil
 			}
 		}
@@ -65,6 +68,12 @@ func onlineSet(ctx context.Context, s *Service, project string, obj core.Object)
 		}
 		before = changes[len(changes)-1].ID
 	}
+}
+
+// onlineBlockSet reports whether a change sets the suite's online block: from a spec with none (or no
+// spec at all) to one with it. An edit that keeps the block does not move a call suite's watermark.
+func onlineBlockSet(before, after *core.SuiteSpec) bool {
+	return after != nil && after.Online != nil && (before == nil || before.Online == nil)
 }
 
 // onlineWindow answers the window [mark, now - lag) of a suite with period every, and whether the suite
@@ -136,7 +145,7 @@ func onlineSuite(ctx context.Context, s *Service, project string, obj core.Objec
 	set := obj.UpdatedAt
 	if last == nil || last.CallFilter == nil || obj.UpdatedAt.After(last.CallFilter.Until) {
 		// The suite was written since the last window: only setting the online block moves the watermark.
-		if set, err = onlineSet(ctx, s, project, obj); err != nil {
+		if set, err = onlineSet(ctx, s, project, obj, onlineBlockSet); err != nil {
 			return err
 		}
 	}

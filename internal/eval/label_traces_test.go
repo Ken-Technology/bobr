@@ -420,10 +420,7 @@ func TestFeedFromTraceOnline(t *testing.T) {
 	e.Put(t, core.KindSuite, "agent-online", core.SuiteSpec{Subject: core.SubjectTrace, Where: "tag:vip",
 		Scorers: []core.ScorerSpec{{Name: "agent-judge", Type: core.ScorerJudge, Judge: "agent-judge"}},
 		Online:  &core.OnlineSpec{Share: 1, Every: "1m", Settle: "10s", LabelPerDay: 1}})
-	if _, err := e.Srv.Store.Pool().Exec(ctx, `UPDATE registry_objects SET updated_at = now() - interval '5 minutes'
-		WHERE project = $1 AND kind = 'suite' AND name = 'agent-online'`, e.Srv.Project); err != nil {
-		t.Fatal(err)
-	}
+	trAge(t, e, "agent-online", 5*time.Minute)
 	written := trUpdatedAt(t, e, "agent-online")
 	trPost(t, e, "agent-run-3.json", written.Add(time.Minute))
 	trSettle(t, e)

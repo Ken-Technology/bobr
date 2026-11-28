@@ -838,16 +838,21 @@ passed
 
 step 18 "Import"
 # import_check DESC RESULTS ARGS... imports a file and checks it made one run of kind import with RESULTS
-# results, every score of source imported; the run's id is in $IMPORT_RUN.
+# results and the scores the import counted, every one of source imported; the run's id is in $IMPORT_RUN.
 import_check() {
-	local desc=$1 n=$2
+	local desc=$1 n=$2 scores
 	shift 2
 	want_exit "bobr eval import $desc" 0 bobr eval import "$@" --json
 	want_eq "$desc: runs of kind import, results" "1 import,$n" "$(j '"\(.runs | length) \(.runs[0].kind),\(.results)"')"
 	IMPORT_RUN=$(j .runs[0].id)
+	scores=$(j .scores)
+	want_cmp "$desc: scores imported" ">" 0 "$scores"
 	want_exit "bobr eval results $IMPORT_RUN" 0 bobr eval results "$IMPORT_RUN" --json
 	want_eq "$desc: results listed" "$n" "$(j '.results | length')"
-	want_eq "$desc: scores not of source imported" 0 "$(j '[.results[].scores[]? | select(.source != "imported")] | length')"
+	# bobr eval export's results carry their scores; bobr eval results lists results without them.
+	want_exit "bobr eval export $IMPORT_RUN" 0 bobr eval export "$IMPORT_RUN" --json
+	want_eq "$desc: scores exported, those not of source imported" "$scores 0" \
+		"$(j '[.[] | select(.type == "result") | .result.scores[]?] | "\(length) \([.[] | select(.source != "imported")] | length)"')"
 }
 import_check promptfoo 10 --format promptfoo --file examples/evals/promptfoo-results.json
 import_check inspect 6 --format inspect --file examples/evals/inspect-log.json

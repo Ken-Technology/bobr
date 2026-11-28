@@ -619,6 +619,72 @@ func TestDoubleLabel(t *testing.T) {
 	}
 }
 
+// labelRaceStore runs write just before the store's SubmitLabel: a label written while a submit is prepared.
+type labelRaceStore struct {
+	core.Store
+	write func()
+}
+
+func (s *labelRaceStore) SubmitLabel(ctx context.Context, k core.EvalKeys, project, itemID string, scores []core.Score,
+	example *core.Case, a core.Audit) (*core.LabelItem, error) {
+	s.write()
+	return s.Store.SubmitLabel(ctx, k, project, itemID, scores, example, a)
+}
+
+// A label written to the example between a submit's start and its transaction, here by a label import, is kept:
+// the submit merges its label into the example's live labels inside the transaction.
+func TestSubmitKeepsALabelWrittenMeanwhile(t *testing.T) {
+	ctx := context.Background()
+	le := newLabelEnv(t, 1, 1)
+	le.enqueueRun(t, le.run.ID)
+	a, b := labelKey(t, le.Env, "admin-a", core.RoleAdmin), labelKey(t, le.Env, "admin-b", core.RoleAdmin)
+	task := le.next(t, a)
+	if task == nil {
+		t.Fatal("admin-a got nothing")
+	}
+	le.submit(t, a, task.ID, `{"choices":{"helpful":"yes"}}`)
+	if got := le.next(t, b); got == nil || got.ID != task.ID {
+		t.Fatalf("admin-b got %+v, want the item", got)
+	}
+	_, out := le.do(t, b, "GET", "/admin/v1/me", "")
+	var me core.Principal
+	if err := json.Unmarshal(out, &me); err != nil || me.Name != "admin-b" {
+		t.Fatalf("me: %v %s", err, out)
+	}
+	me.Project = le.Srv.Project
+
+	st := &labelRaceStore{Store: le.Srv.Store, write: func() {
+		ex := le.examples(t)
+		if len(ex) != 1 {
+			t.Fatalf("%d examples before the import, want 1", len(ex))
+		}
+		c := ex[0]
+		var err error
+		if c.Expected, err = json.Marshal([]core.CaseLabel{{Labeler: "importer", Choices: map[string]string{"helpful": "no"}, At: time.Now().UTC()}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := le.Srv.Store.PutCases(ctx, le.Keys(), le.Srv.Project, core.LabelsDataset("helpful"), []core.Case{c},
+			core.Audit{Reason: "label import", Actor: "importer", ActorKind: "key"}, false); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	svc := eval.WithStoreForTest(le.Srv.Parts.Evals.(*eval.Service), st)
+	if _, err := svc.SubmitLabel(ctx, me, task.ID, api.SubmitLabelRequest{Choices: map[string]string{"helpful": "no"}}); err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	ex := le.examples(t)
+	if len(ex) != 1 {
+		t.Fatalf("%d examples, want 1", len(ex))
+	}
+	var labelers []string
+	for _, l := range caseLabels(t, ex[0]) {
+		labelers = append(labelers, l.Labeler)
+	}
+	if want := []string{"admin-a", "importer", "admin-b"}; !reflect.DeepEqual(labelers, want) {
+		t.Fatalf("labels by %v, want %v", labelers, want)
+	}
+}
+
 func TestExpiredTextIsSkipped(t *testing.T) {
 	ctx := context.Background()
 	le := newLabelEnv(t, 0, 0)
