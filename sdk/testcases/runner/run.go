@@ -96,7 +96,8 @@ func caseWorkers() int {
 func RunCase(t *testing.T, c Case, newDriver func(t *testing.T) Driver) []string {
 	t.Helper()
 	srv := servertest.StartKeepingLog(t, lockResolver, fastBatchTick) // a failed case prints the log's tail
-	fakeA := fakevendor.Start(t)
+	// fake-a answers under a path of its own: a request another program sends to its port never counts.
+	fakeA := fakevendor.StartIsolated(t)
 	srv.RegisterSlice(t, fakeA, nil)
 	registerCaseOperations(t, srv)
 	gw := StartGateway(t, srv.URL)
@@ -467,6 +468,7 @@ func (r *caseRun) expectVendor(e *VendorExpect) []string {
 	var out []string
 	if len(reqs) != e.Count {
 		out = append(out, fmt.Sprintf("fake-a received %d requests, want %d", len(reqs), e.Count))
+		out = append(out, requestsSeen(reqs, len(r.fakeA.Strays())))
 	}
 	if e.LastHeader == nil && e.LastBody == nil {
 		return out
@@ -486,6 +488,16 @@ func (r *caseRun) expectVendor(e *VendorExpect) []string {
 		}
 	}
 	return out
+}
+
+// requestsSeen lists fake-a's requests for a count that differs, oldest first: method, path, user agent and when each
+// came, so the message names who sent them. strays is how many came to its port outside its path, which never count.
+func requestsSeen(reqs []fakevendor.Request, strays int) string {
+	seen := make([]string, len(reqs))
+	for i, q := range reqs {
+		seen[i] = fmt.Sprintf("%s %s from %q at %s", q.Method, q.Path, q.Header.Get("User-Agent"), q.ReceivedAt.Format("15:04:05.000"))
+	}
+	return fmt.Sprintf("fake-a's requests: [%s]; %d more came to its port outside its path and do not count", strings.Join(seen, "; "), strays)
 }
 
 func (r *caseRun) expectGateway(e *GatewayExpect) []string {
