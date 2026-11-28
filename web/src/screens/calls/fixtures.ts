@@ -130,9 +130,10 @@ function failuresOf(i: number): Failure[] {
   return i % 7 === 2 ? [FALLBACKS[Math.floor(i / 7) % FALLBACKS.length]] : [];
 }
 
-// traceOf is call i's trace id: 32 hex digits, the same for calls 3 and 4, 13 and 14 and so on, as
-// for two calls of one app request.
-const traceOf = (i: number) => `4bf92f3577b34da6a3ce${(i % 10 === 4 ? i - 1 : i).toString(16).padStart(12, '0')}`;
+// traceOf is call i's trace id: 32 hex digits, the same for calls 4 and 5, 14 and 15 and so on, as
+// for two calls of one app request. Call 23's is the agent run the traces fixtures store, which holds
+// that one call; the traces fixtures answer every other one as bobr answers a trace of calls only.
+const traceOf = (i: number) => `4bf92f3577b34da6a3ce${(i % 10 === 5 ? i - 1 : i).toString(16).padStart(12, '0')}`;
 
 // cacheOf is what the response cache did for call i, on every row of it: a call that needed a vendor
 // more than once, or failed, missed; one in three of the others was a hit.
@@ -219,12 +220,13 @@ function captureOf(i: number, rows: CallRow[]): (CaptureText & { truncated: bool
 
 // INGESTED are six rows ingest took in from the OTLP spans of two apps that call fake-a directly:
 // untrusted, in the group unsorted, under operation names the registry does not know. The docs bot's
-// embedding and answer of one question share a trace.
+// embedding and answer of one question share a trace, the embedding a second first (each row starts a
+// second before the one above it).
 type Ingested = [op: string, type: 'chat' | 'embedding', model: string, minutesAgo: number, trace: number, failure?: Failure];
 const INGEST: Ingested[] = [
   ['shop-api.chat', 'chat', 'large-1', 4, 1],
-  ['docs-bot.embeddings', 'embedding', 'embed-1', 9, 2],
   ['docs-bot.answer', 'chat', 'large-1', 9, 2],
+  ['docs-bot.embeddings', 'embedding', 'embed-1', 9, 2],
   ['shop-api.chat', 'chat', 'large-1', 21, 3],
   ['shop-api.chat', 'chat', 'large-1', 48, 4, RATE_LIMIT],
   ['docs-bot.embeddings', 'embedding', 'embed-1', 75, 5],
@@ -250,6 +252,9 @@ const BY_ID = new Map([...CALLS, ...INGESTED.map((r) => [r])].map((rows) => [row
 export const callVendor = (id: string): string | undefined => BY_ID.get(id)?.at(-1)?.vendor;
 const CAPTURES = new Map(CALLS.map((rows, i) => [rows[0].call_id!, captureOf(i, rows)]));
 const ROWS = [...CALLS.flat(), ...INGESTED].sort((a, b) => Date.parse(b.started_at!) - Date.parse(a.started_at!));
+// callRowsOf is every row, gateway or ingested, with the trace id: what GET /admin/v1/traces/{trace_id}
+// reads from the ledger. The traces fixtures build the traces no stored span answers from them.
+export const callRowsOf = (traceId: string): CallRow[] => ROWS.filter((r) => r.trace_id === traceId);
 
 const EXACT = ['operation', 'group', 'model', 'vendor', 'status', 'tenant', 'payer', 'source'] as const;
 

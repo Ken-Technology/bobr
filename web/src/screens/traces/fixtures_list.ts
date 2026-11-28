@@ -8,6 +8,7 @@
 // row. Only fixtures mode and tests load this file.
 import type { CallRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { callRowsOf } from '../calls/fixtures';
 import type { SessionDetail, SessionSummary, SessionTrace, TraceSummary, UserSummary } from './list';
 
 const HOUR = 3_600_000;
@@ -29,10 +30,10 @@ export function summary(n: number, over: Partial<TraceSummary> = {}): TraceSumma
 }
 
 // AGENT_TRACE is the agent run fixtures.ts stores in full: the trace of support.reply call 23 of the
-// calls fixtures, which the run made through the gateway 1,460 ms in. The calls fixtures start that
-// call 4,171 s before the demo loads, so the run starts at AGENT_START, to the second.
+// calls fixtures, which the run made through the gateway 1,460 ms in, so the run starts at AGENT_START,
+// to the second.
 export const AGENT_TRACE = '4bf92f3577b34da6a3ce000000000017';
-export const AGENT_START = Math.floor((Date.now() - 4_171_000 - 1460) / 1000) * 1000;
+export const AGENT_START = Math.floor((Math.min(...callRowsOf(AGENT_TRACE).map((r) => Date.parse(r.started_at!))) - 1460) / 1000) * 1000;
 
 // The demo's traces, newest first, 45 minutes apart from the agent run, so all thirty fall in the last
 // day. Each opens as the agent run's spans (fixtures.ts): six with the failed refund, five without it.
@@ -51,10 +52,12 @@ export const TRACES: TraceSummary[] = Array.from({ length: 30 }, (_, i) => {
     session_id: anon ? undefined : i === 0 || i === 2 ? 'sess-42' : i % 2 ? 'sess-50' : undefined,
     environment: i % 6 === 3 ? 'staging' : '', tags: i % 4 === 0 ? ['beta'] : [],
     // The agent run's totals are the sums of its spans in fixtures.ts; its summary is still being built.
+    // Its gateway call is a support.reply call, which requires zero retention: a sensitive row makes its
+    // trace sensitive, so the eval actions and comments are off here and on every other trace.
     ...(i === 0 && {
       trace_id: AGENT_TRACE, root_span_id: 'b7ad6b7169203331', duration_ms: 3700, cost_usd: 0.026967, input_tokens: 2739,
       cache_read_tokens: 1920, reasoning_tokens: 743, output_tokens: 271, operations: ['support-bot.chat', 'support.reply'],
-      models: ['small-1', 'large-1'], stale: true,
+      models: ['small-1', 'large-1'], sensitive: true, stale: true,
     }),
   });
 });

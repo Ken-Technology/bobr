@@ -81,7 +81,7 @@ export function EvalActions({ subject, traceIds, sensitive, name }: { subject: S
   return (
     <>
       {why && (
-        <span className="muted" title={why}>
+        <span className="muted ev-why" title={why}>
           <Icon name="lock" size={14} /> <span className="hide-phone">{why}</span><span className="only-phone">Sensitive</span>
         </span>
       )}

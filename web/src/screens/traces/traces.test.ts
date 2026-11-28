@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { CallRow } from '../../api/types';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { fixtures as callFixtures } from '../calls/fixtures';
-import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, at, fixtures } from './fixtures';
+import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, at, FEEDBACK_TRACE, fixtures } from './fixtures';
 import { TRACES } from './fixtures_list';
 import { buildTree, type CallNode, FOLD, splitPrompt, TRACE_ID, type TraceDetail, type TraceSpan, type TreeItem, treeRows } from './traces';
 
@@ -185,5 +185,42 @@ describe('demo fixtures', () => {
     // The run starts on the second, so its call node may start up to a second before the call does.
     expect(Date.parse(call.attempts[0].started_at!) - Date.parse(AGENT_CALL.started_at)).toBeGreaterThanOrEqual(0);
     expect(Date.parse(call.attempts[0].started_at!) - Date.parse(AGENT_CALL.started_at)).toBeLessThan(2000);
+  });
+
+  // A call's panel links to its trace in bobr: every trace id a call carries opens, as bobr opens a
+  // trace from its ledger rows, and a trace with a sensitive row is sensitive, the agent run included.
+  it("every call's trace opens, with each of its calls, and is sensitive when a call is", async () => {
+    const { body } = await get<{ calls: CallRow[] }>(callFixtures, '/admin/v1/calls', 'limit=500');
+    const byTrace = new Map<string, CallRow[]>();
+    for (const r of body.calls) byTrace.set(r.trace_id!, [...(byTrace.get(r.trace_id!) ?? []), r]);
+    expect(byTrace.size).toBeGreaterThan(30);
+    for (const [id, rows] of byTrace) {
+      const { status, body: d } = await get<TraceDetail>(fixtures, `/admin/v1/traces/${id}`);
+      expect(status).toBe(200);
+      expect(d.trace.sensitive).toBe(rows.some((r) => r.sensitive));
+      // A gateway call is a call node, an ingested row its model-call span.
+      const shown = [...d.calls.map((n) => n.call_id), ...d.spans.map((s) => s.call_id).filter((c): c is string => !!c)];
+      for (const r of rows) expect(shown).toContain(r.call_id);
+      const g = await get<{ nodes: { span_ids: string[] }[] }>(fixtures, `/admin/v1/traces/${id}/graph`, 'mode=expanded');
+      expect(g.status).toBe(200);
+      if (id === AGENT_TRACE) continue; // a stored run, whose first model call is not in the calls fixtures
+      expect(d.trace.calls).toBe(new Set(rows.map((r) => r.call_id)).size);
+      expect(d.trace.cost_usd).toBeCloseTo(rows.reduce((a, r) => a + (r.cost_usd ?? 0), 0), 9);
+      expect(g.body.nodes).toHaveLength(d.spans.length + d.calls.length);
+    }
+    expect(byTrace.get(AGENT_TRACE)!.every((r) => r.call_id === AGENT_CALL.call_id)).toBe(true);
+    expect(AGENT_DETAIL.trace.sensitive).toBe(true);
+  });
+
+  it("the demo's scores and comment are on a failed trace that is not sensitive", async () => {
+    const { body: d } = await get<TraceDetail>(fixtures, `/admin/v1/traces/${FEEDBACK_TRACE}`);
+    expect([d.trace.sensitive, d.trace.status]).toEqual([false, 'error']);
+    const { body: scores } = await get<{ scores: { span_id?: string }[] }>(fixtures, `/admin/v1/traces/${FEEDBACK_TRACE}/scores`);
+    const { body: comments } = await get<{ comments: { span_id?: string }[] }>(fixtures, '/admin/v1/comments', `trace=${FEEDBACK_TRACE}`);
+    expect([scores.scores.length, comments.comments.length]).toEqual([2, 1]);
+    for (const x of [...scores.scores, ...comments.comments]) {
+      if (x.span_id) expect(d.spans.map((s) => s.span_id)).toContain(x.span_id);
+    }
+    expect((await get<{ comments: unknown[] }>(fixtures, '/admin/v1/comments', `trace=${AGENT_TRACE}`)).body.comments).toEqual([]);
   });
 });

@@ -161,9 +161,9 @@ describe('prompt cache', () => {
     expect(card('support.draft', 'Unknown').querySelectorAll('.pc-pct')[0].textContent).toBe('-');
 
     const asked = calls.find((c) => c.path === '/admin/v1/cache/report');
-    expect(asked?.query.get('since')).toBe('2026-11-16T12:00:00Z');
+    expect(asked?.query.get('since')).toBe('2026-11-17T00:00:00Z');
     expect(asked?.query.get('until')).toBe('2026-11-23T12:00:00Z');
-    expect(calls.find((c) => c.path === '/admin/v1/cache/alerts')?.query.get('since')).toBe('2026-11-16T12:00:00Z');
+    expect(calls.find((c) => c.path === '/admin/v1/cache/alerts')?.query.get('since')).toBe('2026-11-17T00:00:00Z');
   });
 
   // The two halves of Cache read the same: title Cache, the tabs Responses and Prompt cache in the
@@ -183,7 +183,7 @@ describe('prompt cache', () => {
     await loaded();
     await user.click(screen.getByRole('button', { name: '30 d' }));
     expect(window.location.hash).toBe('#/prompt-cache?window=30d');
-    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/cache/report' && c.query.get('since') === '2026-10-24T12:00:00Z')).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/cache/report' && c.query.get('since') === '2026-10-25T00:00:00Z')).toBe(true));
   });
 
   it('shows the plan in force as chips and the below-prediction badge', async () => {
@@ -226,15 +226,15 @@ describe('prompt cache', () => {
 
     const drawer = await screen.findByRole('complementary', { name: 'support.reply' });
     const daily = within(drawer).getByRole('region', { name: 'Daily read share' });
-    await waitFor(() => expect(within(daily).getAllByRole('listitem')).toHaveLength(8));
+    await waitFor(() => expect(within(daily).getAllByRole('listitem')).toHaveLength(7));
     const days = calls.filter((c) => c.path === '/admin/v1/cache/report' && c.query.get('operation') === 'support.reply');
     expect(days.map((c) => c.query.get('since'))).toEqual(
-      ['16', '17', '18', '19', '20', '21', '22', '23'].map((d) => `2026-11-${d}T00:00:00Z`));
-    expect(days[7].query.get('until')).toBe('2026-11-23T12:00:00Z');
+      ['17', '18', '19', '20', '21', '22', '23'].map((d) => `2026-11-${d}T00:00:00Z`));
+    expect(days[6].query.get('until')).toBe('2026-11-23T12:00:00Z');
     const items = within(daily).getAllByRole('listitem');
-    expect(items[5].getAttribute('aria-label')).toBe('Nov 21: predicted 80%, modeled 80%, achieved 60%');
-    expect(items[6].getAttribute('aria-label')).toBe('Nov 22: no calls');
-    expect(items[6].querySelector('.pc-mark')).toBeNull();
+    expect(items[4].getAttribute('aria-label')).toBe('Nov 21: predicted 80%, modeled 80%, achieved 60%');
+    expect(items[5].getAttribute('aria-label')).toBe('Nov 22: no calls');
+    expect(items[5].querySelector('.pc-mark')).toBeNull();
 
     const levers = within(drawer).getByRole('region', { name: 'Levers' });
     expect(within(levers).getAllByRole('row').map((r) => r.textContent)).toEqual([
@@ -343,7 +343,7 @@ describe('prompt cache', () => {
       expect(await within(section).findByText('Not on this server yet')).toBeTruthy();
     }
     const daily = within(drawer).getByRole('region', { name: 'Daily read share' });
-    await waitFor(() => expect(within(daily).getAllByRole('listitem')).toHaveLength(8));
+    await waitFor(() => expect(within(daily).getAllByRole('listitem')).toHaveLength(7));
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.queryByText(/is not built yet/)).toBeNull();
   });

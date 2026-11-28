@@ -27,10 +27,14 @@ const sent = (calls: ApiRequest[], method: string, path: string | RegExp) =>
   calls.filter((c) => c.method === method && (typeof path === 'string' ? c.path === path : path.test(c.path)));
 const bodyOf = (c: ApiRequest) => JSON.parse(c.body!) as unknown;
 
-// show renders the trace view over fresh scores and comments. key signs in with an API key: the
-// base /healthz answers key mode, and the key is stored before the session reads it.
+// OPEN is the agent run as a trace that is not sensitive, which reaches every form: the demo's is
+// sensitive, its gateway call being zero-retention.
+const OPEN: TraceDetail = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, sensitive: false } };
+
+// show renders the trace view of OPEN over fresh scores and comments. key signs in with an API key:
+// the base /healthz answers key mode, and the key is stored before the session reads it.
 function show(routes: FixtureRoute[] = [], key = false) {
-  const out = renderWithApp({ routes: [...routes, ...feedbackFixtures(), ...fixtures], hash: HASH, search: key ? '?fixture=key' : undefined });
+  const out = renderWithApp({ routes: [...routes, detailRoute(OPEN), ...feedbackFixtures(), ...fixtures], hash: HASH, search: key ? '?fixture=key' : undefined });
   if (key) sessionStorage.setItem('bobr-key', 'bobr_test_key');
   return out;
 }
@@ -46,7 +50,7 @@ const itemOf = (el: HTMLElement) => el.closest<HTMLElement>('.tv-fb-item')!;
 
 describe('span panel: a trace with no stored root span', () => {
   // A trace still running often has its root exported last: the tree's first root, S1, stands in for it.
-  const noRoot = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, root_span_id: undefined } };
+  const noRoot = { ...OPEN, trace: { ...OPEN.trace, root_span_id: undefined } };
 
   it('trace scores and comments show on the first root, and its forms post on the trace', async () => {
     const { user, calls } = show([detailRoute(noRoot), me('ana@example.com', 'admin')]);

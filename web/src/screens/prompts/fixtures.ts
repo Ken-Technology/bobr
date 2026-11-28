@@ -55,11 +55,10 @@ function seed(): Record<string, Prompt> {
           reason: "Name the customer's plan", actor: 'ana@example.com', created_at: at(5),
         },
       ],
+      // The registry fixtures bind only production, the low-thinking variant included; the calls on v2
+      // come from an app that renders staging itself and names it in X-Bobr-Prompt.
       labels: { production: 1, staging: 2 },
-      bindings: [
-        { kind: 'operation', name: 'support.reply', label: 'production' },
-        { kind: 'operation', name: 'support.reply', variant: 'low-thinking', label: 'staging' },
-      ],
+      bindings: [{ kind: 'operation', name: 'support.reply', label: 'production' }],
       stats: [
         { version: 2, calls: 300, errors: 6, cost_usd: 0.9, p50_ms: 1100, p95_ms: 2400 },
         { version: 1, calls: 1200, errors: 12, cost_usd: 2.4, p50_ms: 950, p95_ms: 2100 },

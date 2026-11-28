@@ -30,13 +30,9 @@
 .pr .pr-folder:hover{background:var(--hover)}
 .pr .pr-list > :last-child,.pr .pr-list > [role=group]:last-child > :last-child{border-radius:0 0 10px 10px}
 
-/* the detail; on a phone, the back link, label chips and tabs the header has no room for */
+/* the detail; on a phone, the label chips and tabs the header has no room for */
 .pr .pr-pnav{flex:none;padding:6px 16px 0;border-bottom:1px solid var(--line)}
 .pr .pr-pnav-top{display:flex;align-items:center;gap:8px;min-height:30px}
-.pr .pr-pnav-top .sp{flex:1}
-.pr .pr-back{display:inline-flex;align-items:center;gap:4px;font-size:13.5px;color:var(--muted);white-space:nowrap}
-.pr .pr-back:hover{color:var(--text)}
-.pr .pr-back svg{transform:scaleX(-1)}
 .pr .pr-ptabs{height:40px;margin-left:0}
 .pr .pr-split{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:16px;align-items:start}
 .pr .pr-view > .cb{padding:4px 16px 16px}
