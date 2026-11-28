@@ -265,7 +265,8 @@ export function channelSpec(f: ChannelForm, old?: ChannelSpec): { spec?: Channel
   return { spec };
 }
 
-// OUTCOMES are the ingest funnel's outcomes in order, with their words.
+// OUTCOMES are the ingest funnel's outcomes in order, with their words: the ledger rows'
+// (core.IngestOutcomes), then the trace store's (core.SpanOutcomes, docs/traces.md).
 export const OUTCOMES: [string, string][] = [
   ['accepted', 'Stored'],
   ['duplicate', 'Already stored'],
@@ -275,6 +276,13 @@ export const OUTCOMES: [string, string][] = [
   ['text_dropped_sensitive', 'Text dropped: sensitive operation'],
   ['rejected_invalid', 'Rejected: invalid'],
   ['rejected_limit', 'Rejected: over a limit'],
+  ['span_stored', 'Spans stored'],
+  ['span_duplicate', 'Spans already stored'],
+  ['span_dropped_sampled', 'Spans dropped: sampled out'],
+  ['span_dropped_limit', "Spans dropped: over the trace's span limit"],
+  ['span_dropped_time', 'Spans dropped: outside the time window'],
+  ['span_text_dropped_sensitive', 'Span text dropped: sensitive operation'],
+  ['score_imported', 'Scores imported'],
 ];
 
 // funnel is every known outcome in order (0 when absent), then any other outcome by name; nothing

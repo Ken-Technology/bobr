@@ -5,7 +5,7 @@
 // and the words for a learned limit, a rate, a limit's source and a billing hold.
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { count } from '../../lib/format';
+import { count, percent, tokens } from '../../lib/format';
 
 type S = components['schemas'];
 export type CapacityList = S['CapacityList'];
@@ -64,12 +64,23 @@ export function rateText(n: number, unit: 'rpm' | 'tpm'): string {
   return n > 0 ? `${count(n)} ${unit}` : '-';
 }
 
-// barScale is the number at the right end of a member's bar: four times the larger of the learned
+// barScale is what the right end of a member's bar stands for: four times the larger of the learned
 // limit and the tries in flight, whole, and never above the ceiling, so a limit of 4 against 256
-// is not a sliver.
+// is not a sliver. When it is the ceiling, the bar marks its end as the ceiling.
 export function barScale(m: Pick<CapacityMember, 'concurrency' | 'ceiling' | 'in_flight'>): number {
   const s = Math.min(m.ceiling, Math.ceil(4 * Math.max(m.concurrency, m.in_flight)));
   return s > 0 ? s : Math.max(m.ceiling, 1);
+}
+
+// ratesLine is a member's rates, 429s and share on one line, as a phone shows them under its bar:
+// "500 RPM · 200k TPM · 0 429s · 61% share". A rate that is not known (0) is left out.
+export function ratesLine(m: Pick<CapacityMember, 'rpm' | 'tpm' | 'rate_limits_last_hour' | 'share_last_hour'>): string {
+  const parts: string[] = [];
+  if (m.rpm > 0) parts.push(`${count(m.rpm)} RPM`);
+  if (m.tpm > 0) parts.push(`${tokens(m.tpm)} TPM`);
+  const n = m.rate_limits_last_hour;
+  parts.push(n === 1 ? '1 429' : `${count(n)} 429s`, `${percent(m.share_last_hour)} share`);
+  return parts.join(' · ');
 }
 
 // holdLeft is the time until a hold ends, in whole minutes rounded up, "8 min left", or "ending"

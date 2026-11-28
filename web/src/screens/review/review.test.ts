@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { retiringRows, reviewItems } from './fixtures';
 import {
-  cut, daysTone, detailLines, kindTone, objectHref, reviewHref, signedMoney, sortItems, sortRetiring, statusOf, suggestionsOf, viewOf, withinOf,
+  cut, daysTone, detailLines, kindTone, objectHref, priceText, reviewHref, signedMoney, sortItems, sortRetiring, statusOf, suggestionsOf, viewOf,
+  withinOf,
 } from './review';
 import type { ReviewItem, RetiringRow } from './types';
 
@@ -13,18 +14,33 @@ const withDetails = (details: unknown, over: Partial<ReviewItem> = {}): ReviewIt
   ({ ...byId(12), details: details as ReviewItem['details'], ...over });
 
 describe('detailLines', () => {
-  it('puts the reason first, then the other keys by name', () => {
-    expect(detailLines(byId(11))).toEqual(['moving alias', 'id: swift-latest', 'vendor: fake-a']);
-    expect(detailLines(byId(12))).toEqual(['no rule matched', 'id: Swift-2', 'vendor: fake-a']);
+  it('puts the reason first, then the other keys by name, in words', () => {
+    expect(detailLines(byId(11))).toEqual(['moving alias', 'Id: swift-latest', 'Vendor: fake-a']);
+    expect(detailLines(byId(12))).toEqual(['no rule matched', 'Id: Swift-2', 'Vendor: fake-a']);
+    expect(detailLines(byId(41))).toEqual(['Kept: acme/swift-3', 'Kept by: file', 'Refused: acme/swift-3-mini', 'Refused by: modelsdev']);
   });
 
-  it("puts a guard's text first", () => {
+  it("puts a guard's text first, its prices in dollars", () => {
     expect(detailLines(byId(32))).toEqual([
       'the source shrank from 4 to 2 models, below 80% of its last good run 6',
-      'guard: shrink',
-      'run_id: 7',
-      'source: demo',
+      'Guard: shrink',
+      'Run 7',
+      'Source: demo',
     ]);
+    expect(detailLines(byId(31))).toEqual([
+      'offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens',
+      'Guard: price',
+      'Run 7',
+      'Source: demo',
+    ]);
+  });
+
+  it('says a price guard in dollars and leaves any other text as it is', () => {
+    expect(priceText('offer fake-b/swift-2 price.cache_read would be 0.0001: outside 0.001 to 1000 USD per million tokens'))
+      .toBe('offer fake-b/swift-2 cache read price would be $0.00010: outside 0.001 to 1000 USD per million tokens');
+    expect(priceText('offer fake-a/swift-3 price.output would change from 15 to 2')).toBe('offer fake-a/swift-3 output price would change from $15.00 to $2.00');
+    expect(priceText('offer fake-a/swift-3 price.input would change from x to 2: why')).toBe('offer fake-a/swift-3 input price would change from x to $2.00: why');
+    expect(priceText('the source shrank from 4 to 2 models')).toBe('the source shrank from 4 to 2 models');
   });
 
   it('writes lists and objects, and skips a reason that is not text', () => {

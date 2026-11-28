@@ -107,7 +107,8 @@ describe('trace list', () => {
     const { calls, user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByRole('table', { name: 'Traces' });
     const field = screen.getByRole('textbox', { name: 'Filter' });
-    expect(field.getAttribute('placeholder')).toBe('Filter, e.g. status:error tool:refund user:user-7');
+    expect(field.getAttribute('placeholder')).toBe('Filter, e.g. status:error tool:refund');
+    expect(field.getAttribute('title')).toContain('key:value terms that must all match');
     await user.type(field, 'status:error{Enter}');
     await waitFor(() => expect(names()).toEqual(['invoke_agent support-bot']));
     expect(asked(calls).at(-1)!.get('q')).toBe('status:error');
@@ -229,6 +230,14 @@ describe('trace list', () => {
   it('says when the range has no traces', async () => {
     renderWithApp({ routes: [traces([]), viewsRoute()], hash: '#/traces' });
     expect(await screen.findByText('No traces in this range')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Clear filter' })).toBeNull();
+  });
+
+  it('says when the filter matches nothing, with a link that clears it and keeps the range', async () => {
+    renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=user%3Anobody&range=7d' });
+    expect(await screen.findByText('No traces match this filter.')).toBeTruthy();
+    expect(screen.queryByText('No traces in this range')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Clear filter' }).getAttribute('href')).toBe('#/traces?range=7d');
   });
 
   it('saves a traces view and opens it', async () => {

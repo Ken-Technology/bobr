@@ -5,7 +5,7 @@
 // its buckets, its alerts, the explain against the ledger, the bounds of a hard budget and the
 // spend that bypassed it. ?bucket=<bucket> shows one bucket in the summary and the chart. Each part
 // loads on its own, so one that fails leaves the others.
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -207,13 +207,18 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
   const focus = focusOn(st, asked);
   const points = burnPoints(focus.status, preview.data, now, focus.bucket);
   const line = forecastLine(focus.status, now);
-  const caption = focus.why === 'closest' ? 'the bucket closest to running out' : focus.why === 'most' ? 'the most used bucket' : '';
+  const caption = focus.why === 'closest' ? 'the next bucket forecast to run out' : focus.why === 'most' ? 'the most used bucket' : '';
   return (
     <Card className="bdt-card bdt-burn">
       <CardHeader title="Spend in this window">
         <span className="bdt-legend"><span><i />Spent</span><span><i className="fc" />Forecast</span></span>
       </CardHeader>
-      {caption && <p className="bdt-caption">Showing <span className="mono">{focus.bucket}</span>, {caption}.</p>}
+      {caption && (
+        <p className="bdt-caption">
+          Showing <span className="mono">{focus.bucket}</span>, {caption}.
+          {focus.why === 'closest' && <RanOut names={focus.ranOut} more={focus.moreRanOut} />}
+        </p>
+      )}
       <BurnChart
         points={points}
         forecast={line}
@@ -234,6 +239,21 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
           )
       )}
     </Card>
+  );
+}
+
+// RanOut names the buckets that already ran out beside the one the chart shows, which is forecast to:
+// " tenant=t-new and tenant=t-sw already ran out." Nothing when none did.
+function RanOut({ names, more }: { names: string[]; more: number }) {
+  const parts = names.map((n) => <span key={n} className="mono">{n}</span>);
+  if (more > 0) parts.push(<span key={'\u0000more'}>{parts.length ? `${count(more)} more` : `${count(more)} ${more === 1 ? 'bucket' : 'buckets'}`}</span>);
+  if (!parts.length) return null;
+  return (
+    <>
+      {' '}
+      {parts.map((p, i) => <Fragment key={p.key}>{i === 0 ? '' : i === parts.length - 1 ? ' and ' : ', '}{p}</Fragment>)}
+      {' already ran out.'}
+    </>
   );
 }
 

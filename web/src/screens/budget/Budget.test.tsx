@@ -32,6 +32,8 @@ const notBuilt = (method: string, path: string | RegExp, what: string): FixtureR
 const bucketGets = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/budgets/tenant-cap');
 const bucketLinks = () => within(screen.getByRole('table', { name: 'Buckets' })).getAllByRole('row').slice(1)
   .map((r) => within(r).getByRole('link').textContent);
+// The chart's caption on tenant-cap: the bucket forecast to run out next, and the two that already did.
+const CAPTION = 'Showing tenant=t-big, the next bucket forecast to run out. tenant=t-new and tenant=t-sw already ran out.';
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('.card') as HTMLElement;
 const wholeGets = (calls: ApiRequest[]) => bucketGets(calls).filter((c) => !c.query.has('bucket') && !c.query.has('cursor'));
 const previews = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview');
@@ -88,7 +90,7 @@ describe('budget detail screen', () => {
 
     cleanup();
     renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt(now) });
-    expect(await screen.findByText('When spent, calls run on tiny-1')).toBeTruthy();
+    expect(await screen.findByText('When spent, calls run on small-1')).toBeTruthy();
     expect(screen.getByText('Limit $3.00 per bucket')).toBeTruthy();
     expect(screen.getByText('hard')).toBeTruthy();
 
@@ -120,7 +122,7 @@ describe('budget detail screen', () => {
     const { calls, user } = renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
     await screen.findByRole('table', { name: 'Buckets' });
     expect(bucketLinks()).toEqual(['tenant=t-new', 'tenant=t-sw', 'tenant=t-big']);
-    expect(screen.getByText('Showing', { exact: false }).textContent).toBe('Showing tenant=t-big, the bucket closest to running out.');
+    expect(screen.getByText('Showing', { exact: false }).textContent).toBe(CAPTION);
 
     const search = screen.getByLabelText('Search buckets');
     await user.type(search, 't-new');
@@ -161,7 +163,7 @@ describe('budget detail screen', () => {
     // The bucket's answer is held: the page still shows the budget, with every loaded row.
     await settle();
     expect(screen.queryByText('Loading the budget')).toBeNull();
-    expect(screen.getByText('Showing', { exact: false }).textContent).toBe('Showing tenant=t-big, the bucket closest to running out.');
+    expect(screen.getByText('Showing', { exact: false }).textContent).toBe(CAPTION);
     expect(bucketLinks()).toHaveLength(5);
 
     open();
@@ -256,13 +258,13 @@ describe('budget detail screen', () => {
     renderWithApp({ hash: '#/budget/watch', routes: routesAt(now) });
     const watch = await screen.findByRole('list', { name: 'Alert timeline' });
     expect(within(watch).getByText('Spent')).toBeTruthy();
-    expect(within(watch).getByText('channel hook does not exist')).toBeTruthy();
+    await waitFor(() => expect(within(watch).getByText('Kept, no channel named')).toBeTruthy()); // watch names no channel
     expect(within(watch).getByText('observe')).toBeTruthy();
 
     cleanup();
     renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt(now) });
     const cap = await screen.findByRole('list', { name: 'Alert timeline' });
-    expect(within(cap).getByText('Switched: calls run on tiny-1')).toBeTruthy();
+    expect(within(cap).getByText('Switched: calls run on small-1')).toBeTruthy();
     expect(within(cap).getByText('Blocked a call')).toBeTruthy();
     expect(within(cap).getAllByText('tenant=t-new').length).toBeGreaterThan(0);
 

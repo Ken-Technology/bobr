@@ -56,6 +56,11 @@
 .pr .pr-role{margin:0 0 4px;font-size:12px;color:var(--muted)}
 .pr .pr-ph{padding:8px 10px;border:1px dashed var(--line);border-radius:8px;color:var(--muted)}
 .pr .pr-label{grid-template-columns:minmax(0,1fr) 72px auto}
+.pr .pr-vblocks{display:flex;flex-direction:column;margin:0;padding:0;list-style:none;font-size:13px}
+.pr .pr-vblocks li{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-top:1px solid var(--line)}
+.pr .pr-vbh{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px}
+.pr .pr-vbn{font-weight:500;overflow-wrap:anywhere}
+.pr .pr-vbd{overflow-wrap:anywhere}
 .pr .pr-table{width:100%;border-collapse:collapse;font-size:13px}
 .pr .pr-table th{height:32px;padding:0 10px;font-size:12px;font-weight:400;color:var(--muted);text-align:left;white-space:nowrap}
 .pr .pr-table td{padding:8px 10px;border-top:1px solid var(--line);vertical-align:top}
@@ -88,8 +93,14 @@
 .pr-varform{display:flex;flex-direction:column;gap:12px}
 
 @media (max-width:767px){
-  /* name, labels and calls: each row is its own grid, so no track sizes to its content */
-  .pr .pr-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 72px}
+  /* the name and calls, then the labels on a second line under the name: each row is its own grid,
+     so no track sizes to its content. The name wraps rather than cut off. */
+  .pr .pr-row{grid-template-columns:minmax(0,1fr) 72px;row-gap:4px}
+  .pr .pr-row:not(.th){padding-top:8px;padding-bottom:8px}
+  .pr .pr-row > :nth-child(2){grid-column:1 / -1;grid-row:2;padding-left:calc(var(--d,0) * 18px + 20px)}
+  .pr .pr-row > :nth-child(6){grid-column:2;grid-row:1}
+  .pr .pr-row > .pr-badges:empty,.pr .pr-row.th > :nth-child(2){display:none}
   .pr .pr-row > :nth-child(3),.pr .pr-row > :nth-child(4),.pr .pr-row > :nth-child(5){display:none}
+  .pr .pr-row .pr-name{white-space:normal;overflow-wrap:anywhere}
   .pr .pr-split,.pr .pr-diff{grid-template-columns:minmax(0,1fr)}
 }

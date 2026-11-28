@@ -33,6 +33,8 @@ const column = (n: number) => screen.getByRole('region', { name: `Column ${n}` }
 const button = (name: string, within_: HTMLElement = document.body) => within(within_).getByRole<HTMLButtonElement>('button', { name });
 const field = <T extends HTMLElement = HTMLInputElement>(label: string, inside: HTMLElement = document.body) => within(inside).getByLabelText<T>(label);
 const runs = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/playground/runs');
+// short is how the call picker prints a call id: its last 8 characters.
+const short = (id: string) => id.replace(/-/g, '').slice(-8);
 const formNames = () => [...document.querySelectorAll<HTMLInputElement>('.pr-varform input')].map((i) => i.getAttribute('aria-label'));
 
 // editorOf is the view of the editor labelled label, once CodeMirror has loaded; editors live in
@@ -60,7 +62,7 @@ async function opened(routes: FixtureRoute[], hash = REPLY) {
 async function loadFromCall(user: UserEvent) {
   await user.click(button('Load from call'));
   const panel = await screen.findByRole('complementary', { name: 'Load from a call of support.reply' });
-  await user.click(await within(panel).findByRole('button', { name: new RegExp(CAPTURED) }));
+  await user.click(await within(panel).findByRole('button', { name: new RegExp(short(CAPTURED)) }));
   await waitFor(() => expect(field('customer_name').value).toBe('Ana'));
 }
 
@@ -152,11 +154,13 @@ describe('playground', () => {
     // Only the call with a capture: the sensitive one has none.
     const items = await within(panel).findAllByRole('listitem');
     expect(items).toHaveLength(1);
-    expect(items[0].textContent).toContain(CAPTURED);
-    expect(items[0].textContent).toContain('h ago');
-    expect(panel.textContent).not.toContain(SENSITIVE);
+    // A row is its time, model and vendor, and the id's last 8 characters, the whole id in its title.
+    const cells = [...items[0].querySelectorAll('button > span')].map((c) => c.textContent);
+    expect(cells).toEqual(['2 h ago', 'large-1 via fake-a', short(CAPTURED)]);
+    expect(within(items[0]).getByRole('button').title).toBe(CAPTURED);
+    expect(panel.textContent).not.toContain(short(SENSITIVE));
     // A sensitive call is never offered, even when its row claims a capture.
-    expect(panel.textContent).not.toContain(SENSITIVE_CAPTURED);
+    expect(panel.textContent).not.toContain(short(SENSITIVE_CAPTURED));
     const list = calls.find((c) => c.path === '/admin/v1/calls')!;
     expect(Object.fromEntries(list.query)).toEqual({ operation: 'support.reply', limit: '20' });
 
@@ -172,7 +176,7 @@ describe('playground', () => {
     const { user } = await opened([capture({ request: '{"format": "native", "messages": []}', response: '', truncated: false }), ...playgroundFixtures()]);
     await user.click(button('Load from call'));
     let panel = await screen.findByRole('complementary', { name: 'Load from a call of support.reply' });
-    await user.click(await within(panel).findByRole('button', { name: new RegExp(CAPTURED) }));
+    await user.click(await within(panel).findByRole('button', { name: new RegExp(short(CAPTURED)) }));
     expect(await within(panel).findByText("This call's capture holds no variables.")).toBeTruthy();
     expect(field('product').value).toBe('');
     await user.click(button('Close', panel));
@@ -182,7 +186,7 @@ describe('playground', () => {
     await user.type(field('Operation', column(1)), 'support.other');
     await user.click(button('Load from call'));
     panel = await screen.findByRole('complementary', { name: 'Load from a call of support.other' });
-    expect(await within(panel).findByText('No recent call of support.other has a capture. Calls of a sensitive operation never do.')).toBeTruthy();
+    expect(await within(panel).findByText('No recent call of support.other has a capture. Calls of a sensitive or zero-retention operation keep no capture.')).toBeTruthy();
   });
 
   it('says when a capture was cut short', async () => {
@@ -190,7 +194,7 @@ describe('playground', () => {
     const { user } = await opened([{ method: 'GET', path: /\/capture$/, reply: () => ({ body: cut }) }, ...playgroundFixtures()]);
     await user.click(button('Load from call'));
     const panel = await screen.findByRole('complementary', { name: 'Load from a call of support.reply' });
-    await user.click(await within(panel).findByRole('button', { name: new RegExp(CAPTURED) }));
+    await user.click(await within(panel).findByRole('button', { name: new RegExp(short(CAPTURED)) }));
     expect(await within(panel).findByText("This call's capture was cut short.")).toBeTruthy();
   });
 
@@ -227,7 +231,7 @@ describe('playground', () => {
       const col = column(n);
       expect(await within(col).findByText(`Answer from v${n}.`)).toBeTruthy();
       // Only a variant other than default is named.
-      const model = n === 1 ? 'small-fast via fake-a' : 'small-fast via fake-a, variant b';
+      const model = n === 1 ? 'large-1 via fake-a' : 'large-1 via fake-a, variant b';
       for (const text of [model, '12 in', '5 out', '$0.000022', '840 ms', `v${n}`]) expect(within(col).getByText(text)).toBeTruthy();
       expect(within(col).getByRole('link', { name: `0193f0b7-2a10-7e55-8c3d-00000000000${n}` }).getAttribute('href')).toBe(`#/calls/0193f0b7-2a10-7e55-8c3d-00000000000${n}`);
     }
@@ -237,6 +241,16 @@ describe('playground', () => {
     // The run tag opens its calls.
     expect(screen.getByRole('link', { name: RUN_TAG }).getAttribute('href')).toBe(`#/calls?q=run%3A${RUN_TAG}`);
     expect(stored).not.toHaveBeenCalled();
+  });
+
+  it('scrolls its content, answers included', async () => {
+    // The shell's main box hides what overflows it: only a .scroll box inside it scrolls.
+    const { user } = await opened(playgroundFixtures());
+    await user.type(field('Message 1'), 'Hi');
+    await user.click(button('Run'));
+    const answer = await within(column(1)).findByText('Answer from v1.');
+    expect(answer.closest('.scroll')).not.toBeNull();
+    expect(field('product').closest('.scroll')).not.toBeNull();
   });
 
   it('runs a column only as it shows', async () => {

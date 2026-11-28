@@ -122,7 +122,6 @@ export function budgetDetails(now = new Date()): Map<string, Detail> {
         status.untrusted_spent = 0.2;
         break;
       case 'tenant-cap': {
-        status.spec = { ...status.spec, switch_to: 'tiny-1' };
         buckets = [
           bucketRow('tenant=t-new', 3, 3, 'exhausted'),
           bucketRow('tenant=t-sw', 3, 3, 'exhausted'),
@@ -170,12 +169,13 @@ export function budgetAlerts(now = new Date(), details = budgetDetails(now)): Bu
   };
   const fa = when('fake-a-monthly', 4);
   add('fake-a-monthly', { kind: 'threshold', fraction: 0.8, spent: 4, fired_at: fa, delivered_at: iso(Date.parse(fa) + 3000) });
-  add('watch', { kind: 'exhausted', fired_at: when('watch', 2_000_000), delivery_error: 'channel hook does not exist' });
+  // watch names no channel, so its alert is kept, not sent.
+  add('watch', { kind: 'exhausted', fired_at: when('watch', 2_000_000) });
   const blocked = when('tenant-cap', 3, 'tenant=t-new');
   add('tenant-cap', { kind: 'exhausted', fired_at: blocked, delivered_at: iso(Date.parse(blocked) + 2000) }, 'tenant=t-new');
   add('tenant-cap', { kind: 'blocked', fired_at: iso((Date.parse(blocked) + t) / 2), delivered_at: iso((Date.parse(blocked) + t) / 2 + 2000) }, 'tenant=t-new');
   const sw = when('tenant-cap', 3, 'tenant=t-sw');
-  add('tenant-cap', { kind: 'switched', model: 'tiny-1', fired_at: iso(Date.parse(sw) + 1000), delivered_at: iso(Date.parse(sw) + 3000) }, 'tenant=t-sw');
+  add('tenant-cap', { kind: 'switched', model: 'small-1', fired_at: iso(Date.parse(sw) + 1000), delivered_at: iso(Date.parse(sw) + 3000) }, 'tenant=t-sw');
   // fc has used 60% and crossed neither of its 70% and 90% lines: its one alert is the forecast.
   const fc = details.get('fc')!.status;
   add('fc', { kind: 'forecast', runs_out_at: fc.forecast?.runs_out_at, fired_at: iso(Math.max(Date.parse(fc.window_start), t - 3 * 3_600_000)) });

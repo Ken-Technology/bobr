@@ -122,7 +122,7 @@ export function PromptCache({ open, query }: { open?: string; query: URLSearchPa
 
 function OpCard({ op, plans, below, onOpen }: { op: PcOperation; plans: Map<string, CachePlanRecord>; below?: string; onOpen(): void }) {
   const variants = [...new Set(op.rows.map((r) => r.variant))];
-  const many = variants.length > 1;
+  const many = op.many;
   return (
     // The whole card opens the drawer; the button inside is its keyboard way in, and its click bubbles here.
     <article className="card pc-card" aria-label={op.operation} onClick={onOpen}>
@@ -151,7 +151,7 @@ function OpCard({ op, plans, below, onOpen }: { op: PcOperation; plans: Map<stri
             ))}
             {chips.length > 0 && (
               <div className="pc-chips" title={many ? `The plan in force for variant ${v}` : 'The plan in force'}>
-                {chips.map((c) => <Pill key={c} className="pc-chip mono">{c}</Pill>)}
+                {chips.map((c) => <Pill key={c} className="pc-chip">{c}</Pill>)}
               </div>
             )}
           </div>

@@ -33,7 +33,8 @@ export function Sensitive() {
   );
 }
 
-// Head labels the columns of a group's rows. A phone shows only the name and model, and no head.
+// Head labels the columns of a group's rows. A phone shows no head: the type and thinking level go on a
+// line under the name.
 function Head() {
   return (
     <div className="rg-tr rg-op th">
@@ -70,6 +71,7 @@ function Row({ v }: { v: OpView }) {
         {(v.spec.variants?.length ?? 0) > 1 && <Pill tone="violet" title="Runs an A/B test">A/B</Pill>}
         {v.spec.sensitive && <Sensitive />}
       </span>
+      <span className="muted rg-sub">{thinking ? `${v.spec.type} · thinking ${String(thinking.value)}` : v.spec.type}</span>
     </div>
   );
 }

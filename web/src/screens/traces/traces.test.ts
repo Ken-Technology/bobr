@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS } from './fixtures';
+import type { CallRow } from '../../api/types';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { fixtures as callFixtures } from '../calls/fixtures';
+import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, at, fixtures } from './fixtures';
+import { TRACES } from './fixtures_list';
 import { buildTree, type CallNode, FOLD, splitPrompt, TRACE_ID, type TraceDetail, type TraceSpan, type TreeItem, treeRows } from './traces';
 
 describe('treeRows', () => {
@@ -58,7 +62,7 @@ describe('buildTree', () => {
   });
 
   it('buildTree keeps a gateway span with two call nodes apart', () => {
-    const second = node('9e1d4c2b7a6f0007', S6.span_id, '2026-01-01T00:00:01.700Z');
+    const second = node('9e1d4c2b7a6f0007', S6.span_id, at(1700));
     expect(tree(AGENT_SPANS, [second, AGENT_CALL]).slice(5)).toEqual([
       `${S6.span_id} at 1`, `call ${AGENT_CALL.node_id} at 2`, `call ${second.node_id} at 2`,
     ]);
@@ -72,7 +76,7 @@ describe('buildTree', () => {
   });
 
   it('buildTree puts an orphan call node under the root', () => {
-    const orphan = node('9e1d4c2b7a6f0008', 'ffffffffffffffff', '2026-01-01T00:00:00.050Z');
+    const orphan = node('9e1d4c2b7a6f0008', 'ffffffffffffffff', at(50));
     expect(tree([S1, S2], [orphan])).toEqual([`${S1.span_id} at 0`, `call ${orphan.node_id} at 1`, `${S2.span_id} at 1`]);
     // An orphan span goes there too, and several roots are each at depth 0.
     const lost = { ...S3, parent_span_id: 'ffffffffffffffff' };
@@ -84,9 +88,9 @@ describe('buildTree', () => {
   });
 
   it('buildTree orders children by start time', () => {
-    const late = { ...S2, started_at: '2026-01-01T00:00:01.990Z' };
+    const late = { ...S2, started_at: at(1990) };
     const tie = { ...S4, span_id: '00f067aa0ba90200', started_at: S3.started_at };
-    const early = node('9e1d4c2b7a6f0009', S1.span_id, '2026-01-01T00:00:00.010Z');
+    const early = node('9e1d4c2b7a6f0009', S1.span_id, at(10));
     expect(tree([S1, late, S5, S3, tie], [early])).toEqual([
       `${S1.span_id} at 0`, `call ${early.node_id} at 1`, `${tie.span_id} at 1`, `${S3.span_id} at 1`, `${S5.span_id} at 1`,
       `${late.span_id} at 1`,
@@ -129,7 +133,7 @@ describe('buildTree', () => {
   it('buildTree picks a span whose parent is not stored as the root, not an earlier child', () => {
     // The parent's own parent was not sent, and its child's clock runs early.
     const parent = { ...S1, parent_span_id: 'ffffffffffffffff' };
-    const child = { ...S2, started_at: '2025-12-31T23:59:59.000Z' };
+    const child = { ...S2, started_at: at(-1000) };
     expect(tree([parent, child], [])).toEqual([`${S1.span_id} at 0`, `${S2.span_id} at 1`]);
   });
 
@@ -139,5 +143,47 @@ describe('buildTree', () => {
     expect(splitPrompt('')).toBeUndefined();
     expect(splitPrompt(undefined)).toBeUndefined();
     expect(splitPrompt('no-version')).toBeUndefined();
+  });
+});
+
+// get asks the demo's fixtures for path, as the app would.
+async function get<T>(routes: FixtureRoute[], path: string, query = ''): Promise<{ status: number; body: T }> {
+  const r = await fixtureTransport(routes)({ method: 'GET', path, query: new URLSearchParams(query), headers: {} });
+  return { status: r.status, body: JSON.parse(r.body) as T };
+}
+
+describe('demo fixtures', () => {
+  it('every trace the list serves opens as its row says, with its span texts and its graph', async () => {
+    for (const t of TRACES) {
+      const { status, body: d } = await get<TraceDetail>(fixtures, `/admin/v1/traces/${t.trace_id}`);
+      expect(status).toBe(200);
+      expect(d.trace).toEqual(t);
+      expect(d.spans).toHaveLength(t.spans);
+      expect(d.spans.filter((s) => s.status === 'error')).toHaveLength(t.errors);
+      const [root, ...rest] = d.spans;
+      expect(root).toMatchObject({ span_id: t.root_span_id, name: t.name, latency_ms: t.duration_ms, cost_usd: t.cost_usd, service: t.agents[0] });
+      expect(Date.parse(root.started_at)).toBe(Date.parse(t.started_at));
+      expect(rest.reduce((sum, s) => sum + s.cost_usd, 0)).toBeCloseTo(t.cost_usd, 9);
+      for (const s of d.spans) expect((await get(fixtures, `/admin/v1/traces/${t.trace_id}/spans/${s.span_id}`)).status).toBe(200);
+      for (const mode of ['aggregated', 'expanded']) {
+        const g = await get<{ nodes: { span_ids: string[] }[] }>(fixtures, `/admin/v1/traces/${t.trace_id}/graph`, `mode=${mode}`);
+        expect(g.body.nodes.flatMap((n) => n.span_ids).sort()).toEqual(d.spans.map((s) => s.span_id).sort());
+      }
+    }
+    expect((await get(fixtures, '/admin/v1/traces/1af7651916cd43dd8448eb211c80319c')).status).toBe(404);
+    expect((await get(fixtures, '/admin/v1/traces/1af7651916cd43dd8448eb211c80319c/graph')).status).toBe(404);
+  });
+
+  it('the agent run is the trace of the call the calls fixtures serve for its gateway step', async () => {
+    const { body: call } = await get<{ attempts: CallRow[] }>(callFixtures, `/admin/v1/calls/${AGENT_CALL.call_id}`);
+    const last = call.attempts.at(-1)!;
+    expect(last.trace_id).toBe(AGENT_TRACE);
+    expect(AGENT_CALL.attempts.map((a) => [a.row_id, a.tier, a.vendor, a.vendor_model, a.status, a.latency_ms, a.cost_usd]))
+      .toEqual(call.attempts.map((r) => [r.id, r.tier, r.vendor, r.vendor_model, r.status, r.latency_ms, r.cost_usd]));
+    expect([AGENT_CALL.prompt, AGENT_CALL.latency_ms, AGENT_CALL.ttft_ms, AGENT_CALL.cache_status])
+      .toEqual([`${last.prompt_name}@${last.prompt_version}`, last.latency_ms, last.ttft_ms, last.cache_status]);
+    // The run starts on the second, so its call node may start up to a second before the call does.
+    expect(Date.parse(call.attempts[0].started_at!) - Date.parse(AGENT_CALL.started_at)).toBeGreaterThanOrEqual(0);
+    expect(Date.parse(call.attempts[0].started_at!) - Date.parse(AGENT_CALL.started_at)).toBeLessThan(2000);
   });
 });

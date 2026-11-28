@@ -422,7 +422,7 @@ export function answer(body: QuerySpec, now: number, views: SavedView[] = []): {
   const measures = spec.measures?.length ? spec.measures : ['calls'];
   for (const m of measures) if (!isMeasure(m)) return invalid(`unknown measure "${m}"`);
   const grains = measures.map((m) => MEASURES.find((x) => x.name === m)!.grain);
-  if (spec.grain && spec.grain !== 'attempts' && spec.grain !== 'calls') return invalid(`grain must be attempts or calls, got "${spec.grain}"`);
+  if (spec.grain && spec.grain !== 'attempts' && spec.grain !== 'calls') return invalid(`grain must be attempts, calls, traces or spans, got "${spec.grain}"`);
   const grain = spec.grain || (grains.includes('calls') ? 'calls' : 'attempts');
   const wrong = measures.find((_, i) => grains[i] !== 'both' && grains[i] !== grain);
   if (wrong) return invalid(`${wrong} reads ${grain === 'calls' ? 'attempts' : 'calls'}: use grain ${grain === 'calls' ? 'attempts' : 'calls'}`);

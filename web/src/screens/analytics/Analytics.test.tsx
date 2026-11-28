@@ -217,6 +217,19 @@ describe('analytics', () => {
     expect(screen.queryByRole('img', { name: /^Cost by operation/ })).toBeNull();
   });
 
+  it('says when a filter matches nothing, and clears it', async () => {
+    const { calls, user } = renderWithApp({ routes: [route(() => [])], hash: '#/analytics?where=vendor%3Afake-z' });
+    expect(await screen.findByText('No calls match these filters')).toBeTruthy();
+    expect(screen.queryByText('No calls in this window')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/analytics'));
+    await waitFor(() => expect(asked(calls)).toHaveLength(4));
+    for (const s of asked(calls).slice(2)) expect(s.where).toBeUndefined();
+    expect(await screen.findByText('No calls in this window')).toBeTruthy();
+  });
+
   it('refreshes an empty window over a window that ends now', async () => {
     const { calls, user } = renderWithApp({ routes: [route(() => [])], hash: '#/analytics' });
     await screen.findByText('No calls in this window');
@@ -518,22 +531,26 @@ describe('analytics, task 20', () => {
     expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Operation', 'Cost', 'Previous', 'Change', 'Share']);
     const rows = screen.getAllByRole('row').slice(1);
     expect(cells(rows[0])).toEqual(['k1', '$900.00', '$600.00', '+50.0%', '18%']);
-    expect(cells(rows[1])).toEqual(['k2', '$800.00', '$0.00', '+$800.00', '16%']); // no earlier value: the change itself
+    expect(cells(rows[1])).toEqual(['k2', '$800.00', '$0.00', 'new', '16%']); // no earlier value: new, never a dollar change
     expect(cells(rows[2])).toEqual(['k3', '$700.00', '$700.00', '0.0%', '14%']);
 
     await user.click(within(screen.getByRole('group', { name: 'Order' })).getByRole('button', { name: 'Change' }));
-    await waitFor(() => expect(asked(calls)).toHaveLength(6));
-    expect(asked(calls).slice(4).map((s) => s.order)).toEqual(['delta:cost_usd', 'delta:cost_usd']);
+    // Only the table follows the order: the chart's series still takes the top keys by value, the same
+    // query as before, so only the table is asked again.
+    await waitFor(() => expect(asked(calls)).toHaveLength(5));
+    expect(asked(calls)[4]).toMatchObject({ compare: 'previous', order: 'delta:cost_usd' });
+    expect(asked(calls)[4].interval).toBeUndefined();
     expect(window.location.hash).toBe('#/analytics?compare=previous&order=change');
 
     await user.click(within(screen.getByRole('group', { name: 'Compare' })).getByRole('button', { name: 'Last week' }));
-    await waitFor(() => expect(asked(calls)).toHaveLength(8));
-    expect(asked(calls).slice(6).map((s) => [s.compare, s.order])).toEqual([['week', 'delta:cost_usd'], ['week', 'delta:cost_usd']]);
+    await waitFor(() => expect(asked(calls)).toHaveLength(7));
+    const byQuery = (sent: ReturnType<typeof asked>) => sent.map((s) => [s.interval ?? 'table', s.compare, s.order]).sort();
+    expect(byQuery(asked(calls).slice(5))).toEqual([['hour', 'week', '-cost_usd'], ['table', 'week', 'delta:cost_usd']]);
 
     // Off drops the order back to Value.
     await user.click(within(screen.getByRole('group', { name: 'Compare' })).getByRole('button', { name: 'Off' }));
-    await waitFor(() => expect(asked(calls)).toHaveLength(10));
-    for (const s of asked(calls).slice(8)) {
+    await waitFor(() => expect(asked(calls)).toHaveLength(9));
+    for (const s of asked(calls).slice(7)) {
       expect(s.compare).toBeUndefined();
       expect(s.order).toBeUndefined();
     }
@@ -549,7 +566,8 @@ describe('analytics, task 20', () => {
     expect((screen.getByRole('textbox', { name: 'Filter' }) as HTMLInputElement).value).toBe('vendor:fake-a');
     expect(within(screen.getByRole('group', { name: 'Compare' })).getByRole('button', { name: 'Last week' }).getAttribute('aria-pressed')).toBe('true');
     expect(within(screen.getByRole('group', { name: 'Order' })).getByRole('button', { name: 'Change' }).getAttribute('aria-pressed')).toBe('true');
-    expect(asked(calls)[0]).toMatchObject({ where: 'vendor:fake-a', compare: 'week', order: 'delta:cost_usd' });
+    expect(asked(calls).find((s) => !s.interval)).toMatchObject({ where: 'vendor:fake-a', compare: 'week', order: 'delta:cost_usd' });
+    expect(asked(calls).find((s) => s.interval)).toMatchObject({ where: 'vendor:fake-a', compare: 'week', order: '-cost_usd' });
   });
 
   it('share only for additive measures', async () => {

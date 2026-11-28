@@ -325,8 +325,12 @@ describe('the page state of task 20', () => {
       measures: ['cost_usd'], by: ['operation'], where: 'vendor:fake-a', grain: 'attempts', compare: 'week', order: 'delta:cost_usd',
       since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z', limit: 8,
     });
-    expect(series).toEqual({ ...table, interval: 'hour' });
+    // Ordered by change, the chart still draws the top keys by value: only the table follows the order.
+    expect(series).toEqual({ ...table, interval: 'hour', order: '-cost_usd' });
     expect(specs({ ...BASE, compare: 'previous' }, NOW).table.order).toBe('-cost_usd');
+    const savedChange = specs({ ...BASE, compare: 'previous', order: 'change', view: 'mine' }, NOW);
+    expect(savedChange.table.order).toBeUndefined();
+    expect(savedChange.series.order).toBe('-cost_usd');
 
     const s = specs({ ...BASE, range: '7d', view: 'cost-by-operation' }, NOW);
     expect(s.table).toEqual({ saved: 'cost-by-operation', since: '2026-11-18T00:00:00Z', until: '2026-11-25T00:00:00Z', limit: 8 });
