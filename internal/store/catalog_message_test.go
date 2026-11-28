@@ -220,3 +220,33 @@ func TestListNotices(t *testing.T) {
 		t.Errorf("a missing notice: %v, want not found", err)
 	}
 }
+
+// A call served through a bridge bills its chat tokens; its units (OCR pages) are only the record, so UsageSums
+// counts its tokens and never its units.
+func TestUsageSumsLeaveOutBridgedUnits(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	since := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	plain := usageRow("a", "fake-a", since.Add(time.Hour), 10, 4)
+	plain.Usage.Units = 2
+	bridged := usageRow("a", "fake-a", since.Add(2*time.Hour), 30, 6)
+	bridged.Usage.Units, bridged.Usage.Facts = 5, map[string]string{core.FactBridge: "ocr/v1"}
+	onlyBridged := usageRow("b", "fake-a", since.Add(time.Hour), 7, 3)
+	onlyBridged.Usage.Units, onlyBridged.Usage.Facts = 3, map[string]string{core.FactBridge: "ocr/v1"}
+	if _, err := st.InsertCalls(ctx, []core.CallRow{plain, bridged, onlyBridged}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.UsageSums(ctx, core.UsageQuery{Project: "demo", Model: "swift-2", Since: since})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []core.UsageSum{
+		{Operation: "a", Vendor: "fake-a", Model: "swift-2", Payer: core.PayerOperator, Calls: 2, InputTokens: 40,
+			OutputTokens: 10, Units: 2, First: since.Add(time.Hour)},
+		{Operation: "b", Vendor: "fake-a", Model: "swift-2", Payer: core.PayerOperator, Calls: 1, InputTokens: 7,
+			OutputTokens: 3, First: since.Add(time.Hour)},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("UsageSums:\n got %+v\nwant %+v", got, want)
+	}
+}
