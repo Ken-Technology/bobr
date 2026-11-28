@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/notify"
@@ -35,7 +36,7 @@ func (a *API) testChannel(w http.ResponseWriter, r *http.Request) {
 	project, name := principal(r).Project, r.PathValue("name")
 	n := core.Notification{Kind: "test", Title: "bobr test notification",
 		Text:     fmt.Sprintf("This is a test from bobr: channel %s of project %s works.", name, project),
-		Severity: "info", At: a.p.Clock.Now(), Link: "/#/observability/channels"}
+		Severity: "info", At: a.p.Clock.Now(), Link: strings.TrimRight(a.p.PublicURL, "/") + "/#/observability/channels"}
 	var status int
 	var err error
 	if s, ok := a.p.Notifier.(channelSender); ok {
