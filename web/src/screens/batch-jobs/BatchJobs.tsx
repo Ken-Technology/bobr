@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The batch jobs, newest first, with a state filter kept in the hash query and Load more while the
-// answer has a next page. Read only: jobs are made by the CLI, the API and the SDKs.
+// answer has a next page. A phone shows each job as a card row in place of the table. Read only: jobs
+// are made by the CLI, the API and the SDKs.
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
-import { count, dateShort, moneyShort, timeOfDay } from '../../lib/format';
+import { count, moneyShort } from '../../lib/format';
+import { usePhone } from '../../lib/usePhone';
 import { href, navigate } from '../../shell/route';
 import { Button, Card, EmptyState, ErrorState, PageHeader, Segmented, Status, Tabs } from '../../ui/kit';
-import { doneOf, etaOf, type Job, type JobPage, lanesOf, shortId } from './batch';
+import { doneOf, etaOf, type Job, type JobPage, lanesOf, shortId, when } from './batch';
 
 const LIST = '/admin/v1/batch/jobs';
 const STATES = ['all', 'running', 'completed', 'canceled', 'draft'] as const;
@@ -33,13 +35,6 @@ const TONE: Record<string, 'ok' | 'fail' | 'warn' | 'none'> = { running: 'warn',
 // JobState is a job's state as a dot and its word.
 export function JobState({ state }: { state: string }) {
   return <Status tone={TONE[state] ?? 'none'}>{state}</Status>;
-}
-
-// when is a time as "14:03" today, else "Nov 23, 14:03".
-export function when(iso: string, now: Date): string {
-  const d = new Date(iso);
-  const today = d.toDateString() === now.toDateString();
-  return today ? timeOfDay(iso).slice(0, 5) : `${dateShort(iso)}, ${timeOfDay(iso).slice(0, 5)}`;
 }
 
 // DoneBar is the rows done over all rows, as a bar and "38 of 100".
@@ -86,6 +81,25 @@ function Row({ job, now }: { job: Job; now: Date }) {
   );
 }
 
+// Item is a job on a phone: its id and state, its operation, then "12 of 40 done · $0.84 · due 17:13".
+function Item({ job, now }: { job: Job; now: Date }) {
+  const { done, total } = doneOf(job);
+  const facts = [`${count(done)} of ${count(total)} done`, moneyShort(job.cost_usd)];
+  if (job.deadline_at) facts.push(`due ${when(job.deadline_at, now)}`);
+  return (
+    <li>
+      <a className="bj-item" href={href('batch', job.id)}>
+        <span className="bj-l1">
+          <span className="mono bj-id">{shortId(job.id)}</span>
+          <JobState state={job.state} />
+        </span>
+        <span className="bj-l2 mono">{job.operation}</span>
+        <span className="bj-l3">{facts.join(' · ')}</span>
+      </a>
+    </li>
+  );
+}
+
 interface Pages { key: string; jobs: Job[]; next: string; error?: unknown; more?: unknown }
 
 export function BatchJobs({ query }: { query: URLSearchParams }) {
@@ -96,6 +110,7 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
   const [pages, setPages] = useState<Pages | null>(null);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
+  const phone = usePhone();
 
   useEffect(() => {
     let live = true;
@@ -139,27 +154,33 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
     body = (
       <>
         <Card className="bj-card">
-          <div className="bj-wrap">
-            <table className="bj-table" aria-label="Batch jobs">
-              <thead>
-                <tr>
-                  <th>Job</th>
-                  <th>Operation</th>
-                  <th>State</th>
-                  <th>Done</th>
-                  <th>Lanes</th>
-                  <th className="r">Cost</th>
-                  <th className="r">Savings</th>
-                  <th className="r" title="Paid for late answers that lost to a faster lane">Hedge tax</th>
-                  <th>Deadline</th>
-                  <th>ETA</th>
-                </tr>
-              </thead>
-              <tbody>
-                {current.jobs.map((j) => <Row key={j.id} job={j} now={now} />)}
-              </tbody>
-            </table>
-          </div>
+          {phone ? (
+            <ul className="bj-list" aria-label="Batch jobs">
+              {current.jobs.map((j) => <Item key={j.id} job={j} now={now} />)}
+            </ul>
+          ) : (
+            <div className="bj-wrap">
+              <table className="bj-table" aria-label="Batch jobs">
+                <thead>
+                  <tr>
+                    <th>Job</th>
+                    <th>Operation</th>
+                    <th>State</th>
+                    <th>Done</th>
+                    <th>Lanes</th>
+                    <th className="r">Cost</th>
+                    <th className="r">Savings</th>
+                    <th className="r" title="Paid for late answers that lost to a faster lane">Hedge tax</th>
+                    <th>Deadline</th>
+                    <th>ETA</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {current.jobs.map((j) => <Row key={j.id} job={j} now={now} />)}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
         {current.more !== undefined && <ErrorState error={current.more} onRetry={() => void more()} />}
         {current.next && current.more === undefined && (
