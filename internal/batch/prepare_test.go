@@ -266,10 +266,10 @@ func TestPrepareRowCustomID(t *testing.T) {
 	}
 }
 
-// The caller's identity fields in a row's request (user, metadata, safety_identifier) never reach the vendor's
-// batch file, which the vendor keeps for its batch window; the other fields a codec passes through still do. A
-// security rule.
-func TestPrepareRowDropsIdentityFields(t *testing.T) {
+// The caller's own fields in a row's request body (user, metadata, safety_identifier) reach the vendor's batch
+// line as a live call sends them, beside the other fields a codec passes through: a batch line means the same as
+// the live call (spec 3.3). Only the caller's custom_id, tenant and entity stay in bobr.
+func TestPrepareRowKeepsIdentityFields(t *testing.T) {
 	tk := prepTick(t)
 	job := &core.BatchJob{ID: core.NewID(), Project: "p1", Operation: "support.reply"}
 	encoders := map[string]func(*core.Request, core.Target) ([]byte, error){
@@ -293,18 +293,10 @@ func TestPrepareRowDropsIdentityFields(t *testing.T) {
 		if err := json.Unmarshal(line, &body); err != nil {
 			t.Fatalf("%s: %v: %s", format, err, line)
 		}
-		for _, k := range []string{"user", "metadata", "safety_identifier"} {
-			if _, ok := body[k]; ok {
-				t.Errorf("%s: the vendor line holds %q: %s", format, k, line)
+		for k, want := range req.Extra {
+			if !jsonSame(body[k], want) {
+				t.Errorf("%s: the vendor line's %q is %s, want %s: %s", format, k, body[k], want, line)
 			}
-		}
-		for _, id := range []string{"user-0@example.com", "acme-0", "u-0", "sid-0"} {
-			if strings.Contains(string(line), id) {
-				t.Errorf("%s: the vendor line holds the caller's %q: %s", format, id, line)
-			}
-		}
-		if _, ok := body[map[string]string{"openai": "seed", "anthropic": "top_k"}[format]]; !ok {
-			t.Errorf("%s: a field the codec passes through was dropped: %s", format, line)
 		}
 	}
 }

@@ -265,7 +265,7 @@ func planGroups(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Sna
 				sensitive[r.Seq] = true
 			}
 			g.Rows = append(g.Rows, core.PlanRow{Seq: r.Seq, ID: r.ID, EstInputTokens: r.EstInputTokens, EstOutputTokens: out,
-				Bytes: r.Bytes, Excluded: r.Excluded, Attempts: r.Attempts})
+				Bytes: r.Bytes, Excluded: r.Excluded, Attempts: placements(r)})
 		}
 		g.Targets, g.Notes = b.targets(ctx, res, in.Lanes, len(g.Rows))
 		g.Targets = cacheLanes.apply(ctx, t, job, res.Variant, g.Targets)

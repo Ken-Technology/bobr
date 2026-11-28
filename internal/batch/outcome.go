@@ -86,7 +86,7 @@ func decide(job core.BatchJob, ch core.BatchChunk, model core.ModelSpec, row cor
 			}
 		}
 	}
-	if len(attempts) >= core.BatchMaxAttempts {
+	if len(attempts)-refusals(attempts) >= core.BatchMaxAttempts { // a limited refusal is not one (attempts.go)
 		return failed
 	}
 	excluded := append(slices.Clone(row.Excluded), m.exclude...)

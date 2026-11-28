@@ -392,6 +392,52 @@ func TestRequeueStaleRowsFailsAtTheCap(t *testing.T) {
 	}
 }
 
+// A limited refusal in a stale row's attempt log is not one of its core.BatchMaxAttempts, as the planner counts:
+// bobr's own limiter refused it with nothing sent. A row with 4 attempts, one of them such a refusal, goes back to
+// the queue; a vendor's 429 is an attempt.
+func TestRequeueStaleRowsSkipsLimitedRefusals(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	now := time.Now().UTC()
+	job := runningJob(t, st, 2, now)
+	c := mustChunk(t, st, newChunk(job, "fake-a", core.LaneSync), []int64{0, 1})
+	setChunkState(t, st, c.ID, core.ChunkRunning)
+	sqlT(t, st, `UPDATE batch_rows SET updated_at = now() - interval '20 minutes' WHERE job_id = $1`, job.ID)
+	log := func(third core.BatchAttempt) string {
+		var out []core.BatchAttempt
+		for n := 1; n <= core.BatchMaxAttempts; n++ {
+			a := core.BatchAttempt{Attempt: n, Lane: core.LaneSync, Vendor: "fake-a", VendorModel: "small-1", Status: "error",
+				ErrorKind: core.ErrServer, HTTPStatus: 500}
+			if n == 3 {
+				a = third
+			}
+			out = append(out, a)
+		}
+		b, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	refusal := core.BatchAttempt{Attempt: 3, Lane: core.LaneSync, Status: "error", ErrorKind: core.ErrLimited}
+	vendor429 := core.BatchAttempt{Attempt: 3, Lane: core.LaneSync, Vendor: "fake-a", VendorModel: "small-1", Status: "error",
+		ErrorKind: core.ErrRateLimit, HTTPStatus: 429}
+	for seq, l := range []string{log(refusal), log(vendor429)} {
+		sqlT(t, st, `UPDATE batch_rows SET attempts = $3, attempt_log = $4::jsonb WHERE job_id = $1 AND seq = $2`,
+			job.ID, seq, core.BatchMaxAttempts, l)
+	}
+
+	if requeued, answered, err := st.RequeueStaleRows(ctx, "p1", job.ID, now.Add(-15*time.Minute)); err != nil || requeued != 1 || answered != 0 {
+		t.Fatalf("requeued %d, answered %d, %v; want 1, 0", requeued, answered, err)
+	}
+	if state, chunk, attempts, _, _ := rowAt(t, st, job.ID, 0); state != string(core.RowQueued) || chunk != "" || attempts != core.BatchMaxAttempts {
+		t.Fatalf("the row with a limited refusal: %s in %q, %d attempts; want queued", state, chunk, attempts)
+	}
+	if state, _, _, kind, _ := rowAt(t, st, job.ID, 1); state != string(core.RowFailed) || kind != string(core.ErrTimeout) {
+		t.Fatalf("the row with 4 vendor attempts: %s %s; want failed timeout", state, kind)
+	}
+}
+
 // A sync or flex chunk a dead process left running after its rows were done ends once it was sent before the
 // bound, so it never holds a cancel; a newer one, one with a row still running and a vendor batch stay running.
 func TestRequeueStaleRowsEndsOrphanedChunks(t *testing.T) {

@@ -78,9 +78,12 @@ func NodeOf(p api.BatchParts) string { return envOf(p).Node }
 
 // SecondProcess is the batch.scheduler job of another process over the same database: the server's Env (its
 // store, box, adapters and steps) under a node name of its own.
-func SecondProcess(p api.BatchParts) api.Job {
+func SecondProcess(p api.BatchParts) api.Job { return SecondProcessAs(p, nodeName()) }
+
+// SecondProcessAs is SecondProcess under the node name node.
+func SecondProcessAs(p api.BatchParts, node string) api.Job {
 	e := envOf(p)
-	other := &Env{Deps: e.Deps, Box: e.Box, Steps: e.Steps, Node: nodeName(), adapters: e.adapters}
+	other := &Env{Deps: e.Deps, Box: e.Box, Steps: e.Steps, Node: node, adapters: e.adapters}
 	other.api.Store(e.API())
 	return (&Batch{env: other}).Job()
 }

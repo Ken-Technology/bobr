@@ -308,13 +308,16 @@ func (j *jobs) Results(ctx context.Context, p core.Principal, jobID string, f co
 	if err != nil {
 		return core.BatchResultPage{}, err
 	}
-	if err := sensitiveRead(p, job); err != nil {
+	if err := sensitiveRead(ctx, j.e.Store, p, job); err != nil {
 		return core.BatchResultPage{}, err
 	}
 	// Each answer is opened inside the read: one that does not open rolls back the deletes of the page's
-	// sensitive text, so a retry still answers them.
+	// sensitive text, so a retry still answers them. So does a row marked sensitive after sensitiveRead looked.
 	results := []core.BatchRowResult{}
 	_, next, err := j.e.Store.BatchResults(ctx, p.Project, job.ID, f, func(r core.BatchRow) error {
+		if r.Sensitive && !creator(p, job) {
+			return notCreatorRead(job)
+		}
 		res, err := j.resultOf(r)
 		if err != nil {
 			return err
