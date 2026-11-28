@@ -2,7 +2,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The vendor panels: add from a preset and the mapping editor. Under .rg like registry.css. */
-.rg .panel.vf-wide{width:640px}
 .rg .vf-types{align-self:flex-start}
 .rg .vf-group{display:flex;flex-direction:column;gap:6px}
 .rg .vf-about,.rg .vf-note,.rg .vf-hint{margin:0;font-size:12.5px;color:var(--muted)}
@@ -24,6 +23,10 @@
 .rg .vf-save{padding-top:14px;border-top:1px solid var(--line)}
 .rg .vf-sub{display:block;font-size:12px;overflow-wrap:anywhere}
 .rg .rg-vendor .rg-flags{flex-wrap:wrap;padding:4px 0}
+/* Wider on a desktop only: on a phone the kit's panel fills the screen. */
+@media (min-width:768px){
+  .rg .panel.vf-wide{width:640px}
+}
 @media (max-width:767px){
   .rg .vf-row{grid-template-columns:1fr}
 }

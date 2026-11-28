@@ -65,7 +65,9 @@ describe('vendors: add from a preset', () => {
     const options = within(select).getAllByRole('option') as HTMLOptionElement[];
     expect(options.map((o) => o.value)).toEqual(PRESETS.map((p) => p.name));
     expect(options).toHaveLength(20);
-    expect(options.find((o) => o.value === 'groq')?.textContent).toBe('groq - openai');
+    // The adapter shows only when the name does not say it.
+    expect(options.find((o) => o.value === 'groq')?.textContent).toBe('groq (openai)');
+    expect(options.find((o) => o.value === 'anthropic')?.textContent).toBe('anthropic');
     const docs = screen.getByRole('link', { name: 'https://docs.anthropic.com/en/api/overview' });
     expect(docs.getAttribute('href')).toBe('https://docs.anthropic.com/en/api/overview');
     expect(docs.getAttribute('target')).toBe('_blank');
