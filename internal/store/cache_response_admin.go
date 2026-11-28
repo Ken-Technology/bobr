@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -42,9 +43,54 @@ func purgeWhere(project string, f core.CachePurgeFilter) (name, where string, ar
 	return "all", `project = $1`, []any{project}, nil
 }
 
+// heldBack takes the change lock of each project of entries shared (lockTextWrites), then reports which entries may
+// not be stored: those of an operation the store holds as sensitive now, and those created at or before the newest
+// purge that selects them (its change row's time). Purges and sensitive writes hold that lock exclusively, so an
+// answer filled before either is never written after it, whichever process's write-behind buffer held it. The fill
+// time is the bobr process's clock and the purge's is Postgres's, so this holds as far as the two clocks agree.
+func heldBack(ctx context.Context, tx pgx.Tx, entries []core.CacheEntry) ([]bool, error) {
+	projects, ops, tenants, ats := make([]string, len(entries)), make([]string, len(entries)), make([]string, len(entries)),
+		make([]time.Time, len(entries))
+	for i, e := range entries {
+		projects[i], ops[i], tenants[i], ats[i] = e.Project, e.Operation, purgeTenant(e), e.CreatedAt
+	}
+	if err := lockTextWrites(ctx, tx, projects); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT e.i - 1 FROM unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[]) WITH ORDINALITY AS e(project, operation, tenant, created_at, i)
+		WHERE `+sensitiveIn("e.project", "e.operation")+`
+			OR EXISTS (SELECT 1 FROM registry_changes p WHERE p.project = e.project AND p.kind = '`+string(core.KindCache)+`'
+				AND p.name IN ('all', 'operation:' || e.operation, 'tenant:' || e.tenant) AND p.created_at >= e.created_at)`,
+		projects, ops, tenants, ats)
+	if err != nil {
+		return nil, err
+	}
+	held := make([]bool, len(entries))
+	var i int64
+	_, err = pgx.ForEachRow(rows, []any{&i}, func() error {
+		held[i] = true
+		return nil
+	})
+	return held, err
+}
+
+// purgeTenant is the tenant whose purge selects e, as purgeWhere's tenant filter does: the tenant of its scope, or
+// for a project-scope entry the tenant of its source call. "" when no tenant purge selects it.
+func purgeTenant(e core.CacheEntry) string {
+	if e.Scope == core.CacheSharedScope {
+		return e.SourceTenant
+	}
+	if t, ok := strings.CutPrefix(e.Scope, core.CacheScopeOfTenant("")); ok {
+		return t
+	}
+	return ""
+}
+
 // PurgeCacheEntries deletes the project's entries f selects and writes one change row of kind cache in the
 // same transaction: its name is operation:<op>, tenant:<tenant> or all, and its after holds the filter and the
-// count. A purge that deletes nothing still writes its row. With dryRun it only counts, and the change is nil.
+// count. A purge that deletes nothing still writes its row, whose time also keeps any process from writing an
+// answer filled before it later (heldBack). With dryRun it only counts, and the change is nil.
 // A filter that is not exactly one of the three, or an audit with no reason or actor, is ErrInvalid.
 func (s *PG) PurgeCacheEntries(ctx context.Context, project string, f core.CachePurgeFilter, dryRun bool, a core.Audit) (deleted int64, change *core.Change, err error) {
 	name, where, args, err := purgeWhere(project, f)

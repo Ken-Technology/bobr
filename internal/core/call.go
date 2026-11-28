@@ -220,6 +220,7 @@ type SpendRow struct {
 type Capture struct {
 	CallID    string    `json:"call_id"`
 	Project   string    `json:"project"`
+	Operation string    `json:"operation"` // the call's or span's; the write that marks it sensitive deletes the capture by it
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 	Request   []byte    `json:"request"` // plaintext in memory, encrypted at rest

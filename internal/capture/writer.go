@@ -68,7 +68,7 @@ const (
 
 // job is one accepted capture: its texts copied, at most MaxTextBytes + slack bytes each.
 type job struct {
-	c    core.Capture // CallID, Project, CreatedAt, Request, Response
+	c    core.Capture // CallID, Project, Operation, CreatedAt, Request, Response
 	cut  [2]bool      // the copy of the request, the response, already dropped the end of the text
 	size int64        // the bytes of both texts
 }
@@ -155,7 +155,8 @@ func (w *Writer) Capture(_ context.Context, row core.CallRow, request, response 
 	if full {
 		return false
 	}
-	j := job{c: core.Capture{CallID: row.CallID, Project: row.Project, CreatedAt: w.clock.Now()}, size: size}
+	// The operation goes with it: the store skips the capture when the operation is sensitive by the time it is written.
+	j := job{c: core.Capture{CallID: row.CallID, Project: row.Project, Operation: row.Operation, CreatedAt: w.clock.Now()}, size: size}
 	j.c.Request, j.cut[0] = append([]byte(nil), req...), len(req) < len(request)
 	j.c.Response, j.cut[1] = append([]byte(nil), resp...), len(resp) < len(response)
 

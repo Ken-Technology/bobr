@@ -252,9 +252,10 @@ type Store interface {
 	// "day" with By "day", or a Limit outside 0 to 1000, is ErrInvalid.
 	Spend(ctx context.Context, project string, f SpendFilter) ([]SpendRow, error)
 
-	// PutCapture stores c's CallID, Project, CreatedAt and ExpiresAt with the
-	// two sealed texts. It ignores c.Request and c.Response, the plaintext,
-	// and never writes them.
+	// PutCapture stores c's CallID, Project, Operation, CreatedAt and ExpiresAt with
+	// the two sealed texts. It ignores c.Request and c.Response, the plaintext,
+	// and never writes them. It stores nothing, with no error, when the store
+	// holds c.Operation as sensitive now.
 	PutCapture(ctx context.Context, c Capture, ciphertextRequest, ciphertextResponse []byte) error
 	GetCapture(ctx context.Context, project, callID string) (ciphertextRequest, ciphertextResponse []byte, err error)
 	DeleteExpiredCaptures(ctx context.Context, now time.Time) (int64, error)

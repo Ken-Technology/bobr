@@ -16,19 +16,29 @@ import (
 const captureBatch = 5000
 
 // PutCapture stores the two sealed texts of one call with c's CallID, Project,
-// CreatedAt and ExpiresAt. It never writes c.Request or c.Response, the
+// Operation, CreatedAt and ExpiresAt. It never writes c.Request or c.Response, the
 // plaintext. A second capture of the same call keeps the first and is not an error.
+// A capture of an operation the store holds as sensitive now is not stored, and
+// is no error either: the flag was set while the call ran, or after the snapshot
+// the call was resolved on.
 func (s *PG) PutCapture(ctx context.Context, c core.Capture, ciphertextRequest, ciphertextResponse []byte) error {
 	if !core.ValidID(c.CallID) {
 		return core.Errorf(core.ErrInvalid, "call id %q is not a UUID", c.CallID)
 	}
-	// No project lock: a capture writes no change row, so it never waits for a registry write.
+	// The project's lock is taken shared: a capture writes no change row, and it only waits for a registry write in progress.
 	return s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		if err := lockTextWrites(ctx, tx, []string{c.Project}); err != nil {
+			return err
+		}
+		var sensitive bool
+		if err := tx.QueryRow(ctx, `SELECT `+sensitiveIn("$1", "$2"), c.Project, c.Operation).Scan(&sensitive); err != nil || sensitive {
+			return err
+		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO captures (call_id, project, created_at, expires_at, request, response)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO captures (call_id, project, operation, created_at, expires_at, request, response)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			ON CONFLICT (call_id) DO NOTHING`,
-			c.CallID, c.Project, c.CreatedAt, c.ExpiresAt, ciphertextRequest, ciphertextResponse)
+			c.CallID, c.Project, c.Operation, c.CreatedAt, c.ExpiresAt, ciphertextRequest, ciphertextResponse)
 		return err
 	})
 }

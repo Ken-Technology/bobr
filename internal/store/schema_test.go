@@ -84,6 +84,7 @@ var wantSchema = map[string][]string{
 	"captures": {
 		"call_id uuid NO", "project text NO", "created_at timestamp with time zone NO",
 		"expires_at timestamp with time zone NO", "request bytea NO", "response bytea NO",
+		"operation text NO", // 0004
 	},
 	"change_webhook_cursors": { // 0003
 		"project text NO", "change_id bigint NO", "tries integer NO",
@@ -471,6 +472,7 @@ var wantIndexes = []string{
 	"calls_call_id", "calls_experiment", "calls_external_id", "calls_job", "calls_project_operation_time",
 	"calls_project_run", "calls_project_time", "calls_tenant_key", "calls_trace",
 	"captures_expires", "registry_changes_object", "registry_changes_project_id",
+	"captures_project_operation", // 0004
 	// 0100
 	"cache_alerts_project_created", "cache_calibrations_vendor", "cache_plans_history", "cache_plans_one_active",
 	"call_prefixes_project_operation_started", "response_cache_base_key", "response_cache_expires",

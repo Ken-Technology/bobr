@@ -82,7 +82,7 @@ The same write deletes the text bobr already kept for the operation: its capture
 bobr calls capture "$id"
 ```
 
-bobr writes a call's row, capture and cache entry a moment after the answer, and the write finds captures through the rows. So a call still running when the flag is set, or one that ended a moment before, can still keep its capture and its cache entry until they expire.
+bobr writes a call's capture and cache entry a moment after the answer, and each write checks the flag as stored at that moment. So a call still running when the flag is set stores no text either, in whichever bobr process runs it.
 
 `capture` is still true on the operation, and still nothing is kept:
 

@@ -383,3 +383,45 @@ func TestCacheCallStats(t *testing.T) {
 		t.Fatalf("support.other: %+v, %v", got, err)
 	}
 }
+
+// TestPurgeHoldsBackEarlierEntries: an entry filled before a purge that selects it, and written after it (another
+// process's write-behind buffer held it), is left out with no error, for each kind of purge. An entry filled after the
+// purge, and one the purge does not select, are stored.
+func TestPurgeHoldsBackEarlierEntries(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name   string
+		filter core.CachePurgeFilter
+	}{
+		{"operation", core.CachePurgeFilter{Operation: "support.reply"}},
+		{"tenant", core.CachePurgeFilter{Tenant: "t1"}},
+		{"all", core.CachePurgeFilter{All: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			st := cacheProjects(t, "demo")
+			filled := time.Now()
+			own := cacheEntryOf(1, "demo", core.CacheScopeOfTenant("t1"), "support.reply", 10)
+			shared := cacheEntryOf(3, "demo", core.CacheSharedScope, "support.reply", 10) // source tenant t1
+			for _, e := range []*core.CacheEntry{&own, &shared} {
+				e.CreatedAt, e.ExpiresAt = filled, filled.Add(time.Hour)
+			}
+			if _, _, err := st.PurgeCacheEntries(ctx, "demo", c.filter, false, purgeAudit); err != nil {
+				t.Fatal(err)
+			}
+			later := cacheEntryOf(5, "demo", core.CacheScopeOfTenant("t1"), "support.reply", 10)
+			later.CreatedAt = time.Now().Add(time.Second)
+			later.ExpiresAt = later.CreatedAt.Add(time.Hour)
+			unselected := cacheEntryOf(7, "demo", core.CacheScopeOfTenant("t2"), "support.other", 10)
+			unselected.SourceTenant = "t2"
+			unselected.CreatedAt, unselected.ExpiresAt = filled, filled.Add(time.Hour)
+			putEntries(t, st, own, shared, later, unselected)
+			want := []byte{5}
+			if !c.filter.All {
+				want = []byte{5, 7}
+			}
+			if got := entryKeys(t, st); !bytes.Equal(got, want) {
+				t.Fatalf("entries stored %v, want %v: only those filled after the purge or not selected by it", got, want)
+			}
+		})
+	}
+}
