@@ -87,7 +87,12 @@ func NewHealth(log *slog.Logger, publicURL string) *Health {
 // Round reads every source's counters, finds what rose since the previous round, and sends each problem to
 // its project's health channel with n. A project with no health channel is skipped, and a failed send is
 // logged at Warn. It returns an error only when it cannot list the projects.
-func (h *Health) Round(ctx context.Context, st core.Store, n core.Notifier, sources []core.MetricsSource, now time.Time) error {
+//
+// admin answers the catalog admin project, or "" when it is not known; Round asks it only in a round whose
+// ledger rows spilled or were lost. Only the admin project hears the ledger counts of the whole process; any
+// other project hears only of its own rows, and nothing when none of them spilled or were lost.
+func (h *Health) Round(ctx context.Context, st core.Store, n core.Notifier, sources []core.MetricsSource, now time.Time,
+	admin func(context.Context) string) error {
 	projects, err := st.ListProjects(ctx)
 	if err != nil {
 		return fmt.Errorf("health: cannot list the projects: %w", err)
@@ -95,7 +100,9 @@ func (h *Health) Round(ctx context.Context, st core.Store, n core.Notifier, sour
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	var spilled, lost float64
+	var spilled, lost float64                                         // the whole process's ledger rows
+	ownSpilled, ownLost := map[string]float64{}, map[string]float64{} // each project's own ledger rows
+
 	sent := map[exporterKey]float64{} // spans an exporter sent this round
 	bad := map[exporterKey]float64{}  // spans it failed or dropped
 	failed := map[[2]string]float64{} // project, channel: notifications failed
@@ -105,11 +112,15 @@ func (h *Health) Round(ctx context.Context, st core.Store, n core.Notifier, sour
 			l := m.Labels
 			_, perProject := l["project"]
 			switch {
-			// The ledger's totals only: its per-project samples count the same rows again.
+			// The ledger's totals, then each project's samples, which count the same rows again.
 			case m.Name == metricLedgerSpilled && !perProject:
 				spilled += h.rise(m)
 			case m.Name == metricLedgerLost && !perProject:
 				lost += h.rise(m)
+			case m.Name == metricLedgerSpilled:
+				ownSpilled[l["project"]] += h.rise(m)
+			case m.Name == metricLedgerLost:
+				ownLost[l["project"]] += h.rise(m)
 			case m.Name == metricExport:
 				k := exporterKey{l["project"], l["exporter"]}
 				switch l["outcome"] {
@@ -133,14 +144,27 @@ func (h *Health) Round(ctx context.Context, st core.Store, n core.Notifier, sour
 		}
 		problems = append(problems, p)
 	}
+	// The totals rise whenever a project's rows do: they come from the same writer.
 	if spilled > 0 || lost > 0 {
-		title, severity := "ledger rows spilled", "warning"
-		if lost > 0 {
-			title, severity = "ledger rows lost", "critical"
+		adminProject := ""
+		if admin != nil {
+			adminProject = admin(ctx)
 		}
-		text := fmt.Sprintf("This process spilled %s ledger rows to its spill file and lost %s since the last check. "+
-			"Spilled rows are written later; lost rows are gone.", num(spilled), num(lost))
 		for _, project := range projects {
+			// The admin project hears the whole process's rows, any other project its own.
+			nSpilled, nLost, whose := ownSpilled[project], ownLost[project], "of this project's "
+			if project == adminProject {
+				nSpilled, nLost, whose = spilled, lost, ""
+			}
+			if nSpilled == 0 && nLost == 0 {
+				continue
+			}
+			title, severity := "ledger rows spilled", "warning"
+			if nLost > 0 {
+				title, severity = "ledger rows lost", "critical"
+			}
+			text := fmt.Sprintf("This process spilled %s %sledger rows to its spill file and lost %s since the last check. "+
+				"Spilled rows are written later; lost rows are gone.", num(nSpilled), whose, num(nLost))
 			add(problem{problemKey{"ledger", project, ""}, title, text, severity, nil})
 		}
 	}

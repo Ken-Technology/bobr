@@ -464,6 +464,8 @@ bobr set settings project --patch '{"observability":{"health_channel":"ops"}}' -
 
 Each process checks its own counters every minute and reports: ledger rows spilled to its spill file or lost, an exporter that sent nothing while failing for 10 minutes, a channel whose deliveries fail, and ingest refusing spans over its limit. Each problem is sent at most once an hour per process. `bobr channel list` shows which channel it is.
 
+The ledger counts of the whole process go only to the health channel of the [catalog admin project](catalog.md) (`BOBR_CATALOG_ADMIN_PROJECT`, else the oldest project). Every other project hears only when its own rows spilled or were lost, with its own counts, and nothing when another project's did.
+
 ## `/metrics`
 
 `GET /metrics` answers the Prometheus text format for the key's project. It needs the `read` role: point Prometheus at it with a `read` key as its bearer token.

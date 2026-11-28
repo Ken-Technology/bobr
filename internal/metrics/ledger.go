@@ -18,8 +18,9 @@ var _ core.MetricsSource = Ledger{}
 
 // Metrics answers the five counters for the whole process, with no labels and Instance set, then the same five
 // for each project that has rows, with the project label, projects sorted. GET /metrics shows the first only to
-// the catalog admin project's keys, and every other key its own project's. The health job reads the totals of
-// bobr_ledger_spilled_total and bobr_ledger_lost_total by name.
+// the catalog admin project's keys, and every other key its own project's. The health job reads
+// bobr_ledger_spilled_total and bobr_ledger_lost_total by name, in the same way: the totals for the admin
+// project, each project's own for any other.
 func (l Ledger) Metrics() []core.Metric {
 	if l.Stats == nil {
 		return nil
