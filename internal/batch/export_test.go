@@ -53,7 +53,8 @@ func SetStep(t testing.TB, set func(s *Steps, d Deps)) {
 }
 
 // SetSweepTimes sets the retention pass's interval, its budget and the wait of one vendor delete until the test
-// ends. Call it before the server starts. A test that calls it must not run in parallel.
+// ends. Call it before the server starts, or between two rounds a test runs itself while the server runs no
+// batch.scheduler job (newSweepServer). A test that calls it must not run in parallel.
 func SetSweepTimes(t testing.TB, every, budget, wait time.Duration) {
 	t.Helper()
 	pe, pb, pw := sweepEvery, sweepBudget, sweepDeleteWait

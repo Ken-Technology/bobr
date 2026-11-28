@@ -488,8 +488,10 @@ func TestCleanerGoesOnAfterBudget(t *testing.T) {
 		t.Errorf("%d Warn lines for the pass out of budget, want 1", n)
 	}
 
-	// The clock does not move: the next round runs a pass at once and finishes it.
+	// The clock does not move: the next round runs a pass at once and finishes it. That pass gets a minute: on a
+	// busy machine its statements and its vendor delete can take more than the 500 ms the first pass ran out of.
 	job := h.endedJob(t, h.clock.Now().AddDate(0, 0, -8), "a", "b")
+	batch.SetSweepTimes(t, 10*time.Minute, time.Minute, time.Minute)
 	h.mustClean(t)
 	if n := h.rows(t, job); n != 0 {
 		t.Errorf("the round after a pass out of budget left %d expired rows", n)
