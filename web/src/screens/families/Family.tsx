@@ -9,7 +9,7 @@ import { ago } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { Button, Card, CardHeader, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
 import {
   byMove, CATALOG_TABS, catalogFamilyHref, catalogHref, changeText, editRole, evalText, familyNotices, familyPath, familySpec, objectPath,
 } from './families';
@@ -144,6 +144,10 @@ export function FamilyPage({ name }: { name: string }) {
       )}
     />
   );
+  if (failed instanceof ApiError && failed.status === 404) {
+    const all = <a className="link" href={href('families')}>All families</a>;
+    return <>{header}<EmptyState title={`No family named ${name}`} action={all} /></>;
+  }
   if (failed) return <>{header}<ErrorState error={failed} onRetry={reloadAll} /></>;
   const s = status.data;
   if (!o || !spec || !s) return header;

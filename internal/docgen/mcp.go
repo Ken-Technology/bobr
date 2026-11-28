@@ -27,6 +27,14 @@ func mcpPage(tools []mcp.Tool, schema Schema) ([]File, error) {
 	if err := sameTools(tools, schema); err != nil {
 		return nil, err
 	}
+	// An audited write is a command the catalog marks Write. A destructive command that is not one (a saved view's
+	// delete) carries MCP's destructive hint too, so the hint alone cannot say which tools are audited.
+	audited := map[string]bool{}
+	for _, c := range schema.Commands {
+		if c.MCP && c.Write {
+			audited[toolName(c.Words)] = true
+		}
+	}
 	var b strings.Builder
 	b.WriteString("To connect a coding agent to these tools, see [the MCP page](../mcp.md).\n")
 	for _, t := range tools {
@@ -36,8 +44,10 @@ func mcpPage(tools []mcp.Tool, schema Schema) ([]File, error) {
 			b.WriteString(text(oneLine(t.Description)) + "\n\n")
 		}
 		switch {
-		case t.Annotations.DestructiveHint:
+		case audited[t.Name]:
 			b.WriteString("An audited write.\n")
+		case t.Annotations.DestructiveHint:
+			b.WriteString("Deletes data; not an audited write.\n")
 		case t.Annotations.ReadOnlyHint:
 			b.WriteString("Read-only.\n")
 		default:

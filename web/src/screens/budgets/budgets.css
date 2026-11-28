@@ -8,19 +8,20 @@
 .bud .muted{color:var(--muted)}
 
 /* the state filter */
-.bud .bud-filter{margin-bottom:16px;max-width:100%;overflow-x:auto}
+.bud .bud-filter{margin-bottom:16px;max-width:100%;flex-wrap:wrap}
 .bud .bud-n{color:var(--faint);font-variant-numeric:tabular-nums}
 .bud .seg button.on .bud-n{color:var(--muted)}
 .bud .bud-none{min-height:160px}
 
 /* the table: a grid per row, as the spend breakdown */
 .bud .bud-table{width:100%}
-.bud .bud-tr{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,1.5fr) 150px minmax(170px,1.4fr) 92px 72px 64px;gap:14px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
-.bud .bud-table.admin .bud-tr{grid-template-columns:minmax(110px,1fr) minmax(0,1.5fr) 150px minmax(170px,1.4fr) 92px 72px 64px 44px}
+.bud .bud-tr{display:grid;grid-template-columns:minmax(132px,1.2fr) minmax(0,1.3fr) 150px minmax(170px,1.4fr) 92px 72px 64px;gap:14px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.bud .bud-table.admin .bud-tr{grid-template-columns:minmax(132px,1.2fr) minmax(0,1.3fr) 150px minmax(170px,1.4fr) 92px 72px 64px 44px}
 .bud .bud-th{min-height:34px;padding-top:0;padding-bottom:0;font-size:12px;color:var(--muted);border-top:0}
 .bud .bud-tr:not(.bud-th):hover{background:var(--hover)}
 .bud .bud-tr:last-child{border-radius:0 0 10px 10px}
-.bud .bud-name{min-width:0;overflow-wrap:anywhere}
+/* a name stays on one line; one too long for its column ends in an ellipsis, the whole name in its title */
+.bud .bud-name{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bud .bud-name a{color:var(--text);text-decoration:none}
 .bud .bud-name a:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .bud .bud-scope{min-width:0;color:var(--text-2);overflow-wrap:anywhere}
@@ -58,6 +59,8 @@
 
 /* a phone: one card per budget, with its name, state, scope, window, bar, badge and run-out date */
 @media (max-width:767px){
+  .bud .bud-filter{border-radius:14px}
+  .bud textarea.bud-spec{white-space:pre-wrap}
   .bud .bud-table{background:transparent;box-shadow:none}
   .bud .bud-th{display:none}
   .bud .bud-tr,.bud .bud-table.admin .bud-tr{

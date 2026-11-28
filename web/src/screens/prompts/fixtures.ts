@@ -58,7 +58,7 @@ function seed(): Record<string, Prompt> {
       labels: { production: 1, staging: 2 },
       bindings: [
         { kind: 'operation', name: 'support.reply', label: 'production' },
-        { kind: 'operation', name: 'support.reply', variant: 'b', label: 'staging' },
+        { kind: 'operation', name: 'support.reply', variant: 'low-thinking', label: 'staging' },
       ],
       stats: [
         { version: 2, calls: 300, errors: 6, cost_usd: 0.9, p50_ms: 1100, p95_ms: 2400 },
@@ -190,8 +190,9 @@ export function promptFixtures(): FixtureRoute[] {
       reply: (req, m) => {
         const { name, p } = lookup(m);
         if (!p || !live(p)) return notFound(`prompt ${name} does not exist`);
+        // Label "latest" is the newest version, as on the server (internal/prompts/snapshot.go); it is never stored.
         const label = req.query.get('label');
-        const version = Number(req.query.get('version') ?? (label ? p.labels[label] ?? 0 : p.versions.length));
+        const version = Number(req.query.get('version') ?? (label && label !== 'latest' ? p.labels[label] ?? 0 : p.versions.length));
         const v = p.versions[version - 1];
         if (!v) return notFound(label ? `prompt ${name} has no label ${label}` : `prompt ${name} has no version ${version}`);
         if (!v.spec) return notFound(`version ${version} of ${name} is a delete`);

@@ -109,8 +109,13 @@ export function Analytics({ query }: { query: URLSearchParams }) {
   } else if (!shown) {
     body = <div className="an-wait" aria-busy="true" aria-label="Loading" />;
   } else if (!shown.table.rows.length && !shown.series.rows.length) {
+    // A filter that matches nothing says so and offers to clear it, rather than reading as an empty window.
     // A trace or span measure counts the traces apps send, not the calls made through bobr.
-    body = traceMeasure(shown.view.measure) ? (
+    const what = traceMeasure(shown.view.measure) ? 'traces' : 'calls';
+    body = shown.view.where ? (
+      <EmptyState className="an-empty" title={`No ${what} match these filters`}
+        action={<Button size="sm" onClick={() => change({ where: undefined })}>Clear filters</Button>} />
+    ) : what === 'traces' ? (
       <EmptyState className="an-empty" title="No traces in this window" action={<Button size="sm" onClick={refresh}>Refresh</Button>}>
         Traces your apps send to bobr show up here.
       </EmptyState>
@@ -259,9 +264,9 @@ function Answer({ shown, title, now, stale, selected, onSelect }: {
   const lines = seriesFrom(shown.series, bks);
   const rows = tableFrom(shown.table, additive);
   const compare = view.compare !== undefined;
-  // A table row wears its line's color when the chart draws it. A key past SERIES, which only a server
-  // that answers more than limit keys sends, has no line: the chart adds it to Others, so its row has no
-  // swatch and selecting it highlights no line.
+  // A table row wears its line's color when the chart draws it. A key the chart has no line for (ordered
+  // by change, a key outside the top SERIES by value; or a key past SERIES from a server that answers more
+  // than limit keys) is in the chart's Others, so its row has no swatch and selecting it highlights no line.
   const color = new Map(lines.map((s, i) => [s.key, s.key === OTHER ? 'an-other' : `an-s${i + 1}`]));
   // drill opens the call list of a key, narrowed to a bucket for a chart point; a trace or span measure's
   // opens the trace list.
@@ -314,7 +319,7 @@ function Answer({ shown, title, now, stale, selected, onSelect }: {
                   </td>
                   <td>{formatValue(r.value, unit)}</td>
                   {compare && <td>{r.previous === undefined ? '' : formatValue(r.previous, unit)}</td>}
-                  {compare && <td>{changeText(r, unit)}</td>}
+                  {compare && <td>{changeText(r)}</td>}
                   <td>{r.share === null ? '' : percent(r.share)}</td>
                 </tr>
               );
@@ -331,7 +336,7 @@ function Answer({ shown, title, now, stale, selected, onSelect }: {
                 <i className={color.get(r.key) ?? 'an-none'} aria-hidden="true" />
                 <span className={r.key === OTHER || r.key === '' ? 'an-k muted' : 'an-k mono'}>{r.label}</span>
                 <span className="an-v">{formatValue(r.value, unit)}</span>
-                {compare && <span className="an-c">{changeText(r, unit)}</span>}
+                {compare && <span className="an-c">{changeText(r)}</span>}
               </button>
               {on && viewCalls(r.key)}
             </li>

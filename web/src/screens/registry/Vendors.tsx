@@ -20,6 +20,8 @@ const headersText = (n: number) => (n === 0 ? 'No extra headers' : n === 1 ? '1 
 
 export function VendorList({ r }: { r: Registry }) {
   const admin = can(useSession(), editRole('vendor'));
+  // A row is its own grid: with a mapped vendor in the list, every row's actions column has room for Mapping.
+  const rowClass = !admin ? 'rg-tr rg-vendor' : r.vendors.some((o) => specOf<VendorSpec>(o).adapter === 'mapped') ? 'rg-tr rg-vendor ed ed3' : 'rg-tr rg-vendor ed';
   const [edit, setEdit] = useState<EditTarget | null>(null);
   const [privacyOf, setPrivacyOf] = useState<ApiObject | null>(null);
   const [fromPreset, setFromPreset] = useState(false);
@@ -33,7 +35,7 @@ export function VendorList({ r }: { r: Registry }) {
       <div className="scroll">
         <div className="content">
           <Card className="rg-list">
-            <div className={admin ? 'rg-tr rg-vendor ed th' : 'rg-tr rg-vendor th'}>
+            <div className={`${rowClass} th`}>
               <span>Vendor</span>
               <span>Adapter</span>
               <span>Base URL</span>
@@ -45,11 +47,13 @@ export function VendorList({ r }: { r: Registry }) {
             {r.vendors.map((o) => {
               const v = specOf<VendorSpec>(o);
               return (
-                <div key={o.name} className={admin ? 'rg-tr rg-vendor ed' : 'rg-tr rg-vendor'}>
+                <div key={o.name} className={rowClass}>
                   <span className="mono rg-name">{o.name}</span>
                   <span className="muted">{v.adapter}{whereOf(v) && <span className="vf-sub">{whereOf(v)}</span>}</span>
-                  <span className="mono rg-ell">{v.base_url}</span>
-                  <span className="rg-ell">{v.key_ref ? <>Key from secret <span className="mono">{v.key_ref}</span></> : <span className="muted">No key</span>}</span>
+                  <span className="mono rg-ell" title={v.base_url}>{v.base_url}</span>
+                  <span className="rg-ell" title={v.key_ref ? `Key from secret ${v.key_ref}` : undefined}>
+                    {v.key_ref ? <>secret <span className="mono">{v.key_ref}</span></> : <span className="muted">No key</span>}
+                  </span>
                   <span className="muted">{headersText(Object.keys(v.headers ?? {}).length)}</span>
                   <span className="rg-priv"><PrivacyBadges p={v.privacy} none="None declared" /></span>
                   {admin && (

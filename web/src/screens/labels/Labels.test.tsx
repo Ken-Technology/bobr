@@ -10,6 +10,8 @@ import { labelItems, labelRoutes, rubricObjects } from './fixtures';
 import type { Item, NextAnswer, Queue } from './labels';
 
 const NEXT = '/admin/v1/eval/labels/next';
+const FIRST = labelItems.helpful[0].output;
+const SECOND = labelItems.helpful[1].output;
 const LIST = '/admin/v1/eval/labels';
 
 const posts = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
@@ -59,8 +61,8 @@ describe('labels', () => {
 
     expect(await screen.findByText('1 of 34')).toBeTruthy();
     expect(screen.getByText('34 left')).toBeTruthy();
-    expect(screen.getByText('Where is my order? [q01]')).toBeTruthy();
-    expect(screen.getByText('GOOD reply')).toBeTruthy();
+    expect(screen.getByText('Where is my order 4417? I placed it last Monday.')).toBeTruthy();
+    expect(screen.getByText(FIRST)).toBeTruthy();
     expect(screen.getByText('Does the reply answer what the customer asked?')).toBeTruthy();
     const row = group('helpful');
     expect(within(choice(row, 'yes')).getByText('1').tagName).toBe('KBD');
@@ -68,7 +70,9 @@ describe('labels', () => {
     expect(screen.getByText('Random sample')).toBeTruthy();
     expect(screen.getByText('support.reply')).toBeTruthy();
     expect(screen.queryByText(/Judge:/)).toBeNull();
-    expect(screen.getByText('Judge agrees with you')).toBeTruthy();
+    expect(screen.getByText('Judge agrees with you').classList.contains('hide-phone')).toBe(true);
+    // A phone, too narrow for the whole label, says it short instead of leaving the pill alone.
+    expect(screen.getByText('Judge agrees').classList.contains('only-phone')).toBe(true);
     expect(pill().textContent).toBe('-');
     expect(pill().getAttribute('title')).toBe('No marks yet');
 
@@ -104,6 +108,38 @@ describe('labels', () => {
     expect(screen.queryByText(/Judge:/)).toBeNull();
   });
 
+  it('keeps the answered item\'s number until Next', async () => {
+    const { user, calls } = await open();
+    expect(screen.getByText('1 of 34')).toBeTruthy();
+    await user.keyboard('1');
+    await user.keyboard('{Enter}');
+    await screen.findByText('Judge: yes');
+    // The counts read again after the submit count the item done: the bar moves, the number stays.
+    expect(await screen.findByText('33 left')).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'GET' && c.path === LIST).length).toBeGreaterThan(1);
+    expect(screen.getByText('1 of 34')).toBeTruthy();
+    expect(screen.queryByText('2 of 34')).toBeNull();
+    expect(screen.getByRole('progressbar', { name: 'Labelled' }).getAttribute('aria-valuenow')).toBe('1');
+
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(SECOND)).toBeTruthy();
+    expect(await screen.findByText('2 of 34')).toBeTruthy();
+  });
+
+  it('says when the rubric does not exist', async () => {
+    // Whether next refuses the name, as the server does, or answers no item, the missing rubric is what the page says.
+    const none: FixtureRoute = { method: 'POST', path: NEXT, reply: () => ({ body: { item: null } satisfies NextAnswer }) };
+    for (const routes of [labelRoutes(), [none, ...labelRoutes()]]) {
+      renderWithApp({ routes, hash: '#/labels/nope' });
+      expect(await screen.findByText('No rubric named nope')).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'All label queues' }).getAttribute('href')).toBe('#/labels');
+      expect(screen.queryByText(/Nothing left to label/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+      expect(screen.queryByText('Judge agrees with you')).toBeNull();
+      cleanup();
+    }
+  });
+
   it('loads the next item with Enter after submit', async () => {
     const { user, calls } = await open();
     await user.keyboard('1');
@@ -115,7 +151,7 @@ describe('labels', () => {
     expect(calls.some((c) => c.path.endsWith('/skip'))).toBe(false);
 
     await user.keyboard('{Enter}');
-    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(await screen.findByText(SECOND)).toBeTruthy();
     expect(posts(calls, NEXT)).toHaveLength(2);
     expect(await screen.findByText('2 of 34')).toBeTruthy();
     expect(screen.getByText('33 left')).toBeTruthy();
@@ -131,7 +167,7 @@ describe('labels', () => {
     await user.keyboard('{Enter}');
     await screen.findByText('Judge: yes');
     await user.keyboard('{Enter}');
-    await screen.findByText('BAD reply');
+    await screen.findByText(SECOND);
 
     await user.keyboard('1');
     await user.keyboard('{Enter}');
@@ -144,7 +180,7 @@ describe('labels', () => {
   it('skips with S', async () => {
     const { user, calls } = await open();
     await user.keyboard('s');
-    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(await screen.findByText(SECOND)).toBeTruthy();
     expect(posts(calls, '/admin/v1/eval/labels/li-1/skip')).toHaveLength(1);
     expect(posts(calls, '/admin/v1/eval/labels/li-1/skip')[0].body).toBeUndefined();
     expect(submits(calls)).toHaveLength(0);
@@ -160,7 +196,7 @@ describe('labels', () => {
   it('skips and submits from the buttons', async () => {
     const { user, calls } = await open();
     await user.click(screen.getByRole('button', { name: /Skip/ }));
-    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(await screen.findByText(SECOND)).toBeTruthy();
     expect(posts(calls, '/admin/v1/eval/labels/li-1/skip')).toHaveLength(1);
 
     await user.click(choice(group('helpful'), 'no'));
@@ -197,7 +233,7 @@ describe('labels', () => {
     await user.keyboard('1');
     screen.getByRole('button', { name: /Skip/ }).focus();
     await user.keyboard('{Enter}');
-    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(await screen.findByText(SECOND)).toBeTruthy();
     expect(posts(calls, '/admin/v1/eval/labels/li-1/skip')).toHaveLength(1);
     expect(submits(calls)).toHaveLength(0);
 
@@ -227,7 +263,7 @@ describe('labels', () => {
     expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy();
 
     await user.keyboard('s');
-    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(await screen.findByText(SECOND)).toBeTruthy();
     expect(folded()).toBe(true);
     expect(screen.getByRole('button', { name: 'Show all' })).toBeTruthy();
   });
@@ -328,7 +364,7 @@ describe('labels', () => {
     await user.keyboard('1');
     await user.keyboard('{Enter}');
     expect(await screen.findByText("This item's lock ran out.")).toBeTruthy();
-    expect(await screen.findByText('BAD reply')).toBeTruthy();
+    expect(await screen.findByText(SECOND)).toBeTruthy();
     expect(posts(calls, NEXT)).toHaveLength(2);
     expect(screen.queryByText(/Judge:/)).toBeNull();
     expect(pill().textContent).toBe('-');
@@ -354,7 +390,7 @@ describe('labels', () => {
     const { user } = renderWithApp({ routes: [flaky, ...routes], hash: '#/labels/helpful' });
     expect(await screen.findByText('the queue did not answer')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('GOOD reply')).toBeTruthy();
+    expect(await screen.findByText(FIRST)).toBeTruthy();
   });
 
   it('retries a failed submit with the marks on screen', async () => {
@@ -401,7 +437,7 @@ describe('labels', () => {
   it('lists the queues: opens the only queue with items to label', async () => {
     renderWithApp({ routes: [queueList([{ rubric: 'helpful', pending: 34 }, { rubric: 'tone', done: 3 }]), ...labelRoutes()], hash: '#/labels' });
     await waitFor(() => expect(window.location.hash).toBe('#/labels/helpful'));
-    expect(await screen.findByText('GOOD reply')).toBeTruthy();
+    expect(await screen.findByText(FIRST)).toBeTruthy();
   });
 
   it('lists the queues: says when nothing is left to label anywhere', async () => {

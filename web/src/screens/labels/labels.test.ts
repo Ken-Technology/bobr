@@ -72,7 +72,7 @@ describe('labels helpers', () => {
     const out = blind(item);
     expect(out).not.toHaveProperty('judge');
     expect(JSON.stringify(out)).not.toContain('helpful-judge');
-    expect(out.output).toBe('GOOD reply');
+    expect(out.output).toBe(item.output);
     expect(out.call_id).toBe(item.call_id);
   });
 

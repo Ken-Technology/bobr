@@ -133,9 +133,12 @@ describe('the forms', () => {
 
 describe('ingest', () => {
   it('lists the funnel in order, then any other outcome under its own name', () => {
-    expect(funnel({ rejected_limit: 2, accepted: 10, zebra: 1, alpha: 3 }).map((f) => [f.label, f.count])).toEqual([
+    expect(funnel({ rejected_limit: 2, accepted: 10, span_stored: 40, score_imported: 5, zebra: 1, alpha: 3 }).map((f) => [f.label, f.count])).toEqual([
       ['Stored', 10], ['Already stored', 0], ['Skipped: already recorded by the gateway', 0], ['Skipped: not a model call', 0],
       ['Skipped: outer AI SDK span', 0], ['Text dropped: sensitive operation', 0], ['Rejected: invalid', 0], ['Rejected: over a limit', 2],
+      // The trace store's counts (core.SpanOutcomes), each in words rather than under its raw name.
+      ['Spans stored', 40], ['Spans already stored', 0], ['Spans dropped: sampled out', 0], ["Spans dropped: over the trace's span limit", 0],
+      ['Spans dropped: outside the time window', 0], ['Span text dropped: sensitive operation', 0], ['Scores imported', 5],
       ['alpha', 3], ['zebra', 1],
     ]);
     expect(funnel({})).toEqual([]);

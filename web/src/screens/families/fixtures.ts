@@ -3,8 +3,9 @@
 
 // Fixtures for the families screens, in `pnpm demo` and the tests: a family that follows the
 // catalog with two moves (one reverted) and a newer member waiting, and a locked family with no
-// move. Every name is invented. A test builds its own copy with familyData() and familyRoutes(),
-// and puts a route of its own first to change one answer.
+// move. Both run large-1, the registry fixtures' model that is acme/swift-3; swift moved to it from
+// swift-2, acme/swift-2, which retires. Every name is invented. A test builds its own copy with
+// familyData() and familyRoutes(), and puts a route of its own first to change one answer.
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { ApiObject, Estimate, FamilySpec, FamilyStatus, Move, Notice } from './types';
@@ -16,12 +17,12 @@ const PERSON = 'ana@example.com';
 export function familyObject(name: string, spec: FamilySpec, version = 1): ApiObject {
   return {
     project: 'demo', kind: 'family', name, version, spec: spec as unknown as ApiObject['spec'],
-    updated_at: '2026-11-23T15:10:00Z', updated_by: PERSON,
+    updated_at: '2026-11-20T15:10:00Z', updated_by: PERSON,
   };
 }
 
 // estimate is a prediction of the monthly change from 20 calls over a day; null is unknown.
-export function estimate(delta: number | null, from = 'swift-2', to = 'swift-3'): Estimate {
+export function estimate(delta: number | null, from = 'swift-2', to = 'large-1'): Estimate {
   return {
     from, to, delta_monthly_usd: delta, delta_percent: delta === null ? null : 50,
     old_monthly_usd: 0.0384, new_monthly_usd: delta === null ? 0.0384 : 0.0384 + delta,
@@ -29,10 +30,10 @@ export function estimate(delta: number | null, from = 'swift-2', to = 'swift-3')
   };
 }
 
-// move is a move of swift from swift-2 to swift-3, with over on top.
+// move is a move of swift from swift-2 to large-1, with over on top.
 export function move(over: Partial<Move> & Pick<Move, 'id' | 'created_at'>): Move {
   return {
-    project: 'demo', family: 'swift', change_id: 30 + over.id, from_model: 'swift-2', to_model: 'swift-3',
+    project: 'demo', family: 'swift', change_id: 30 + over.id, from_model: 'swift-2', to_model: 'large-1',
     to_catalog: 'acme/swift-3', trigger: 'catalog', template_route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-swift-2' }] }],
     predicted: estimate(0.0192), measured: null, measured_at: null, evals: [], status: 'moved', ...over,
   };
@@ -44,28 +45,28 @@ export function notice(id: number, type: string, subject: string, created_at: st
 }
 
 // The texts of swift's notices.
-export const MOVED_TEXT = `swift moved from swift-2 to swift-3 (acme/swift-3, released 2026-11-20).
-Served by fake-a since 2026-11-23 14:05 UTC. fake-b does not serve it yet; it joins the route when it does.
+export const MOVED_TEXT = `swift moved from swift-2 to large-1 (acme/swift-3, released 2026-11-20).
+Served by fake-a since 2026-11-20 14:05 UTC. fake-b does not serve it yet; it joins the route when it does.
 Price per million tokens on fake-a: input $2 -> $3, output $8 -> $12.
 Expected monthly change: +$0.0192 (+50%), from 20 calls over 1 day on 1 operation, assuming the same tokens per call.
-Moved: support.reply. Pinned, not moved: support.pinned (swift-2).
+Moved: support.reply. Pinned, not moved: support.classify (swift-2).
 Eval: support.reply has no test set.
 Undo: bobr family revert swift --reason "<why>"`;
 
-export const MANUAL_TEXT = `swift moved from swift-2 to swift-3 (acme/swift-3, released 2026-11-20).
-Served by fake-a since 2026-11-23 14:05 UTC, fake-b since 2026-11-23 15:02 UTC.
+export const MANUAL_TEXT = `swift moved from swift-2 to large-1 (acme/swift-3, released 2026-11-20).
+Served by fake-a since 2026-11-20 14:05 UTC, fake-b since 2026-11-20 15:02 UTC.
 Price per million tokens on fake-a: input $2 -> $3, output $8 -> $12.
 Price per million tokens on fake-b: input $2 -> $3, output $8 -> $12.
 Expected monthly change: +$0.0192 (+50%), from 20 calls over 1 day on 1 operation, assuming the same tokens per call.
-Moved: support.reply. Pinned, not moved: support.pinned (swift-2).
+Moved: support.reply. Pinned, not moved: support.classify (swift-2).
 Eval: support.reply has no test set.
 Undo: bobr family revert swift --reason "<why>"`;
 
-export const REVERTED_TEXT = 'swift moved back from swift-3 to swift-2.';
+export const REVERTED_TEXT = 'swift moved back from large-1 to swift-2.';
 export const WAITING_TEXT = "swift waits for acme/swift-3: no vendor in swift-2's route serves it.";
-export const MEASURED_TEXT = `swift on swift-3 for 7 days: predicted +$0.0192 a month, measured +$0.0210 a month.
+export const MEASURED_TEXT = `swift on large-1 for 7 days: predicted +$0.0192 a month, measured +$0.0210 a month.
 From 140 calls on 1 operation.`;
-export const PRICE_TEXT = 'The price of swift-3 on fake-a changed: input $3 -> $2.50.';
+export const PRICE_TEXT = 'The price of large-1 on fake-a changed: input $3 -> $2.50.';
 export const OTHER_TEXT = 'other moved from tiny-1 to tiny-2 (acme/tiny-2).';
 
 // FamilyData is everything the routes answer from; the writes change it.
@@ -80,37 +81,37 @@ export interface FamilyData {
 export function familyData(): FamilyData {
   return {
     objects: [
-      familyObject('swift', { catalog_family: 'acme/swift', current: 'swift-3', follow: 'latest' }, 4),
-      familyObject('locked-swift', { catalog_family: 'acme/swift', current: 'swift-3', follow: '', locked: true }, 1),
+      familyObject('swift', { catalog_family: 'acme/swift', current: 'large-1', follow: 'latest' }, 4),
+      familyObject('locked-swift', { catalog_family: 'acme/swift', current: 'large-1', follow: '', locked: true }, 1),
     ],
     statuses: {
       swift: {
-        name: 'swift', catalog_family: 'acme/swift', follow: 'latest', current: 'swift-3', newest_served: 'acme/swift-3',
-        waiting: { model: 'acme/swift-4', reason: 'acme/swift-4 lacks tools, which swift-3 has' }, skipped: [],
+        name: 'swift', catalog_family: 'acme/swift', follow: 'latest', current: 'large-1', newest_served: 'acme/swift-3',
+        waiting: { model: 'acme/swift-4', reason: 'acme/swift-4 lacks tools, which large-1 has' }, skipped: [],
       },
       'locked-swift': {
-        name: 'locked-swift', catalog_family: 'acme/swift', follow: '', current: 'swift-3', newest_served: 'acme/swift-3',
+        name: 'locked-swift', catalog_family: 'acme/swift', follow: '', current: 'large-1', newest_served: 'acme/swift-3',
         waiting: null, skipped: [],
       },
     },
     moves: {
       swift: [
         move({
-          id: 3, trigger: 'person', created_at: '2026-11-23T15:10:00Z',
-          measured: { delta_monthly_usd: 0.021 }, measured_at: '2026-11-30T15:10:00Z',
+          id: 3, trigger: 'person', created_at: '2026-11-20T15:10:00Z',
+          measured: { delta_monthly_usd: 0.021 }, measured_at: '2026-11-27T15:10:00Z',
         }),
-        move({ id: 2, status: 'reverted', created_at: '2026-11-23T14:05:00Z' }),
+        move({ id: 2, status: 'reverted', created_at: '2026-11-20T14:05:00Z' }),
       ],
       'locked-swift': [],
     },
     notices: [
-      notice(108, 'family.measured', 'family:swift', '2026-11-30T15:10:00Z', MEASURED_TEXT),
-      notice(107, 'price.changed', 'model:swift-3', '2026-11-24T09:00:00Z', PRICE_TEXT),
+      notice(108, 'family.measured', 'family:swift', '2026-11-27T15:10:00Z', MEASURED_TEXT),
+      notice(107, 'price.changed', 'model:large-1', '2026-11-24T09:00:00Z', PRICE_TEXT),
       notice(106, 'family.moved', 'family:other', '2026-11-23T16:00:00Z', OTHER_TEXT),
-      notice(105, 'family.moved', 'family:swift', '2026-11-23T15:10:02Z', MANUAL_TEXT),
-      notice(104, 'family.reverted', 'family:swift', '2026-11-23T15:00:00Z', REVERTED_TEXT),
-      notice(103, 'family.moved', 'family:swift', '2026-11-23T14:05:02Z', MOVED_TEXT),
-      notice(102, 'family.waiting', 'family:swift:acme/swift-3', '2026-11-22T09:30:00Z', WAITING_TEXT),
+      notice(105, 'family.moved', 'family:swift', '2026-11-20T15:10:02Z', MANUAL_TEXT),
+      notice(104, 'family.reverted', 'family:swift', '2026-11-20T15:00:00Z', REVERTED_TEXT),
+      notice(103, 'family.moved', 'family:swift', '2026-11-20T14:05:02Z', MOVED_TEXT),
+      notice(102, 'family.waiting', 'family:swift:acme/swift-3', '2026-11-20T09:30:00Z', WAITING_TEXT),
     ],
   };
 }

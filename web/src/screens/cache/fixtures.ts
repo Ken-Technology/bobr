@@ -3,12 +3,18 @@
 
 // Invented response cache numbers for `pnpm demo`. Each operation's calls of a UTC day come from its
 // day number, so the same day gives the same numbers on every load, and a window is the sum of its
-// days. A purge empties an operation's entries until the page reloads. GET /admin/v1/resolve is not
-// here: the tenants folder's fixtures answer it, and its answers carry no cache scope.
+// days. The demo counts in whole hours, so every load in the same hour gives the same numbers. A purge
+// empties an operation's entries until the page reloads. GET /admin/v1/resolve is not here: the
+// tenants folder's fixtures answer it, and its answers carry no cache scope. The prompt cache's
+// fixtures take their calls from vendorCalls, so both screens count the same calls.
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { CacheOperationStats, CachePurgeRequest, CachePurgeResult, CacheStats } from './types';
 
-const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+// hour is t back to the start of its hour.
+const hour = (t: number) => Math.floor(t / HOUR) * HOUR;
 
 // Op is an operation's calls on a full weekday, its share of each status, its bypass reasons' shares,
 // what one hit saves, and the entries it holds with their average size.
@@ -81,6 +87,16 @@ function piece(op: Op, i: number, t: number, start: number, end: number): CacheO
   };
 }
 
+// vendorCalls is an operation's calls in the UTC day that starts at t, up to end at the latest, that
+// the response cache did not answer: a hit never reaches a vendor, every other call does. Nothing for an
+// operation that is not here.
+export function vendorCalls(operation: string, t: number, end: number): number | undefined {
+  const i = OPS.findIndex((op) => op.operation === operation);
+  if (i < 0) return undefined;
+  const p = piece(OPS[i], i, t, t, Math.max(t, Math.min(t + DAY, hour(end))));
+  return p.calls - (p.statuses.hit ?? 0);
+}
+
 function add(a: CacheOperationStats, b: CacheOperationStats): void {
   a.calls += b.calls;
   for (const [k, v] of Object.entries(b.statuses)) a.statuses[k] = (a.statuses[k] ?? 0) + v;
@@ -95,9 +111,8 @@ export const fixtures: FixtureRoute[] = [
     path: '/admin/v1/cache/stats',
     reply: (req) => {
       const q = req.query;
-      const now = Date.now();
-      const since = Date.parse(q.get('since') ?? '');
-      const until = Math.min(Date.parse(q.get('until') ?? ''), now);
+      const since = hour(Date.parse(q.get('since') ?? ''));
+      const until = hour(Math.min(Date.parse(q.get('until') ?? ''), Date.now()));
       if (Number.isNaN(since) || Number.isNaN(until)) return invalid('the demo needs since and until');
       const only = q.get('operation');
       const operations = OPS.flatMap((op, i) => {

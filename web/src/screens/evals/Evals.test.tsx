@@ -7,10 +7,10 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
-import { DEV_CASES, explains, fixtures, results, runs } from './fixtures';
+import { calibrationRoute, DEV_CASES, explains, fixtures, results, runs } from './fixtures';
 
-// at puts routes before the screen's fixtures, so they answer first.
-const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
+// at puts routes before the screen's fixtures, so they answer first; the judges' calibrations come last.
+const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures, calibrationRoute] });
 const reply = (path: string) => fixtures.find((r) => r.path === path)!.reply;
 const answer = (method: string, path: string | RegExp, body: unknown, status = 200): FixtureRoute => ({ method, path, reply: () => ({ status, body }) });
 
@@ -30,10 +30,10 @@ describe('evals list', () => {
     // From run-q2, the newest done run, not the running run-q3: its challenger, not the baseline
     // variant:default the server lists first.
     expect(await within(quality).findByText('variant:concise')).toBeTruthy();
-    expect(within(quality).getByText('0.970')).toBeTruthy();
+    expect(within(quality).getByText('0.970', { selector: '.ev-lsv b' })).toBeTruthy();
     expect(within(quality).getByText('[0.847, 0.995]')).toBeTruthy();
     expect(within(quality).getByRole('link', { name: /variant:concise/ }).getAttribute('href')).toBe('#/evals/runs/run-q2');
-    expect(await within(await findSuite('support-smoke')).findByText('1.000')).toBeTruthy();
+    expect(await within(await findSuite('support-smoke')).findByText('1.000', { selector: '.ev-lsv b' })).toBeTruthy();
   });
 
   it('draws the trend of done runs', async () => {
@@ -51,12 +51,31 @@ describe('evals list', () => {
     expect(calls.some((c) => c.path === '/admin/v1/eval/runs' && c.query.get('suite') === 'support-quality' && c.query.get('limit') === '20')).toBe(true);
   });
 
-  it('shows the last gate answer', async () => {
+  it('prints the latest score by the trend, the range over its runs in the title', async () => {
+    at('#/evals');
+    const trend = async (suite: string) => {
+      const cell = (await findSuite(suite)).querySelector('.ev-st') as HTMLElement;
+      await waitFor(() => expect(cell.querySelector('.ev-tr')).toBeTruthy());
+      return cell.querySelector('.ev-tr') as HTMLElement;
+    };
+    const quality = await trend('support-quality');
+    expect(quality.querySelector('.ev-tv')!.textContent).toBe('0.970');
+    expect(quality.getAttribute('title')).toBe('0.970, 0.909-0.970 over 3 runs');
+    // One run: only its score, no lone dot.
+    const smoke = await trend('support-smoke');
+    expect(smoke.textContent).toBe('1.000');
+    expect(smoke.getAttribute('title')).toBe('1.000');
+    expect(smoke.querySelector('svg')).toBeNull();
+  });
+
+  it('shows the last gate answer, its reason a link to the run', async () => {
     at('#/evals');
     const quality = await findSuite('support-quality');
     const pass = await within(quality).findByText('pass');
     expect(pass.className).toContain('ok');
-    expect(within(quality).getByText('judge helpful is advisory: its scores are shown, not counted')).toBeTruthy();
+    const reason = within(quality).getByRole('link', { name: 'decided on the code checks' });
+    expect(reason.getAttribute('href')).toBe('#/evals/runs/run-q2');
+    expect(reason.getAttribute('title')).toBe('decided on the code checks');
     expect(await within(await findSuite('support-smoke')).findByText('No gate yet')).toBeTruthy();
   });
 
@@ -102,7 +121,7 @@ describe('evals list', () => {
     };
     at('#/evals', [failing]);
     const smoke = await findSuite('support-smoke');
-    expect(await within(await findSuite('support-quality')).findByText('0.970')).toBeTruthy();
+    expect(await within(await findSuite('support-quality')).findByText('0.970', { selector: '.ev-lsv b' })).toBeTruthy();
     expect(suiteRows()).toHaveLength(3);
     await waitFor(() => expect(within(smoke).getAllByText('-').length).toBeGreaterThan(0));
     expect(within(smoke).queryByText('No runs yet')).toBeNull();
@@ -118,6 +137,17 @@ describe('evals list', () => {
     expect(row.textContent).toContain('promptfoo');
     expect(row.textContent).toContain('eval-demo-0001');
     expect(within(card).getByRole('link', { name: 'run-q3' })).toBeTruthy();
+  });
+
+  it('heads the recent runs with their columns', async () => {
+    at('#/evals');
+    const card = (await screen.findByText('Recent runs')).closest('.card') as HTMLElement;
+    await within(card).findByRole('link', { name: 'run-q2' });
+    const head = card.querySelector('.ev-rr.th') as HTMLElement;
+    expect([...head.children].map((c) => c.textContent)).toEqual(['Run', 'Kind', 'Suite', 'State', 'Score', 'When']);
+    // The header comes first, then a row per run.
+    expect(card.querySelectorAll('.ev-rr')[0]).toBe(head);
+    expect(card.querySelectorAll('.ev-rr:not(.th)')).toHaveLength(7);
   });
 
   it("shows a recent run's challenger score, not its baseline's", async () => {
@@ -280,8 +310,9 @@ describe('a run', () => {
     const { user } = at('#/evals/runs/run-q1?case=c12');
     const p = await panel();
     expect(p.getAttribute('aria-label')).toBe('Case c12');
-    expect(await within(p).findByText('[q12]')).toBeTruthy();
-    expect(within(p.querySelector('.ev-expected') as HTMLElement).getByText('GOOD reply')).toBeTruthy();
+    // The case as dataset support-gold holds it: c12 asks its question and expects nothing.
+    expect(await within(p).findByText('[q12] How do I cancel my plan?')).toBeTruthy();
+    expect(p.querySelector('.ev-expected')).toBeNull();
     expect(within(p).getByText('BAD reply')).toBeTruthy();
     const helpful = within(p).getByText('helpful', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
     expect(within(helpful).getByText('no')).toBeTruthy();
@@ -291,7 +322,8 @@ describe('a run', () => {
     expect(within(helpful).getByText('judge')).toBeTruthy();
     const format = within(p).getByText('format', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
     expect(within(format).getByText('code')).toBeTruthy();
-    expect(within(p).getByText('decided by helpful')).toBeTruthy();
+    // run-q1 has no baseline, so no gate to say the judge is left out of.
+    expect(within(p).getByText('scored by helpful')).toBeTruthy();
 
     await waitFor(() => expect(caseIds()).toHaveLength(34));
     expect(caseRow('c12').getAttribute('aria-current')).toBe('true');
@@ -302,6 +334,45 @@ describe('a run', () => {
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(window.location.hash).toBe('#/evals/runs/run-q1');
     await waitFor(() => expect(screen.queryByRole('complementary', { name: /^Case / })).toBeNull());
+  });
+
+  it("shows a case's expected answer", async () => {
+    at('#/evals/runs/run-q1?case=c11');
+    const p = await panel();
+    expect(await within(p).findByText('[q11] Can I change my billing address?')).toBeTruthy();
+    expect(within(p.querySelector('.ev-expected') as HTMLElement).getByText('Answer 11: point to the help page.')).toBeTruthy();
+  });
+
+  it('says a judge the gate leaves out scored the case, not that it decided it', async () => {
+    at('#/evals/runs/run-q2?case=c12');
+    const p = await panel();
+    expect(await within(p).findAllByText('scored by helpful (advisory, not in the gate)')).toHaveLength(2);
+    expect(within(p).queryByText(/decided by/)).toBeNull();
+  });
+
+  it('says a code scorer decided the case', async () => {
+    at('#/evals/runs/run-smoke-1?case=c01');
+    expect(await within(await panel()).findByText('decided by format')).toBeTruthy();
+  });
+
+  it('shows the gate with every reason', async () => {
+    const { calls } = at('#/evals/runs/run-q2');
+    const card = (await screen.findByRole('heading', { name: 'Gate' })).closest('.card') as HTMLElement;
+    expect(within(card).getByText('pass').className).toContain('ok');
+    expect([...card.querySelectorAll('li')].map((l) => l.textContent)).toEqual([
+      'decided on the code checks',
+      'judge helpful v2 is advisory (too few held-out labels): its scores are shown, not counted',
+      'diff 0.000 [0.000, 0.000] on 33 cases, max_drop 0.020',
+    ]);
+    expect(calls.filter((c) => c.path === '/admin/v1/eval/runs/run-q2/gate')).toHaveLength(1);
+  });
+
+  it('reads no gate for a run without a baseline', async () => {
+    const { calls } = at('#/evals/runs/run-q1');
+    await screen.findByText('variant:default', { selector: '.ev-cn' });
+    await waitFor(() => expect(caseIds()).toHaveLength(34));
+    expect(screen.queryByRole('heading', { name: 'Gate' })).toBeNull();
+    expect(calls.some((c) => c.path.endsWith('/gate'))).toBe(false);
   });
 
   it('opens a case on Enter', async () => {
@@ -370,6 +441,27 @@ describe('a run', () => {
     at('#/evals/runs/run-imp-1');
     expect(await screen.findByText(/Imported from promptfoo \(eval-demo-0001\)/)).toBeTruthy();
     expect(screen.getByText(/never decide a gate/)).toBeTruthy();
+  });
+
+  it("shows an imported run's unrecorded cost and latency as not recorded", async () => {
+    at('#/evals/runs/run-imp-1');
+    const row = (await screen.findByText('bobr:small-1', { selector: '.ev-cn' })).closest('.ev-cr') as HTMLElement;
+    for (const sel of ['.ev-cc', '.ev-cl']) {
+      const cell = row.querySelector(sel) as HTMLElement;
+      expect(cell.textContent).toBe('-');
+      expect(cell.getAttribute('title')).toBe('Not recorded');
+    }
+    expect(row.textContent).not.toContain('$0.00');
+    expect(row.textContent).not.toContain('0 ms');
+  });
+
+  it("shows an imported run's recorded cost", async () => {
+    const imp = runs['run-imp-1'];
+    const summary = { ...imp.summary!, candidates: imp.summary!.candidates.map((c) => ({ ...c, cost_usd: 0.25, latency_p50_ms: 300, latency_p95_ms: 900 })) };
+    at('#/evals/runs/run-imp-1', [answer('GET', '/admin/v1/eval/runs/run-imp-1', { ...imp, summary })]);
+    const row = (await screen.findByText('bobr:small-1', { selector: '.ev-cn' })).closest('.ev-cr') as HTMLElement;
+    expect(within(row).getByText(money(0.25))).toBeTruthy();
+    expect(within(row).getByText('p50 300 ms · p95 900 ms')).toBeTruthy();
   });
 
   it('shows a pairwise summary', async () => {

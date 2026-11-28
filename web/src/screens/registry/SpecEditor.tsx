@@ -39,7 +39,10 @@ export function SpecEditor({ kind, object, name: fixed, onClose, onSaved }: {
 
   const askName = !object && fixed === undefined;
   const fresh = checked !== null && checked.text === text && checked.name === name && checked.reason === reason;
-  const title = object ? `Edit ${kind} ${object.name}` : fixed !== undefined ? `New ${kind} ${fixed}` : `New ${kind}`;
+  // The one settings object is the project's: "Edit project settings", not "Edit settings project".
+  const title = kind === 'settings'
+    ? (object ? 'Edit project settings' : 'New project settings')
+    : object ? `Edit ${kind} ${object.name}` : fixed !== undefined ? `New ${kind} ${fixed}` : `New ${kind}`;
 
   async function send(dryRun: boolean) {
     const e: Errors = {};
