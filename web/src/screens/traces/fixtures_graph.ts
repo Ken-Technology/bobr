@@ -4,10 +4,10 @@
 // The agent graphs the Graph tab's tests answer GET /admin/v1/traces/<trace_id>/graph with: the
 // support-bot run of fixtures.ts ($T) and loop-bot's loop trace, aggregated and expanded, and a wide
 // graph for the layout and the truncated note. Only tests load this file: fixtures mode takes only
-// fixtures.ts.
+// fixtures.ts, which answers every stored trace's graph with graphOf.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { AGENT_SPANS, AGENT_TRACE } from './fixtures';
+import { AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, graphOf } from './fixtures';
 import type { TraceDetail, TraceSpan } from './traces';
 
 export type TraceGraph = components['schemas']['TraceGraph'];
@@ -30,40 +30,11 @@ export function gedge(from: string, to: string, kind: GraphEdge['kind'] = 'calls
 }
 
 // $T aggregated: the root called five steps; S2 to S6 ran one after the other; the refund failed.
+// Expanded, the same nodes, each named by its run's span id.
 export const AGENT_ROOT = 'agent:invoke_agent support-bot';
 export const AGENT_REFUND = 'tool:execute_tool refund';
-const AGENT_STEPS: [string, Partial<GraphNode>][] = [
-  [AGENT_ROOT, { type: 'agent', name: 'invoke_agent support-bot', total_ms: 2000, p95_ms: 2000, subtree_cost_usd: 0.0106,
-    first_started_at: at(0), span_ids: ['b7ad6b7169203331'] }],
-  ['generation:chat', { type: 'generation', name: 'chat', total_ms: 800, p95_ms: 800, cost_usd: 0.0012, input_tokens: 820,
-    output_tokens: 64, subtree_cost_usd: 0.0012, first_started_at: at(100), span_ids: ['00f067aa0ba90201'] }],
-  ['tool:execute_tool lookup_order', { type: 'tool', name: 'execute_tool lookup_order', total_ms: 150, p95_ms: 150,
-    first_started_at: at(950), span_ids: ['00f067aa0ba90202'] }],
-  ['retriever:retrieval', { type: 'retriever', name: 'retrieval', total_ms: 200, p95_ms: 200, first_started_at: at(1100),
-    span_ids: ['00f067aa0ba90203'] }],
-  [AGENT_REFUND, { type: 'tool', name: 'execute_tool refund', errors: 1, total_ms: 100, p95_ms: 100, first_started_at: at(1300),
-    span_ids: ['00f067aa0ba90204'] }],
-  ['generation:support.reply', { type: 'generation', name: 'support.reply', total_ms: 500, p95_ms: 500, cost_usd: 0.0094,
-    input_tokens: 1480, output_tokens: 212, subtree_cost_usd: 0.0094, first_started_at: at(1450), span_ids: ['00f067aa0ba90205'] }],
-];
-const agentIds = AGENT_STEPS.map(([id]) => id);
-
-export const graphAgentRun: TraceGraph = {
-  trace_id: AGENT_TRACE, mode: 'aggregated', folded: 0, truncated: false,
-  nodes: AGENT_STEPS.map(([id, over]) => gnode(id, over)),
-  edges: [
-    ...agentIds.slice(1).map((id) => gedge(AGENT_ROOT, id, 'calls', { failing: id === AGENT_REFUND })),
-    ...agentIds.slice(1, -1).map((id, i) => gedge(id, agentIds[i + 2], 'next')),
-  ],
-};
-
-// $T expanded: the same nodes, each named by its run's span id.
-const runOf = new Map(graphAgentRun.nodes.map((n) => [n.id, n.span_ids[0]]));
-export const graphAgentRunExpanded: TraceGraph = {
-  ...graphAgentRun, mode: 'expanded',
-  nodes: graphAgentRun.nodes.map((n) => ({ ...n, id: n.span_ids[0] })),
-  edges: graphAgentRun.edges.map((e) => ({ ...e, from: runOf.get(e.from)!, to: runOf.get(e.to)! })),
-};
+export const graphAgentRun: TraceGraph = graphOf(AGENT_DETAIL, 'aggregated');
+export const graphAgentRunExpanded: TraceGraph = graphOf(AGENT_DETAIL, 'expanded');
 
 // The loop trace: loop-bot called a model and looked an order up twelve times in a row.
 export const LOOP_TRACE = '4bf92f3577b34da6a3ce929d0e0e4736';
