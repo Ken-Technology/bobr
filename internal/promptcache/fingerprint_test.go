@@ -364,18 +364,16 @@ func TestFingerprintLargeMedia(t *testing.T) {
 	}
 	reqA, reqB := withImage(fpImage(30<<20, 'A')), withImage(fpImage(30<<20, 'B'))
 
-	// The step stays far inside the planner's 100 ms with a 30 MiB image; the best of three runs, so a busy
-	// machine does not fail it.
+	// The step stays far inside the planner's 100 ms with a 30 MiB image: the CPU time of the step's thread, so
+	// a busy machine that runs something else meanwhile does not fail it, and the best of three runs.
 	var a *core.Fingerprint
 	took := time.Hour
 	for range 3 {
-		start := time.Now()
-		a = f.Fingerprint(context.Background(), in, reqA)
-		took = min(took, time.Since(start))
+		took = min(took, cpuTime(t, func() { a = f.Fingerprint(context.Background(), in, reqA) }))
 	}
-	t.Logf("a 30 MiB image: %v, the best of three", took)
+	t.Logf("a 30 MiB image: %v of CPU, the best of three", took)
 	if took > 50*time.Millisecond {
-		t.Errorf("a 30 MiB image fingerprints in %v, want under 50 ms", took)
+		t.Errorf("a 30 MiB image fingerprints in %v of CPU, want under 50 ms", took)
 	}
 	b := f.Fingerprint(context.Background(), in, reqB)
 	if a.Marks[len(a.Marks)-1].Hash == b.Marks[len(b.Marks)-1].Hash {
