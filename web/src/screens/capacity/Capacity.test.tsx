@@ -163,6 +163,14 @@ describe('capacity', () => {
     expect(row(small2, 'fake-a').textContent).not.toContain('held');
   });
 
+  it("says a tenant key is held without its long id, which the Holds card and the badge's title give", async () => {
+    renderWithApp({ hash: '#/capacity', routes: fixtures });
+    const small2 = await card('small-2');
+    const badge = within(row(small2, 'fake-a')).getByText('tenant key held, 4 min left');
+    expect(badge.getAttribute('title')).toBe(`Key ${TENANT_B_KEY}`);
+    expect(within(row(small2, 'fake-b')).queryByText(/held/)).toBeNull();
+  });
+
   it('says when the numbers were saved', async () => {
     const list = capacityAt(NOW.getTime());
     list.members.forEach((m, i) => {

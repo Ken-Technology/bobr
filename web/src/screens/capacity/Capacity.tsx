@@ -185,7 +185,12 @@ function Member({ m, view, hold, now }: { m: CapacityMember; view: View; hold?: 
       <span className="cap-nm">
         <span className="mono cap-name">{name}</span>
         {sub && <span className="mono cap-sub">{sub}</span>}
-        {hold && <Status tone="fail" className="cap-held">{hold.key_id ? `key ${hold.key_id} ` : ''}held, {holdLeft(hold, now)}</Status>}
+        {hold && (
+          // A tenant key's id is long: the Holds card names it, the badge only says whose key is held.
+          <Status tone="fail" className="cap-held" title={hold.key_id ? `Key ${hold.key_id}` : undefined}>
+            {hold.key_id ? 'tenant key ' : ''}held, {holdLeft(hold, now)}
+          </Status>
+        )}
       </span>
       <Meter m={m} />
       <span className="r cap-fl">{count(m.in_flight)}<span className="cap-u"> in flight</span></span>

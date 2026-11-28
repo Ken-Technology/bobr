@@ -24,7 +24,7 @@
 .cap .cap-nm{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;padding:8px 0}
 .cap .cap-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cap .cap-sub{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
-.cap .cap-held{margin-top:3px;font-size:12px;color:var(--red)}
+.cap .cap-held{max-width:100%;margin-top:3px;font-size:12px;color:var(--red);white-space:normal}
 .cap .cap-u,.cap .cap-ph{display:none}
 .cap .cap-rates{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .cap .cap-rt{display:flex;flex-direction:column;font-size:13px;line-height:1.35;white-space:nowrap}
@@ -58,7 +58,8 @@
   .cap .cap-rates{grid-area:src;justify-content:flex-end}
   .cap .cap-rt,.cap .cap-429,.cap .cap-share{display:none}
   .cap .cap-ph{display:block;grid-area:ph;min-width:0;font-size:12px;color:var(--muted)}
-  .cap .cap-holds li{grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"hv hv hv st" "hk hr hs hs";gap:2px 10px;padding:9px 14px}
+  /* the key, a tenant key's long id, is what gives way: the reason and the time stay whole */
+  .cap .cap-holds li{grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"hv hv st" "hk hr hs";gap:2px 10px;padding:9px 14px}
   .cap .cap-holds li > :nth-child(1){grid-area:hv}
   .cap .cap-holds li > :nth-child(2){grid-area:hk;font-size:12.5px}
   .cap .cap-holds li > :nth-child(3){grid-area:hr;font-size:12.5px}
