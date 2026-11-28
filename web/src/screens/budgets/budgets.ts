@@ -147,3 +147,9 @@ export function windowTitle(spec: BudgetSpec, w: BudgetPreviewWindow, index: num
 export function dateTime(iso: string): string {
   return `${dateShort(iso)}, ${timeOfDay(iso).slice(0, 5)}`;
 }
+
+// dateTimeYear is dateTime with the year when it is not now's: "Jan 1, 2020, 00:00".
+export function dateTimeYear(iso: string, now: Date): string {
+  const year = new Date(iso).getFullYear();
+  return year === now.getFullYear() ? dateTime(iso) : `${dateShort(iso)}, ${year}, ${timeOfDay(iso).slice(0, 5)}`;
+}

@@ -29,6 +29,7 @@ type OpDim = 'group' | 'operation' | 'model' | 'vendor';
 type Dim = OpDim | 'tenant' | 'payer' | 'variant';
 const DIMS: Dim[] = ['group', 'operation', 'model', 'vendor', 'tenant', 'payer', 'variant'];
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
 
 const SUMS = ['calls', 'cost_usd', 'wasted_cost_usd', 'unpriced_calls', 'input_tokens', 'cache_read_tokens', 'cache_write_tokens',
   'cache_write_long_tokens', 'reasoning_tokens', 'output_tokens', 'errors'] as const;
@@ -133,12 +134,16 @@ function spend(q: URLSearchParams, now: number) {
   return { body: { rows: sorted, total } };
 }
 
+// hour is now rounded down to the start of its hour: every answer in the same hour gives the same
+// numbers, so two screens loaded a minute apart agree to the cent.
+const hour = () => Math.floor(Date.now() / HOUR) * HOUR;
+
 // tenantPaidCalls is the calls of tenant its own keys paid in the last 30 days.
-export function tenantPaidCalls(tenant: string, now = Date.now()): number {
+export function tenantPaidCalls(tenant: string, now = hour()): number {
   const q = new URLSearchParams({ by: 'payer', tenant, payer: 'tenant', since: new Date(now - 30 * DAY).toISOString() });
   return (spend(q, now).body as { total: Sums }).total.calls;
 }
 
 export const fixtures: FixtureRoute[] = [
-  { method: 'GET', path: '/admin/v1/spend', reply: (req) => spend(req.query, Date.now()) },
+  { method: 'GET', path: '/admin/v1/spend', reply: (req) => spend(req.query, hour()) },
 ];
