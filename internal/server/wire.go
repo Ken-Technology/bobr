@@ -377,7 +377,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.health", Every: time.Minute, PerProcess: true,
 		Run: func(ctx context.Context, a *api.API) error {
 			ap := a.Parts()
-			return health.Round(ctx, ap.Store, ap.Notifier, ap.Metrics, ap.Clock.Now())
+			return health.Round(ctx, ap.Store, ap.Notifier, ap.Metrics, ap.Clock.Now(), a.InstanceAdmin)
 		}})
 
 	callMetrics := metrics.NewObserver()

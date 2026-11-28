@@ -16,16 +16,16 @@ import (
 
 // The Prometheus metrics, GET /metrics.
 
-// metricsAdminEvery is how often GET /metrics reads which project is the catalog admin project, and
+// metricsAdminEvery is how often InstanceAdmin reads which project is the catalog admin project, and
 // metricsAdminTimeout how long one read may take.
 const (
 	metricsAdminEvery   = time.Minute
 	metricsAdminTimeout = 2 * time.Second
 )
 
-// metricsAdmin is the catalog admin project as GET /metrics last read it. A failed read keeps the last good
-// name, so while the database cannot answer the admin's scrape still has the ledger's spill counters, which
-// rise just then.
+// metricsAdmin is the catalog admin project as InstanceAdmin last read it, for GET /metrics and the health job.
+// A failed read keeps the last good name, so while the database cannot answer the admin's scrape still has the
+// ledger's spill counters, which rise just then.
 type metricsAdmin struct {
 	mu   sync.Mutex
 	name string    // "" until a read succeeds
@@ -47,7 +47,7 @@ func (a *API) serveMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	instance := map[string]bool{} // the names whose instance-wide samples the caller sees: none unless an admin
-	if slices.ContainsFunc(all, func(m core.Metric) bool { return m.Instance }) && a.instanceAdmin(r.Context(), project) {
+	if slices.ContainsFunc(all, func(m core.Metric) bool { return m.Instance }) && project != "" && a.InstanceAdmin(r.Context()) == project {
 		for _, m := range all {
 			if m.Instance {
 				instance[m.Name] = true
@@ -74,11 +74,13 @@ func (a *API) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	_ = metrics.Write(w, ms) // the status is out: a failed write is the client gone
 }
 
-// instanceAdmin reports whether project is the catalog admin project. It reads that at most once every
-// metricsAdminEvery; with no catalog, or before a read has succeeded, it answers false.
-func (a *API) instanceAdmin(ctx context.Context, project string) bool {
+// InstanceAdmin is the catalog admin project, the one project that sees the numbers of the whole instance: the
+// instance-wide samples of GET /metrics and the health job's instance-wide ledger counts. It reads that at most
+// once every metricsAdminEvery, and a failed read keeps the last good name; with no catalog, or before a read has
+// succeeded, it answers "".
+func (a *API) InstanceAdmin(ctx context.Context) string {
 	if a.p.Catalog == nil {
-		return false
+		return ""
 	}
 	m := &a.metricsAdmin
 	m.mu.Lock()
@@ -91,5 +93,5 @@ func (a *API) instanceAdmin(ctx context.Context, project string) bool {
 		}
 		cancel()
 	}
-	return m.name != "" && m.name == project
+	return m.name
 }

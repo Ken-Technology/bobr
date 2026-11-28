@@ -95,11 +95,17 @@ func healthSetup(t *testing.T) (*fakeStore, *fakeSource, *fakeNotifier, *Health)
 
 var t0 = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 
+// round runs a round with demo as the catalog admin project.
 func round(t *testing.T, h *Health, st core.Store, n core.Notifier, src core.MetricsSource, at time.Time) {
 	t.Helper()
-	if err := h.Round(context.Background(), st, n, []core.MetricsSource{src, emptySource{}}, at); err != nil {
+	if err := h.Round(context.Background(), st, n, []core.MetricsSource{src, emptySource{}}, at, adminIs("demo")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// adminIs answers admin as the catalog admin project.
+func adminIs(admin string) func(context.Context) string {
+	return func(context.Context) string { return admin }
 }
 
 func healthDataOf(t *testing.T, n core.Notification) healthData {
@@ -111,7 +117,7 @@ func healthDataOf(t *testing.T, n core.Notification) healthData {
 	return d
 }
 
-// A ledger spill or loss is sent to each project with a health channel, at most once an hour.
+// A ledger spill or loss goes to the catalog admin project's health channel, at most once an hour.
 func TestHealthLedger(t *testing.T) {
 	st, src, n, h := healthSetup(t)
 	src.set("bobr_ledger_spilled_total", 0)
@@ -159,6 +165,144 @@ func TestHealthLedger(t *testing.T) {
 	round(t, h, st, n, src, t0.Add(3*time.Hour))
 	if got := n.take(); len(got) != 0 {
 		t.Fatalf("no rise: %+v", got)
+	}
+}
+
+// ledgerSetup is healthSetup with a third project, acme, whose health channel is acme-health, and every
+// ledger counter at 0 in a first round: the whole process's, and demo's and acme's own.
+func ledgerSetup(t *testing.T) (*fakeStore, *fakeSource, *fakeNotifier, *Health) {
+	t.Helper()
+	st, src, n, h := healthSetup(t)
+	st.projects = append(st.projects, "acme")
+	st.channels("acme", "acme-health", map[string]core.ChannelSpec{"acme-health": {Type: core.ChannelWebhook, URL: "http://127.0.0.1:9/acme"}})
+	for _, labels := range [][]string{nil, {"project", "demo"}, {"project", "acme"}} {
+		src.set("bobr_ledger_spilled_total", 0, labels...)
+		src.set("bobr_ledger_lost_total", 0, labels...)
+	}
+	round(t, h, st, n, src, t0)
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("round 1: %+v", got)
+	}
+	return st, src, n, h
+}
+
+// ledgerRows sets the ledger counters: the whole process's, and demo's and acme's own.
+func ledgerRows(src *fakeSource, demoSpilled, demoLost, acmeSpilled, acmeLost float64) {
+	src.set("bobr_ledger_spilled_total", demoSpilled+acmeSpilled)
+	src.set("bobr_ledger_lost_total", demoLost+acmeLost)
+	src.set("bobr_ledger_spilled_total", demoSpilled, "project", "demo")
+	src.set("bobr_ledger_lost_total", demoLost, "project", "demo")
+	src.set("bobr_ledger_spilled_total", acmeSpilled, "project", "acme")
+	src.set("bobr_ledger_lost_total", acmeLost, "project", "acme")
+}
+
+// sentTo is the notifications got sent to project.
+func sentTo(got []sentNote, project string) []sentNote {
+	var out []sentNote
+	for _, g := range got {
+		if g.project == project {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// A project other than the catalog admin project hears of its own ledger rows only, with its own counts: never
+// of another project's rows, nor the whole process's counts.
+func TestHealthLedgerOwnRows(t *testing.T) {
+	st, src, n, h := ledgerSetup(t)
+
+	// Only demo's rows spilled: acme hears nothing.
+	ledgerRows(src, 4, 0, 0, 0)
+	round(t, h, st, n, src, t0.Add(time.Minute))
+	if got := sentTo(n.take(), "acme"); len(got) != 0 {
+		t.Fatalf("demo's rows spilled: acme got %+v", got)
+	}
+
+	// acme's rows spilled and were lost, and more of demo's: acme hears of its own, critical.
+	ledgerRows(src, 9, 5, 2, 1)
+	round(t, h, st, n, src, t0.Add(2*time.Minute))
+	got := sentTo(n.take(), "acme")
+	if len(got) != 1 {
+		t.Fatalf("acme's rows lost: %d notifications to acme, want 1: %+v", len(got), got)
+	}
+	g := got[0]
+	if g.channel != "acme-health" || g.n.Kind != "health" || g.n.Severity != "critical" || g.n.Title != "bobr health: ledger rows lost" ||
+		g.n.Text != "This process spilled 2 of this project's ledger rows to its spill file and lost 1 since the last check. "+
+			"Spilled rows are written later; lost rows are gone." {
+		t.Errorf("acme's rows lost: %+v", g)
+	}
+	if d := healthDataOf(t, g.n); d.Problem != "ledger" || d.Project != "acme" {
+		t.Errorf("data %+v", d)
+	}
+
+	// An hour later only demo's rows spilled: acme hears nothing; then its own spill, a warning.
+	ledgerRows(src, 12, 5, 2, 1)
+	round(t, h, st, n, src, t0.Add(63*time.Minute))
+	if got := sentTo(n.take(), "acme"); len(got) != 0 {
+		t.Fatalf("an hour later, demo's rows spilled: acme got %+v", got)
+	}
+	ledgerRows(src, 12, 5, 5, 1)
+	round(t, h, st, n, src, t0.Add(64*time.Minute))
+	got = sentTo(n.take(), "acme")
+	if len(got) != 1 || got[0].n.Severity != "warning" || got[0].n.Title != "bobr health: ledger rows spilled" ||
+		!strings.Contains(got[0].n.Text, "spilled 3 of this project's ledger rows to its spill file and lost 0 since") {
+		t.Fatalf("an hour later, acme's rows spilled: %+v", got)
+	}
+}
+
+// The catalog admin project hears the whole process's ledger counts, other projects' rows too; with no admin
+// project known, none does. Round asks for the admin project only when rows spilled or were lost.
+func TestHealthLedgerAdmin(t *testing.T) {
+	st, src, n, h := ledgerSetup(t)
+	asked := 0
+	admin := func(project string) func(context.Context) string {
+		return func(context.Context) string { asked++; return project }
+	}
+	roundAs := func(project string, at time.Time) {
+		t.Helper()
+		if err := h.Round(context.Background(), st, n, []core.MetricsSource{src}, at, admin(project)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Only acme's rows spilled and were lost: demo, the admin project, hears the whole process's counts.
+	ledgerRows(src, 0, 0, 2, 1)
+	roundAs("demo", t0.Add(time.Minute))
+	got := sentTo(n.take(), "demo")
+	if len(got) != 1 || got[0].channel != "ops-health" || got[0].n.Severity != "critical" || got[0].n.Title != "bobr health: ledger rows lost" ||
+		got[0].n.Text != "This process spilled 2 ledger rows to its spill file and lost 1 since the last check. "+
+			"Spilled rows are written later; lost rows are gone." {
+		t.Fatalf("acme's rows: demo got %+v", got)
+	}
+	// Both projects' rows: the whole process's counts, an hour later.
+	ledgerRows(src, 3, 0, 6, 1)
+	roundAs("demo", t0.Add(62*time.Minute))
+	got = sentTo(n.take(), "demo")
+	if len(got) != 1 || got[0].n.Severity != "warning" ||
+		!strings.Contains(got[0].n.Text, "spilled 7 ledger rows to its spill file and lost 0 since") {
+		t.Fatalf("both projects' rows: demo got %+v", got)
+	}
+
+	// No rows spilled or lost: nothing, and the admin project is not asked.
+	asked = 0
+	roundAs("demo", t0.Add(3*time.Hour))
+	if got := n.take(); len(got) != 0 || asked != 0 {
+		t.Fatalf("no rise: %+v, admin asked %d times", got, asked)
+	}
+
+	// No admin project known: demo hears only of its own rows, as any project does.
+	ledgerRows(src, 3, 0, 9, 1)
+	roundAs("", t0.Add(4*time.Hour))
+	if got := n.take(); len(got) != 1 || got[0].project != "acme" || asked != 1 {
+		t.Fatalf("no admin project, acme's rows: %+v, admin asked %d times; want acme's own only", got, asked)
+	}
+	ledgerRows(src, 4, 0, 9, 1)
+	roundAs("", t0.Add(4*time.Hour+time.Minute))
+	got = n.take()
+	if len(got) != 1 || got[0].project != "demo" ||
+		!strings.Contains(got[0].n.Text, "spilled 1 of this project's ledger rows to its spill file and lost 0 since") {
+		t.Fatalf("no admin project, demo's rows: %+v", got)
 	}
 }
 
@@ -284,7 +428,7 @@ func TestHealthWarnLogs(t *testing.T) {
 	src := newFakeSource()
 	round := func(at time.Time) {
 		t.Helper()
-		if err := h.Round(context.Background(), st, c, []core.MetricsSource{src, c}, at); err != nil {
+		if err := h.Round(context.Background(), st, c, []core.MetricsSource{src, c}, at, adminIs("demo")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -383,7 +527,7 @@ func (listFails) ListProjects(context.Context) ([]string, error) { return nil, e
 // The round fails only when it cannot list the projects.
 func TestHealthListFails(t *testing.T) {
 	st, src, n, h := healthSetup(t)
-	if err := h.Round(context.Background(), listFails{st}, n, []core.MetricsSource{src}, t0); err == nil {
+	if err := h.Round(context.Background(), listFails{st}, n, []core.MetricsSource{src}, t0, adminIs("demo")); err == nil {
 		t.Fatal("no error")
 	}
 }
