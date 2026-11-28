@@ -27,9 +27,10 @@ var reviewKinds = []string{"unmatched", "conflict", "tie", "hold", "probe", "gua
 
 // reviewResult is the answer of an accept or a reject: the item, and the change and run accepting it made.
 type reviewResult struct {
-	Item   core.ReviewItem  `json:"item"`
-	Change *core.Change     `json:"change"`
-	Run    *core.CatalogRun `json:"run"`
+	Item     core.ReviewItem    `json:"item"`
+	Change   *core.Change       `json:"change"`
+	Run      *core.CatalogRun   `json:"run"`
+	Warnings []core.CheckResult `json:"warnings,omitempty"` // registry_reload when the reload after an accept failed
 }
 
 // catalogReview lists the project's review items and the server's: GET /admin/v1/catalog/review.
@@ -236,10 +237,10 @@ func (a *API) acceptUnmatched(w http.ResponseWriter, r *http.Request, cat *model
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	if change != nil && !act.DryRun {
-		a.refresh(r, act.Project)
-	}
 	res := reviewResult{Change: change}
+	if change != nil && !act.DryRun {
+		res.Warnings = a.refresh(r, act.Project)
+	}
 	if res.Item, err = cat.Resolve(ctx, act, item, "accepted"); err != nil {
 		a.writeReviewError(w, err)
 		return

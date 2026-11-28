@@ -163,7 +163,7 @@ func (a *API) editVariants(w http.ResponseWriter, r *http.Request, edit func(op 
 			return
 		}
 		if !dryRun && len(changes) > 0 {
-			a.refresh(r, p.Project)
+			warnings = append(warnings, a.refresh(r, p.Project)...)
 		}
 	}
 	if objs == nil {
