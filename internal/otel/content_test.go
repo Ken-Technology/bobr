@@ -18,7 +18,8 @@ import (
 
 // fakeCaptures holds the capture of testCall in project demo. With late, Read answers ErrNotFound until Flush
 // is called; with never, it always does, and Flush waits for its context. With hang, Read waits for its context,
-// as a store whose connection hangs does, or 5 seconds when the context has no deadline.
+// as a store whose connection hangs does, or 5 seconds when the context has no deadline. Each Read and Flush
+// notes how long its context had left.
 type fakeCaptures struct {
 	mu                sync.Mutex
 	req, resp         []byte
@@ -26,12 +27,31 @@ type fakeCaptures struct {
 	late, never, hang bool
 	flushed           bool
 	reads             int
+	deadlineless      bool          // a Read or Flush got a context with no deadline
+	mostLeft          time.Duration // the longest any Read's or Flush's context had left
+}
+
+// note keeps how long ctx has left. The caller holds f.mu.
+func (f *fakeCaptures) note(ctx context.Context) {
+	if dl, ok := ctx.Deadline(); ok {
+		f.mostLeft = max(f.mostLeft, time.Until(dl))
+	} else {
+		f.deadlineless = true
+	}
+}
+
+// left returns the longest any Read's or Flush's context had left, and false when one had no deadline.
+func (f *fakeCaptures) left() (time.Duration, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.mostLeft, !f.deadlineless
 }
 
 func (f *fakeCaptures) Read(ctx context.Context, project, callID string) ([]byte, []byte, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
+	f.note(ctx)
 	if f.hang {
 		select {
 		case <-ctx.Done():
@@ -49,6 +69,7 @@ func (f *fakeCaptures) Read(ctx context.Context, project, callID string) ([]byte
 func (f *fakeCaptures) Flush(ctx context.Context) error {
 	f.mu.Lock()
 	f.flushed = true
+	f.note(ctx)
 	never := f.never
 	f.mu.Unlock()
 	if never {
@@ -219,16 +240,19 @@ func TestContentCaptureLate(t *testing.T) {
 		t.Errorf("%d reads, want 2 (before and after the flush)", f.readCount())
 	}
 
+	// The caller's deadline, shorter than captureWait, bounds the reads and the wait for the writer: none of them
+	// had more of it left than the caller gave.
 	for _, reader := range []CaptureReader{&fakeCaptures{never: true}, nil} {
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-		start := time.Now()
 		a := contentOf(ctx, core.ContentFull, okEnd(), "", reader)
 		cancel()
 		if keys := textKeys(a); len(keys) != 0 {
 			t.Errorf("reader %T without the capture: %v", reader, keys)
 		}
-		if d := time.Since(start); d > 2*time.Second {
-			t.Errorf("reader %T: waited %s", reader, d)
+		if f, ok := reader.(*fakeCaptures); ok {
+			if left, ok := f.left(); !ok || left > 200*time.Millisecond {
+				t.Errorf("reader %T: a read or the flush had %s left (deadline %v); want the caller's 200ms at most", reader, left, ok)
+			}
 		}
 	}
 
@@ -240,13 +264,12 @@ func TestContentCaptureLate(t *testing.T) {
 	defer func(d time.Duration) { captureWait = d }(captureWait)
 	captureWait = 100 * time.Millisecond
 	for name, reader := range map[string]*fakeCaptures{"never stored": {never: true}, "read hangs": {hang: true}} {
-		start := time.Now()
 		a := contentOf(context.Background(), core.ContentFull, okEnd(), "", reader)
 		if keys := textKeys(a); len(keys) != 0 {
 			t.Errorf("%s: %v", name, keys)
 		}
-		if d := time.Since(start); d > 2*time.Second {
-			t.Errorf("%s: waited %s with captureWait 100ms", name, d)
+		if left, ok := reader.left(); !ok || left > captureWait {
+			t.Errorf("%s: a read or the flush had %s left (deadline %v); want captureWait %s at most", name, left, ok, captureWait)
 		}
 	}
 }

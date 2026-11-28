@@ -115,6 +115,9 @@ func newTestExporter(t *testing.T, exporters map[string]core.ExporterSpec, secre
 	log := &syncBuffer{}
 	e := New(Deps{Snapshots: snaps, Box: box, Client: &http.Client{}, Clock: fixedClock{},
 		Log: slog.New(slog.NewTextHandler(log, nil)), Version: "1.2.3", Instance: "inst-1"})
+	// A try gets a minute: a test process the machine stalls for longer than ShortWaits' 200 ms would otherwise time
+	// out a POST the receiver already took and send it again. TestPostTimeout shortens it for itself.
+	e.q.w.post = time.Minute
 	t.Cleanup(func() {
 		e.q.cancel()
 		e.q.wg.Wait()
@@ -122,14 +125,67 @@ func newTestExporter(t *testing.T, exporters map[string]core.ExporterSpec, secre
 	return e, snaps, log
 }
 
+// eventWait is how long a test waits for something the queue does before it fails: a guard against a hang, never
+// a bound on how fast the queue is, so a busy machine that stalls the test process does not fail the test.
+const eventWait = time.Minute
+
 func flush(t *testing.T, e *Exporter) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), eventWait)
 	defer cancel()
 	if err := e.Flush(ctx); err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
 }
+
+// waitFor polls ok until it holds, and fails t when it still does not after eventWait.
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(eventWait); !ok(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s, after %s", what, eventWait)
+		}
+	}
+}
+
+// fakeTimers stand in for a queue's timers, the batch's wait and a try's delay. Each timer a worker starts comes on
+// started with its duration. A held timer fires only when the test fires it; any other is a real one.
+type fakeTimers struct{ started chan *fakeTimer }
+
+type fakeTimer struct {
+	d    time.Duration
+	fire chan time.Time // nil for a real timer
+}
+
+// useTimers gives e's queue fake timers, held or real. Call it before the first call starts a worker.
+func useTimers(e *Exporter, held bool) *fakeTimers {
+	f := &fakeTimers{started: make(chan *fakeTimer, 100)}
+	e.q.newTimer = func(d time.Duration) (<-chan time.Time, func() bool) {
+		if !held {
+			f.started <- &fakeTimer{d: d}
+			return realTimer(d)
+		}
+		ft := &fakeTimer{d: d, fire: make(chan time.Time, 1)}
+		f.started <- ft
+		return ft.fire, func() bool { return true }
+	}
+	return f
+}
+
+// next returns the next timer a worker started, waiting for it.
+func (f *fakeTimers) next(t *testing.T) *fakeTimer {
+	t.Helper()
+	select {
+	case ft := <-f.started:
+		return ft
+	case <-time.After(eventWait):
+		t.Fatalf("no timer started in %s", eventWait)
+		return nil
+	}
+}
+
+// Fire fires a held timer: its time has passed.
+func (ft *fakeTimer) Fire() { ft.fire <- t0 }
 
 // laneOf returns the lane of exporter name of project demo, or nil.
 func laneOf(e *Exporter, name string) *lane {
@@ -168,8 +224,11 @@ func queued(e *Exporter) int {
 type answer struct {
 	status     int
 	retryAfter string        // the Retry-After header; "" for none
-	delay      time.Duration // how long it takes to answer, cut short when the client gives up
+	delay      time.Duration // how long it takes to answer, cut short when the client gives up or the test ends
 }
+
+// noAnswer is an answer's delay that outlasts the test: the receiver answers nothing while the test runs.
+const noAnswer = time.Hour
 
 // scriptRcv is a traces endpoint that answers its script in order, then 200, and records when each request came.
 type scriptRcv struct {
@@ -181,6 +240,7 @@ type scriptRcv struct {
 
 func startScript(t *testing.T, script ...answer) *scriptRcv {
 	r := &scriptRcv{script: script}
+	ended := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.mu.Lock()
 		r.times = append(r.times, time.Now())
@@ -194,6 +254,8 @@ func startScript(t *testing.T, script ...answer) *scriptRcv {
 			case <-time.After(a.delay):
 			case <-req.Context().Done():
 				return
+			case <-ended:
+				return
 			}
 		}
 		if a.retryAfter != "" {
@@ -202,6 +264,7 @@ func startScript(t *testing.T, script ...answer) *scriptRcv {
 		w.WriteHeader(a.status)
 	}))
 	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(ended) }) // first: Close waits for the answers still held
 	r.URL = srv.URL + "/v1/traces"
 	return r
 }
@@ -342,13 +405,14 @@ func TestQueuePerExporterFull(t *testing.T) {
 	}
 }
 
-// TestBatch512OrOneSecond: a batch goes out at batchSpans spans, or batchWait after its first call.
+// TestBatch512OrOneSecond: a batch goes out at batchSpans spans, or batchWait after its first call, not before.
+// The batch timers fire only when the test fires them, so nothing here rests on how fast the machine is.
 func TestBatch512OrOneSecond(t *testing.T) {
 	rcv := oteltest.Start(t)
 	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL}}, nil)
-	// A POST of 510 spans can take longer than the test's 200 ms on a busy machine, and a try that timed out
-	// after the receiver kept it would be sent again: this test counts spans, so it waits longer.
-	e.q.w.post = 10 * time.Second
+	timers := useTimers(e, true)
+	// 300 calls of 3 spans. The first 170 make 510 spans and the 171st would pass batchSpans, so that batch goes out
+	// with no timer fired. The other 130 calls, 390 spans, wait for their batch's timer.
 	for i := range 300 {
 		end := okEnd()
 		id := fmt.Sprintf("0195f0a8-7c3e-7000-8000-%012d", i)
@@ -356,30 +420,40 @@ func TestBatch512OrOneSecond(t *testing.T) {
 		end.Rows = []core.CallRow{okRow(id, 1), okRow(id+"-2", 2)}
 		e.CallEnded(end)
 	}
-	flush(t, e)
-	reqs := rcv.Requests()
-	total := 0
-	for _, r := range reqs {
-		if r.Spans > batchSpans {
-			t.Errorf("a POST of %d spans, over %d", r.Spans, batchSpans)
+	var second *fakeTimer
+	for i := range 2 {
+		if second = timers.next(t); second.d != batchWait {
+			t.Fatalf("batch %d waits %s, want batchWait %s", i+1, second.d, batchWait)
 		}
-		total += r.Spans
 	}
-	if total != 900 || len(reqs) < 2 || len(reqs) > 50 {
-		t.Fatalf("%d requests of %d spans in all: %+v; want 900 spans in batches", len(reqs), total, reqs)
+	// The worker starts the second batch's timer after the first batch's POST was answered.
+	if reqs := rcv.Requests(); len(reqs) != 1 || reqs[0].Spans != 510 {
+		t.Fatalf("requests %+v at the second batch; want one of 510 spans, sent at batchSpans", reqs)
+	}
+	l := laneOf(e, "local")
+	waitFor(t, "the worker did not take every call", func() bool { return len(l.ch) == 0 })
+	second.Fire() // its batchWait passed
+	flush(t, e)
+	if reqs := rcv.Requests(); len(reqs) != 2 || reqs[1].Spans != 390 {
+		t.Fatalf("requests %+v; want a second of 390 spans", reqs)
 	}
 
-	// A lone call goes out batchWait after it came, not later.
-	start := time.Now()
+	// A lone call waits batchWait. A call that comes while it waits joins its batch, so it was not sent at once;
+	// it goes out when the timer fires, with that call.
 	e.CallEnded(okEnd())
-	for len(rcv.Requests()) == len(reqs) {
-		if time.Since(start) > batchWait+500*time.Millisecond {
-			t.Fatalf("a lone call not sent %s after it came; batchWait is %s", time.Since(start), batchWait)
-		}
-		time.Sleep(2 * time.Millisecond)
+	lone := timers.next(t)
+	if lone.d != batchWait {
+		t.Fatalf("a lone call waits %s, want batchWait %s", lone.d, batchWait)
 	}
-	if took := time.Since(start); took < batchWait {
-		t.Errorf("a lone call went out after %s, before batchWait %s: it was not batched", took, batchWait)
+	e.CallEnded(okEnd())
+	waitFor(t, "the worker did not take the second call", func() bool { return len(l.ch) == 0 })
+	if n := len(rcv.Requests()); n != 2 {
+		t.Fatalf("%d requests before the lone call's batchWait passed, want 2: it was not batched", n)
+	}
+	lone.Fire()
+	flush(t, e)
+	if reqs := rcv.Requests(); len(reqs) != 3 || reqs[2].Spans != 4 {
+		t.Fatalf("requests %+v; want a third of 4 spans, both calls", reqs)
 	}
 }
 
@@ -470,8 +544,7 @@ func TestExportByteCap(t *testing.T) {
 	rcv := startCapRcv(t, 0)
 	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL, Content: core.ContentFull}}, nil)
 	e.d.Captures = bigCapture(t)
-	e.q.w.post = 10 * time.Second // a POST of megabytes can take longer than 200 ms on a busy machine
-	e.CallEnded(bigCall(7))       // 8 spans, about 5.3 MiB
+	e.CallEnded(bigCall(7)) // 8 spans, about 5.3 MiB
 	flush(t, e)
 	reqs := rcv.requests()
 	if len(reqs) < 2 || rcv.spansOf(testCall) != 8 {
@@ -504,9 +577,8 @@ func TestExport413Split(t *testing.T) {
 			rcv := startCapRcv(t, tc.limit)
 			e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL, Content: core.ContentFull}}, nil)
 			e.d.Captures = bigCapture(t)
-			e.q.w.post = 10 * time.Second
-			e.q.w.batch = 300 * time.Millisecond // the 21 calls go out in one batch
-			e.CallEnded(bigCall(2))              // 3 spans, about 1.5 MiB
+			timers := useTimers(e, true)
+			e.CallEnded(bigCall(2)) // 3 spans, about 1.5 MiB
 			var small []string
 			for i := range 20 {
 				end := okEnd()
@@ -516,6 +588,10 @@ func TestExport413Split(t *testing.T) {
 				e.CallEnded(end)
 				small = append(small, id)
 			}
+			// The 21 calls go out in one batch: its timer fires once the worker took them all.
+			batch := timers.next(t)
+			waitFor(t, "the worker did not take every call", func() bool { return len(laneOf(e, "local").ch) == 0 })
+			batch.Fire()
 			flush(t, e)
 			reqs := rcv.requests()
 			if len(reqs) == 0 || reqs[0].spans != 43 || reqs[0].size <= tc.limit {
@@ -537,33 +613,25 @@ func TestExport413Split(t *testing.T) {
 	}
 }
 
-// TestSlowExporterDoesNotHoldOthers: a backend that takes a second per request holds up only its own lane.
+// TestSlowExporterDoesNotHoldOthers: a backend that does not answer holds up only its own lane. Its first POST is
+// out, and stays unanswered while the test runs, before the other calls come: the fast lane sends all of them.
 func TestSlowExporterDoesNotHoldOthers(t *testing.T) {
-	slow := startScript(t, answer{status: 200, delay: time.Second}, answer{status: 200, delay: time.Second},
-		answer{status: 200, delay: time.Second}, answer{status: 200, delay: time.Second})
+	slow := startScript(t, answer{status: 200, delay: noAnswer})
 	fast := oteltest.Start(t)
 	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"slow": {Endpoint: slow.URL}, "fast": {Endpoint: fast.URL}}, nil)
-	start := time.Now()
-	for range 50 {
+	e.q.w.post = noAnswer
+	e.CallEnded(okEnd())
+	waitFor(t, "the slow exporter got no request", func() bool { return len(slow.requests()) == 1 })
+	for range 49 {
 		e.CallEnded(okEnd())
 	}
-	fast.Wait(t, 100, 300*time.Millisecond)
-	// The slow lane's first request can start after the fast lane is done; wait for it, but less than its 1 s answer delay.
-	for wait := time.Now(); len(slow.requests()) == 0 && time.Since(wait) < 900*time.Millisecond; {
-		time.Sleep(2 * time.Millisecond)
-	}
-	if n := len(slow.requests()); n == 0 {
-		t.Fatalf("the slow exporter got no request in %s", time.Since(start))
-	}
-	if c := countsOf(laneOf(e, "slow")); c.sent != 0 {
-		t.Fatalf("the slow exporter sent %d spans already; the test proves nothing", c.sent)
-	}
 	// The receiver keeps the spans before it answers, and the lane counts them when the answer comes.
-	for wait := time.Now(); countsOf(laneOf(e, "fast")).sent != 100 && time.Since(wait) < 500*time.Millisecond; {
-		time.Sleep(2 * time.Millisecond)
+	waitFor(t, "the fast exporter did not count 100 spans sent", func() bool { return countsOf(laneOf(e, "fast")).sent == 100 })
+	if n := len(fast.Spans()); n != 100 {
+		t.Errorf("the fast receiver got %d spans, want 100", n)
 	}
-	if c := countsOf(laneOf(e, "fast")); c.sent != 100 {
-		t.Errorf("the fast exporter counted %d spans sent, want 100", c.sent)
+	if n, c := len(slow.requests()), countsOf(laneOf(e, "slow")); n != 1 || c.sent != 0 || c.failed != 0 {
+		t.Errorf("the slow exporter: %d requests, counts %+v; want its first POST still out", n, c)
 	}
 }
 
@@ -629,33 +697,44 @@ func TestRetries(t *testing.T) {
 
 // TestRetryAfter: a Retry-After longer than the delay is waited, up to maxRetryAfter; a shorter one is not.
 func TestRetryAfter(t *testing.T) {
-	gap := func(t *testing.T, a answer) time.Duration {
+	// retryWait returns the delay the queue waited before its second try. The timers are real ones it records.
+	retryWait := func(t *testing.T, a answer) time.Duration {
 		t.Helper()
 		rcv := startScript(t, a)
 		e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL}}, nil)
+		timers := useTimers(e, false)
 		e.CallEnded(okEnd())
 		flush(t, e)
 		times := rcv.requests()
 		if len(times) != 2 || countsOf(laneOf(e, "local")).sent != 2 {
 			t.Fatalf("%d requests, counts %+v; want 2 and the spans sent", len(times), countsOf(laneOf(e, "local")))
 		}
-		return times[1].Sub(times[0])
+		if d := timers.next(t).d; d != batchWait {
+			t.Fatalf("the batch waited %s, want batchWait %s", d, batchWait)
+		}
+		d := timers.next(t).d
+		if gap := times[1].Sub(times[0]); gap < d {
+			t.Errorf("the second try came %s after the first, before the %s delay ended", gap, d)
+		}
+		return d
 	}
 	// One second, capped at maxRetryAfter (100 ms here), and longer than the 10 ms delay.
-	if d := gap(t, answer{status: 429, retryAfter: "1"}); d < maxRetryAfter || d >= time.Second {
-		t.Errorf("429 with Retry-After 1: tried again after %s, want %s (the cap)", d, maxRetryAfter)
+	if d := retryWait(t, answer{status: 429, retryAfter: "1"}); d != maxRetryAfter {
+		t.Errorf("429 with Retry-After 1: waited %s to try again, want %s (the cap)", d, maxRetryAfter)
 	}
 	// Zero is shorter than the delay: the delay counts.
-	if d := gap(t, answer{status: 503, retryAfter: "0"}); d < retryDelays[0] || d >= maxRetryAfter {
-		t.Errorf("503 with Retry-After 0: tried again after %s, want about %s", d, retryDelays[0])
+	if d := retryWait(t, answer{status: 503, retryAfter: "0"}); d != retryDelays[0] {
+		t.Errorf("503 with Retry-After 0: waited %s to try again, want the delay %s", d, retryDelays[0])
 	}
 }
 
-// TestPostTimeout: a POST gets postTimeout; one that gets no answer in time is a try with no answer.
+// TestPostTimeout: a POST gets postTimeout; one that gets no answer in time is a try with no answer. The backend
+// answers nothing while the test runs, so only the timeout ends a try, and Flush returns only once all four ended.
 func TestPostTimeout(t *testing.T) {
-	late := answer{status: 200, delay: time.Second}
-	rcv := startScript(t, late, late, late, late)
+	never := answer{status: 200, delay: noAnswer}
+	rcv := startScript(t, never, never, never, never)
 	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL}}, nil)
+	e.q.w.post = postTimeout
 	start := time.Now()
 	e.CallEnded(okEnd())
 	flush(t, e)
@@ -664,7 +743,7 @@ func TestPostTimeout(t *testing.T) {
 	if n, c := len(rcv.requests()), countsOf(l); n != 1+len(retryDelays) || c.failed != 2 || c.sent != 0 {
 		t.Errorf("%d requests, counts %+v; want 4 and 2 spans failed", n, c)
 	}
-	if took < 4*postTimeout || took > 4*time.Second {
+	if took < 4*postTimeout {
 		t.Errorf("four tries took %s; each should wait %s", took, postTimeout)
 	}
 	if msg := lastError(l); !strings.Contains(msg, "deadline") {
@@ -684,23 +763,23 @@ func TestFlushAndDrain(t *testing.T) {
 		t.Fatalf("after Flush: %d spans, %d calls held; want 10 and 0", n, queued(e))
 	}
 
-	// Drain does not wait for batchWait: with a minute of it, the calls still go out at once.
+	// Drain does not wait for batchWait: the batch's timer never fires, and the calls still go out before Drain's
+	// context ends.
 	rcv2 := oteltest.Start(t)
 	e2, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv2.URL}}, nil)
-	e2.q.w.batch = time.Minute // before the first call starts the worker
+	timers := useTimers(e2, true)
 	for range 3 {
 		e2.CallEnded(okEnd())
 	}
-	time.Sleep(50 * time.Millisecond)
+	timers.next(t) // the worker holds the batch
 	if n := len(rcv2.Requests()); n != 0 {
 		t.Fatalf("%d requests before batchWait", n)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), eventWait)
 	defer cancel()
-	start := time.Now()
 	e2.Drain(ctx)
-	if took, n := time.Since(start), len(rcv2.Spans()); n != 6 || took > 2*time.Second || ctx.Err() != nil {
-		t.Fatalf("Drain took %s and sent %d spans; want 6 at once", took, n)
+	if n := len(rcv2.Spans()); n != 6 || ctx.Err() != nil {
+		t.Fatalf("Drain sent %d spans, its context %v; want 6, and Drain done before it ended", n, ctx.Err())
 	}
 	if e2.q.ctx.Err() == nil {
 		t.Error("the workers' context is still live after Drain")
@@ -712,28 +791,28 @@ func TestFlushAndDrain(t *testing.T) {
 	e2.Drain(ctx) // a second Drain does nothing more
 
 	// At stop a batch gets one try: a backend answering 503 does not hold Drain for the spec's delays, whether
-	// the batch was already waiting to try again or is taken at the stop. Its spans count as failed.
+	// the batch was already waiting to try again or is taken at the stop. Its spans count as failed. The timers
+	// fire only when the test fires them, so only Drain can end the retry's delay or the batch's wait.
 	for _, held := range []bool{true, false} {
 		rcv3 := oteltest.Start(t)
 		rcv3.Answer(http.StatusServiceUnavailable)
 		e3, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv3.URL}}, nil)
-		e3.q.w.retries = []time.Duration{time.Second, 4 * time.Second, 16 * time.Second}
-		if !held {
-			e3.q.w.batch = time.Minute
-		}
+		timers := useTimers(e3, true)
 		e3.CallEnded(okEnd())
-		for wait := time.Now(); held && len(rcv3.Requests()) == 0; time.Sleep(2 * time.Millisecond) {
-			if time.Since(wait) > 2*time.Second {
-				t.Fatal("the first try never came")
+		batch := timers.next(t)
+		if held {
+			batch.Fire()
+			if d := timers.next(t).d; d != retryDelays[0] { // the 503 came, and the batch waits to try again
+				t.Fatalf("held: the batch waits %s after the 503, want %s", d, retryDelays[0])
 			}
 		}
-		ctx3, cancel3 := context.WithTimeout(context.Background(), 5*time.Second)
-		start = time.Now()
+		ctx3, cancel3 := context.WithTimeout(context.Background(), eventWait)
 		e3.Drain(ctx3)
-		took := time.Since(start)
+		err := ctx3.Err()
 		cancel3()
-		if n, c := len(rcv3.Requests()), countsOf(laneOf(e3, "local")); took > time.Second || n != 1 || c.failed != 2 || queued(e3) != 0 {
-			t.Errorf("held %v: Drain took %s after %d tries, counts %+v; want under 1s, 1 try and 2 spans failed", held, took, n, c)
+		if n, c := len(rcv3.Requests()), countsOf(laneOf(e3, "local")); err != nil || n != 1 || c.failed != 2 || queued(e3) != 0 {
+			t.Errorf("held %v: Drain ended with context error %v after %d tries, counts %+v; want before it, 1 try and 2 spans failed",
+				held, err, n, c)
 		}
 	}
 }
@@ -741,15 +820,11 @@ func TestFlushAndDrain(t *testing.T) {
 // TestDrainDeadlineCounts: when Drain's ctx ends first, a call still queued counts as dropped and the batch
 // being sent as failed, so every span is counted once.
 func TestDrainDeadlineCounts(t *testing.T) {
-	rcv := startScript(t, answer{status: 200, delay: 5 * time.Second})
+	rcv := startScript(t, answer{status: 200, delay: noAnswer})
 	e, _, _ := newTestExporter(t, map[string]core.ExporterSpec{"local": {Endpoint: rcv.URL}}, nil)
-	e.q.w.post = 10 * time.Second
+	e.q.w.post = noAnswer
 	e.CallEnded(okEnd())
-	for wait := time.Now(); len(rcv.requests()) == 0; time.Sleep(2 * time.Millisecond) {
-		if time.Since(wait) > 2*time.Second {
-			t.Fatal("the first POST never came")
-		}
-	}
+	waitFor(t, "the first POST never came", func() bool { return len(rcv.requests()) > 0 })
 	for range 3 { // queued behind the POST the receiver holds
 		e.CallEnded(okEnd())
 	}

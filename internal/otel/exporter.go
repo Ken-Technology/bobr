@@ -67,6 +67,9 @@ type lane struct {
 type queue struct {
 	e *Exporter
 	w laneWaits
+	// newTimer starts the timer of a batch's wait or of a try's delay: fire fires once d has passed, and stop ends
+	// the timer. Tests replace it with timers they fire themselves.
+	newTimer func(d time.Duration) (fire <-chan time.Time, stop func() bool)
 
 	mu     sync.Mutex
 	lanes  map[laneKey]*lane
@@ -85,12 +88,19 @@ type queue struct {
 func newQueue(e *Exporter) *queue {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &queue{
-		e:     e,
-		w:     laneWaits{batch: batchWait, post: postTimeout, maxRetryAfter: maxRetryAfter, retries: slices.Clone(retryDelays)},
-		lanes: map[laneKey]*lane{},
-		ctx:   ctx, cancel: cancel,
+		e:        e,
+		w:        laneWaits{batch: batchWait, post: postTimeout, maxRetryAfter: maxRetryAfter, retries: slices.Clone(retryDelays)},
+		newTimer: realTimer,
+		lanes:    map[laneKey]*lane{},
+		ctx:      ctx, cancel: cancel,
 		drain: make(chan struct{}),
 	}
+}
+
+// realTimer is a queue's timer outside tests: a time.Timer.
+func realTimer(d time.Duration) (<-chan time.Time, func() bool) {
+	t := time.NewTimer(d)
+	return t.C, t.Stop
 }
 
 // CallEnded queues the call for each enabled exporter of its project and returns at once. It skips a call
@@ -220,7 +230,7 @@ func (q *queue) work(l *lane) {
 				b.add(q.prepare(l, end))
 			}
 		}
-		timer := time.NewTimer(q.w.batch)
+		fire, stop := q.newTimer(q.w.batch)
 	fill:
 		for len(b.spans) < batchSpans {
 			var end *core.CallEnd
@@ -233,7 +243,7 @@ func (q *queue) work(l *lane) {
 			} else {
 				select {
 				case end = <-l.ch:
-				case <-timer.C:
+				case <-fire:
 					break fill
 				case <-q.drain:
 					continue // take what is queued without waiting
@@ -248,7 +258,7 @@ func (q *queue) work(l *lane) {
 			}
 			b.add(p)
 		}
-		timer.Stop()
+		stop()
 		q.send(l, &b)
 		l.mu.Lock()
 		l.busy -= b.calls
@@ -369,10 +379,10 @@ func (q *queue) giveUp(l *lane, spans, status int, err error) {
 
 // wait waits d before the next try: false, at once, when Drain begins or q.ctx ends first.
 func (q *queue) wait(d time.Duration) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
+	fire, stop := q.newTimer(d)
+	defer stop()
 	select {
-	case <-t.C:
+	case <-fire:
 		return true
 	case <-q.drain:
 		return false
