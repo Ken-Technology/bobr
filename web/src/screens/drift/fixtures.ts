@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented drift rows for `pnpm demo`: operation lead.fit, the questions b2b (boolean) and seniority
-// (score), and the vendors fake-w1 and fake-w2. Values are fixed per day back from today (UTC);
-// fake-w1's b2b drops on the last three days, so it is flagged shift there. Flags follow the report's
+// (score), and the vendors fake-a and fake-b. Values are fixed per day back from today (UTC);
+// fake-a's b2b drops on the last three days, so it is flagged shift there. Flags follow the report's
 // rules with the asked min and threshold. Only fixtures mode imports this file.
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { DriftAnswerRow } from './drift';
 
 const DAY = 86_400_000;
 const BASELINE_DAYS = 14;
-const VENDORS = ['fake-w1', 'fake-w2'];
+const VENDORS = ['fake-a', 'fake-b'];
 const QUESTIONS = [{ id: 'b2b', kind: 'boolean' }, { id: 'seniority', kind: 'score' }];
 
 const round = (v: number) => Math.round(v * 1e6) / 1e6;
