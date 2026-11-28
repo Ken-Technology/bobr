@@ -150,7 +150,7 @@ function PresetFields({ presets, adapters, onSaved }: { presets: Preset[]; adapt
   return (
     <div className="rg-form">
       <div className="vf-group">
-        {select('Preset', chosen, presets.map((p) => [p.name, `${p.name} - ${p.adapter}`]), (v) => {
+        {select('Preset', chosen, presets.map((p) => [p.name, p.adapter === p.name ? p.name : `${p.name} (${p.adapter})`]), (v) => {
           setChosen(v);
           setForm(formOf(presets.find((p) => p.name === v)!));
         })}
