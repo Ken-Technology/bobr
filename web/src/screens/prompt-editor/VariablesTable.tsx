@@ -85,7 +85,7 @@ export function VariablesTable({ spec, onChange }: {
                 <td>
                   <input type="checkbox" aria-label={`Variable ${n} required`} checked={v.required !== false} onChange={(e) => set(i, { required: e.target.checked ? undefined : false })} />
                 </td>
-                <td>
+                <td data-label="Default">
                   <input
                     className="input"
                     aria-label={`Variable ${n} default`}
@@ -97,7 +97,7 @@ export function VariablesTable({ spec, onChange }: {
                   />
                   {clash && <div className="pe-err">{REQUIRED_DEFAULT}</div>}
                 </td>
-                <td>
+                <td data-label="Description">
                   <input className="input" aria-label={`Variable ${n} description`} placeholder="Description" value={v.description ?? ''} autoComplete="off" onChange={(e) => set(i, { description: e.target.value })} />
                 </td>
                 <td>
