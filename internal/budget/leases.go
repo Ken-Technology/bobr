@@ -27,9 +27,9 @@ import (
 // moment, even when the lease would cover it after the grant: a few milliseconds per lease every 10
 // seconds.
 //
-// A call waits on grants once, for at most 200 ms in all. Within that wait it may run more than one
-// grant: when other calls draw what its grant got before it draws, and the bucket did not cut the
-// grant short, it grants again until it draws or the 200 ms run out.
+// A call waits on grants once, for at most 5 seconds in all (grantWait). Within that wait it may run
+// more than one grant: when other calls draw what its grant got before it draws, and the bucket did not
+// cut the grant short, it grants again until it draws or the wait runs out.
 
 func init() {
 	register("leases", 10*time.Second, true, func(ctx context.Context, s *Service, a *api.API) error { return s.adm.round(ctx) })
@@ -44,8 +44,20 @@ const (
 )
 
 // grantWait is the most one attempt waits on lease grants, for all its short buckets together, and the
-// most one renewal waits on the store. Each admitter keeps it in wait, which a test may raise.
-const grantWait = 200 * time.Millisecond
+// most a grant runs that warms a lease for the attempts after one that could not wait. A grant waits for
+// the project's budgets lock while a recount holds it, as a new budget's first recount does just when its
+// first calls come, so on a busy database or over a long window a store that works can take a second or
+// more: the attempt waits that out instead of refusing as unreadable state. A store that has not answered
+// in 5 seconds counts as down, and the attempt is refused with a retry after unavailableRetry, also 5
+// seconds; a store that answers with an error, such as a refused connection, refuses it at once. Each
+// admitter keeps it in wait, which a test may lower.
+const grantWait = 5 * time.Second
+
+// renewWait is the most one renewal waits on the store. Nothing draws from a lease while its renewal runs,
+// so a renewal waits only briefly: one that runs out leaves the lease as its last grant set it, until it
+// expires, and an attempt the lease cannot cover grants it again within grantWait. Each admitter keeps it
+// in renew, which a test may raise.
+const renewWait = 200 * time.Millisecond
 
 // errGrantPanic is the error of a grant that panicked.
 var errGrantPanic = errors.New("lease grant panicked")
@@ -301,7 +313,7 @@ func (a *admitter) round(ctx context.Context) error {
 	slices.SortFunc(renew, func(x, y renewal) int { return compareLeaseKeys(x.lk, y.lk) })
 	var first error
 	for _, r := range renew {
-		gctx, cancel := context.WithTimeout(ctx, a.wait)
+		gctx, cancel := context.WithTimeout(ctx, a.renew)
 		err := a.grant(gctx, r.lk.project, r.lk.key, r.l, 0)
 		cancel()
 		if err != nil {

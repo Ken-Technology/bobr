@@ -24,11 +24,12 @@ import (
 type admitter struct {
 	s      *Service
 	leases *leaseTable
-	wait   time.Duration // grantWait; a test raises it before the first attempt
+	wait   time.Duration // grantWait; a test lowers it before the first attempt
+	renew  time.Duration // renewWait; a test raises it before the first renewal
 }
 
 func newAdmitter(s *Service) *admitter {
-	return &admitter{s: s, leases: newLeaseTable(), wait: grantWait}
+	return &admitter{s: s, leases: newLeaseTable(), wait: grantWait, renew: renewWait}
 }
 
 // hardPart is one hard bucket an attempt holds on.
