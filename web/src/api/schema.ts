@@ -829,7 +829,9 @@ export interface paths {
          * @description Rows are stored with `trusted=false`, `source="ingest"` and `caller`
          *     set to the key's name, whatever the body says, in the key's project,
          *     and never count toward a budget or a limit. A row whose `external_id` already exists in the project is
-         *     skipped. A trusted row with the same `external_id`, such as an
+         *     skipped. So is a row whose `id` already exists in this instance, possibly in another project, so an
+         *     `id` should be one the caller made itself, a random UUID. A first attempt's row with no `id` takes its
+         *     `call_id` as its `id`. A trusted row with the same `external_id`, such as an
          *     import's, later takes the posted row's place. Rows posted here are stored untrusted, and bobr prices each
          *     from its price table: `cost_usd`, `cost_source` and
          *     `usage.vendor_cost_usd` are not used for the cost. An import keeps
@@ -8876,7 +8878,7 @@ export interface components {
         };
         LedgerWriteResult: {
             inserted: number;
-            /** @description Rows whose external_id already existed. */
+            /** @description Rows whose id already existed in the instance, in any project, or whose external_id already existed in the project. */
             skipped: number;
         };
         /** @description A JSON-RPC 2.0 request, notification or response. */

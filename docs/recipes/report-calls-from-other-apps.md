@@ -27,7 +27,7 @@ export APP_KEY=$(bobr key create app-2 --role call --reason "app-2 reports its c
 
 ## 2. Post a row
 
-`POST /v1/ledger/calls` takes up to 1,000 rows at a time, as `{"calls": [...]}`. A row needs `started_at`, `operation` and `status`; send the model, the vendor, the token counts and whatever else you know. `external_id` is your own id for the call: a row whose `external_id` the project has already stored is skipped, so you can send a row again after a failed post.
+`POST /v1/ledger/calls` takes up to 1,000 rows at a time, as `{"calls": [...]}`. A row needs `started_at`, `operation` and `status`; send the model, the vendor, the token counts and whatever else you know. `external_id` is your own id for the call: a row whose `external_id` the project has already stored is skipped, so you can send a row again after a failed post. A row is also skipped when its `id` (with no `id`, a first attempt's `call_id`) already exists in this instance, possibly in another project, so send only ids you made yourself, random UUIDs.
 
 ```sh test
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
