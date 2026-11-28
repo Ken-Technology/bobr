@@ -336,7 +336,7 @@ bin/fakevendor -listen 127.0.0.1:9902 -cache breakpoints -cache-min 256 -cache-t
 | `-cache-min` | `1024` | the shortest prefix, in tokens, the cache writes or reads |
 | `-cache-ttl` | `5m` | an entry's life, renewed by each read; in `breakpoints` mode, that of a block marked without `"ttl": "1h"` |
 | `-cache-long-ttl` | `1h` | `breakpoints` mode: the life of a block marked `"ttl": "1h"` |
-| `-replicas` | `1` | the replicas, each with its own cache |
+| `-replicas` | `1` | the replicas, each with its own cache, at most 1024 |
 | `-affinity` | `sticky` | how a call picks its replica: `sticky` or `random`, see below |
 
 In Go, `Vendor.SetCache(fakevendor.CacheConfig{Mode, BlockTokens, MinTokens, TTL, LongTTL, Replicas, Affinity})` does the same, before the first request. A zero field takes the flag's default, and the zero config turns the cache off. It empties the cache and zeroes its totals.

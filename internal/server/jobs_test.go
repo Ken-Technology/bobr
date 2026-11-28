@@ -187,18 +187,16 @@ func TestLockedJobRunsInOneProcessAtATime(t *testing.T) {
 			}}))
 		stops = append(stops, stop)
 	}
-	time.Sleep(500 * time.Millisecond)
+	// Each locked round takes the lock through the database, so a starved host or a slow database runs
+	// the three rounds late: wait for them, not for a fixed time.
+	waitFor(t, 60*time.Second, "the locked job did not run 3 rounds, or the per-process job did not run in each server", func() bool {
+		return lockedRounds.Load() >= 3 && perProcess[0].Load() > 0 && perProcess[1].Load() > 0
+	})
 	for _, stop := range stops {
 		stop()
 	}
 	if n := overlaps.Load(); n != 0 {
 		t.Fatalf("the locked job ran in both servers at once %d times", n)
-	}
-	if n := lockedRounds.Load(); n < 3 {
-		t.Fatalf("the locked job ran %d rounds in 500ms, want at least 3", n)
-	}
-	if perProcess[0].Load() == 0 || perProcess[1].Load() == 0 {
-		t.Fatalf("the per-process job ran %d and %d rounds, want some in each server", perProcess[0].Load(), perProcess[1].Load())
 	}
 }
 

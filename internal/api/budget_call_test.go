@@ -68,6 +68,7 @@ func runReroute(t *testing.T) (*servertest.Server, *fakevendor.Vendor) {
 	t.Helper()
 	srv, fakeA, _ := budgetSlice(t)
 	putBudget(t, srv, "fake-a-monthly", `{"match":{"vendor":["fake-a"]},"limit":3}`)
+	srv.WaitBudgetState(t)
 	for call := 1; call <= 3; call++ {
 		resp, body := budgetCall(t, srv, "support.metered", "metered-1")
 		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-a" || resp.Header.Get(core.HeaderBudget) != "" {
@@ -100,6 +101,7 @@ func TestBudgetReroutes(t *testing.T) {
 func TestBudgetOver(t *testing.T) {
 	srv, _, _ := budgetSlice(t)
 	putBudget(t, srv, "metered-op", `{"match":{"operation":["support.metered"]},"limit":2}`)
+	srv.WaitBudgetState(t)
 	for call := 1; call <= 2; call++ {
 		resp, body := budgetCall(t, srv, "support.metered", "metered-1")
 		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderBudget) != "" {

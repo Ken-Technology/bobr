@@ -172,8 +172,12 @@ func cacheOf(v *Vendor) *promptCache {
 	return nil
 }
 
-// check refuses a mode, an affinity or a negative number the cache does not know, and a BlockTokens so large
-// that its bytes overflow the block loop in serve.
+// maxReplicas is the most replicas a cache may have: each one is a map made up front, so a huge count would
+// use up memory before the first request.
+const maxReplicas = 1024
+
+// check refuses a mode, an affinity or a negative number the cache does not know, a BlockTokens so large
+// that its bytes overflow the block loop in serve, and more than maxReplicas replicas.
 func (c CacheConfig) check() error {
 	if c.Mode != "" && c.Mode != "auto" && c.Mode != "breakpoints" {
 		return fmt.Errorf("fakevendor: cache mode must be auto or breakpoints, got %q", c.Mode)
@@ -192,6 +196,9 @@ func (c CacheConfig) check() error {
 	}
 	if c.BlockTokens > math.MaxInt32 {
 		return fmt.Errorf("fakevendor: cache BlockTokens %d is too large", c.BlockTokens)
+	}
+	if c.Replicas > maxReplicas {
+		return fmt.Errorf("fakevendor: cache Replicas %d is too large, at most %d", c.Replicas, maxReplicas)
 	}
 	return nil
 }
@@ -505,7 +512,7 @@ func cacheFlags(fs *flag.FlagSet) func(v *Vendor) error {
 	minTokens := fs.Int("cache-min", 1024, "the shortest prefix, in tokens, the cache keeps")
 	ttl := fs.Duration("cache-ttl", 5*time.Minute, "a cache entry's life, renewed by each read; in breakpoints mode, that of a block marked without \"ttl\": \"1h\"")
 	longTTL := fs.Duration("cache-long-ttl", time.Hour, "breakpoints mode: the life of a block marked \"ttl\": \"1h\"")
-	replicas := fs.Int("replicas", 1, "the replicas, each with its own prompt cache")
+	replicas := fs.Int("replicas", 1, "the replicas, each with its own prompt cache, at most 1024")
 	affinity := fs.String("affinity", "sticky", "how a call picks its replica: sticky by its prompt_cache_key, random ignores the key")
 	return func(v *Vendor) error {
 		if *mode == "" {

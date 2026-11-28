@@ -54,9 +54,10 @@ func (r *stateRounds) watch(p *api.Parts) {
 
 // WaitBudgetState waits until a round of the budget state job that began after the call has succeeded, so the
 // state cache holds every budget written before the call, read just now. It fails the test when none has
-// within 60 seconds. A test calls it after it writes a hard budget and before the calls the budget acts on:
-// the call path fails closed, with "budget state is unavailable", while the cache holds no successful
-// refresh of the last 10 seconds, and on a starved host the first refresh can take that long.
+// within 60 seconds. A test calls it after it writes a budget and before the calls the budget acts on: while
+// the cache holds no successful refresh of the last 10 seconds, the call path fails closed under a hard
+// budget, with "budget state is unavailable", and lets a call under a soft budget go with no mark, and on a
+// starved host the first refresh can take that long.
 func (s *Server) WaitBudgetState(t testing.TB) {
 	t.Helper()
 	since := time.Now()

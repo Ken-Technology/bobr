@@ -161,17 +161,20 @@ func TestBridgeEvalNoTemperature(t *testing.T) {
 	srv.MustCLI(t, "group", "add", "leads")
 	srv.MustCLI(t, "op", "add", "lead.chat", "--group", "leads", "--type", "evaluation", "--model", "judge-chat")
 
+	// The reply is bound to the chat path, and the body read is the one chat request about the items: a fake
+	// records every request that reaches its port, a stray one from elsewhere on the machine too.
+	const chat = "/v1/chat/completions"
 	sentBody := func() map[string]any {
 		t.Helper()
-		fakeA.Script(fakevendor.Reply{Text: bridgeEvalAnswer, Usage: &fakevendor.Usage{Prompt: 120, Completion: 40}})
-		seen := len(fakeA.Requests())
+		fakeA.Script(fakevendor.Reply{Path: chat, Text: bridgeEvalAnswer, Usage: &fakevendor.Usage{Prompt: 120, Completion: 40}})
+		seen := len(evalRequests(fakeA, chat))
 		resp, body := srv.Do(t, "POST", "/v1/evaluations", bridgeEvalBody, core.HeaderOperation, "lead.chat")
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%d: %s", resp.StatusCode, body)
 		}
-		got := fakeA.Requests()
+		got := evalRequests(fakeA, chat)
 		if len(got) != seen+1 {
-			t.Fatalf("fake-a got %d requests, want 1", len(got)-seen)
+			t.Fatalf("fake-a got %d tries, want 1; every request: %s", len(got)-seen, requestLines(fakeA))
 		}
 		var sent map[string]any
 		if err := json.Unmarshal(got[len(got)-1].Body, &sent); err != nil {
@@ -193,14 +196,17 @@ func TestBridgeEvalNoTemperature(t *testing.T) {
 }
 
 // evalTries is how many POSTs v took on path that ask about bridgeEvalBody's first item.
-func evalTries(v *fakevendor.Vendor, path string) int {
-	n := 0
+func evalTries(v *fakevendor.Vendor, path string) int { return len(evalRequests(v, path)) }
+
+// evalRequests is the POSTs v took on path that ask about bridgeEvalBody's first item, oldest first.
+func evalRequests(v *fakevendor.Vendor, path string) []fakevendor.Request {
+	var out []fakevendor.Request
 	for _, r := range v.Requests() {
 		if r.Method == http.MethodPost && r.Path == path && strings.Contains(string(r.Body), "Acme sells payroll software") {
-			n++
+			out = append(out, r)
 		}
 	}
-	return n
+	return out
 }
 
 // requestLines is the method and path of every request v took, for a failure message.
