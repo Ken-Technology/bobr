@@ -11,6 +11,14 @@ This page moves bobr to a new release, under Docker Compose or as a binary, and 
 1. **Back up.** Take a database backup and make sure you hold `BOBR_MASTER_KEY` ([Backup and restore](backup-and-restore.md)). Migrations only go forward, so the backup is how you go back.
 2. **Read the release notes** of every release between yours and the new one, on the [releases page](https://github.com/Ken-Technology/bobr/releases).
 3. **Check the release** you download ([Install](../install.md#verify-a-release)).
+4. **Fix the objects the new release no longer loads**, listed in the next section.
+
+## Stored objects a release stops loading
+
+A release can refuse a registry object an older release stored. bobr then leaves the object out when it loads the project, lists it under `skipped_objects` in `bobr status --json` and names it in its log ([Troubleshooting](troubleshooting.md)). Two changes do this:
+
+- **An override whose tenant or entity has a space at either end.** A call trims `X-Bobr-Tenant` and `X-Bobr-Entity`, so such an override never matched a call, and a write now refuses one. A stored one loads as skipped, and while an override is skipped bobr treats every call of the project as [sensitive](../concepts/capture-and-sensitive-calls.md#sensitive-operations), since the override it cannot read might turn capture off. That lasts until `bobr override delete <name>` removes it; add it again without the spaces if you still want it.
+- **An operation with a variant weight over 1,000,000.** A variant's weight is now at most 1,000,000, so the sum of an operation's weights cannot wrap around. A stored operation with a larger weight no longer loads, and calls that name it are refused. Lower its weights before you upgrade with `bobr variant set <op> <name> --weight <n>`: a variant's share is its weight over the sum, so dividing every weight by the same number keeps the split.
 
 ## Upgrade with Docker Compose
 
