@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from collections.abc import Generator
 from datetime import datetime, timezone
 from typing import Any, Literal, cast
@@ -28,6 +29,14 @@ _log = logging.getLogger("bobr")
 # The code of a failure that is not an SDK error, and the warning line, for each: the TypeScript SDK's.
 _OWN_CODE = {"outcome": "client_error", "score": "local"}
 _WARNING = {"outcome": "bobr: outcome not stored: %s (status %s)", "score": "bobr: score failed: %s (%s)"}
+_LOG_CODE = re.compile(r"[a-z0-9_.-]{1,64}")
+
+
+def _log_code(error: Error) -> str:
+    """An error's code for a warning line: the code when it looks like one of bobr's (1 to 64 of a-z, 0-9, '_', '.'
+    and '-'), else http_<status>. The code comes from the answer's body, so one from a proxy or the wrong server
+    cannot write a line of its own into the app's log. The error itself keeps the code as sent."""
+    return error.code if _LOG_CODE.fullmatch(error.code) else f"http_{error.status}"
 
 
 def not_stored(what: Literal["outcome", "score"], e: Exception) -> Error:
@@ -35,7 +44,7 @@ def not_stored(what: Literal["outcome", "score"], e: Exception) -> Error:
     e's text as the message and status 0. Logs one warning line on the logger bobr, naming the code and status
     and nothing of the outcome or score."""
     error = e if isinstance(e, Error) else Error(_OWN_CODE[what], str(e) or type(e).__name__)
-    _log.warning(_WARNING[what], error.code, error.status)
+    _log.warning(_WARNING[what], _log_code(error), error.status)
     return error
 
 
@@ -53,13 +62,17 @@ def _at(at: str | datetime | None) -> str | None:
 
 
 def _post(state: State, path: str, payload: dict[str, Any]) -> Generator[HTTPRequest, HTTPResponse | NoAnswer, Any]:
-    """POST payload to path once, with the key; the parsed JSON of a 200 answer. Fails as report() fails."""
+    """POST payload to path once, with the key; the parsed JSON of a 200 answer, or None when its body is not JSON.
+    Fails as report() fails."""
     headers = {"Authorization": f"Bearer {state.key}", "Content-Type": "application/json", "Accept": "application/json"}
     data = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode()
     answer = yield HTTPRequest("POST", f"{state.url}{path}", headers, data)
     if isinstance(answer, NoAnswer) or answer.status != 200:
         raise call.read_error(answer)  # R4's error; with no answer gateway_unreachable, or timeout (R6)
-    return json.loads(answer.body)  # a body that is not JSON fails with the SDK's own code
+    try:
+        return json.loads(answer.body)
+    except (ValueError, RecursionError):
+        return None  # the caller fails it as bad_response, as for any 200 that is not its answer
 
 
 def _count(value: object) -> int:
@@ -96,7 +109,10 @@ def outcome(
     }
     item = {k: v for k, v in fields.items() if v is not None and v != ""}
     out: object = yield from _post(state, "/v1/outcomes", {"outcomes": [item]})
-    counts = cast(dict[str, Any], out) if isinstance(out, dict) else {}
+    # A 200 that is not a JSON object is the wrong server, or a proxy's page: a failure, never zero counts.
+    if not isinstance(out, dict):
+        raise BadResponse("bad_response", "bobr's outcome answer is not a JSON object", status=200)
+    counts = cast(dict[str, Any], out)
     return OutcomeResult(_count(counts.get("inserted")), _count(counts.get("duplicates")))
 
 

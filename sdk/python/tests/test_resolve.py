@@ -226,6 +226,9 @@ def test_maybe_refresh(posts: list[State]) -> None:
         ("tenant", "t1"),
         ("variant", "cand"),
     ]
+    # The timeout bounds the refresh as a whole, its body included, so flush() and close() never wait on a body
+    # that drips (the loop's whole, as for P2's prompt refresh). A resolve the app awaits keeps R6's header bound.
+    assert isinstance(effect, HTTPRequest) and effect.whole
     assert finish(spawned, ok()) is None
     assert st.configs == {key: CachedConfig(RESOLVED, NOW)}
     assert st.resolving == set()
@@ -268,21 +271,36 @@ def test_configs_from_bad_bytes() -> None:
     for data in (None, b"", b"not json", b"[]", b"5", b"\xff\xfe\x00", b"[" * 100_000):
         assert resolve.configs_from_bytes(data) == {}
     good: Resolved = {"operation": "x"}
+
+    def key(name: str) -> str:
+        return resolve.cache_key(name, None, None, None)
+
     entries: dict[str, object] = {
-        "no resolved": {"at": 1},
-        "resolved a list": {"resolved": [], "at": 1},
-        "at true": {"resolved": good, "at": True},
-        "at a string": {"resolved": good, "at": "1"},
-        "at missing": {"resolved": good},
-        "not an object": 5,
-        "ok": {"resolved": good, "at": 7},
-        "float at": {"resolved": good, "at": 7.9},
+        key("no resolved"): {"at": 1},
+        key("resolved a list"): {"resolved": [], "at": 1},
+        key("at true"): {"resolved": good, "at": True},
+        key("at a string"): {"resolved": good, "at": "1"},
+        key("at missing"): {"resolved": good},
+        key("not an object"): 5,
+        key("ok"): {"resolved": good, "at": 7},
+        key("float at"): {"resolved": good, "at": 7.9},
     }
     assert resolve.configs_from_bytes(json.dumps(entries).encode()) == {
-        "ok": CachedConfig(good, 7),
-        "float at": CachedConfig(good, 7),
+        key("ok"): CachedConfig(good, 7),
+        key("float at"): CachedConfig(good, 7),
     }
     assert resolve.configs_from_bytes(b'{"nan": {"resolved": {}, "at": NaN}}') == {}
+
+
+def test_configs_from_bytes_keeps_only_cache_keys() -> None:
+    """A key of four or six values is cache_key's; any other form (an older SDK's three values) never matches a
+    lookup, so it is skipped rather than saved back forever. This is the TypeScript SDK's load."""
+    entry = {"resolved": {"operation": "x"}, "at": 7}
+    four = resolve.cache_key("support.reply", "t1", None, None)
+    six = resolve.cache_key("support.reply", "t1", None, None, pick="alt-1")
+    others = ["support.reply", "support.reply\u0000t1\u0000", "a\u0000b\u0000c\u0000d\u0000e", "a\u0000" * 6]
+    data = json.dumps({k: entry for k in [four, six, *others]}).encode()
+    assert set(resolve.configs_from_bytes(data)) == {four, six}
 
 
 @pytest.mark.usefixtures("umask_022")
