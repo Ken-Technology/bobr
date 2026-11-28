@@ -78,9 +78,9 @@
 .tab{display:inline-flex;align-items:center;padding:2px 0 0;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:500;white-space:nowrap}
 .tab:hover{color:var(--text)}
 .tab.on{color:var(--violet);border-bottom-color:var(--violet)}
-.input{height:32px;width:100%;border:0;border-radius:8px;padding:0 10px;font-size:13px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);outline:none}
+.input{height:32px;width:100%;border:0;border-radius:8px;padding:0 10px;font-size:13px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);outline:none}
 textarea.input{height:auto;padding:8px 10px;line-height:1.5}
-.input:focus{box-shadow:inset 0 0 0 1px var(--faint)}
+.input:focus{box-shadow:inset 0 0 0 1px var(--text-2)}
 .panel{position:absolute;top:10px;right:10px;bottom:10px;width:452px;max-width:calc(100% - 20px);background:var(--surface);border-radius:16px;box-shadow:var(--sh-panel);display:flex;flex-direction:column;z-index:10;overflow:hidden;animation:pin 280ms var(--ease) backwards}
 .dark .panel{background:#221d19}
 @keyframes pin{from{opacity:0;transform:translateX(32px)}to{opacity:1;transform:none}}
@@ -94,7 +94,12 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .main{margin:8px 8px 0;border-radius:12px}
   .only-phone{display:inline-flex !important}
   .hide-phone{display:none !important}
-  .hdr{padding:0 8px 0 16px}
+  /* the header wraps rather than squeeze its title: actions that do not fit drop to their own row, at the right */
+  .hdr{flex-wrap:wrap;height:auto;min-height:48px;row-gap:8px;padding:9px 8px 9px 16px}
+  .hdr .tabs{height:auto;align-self:stretch;margin-top:-9px;margin-bottom:-9px}
+  .hdr .acts{margin-left:auto}
+  .hdr .crumb.back{display:inline-flex;align-items:center;gap:2px;height:30px;margin-left:-4px}
+  .hdr .crumb.back svg{transform:rotate(180deg)}
   .content{padding:18px 16px 32px}
   .panel{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;border-radius:12px}
   .tabbar{display:flex;flex:none;height:calc(60px + env(safe-area-inset-bottom));padding:4px 6px env(safe-area-inset-bottom)}
@@ -103,13 +108,17 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .tabbar .on svg{color:var(--violet)}
   .scrim.on{display:block;position:fixed;inset:0;background:rgba(20,18,16,.24);z-index:40}
   .dark .scrim.on{background:rgba(0,0,0,.45)}
-  .sheet.on{display:block;position:fixed;left:8px;right:8px;bottom:calc(68px + env(safe-area-inset-bottom));max-height:calc(100dvh - 76px - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;background:var(--raised);border-radius:16px;box-shadow:var(--sh-menu);padding:6px;z-index:41;animation:sin 240ms var(--ease) backwards}
+  .sheet.on{display:flex;flex-direction:column;position:fixed;left:8px;right:8px;bottom:calc(68px + env(safe-area-inset-bottom));max-height:calc(100dvh - 76px - env(safe-area-inset-bottom));overflow:hidden;background:var(--raised);border-radius:16px;box-shadow:var(--sh-menu);z-index:41;animation:sin 240ms var(--ease) backwards}
+  /* only the screen list scrolls, and fades at the bottom while more of it is below */
+  .sheet-list{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px}
+  .sheet-list.fade{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 56px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 56px),transparent)}
   @keyframes sin{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
   .sheet a,.sheet button.row{display:flex;align-items:center;gap:12px;width:100%;height:44px;padding:0 12px;border:0;background:transparent;border-radius:8px;font-size:14px;color:var(--text-2)}
   .sheet a:hover,.sheet button.row:hover{background:var(--hover)}
   .sheet svg{color:var(--muted)}
-  .sheet .thm{display:flex;align-items:center;gap:12px;height:48px;padding:0 6px 0 12px;margin-top:4px;border-top:1px solid var(--line);font-size:14px}
-  .sheet .thm span{flex:1}
+  .sheet-foot{display:flex;align-items:center;gap:8px;flex:none;padding:4px 6px 4px 14px;border-top:1px solid var(--line)}
+  .sheet-foot .sp{flex:1}
+  .sheet-foot button.row{width:auto}
 }
 
 /* the mark, the header and the shell's own pieces */

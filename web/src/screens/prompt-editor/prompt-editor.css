@@ -12,6 +12,7 @@
 .pe .pe-body{display:flex;flex-direction:column;gap:10px;padding:0 16px 16px}
 .pe .pe-form{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px}
 .pe .pe-field{display:flex;flex-direction:column;gap:6px}
+.pe .pe-field > .seg{align-self:flex-start}
 .pe .pe-label{font-size:13px;font-weight:500;color:var(--text-2)}
 .pe .pe-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .pe .pe-vars > .pe-acts,.pe .pe-examples > .pe-acts{padding:10px 16px 16px}
@@ -71,6 +72,8 @@
 
 @media (max-width:767px){
   .pe .pe-split{grid-template-columns:minmax(0,1fr)}
+  /* the declared variables on a phone: the Default and Description fields name themselves above (data-label) */
+  .pe .pe-vtable td[data-label]::before{content:attr(data-label);display:block;margin-bottom:3px;font-size:12px;color:var(--muted)}
   /* the examples on a phone: a column per variable does not fit, so each example wraps, its name
      and Remove on the first line, then one line per variable, named on the left (data-name) */
   .pe .pe-etable,.pe .pe-etable thead,.pe .pe-etable tbody{display:block}

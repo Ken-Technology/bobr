@@ -13,6 +13,8 @@
 .ds .ds-list > .ds-tr:last-child{border-radius:0 0 10px 10px}
 .ds .ds-tr > *{min-width:0}
 .ds .ds-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds .ds-first{display:flex;flex-direction:column}
+.ds .ds-sub{display:none}
 .ds .ds-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds .ds-r{text-align:right;justify-self:end}
 
@@ -23,9 +25,13 @@
   .ds .ds-tr > :nth-child(2),.ds .ds-tr > :nth-child(4){display:none}
 }
 
+/* a phone: the name takes the whole first line, and the counts by side go to a muted second one */
 @media (max-width:767px){
-  .ds .ds-tr{grid-template-columns:minmax(0,1fr) 88px 104px}
-  .ds .ds-tr > :nth-child(2),.ds .ds-tr > :nth-child(3),.ds .ds-tr > :nth-child(4){display:none}
+  .ds .ds-tr{grid-template-columns:minmax(0,1fr);padding:8px 16px}
+  .ds .ds-tr > :not(:first-child){display:none}
+  .ds .ds-tr.th{display:none}
+  .ds .ds-tr.th + .ds-tr{border-top:0}
+  .ds .ds-sub{display:block;margin-top:2px;font-size:12.5px;font-variant-numeric:tabular-nums}
 }
 
 /* a dataset's page: its facts and counts, the add form, and the cases */
@@ -40,10 +46,24 @@
 .ds .ds-hidden{margin:0;font-size:12.5px}
 .ds .ds-bar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
 .ds .ds-cr{display:grid;grid-template-columns:minmax(0,.7fr) 80px minmax(0,2.4fr) minmax(0,1.3fr) 72px minmax(0,1fr) 64px;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
+.ds .ds-cr:not(.th){cursor:pointer}
 .ds .ds-cr:not(.th):hover{background:var(--hover)}
 .ds .ds-cr.th{min-height:34px;font-size:12px;color:var(--muted);border-top:0}
+.ds .ds-cr.th > :first-child{padding-left:18px}
 .ds .ds-cr > *{min-width:0}
 .ds .ds-cr a{color:inherit}
+.ds .ds-id{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.ds .ds-id svg{flex:none;color:var(--muted)}
+.ds .ds-id .ds-name{min-width:0}
+
+/* an open case, whole, under its row */
+.ds .ds-detail{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px 16px;margin:2px 16px 14px;padding:12px 14px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
+.ds .ds-detail > div{display:contents}
+.ds .ds-detail dt{font-size:12px;font-weight:500;color:var(--muted);line-height:1.6}
+.ds .ds-detail dd{margin:0;min-width:0}
+.ds .ds-pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.ds .ds-turns{display:flex;flex-direction:column;gap:8px}
+.ds .ds-role{font-size:11.5px;font-weight:500;color:var(--muted)}
 .ds .ds-more{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px;border-top:1px solid var(--line)}
 .ds .ds-add{padding:16px;margin-bottom:16px}
 
@@ -73,4 +93,6 @@
   .ds .ds-cr > .ds-in,.ds .ds-cr > .ds-ex{grid-column:1 / -1}
   .ds .ds-cr > .ds-opt{display:none}
   .ds .ds-cr.th{display:none}
+  .ds .ds-detail{grid-template-columns:minmax(0,1fr);gap:4px;margin:0 12px 12px;padding:10px 12px}
+  .ds .ds-detail > div + div > dt{margin-top:8px}
 }

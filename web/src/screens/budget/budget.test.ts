@@ -112,7 +112,7 @@ describe('budget detail rules', () => {
       const spec = { ...month().spec, window: 'total' as const, starts_at: '2026-11-01T00:00:00Z' };
       expect(windowText(spec)).toBe('total since Nov 1');
       const total = month({ spec, resets_at: undefined });
-      expect(chartLabel({ bucket: '', status: total, why: 'one' }, null)).toBe('Spend $4.10 of $5.00 so far since Nov 1.');
+      expect(chartLabel({ bucket: '', status: total, why: 'one', ranOut: [], moreRanOut: 0 }, null)).toBe('Spend $4.10 of $5.00 so far since Nov 1.');
     } finally {
       if (tz === undefined) delete process.env.TZ;
       else process.env.TZ = tz;
@@ -156,6 +156,10 @@ describe('budget detail rules', () => {
     expect(focusOn(split, null)).toMatchObject({ bucket: 'tenant=t1', why: 'most', status: { spent: 3 } });
     const fc = { ...split, forecast: { bucket: 'tenant=t2', spent: 2.4, remaining: 0.6, rate_per_day: 0.3, since: '2026-11-18T12:00:00Z', runs_out_at: '2026-11-27T12:00:00Z', runs_out_in_window: true } };
     expect(focusOn(fc, null)).toMatchObject({ bucket: 'tenant=t2', why: 'closest', status: { spent: 2.4, used: 0.8 } });
+    // The buckets that already ran out, beside the one forecast to: on the first page by name, the rest counted.
+    expect(focusOn(fc, null)).toMatchObject({ ranOut: ['tenant=t1'], moreRanOut: 0 });
+    expect(focusOn({ ...fc, bucket_counts: { exhausted: 3, over: 1, alert: 1 } }, null)).toMatchObject({ ranOut: ['tenant=t1'], moreRanOut: 3 });
+    expect(focusOn(split, null)).toMatchObject({ ranOut: [], moreRanOut: 0 }); // t1 is the bucket shown
     expect(focusOn(fc, 'tenant=t9')).toMatchObject({ bucket: 'tenant=t9', why: 'asked' });
     expect(focusOn(month(), null)).toMatchObject({ bucket: '', why: 'one' });
   });

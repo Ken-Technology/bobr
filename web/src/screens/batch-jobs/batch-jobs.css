@@ -28,6 +28,19 @@
 .bj .bj-events .bj-detail{white-space:normal;overflow-wrap:anywhere;color:var(--text-2);min-width:240px}
 .bj .bj-nowrap{white-space:nowrap}
 
+/* a phone's lists in place of the tables: a job as a card row, an event as two lines */
+.bj .bj-list{margin:0;padding:0;list-style:none}
+.bj .bj-list > li + li{border-top:1px solid var(--line)}
+.bj .bj-item{display:flex;flex-direction:column;gap:3px;padding:10px 16px;color:var(--text);text-decoration:none}
+.bj .bj-item:active{background:var(--hover)}
+.bj .bj-l1{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px}
+.bj .bj-id{color:var(--violet);font-weight:500}
+.bj .bj-l2{font-size:13px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bj .bj-l3{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bj .bj-ev{padding:10px 16px}
+.bj .bj-ev1{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-size:13px}
+.bj .bj-ev2{margin-top:3px;font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
+
 /* the done bar */
 .bj .bj-done{display:flex;align-items:center;gap:8px;min-width:150px}
 .bj .bj-track{flex:1;min-width:60px;height:6px;border-radius:6px;background:var(--track);overflow:hidden}
@@ -43,6 +56,7 @@
 .bj .bj-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:0 0 16px;font-size:13px;color:var(--muted)}
 .bj .bj-strong{color:var(--text);font-weight:500}
 .bj .bj-money{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;padding:16px}
+.bj .bj-why{padding-top:0}
 .bj .bj-fig-l{font-size:13px;color:var(--muted)}
 .bj .bj-fig-v{font-size:22px;font-weight:600;letter-spacing:-.01em;line-height:1.3;margin-top:2px;font-variant-numeric:tabular-nums}
 .bj .bj-counts{padding:4px 16px 16px}

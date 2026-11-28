@@ -7,7 +7,7 @@ import { type ReactNode, useState } from 'react';
 import { api, ApiError, type Query } from '../../api/client';
 import { tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { navigate } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Status, Tabs } from '../../ui/kit';
@@ -115,7 +115,7 @@ export function CatalogList({ query }: { query: URLSearchParams }) {
     body = <ErrorState error={first.error} onRetry={retryable(first.error) ? retry : undefined} />;
   } else if (first.data && !models.length) {
     body = q || Object.keys(filters).length
-      ? <EmptyState title="Nothing in the catalog matches." />
+      ? <EmptyState title="Nothing in the catalog matches." action={<a className="link" href={href('catalog')}>Clear search</a>} />
       : <EmptyState title="The catalog is empty.">An admin loads it with bobr catalog sync.</EmptyState>;
   } else if (first.data) {
     body = (
