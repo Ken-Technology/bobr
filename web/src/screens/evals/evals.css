@@ -136,6 +136,8 @@
   .ev-page .ev-sr.th{display:none}
   .ev-page .ev-sn,.ev-page .ev-sl,.ev-page .ev-sg,.ev-page .ev-sj{grid-column:1 / -1}
   .ev-page .ev-st{grid-column:1 / -1}
+  /* one run's trend is its score, which Last score shows just above */
+  .ev-page .ev-st:has(> .ev-tr.one){display:none}
   .ev-page .ev-rr{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding:8px 16px}
   .ev-page .ev-rr.th{display:none}
   .ev-page .ev-rr > :nth-child(2),.ev-page .ev-rr > :nth-child(3){font-size:12.5px;color:var(--muted)}
@@ -143,6 +145,8 @@
   .ev-page .ev-cr.th{display:none}
   .ev-page .ev-cs,.ev-page .ev-cp,.ev-page .ev-cx{grid-column:1 / -1}
   .ev-page .ev-cl{text-align:left}
+  /* with no column headers, a lone "-" says nothing: a cost or latency not recorded is left out */
+  .ev-page .ev-cr .ev-nr{display:none}
   .ev-page .ev-case{grid-template-columns:minmax(0,1fr) !important;row-gap:2px;padding:8px 16px}
   .ev-page .ev-case.th{display:none}
   .ev-page .ev-cell{display:flex;justify-content:space-between;gap:10px;text-align:left}

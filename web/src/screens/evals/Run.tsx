@@ -67,7 +67,7 @@ function Bar({ c }: { c: CandidateSummary }) {
 
 // NotRecorded stands for a cost or a latency the run did not record.
 function NotRecorded({ className }: { className?: string }) {
-  return <span className={className} title="Not recorded">-</span>;
+  return <span className={`${className} ev-nr`} title="Not recorded">-</span>;
 }
 
 function CandidateRow({ c, imported }: { c: CandidateSummary; imported: boolean }) {

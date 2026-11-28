@@ -53,7 +53,7 @@ const JUDGE_TONE = { gate: 'green', advisory: 'amber', uncalibrated: 'outline' }
 function Trend({ points }: { points: TrendPoint[] }) {
   if (!points.length) return null;
   const latest = <span className="ev-tv">{fmtScore(points[points.length - 1].score)}</span>;
-  if (points.length === 1) return <span className="ev-tr" title={trendText(points)}>{latest}</span>;
+  if (points.length === 1) return <span className="ev-tr one" title={trendText(points)}>{latest}</span>;
   const W = 92;
   const H = 34;
   const PAD = 4;
