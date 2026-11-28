@@ -36,6 +36,27 @@ const TWO = [
 ].join('\n');
 const fileOf = (text: string) => new File([text], 'cases.jsonl', { type: 'application/x-ndjson' });
 
+const ask = (text: string): Case['input'] => ({ messages: [{ role: 'user', content: [{ type: 'text', text }] }] });
+const NO_TOKENS = { input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 0 };
+// ODD are cases of every shape: a long input with a system prompt and an emoji at the 120th
+// character (two UTF-16 units: the cut keeps it whole), a JSON expected answer and a recorded
+// output; an input on several lines with nothing else; and two people's labels.
+const ODD: Case[] = [
+  {
+    id: 'x1', split: 'dev', input: { ...ask(`${'a'.repeat(119)}\u{1F600}${'b'.repeat(10)}`), system: [{ type: 'text', text: 's'.repeat(300) }] },
+    expected: { best: 'doc-2' },
+    recorded: { id: 'r1', vendor_model: 'fake-a/small-1', content: [{ type: 'text', text: 'The best match is doc-2.' }], finish_reason: 'stop', usage: NO_TOKENS },
+  },
+  { id: 'x2', split: 'dev', input: ask('Hi,\n  where is it?') },
+  {
+    id: 'x3', split: 'dev', input: ask('Thanks, it came today.'),
+    expected: [
+      { labeler: 'ana@example.com', choices: { warmth: 'warm', clarity: 'clear' }, at: '2026-11-03T15:00:00Z' },
+      { labeler: 'ci', choices: { warmth: 'cold', clarity: 'unclear' }, codes: ['invented_fact'], at: '2026-11-04T15:00:00Z' },
+    ],
+  },
+];
+
 // openAddForm opens the page's form to add cases from a file.
 async function openAddForm(user: ReturnType<typeof renderWithApp>['user']) {
   await user.click(await screen.findByRole('button', { name: 'Add from a file' }));
@@ -67,20 +88,64 @@ describe('dataset page', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
-  it('shows a case on one line: the input cut at 120 characters, the expected answer as text, JSON or "-"', async () => {
-    const ask = (text: string): Case['input'] => ({ messages: [{ role: 'user', content: [{ type: 'text', text }] }] });
-    // The emoji is the 120th character but takes two UTF-16 units: the cut keeps it whole.
-    const cases: Case[] = [
-      { id: 'x1', split: 'dev', input: ask(`${'a'.repeat(119)}\u{1F600}${'b'.repeat(10)}`), expected: { best: 'doc-2' } },
-      { id: 'x2', split: 'dev', input: ask('Hi,\n  where is it?') },
-    ];
-    renderWithApp({ routes: [{ method: 'GET', path: `${GOLD}/cases`, reply: () => ({ body: { cases } }) }, ...fixtures], hash: '#/datasets/support-gold' });
+  it('shows a case on one line: the input cut at 120 characters, the expected answer as text, labels, JSON or "-"', async () => {
+    renderWithApp({ routes: [{ method: 'GET', path: `${GOLD}/cases`, reply: () => ({ body: { cases: ODD } }) }, ...fixtures], hash: '#/datasets/support-gold' });
     await screen.findByText('x1');
     const cell = (id: string, part: string) => rowOf(id).querySelector(part)!.textContent;
     expect(cell('x1', '.ds-in')).toBe(`${'a'.repeat(119)}\u{1F600}...`);
     expect(cell('x1', '.ds-ex')).toBe('{"best":"doc-2"}');
     expect(cell('x2', '.ds-in')).toBe('Hi, where is it?');
     expect(cell('x2', '.ds-ex')).toBe('-');
+    // Labels read as each person's name before the @ and their choices, not as JSON.
+    expect(cell('x3', '.ds-ex')).toBe('ana: warmth = warm, clarity = clear; ci: warmth = cold, clarity = unclear (codes: invented_fact)');
+    // A case with no output and no call says "-" in those columns, as Expected does.
+    expect([...rowOf('x2').querySelectorAll('.ds-opt')].map((e) => e.textContent)).toEqual(['-', '-', '-']);
+  });
+
+  it("shows a labels dataset's labels as text", async () => {
+    renderWithApp({ routes: fixtures, hash: '#/datasets/labels.helpful' });
+    await screen.findByText('l001');
+    expect(rowOf('l001').querySelector('.ds-ex')!.textContent).toBe('ana: helpful = no');
+    expect(rowOf('l002').querySelector('.ds-ex')!.textContent).toBe('ana: helpful = yes');
+    expect(document.querySelector('.ds-list')!.textContent).not.toContain('labeler');
+  });
+
+  it('opens a case in full under its row, and closes it again', async () => {
+    const { user } = renderWithApp({ routes: [{ method: 'GET', path: `${GOLD}/cases`, reply: () => ({ body: { cases: ODD } }) }, ...fixtures], hash: '#/datasets/support-gold' });
+    await screen.findByText('x1');
+    const id = within(rowOf('x1')).getByRole('button', { name: 'x1' });
+    expect(id.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('.ds-detail')).toBeNull();
+
+    // A click anywhere on the row opens it: the whole input, the expected answer and the output.
+    await user.click(rowOf('x1').querySelector('.ds-in')!);
+    expect(id.getAttribute('aria-expanded')).toBe('true');
+    const detail = () => rowOf('x1').parentElement!.querySelector('.ds-detail') as HTMLElement;
+    const part = (name: string) => within(detail()).getByText(name, { selector: 'dt' }).nextElementSibling!.textContent;
+    expect(part('Input')).toBe(`System${'s'.repeat(300)}User${'a'.repeat(119)}\u{1F600}${'b'.repeat(10)}`);
+    expect(part('Expected')).toBe('{\n  "best": "doc-2"\n}');
+    expect(part('Output')).toBe('AssistantThe best match is doc-2.');
+    expect(caseRows()).toHaveLength(ODD.length);
+
+    await user.click(rowOf('x1').querySelector('.ds-in')!);
+    expect(id.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('.ds-detail')).toBeNull();
+
+    // Enter on the id opens it from the keyboard; labels show a line per person.
+    within(rowOf('x3')).getByRole('button', { name: 'x3' }).focus();
+    await user.keyboard('{Enter}');
+    const labels = rowOf('x3').parentElement!.querySelector('.ds-detail')!;
+    expect(within(labels as HTMLElement).getByText(/^ana: warmth/).textContent)
+      .toBe('ana: warmth = warm, clarity = clear\nci: warmth = cold, clarity = unclear (codes: invented_fact)');
+    expect(within(labels as HTMLElement).getByText('-', { selector: 'dd span' })).toBeTruthy();
+  });
+
+  it('follows a case\'s call link without opening the case', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/datasets/from-prod' });
+    const link = await screen.findByRole('link', { name: '0194a2f0-1c4b-7a00-8000-000000000001' });
+    await user.click(link);
+    await waitFor(() => expect(window.location.hash).toBe('#/calls/0194a2f0-1c4b-7a00-8000-000000000001'));
+    expect(document.querySelector('.ds-detail')).toBeNull();
   });
 
   it('filters by side', async () => {
@@ -203,6 +268,7 @@ describe('dataset page', () => {
     renderWithApp({ routes: fixtures, hash: '#/datasets/nope' });
     expect(await screen.findByText('No dataset named nope')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All datasets' }).getAttribute('href')).toBe('#/datasets');
+    expect(screen.getByRole('link', { name: 'All datasets' }).classList.contains('link')).toBe(true);
   });
 });
 
@@ -210,7 +276,6 @@ describe('dataset page', () => {
 
 const CALL = '0194b000-0000-7000-8000-0000000000c1';
 const ATTEMPT_2 = '0194b000-0000-7000-8000-0000000000c2';
-const NO_TOKENS = { input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 0 };
 const REQUEST = {
   system: [{ type: 'text', text: 'Answer in one short paragraph.' }],
   messages: [{ role: 'user', content: [{ type: 'text', text: 'Where is my order 1042?' }] }],

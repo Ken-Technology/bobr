@@ -266,14 +266,23 @@ export const results: Record<string, EvalResult[]> = Object.fromEntries(
 );
 
 // explains is each case of each run as explainResult answers it, by run id and case id.
+// goldCase is case c<n> of support-gold as the datasets screen's fixtures hold it: the question it
+// asks, and an expected answer on every fifth case only.
+const QUESTIONS = ['How do I reset my password?', 'Where is my order?', 'Can I change my billing address?', 'How do I cancel my plan?'];
+function goldCase(id: string): CaseExplain['case'] {
+  const n = Number(id.slice(1));
+  return {
+    id, split: 'dev', input: { messages: [{ role: 'user', content: [{ type: 'text', text: `[q${id.slice(1)}] ${QUESTIONS[(n - 1) % QUESTIONS.length]}` }] }] },
+    ...((n - 1) % 5 === 0 && { expected: `Answer ${id.slice(1)}: point to the help page.` }),
+  };
+}
+
 export const explains: Record<string, Record<string, CaseExplain>> = Object.fromEntries(
   Object.entries(full).map(([runId, rs]) => {
     const byCase: Record<string, CaseExplain> = {};
     for (const r of rs) {
       const e = (byCase[r.case_id] ??= {
-        case: runs[runId].dataset
-          ? { id: r.case_id, split: 'dev', input: { messages: [{ role: 'user', content: [{ type: 'text', text: `[q${r.case_id.slice(1)}]` }] }] }, expected: 'GOOD reply' }
-          : { id: r.case_id, input: { messages: [] } },
+        case: runs[runId].dataset ? goldCase(r.case_id) : { id: r.case_id, input: { messages: [] } },
         results: [],
       });
       e.results.push(r);
@@ -288,16 +297,22 @@ export const diffs: Record<string, RunDiff> = {
   'run-pair-1': { diffs: [], code_diffs: [], pairwise: [PAIRWISE] },
 };
 
-// gates is gateRun's answer by run id, for the runs with a baseline.
+// gates is gateRun's answer by run id, for the runs with a baseline, in the server's words: helpful
+// is advisory, so support-quality's gate reads the code score; support-pairwise's suite sets no gate,
+// so its gate reads the holdout split, and its pairwise scorer gives no item score to diff.
+const HELPFUL_ADVISORY = 'judge helpful v2 is advisory (too few held-out labels): its scores are shown, not counted';
 export const gates: Record<string, GateDecision> = {
   'run-q2': {
     answer: 'pass',
-    reasons: ['judge helpful is advisory: its scores are shown, not counted', 'no regression on the code score: diff +0.000, interval [0.000, 0.000]'],
+    reasons: ['decided on the code checks', HELPFUL_ADVISORY, 'diff 0.000 [0.000, 0.000] on 33 cases, max_drop 0.020'],
   },
-  'run-q3': { answer: 'undecided', reasons: ['the run is still running'] },
+  'run-q3': {
+    answer: 'undecided',
+    reasons: ['decided on the code checks', 'the run is still running', HELPFUL_ADVISORY, 'the run has no summary yet'],
+  },
   'run-pair-1': {
     answer: 'undecided',
-    reasons: ['judge helpful-pair is uncalibrated: its scores are shown, not counted', 'the suite has no code scorer, so nothing counted decides it'],
+    reasons: ['the run is on split dev; the gate reads holdout', '0 cases scored by both sides, fewer than min_n 20'],
   },
 };
 
@@ -366,12 +381,16 @@ export const fixtures: FixtureRoute[] = [
       return g ? { body: g } : { status: 400, body: { error: { code: 'invalid', message: `run ${r.id} has no baseline` } } };
     },
   },
-  {
-    method: 'GET',
-    path: /^\/admin\/v1\/eval\/judges\/([^/]+)\/calibration$/,
-    reply: (_r, m) => {
-      const c = calibrations[decodeURIComponent(m![1])];
-      return c ? { body: c } : notFound(`judge ${m![1]}`);
-    },
-  },
 ];
+
+// calibrationRoute answers the judges' calibrations for this screen's tests only. The demo leaves it
+// out: the judges screen's fixtures answer the same route with the full calibrations, and fixture
+// folders load in name order, so a route here would answer first and hide theirs.
+export const calibrationRoute: FixtureRoute = {
+  method: 'GET',
+  path: /^\/admin\/v1\/eval\/judges\/([^/]+)\/calibration$/,
+  reply: (_r, m) => {
+    const c = calibrations[decodeURIComponent(m![1])];
+    return c ? { body: c } : notFound(`judge ${m![1]}`);
+  },
+};

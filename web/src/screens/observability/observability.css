@@ -73,8 +73,11 @@
   .obs .obs-url{flex:1 1 100%;order:3;white-space:normal;word-break:break-all}
   .obs .obs-meta{flex:1 1 100%;order:4;flex-wrap:wrap;white-space:normal}
   .obs .obs-acts{flex:1 1 100%;order:5;margin-top:4px}
-  .obs .obs-copy{align-items:flex-start}
-  .obs .obs-copy code{white-space:normal;word-break:break-all;padding:4px 0}
+  /* The text takes the whole row and Copy sits under it, so a long name (OTEL_EXPORTER_OTLP_TRACES_ENDPOINT)
+     fits on a line; the text wraps after each "=" (a <wbr>) and breaks only inside a long value. */
+  .obs .obs-copy{flex-wrap:wrap;gap:0 8px;padding:6px 4px 4px 10px}
+  .obs .obs-copy code{flex-basis:100%;white-space:normal;word-break:normal;overflow-wrap:anywhere;padding:2px 6px 0 0}
+  .obs .obs-copy > button{margin-left:auto}
   .obs .obs-kv{grid-template-columns:1fr;gap:2px}
   .obs .obs-kv dd{margin-bottom:8px}
 }

@@ -3,10 +3,12 @@
 
 // Invented prompt cache numbers for `pnpm demo`: five operations, one per tier, each with a row per
 // variant and vendor per UTC day. The numbers are deterministic: the same day gives the same rows.
+// An operation the response cache screen also counts takes its calls from there, so both screens agree.
 // support.classify closed yesterday below its prediction. The calls are the Calls folder's fixtures;
 // this file only explains them. Only fixtures mode loads it.
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { vendorCalls } from '../cache/fixtures';
 import { callVendor } from '../calls/fixtures';
 import type {
   CacheAlert, CacheAlertList, CacheCalibrationList, CacheExplanation, CacheMissCause, CachePlanList, CachePlanRecord, CacheReport,
@@ -22,7 +24,7 @@ interface Lane {
   vendor: string;
   vendor_model: string;
   tier: CacheTier;
-  calls: number; // a weekday's calls
+  calls: number; // a weekday's calls; for an operation the response cache counts, its part of them
   read: number | null; // the predicted read share it wobbles around; null is not computed yet
   plan: number;
   calibration: number;
@@ -47,14 +49,30 @@ const BELOW_DAY = TODAY - DAY;
 const iso = (t: number) => new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const clamp = (v: number) => Math.min(1, Math.max(0, Math.round(v * 1000) / 1000));
 
+// laneCalls is lane i's calls on the UTC day that starts at t, up to now. For an operation the response
+// cache screen counts, they are the calls the response cache did not answer, which reached a vendor,
+// split over the operation's lanes by their calls. Any other operation has its own.
+function laneCalls(i: number, t: number, now: number): number {
+  const lane = LANES[i];
+  const total = vendorCalls(lane.operation, t, now);
+  if (total === undefined) {
+    const n = Math.floor(t / DAY);
+    const weekday = new Date(t).getUTCDay();
+    const gone = Math.min(1, (now - t) / DAY);
+    return Math.round(lane.calls * (weekday === 0 || weekday === 6 ? 0.55 : 1) * (1 + 0.1 * Math.sin(n * 1.9 + i)) * gone);
+  }
+  const mine = LANES.filter((l) => l.operation === lane.operation);
+  const all = mine.reduce((s, l) => s + l.calls, 0);
+  const before = mine.slice(0, mine.indexOf(lane)).reduce((s, l) => s + l.calls, 0);
+  return Math.round((total * (before + lane.calls)) / all) - Math.round((total * before) / all);
+}
+
 // rowFor is lane i's row on the UTC day that starts at t, or nothing when it had no calls that day.
 function rowFor(i: number, t: number, now: number): CacheReportRow | null {
   const lane = LANES[i];
   const n = Math.floor(t / DAY);
-  const weekday = new Date(t).getUTCDay();
-  const gone = Math.min(1, (now - t) / DAY);
   if (lane.tier === 'unknown' && n % 3 !== 0) return null; // a few calls on some days only
-  const calls = Math.round(lane.calls * (weekday === 0 || weekday === 6 ? 0.55 : 1) * (1 + 0.1 * Math.sin(n * 1.9 + i)) * gone);
+  const calls = laneCalls(i, t, now);
   if (calls === 0) return null;
   let predicted: number | null = null;
   let modeled: number | null = null;
@@ -96,10 +114,11 @@ function invalid(message: string) {
   return { status: 400, body: { error: { code: 'invalid', message } } };
 }
 
-// report answers GET /admin/v1/cache/report: each lane summed over the UTC days the window touches.
+// report answers GET /admin/v1/cache/report: each lane summed over the UTC days the window touches. The
+// demo counts in whole hours, as the response cache's does.
 function report(req: ApiRequest) {
   const q = req.query;
-  const now = Date.now();
+  const now = Math.floor(Date.now() / HOUR) * HOUR;
   const since = Date.parse(q.get('since') ?? '');
   const until = q.get('until') ? Date.parse(q.get('until')!) : now;
   if (Number.isNaN(since) || Number.isNaN(until)) return invalid('the demo needs since, and until when it is set');
@@ -117,11 +136,11 @@ function report(req: ApiRequest) {
   return { body: { rows } satisfies CacheReport };
 }
 
+// The planner tries a split only when it chose an affinity, so support.reply's table has none.
 const LEVERS_REPLY: CachePlanRecord['levers'] = [
   { lever: 'ttl', value: 'long', read_share: 0.88, usd_day: 41.2 },
   { lever: 'breakpoints', value: 'system', read_share: 0.86, usd_day: 42.85 },
   { lever: 'affinity', value: 'none', read_share: 0.86, usd_day: 42.85 },
-  { lever: 'affinity_split', value: '1', read_share: 0.86, usd_day: 42.85 },
 ];
 
 const LEVERS_PLAN: CachePlanRecord['levers'] = [
@@ -129,7 +148,7 @@ const LEVERS_PLAN: CachePlanRecord['levers'] = [
   { lever: 'breakpoints', value: 'tools,system', read_share: 0.64, usd_day: 18.3 },
   { lever: 'affinity', value: 'signature', read_share: 0.7, usd_day: 16.95 },
   { lever: 'affinity_split', value: '2', read_share: 0.69, usd_day: 17.1 },
-  { lever: 'warm_first', value: 'true', read_share: 0.7, usd_day: 16.95 },
+  { lever: 'warm_first', value: 'on', read_share: 0.7, usd_day: 16.95 },
 ];
 
 const at = (days: number, hours = 3) => iso(TODAY - days * DAY + hours * HOUR);
@@ -143,7 +162,8 @@ const PLANS = [
     active: true, created_at: at(2),
   },
   {
-    id: 12, project: 'demo', operation: 'support.reply', variant: 'a', plan: { ttl: 'long', breakpoints: ['system'], affinity_split: 0 },
+    id: 12, project: 'demo', operation: 'support.reply', variant: 'a',
+    plan: { ttl: 'long', breakpoints: ['system'], affinity: 'none', affinity_split: 1 },
     expected_read_share: 0.88, saving_usd_day: 6.4, levers: LEVERS_REPLY, reason: 'the long ttl outlives the gaps between calls',
     active: true, created_at: at(4),
   },
@@ -154,12 +174,12 @@ const PLANS = [
     active: false, created_at: at(13), ended_at: at(4), end_reason: 'reverted',
   },
   {
-    id: 6, project: 'demo', operation: 'agents.plan', variant: 'default', plan: { breakpoints: ['system'], affinity_split: 0 },
+    id: 6, project: 'demo', operation: 'agents.plan', variant: 'default', plan: { breakpoints: ['system'], affinity: 'none', affinity_split: 1 },
     expected_read_share: 0.62, saving_usd_day: 0.8, levers: [], reason: 'a breakpoint after the system prompt',
     active: false, created_at: at(20), ended_at: at(2), end_reason: 'replaced',
   },
   {
-    id: 4, project: 'demo', operation: 'support.reply', variant: 'a', plan: { breakpoints: ['system'], affinity_split: 0 },
+    id: 4, project: 'demo', operation: 'support.reply', variant: 'a', plan: { breakpoints: ['system'], affinity: 'none', affinity_split: 1 },
     expected_read_share: 0.8, saving_usd_day: 2.2, levers: [], reason: 'a breakpoint after the system prompt',
     active: false, created_at: at(25), ended_at: at(13), end_reason: 'replaced',
   },

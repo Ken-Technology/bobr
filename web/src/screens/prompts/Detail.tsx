@@ -117,6 +117,42 @@ function VersionList({ name, selected }: { name: string; selected?: number }) {
   );
 }
 
+// Variables are a version's variables: a table, or on a phone, where four columns squeeze the
+// description to a word a line, one block each, its name and default over its description.
+function Variables({ spec }: { spec: PromptVersion['spec'] }) {
+  const vars = declaredOrInferred(spec);
+  if (!usePhone()) {
+    return (
+      <table className="pr-table" aria-label="Variables">
+        <thead><tr><th>Variable</th><th>Required</th><th>Default</th><th>Description</th></tr></thead>
+        <tbody>
+          {vars.map((x) => (
+            <tr key={x.name}><td className="mono">{x.name}</td><td>{x.required === false ? 'No' : 'Yes'}</td><td className="mono">{x.default ?? ''}</td><td>{x.description ?? ''}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }
+  if (!vars.length) return null;
+  return (
+    <div>
+      <div className="pr-role">Variables</div>
+      <ul className="pr-vblocks" aria-label="Variables">
+        {vars.map((x) => (
+          <li key={x.name}>
+            <span className="pr-vbh">
+              <span className="mono pr-vbn">{x.name}</span>
+              <span className="muted">{x.required === false ? 'optional' : 'required'}</span>
+              {x.default && <span className="muted">default <span className="mono">{x.default}</span></span>}
+            </span>
+            {x.description && <span className="pr-vbd">{x.description}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function VersionView({ v, stats, onPromote }: { v: PromptVersion; stats?: PromptVersionStats; onPromote?: () => void }) {
   const spec = v.spec;
   const examples = spec.examples ?? [];
@@ -141,14 +177,7 @@ function VersionView({ v, stats, onPromote }: { v: PromptVersion; stats?: Prompt
             </div>
           )))
         )}
-        <table className="pr-table" aria-label="Variables">
-          <thead><tr><th>Variable</th><th>Required</th><th>Default</th><th>Description</th></tr></thead>
-          <tbody>
-            {declaredOrInferred(spec).map((x) => (
-              <tr key={x.name}><td className="mono">{x.name}</td><td>{x.required === false ? 'No' : 'Yes'}</td><td className="mono">{x.default ?? ''}</td><td>{x.description ?? ''}</td></tr>
-            ))}
-          </tbody>
-        </table>
+        <Variables spec={spec} />
         {examples.length > 0 && (
           <table className="pr-table" aria-label="Examples">
             <thead><tr><th>Example</th><th>Variables</th></tr></thead>

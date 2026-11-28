@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
-import { ErrorState, Field, Mark, Panel, Segmented } from './kit';
+import { ErrorState, Field, Mark, PageHeader, Panel, Segmented } from './kit';
 
 describe('kit', () => {
   it('closes a panel on Escape and on its close button', async () => {
@@ -40,6 +40,20 @@ describe('kit', () => {
     expect(screen.getByRole('button', { name: 'Group' }).getAttribute('aria-pressed')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Model' }));
     expect(onChange).toHaveBeenCalledWith('model');
+  });
+
+  it('keeps the last crumb on a phone, as a back link in the mark\'s place', () => {
+    // jsdom applies no stylesheet, so this reads the classes kit.css hides and shows by.
+    const { container, rerender } = render(<PageHeader icon="ops" title="support.reply"
+      crumbs={[{ label: 'Registry', href: '#/registry' }, { label: 'Operations', href: '#/operations' }]} />);
+    const back = screen.getByRole('link', { name: 'Operations' });
+    expect(back.getAttribute('href')).toBe('#/operations');
+    expect(back.classList.contains('hide-phone')).toBe(false);
+    expect(back.querySelector('svg.only-phone')).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'Registry' }).classList.contains('hide-phone')).toBe(true);
+    expect(container.querySelector('.hdr-mark')).toBeNull();
+    rerender(<PageHeader icon="ops" title="Operations" />);
+    expect(container.querySelector('.hdr-mark')).not.toBeNull();
   });
 
   it('gives each mark its own mask id', () => {

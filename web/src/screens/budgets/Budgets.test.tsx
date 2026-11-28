@@ -8,7 +8,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
-import { dateTime } from './budgets';
+import { dateTimeYear } from './budgets';
 import { budgetFixtures } from './fixtures';
 
 const DAY = 86_400_000;
@@ -65,6 +65,8 @@ describe('budgets screen', () => {
     expect(await screen.findByRole('link', { name: 'metered-op' })).toBeTruthy();
     expect(listed()).toEqual(['metered-op', 'tenant-cap', 'watch', 'fake-a-monthly', 'new-one', 'fc']);
     expect(screen.getByRole('link', { name: 'fake-a-monthly' }).getAttribute('href')).toBe('#/budget/fake-a-monthly');
+    // A name stays on one line, cut with an ellipsis when it is long: the whole name is its title.
+    expect(screen.getByRole('link', { name: 'fake-a-monthly' }).getAttribute('title')).toBe('fake-a-monthly');
 
     const metered = within(rowOf('metered-op'));
     expect(metered.getByText('over')).toBeTruthy();
@@ -73,7 +75,7 @@ describe('budgets screen', () => {
 
     const cap = within(rowOf('tenant-cap'));
     expect(cap.getByText('hard')).toBeTruthy();
-    expect(cap.getByText('$4.60 in 3 buckets, $3.00 each')).toBeTruthy();
+    expect(cap.getByText('$9.60 in 5 buckets, $3.00 each')).toBeTruthy();
     expect(screen.getByRole('meter', { name: 'tenant-cap used' }).getAttribute('aria-valuenow')).toBe('100');
     expect(screen.getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuenow')).toBe('129');
 
@@ -171,14 +173,16 @@ describe('budgets screen', () => {
     const drawer = await openFakeA(user);
     expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/objects/budget/fake-a-monthly')).toBe(true);
     expect(within(drawer).getByText('Version 3')).toBeTruthy();
-    // The exempt entries, read from the text: one expired, one live.
+    // The exempt entries, read from the text: one expired, one live, each with its year, which is not this one.
     const exempt = within(drawer).getByRole('table', { name: 'Exempt models' });
     expect(within(drawer).getByText('Exempt models', { selector: 'h3' })).toBeTruthy();
     const cells = within(exempt).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent));
     expect(cells).toEqual([
-      ['promo-1', dateTime('2020-01-01T00:00:00Z'), 'expired'],
-      ['promo-2, promo-3', dateTime('2099-01-01T00:00:00Z'), 'live'],
+      ['promo-1', dateTimeYear('2020-01-01T00:00:00Z', new Date()), 'expired'],
+      ['promo-2, promo-3', dateTimeYear('2099-01-01T00:00:00Z', new Date()), 'live'],
     ]);
+    expect(cells[0][1]).toMatch(/, 20(19|20), \d\d:\d\d$/);
+    expect(cells[1][1]).toMatch(/, 209(8|9), \d\d:\d\d$/);
     await user.click(button(drawer, 'Check'));
     expect(await within(drawer).findByText('limit: 5 to 1000')).toBeTruthy();
     await user.click(button(drawer, 'Save'));

@@ -3,7 +3,7 @@
 
 // The Ingest tab: where apps that skip the gateway send their spans, today's funnel, and the
 // operations ingest took in that the registry does not know.
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { CallList } from '../../api/types';
 import { ago, count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -14,12 +14,17 @@ import { funnel, messageOf, type Obs, unknownOperations } from './observability'
 // wants the header's value percent-encoded, so the space after Bearer is %20.
 const HEADERS = 'OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20bobr_...';
 
+// CopyLine is text to copy. A phone wraps it after each "=" first (a <wbr>), so a variable name
+// stays whole and only a long value breaks.
 function CopyLine({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+  const parts = text.split('=');
   return (
     <div className="obs-copy">
-      <code className="mono">{text}</code>
+      <code className="mono">
+        {parts.map((p, i) => <Fragment key={i}>{p}{i < parts.length - 1 && <>=<wbr /></>}</Fragment>)}
+      </code>
       {clipboard?.writeText && (
         <Button
           size="xs" variant="ghost" icon={copied ? 'check' : 'copy'} aria-label={`Copy ${text}`}

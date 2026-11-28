@@ -39,8 +39,9 @@
 .ct .ct-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 24px;margin:0;padding:6px 16px 16px;font-size:13.5px}
 .ct .ct-facts dt{font-size:12px;color:var(--muted)}
 .ct .ct-facts dd{margin:2px 0 0;font-weight:500;overflow-wrap:anywhere}
-.ct .ct-offer{grid-template-columns:minmax(0,96px) minmax(0,1.1fr) 68px 68px 72px 60px minmax(0,1fr) 108px minmax(0,1.3fr) 76px;padding:6px 16px}
+.ct .ct-offer{grid-template-columns:minmax(0,96px) minmax(0,1.1fr) 68px 68px 72px 60px minmax(16ch,auto) 108px minmax(0,1.3fr) 76px;padding:6px 16px}
 .ct .ct-offer > *{min-width:0;overflow-wrap:anywhere}
+.ct .ct-offer > :nth-child(7){white-space:nowrap}
 .ct .ct-offer > :nth-child(n+3):nth-child(-n+6){text-align:right}
 .ct .ct-offer.th{padding:0 16px}
 .ct .ct-names{margin:0;padding:4px 16px 16px;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
@@ -74,6 +75,7 @@
   /* an offer is a card of labelled values */
   .ct .ct-offer{grid-template-columns:1fr 1fr;gap:10px 16px;padding:12px 14px}
   .ct .ct-offer > :nth-child(n+3):nth-child(-n+6){text-align:left}
+  .ct .ct-offer > :nth-child(7){white-space:normal}
   .ct .ct-offer > [data-label]::before{content:attr(data-label);display:block;margin-bottom:1px;font-size:12px;color:var(--muted)}
   .ct .ct-tl li{grid-template-columns:84px 12px minmax(0,1fr);row-gap:0;padding:6px 0}
   .ct .ct-tl-end{grid-column:3;justify-content:flex-start}

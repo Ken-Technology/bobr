@@ -22,6 +22,7 @@ type RenderResult = paths['/admin/v1/prompts/render']['post']['responses'][200][
 type PromptType = PromptSpec['type'];
 
 const NO_ROLE = 'Saving needs a key with role change or admin';
+const NO_CHANGES = 'No changes yet';
 const BAD_NAME = 'Use segments of a-z, 0-9, ., _ and - joined by /';
 const SEGMENT = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 const TYPES: { value: PromptType; label: string }[] = [{ value: 'text', label: 'Text' }, { value: 'chat', label: 'Chat' }];
@@ -32,6 +33,11 @@ const validName = (s: string) => s.length <= 256 && !s.includes('..') && s.split
 
 const emptyDraft = (type: PromptType): PromptSpec =>
   type === 'chat' ? { type, messages: [{ role: 'system', content: '' }, { placeholder: 'messages' }] } : { type, text: '' };
+
+// canonical is v as JSON with each object's keys sorted, so two specs that differ only in the order
+// of their keys compare equal, as the server compares a write with the stored spec.
+const canonical = (v: unknown): string =>
+  JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
 // started holds the draft the new-prompt form starts, until the editor its address opens takes it.
 const started = new Map<string, PromptSpec>();
@@ -177,8 +183,11 @@ function Draft({ name }: { name: string }) {
   }
 
   const update = (patch: Partial<PromptSpec>) => setEdited((prev) => ({ ...(prev ?? draft), ...patch }));
+  // The server stores no version equal to the one it has, so Save waits for a change to a saved
+  // prompt. A new prompt has nothing stored yet.
+  const unchanged = !!base?.version && canonical(shownExamples(draft)) === canonical(base.spec);
   const save = (
-    <Button variant="primary" size="sm" disabled={!allowed} title={allowed ? undefined : NO_ROLE} onClick={() => setSaving(true)}>Save</Button>
+    <Button variant="primary" size="sm" disabled={!allowed || unchanged} title={!allowed ? NO_ROLE : unchanged ? NO_CHANGES : undefined} onClick={() => setSaving(true)}>Save</Button>
   );
 
   return (

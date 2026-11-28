@@ -105,7 +105,7 @@ function McpCard() {
   const url = `${location.origin}/mcp`;
   return (
     <Card>
-      <CardHeader title="MCP server" />
+      <CardHeader title="Connect an agent" />
       <div className="ag-cb">
         <Copyable text={url} label="the MCP URL" />
         <p className="ag-plain">
@@ -256,7 +256,7 @@ export function Agents() {
   const admin = can(useSession(), 'admin');
   return (
     <div className="ag">
-      <PageHeader icon="bot" title="Connect an agent" />
+      <PageHeader icon="bot" title="Agents" />
       <div className="scroll">
         <div className="content ag-stack">
           <McpCard />

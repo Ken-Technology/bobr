@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
 import {
-  barScale, byModel, byVendor, type CapacityMember, holdLeft, holdOf, isNotBuilt, keyText, limitText, newestSave, rateText,
+  barScale, byModel, byVendor, type CapacityMember, holdLeft, holdOf, isNotBuilt, keyText, limitText, newestSave, rateText, ratesLine,
   sourceLabel, type VendorHold,
 } from './capacity';
 
@@ -65,6 +65,13 @@ describe('capacity helpers', () => {
     expect(barScale({ concurrency: 2, in_flight: 9, ceiling: 256 })).toBe(36);
     expect(barScale({ concurrency: 100, in_flight: 10, ceiling: 256 })).toBe(256);
     expect(barScale({ concurrency: 0, in_flight: 0, ceiling: 64 })).toBe(64);
+  });
+
+  it('ratesLine puts the known rates, the 429s and the share on one line', () => {
+    const m = { rpm: 120, tpm: 48_000, rate_limits_last_hour: 0, share_last_hour: 0.32 };
+    expect(ratesLine(m)).toBe('120 RPM · 48k TPM · 0 429s · 32% share');
+    expect(ratesLine({ ...m, rpm: 0, rate_limits_last_hour: 1 })).toBe('48k TPM · 1 429 · 32% share');
+    expect(ratesLine({ ...m, rpm: 0, tpm: 0, rate_limits_last_hour: 1200, share_last_hour: 0 })).toBe('1,200 429s · 0% share');
   });
 
   it('holdLeft rounds up to whole minutes and says ending under one', () => {

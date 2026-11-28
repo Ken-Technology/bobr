@@ -159,7 +159,7 @@ describe('prompt detail', () => {
     await user.click(await screen.findByRole('link', { name: 'Bindings' }));
     const table = await screen.findByRole('table', { name: 'Bindings' });
     const rows = [...table.querySelectorAll('tbody tr')].map((r) => r.textContent);
-    expect(rows).toEqual(['support.reply-production', 'support.replybstaging']);
+    expect(rows).toEqual(['support.reply-production', 'support.replylow-thinkingstaging']);
     expect(within(table).getAllByRole('link', { name: 'support.reply' })[0].getAttribute('href')).toBe('#/operations/support.reply');
   });
 
@@ -177,6 +177,23 @@ describe('prompt detail', () => {
       await user.click(within(nav).getByRole('link', { name: 'Bindings' }));
       expect(window.location.hash).toBe(`${REPLY}?tab=bindings`);
       expect(await screen.findByRole('table', { name: 'Bindings' })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Four columns squeeze a description to a word a line on a phone: each variable is a block instead.
+  it('shows each variable as a block on a phone, its name and default over its description', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener() {}, removeEventListener() {} })));
+    try {
+      renderWithApp({ routes: promptFixtures(), hash: '#/prompts/billing%2Finvoice-note' });
+      const vars = await screen.findByRole('list', { name: 'Variables' });
+      expect(screen.queryByRole('table', { name: 'Variables' })).toBeNull();
+      const blocks = within(vars).getAllByRole('listitem');
+      expect(blocks.map((b) => [...b.children].map((c) => c.textContent))).toEqual([
+        ['invoice_idrequired', 'The invoice number'],
+        ['toneoptionaldefault plain'],
+      ]);
     } finally {
       vi.unstubAllGlobals();
     }

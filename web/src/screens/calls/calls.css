@@ -8,14 +8,18 @@
 .calls-page .calls-bar .filter{flex:1;max-width:600px}
 .calls-page .calls-bar .seg{margin-top:2px}
 
-/* the list */
-.calls-page .ctr{display:grid;grid-template-columns:84px minmax(130px,1.4fr) minmax(100px,1fr) minmax(100px,1fr) 32px 60px 44px 60px 80px 72px 92px;gap:12px;align-items:center;min-height:40px;padding:0 20px;border-bottom:1px solid var(--line);font-size:13.5px;cursor:pointer;transition:background-color 150ms var(--ease)}
+.calls-page .calls-note{display:flex;align-items:baseline;gap:6px;flex:none;margin:0;padding:8px 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+
+/* the list. A pill goes under its model or vendor, so the name is not cut; the row grows to hold it. */
+.calls-page .ctr{display:grid;grid-template-columns:96px minmax(130px,2fr) minmax(90px,1fr) minmax(80px,.8fr) 32px 60px 44px 60px 80px 72px 92px;gap:12px;align-items:center;min-height:40px;padding:4px 20px;border-bottom:1px solid var(--line);font-size:13.5px;cursor:pointer;transition:background-color 150ms var(--ease)}
 .calls-page .ctr.th{position:sticky;top:0;z-index:2;min-height:34px;font-size:12px;color:var(--muted);background:var(--surface);cursor:default}
 .calls-page .ctr:not(.th):hover{background:var(--hover)}
 .calls-page .ctr.sel,.calls-page .ctr.sel:hover{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
 .calls-page .ctr .r{text-align:right}
 .calls-page .ctr .cell{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
 .calls-page .ctr .cell .mono{overflow:hidden;text-overflow:ellipsis}
+.calls-page .ctr .c-model,.calls-page .ctr .c-vendor{flex-direction:column;align-items:flex-start;gap:3px}
+.calls-page .ctr .c-model .mono,.calls-page .ctr .c-vendor .mono{max-width:100%}
 .calls-page .ctr .c-time{color:var(--muted);white-space:nowrap}
 .calls-page .ctr .c-st .st{font-size:13.5px}
 .calls-page .ctr .c-st .st.warn{color:var(--amber)}
@@ -99,13 +103,14 @@
 
 /* a laptop or a tablet: Cache and TTFT step aside, so the list fits without scrolling sideways */
 @media (min-width:768px) and (max-width:1279px){
-  .calls-page .ctr{grid-template-columns:84px minmax(130px,1.4fr) minmax(100px,1fr) minmax(100px,1fr) 32px 60px 80px 72px 92px}
+  .calls-page .ctr{grid-template-columns:96px minmax(130px,2fr) minmax(90px,1fr) minmax(80px,.8fr) 32px 60px 80px 72px 92px}
   .calls-page .ctr .c-cache,.calls-page .ctr .c-ttft{display:none}
 }
 
 @media (max-width:767px){
   .calls-page .calls-bar{padding:10px 16px}
   .calls-page .calls-bar .filter{max-width:none}
+  .calls-page .calls-note{padding:8px 16px}
   .calls-page .ctr{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"op cost" "meta lat";gap:0 12px;padding:9px 16px;min-height:58px}
   .calls-page .ctr.th{display:none}
   .calls-page .ctr .c-time,.calls-page .ctr .c-model,.calls-page .ctr .c-vendor,.calls-page .ctr .c-st{display:none}

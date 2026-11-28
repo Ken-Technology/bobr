@@ -27,7 +27,9 @@ describe('agents', () => {
     renderWithApp({ routes: agentFixtures(), hash: '#/agents' });
     const side = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(side).getByRole('link', { name: 'Agents' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('heading', { name: 'Connect an agent' })).toBeTruthy();
+    // The page title matches the sidebar; the first card says what the page is for.
+    expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Connect an agent' })).toBeTruthy();
   });
 
   it('shows the MCP URL and a setup block per client', async () => {

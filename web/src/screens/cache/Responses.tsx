@@ -108,11 +108,14 @@ function Figure({ label, value }: { label: string; value: string }) {
   );
 }
 
+// partShare is the row's partial calls as a part of its calls, "6.0%", or nothing when it has none.
+const partShare = (r: CrRow) => (r.partials > 0 && r.calls > 0 ? percent(r.partials / r.calls) : '');
+
 // summary is what a screen reader says for a row, since the column names are not read with its cells.
 function summary(r: CrRow): string {
   const bypass = r.topReason ? `${count(r.bypasses)} bypasses, most for ${r.topReason}` : `${count(r.bypasses)} bypasses`;
   return `${r.operation}: ${count(r.calls)} calls, ${count(r.hits)} hits, ${count(r.misses)} misses, ${bypass}, `
-    + `${count(r.refreshes)} refreshes, hit rate ${rate(r.hitRate)}, saved ${money(r.savedUSD)}`;
+    + `${count(r.refreshes)} refreshes, ${count(r.partials)} partial${partShare(r) && ` (${partShare(r)})`}, hit rate ${rate(r.hitRate)}, saved ${money(r.savedUSD)}`;
 }
 
 function Table({ rows, open, onOpen }: { rows: CrRow[]; open?: string; onOpen(operation: string): void }) {
@@ -125,6 +128,7 @@ function Table({ rows, open, onOpen }: { rows: CrRow[]; open?: string; onOpen(op
         <span>Misses</span>
         <span>Bypasses</span>
         <span>Refreshes</span>
+        <span>Partial</span>
         <span>Hit rate</span>
         <span>Saved</span>
       </div>
@@ -147,6 +151,10 @@ function Table({ rows, open, onOpen }: { rows: CrRow[]; open?: string; onOpen(op
                 {r.topReason && <small className="cr-note"> · {r.topReason}</small>}
               </span>
               <span data-k="Refreshes">{count(r.refreshes)}</span>
+              <span data-k="Partial">
+                {count(r.partials)}
+                {partShare(r) && <small className="cr-note"> · {partShare(r)}</small>}
+              </span>
               <span data-k="Hit rate">{rate(r.hitRate)}</span>
               <span className="cr-saved" data-k="Saved">{money(r.savedUSD)}</span>
             </button>
