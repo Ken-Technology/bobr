@@ -90,7 +90,15 @@ describe('drift', () => {
     expect(within(w2).queryByText('shift')).toBeNull();
     expect(w2.textContent).toContain('No flags');
 
+    // The legend's band key holds each vendor's tint, as the bands in the chart do.
+    expect([...card.querySelectorAll('.dr-key-band b')].map((b) => b.className)).toEqual(['dr-c0', 'dr-c1']);
+
+    // The 28 vendor-days sit in a closed table under the chart.
+    const daily = card.querySelector('details.dr-daily') as HTMLDetailsElement;
+    expect(daily.open).toBe(false);
+    expect(daily.querySelector('summary')!.textContent).toBe('Daily numbers, 28 rows');
     const table = within(card).getByRole('table');
+    expect(daily.contains(table)).toBe(true);
     expect(within(table).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['Vendor', 'Day', 'Value', 'Baseline', 'Flags']);
     const today = within(table).getAllByRole('row').find((r) => r.textContent?.startsWith('fake-w1Nov 26')) as HTMLElement;
     const cells = within(today).getAllByRole('cell').map((c) => c.textContent);
@@ -153,13 +161,13 @@ describe('drift', () => {
     expect(asked(calls).length).toBe(2);
   });
 
-  it('demo fixtures: two questions, two vendors, fake-w1 flagged shift on the last days', async () => {
+  it('demo fixtures: two questions, two of the demo vendors, fake-a flagged shift on the last days', async () => {
     renderWithApp({ routes: [registry(), ...fixtures], hash: '#/drift' });
     const b2b = await cardOf('lead.fit / b2b');
     expect(await cardOf('lead.fit / seniority')).toBeTruthy();
     const flags = within(b2b).getByRole('list', { name: 'Flags of b2b' });
-    expect(within(within(flags).getByText('fake-w1').closest('li') as HTMLElement).getByText('shift')).toBeTruthy();
-    expect(within(within(flags).getByText('fake-w2').closest('li') as HTMLElement).queryByText('shift')).toBeNull();
+    expect(within(within(flags).getByText('fake-a').closest('li') as HTMLElement).getByText('shift')).toBeTruthy();
+    expect(within(within(flags).getByText('fake-b').closest('li') as HTMLElement).queryByText('shift')).toBeNull();
     expect(b2b.querySelectorAll('.dr-shift').length).toBe(3);
   });
 

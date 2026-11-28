@@ -213,7 +213,12 @@ describe('alert panel', () => {
     const details = p.getByRole('list', { name: 'Details' }).textContent!;
     for (const s of ['operation:support.reply', 'vendor', '20', '2 minutes', '4 hours', 'ops-hook, pager']) expect(details).toContain(s);
 
-    expect(await p.findByLabelText('Threshold 50%')).toBeTruthy();
+    const thr = await p.findByLabelText('Threshold 50%');
+    // The label sits at the left end of the threshold line, away from where the live lines end.
+    const thrText = thr.parentElement!.querySelector('text')!;
+    expect(thrText.textContent).toBe('Threshold 50%');
+    expect(thrText.getAttribute('text-anchor')).toBe('start');
+    expect(thrText.getAttribute('x')).toBe(thr.getAttribute('x1'));
     const queries = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query');
     expect(queries).toHaveLength(1);
     expect(JSON.parse(queries[0].body!)).toEqual({

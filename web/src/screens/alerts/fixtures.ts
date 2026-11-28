@@ -37,7 +37,7 @@ const DEFS: Def[] = [
       for: '2m', repeat: '4h', notify: ['ops-hook'], severity: 'critical', muted_until: null, mute_reason: '', disabled: false,
     },
     tracks: [
-      { series: 'fake-a', calls: 28, base: 0.015, incidents: [[9500, 9440, 0.4], [5800, 5730, 0.45], [2890, 2830, 0.38], [700, 600, 0.42], [95, ON, 0.36]] },
+      { series: 'fake-a', calls: 28, base: 0.015, incidents: [[9500, 9440, 0.4], [5800, 5730, 0.45], [2890, 2830, 0.38], [700, 600, 0.42], [75, ON, 0.36]] },
       { series: 'fake-b', calls: 19, base: 0.012, incidents: [[7200, 7150, 0.31], [4300, 4240, 0.29], [2165, 2110, 0.33], [1020, 920, 0.3]] },
     ],
   },
