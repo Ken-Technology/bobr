@@ -9,8 +9,10 @@ package fakevendor
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net"
@@ -100,10 +102,13 @@ type Vendor struct {
 	// the state it keeps per vendor: before the first request, or while it holds the vendor's lock.
 	OnReset []func()
 
+	prefix string // StartIsolated's path prefix, "" for none; set before Serve and never changed
+
 	mu       sync.Mutex
 	queue    []Reply
 	def      Reply
 	reqs     []*Request
+	strays   []*Request // requests outside prefix
 	models   []Model
 	missing  []string
 	inFlight int
@@ -170,15 +175,27 @@ func Listen(addr string) (*Vendor, error) {
 func (v *Vendor) Serve() { go func() { _ = v.srv.Serve(v.ln) }() }
 
 // handler is v's mux, except that a path not in clean form, such as //v1/chat/completions or one with a "." or
-// ".." element, goes to serveUnknown: the mux would redirect it to the clean path without logging it.
+// ".." element, goes to serveUnknown: the mux would redirect it to the clean path without logging it. With a
+// prefix (StartIsolated), the mux sees the path without it, and a path outside it goes to serveStray.
 func (v *Vendor) handler() http.Handler {
 	m := v.mux()
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p := r.URL.EscapedPath(); p != cleanPath(p) {
 			v.serveUnknown(w, r)
 			return
 		}
 		m.ServeHTTP(w, r)
+	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if v.prefix == "" {
+			h.ServeHTTP(w, r)
+			return
+		}
+		if p := r.URL.Path; p != v.prefix && !strings.HasPrefix(p, v.prefix+"/") {
+			v.serveStray(w, r)
+			return
+		}
+		http.StripPrefix(v.prefix, h).ServeHTTP(w, r)
 	})
 }
 
@@ -227,6 +244,27 @@ func Start(t testing.TB) *Vendor {
 	return v
 }
 
+// StartIsolated is Start with a path prefix of the vendor's own, such as "/c-3f9a01b2d4e6f708": URL ends with it,
+// and the vendor answers only requests under it, as Start's vendor answers them without it (Requests shows their
+// paths without it). Only a client given URL knows the prefix, so a request outside it comes from another program:
+// one whose server had this port until the system gave it to this vendor, and whose clients still call it, as
+// happens on a machine where several test jobs run at once. Such a request is answered 421, takes no reply and is
+// kept in Strays, never in Requests, so a test that counts Requests counts only its own.
+func StartIsolated(t testing.TB) *Vendor {
+	t.Helper()
+	v, err := Listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("fakevendor: %v", err)
+	}
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	v.prefix = "/c-" + hex.EncodeToString(b[:])
+	v.URL += v.prefix
+	v.Serve()
+	t.Cleanup(v.Close)
+	return v
+}
+
 // onClose holds what a feature file drops when a vendor closes, such as the vendor's entry in a package map.
 // A feature appends one in init().
 var onClose []func(v *Vendor)
@@ -261,6 +299,17 @@ func (v *Vendor) Requests() []Request {
 	defer v.mu.Unlock()
 	out := make([]Request, len(v.reqs))
 	for i, r := range v.reqs {
+		out[i] = *r
+	}
+	return out
+}
+
+// Strays returns a copy of every request that came outside the vendor's prefix (StartIsolated), in order.
+func (v *Vendor) Strays() []Request {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	out := make([]Request, len(v.strays))
+	for i, r := range v.strays {
 		out[i] = *r
 	}
 	return out
@@ -359,6 +408,16 @@ func (v *Vendor) serveUnknown(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.NotFound(w, r)
+}
+
+// serveStray answers a request outside the prefix 421 Misdirected Request: it keeps it in strays and takes no reply.
+func (v *Vendor) serveStray(w http.ResponseWriter, r *http.Request) {
+	req := receive(r)
+	v.mu.Lock()
+	v.strays = append(v.strays, req)
+	v.mu.Unlock()
+	defer v.answered(req)
+	http.Error(w, "this fake vendor answers only under its own path", http.StatusMisdirectedRequest)
 }
 
 // serveHook is the webhook receiver: it records the request and answers 200 {}, with no key and no reply.

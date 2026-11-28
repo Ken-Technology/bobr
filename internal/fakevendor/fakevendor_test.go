@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +159,38 @@ func TestRequestsRecorded(t *testing.T) {
 	r := got[0]
 	if r.Method != "POST" || r.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer sk-test" || string(r.Body) != chatBody {
 		t.Fatalf("request = %+v", r)
+	}
+}
+
+// An isolated vendor answers under its own path prefix, which its URL ends with, as a plain one answers at the root.
+// A request outside the prefix, as from another program that calls the port, is answered 421, takes no scripted reply
+// and is kept in Strays, not in Requests.
+func TestIsolatedCountsOnlyItsPath(t *testing.T) {
+	v := fakevendor.StartIsolated(t)
+	u, err := url.Parse(v.URL)
+	if err != nil || !strings.HasPrefix(u.Path, "/c-") || len(u.Path) != len("/c-")+16 {
+		t.Fatalf("URL %q: want a root URL that ends with /c- and 16 hex digits", v.URL)
+	}
+	v.Script(fakevendor.Reply{Text: "scripted"})
+	root := "http://" + u.Host
+	for _, p := range []string{"/v1/chat/completions", "/c-other/v1/chat/completions", u.Path + "x/v1/chat/completions"} {
+		if resp, body := post(t, http.DefaultClient, root+p, chatBody); resp.StatusCode != http.StatusMisdirectedRequest {
+			t.Fatalf("POST %s: status %d, want 421: %s", p, resp.StatusCode, body)
+		}
+	}
+	resp, body := post(t, http.DefaultClient, v.URL+"/v1/chat/completions", chatBody)
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "scripted") {
+		t.Fatalf("under the prefix: status %d, body %s; a stray must not take the scripted reply", resp.StatusCode, body)
+	}
+	if got := v.Requests(); len(got) != 1 || got[0].Path != "/v1/chat/completions" {
+		t.Fatalf("requests = %+v, want the one under the prefix, with the path it routes on", got)
+	}
+	if got := v.Strays(); len(got) != 3 || got[0].Path != "/v1/chat/completions" || got[2].AnsweredAt.IsZero() {
+		t.Fatalf("strays = %+v, want the three outside the prefix, answered", got)
+	}
+	v.Reset()
+	if len(v.Strays()) != 0 {
+		t.Fatal("Reset kept the strays")
 	}
 }
 

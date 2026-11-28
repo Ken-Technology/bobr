@@ -5,6 +5,9 @@ package runner_test
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -241,5 +244,61 @@ func TestStartProcessCloseKillsChildren(t *testing.T) {
 	}
 	if err == nil || !strings.HasPrefix(err.Error(), "driver: it did not exit") {
 		t.Fatalf("Close of a driver that does not exit = %v", err)
+	}
+}
+
+// strayCalls is a driver that, once its resolve answer names fake-a's base URL, sends three chat requests with fake-a's
+// key to the root of that URL's port: the requests another program's client makes after the system gave fake-a a port
+// that program let go of, as a test job sharing the machine does.
+type strayCalls struct {
+	runner.Driver
+	t    *testing.T
+	sent bool
+}
+
+func (d *strayCalls) Send(m map[string]any) (map[string]any, error) {
+	ans, err := d.Driver.Send(m)
+	if d.sent || m["op"] != "resolve" || err != nil {
+		return ans, err
+	}
+	d.sent = true
+	resolved, _ := ans["resolved"].(map[string]any)
+	vendors, _ := resolved["vendors"].(map[string]any)
+	fakeA, _ := vendors["fake-a"].(map[string]any)
+	base, _ := fakeA["base_url"].(string)
+	u, perr := url.Parse(base)
+	if perr != nil || u.Host == "" {
+		d.t.Fatalf("the resolve answer names no base URL for fake-a: %v", ans)
+	}
+	for range 3 {
+		req, _ := http.NewRequest("POST", "http://"+u.Host+"/v1/chat/completions",
+			strings.NewReader(`{"model":"small-1","messages":[{"role":"user","content":"hi"}]}`))
+		req.Header.Set("Authorization", "Bearer sk-fake-a")
+		req.Header.Set("Content-Type", "application/json")
+		resp, rerr := http.DefaultClient.Do(req)
+		if rerr != nil {
+			d.t.Fatalf("stray request: %v", rerr)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+	return ans, err
+}
+
+// TestStrayRequestsDoNotCount proves expect_vendor counts only the case's own requests to fake-a: requests that reach
+// fake-a's port from another program (here three, between the resolve and the call of no_fallback_on_bobr_error)
+// neither count nor take a scripted reply. Before fake-a had a path of its own, they made "fake-a received 4 requests,
+// want 1".
+func TestStrayRequestsDoNotCount(t *testing.T) {
+	cases, err := runner.Load(runner.CasesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(cases, func(c runner.Case) bool { return c.Name == "no_fallback_on_bobr_error" })
+	if i < 0 {
+		t.Fatal("no case no_fallback_on_bobr_error")
+	}
+	for _, p := range runner.RunCase(t, cases[i], func(t *testing.T) runner.Driver { return &strayCalls{Driver: newRefDriver(t), t: t} }) {
+		t.Error(p)
 	}
 }

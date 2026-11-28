@@ -62,11 +62,11 @@ func (v *Vendor) SetMissing(ids ...string) {
 	v.missing = slices.Clone(ids)
 }
 
-// Reset clears the queue, the default, the request log, the model list, the missing models and the rate-limit
-// counts, then runs each OnReset func.
+// Reset clears the queue, the default, the request and stray logs, the model list, the missing models and the
+// rate-limit counts, then runs each OnReset func.
 func (v *Vendor) Reset() {
 	v.mu.Lock()
-	v.queue, v.def, v.reqs, v.models, v.missing, v.rate = nil, Reply{}, nil, nil, nil, rateWindow{}
+	v.queue, v.def, v.reqs, v.strays, v.models, v.missing, v.rate = nil, Reply{}, nil, nil, nil, nil, rateWindow{}
 	hooks := slices.Clone(v.OnReset)
 	v.mu.Unlock()
 	for _, f := range hooks {
