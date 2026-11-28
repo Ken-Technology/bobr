@@ -430,6 +430,16 @@ func TestBedrockRefusals(t *testing.T) {
 		{"image in tool result", core.Request{Messages: []core.Message{{Role: core.RoleTool, ToolCallID: "t1",
 			Content: []core.ContentPart{{Type: core.PartImage, ImageURL: "data:image/png;base64,AA=="}}}}},
 			nil, "bobr: a image part cannot be sent to a Bedrock vendor in a tool result"},
+		// A native call's caller chooses the type: one that is not plain, or longer than 64 bytes, is not named back.
+		{"part type with a newline", core.Request{Messages: user(core.ContentPart{Type: "x\ny"})},
+			nil, "bobr: a part of that type cannot be sent to a Bedrock vendor"},
+		{"part type of 200 bytes", core.Request{Messages: user(core.ContentPart{Type: core.PartType(strings.Repeat("a", 200))})},
+			nil, "bobr: a part of that type cannot be sent to a Bedrock vendor"},
+		{"part type of 50 bytes", core.Request{Messages: user(core.ContentPart{Type: core.PartType(strings.Repeat("a", 50))})},
+			nil, "bobr: a " + strings.Repeat("a", 40) + " part cannot be sent to a Bedrock vendor"},
+		{"tool result part type with a newline", core.Request{Messages: []core.Message{{Role: core.RoleTool, ToolCallID: "t1",
+			Content: []core.ContentPart{{Type: core.PartType("x\n" + strings.Repeat("a", 200))}}}}},
+			nil, "bobr: a part of that type cannot be sent to a Bedrock vendor in a tool result"},
 	} {
 		out, err := New(srv.Client()).Chat(context.Background(), core.Target{BaseURL: srv.URL, VendorModel: testModel, ThinkingBudgets: tc.budgets}, &tc.req)
 		var ve *core.VendorError
