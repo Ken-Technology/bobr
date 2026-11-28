@@ -6,10 +6,14 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { navEntries } from '../../shell/screens';
+import { fixtures as cacheFixtures } from '../cache/fixtures';
+import type { CacheStats } from '../cache/types';
 import { fixtures as callFixtures, SCORED } from '../calls/fixtures';
 import { fixtures } from './fixtures';
 import * as index from './index';
-import type { CacheAlert, CacheCalibration, CacheExplanation, CachePlanRecord, CacheReportRow, CacheTier, CallList, CallRow } from './types';
+import type {
+  CacheAlert, CacheCalibration, CacheExplanation, CachePlanRecord, CacheReport, CacheReportRow, CacheTier, CallList, CallRow,
+} from './types';
 
 function row(operation: string, tier: CacheTier, more: Partial<CacheReportRow> = {}): CacheReportRow {
   return {
@@ -123,7 +127,9 @@ function notBuilt(path: string | RegExp, name: string): FixtureRoute {
   return { method: 'GET', path, reply: () => ({ status: 404, body: { error: { code: 'not_found', message: `GET ${name} is not built yet` } } }) };
 }
 
-const card = (operation: string) => screen.getByRole('article', { name: operation });
+// card is the operation's card in a tier's group: an operation whose rows differ in tier has one in each.
+const card = (operation: string, tier: string) => within(screen.getByRole('region', { name: tier })).getByRole('article', { name: operation });
+const loaded = () => screen.findByRole('region', { name: 'Hot' });
 
 describe('prompt cache', () => {
   beforeEach(() => {
@@ -134,20 +140,25 @@ describe('prompt cache', () => {
 
   it('groups operations by tier with bars and the error', async () => {
     const { calls } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
-    await screen.findByRole('article', { name: 'support.reply' });
+    await loaded();
 
     const groups = [...document.querySelectorAll<HTMLElement>('.pc-group')];
-    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Hot', 'Cold', 'Unknown']);
-    expect(groups.map((g) => g.querySelector('.pc-n')!.textContent)).toEqual(['1', '1', '1']);
-    expect(within(groups[0]).getByRole('article', { name: 'support.reply' })).toBeTruthy();
+    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Hot', 'Warm', 'Cold', 'Unknown']);
+    expect(groups.map((g) => g.querySelector('.pc-n')!.textContent)).toEqual(['1', '1', '1', '1']);
 
-    const reply = card('support.reply');
+    // support.reply's variant a is hot and its variant b warm: each card holds only the rows of its tier.
+    const reply = card('support.reply', 'Hot');
     expect(reply.textContent).toContain('82%');
     expect(reply.textContent).toContain('79%');
     expect(reply.textContent).toContain('± 3.1 pts');
+    expect(reply.textContent).not.toContain('60%');
     expect(within(reply).getByText('a')).toBeTruthy();                    // two variants: each line names its own
-    expect(within(card('support.classify')).queryByText('default')).toBeNull();
-    expect(card('support.draft').querySelectorAll('.pc-pct')[0].textContent).toBe('-');
+    const warm = card('support.reply', 'Warm');
+    expect(warm.textContent).toContain('60%');
+    expect(warm.textContent).not.toContain('82%');
+    expect(within(warm).getByText('b')).toBeTruthy();
+    expect(within(card('support.classify', 'Cold')).queryByText('default')).toBeNull();
+    expect(card('support.draft', 'Unknown').querySelectorAll('.pc-pct')[0].textContent).toBe('-');
 
     const asked = calls.find((c) => c.path === '/admin/v1/cache/report');
     expect(asked?.query.get('since')).toBe('2026-11-16T12:00:00Z');
@@ -169,7 +180,7 @@ describe('prompt cache', () => {
 
   it('reads 30 days when the window says so', async () => {
     const { calls, user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
-    await screen.findByRole('article', { name: 'support.reply' });
+    await loaded();
     await user.click(screen.getByRole('button', { name: '30 d' }));
     expect(window.location.hash).toBe('#/prompt-cache?window=30d');
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/cache/report' && c.query.get('since') === '2026-10-24T12:00:00Z')).toBe(true));
@@ -177,12 +188,15 @@ describe('prompt cache', () => {
 
   it('shows the plan in force as chips and the below-prediction badge', async () => {
     renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
-    const reply = await screen.findByRole('article', { name: 'support.reply' });
-    await waitFor(() => expect(within(reply).getByText('ttl long')).toBeTruthy());
-    expect(within(reply).getByText('bp system')).toBeTruthy();
-    expect(within(card('support.classify')).queryByText('ttl long')).toBeNull();
+    await loaded();
+    const reply = card('support.reply', 'Hot');
+    await waitFor(() => expect(within(reply).getByText('Lifetime: long')).toBeTruthy());
+    expect(within(reply).getByText('Breakpoint: system prompt')).toBeTruthy();
+    expect(within(reply).getByText('Lifetime: long').classList.contains('mono')).toBe(false);
+    expect(within(card('support.reply', 'Warm')).queryByText('Lifetime: long')).toBeNull(); // the plan is variant a's
+    expect(within(card('support.classify', 'Cold')).queryByText('Lifetime: long')).toBeNull();
 
-    const badge = await within(card('support.classify')).findByText('Below prediction');
+    const badge = await within(card('support.classify', 'Cold')).findByText('Below prediction');
     expect(badge.getAttribute('title')).toContain('Nov 22');
     expect(within(reply).queryByText('Below prediction')).toBeNull();
   });
@@ -206,7 +220,8 @@ describe('prompt cache', () => {
 
   it('opens the drawer with the daily numbers, levers, history, fit and misses', async () => {
     const { calls, user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
-    await user.click(await screen.findByRole('button', { name: 'Open support.reply' }));
+    await loaded();
+    await user.click(within(card('support.reply', 'Hot')).getByRole('button', { name: 'Open support.reply' }));
     expect(window.location.hash).toBe('#/prompt-cache/support.reply?window=7d');
 
     const drawer = await screen.findByRole('complementary', { name: 'support.reply' });
@@ -223,13 +238,14 @@ describe('prompt cache', () => {
 
     const levers = within(drawer).getByRole('region', { name: 'Levers' });
     expect(within(levers).getAllByRole('row').map((r) => r.textContent)).toEqual([
-      'LeverValueRead shareUSD a day', 'ttllong84%$12.50', 'breakpointssystem81%$13.25',
+      'LeverValueRead shareUSD a day', 'LifetimeLong84%$12.50', 'BreakpointsSystem prompt81%$13.25',
     ]);
 
     const past = within(drawer).getByRole('region', { name: 'Plan history' });
     expect(await within(past).findByText('reverted')).toBeTruthy();
     expect(within(past).getByText('Active')).toBeTruthy();
-    expect(within(past).getByText('affinity tenant')).toBeTruthy();
+    expect(within(past).getByText('Vendor affinity: tenant')).toBeTruthy();
+    expect(within(past).getByText('Split across 2 keys')).toBeTruthy();
 
     const fits = within(drawer).getByRole('region', { name: 'Vendor fit' });
     const fitRows = await within(fits).findAllByRole('row');
@@ -274,7 +290,8 @@ describe('prompt cache', () => {
     expect(classes.filter((c) => c !== 'pc' && !c.startsWith('pc-') && !kit.has(c))).toEqual([]);
 
     const { user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
-    const reply = await screen.findByRole('article', { name: 'support.reply' });
+    await loaded();
+    const reply = card('support.reply', 'Hot');
     expect(document.querySelector('.pc-group .pc-tier.pc-tier-hot')).toBeTruthy();
     expect(reply.querySelector('.pc-share.pc-pred .pc-bar i')).toBeTruthy();
     expect(reply.querySelector('.pc-share.pc-ach .pc-bar i')).toBeTruthy();
@@ -312,13 +329,14 @@ describe('prompt cache', () => {
       ...ALL,
     ];
     const { calls, user } = renderWithApp({ routes, hash: '#/prompt-cache' });
-    const reply = await screen.findByRole('article', { name: 'support.reply' });
+    await loaded();
+    const reply = card('support.reply', 'Hot');
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/cache/alerts')).toBe(true));
     expect(reply.textContent).toContain('82%');
     expect(document.querySelector('.pc-chip')).toBeNull();
     expect(screen.queryByText('Below prediction')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Open support.reply' }));
+    await user.click(within(reply).getByRole('button', { name: 'Open support.reply' }));
     const drawer = await screen.findByRole('complementary', { name: 'support.reply' });
     for (const name of ['Levers', 'Plan history', 'Vendor fit', 'Recent misses']) {
       const section = within(drawer).getByRole('region', { name });
@@ -343,7 +361,7 @@ describe('prompt cache', () => {
 
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('article', { name: 'support.reply' })).toBeTruthy();
+    expect(await screen.findAllByRole('article', { name: 'support.reply' })).toHaveLength(2);
     expect(calls.filter((c) => c.path === '/admin/v1/cache/report').length).toBe(asked + 1);
   });
 
@@ -379,13 +397,19 @@ describe('prompt cache demo fixtures', () => {
       reply: () => ({ body: { calls: [{ ...call(SCORED, 10, 0), started_at: new Date().toISOString() }], next_cursor: '' } }),
     };
     const { user } = renderWithApp({ routes: [...fixtures, misses], hash: '#/prompt-cache' });
-    await screen.findByRole('article', { name: 'support.reply' });
+    await loaded();
     expect([...document.querySelectorAll('.pc-group')].map((g) => g.getAttribute('aria-label'))).toEqual(['Hot', 'Warm', 'Cold', 'None', 'Unknown']);
-    const reply = card('support.reply');
-    await waitFor(() => expect(within(reply).getByText('ttl long')).toBeTruthy());
-    expect(within(reply).getByText('bp system')).toBeTruthy();
-    expect(within(card('agents.plan')).getByText('affinity signature')).toBeTruthy();
-    expect(await within(card('support.classify')).findByText('Below prediction')).toBeTruthy();
+    const reply = card('support.reply', 'Hot');
+    await waitFor(() => expect(within(reply).getByText('Lifetime: long')).toBeTruthy());
+    expect(within(reply).getByText('Breakpoint: system prompt')).toBeTruthy();
+    // Every row on the hot card is predicted at 80% or more; fake-b's lower row sits on the warm card.
+    const shares = (el: HTMLElement) => [...el.querySelectorAll('.pc-pred .pc-pct')].map((p) => parseFloat(p.textContent!));
+    expect(shares(reply).length).toBeGreaterThan(0);
+    expect(shares(reply).every((p) => p >= 80)).toBe(true);
+    expect(within(card('support.reply', 'Warm')).getByText('fake-b')).toBeTruthy();
+    expect(within(card('agents.plan', 'Warm')).getByText('Vendor affinity: signature')).toBeTruthy();
+    expect(within(card('agents.plan', 'Warm')).getByText('Split across 2 keys')).toBeTruthy();
+    expect(await within(card('support.classify', 'Cold')).findByText('Below prediction')).toBeTruthy();
     expect(within(reply).queryByText('Below prediction')).toBeNull();
 
     await user.click(within(reply).getByRole('button', { name: 'Open support.reply' }));
@@ -407,6 +431,29 @@ describe('prompt cache demo fixtures', () => {
     expect((await within(recent).findByRole('link')).getAttribute('href')).toBe(`#/calls/${SCORED}`);
     await waitFor(() => expect(recent.querySelector('.pc-cause, .muted')).toBeTruthy());
     expect(within(recent).queryByText('no explanation')).toBeNull();
+  });
+
+  // The prompt cache sees the calls the response cache did not answer: a hit never reaches a vendor.
+  it("count each operation's calls as the response cache's fixtures do, less their hits", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-25T12:34:56Z'));
+    try {
+      const answer = fixtureTransport([...fixtures, ...cacheFixtures]);
+      const get = async <T,>(path: string, query: Record<string, string>) =>
+        JSON.parse((await answer({ method: 'GET', path, query: new URLSearchParams(query), headers: {} })).body) as T;
+      const window = { since: '2026-11-18T00:00:00Z', until: '2026-11-25T12:34:56Z' };
+      const report = await get<CacheReport>('/admin/v1/cache/report', window);
+      const stats = await get<CacheStats>('/admin/v1/cache/stats', window);
+      const both = stats.operations.filter((o) => report.rows.some((r) => r.operation === o.operation)).map((o) => o.operation);
+      expect(both.sort()).toEqual(['agents.plan', 'support.classify', 'support.reply']);
+      for (const op of both) {
+        const o = stats.operations.find((x) => x.operation === op)!;
+        const calls = report.rows.filter((r) => r.operation === op).reduce((n, r) => n + r.calls, 0);
+        expect([op, calls]).toEqual([op, o.calls - (o.statuses.hit ?? 0)]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('explain each call on the vendor of its last attempt', async () => {

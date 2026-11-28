@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
-import { pcChips, pcDayShares, pcDays, pcFits, pcGroups, pcMisses, pcNotBuilt, pcPts, pcWindow } from './data';
+import { pcBreakpoint, pcChips, pcDayShares, pcDays, pcFits, pcGroups, pcLever, pcMisses, pcNotBuilt, pcPts, pcWindow } from './data';
 import type { CacheCalibration, CacheReportRow, CacheTier, CallRow } from './types';
 
 function row(operation: string, tier: CacheTier, calls: number, more: Partial<CacheReportRow> = {}): CacheReportRow {
@@ -42,19 +42,36 @@ describe('pcWindow and pcDays', () => {
 });
 
 describe('pcGroups', () => {
-  it('orders the tiers, drops empty ones, takes the busiest row and sorts operations by name', () => {
+  it('orders the tiers, drops empty ones and sorts operations by name', () => {
     const groups = pcGroups([
       row('zeta.chat', 'unknown', 12),
-      row('beta.chat', 'cold', 400, { vendor: 'fake-a' }),
-      row('beta.chat', 'hot', 900, { vendor: 'fake-b' }),
-      row('alpha.chat', 'hot', 50),
+      row('alpha.chat', 'hot', 50, { vendor: 'fake-b' }),
+      row('alpha.chat', 'hot', 40, { vendor: 'fake-a' }),
       row('gamma.chat', 'cold', 80),
     ]);
     expect(groups.map((g) => g.tier)).toEqual(['hot', 'cold', 'unknown']);
-    expect(groups[0].operations.map((o) => o.operation)).toEqual(['alpha.chat', 'beta.chat']);
-    expect(groups[0].operations[1].rows).toHaveLength(2);
+    expect(groups[0].operations.map((o) => o.operation)).toEqual(['alpha.chat']);
+    expect(groups[0].operations[0].rows.map((r) => r.vendor)).toEqual(['fake-a', 'fake-b']);
     expect(groups[1].operations.map((o) => o.operation)).toEqual(['gamma.chat']);
     expect(groups[2].operations.map((o) => o.operation)).toEqual(['zeta.chat']);
+  });
+
+  // A hot card says its rows are predicted to read 80% or more: a warm row of the same operation is not one of them.
+  it('files each row under its own tier, so an operation with rows of two tiers has a card in each', () => {
+    const groups = pcGroups([
+      row('beta.chat', 'hot', 900, { variant: 'a', vendor: 'fake-a', predicted_read: 0.87 }),
+      row('beta.chat', 'warm', 60, { variant: 'a', vendor: 'fake-b', predicted_read: 0.58 }),
+      row('beta.chat', 'hot', 800, { variant: 'b', vendor: 'fake-a', predicted_read: 0.83 }),
+      row('alpha.chat', 'warm', 50),
+    ]);
+    expect(groups.map((g) => [g.tier, g.operations.map((o) => o.operation)])).toEqual([['hot', ['beta.chat']], ['warm', ['alpha.chat', 'beta.chat']]]);
+    for (const g of groups) for (const o of g.operations) expect(o.rows.every((r) => r.tier === g.tier)).toBe(true);
+    const [hot] = groups[0].operations;
+    expect(hot.rows.map((r) => r.predicted_read)).toEqual([0.87, 0.83]);
+    expect(groups[1].operations[1].rows.map((r) => r.predicted_read)).toEqual([0.58]);
+    // beta.chat runs two variants, so even its warm card, with one, names it; alpha.chat runs one.
+    expect(groups[1].operations.map((o) => o.many)).toEqual([false, true]);
+    expect(hot.many).toBe(true);
   });
 
   it('gives nothing for no rows', () => {
@@ -63,14 +80,38 @@ describe('pcGroups', () => {
 });
 
 describe('pcChips', () => {
-  it('names every lever in order', () => {
+  it('names every lever in words, in order', () => {
     expect(pcChips({ ttl: 'long', breakpoints: ['system', 'message:-1'], affinity: 'signature', affinity_split: 4, warm_first: true }))
-      .toEqual(['ttl long', 'bp system', 'bp message:-1', 'affinity signature', 'split 4', 'warm first']);
+      .toEqual(['Lifetime: long', 'Breakpoint: system prompt', 'Breakpoint: last message', 'Vendor affinity: signature', 'Split across 4 keys', 'Warm first']);
   });
 
   it('leaves out the defaults', () => {
     expect(pcChips({ affinity: 'none', affinity_split: 1 })).toEqual([]);
     expect(pcChips({ ttl: 'short', breakpoints: [], affinity_split: 0, warm_first: false })).toEqual([]);
+  });
+});
+
+describe('pcBreakpoint', () => {
+  it('says where a breakpoint marks the prompt', () => {
+    expect(['tools', 'system', 'message:3', 'message:-1', 'message:-2', 'odd'].map(pcBreakpoint))
+      .toEqual(['tools', 'system prompt', 'message 3', 'last message', 'message 2 from the end', 'odd']);
+  });
+});
+
+describe('pcLever', () => {
+  it('puts each row of the levers table in words', () => {
+    expect(pcLever('ttl', 'long')).toEqual({ name: 'Lifetime', value: 'Long' });
+    expect(pcLever('breakpoints', 'tools,system')).toEqual({ name: 'Breakpoints', value: 'Tools, system prompt' });
+    expect(pcLever('breakpoints', 'system,message:-1')).toEqual({ name: 'Breakpoints', value: 'System prompt, last message' });
+    expect(pcLever('breakpoints', 'none')).toEqual({ name: 'Breakpoints', value: 'None' });
+    expect(pcLever('affinity', 'signature')).toEqual({ name: 'Vendor affinity', value: 'Signature' });
+    expect(pcLever('affinity_split', '1')).toEqual({ name: 'Affinity split', value: 'No split' });
+    expect(pcLever('affinity_split', '4')).toEqual({ name: 'Affinity split', value: '4 keys' });
+    expect(pcLever('warm_first', 'on')).toEqual({ name: 'Warm first', value: 'On' });
+  });
+
+  it('shows a lever it does not know as sent', () => {
+    expect(pcLever('new_lever', 'x:1')).toEqual({ name: 'new_lever', value: 'x:1' });
   });
 });
 
