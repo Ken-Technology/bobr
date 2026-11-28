@@ -91,10 +91,14 @@ bobr batch results "$job" --json | jq -c '.results[0] | {custom_id, state, lane,
 
 ## 6. See what it saved
 
-The job keeps its cost, what the same usage costs at the sync price, and the difference. Each row's attempt is a ledger row with lane `batch` and the job's id:
+The job keeps its cost, what the same usage costs at the sync price, and the difference. Each row's attempt is a ledger row with lane `batch` and the job's id. The ledger writes those rows a moment after bobr reads the answers in, so the job can read `completed` just before its last rows land: this waits up to a minute for all 20:
 
 ```sh test
 bobr batch show "$job" --json | jq -c '{saved: (.savings_usd > 0), half: (.cost_usd * 2 - .sync_equivalent_usd | fabs < 1e-9), superseded_usd}'
+for i in $(seq 120); do
+  [ "$(bobr calls list --job "$job" --json | jq '.calls | length')" -ge 20 ] && break
+  sleep 0.5
+done
 bobr calls list --job "$job" --json | jq -c '[.calls[] | .lane] | {rows: length, lanes: unique}'
 ```
 
