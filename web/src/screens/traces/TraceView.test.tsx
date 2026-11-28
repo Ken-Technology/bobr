@@ -27,7 +27,7 @@ describe('trace view', () => {
     expect(screen.getByRole('heading', { name: 'invoke_agent support-bot' })).toBeTruthy();
     const meta = document.querySelector<HTMLElement>('.tv-meta')!;
     expect(within(meta).getByText('6 spans')).toBeTruthy();
-    expect(within(meta).getByText('2.0 s')).toBeTruthy();
+    expect(within(meta).getByText('3.7 s')).toBeTruthy();
     expect(within(meta).getByText('error').className).toContain('fail');
   });
 
@@ -67,9 +67,9 @@ describe('trace view: header and tree', () => {
     expect(screen.getByRole('heading', { name: 'invoke_agent support-bot' })).toBeTruthy();
     const meta = document.querySelector<HTMLElement>('.tv-meta')!;
     expect(within(meta).getByText('error').className).toContain('fail');
-    expect(within(meta).getByText('2.0 s')).toBeTruthy();
-    expect(within(meta).getByText(money(0.0106))).toBeTruthy();
-    expect(within(meta).getByText(`${tokens(2300 + 1024 + 276)} tokens`)).toBeTruthy();
+    expect(within(meta).getByText('3.7 s')).toBeTruthy();
+    expect(within(meta).getByText(money(0.026967))).toBeTruthy();
+    expect(within(meta).getByText(`${tokens(2739 + 1920 + 743 + 271)} tokens`)).toBeTruthy();
     expect(within(meta).getByText('beta').classList.contains('pill')).toBe(true);
     expect(within(meta).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
     expect(within(meta).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
@@ -92,7 +92,7 @@ describe('trace view: header and tree', () => {
     expect(within(s6).getByText('chat')).toBeTruthy();
     expect(within(s6).getByText('through bobr').className).toContain('vi');
     expect(within(s6).getByText('fell back').className).toContain('am');
-    expect(within(s6).getByText('cache miss')).toBeTruthy();
+    expect(within(s6).queryByText(/cache/)).toBeNull(); // support.reply skips the response cache
     expect(within(s6).getByText('large-1')).toBeTruthy();
     const attempts = [...s6.querySelectorAll<HTMLElement>('.tv-at')];
     expect(attempts).toHaveLength(2);
@@ -100,13 +100,14 @@ describe('trace view: header and tree', () => {
     expect(within(attempts[0]).getByText('fake-a')).toBeTruthy();
     expect(within(attempts[0]).getByText('rate_limit')).toBeTruthy();
     expect(within(attempts[0]).getByText('error').className).toContain('fail');
-    expect(within(attempts[1]).getByText('Tier 2')).toBeTruthy();
+    expect(within(attempts[1]).getByText('Tier 1')).toBeTruthy(); // fake-b is the other vendor of tier 0
     expect(within(attempts[1]).getByText('fake-b')).toBeTruthy();
-    expect(within(attempts[1]).getByText(money(0.0094))).toBeTruthy();
+    expect(within(attempts[1]).getByText('1.9 s')).toBeTruthy();
+    expect(within(attempts[1]).getByText(money(0.025767))).toBeTruthy();
   });
 
   it('a call node of its own shows its facts, its budget and the call icon', async () => {
-    const node = { ...AGENT_CALL, parent_span_id: S1.span_id, fell_back: false, cache_status: 'off', budget_action: 'warn', budget_name: 'support-daily' };
+    const node = { ...AGENT_CALL, parent_span_id: S1.span_id, fell_back: false, cache_status: 'hit', budget_action: 'warn', budget_name: 'support-daily' };
     renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, calls: [node] }), ...fixtures], hash: HASH });
     const rows = rowsOf(await tree());
     expect(rows).toHaveLength(7);
@@ -116,14 +117,14 @@ describe('trace view: header and tree', () => {
     expect(call.querySelector('.tv-name')?.textContent).toBe('support.reply');
     expect(within(call).getByText('budget warn').getAttribute('title')).toBe('support-daily');
     expect(within(call).queryByText('fell back')).toBeNull();
-    expect(within(call).queryByText(/cache/)).toBeNull();
+    expect(within(call).getByText('cache hit')).toBeTruthy();
     expect(within(rows[5]).queryByText('through bobr')).toBeNull();
   });
 
   it('the prompt links to its version', async () => {
     renderWithApp({ routes: fixtures, hash: HASH });
     await tree();
-    expect(screen.getByRole('link', { name: 'support-reply@3' }).getAttribute('href')).toBe('#/prompts/support-reply?version=3');
+    expect(screen.getByRole('link', { name: 'support/reply-system@1' }).getAttribute('href')).toBe('#/prompts/support%2Freply-system?version=1');
   });
 
   it('folded children open with show more', async () => {

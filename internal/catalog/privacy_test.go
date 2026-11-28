@@ -39,7 +39,11 @@ func TestPrivacyCheckCommand(t *testing.T) {
 		`{"requirements":[],"unmet":[],"skipped":[]}`:                     0,
 		`{"requirements":[],"unmet":[],"skipped":["override eu-tenant"]}`: exitCheckFailed, // a requirement the check cannot see
 		`{"requirements":[{"scope":"operation support.private","need":"zdr","met_by":["fake-z"]}],"unmet":[]}`: 0,
-		`{"ok":true}`: 0, // a body that is no report says nothing failed, as for the other checks
+		`{"ok":true}`:         exitUndecided, // a body that is no report: the CLI cannot read it, so the check never passes on it
+		`{"requirements":[]}`: exitUndecided,
+		`{"unmet":null}`:      exitUndecided,
+		`not json`:            exitUndecided,
+		``:                    exitUndecided,
 	} {
 		if got := c.Exit([]byte(body)); got != want {
 			t.Errorf("Exit(%s) = %d, want %d", body, got, want)

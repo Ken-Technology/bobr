@@ -23,7 +23,7 @@ import (
 // model's chat price bills the tokens, not the pages. A refused answer is bad_output and still carries that
 // usage, so the attempt's row keeps the tokens the vendor billed and the route moves to its next vendor.
 func OCR(ctx context.Context, ad core.Adapter, t core.Target, req *core.OCRRequest) (*core.OCRResponse, error) {
-	creq, err := ocrRequest(req)
+	creq, err := ocrRequest(t, req)
 	if err != nil {
 		return nil, err
 	}

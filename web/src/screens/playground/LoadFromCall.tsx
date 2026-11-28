@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Load from call: fills the variables from the capture of a recent call of the first column's
-// operation. A sensitive operation's calls have no capture, so none of them is offered.
+// operation. A sensitive or zero-retention operation's calls have no capture, so none of them is
+// offered.
 import { useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { CallList, CallRow, CaptureText } from '../../api/types';
@@ -13,6 +14,10 @@ import { variablesFromCapture } from './run';
 
 const CUT = "This call's capture was cut short.";
 const NONE = "This call's capture holds no variables.";
+
+// shortId is an id's last 8 characters: a call id is a UUIDv7, whose first ones are its start time
+// and repeat across calls made a minute apart.
+const shortId = (id: string) => id.replace(/-/g, '').slice(-8);
 
 export function LoadFromCall({ operation, onLoad }: { operation: string; onLoad: (values: Record<string, string>) => void }) {
   const [open, setOpen] = useState(false);
@@ -62,7 +67,7 @@ function Calls({ operation, onLoad, onClose }: { operation: string; onLoad: (val
   let body;
   if (list.error) body = <ErrorState error={list.error} onRetry={list.reload} />;
   else if (!list.data) body = <p className="pg-note">Loading calls</p>;
-  else if (!calls.length) body = <p className="pg-note">{`No recent call of ${operation} has a capture. Calls of a sensitive operation never do.`}</p>;
+  else if (!calls.length) body = <p className="pg-note">{`No recent call of ${operation} has a capture. Calls of a sensitive or zero-retention operation keep no capture.`}</p>;
   else {
     body = (
       <ul className="pg-calls" aria-label="Calls">
@@ -70,9 +75,10 @@ function Calls({ operation, onLoad, onClose }: { operation: string; onLoad: (val
           const id = (c.call_id ?? c.id)!;
           return (
             <li key={id}>
-              <button type="button" className="pg-callpick" disabled={busy} onClick={() => void pick(id)}>
-                <span>{c.started_at ? ago(c.started_at) : ''}</span>
-                <span className="mono">{id}</span>
+              <button type="button" className="pg-callpick" title={id} disabled={busy} onClick={() => void pick(id)}>
+                <span className="pg-when">{c.started_at ? ago(c.started_at) : ''}</span>
+                <span>{c.model ? c.model + (c.vendor ? ` via ${c.vendor}` : '') : ''}</span>
+                <span className="mono">{shortId(id)}</span>
               </button>
             </li>
           );

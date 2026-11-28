@@ -24,14 +24,16 @@ import {
   fmtDiff,
   fmtInterval,
   fmtScore,
+  type GateDecision,
   importOf,
   type PairedDiff,
   type PairwiseSummary,
+  recorded,
   type ResultList,
   type RunDiff,
   seesHoldout,
 } from './evals';
-import { RunState, runHref } from './Evals';
+import { GATE_TONE, RunState, runHref } from './Evals';
 
 const PAGE = 1000;
 const MAX = 2000;
@@ -63,7 +65,12 @@ function Bar({ c }: { c: CandidateSummary }) {
   );
 }
 
-function CandidateRow({ c }: { c: CandidateSummary }) {
+// NotRecorded stands for a cost or a latency the run did not record.
+function NotRecorded({ className }: { className?: string }) {
+  return <span className={`${className} ev-nr`} title="Not recorded">-</span>;
+}
+
+function CandidateRow({ c, imported }: { c: CandidateSummary; imported: boolean }) {
   const extra: string[] = [];
   if (c.errors > 0) extra.push(plural(c.errors, 'error'));
   if (c.unscored > 0) extra.push(`${count(c.unscored)} unscored`);
@@ -86,8 +93,10 @@ function CandidateRow({ c }: { c: CandidateSummary }) {
         {c.grader_errors > 0 && <Status tone="warn">{plural(c.grader_errors, 'grader error')}</Status>}
         {extra.map((e) => <span key={e} className="muted">{e}</span>)}
       </span>
-      <span className="ev-cc">{money(c.cost_usd)}</span>
-      <span className="ev-cl muted">{`p50 ${duration(c.latency_p50_ms)} · p95 ${duration(c.latency_p95_ms)}`}</span>
+      {recorded(c.cost_usd, imported) ? <span className="ev-cc">{money(c.cost_usd)}</span> : <NotRecorded className="ev-cc muted" />}
+      {recorded(c.latency_p50_ms, imported) || recorded(c.latency_p95_ms, imported)
+        ? <span className="ev-cl muted">{`p50 ${duration(c.latency_p50_ms)} · p95 ${duration(c.latency_p95_ms)}`}</span>
+        : <NotRecorded className="ev-cl muted" />}
     </div>
   );
 }
@@ -102,7 +111,7 @@ function Candidates({ run }: { run: EvalRun }) {
           <div className="ev-cr th">
             <span>Candidate</span><span>Score</span><span>Passed</span><span /><span className="ev-cc">Cost</span><span className="ev-cl">Latency</span>
           </div>
-          {cs.map((c) => <CandidateRow key={c.candidate} c={c} />)}
+          {cs.map((c) => <CandidateRow key={c.candidate} c={c} imported={run.kind === 'import'} />)}
         </>
       ) : (
         <p className="ev-none muted">{`No summary yet: the run is ${run.status}.`}</p>
@@ -159,6 +168,21 @@ function DiffBlock({ run, d, code }: { run: EvalRun; d: PairedDiff; code?: Paire
         </>
       )}
     </div>
+  );
+}
+
+// Gate is the gate's answer for the run's candidate against its baseline, with every reason.
+function Gate({ gate }: { gate: GateDecision }) {
+  return (
+    <Card className="ev-card">
+      <CardHeader title="Gate">
+        <Status tone={GATE_TONE[gate.answer]}>{gate.answer}</Status>
+      </CardHeader>
+      <ul className="ev-reasons">
+        {(gate.reasons ?? []).map((r) => <li key={r}>{r}</li>)}
+        {(gate.need_more ?? 0) > 0 && <li className="muted">{`About ${plural(gate.need_more ?? 0, 'more scored case')} would settle it`}</li>}
+      </ul>
+    </Card>
   );
 }
 
@@ -321,6 +345,9 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
   const runAnswer = useApi<EvalRun>(`/admin/v1/eval/runs/${encodeURIComponent(id)}`);
   const diff = useApi<RunDiff>(runAnswer.data ? `/admin/v1/eval/runs/${encodeURIComponent(id)}/diff` : null);
   const run = runAnswer.data;
+  // A run with a baseline has a gate; an imported one never decides it.
+  const gated = !!run?.baseline && run.kind !== 'import';
+  const gate = useApi<GateDecision>(gated ? `/admin/v1/eval/runs/${encodeURIComponent(id)}/gate` : null);
   const imp = run && importOf(run);
 
   let body;
@@ -338,6 +365,7 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
           </p>
         )}
         <Candidates run={run} />
+        {gate.data && <Gate gate={gate.data} />}
         <Diff run={run} diff={diff} />
         <Cases run={run} diffs={diff.data?.diffs ?? run.summary?.diffs ?? []} openCase={openCase} />
       </div>
@@ -353,7 +381,7 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
         actions={run && <RunState run={run} />}
       />
       <div className="scroll">{body}</div>
-      {run && openCase && <CasePanel key={openCase} run={run} caseId={openCase} onClose={() => navigate(runHref(id))} />}
+      {run && openCase && <CasePanel key={openCase} run={run} gate={gate.data} caseId={openCase} onClose={() => navigate(runHref(id))} />}
     </div>
   );
 }

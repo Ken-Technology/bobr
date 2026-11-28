@@ -38,6 +38,8 @@ const KEY_LIST = {
   next_cursor: '',
 };
 
+const STALE_NOTE = 'means the model picked for the call is not the one that ran.';
+
 // meta is the panel's line of facts under its title.
 const meta = () => document.querySelector('.pmeta') as HTMLElement;
 
@@ -76,11 +78,27 @@ describe('calls: tenancy', () => {
     expect(within(p).queryByText('stale')).toBeNull();
     const s = screen.getByRole('link', { name: /support\.stale/ });
     expect(within(s.querySelector<HTMLElement>('.c-model')!).getByText('stale').getAttribute('title')).toBe('Picked alt-1; small-1 ran');
-    expect(within(s.querySelector<HTMLElement>('.c-meta')!).getByText('stale')).toBeTruthy(); // the phone's line keeps it too
+    // the phone's line keeps it too, with its title
+    expect(within(s.querySelector<HTMLElement>('.c-meta')!).getByText('stale').getAttribute('title')).toBe('Picked alt-1; small-1 ran');
     expect(within(s).queryByText('tenant key')).toBeNull();
     const f = screen.getByRole('link', { name: /support\.fresh/ });
     expect(within(f).queryByText('stale')).toBeNull();
     expect(within(f).queryByText('tenant key')).toBeNull();
+  });
+
+  it('says what stale means above the list when a row is stale', async () => {
+    const stale = row({ id: B, call_id: B, operation: 'support.stale', picked: 'alt-1', model: 'small-1' });
+    renderWithApp({ routes: [list([stale])], hash: '#/calls' });
+    await screen.findByRole('link', { name: /support\.stale/ });
+    const note = screen.getByText(STALE_NOTE).closest('.calls-note') as HTMLElement;
+    expect(within(note).getByText('stale')).toBeTruthy();
+  });
+
+  it('says nothing about stale when no row is', async () => {
+    const fresh = row({ id: C, call_id: C, operation: 'support.fresh', picked: 'alt-1', model: 'alt-1' });
+    renderWithApp({ routes: [list([fresh])], hash: '#/calls' });
+    await screen.findByRole('link', { name: /support\.fresh/ });
+    expect(screen.queryByText(STALE_NOTE)).toBeNull();
   });
 
   it('shows payer, key hint, privacy and pick in the detail', async () => {

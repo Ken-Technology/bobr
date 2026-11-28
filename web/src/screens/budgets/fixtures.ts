@@ -60,7 +60,10 @@ export function storedBudgets(now = new Date()): Record<string, { version: numbe
     'metered-op': { version: 1, spec: { match: { operation: ['support.classify'] }, metric: 'calls', limit: 7, alert_at: [0.5, 0.8] } },
     'tenant-cap': {
       version: 2,
-      spec: { match: { operation: ['support.reply'] }, split_by: ['tenant'], limit: 3, hard: true, notify: ['ops-hook'], note: 'Per-customer cap' },
+      spec: {
+        match: { operation: ['support.reply'] }, split_by: ['tenant'], limit: 3, hard: true, switch_to: 'small-1', notify: ['ops-hook'],
+        note: 'Per-customer cap',
+      },
     },
     watch: { version: 1, spec: { match: { group: ['search'] }, metric: 'tokens', limit: 2_000_000, window: 'week', mode: 'observe' } },
     fc: {
@@ -98,7 +101,7 @@ export function budgetList(now = new Date()): BudgetStatus[] {
     fc,
     status('metered-op', st['metered-op'].spec, now, { spent: 9, used: 9 / 7, counts: { over: 1 } }),
     status('new-one', st['new-one'].spec, now, { counting: true, spent: 12, used: 0.12, counts: { counting: 1 } }),
-    status('tenant-cap', st['tenant-cap'].spec, now, { spent: 4.6, used: 1, counts: { ok: 2, exhausted: 1 } }),
+    status('tenant-cap', st['tenant-cap'].spec, now, { spent: 9.6, used: 1, counts: { exhausted: 2, alert: 1, ok: 2 } }),
     status('watch', st.watch.spec, now, { spent: 2_000_000, used: 1, counts: { exhausted: 1 } }),
   ];
 }

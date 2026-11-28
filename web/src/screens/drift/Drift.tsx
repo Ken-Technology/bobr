@@ -166,29 +166,33 @@ function GroupCard({ group, threshold, range, vendors }: { group: DriftGroup; th
           {group.series.map((s) => <VendorFlags key={s.vendor} series={s} />)}
         </ul>
       </div>
-      <div className="dr-tbl-wrap">
-        <table className="dr-tbl">
-          <thead>
-            <tr><th>Vendor</th><th>Day</th><th>Value</th><th>Baseline</th><th>Flags</th></tr>
-          </thead>
-          <tbody>
-            {rows.map((p) => (
-              <tr key={`${p.vendor} ${p.day}`}>
-                <td className="mono">{p.vendor}</td>
-                <td><time dateTime={p.day}>{short(p.day)}</time></td>
-                <td>{num(p.value)}</td>
-                <td>{num(p.baseline)}</td>
-                <td>{flagText(p)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {/* The vendor-days are many (28 for two vendors over 14 days), so the table starts closed under the chart. */}
+      <details className="dr-daily">
+        <summary>Daily numbers, {rows.length} {rows.length === 1 ? 'row' : 'rows'}</summary>
+        <div className="dr-tbl-wrap">
+          <table className="dr-tbl">
+            <thead>
+              <tr><th>Vendor</th><th>Day</th><th>Value</th><th>Baseline</th><th>Flags</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((p) => (
+                <tr key={`${p.vendor} ${p.day}`}>
+                  <td className="mono">{p.vendor}</td>
+                  <td><time dateTime={p.day}>{short(p.day)}</time></td>
+                  <td>{num(p.value)}</td>
+                  <td>{num(p.baseline)}</td>
+                  <td>{flagText(p)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </Card>
   );
 }
 
-// flagText is a table row's flags: "shift, disagree with fake-w2".
+// flagText is a table row's flags: "shift, disagree with fake-b".
 function flagText(p: DriftPoint): string {
   return [...p.flags].sort(byFlag).map((f) => (f === 'disagree' && p.disagreeWith.length ? `disagree with ${p.disagreeWith.join(', ')}` : f)).join(', ');
 }

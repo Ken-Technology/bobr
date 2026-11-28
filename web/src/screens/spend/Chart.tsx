@@ -52,8 +52,10 @@ export function Chart({ days, current, previous, label, previousLabel, monthName
   const narrow = W < 520;
   const H = narrow ? 190 : 236;
   const shownPrev = previous.slice(0, Math.min(previous.length, days));
-  const { top, step } = niceMax(Math.max(0, ...current, ...shownPrev));
-  const grid = [0, step, 2 * step, top].map((v) => ({ v, text: axis(v) }));
+  const max = Math.max(0, ...current, ...shownPrev);
+  const { top, step } = niceMax(max);
+  // With nothing spent there is no scale to read: only the $0 baseline is drawn.
+  const grid = (max > 0 ? [0, step, 2 * step, top] : [0]).map((v) => ({ v, text: axis(v) }));
   // The y labels end 10px left of the plot. 44px holds "$1.2k"; a label under a dollar, "$0.0030", needs
   // more, at about 6.6px a character.
   const L = Math.max(44, Math.ceil(10 + 6.6 * Math.max(...grid.map((g) => g.text.length))));

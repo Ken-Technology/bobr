@@ -144,3 +144,46 @@ func TestBridgeEvalBadAnswerFallsBack(t *testing.T) {
 		t.Fatalf("fake-b row %+v", r)
 	}
 }
+
+// TestBridgeEvalNoTemperature: a bridged evaluation on a model whose capabilities say it takes no temperature
+// (models.dev temperature false, as most reasoning models) sends no temperature field; the route vendor's own
+// capabilities, when set, decide instead of the model's.
+func TestBridgeEvalNoTemperature(t *testing.T) {
+	srv := servertest.Start(t)
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil)
+	put(t, srv, "model", "judge-chat", `{"types":["evaluation"],"capabilities":{"json_schema":true,"no_temperature":true},
+		"price":{"input":1,"output":2},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-x","via":"chat"}]}]}`)
+	srv.MustCLI(t, "group", "add", "leads")
+	srv.MustCLI(t, "op", "add", "lead.chat", "--group", "leads", "--type", "evaluation", "--model", "judge-chat")
+
+	sentBody := func() map[string]any {
+		t.Helper()
+		fakeA.Script(fakevendor.Reply{Text: bridgeEvalAnswer, Usage: &fakevendor.Usage{Prompt: 120, Completion: 40}})
+		seen := len(fakeA.Requests())
+		resp, body := srv.Do(t, "POST", "/v1/evaluations", bridgeEvalBody, core.HeaderOperation, "lead.chat")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%d: %s", resp.StatusCode, body)
+		}
+		got := fakeA.Requests()
+		if len(got) != seen+1 {
+			t.Fatalf("fake-a got %d requests, want 1", len(got)-seen)
+		}
+		var sent map[string]any
+		if err := json.Unmarshal(got[len(got)-1].Body, &sent); err != nil {
+			t.Fatal(err)
+		}
+		return sent
+	}
+	if sent := sentBody(); sent["temperature"] != nil || at(sent, "response_format", "type") != "json_schema" {
+		t.Fatalf("model marked no_temperature: fake-a body %v", sent)
+	}
+
+	// The route vendor's capabilities replace the model's whole object: without no_temperature, temperature 0 goes.
+	put(t, srv, "model", "judge-chat", `{"types":["evaluation"],"capabilities":{"json_schema":true,"no_temperature":true},
+		"price":{"input":1,"output":2},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-x","via":"chat",
+		"capabilities":{"json_schema":true}}]}]}`)
+	if sent := sentBody(); sent["temperature"] != float64(0) {
+		t.Fatalf("route vendor without no_temperature: fake-a body %v", sent)
+	}
+}

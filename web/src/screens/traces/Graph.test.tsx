@@ -37,12 +37,12 @@ describe('trace view: graph', () => {
     const svg = await drawing();
     expect(screen.getByRole('link', { name: 'Graph' }).getAttribute('aria-current')).toBe('page');
     expect(nodesOf(svg).map((g) => g.getAttribute('aria-label'))).toEqual([
-      'invoke_agent support-bot, 1 run, 0 errors, 2.0 s total, $0.00',
+      'invoke_agent support-bot, 1 run, 0 errors, 3.7 s total, $0.00',
       'chat, 1 run, 0 errors, 800 ms total, $0.0012',
       'execute_tool lookup_order, 1 run, 0 errors, 150 ms total, $0.00',
       'retrieval, 1 run, 0 errors, 200 ms total, $0.00',
       'execute_tool refund, 1 run, 1 error, 100 ms total, $0.00',
-      'support.reply, 1 run, 0 errors, 500 ms total, $0.0094',
+      'support.reply, 1 run, 0 errors, 2.2 s total, $0.0258',
     ]);
     const graphCalls = calls.filter((c) => c.path === `/admin/v1/traces/${AGENT_TRACE}/graph`);
     expect(graphCalls.map((c) => c.query.get('mode'))).toEqual(['aggregated']);
@@ -137,7 +137,7 @@ describe('trace view: graph', () => {
     const panel = await screen.findByRole('complementary', { name: 'invoke_agent support-bot' });
     expect(root.querySelector('rect')!.classList.contains('graph-selected')).toBe(true);
     const facts = Object.fromEntries([...panel.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]));
-    expect(facts).toMatchObject({ Type: 'agent', Runs: '1', Errors: '0', 'Total time': '2.0 s', 'p95 time': '2.0 s', 'Subtree cost': '$0.0106', Loop: 'no' });
+    expect(facts).toMatchObject({ Type: 'agent', Runs: '1', Errors: '0', 'Total time': '3.7 s', 'p95 time': '3.7 s', 'Subtree cost': '$0.0270', Loop: 'no' });
     expect(within(panel).queryByText(/more in the Tree/)).toBeNull();
 
     await user.click(within(panel).getByRole('button', { name: 'Run 1 · b7ad6b7169203331' }));

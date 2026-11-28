@@ -17,7 +17,7 @@ func init() {
 	register(Command{
 		Path: []string{"privacy", "check"},
 		Summary: "List the privacy requirements, the vendors that meet each, and every pair no vendor meets; " +
-			"exits 7 when a pair is unmet or an object cannot be read, never 8",
+			"exits 7 when a pair is unmet or an object cannot be read, 8 on an answer the CLI cannot read",
 		Args: []Arg{
 			{Name: "op", Kind: ArgString, Help: "only this operation and its variants"},
 			{Name: "tenant", Kind: ArgString, Help: "only the overrides of this tenant (X-Bobr-Tenant)"},
@@ -38,14 +38,17 @@ func init() {
 }
 
 // privacyCheckExit is exitCheckFailed when the report has an unmet pair or a skipped object, whose requirement the
-// check cannot see, else 0, as the other check commands read their answer. The check always decides, so it never
-// answers 8.
+// check cannot see, else 0. The server always decides, but an answer with no unmet list is one this CLI cannot
+// read: it is exitUndecided, so the check never passes on it.
 func privacyCheckExit(body []byte) int {
 	var rep struct {
-		Unmet   []json.RawMessage `json:"unmet"`
-		Skipped []json.RawMessage `json:"skipped"`
+		Unmet   *[]json.RawMessage `json:"unmet"`
+		Skipped []json.RawMessage  `json:"skipped"`
 	}
-	if json.Unmarshal(body, &rep) == nil && len(rep.Unmet)+len(rep.Skipped) > 0 {
+	switch {
+	case json.Unmarshal(body, &rep) != nil || rep.Unmet == nil:
+		return exitUndecided
+	case len(*rep.Unmet)+len(rep.Skipped) > 0:
 		return exitCheckFailed
 	}
 	return 0

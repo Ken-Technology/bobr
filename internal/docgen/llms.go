@@ -19,7 +19,8 @@ import (
 const defaultSummary = "bobr is an open-source, self-hosted control plane for AI calls."
 
 // LLMsFullLimit is the size llms-full.txt stays under, in bytes: 1 MB. Over it, each page under reference/
-// is cut to a link; still over it, Generate fails. A variable, so tests can lower it.
+// is cut to a link, then the biggest other pages until it fits; over it with every page cut, Generate fails.
+// A variable, so tests can lower it.
 var LLMsFullLimit = 1024 * 1024
 
 // llmsPage is one page of nav.yaml that exists.
@@ -104,39 +105,58 @@ func makeLLMs(root string, generated []File) ([]File, error) {
 }
 
 // llmsFull makes llms-full.txt: for each page, a line <!-- path --> and the page. Over LLMsFullLimit, each
-// page under reference/ is that line and one line "See <path>: <summary>" instead; still over it, an error
-// names the size and the biggest pages, at most five.
+// page under reference/ is that line and one line "See <path>: <summary>" instead; still over it, the
+// biggest of the other pages is cut the same way, one at a time, until it fits. Over it with every page cut,
+// an error names the size and the biggest pages, at most five.
 func llmsFull(pages []llmsPage) (string, error) {
 	entries := make([]string, len(pages))
+	size := max(len(pages)-1, 0) // the "\n" between two entries
 	for i, p := range pages {
 		entries[i] = "<!-- " + p.path + " -->\n" + cutInfoStrings(strings.Trim(p.body, "\n")) + "\n"
+		size += len(entries[i])
 	}
-	if full := strings.Join(entries, "\n"); len(full) <= LLMsFullLimit {
-		return full, nil
+	if size <= LLMsFullLimit {
+		return strings.Join(entries, "\n"), nil
 	}
-	for i, p := range pages {
-		if strings.HasPrefix(p.path, "reference/") {
-			line := "See " + p.path
-			if p.summary != "" {
-				line += ": " + p.summary
-			}
-			entries[i] = "<!-- " + p.path + " -->\n" + line + "\n"
+	link := func(i int) {
+		line := "See " + pages[i].path
+		if pages[i].summary != "" {
+			line += ": " + pages[i].summary
 		}
+		size -= len(entries[i])
+		entries[i] = "<!-- " + pages[i].path + " -->\n" + line + "\n"
+		size += len(entries[i])
 	}
-	full := strings.Join(entries, "\n")
-	if len(full) <= LLMsFullLimit {
-		return full, nil
+	cut := make([]bool, len(pages))
+	for i, p := range pages {
+		cut[i] = strings.HasPrefix(p.path, "reference/")
+		if cut[i] {
+			link(i)
+		}
 	}
 	order := make([]int, len(pages))
 	for i := range order {
 		order[i] = i
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return len(entries[b]) - len(entries[a]) })
+	for _, i := range order {
+		if size <= LLMsFullLimit {
+			return strings.Join(entries, "\n"), nil
+		}
+		if !cut[i] {
+			link(i)
+		}
+	}
+	full := strings.Join(entries, "\n")
+	if len(full) <= LLMsFullLimit {
+		return full, nil
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return len(entries[b]) - len(entries[a]) })
 	var top []string
 	for _, i := range order[:min(5, len(order))] {
 		top = append(top, fmt.Sprintf("%s (%d KB)", pages[i].path, KB(len(entries[i]))))
 	}
-	return "", fmt.Errorf("llms-full.txt is %d KB, over the %d KB limit, after the reference pages were cut to links; the biggest pages: %s",
+	return "", fmt.Errorf("llms-full.txt is %d KB, over the %d KB limit, after every page was cut to a link; the biggest pages: %s",
 		KB(len(full)), KB(LLMsFullLimit), strings.Join(top, ", "))
 }
 

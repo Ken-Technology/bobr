@@ -15,7 +15,7 @@ func init() {
 	register(Command{
 		Path: []string{"vendor", "test"},
 		Summary: "Run a mapped vendor's samples without calling the vendor; exits 0 when every sample passes, " +
-			"7 when one fails",
+			"7 when one fails, 8 on an answer the CLI cannot read",
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "vendor name"},
 			{Name: "type", Kind: ArgString, Required: true, Help: "the operation type whose samples to run, like evaluation"},
@@ -43,11 +43,15 @@ type vendorTestAnswer struct {
 	} `json:"samples"`
 }
 
-// vendorTestExit is exitCheckFailed (cli.ExitCheckFailed, 7) only when the answer decodes and passed is false; any
-// other body is 0. The samples run inside bobr, so each one passes or fails: it never answers 8.
+// vendorTestExit is exitCheckFailed (cli.ExitCheckFailed, 7) when passed is false and 0 when it is true. The
+// samples run inside bobr, so each one passes or fails, but an answer with no passed is one this CLI cannot read:
+// it is exitUndecided (8), so the test never passes on it.
 func vendorTestExit(body []byte) int {
 	var ans vendorTestAnswer
-	if json.Unmarshal(body, &ans) == nil && ans.Passed != nil && !*ans.Passed {
+	switch {
+	case json.Unmarshal(body, &ans) != nil || ans.Passed == nil:
+		return exitUndecided
+	case !*ans.Passed:
 		return exitCheckFailed
 	}
 	return 0

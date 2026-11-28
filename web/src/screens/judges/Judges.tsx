@@ -4,7 +4,7 @@
 // The judges list and one judge's page: the status of each version and, for its newest
 // calibration, kappa per criterion against the rubric's bar, the confusion matrix, the bias checks,
 // the people's own agreement and the drift. The screen only reads; the CLI and MCP calibrate.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, dateShort, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -24,6 +24,7 @@ const LENGTH_FLAG = 0.2;
 const calPath = (name: string) => `/admin/v1/eval/judges/${encodeURIComponent(name)}/calibration`;
 const rubricPath = (name: string) => `/admin/v1/objects/rubric/${encodeURIComponent(name)}`;
 const pct = (n: number | null | undefined) => (n === null || n === undefined ? '-' : percent(n));
+const plural = (n: number, one: string) => `${count(n)} ${n === 1 ? one : `${one}s`}`;
 
 function StatusPill({ status }: { status: JudgeStatus }) {
   return <Pill tone={statusTone(status)}>{status}</Pill>;
@@ -198,8 +199,10 @@ function Interval({ m, bar }: { m: CriterionMetrics; bar: Bar }) {
       role="img"
       aria-label={known ? `Interval ${fmtKappa(lo)} to ${fmtKappa(hi)} on -1 to 1, the bar at ${bar.min_kappa}` : `No interval, the bar at ${bar.min_kappa}`}
     >
-      {/* An interval of one point at 1 still shows its 2px inside the track. */}
-      {known && <i className="jg-fill" style={{ left: `min(${at(lo)}%, 100% - 2px)`, width: `${at(hi) - at(lo)}%` }} />}
+      {/* An interval of one point is a dot at its value. */}
+      {known && (hi > lo
+        ? <i className="jg-fill" style={{ left: `min(${at(lo)}%, 100% - 2px)`, width: `${at(hi) - at(lo)}%` }} />
+        : <i className="jg-dot" style={{ left: `${at(lo)}%` }} />)}
       <i className="jg-tick" style={{ left: `${at(bar.min_kappa)}%` }} />
     </span>
   );
@@ -397,44 +400,72 @@ function Dev({ c }: { c: Calibration }) {
     <Card>
       <CardHeader title="Dev labels" />
       <div className="jg-body">
-        <p className="jg-p">{`${count(d.pairs)} pairs, ${count(d.disagreements)} disagreements, ${count(d.grader_errors)} grader errors`}</p>
+        <p className="jg-p">{`${plural(d.pairs, 'pair')}, ${plural(d.disagreements, 'disagreement')}, ${plural(d.grader_errors, 'grader error')}`}</p>
         <p className="jg-p muted">Dev labels tune the judge and never count for the bar.</p>
       </div>
     </Card>
   );
 }
 
+// useWidth is the width of the box ref points at, measured once shown is true, so a chart draws at
+// its real size and its text stays 11px on a phone; fallback until it is measured.
+function useWidth(fallback: number, shown: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(fallback);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (el.clientWidth) setWidth(el.clientWidth);
+    const ro = new ResizeObserver(([e]) => {
+      const w = Math.round(e.contentRect.width);
+      if (w > 0) setWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [shown]);
+  return { ref, width };
+}
+
 // Drift draws the lowest kappa lower bound of each calibration of the newest version, oldest left,
-// with the bar as a dashed line.
+// with the bar as a dashed line and the first and last dates under the axis.
 function Drift({ points, bar }: { points: DriftPoint[]; bar: Bar }) {
+  const { ref, width } = useWidth(640, points.length > 0);
   if (!points.length) return null;
-  const W = 640;
-  const H = 150;
+  const W = width;
+  const H = 168;
   const PX = 24;
   const PY = 16;
+  const PB = 34; // room under the 0 line for the dates
   const lo = Math.min(0, bar.min_kappa, ...points.map((p) => p.lower));
   const hi = 1;
   const x = (i: number) => (points.length === 1 ? W / 2 : PX + (i * (W - 2 * PX)) / (points.length - 1));
-  const y = (v: number) => PY + ((hi - v) / (hi - lo)) * (H - 2 * PY);
+  const y = (v: number) => PY + ((hi - v) / (hi - lo)) * (H - PY - PB);
+  const last = points.length - 1;
+  const dates = last ? [{ i: 0, anchor: 'start' } as const, { i: last, anchor: 'end' } as const] : [{ i: 0, anchor: 'middle' } as const];
   return (
     <Card>
       <CardHeader title="Drift">
         <span className="muted jg-hint">Lowest kappa lower bound per calibration</span>
       </CardHeader>
       <div className="jg-body">
-        <svg className="jg-drift" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Lowest kappa lower bound of ${points.length} calibrations, the bar at ${bar.min_kappa}`}>
-          <line className="jg-axis" x1={PX} x2={W - PX} y1={y(0)} y2={y(0)} />
-          <text className="jg-svgt" x={PX - 8} y={y(0) + 4} textAnchor="end">0</text>
-          <text className="jg-svgt" x={PX - 8} y={y(1) + 4} textAnchor="end">1</text>
-          <line className="jg-barline" x1={PX} x2={W - PX} y1={y(bar.min_kappa)} y2={y(bar.min_kappa)} strokeDasharray="5 4" />
-          <text className="jg-svgt" x={W - PX} y={y(bar.min_kappa) - 5} textAnchor="end">{`bar ${bar.min_kappa}`}</text>
-          {points.length > 1 && <polyline className="jg-line" points={points.map((p, i) => `${x(i)},${y(p.lower)}`).join(' ')} />}
-          {points.map((p, i) => (
-            <circle key={`${p.at}-${i}`} className="jg-pt" cx={x(i)} cy={y(p.lower)} r={4}>
-              <title>{`${dateShort(p.at)}: ${fmtKappa(p.lower)}`}</title>
-            </circle>
-          ))}
-        </svg>
+        <div ref={ref}>
+          <svg className="jg-drift" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Lowest kappa lower bound of ${points.length} calibrations, the bar at ${bar.min_kappa}`}>
+            <line className="jg-axis" x1={PX} x2={W - PX} y1={y(0)} y2={y(0)} />
+            <text className="jg-svgt" x={PX - 8} y={y(0) + 4} textAnchor="end">0</text>
+            <text className="jg-svgt" x={PX - 8} y={y(1) + 4} textAnchor="end">1</text>
+            <line className="jg-barline" x1={PX} x2={W - PX} y1={y(bar.min_kappa)} y2={y(bar.min_kappa)} strokeDasharray="5 4" />
+            <text className="jg-svgt" x={W - PX} y={y(bar.min_kappa) - 5} textAnchor="end">{`bar ${bar.min_kappa}`}</text>
+            {points.length > 1 && <polyline className="jg-line" points={points.map((p, i) => `${x(i)},${y(p.lower)}`).join(' ')} />}
+            {points.map((p, i) => (
+              <circle key={`${p.at}-${i}`} className="jg-pt" cx={x(i)} cy={y(p.lower)} r={4}>
+                <title>{`${dateShort(p.at)}: ${fmtKappa(p.lower)}`}</title>
+              </circle>
+            ))}
+            {dates.map((d) => (
+              <text key={d.i} className="jg-svgt jg-date" x={x(d.i)} y={H - 8} textAnchor={d.anchor}>{dateShort(points[d.i].at)}</text>
+            ))}
+          </svg>
+        </div>
         {points.length === 1 && <p className="jg-p muted">One calibration so far</p>}
       </div>
     </Card>
@@ -452,7 +483,7 @@ function NotCalibrated({ name, spec }: { name: string; spec: JudgeSpec }) {
         </EmptyState>
       ) : (
         <EmptyState title="Not calibrated yet">
-          Label outputs in <a className="link" href={href('labels')}>Labels</a>, then run <code className="mono">bobr judge calibrate {name}</code>.
+          Label outputs in <a className="link" href={href('labels')}>Labels</a>, then run <code className="mono jg-nw">bobr judge calibrate {name}</code>.
         </EmptyState>
       )}
     </Card>
@@ -472,6 +503,8 @@ export function JudgePage({ name }: { name: string }) {
 
   const a = cal.data;
   const spec = obj.data?.spec;
+  // Every state sits in the scroll content, as the other pages', so a missing judge or an error
+  // shows at the top.
   let body;
   if (obj.error instanceof ApiError && obj.error.status === 404) {
     body = <EmptyState title={`No judge named ${name}`} action={<a className="link" href={href('judges')}>All judges</a>} />;
@@ -484,26 +517,24 @@ export function JudgePage({ name }: { name: string }) {
     const bar = barOf(rub);
     const c = a.calibration;
     body = (
-      <div className="scroll">
-        <div className="content jg-stack">
-          {rubric.error !== undefined && (
-            <p className="jg-note">{`The rubric ${spec.rubric} could not be read, so the bar shows its defaults.`}</p>
-          )}
-          <Versions answer={a} />
-          {c ? (
-            <>
-              <Agreement c={c} rubric={rub} bar={bar} />
-              {c.metrics.criteria.map((m) => <Confusion key={m.criterion} m={m} rubric={rub} />)}
-              <Bias c={c} spec={spec} />
-              <People c={c} />
-              <Dev c={c} />
-              <Drift points={driftPoints(a)} bar={bar} />
-            </>
-          ) : (
-            <NotCalibrated name={name} spec={spec} />
-          )}
-        </div>
-      </div>
+      <>
+        {rubric.error !== undefined && (
+          <p className="jg-note">{`The rubric ${spec.rubric} could not be read, so the bar shows its defaults.`}</p>
+        )}
+        <Versions answer={a} />
+        {c ? (
+          <>
+            <Agreement c={c} rubric={rub} bar={bar} />
+            {c.metrics.criteria.map((m) => <Confusion key={m.criterion} m={m} rubric={rub} />)}
+            <Bias c={c} spec={spec} />
+            <People c={c} />
+            <Dev c={c} />
+            <Drift points={driftPoints(a)} bar={bar} />
+          </>
+        ) : (
+          <NotCalibrated name={name} spec={spec} />
+        )}
+      </>
     );
   }
   return (
@@ -520,7 +551,9 @@ export function JudgePage({ name }: { name: string }) {
           </span>
         )}
       />
-      {body}
+      <div className="scroll">
+        <div className="content jg-stack">{body}</div>
+      </div>
     </>
   );
 }

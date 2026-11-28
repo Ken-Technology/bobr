@@ -44,9 +44,12 @@
 .pg-panel .pg-note{margin:0 0 12px;font-size:13px;color:var(--muted)}
 .pg-panel .pg-err{margin:12px 0 0;font-size:13px;color:var(--red)}
 .pg-panel .pg-calls{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
-.pg-panel .pg-callpick{display:flex;width:100%;gap:12px;align-items:baseline;padding:8px 10px;border:0;border-radius:8px;background:var(--well);color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+/* each call is one row of fixed columns: when, model via vendor, the id's last 8 characters */
+.pg-panel .pg-callpick{display:grid;grid-template-columns:76px minmax(0,1fr) auto;width:100%;gap:12px;align-items:baseline;padding:8px 10px;border:0;border-radius:8px;background:var(--well);color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .pg-panel .pg-callpick:hover{background:var(--hover)}
-.pg-panel .pg-callpick .mono{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--muted)}
+.pg-panel .pg-callpick span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg-panel .pg-callpick .pg-when{color:var(--muted);font-variant-numeric:tabular-nums}
+.pg-panel .pg-callpick .mono{font-size:12px;color:var(--muted)}
 
 /* on a narrow screen everything stacks */
 @media (max-width:1100px){
@@ -56,4 +59,9 @@
   .pg .pg-top,.pg .pg-cols[data-n]{grid-template-columns:minmax(0,1fr)}
   .pg .pg-msg{grid-template-columns:minmax(0,1fr) 30px}
   .pg .pg-msg .pg-role{grid-column:1 / -1}
+  /* the Variables header: its title on one line, the example picker and Load from call below it */
+  .pg .pg-varh{flex-wrap:wrap;row-gap:8px}
+  .pg .pg-varh h2{flex-basis:100%}
+  .pg .pg-varh .sp{display:none}
+  .pg .pg-varh .pg-pick{flex:1;min-width:0;max-width:none}
 }

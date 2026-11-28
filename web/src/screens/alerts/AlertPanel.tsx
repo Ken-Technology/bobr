@@ -299,7 +299,8 @@ function Plot({ spec, hours, open, lines }: { spec: AlertSpec; hours: string[]; 
         {threshold !== undefined && (
           <g className="al-thr">
             <line x1={L} x2={W - R} y1={y(threshold)} y2={y(threshold)} strokeDasharray="5 4" aria-label={label} />
-            <text x={W - R} y={y(threshold) - 4} textAnchor="end">{label}</text>
+            {/* At the left end: the live lines end on the right, where they would cross the label. */}
+            <text x={L} y={y(threshold) - 4} textAnchor="start">{label}</text>
           </g>
         )}
         {lines.map((l, i) => {

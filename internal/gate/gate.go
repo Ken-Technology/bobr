@@ -122,7 +122,7 @@ func (g *Gate) Allow(t core.Target) (done func(u core.Usage, err *core.VendorErr
 	vc := g.vendorCircuit(vendorKey{t.Project, t.Vendor, t.Route.Credential})
 	vc.used = now
 	if now.Before(vc.openUntil) {
-		return nil, &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: vc.openUntil.Sub(now),
+		return nil, &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: vc.openUntil.Sub(now), Account: true,
 			Message: "bobr: circuit open for every model of " + t.Vendor + onKey(t)}
 	}
 

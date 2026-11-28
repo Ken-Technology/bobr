@@ -432,7 +432,7 @@ eu-tenant: support.pickable needs region=eu; no vendor meets it: fake-a (region:
 }
 ```
 
-It exits 0 when every requirement is met and 7 when one is not: the CLI's code for a check that ran and failed. It never exits 8. Any other failure keeps the CLI's own codes ([Exit codes](cli.md#exit-codes)). These two lines stop a deploy script while a requirement is unmet. Put them in the script, not in your shell, where `exit` would close it:
+It exits 0 when every requirement is met and 7 when one is not: the CLI's code for a check that ran and failed. It exits 8 only on an answer the CLI cannot read, one with no `unmet` list, so a script never passes on it. Any other failure keeps the CLI's own codes ([Exit codes](cli.md#exit-codes)). These two lines stop a deploy script while a requirement is unmet. Put them in the script, not in your shell, where `exit` would close it:
 
 ```sh
 bobr privacy check --op support.mixed
@@ -819,7 +819,9 @@ STARTED               OPERATION     MODEL   VENDOR  STATUS  IN  OUT  COST
 
 ### When a tenant's key fails
 
-The breaker and the account circuit are kept per credential. An `auth` or `billing` answer on a tenant's key opens the circuit for that key only: the operator's key and every other tenant keep working on that vendor, as `t1`'s call above did. When nothing follows the tenant's key (an `exclusive` key, or `required`), the call ends with 502 `tenant_key_rejected` and a fixed message, "the tenant's key for fake-k was refused by the vendor (auth)". It is never retried on the operator's key. While the circuit is open, the next call answers the same code without reaching the vendor (the row's error kind is `circuit_open`, and the message ends in `(circuit_open)`). After the cool-down, one call probes the key.
+The breaker and the account circuit are kept per credential. An `auth` or `billing` answer on a tenant's key opens the circuit for that key only: the operator's key and every other tenant keep working on that vendor, as `t1`'s call above did. When nothing follows the tenant's key (an `exclusive` key, or `required`), the call ends with 502 `tenant_key_rejected` and a fixed message, "the tenant's key for fake-k was refused by the vendor (auth)". It is never retried on the operator's key. While that account circuit is open, the next call answers the same code without reaching the vendor (the row's error kind is `circuit_open`, and the message ends in `(circuit_open)`). After the cool-down, one call probes the key.
+
+A breaker that server errors or timeouts opened on a tenant's key is the vendor's trouble, not the key's: while it is open, the call answers 503 `circuit_open` with `Retry-After`, retryable, as on the operator's key.
 
 bobr never disables a key by itself. A key that cannot be read (a bad sealed value, a missing master key) fails that attempt with `server_error`, "bobr: the tenant key could not be read", and then follows the key's mode and the operation's setting. Telling the tenant that its key failed is the product's job: it reads key health from `bobr tenant-key list` or its route, `GET /admin/v1/tenants/{tenant}/keys`.
 
@@ -950,7 +952,7 @@ pick_over_mcp '{"op": "support.pickable", "tenant": "t4", "model": "small-1", "r
 | `privacy_unmet` | 400 | no vendor of the route meets the call's requirement | 5 |
 | `pick_not_allowed` | 400 | the pick is not in the effective allow-list | 5 |
 | `tenant_key_required` | 400 | the call must run on the tenant's own key, and it has none | 5 |
-| `tenant_key_rejected` | 502 | the tenant's key was refused (`auth`, `billing`) or its circuit is open, and nothing follows it | 6 |
+| `tenant_key_rejected` | 502 | the tenant's key was refused (`auth`, `billing`) or the circuit such an answer opened is open, and nothing follows it | 6 |
 | `invalid` | 400 | a bad `X-Bobr-Privacy` or `X-Bobr-Pick`, a claim without evidence, a write that leaves a requirement unmet, a key the vendor refused | 5 |
 | `forbidden` | 403 | a loosening below `admin`, `admin_only`, a tenant-bound key outside its tenant or routes | 5 |
 | `conflict` | 409 | a cap: stored picks, live tenant keys, a key's size | 5 |

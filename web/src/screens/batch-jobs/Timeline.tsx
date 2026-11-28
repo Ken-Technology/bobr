@@ -3,16 +3,18 @@
 
 // A job's chunks on a time axis: one row and one bar per chunk, coloured by lane and labelled with the
 // vendor and the row count; the deadline as a vertical line; cancel points and last moments as small
-// triangles under their chunk's bar. Hovering a bar shows its target, rows, start and end.
+// triangles under their chunk's bar. Hovering a bar shows its target, rows, start and end. It draws at
+// its box's width, so its text keeps its size on a phone.
+import { useLayoutEffect, useRef, useState } from 'react';
 import { dateShort, timeOfDay } from '../../lib/format';
 import type { Chunk, Mark, Timeline as TimelineData } from './batch';
 
-const W = 1000; // the viewBox width, near the drawn width so text keeps its size
+const WIDE = 1000; // the width before the box is measured, and where there is no ResizeObserver
 const PAD = 10; // room left and right for a mark at either end
 const AXIS = 22; // the tick labels' band
 const ROW = 36; // one chunk's row: its label, then its bar, then its marks
 const BAR = 10;
-const TICKS = 5;
+const NARROW = 560; // below this width the axis has 3 ticks, not 5, so their labels do not overlap
 const DAY = 24 * 3_600_000;
 
 const iso = (t: number) => new Date(t).toISOString();
@@ -33,6 +35,20 @@ const LEGEND = [
 ];
 
 export function Timeline({ t, chunks }: { t: TimelineData; chunks: Chunk[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(WIDE);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (el.clientWidth) setW(el.clientWidth);
+    const ro = new ResizeObserver(([e]) => {
+      const w = Math.round(e.contentRect.width);
+      if (w > 0) setW(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const TICKS = W < NARROW ? 3 : 5;
   const span = t.to - t.from;
   const x = (ms: number) => PAD + ((ms - t.from) / span) * (W - 2 * PAD);
   const rows = Math.max(1, t.bars.length);
@@ -49,8 +65,8 @@ export function Timeline({ t, chunks }: { t: TimelineData; chunks: Chunk[] }) {
   const seen: Record<Mark['kind'], number> = { cancel_point: 0, last_moment: 0 };
 
   return (
-    <div className="bj-tl">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Chunks over time">
+    <div className="bj-tl" ref={box}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Chunks over time">
         {ticks.map((ms, i) => (
           <g key={i}>
             <line className="bj-grid" x1={r2(x(ms))} x2={r2(x(ms))} y1={AXIS - 4} y2={H} />

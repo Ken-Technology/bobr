@@ -237,11 +237,15 @@ export function queryOf(v: View): QuerySpec {
 }
 
 // specs are the two queries of a view: the series (with interval) and the table (without), both the
-// page's query, or { saved } when a saved view is open, with since, until and limit: SERIES.
+// page's query, or { saved } when a saved view is open, with since, until and limit: SERIES. Ordered by
+// change, only the table follows the order: the series still draws the top SERIES keys by value, so the
+// biggest keys get their own lines and do not fold into Others.
 export function specs(v: View, now: Date): { series: QuerySpec; table: QuerySpec } {
   const { since, until } = windowFor(v, now);
   const table: QuerySpec = { ...(v.view ? { saved: v.view } : queryOf(v)), since, until, limit: SERIES };
-  return { series: { ...table, interval: intervalOf(v, now) }, table };
+  const series: QuerySpec = { ...table, interval: intervalOf(v, now) };
+  if (v.compare && v.order === 'change') series.order = '-' + v.measure;
+  return { series, table };
 }
 
 // saveQuery is the query a saved view keeps: the page's, with a relative range as window ("7d"), so
@@ -374,7 +378,7 @@ export function lastOpen(bks: string[], until: string, interval: Interval, now: 
 }
 
 // Series is one line of the chart: its key ("_other" for Others) and one value per bucket (0 where the
-// answer has no row: a bucket with no calls). keys are in the order the table query ranked them, Others last.
+// answer has no row: a bucket with no calls). keys are in the order the series query ranked them, Others last.
 export interface Series { key: string; values: number[] }
 
 // seriesFrom turns the series answer, rows of [key, bucket], into one line per key. The keys keep the
@@ -448,12 +452,12 @@ export function formatValue(v: number, unit: Unit): string {
   return unit === 'usd' ? money(v) : unit === 'ratio' ? percent(v) : unit === 'ms' ? duration(v) : count(v);
 }
 
-// changeText is the Change cell: the change as a fraction of the earlier value, or, when that is 0,
-// the change itself in the measure's unit.
-export function changeText(r: TableRow, unit: Unit): string {
+// changeText is the Change cell: always the change as a fraction of the earlier value, so the column
+// reads in one unit; "new" when there is no earlier value (none or 0) and the key has one now.
+export function changeText(r: TableRow): string {
   if (r.delta === undefined) return '';
   if (r.previous) return delta(r.delta / r.previous);
-  return (r.delta > 0 ? '+' : '') + formatValue(r.delta, unit);
+  return r.delta ? 'new' : delta(0);
 }
 
 const STEPS = [1, 2, 2.5, 4, 5, 10];

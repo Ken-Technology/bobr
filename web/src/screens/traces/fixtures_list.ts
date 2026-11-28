@@ -4,7 +4,8 @@
 // Invented trace summaries, sessions and users for the trace list, the sessions and the users pages:
 // thirty agent runs of support-bot and shop-search over the last day, by user-7 and user-8, in the
 // sessions sess-42 and sess-50, every fifth one failed, and sess-99 with one call outside any trace.
-// The newest is the trace the trace view's fixture stores. Only fixtures mode and tests load this file.
+// The newest is the agent run fixtures.ts stores in full; it builds every other row's trace from its
+// row. Only fixtures mode and tests load this file.
 import type { CallRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { SessionDetail, SessionSummary, SessionTrace, TraceSummary, UserSummary } from './list';
@@ -27,27 +28,40 @@ export function summary(n: number, over: Partial<TraceSummary> = {}): TraceSumma
   };
 }
 
-// The demo's traces, newest first, 47 minutes apart, ending at the hour the demo started in.
-const BASE = Math.floor(Date.now() / HOUR) * HOUR;
-const TRACES: TraceSummary[] = Array.from({ length: 30 }, (_, i) => {
+// AGENT_TRACE is the agent run fixtures.ts stores in full: the trace of support.reply call 23 of the
+// calls fixtures, which the run made through the gateway 1,460 ms in. The calls fixtures start that
+// call 4,171 s before the demo loads, so the run starts at AGENT_START, to the second.
+export const AGENT_TRACE = '4bf92f3577b34da6a3ce000000000017';
+export const AGENT_START = Math.floor((Date.now() - 4_171_000 - 1460) / 1000) * 1000;
+
+// The demo's traces, newest first, 45 minutes apart from the agent run, so all thirty fall in the last
+// day. Each opens as the agent run's spans (fixtures.ts): six with the failed refund, five without it.
+// The newest is the agent run itself, with its totals.
+export const TRACES: TraceSummary[] = Array.from({ length: 30 }, (_, i) => {
   const failed = i % 5 === 0;
   const anon = i % 7 === 6;
+  const agent = i % 3 === 1 ? 'shop-search' : 'support-bot';
   return summary(i + 1, {
-    ...(i === 0 ? { trace_id: '0af7651916cd43dd8448eb211c80319c' } : {}),
-    name: i % 3 === 1 ? 'invoke_agent shop-search' : 'invoke_agent support-bot',
-    started_at: iso(BASE - i * 47 * 60_000), duration_ms: 800 + ((i * 337) % 5000),
+    name: `invoke_agent ${agent}`, agents: [agent],
+    started_at: iso(AGENT_START - i * 45 * 60_000), duration_ms: 800 + ((i * 337) % 5000),
     status: failed ? 'error' : 'ok', errors: failed ? 1 : 0, failed_steps: failed ? ['execute_tool refund'] : [],
-    spans: 3 + (i % 5), calls: 1 + (i % 3), cost_usd: 0.0012 * (1 + ((i * 7) % 11)),
+    spans: failed ? 6 : 5, calls: 2, tools: failed ? ['lookup_order', 'refund'] : ['lookup_order'], cost_usd: 0.0012 * (1 + ((i * 7) % 11)),
     input_tokens: 400 + 37 * i, cache_read_tokens: i % 3 ? 0 : 256, output_tokens: 120 + 11 * i,
     user_id: anon ? undefined : i % 2 ? 'user-8' : 'user-7',
     session_id: anon ? undefined : i === 0 || i === 2 ? 'sess-42' : i % 2 ? 'sess-50' : undefined,
     environment: i % 6 === 3 ? 'staging' : '', tags: i % 4 === 0 ? ['beta'] : [],
+    // The agent run's totals are the sums of its spans in fixtures.ts; its summary is still being built.
+    ...(i === 0 && {
+      trace_id: AGENT_TRACE, root_span_id: 'b7ad6b7169203331', duration_ms: 3700, cost_usd: 0.026967, input_tokens: 2739,
+      cache_read_tokens: 1920, reasoning_tokens: 743, output_tokens: 271, operations: ['support-bot.chat', 'support.reply'],
+      models: ['small-1', 'large-1'], stale: true,
+    }),
   });
 });
 
 const CALL: CallRow = {
   id: '019b7680-0064-7000-8000-0000000000a1', call_id: '019b7680-0064-7000-8000-0000000000a1', attempt: 1,
-  started_at: iso(BASE - 3 * HOUR), operation: 'support.reply', model: 'small-1', vendor: 'fake-a', status: 'ok', cost_usd: 0.0021,
+  started_at: iso(AGENT_START - 3 * HOUR), operation: 'support.reply', model: 'small-1', vendor: 'fake-a', status: 'ok', cost_usd: 0.0021,
 };
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);

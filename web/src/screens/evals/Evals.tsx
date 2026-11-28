@@ -27,6 +27,7 @@ import {
   type SuiteSpec,
   type TrendPoint,
   trendPoints,
+  trendText,
 } from './evals';
 
 const SUITES = 50;
@@ -44,16 +45,19 @@ export function RunState({ run }: { run: Pick<EvalRun, 'status' | 'stop_reason'>
   return s.tone === 'fail' ? <Status tone="fail">{text}</Status> : <Pill tone={s.tone}>{text}</Pill>;
 }
 
-const GATE_TONE = { pass: 'ok', regression: 'fail', undecided: 'warn' } as const;
+export const GATE_TONE = { pass: 'ok', regression: 'fail', undecided: 'warn' } as const;
 const JUDGE_TONE = { gate: 'green', advisory: 'amber', uncalibrated: 'outline' } as const;
 
-// Trend draws up to 20 runs' scores, oldest left: a point per run and its interval as a thin line.
+// Trend draws up to 20 runs' scores, oldest left: a point per run and its interval as a thin line,
+// then the latest score, with the range over the runs in the title. One run shows only its score.
 function Trend({ points }: { points: TrendPoint[] }) {
   if (!points.length) return null;
-  const W = 132;
+  const latest = <span className="ev-tv">{fmtScore(points[points.length - 1].score)}</span>;
+  if (points.length === 1) return <span className="ev-tr one" title={trendText(points)}>{latest}</span>;
+  const W = 92;
   const H = 34;
   const PAD = 4;
-  const x = (i: number) => (points.length === 1 ? W / 2 : PAD + (i * (W - 2 * PAD)) / (points.length - 1));
+  const x = (i: number) => PAD + (i * (W - 2 * PAD)) / (points.length - 1);
   // The y axis spans the points' intervals, so a short interval still shows as a line.
   let lo = Math.min(...points.map((p) => p.low ?? p.score));
   let hi = Math.max(...points.map((p) => p.high ?? p.score));
@@ -63,16 +67,19 @@ function Trend({ points }: { points: TrendPoint[] }) {
   }
   const y = (v: number) => PAD + ((hi - v) / (hi - lo)) * (H - 2 * PAD);
   return (
-    <svg className="ev-trend" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trend of ${points.length} runs`}>
-      {points.length > 1 && <polyline className="ev-tl" points={points.map((p, i) => `${x(i)},${y(p.score)}`).join(' ')} />}
-      {points.map((p, i) => (
-        <g key={p.id} className="ev-tp">
-          <title>{`${p.id} · ${dateShort(p.at)} · ${fmtScore(p.score)}`}</title>
-          {p.low !== null && p.high !== null && <line className="ev-ti" x1={x(i)} x2={x(i)} y1={y(p.low)} y2={y(p.high)} />}
-          <circle cx={x(i)} cy={y(p.score)} r={2.5} />
-        </g>
-      ))}
-    </svg>
+    <span className="ev-tr" title={trendText(points)}>
+      <svg className="ev-trend" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trend of ${points.length} runs`}>
+        <polyline className="ev-tl" points={points.map((p, i) => `${x(i)},${y(p.score)}`).join(' ')} />
+        {points.map((p, i) => (
+          <g key={p.id} className="ev-tp">
+            <title>{`${p.id} · ${dateShort(p.at)} · ${fmtScore(p.score)}`}</title>
+            {p.low !== null && p.high !== null && <line className="ev-ti" x1={x(i)} x2={x(i)} y1={y(p.low)} y2={y(p.high)} />}
+            <circle cx={x(i)} cy={y(p.score)} r={2.5} />
+          </g>
+        ))}
+      </svg>
+      {latest}
+    </span>
   );
 }
 
@@ -97,7 +104,7 @@ function Gate({ run }: { run: EvalRun }) {
   return (
     <span className="ev-g">
       <Status tone={GATE_TONE[data.answer]}>{data.answer}</Status>
-      {reason && <span className="ev-gr muted" title={reason}>{reason}</span>}
+      {reason && <a className="ev-gr muted" href={runHref(run.id)} title={reason}>{reason}</a>}
     </span>
   );
 }
@@ -199,7 +206,14 @@ function RecentRuns({ runs, error, onRetry }: { runs?: EvalRun[]; error?: unknow
       ) : runs && !runs.length ? (
         <p className="ev-none muted">No runs yet.</p>
       ) : (
-        runs?.map((r) => <RecentRun key={r.id} run={r} />)
+        runs && (
+          <>
+            <div className="ev-rr th">
+              <span>Run</span><span>Kind</span><span>Suite</span><span>State</span><span>Score</span><span className="ev-ra">When</span>
+            </div>
+            {runs.map((r) => <RecentRun key={r.id} run={r} />)}
+          </>
+        )
       )}
     </Card>
   );

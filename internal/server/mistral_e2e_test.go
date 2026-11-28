@@ -32,17 +32,20 @@ func TestMistralOCREndToEnd(t *testing.T) {
 			t.Fatalf("PUT %s: %d %s", w[0], resp.StatusCode, body)
 		}
 	}
+	// call makes one OCR call and checks the fake got exactly one request for it: no retry, nothing left over.
 	call := func(body string) (*http.Response, []byte) {
 		t.Helper()
-		return srv.Do(t, "POST", "/v1/ocr", body, core.HeaderOperation, "doc.read")
+		seen := len(fv.Requests())
+		resp, out := srv.Do(t, "POST", "/v1/ocr", body, core.HeaderOperation, "doc.read")
+		if n := len(fv.Requests()) - seen; n != 1 {
+			t.Fatalf("the fake got %d requests for one call, want 1", n)
+		}
+		return resp, out
 	}
 	// sent is the document the fake got in its last request, after checking the request's path and key.
 	sent := func(field string) string {
 		t.Helper()
 		reqs := fv.Requests()
-		if len(reqs) == 0 {
-			t.Fatal("the fake vendor got no request")
-		}
 		last := reqs[len(reqs)-1]
 		if last.Method != "POST" || last.Path != "/v1/ocr" || last.Header.Get("Authorization") != "Bearer k-mi" {
 			t.Fatalf("the fake got %s %s with Authorization %q", last.Method, last.Path, last.Header.Get("Authorization"))

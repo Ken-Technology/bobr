@@ -216,15 +216,57 @@ export function valueText(v: unknown): string {
   return typeof v === 'string' ? v : JSON.stringify(v);
 }
 
+const cents = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const underCent = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
+
+// priceUsd is a model's price, per 1M tokens or per unit: two decimals from a cent up, more only when the
+// price has them, "$0.20", "$1.60", "$0.075"; under a cent its significant digits, "$0.0042"; 0 is "$0.00".
+export function priceUsd(usd: number): string {
+  const a = Math.abs(usd);
+  return (usd < 0 ? '-' : '') + '$' + (a === 0 || a >= 0.01 ? cents : underCent).format(a);
+}
+
+// routeText is a route's vendors, each tier's joined with commas and the tiers in order: "fake-a, fake-b → fake-c".
+export function routeText(route: Tier[] | undefined): string {
+  return (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))].join(', ')).filter(Boolean).join(' → ');
+}
+
+const words = (key: string) => key.replace(/_/g, ' ');
+const namesText = (v: unknown) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v.join(', ') : valueText(v));
+
+// fieldWords names the paths a change line says in words, as Catalog's lines do, with how their values read:
+// a model's types ("types: chat, rerank") and prices ("input price: $2.50 to $3.00"), and a setting of an
+// operation, group or override ("max tokens: 1,024 to 2,048") or of the project ("default thinking"). Any
+// other path keeps its dot form and raw values.
+function fieldWords(c: PathChange): { name: string; value(v: unknown): string } | undefined {
+  if (c.path === 'types') return { name: 'types', value: namesText };
+  const price = /^price\.([a-z_]+)$/.exec(c.path);
+  if (price && [c.before, c.after].every((v) => v === undefined || typeof v === 'number')) {
+    return { name: `${words(price[1])} price`, value: (v) => priceUsd(v as number) };
+  }
+  const setting = /^(settings|defaults)\.([a-z_]+)$/.exec(c.path);
+  if (setting && (SETTING_KEYS as string[]).includes(setting[2])) {
+    const key = setting[2];
+    return {
+      name: (setting[1] === 'defaults' ? 'default ' : '') + words(key),
+      value: (v) => (key === 'max_tokens' && typeof v === 'number' ? count(v) : namesText(v)),
+    };
+  }
+  return undefined;
+}
+
 // changeLines says what a change did: "Created", "Deleted", or one line per changed leaf.
 export function changeLines(before: unknown, after: unknown, revertOf?: number): string[] {
   const lines = revertOf ? [`Reverted change ${revertOf}`] : [];
   if (before === null || before === undefined) return [...lines, 'Created'];
   if (after === null || after === undefined) return [...lines, 'Deleted'];
   for (const c of changedPaths(before, after)) {
-    if (c.before === undefined) lines.push(`${c.path}: set to ${valueText(c.after)}`);
-    else if (c.after === undefined) lines.push(`${c.path}: removed (was ${valueText(c.before)})`);
-    else lines.push(`${c.path}: ${valueText(c.before)} to ${valueText(c.after)}`);
+    const f = fieldWords(c);
+    const name = f?.name ?? c.path;
+    const text = f?.value ?? valueText;
+    if (c.before === undefined) lines.push(`${name}: set to ${text(c.after)}`);
+    else if (c.after === undefined) lines.push(`${name}: removed (was ${text(c.before)})`);
+    else lines.push(`${name}: ${text(c.before)} to ${text(c.after)}`);
   }
   return lines;
 }
