@@ -59,7 +59,7 @@ Ids are compared byte for byte. There is never case folding, edit distance, a dr
 
 An id no rule matches becomes an `unmatched` review item, with reason `no rule matched` (or `moving alias`, or `map names <identity>, which is not in the catalog`). When you list the queue, a loose suggester adds up to three likely identities to each open `unmatched` item that is not a moving alias. It compares ids lower-cased, with dots read as dashes and one trailing date or version stamp dropped (`-2026-06-11`, `-20260611`, `-0611`, `-001`, `-v2`). It ranks identities offered by the vendor's provider first, then the newest release. A suggestion is never a link and is never stored: a person accepts it, and the accept writes `V.catalog.map`.
 
-When two sources link one offer to two identities, the higher-ranked link wins (person, then catalog file, then models.dev, then a vendor's own canonical id) and a `conflict` review item opens.
+When two sources link one offer to two identities, the higher-ranked link wins (person, then catalog file, then models.dev, then a vendor's own canonical id) and a `conflict` review item opens. A vendor's canonical id that disagrees with a stored link is the exception: it comes from one project's vendor listing, so the stored link is kept and no item opens, and a server-wide item never shows one project's listing.
 
 Why no near match: a near match bills a call at another model's price and routes it on another model's limits. bobr also never registers a model on the first call that names it. `bobr model import` does that on purpose.
 
@@ -296,7 +296,7 @@ Prices per vendor:
 
 **Revert and manual move.**
 
-- `bobr family revert <name>` sets `current` back to the model before the last move, marks the move `reverted` and sends `family.reverted`. The model it leaves is kept.
+- `bobr family revert <name>` sets `current` back to the model before the last move, marks the move `reverted` and sends `family.reverted`. The model it leaves is kept. With `--expected-move <id>` (an id `bobr family moves` lists), a family whose last move is another one, because a newer move landed or that one is reverted already, answers `conflict` and nothing changes. The app's Revert panel sends the move it shows.
 - `bobr family move <name> --to <model>` moves now, to a model of the project or a catalog identity. It skips gates 2 to 5 and prints what they would have held. Gate 1 still refuses a member that is not `ga`, and a move whose new model's route lacks a vendor that a vendor order on the family names is refused, because the store refuses that write. It builds the model when needed, keeps the probe, and sends the same message, with trigger `person`.
 - Both need `change`, or `admin` on a locked family, and `--reason`.
 - `bobr revert family <name>` (the generic revert of the last change row) also works, and gate 4 keeps the planner from moving back.
@@ -350,7 +350,7 @@ Eval: support.triage has no test set.
 Eval: support.summary not run: move evals reached this month's cap of $100.00.
 ```
 
-The runs go under the project's test spend caps (`tests.run_cap_usd`, 5 USD a run, and `tests.daily_cap_usd`, 50 USD a day, in a new project; see [Test spend caps](evals.md#test-spend-caps)). A run that reaches the daily cap pauses and resumes the next UTC day. On top of them, the project's move evals spend at most `catalog.eval_monthly_cap_usd` in one UTC calendar month (0 means 100 USD). Before each compare, bobr adds up what this month's move evals hold: the spend of each compare that ended, and the cap of each one still running or lost. It starts the compare only while that is below the monthly cap, and the run's cap is the smallest of `tests.run_cap_usd`, the suite's `cap_usd` and what is left, so the month never spends past its cap. A move starts at most 20 runs.
+The runs go under the project's test spend caps (`tests.run_cap_usd`, 5 USD a run, and `tests.daily_cap_usd`, 50 USD a day, in a new project; see [Test spend caps](evals.md#test-spend-caps)). A run that reaches the daily cap pauses and resumes the next UTC day. On top of them, the project's move evals spend at most `catalog.eval_monthly_cap_usd` in one UTC calendar month (0 means 100 USD). Before each compare, bobr adds up what this month's move evals hold: the spend of each compare that ended, and the cap of each one still running or lost. It starts the compare only while that is below the monthly cap, and the run's cap is the smallest of `tests.run_cap_usd`, the suite's `cap_usd` and what is left, so one move never spends past the cap. The sum is not locked: two moves at the same moment can each start evals for the room left, so the month can end up to that room over. A move starts at most 20 runs.
 
 The move never waits for a compare, and a compare that cannot start never stops it: its line says why. The job `catalog.evals` reads the running compares each minute, in one process at a time, and sends `family.eval_reported` for each that ended: both models' scores with the interval, cost per call and p50 latency, the spend and the gate's answer. A report never moves or reverts anything by itself:
 
