@@ -173,6 +173,7 @@ func (a *API) applyRegistry(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(changes) > 0 {
+			// Its warning is logged only: apply answers a bare list of changes and carries no warnings.
 			a.refresh(r, p.Project)
 		}
 	}

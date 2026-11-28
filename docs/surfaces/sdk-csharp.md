@@ -62,7 +62,7 @@ Console.WriteLine($"{reply.Text} ({reply.Vendor}, {reply.Model}, {reply.CostUsd}
 | -- | -- |
 | `Operation` | The operation, sent as `X-Bobr-Operation`. Required. |
 | `Messages` | Text messages, each a `Message(Role, Content)` with role `system`, `user` or `assistant`. Required. |
-| `Model` | The model to run when the registry does not know the operation. |
+| `Model` | The model in the request. It runs when the registry sets no model, and over the project defaults' and the group's model for a new operation or one still in group `unsorted`; a model set on the operation, a variant or an override beats it. |
 | `MaxTokens`, `Temperature` | Sent as `max_tokens` and `temperature`. The registry's settings win over them. |
 | `Thinking` | The thinking level: `none`, `minimal`, `low`, `medium`, `high` or `max` (sent as `reasoning_effort`, `max` as `xhigh`). |
 | `Tenant`, `Entity`, `Unit`, `Session` | Sent as `X-Bobr-Tenant`, `X-Bobr-Entity`, `X-Bobr-Unit` and `X-Bobr-Session`. |

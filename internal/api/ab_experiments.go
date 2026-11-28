@@ -340,7 +340,7 @@ func (a *API) writeExperimentPuts(w http.ResponseWriter, r *http.Request, puts [
 		return
 	}
 	if len(puts) > 0 && !puts[0].DryRun && len(changes) > 0 {
-		a.refresh(r, puts[0].Project)
+		warnings = append(warnings, a.refresh(r, puts[0].Project)...)
 	}
 	if objs == nil {
 		objs = []core.Object{}

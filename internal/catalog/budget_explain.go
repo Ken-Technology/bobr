@@ -49,6 +49,8 @@ func init() {
 	register(Command{
 		Path:    []string{"budget", "recount"},
 		Summary: "Count a budget's current window again from the ledger; it changes no config, so it writes no change row and has no dry run",
+		// It stores the new count, so its MCP tool is not read-only.
+		Mutates: true,
 		Args: []Arg{nameArg,
 			// Not Required: an MCP tool requires reason only when it is a Write; Build refuses a missing one.
 			{Name: "reason", Kind: ArgString, Help: "why you recount, required; the server logs it"},

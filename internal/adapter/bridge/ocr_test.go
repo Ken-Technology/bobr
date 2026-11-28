@@ -328,3 +328,27 @@ func TestBridgeOCRChatErrorPassesThrough(t *testing.T) {
 		t.Fatalf("%+v, %v", out, err)
 	}
 }
+
+// TestBridgeNoTemperature: on a target whose model takes no temperature, the eval/v1 and ocr/v1 requests carry
+// none; every other field stays as it is.
+func TestBridgeNoTemperature(t *testing.T) {
+	target := core.Target{Vendor: "fake-a", VendorModel: "small-x", Via: core.TypeChat, NoTemperature: true}
+
+	fake := &chatFake{resp: ocrReply(ocrTwoPages)}
+	if _, err := OCR(context.Background(), fake, target, ocrImageRequest()); err != nil {
+		t.Fatal(err)
+	}
+	want := ocrChatRequest(core.ContentPart{Type: core.PartImage, ImageURL: ocrImage}, "Return every page of this document.")
+	want.Temperature = nil
+	if g, w := mustJSON(t, fake.got), mustJSON(t, want); g != w {
+		t.Fatalf("ocr chat request:\n got %s\nwant %s", g, w)
+	}
+
+	ev := &chatFake{resp: reply(evalAnswer)}
+	if _, err := Evaluate(context.Background(), ev, target, evalRequest()); err != nil {
+		t.Fatal(err)
+	}
+	if ev.got.Temperature != nil || ev.got.ResponseFormat == nil || ev.got.ResponseFormat.Type != "json_schema" {
+		t.Fatalf("eval chat request %+v", ev.got)
+	}
+}

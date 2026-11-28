@@ -26,6 +26,7 @@ func init() {
 	register(Command{
 		Path:    []string{"batch", "create"},
 		Summary: "Create a batch job: an operation, a deadline and up to 1000 rows",
+		Mutates: true,
 		Args: []Arg{
 			{Name: "op", Kind: ArgString, Required: true, Help: "the operation every row runs, like support.summarize"},
 			{Name: "within", Kind: ArgString, Help: "the deadline, counted from the start: a duration from 5m to 168h, like 4h (default 24h); not with --deadline"},
@@ -46,6 +47,7 @@ func init() {
 	register(Command{
 		Path:    []string{"batch", "add"},
 		Summary: "Add up to 10000 rows to a batch job that takes rows",
+		Mutates: true,
 		Args: []Arg{
 			batchIDArg,
 			{Name: "rows", Kind: ArgString, Required: true, File: true, Help: batchRowsHelp + "; at most 10000"},
@@ -62,6 +64,7 @@ func init() {
 		Path:    []string{"batch", "start"},
 		Summary: "Start a batch job: its rows run from now, by its deadline",
 		Args:    []Arg{batchIDArg},
+		Mutates: true,
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "POST", Path: batchJobPath(v, "start")}, nil
 		},
@@ -70,6 +73,7 @@ func init() {
 		Path:    []string{"batch", "close"},
 		Summary: "Close an open batch job: it takes no more rows and ends once they are done",
 		Args:    []Arg{batchIDArg},
+		Mutates: true,
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "POST", Path: batchJobPath(v, "close")}, nil
 		},
@@ -77,6 +81,7 @@ func init() {
 	register(Command{
 		Path:    []string{"batch", "cancel"},
 		Summary: "Cancel a batch job: rows not done yet are canceled",
+		Mutates: true,
 		Args: []Arg{
 			batchIDArg,
 			{Name: "reason", Kind: ArgString, Help: "why the job is canceled; the job keeps it"},

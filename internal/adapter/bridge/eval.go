@@ -27,12 +27,11 @@ func Evaluate(ctx context.Context, ad core.Adapter, t core.Target, req *core.Eva
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the evaluation schema could not be built: " + err.Error()}
 	}
-	zero := 0.0
 	chat := &core.Request{
 		System:         []core.ContentPart{{Type: core.PartText, Text: system}},
 		Messages:       []core.Message{{Role: core.RoleUser, Content: user}},
 		ResponseFormat: &core.ResponseFormat{Type: "json_schema", Name: "verdicts", Schema: schema},
-		Temperature:    &zero,
+		Temperature:    temperature(t),
 	}
 	resp, err := ad.Chat(ctx, t, chat)
 	if err != nil {
@@ -59,6 +58,15 @@ func Evaluate(ctx context.Context, ad core.Adapter, t core.Target, req *core.Eva
 		return out, badOutput(err.Error())
 	}
 	return out, nil
+}
+
+// temperature is the temperature a bridge sends to t: 0, or none when the model takes no temperature.
+func temperature(t core.Target) *float64 {
+	if t.NoTemperature {
+		return nil
+	}
+	zero := 0.0
+	return &zero
 }
 
 // badOutput is the error of an answer bobr refuses: the vendor answered 200 and billed it.

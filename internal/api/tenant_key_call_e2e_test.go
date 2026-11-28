@@ -322,6 +322,49 @@ func TestTenantKeyRejected(t *testing.T) {
 	}
 }
 
+// TestTenantKeyOutageIsNotRejected: during a vendor outage on a good tenant key, server errors open the key's
+// route breaker, and its refusal answers circuit_open, retryable, as on the operator's key: tenant_key_rejected is
+// only for the account circuit an auth or billing answer opened (TestTenantKeyRejected).
+func TestTenantKeyOutageIsNotRejected(t *testing.T) {
+	s := newByokSlice(t, false)
+	s.putKey(t, byokKeyAcme, "acme", "acme-1")
+	s.use(byokKeyAcme, true)
+	s.k.SetDefault(fakevendor.Reply{Status: http.StatusInternalServerError})
+
+	open := false
+	for i := 0; i < 10 && !open; i++ {
+		seenK := len(s.k.Requests())
+		resp, body := s.call(t)
+		row := onlyRow(t, s.srv, resp)
+		if row.TenantKeyID != byokKeyAcme {
+			t.Fatalf("row: tenant key %q, want %s", row.TenantKeyID, byokKeyAcme)
+		}
+		code, _ := openAIErr(t, body)
+		if row.ErrorKind == core.ErrServer {
+			if resp.StatusCode != http.StatusBadGateway || code != string(core.ErrServer) {
+				t.Fatalf("server error: %d %s, want 502 server_error", resp.StatusCode, body)
+			}
+			continue
+		}
+		open = true
+		if row.ErrorKind != core.ErrCircuitOpen {
+			t.Fatalf("row: kind %q, want server_error or circuit_open", row.ErrorKind)
+		}
+		if resp.StatusCode != http.StatusServiceUnavailable || code != string(core.ErrCircuitOpen) {
+			t.Fatalf("breaker open: %d %s, want 503 circuit_open", resp.StatusCode, body)
+		}
+		if resp.Header.Get(core.HeaderShouldRetry) != "true" || resp.Header.Get("Retry-After") == "" {
+			t.Fatalf("x-should-retry %q, Retry-After %q", resp.Header.Get(core.HeaderShouldRetry), resp.Header.Get("Retry-After"))
+		}
+		if got := len(s.k.Requests()); got != seenK {
+			t.Fatalf("fake-k got %d requests while the key's breaker was open", got-seenK)
+		}
+	}
+	if !open {
+		t.Fatal("the key's breaker never opened")
+	}
+}
+
 // TestTenantKeyNotForOperatorErrors: the operator's own key refused answers as before, never tenant_key_rejected.
 func TestTenantKeyNotForOperatorErrors(t *testing.T) {
 	s := newByokSlice(t, false)

@@ -257,12 +257,34 @@ func TestLLMSFullCutsReferencePagesWhenOver(t *testing.T) {
 	}
 }
 
+func TestLLMSFullCutsBiggestHandPagesWhenStillOver(t *testing.T) {
+	root, gens, _ := llmsFullFixture(t)
+	writeTree(t, root, map[string]string{"docs/plain.md": "# Plain page\n\nThe plain summary.\n\n## Long\n\n" + strings.Repeat("A long line of words.\n", 200)})
+	setLLMsFullLimit(t, 1024)
+	files, err := generate(gens, Input{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// plain.md, the biggest page, is cut; index.md, also hand-written, fits once it is and stays whole.
+	want := llmsFullIndex + "\n" +
+		"<!-- reference/gen.md -->\nSee reference/gen.md: The generated summary.\n" +
+		"\n<!-- plain.md -->\nSee plain.md: The plain summary.\n" +
+		"\n<!-- reference/two.md -->\nSee reference/two.md: The second summary.\n"
+	if got := fileContent(t, files, "llms-full.txt"); got != want {
+		t.Fatalf("llms-full.txt =\n%s\nwant\n%s", got, want)
+	}
+	if got := fileContent(t, files, "llms.txt"); !strings.Contains(got, "- [Plain page](plain.md): The plain summary.\n") {
+		t.Errorf("llms.txt changed:\n%s", got)
+	}
+}
+
 func TestLLMSFullFailsWhenStillOver(t *testing.T) {
 	root, gens, _ := llmsFullFixture(t)
+	// The whole page is its summary, so its link is as big as the page.
 	writeTree(t, root, map[string]string{"docs/plain.md": "# Plain page\n\n" + strings.Repeat("A long line of words.\n", 200)})
 	setLLMsFullLimit(t, 1024)
 	_, err := generate(gens, Input{Root: root})
-	want := "llms-full.txt is 5 KB, over the 1 KB limit, after the reference pages were cut to links; the biggest pages: " +
+	want := "llms-full.txt is 5 KB, over the 1 KB limit, after every page was cut to a link; the biggest pages: " +
 		"plain.md (5 KB), index.md (1 KB), reference/gen.md (1 KB), reference/two.md (1 KB)"
 	if err == nil || err.Error() != want {
 		t.Fatalf("generate: %v\nwant the error %s", err, want)

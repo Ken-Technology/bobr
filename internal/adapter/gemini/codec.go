@@ -101,6 +101,29 @@ func badRequest(format string, args ...any) *core.VendorError {
 	return &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: " + fmt.Sprintf(format, args...)}
 }
 
+// aPart names a part of type t in an error: "a <type> part" (the type cut to 40 bytes) when the type is plain,
+// else "a part of that type". A native call's caller chooses the type, which may hold control characters.
+func aPart(t core.PartType) string {
+	if !plainKey(string(t)) {
+		return "a part of that type"
+	}
+	return "a " + cut(string(t), 40) + " part"
+}
+
+// plainKey reports whether a name the caller sent is short and plain enough to name back in an error:
+// at most 64 bytes of lowercase letters, digits and underscores.
+func plainKey(k string) bool {
+	if k == "" || len(k) > 64 {
+		return false
+	}
+	for _, r := range k {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
 // encodeRequest writes req as a generateContent body for t, and returns the response's SchemaMode with it.
 // Its error is a *core.VendorError of kind bad_request.
 func encodeRequest(req *core.Request, t core.Target) ([]byte, string, error) {
@@ -210,7 +233,7 @@ func encodeRequest(req *core.Request, t core.Target) ([]byte, string, error) {
 func systemParts(system *[]part, parts []core.ContentPart) error {
 	for _, p := range parts {
 		if p.Type != core.PartText {
-			return badRequest("the system prompt of a Gemini vendor takes only text, not a %s part", cut(string(p.Type), 40))
+			return badRequest("the system prompt of a Gemini vendor takes only text, not %s", aPart(p.Type))
 		}
 		if p.Text != "" {
 			*system = append(*system, part{Text: &p.Text})
@@ -261,7 +284,7 @@ func messageParts(m core.Message) ([]part, error) {
 			}
 			put(mp)
 		default:
-			return nil, badRequest("a %s part cannot be sent to a Gemini vendor", cut(string(p.Type), 40))
+			return nil, badRequest("%s cannot be sent to a Gemini vendor", aPart(p.Type))
 		}
 	}
 	for _, c := range m.ToolCalls {
@@ -330,7 +353,7 @@ func toolResult(m core.Message, name string) (part, error) {
 	var text strings.Builder
 	for _, p := range m.Content {
 		if p.Type != core.PartText {
-			return part{}, badRequest("a %s part cannot be sent to a Gemini vendor", cut(string(p.Type), 40))
+			return part{}, badRequest("%s cannot be sent to a Gemini vendor", aPart(p.Type))
 		}
 		text.WriteString(p.Text)
 	}

@@ -60,7 +60,7 @@ The request fields:
 | -- | -- |
 | `operation` | The operation, sent as `X-Bobr-Operation`. Required. |
 | `messages` | Text messages, each `{ role, content }` with role `system`, `user` or `assistant` and a string content. Required. |
-| `model` | The model to run when the registry does not know the operation. |
+| `model` | The model in the request. It runs when the registry sets no model, and over the project defaults' and the group's model for a new operation or one still in group `unsorted`; a model set on the operation, a variant or an override beats it. |
 | `maxTokens`, `temperature` | Sent as `max_tokens` and `temperature`. The registry's settings win over them. |
 | `thinking` | The thinking level: `none`, `minimal`, `low`, `medium`, `high` or `max` (sent as `reasoning_effort`, `max` as `xhigh`). |
 | `tenant`, `entity`, `unit`, `session` | Sent as `X-Bobr-Tenant`, `X-Bobr-Entity`, `X-Bobr-Unit` and `X-Bobr-Session`. |

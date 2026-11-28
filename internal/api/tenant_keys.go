@@ -38,8 +38,9 @@ type tenantKeyModeBody struct {
 // tenantKeyWrite answers a set, a mode change or a revoke. Change is null when nothing changed, and has id 0 on a
 // dry run.
 type tenantKeyWrite struct {
-	TenantKey *core.TenantKey `json:"tenant_key"`
-	Change    *core.Change    `json:"change"`
+	TenantKey *core.TenantKey    `json:"tenant_key"`
+	Change    *core.Change       `json:"change"`
+	Warnings  []core.CheckResult `json:"warnings,omitempty"` // registry_reload when the reload after the write failed
 }
 
 // tenantKeyItem is one listed key with its health.
@@ -319,9 +320,9 @@ func (a *API) putTenantKey(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	a.refresh(r, project) // this process routes the tenant's calls on the new key at once
+	warnings := a.refresh(r, project) // this process routes the tenant's calls on the new key at once
 	a.p.Log.Info("tenant key set", "project", project, "tenant", tenant, "vendor", vendor, "id", stored.ID, "verified", stored.Verified)
-	writeJSON(w, http.StatusOK, tenantKeyWrite{TenantKey: stored, Change: ch})
+	writeJSON(w, http.StatusOK, tenantKeyWrite{TenantKey: stored, Change: ch, Warnings: warnings})
 }
 
 // tenantKeyVendor reads the vendor of a mode change or a revoke: only a valid name, since a key of a vendor that was
@@ -386,11 +387,12 @@ func (a *API) patchTenantKey(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	var warnings []core.CheckResult
 	if ch != nil {
-		a.refresh(r, project)
+		warnings = a.refresh(r, project)
 		a.p.Log.Info("tenant key mode set", "project", project, "tenant", tenant, "vendor", vendor, "id", key.ID, "mode", key.Mode)
 	}
-	writeJSON(w, http.StatusOK, tenantKeyWrite{TenantKey: key, Change: ch})
+	writeJSON(w, http.StatusOK, tenantKeyWrite{TenantKey: key, Change: ch, Warnings: warnings})
 }
 
 // deleteTenantKey serves DELETE /admin/v1/tenants/{tenant}/keys/{vendor}: revokes the live key and shreds its
@@ -430,9 +432,9 @@ func (a *API) deleteTenantKey(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	a.refresh(r, project) // drops the key from this process's snapshot, so no call runs on it here
+	warnings := a.refresh(r, project) // drops the key from this process's snapshot, so no call runs on it here
 	a.p.Log.Info("tenant key revoked", "project", project, "tenant", tenant, "vendor", vendor, "id", key.ID)
-	writeJSON(w, http.StatusOK, tenantKeyWrite{TenantKey: key, Change: ch})
+	writeJSON(w, http.StatusOK, tenantKeyWrite{TenantKey: key, Change: ch, Warnings: warnings})
 }
 
 // listTenantKeys serves GET /admin/v1/tenants/{tenant}/keys: one tenant's live keys with their health.

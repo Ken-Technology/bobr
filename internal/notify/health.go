@@ -41,6 +41,7 @@ const (
 type Health struct {
 	log      *slog.Logger
 	instance string // hostname:pid
+	link     string // the Observability page: under BOBR_PUBLIC_URL when it is set
 
 	mu       sync.Mutex
 	last     map[string]float64       // a series' key: its value at the previous round
@@ -74,10 +75,12 @@ type healthData struct {
 	Name     string `json:"name"`
 }
 
-// NewHealth returns the health job's state. Each process has its own.
-func NewHealth(log *slog.Logger) *Health {
+// NewHealth returns the health job's state. Each process has its own. publicURL is BOBR_PUBLIC_URL: a
+// notification links to the Observability page under it, so a reader in Slack or a webhook receiver can open it,
+// and relatively when it is "".
+func NewHealth(log *slog.Logger, publicURL string) *Health {
 	host, _ := os.Hostname()
-	return &Health{log: log, instance: host + ":" + strconv.Itoa(os.Getpid()),
+	return &Health{log: log, instance: host + ":" + strconv.Itoa(os.Getpid()), link: strings.TrimRight(publicURL, "/") + "/#/observability",
 		last: map[string]float64{}, stretch: map[exporterKey]*stretch{}, notified: map[problemKey]time.Time{}}
 }
 
@@ -202,7 +205,7 @@ func (h *Health) Round(ctx context.Context, st core.Store, n core.Notifier, sour
 		}
 		data, _ := json.Marshal(healthData{Instance: h.instance, Problem: p.problem, Project: p.project, Name: p.name})
 		err := n.Notify(ctx, p.project, hc, core.Notification{Kind: "health", Title: "bobr health: " + p.title, Text: p.text,
-			Severity: p.severity, At: now, Link: "/#/observability", Data: data})
+			Severity: p.severity, At: now, Link: h.link, Data: data})
 		if err != nil {
 			h.log.Warn("health: the notification was not sent", "project", p.project, "problem", p.problem, "channel", hc, "err", err)
 		}

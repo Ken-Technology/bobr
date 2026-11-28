@@ -499,7 +499,7 @@ eu-tenant: support.mixed needs region=eu; no vendor meets it: fake-a (region: no
 1 requirements, 1 unmet
 ```
 
-It exits 0 when nothing is unmet and 7 when something is, or when an operation, group, override or the project settings are stored in a form the server cannot read: the check cannot see what such an object requires, and lists it under `skipped`. It always decides, so it never exits 8; any other failure keeps the codes above. `--json` prints the report as `GET /admin/v1/privacy/check` answers it.
+It exits 0 when nothing is unmet and 7 when something is, or when an operation, group, override or the project settings are stored in a form the server cannot read: the check cannot see what such an object requires, and lists it under `skipped`. The server always decides, so it exits 8 only on an answer the CLI cannot read, one with no `unmet` list (such as a proxy's empty 200); any other failure keeps the codes above. `--json` prints the report as `GET /admin/v1/privacy/check` answers it.
 
 ## A/B tests
 

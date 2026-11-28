@@ -105,6 +105,11 @@ func (a *API) sessionCalls(ctx context.Context, project, id string) ([]core.Call
 	f := core.CallFilter{Where: []core.Filter{{Key: "session_id", Op: core.FilterEq, Values: []string{id}}}, Limit: 500}
 	for read := 0; read < sessionRowsRead; {
 		rows, next, err := a.p.Store.ListCalls(ctx, project, f)
+		if errors.Is(err, core.ErrInvalid) {
+			// As in getUser: this list's only refusal is the statement timeout, whose list message says to narrow a
+			// window or a filter this route does not take.
+			err = core.Errorf(core.ErrInvalid, "session %s took more than 15 seconds to read", id)
+		}
 		if err != nil {
 			return nil, err
 		}

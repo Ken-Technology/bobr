@@ -73,13 +73,24 @@ function list(v: unknown): Json[] {
   return Array.isArray(v) ? v.filter(isObject) : [];
 }
 
-// readEvaluation is R18's evaluation result: each field read with its own type, unknown fields ignored.
+// tokens is a token count bobr sent, as a whole number of 0 or more; 0 when it is missing or not a number.
+function tokens(v: unknown): number {
+  return Math.max(0, Math.trunc(num(v) ?? 0));
+}
+
+// readEvaluation is R18's evaluation result: each field read with its own type, unknown fields ignored. The usage
+// is bobr's: the six token counts behind the cost of a judge that runs through a chat model, and the units.
 export function readEvaluation(json: Json, h: Headers): EvalResult {
   const usage = isObject(json.usage) ? json.usage : {};
   return {
     ...callInfo(h),
     id: str(json.id),
     verdicts: list(json.verdicts).map((v) => ({ item: str(v.item), answers: list(v.answers).map(readAnswer) })),
-    usage: { units: num(usage.units) ?? 0, unitKind: str(usage.unit_kind), unitsCounted: usage.units_counted === true },
+    usage: {
+      inputTokens: tokens(usage.input_tokens), cacheReadTokens: tokens(usage.cache_read_tokens),
+      cacheWriteTokens: tokens(usage.cache_write_tokens), cacheWriteLongTokens: tokens(usage.cache_write_long_tokens),
+      reasoningTokens: tokens(usage.reasoning_tokens), outputTokens: tokens(usage.output_tokens),
+      units: num(usage.units) ?? 0, unitKind: str(usage.unit_kind), unitsCounted: usage.units_counted === true,
+    },
   };
 }

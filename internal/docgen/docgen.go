@@ -85,7 +85,7 @@ func register(g Generator) {
 // Generate runs every registered generator in name order, then makes llms.txt and llms-full.txt over
 // the pages of docs/nav.yaml, reading a generated page from the files the generators returned and any
 // other page from Root/docs. It returns every file sorted by Path, and an error when a generator fails,
-// two files have one path, or llms-full.txt stays over LLMsFullLimit with its reference pages cut to links.
+// two files have one path, or llms-full.txt stays over LLMsFullLimit with every page cut to a link.
 func Generate(in Input) ([]File, error) {
 	return generate(generators, in)
 }

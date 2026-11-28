@@ -28,10 +28,10 @@ func postChannelTest(a *API, name string) *httptest.ResponseRecorder {
 }
 
 // notifyOnly is a notifier with Notify and no Send: it does not tell the status.
-type notifyOnly struct{ got []string }
+type notifyOnly struct{ got, links []string }
 
-func (n *notifyOnly) Notify(_ context.Context, _, channel string, _ core.Notification) error {
-	n.got = append(n.got, channel)
+func (n *notifyOnly) Notify(_ context.Context, _, channel string, sent core.Notification) error {
+	n.got, n.links = append(n.got, channel), append(n.links, sent.Link)
 	return nil
 }
 
@@ -43,6 +43,21 @@ func TestChannelTestNotifyOnly(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK ||
 		got != (channelTest{Channel: "ops", OK: true, Status: 0}) || len(n.got) != 1 || n.got[0] != "ops" {
 		t.Fatalf("%d %s, sent to %v; want 200 ok with status 0, one send to ops", w.Code, w.Body, n.got)
+	}
+}
+
+// With BOBR_PUBLIC_URL set, the test notification links to the Channels page under it, as an alert's does.
+func TestChannelTestLinkPublicURL(t *testing.T) {
+	for base, want := range map[string]string{
+		"https://bobr.example.com/": "https://bobr.example.com/#/observability/channels",
+		"https://example.com/bobr":  "https://example.com/bobr/#/observability/channels",
+		"":                          "/#/observability/channels",
+	} {
+		n := &notifyOnly{}
+		postChannelTest(New(Parts{Log: slog.New(slog.DiscardHandler), Clock: fixedClock{}, Notifier: n, PublicURL: base}), "ops")
+		if len(n.links) != 1 || n.links[0] != want {
+			t.Errorf("public URL %q: links %q, want one %q", base, n.links, want)
+		}
 	}
 }
 

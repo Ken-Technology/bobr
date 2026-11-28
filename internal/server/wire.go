@@ -373,7 +373,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	channels := notify.New(p.Store, p.Box, client, p.Log)
 	p.Metrics = append(p.Metrics, channels)
-	health := notify.NewHealth(p.Log)
+	health := notify.NewHealth(p.Log, cfg.PublicURL)
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.health", Every: time.Minute, PerProcess: true,
 		Run: func(ctx context.Context, a *api.API) error {
 			ap := a.Parts()

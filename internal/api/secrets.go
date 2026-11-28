@@ -88,16 +88,18 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.p.Log.Info("secret stored", "project", p.Project, "secret", name)
-	a.refresh(r, p.Project)
+	answer.Warnings = a.refresh(r, p.Project)
 	writeJSON(w, http.StatusOK, answer)
 }
 
 // putSecretAnswer is the answer of a secret write: the vendors whose key_ref names the secret, a warning when a
-// vendor of the secret's name reads no key or another one, and on a dry run the change the write would make.
+// vendor of the secret's name reads no key or another one, on a dry run the change the write would make, and
+// registry_reload in warnings when the reload after the write failed.
 type putSecretAnswer struct {
-	Change  *core.Change `json:"change,omitempty"`
-	Vendors []string     `json:"vendors"`
-	Warning string       `json:"warning,omitempty"`
+	Change   *core.Change       `json:"change,omitempty"`
+	Vendors  []string           `json:"vendors"`
+	Warning  string             `json:"warning,omitempty"`
+	Warnings []core.CheckResult `json:"warnings,omitempty"`
 }
 
 // keyRefWarning is the warning of a write of secret name that no vendor's key_ref names (users is empty) while a
@@ -170,13 +172,15 @@ func (a *API) deleteSecret(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	var warnings []core.CheckResult
 	if !dryRun {
 		a.p.Log.Info("secret deleted", "project", p.Project, "secret", name)
-		a.refresh(r, p.Project)
+		warnings = a.refresh(r, p.Project)
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Change *core.Change `json:"change"`
-	}{ch})
+		Change   *core.Change       `json:"change"`
+		Warnings []core.CheckResult `json:"warnings,omitempty"`
+	}{ch, warnings})
 }
 
 // secretDeleteDryRun is the change DeleteSecret would write, with ID 0, and refuses what it would refuse: a secret

@@ -33,7 +33,7 @@ func TestMappedVendorTestCommand(t *testing.T) {
 	for _, c := range []struct {
 		body string
 		want int
-	}{{`{"passed": false}`, 7}, {`{"passed": true}`, 0}, {`{"ok": true}`, 0}, {`not json`, 0}} {
+	}{{`{"passed": false}`, 7}, {`{"passed": true}`, 0}, {`{"ok": true}`, 8}, {`{"passed": null}`, 8}, {`not json`, 8}, {``, 8}} {
 		if got := cmd.Exit([]byte(c.body)); got != c.want {
 			t.Errorf("Exit(%s) = %d, want %d", c.body, got, c.want)
 		}

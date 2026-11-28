@@ -452,3 +452,26 @@ func TestUserDetailTimeout(t *testing.T) {
 		t.Fatalf("GET /users/user-7: %d %s", resp.StatusCode, body)
 	}
 }
+
+// slowSessionCalls is a store where the read of a session's calls outside traces ran past the statement timeout.
+type slowSessionCalls struct{ core.Store }
+
+func (slowSessionCalls) GetSession(_ context.Context, _, id string) (*core.SessionSummary, []core.TraceSummary, error) {
+	return &core.SessionSummary{SessionID: id}, nil, nil
+}
+
+func (slowSessionCalls) ListCalls(context.Context, string, core.CallFilter) ([]core.CallRow, string, error) {
+	return nil, "", core.Errorf(core.ErrInvalid, "the call list ran past 15 seconds; narrow the window or the filter")
+}
+
+// TestSessionDetailTimeout: a session whose calls take past the statement timeout to read answers a message about
+// the session, not the call list's advice to narrow a window or a filter the route does not take.
+func TestSessionDetailTimeout(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.Store = slowSessionCalls{Store: p.Store} })
+	resp, body := srv.Do(t, "GET", "/admin/v1/sessions/sess-7", "")
+	v := decode(t, body)
+	if resp.StatusCode != http.StatusBadRequest || at(v, "error", "code") != "invalid" ||
+		at(v, "error", "message") != "session sess-7 took more than 15 seconds to read" {
+		t.Fatalf("GET /sessions/sess-7: %d %s", resp.StatusCode, body)
+	}
+}

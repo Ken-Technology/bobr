@@ -271,6 +271,7 @@ type Capabilities struct {
 	PromptCache     bool            `json:"prompt_cache,omitempty"`
 	MaxOutputTokens int             `json:"max_output_tokens,omitempty"`
 	ContextWindow   int             `json:"context_window,omitempty"` // input plus output tokens the model takes; 0: unknown
+	NoTemperature   bool            `json:"no_temperature,omitempty"` // the model takes no temperature (models.dev temperature false, as most reasoning models)
 
 	// adapters: a Gemini-style token budget per thinking level.
 	ThinkingBudgets map[ThinkingLevel]int `json:"thinking_budgets,omitempty"`

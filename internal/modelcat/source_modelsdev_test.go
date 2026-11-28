@@ -345,6 +345,28 @@ func TestModelsDevThinkingLevels(t *testing.T) {
 	}
 }
 
+// TestModelsDevTemperature: temperature false marks the offer as taking no temperature; true or a missing key
+// leaves it taking one.
+func TestModelsDevTemperature(t *testing.T) {
+	for _, c := range []struct {
+		entry string
+		want  bool
+	}{
+		{`{"reasoning": true, "temperature": false, "canonical_model_id": "acme/r-1"}`, true},
+		{`{"temperature": true, "canonical_model_id": "acme/r-1"}`, false},
+		{`{"canonical_model_id": "acme/r-1"}`, false},
+		{`{"temperature": null, "canonical_model_id": "acme/r-1"}`, false},
+	} {
+		b, reason := mdOne(t, "r-1", c.entry)
+		if reason != "" {
+			t.Fatalf("%s: skipped as %s", c.entry, reason)
+		}
+		if got := llOffer(t, b, "acme", "r-1").Capabilities.NoTemperature; got != c.want {
+			t.Errorf("%s: no temperature %v, want %v", c.entry, got, c.want)
+		}
+	}
+}
+
 func TestModelsDevPricesAndFacts(t *testing.T) {
 	b := parseSample(t)
 	o := llOffer(t, b, "acme", "swift-2")

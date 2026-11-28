@@ -32,8 +32,9 @@ type pickBody struct {
 
 // pickWrite is the answer of PUT and DELETE /admin/v1/picks.
 type pickWrite struct {
-	Pick   *core.Pick   `json:"pick"`
-	Change *core.Change `json:"change"` // null when nothing changed
+	Pick     *core.Pick         `json:"pick"`
+	Change   *core.Change       `json:"change"`             // null when nothing changed
+	Warnings []core.CheckResult `json:"warnings,omitempty"` // registry_reload when the reload after the write failed
 }
 
 // pickList is the answer of GET /admin/v1/picks.
@@ -309,12 +310,13 @@ func (a *API) putPick(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	var warnings []core.CheckResult
 	if ch != nil {
 		// The entity stays out of the log.
 		a.p.Log.Info("pick set", "project", p.Project, "operation", pk.Operation, "group", pk.Group, "tenant", pk.Tenant, "model", pk.Model)
-		a.refresh(r, p.Project)
+		warnings = a.refresh(r, p.Project)
 	}
-	writeJSON(w, http.StatusOK, pickWrite{Pick: stored, Change: ch})
+	writeJSON(w, http.StatusOK, pickWrite{Pick: stored, Change: ch, Warnings: warnings})
 }
 
 // pickQuery reads the scope a DELETE or GET names in its query.
@@ -367,8 +369,7 @@ func (a *API) deletePick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.p.Log.Info("pick deleted", "project", p.Project, "operation", pk.Operation, "group", pk.Group, "tenant", pk.Tenant, "model", gone.Model)
-	a.refresh(r, p.Project)
-	writeJSON(w, http.StatusOK, pickWrite{Pick: gone, Change: ch})
+	writeJSON(w, http.StatusOK, pickWrite{Pick: gone, Change: ch, Warnings: a.refresh(r, p.Project)})
 }
 
 // listPicks serves GET /admin/v1/picks: the stored picks, a page at a time. A key bound to a tenant lists only its

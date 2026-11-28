@@ -417,7 +417,8 @@ func TestBuildSpecCapabilities(t *testing.T) {
 			Capabilities: core.Capabilities{ThinkingLevels: levels(core.ThinkingLow, core.ThinkingMedium, core.ThinkingHigh), Tools: true,
 				JSONSchema: true, Streaming: true}},
 		{Provider: "demo-b", ProviderModel: "swift-3", ModelID: "acme/swift-3", ContextWindow: 64000, MaxOutput: 16384,
-			Capabilities: core.Capabilities{ThinkingLevels: levels(core.ThinkingHigh, core.ThinkingMedium), JSONSchema: true, Streaming: true}},
+			Capabilities: core.Capabilities{ThinkingLevels: levels(core.ThinkingHigh, core.ThinkingMedium), JSONSchema: true, Streaming: true,
+				NoTemperature: true}},
 	}
 	s := newCatService(t, st)
 	listed := map[string]core.Listing{"fake-a": listing("fake-a", "swift-3", "acme/swift-3"), "fake-b": listing("fake-b", "swift-3", "acme/swift-3")}
@@ -427,9 +428,10 @@ func TestBuildSpecCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The old model's budget of each level the new one keeps: high, not low.
+	// The old model's budget of each level the new one keeps: high, not low. One offer that takes no temperature
+	// is enough to send none.
 	want := core.Capabilities{ThinkingLevels: levels(core.ThinkingMedium, core.ThinkingHigh), JSONSchema: true, Streaming: true,
-		ContextWindow: 64000, MaxOutputTokens: 8192, ThinkingBudgets: map[core.ThinkingLevel]int{core.ThinkingHigh: 8192}}
+		ContextWindow: 64000, MaxOutputTokens: 8192, ThinkingBudgets: map[core.ThinkingLevel]int{core.ThinkingHigh: 8192}, NoTemperature: true}
 	if !reflect.DeepEqual(got.Capabilities, want) {
 		t.Errorf("capabilities %+v, want %+v", got.Capabilities, want)
 	}
