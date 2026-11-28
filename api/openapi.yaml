@@ -15378,13 +15378,16 @@ components:
     Capture:
       type: object
       description: The stored texts of one call, as the server holds them. The API returns them as CaptureText.
-      required: [call_id, project, created_at, expires_at, request, response]
+      required: [call_id, project, operation, created_at, expires_at, request, response]
       properties:
         call_id:
           type: string
           format: uuid
         project:
           type: string
+        operation:
+          type: string
+          description: The call's or span's operation, empty for none. Marking it sensitive deletes the capture.
         created_at:
           type: string
           format: date-time

@@ -7881,6 +7881,8 @@ export interface components {
             /** Format: uuid */
             call_id: string;
             project: string;
+            /** @description The call's or span's operation, empty for none. Marking it sensitive deletes the capture. */
+            operation: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
