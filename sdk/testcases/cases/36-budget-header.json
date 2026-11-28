@@ -2,6 +2,7 @@
   "name": "budget_header",
   "description": "A call a budget acted on carries the parsed X-Bobr-Budget in budget; a call no budget acted on has none.",
   "steps": [
+    {"wait_budget_state": true},
     {"sdk": {"op": "call", "operation": "support.soft", "messages": [{"role": "user", "content": "Say hi"}]},
      "expect": {"ok": true, "budget": "<absent>"}},
     {"sdk": {"op": "call", "operation": "support.soft", "messages": [{"role": "user", "content": "Say hi"}]},

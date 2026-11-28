@@ -551,6 +551,10 @@ func TestCacheFlags(t *testing.T) {
 		{[]string{"-cache", "auto", "-replicas", "-1"}, "fakevendor: cache Replicas cannot be negative"},
 		// Its bytes would overflow the block loop and grow it until memory runs out.
 		{[]string{"-cache", "auto", "-cache-block", "4611686018427387904"}, "fakevendor: cache BlockTokens 4611686018427387904 is too large"},
+		// Each replica's map is made up front, so a huge count would use up memory before the first request.
+		// 1025 goes first: without the cap it fails the test before the huge count is tried.
+		{[]string{"-cache", "auto", "-replicas", "1025"}, "fakevendor: cache Replicas 1025 is too large, at most 1024"},
+		{[]string{"-cache", "auto", "-replicas", "2147483647"}, "fakevendor: cache Replicas 2147483647 is too large, at most 1024"},
 	} {
 		v := Start(t)
 		if err := defineAndParse(t, c.args...)(v); err == nil || err.Error() != c.err {
