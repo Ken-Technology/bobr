@@ -325,7 +325,7 @@ bobr budget show trial-calls --json | jq .bounds
 - `overshoot_estimate`: how far over the limit the bucket may go. It is the tries in flight across the processes times the spread of what tries cost (the 99th less the 95th percentile of the last 200).
 - `early_refusal_max`: the largest sum of unused live leases on one bucket, this process's own included, as each lease last renewed. A process can refuse a call early by up to that much.
 
-**When the state cannot be read.** A hard budget fails closed by default: while bobr cannot read its state, it refuses the calls it covers. Set `fail: open` on a hard budget whose outage would cost more than an overspend.
+**When the state cannot be read.** A hard budget fails closed by default: while bobr cannot read its state, it refuses the calls it covers. Set `fail: open` on a hard budget whose outage would cost more than an overspend. A call that needs a new lease, as the first call on a bucket does, waits up to 5 seconds for the database before it counts the state as unavailable, so a busy database or a recount of the project's budgets delays the call instead of refusing it. A database that reports an error refuses it at once.
 
 **No direct fallback.** An operation that an enforced hard budget can match loses the SDKs' "call the vendor directly" fallback (`no_direct_fallback`, see [When the gateway is down](concepts/when-the-gateway-is-down.md)), because a direct call would bypass the cap. So that operation fails while bobr is down:
 

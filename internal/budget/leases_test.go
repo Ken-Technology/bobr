@@ -141,9 +141,8 @@ func newLeaseEnv(t *testing.T, budgets map[string]string, est Estimator, nodes .
 		}
 		n := &leaseNode{spy: spy, alerts: &recAlerter{}}
 		n.s = New(Options{Store: spy, Registry: reg, Log: log, Node: node, Estimator: est, Alerter: n.alerts})
-		// A real grant on a loaded runner can take more than the 200 ms an attempt waits in production. A
-		// test of that wait sets it back to grantWait.
-		n.s.adm.wait = 5 * time.Second
+		// A real renewal on a loaded runner can take more than the 200 ms a renewal waits in production.
+		n.s.adm.renew = 5 * time.Second
 		if err := n.s.refresh(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -388,7 +387,9 @@ func TestGrantTimeout(t *testing.T) {
 	}{{"", false}, {`,"fail":"closed"`, false}, {`,"fail":"open"`, true}} {
 		e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":3,"hard":true` + c.fail + `}`}, oneHold{}, "n1")
 		n := e.nodes[0]
-		n.s.adm.wait = grantWait
+		// A store slower than the attempt's wait. The wait is short here so the test runs fast; it acts the
+		// same at grantWait.
+		n.s.adm.wait = 200 * time.Millisecond
 		n.spy.sleep = 300 * time.Millisecond
 		began := time.Now()
 		adm := n.s.Admitter().Admit(context.Background(), e.input(t, "c1"))
@@ -405,6 +406,44 @@ func TestGrantTimeout(t *testing.T) {
 		if adm.Refused.Message != "budget state is unavailable" || adm.Refused.RetryAfter != 5*time.Second {
 			t.Errorf("fail %q: refused %+v, want budget state is unavailable, retry after 5 s", c.fail, adm.Refused)
 		}
+	}
+}
+
+// TestGrantWaitsOutRecount: a recount holds the project's budgets lock alone while it reads the window's
+// ledger, and a grant waits for the lock. A new budget's first recount often runs just as its first calls
+// come, and on a busy database, or over a long window, it holds the lock longer than a moment while the
+// store works: an attempt with the production wait waits it out and is admitted.
+func TestGrantWaitsOutRecount(t *testing.T) {
+	e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":3,"hard":true}`}, oneHold{}, "n1")
+	n := e.nodes[0]
+	n.s.adm.wait = grantWait
+	ctx := context.Background()
+	// The lock store.Recount takes, held for a second, as by a recount that runs that long.
+	tx, err := e.st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('bobr.budgets'), hashtext('demo'))`); err != nil {
+		_ = tx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	const recount = time.Second
+	began := time.Now()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		time.Sleep(recount)
+		_ = tx.Rollback(ctx)
+	}()
+	defer func() { <-ended }()
+	adm := n.s.Admitter().Admit(ctx, e.input(t, "c1"))
+	took := time.Since(began)
+	if adm.Refused != nil || adm.Settle == nil {
+		t.Fatalf("refused after %v while a recount held the budgets lock for %v: %+v; want admitted once it ended",
+			took.Round(time.Millisecond), recount, adm.Refused)
+	}
+	if took < recount {
+		t.Fatalf("admitted after %v, before the recount released the budgets lock at %v", took, recount)
 	}
 }
 
@@ -775,16 +814,23 @@ func TestUnreadableAfterWait(t *testing.T) {
 		for _, store := range []string{"slow", "failing"} {
 			e := newLeaseEnv(t, map[string]string{"metered-cap": `{"match":{"operation":["support.metered"]},"limit":3,"hard":true` + c.fail + `}`}, oneHold{}, "n1")
 			n := e.nodes[0]
-			n.s.adm.wait = grantWait
 			if store == "slow" {
+				// Slower than the attempt's wait, kept short so the test runs fast.
+				n.s.adm.wait = 200 * time.Millisecond
 				n.spy.sleep = 500 * time.Millisecond
 			} else {
+				// An outage the store reports is unreadable state at once, with no wait for grantWait.
+				n.s.adm.wait = grantWait
 				n.spy.err = errors.New("connection refused")
 			}
 			// The second attempt of the call may not wait; its lease was never granted, so the state is
 			// unreadable, as it was for the first.
 			for attempt := 1; attempt <= 2; attempt++ {
+				began := time.Now()
 				adm := n.s.Admitter().Admit(context.Background(), e.input(t, "c1"))
+				if took := time.Since(began); store == "failing" && took > time.Second {
+					t.Fatalf("fail %q, failing store, attempt %d: Admit took %v, want an answer at once", c.fail, attempt, took)
+				}
 				if c.admit {
 					if adm.Refused != nil || adm.Settle == nil {
 						t.Fatalf("fail open, %s store, attempt %d: %+v (refused %+v), want admitted", store, attempt, adm, adm.Refused)
