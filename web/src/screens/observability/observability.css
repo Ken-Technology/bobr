@@ -74,7 +74,7 @@
   .obs .obs-meta{flex:1 1 100%;order:4;flex-wrap:wrap;white-space:normal}
   .obs .obs-acts{flex:1 1 100%;order:5;margin-top:4px}
   .obs .obs-copy{align-items:flex-start}
-  .obs .obs-copy code{white-space:normal;word-break:break-all;padding:4px 0}
+  .obs .obs-copy code{white-space:normal;word-break:normal;overflow-wrap:anywhere;padding:4px 0}
   .obs .obs-kv{grid-template-columns:1fr;gap:2px}
   .obs .obs-kv dd{margin-bottom:8px}
 }
