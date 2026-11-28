@@ -5,6 +5,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -119,15 +120,18 @@ func TestBridgeEvalBadAnswerFallsBack(t *testing.T) {
 	srv.RegisterSlice(t, fakeA, fakeB)
 	bridgeEvalSetup(t, srv, `[{"vendor":"fake-a","vendor_model":"small-x","via":"chat"},{"vendor":"fake-b","vendor_model":"small-y","via":"chat"}]`)
 
+	// Each reply is bound to its vendor's chat path, and the tries counted are the chat requests about the items:
+	// a fake records every request that reaches its port, a stray one from elsewhere on the machine too.
+	const chatA, chatB = "/v1/chat/completions", "/v1/messages"
 	missing := `{"verdicts":[{"item":"c1","answers":[{"question":"b2b","kind":"boolean","boolean":true}]}]}`
-	fakeA.Script(fakevendor.Reply{Text: missing, Usage: &fakevendor.Usage{Prompt: 50, Completion: 10}})
-	fakeB.Script(fakevendor.Reply{Text: bridgeEvalAnswer, Usage: &fakevendor.Usage{Prompt: 120, Completion: 40}})
+	fakeA.Script(fakevendor.Reply{Path: chatA, Text: missing, Usage: &fakevendor.Usage{Prompt: 50, Completion: 10}})
+	fakeB.Script(fakevendor.Reply{Path: chatB, Text: bridgeEvalAnswer, Usage: &fakevendor.Usage{Prompt: 120, Completion: 40}})
 	resp, body := srv.Do(t, "POST", "/v1/evaluations", bridgeEvalBody, core.HeaderOperation, "lead.chat")
 	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" || resp.Header.Get(core.HeaderFellBack) != "true" {
 		t.Fatalf("%d vendor %q fell back %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), resp.Header.Get(core.HeaderFellBack), body)
 	}
-	if len(fakeA.Requests()) != 1 || len(fakeB.Requests()) != 1 {
-		t.Fatalf("fake-a got %d requests, fake-b %d", len(fakeA.Requests()), len(fakeB.Requests()))
+	if a, b := evalTries(fakeA, chatA), evalTries(fakeB, chatB); a != 1 || b != 1 {
+		t.Fatalf("fake-a got %d tries, fake-b %d; every request: fake-a %s, fake-b %s", a, b, requestLines(fakeA), requestLines(fakeB))
 	}
 
 	rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
@@ -186,4 +190,24 @@ func TestBridgeEvalNoTemperature(t *testing.T) {
 	if sent := sentBody(); sent["temperature"] != float64(0) {
 		t.Fatalf("route vendor without no_temperature: fake-a body %v", sent)
 	}
+}
+
+// evalTries is how many POSTs v took on path that ask about bridgeEvalBody's first item.
+func evalTries(v *fakevendor.Vendor, path string) int {
+	n := 0
+	for _, r := range v.Requests() {
+		if r.Method == http.MethodPost && r.Path == path && strings.Contains(string(r.Body), "Acme sells payroll software") {
+			n++
+		}
+	}
+	return n
+}
+
+// requestLines is the method and path of every request v took, for a failure message.
+func requestLines(v *fakevendor.Vendor) string {
+	var lines []string
+	for _, r := range v.Requests() {
+		lines = append(lines, r.Method+" "+r.Path)
+	}
+	return fmt.Sprintf("%q", lines)
 }
