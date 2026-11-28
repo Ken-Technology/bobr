@@ -25,6 +25,7 @@ const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).j
 
 // A submit or skip answering 404 or 409 means the item's lock ran out: the queue moves on.
 const lostLock = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 409);
+const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 
 export function LabelQueues() {
   const { data, error, reload } = useApi<Queues>(QUEUES);
@@ -73,8 +74,9 @@ export function LabelQueues() {
   );
 }
 
-// Work is the item on screen and the person's marks on it; answer is set once the submit is in.
-interface Work { item: Item; marks: Marks; codes: string[]; current: number; answer?: SubmitAnswer }
+// Work is the item on screen and the person's marks on it; answer is set once the submit is in, and
+// n is the item's number in the queue as the screen showed it then, which stays until Next.
+interface Work { item: Item; marks: Marks; codes: string[]; current: number; answer?: SubmitAnswer; n?: number }
 type View = 'loading' | 'item' | 'empty' | 'refused' | 'error';
 
 export function LabelSession({ rubric }: { rubric: string }) {
@@ -158,6 +160,9 @@ export function LabelSession({ rubric }: { rubric: string }) {
     const body: SubmitBody = { choices: Object.fromEntries(criteria.map((c) => [c.name, work.marks[c.name]])) };
     const picked = codes.filter((c) => work.codes.includes(c.key)).map((c) => c.key);
     if (picked.length) body.codes = picked;
+    // The counts read again after the submit count this item done; until Next it keeps its number.
+    const shown = queues.data?.queues.find((q) => q.rubric === rubric);
+    const n = shown && progress(shown).n;
     working(true);
     setFailure(null);
     let answer: SubmitAnswer | undefined;
@@ -171,7 +176,7 @@ export function LabelSession({ rubric }: { rubric: string }) {
     }
     if (!(await after(failed, 'submit')) || !answer) return;
     const judge = answer.judge;
-    setWork((w) => w && w.item.id === work.item.id ? { ...w, answer: { judge } } : w);
+    setWork((w) => w && w.item.id === work.item.id ? { ...w, answer: { judge }, n } : w);
     setCount((t) => tally(t, body.choices, judge?.choices));
   }
 
@@ -243,9 +248,18 @@ export function LabelSession({ rubric }: { rubric: string }) {
 
   const agree = agreement(count);
   const queue = queues.data?.queues.find((q) => q.rubric === rubric);
+  // A rubric that does not exist says so first: the queue of a name with no rubric is not empty, it is not there.
+  const missing = is404(spec.error);
 
   let body: ReactNode = null;
-  if (view === 'refused') {
+  if (missing) {
+    body = (
+      <EmptyState
+        title={`No rubric named ${rubric}`}
+        action={<a className="link" href={href('labels')}>All label queues</a>}
+      />
+    );
+  } else if (view === 'refused') {
     body = <EmptyState title="Only people label.">Sign in as a person with change rights. On a server with no sign-in, use an admin key.</EmptyState>;
   } else if (view === 'error') {
     body = <ErrorState error={error} onRetry={() => void load()} />;
@@ -262,7 +276,7 @@ export function LabelSession({ rubric }: { rubric: string }) {
     const done = !!work.answer;
     body = (
       <>
-        {queue && <Progress queue={queue} />}
+        {queue && <Progress queue={queue} n={work.n} />}
         {work.item.trace ? (
           <Card className="lb-in">
             <CardHeader title="Run" />
@@ -323,9 +337,10 @@ export function LabelSession({ rubric }: { rubric: string }) {
         icon="label"
         title={rubric}
         crumbs={[{ label: 'Labels', href: href('labels') }]}
-        actions={(
+        actions={!missing && (
           <span className="lb-agree">
             <span className="muted hide-phone">Judge agrees with you</span>
+            <span className="muted only-phone">Judge agrees</span>
             <Pill tone="violet" title={agree.title}>{agree.text}</Pill>
           </span>
         )}
@@ -340,8 +355,11 @@ export function LabelSession({ rubric }: { rubric: string }) {
   );
 }
 
-function Progress({ queue }: { queue: Queue }) {
-  const { n, total, left } = progress(queue);
+// Progress is where the person is in the queue. n, when set, is the number of the answered item on
+// screen, which the counts read after its submit would show as the next one.
+function Progress({ queue, n: pinned }: { queue: Queue; n?: number }) {
+  const { n: next, total, left } = progress(queue);
+  const n = pinned ?? next;
   const share = total > 0 ? Math.min(1, queue.done / total) : 0;
   return (
     <div className="lb-prog">
