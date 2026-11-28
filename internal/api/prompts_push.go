@@ -225,19 +225,21 @@ func (a *API) pushPrompts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	changes := []core.Change{}
+	var warnings []core.CheckResult
 	if len(batch) > 0 {
 		if _, changes, err = a.p.Store.PutMany(ctx, batch); err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
 		}
 		if !dryRun {
-			a.refresh(r, p.Project)
+			warnings = a.refresh(r, p.Project)
 		}
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Results []pushResult  `json:"results"`
-		Changes []core.Change `json:"changes"`
-	}{results, changes})
+		Results  []pushResult       `json:"results"`
+		Changes  []core.Change      `json:"changes"`
+		Warnings []core.CheckResult `json:"warnings,omitempty"`
+	}{results, changes, warnings})
 }
 
 // checkPushBody checks a push before anything is read: the names, the specs, the labels and the prune prefix.

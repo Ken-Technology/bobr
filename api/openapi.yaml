@@ -680,7 +680,12 @@ paths:
             application/json:
               schema:
                 anyOf:
-                  - $ref: "#/components/schemas/APIKey"
+                  - allOf:
+                      - $ref: "#/components/schemas/APIKey"
+                      - type: object
+                        properties:
+                          warnings:
+                            $ref: "#/components/schemas/ReloadWarnings"
                   - $ref: "#/components/schemas/DryRunResult"
         "400":
           $ref: "#/components/responses/Invalid"
@@ -14669,7 +14674,10 @@ components:
             $ref: "#/components/schemas/Change"
         warnings:
           type: array
-          description: The failed checks of an advisory eval gate. The write was applied. Left out when none.
+          description: |
+            The failed checks of an advisory eval gate, and `registry_reload` when this process could not
+            reload the registry after the write (see `ReloadWarnings`). The write was applied. Left out
+            when none.
           items:
             $ref: "#/components/schemas/CheckResult"
     WeightsRequest:
@@ -16527,6 +16535,8 @@ components:
         key:
           type: string
           description: The first admin key, shown once.
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     PutObjectRequest:
       type: object
       required: [spec]
@@ -16566,6 +16576,14 @@ components:
             out when none.
           items:
             $ref: "#/components/schemas/CheckResult"
+    ReloadWarnings:
+      type: array
+      description: |
+        `registry_reload` when this process could not reload the registry after the write: it serves
+        the old registry, and its exporters send no text, until a reload succeeds (the poll tries every
+        2 seconds). The write was applied. Left out when none.
+      items:
+        $ref: "#/components/schemas/CheckResult"
     DryRunResult:
       type: object
       description: |
@@ -16637,6 +16655,8 @@ components:
           description: The key, shown this one time.
         api_key:
           $ref: "#/components/schemas/APIKey"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     PutSecretRequest:
       type: object
       required: [value]
@@ -16664,6 +16684,8 @@ components:
         change:
           $ref: "#/components/schemas/Change"
           description: On a dry run only, the change the write would make, with `id` 0.
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     SecretInfo:
       type: object
       description: A secret as listed. Its value is never shown.
@@ -16691,6 +16713,8 @@ components:
       properties:
         change:
           $ref: "#/components/schemas/Change"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     CallList:
       type: object
       required: [calls, next_cursor]
@@ -17899,6 +17923,8 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Change"
             - type: "null"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     TenantKeyItem:
       description: A live tenant key, with its health.
       allOf:
@@ -17945,6 +17971,8 @@ components:
           anyOf:
             - $ref: "#/components/schemas/Change"
             - type: "null"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     PickList:
       type: object
       required: [picks, next_cursor]
@@ -18930,6 +18958,8 @@ components:
           anyOf:
             - $ref: "#/components/schemas/CatalogRun"
             - type: "null"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     CatalogStatus:
       type: object
       required: [ready, models, offers, sources]
@@ -19816,6 +19846,9 @@ components:
       properties:
         change:
           $ref: "#/components/schemas/Change"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
+          description: On a hold release only.
     BillsImportResult:
       type: object
       required: [imported]
@@ -20203,6 +20236,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Change"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     PushPromptResult:
       type: object
       required: [name, status]

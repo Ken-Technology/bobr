@@ -7429,7 +7429,11 @@ export interface components {
         ABWriteResult: {
             objects: components["schemas"]["Object"][];
             changes: components["schemas"]["Change"][];
-            /** @description The failed checks of an advisory eval gate. The write was applied. Left out when none. */
+            /**
+             * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
+             *     reload the registry after the write (see `ReloadWarnings`). The write was applied. Left out
+             *     when none.
+             */
             warnings?: components["schemas"]["CheckResult"][];
         };
         /** @description Start takes it with or without `weights`; ramp needs `weights`. */
@@ -8544,6 +8548,7 @@ export interface components {
             project: string;
             /** @description The first admin key, shown once. */
             key: string;
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         PutObjectRequest: {
             /** @description The spec for the kind in the path. */
@@ -8574,6 +8579,12 @@ export interface components {
              */
             warnings?: components["schemas"]["CheckResult"][];
         };
+        /**
+         * @description `registry_reload` when this process could not reload the registry after the write: it serves
+         *     the old registry, and its exporters send no text, until a reload succeeds (the poll tries every
+         *     2 seconds). The write was applied. Left out when none.
+         */
+        ReloadWarnings: components["schemas"]["CheckResult"][];
         /**
          * @description The answer to a dry run of a key create or revoke: the change the write
          *     would make, with `id` 0. Nothing was written.
@@ -8613,6 +8624,7 @@ export interface components {
             /** @description The key, shown this one time. */
             key: string;
             api_key: components["schemas"]["APIKey"];
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         PutSecretRequest: {
             value: string;
@@ -8631,6 +8643,7 @@ export interface components {
             warning?: string;
             /** @description On a dry run only, the change the write would make, with `id` 0. */
             change?: components["schemas"]["Change"];
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         /** @description A secret as listed. Its value is never shown. */
         SecretInfo: {
@@ -8647,6 +8660,7 @@ export interface components {
          */
         SecretDeleteResult: {
             change: components["schemas"]["Change"];
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         CallList: {
             calls: components["schemas"]["CallRow"][];
@@ -9340,6 +9354,7 @@ export interface components {
             tenant_key: components["schemas"]["TenantKey"];
             /** @description The write's change, with `id` 0 on a dry run; null when nothing changed. */
             change: components["schemas"]["Change"] | null;
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         /** @description A live tenant key, with its health. */
         TenantKeyItem: components["schemas"]["TenantKey"] & {
@@ -9362,6 +9377,7 @@ export interface components {
             pick: components["schemas"]["Pick"];
             /** @description The write's change, with `id` 0 on a dry run; null when nothing changed. */
             change: components["schemas"]["Change"] | null;
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         PickList: {
             picks: components["schemas"]["Pick"][];
@@ -9907,6 +9923,7 @@ export interface components {
             change: components["schemas"]["Change"] | null;
             /** @description The run accepting it made; null for none. */
             run: components["schemas"]["CatalogRun"] | null;
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         CatalogStatus: {
             ready: boolean;
@@ -10406,6 +10423,8 @@ export interface components {
         /** @description The change a capacity reset or a hold release wrote, or with `dry_run=true` would write, with `id` 0. */
         BudgetWriteResult: {
             change: components["schemas"]["Change"];
+            /** @description On a hold release only. */
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         BillsImportResult: {
             /** @description The bills stored, or with `dry_run=true` that would be. A vendor whose rows all equal the stored ones is not written. */
@@ -10611,6 +10630,7 @@ export interface components {
         PushPromptsResult: {
             results: components["schemas"]["PushPromptResult"][];
             changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         PushPromptResult: {
             name: string;
@@ -13977,7 +13997,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["APIKey"] | components["schemas"]["DryRunResult"];
+                    "application/json": (components["schemas"]["APIKey"] & {
+                        warnings?: components["schemas"]["ReloadWarnings"];
+                    }) | components["schemas"]["DryRunResult"];
                 };
             };
             400: components["responses"]["Invalid"];

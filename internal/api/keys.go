@@ -98,11 +98,12 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		attrs = append(attrs, "grants", strings.Join(body.Grants, ","))
 	}
 	a.p.Log.Info("key created", attrs...)
-	a.refresh(r, p.Project) // keys are served from memory: without it the new key answers 401 until the next poll
+	warnings := a.refresh(r, p.Project) // keys are served from memory: without it the new key answers 401 until the next poll
 	writeJSON(w, http.StatusCreated, struct {
-		Key    string       `json:"key"`
-		APIKey *core.APIKey `json:"api_key"`
-	}{plaintext, stored})
+		Key      string             `json:"key"`
+		APIKey   *core.APIKey       `json:"api_key"`
+		Warnings []core.CheckResult `json:"warnings,omitempty"`
+	}{plaintext, stored, warnings})
 }
 
 // revokeKey revokes a key of the caller's project. The store refuses the project's last live admin key.
@@ -149,8 +150,11 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.p.Log.Info("key revoked", "project", p.Project, "name", key.Name, "role", key.Role)
-	a.refresh(r, p.Project) // drops the key from memory, so its next request on this process is 401
-	writeJSON(w, http.StatusOK, revoked)
+	warnings := a.refresh(r, p.Project) // drops the key from memory, so its next request on this process is 401
+	writeJSON(w, http.StatusOK, struct {
+		*core.APIKey
+		Warnings []core.CheckResult `json:"warnings,omitempty"`
+	}{revoked, warnings})
 }
 
 // keyBindingProblem is the message refusing a tenant or grants a key of role may not carry, or "": the tenant must

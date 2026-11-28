@@ -90,7 +90,7 @@ func healthSetup(t *testing.T) (*fakeStore, *fakeSource, *fakeNotifier, *Health)
 		"ops":        {Type: core.ChannelWebhook, URL: "http://127.0.0.1:9/ops"},
 	})
 	st.channels("other", "", map[string]core.ChannelSpec{"ops": {Type: core.ChannelWebhook, URL: "http://127.0.0.1:9/ops"}})
-	return st, newFakeSource(), &fakeNotifier{}, NewHealth(slog.New(slog.DiscardHandler))
+	return st, newFakeSource(), &fakeNotifier{}, NewHealth(slog.New(slog.DiscardHandler), "")
 }
 
 var t0 = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -280,7 +280,7 @@ func TestHealthWarnLogs(t *testing.T) {
 	})
 	c, _ := newTestNotifier(st)
 	var log bytes.Buffer
-	h := NewHealth(slog.New(slog.NewJSONHandler(&log, nil)))
+	h := NewHealth(slog.New(slog.NewJSONHandler(&log, nil)), "")
 	src := newFakeSource()
 	round := func(at time.Time) {
 		t.Helper()
@@ -385,5 +385,24 @@ func TestHealthListFails(t *testing.T) {
 	st, src, n, h := healthSetup(t)
 	if err := h.Round(context.Background(), listFails{st}, n, []core.MetricsSource{src}, t0); err == nil {
 		t.Fatal("no error")
+	}
+}
+
+// With BOBR_PUBLIC_URL set, a health notification links to the Observability page under it, as an alert's does.
+func TestHealthLinkPublicURL(t *testing.T) {
+	for base, want := range map[string]string{
+		"https://bobr.example.com/": "https://bobr.example.com/#/observability",
+		"https://example.com/bobr":  "https://example.com/bobr/#/observability",
+		"":                          "/#/observability",
+	} {
+		st, src, n, _ := healthSetup(t)
+		h := NewHealth(slog.New(slog.DiscardHandler), base)
+		src.set("bobr_ledger_spilled_total", 0)
+		round(t, h, st, n, src, t0)
+		src.set("bobr_ledger_spilled_total", 3)
+		round(t, h, st, n, src, t0.Add(time.Minute))
+		if got := n.take(); len(got) != 1 || got[0].n.Link != want {
+			t.Errorf("public URL %q: %+v, want one notification linking %q", base, got, want)
+		}
 	}
 }

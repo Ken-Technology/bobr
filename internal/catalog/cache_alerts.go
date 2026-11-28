@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -49,8 +50,8 @@ func init() {
 }
 
 // cacheAlertsPrint prints {"alerts": [...]} as a text/tabwriter table: CREATED (RFC 3339, UTC), TYPE, OPERATION,
-// VARIANT ("-" when empty), DAY (YYYY-MM-DD) and DELIVERED, the channel=state pairs sorted by channel and joined
-// with "," ("-" when none). No events prints "no cache alerts".
+// VARIANT and VENDOR ("-" when empty), DAY (YYYY-MM-DD) and DELIVERED, the channel=state pairs sorted by channel
+// and joined with "," ("-" when none). No events prints "no cache alerts".
 func cacheAlertsPrint(w io.Writer, body []byte) error {
 	var ans struct {
 		Alerts []core.CacheAlert `json:"alerts"`
@@ -63,14 +64,10 @@ func cacheAlertsPrint(w io.Writer, body []byte) error {
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "CREATED\tTYPE\tOPERATION\tVARIANT\tDAY\tDELIVERED")
+	fmt.Fprintln(tw, "CREATED\tTYPE\tOPERATION\tVARIANT\tVENDOR\tDAY\tDELIVERED")
 	for _, a := range ans.Alerts {
-		variant := a.Variant
-		if variant == "" {
-			variant = "-"
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", a.CreatedAt.UTC().Format(time.RFC3339), a.Type, a.Operation, variant,
-			a.Day.UTC().Format(time.DateOnly), cacheAlertDelivered(a.Delivered))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.CreatedAt.UTC().Format(time.RFC3339), a.Type, a.Operation,
+			cmp.Or(a.Variant, "-"), cmp.Or(a.Vendor, "-"), a.Day.UTC().Format(time.DateOnly), cacheAlertDelivered(a.Delivered))
 	}
 	return tw.Flush()
 }

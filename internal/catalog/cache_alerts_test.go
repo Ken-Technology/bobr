@@ -58,7 +58,7 @@ func TestCacheAlertsPrint(t *testing.T) {
 
 	out.Reset()
 	body := `{"alerts":[
-		{"id":2,"project":"demo","type":"cache.plan_reverted","operation":"support.reply","variant":"b","day":"2026-11-20T00:00:00Z",
+		{"id":2,"project":"demo","type":"cache.plan_reverted","operation":"support.reply","variant":"b","vendor":"fake-a","day":"2026-11-20T00:00:00Z",
 		 "body":{},"created_at":"2026-11-20T15:04:05.5+01:00",
 		 "delivered":{"ops":{"state":"sent","at":"2026-11-20T14:04:06Z"},"hook":{"state":"failed","error":"boom","at":"2026-11-20T14:04:06Z"}}},
 		{"id":1,"project":"demo","type":"cache.tier_changed","operation":"support.long","variant":"","day":"2026-11-19T00:00:00Z",
@@ -71,9 +71,9 @@ func TestCacheAlertsPrint(t *testing.T) {
 		t.Fatalf("table:\n%s", out.String())
 	}
 	want := [][]string{
-		{"CREATED", "TYPE", "OPERATION", "VARIANT", "DAY", "DELIVERED"},
-		{"2026-11-20T14:04:05Z", "cache.plan_reverted", "support.reply", "b", "2026-11-20", "hook=failed,ops=sent"},
-		{"2026-11-19T09:00:00Z", "cache.tier_changed", "support.long", "-", "2026-11-19", "-"},
+		{"CREATED", "TYPE", "OPERATION", "VARIANT", "VENDOR", "DAY", "DELIVERED"},
+		{"2026-11-20T14:04:05Z", "cache.plan_reverted", "support.reply", "b", "fake-a", "2026-11-20", "hook=failed,ops=sent"},
+		{"2026-11-19T09:00:00Z", "cache.tier_changed", "support.long", "-", "-", "2026-11-19", "-"},
 	}
 	for i, w := range want {
 		if got := strings.Fields(lines[i]); strings.Join(got, " ") != strings.Join(w, " ") {

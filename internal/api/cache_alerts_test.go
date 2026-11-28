@@ -164,11 +164,11 @@ func TestCacheAlertsWired(t *testing.T) {
 		t.Fatalf("table:\n%s\nwant a header and one line", table)
 	}
 	head, row := strings.Fields(lines[0]), strings.Fields(lines[1])
-	if strings.Join(head, " ") != "CREATED TYPE OPERATION VARIANT DAY DELIVERED" || len(row) != len(head) {
+	if strings.Join(head, " ") != "CREATED TYPE OPERATION VARIANT VENDOR DAY DELIVERED" || len(row) != len(head) {
 		t.Fatalf("table:\n%s", table)
 	}
-	if row[1] != "cache.tier_changed" || row[2] != "support.reply" || row[3] != "-" || row[5] != "ops=sent" {
-		t.Errorf("row %q, want TYPE cache.tier_changed, VARIANT - and DELIVERED ops=sent", row)
+	if row[1] != "cache.tier_changed" || row[2] != "support.reply" || row[3] != "-" || row[4] != "-" || row[6] != "ops=sent" {
+		t.Errorf("row %q, want TYPE cache.tier_changed, VARIANT -, VENDOR - and DELIVERED ops=sent", row)
 	}
 }
 

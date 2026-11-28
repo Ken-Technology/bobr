@@ -53,14 +53,16 @@ func (a *API) releaseHold(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	var warnings []core.CheckResult
 	if !dryRun {
 		if g, ok := a.p.Gate.(vendorCloser); ok {
 			g.CloseVendor(p.Project, body.Vendor, body.KeyID)
 		}
-		a.refresh(r, p.Project)
+		warnings = a.refresh(r, p.Project)
 		a.p.Log.Info("billing hold released", "project", p.Project, "vendor", body.Vendor, "key_id", body.KeyID, "actor", p.Name)
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Change *core.Change `json:"change"`
-	}{ch})
+		Change   *core.Change       `json:"change"`
+		Warnings []core.CheckResult `json:"warnings,omitempty"`
+	}{ch, warnings})
 }
