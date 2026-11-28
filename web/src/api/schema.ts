@@ -5728,6 +5728,12 @@ export interface components {
             /** @description Input plus output tokens the model takes. 0 or absent means unknown. */
             context_window?: number;
             /**
+             * @description The model takes no temperature (models.dev `temperature: false`,
+             *     as most reasoning models). The evaluation and OCR bridges then
+             *     leave the field out instead of sending temperature 0.
+             */
+            no_temperature?: boolean;
+            /**
              * @description A Gemini-style token budget per thinking level. Keys are
              *     ThinkingLevel values in `thinking_levels`; values are 0 to
              *     1,000,000.

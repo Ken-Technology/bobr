@@ -96,6 +96,10 @@ type CallResult struct {
 	Overhead time.Duration     // bobr's own time: before the first vendor attempt and after the last
 	Rows     []core.CallRow    // every row the call recorded, in order
 
+	// accountRefused: the last attempt was refused by its vendor's account circuit (core.VendorError.Account),
+	// which an auth or billing answer opened, not by a route circuit that server errors or timeouts opened.
+	accountRefused bool
+
 	// The thinking levels behind X-Bobr-Thinking-Override; both "" until the call is resolved.
 	ThinkingCaller   core.ThinkingLevel // the level the request asked, after the prompt fill; "" for none
 	ThinkingRegistry core.ThinkingLevel // the level the registry set, which wins over the request's; "" for none
@@ -408,6 +412,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		}
 		record(row)
 		res.Vendor, res.FellBack, res.Budget = att.Target.Vendor, attempts > 1, att.Budget
+		res.accountRefused = att.Err != nil && att.Err.Account
 		last = att
 	}
 

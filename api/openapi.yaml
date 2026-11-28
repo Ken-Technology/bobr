@@ -11853,6 +11853,12 @@ components:
           type: integer
           minimum: 0
           description: Input plus output tokens the model takes. 0 or absent means unknown.
+        no_temperature:
+          type: boolean
+          description: |
+            The model takes no temperature (models.dev `temperature: false`,
+            as most reasoning models). The evaluation and OCR bridges then
+            leave the field out instead of sending temperature 0.
         thinking_budgets:
           type: object
           description: |

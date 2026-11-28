@@ -236,7 +236,9 @@ func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResu
 }
 
 // tenantKeyRejected answers the code of a call whose last attempt failed on a tenant's key: the vendor refused
-// the key (auth, billing) or its circuit is open. ok is false for every other call.
+// the key (auth, billing), or the key's account circuit, which such an answer opened, is open. A breaker that
+// server errors or timeouts opened is not the key's fault: its circuit_open answers as on the operator's key.
+// ok is false for every other call.
 func tenantKeyRejected(res *CallResult) (msg string, kind core.ErrorKind, ok bool) {
 	if len(res.Rows) == 0 {
 		return "", "", false
@@ -245,7 +247,7 @@ func tenantKeyRejected(res *CallResult) (msg string, kind core.ErrorKind, ok boo
 	switch {
 	case row.TenantKeyID == "":
 		return "", "", false
-	case row.ErrorKind == core.ErrAuth, row.ErrorKind == core.ErrBilling, row.ErrorKind == core.ErrCircuitOpen:
+	case row.ErrorKind == core.ErrAuth, row.ErrorKind == core.ErrBilling, row.ErrorKind == core.ErrCircuitOpen && res.accountRefused:
 		return fmt.Sprintf("the tenant's key for %s was refused by the vendor (%s)", row.Vendor, row.ErrorKind), row.ErrorKind, true
 	}
 	return "", "", false

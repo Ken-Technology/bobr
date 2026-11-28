@@ -418,6 +418,7 @@ type Target struct {
 	Dialect         Dialect               // MergeDialect(the vendor's, the route vendor's)
 	Via             OperationType         // Route.Via
 	ThinkingBudgets map[ThinkingLevel]int // the route vendor's capabilities when set, else the model's
+	NoTemperature   bool                  // the same capabilities' NoTemperature: a bridge then sends no temperature
 
 	// tenancy: ExtraBody holds top-level body fields the adapter adds, never over a field it wrote.
 	ExtraBody map[string]json.RawMessage
@@ -429,6 +430,10 @@ type VendorError struct {
 	HTTPStatus int
 	RetryAfter time.Duration
 	Message    string // the vendor's message, never the request text
+
+	// Account is set on a gate's circuit_open refusal by the vendor's account circuit, which only an auth or
+	// billing answer opens. A route circuit's refusal (server errors, timeouts) and every other error leave it false.
+	Account bool
 }
 
 func (e *VendorError) Error() string {
@@ -529,7 +534,8 @@ type Gate interface {
 	// error (nil on success). The usage counts toward the TPM limit. When the
 	// target must be skipped, done is nil, refused.Kind is ErrCircuitOpen or
 	// ErrLimited, and refused.RetryAfter is the time until the target may be
-	// tried again.
+	// tried again. refused.Account is true when the vendor's account circuit,
+	// which an auth or billing answer opened, refused it.
 	Allow(t Target) (done func(u Usage, err *VendorError), refused *VendorError)
 }
 
