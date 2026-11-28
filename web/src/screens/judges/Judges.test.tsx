@@ -1,11 +1,12 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import { baseFixtures } from '../../fixtures/base';
 import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { calibrations, fixtures, judgeObjects, rubricObjects } from './fixtures';
 import type { CalibrationAnswer, JudgeObject } from './judges';
 
@@ -260,9 +261,25 @@ describe('judge page', () => {
     expect(within(people).getByText('double_label_share')).toBeTruthy();
   });
 
-  it('shows the dev labels', async () => {
+  it('shows the dev labels, each count singular or plural', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
-    expect((await card('Dev labels')).textContent).toContain('15 pairs, 1 disagreements, 1 grader errors');
+    expect((await card('Dev labels')).textContent).toContain('15 pairs, 1 disagreement, 1 grader error');
+    window.location.hash = '#/judges/tone';
+    await screen.findByText('How warm is the reply?');
+    expect((await card('Dev labels')).textContent).toContain('10 pairs, 3 disagreements, 0 grader errors');
+  });
+
+  it('draws an interval of one point as a dot at its value', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const iv = (await criterionRow('helpful')).querySelector('.jg-iv') as HTMLElement;
+    // helpful's kappa is 1.00 in [1.00, 1.00]: a dot at the right end, no fill.
+    expect(iv.querySelector('.jg-fill')).toBeNull();
+    expect((iv.querySelector('.jg-dot') as HTMLElement).style.left).toBe('100%');
+    window.location.hash = '#/judges/tone';
+    await screen.findByText('How warm is the reply?');
+    const tone = (await criterionRow('warmth')).querySelector('.jg-iv') as HTMLElement;
+    expect(tone.querySelector('.jg-fill')).toBeTruthy();
+    expect(tone.querySelector('.jg-dot')).toBeNull();
   });
 
   it('draws the drift line with the bar', async () => {
@@ -274,6 +291,36 @@ describe('judge page', () => {
     expect(points[0].querySelector('title')?.textContent).toContain(dateShort(calibrations.tone.history[2].created_at));
     expect(points[3].querySelector('title')?.textContent).toContain('0.42');
     expect(within(drift).queryByText('One calibration so far')).toBeNull();
+    // The first and last dates sit under the axis.
+    const dates = [...drift.querySelectorAll('svg text.jg-date')].map((t) => t.textContent);
+    expect(dates).toEqual([dateShort(calibrations.tone.history[2].created_at), dateShort(calibrations.tone.calibration.created_at)]);
+  });
+
+  describe('on a narrow box', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('draws the drift at the width of its box, so its text keeps its size', async () => {
+      // jsdom has no ResizeObserver: this one reports a phone's card, 330px wide, as soon as it observes.
+      vi.stubGlobal('ResizeObserver', class {
+        cb: ResizeObserverCallback;
+        constructor(cb: ResizeObserverCallback) {
+          this.cb = cb;
+        }
+        observe() {
+          this.cb([{ contentRect: { width: 330 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+        }
+        unobserve() {}
+        disconnect() {}
+      });
+      renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+      const svg = (await card('Drift')).querySelector('svg') as SVGSVGElement;
+      await waitFor(() => expect(svg.getAttribute('width')).toBe('330'));
+      expect(svg.getAttribute('viewBox')).toBe(`0 0 330 ${svg.getAttribute('height')}`);
+      const xs = [...svg.querySelectorAll('circle')].map((c) => Number(c.getAttribute('cx')));
+      expect(Math.max(...xs)).toBeLessThanOrEqual(330);
+    });
   });
 
   it('draws one point with one calibration so far', async () => {
@@ -281,6 +328,7 @@ describe('judge page', () => {
     const drift = await card('Drift');
     expect(drift.querySelectorAll('svg circle')).toHaveLength(1);
     expect(within(drift).getByText('One calibration so far')).toBeTruthy();
+    expect([...drift.querySelectorAll('svg text.jg-date')].map((t) => t.textContent)).toEqual([dateShort(calibrations.helpful.calibration.created_at)]);
   });
 
   it('explains an uncalibrated judge', async () => {
@@ -294,10 +342,12 @@ describe('judge page', () => {
     expect(within(await card('Versions')).getByText('Never calibrated')).toBeTruthy();
   });
 
-  it('says when the judge does not exist', async () => {
+  it('says when the judge does not exist, at the top of the page', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/missing' });
     expect(await screen.findByText('No judge named missing')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All judges' }).getAttribute('href')).toBe('#/judges');
+    // Inside the scroll content, as the other pages' empty states, not centred in the page.
+    expect(screen.getByText('No judge named missing').closest('.scroll > .content')).toBeTruthy();
   });
 
   it('shows a failed read with a retry', async () => {
@@ -364,5 +414,21 @@ describe('judge page', () => {
     window.location.hash = '#/judges/tone';
     await screen.findByText('How warm is the reply?');
     await waitFor(() => expect(within(nav).getByRole('link', { name: 'Judges' }).getAttribute('aria-current')).toBe('page'));
+  });
+});
+
+describe('the demo', () => {
+  // install.ts loads every screen's fixtures in folder order, then the base ones, and the first route
+  // that matches answers. evals/ comes before judges/, so a calibration route there hid these.
+  const demo = Object.values(import.meta.glob<{ fixtures?: FixtureRoute[] }>('../*/fixtures.ts', { eager: true })).flatMap((m) => m.fixtures ?? []);
+  const get = (path: string) => fixtureTransport([...demo, ...baseFixtures()])({ method: 'GET', path, query: new URLSearchParams(), headers: {} });
+
+  it("answers a judge's calibration from this screen's fixtures", async () => {
+    for (const name of ['tone', 'helpful'] as const) {
+      const res = await get(`/admin/v1/eval/judges/${name}/calibration`);
+      expect(res.status).toBe(200);
+      const body = JSON.parse(res.body) as CalibrationAnswer;
+      expect(body.calibration?.metrics.criteria[0].kappa).toBe(calibrations[name].calibration.metrics.criteria[0].kappa);
+    }
   });
 });

@@ -12,7 +12,7 @@ import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { EmptyState, ErrorState, Panel, Pill, Status } from '../../ui/kit';
 import { Transcript } from '../../ui/Transcript';
-import { type CaseExplain, candidatesOf, type EvalResult, type EvalRun, fmtScore, type Score } from './evals';
+import { type CaseExplain, candidatesOf, decidedText, type EvalResult, type EvalRun, fmtScore, type GateDecision, recorded, type Score } from './evals';
 
 type Part = components['schemas']['ContentPart'];
 type Message = components['schemas']['Message'];
@@ -77,7 +77,8 @@ function ScoreLine({ s }: { s: Score }) {
   );
 }
 
-function Output({ r }: { r: EvalResult }) {
+function Output({ r, run, gate }: { r: EvalResult; run: EvalRun; gate?: GateDecision }) {
+  const imported = run.kind === 'import';
   const text = r.output ? [partsText(r.output.content), ...(r.output.tool_calls ?? []).map((t) => `[tool call ${t.name}]`)].filter(Boolean).join('\n') : undefined;
   return (
     <div className="ev-out">
@@ -89,9 +90,9 @@ function Output({ r }: { r: EvalResult }) {
         <span>{r.error_kind ? `${r.status}: ${r.error_kind}` : r.status}</span>
         <span>{`score ${fmtScore(r.score)}`}</span>
         {r.state === 'grader_error' ? <Status tone="warn">grader error</Status> : r.state && <span>{r.state}</span>}
-        {r.decided_by && <span>{`decided by ${r.decided_by}`}</span>}
-        <span>{money(r.cost_usd)}</span>
-        <span>{duration(r.latency_ms)}</span>
+        {r.decided_by && <span>{decidedText(run, r.decided_by, gate)}</span>}
+        {recorded(r.cost_usd, imported) && <span>{money(r.cost_usd)}</span>}
+        {recorded(r.latency_ms, imported) && <span>{duration(r.latency_ms)}</span>}
       </div>
       {(r.scores ?? []).map((s) => <ScoreLine key={s.id || `${s.name} ${s.criterion ?? ''}`} s={s} />)}
     </div>
@@ -107,7 +108,7 @@ function TraceLink({ id }: { id: string }) {
     : <p className="muted">Trace no longer kept</p>;
 }
 
-function Explain({ run, data }: { run: EvalRun; data: CaseExplain }) {
+function Explain({ run, gate, data }: { run: EvalRun; gate?: GateDecision; data: CaseExplain }) {
   const known = candidatesOf(run);
   const cands = [...known.filter((c) => data.results.some((r) => r.candidate === c)), ...new Set(data.results.map((r) => r.candidate).filter((c) => !known.includes(c)))];
   const c = data.case;
@@ -124,7 +125,7 @@ function Explain({ run, data }: { run: EvalRun; data: CaseExplain }) {
           {cands.map((cand) => (
             <div key={cand} className="ev-col">
               <div className="ev-colh mono">{cand}</div>
-              {data.results.filter((r) => r.candidate === cand).sort((a, b) => a.repeat - b.repeat).map((r) => <Output key={r.id} r={r} />)}
+              {data.results.filter((r) => r.candidate === cand).sort((a, b) => a.repeat - b.repeat).map((r) => <Output key={r.id} r={r} run={run} gate={gate} />)}
             </div>
           ))}
         </div>
@@ -133,7 +134,7 @@ function Explain({ run, data }: { run: EvalRun; data: CaseExplain }) {
   );
 }
 
-export function CasePanel({ run, caseId, onClose }: { run: EvalRun; caseId: string; onClose(): void }) {
+export function CasePanel({ run, gate, caseId, onClose }: { run: EvalRun; gate?: GateDecision; caseId: string; onClose(): void }) {
   const { data, error, reload } = useApi<CaseExplain>(`/admin/v1/eval/runs/${encodeURIComponent(run.id)}/results/${encodeURIComponent(caseId)}`);
   let body;
   if (error instanceof ApiError && error.status === 403) {
@@ -143,7 +144,7 @@ export function CasePanel({ run, caseId, onClose }: { run: EvalRun; caseId: stri
   } else if (error) {
     body = <ErrorState error={error} onRetry={reload} />;
   } else if (data) {
-    body = <Explain run={run} data={data} />;
+    body = <Explain run={run} gate={gate} data={data} />;
   }
   return (
     <Panel className="ev-panel" title={`Case ${caseId}`} onClose={onClose}>
