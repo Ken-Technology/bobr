@@ -16,10 +16,12 @@ function iso(t: number): string {
   return new Date(Math.floor(t / 1000) * 1000).toISOString().replace('.000Z', 'Z');
 }
 
-// pcWindow is the last 7 or 30 days up to now.
+// pcWindow is the last 7 or 30 UTC days up to now, today the last of them, as the server counts its own
+// default window: prompt cache rows are by UTC day, so a since mid-day would bring in one day more.
 export function pcWindow(w: PcWindow, now: Date): { since: string; until: string } {
   const until = Math.floor(now.getTime() / 1000) * 1000;
-  return { since: iso(until - (w === '30d' ? 30 : 7) * DAY), until: iso(until) };
+  const today = Math.floor((until - 1) / DAY) * DAY; // the day until ends; at midnight, the day before
+  return { since: iso(today - ((w === '30d' ? 30 : 7) - 1) * DAY), until: iso(until) };
 }
 
 export interface PcDay { day: string; since: string; until: string }

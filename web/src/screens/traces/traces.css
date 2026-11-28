@@ -124,3 +124,6 @@
   .traces-page .tv-meta,.traces-page .tv-notes{padding-left:14px;padding-right:14px}
   .traces-page .tv-ms{min-width:0}
 }
+
+/* the eval actions' note on a sensitive trace or session, in its header: the lock beside the words */
+.ev-why{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}

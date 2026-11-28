@@ -10,7 +10,7 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Icon, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
 import { DiffTab } from './Diff';
 import { Promote } from './Promote';
 import { CodeEditor } from './shared/CodeEditor';
@@ -285,7 +285,8 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
     </>
   );
   const tabs = <Tabs className={phone ? 'pr-ptabs' : undefined} value={tab} tabs={TABS.map((t) => ({ ...t, href: detailHref(name, { tab: t.value === 'versions' ? undefined : t.value, version: asked }) }))} />;
-  // On a phone the header has no room for the crumb, the tabs and the label chips: they sit under it.
+  // On a phone the header has no room for the tabs and the label chips: they sit under it. Its crumb is
+  // the way back there.
   const header = (
     <>
       <PageHeader
@@ -303,11 +304,7 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
       />
       {phone && (
         <nav className="pr-pnav" aria-label={name}>
-          <div className="pr-pnav-top">
-            <a className="pr-back" href={href('prompts')}><Icon name="chevr" size={14} />Prompts</a>
-            <span className="sp" />
-            {summary && <span className="pr-badges"><LabelPills labels={labels} /></span>}
-          </div>
+          {Object.keys(labels).length > 0 && <div className="pr-pnav-top"><span className="pr-badges"><LabelPills labels={labels} /></span></div>}
           {tabs}
         </nav>
       )}

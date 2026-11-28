@@ -6,12 +6,15 @@
 // refund, and called a model through the gateway, which fell back from fake-a to fake-b: call 23 of
 // the calls fixtures, whose trace this is, so the step, its call panel and the panel's trace link
 // agree. Each span's text answers GET .../spans/<span_id>. Every other trace of the list opens as
-// these spans fitted to its row (runOf), and every stored trace answers its agent graph (graphOf).
-// Only fixtures mode and tests load this file.
+// these spans fitted to its row (runOf), every other trace id of a call opens as bobr builds a trace
+// from its ledger rows (callTrace), and every trace answers its agent graph (graphOf). Only fixtures
+// mode and tests load this file.
 import type { components } from '../../api/schema';
+import type { CallRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { callRowsOf } from '../calls/fixtures';
 import type { TraceScore } from './Feedback';
-import { AGENT_START, AGENT_TRACE, listFixtures, TRACES } from './fixtures_list';
+import { AGENT_START, AGENT_TRACE, listFixtures, summary, TRACES } from './fixtures_list';
 import type { TraceSummary } from './list';
 import type { CallNode, SpanDetail, TraceDetail, TraceSpan } from './traces';
 
@@ -135,21 +138,103 @@ function runOf(t: TraceSummary): TraceDetail {
   return { trace: t, spans, calls: [], steps: stepsOf(spans), failing: failed ? AGENT_DETAIL.failing : [] };
 }
 
-// graphOf is a stored trace's agent graph as internal/traces/graph.go builds it, for these traces: no
+const hex16 = (uuid: string) => uuid.replace(/-/g, '').slice(-16);
+const usd = (v: number) => Math.round(v * 1e9) / 1e9;
+const startOf = (r: CallRow) => Date.parse(r.started_at!);
+const endOf = (r: CallRow) => startOf(r) + (r.latency_ms ?? 0);
+type Tokens = Pick<TraceSpan, 'input_tokens' | 'cache_read_tokens' | 'cache_write_tokens' | 'reasoning_tokens' | 'output_tokens'>;
+const tokensOf = (rows: CallRow[]): Tokens => {
+  const sum = (f: (u: NonNullable<CallRow['usage']>) => number | undefined) => rows.reduce((a, r) => a + (r.usage ? f(r.usage) ?? 0 : 0), 0);
+  return {
+    input_tokens: sum((u) => u.input_tokens), cache_read_tokens: sum((u) => u.cache_read_tokens),
+    cache_write_tokens: sum((u) => (u.cache_write_tokens ?? 0) + (u.cache_write_long_tokens ?? 0)),
+    reasoning_tokens: sum((u) => u.reasoning_tokens), output_tokens: sum((u) => u.output_tokens),
+  };
+};
+
+// nodeOf is one call's rows, in attempt order, as a call node (internal/traces/calls.go): its fields
+// its last attempt's, its cost and tokens over every attempt, under no span.
+function nodeOf(rows: CallRow[]): CallNode {
+  const [first, last] = [rows[0], rows[rows.length - 1]];
+  return {
+    node_id: `9e1d${hex16(first.call_id!).slice(4)}`, parent_span_id: '', call_id: first.call_id!, operation: last.operation!,
+    group: last.group, variant: last.variant, model: last.model, status: last.status!, fell_back: rows.some((r) => r.fell_back),
+    cache_status: last.cache_status, payer: last.payer, privacy: last.privacy,
+    ...(last.prompt_name && { prompt: `${last.prompt_name}@${last.prompt_version}` }),
+    cost_usd: usd(rows.reduce((a, r) => a + (r.cost_usd ?? 0), 0)), ...tokensOf(rows),
+    latency_ms: Math.max(...rows.map(endOf)) - startOf(first), ttft_ms: last.ttft_ms, started_at: first.started_at!,
+    attempts: rows.map((r) => ({
+      span_id: hex16(r.id!), row_id: r.id!, tier: r.tier ?? 0, vendor: r.vendor ?? '', vendor_model: r.vendor_model ?? '', status: r.status!,
+      ...(r.error_kind && { error_kind: r.error_kind }), latency_ms: r.latency_ms ?? 0, cost_usd: r.cost_usd ?? 0,
+    })),
+  };
+}
+
+// runOfNode is a call node as the run graphOf and stepsOf count: a generation step named by its operation.
+const runOfNode = (n: CallNode): TraceSpan => span(1, n.node_id, n.operation, 'generation', 0, 0, {
+  id: n.call_id, trace_id: '', parent_span_id: n.parent_span_id, started_at: n.started_at,
+  ended_at: new Date(Date.parse(n.started_at) + n.latency_ms).toISOString(), latency_ms: n.latency_ms,
+  status: n.status === 'ok' ? 'unset' : 'error', service: '', caller: '', cost_usd: n.cost_usd, input_tokens: n.input_tokens,
+  output_tokens: n.output_tokens, calls: 1,
+});
+
+// callTrace is a trace no list row is, as GET /admin/v1/traces/{trace_id} builds it from the calls
+// fixtures' rows with its id (internal/api/traces.go). A gateway call whose app sent no spans is a call
+// node under no span. A row ingested from an app's OTLP span comes with that span, which bobr also
+// keeps: a model-call span that names the row, so the row joins the span and makes no node. Neither is
+// a listed trace, so the summary is built on the read and is stale. undefined when no row has the id.
+function callTrace(id: string): TraceDetail | undefined {
+  const rows = callRowsOf(id).sort((a, b) => startOf(a) - startOf(b) || (a.attempt ?? 0) - (b.attempt ?? 0));
+  if (!rows.length) return undefined;
+  const spans = rows.filter((r) => r.source === 'otel').map((r): TraceSpan => {
+    const app = r.operation!.split('.')[0];
+    return span(1, hex16(r.id!), `${r.type === 'embedding' ? 'embeddings' : 'chat'} ${r.model}`, 'generation', 0, 0, {
+      id: r.id!, trace_id: id, kind: 'client', started_at: r.started_at!, ended_at: new Date(endOf(r)).toISOString(), latency_ms: r.latency_ms ?? 0,
+      ...(r.status !== 'ok' && { status: 'error', level: 'error', error_type: r.error_kind }), service: app, caller: app,
+      received_at: new Date(endOf(r) + 2000).toISOString(), operation: r.operation, model: r.model, call_id: r.id,
+      cost_usd: r.cost_usd ?? 0, ...tokensOf([r]), calls: 1,
+    });
+  });
+  const ids = [...new Set(rows.filter((r) => r.source !== 'otel').map((r) => r.call_id!))];
+  const calls = ids.map((c) => nodeOf(rows.filter((r) => r.call_id === c)));
+  const failing: TraceDetail['failing'] = [
+    ...spans.filter((s) => s.status === 'error').map((s) => ({ id: s.span_id, kind: 'span' as const, type: s.type, name: s.name, error_type: s.error_type ?? '', depth: 0 })),
+    ...calls.filter((n) => n.status !== 'ok').map((n) => {
+      const last = rows.filter((r) => r.call_id === n.call_id).at(-1)!;
+      return { id: n.node_id, kind: 'call' as const, type: 'generation', name: n.operation, error_type: last.error_kind ?? '', depth: 0,
+        ...(!last.sensitive && last.error_message && { error_text: last.error_message }) };
+    }),
+  ];
+  const start = startOf(rows[0]);
+  const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))];
+  const trace = summary(0, {
+    trace_id: id, root_span_id: spans[0]?.span_id, name: spans[0]?.name ?? rows[0].operation!, started_at: rows[0].started_at!,
+    duration_ms: Math.max(...rows.map(endOf)) - start, status: failing.length ? 'error' : 'ok', errors: failing.length,
+    spans: spans.length, calls: new Set(rows.map((r) => r.call_id)).size, cost_usd: usd(rows.reduce((a, r) => a + (r.cost_usd ?? 0), 0)),
+    ...tokensOf(rows), user_id: undefined, session_id: undefined, operations: uniq(rows.map((r) => r.operation)),
+    models: uniq(rows.map((r) => r.model)), names: uniq([...spans.map((s) => s.name), ...calls.map((n) => n.operation)]), tools: [], agents: [],
+    failed_steps: uniq(failing.map((f) => f.name)), sensitive: rows.some((r) => r.sensitive), updated_at: new Date().toISOString(), stale: true,
+  });
+  return { trace, spans, calls, steps: stepsOf([...spans, ...calls.map(runOfNode)]), failing };
+}
+
+// graphOf is a trace's agent graph as internal/traces/graph.go builds it, for these traces: no
 // events, no folds, every call node merged into its span through bobr, which takes the node's
-// operation as its name, and no step nested in itself. Aggregated, a node is a step ("type:name");
-// expanded, a run (its span id). A node's cost and tokens leave out its children's; its subtree cost
-// keeps them. p95 is the largest run, as in stepsOf.
+// operation as its name, a call node no span took a run of its own, and no step nested in itself.
+// Aggregated, a node is a step ("type:name"); expanded, a run (its span id). A node's cost and tokens
+// leave out its children's; its subtree cost keeps them. p95 is the largest run, as in stepsOf.
 export function graphOf(d: TraceDetail, mode: TraceGraph['mode']): TraceGraph {
-  const kids = (id: string) => d.spans.filter((s) => s.parent_span_id === id);
+  const took = (n: CallNode) => d.spans.some((s) => s.via_gateway && s.span_id === n.parent_span_id)
+    && d.calls.filter((c) => c.parent_span_id === n.parent_span_id).length === 1;
+  const runs = [...d.spans, ...d.calls.filter((n) => !took(n)).map(runOfNode)];
+  const kids = (id: string) => runs.filter((s) => s.parent_span_id === id);
   const call = (s: TraceSpan) => (s.via_gateway ? d.calls.find((c) => c.parent_span_id === s.span_id) : undefined);
   const name = (s: TraceSpan) => call(s)?.operation ?? s.name;
   const key = (s: TraceSpan) => (mode === 'expanded' ? s.span_id : `${s.type}:${name(s)}`);
   const failed = (s: TraceSpan) => s.status === 'error' || (call(s)?.status ?? 'ok') !== 'ok';
   const below = (s: TraceSpan): boolean => failed(s) || kids(s.span_id).some(below);
-  const usd = (v: number) => Math.round(v * 1e9) / 1e9;
   const nodes = new Map<string, GraphNode>();
-  for (const s of d.spans) {
+  for (const s of runs) {
     const under = kids(s.span_id);
     const own = (f: 'cost_usd' | 'input_tokens' | 'output_tokens') => s[f] - under.reduce((a, c) => a + c[f], 0);
     const n = nodes.get(key(s)) ?? {
@@ -169,7 +254,7 @@ export function graphOf(d: TraceDetail, mode: TraceGraph['mode']): TraceGraph {
     const e = edges.get(`${from} ${to} ${kind}`) ?? { from, to, kind, count: 0, back: false, failing: false };
     edges.set(`${from} ${to} ${kind}`, { ...e, count: e.count + 1, back: e.back || back, failing: e.failing || failing });
   };
-  for (const p of [undefined, ...d.spans]) {
+  for (const p of [undefined, ...runs]) {
     const group = kids(p?.span_id ?? '');
     const per = new Map<string, number>();
     const first = new Map<string, number>();
@@ -243,20 +328,26 @@ const notFound = (message: string) => ({ status: 404, body: { error: { code: 'no
 type TraceComment = components['schemas']['TraceComment'];
 type CommentInput = components['schemas']['CommentInput'];
 
-// feedbackFixtures answers the trace's scores and comments from lists of their own, so each test
-// starts from the same two scores and one comment; `fixtures` keeps one copy for the demo. helpfulness
-// is a score on the trace, so S1, the root, shows it; correct is feedback on S5. A comment added here
-// is ana@example.com's, the base fixtures' person.
-export function feedbackFixtures(): FixtureRoute[] {
+// FEEDBACK_TRACE is the trace the demo's scores and comment are on: the newest failed run after the
+// agent run, which is sensitive and so keeps no comment.
+export const FEEDBACK_TRACE = TRACES[5].trace_id;
+
+// feedbackFixtures answers trace's scores and comments from lists of their own, so each test starts
+// from the same two scores and one comment; `fixtures` keeps one copy for the demo, on FEEDBACK_TRACE.
+// trace is a failed trace of the list, with S5. helpfulness is a score on the trace, so S1, the root,
+// shows it; correct is feedback on S5. A comment added here is ana@example.com's, the base fixtures' person.
+export function feedbackFixtures(trace = AGENT_TRACE): FixtureRoute[] {
+  const start = Date.parse(TRACES.find((t) => t.trace_id === trace)!.started_at);
+  const after = (ms: number) => new Date(start + ms).toISOString();
   const scores: TraceScore[] = [
     { id: '019b7680-5c00-7000-8000-000000000001', name: 'helpfulness', source: 'imported', state: 'scored', value: 0.9, choice: 'good',
-      created_at: at(660_000), trace_id: AGENT_TRACE },
+      created_at: after(660_000), trace_id: trace },
     { id: '019b7680-5c00-7000-8000-000000000002', name: 'correct', source: 'feedback', state: 'scored', value: 0,
-      comment: 'It said it could refund.', created_at: at(720_000), trace_id: AGENT_TRACE, span_id: '00f067aa0ba90204' },
+      comment: 'It said it could refund.', created_at: after(720_000), trace_id: trace, span_id: '00f067aa0ba90204' },
   ];
   const comments: TraceComment[] = [
-    { id: '019b7680-c000-7000-8000-000000000001', trace_id: AGENT_TRACE, span_id: '00f067aa0ba90204', author: 'ana@example.com',
-      text: 'refund tool lacks permission', created_at: at(780_000) },
+    { id: '019b7680-c000-7000-8000-000000000001', trace_id: trace, span_id: '00f067aa0ba90204', author: 'ana@example.com',
+      text: 'refund tool lacks permission', created_at: after(780_000) },
   ];
   // An added score or comment numbers on from the seeded ones, so no two share an id.
   let n = Math.max(scores.length, comments.length);
@@ -315,16 +406,18 @@ export function feedbackFixtures(): FixtureRoute[] {
 }
 
 // DETAILS holds every trace the list serves: the agent run, and each other row's trace from its row.
+// detailOf is one of them, else the trace of the calls with the id, else undefined: not stored.
 const DETAILS = new Map(TRACES.map((t) => [t.trace_id, t.trace_id === AGENT_TRACE ? AGENT_DETAIL : runOf(t)]));
+const detailOf = (id: string) => DETAILS.get(id) ?? callTrace(id);
 
 export const fixtures: FixtureRoute[] = [
   ...listFixtures,
-  ...feedbackFixtures(),
+  ...feedbackFixtures(FEEDBACK_TRACE),
   {
     method: 'GET',
     path: /^\/admin\/v1\/traces\/([0-9a-f]{32})$/,
     reply: (_req, m) => {
-      const d = DETAILS.get(m![1]);
+      const d = detailOf(m![1]);
       return d ? { body: d } : notFound(`trace ${m![1]} is not stored`);
     },
   },
@@ -332,7 +425,7 @@ export const fixtures: FixtureRoute[] = [
     method: 'GET',
     path: /^\/admin\/v1\/traces\/([0-9a-f]{32})\/graph$/,
     reply: (req, m) => {
-      const d = DETAILS.get(m![1]);
+      const d = detailOf(m![1]);
       return d ? { body: graphOf(d, req.query.get('mode') === 'expanded' ? 'expanded' : 'aggregated') } : notFound(`trace ${m![1]} is not stored`);
     },
   },
@@ -340,9 +433,11 @@ export const fixtures: FixtureRoute[] = [
     method: 'GET',
     path: /^\/admin\/v1\/traces\/([0-9a-f]{32})\/spans\/([0-9a-f]{16})$/,
     reply: (_req, m) => {
-      const s = DETAILS.get(m![1])?.spans.find((x) => x.span_id === m![2]);
+      const s = detailOf(m![1])?.spans.find((x) => x.span_id === m![2]);
       if (!s) return notFound(`span ${m![2]} is not stored`);
-      return { body: { span: s, ...textOf(s), truncated: false, media: [] } satisfies SpanDetail };
+      // An ingested model-call span kept no text: its call kept no capture.
+      const text = DETAILS.has(m![1]) ? textOf(s) : { text_format: 'none' as const, input: null, output: null };
+      return { body: { span: s, ...text, truncated: false, media: [] } satisfies SpanDetail };
     },
   },
 ];

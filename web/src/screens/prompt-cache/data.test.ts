@@ -19,10 +19,15 @@ function call(id: string, started_at: string, vendor: string | undefined, read: 
 }
 
 describe('pcWindow and pcDays', () => {
-  it('reads the last 7 or 30 days up to now', () => {
+  // The server reads prompt cache rows by UTC day: a window from mid-day would read 8 days for 7.
+  it('reads the last 7 or 30 UTC days up to now, from a midnight', () => {
     const now = new Date('2026-11-23T12:00:00.123Z');
-    expect(pcWindow('7d', now)).toEqual({ since: '2026-11-16T12:00:00Z', until: '2026-11-23T12:00:00Z' });
-    expect(pcWindow('30d', now)).toEqual({ since: '2026-10-24T12:00:00Z', until: '2026-11-23T12:00:00Z' });
+    expect(pcWindow('7d', now)).toEqual({ since: '2026-11-17T00:00:00Z', until: '2026-11-23T12:00:00Z' });
+    expect(pcWindow('30d', now)).toEqual({ since: '2026-10-25T00:00:00Z', until: '2026-11-23T12:00:00Z' });
+    expect(pcDays(pcWindow('7d', now).since, pcWindow('7d', now).until)).toHaveLength(7);
+    expect(pcDays(pcWindow('30d', now).since, pcWindow('30d', now).until)).toHaveLength(30);
+    // At midnight the day that just ended is the last: it has its whole 24 hours.
+    expect(pcWindow('7d', new Date('2026-11-23T00:00:00Z'))).toEqual({ since: '2026-11-16T00:00:00Z', until: '2026-11-23T00:00:00Z' });
   });
 
   it('lists the UTC days the window touches, oldest first, the last one ending now', () => {

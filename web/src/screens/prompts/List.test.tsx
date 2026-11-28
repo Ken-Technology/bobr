@@ -63,7 +63,8 @@ describe('prompts list', () => {
     expect(reply.querySelector('.pill')!.className).toContain('gr'); // production is green
     expect(reply.textContent).toContain('v3');
     expect(reply.textContent).toContain('by ana@example.com');
-    expect(reply.textContent).toContain('support.reply, support.reply (low-thinking)');
+    expect(reply.textContent).toContain('support.reply');
+    expect(reply.textContent).not.toContain('low-thinking');
     expect([...rowOf('welcome').querySelectorAll('.pill')].map((p) => p.textContent)).toEqual(['staging v3']);
     expect(rowOf('invoice-note').textContent).toContain('billing.note');
   });

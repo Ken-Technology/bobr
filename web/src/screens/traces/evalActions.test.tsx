@@ -25,10 +25,12 @@ const rubric = (name: string, subject?: string): ApiObject => ({
   spec: { ...(subject ? { subject } : {}), criteria: [] } as unknown as ApiObject['spec'],
 });
 
-// routes answer the dataset and rubric lists, from-traces and a stateful enqueue: added, then a duplicate.
+// routes answer the dataset and rubric lists, from-traces and a stateful enqueue: added, then a duplicate;
+// and the agent run as a trace that is not sensitive (the demo's is: its gateway call is zero-retention).
 function routes(): FixtureRoute[] {
   let queued = false;
   return [
+    { method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`, reply: () => ({ body: { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, sensitive: false } } }) },
     {
       method: 'GET', path: '/admin/v1/eval/datasets',
       // labels.* are labels datasets, which from-traces always refuses: the pickers leave them out.

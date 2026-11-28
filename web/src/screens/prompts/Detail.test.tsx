@@ -159,17 +159,21 @@ describe('prompt detail', () => {
     await user.click(await screen.findByRole('link', { name: 'Bindings' }));
     const table = await screen.findByRole('table', { name: 'Bindings' });
     const rows = [...table.querySelectorAll('tbody tr')].map((r) => r.textContent);
-    expect(rows).toEqual(['support.reply-production', 'support.replylow-thinkingstaging']);
+    expect(rows).toEqual(['support.reply-production']);
     expect(within(table).getAllByRole('link', { name: 'support.reply' })[0].getAttribute('href')).toBe('#/operations/support.reply');
   });
 
-  it('shows the way back, the label chips and the tabs under the header on a phone', async () => {
+  it('shows the label chips and the tabs under the header on a phone, the way back once', async () => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener() {}, removeEventListener() {} })));
     try {
       const { user } = renderWithApp({ routes: promptFixtures(), hash: REPLY });
       const nav = await screen.findByRole('navigation', { name: 'support/reply-system' });
-      expect(within(nav).getByRole('link', { name: 'Prompts' }).getAttribute('href')).toBe('#/prompts');
-      expect(within(nav).getAllByRole('link').slice(1).map((a) => a.textContent)).toEqual(['Versions', 'Diff', 'Labels', 'Bindings']);
+      // The header's crumb is the way back on a phone: the screen adds no second one.
+      expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Versions', 'Diff', 'Labels', 'Bindings']);
+      const back = within(nav.closest<HTMLElement>('.pr')!).getAllByRole('link', { name: 'Prompts' });
+      expect(back).toHaveLength(1);
+      expect(back[0].closest('.hdr')).toBeTruthy();
+      expect(back[0].getAttribute('href')).toBe('#/prompts');
       await waitFor(() => expect(nav.textContent).toContain('production v1staging v2'));
       // The header keeps the name and the type; it has no room for the chips.
       expect(document.querySelector('.pr-title')!.textContent).toBe('support/reply-systemtext');
