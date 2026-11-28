@@ -15,7 +15,7 @@ import { type Facet, type Filters, filterHref, filtersFrom } from '../../ui/filt
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
 import {
   barScale, byModel, byVendor, type CapacityList, type CapacityMember, holdLeft, holdOf, isNotBuilt, keyText, learned,
-  limitText, newestSave, rateText, sourceLabel, type VendorHold,
+  limitText, newestSave, rateText, ratesLine, sourceLabel, type VendorHold,
 } from './capacity';
 
 type View = 'model' | 'vendor';
@@ -102,6 +102,9 @@ function Lists({ data, view, filtered, now }: { data: CapacityList; view: View; 
   // The contract says arrays; a null from the server shows as none, not a blank page.
   const members = data.members ?? [];
   const holds = data.holds ?? [];
+  // A filter keeps the holds on the vendors of the members it shows: the server answers every hold to
+  // a model filter, and a hold on a vendor no shown member uses is not about them.
+  const shownHolds = filtered ? holds.filter((h) => members.some((m) => m.vendor === h.vendor)) : holds;
   const none = filtered ? (
     <EmptyState title="No pool members match these filters." />
   ) : (
@@ -110,11 +113,11 @@ function Lists({ data, view, filtered, now }: { data: CapacityList; view: View; 
       pool block. Limits appear after its first calls.
     </EmptyState>
   );
-  if (!members.length && !holds.length) return none;
+  if (!members.length && !shownHolds.length) return none;
   const groups = view === 'vendor' ? byVendor(members) : byModel(members);
   return (
     <>
-      {holds.length > 0 && <Holds holds={holds} now={now} />}
+      {shownHolds.length > 0 && <Holds holds={shownHolds} now={now} />}
       {groups.map((g) => (
         <Card key={g.key} className="cap-card">
           <CardHeader title={<span className="mono">{g.key}</span>} />
@@ -123,8 +126,9 @@ function Lists({ data, view, filtered, now }: { data: CapacityList; view: View; 
       ))}
       {members.length > 0 ? (
         <p className="cap-note">
-          A bar runs from 0 to the number under its right end: four times the learned limit or the tries in flight, up to
-          the member's ceiling. The line on it marks the tries in flight.
+          A bar is scaled to four times the larger of the learned limit and the tries in flight, so a small limit still
+          shows. When the ceiling is lower, the bar ends at the ceiling and a tick marks it. The fill is the learned limit,
+          the line the tries in flight.
         </p>
       ) : none}
     </>
@@ -201,11 +205,13 @@ function Member({ m, view, hold, now }: { m: CapacityMember; view: View; hold?: 
         {m.last_rate_limit_at && <span className="cap-sub">last {ago(m.last_rate_limit_at, now)}</span>}
       </span>
       <span className="r cap-share">{percent(m.share_last_hour)}</span>
+      <span className="cap-ph">{ratesLine(m)}</span>
     </div>
   );
 }
 
-// Meter is the learned limit as a bar scaled to barScale, with a line at the tries in flight.
+// Meter is the learned limit as a bar scaled to barScale, with a line at the tries in flight, and a
+// tick at the ceiling when the bar reaches it.
 function Meter({ m }: { m: CapacityMember }) {
   const scale = barScale(m);
   const at = (n: number) => `${Math.min(100, Math.max(0, (n / scale) * 100))}%`;
@@ -225,8 +231,8 @@ function Meter({ m }: { m: CapacityMember }) {
         <span className="cap-track">
           <i style={{ width: at(m.concurrency) }} />
           {m.in_flight > 0 && <b style={{ left: at(m.in_flight) }} />}
+          {m.ceiling <= scale && <span className="cap-ceil" />}
         </span>
-        <span className="cap-scale" aria-hidden="true">{count(scale)}</span>
       </span>
       <span className="cap-lt">{limitText(m)}</span>
     </span>

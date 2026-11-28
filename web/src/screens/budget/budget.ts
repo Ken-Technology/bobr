@@ -72,24 +72,34 @@ export function windowEnd(status: BudgetStatus, now: number): number {
   return now + 7 * DAY;
 }
 
-// Focus is the bucket the summary's chart shows, and the status with that bucket's numbers.
-export interface Focus { bucket: string; status: BudgetStatus; why: 'one' | 'asked' | 'closest' | 'most' }
+// Focus is the bucket the summary's chart shows, and the status with that bucket's numbers. ranOut
+// names the other buckets of the first page that already ran out (exhausted or over), and moreRanOut
+// counts the ones on later pages, from bucket_counts.
+export interface Focus { bucket: string; status: BudgetStatus; why: 'one' | 'asked' | 'closest' | 'most'; ranOut: string[]; moreRanOut: number }
+
+const ranOutState = (s: string) => s === 'exhausted' || s === 'over';
 
 // focusOn picks the chart's bucket. An unsplit budget has one, "". With ?bucket= the server already
-// answered for it. A split budget shows the bucket its forecast names, the closest to running out,
-// else the most used bucket of the first page.
+// answered for it. A split budget shows the bucket its forecast names, the next to run out, else the
+// most used bucket of the first page.
 export function focusOn(status: BudgetStatus, asked: string | null): Focus {
-  if (asked) return { bucket: asked, status, why: 'asked' };
-  if (!status.spec.split_by?.length) return { bucket: '', status, why: 'one' };
+  const none = { ranOut: [], moreRanOut: 0 };
+  if (asked) return { bucket: asked, status, why: 'asked', ...none };
+  if (!status.spec.split_by?.length) return { bucket: '', status, why: 'one', ...none };
   const rows = status.buckets ?? [];
   const f = status.forecast;
   const row = (f && rows.find((r) => r.bucket === f.bucket)) || rows[0];
-  if (!row) return { bucket: '', status, why: 'one' };
+  if (!row) return { bucket: '', status, why: 'one', ...none };
   const forecast = row.forecast ?? (f?.bucket === row.bucket ? f : undefined);
+  const ranOut = rows.filter((r) => r !== row && ranOutState(r.state)).map((r) => r.bucket);
+  const counts = status.bucket_counts ?? {};
+  const allRanOut = (counts.exhausted ?? 0) + (counts.over ?? 0) - (ranOutState(row.state) ? 1 : 0);
   return {
     bucket: row.bucket,
     status: { ...status, spent: row.spent, limit: row.limit, used: row.used, state: row.state, forecast },
     why: f?.bucket === row.bucket ? 'closest' : 'most',
+    ranOut,
+    moreRanOut: Math.max(0, allRanOut - ranOut.length),
   };
 }
 
