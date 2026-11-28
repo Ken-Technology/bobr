@@ -35,7 +35,7 @@ type PlanRow struct {
 	EstOutputTokens int
 	Bytes           int64
 	Excluded        []string // TargetKey.String() of each target that failed it
-	Attempts        int
+	Attempts        int      // toward BatchMaxAttempts: its ledger rows less its limited refusals, which sent nothing
 }
 
 // PlanTarget is one target with its price, capacity and stats.

@@ -600,7 +600,8 @@ func TestExecutorLimits(t *testing.T) {
 }
 
 // A limited refusal holds the chunk's entry for its Retry-After, so the chunk's next row waits for it instead of
-// being refused too; a row refused on its 4th attempt fails with kind limited.
+// being refused too. It sent nothing, so it is not one of the row's 4 attempts: a row refused on more rounds than
+// that is planned again, and runs once admitted.
 func TestExecutorLimitedBackPressure(t *testing.T) {
 	t.Run("hold", func(t *testing.T) {
 		lim := &limiter{}
@@ -629,14 +630,20 @@ func TestExecutorLimitedBackPressure(t *testing.T) {
 		h := newExec(t, onlyARoute(""), lim.wrap)
 		lim.always.Store(true)
 		job := h.start(t, `{"operation":"support.reply","lanes":["sync"]}`, row("a", "", ""))
-		for range core.BatchMaxAttempts {
+		refused := core.BatchMaxAttempts + 1
+		for range refused {
 			h.round(t)
 			h.settle(t, job.ID)
 			h.nextTick()
 		}
-		r := h.rowsByID(t, job.ID)["a"]
-		if r.State != core.RowFailed || r.Error == nil || r.Error.Kind != core.ErrLimited || len(r.Attempts) != core.BatchMaxAttempts {
-			t.Fatalf("row %+v", r)
+		if r := h.rowsByID(t, job.ID)["a"]; r.State != core.RowQueued || len(r.Attempts) != refused {
+			t.Fatalf("the row after %d limited refusals: %+v, want queued with %d attempts", refused, r, refused)
+		}
+		lim.always.Store(false)
+		h.round(t)
+		h.settle(t, job.ID)
+		if r := h.rowsByID(t, job.ID)["a"]; r.State != core.RowSucceeded || len(r.Attempts) != refused+1 || len(chats(h.a)) != 1 {
+			t.Fatalf("the row once admitted: %+v, %d chat requests", r, len(chats(h.a)))
 		}
 	})
 }

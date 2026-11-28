@@ -181,6 +181,16 @@ func scanRow(row pgx.Row) (core.BatchRow, error) {
 	return r, nil
 }
 
+func (s *PG) BatchSensitiveRows(ctx context.Context, project, jobID string) (bool, error) {
+	if !isUUID(jobID) {
+		return false, jobNotFound(jobID)
+	}
+	var found bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM batch_rows r JOIN batch_jobs j ON j.id = r.job_id
+		WHERE j.project = $1 AND r.job_id = $2 AND r.sensitive)`, project, jobID).Scan(&found)
+	return found, err
+}
+
 func (s *PG) BatchResults(ctx context.Context, project, jobID string, f core.ResultFilter, open func(core.BatchRow) error) ([]core.BatchRow, string, error) {
 	if !isUUID(jobID) {
 		return nil, "", jobNotFound(jobID)

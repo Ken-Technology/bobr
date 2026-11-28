@@ -30,7 +30,13 @@ func (r *runner) finishAs(t *testing.T, auth, op string, n int) *core.BatchJob {
 	if resp.StatusCode != http.StatusCreated || json.Unmarshal(body, &job) != nil {
 		t.Fatalf("create: %d %s", resp.StatusCode, body)
 	}
-	if resp, body := r.srv.Do(t, http.MethodPost, "/v1/batch/jobs/"+job.ID+"/start", "", "Authorization", auth); resp.StatusCode != http.StatusOK {
+	return r.startAs(t, auth, job.ID)
+}
+
+// startAs starts a job as auth and runs rounds, the clock 31 seconds on before each, until the job ends.
+func (r *runner) startAs(t *testing.T, auth, jobID string) *core.BatchJob {
+	t.Helper()
+	if resp, body := r.srv.Do(t, http.MethodPost, "/v1/batch/jobs/"+jobID+"/start", "", "Authorization", auth); resp.StatusCode != http.StatusOK {
 		t.Fatalf("start: %d %s", resp.StatusCode, body)
 	}
 	for range 20 {
@@ -38,7 +44,7 @@ func (r *runner) finishAs(t *testing.T, auth, op string, n int) *core.BatchJob {
 		if err := r.job.Run(context.Background(), r.api); err != nil {
 			t.Fatalf("round: %v", err)
 		}
-		got, err := r.srv.Store.GetBatchJob(context.Background(), r.srv.Project, job.ID)
+		got, err := r.srv.Store.GetBatchJob(context.Background(), r.srv.Project, jobID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,5 +143,67 @@ func TestSensitiveResultsOnlyForCreator(t *testing.T) {
 	s, page, body = resultsAs(t, r, reader, plain.ID)
 	if s != http.StatusOK || len(page.Results) != 2 || page.Results[0].Response == nil {
 		t.Fatalf("a read key reads a plain job's results: %d %s", s, body)
+	}
+}
+
+// A job made on a plain operation holds sensitive rows once the operation turns sensitive: the row added after
+// that, and the row made before it, which the plan marks. Their answers go only to the job's creator, as a
+// sensitive job's do: a read key gets 403 forbidden on the results and the output and error files, and nothing is
+// deleted, so the creator still reads the answer. A security rule.
+func TestSensitiveRowsOfPlainJobOnlyForCreator(t *testing.T) {
+	r := newRunner(t)
+	r.srv.MustCLI(t, "op", "add", "support.later", "--group", "support", "--model", "small-1")
+	app := "Bearer " + tenancyKey(t, r.srv, "app", core.RoleCall)
+	reader := "Bearer " + tenancyKey(t, r.srv, "reader", core.RoleRead)
+	chat := func(id string) string {
+		return fmt.Sprintf(`{"custom_id":%q,"request":{"messages":[{"role":"user","content":[{"type":"text","text":"text of %s"}]}]}}`, id, id)
+	}
+
+	resp, body := r.srv.Do(t, http.MethodPost, "/v1/batch/jobs", `{"spec":{"operation":"support.later"},"rows":[`+chat("a")+`]}`,
+		"Authorization", app)
+	var job core.BatchJob
+	if resp.StatusCode != http.StatusCreated || json.Unmarshal(body, &job) != nil || job.Sensitive {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	r.srv.MustCLI(t, "set", "operation", "support.later", "--patch", `{"sensitive":true}`, "--reason", "r")
+	if resp, body := r.srv.Do(t, http.MethodPost, "/v1/batch/jobs/"+job.ID+"/rows", `{"rows":[`+chat("b")+`]}`,
+		"Authorization", app); resp.StatusCode != http.StatusOK {
+		t.Fatalf("add: %d %s", resp.StatusCode, body)
+	}
+	// The vendor answers a and lets b expire, so the job has an output file and an error file.
+	r.a.ScriptBatch(fakevendor.BatchScript{Expire: 1})
+	ended := r.startAs(t, app, job.ID)
+	if ended.Sensitive || ended.State != core.JobCompleted || ended.Counts.Succeeded != 1 || ended.Counts.Failed != 1 {
+		t.Fatalf("job %+v", ended)
+	}
+	count := func(where string) int {
+		t.Helper()
+		var n int
+		if err := r.srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND `+where,
+			job.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count("sensitive"); n != 2 {
+		t.Fatalf("%d of 2 rows marked sensitive", n)
+	}
+	held := count("(request IS NOT NULL OR result IS NOT NULL)")
+
+	s, _, body := resultsAs(t, r, reader, job.ID)
+	if e := at(decode(t, body), "error", "code"); s != http.StatusForbidden || e != "forbidden" {
+		t.Errorf("a read key reads the results: %d %s, want 403 forbidden", s, body)
+	}
+	for _, id := range []string{"file-out-" + job.ID, "file-err-" + job.ID} {
+		resp, body := r.srv.Do(t, http.MethodGet, "/v1/files/"+id+"/content", "", "Authorization", reader)
+		wantFileError(t, "a read key reads "+id, resp, body, 403, "forbidden",
+			"batch job "+job.ID+" is sensitive: only its creator can read its results")
+	}
+	if n := count("(request IS NOT NULL OR result IS NOT NULL)"); n != held {
+		t.Fatalf("the refused reads deleted text: %d of %d rows hold text", n, held)
+	}
+	s, page, body := resultsAs(t, r, app, job.ID)
+	if s != http.StatusOK || len(page.Results) != 1 || page.Results[0].Response == nil || page.Results[0].TextDeleted {
+		t.Fatalf("the creator's read: %d %s", s, body)
 	}
 }

@@ -45,8 +45,8 @@ func offeredKeys(job core.BatchJob) []string {
 }
 
 // Each failure kind follows its route entry's rule: the defaults' next vendor queues the row with the target
-// excluded, stop fails it, retry allows the target twice; the 4th attempt and a row with no target left (among the
-// targets the plan offers, not the model's whole route) fail with the kind and message; a cancel bobr asked queues
+// excluded, stop fails it, retry allows the target twice; the 4th attempt (a limited refusal is none) and a row with
+// no target left (among the targets the plan offers, not the model's whole route) fail with the kind and message; a cancel bobr asked queues
 // the row (after cancel_ahead off every batch target), and the caller's cancel fails it.
 func TestDecide(t *testing.T) {
 	asked := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
@@ -100,6 +100,9 @@ func TestDecide(t *testing.T) {
 			failedOnB(3, core.ErrServer)}, kind: core.ErrExpired, want: failed},
 		{name: "retry, 4th attempt", job: running, ch: chunk, on: retry(core.ErrExpired), attempts: []core.BatchAttempt{failedOnB(1, core.ErrServer),
 			failedOnB(2, core.ErrServer), failedOn(3, core.ErrExpired)}, kind: core.ErrExpired, want: failed},
+		// bobr's own limiter refused attempt 2 with nothing sent: it is not one of the row's 4.
+		{name: "a limited refusal is not an attempt", job: running, ch: chunk, attempts: []core.BatchAttempt{failedOnB(1, core.ErrServer),
+			failedOnB(2, core.ErrLimited), failedOnB(3, core.ErrServer)}, kind: core.ErrExpired, want: queued("vendor-a@batch")},
 		{name: "no target left", job: running, ch: chunk, excluded: []string{"vendor-a@sync", "vendor-b@batch", "vendor-b@sync"},
 			kind: core.ErrExpired, want: failed},
 		{name: "no target left in the job's lanes", job: batchOnly, ch: chunk, excluded: []string{"vendor-b@batch"},

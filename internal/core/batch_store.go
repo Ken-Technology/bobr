@@ -62,6 +62,9 @@ type BatchJobStore interface {
 	// Request and Result nil. open, when not nil, is called on each row of the page, in order, before the
 	// call commits: an error from it rolls the deletes back and is answered, so no text goes unread.
 	BatchResults(ctx context.Context, project, jobID string, f ResultFilter, open func(BatchRow) error) ([]BatchRow, string, error)
+	// BatchSensitiveRows reports whether any row of the job is marked sensitive: one stored or planned while its
+	// operation, tenant or project was sensitive, whose text a results read deletes.
+	BatchSensitiveRows(ctx context.Context, project, jobID string) (bool, error)
 	AddBatchEvent(ctx context.Context, e BatchEvent) error
 	// ListBatchEvents answers a job's events in id order; a job of another project has none.
 	ListBatchEvents(ctx context.Context, project, jobID string) ([]BatchEvent, error)
@@ -111,7 +114,8 @@ type BatchSchedulerStore interface {
 	// transaction. Rows no longer queued are left out; c.Rows is the number moved. When none moved it
 	// inserts nothing and answers nil.
 	CreateChunk(ctx context.Context, c BatchChunk, seqs []int64) (*BatchChunk, error)
-	// MoveChunk moves a chunk by compare-and-set and applies m; ErrConflict when it is not in from.
+	// MoveChunk moves a chunk by compare-and-set and applies m; ErrConflict when it is not in from, and
+	// ErrNoBatchSlot when m.MaxActive finds no slot free.
 	MoveChunk(ctx context.Context, chunkID string, from, to ChunkState, m ChunkMove) (*BatchChunk, error)
 	// ListChunks answers a job's chunks in the given states (every state when none), oldest first.
 	ListChunks(ctx context.Context, jobID string, states ...ChunkState) ([]BatchChunk, error)
@@ -153,7 +157,16 @@ type ChunkMove struct {
 	PollEveryS        *int
 	Counts            *RowCounts
 	Error             *string
+	// MaxActive, above 0, is the vendor's max_active: the move applies only while fewer of the project's vendor
+	// batches on the chunk's vendor are submitting, running or canceling, counted under a lock per project and
+	// vendor, so two processes that planned on the last free slot never both send. Else ErrNoBatchSlot, and the
+	// chunk stays where it is.
+	MaxActive int
 }
+
+// ErrNoBatchSlot is what a chunk move with ChunkMove.MaxActive answers when the vendor has no slot free. It is an
+// ErrConflict.
+var ErrNoBatchSlot = Errorf(ErrConflict, "the vendor has max_active vendor batches in flight")
 
 // RowMove moves one row. Fields set to their zero value are left as they are, except where noted.
 type RowMove struct {

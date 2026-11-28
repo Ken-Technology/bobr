@@ -65,31 +65,36 @@ func (s *PG) chunkCAS(ctx context.Context, sql string, args ...any) (bool, error
 }
 
 // msgOutOfAttempts is the error of a row left running that has had core.BatchMaxAttempts attempts: the planner
-// never takes it again, so it fails instead of going back to the queue.
+// never takes it again, so it fails instead of going back to the queue. A limited refusal in its attempt log is
+// not one, as the planner counts (internal/batch/attempts.go): bobr's own limiter refused it with nothing sent.
 const msgOutOfAttempts = "the row's last attempt never finished, and the row has had every attempt it may take"
 
 // requeueStaleRows is the statement of RequeueStaleRows, with its arguments. It reads the rows through the job's
 // live sync and flex chunks, by the batch_chunks_job and batch_rows_chunk indexes: a running row is always in a
 // chunk (CreateChunk puts it there), and a job's batch-lane rows stay running for a whole vendor window, so a
 // read by job and state would read every one of them each round. Each moved row answers its new state, whether
-// its call has an ok ledger row, and the chunk it was in.
+// its call has an ok ledger row, and the chunk it was in. A row's placed attempts are its attempts less the limited
+// refusals of its attempt log, the planner's count, so a row put back in the queue is one the planner places.
 func requeueStaleRows(project, jobID string, before time.Time) (string, []any) {
 	return `UPDATE batch_rows r SET
-			state = CASE WHEN s.attempts >= $5 THEN 'failed' ELSE 'queued' END,
-			chunk_id = CASE WHEN s.attempts >= $5 THEN r.chunk_id END,
+			state = CASE WHEN s.placed >= $5 THEN 'failed' ELSE 'queued' END,
+			chunk_id = CASE WHEN s.placed >= $5 THEN r.chunk_id END,
 			attempts = s.attempts,
-			error_kind = CASE WHEN s.attempts >= $5 THEN $6 ELSE r.error_kind END,
-			error_message = CASE WHEN s.attempts >= $5 THEN $7 ELSE r.error_message END,
+			error_kind = CASE WHEN s.placed >= $5 THEN $6 ELSE r.error_kind END,
+			error_message = CASE WHEN s.placed >= $5 THEN $7 ELSE r.error_message END,
 			updated_at = now()
-		FROM (SELECT b.seq, b.chunk_id,
+		FROM (SELECT a.*, a.attempts - a.refusals AS placed FROM (SELECT b.seq, b.chunk_id,
 				greatest(b.attempts, coalesce((SELECT max(c.attempt) FROM calls c WHERE c.call_id = b.id AND c.project = $2), 0)) AS attempts,
+				(SELECT count(*) FROM jsonb_array_elements(b.attempt_log) l
+					WHERE l->>'error_kind' = $8 AND coalesce(l->>'http_status', '0') = '0') AS refusals,
 				EXISTS (SELECT 1 FROM calls c WHERE c.call_id = b.id AND c.project = $2 AND c.status = 'ok') AS ok
 			FROM batch_rows b
 			WHERE b.chunk_id IN (SELECT id FROM batch_chunks WHERE job_id = $1 AND lane <> 'batch' AND state IN ('planned', 'running'))
-				AND b.job_id = $1 AND b.state = 'running' AND b.lane = ANY($4) AND b.updated_at < $3) s
+				AND b.job_id = $1 AND b.state = 'running' AND b.lane = ANY($4) AND b.updated_at < $3) a) s
 		WHERE r.job_id = $1 AND r.seq = s.seq AND r.state = 'running'
 		RETURNING r.state, s.ok, s.chunk_id::text`,
-		[]any{jobID, project, before, []string{core.LaneSync, core.LaneFlex}, core.BatchMaxAttempts, string(core.ErrTimeout), msgOutOfAttempts}
+		[]any{jobID, project, before, []string{core.LaneSync, core.LaneFlex}, core.BatchMaxAttempts, string(core.ErrTimeout), msgOutOfAttempts,
+			string(core.ErrLimited)}
 }
 
 func (s *PG) RequeueStaleRows(ctx context.Context, project, jobID string, before time.Time) (requeued, answered int, err error) {

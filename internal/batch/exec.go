@@ -40,7 +40,7 @@ const (
 	limitedHold      = time.Second            // the least time a limited refusal holds an entry
 	maxTargetRetries = 2                      // the retries of one target a rule "retry" allows a row
 	maxCallMS        = 600_000                // the largest deadline Call takes
-	maxRowCalls      = 100                    // the most ledger rows a busy flex row may hold: the attempt base Call takes
+	maxRowCalls      = 100                    // the most ledger rows a row bobr keeps refusing may hold: Call's attempt base
 )
 
 // The errors the executor gives rows itself: bobr's own words, never the row's.
@@ -339,19 +339,22 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 		last = res.Rows[n-1]
 	}
 	msg := cut(cmp.Or(last.ErrorMessage, msgCallFailed+string(kind)), maxMessage)
-	attempts := row.Attempts + len(res.Rows) // the row's ledger rows, which the planner counts
+	attempts := row.Attempts + len(res.Rows) // the row's ledger rows, from which Call numbers the next
+	placed := placements(row, res.Rows...)   // those the planner counts toward core.BatchMaxAttempts (attempts.go)
 	flex := r.c.Lane == core.LaneFlex
 	switch {
 	case ctx.Err() != nil: // the server stops: the call was cut off
 		return outcome{to: core.RowQueued, kind: kind, msg: msg}
 	case kind == core.ErrLimited: // back-pressure from bobr's own limits; the entry is held meanwhile (hold)
+		// The refusal sent nothing, so it is not one of the row's 4; maxRowCalls bounds a limiter that never lets
+		// the row through.
 		r.x.backOff(r, res.Rows)
-		if attempts >= core.BatchMaxAttempts {
+		if placed >= core.BatchMaxAttempts || attempts >= maxRowCalls {
 			return outcome{to: core.RowFailed, kind: kind, msg: msg}
 		}
 		return outcome{to: core.RowQueued, kind: kind, msg: msg}
 	case flex && kind == core.ErrPrivacy: // a privacy requirement runs on sync only
-		return r.requeue(ctx, row, attempts, kind, msg, r.flexTargets())
+		return r.requeue(ctx, row, placed, kind, msg, r.flexTargets())
 	// A busy flex row stays on flex while it has vendor attempts left: bobr's own refusals (an open circuit) never
 	// reached the vendor, so they are not of the row's 4, only of the ledger rows Call numbers.
 	case flex && busyKind(kind) && sentAttempts(row, res) < core.BatchMaxAttempts && attempts < maxRowCalls:
@@ -362,14 +365,14 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 		}
 		now := r.clock.Now()
 		if last, ok := r.lastMoment(now); ok && !now.Add(wait).Before(last) {
-			return r.requeue(ctx, row, attempts, kind, msg, r.flexTargets()) // escalated to sync
+			return r.requeue(ctx, row, placed, kind, msg, r.flexTargets()) // escalated to sync
 		}
 		return outcome{to: core.RowRunning, kind: kind, msg: msg, wait: wait}
 	}
 	// The failure table: the rule of the entry the last attempt used.
 	rv, _ := r.entryOf(last)
 	action := route.ActionFor(rv, kind)
-	if action == core.ActionStop || attempts >= core.BatchMaxAttempts {
+	if action == core.ActionStop || placed >= core.BatchMaxAttempts {
 		return outcome{to: core.RowFailed, kind: kind, msg: msg}
 	}
 	lastKey := targetOf(last)
@@ -383,15 +386,15 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 			exclude = append(exclude, k)
 		}
 	}
-	return r.requeue(ctx, row, attempts, kind, msg, exclude)
+	return r.requeue(ctx, row, placed, kind, msg, exclude)
 }
 
-// requeue sends a row with attempts ledger rows back to queued with exclude added to its excluded targets; it
-// fails with kind when the planner would not place it again: no target left, or core.BatchMaxAttempts ledger
-// rows, which a busy flex row's refusals may have reached.
-func (r *chunkRun) requeue(ctx context.Context, row core.BatchRow, attempts int, kind core.ErrorKind, msg string, exclude []string) outcome {
+// requeue sends a row with placed attempts (placements) back to queued with exclude added to its excluded
+// targets; it fails with kind when the planner would not place it again: no target left, or
+// core.BatchMaxAttempts placed, which a busy flex row's refusals may have reached.
+func (r *chunkRun) requeue(ctx context.Context, row core.BatchRow, placed int, kind core.ErrorKind, msg string, exclude []string) outcome {
 	to := core.RowQueued
-	if attempts >= core.BatchMaxAttempts || !r.targetLeft(ctx, row, append(slices.Clone(row.Excluded), exclude...)) {
+	if placed >= core.BatchMaxAttempts || !r.targetLeft(ctx, row, append(slices.Clone(row.Excluded), exclude...)) {
 		to = core.RowFailed
 	}
 	return outcome{to: to, kind: kind, msg: msg, exclude: exclude}

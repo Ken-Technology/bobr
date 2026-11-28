@@ -766,6 +766,87 @@ func TestTwoProcessesOneJob(t *testing.T) {
 	}
 }
 
+// meetPlanner holds its first two plans until both have begun, each for at most 10 seconds, so two rounds read
+// the vendor's free slots before either makes a chunk; met is closed once they did.
+type meetPlanner struct {
+	core.Planner
+	begun atomic.Int32
+	met   chan struct{}
+}
+
+func (p *meetPlanner) Plan(in core.BatchPlanInput) core.BatchPlan {
+	if p.begun.Add(1) == 2 {
+		close(p.met)
+	}
+	select {
+	case <-p.met:
+	case <-time.After(10 * time.Second):
+	}
+	return p.Planner.Plan(in)
+}
+
+// Two processes on one database each plan a job of one project at once on fake-a's last free slot (max_active
+// 1), so each makes a chunk: the move to submitting counts the vendor's batches in flight again, under a lock, so
+// the vendor gets one batch. The other chunk is abandoned unsent and its row goes back to the queue, where it
+// waits while that batch runs. A money rule.
+func TestTwoProcessesOneSlot(t *testing.T) {
+	meet := &meetPlanner{met: make(chan struct{})}
+	batch.SetStep(t, func(s *batch.Steps, _ batch.Deps) { meet.Planner, s.Planner = s.Planner, meet })
+	h := newSched(t, `{"max_active":1}`)
+	h.mem.setScript(memStatus{st: core.VendorBatchStatus{State: "running", Total: 1}})
+	other := batch.SecondProcessAs(h.srv.Parts.Batch, "node-b")
+	jobA := h.start(t, batchOnlySpec, chatRows("a")...)
+	jobB := h.start(t, batchOnlySpec, chatRows("b")...)
+	// Each process holds the lease of one job, so their plans run at once.
+	for id, node := range map[string]string{jobA.ID: batch.NodeOf(h.srv.Parts.Batch), jobB.ID: "node-b"} {
+		sqlExec(t, h.srv, `UPDATE batch_jobs SET lease_node = $2, lease_until = now() + interval '1 minute' WHERE id = $1`, id, node)
+	}
+	var wg sync.WaitGroup
+	for _, j := range []api.Job{h.job, other} {
+		wg.Go(func() {
+			if err := j.Run(context.Background(), h.api); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	select {
+	case <-meet.met:
+	default:
+		t.Fatal("the two plans did not run at once")
+	}
+	states := func() map[core.ChunkState]int {
+		out := map[core.ChunkState]int{}
+		for _, id := range []string{jobA.ID, jobB.ID} {
+			for _, c := range h.chunks(t, id) {
+				out[c.State]++
+			}
+		}
+		return out
+	}
+	if sent := h.mem.submitted(); len(sent) != 1 {
+		t.Fatalf("%d vendor batches sent with max_active 1, want 1", len(sent))
+	}
+	if got := states(); got[core.ChunkRunning] != 1 || got[core.ChunkAbandoned] != 1 || len(got) != 2 {
+		t.Fatalf("chunk states %v, want one running and one abandoned", got)
+	}
+	queued := func() int { return h.rowsIn(t, jobA.ID, core.RowQueued) + h.rowsIn(t, jobB.ID, core.RowQueued) }
+	if n := queued(); n != 1 {
+		t.Fatalf("%d rows queued, want the unsent chunk's 1", n)
+	}
+
+	// The next rounds send nothing while the first batch runs: the row waits in the queue.
+	h.nextTick()
+	for _, j := range []api.Job{h.job, other} {
+		if err := j.Run(context.Background(), h.api); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sent, n := h.mem.submitted(), queued(); len(sent) != 1 || n != 1 {
+		t.Fatalf("%d vendor batches sent and %d rows queued while the slot is taken, want 1 and 1", len(sent), n)
+	}
+}
+
 // A job whose lease another node held and let lapse is taken over, with an event naming both nodes.
 func TestTakenOver(t *testing.T) {
 	h := newSched(t, `{}`)

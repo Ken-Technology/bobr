@@ -269,6 +269,11 @@ func (s *PG) MoveChunk(ctx context.Context, chunkID string, from, to core.ChunkS
 	}
 	var out *core.BatchChunk
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		if m.MaxActive > 0 {
+			if err := takeBatchSlot(ctx, tx, chunkID, m.MaxActive); err != nil {
+				return err
+			}
+		}
 		c, err := scanChunk(tx.QueryRow(ctx, `UPDATE batch_chunks SET `+strings.Join(sets, ", ")+
 			` WHERE id = $1 AND state = $2 RETURNING `+chunkColumns, args...))
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -291,6 +296,31 @@ func (s *PG) MoveChunk(ctx context.Context, chunkID string, from, to core.ChunkS
 		return nil, err
 	}
 	return out, nil
+}
+
+// takeBatchSlot takes the lock of the chunk's project and vendor until tx ends and answers core.ErrNoBatchSlot
+// when maxActive of their other vendor batches are submitting, running or canceling.
+func takeBatchSlot(ctx context.Context, tx pgx.Tx, chunkID string, maxActive int) error {
+	var project, vendor string
+	if err := tx.QueryRow(ctx, `SELECT project, vendor FROM batch_chunks WHERE id = $1`, chunkID).Scan(&project, &vendor); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return chunkNotFound(chunkID)
+		}
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('bobr.batch_active'), hashtext(jsonb_build_array($1::text, $2::text)::text))`,
+		project, vendor); err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM batch_chunks WHERE project = $1 AND vendor = $2 AND lane = 'batch'
+		AND state IN ('submitting', 'running', 'canceling') AND id <> $3`, project, vendor, chunkID).Scan(&n); err != nil {
+		return err
+	}
+	if n >= maxActive {
+		return core.ErrNoBatchSlot
+	}
+	return nil
 }
 
 func (s *PG) ListChunks(ctx context.Context, jobID string, states ...core.ChunkState) ([]core.BatchChunk, error) {

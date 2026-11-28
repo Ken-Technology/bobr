@@ -512,16 +512,21 @@ func (t *Tick) submit(ctx context.Context, job *core.BatchJob) (lost bool, err e
 }
 
 // submitBatch sends one planned chunk as a vendor batch with the vendor's own key: each row prepared as a call
-// is, admitted once, then the rows in the Orderer's order, warmed, and sent. The vendor batch id is stored in
-// the same write that marks the chunk running; a chunk left submitting is found again by recovery. A send that
-// got no answer may have made the batch, so it leaves the chunk submitting too.
+// is, admitted once, then the rows in the Orderer's order, warmed, and sent. The move to submitting takes one of
+// the vendor's max_active slots under the store's lock: a chunk that finds none, as when two processes each
+// planned on the last one, is unplanned. The vendor batch id is stored in the same write that marks the chunk
+// running; a chunk left submitting is found again by recovery. A send that got no answer may have made the batch,
+// so it leaves the chunk submitting too.
 func (t *Tick) submitBatch(ctx context.Context, job *core.BatchJob, snap *core.Snapshot, c core.BatchChunk) error {
-	moved, err := t.store().MoveChunk(ctx, c.ID, core.ChunkPlanned, core.ChunkSubmitting, core.ChunkMove{})
+	vb, a := batchAPI(t.Env, snap.Vendors[c.Vendor])
+	moved, err := t.store().MoveChunk(ctx, c.ID, core.ChunkPlanned, core.ChunkSubmitting, core.ChunkMove{MaxActive: vb.MaxActive})
+	if errors.Is(err, core.ErrNoBatchSlot) {
+		return t.unplan(ctx, job, c)
+	}
 	if err != nil {
 		return ignoreConflict(err) // another process took it
 	}
 	c = *moved
-	vb, a := batchAPI(t.Env, snap.Vendors[c.Vendor])
 	if a == nil {
 		return t.failSubmit(ctx, job, snap, c, core.Target{}, &core.VendorError{Kind: core.ErrBadRequest,
 			Message: "vendor " + c.Vendor + " has no batch API bobr can use"})
@@ -570,6 +575,33 @@ func (t *Tick) submitBatch(ctx context.Context, job *core.BatchJob, snap *core.S
 	}
 	t.event(ctx, job.ID, eventSubmitted, len(items), map[string]string{"vendor_batch_id": ref.ID}, c.ID)
 	return admitErr
+}
+
+// msgNoSlot is the error of a chunk whose vendor had no max_active slot free when it was to be sent.
+const msgNoSlot = "the vendor had max_active vendor batches in flight when the chunk was to be sent"
+
+// unplan puts the rows of a planned chunk whose vendor has no slot free back in the queue, then abandons the
+// chunk, which was never sent: the planner places them again with the deadline in view, as rows that found no
+// slot when planned. Rows first, so a stop between the two leaves a planned chunk with no rows, which sends
+// nothing.
+func (t *Tick) unplan(ctx context.Context, job *core.BatchJob, c core.BatchChunk) error {
+	rows, err := t.store().ChunkRows(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	var moves []core.RowMove
+	none := ""
+	for _, r := range rows {
+		if r.State == core.RowRunning && r.ChunkID == c.ID {
+			moves = append(moves, core.RowMove{Seq: r.Seq, From: core.RowRunning, To: core.RowQueued, FromChunk: c.ID, ChunkID: &none})
+		}
+	}
+	if _, err := t.store().MoveRows(ctx, job.ID, moves); err != nil {
+		return err
+	}
+	msg := msgNoSlot
+	_, err = t.store().MoveChunk(ctx, c.ID, core.ChunkPlanned, core.ChunkAbandoned, core.ChunkMove{Error: &msg, EndedAt: &t.Now})
+	return ignoreConflict(err)
 }
 
 // order is sends in the order the Orderer answers; in their own order when its answer is not a permutation.

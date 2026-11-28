@@ -271,7 +271,7 @@ func (f *files) writeOutput(ctx context.Context, p core.Principal, job *core.Bat
 // page at a time each and merged by sequence. An error line holds no row text, so no sealed field is opened, but
 // the read still deletes a sensitive row's text, so a sensitive job's error file goes only to its creator.
 func (f *files) writeErrors(ctx context.Context, p core.Principal, job *core.BatchJob, w io.Writer) error {
-	if err := sensitiveRead(p, job); err != nil {
+	if err := sensitiveRead(ctx, f.e.Store, p, job); err != nil {
 		return err
 	}
 	failed := &rowStream{st: f.e.Store, project: p.Project, jobID: job.ID, state: core.RowFailed}
