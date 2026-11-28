@@ -6924,7 +6924,11 @@ paths:
       summary: Prometheus metrics
       description: |
         The counters, gauges and histograms of every part that counts
-        something, in the Prometheus text format, version 0.0.4.
+        something, in the Prometheus text format, version 0.0.4. A key sees
+        its own project's series and those of the process, such as the Go
+        runtime's. The `bobr_ledger_*` counters of the whole instance go only
+        to the keys of the catalog admin project; every other key gets them
+        for its own project, with the `project` label.
       x-bobr-role: read
       responses:
         "200":

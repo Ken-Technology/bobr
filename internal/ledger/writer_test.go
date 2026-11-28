@@ -900,3 +900,40 @@ func TestIdleWriterReplays(t *testing.T) {
 	}
 	noSpillFile(t, path)
 }
+
+// Stats counts each project's rows apart, and the projects' counts add up to the totals: rows recorded, spilled
+// and lost while the store is down, then written and replayed once it takes rows again.
+func TestStatsPerProject(t *testing.T) {
+	st := &fakeStore{failAll: true}
+	w, _ := newWriter(t, st, ledger.Options{FlushInterval: time.Hour, Backoff: []time.Duration{}, SpillPath: spillPath(t)})
+	row := func(project string) core.CallRow {
+		r := newRow("support.reply")
+		r.Project = project
+		return r
+	}
+	lost := row("b")
+	lost.CostUSD = math.Inf(1) // does not encode, so it cannot be spilled
+	for _, r := range []core.CallRow{row("a"), row("a"), row("b"), lost} {
+		w.Record(r)
+	}
+	flush(t, w)
+	st.setFailAll(false)
+	w.Record(row("b"))
+	flush(t, w)
+
+	s := w.Stats()
+	want := map[string]ledger.Counts{
+		"a": {Recorded: 2, Written: 2, Spilled: 2, Replayed: 2},
+		"b": {Recorded: 3, Written: 2, Spilled: 1, Replayed: 1, Lost: 1},
+	}
+	if !reflect.DeepEqual(s.Projects, want) {
+		t.Errorf("Projects = %+v, want %+v", s.Projects, want)
+	}
+	if total := (ledger.Counts{Recorded: 5, Written: 4, Spilled: 3, Replayed: 3, Lost: 1}); s.Counts != total {
+		t.Errorf("Counts = %+v, want %+v", s.Counts, total)
+	}
+	s.Projects["a"] = ledger.Counts{}
+	if got := w.Stats().Projects["a"]; got != want["a"] {
+		t.Errorf("a change to the answered Projects reached the writer: a = %+v", got)
+	}
+}

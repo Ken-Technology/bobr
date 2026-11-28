@@ -103,10 +103,12 @@ func (h *Health) Round(ctx context.Context, st core.Store, n core.Notifier, sour
 	for _, src := range sources {
 		for _, m := range src.Metrics() {
 			l := m.Labels
+			_, perProject := l["project"]
 			switch {
-			case m.Name == metricLedgerSpilled:
+			// The ledger's totals only: its per-project samples count the same rows again.
+			case m.Name == metricLedgerSpilled && !perProject:
 				spilled += h.rise(m)
-			case m.Name == metricLedgerLost:
+			case m.Name == metricLedgerLost && !perProject:
 				lost += h.rise(m)
 			case m.Name == metricExport:
 				k := exporterKey{l["project"], l["exporter"]}

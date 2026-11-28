@@ -5,6 +5,7 @@ package api_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,5 +92,76 @@ func TestMetricsOtherProject(t *testing.T) {
 	}
 	if strings.Contains(text, `project="other"`) {
 		t.Errorf("GET /metrics shows another project's samples:\n%s", text)
+	}
+}
+
+// TestMetricsLedgerCounters: the ledger writer's counters for the whole instance go only to the keys of the catalog
+// admin project, here demo, the oldest project. A read key of another project sees the same counters for its own
+// project's rows alone, and nothing of demo's.
+func TestMetricsLedgerCounters(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.BootstrapToken = "tok" })
+	other := otherProjectKey(t, srv)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	srv.Env["BOBR_KEY"] = other
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	srv.Env["BOBR_KEY"] = srv.AdminKey
+	for _, key := range []string{srv.AdminKey, other} {
+		resp, body := srv.Do(t, "POST", "/v1/chat/completions", `{"messages":[{"role":"user","content":"Say hi"}],"model":"small-1"}`,
+			"Authorization", "Bearer "+key, "X-Bobr-Operation", "support.reply")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("call: %d %s", resp.StatusCode, body)
+		}
+	}
+	demoReader, _ := rolesNewKey(t, srv, "reader", core.RoleRead)
+	resp, body := srv.Do(t, "POST", "/admin/v1/keys", `{"name":"reader","role":"read"}`, "Authorization", "Bearer "+other,
+		core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("read key of other: %d %s", resp.StatusCode, body)
+	}
+	otherReader, _ := decode(t, body)["key"].(string)
+
+	scrape := func(key string) (string, []string) {
+		t.Helper()
+		resp, body := srv.Do(t, "GET", "/metrics", "", rolesAs(key)...)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /metrics: %d %s", resp.StatusCode, body)
+		}
+		var ledger []string
+		for _, line := range strings.Split(string(body), "\n") {
+			if strings.HasPrefix(line, "bobr_ledger_") {
+				ledger = append(ledger, line)
+			}
+		}
+		return string(body), ledger
+	}
+
+	text, ledger := scrape(otherReader)
+	for _, want := range []string{`bobr_ledger_recorded_total{project="other"} 1`, `bobr_ledger_written_total{project="other"} 1`} {
+		if !slices.Contains(ledger, want) {
+			t.Errorf("other's key: GET /metrics has no %q:\n%s", want, text)
+		}
+	}
+	for _, line := range ledger {
+		if !strings.Contains(line, `{project="other"}`) {
+			t.Errorf("other's key sees ledger rows that are not other's: %q", line)
+		}
+	}
+	if strings.Contains(text, `project="demo"`) {
+		t.Errorf("other's key sees demo's samples:\n%s", text)
+	}
+
+	text, ledger = scrape(demoReader)
+	for _, want := range []string{"bobr_ledger_recorded_total 2", "bobr_ledger_written_total 2", "bobr_ledger_lost_total 0"} {
+		if !slices.Contains(ledger, want) {
+			t.Errorf("demo's key: GET /metrics has no %q, the whole instance's:\n%s", want, text)
+		}
+	}
+	for _, line := range ledger {
+		if strings.Contains(line, "{") {
+			t.Errorf("demo's key sees a project's ledger series next to the instance's: %q", line)
+		}
+	}
+	if !strings.Contains(text, `bobr_calls_total{project="demo",operation="support.reply",status="ok"} 1`) || strings.Contains(text, `project="other"`) {
+		t.Errorf("demo's key: the per-project metrics changed:\n%s", text)
 	}
 }

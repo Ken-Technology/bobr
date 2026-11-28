@@ -131,6 +131,8 @@ type API struct {
 	p      Parts
 	bodies *semaphore.Weighted // the bytes of call bodies being held; see readCallBody
 	otlp   *semaphore.Weighted // the OTLP requests being read, unzipped and ingested; see otlpTraces
+
+	metricsAdmin metricsAdmin // the catalog admin project, for GET /metrics; see instanceAdmin
 }
 
 // New returns the API on p. Each call hook and the notifier left nil is its no-op from internal/simple,
