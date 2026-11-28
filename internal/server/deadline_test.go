@@ -56,8 +56,14 @@ func TestStalledReaderIsCutOff(t *testing.T) {
 	fv.SetDefault(fakevendor.Reply{Stream: &fakevendor.StreamReply{Pieces: pieces}})
 	const body = `{"model":"small-1","messages":[{"role":"user","content":"hi"}],"stream":true}`
 
-	// The stalled caller: it reads the status line, then nothing more, and keeps the connection open.
-	conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+	// The stalled caller: it reads the status line, then nothing more, and keeps the connection open. It calls
+	// bobr's handler on a listener whose connections have a small send buffer, so the stream's writes block
+	// after some 40 KiB. Loopback grows a send buffer to a few MiB, which a busy machine took seconds to fill.
+	hs := httptest.NewUnstartedServer(srv.Handler)
+	hs.Listener = smallSendBuffers{hs.Listener}
+	hs.Start()
+	defer hs.Close()
+	conn, err := net.Dial("tcp", hs.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,17 +71,19 @@ func TestStalledReaderIsCutOff(t *testing.T) {
 	_ = conn.(*net.TCPConn).SetReadBuffer(4096)
 	fmt.Fprintf(conn, "POST /v1/chat/completions HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\n%s: support.reply\r\n%s: stalled\r\n"+
 		"Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s",
-		strings.TrimPrefix(srv.URL, "http://"), srv.AdminKey, core.HeaderOperation, core.HeaderTenant, len(body), body)
+		hs.Listener.Addr(), srv.AdminKey, core.HeaderOperation, core.HeaderTenant, len(body), body)
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	status, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil || !strings.HasPrefix(status, "HTTP/1.1 200") {
 		t.Fatalf("stalled call: status line %q, %v", status, err)
 	}
 
-	// A normal caller gets the slot within 5 seconds, and its whole answer: a short one, so the test does
-	// not wait on 20 MiB more. The calls refused meanwhile never reach fake-a, so this reply is the next it gives.
+	// A normal caller gets the slot once the stalled call is cut off, and its whole answer: a short one, so the
+	// test does not wait on 20 MiB more. The calls refused meanwhile never reach fake-a, so this reply is the
+	// next it gives. Without the cut-off the stalled call holds the slot until the test ends.
 	fv.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Pieces: []string{"Hello", " again"}}})
-	deadline := time.Now().Add(5 * time.Second)
+	start := time.Now()
+	deadline := start.Add(60 * time.Second)
 	for {
 		req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
@@ -93,10 +101,11 @@ func TestStalledReaderIsCutOff(t *testing.T) {
 			if !strings.Contains(string(got), `"Hello"`) || !strings.Contains(string(got), `" again"`) || !strings.HasSuffix(string(got), "data: [DONE]\n\n") {
 				t.Fatalf("the normal call's answer is not whole: %.500s", got)
 			}
+			t.Logf("the normal call got the slot after %v", time.Since(start).Round(time.Millisecond))
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the normal call still answers %d after 5 seconds: %.300s", resp.StatusCode, got)
+			t.Fatalf("the normal call still answers %d after 60 seconds: %.300s", resp.StatusCode, got)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

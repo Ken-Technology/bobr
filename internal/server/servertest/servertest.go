@@ -33,7 +33,8 @@ type Server struct {
 	Home     string            // HOME for CLI runs (a temp folder); `bobr init` writes .config/bobr/config.json under it
 	Env      map[string]string // what a CLI run sees: BOBR_URL, HOME, and BOBR_KEY after Start. Set BOBR_KEY to act as another key
 	Store    *store.PG
-	Parts    api.Parts // the parts the handler runs with, after the tweaks
+	Parts    api.Parts    // the parts the handler runs with, after the tweaks
+	Handler  http.Handler // bobr's handler, which URL serves, for a test that serves it on a listener of its own
 
 	masterKey []byte       // the master key StartEmpty built with, for Second (second.go)
 	rounds    *stateRounds // the budget state job's rounds, for WaitBudgetState (budget_state.go)
@@ -69,11 +70,12 @@ func startEmpty(t testing.TB, keepLog bool, tweaks []func(*api.Parts)) *Server {
 	})
 	home := t.TempDir()
 	return &Server{
-		URL:   hs.URL,
-		Home:  home,
-		Env:   map[string]string{"BOBR_URL": hs.URL, "HOME": home},
-		Store: st,
-		Parts: srv.Parts,
+		URL:     hs.URL,
+		Home:    home,
+		Env:     map[string]string{"BOBR_URL": hs.URL, "HOME": home},
+		Store:   st,
+		Parts:   srv.Parts,
+		Handler: srv.Handler,
 
 		masterKey: key,
 		rounds:    rounds,
