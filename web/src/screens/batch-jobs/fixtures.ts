@@ -102,11 +102,24 @@ export function batchData(now: Date): { jobs: Job[]; running: Explain; escalated
     sync_equivalent_usd: 0.6,
     savings_usd: 0.21,
   });
+  const runBatch = '019ab7c4-2000-7000-8000-0000000a0001';
+  const runSync = '019ab7c4-2000-7000-8000-0000000a0002';
   const runningChunks = [
-    chunk({ id: '019ab7c4-2000-7000-8000-0000000a0001', job_id: runningId, lane: 'batch', vendor: 'fake-a', state: 'running', rows: 70,
+    chunk({ id: runBatch, job_id: runningId, lane: 'batch', vendor: 'fake-a', state: 'running', rows: 70,
       counts: { total: 70, queued: 0, running: 62, succeeded: 8, failed: 0, canceled: 0 }, est_usd: 0.42, created_at: ago(10), submitted_at: ago(10) }),
-    chunk({ id: '019ab7c4-2000-7000-8000-0000000a0002', job_id: runningId, lane: 'sync', vendor: 'fake-b', state: 'ended', rows: 30,
+    chunk({ id: runSync, job_id: runningId, lane: 'sync', vendor: 'fake-b', state: 'ended', rows: 30,
       counts: { total: 30, queued: 0, running: 0, succeeded: 28, failed: 2, canceled: 0 }, est_usd: 0.18, created_at: ago(10), submitted_at: ago(10), ended_at: ago(6) }),
+  ];
+
+  // The running job's events, as the server writes them: the plan, then the vendor batch made for the
+  // batch chunk. The sync chunk sends its rows itself, so it has no vendor batch.
+  const run = (kind: string, at: string, over: Partial<JobEvent> = {}) => event({ job_id: runningId, kind, at, ...over });
+  const runningEvents = [
+    run('created', ago(11), { rows: 100, detail: detail({ rows: 100, source: 'native' }) }),
+    run('started', ago(10), { detail: detail({ deadline_at: ago(10 - 180) }) }),
+    run('planned', ago(10), { rows: 100, detail: detail({ chunks: [
+      { chunk_id: runBatch, target: 'fake-a@batch', rows: 70 }, { chunk_id: runSync, target: 'fake-b@sync', rows: 30 }], est_usd: 0.6 }) }),
+    run('submitted', ago(10), { chunk_id: runBatch, rows: 70, detail: detail({ vendor_batch_id: 'batch_demo_0002' }) }),
   ];
 
   // Escalated: the batch on fake-a was cancelled ahead at minute 3, its 50 rows ran on sync from minute 3
@@ -175,17 +188,27 @@ export function batchData(now: Date): { jobs: Job[]; running: Explain; escalated
     savings_usd: 3.12,
     results_expire_at: ago(start - 7 * 24 * 60),
   });
+  const doneChunk = '019ab1e2-1000-7000-8000-0000000d0001';
   const completedChunks = [
-    chunk({ id: '019ab1e2-1000-7000-8000-0000000d0001', job_id: completedId, lane: 'batch', vendor: 'fake-b', vendor_model: 'small-1', state: 'ended',
+    chunk({ id: doneChunk, job_id: completedId, lane: 'batch', vendor: 'fake-b', vendor_model: 'small-1', state: 'ended',
       rows: 1200, counts: { total: 1200, queued: 0, running: 0, succeeded: 1196, failed: 4, canceled: 0 }, est_usd: 3.12,
       created_at: ago(start), submitted_at: ago(start - 1), ended_at: ago(start - 5 * 60) }),
   ];
 
+  const fin = (kind: string, at: string, over: Partial<JobEvent> = {}) => event({ job_id: completedId, kind, at, ...over });
+  const completedEvents = [
+    fin('created', ago(start + 1), { rows: 1200, detail: detail({ rows: 1200, source: 'native' }) }),
+    fin('started', ago(start), { detail: detail({ deadline_at: ago(start - 24 * 60) }) }),
+    fin('planned', ago(start), { rows: 1200, detail: detail({ chunks: [{ chunk_id: doneChunk, target: 'fake-b@batch', rows: 1200 }], est_usd: 3.12 }) }),
+    fin('submitted', ago(start - 1), { chunk_id: doneChunk, rows: 1200, detail: detail({ vendor_batch_id: 'batch_demo_0003' }) }),
+    fin('completed', ago(start - 5 * 60), { rows: 1200 }),
+  ];
+
   return {
     jobs: [running, escalated, completed],
-    running: explain(running, runningChunks, []),
+    running: explain(running, runningChunks, runningEvents),
     escalated: explain(escalated, escalatedChunks, escalatedEvents),
-    completed: explain(completed, completedChunks, []),
+    completed: explain(completed, completedChunks, completedEvents),
   };
 }
 
