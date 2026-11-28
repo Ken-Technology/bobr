@@ -11,7 +11,7 @@ const open = (id: number, kind: ReviewItem['kind'], subject: string, details: ob
   ({ id, project: 'demo', kind, subject, details: details as ReviewItem['details'], status: 'open', opened_at });
 
 // reviewItems are the queue: nine open items, at least one of each kind, and one rejected. The demo's swift
-// family is on swift-3: acme/swift-4 is held, and ties with acme/swift-4b (both released 2026-11-22).
+// family is on large-1, acme/swift-3: acme/swift-4 is held, and ties with acme/swift-4b (both released 2026-11-22).
 export function reviewItems(): ReviewItem[] {
   return [
     {
@@ -26,13 +26,13 @@ export function reviewItems(): ReviewItem[] {
     open(13, 'unmatched', 'fake-a/swift-2-0611',
       { vendor: 'fake-a', id: 'swift-2-0611', reason: 'no rule matched', suggestions: ['acme/swift-2', 'acme/swift-1'] }, '2026-11-24T08:00:02Z'),
     open(21, 'hold', 'family:swift:acme/swift-4',
-      { family: 'swift', current: 'swift-3', model: 'acme/swift-4', reason: 'acme/swift-4 lacks tools, which swift-3 has' }, '2026-11-24T08:05:00Z'),
+      { family: 'swift', current: 'large-1', model: 'acme/swift-4', reason: 'acme/swift-4 lacks tools, which large-1 has' }, '2026-11-24T08:05:00Z'),
     open(22, 'tie', 'family:swift:acme/swift-4b', {
-      family: 'swift', current: 'swift-3', model: 'acme/swift-4b', release_date: '2026-11-22',
+      family: 'swift', current: 'large-1', model: 'acme/swift-4b', release_date: '2026-11-22',
       reason: 'acme/swift-4 and acme/swift-4b have the same release date, 2026-11-22',
     }, '2026-11-24T08:05:01Z'),
     {
-      ...open(41, 'conflict', 'offer:demo-a/swift-3',
+      ...open(41, 'conflict', 'offer:fake-a/swift-3',
         { kept: 'acme/swift-3', kept_by: 'file', refused: 'acme/swift-3-mini', refused_by: 'modelsdev' }, '2026-11-24T06:00:02Z'),
       project: '',
     },
@@ -40,9 +40,9 @@ export function reviewItems(): ReviewItem[] {
       family: 'cirrus', model: 'cirrus-1', identity: 'nimbus/cirrus-1', vendor: 'fake-b',
       reason: 'three probes in a row failed on fake-b: unavailable, HTTP 500',
     }, '2026-11-24T08:10:00Z'),
-    open(31, 'guard', 'demo:offer:demo-a/swift-3 price.input', {
+    open(31, 'guard', 'demo:offer:fake-a/swift-3 price.input', {
       run_id: 7, source: 'demo', guard: 'price',
-      text: 'offer demo-a/swift-3 price.input would change from 2.4 to 2400: more than 3x, and outside 0.001 to 1000 USD per million tokens',
+      text: 'offer fake-a/swift-3 price.input would change from 3 to 3000: more than 3x, and outside 0.001 to 1000 USD per million tokens',
     }, '2026-11-24T09:00:00Z'),
     open(32, 'guard', 'demo:size',
       { run_id: 7, source: 'demo', guard: 'shrink', text: 'the source shrank from 4 to 2 models, below 80% of its last good run 6' },
@@ -50,17 +50,21 @@ export function reviewItems(): ReviewItem[] {
   ];
 }
 
-// retiringRows are the retirement map, in an order the screen sorts.
+// dateIn is the UTC date days from now.
+const dateIn = (days: number) => new Date(Date.now() + days * 86400e3).toISOString().slice(0, 10);
+
+// retiringRows are the retirement map, in an order the screen sorts. swift-2 is the model the swift family
+// left for large-1: support.classify names it directly, so the move did not take it along.
 export function retiringRows(): RetiringRow[] {
   return [
     {
       model: 'swift-2', catalog: 'acme/swift-2', retires_at: '2026-12-14', days_left: 20,
-      named_by: [{ kind: 'operation', name: 'support.pinned' }, { kind: 'family', name: 'old-swift' }],
+      named_by: [{ kind: 'operation', name: 'support.classify' }],
       calls: 5, spend_usd: 0.0012, successor: { identity: 'acme/swift-3', delta_monthly_usd: 0.0042 },
     },
     {
-      model: 'tiny-1', catalog: 'acme/tiny-1', retires_at: '2026-11-27', days_left: 3,
-      named_by: [{ kind: 'variant', name: 'support.reply/b' }],
+      model: 'tiny-1', catalog: 'acme/tiny-1', retires_at: dateIn(3), days_left: 3,
+      named_by: [{ kind: 'variant', name: 'support.reply/low-thinking' }],
       calls: 0, spend_usd: 0, successor: null,
     },
   ];

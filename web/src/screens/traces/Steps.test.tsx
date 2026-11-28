@@ -24,7 +24,7 @@ describe('trace view: steps', () => {
     expect(refund.querySelector('td svg')).toBeTruthy(); // the type icon
     expect(bodyRows(t)[2].querySelectorAll('td')[3].querySelector('.fail')).toBeNull(); // no tone at 0
     const chat = [...bodyRows(t)[1].querySelectorAll('td')].map((td) => td.textContent);
-    expect(chat).toEqual(['generation', 'chat', '2', '0', '800 ms', '1.3 s', money(0.0106)]);
+    expect(chat).toEqual(['generation', 'chat', '2', '0', '2.2 s', '3.0 s', money(0.026967)]);
   });
 
   it('a column header sorts the steps', async () => {

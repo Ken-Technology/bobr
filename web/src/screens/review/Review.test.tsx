@@ -15,7 +15,8 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 
-const GUARD_PRICE = 'offer demo-a/swift-3 price.input would change from 2.4 to 2400: more than 3x, and outside 0.001 to 1000 USD per million tokens';
+const GUARD_PRICE =
+  'offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens';
 const GUARD_SHRINK = 'the source shrank from 4 to 2 models, below 80% of its last good run 6';
 
 // itemOf is the queue row whose subject is subject.
@@ -40,21 +41,21 @@ describe('review screen', () => {
     await findItem('fake-a/swift-latest');
     expect(subjects()).toEqual([
       'demo:size',
-      'demo:offer:demo-a/swift-3 price.input',
+      'demo:offer:fake-a/swift-3 price.input',
       'family:cirrus:nimbus/cirrus-1',
       'family:swift:acme/swift-4b',
       'family:swift:acme/swift-4',
       'fake-a/swift-2-0611',
       'fake-a/Swift-2',
       'fake-a/swift-latest',
-      'offer:demo-a/swift-3',
+      'offer:fake-a/swift-3',
     ]);
     expect(within(itemOf('fake-a/swift-latest')).getByText('moving alias')).toBeTruthy();
-    expect(within(itemOf('fake-a/swift-latest')).getByText('vendor: fake-a')).toBeTruthy();
-    expect(within(itemOf('family:swift:acme/swift-4')).getByText('acme/swift-4 lacks tools, which swift-3 has')).toBeTruthy();
-    expect(within(itemOf('demo:offer:demo-a/swift-3 price.input')).getByText(GUARD_PRICE)).toBeTruthy();
+    expect(within(itemOf('fake-a/swift-latest')).getByText('Vendor: fake-a')).toBeTruthy();
+    expect(within(itemOf('family:swift:acme/swift-4')).getByText('acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
+    expect(within(itemOf('demo:offer:fake-a/swift-3 price.input')).getByText(GUARD_PRICE)).toBeTruthy();
     expect(within(itemOf('demo:size')).getByText(GUARD_SHRINK)).toBeTruthy();
-    expect(within(itemOf('offer:demo-a/swift-3')).getByText('server').getAttribute('title')).toBe('An item about the shared catalog');
+    expect(within(itemOf('offer:fake-a/swift-3')).getByText('server').getAttribute('title')).toBe('An item about the shared catalog');
     expect(screen.getAllByText('server')).toHaveLength(1);
     expect(screen.queryByText('fake-b/swift-x')).toBeNull();
     expect(screen.getByRole('group', { name: 'Status' })).toBeTruthy();
@@ -95,18 +96,18 @@ describe('review screen', () => {
     );
     const hold = await noteOf('family:swift:acme/swift-4');
     expect(hold.textContent).toBe(
-      'Accepting closes this item and changes nothing else: family swift stays on swift-3 and does not move to acme/swift-4. ' +
+      'Accepting closes this item and changes nothing else: family swift stays on large-1 and does not move to acme/swift-4. ' +
         'bobr checks again after each catalog run and opens a new item while acme/swift-4 is still held. ' +
         'To move the family anyway, use Move on the family page.',
     );
     expect(linkIn(hold, 'the family page')).toBe('#/families/swift');
     const tie = await noteOf('family:swift:acme/swift-4b');
     expect(tie.textContent).toBe(
-      'Accepting closes this item and changes nothing else: family swift stays on swift-3 and moves to neither model released on 2026-11-22. ' +
+      'Accepting closes this item and changes nothing else: family swift stays on large-1 and moves to neither model released on 2026-11-22. ' +
         'bobr opens a new item after the next catalog run while the tie lasts. To pick one, use Move on the family page.',
     );
     expect(linkIn(tie, 'the family page')).toBe('#/families/swift');
-    expect((await noteOf('offer:demo-a/swift-3')).textContent).toBe(
+    expect((await noteOf('offer:fake-a/swift-3')).textContent).toBe(
       'Accepting closes this item and keeps the link bobr kept: acme/swift-3 (linked by file), not acme/swift-3-mini (linked by modelsdev). ' +
         'Nothing else changes. A later catalog run that sees the two links disagree again opens a new item. ' +
         'It needs the admin role in the catalog admin project.',
@@ -282,7 +283,7 @@ describe('review screen', () => {
       reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'accepting a guard needs the admin role in project demo' } } }),
     };
     const { user } = renderWithApp({ hash: '#/review', routes: [refuse, ...reviewRoutes()] });
-    const row = await findItem('demo:offer:demo-a/swift-3 price.input');
+    const row = await findItem('demo:offer:fake-a/swift-3 price.input');
     await user.click(within(row).getByRole('button', { name: 'Accept' }));
     expect(row.querySelector('.rv-form p')?.textContent).toBe(
       'Accepting runs source demo again with its guards skipped. Every other open guard item of this source is accepted with it. ' +
@@ -332,16 +333,19 @@ describe('review screen', () => {
     expect(linkIn(swift, 'acme/swift-2')).toBe('#/catalog/acme/swift-2');
     expect(within(swift).getByText('20')).toBeTruthy();
     expect(within(swift).getByText('2026-12-14')).toBeTruthy();
-    expect(linkIn(swift, 'support.pinned')).toBe('#/operations/support.pinned');
-    expect(linkIn(swift, 'old-swift')).toBe('#/families/old-swift');
+    expect(linkIn(swift, 'support.classify')).toBe('#/operations/support.classify');
     expect(within(swift).getByText('5')).toBeTruthy();
     expect(within(swift).getByText('$0.0012')).toBeTruthy();
     expect(linkIn(swift, 'acme/swift-3')).toBe('#/catalog/acme/swift-3');
     expect(within(swift).getByText('+$0.0042 a month')).toBeTruthy();
+    // The days and the successor carry their labels, for a phone, where the table has no header.
+    expect(swift.querySelector('.rv-days .st')?.textContent).toBe('20 days left');
+    expect(swift.querySelector('.rv-succ')?.textContent).toBe('Successor: acme/swift-3, +$0.0042 a month');
 
     const tiny = rowOf('tiny-1');
     expect(within(tiny).getByText('3').className).toContain('fail');
-    expect(linkIn(tiny, 'support.reply/b')).toBe('#/operations/support.reply');
+    expect(tiny.querySelector('.rv-days')?.textContent).toBe(`3 days left${new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10)}`);
+    expect(linkIn(tiny, 'support.reply/low-thinking')).toBe('#/operations/support.reply');
   });
 
   it('keeps the window in the address', async () => {

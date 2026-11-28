@@ -52,8 +52,9 @@ export function crDays(since: string, until: string): CrDay[] {
   return out.slice(-MAX_DAYS);
 }
 
-// Mix is one answer's calls by status: others are off, partial and any status the screen does not name.
-export interface Mix { calls: number; hits: number; misses: number; bypasses: number; refreshes: number; others: number }
+// Mix is one answer's calls by status: partials are embedding calls that took some inputs from the cache,
+// and others are off and any status the screen does not name.
+export interface Mix { calls: number; hits: number; misses: number; bypasses: number; refreshes: number; partials: number; others: number }
 
 export function mixOf(o: CacheOperationStats): Mix {
   const s = o.statuses ?? {};
@@ -61,7 +62,9 @@ export function mixOf(o: CacheOperationStats): Mix {
   const misses = s.miss ?? 0;
   const bypasses = s.bypass ?? 0;
   const refreshes = s.refresh ?? 0;
-  return { calls: o.calls, hits, misses, bypasses, refreshes, others: Math.max(0, o.calls - hits - misses - bypasses - refreshes) };
+  const partials = s.partial ?? 0;
+  const others = Math.max(0, o.calls - hits - misses - bypasses - refreshes - partials);
+  return { calls: o.calls, hits, misses, bypasses, refreshes, partials, others };
 }
 
 // rate is hits over hits, misses and refreshes, or null when there are none.

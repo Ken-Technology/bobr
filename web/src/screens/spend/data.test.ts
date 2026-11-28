@@ -107,6 +107,22 @@ describe('demo fixtures', () => {
       vi.useRealTimers();
     }
   });
+
+  it('answer the same numbers all through an hour', async () => {
+    const { fixtures } = await import('./fixtures');
+    const query = new URLSearchParams({ by: 'tenant', since: '2026-10-24T12:00:00Z' });
+    const ask = async (at: string) => {
+      vi.setSystemTime(new Date(at));
+      return (await fixtures[0].reply({ method: 'GET', path: '/admin/v1/spend', query, headers: {} }, null)).body;
+    };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      expect(await ask('2026-11-23T12:59:00Z')).toEqual(await ask('2026-11-23T12:01:00Z'));
+      expect(await ask('2026-11-23T13:00:00Z')).not.toEqual(await ask('2026-11-23T12:01:00Z'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('niceMax', () => {

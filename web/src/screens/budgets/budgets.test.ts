@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  afterLimitText, amount, badge, type BudgetStatus, fillTone, scopeWords, sortBudgets, ticks, usedText, windowTitle, windowWords,
+  afterLimitText, amount, badge, type BudgetStatus, dateTimeYear, fillTone, scopeWords, sortBudgets, ticks, usedText, windowTitle, windowWords,
 } from './budgets';
 import { budgetList } from './fixtures';
 
@@ -71,7 +71,7 @@ describe('budgets: words', () => {
   it('says what a budget spent, per bucket when it splits', () => {
     const byName = (n: string) => budgetList().find((b) => b.name === n)!;
     expect(usedText(byName('fake-a-monthly'))).toBe('$4.10 of $5.00');
-    expect(usedText(byName('tenant-cap'))).toBe('$4.60 in 3 buckets, $3.00 each');
+    expect(usedText(byName('tenant-cap'))).toBe('$9.60 in 5 buckets, $3.00 each');
     expect(usedText(byName('metered-op'))).toBe('9 of 7 calls');
     expect(usedText(byName('watch'))).toBe('2M of 2M tokens');
   });
@@ -90,8 +90,15 @@ describe('budgets: words', () => {
       .toEqual(['c', 'd', 'b', 'e', 'a']);
   });
 
+  it('writes the year of a date only when it is not this one', () => {
+    const now = new Date(2026, 10, 28, 9, 0);
+    expect(dateTimeYear(new Date(2026, 10, 23, 14, 3).toISOString(), now)).toBe('Nov 23, 14:03');
+    expect(dateTimeYear(new Date(2020, 0, 1, 0, 0).toISOString(), now)).toBe('Jan 1, 2020, 00:00');
+    expect(dateTimeYear(new Date(2099, 0, 1, 0, 0).toISOString(), now)).toBe('Jan 1, 2099, 00:00');
+  });
+
   it('says what the calls after the limit would have done', () => {
-    expect(afterLimitText({ limit: 1, switch_to: 'tiny-1' }, 3)).toBe('3 calls would have run on tiny-1');
+    expect(afterLimitText({ limit: 1, switch_to: 'small-1' }, 3)).toBe('3 calls would have run on small-1');
     expect(afterLimitText({ limit: 1, hard: true }, 3)).toBe('3 calls would have been blocked');
     expect(afterLimitText({ limit: 1 }, 1)).toBe('1 call would have moved to another vendor or gone over');
     expect(afterLimitText({ limit: 1, mode: 'observe' }, 1200)).toBe('1,200 calls would have gone over');

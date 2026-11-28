@@ -110,7 +110,39 @@ def test_outcome_writes_at_in_utc_with_milliseconds() -> None:
 
 def test_outcome_reads_the_counts_as_ints() -> None:
     assert client(ok({"inserted": 2.0, "duplicates": "1"})).outcome("reply", unit="u1") == bobr.OutcomeResult(2, 0)
-    assert client(ok([1, 2])).outcome("reply", unit="u1") == bobr.OutcomeResult(0, 0)
+    assert client(ok({})).outcome("reply", unit="u1") == bobr.OutcomeResult(0, 0)
+
+
+@pytest.mark.parametrize("answer", [b"[1, 2]", b"null", b"5", b"not json", b"<html>gateway</html>"])
+def test_outcome_answer_that_is_not_an_object_is_bad_response(answer: bytes, caplog: pytest.LogCaptureFixture) -> None:
+    """A 200 that is not a JSON object is the wrong server or a proxy's page: bad_response, never zero counts."""
+    caplog.set_level(logging.WARNING, logger="bobr")
+    r = client(lambda q: httpx.Response(200, content=answer)).outcome("reply", unit="u0042")
+    assert (r.inserted, r.duplicates) == (0, 0)
+    assert r.error is not None and (r.error.code, r.error.status) == ("bad_response", 200)
+    assert warnings(caplog) == ["bobr: outcome not stored: bad_response (status 200)"]
+
+
+def test_warning_logs_only_a_code_that_looks_like_bobrs(caplog: pytest.LogCaptureFixture) -> None:
+    """The code comes from the answer's body: one that is not 1 to 64 of a-z, 0-9, '_', '.' and '-' is logged as
+    http_<status>, so it cannot write a line of its own. The error keeps the code as sent."""
+    caplog.set_level(logging.WARNING, logger="bobr")
+    forged = "x\nbobr: forged line"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(502, json={"error": {"code": forged, "message": "no"}})
+
+    o = client(handler).outcome("reply", unit="u0042")
+    s = client(handler).score("c1", name="user_rating", value=1)
+    long = client(lambda q: httpx.Response(500, json={"error": {"code": "a" * 65}})).outcome("reply", unit="u1")
+    assert o.error is not None and o.error.code == forged
+    assert s.error is not None and s.error.code == forged
+    assert long.error is not None and long.error.code == "a" * 65
+    assert warnings(caplog) == [
+        "bobr: outcome not stored: http_502 (status 502)",
+        "bobr: score failed: http_502 (502)",
+        "bobr: outcome not stored: http_500 (status 500)",
+    ]
 
 
 def test_outcome_never_raises_when_bobr_is_unreachable(caplog: pytest.LogCaptureFixture) -> None:
@@ -156,7 +188,11 @@ def test_outcome_proxy_answer_is_an_error_not_a_retry() -> None:
 
 def test_outcome_wraps_any_other_failure(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.WARNING, logger="bobr")
-    r = client(lambda q: httpx.Response(200, content=b"not json")).outcome("reply", unit="u0042")
+
+    def broken(request: httpx.Request) -> httpx.Response:
+        raise RuntimeError("the transport broke")
+
+    r = client(broken).outcome("reply", unit="u0042")
     assert (r.inserted, r.duplicates) == (0, 0)
     assert r.error is not None and r.error.code == "client_error" and r.error.status == 0
     assert warnings(caplog) == ["bobr: outcome not stored: client_error (status 0)"]
@@ -214,7 +250,7 @@ def test_score_returns_bobrs_error_and_an_answer_with_no_score() -> None:
     assert r.error is not None and (r.error.code, r.error.status) == ("bad_response", 200)
 
     r = client(lambda q: httpx.Response(200, content=b"<html>")).score("c1", name="user_rating", value=1)
-    assert r.error is not None and (r.error.code, r.error.status) == ("local", 0)
+    assert r.error is not None and (r.error.code, r.error.status) == ("bad_response", 200)
 
 
 def test_async_outcome_and_score(caplog: pytest.LogCaptureFixture) -> None:

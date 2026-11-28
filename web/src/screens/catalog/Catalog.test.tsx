@@ -42,12 +42,12 @@ describe('catalog list', () => {
   it('writes a new search into the address', async () => {
     const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
     await screen.findByRole('link', { name: 'nimbus/cirrus-1' });
-    await user.type(screen.getByLabelText('Search the catalog'), 'provider:demo-a swift{Enter}');
+    await user.type(screen.getByLabelText('Search the catalog'), 'provider:fake-a swift{Enter}');
     await waitFor(() => expect(screen.queryByRole('link', { name: 'nimbus/cirrus-1' })).toBeNull());
-    expect(window.location.hash).toContain('provider=demo-a');
+    expect(window.location.hash).toContain('provider=fake-a');
     expect(window.location.hash).toContain('q=swift');
     const last = asked(calls, MODELS).at(-1)!;
-    expect(last.get('provider')).toBe('demo-a');
+    expect(last.get('provider')).toBe('fake-a');
     expect(last.get('q')).toBe('swift');
     expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2', 'acme/swift-3', 'acme/swift-4']);
   });
@@ -94,6 +94,9 @@ describe('catalog list', () => {
     renderWithApp({ routes: fixtures, hash: '#/catalog?q=nothing-like-it' });
     expect(await screen.findByText('Nothing in the catalog matches.')).toBeTruthy();
     expect(screen.queryByText('The catalog is empty.')).toBeNull();
+    // Clear search empties the query and lists the whole catalog again.
+    const clear = screen.getByRole('link', { name: 'Clear search' });
+    expect(clear.getAttribute('href')).toBe('#/catalog');
   });
 });
 
@@ -108,8 +111,8 @@ describe("the week's changes", () => {
     expect(since).toBeLessThanOrEqual(now - WEEK + 60_000);
     expect(ask.get('limit')).toBe('500');
     expect(within(strip).getByRole('link', { name: 'acme/swift-4 added' }).getAttribute('href')).toBe('#/catalog/acme/swift-4');
-    expect(within(strip).getByText('demo-a/swift-3 input price: $3.00 to $2.40')).toBeTruthy();
-    expect(within(strip).queryByRole('link', { name: /demo-a\/swift-3/ })).toBeNull(); // an offer has no page
+    expect(within(strip).getByText('fake-a/swift-3 input price: $2.50 to $3.00')).toBeTruthy();
+    expect(within(strip).queryByRole('link', { name: /fake-a\/swift-3/ })).toBeNull(); // an offer has no page
     expect(within(strip).getAllByRole('listitem')).toHaveLength(4);
     expect(within(strip).queryByText(/more$/)).toBeNull();
     expect(asked(calls, DIFF)).toHaveLength(1); // the same since on every render
@@ -158,14 +161,15 @@ describe('one identity', () => {
     expect(within(head).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(
       ['Provider', 'Id', 'Input', 'Output', 'Cache', 'Context', 'Thinking', 'Status', 'Retires', 'Linked by'],
     );
-    expect(rows).toHaveLength(2);
-    expect(cells(rows[0])).toEqual(['demo-a', 'swift-3', '$2.40', '$12.00', '$0.2400', '200k', 'low, medium, high', 'ga', '-', 'file']);
-    expect(cells(rows[1])).toEqual(['demo-b', 'swift-3', '$3.00', '$12.00', '-', '200k', '-', 'ga', '-', 'file']);
+    expect(rows).toHaveLength(3);
+    expect(cells(rows[0])).toEqual(['fake-a', 'swift-3', '$3.00', '$15.00', '$0.3000', '200k', 'low, medium, high', 'ga', '-', 'file']);
+    expect(cells(rows[1])).toEqual(['fake-b', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'ga', '-', 'file']);
+    expect(cells(rows[2])).toEqual(['fake-c', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'ga', '-', 'file']);
     expect(calls.some((c) => c.path === '/admin/v1/catalog/models/acme/swift-3')).toBe(true);
 
     // A source URL on the web links the provider in a new tab; anything else is plain text.
-    const link = within(rows[0]).getByRole('link', { name: 'demo-a' });
-    expect(link.getAttribute('href')).toBe('https://demo-a.example.com/pricing');
+    const link = within(rows[0]).getByRole('link', { name: 'fake-a' });
+    expect(link.getAttribute('href')).toBe('https://fake-a.example.com/pricing');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noreferrer');
     expect(within(rows[1]).queryByRole('link')).toBeNull();
@@ -183,7 +187,7 @@ describe('one identity', () => {
     const [, a, b] = within(table).getAllByRole('row');
     expect(cells(a)[8]).toBe('2026-12-14, successor acme/swift-3');
     expect(within(a).queryByRole('link')).toBeNull();
-    expect(within(b).getByRole('link', { name: 'demo-b' }).getAttribute('href')).toBe('https://demo-b.example.com/pricing');
+    expect(within(b).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('https://fake-b.example.com/pricing');
   });
 
   it("shows the identity's facts, its family a link to the filtered list", async () => {

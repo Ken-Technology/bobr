@@ -119,7 +119,7 @@ describe('span panel: scores', () => {
     await user.click(add);
     await waitFor(() => expect(sent(calls, 'POST', '/v1/scores')).toHaveLength(1));
     const post = sent(calls, 'POST', '/v1/scores')[0];
-    expect(bodyOf(post)).toEqual({ scores: [{ trace_id: '0af7651916cd43dd8448eb211c80319c', span_id: '00f067aa0ba90204', name: 'correct', value: 1 }] });
+    expect(bodyOf(post)).toEqual({ scores: [{ trace_id: AGENT_TRACE, span_id: '00f067aa0ba90204', name: 'correct', value: 1 }] });
     expect(post.headers['Authorization']).toBe('Bearer bobr_test_key');
     const list = await region(s5, 'Scores');
     await waitFor(() => expect(within(list).getAllByText('correct')).toHaveLength(2)); // the list reloads
@@ -159,7 +159,7 @@ describe('span panel: scores', () => {
     await within(list).findByText('correct');
     expect(within(s5).queryByRole('form', { name: 'Add a score' })).toBeNull();
     expect(list.textContent).toContain('Scoring from the app needs an API key sign-in. From a terminal:');
-    expect(within(list).getByText(`bobr score add --trace 0af7651916cd43dd8448eb211c80319c --span 00f067aa0ba90204 --name <name> --value <value>`)).toBeTruthy();
+    expect(within(list).getByText(`bobr score add --trace ${AGENT_TRACE} --span 00f067aa0ba90204 --name <name> --value <value>`)).toBeTruthy();
     expect(within(s5).queryByRole('button', { name: /delete score/i })).toBeNull(); // no route deletes a score
 
     const root = await region(await open(user, 0), 'Scores');

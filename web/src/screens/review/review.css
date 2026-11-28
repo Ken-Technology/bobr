@@ -49,6 +49,8 @@
 .rv .rv-named{display:flex;flex-wrap:wrap;gap:2px 12px;min-width:0}
 .rv .rv-obj,.rv .rv-succ{min-width:0;overflow-wrap:anywhere}
 .rv .rv-num{text-align:right;white-space:nowrap}
+/* a label only a phone shows; elsewhere it stays for screen readers */
+.rv .rv-ph{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 @media (max-width:767px){
   .rv .rv-list{background:transparent;box-shadow:none;display:flex;flex-direction:column;gap:10px}
@@ -68,4 +70,5 @@
   .rv .rv-ret > .rv-succ{grid-column:1 / -1}
   .rv .rv-ret > .faint:last-child{display:none}
   .rv .rv-tr.th + .rv-tr{border-top:0}
+  .rv .rv-ph{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal}
 }

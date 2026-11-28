@@ -12,7 +12,7 @@ import { dateShort, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { Button, ErrorState, Field, Panel } from '../../ui/kit';
 import { changeLines, headerProblem, isNotBuilt, NAME } from '../registry/registry';
-import { afterLimitText, amount, type BudgetPreview, type BudgetPreviewWindow, type BudgetSpec, dateTime, unit, windowTitle } from './budgets';
+import { afterLimitText, amount, type BudgetPreview, type BudgetPreviewWindow, type BudgetSpec, dateTime, dateTimeYear, unit, windowTitle } from './budgets';
 
 const TEMPLATE = { match: { vendor: [] }, limit: 100, window: 'month', alert_at: [0.8] };
 const NEW_HINT = 'Name at least one vendor, model, group or operation, or leave match empty to cap everything';
@@ -186,8 +186,8 @@ function Form({ object, onClose, onSaved }: { object?: ApiObject; onClose(): voi
   );
 }
 
-// ExemptTable lists the spec's exempt entries, read from the text: the models, until when, and whether
-// the entry is live or has expired. It shows nothing while the text does not parse or has no entry. It is
+// ExemptTable lists the spec's exempt entries, read from the text: the models, until when (with the year
+// when it is not this one), and whether the entry is live or has expired. It shows nothing while the text does not parse or has no entry. It is
 // read-only: the JSON text sets the list.
 function ExemptTable({ text }: { text: string }) {
   let exempt: unknown;
@@ -197,7 +197,7 @@ function ExemptTable({ text }: { text: string }) {
     return null;
   }
   if (!Array.isArray(exempt) || exempt.length === 0) return null;
-  const now = Date.now();
+  const now = new Date();
   return (
     <section className="bud-exempt">
       <h3>Exempt models</h3>
@@ -214,8 +214,8 @@ function ExemptTable({ text }: { text: string }) {
             return (
               <tr key={i}>
                 <td className="mono">{models}</td>
-                <td>{Number.isNaN(at) ? until : dateTime(until)}</td>
-                <td>{Number.isNaN(at) ? '' : at < now ? 'expired' : 'live'}</td>
+                <td>{Number.isNaN(at) ? until : dateTimeYear(until, now)}</td>
+                <td>{Number.isNaN(at) ? '' : at < now.getTime() ? 'expired' : 'live'}</td>
               </tr>
             );
           })}

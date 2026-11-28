@@ -323,6 +323,10 @@ describe('spend', () => {
     const { user } = renderWithApp({ routes: [{ ...spend, reply: () => ({ body: { rows: [] } }) }], hash: '#/spend?by=operation&group=nope' });
     expect(await screen.findByText('No calls in November match this filter.')).toBeTruthy();
     expect(screen.getByText('Nothing spent in October by Oct 23')).toBeTruthy();  // not "by Oct 23" alone, read as November
+    // An all-zero month has no scale: the chart draws its $0 baseline and no gridline or label above it.
+    const chart = screen.getByRole('img', { name: /^Daily spend/ });
+    expect(chart.querySelectorAll('line.g-line')).toHaveLength(1);
+    expect([...chart.querySelectorAll('text')].map((t) => t.textContent).filter((t) => t!.startsWith('$'))).toEqual(['$0']);
     const clear = screen.getByRole('link', { name: 'Clear the filter' });
     expect(clear.getAttribute('href')).toBe('#/spend?by=operation');
 

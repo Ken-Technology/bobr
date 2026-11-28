@@ -55,8 +55,10 @@ def resolve(
     variant: str | None = None,
     pick: str | None = None,
     privacy: PrivacyNeed | None = None,
+    whole: bool = False,
 ) -> Generator[Effect, Any, Resolved]:
-    """Ask bobr for an operation's config and cache it (R7)."""
+    """Ask bobr for an operation's config and cache it (R7). With whole, the timeout bounds the request with its
+    body, as the background refresh needs: a body that drips never keeps it running."""
     need = tenancy.privacy_header(privacy)  # a bad region raises here, before anything is sent
     pairs = [("operation", operation), ("type", "chat")]
     pairs += [(name, value) for name, value in (("model", model), ("tenant", tenant), ("entity", entity)) if value]
@@ -65,7 +67,7 @@ def resolve(
     # only a lower-case true or false.
     pairs.append(("variant", variant) if variant else ("fallback", "true"))
     headers = {"Authorization": f"Bearer {state.key}", "Accept": "application/json"}
-    answer: object = yield HTTPRequest("GET", f"{state.url}/admin/v1/resolve?{urlencode(pairs)}", headers)
+    answer: object = yield HTTPRequest("GET", f"{state.url}/admin/v1/resolve?{urlencode(pairs)}", headers, whole=whole)
     if not isinstance(answer, (HTTPResponse, NoAnswer)):
         raise TypeError(f"an HTTPRequest was answered with {type(answer).__name__}")
     if isinstance(answer, NoAnswer) or answer.status != 200:
@@ -109,7 +111,8 @@ def maybe_refresh(state: State, req: call.CallRequest) -> Generator[Effect, Any,
 
 
 def _refresh(state: State, req: call.CallRequest, key: str) -> Generator[Effect, Any, None]:
-    """The background resolve maybe_refresh starts. A failed one keeps the old config."""
+    """The background resolve maybe_refresh starts, bounded as a whole by the timeout, so flush() and close() never
+    wait on a body that drips. A failed one keeps the old config."""
     try:
         with contextlib.suppress(Exception):
             yield from resolve(
@@ -121,6 +124,7 @@ def _refresh(state: State, req: call.CallRequest, key: str) -> Generator[Effect,
                 variant=req.variant,
                 pick=req.pick,
                 privacy=req.privacy,
+                whole=True,
             )
     finally:
         with state.lock:
@@ -128,7 +132,9 @@ def _refresh(state: State, req: call.CallRequest, key: str) -> Generator[Effect,
 
 
 def configs_from_bytes(data: bytes | None) -> dict[str, CachedConfig]:
-    """R12's config file read back; {} for a missing or invalid file."""
+    """R12's config file read back; {} for a missing or invalid file. A key of another form than cache_key's four or
+    six values (the three values of an older SDK) is skipped: it never matches a lookup, and would be saved back
+    forever."""
     if data is None:
         return {}
     try:
@@ -137,7 +143,7 @@ def configs_from_bytes(data: bytes | None) -> dict[str, CachedConfig]:
             return {}
         configs: dict[str, CachedConfig] = {}
         for key, value in cast(dict[str, object], parsed).items():
-            if not isinstance(value, dict):
+            if len(key.split("\u0000")) not in (4, 6) or not isinstance(value, dict):
                 continue
             entry = cast(dict[str, object], value)
             resolved, at = entry.get("resolved"), entry.get("at")

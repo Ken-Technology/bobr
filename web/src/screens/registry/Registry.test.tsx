@@ -68,7 +68,7 @@ function routes(writes: ApiRequest[], objects: Objects = OBJECTS): FixtureRoute[
 describe('registry', () => {
   it('shows what an operation runs, inherited values named by their source', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/support.classify' });
-    expect(await screen.findByText('small-1')).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'small-1' })).toBeTruthy();
     expect(screen.getAllByText('from group').length).toBeGreaterThan(0);
   });
 
@@ -95,15 +95,15 @@ describe('registry', () => {
       ],
       group: [obj('group', 'support', { settings: { model: 'small-1', eval_gate: 'required' } })],
     };
-    const gateRow = async () => (await screen.findByText('eval_gate', { selector: 'dt' })).parentElement?.textContent;
+    const gateRow = async () => (await screen.findByText('Eval gate', { selector: 'dt' })).parentElement?.textContent;
     renderWithApp({ routes: routes([], gated), hash: '#/operations/support.classify' });
-    expect(await gateRow()).toBe('eval_gate"required"from group');
+    expect(await gateRow()).toBe('Eval gaterequiredfrom group');
     cleanup();
     renderWithApp({ routes: routes([], gated), hash: '#/operations/support.loose' });
-    expect(await gateRow()).toBe('eval_gate"off"');
+    expect(await gateRow()).toBe('Eval gateoff');
     cleanup();
     renderWithApp({ routes: routes([], gated), hash: '#/operations/search.embed' });
-    expect(await gateRow()).toBe('eval_gateNot set (off)');
+    expect(await gateRow()).toBe('Eval gateNot set (off)');
   });
 
   it('draws the route in the vendor order the operation sets, with timeouts and own capabilities', async () => {
@@ -125,6 +125,14 @@ describe('registry', () => {
     const head = card.querySelector('.rg-tr.th') as HTMLElement;
     expect([...head.children].map((c) => c.textContent)).toEqual(['Operation', 'Type', 'Model', 'Thinking', '']);
     expect(head.nextElementSibling?.textContent).toContain('support.classify');
+  });
+
+  it("puts each operation's type and thinking level on the line a phone shows under its name", async () => {
+    renderWithApp({ routes: routes([]), hash: '#/operations' });
+    const sub = (name: string) => rowOf(name).querySelector('.rg-sub')?.textContent;
+    await screen.findByRole('link', { name: 'support.reply' });
+    expect(sub('support.reply')).toBe('chat · thinking medium');
+    expect(sub('support.classify')).toBe('chat');
   });
 
   it('filters the operations by the model they run, and by name', async () => {
@@ -163,13 +171,28 @@ describe('registry: screens', () => {
   it('lists the vendors with the secret that holds each key and the count of extra headers', async () => {
     renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
     expect(await screen.findByText('fake-a')).toBeTruthy();
-    expect(rowOf('fake-a').textContent).toContain('Key from secret fake-a-key');
+    expect(rowOf('fake-a').textContent).toContain('secret fake-a-key');
+    expect(rowOf('fake-a').textContent).not.toContain('Key from secret');
+    // The cells cut long text, so each keeps its full value in its title.
+    expect(within(rowOf('fake-a')).getByText('fake-a-key').parentElement?.getAttribute('title')).toBe('Key from secret fake-a-key');
+    expect(within(rowOf('fake-a')).getByText('https://fake-a.example.com/v1').getAttribute('title')).toBe('https://fake-a.example.com/v1');
     expect(rowOf('fake-a').textContent).toContain('1 extra header');
     expect(rowOf('fake-b').textContent).toContain('No key');
     expect(rowOf('fake-b').textContent).toContain('No extra headers');
     expect(rowOf('fake-c').textContent).toContain('2 extra headers');
     expect(screen.getByRole('button', { name: 'Edit vendor fake-a' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New vendor' })).toBeTruthy();
+  });
+
+  it("gives every vendor row's actions room for three buttons when one vendor is mapped", async () => {
+    renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
+    await screen.findByText('fake-a');
+    expect(rowOf('fake-a').classList.contains('ed3')).toBe(false);
+    cleanup();
+    const mapped: Objects = { ...vendors, vendor: [...vendors.vendor, obj('vendor', 'fake-j', { adapter: 'mapped', base_url: 'http://127.0.0.1:9923' })] };
+    renderWithApp({ routes: routes([], mapped), hash: '#/vendors' });
+    await screen.findByText('fake-j');
+    expect([...document.querySelectorAll('.rg-vendor')].every((r) => r.classList.contains('ed3'))).toBe(true);
   });
 
   it('shows no vendor edits below admin', async () => {
@@ -210,18 +233,21 @@ describe('registry: screens', () => {
       ...OBJECTS,
       settings: [obj('settings', 'project', {
         defaults: { thinking: 'low' }, change_webhook_url: 'https://hooks.example.com/bobr', webhook_secret_ref: 'hook-secret',
-        members: { 'bo@example.com': 'read', 'ana@example.com': 'admin' },
+        members: { 'bo@example.com': 'read', 'ana@example.com': 'admin', '@example.com': 'read' },
       })],
     };
-    renderWithApp({ routes: routes([], settings), hash: '#/settings' });
+    const { user } = renderWithApp({ routes: routes([], settings), hash: '#/settings' });
     expect(await screen.findByText('Captured text is kept for 30 days')).toBeTruthy();
     expect(screen.getByText('https://hooks.example.com/bobr')).toBeTruthy();
     expect(screen.getByText('hook-secret').parentElement?.textContent).toBe('Signed with secret hook-secret');
     const members = [...document.querySelectorAll('.rg-member')].map((m) => m.textContent);
-    expect(members).toEqual(['ana@example.comadmin', 'bo@example.comread']);
+    expect(members).toEqual(['Anyone at example.comread', 'ana@example.comadmin', 'bo@example.comread']);
     expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
     const defaults = screen.getByText('Defaults').closest('.card') as HTMLElement;
-    expect(within(defaults).getByText('eval_gate', { selector: 'dt' }).parentElement?.textContent).toBe('eval_gateNot set (off)');
+    expect(within(defaults).getByText('Eval gate', { selector: 'dt' }).parentElement?.textContent).toBe('Eval gateNot set (off)');
+    expect(within(defaults).getByText('Thinking', { selector: 'dt' }).parentElement?.textContent).toBe('Thinkinglow');
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText('Edit project settings', { selector: '.ph-t' })).toBeTruthy();
   });
 
   it('says no one can sign in without members, and Edit creates the settings object when there is none', async () => {
@@ -230,7 +256,7 @@ describe('registry: screens', () => {
     expect(await screen.findByText('No one can sign in to this project yet.')).toBeTruthy();
     expect(screen.getByText('Captured text is kept for 30 days')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Edit' }));
-    expect(screen.getByText('New settings project', { selector: '.ph-t' })).toBeTruthy();
+    expect(screen.getByText('New project settings', { selector: '.ph-t' })).toBeTruthy();
     expect(screen.queryByLabelText('Name')).toBeNull();
     await user.type(screen.getByLabelText('Reason'), 'first settings');
     await user.click(screen.getByRole('button', { name: 'Check' }));
@@ -239,15 +265,29 @@ describe('registry: screens', () => {
     expect(JSON.parse(writes[0].body!)).toEqual({ spec: {}, expected_version: 0 });
   });
 
+  it('lists the models with every tier of their route, prices in cents, and a line a phone shows under the name', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/models' });
+    await screen.findByRole('link', { name: 'large-1' });
+    const cells = (name: string) => [...rowOf(name).children].map((c) => c.textContent);
+    expect(cells('large-1')).toEqual(['large-1', 'chat', '$3.00 in, $15.00 out per 1M tokens', 'fake-a, fake-b → fake-c', 'chat · fake-a, fake-b → fake-c · $3.00 in, $15.00 out']);
+    expect(cells('small-1')).toEqual(['small-1', 'chat', '$0.20 in, $0.80 out per 1M tokens', 'fake-b', 'chat · fake-b · $0.20 in, $0.80 out']);
+  });
+
+  it("titles each route segment with its vendor and share, since a narrow one cuts them", async () => {
+    renderWithApp({ routes: routes([]), hash: '#/models/large-1' });
+    await screen.findByText('Tier 2');
+    expect([...document.querySelectorAll('.rseg')].map((x) => x.getAttribute('title'))).toEqual(['fake-a 75%', 'fake-b 25%', 'fake-c 100%']);
+  });
+
   it('says how a price of 0 is billed', async () => {
     renderWithApp({ routes: routes([]), hash: '#/models/small-1' });
     expect(await screen.findByText('USD per 1M tokens')).toBeTruthy();
-    expect(priceOf('Input')).toBe('$0.2000');
+    expect(priceOf('Input')).toBe('$0.20');
     expect(priceOf('Cache read')).toBe('Billed at input');
     expect(priceOf('Cache write, 5 minutes')).toBe('Billed at input');
     expect(priceOf('Cache write, 1 hour')).toBe('Billed as a cache write');
     expect(priceOf('Reasoning')).toBe('Billed as output');
-    expect(priceOf('Output')).toBe('$0.8000');
+    expect(priceOf('Output')).toBe('$0.80');
   });
 
   it('gives a per-unit price in its unit, not per 1M tokens', async () => {
@@ -260,13 +300,13 @@ describe('registry: screens', () => {
     renderWithApp({ routes: routes([], perUnit), hash: '#/models/voice-1' });
     expect(await screen.findByText('USD per second')).toBeTruthy();
     expect(screen.queryByText(/per 1M tokens/)).toBeNull();
-    expect(priceOf('Per second')).toBe('$0.0060');
+    expect(priceOf('Per second')).toBe('$0.006');
     expect(screen.queryByText('Cache read')).toBeNull();
   });
 
   it('greys the thinking levels the model does not accept', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/support.reply' });
-    expect(await screen.findByText('large-1')).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'large-1' })).toBeTruthy();
     const faint = [...document.querySelectorAll('.lad-l span.x')].map((x) => x.textContent);
     expect(faint).toEqual(['None', 'Minimal', 'Max']);
     expect(document.querySelector('.lad-l span.on')?.textContent).toBe('Medium');
@@ -377,7 +417,7 @@ const changesRoute: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', r
 describe('registry: changes', () => {
   it('lists an operation\'s changes with what changed, who, on whose behalf and why', async () => {
     const { calls } = renderWithApp({ routes: [changesRoute, ...routes([])], hash: '#/operations/support.reply/changes' });
-    expect(await screen.findByText('settings.max_tokens: 256 to 512')).toBeTruthy();
+    expect(await screen.findByText('max tokens: 256 to 512')).toBeTruthy();
     expect(screen.getByText('longer answers')).toBeTruthy();
     expect(screen.getByText('TASK-7')).toBeTruthy();
     expect(screen.getByText('gateway')).toBeTruthy();
@@ -398,7 +438,7 @@ describe('registry: changes', () => {
         : { body: { changes: [CHANGES.changes[0]], next_cursor: 'p2' } }),
     };
     const { user } = renderWithApp({ routes: [paged, ...routes([])], hash: '#/operations/support.reply/changes' });
-    expect(await screen.findByText('settings.max_tokens: 256 to 512')).toBeTruthy();
+    expect(await screen.findByText('max tokens: 256 to 512')).toBeTruthy();
     expect(screen.queryByText('Created')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Created')).toBeTruthy();
@@ -437,12 +477,12 @@ describe('registry: changes', () => {
       },
     };
     const { user } = renderWithApp({ routes: [paged, revert, ...routes([])], hash: '#/operations/support.reply/changes' });
-    const entry = (await screen.findByText('settings.max_tokens: 256 to 512')).closest('.chg') as HTMLElement;
+    const entry = (await screen.findByText('max tokens: 256 to 512')).closest('.chg') as HTMLElement;
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
     await user.type(within(entry).getByLabelText('Reason'), 'too long');
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
-    expect(await screen.findByText('settings.max_tokens: 512 to 256')).toBeTruthy();
+    expect(await screen.findByText('max tokens: 512 to 256')).toBeTruthy();
     expect(screen.getAllByText('Created')).toHaveLength(1);
 
     release();
@@ -481,7 +521,7 @@ describe('registry: editing', () => {
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('settings.max_tokens: 512 to 1024')).toBeTruthy();
+    expect(await screen.findByText('max tokens: 512 to 1,024')).toBeTruthy();
     expect(writes[0].query.get('dry_run')).toBe('true');
     expect(writes[0].headers['X-Bobr-Reason']).toBe('longer replies');
 
@@ -507,7 +547,7 @@ describe('registry: editing', () => {
   it('hides edits from a reader', async () => {
     const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
     renderWithApp({ routes: [reader, ...routes([])], hash: '#/operations/support.reply' });
-    expect(await screen.findByText('large-1')).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'large-1' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
@@ -632,7 +672,7 @@ describe('registry: editing', () => {
       },
     };
     const { user, calls } = renderWithApp({ routes: [changesRoute, revert, ...routes([])], hash: '#/operations/support.reply/changes' });
-    const line = await screen.findByText('settings.max_tokens: 256 to 512');
+    const line = await screen.findByText('max tokens: 256 to 512');
     const entry = line.closest('.chg') as HTMLElement;
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
     await user.type(within(entry).getByLabelText('Reason'), 'too long');
@@ -646,7 +686,7 @@ describe('registry: editing', () => {
   it('says that reverting the change that created the object deletes it', async () => {
     const { user } = renderWithApp({ routes: [changesRoute, ...routes([])], hash: '#/operations/support.reply/changes' });
     const created = (await screen.findByText('Created')).closest('.chg') as HTMLElement;
-    const edit = screen.getByText('settings.max_tokens: 256 to 512').closest('.chg') as HTMLElement;
+    const edit = screen.getByText('max tokens: 256 to 512').closest('.chg') as HTMLElement;
     await user.click(within(created).getByRole('button', { name: 'Revert' }));
     expect(within(created).getByText('This change created operation support.reply, so reverting it deletes the operation.')).toBeTruthy();
     await user.click(within(edit).getByRole('button', { name: 'Revert' }));
@@ -660,7 +700,7 @@ describe('registry: editing', () => {
       reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'reverting a capture change needs the admin role' } } }),
     };
     const { user } = renderWithApp({ routes: [changesRoute, forbidden, ...routes([])], hash: '#/operations/support.reply/changes' });
-    const entry = (await screen.findByText('settings.max_tokens: 256 to 512')).closest('.chg') as HTMLElement;
+    const entry = (await screen.findByText('max tokens: 256 to 512')).closest('.chg') as HTMLElement;
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
     await user.type(within(entry).getByLabelText('Reason'), 'undo');
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
@@ -669,9 +709,24 @@ describe('registry: editing', () => {
 });
 
 describe('registry: demo fixtures', () => {
+  it("show support.reply's prompt as the prompts fixtures bind it, named as the server names it", async () => {
+    renderWithApp({ routes: fixtures, hash: '#/operations/support.reply' });
+    expect((await screen.findByText('Prompt', { selector: 'dt' })).parentElement?.textContent).toBe('Promptsupport/reply-system@production');
+  });
+
+  it("give each model change a reason that fits it", async () => {
+    renderWithApp({ routes: fixtures, hash: '#/models/large-1' });
+    const why = async (line: string) => ((await screen.findByText(line)).closest('.chg') as HTMLElement).querySelector('.why')?.textContent;
+    expect(await why('output price: $12.00 to $15.00')).toContain('Vendor raised its output price');
+    expect(await why('types: set to chat')).toContain('Added chat');
+    cleanup();
+    renderWithApp({ routes: fixtures, hash: '#/models/embed-1' });
+    expect(await why('input price: $0.016 to $0.022')).toContain('Vendor raised its input price');
+  });
+
   it('answer a check, a save and a revert as the server would', async () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/operations/support.reply/changes' });
-    expect(await screen.findByText('settings.temperature: removed (was 0.7)')).toBeTruthy();
+    expect(await screen.findByText('temperature: removed (was 0.7)')).toBeTruthy();
     expect(screen.getByText('TASK-7')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
@@ -683,12 +738,12 @@ describe('registry: demo fixtures', () => {
     await user.paste(JSON.stringify(edited));
     await user.type(screen.getByLabelText('Reason'), 'room for longer replies');
     await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('settings.max_tokens: 1024 to 2048')).toBeTruthy();
+    expect(await screen.findByText('max tokens: 1,024 to 2,048')).toBeTruthy();
     const dry = calls.filter((c) => c.method === 'PUT').at(-1)!;
     expect(dry.query.get('dry_run')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
-    const saved = (await screen.findAllByText('settings.max_tokens: 1024 to 2048'))[0];
+    const saved = (await screen.findAllByText('max tokens: 1,024 to 2,048'))[0];
     const entry = saved.closest('.chg') as HTMLElement;
     expect(within(entry).getByText('v5')).toBeTruthy();
 
@@ -696,7 +751,7 @@ describe('registry: demo fixtures', () => {
     await user.type(within(entry).getByLabelText('Reason'), 'back to the old limit');
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
     expect(await screen.findByText(/^Reverted change \d+$/)).toBeTruthy();
-    const reverted = screen.getByText('settings.max_tokens: 2048 to 1024').closest('.chg') as HTMLElement;
+    const reverted = screen.getByText('max tokens: 2,048 to 1,024').closest('.chg') as HTMLElement;
     expect(within(reverted).getByText('v6')).toBeTruthy();
     expect(within(reverted).getByText(/^Reverted change \d+$/)).toBeTruthy();
   });

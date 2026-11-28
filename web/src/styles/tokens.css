@@ -1,11 +1,13 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+/* --line draws cards and dividers; --line-strong, 3:1 on the page, only input outlines. --faint is the
+   lightest text, 4.5:1 on the page. */
 :root{
   color-scheme:light;
   --canvas:#f5f5f5;--surface:#ffffff;--raised:#ffffff;--well:#f7f7f7;
-  --line:#e5e5e5;--track:#ececec;
-  --text:#232323;--text-2:#333333;--muted:#666666;--faint:#8c8c8c;
+  --line:#e5e5e5;--line-strong:#8f8f8f;--track:#ececec;
+  --text:#232323;--text-2:#333333;--muted:#666666;--faint:#767676;
   --hover:color-mix(in srgb,#232323 6%,transparent);
   --focus-tint:color-mix(in srgb,#232323 4%,transparent);
   --sel:color-mix(in srgb,#232323 10%,transparent);
@@ -28,8 +30,8 @@
 .dark{
   color-scheme:dark;
   --canvas:#141210;--surface:#1e1916;--raised:#2a241f;--well:#191512;
-  --line:color-mix(in srgb,#e8dfd4 9%,transparent);--track:#2f2823;
-  --text:#f2ebe4;--text-2:#dfd8cf;--muted:#b6aea5;--faint:#8f877e;
+  --line:color-mix(in srgb,#e8dfd4 9%,transparent);--line-strong:color-mix(in srgb,#e8dfd4 40%,transparent);--track:#2f2823;
+  --text:#f2ebe4;--text-2:#dfd8cf;--muted:#b6aea5;--faint:#938b82;
   --hover:color-mix(in srgb,#f2ebe4 6%,transparent);
   --focus-tint:color-mix(in srgb,#f2ebe4 4%,transparent);
   --sel:color-mix(in srgb,#f2ebe4 10%,transparent);
