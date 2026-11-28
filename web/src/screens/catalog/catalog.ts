@@ -10,7 +10,7 @@ import type { CatalogChange } from './types';
 
 // CATALOG_TABS are the links every catalog screen shows in its header.
 export const CATALOG_TABS: { value: 'catalog' | 'families' | 'review'; label: string; href: string }[] = [
-  { value: 'catalog', label: 'Catalog', href: '#/catalog' },
+  { value: 'catalog', label: 'Identities', href: '#/catalog' },
   { value: 'families', label: 'Families', href: '#/families' },
   { value: 'review', label: 'Review', href: '#/review' },
 ];

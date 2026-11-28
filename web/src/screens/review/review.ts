@@ -34,14 +34,41 @@ function valueText(v: unknown): string {
   return JSON.stringify(v) ?? String(v);
 }
 
-// detailLines is what an item's details say: its reason (or a guard's text) first, then every other
-// key sorted by name, each line cut to LINE characters.
+// WORDS names the details keys bobr writes. Any other key keeps its raw "key: value" form.
+const WORDS: Record<string, string> = {
+  source: 'Source', guard: 'Guard', vendor: 'Vendor', id: 'Id', family: 'Family', current: 'Current', model: 'Model',
+  identity: 'Identity', release_date: 'Released', kept: 'Kept', kept_by: 'Kept by', refused: 'Refused', refused_by: 'Refused by',
+};
+
+// detailLine is one key of the details in words: "Run 7", "Source: demo"; an unknown key stays "key: value".
+function detailLine(k: string, v: unknown): string {
+  if (k === 'run_id' && (typeof v === 'number' || typeof v === 'string')) return `Run ${v}`;
+  return `${WORDS[k] ?? k}: ${valueText(v)}`;
+}
+
+// PRICE is a price guard's text: "offer <name> price.<class> would change from <old> to <new>: <why>", or
+// "would be <new>" when there was no price.
+const PRICE = /^offer (\S+) price\.([a-z_]+) would (?:change from (\S+) to (\S+)|be (\S+))(:.*)?$/s;
+
+// priceText says a price guard's text as the catalog's change lines do, in dollars: "offer fake-a/swift-3
+// input price would change from $3.00 to $3,000.00: ...". Any other text stays as it is.
+export function priceText(text: string): string {
+  const m = PRICE.exec(text);
+  if (!m) return text;
+  const [, name, field, from, to, only, why = ''] = m;
+  const usd = (s: string) => (Number.isFinite(Number(s)) ? money(Number(s)) : s);
+  const what = `offer ${name} ${field.replace(/_/g, ' ')} price`;
+  return only !== undefined ? `${what} would be ${usd(only)}${why}` : `${what} would change from ${usd(from)} to ${usd(to)}${why}`;
+}
+
+// detailLines is what an item's details say: its reason (or a guard's text, prices in dollars) first,
+// then every other key sorted by name and in words, each line cut to LINE characters.
 export function detailLines(item: ReviewItem): string[] {
   const d = detailsOf(item);
   const lines: string[] = [];
   if (typeof d.reason === 'string') lines.push(d.reason);
-  else if (typeof d.text === 'string') lines.push(d.text);
-  for (const k of Object.keys(d).filter((k) => !NAMED.has(k)).sort()) lines.push(`${k}: ${valueText(d[k])}`);
+  else if (typeof d.text === 'string') lines.push(priceText(d.text));
+  for (const k of Object.keys(d).filter((k) => !NAMED.has(k)).sort()) lines.push(detailLine(k, d[k]));
   return lines.map((l) => cut(l));
 }
 

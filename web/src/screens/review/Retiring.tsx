@@ -39,19 +39,22 @@ function Successor({ s }: { s: RetiringRow['successor'] }) {
   const d = s.delta_monthly_usd;
   return (
     <span className="rv-succ">
-      <Identity id={s.identity} />{' '}
+      <span className="muted rv-ph">Successor: </span>
+      <Identity id={s.identity} /><span className="rv-ph">,</span>{' '}
       <span className="muted">{typeof d === 'number' ? `${signedMoney(d)} a month` : 'unknown'}</span>
     </span>
   );
 }
 
+// Row is one retiring model. Its days and successor carry their labels, which only a phone shows: there
+// the table has no header.
 function Row({ r }: { r: RetiringRow }) {
   return (
     <div className="rv-tr rv-ret">
       <a className="mono rv-link rv-ell" href={href('models', r.model)}>{cut(r.model)}</a>
       <span className="rv-ell rv-id"><Identity id={r.catalog} /></span>
       <span className="rv-days">
-        <Status tone={daysTone(r.days_left)}>{r.days_left}</Status>
+        <Status tone={daysTone(r.days_left)}>{r.days_left}<span className="rv-ph">{r.days_left === 1 ? ' day left' : ' days left'}</span></Status>
         <span className="muted">{r.retires_at.slice(0, 10)}</span>
       </span>
       <span className="rv-named">
