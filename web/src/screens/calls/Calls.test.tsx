@@ -251,6 +251,12 @@ describe('calls', () => {
     await user.type(filter, 'op:support.reply{Enter}');
     expect(await screen.findByText('No calls match these filters.')).toBeTruthy();
     expect(window.location.hash).toBe('#/calls?q=op%3Asupport.reply');
+
+    // A filter that matches nothing offers to clear it, Show included.
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('No calls yet.')).toBeTruthy();
+    expect(window.location.hash).toBe('#/calls');
+    expect((filter as HTMLInputElement).value).toBe('');
   });
 
   it('shows a failed list with a retry', async () => {

@@ -61,10 +61,17 @@
   .tn .tn-keyrow > :nth-child(2),.tn .tn-keyrow > :nth-child(5),.tn .tn-keyrow > :nth-child(6),.tn .tn-keyrow > :nth-child(7),
   .tn .tn-keyrow > :nth-child(8),.tn .tn-keyrow > :nth-child(9){display:none}
   .tn .tn-keyrow > .tn-flags{grid-column:1/-1}
-  .tn .tn-pickrow{grid-template-columns:minmax(0,1fr) 100px}
-  .tn .tn-pickrow.ed{grid-template-columns:minmax(0,1fr) 100px 64px}
-  .tn .tn-pickrow > :nth-child(2),.tn .tn-pickrow > :nth-child(3){display:none}
+  /* A pick's model takes a second line under its scope; the stale marker stands apart from the scope, at
+     the right of its own column. */
+  .tn .tn-pickrow{grid-template-columns:minmax(0,1fr) 64px;row-gap:2px}
+  .tn .tn-pickrow.ed{grid-template-columns:minmax(0,1fr) 64px 64px}
+  .tn .tn-pickrow > :nth-child(1){grid-area:1/1}
+  .tn .tn-pickrow > :nth-child(2){grid-area:2/1;font-size:12.5px;color:var(--muted)}
+  .tn .tn-pickrow > :nth-child(3),.tn .tn-pickrow.th > :nth-child(2){display:none}
+  .tn .tn-pickrow > :nth-child(4){grid-area:1/2;justify-self:end;text-align:right}
+  .tn .tn-pickrow > .tn-flags{grid-area:1/3/3/4}
   .tn .tn-ovrow{grid-template-columns:minmax(0,1fr) auto}
+  .tn .tn-ovrow.th{display:none}
   .tn .tn-ovrow > :nth-child(2),.tn .tn-ovrow > :nth-child(3){display:none}
   .tn .tn-two{grid-template-columns:1fr}
   .tn .tn-half + .tn-half{border-left:0;border-top:1px solid var(--line)}
