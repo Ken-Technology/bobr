@@ -1498,8 +1498,13 @@ func (c *refClient) typeCall(m msg) (map[string]any, *sdkError) {
 		res["cost_usd"] = cost
 	}
 	if m.Op == "ocr" {
+		// An answer without a pages array is not an OCR answer: bad_response, as the three SDKs read it. A missing
+		// array is absent, never an empty one.
+		list, ok := out["pages"].([]any)
+		if !ok {
+			return nil, &sdkError{Code: "bad_response", Message: "bobr's OCR answer has no pages array", Status: 200, CallID: resp.Header.Get(core.HeaderCallID)}
+		}
 		pages := []any{}
-		list, _ := out["pages"].([]any)
 		for _, p := range list {
 			p, ok := p.(map[string]any)
 			if !ok {
@@ -2582,6 +2587,47 @@ func TestRefTypeCallAnswers(t *testing.T) {
 		}
 		if b, _ := json.Marshal(ans[c.field]); string(b) != c.out {
 			t.Errorf("%s: %s = %s, want %s", c.msg["op"], c.field, b, c.out)
+		}
+	}
+}
+
+// TestRefOcrNoPages pins that the reference driver reads a 200 OCR answer with no pages array (missing, null or
+// another type) as bad_response with the call id, as the TypeScript, Python and C# SDKs do, never as no pages. An
+// empty array is still an answer with no pages.
+func TestRefOcrNoPages(t *testing.T) {
+	answers := []string{`{"usage_info": {"pages_processed": 1}}`, `{"pages": null}`, `{"pages": {"0": {}}}`, `{"pages": []}`}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Document struct {
+				Name string `json:"document_name"`
+			} `json:"document"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		i, _ := strconv.Atoi(req.Document.Name) // the answer to send: the request names it, so no state is shared
+		w.Header().Set(core.HeaderCallID, "c1")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, answers[i])
+	}))
+	defer srv.Close()
+	d := newRefDriver(t)
+	if ans, err := d.Send(map[string]any{"op": "config", "url": srv.URL, "key": "k", "timeout_ms": 2000, "resolve_ttl_ms": 300000}); err != nil || ans["ok"] != true {
+		t.Fatalf("config = %v, %v", ans, err)
+	}
+	for i, body := range answers {
+		doc := map[string]any{"type": "document_url", "document_url": "https://example.com/a.pdf", "document_name": strconv.Itoa(i)}
+		ans, err := d.Send(map[string]any{"op": "ocr", "operation": "doc.read", "document": doc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body == `{"pages": []}` {
+			if b, _ := json.Marshal(ans["pages"]); ans["ok"] != true || string(b) != "[]" {
+				t.Errorf("answer %s = %v, want ok with no pages", body, ans)
+			}
+			continue
+		}
+		e, _ := ans["error"].(map[string]any)
+		if ans["ok"] != false || e["code"] != "bad_response" || e["status"] != float64(200) || e["call_id"] != "c1" {
+			t.Errorf("answer %s = %v, want bad_response with status 200 and call id c1", body, ans)
 		}
 	}
 }
