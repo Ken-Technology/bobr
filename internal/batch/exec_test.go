@@ -369,9 +369,12 @@ func TestExecutorFlexCircuitOpen(t *testing.T) {
 			row("a", "", ""))
 		h.flexChunk(t, job.ID)
 		h.round(t)
-		for deadline := time.Now().Add(30 * time.Second); o.refused.Load() < core.BatchMaxAttempts; time.Sleep(10 * time.Millisecond) {
+		// The clock moves after one refusal more than core.BatchMaxAttempts: the limiter counts a refusal before
+		// the executor decides the row's fate, so only the next admission shows the 4th refusal kept the row on
+		// flex. Moved at the 4th, the clock may meet its decision and fail the row at exactly 4 ledger rows.
+		for deadline := time.Now().Add(30 * time.Second); o.refused.Load() <= core.BatchMaxAttempts; time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(deadline) {
-				t.Fatalf("%d refusals, want %d", o.refused.Load(), core.BatchMaxAttempts)
+				t.Fatalf("%d refusals, want %d", o.refused.Load(), core.BatchMaxAttempts+1)
 			}
 		}
 		h.clock.at(job.DeadlineAt.Add(-40 * time.Second)) // the last moment (deadline - 30 s - 20 s) has passed
