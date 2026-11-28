@@ -76,7 +76,7 @@
   .exp-page .exp-table thead{display:none}
   .exp-page .exp-table,.exp-page .exp-table tbody,.exp-page .exp-table tr,.exp-page .exp-table td,.exp-page .exp-table tbody th{display:block}
   .exp-page .exp-table tr{padding:10px 14px;border-top:1px solid var(--line)}
-  .exp-page .exp-table td,.exp-page .exp-table tbody th{padding:3px 0;border-top:0;border-radius:0 !important}
+  .exp-page .exp-table td,.exp-page .exp-table tbody th{height:auto;padding:3px 0;border-top:0;border-radius:0 !important}
   .exp-page .exp-table td[data-label]::before{content:attr(data-label);display:block;font-size:11.5px;color:var(--muted)}
   .exp-page .exp-cmp{min-width:0}
 }

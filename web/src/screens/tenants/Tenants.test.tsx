@@ -171,7 +171,9 @@ describe('tenants', () => {
     expect(cell(k, 'mode')).toBe('fallback');
     expect(cell(k, 'claims')).toBe('ZDR accountno training on requestregion eu');
     expect(within(k).getByText('ZDR account').getAttribute('title')).toBe('Signed terms, 2026');
-    expect(cell(k, 'created')).toBe('by ana@example.com, Nov 1');
+    // The date, then its author on a line of their own that may end in an ellipsis: the title has both.
+    expect([...k.querySelector('.tn-created')!.children].map((c) => c.textContent)).toEqual(['Nov 1', 'by ana@example.com']);
+    expect(k.querySelector('.tn-created')!.getAttribute('title')).toBe('Nov 1 by ana@example.com');
     expect(cell(k, 'ok')).toBe('3 min ago');
     expect(cell(k, 'err')).toBe('-');
     expect(cell(k, 'calls')).toBe('1,204');
@@ -348,6 +350,9 @@ describe('tenants', () => {
   it('lists the overrides that apply', async () => {
     renderWithApp({ routes: routes(), hash: '#/tenants/beta' });
     const row = (await screen.findByText('beta-private')).closest('.tn-tr') as HTMLElement;
+    const head = row.previousElementSibling as HTMLElement;
+    expect(head.matches('.tn-ovrow.th')).toBe(true);
+    expect([...head.children].map((c) => c.textContent)).toEqual(['Name', 'Scope', 'Settings', '']);
     expect(cell(row, 'target')).toBe('operation support.reply');
     expect(within(row).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     expect(cell(row, 'settings')).toBe('privacy, thinking');

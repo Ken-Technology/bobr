@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money, moneyShort, timeOfDay } from '../../lib/format';
+import { PHONE } from '../../lib/usePhone';
 import { shortId } from './batch';
 import { batchData, batchRoutes, T0 } from './fixtures';
 import { nav } from './index';
@@ -19,13 +20,20 @@ const num = (testId: string, attr: string) => Number(screen.getByTestId(testId).
 // apex is a mark's tip: the first point of its triangle.
 const apex = (testId: string) => Number(screen.getByTestId(testId).getAttribute('points')!.split(' ')[0].split(',')[0]);
 const rightEdge = (testId: string) => num(testId, 'x') + num(testId, 'width');
+// phone makes the window a phone's width.
+const phone = () =>
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
+const WHY = 'Escalated to sync, so the hedge tax was paid with no batch discount.';
 
 describe('batch jobs', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it('the Batch nav entry opens the list', async () => {
     expect(nav).toEqual([{ path: 'batch', label: 'Batch', icon: 'stack', order: 62 }]);
@@ -116,10 +124,71 @@ describe('batch jobs', () => {
 
     const events = within(screen.getByRole('table', { name: 'Events' }));
     const escalated = events.getByText('escalated').closest('tr')!;
-    expect(escalated.textContent).toContain('rows: 50, from: fake-a@batch, to: fake-a@sync, est_usd: $0.84');
+    expect(escalated.textContent).toContain(`From fake-a@batch · To fake-a@sync · Estimate ${money(0.84)}`);
     expect(escalated.textContent).toContain(shortId(batch.id));
     const kinds = events.getAllByRole('row').slice(1).map((r) => r.children[1].textContent);
     expect(kinds).toEqual(['created', 'started', 'planned', 'submitted', 'cancel_ahead', 'escalated', 'ingested', 'completed']);
+  });
+
+  it('a phone shows each job as a card row, not the wide table', async () => {
+    phone();
+    const d = data();
+    renderWithApp({ routes: batchRoutes(d), hash: '#/batch' });
+    const list = within(await screen.findByRole('list', { name: 'Batch jobs' }));
+    expect(screen.queryByRole('table', { name: 'Batch jobs' })).toBeNull();
+    const [run, esc] = d.jobs;
+    const item = list.getByRole('link', { name: /8c0f5a17/ });
+    expect(item.getAttribute('href')).toBe(`#/batch/${run.id}`);
+    expect(item.textContent).toContain('running');
+    expect(item.textContent).toContain('catalog.tag');
+    expect(item.textContent).toContain(`38 of 100 done · ${moneyShort(run.cost_usd)} · due ${timeOfDay(run.deadline_at!).slice(0, 5)}`);
+    expect(list.getByRole('link', { name: /7d2e6b05/ }).textContent).toContain(`50 of 50 done · ${moneyShort(esc.cost_usd)} · due`);
+  });
+
+  it('a phone stacks each event: time and kind, then its detail', async () => {
+    phone();
+    const d = data();
+    renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.escalated.job.id}` });
+    const list = within(await screen.findByRole('list', { name: 'Events' }));
+    expect(screen.queryByRole('table', { name: 'Events' })).toBeNull();
+    const items = list.getAllByRole('listitem');
+    expect(items).toHaveLength(8);
+    const escalated = items[5];
+    expect(escalated.querySelector('.bj-ev1')!.textContent).toContain('escalated');
+    expect(escalated.querySelector('.bj-ev1')!.textContent).toContain('50 rows');
+    expect(escalated.querySelector('.bj-ev2')!.textContent).toBe(`From fake-a@batch · To fake-a@sync · Estimate ${money(0.84)}`);
+  });
+
+  it('says why savings are below zero when the hedge tax was paid', async () => {
+    const d = data();
+    renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.escalated.job.id}` });
+    await screen.findByTestId('money-line');
+    expect(screen.getByText(WHY)).toBeTruthy();
+    cleanup();
+
+    renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.completed.job.id}` });
+    await screen.findByTestId('money-line');
+    expect(screen.queryByText(WHY)).toBeNull();
+  });
+
+  it('an unknown job says so and links to every job', async () => {
+    const id = '00000000-0000-7000-8000-000000000000';
+    renderWithApp({ routes: batchRoutes(data()), hash: `#/batch/${id}` });
+    expect(await screen.findByText('No batch job with this id')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All jobs' }).getAttribute('href')).toBe('#/batch');
+    expect(screen.getByRole('heading', { name: 'Batch job' })).toBeTruthy();
+    expect(screen.queryByText(/not found/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('the demo jobs that ran have events', async () => {
+    const d = data();
+    expect(d.running.events.map((e) => e.kind)).toEqual(['created', 'started', 'planned', 'submitted']);
+    expect(d.completed.events.map((e) => e.kind)).toEqual(['created', 'started', 'planned', 'submitted', 'completed']);
+    renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.running.job.id}` });
+    const events = within(await screen.findByRole('table', { name: 'Events' }));
+    expect(events.getByText('Vendor batch batch_demo_0002')).toBeTruthy();
+    expect(screen.queryByText('No events yet.')).toBeNull();
   });
 
   it('the job page links to its calls', async () => {

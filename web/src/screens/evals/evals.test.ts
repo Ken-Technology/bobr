@@ -13,9 +13,11 @@ import {
   fmtScore,
   gateCandidate,
   headline,
+  judgesBelowGate,
   judgesOf,
   lastDone,
   type PairedDiff,
+  recorded,
   runStatus,
   seesHoldout,
   trendPoints,
@@ -207,5 +209,28 @@ describe('formats', () => {
     expect(fmtDiff(0)).toBe('+0.000');
     expect(fmtDiff(-0.0001)).toBe('+0.000');
     expect(fmtDiff(null)).toBe('-');
+  });
+});
+
+describe('the gate and the numbers a run recorded', () => {
+  it("reads the judges the gate leaves out from the server's reasons", () => {
+    const below = judgesBelowGate({
+      answer: 'undecided',
+      reasons: [
+        'decided on the code checks',
+        'judge helpful v2 is advisory (too few held-out labels): its scores are shown, not counted',
+        'judge tone v1 is uncalibrated: its scores are shown, not counted',
+        'the run is still running',
+      ],
+    });
+    expect([...below]).toEqual([['helpful', 'advisory'], ['tone', 'uncalibrated']]);
+    expect(judgesBelowGate(undefined).size).toBe(0);
+  });
+
+  it('counts a 0 as not recorded only on an imported run', () => {
+    expect(recorded(0, true)).toBe(false);
+    expect(recorded(0, false)).toBe(true);
+    expect(recorded(0.2, true)).toBe(true);
+    expect(recorded(null, false)).toBe(false);
   });
 });

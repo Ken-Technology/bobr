@@ -110,7 +110,7 @@ function Row({ b, admin, onEdit }: { b: BudgetStatus; admin: boolean; onEdit(): 
   const runsOut = b.forecast?.runs_out_at;
   return (
     <div className="bud-tr" role="row">
-      <span className="bud-name" role="cell"><a className="mono" href={href('budget', b.name)}>{b.name}</a></span>
+      <span className="bud-name" role="cell"><a className="mono" href={href('budget', b.name)} title={b.name}>{b.name}</a></span>
       <span className="bud-scope" role="cell">{scopeWords(b.spec)}</span>
       <span className="bud-window" role="cell">{windowWords(b.spec)}</span>
       <span className="bud-used" role="cell">

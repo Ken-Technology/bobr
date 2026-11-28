@@ -36,11 +36,11 @@ describe('trace view: timeline', () => {
       expect(p.left).toBeGreaterThanOrEqual(root.left);
       expect(p.left + p.width).toBeLessThanOrEqual(root.left + root.width + 1e-9);
     }
-    expect(place(rows[5])).toEqual({ left: 72.5, width: 25 }); // S6: 1450 to 1950 ms of 2000
-    expect(within(rows[5]).getByText('500 ms')).toBeTruthy(); // the label holds the duration
+    expect(place(rows[5])).toEqual({ left: 39.1892, width: 59.4595 }); // S6: 1450 to 3650 ms of 3700
+    expect(within(rows[5]).getByText('2.2 s')).toBeTruthy(); // the label holds the duration
     expect(rows.map((r) => r.classList.contains('failed'))).toEqual([false, false, false, false, true, false]);
     const axis = document.querySelector<HTMLElement>('.tv-tm-axis')!;
-    expect([...axis.querySelectorAll('.tv-tm-tick')].map((t) => t.textContent)).toEqual(['0 ms', '500 ms', '1.0 s', '1.5 s', '2.0 s']);
+    expect([...axis.querySelectorAll('.tv-tm-tick')].map((t) => t.textContent)).toEqual(['0 ms', '925 ms', '1.9 s', '2.8 s', '3.7 s']);
   });
 
   it('bars are in start order and a bar selects its step', async () => {
@@ -60,11 +60,11 @@ describe('trace view: timeline', () => {
   });
 
   it('a short step is still 0.5% wide', async () => {
-    const short = { ...S3, ended_at: new Date(Date.parse(S3.started_at) + 1).toISOString(), latency_ms: 1 }; // 0.05% of 2000 ms
+    const short = { ...S3, ended_at: new Date(Date.parse(S3.started_at) + 1).toISOString(), latency_ms: 1 }; // 0.03% of 3700 ms
     const spans = AGENT_SPANS.map((s) => (s.span_id === S3.span_id ? short : s));
     renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, spans }), ...fixtures], hash: HASH });
     const rows = rowsOf(await timeline());
-    expect(place(rows[2])).toEqual({ left: 47.5, width: 0.5 });
-    expect(place(rows[3]).width).toBe(10); // a longer one keeps its own width
+    expect(place(rows[2])).toEqual({ left: 25.6757, width: 0.5 });
+    expect(place(rows[3]).width).toBeCloseTo(5.405, 3); // a longer one keeps its own width
   });
 });

@@ -435,6 +435,9 @@ describe('observability', () => {
     // The OTel spec wants the header's value percent-encoded: a raw space breaks SDKs that check it.
     const headers = 'OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20bobr_...';
     expect(screen.getByText(headers)).toBeTruthy();
+    // A phone wraps after each "=" first, so a variable name stays whole: a <wbr> follows every "=".
+    const code = screen.getByText(headers);
+    expect(code.innerHTML).toBe('OTEL_EXPORTER_OTLP_HEADERS=<wbr>Authorization=<wbr>Bearer%20bobr_...');
     expect(screen.getByText('Any key of this project works, a call key is enough.')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/bobr_[A-Za-z0-9]{8,}/);
     await user.click(screen.getByRole('button', { name: `Copy ${endpoint}` }));
@@ -472,6 +475,8 @@ describe('observability', () => {
     expect(lines).toEqual([
       ['Stored', '412'], ['Already stored', '0'], ['Skipped: already recorded by the gateway', '230'], ['Skipped: not a model call', '0'],
       ['Skipped: outer AI SDK span', '0'], ['Text dropped: sensitive operation', '0'], ['Rejected: invalid', '0'], ['Rejected: over a limit', '1'],
+      ['Spans stored', '0'], ['Spans already stored', '0'], ['Spans dropped: sampled out', '0'], ["Spans dropped: over the trace's span limit", '0'],
+      ['Spans dropped: outside the time window', '0'], ['Span text dropped: sensitive operation', '0'], ['Scores imported', '0'],
       ['mystery_outcome', '2'],
     ]);
   });

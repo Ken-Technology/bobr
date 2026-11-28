@@ -20,7 +20,7 @@ import { at, listHref, listQuery, type ListParams, matchHref, ORDERS, RANGES, ti
 import './list.css';
 
 const TABS = [
-  { value: 'traces', label: 'Traces', href: '#/traces' },
+  { value: 'traces', label: 'All', href: '#/traces' },
   { value: 'sessions', label: 'Sessions', href: '#/traces/sessions' },
   { value: 'users', label: 'Users', href: '#/traces/users' },
 ];
@@ -90,12 +90,16 @@ export function Cards<T>({ label, rows, to, head, facts, links }: {
 }
 
 // Paged is a paged list's body: a quiet placeholder until the first page, the error when no row is
-// shown, empty, or the rows with Load more while the server has more (or the error of the last page asked).
-export function Paged({ list, empty, children }: {
-  list: { rows: unknown[]; next: string; loading: boolean; error?: unknown; more(): void; retry(): void }; empty: string; children: ReactNode;
+// shown, empty (with emptyAction under it), or the rows with Load more while the server has more (or
+// the error of the last page asked).
+export function Paged({ list, empty, emptyAction, children }: {
+  list: { rows: unknown[]; next: string; loading: boolean; error?: unknown; more(): void; retry(): void }; empty: string;
+  emptyAction?: ReactNode; children: ReactNode;
 }) {
   if (list.error && !list.rows.length) return <ErrorState error={list.error} onRetry={list.retry} />;
-  if (!list.rows.length) return list.loading ? <div className="tl-wait" aria-busy="true" aria-label="Loading" /> : <EmptyState title={empty} />;
+  if (!list.rows.length) {
+    return list.loading ? <div className="tl-wait" aria-busy="true" aria-label="Loading" /> : <EmptyState title={empty} action={emptyAction || undefined} />;
+  }
   return (
     <div className="scroll">
       {children}
@@ -107,6 +111,7 @@ export function Paged({ list, empty, children }: {
 }
 
 // FilterField holds the filter as typed and applies it on Enter or blur when it changed; a refusal shows under it.
+// The placeholder stays short enough to show whole at 1280; the title gives the syntax.
 function FilterField({ value, error, onApply }: { value: string; error?: string; onApply(q: string): void }) {
   const [text, setText] = useState(value);
   const [seen, setSeen] = useState(value);
@@ -117,7 +122,8 @@ function FilterField({ value, error, onApply }: { value: string; error?: string;
   const apply = () => text.trim() !== value && onApply(text.trim());
   return (
     <div className="tl-filter">
-      <input className="input mono" aria-label="Filter" placeholder="Filter, e.g. status:error tool:refund user:user-7" spellCheck={false}
+      <input className="input mono" aria-label="Filter" placeholder="Filter, e.g. status:error tool:refund"
+        title="key:value terms that must all match, e.g. status:error tool:refund user:user-7. A leading - leaves matches out; a trailing * matches a prefix." spellCheck={false}
         autoCapitalize="off" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && apply()} onBlur={apply} />
       {error && <p className="tl-err" role="alert">{error}</p>}
@@ -215,7 +221,8 @@ export function TraceList({ query }: { query: URLSearchParams }) {
           <Segmented<string> label="Order" value={order} options={ORDERS} onChange={(o) => go({ order: pickOrder(o) })} />
         </div>
       </div>
-      <Paged list={{ ...list, error: refused ? undefined : list.error }} empty="No traces in this range">
+      <Paged list={{ ...list, error: refused ? undefined : list.error }} empty={p.q ? 'No traces match this filter.' : 'No traces in this range'}
+        emptyAction={p.q && <a className="link" href={listHref({ ...p, q: undefined, view: undefined })}>Clear filter</a>}>
         <Table label="Traces" rows={list.rows} to={traceHref} cols={[
           ['Time', (t) => when(t.started_at, now), 'tl-muted'], ['Name', (t) => <><a href={traceHref(t)}>{t.name || t.trace_id}</a><Matches t={t} /></>],
           ['User', (t) => <IdLink kind="users" id={t.user_id} />], ['Session', (t) => <IdLink kind="sessions" id={t.session_id} />],

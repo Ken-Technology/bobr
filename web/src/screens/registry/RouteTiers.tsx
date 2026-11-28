@@ -81,7 +81,7 @@ export function RouteTiers({ model, name, vendors, from }: { model?: ModelSpec; 
                 <div>
                   <div className="rbar">
                     {vs.map((v, j) => (
-                      <div key={j} className={i === 0 ? 'rseg live' : 'rseg fb'} style={{ flex: weight(v) }}>
+                      <div key={j} className={i === 0 ? 'rseg live' : 'rseg fb'} style={{ flex: weight(v) }} title={`${v.vendor} ${percent(weight(v) / total)}`}>
                         <span>{v.vendor}</span>
                         <span className="w">{percent(weight(v) / total)}</span>
                       </div>

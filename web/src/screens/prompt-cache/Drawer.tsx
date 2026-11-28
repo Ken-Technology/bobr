@@ -10,7 +10,7 @@ import { ago, count, dateShort, money, percent, tokens } from '../../lib/format'
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { ErrorState, Kbd, Panel, Pill } from '../../ui/kit';
-import { type PcShares, pcChips, pcDayLabel, pcDayShares, pcDays, pcFits, pcMisses, pcNotBuilt, pcPts } from './data';
+import { type PcShares, pcChips, pcDayLabel, pcDayShares, pcDays, pcFits, pcLever, pcMisses, pcNotBuilt, pcPts } from './data';
 import type { CacheCalibrationList, CacheExplanation, CachePlanList, CachePlanRecord, CacheReport, CacheReportRow, CallList } from './types';
 
 interface Read<T> { data?: T; error?: unknown; reload(): void }
@@ -167,14 +167,17 @@ function Levers({ operation, plans, many }: { operation: string; plans: Read<Cac
             <tr><th>Lever</th><th>Value</th><th>Read share</th><th>USD a day</th></tr>
           </thead>
           <tbody>
-            {p.levers.map((l, i) => (
-              <tr key={i}>
-                <td>{l.lever}</td>
-                <td className="mono">{l.value}</td>
-                <td>{percent(l.read_share)}</td>
-                <td>{money(l.usd_day)}</td>
-              </tr>
-            ))}
+            {p.levers.map((l, i) => {
+              const w = pcLever(l.lever, l.value);
+              return (
+                <tr key={i}>
+                  <td>{w.name}</td>
+                  <td>{w.value}</td>
+                  <td>{percent(l.read_share)}</td>
+                  <td>{money(l.usd_day)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       ))}
@@ -214,7 +217,7 @@ function Plan({ p, many }: { p: CachePlanRecord; many: boolean }) {
         )}
       </div>
       <div className="pc-chips">
-        {chips.length ? chips.map((c) => <Pill key={c} className="pc-chip mono">{c}</Pill>) : <span className="muted">No lever set</span>}
+        {chips.length ? chips.map((c) => <Pill key={c} className="pc-chip">{c}</Pill>) : <span className="muted">No lever set</span>}
       </div>
       <div className="pc-pm">
         Expected read share {percent(p.expected_read_share)}, saves {money(p.saving_usd_day)} a day

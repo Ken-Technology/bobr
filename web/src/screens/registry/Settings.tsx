@@ -5,10 +5,13 @@
 // show a Settings object, which the operation page uses too.
 import { useState } from 'react';
 import type { Role4Key, Settings as SettingsT, SettingsSpec } from '../../api/types';
+import { count } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
 import { editRole, type Effective, type Registry, type SettingKey, SETTING_KEYS, specOf } from './registry';
 import { SpecEditor } from './SpecEditor';
+
+type PromptRef = NonNullable<SettingsT['prompt']>;
 
 export const FROM_LABEL: Record<string, string> = { variant: 'from variant', group: 'from group', project: 'from project' };
 
@@ -17,8 +20,28 @@ export function specValue(v: unknown): string {
   return JSON.stringify(v);
 }
 
-// SettingsRows lists every Settings field: its value as in the spec, or "Not set", and, when
-// given effective values, the level each one comes from. An eval_gate no level sets is off.
+// SETTING_LABEL names each setting in words.
+export const SETTING_LABEL: Record<SettingKey, string> = {
+  model: 'Model', vendors: 'Vendors', thinking: 'Thinking', max_tokens: 'Max tokens', temperature: 'Temperature',
+  prompt: 'Prompt', cache: 'Cache', capture: 'Capture', eval_gate: 'Eval gate',
+};
+
+// settingText writes a setting's value to read: a string as it is, a list of names joined, a max_tokens with
+// commas ("1,024"), a prompt as the server names it ("support/reply-system@production", "support/tone@v2"; no
+// label and no version is production), anything else (an object, a number, a boolean) as JSON.
+export function settingText(key: SettingKey, v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (key === 'prompt' && typeof v === 'object' && v !== null && typeof (v as PromptRef).name === 'string') {
+    const p = v as PromptRef;
+    return `${p.name}@${p.version ? `v${p.version}` : p.label || 'production'}`;
+  }
+  if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v.join(', ');
+  if (key === 'max_tokens' && typeof v === 'number') return count(v);
+  return JSON.stringify(v);
+}
+
+// SettingsRows lists every Settings field in words: its value, or "Not set", and, when given
+// effective values, the level each one comes from. An eval_gate no level sets is off.
 export function SettingsRows({ settings, effective }: { settings?: SettingsT; effective?: Partial<Record<SettingKey, Effective>> }) {
   return (
     <dl className="kv rg-set">
@@ -26,8 +49,8 @@ export function SettingsRows({ settings, effective }: { settings?: SettingsT; ef
         const e = effective ? effective[k] : settings?.[k] !== undefined ? { value: settings[k], source: 'operation' as const } : undefined;
         return (
           <div key={k} className="rg-kvr">
-            <dt className="mono">{k}</dt>
-            <dd className={e ? 'mono' : 'faint'}>{e ? specValue(e.value) : k === 'eval_gate' ? 'Not set (off)' : 'Not set'}</dd>
+            <dt>{SETTING_LABEL[k]}</dt>
+            <dd className={e ? 'mono' : 'faint'}>{e ? settingText(k, e.value) : k === 'eval_gate' ? 'Not set (off)' : 'Not set'}</dd>
             <dd className="d muted">{e && effective ? (FROM_LABEL[e.source] ?? '') : ''}</dd>
           </div>
         );
@@ -37,6 +60,13 @@ export function SettingsRows({ settings, effective }: { settings?: SettingsT; ef
 }
 
 const ROLE_TONE: Record<Role4Key, 'violet' | 'neutral' | 'outline'> = { admin: 'violet', change: 'neutral', read: 'outline', call: 'outline' };
+
+// Member is a members key in words: an email as it is; "@example.com", which matches every email at that
+// domain, as "Anyone at example.com".
+function Member({ who }: { who: string }) {
+  if (!who.startsWith('@')) return <span className="mono">{who}</span>;
+  return <span>Anyone at <span className="mono">{who.slice(1)}</span></span>;
+}
 
 export function SettingsPage({ r }: { r: Registry }) {
   const admin = can(useSession(), editRole('settings'));
@@ -81,7 +111,7 @@ export function SettingsPage({ r }: { r: Registry }) {
               <div className="rg-rows">
                 {members.map(([who, role]) => (
                   <div key={who} className="rg-tr rg-member">
-                    <span className="mono">{who}</span>
+                    <Member who={who} />
                     <Pill tone={ROLE_TONE[role]}>{role}</Pill>
                   </div>
                 ))}

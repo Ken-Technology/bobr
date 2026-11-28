@@ -48,6 +48,7 @@ export type {
   ScoreTarget,
   StreamEvent,
   Thinking,
+  EvalUsage,
   UnitUsage,
   Usage,
   VendorEndpoint,

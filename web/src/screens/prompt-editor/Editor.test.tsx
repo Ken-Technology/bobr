@@ -204,6 +204,9 @@ describe('prompt editor', () => {
     expect(screen.getByRole('table', { name: 'Variables' }).classList.contains('pe-vtable')).toBe(true);
     expect(input('Variable 1 default').placeholder).toBe('Default');
     expect(input('Variable 2 description').placeholder).toBe('Description');
+    // On a phone each of those cells shows its name (data-label) above the field.
+    expect(input('Variable 1 default').closest('td')?.dataset.label).toBe('Default');
+    expect(input('Variable 2 description').closest('td')?.dataset.label).toBe('Description');
   });
 
   // A phone has no room for a column per variable: the examples table wraps each example (.pe-etable)
@@ -267,6 +270,28 @@ describe('prompt editor', () => {
     for (let i = 0; i < 20; i++) await user.click(button('Add example'));
     expect(input('Example 20 name').value).toBe('example 20');
     expect(button('Add example').disabled).toBe(true);
+  });
+
+  // The server stores no version equal to the newest (it answers "no change"), so Save waits for an edit.
+  it('keeps Save off until the draft differs from the version it opened', async () => {
+    const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    const view = await editorOf('Template');
+    expect(button('Save').disabled).toBe(true);
+    expect(button('Save').title).toBe('No changes yet');
+    write(view, 'We', 0, 3);
+    expect(button('Save').disabled).toBe(false);
+    expect(button('Save').title).toBe('');
+    write(view, 'You', 0, 2);
+    expect(button('Save').disabled).toBe(true);
+    // A field typed and cleared again, or a variable edited back, is no change either.
+    await user.type(input('Variable 2 description'), 'Who');
+    expect(button('Save').disabled).toBe(false);
+    await user.clear(input('Variable 2 description'));
+    expect(button('Save').disabled).toBe(true);
+    await user.type(screen.getByLabelText('Description'), '!');
+    expect(button('Save').disabled).toBe(false);
+    await user.type(screen.getByLabelText('Description'), '{Backspace}');
+    expect(button('Save').disabled).toBe(true);
   });
 
   it('saves and opens the detail', async () => {

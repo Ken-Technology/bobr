@@ -135,7 +135,10 @@ function KeysCard({ tenant }: { tenant: string }) {
                       <span className="tn-verified">{k.verified === 'ok' ? <Status tone="ok">ok</Status> : <Status tone="none">unverified</Status>}</span>
                       <span className="tn-mode"><span title={MODE_TITLE[mode]}>{mode}</span></span>
                       <span className="tn-claims"><Claims k={k} /></span>
-                      <span className="tn-created"><span className="tn-ell" title={k.created_by}>by {k.created_by},</span> <span>{ago(k.created_at)}</span></span>
+                      <span className="tn-created" title={`${ago(k.created_at)} by ${k.created_by}`}>
+                        <span>{ago(k.created_at)}</span>
+                        <span className="tn-ell">by {k.created_by}</span>
+                      </span>
                       <span className="tn-ok">{h?.last_ok_at ? ago(h.last_ok_at) : '-'}</span>
                       <span className="tn-err">{h?.last_error_at
                         ? <Status tone={failing(k) ? 'fail' : 'none'}>{h.last_error_kind ?? 'error'}, {ago(h.last_error_at)}</Status>
@@ -275,7 +278,7 @@ function OverridesCard({ tenant }: { tenant: string }) {
         {() => {
           const mine = overridesFor(tenant, objects.data ?? []);
           if (!mine.length) return <p className="tn-note tn-in">No overrides name this tenant.</p>;
-          return mine.map((o) => {
+          const rows = mine.map((o) => {
             const s = overrideSpec(o);
             const names = Object.keys(s.settings ?? {});
             return (
@@ -291,6 +294,17 @@ function OverridesCard({ tenant }: { tenant: string }) {
               </div>
             );
           });
+          return (
+            <>
+              <div className="tn-tr tn-ovrow th">
+                <span>Name</span>
+                <span>Scope</span>
+                <span>Settings</span>
+                <span />
+              </div>
+              {rows}
+            </>
+          );
         }}
       </Section>
     </Card>

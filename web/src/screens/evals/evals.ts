@@ -90,6 +90,41 @@ export function judgesOf(spec: Partial<SuiteSpec> | undefined): string[] {
   return out;
 }
 
+// recorded says whether a cost or a latency was recorded: an imported run's results carry only what
+// the tool they came from wrote, so a 0 there means none was.
+export function recorded(n: number | null | undefined, imported: boolean): n is number {
+  return n !== null && n !== undefined && !(imported && n === 0);
+}
+
+// trendText is a trend's latest score, then the range of its scores over its runs: "0.970, 0.909-0.970
+// over 3 runs"; just the score with one run.
+export function trendText(points: Pick<TrendPoint, 'score'>[]): string {
+  const latest = fmtScore(points[points.length - 1]?.score);
+  if (points.length < 2) return latest;
+  const scores = points.map((p) => p.score);
+  return `${latest}, ${fmtScore(Math.min(...scores))}-${fmtScore(Math.max(...scores))} over ${points.length} runs`;
+}
+
+// judgesBelowGate is each judge the gate leaves out, by name, with its status, read from the gate's
+// reasons as the server writes them: "judge helpful v2 is advisory (...): its scores are shown, not counted".
+export function judgesBelowGate(gate: GateDecision | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const r of gate?.reasons ?? []) {
+    const m = /^judge (\S+) v\d+ is (advisory|uncalibrated)\b.*: its scores are shown, not counted$/.exec(r);
+    if (m) out.set(m[1], m[2]);
+  }
+  return out;
+}
+
+// decidedText is the line that names the scorer that settled a result's score. A judge scorer
+// scored it; when the gate leaves that judge out, the line says so, as the gate's own reason does.
+export function decidedText(run: Pick<EvalRun, 'specs'>, decidedBy: string, gate?: GateDecision): string {
+  const sc = run.specs?.suite?.scorers.find((s) => s.name === decidedBy);
+  if (sc?.type !== 'judge' || !sc.judge) return `decided by ${decidedBy}`;
+  const below = judgesBelowGate(gate).get(sc.judge);
+  return `scored by ${decidedBy}${below ? ` (${below}, not in the gate)` : ''}`;
+}
+
 // lastDone is the newest done run with a summary; runs are newest first.
 export function lastDone(runs: EvalRun[]): EvalRun | undefined {
   return runs.find((r) => r.status === 'done' && !!r.summary?.candidates.length);

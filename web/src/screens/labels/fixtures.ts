@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented rubrics and label items for `pnpm demo` and the tests. labelRoutes holds its own queue,
-// so each call starts fresh: next answers a rubric's items in order, then no item; a submit moves
-// one item from pending to done and answers the judge's choice; a skip moves one to skipped.
+// so each call starts fresh: next answers a rubric's items in order, then no item, and 404 for a
+// rubric that does not exist, as the server does; a submit moves one item from pending to done and
+// answers the judge's choice; a skip moves one to skipped.
 import type { ApiObject } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { Item, Marks, NextAnswer, NextBody, Queue, Queues, RubricSpec, SubmitAnswer } from './labels';
@@ -52,11 +53,16 @@ const LOCKED = '2026-11-26T12:10:00Z';
 export const labelItems: Record<string, Item[]> = {
   helpful: [
     {
-      id: 'li-1', rubric: 'helpful', reason: 'sample', input: ask('Where is my order? [q01]'), output: 'GOOD reply',
+      id: 'li-1', rubric: 'helpful', reason: 'sample', input: ask('Where is my order 4417? I placed it last Monday.'),
+      output: 'Order 4417 left our warehouse on Thursday and is with the courier now. The order page shows delivery by '
+        + 'Tuesday, and the tracking link is in your shipping email.',
       call_id: '0193a1b2-0000-7000-8000-0000000001a1', operation: 'support.reply', variant: 'default', model: 'small-1', locked_until: LOCKED,
     },
     {
-      id: 'li-2', rubric: 'helpful', reason: 'panel_split', input: ask('[q12]'), output: 'BAD reply',
+      id: 'li-2', rubric: 'helpful', reason: 'panel_split',
+      input: ask('Can I still return the teapot I bought three weeks ago? It was a gift and is unopened.'),
+      output: 'Thanks for reaching out! Our teapots are made from heat-resistant glass and are a customer favourite. '
+        + 'Let us know if there is anything else we can help with.',
       run_id: 'run-0412', case_id: 'q12', operation: 'support.reply', variant: 'short', model: 'small-1', locked_until: LOCKED,
     },
   ] satisfies Item[],
@@ -104,6 +110,7 @@ export function labelRoutes(): FixtureRoute[] {
       path: '/admin/v1/eval/labels/next',
       reply: (req) => {
         const { rubric: name } = JSON.parse(req.body ?? '{}') as NextBody;
+        if (!Object.hasOwn(rubricObjects, name)) return { status: 404, body: { error: { code: 'not_found', message: `rubric ${name} does not exist` } } };
         const item = left[name]?.shift() ?? null;
         if (item) {
           taken.set(item.id, item);
@@ -136,7 +143,8 @@ export function labelRoutes(): FixtureRoute[] {
       method: 'GET',
       path: /^\/admin\/v1\/objects\/rubric\/([^/]+)$/,
       reply: (_req, m) => {
-        const obj = rubricObjects[decodeURIComponent(m![1])];
+        const name = decodeURIComponent(m![1]);
+        const obj = Object.hasOwn(rubricObjects, name) ? rubricObjects[name] : undefined;
         return obj ? { body: obj } : { status: 404, body: { error: { code: 'not_found', message: 'no such rubric' } } };
       },
     },

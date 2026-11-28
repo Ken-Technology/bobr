@@ -126,7 +126,10 @@ export function DriftChart({ group, threshold, range, vendors }: { group: DriftG
       </div>
       <div className="dr-legend">
         {series.map((s) => <span key={s.vendor} className={`dr-c${s.color}`}><i />{s.vendor}</span>)}
-        <span><i className="dr-key-band" />Baseline ± {threshold}</span>
+        <span>
+          <i className="dr-key-band">{series.map((s) => <b key={s.vendor} className={`dr-c${s.color}`} />)}</i>
+          Baseline ± {threshold}
+        </span>
         <span><i className="dr-key-shift" />Shift</span>
       </div>
     </div>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
@@ -89,9 +89,24 @@ describe('vendors: the mapping editor', () => {
     expect(screen.queryByRole('button', { name: 'Mapping of vendor fake-a' })).toBeNull();
   });
 
+  it('names a single mapping type in words, and offers a switch only with two or more', async () => {
+    await open();
+    expect(screen.getByText('Type:').textContent).toBe('Type: evaluation');
+    expect(screen.queryByRole('button', { name: 'evaluation' })).toBeNull();
+    cleanup();
+
+    const two = { ...FAKE_J, mapping: { ...FAKE_J.mapping, chat: { ...FAKE_J.mapping!.evaluation, path: '/chat' } } };
+    const list: FixtureRoute = { method: 'GET', path: /^\/admin\/v1\/objects\/vendor$/, reply: () => ({ body: [obj('fake-j', two, 3)] }) };
+    const { user } = renderWithApp({ routes: [list, ...routes({ writes: [], tests: [] })], hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'Mapping of vendor fake-j' }));
+    expect(screen.getByRole('button', { name: 'evaluation' }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'chat' }));
+    expect(field('Path').value).toBe('/chat');
+    expect(screen.queryByText('Type:')).toBeNull();
+  });
+
   it('runs the sample in the test pane', async () => {
     const { user, tests } = await open();
-    expect(screen.getByRole('button', { name: 'evaluation' }).getAttribute('aria-pressed')).toBe('true');
     expect(field('Method').value).toBe('POST');
     expect(field('Path').value).toBe('/score');
     expect(field('Request').value).toBe(evaluation.request);

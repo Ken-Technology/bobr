@@ -290,6 +290,10 @@ export interface UnitUsage {
   unitsCounted: boolean; // bobr counted the units itself because the vendor reported none
 }
 
+// An evaluation's usage: the six token counts of a judge that runs through a chat model (0 when it ran none), and
+// the units of one billed per unit.
+export interface EvalUsage extends Usage, UnitUsage {}
+
 // The call fields bobr's headers give (R2).
 export interface CallInfo {
   callId: string;
@@ -304,7 +308,7 @@ export interface CallInfo {
 export interface EvalResult extends CallInfo {
   id: string; // the call id
   verdicts: EvalVerdict[];
-  usage: UnitUsage;
+  usage: EvalUsage;
 }
 
 // The document to read: type document_url or image_url, with a URL or a data URI in the field of that name.

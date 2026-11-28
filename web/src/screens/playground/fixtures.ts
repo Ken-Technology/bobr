@@ -19,7 +19,7 @@ export const V2 = 'You reply for {{product}}. The customer is {{customer_name}}.
 export const TRIAGE = 'support/triage'; // a chat prompt
 export const GREETING = 'support/greeting'; // includes NAME v1, so it fills NAME's variables too
 export const CAPTURED = '0193f0a2-7c1e-7d40-9a51-3c2b8e6f0a12'; // the call with a capture
-export const SENSITIVE = '0193f0a2-91d4-7a0b-8e27-55c1d3a9b604'; // a sensitive call: no capture
+export const SENSITIVE = '0193f0a2-91d4-7a0b-8e27-55c1d3a9b604'; // sensitive, as support.reply requires zero retention: no capture
 export const SENSITIVE_CAPTURED = '0193f0a2-a3b9-7c55-9f10-6d2e4b7a8c13'; // a sensitive call whose row claims a capture
 
 const LOADED = Date.now();
@@ -83,17 +83,22 @@ function versionOf(col: RunRequest['columns'][number], prompts: Record<string, P
   return newest;
 }
 
+// OPERATION_MODELS is the model each chat operation of the registry's demo runs on, which a column
+// that names no model gets; another operation gets the support group's small-1.
+const OPERATION_MODELS: Record<string, string> = { 'support.reply': 'large-1', 'support.classify': 'small-1', 'agents.plan': 'large-1' };
+
 // answer is a column's call: its prompt filled with the run's variables, and a fixed answer that
-// names the version.
+// names the version. Every demo chat model has a route on fake-a.
 function answer(col: RunRequest['columns'][number], i: number, body: RunRequest, prompts: Record<string, Prompt>, variant: string): ColumnResult {
   const version = versionOf(col, prompts);
   const spec = col.draft ?? (col.prompt && version ? prompts[col.prompt.name]?.versions[version - 1]?.spec : undefined);
   const values = Object.fromEntries(Object.entries(body.variables ?? {}).map(([k, v]) => [k, String(v)]));
   const usage = { input_tokens: 12, output_tokens: 5 };
+  const model = col.model ?? OPERATION_MODELS[col.operation ?? ''] ?? 'small-1';
   return {
     call_id: `0193f0b7-2a10-7e55-8c3d-${String(i + 1).padStart(12, '0')}`,
     operation: col.operation,
-    model: col.model ?? 'small-fast',
+    model,
     vendor: 'fake-a',
     variant,
     ...(col.prompt && version !== undefined && { prompt: { name: col.prompt.name, version } }),
@@ -102,7 +107,7 @@ function answer(col: RunRequest['columns'][number], i: number, body: RunRequest,
       messages: body.messages ?? [],
     },
     response: {
-      id: `resp-${i + 1}`, vendor_model: 'fake-small-1', finish_reason: 'stop', usage,
+      id: `resp-${i + 1}`, vendor_model: `fake-a/${model}`, finish_reason: 'stop', usage,
       content: [{ type: 'text', text: version === undefined ? "Answer from the operation's prompt." : version === 0 ? 'Answer from the draft.' : `Answer from v${version}.` }],
     },
     usage,
@@ -133,10 +138,10 @@ export function runRoute(prompts: Record<string, Prompt> = seed(), refuse: Recor
 }
 
 const CALLS: CallRow[] = [
-  { id: SENSITIVE, call_id: SENSITIVE, attempt: 1, started_at: at(4), operation: 'support.reply', model: 'small-fast', vendor: 'fake-a', status: 'ok', sensitive: true, has_capture: false },
-  { id: CAPTURED, call_id: CAPTURED, attempt: 1, started_at: at(125), operation: 'support.reply', model: 'small-fast', vendor: 'fake-a', status: 'ok', has_capture: true },
+  { id: SENSITIVE, call_id: SENSITIVE, attempt: 1, started_at: at(4), operation: 'support.reply', model: 'large-1', vendor: 'fake-a', status: 'ok', sensitive: true, has_capture: false },
+  { id: CAPTURED, call_id: CAPTURED, attempt: 1, started_at: at(125), operation: 'support.reply', model: 'large-1', vendor: 'fake-a', status: 'ok', has_capture: true },
   {
-    id: SENSITIVE_CAPTURED, call_id: SENSITIVE_CAPTURED, attempt: 1, started_at: at(190), operation: 'support.reply', model: 'small-fast', vendor: 'fake-a', status: 'ok',
+    id: SENSITIVE_CAPTURED, call_id: SENSITIVE_CAPTURED, attempt: 1, started_at: at(190), operation: 'support.reply', model: 'large-1', vendor: 'fake-a', status: 'ok',
     sensitive: true, has_capture: true,
   },
 ];
@@ -147,11 +152,11 @@ const CAPTURE: CaptureText = {
     messages: [{ role: 'user', content: [{ type: 'text', text: 'Where is my order?' }] }],
     variables: { customer_name: 'Ana', product: 'Widget' },
   }),
-  response: JSON.stringify({ id: 'resp-9', vendor_model: 'fake-small-1', content: [{ type: 'text', text: 'It ships today.' }], finish_reason: 'stop' }),
+  response: JSON.stringify({ id: 'resp-9', vendor_model: 'fake-a/large-1', content: [{ type: 'text', text: 'It ships today.' }], finish_reason: 'stop' }),
   truncated: false,
 };
 
-const MODELS: ApiObject[] = ['small-fast', 'large-careful'].map((name) => ({
+const MODELS: ApiObject[] = ['large-1', 'small-1', 'small-2'].map((name) => ({
   project: 'demo', kind: 'model', name, version: 1, spec: opaque({}), updated_at: at(60 * 24 * 20), updated_by: 'ana@example.com',
 }));
 

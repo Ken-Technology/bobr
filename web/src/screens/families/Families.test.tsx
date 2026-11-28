@@ -35,13 +35,13 @@ describe('families', () => {
 
   it('lists each family with its current model, follow and next step', async () => {
     const { calls } = renderWithApp({ routes: familyRoutes(), hash: '#/families' });
-    expect(await screen.findByText('Waiting: acme/swift-4 lacks tools, which swift-3 has')).toBeTruthy();
+    expect(await screen.findByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
     const swift = rowOf('swift');
     expect(within(swift).getByRole('link', { name: 'acme/swift' }).getAttribute('href')).toBe('#/catalog?family=acme%2Fswift');
-    expect(within(swift).getByRole('link', { name: 'swift-3' }).getAttribute('href')).toBe('#/models/swift-3');
+    expect(within(swift).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
     const sw = within(swift).getByRole('group', { name: 'Follow swift' });
     expect(within(sw).getByRole('button', { name: 'Latest' }).getAttribute('aria-pressed')).toBe('true');
-    expect(within(swift).getByText('Waiting: acme/swift-4 lacks tools, which swift-3 has')).toBeTruthy();
+    expect(within(swift).getByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
     expect(within(swift).queryByText('Locked')).toBeNull();
     const locked = rowOf('locked-swift');
     expect(within(locked).getByText('Locked')).toBeTruthy();
@@ -55,7 +55,7 @@ describe('families', () => {
     renderWithApp({ routes: [down, ...familyRoutes()], hash: '#/families' });
     expect(await screen.findByTitle('the catalog is not reachable')).toBeTruthy();
     expect(within(rowOf('locked-swift')).getByTitle('the catalog is not reachable').textContent).toBe('-');
-    expect(within(rowOf('swift')).getByText('Waiting: acme/swift-4 lacks tools, which swift-3 has')).toBeTruthy();
+    expect(within(rowOf('swift')).getByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
   });
 
   it('says how to create a family when there is none', async () => {
@@ -82,7 +82,7 @@ describe('families', () => {
     expect(writes[0].method).toBe('PUT');
     expect(writes[0].path).toBe('/admin/v1/objects/family/swift');
     expect(JSON.parse(writes[0].body!)).toEqual({
-      spec: { catalog_family: 'acme/swift', current: 'swift-3', follow: 'off' }, expected_version: 4,
+      spec: { catalog_family: 'acme/swift', current: 'large-1', follow: 'off' }, expected_version: 4,
     });
     expect(writes[0].headers['X-Bobr-Reason']).toBe('hold swift while the refund eval is fixed');
     await waitFor(() => expect(gets(calls, '/admin/v1/objects/family')).toBe(lists + 1));
@@ -142,7 +142,7 @@ describe('families', () => {
 
   it('shows no controls to a read user', async () => {
     renderWithApp({ routes: [signedInAs('read'), ...familyRoutes()], hash: '#/families' });
-    expect(await screen.findByText('Waiting: acme/swift-4 lacks tools, which swift-3 has')).toBeTruthy();
+    expect(await screen.findByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
     expect(within(rowOf('swift')).getByText('latest')).toBeTruthy();
     expect(screen.queryByRole('group', { name: /^Follow / })).toBeNull();
     cleanup();
@@ -162,7 +162,7 @@ describe('families', () => {
 
     const [three, two] = [...document.querySelectorAll<HTMLElement>('.fm-move')];
     expect(document.querySelectorAll('.fm-move')).toHaveLength(2);
-    expect(within(three).getByText('swift-2 -> swift-3')).toBeTruthy();
+    expect(within(three).getByText('swift-2 -> large-1')).toBeTruthy();
     expect(within(three).getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
     expect(within(three).getByText('Moved by a person')).toBeTruthy();
     expect(within(three).getByText('moved')).toBeTruthy();
@@ -206,7 +206,7 @@ describe('families', () => {
     const { calls, user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families/swift' });
     await user.click(await screen.findByRole('button', { name: 'Revert' }));
     const panel = panelOf('Revert the last move of swift');
-    expect(within(panel).getByText('swift goes back from swift-3 to swift-2.')).toBeTruthy();
+    expect(within(panel).getByText('swift goes back from large-1 to swift-2.')).toBeTruthy();
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     expect(within(panel).getByText('Say why you make this change.')).toBeTruthy();
     expect(writes).toHaveLength(0);
@@ -266,9 +266,12 @@ describe('families', () => {
     expect(await within(panel).findByText('reverting a locked family needs the admin role')).toBeTruthy();
   });
 
-  it("an unknown family shows the server's message", async () => {
+  it('an unknown family says so and links every family, with no Try again', async () => {
     renderWithApp({ routes: familyRoutes(), hash: '#/families/nope' });
-    expect(await screen.findByText('family nope does not exist')).toBeTruthy();
+    expect(await screen.findByText('No family named nope')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All families' }).getAttribute('href')).toBe('#/families');
+    expect(screen.queryByText('family nope does not exist')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('shows a status error on the family page, with no Move or Revert', async () => {
@@ -287,7 +290,7 @@ describe('families', () => {
     const card = screen.getByRole('heading', { name: 'Moves' }).closest('.card') as HTMLElement;
     expect(within(card).getByText('the moves store is down')).toBeTruthy();
     expect(within(card).getByText('the notices store is down')).toBeTruthy();
-    expect(screen.getByText('acme/swift-4 lacks tools, which swift-3 has')).toBeTruthy();
+    expect(screen.getByText('acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Move' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
@@ -298,7 +301,7 @@ describe('families', () => {
     const sw = await screen.findByRole('group', { name: 'Follow swift' });
     await user.click(within(sw).getByRole('button', { name: 'Off' }));
     const panel = panelOf('Stop following for swift');
-    expect(within(panel).getByText('swift stays on swift-3 until someone moves it.')).toBeTruthy();
+    expect(within(panel).getByText('swift stays on large-1 until someone moves it.')).toBeTruthy();
     await user.type(within(panel).getByLabelText('Reason'), 'pause swift');
     const statuses = gets(calls, '/admin/v1/families/swift/status');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
@@ -372,7 +375,7 @@ describe('families', () => {
     await user.type(within(panel).getByLabelText('To'), 'swift-2');
     await user.type(within(panel).getByLabelText('Reason'), 'back to swift-2');
     await user.click(within(panel).getByRole('button', { name: 'Move' }));
-    expect(await screen.findByText('swift moved from swift-3 to swift-2 (acme/swift-2).')).toBeTruthy();
+    expect(await screen.findByText('swift moved from large-1 to swift-2 (acme/swift-2).')).toBeTruthy();
     release();
 
     // The old page would have put 104 to 102 after 106 and ended the list, so 105 never showed.
@@ -392,21 +395,21 @@ describe('families', () => {
     const { user } = renderWithApp({ routes: familyRoutes(data, writes), hash: '#/families/swift' });
     await user.click(await screen.findByRole('button', { name: 'Revert' }));
     const panel = panelOf('Revert the last move of swift');
-    expect(within(panel).getByText('swift goes back from swift-3 to swift-2.')).toBeTruthy();
+    expect(within(panel).getByText('swift goes back from large-1 to swift-2.')).toBeTruthy();
     // Meanwhile the catalog moves swift on to swift-4.
-    data.moves.swift.unshift(move({ id: 4, from_model: 'swift-3', to_model: 'swift-4', to_catalog: 'acme/swift-4', created_at: '2026-11-25T09:00:00Z' }));
+    data.moves.swift.unshift(move({ id: 4, from_model: 'large-1', to_model: 'swift-4', to_catalog: 'acme/swift-4', created_at: '2026-11-25T09:00:00Z' }));
     await user.type(within(panel).getByLabelText('Reason'), 'go back');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     expect(await within(panel).findByText('This family moved since you opened this. Close this and open Revert again to see its last move.')).toBeTruthy();
     expect(writes).toHaveLength(0);
-    expect(await screen.findByText('swift-3 -> swift-4')).toBeTruthy();
+    expect(await screen.findByText('large-1 -> swift-4')).toBeTruthy();
   });
 
   it('shows a waiting member and the skipped ones on the family page', async () => {
     const data = familyData();
     data.statuses.swift.skipped = ['acme/swift-2b'];
     renderWithApp({ routes: familyRoutes(data), hash: '#/families/swift' });
-    expect(await screen.findByText('acme/swift-4 lacks tools, which swift-3 has')).toBeTruthy();
+    expect(await screen.findByText('acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'acme/swift-4' }).getAttribute('href')).toBe('#/catalog/acme/swift-4');
     expect(screen.getByRole('link', { name: 'acme/swift-2b' }).getAttribute('href')).toBe('#/catalog/acme/swift-2b');
     expect(screen.getByText('The catalog never moves back to these by itself.')).toBeTruthy();

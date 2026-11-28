@@ -59,3 +59,8 @@
   .lb-qrow{gap:10px}
   .lb-foot .lb-sp{flex-basis:100%;height:0}
 }
+
+/* the keys are for a keyboard: a phone or a touch screen shows no key hints */
+@media (max-width:767px),(hover:none){
+  .lb-sess .kbd{display:none}
+}

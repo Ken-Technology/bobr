@@ -1283,7 +1283,10 @@ test("R18: evaluate sends snake_case with R2's headers, reads each answer field 
       { question: "size", kind: "choice", choice: "small", confidence: "0.7", probabilities: { small: 0.7, mid: "x", large: 0.1 } },
       { question: "intent", kind: "rank", score: 1.2, level: "medium", abstained: true, reason: "thin" },
     ] }],
-    usage: { units: 300, unit_kind: "vendor_unit" },
+    usage: {
+      input_tokens: 120, cache_read_tokens: 30, cache_write_tokens: 5, cache_write_long_tokens: 2, reasoning_tokens: 7.9, output_tokens: -3,
+      units: 300, unit_kind: "vendor_unit",
+    },
   };
   const client = new Bobr({ url: "http://bobr.test", key: "k", fetch: fakeFetch(seen, () => Response.json(answer, { headers: bobrHeaders })) });
   const r = await client.evaluate({
@@ -1308,7 +1311,11 @@ test("R18: evaluate sends snake_case with R2's headers, reads each answer field 
       { question: "size", kind: "choice", abstained: false, choice: "small", probabilities: { small: 0.7, large: 0.1 } },
       { question: "intent", kind: "rank", abstained: true, score: 1.2, level: "medium", reason: "thin" },
     ] }],
-    usage: { units: 300, unitKind: "vendor_unit", unitsCounted: false },
+    // The token counts behind the cost of a judge that runs through a chat model, whole and never below 0.
+    usage: {
+      inputTokens: 120, cacheReadTokens: 30, cacheWriteTokens: 5, cacheWriteLongTokens: 2, reasoningTokens: 7, outputTokens: 0,
+      units: 300, unitKind: "vendor_unit", unitsCounted: false,
+    },
   });
   assert.equal(await client.flush(), 0);
   assert.equal(seen.length, 1); // no resolve and no post of the ledger queue

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { doneOf, etaOf, eventWords, type Job, type JobEvent, lanesOf, shortId, timelineOf } from './batch';
+import { doneOf, etaOf, eventWords, type Job, type JobEvent, lanesOf, shortId, timelineOf, when } from './batch';
 import { batchData, chunk, detail, event, explain, job, T0 } from './fixtures';
 
 const min = (n: number) => T0 + n * 60_000;
@@ -106,25 +106,45 @@ describe('timelineOf', () => {
 });
 
 describe('eventWords', () => {
-  it('prints counts and money', () => {
+  it('says the keys the server writes in words, joined by a dot', () => {
     const e = event({ kind: 'rows_failed_over', detail: detail({ rows: 1200, from: 'fake-a@batch', to: 'fake-b@batch', est_usd: 0.0042 }) });
-    expect(eventWords(e)).toBe('rows: 1,200, from: fake-a@batch, to: fake-b@batch, est_usd: $0.0042');
+    expect(eventWords(e)).toBe('1,200 rows · From fake-a@batch · To fake-b@batch · Estimate $0.0042');
+    expect(eventWords(event({ detail: detail({ vendor_batch_id: 'batch_demo_0001' }) }))).toBe('Vendor batch batch_demo_0001');
+    expect(eventWords(event({ detail: detail({ chunks: [{ rows: 5 }, { rows: 6 }], lanes: ['sync', 'flex'], usd: 0.11 }) })))
+      .toBe('2 chunks · Lanes sync, flex · Cost $0.1100');
+  });
+
+  it('writes a date in the app\'s format: the time today, else the day and the time', () => {
+    const now = new Date(min(30));
+    expect(eventWords(event({ detail: detail({ deadline_at: iso(60) }) }), now)).toBe(`Deadline ${when(iso(60), now)}`);
+    expect(when(iso(60), now)).toMatch(/^\d\d:\d\d$/);
+    const later = new Date(min(3 * 24 * 60)).toISOString();
+    expect(eventWords(event({ detail: detail({ deadline_at: later }) }), now)).toMatch(/^Deadline [A-Z][a-z]{2} \d+, \d\d:\d\d$/);
+  });
+
+  it('leaves out the rows and the chunk the event\'s own columns show', () => {
+    const e = event({ chunk_id: 'c1', rows: 50, detail: detail({ chunk: 'c1', rows: 50, target: 'fake-a@batch' }) });
+    expect(eventWords(e)).toBe('Target fake-a@batch');
+  });
+
+  it('keeps an unknown key, or a known key with a value of another type, as key: value', () => {
+    expect(eventWords(event({ detail: detail({ answered: 3, kind: 'timeout', deadline_at: 'soon' }) }))).toBe('answered: 3 · kind: timeout · deadline_at: soon');
   });
 
   it('never prints a field named text, request or response', () => {
     const e = event({ detail: detail({ text: 'secret one', request: { a: 1 }, response: 'secret two', reason: 'cleanup' }) });
-    expect(eventWords(e)).toBe('reason: cleanup');
+    expect(eventWords(e)).toBe('Reason cleanup');
   });
 
   it('never prints a field named text, request or response inside a nested value', () => {
     const e = event({ detail: detail({ chunk: { rows: 5, text: 'secret one' }, rows: [{ lane: 'batch', request: 'secret two', response: { a: 1 } }] }) });
-    expect(eventWords(e)).toBe('chunk: {"rows":5}, rows: [{"lane":"batch"}]');
+    expect(eventWords(e)).toBe('chunk: {"rows":5} · rows: [{"lane":"batch"}]');
   });
 
   it('shows a nested value as its JSON, cut at 200 characters', () => {
     const long = 'x'.repeat(300);
-    const words = eventWords(event({ detail: detail({ chunks: [{ lane: 'batch', rows: 5 }], note: { long } }) }));
-    expect(words.startsWith('chunks: [{"lane":"batch","rows":5}], note: {"long":"xxx')).toBe(true);
+    const words = eventWords(event({ detail: detail({ targets: [{ lane: 'batch', rows: 5 }], note: { long } }) }));
+    expect(words.startsWith('targets: [{"lane":"batch","rows":5}] · note: {"long":"xxx')).toBe(true);
     expect(words.length).toBeLessThan(260);
   });
 
