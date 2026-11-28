@@ -17,6 +17,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,13 +38,43 @@ type Options struct {
 	SpillPath     string          // the NDJSON file for rows the store cannot take now; "" means a file in a temporary folder made on the first spill
 }
 
-// Stats counts rows since New.
-type Stats struct {
+// Counts is the writer's five row counters.
+type Counts struct {
 	Recorded int64 `json:"recorded"` // every Record call
 	Written  int64 `json:"written"`  // rows InsertCalls took, from the queue or from the spill file
 	Spilled  int64 `json:"spilled"`  // rows appended to the spill file: the queue was full, the writer was closed, or a batch failed after its last retry
 	Replayed int64 `json:"replayed"` // rows written from a spill file, one an earlier process left included
 	Lost     int64 `json:"lost"`     // rows neither written nor spilled: the spill file could not be written
+}
+
+// Stats counts rows since New: every row in Counts, and each project's rows, by the row's Project, in Projects.
+type Stats struct {
+	Counts
+	Projects map[string]Counts `json:"projects,omitempty"`
+}
+
+// plus is c and d added up.
+func (c Counts) plus(d Counts) Counts {
+	return Counts{Recorded: c.Recorded + d.Recorded, Written: c.Written + d.Written, Spilled: c.Spilled + d.Spilled,
+		Replayed: c.Replayed + d.Replayed, Lost: c.Lost + d.Lost}
+}
+
+// add adds c to the totals and to project's counts.
+func (s *Stats) add(project string, c Counts) {
+	s.Counts = s.Counts.plus(c)
+	if s.Projects == nil {
+		s.Projects = map[string]Counts{}
+	}
+	s.Projects[project] = s.Projects[project].plus(c)
+}
+
+// perProject counts rows by project.
+func perProject(rows []core.CallRow) map[string]int64 {
+	n := map[string]int64{}
+	for _, r := range rows {
+		n[r.Project]++
+	}
+	return n
 }
 
 // Writer is a core.Ledger that queues rows in memory and writes them in batches from one goroutine.
@@ -117,7 +148,7 @@ func New(st core.Store, log *slog.Logger, o Options) *Writer {
 func (w *Writer) Record(row core.CallRow) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.stats.Recorded++
+	w.stats.add(row.Project, Counts{Recorded: 1})
 	reason := "closed"
 	if !w.closed {
 		select {
@@ -192,7 +223,9 @@ func (w *Writer) Close(ctx context.Context) error {
 func (w *Writer) Stats() Stats {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.stats
+	s := w.stats
+	s.Projects = maps.Clone(s.Projects)
+	return s
 }
 
 func (w *Writer) run() {
@@ -269,8 +302,16 @@ func (w *Writer) write(batch []core.CallRow) {
 	if w.replayDue() {
 		w.replay()
 	}
+	written := perProject(batch)
+	for _, r := range unstored {
+		written[r.Project]--
+	}
 	w.mu.Lock()
-	w.stats.Written += stored
+	for project, n := range written {
+		if n > 0 {
+			w.stats.add(project, Counts{Written: n})
+		}
+	}
 	w.settled += stored
 	w.signalLocked()
 	w.mu.Unlock()
@@ -329,23 +370,32 @@ func (w *Writer) spillLocked(rows []core.CallRow, reason string, cause error) {
 	var buf bytes.Buffer
 	var lost int64
 	var lostErr error
+	spilledBy, lostBy := map[string]int64{}, map[string]int64{} // by project
 	for _, row := range rows {
 		line, err := json.Marshal(row)
 		if err != nil {
 			lost, lostErr = lost+1, err
+			lostBy[row.Project]++
 			continue
 		}
 		buf.Write(append(line, '\n')) // one line per row
+		spilledBy[row.Project]++
 	}
 	spilled := int64(len(rows)) - lost
 	if spilled > 0 {
 		if err := w.appendLocked(buf.Bytes()); err != nil {
 			spilled, lost, lostErr = 0, int64(len(rows)), err
+			spilledBy, lostBy = nil, perProject(rows)
 		}
 	}
 	w.settled += int64(len(rows))
+	for project, n := range spilledBy {
+		w.stats.add(project, Counts{Spilled: n})
+	}
+	for project, n := range lostBy {
+		w.stats.add(project, Counts{Lost: n})
+	}
 	if spilled > 0 {
-		w.stats.Spilled += spilled
 		w.pending = true
 		attrs := []any{"total", w.stats.Spilled, "reason", reason}
 		if cause != nil {
@@ -354,7 +404,6 @@ func (w *Writer) spillLocked(rows []core.CallRow, reason string, cause error) {
 		w.noteLocked(&w.spillNote, slog.LevelWarn, "ledger rows spilled", "rows", spilled, attrs...)
 	}
 	if lost > 0 {
-		w.stats.Lost += lost
 		w.noteLocked(&w.lostNote, slog.LevelError, "ledger rows lost", "rows", lost,
 			"total", w.stats.Lost, "reason", reason, "error", errText(lostErr))
 	}
@@ -490,7 +539,7 @@ func (w *Writer) replay() {
 		if errors.Is(err, fs.ErrNotExist) {
 			return // nothing to replay
 		}
-		var n int64
+		var n map[string]int64
 		if err == nil {
 			n, err = w.replayFile(base, f)
 		}
@@ -506,10 +555,15 @@ func (w *Writer) replay() {
 			w.mu.Unlock()
 			return
 		}
-		w.stats.Replayed += n
-		w.stats.Written += n
+		var rows int64
+		for project, k := range n {
+			if k > 0 {
+				w.stats.add(project, Counts{Replayed: k, Written: k})
+				rows += k
+			}
+		}
 		w.mu.Unlock()
-		w.log.Info("ledger spill replayed", "rows", n)
+		w.log.Info("ledger spill replayed", "rows", rows)
 		if !leftover {
 			return // rows spilled since the rename wait for the next good insert or idle tick
 		}
@@ -517,14 +571,14 @@ func (w *Writer) replay() {
 }
 
 // replayFile inserts the rows of f, <base>.replay open for reading, in batches, and removes the file
-// when all are stored. A row the store refuses alone is moved to <base>.rejected, so it never holds up
-// the rows behind it.
-func (w *Writer) replayFile(base string, f *os.File) (int64, error) {
+// when all are stored, and returns how many rows it stored, by project. A row the store refuses alone is
+// moved to <base>.rejected, so it never holds up the rows behind it.
+func (w *Writer) replayFile(base string, f *os.File) (map[string]int64, error) {
 	src := base + ".replay"
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(nil, 64<<20)
-	var n int64
+	n := map[string]int64{} // rows stored, by project
 	var batch []core.CallRow
 	store := func() error {
 		refused, refusal, left, err := w.put(batch)
@@ -536,7 +590,13 @@ func (w *Writer) replayFile(base string, f *os.File) (int64, error) {
 				return err
 			}
 		}
-		n, batch = n+int64(len(batch)-len(refused)), nil
+		for _, r := range batch {
+			n[r.Project]++
+		}
+		for _, r := range refused {
+			n[r.Project]--
+		}
+		batch = nil
 		return nil
 	}
 	for sc.Scan() {
@@ -550,26 +610,26 @@ func (w *Writer) replayFile(base string, f *os.File) (int64, error) {
 		}
 		if batch = append(batch, row); len(batch) == w.o.BatchSize {
 			if err := store(); err != nil {
-				return 0, err
+				return nil, err
 			}
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return 0, err
+		return nil, err
 	}
 	if err := store(); err != nil {
-		return 0, err
+		return nil, err
 	}
 	// Under the lock, and only the file read here: a writer that shares the path may have replayed the
 	// same leftover and removed it, and another may have renamed a newer spill file to this name since.
 	unlock, err := lockFile(base + ".lock")
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer unlock()
 	if sameFile(f, src) {
 		if err := os.Remove(src); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return 0, err
+			return nil, err
 		}
 	}
 	return n, nil

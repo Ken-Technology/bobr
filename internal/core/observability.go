@@ -219,6 +219,9 @@ type IngestOutput struct {
 }
 
 // Metric is one sample /metrics writes. A histogram sets Buckets (upper bounds), Counts, Sum and Count.
+// Instance marks a sample with no project label that counts every project's numbers together. GET /metrics
+// shows it only to the keys of the catalog admin project, and leaves out for them the samples of the same
+// name that carry a project label, so each key sees one set of series per name.
 type Metric struct {
 	Name, Help, Type string // Type: "counter" | "gauge" | "histogram"
 	Labels           map[string]string
@@ -227,6 +230,7 @@ type Metric struct {
 	Counts           []uint64
 	Sum              float64
 	Count            uint64
+	Instance         bool
 }
 
 // MetricsSource is any part that counts something: exporters, ingest, alerts, the ledger writer (through an adapter).

@@ -475,7 +475,7 @@ Each process checks its own counters every minute and reports: ledger rows spill
 | `bobr_cost_usd_total` | counter | `project`, `operation`, `vendor` |
 | `bobr_tokens_total` | counter | `project`, `vendor`, `kind` |
 | `bobr_call_duration_seconds`, `bobr_attempt_duration_seconds`, `bobr_ttft_seconds`, `bobr_gateway_overhead_seconds` | histogram | `project` |
-| `bobr_ledger_recorded_total`, `bobr_ledger_written_total`, `bobr_ledger_spilled_total`, `bobr_ledger_replayed_total`, `bobr_ledger_lost_total` | counter | none |
+| `bobr_ledger_recorded_total`, `bobr_ledger_written_total`, `bobr_ledger_spilled_total`, `bobr_ledger_replayed_total`, `bobr_ledger_lost_total` | counter | none for a key of the catalog admin project, `project` for any other key |
 | `bobr_otel_export_spans_total` | counter | `project`, `exporter`, `outcome` (`sent`, `dropped`, `failed`) |
 | `bobr_otel_export_queue` | gauge | `project`, `exporter` |
 | `bobr_ingest_spans_total` | counter | `project`, `outcome` (the funnel's outcomes) |
@@ -483,7 +483,7 @@ Each process checks its own counters every minute and reports: ledger rows spill
 | `bobr_alerts_firing` | gauge | `project`, `alert` |
 | `bobr_notify_total` | counter | `project`, `channel`, `outcome` |
 
-The Go runtime and process basics (`go_goroutines`, `process_start_time_seconds` and the rest) come with them. A project keeps at most 200 `operation` label values, and 200 `model` values on `bobr_attempts_total`; later ones are counted under `_other`, so a caller cannot grow the series without end. Each process counts its own calls and spans, so sum the counters across processes; `bobr_alerts_firing` reads the stored states, so every process reports the same value. The metrics with no `project` label, the `bobr_ledger_*` counters and the runtime basics, are the whole process's: every project's `read` key sees them, so on an instance that serves several projects they show every project's ledger writes together.
+The Go runtime and process basics (`go_goroutines`, `process_start_time_seconds` and the rest) come with them. A project keeps at most 200 `operation` label values, and 200 `model` values on `bobr_attempts_total`; later ones are counted under `_other`, so a caller cannot grow the series without end. Each process counts its own calls and spans, so sum the counters across processes; `bobr_alerts_firing` reads the stored states, so every process reports the same value. The runtime basics carry no `project` label: they are the whole process's, and every key sees them. The `bobr_ledger_*` counters count the ledger writer's rows. A key of the [catalog admin project](catalog.md), the project `BOBR_CATALOG_ADMIN_PROJECT` names or else the oldest one, sees them for the whole instance, with no labels, as one set of series; a key of any other project sees them only for its own project's rows, with the `project` label, so on an instance that serves several projects no key outside the admin project sees another project's ledger writes.
 
 ## The SDKs and trace context
 
