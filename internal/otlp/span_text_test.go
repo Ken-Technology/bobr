@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,7 +261,12 @@ func TestCaptureOffKeepsNoText(t *testing.T) {
 // Acceptance step 20, data URIs: media.json's image becomes one sealed trace_media item, named by a token in the
 // span's capture; the same image again, or in another trace, is the same item; another project keeps its own.
 func TestDataURIBecomesMedia(t *testing.T) {
-	srv := servertest.Start(t, func(p *api.Parts) { p.BootstrapToken = "tok" })
+	// Without the trace retention job: the ingester's clock dates the items' expiry in January 2026, and the job's
+	// first round, on the real clock, deletes them when it runs after the ingest.
+	srv := servertest.Start(t, func(p *api.Parts) {
+		p.BootstrapToken = "tok"
+		p.Jobs = slices.DeleteFunc(p.Jobs, func(j api.Job) bool { return j.Name == "observability.traces_retention" })
+	})
 	in, clk := textIngester(srv)
 	body, png, sum := mediaFixture(t)
 	if out := ingest(in, srv, body, true); out.Status != http.StatusOK || out.RejectedSpans != 0 {
