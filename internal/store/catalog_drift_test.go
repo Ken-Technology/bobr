@@ -110,3 +110,36 @@ func TestDriftSumsLeavesOutOtherRows(t *testing.T) {
 		}
 	}
 }
+
+// A call served through a bridge bills its chat tokens; its units (OCR pages) are only the record, so DriftSums
+// counts its tokens and never its units.
+func TestDriftSumsLeaveOutBridgedUnits(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	plain := driftRow(1)
+	plain.Usage.Units = 2
+	bridged := driftRow(2)
+	bridged.Usage.Units, bridged.Usage.Facts = 5, map[string]string{core.FactBridge: "ocr/v1"}
+	onlyBridged := driftRow(3)
+	onlyBridged.Model, onlyBridged.Usage.Units, onlyBridged.Usage.Facts = "swift-4", 3, map[string]string{core.FactBridge: "ocr/v1"}
+	if _, err := st.InsertCalls(ctx, []core.CallRow{plain, bridged, onlyBridged}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.DriftSums(ctx, "demo", driftSince)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("sums %+v, want two: one per model", got)
+	}
+	for i, want := range []struct {
+		model        string
+		calls, input int64
+		units        float64
+	}{{"swift-3", 2, 24, 2}, {"swift-4", 1, 12, 0}} {
+		if s := got[i]; s.Model != want.model || s.Calls != want.calls || s.InputTokens != want.input || s.Units != want.units {
+			t.Errorf("sum %d: %+v, want model %s with %d calls, %d input and %v units", i, s, want.model, want.calls,
+				want.input, want.units)
+		}
+	}
+}

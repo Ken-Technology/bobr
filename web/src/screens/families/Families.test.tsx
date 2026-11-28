@@ -216,7 +216,7 @@ describe('families', () => {
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Revert the last move of swift' })).toBeNull());
     expect(writes).toHaveLength(1);
-    expect([writes[0].method, writes[0].path, writes[0].body]).toEqual(['POST', '/admin/v1/families/swift/revert', undefined]);
+    expect([writes[0].method, writes[0].path, writes[0].body]).toEqual(['POST', '/admin/v1/families/swift/revert', '{"expected_move":3}']);
     expect(writes[0].headers['X-Bobr-Reason']).toBe('swift-3 answers refunds worse');
     // The panel reads the moves once before it reverts, and the page reads them again after.
     await waitFor(() => expect(gets(calls, '/admin/v1/families/swift/moves')).toBe(moves + 2));
@@ -403,6 +403,29 @@ describe('families', () => {
     expect(await within(panel).findByText('This family moved since you opened this. Close this and open Revert again to see its last move.')).toBeTruthy();
     expect(writes).toHaveLength(0);
     expect(await screen.findByText('large-1 -> swift-4')).toBeTruthy();
+  });
+
+  it('reverts nothing when the family moves between the panel reading it and the revert', async () => {
+    const data = familyData();
+    const writes: ApiRequest[] = [];
+    const routes = familyRoutes(data, writes);
+    const revert = routes.find((r) => r.method === 'POST' && String(r.path).endsWith('/revert$/'))!;
+    // The catalog moves swift on to swift-4 after the panel read the moves, just before the revert lands.
+    const racing: FixtureRoute = {
+      ...revert,
+      reply: (req, m) => {
+        data.moves.swift.unshift(move({ id: 4, from_model: 'swift-3', to_model: 'swift-4', to_catalog: 'acme/swift-4', created_at: '2026-11-25T09:00:00Z' }));
+        return revert.reply(req, m);
+      },
+    };
+    const { user } = renderWithApp({ routes: [racing, ...routes], hash: '#/families/swift' });
+    await user.click(await screen.findByRole('button', { name: 'Revert' }));
+    const panel = panelOf('Revert the last move of swift');
+    await user.type(within(panel).getByLabelText('Reason'), 'go back');
+    await user.click(within(panel).getByRole('button', { name: 'Revert' }));
+    expect(await within(panel).findByText("family swift's last move to revert is move 4, not move 3; read its moves again")).toBeTruthy();
+    expect(writes.map((w) => w.body)).toEqual(['{"expected_move":3}']);
+    expect(data.moves.swift.map((m) => [m.id, m.status])).toEqual([[4, 'moved'], [3, 'moved'], [2, 'reverted']]);
   });
 
   it('shows a waiting member and the skipped ones on the family page', async () => {

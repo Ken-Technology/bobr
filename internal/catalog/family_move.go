@@ -35,11 +35,17 @@ func init() {
 			"Ask a person before you revert a family that serves production traffic, unless this instance's own instructions say otherwise.",
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "the family, such as swift"},
+			{Name: "expected-move", Kind: ArgInt, Help: "the id of the move you mean to revert, as bobr family moves lists it; " +
+				"when another move is the last one, nothing changes"},
 		},
 		Write:       true,
 		NeedsReason: true,
 		Build: func(v Values) (Request, error) {
-			return Request{Method: "POST", Path: "/admin/v1/families/" + url.PathEscape(v.String("name")) + "/revert"}, nil
+			req := Request{Method: "POST", Path: "/admin/v1/families/" + url.PathEscape(v.String("name")) + "/revert"}
+			if v.Has("expected-move") {
+				req.Body = map[string]int{"expected_move": v.Int("expected-move")}
+			}
+			return req, nil
 		},
 		Print: manualPrintRevert,
 	})

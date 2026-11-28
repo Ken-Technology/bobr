@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -35,7 +36,8 @@ func (m *moveRoles) last() core.Role4Key {
 }
 
 // A person's move and revert write the family with the caller's role, so the store's role checks see who asked.
-// A to that holds a NUL byte, and a revert body that is neither empty nor {}, are refused with 400.
+// A to that holds a NUL byte, and a revert body that is not empty, {} or {"expected_move": <move id>}, are refused
+// with 400. A revert whose expected_move is not the family's last move answers 409 and changes nothing.
 func TestFamilyMoveAndRevertInput(t *testing.T) {
 	rec := &moveRoles{}
 	m := startMove(t, "off", rec.record)
@@ -56,17 +58,25 @@ func TestFamilyMoveAndRevertInput(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("move: %d %s", resp.StatusCode, body)
 	}
+	moveID, _ := at(decode(t, body), "move", "id").(float64)
+	if moveID < 1 {
+		t.Fatalf("move: no move id in %s", body)
+	}
 	if got := rec.last(); got != core.RoleChange {
 		t.Errorf("the move wrote the family with role %q, want change", got)
 	}
 
-	for _, bad := range []string{"not json", `{"to": "swift-2"}`, `{} {}`} {
+	for _, bad := range []string{"not json", `{"to": "swift-2"}`, `{} {}`, `{"expected_move": 0}`, `{"expected_move": "1"}`} {
 		resp, body = post("/admin/v1/families/swift/revert", bad)
 		wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
-		if msg, _ := at(decode(t, body), "error", "message").(string); !strings.HasPrefix(msg, "revert takes no body, or {}: ") {
+		if msg, _ := at(decode(t, body), "error", "message").(string); !strings.HasPrefix(msg, `revert takes no body, {} or {"expected_move": <move id>}: `) {
 			t.Errorf("revert with body %q: message %q", bad, msg)
 		}
 	}
+	stale := int64(moveID) + 1 // the caller saw another move as the last one
+	resp, body = post("/admin/v1/families/swift/revert", fmt.Sprintf(`{"expected_move": %d}`, stale))
+	wantError(t, resp, body, http.StatusConflict, "conflict",
+		fmt.Sprintf("family swift's last move to revert is move %d, not move %d; read its moves again", int64(moveID), stale))
 	if got := m.snapshot(t).Families["swift"].Current; got != "swift-3" {
 		t.Fatalf("after refused reverts family swift is on %s, want swift-3", got)
 	}

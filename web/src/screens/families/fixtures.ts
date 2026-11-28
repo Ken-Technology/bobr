@@ -224,6 +224,10 @@ export function familyRoutes(data: FamilyData = familyData(), writes: ApiRequest
         if (!o) return unknown(name);
         const last = data.moves[name]?.[0];
         if (!last || last.status !== 'moved') return error(409, 'conflict', `family ${name} has no move to revert`);
+        const expected = (JSON.parse(req.body ?? '{}') as { expected_move?: number }).expected_move;
+        if (expected !== undefined && expected !== last.id) {
+          return error(409, 'conflict', `family ${name}'s last move to revert is move ${last.id}, not move ${expected}; read its moves again`);
+        }
         const { change } = write(data, name, { ...specOf(o), current: last.from_model }, req.headers['X-Bobr-Reason'] ?? '');
         const reverted: Move = { ...last, status: 'reverted' };
         data.moves[name] = [reverted, ...data.moves[name].slice(1)];

@@ -18,7 +18,8 @@ import (
 
 // UsageSums sums the production rows of one model: status ok, trusted, through the gateway, no run tag, from
 // q.Since and before q.Until when it is set, of family q.Family when it is set. One sum per operation, vendor
-// and payer, in that order; both payers come back.
+// and payer, in that order; both payers come back. Units leave out calls served through a bridge (the fact
+// bridge): such a call bills its chat tokens, and its units are only the record.
 func (s *PG) UsageSums(ctx context.Context, q core.UsageQuery) ([]core.UsageSum, error) {
 	if q.Model == "" || q.Since.IsZero() {
 		return nil, core.Errorf(core.ErrInvalid, "UsageSums needs a model and a start")
@@ -29,7 +30,8 @@ func (s *PG) UsageSums(ctx context.Context, q core.UsageQuery) ([]core.UsageSum,
 	}
 	rows, _ := s.pool.Query(ctx, `SELECT operation, vendor, payer, count(*), sum(input_tokens)::bigint, sum(cache_read_tokens)::bigint,
 			sum(cache_write_tokens)::bigint, sum(cache_write_long_tokens)::bigint, sum(reasoning_tokens)::bigint,
-			sum(output_tokens)::bigint, sum(units), COALESCE(sum(vendor_cost_usd), 0)::float8, min(started_at),
+			sum(output_tokens)::bigint, COALESCE(sum(units) FILTER (WHERE NOT facts ? 'bridge'), 0),
+			COALESCE(sum(vendor_cost_usd), 0)::float8, min(started_at),
 			sum(cost_usd)::float8
 		FROM calls
 		WHERE project = $1 AND model = $2 AND ($3::text = '' OR family = $3)

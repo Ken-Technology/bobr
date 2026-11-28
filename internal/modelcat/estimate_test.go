@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/registry"
 )
@@ -209,5 +210,27 @@ func TestEstimateModelProblems(t *testing.T) {
 	e := runEstimate(t, s, core.EstimateQuery{From: "swift-2", To: "swift-9"})
 	if e.Unknown != "monthly change unknown: swift-9 has no route" || e.DeltaMonthlyUSD != nil || e.Days != 30 {
 		t.Errorf("no route: %+v", e)
+	}
+}
+
+// A call served through a bridge bills its chat tokens; its units (OCR pages) are only the record, so the
+// estimate, read from the ledger, prices its tokens and never its units.
+func TestEstimateLeavesOutBridgedUnits(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	bridged := core.Usage{InputTokens: 1000, Units: 5, UnitKind: core.UnitPage, Facts: map[string]string{core.FactBridge: "ocr/v1"}}
+	if _, err := e.st.InsertCalls(context.Background(), []core.CallRow{
+		measureRow("swift-2", now.Add(-time.Hour), 0, core.Usage{InputTokens: 1000, Units: 2, UnitKind: core.UnitPage}),
+		measureRow("swift-2", now.Add(-time.Hour), 0, bridged),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	spec := func(perUnit float64) *core.ModelSpec {
+		return &core.ModelSpec{Types: []core.OperationType{core.TypeChat}, Route: routeOf("fake-a"),
+			Price: core.Price{Input: 1, PerUnit: perUnit, UnitKind: core.UnitPage}}
+	}
+	est := runEstimate(t, e.s, core.EstimateQuery{From: "swift-2", To: "swift-3", FromSpec: spec(0.001), ToSpec: spec(0.002)})
+	// One day: 2,000 tokens at 1 per million and the plain call's 2 pages, scaled to 30 days.
+	if est.Calls != 2 || est.Days != 1 || !nearEstimate(est.OldMonthlyUSD, 0.12) || !nearEstimate(est.NewMonthlyUSD, 0.18) {
+		t.Fatalf("estimate %+v, want 2 calls over 1 day, old 0.12 and new 0.18", est)
 	}
 }

@@ -2792,8 +2792,10 @@ export interface paths {
         /**
          * Move a family back to the model it ran before its last move
          * @description Needs the `change` role, or `admin` on a locked family. A family with
-         *     no move to revert answers `conflict`. With `dry_run=true`, nothing is
-         *     written.
+         *     no move to revert answers `conflict`. With `expected_move`, a family
+         *     whose last move to revert is another one (a newer move landed, or
+         *     that one is reverted already) answers `conflict` and nothing changes.
+         *     With `dry_run=true`, nothing is written.
          */
         post: operations["revertFamily"];
         delete?: never;
@@ -10003,6 +10005,14 @@ export interface components {
         FamilyMoveBody: {
             /** @description A model of the project, or a catalog identity. */
             to: string;
+        };
+        FamilyRevertBody: {
+            /**
+             * Format: int64
+             * @description The id of the move the caller saw as the family's last. Another
+             *     last move answers `conflict` and nothing changes.
+             */
+            expected_move?: number;
         };
         FamilyMoveResult: {
             move: components["schemas"]["Move"];
@@ -18684,7 +18694,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FamilyRevertBody"];
+            };
+        };
         responses: {
             /** @description The reverted move, its change and its notice. */
             200: {
