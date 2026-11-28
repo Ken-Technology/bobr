@@ -100,6 +100,24 @@ describe('cache: responses', () => {
     expect(screen.getAllByRole('link', { name: 'Responses' })[0].getAttribute('aria-current')).toBe('page');
   });
 
+  // search.rerank embeds: a call whose inputs the cache answered only in part is partial, and has its column.
+  it('gives partial calls a column with their share, so a row adds up to its calls', async () => {
+    const rerank = op('search.rerank', {
+      calls: 200, statuses: { hit: 54, miss: 128, bypass: 8, refresh: 0, partial: 10 }, bypass_reasons: { sampling: 8 }, saved_usd: 0.5,
+    });
+    renderWithApp({ routes: [stats([rerank, REPLY])], hash: '#/cache' });
+    const table = await screen.findByRole('list', { name: 'Operations' });
+    expect(document.querySelector('.cr-th')!.textContent).toBe('OperationCallsHitsMissesBypassesRefreshesPartialHit rateSaved');
+
+    const [reply, row] = within(table).getAllByRole('button');   // by saved USD
+    const cell = (r: HTMLElement, k: string) => r.querySelector(`[data-k="${k}"]`)!.textContent!;
+    expect(cell(row, 'Partial')).toBe('10 · 5.0%');
+    const parts = ['Hits', 'Misses', 'Bypasses', 'Refreshes', 'Partial'].map((k) => parseInt(cell(row, k).replace(/,/g, ''), 10));
+    expect(parts.reduce((a, b) => a + b, 0)).toBe(200);
+    expect(row.getAttribute('aria-label')).toContain('0 refreshes, 10 partial (5.0%), hit rate');
+    expect(cell(reply, 'Partial')).toBe('0');                     // none: no share
+  });
+
   it('asks for the window the segmented control names', async () => {
     const { calls, user } = renderWithApp({ routes: [stats()], hash: '#/cache' });
     await screen.findByRole('list', { name: 'Operations' });
@@ -142,7 +160,7 @@ describe('cache: responses', () => {
       ['2026-11-24T00:00:00Z', '2026-11-25T00:00:00Z'],
       ['2026-11-25T00:00:00Z', '2026-11-25T12:00:00Z'],
     ]);
-    expect(await within(panel).findByRole('img', { name: 'Nov 25: 2 hits, 2 misses, 1 bypass, 0 refreshes, 0 other' })).toBeTruthy();
+    expect(await within(panel).findByRole('img', { name: 'Nov 25: 2 hits, 2 misses, 1 bypass, 0 refreshes, 0 partial, 0 other' })).toBeTruthy();
     expect(within(panel).getAllByRole('img', { name: /^Nov \d+:/ })).toHaveLength(8);
 
     const reasons = within(within(panel).getByRole('list', { name: 'Bypass reasons' })).getAllByRole('listitem');
@@ -164,7 +182,7 @@ describe('cache: responses', () => {
     renderWithApp({ routes: [broken, resolve('tenant')], hash: '#/cache/support.reply?window=7d' });
     const panel = await drawer('support.reply');
     expect(await screen.findByText('the ledger did not answer')).toBeTruthy();
-    await within(panel).findByRole('img', { name: 'Nov 25: 2 hits, 2 misses, 1 bypass, 0 refreshes, 0 other' });
+    await within(panel).findByRole('img', { name: 'Nov 25: 2 hits, 2 misses, 1 bypass, 0 refreshes, 0 partial, 0 other' });
     expect(within(panel).queryByText('No call bypassed the cache in this window.')).toBeNull();
     expect(within(panel).queryByRole('list', { name: 'Bypass reasons' })).toBeNull();
   });
@@ -310,6 +328,18 @@ describe('cache: demo fixtures', () => {
       expect(named).toBe(o.calls);
       expect(Object.values(o.bypass_reasons).reduce((a, b) => a + b, 0)).toBe(o.statuses.bypass ?? 0);
     }
+  });
+
+  it('give the same numbers to every load in the same hour', async () => {
+    vi.setSystemTime(new Date('2026-11-25T12:10:07Z'));
+    const first = await statsOf(crWindow('7d', new Date()));
+    vi.setSystemTime(new Date('2026-11-25T12:51:43Z'));
+    const later = await statsOf(crWindow('7d', new Date()));
+    expect(later.operations).toEqual(first.operations);
+    vi.setSystemTime(new Date('2026-11-25T13:00:00Z'));
+    const next = await statsOf(crWindow('7d', new Date()));
+    expect(next.operations.find((o) => o.operation === 'support.reply')!.calls)
+      .not.toBe(first.operations.find((o) => o.operation === 'support.reply')!.calls);
   });
 
   it('count a purge on a dry run, and empty the operation on a real one', async () => {

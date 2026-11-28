@@ -79,9 +79,9 @@ describe('crRows', () => {
     expect(rows.map((r) => r.operation)).toEqual(['c.most', 'a.tie', 'b.tie']);
   });
 
-  it('counts missing statuses as 0 and the rest as others', () => {
+  it('counts partial on its own, missing statuses as 0 and the rest as others', () => {
     const [r] = crRows(stats(op('support.reply', { calls: 8, statuses: { hit: 4, off: 3, partial: 1 } })));
-    expect(r).toMatchObject({ calls: 8, hits: 4, misses: 0, bypasses: 0, refreshes: 0, others: 4, hitRate: 1 });
+    expect(r).toMatchObject({ calls: 8, hits: 4, misses: 0, bypasses: 0, refreshes: 0, partials: 1, others: 3, hitRate: 1 });
   });
 
   it('names the top bypass reason, a tie by name', () => {
