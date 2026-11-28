@@ -236,7 +236,30 @@ func encodePart(p core.ContentPart) (*wireBlock, error) {
 		}
 		return &wireBlock{ReasoningContent: &wireReasoning{ReasoningText: &wireReasoningText{Text: p.Text, Signature: p.Signature}}}, nil
 	}
-	return nil, badRequest("a %s part cannot be sent to a Bedrock vendor", cut(string(p.Type), 40))
+	return nil, badRequest("%s cannot be sent to a Bedrock vendor", aPart(p.Type))
+}
+
+// aPart names a part of type t in an error: "a <type> part" (the type cut to 40 bytes) when the type is plain,
+// else "a part of that type". A native call's caller chooses the type, which may hold control characters.
+func aPart(t core.PartType) string {
+	if !plainKey(string(t)) {
+		return "a part of that type"
+	}
+	return "a " + cut(string(t), 40) + " part"
+}
+
+// plainKey reports whether a name the caller sent is short and plain enough to name back in an error:
+// at most 64 bytes of lowercase letters, digits and underscores.
+func plainKey(k string) bool {
+	if k == "" || len(k) > 64 {
+		return false
+	}
+	for _, r := range k {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // imageFormats maps an image's MIME type to Converse's format.
@@ -286,7 +309,7 @@ func encodeResult(m core.Message) (wireBlock, error) {
 	var text strings.Builder
 	for _, p := range m.Content {
 		if p.Type != core.PartText {
-			return wireBlock{}, badRequest("a %s part cannot be sent to a Bedrock vendor in a tool result", cut(string(p.Type), 40))
+			return wireBlock{}, badRequest("%s cannot be sent to a Bedrock vendor in a tool result", aPart(p.Type))
 		}
 		text.WriteString(p.Text)
 	}

@@ -167,7 +167,7 @@ sample 1 (evaluation): passed
 1 of 1 samples passed
 ```
 
-With `--json` it prints `{"vendor": "judge-x", "passed": true, "samples": [...]}`, each sample with its `index`, `type`, `passed`, mapped `request`, canonical `answer` and `usage`; a sample with a non-2xx `status` gives the `error_kind` bobr would answer, and a failed one its `error`, with an `answer` only when `response` built one that decoded. It exits 0 when every sample passes and 7 when one fails; it never exits 8, since each sample passes or fails inside bobr. An error from bobr keeps the CLI's codes 3 to 6: a vendor that is not `mapped`, or a type with no mapping, is exit 5.
+With `--json` it prints `{"vendor": "judge-x", "passed": true, "samples": [...]}`, each sample with its `index`, `type`, `passed`, mapped `request`, canonical `answer` and `usage`; a sample with a non-2xx `status` gives the `error_kind` bobr would answer, and a failed one its `error`, with an `answer` only when `response` built one that decoded. It exits 0 when every sample passes and 7 when one fails. Each sample passes or fails inside bobr, so it exits 8 only on an answer the CLI cannot read, one with no `passed`. An error from bobr keeps the CLI's codes 3 to 6: a vendor that is not `mapped`, or a type with no mapping, is exit 5.
 
 **4. Add a model, its price and an operation.**
 

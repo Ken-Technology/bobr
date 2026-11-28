@@ -75,6 +75,7 @@ ok    eval_gate  the eval gate is off for support/reply-system
 | -- | -- |
 | 0 | Every check that counts passes, with advisory warnings or not. |
 | 7 | A check that counts fails. |
+| 8 | The answer has no `ok`, so the CLI cannot read it. |
 | 5 | The server answered an error, such as an unknown prompt or a version the prompt does not have. |
 
 With `--json` the command prints the server's answer and still exits 7 on a failed check. The route is `POST /admin/v1/prompts/{name}/check` with `{"version": 3, "label": "production"}`. Its answer names the label, the version the label names now (`from_version`, 0 for a new label), whether the label is protected, `ok`, and every check result. The MCP server serves it as the tool `prompt_check`.

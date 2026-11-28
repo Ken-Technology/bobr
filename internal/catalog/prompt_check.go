@@ -16,8 +16,9 @@ import (
 
 func init() {
 	register(Command{
-		Path:    []string{"prompt", "check"},
-		Summary: "Run the promotion checks on moving a label to a version, writing nothing",
+		Path: []string{"prompt", "check"},
+		Summary: "Run the promotion checks on moving a label to a version, writing nothing; exits 7 when a check " +
+			"that counts fails, 8 on an answer the CLI cannot read",
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "prompt name, like support/reply-system"},
 			{Name: "version", Kind: ArgInt, Positional: true, Required: true, Help: "the version to check"},
@@ -113,10 +114,13 @@ func printPromptCheck(w io.Writer, body []byte) error {
 }
 
 // promptCheckExit is 7 (cli.ExitCheckFailed, exitCheckFailed here) when the answer's ok is false: a check that
-// counts failed. Any other body exits 0, one with no ok or that does not decode included.
+// counts failed; 0 when it is true; and 8 (exitUndecided) for an answer with no ok, which this CLI cannot read.
 func promptCheckExit(body []byte) int {
 	var a promptCheckAnswer
-	if json.Unmarshal(body, &a) == nil && a.OK != nil && !*a.OK {
+	switch {
+	case json.Unmarshal(body, &a) != nil || a.OK == nil:
+		return exitUndecided
+	case !*a.OK:
 		return exitCheckFailed
 	}
 	return 0

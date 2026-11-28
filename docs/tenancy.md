@@ -432,7 +432,7 @@ eu-tenant: support.pickable needs region=eu; no vendor meets it: fake-a (region:
 }
 ```
 
-It exits 0 when every requirement is met and 7 when one is not: the CLI's code for a check that ran and failed. It never exits 8. Any other failure keeps the CLI's own codes ([Exit codes](cli.md#exit-codes)). These two lines stop a deploy script while a requirement is unmet. Put them in the script, not in your shell, where `exit` would close it:
+It exits 0 when every requirement is met and 7 when one is not: the CLI's code for a check that ran and failed. It exits 8 only on an answer the CLI cannot read, one with no `unmet` list, so a script never passes on it. Any other failure keeps the CLI's own codes ([Exit codes](cli.md#exit-codes)). These two lines stop a deploy script while a requirement is unmet. Put them in the script, not in your shell, where `exit` would close it:
 
 ```sh
 bobr privacy check --op support.mixed

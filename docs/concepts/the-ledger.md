@@ -83,7 +83,7 @@ TOTAL<any>1<any>
 
 ## Rows from apps
 
-A call your app makes without bobr can still land in the ledger. Apps post rows to `POST /v1/ledger/calls`: the SDKs' `report` does it (see the [Call API](../surfaces/call-api.md) for the row format), and so do the direct calls an SDK made while bobr was down ([When the gateway is down](when-the-gateway-is-down.md)). A `call` key may post them. bobr marks them `source` `ingest` and `trusted` false, fills the group and type from the registry, and prices them from its own price table, whatever cost the row claims, so a key cannot make up spend. A row sent twice with one `external_id` is stored once:
+A call your app makes without bobr can still land in the ledger. Apps post rows to `POST /v1/ledger/calls`: the SDKs' `report` does it (see the [Call API](../surfaces/call-api.md) for the row format), and so do the direct calls an SDK made while bobr was down ([When the gateway is down](when-the-gateway-is-down.md)). A `call` key may post them. bobr marks them `source` `ingest` and `trusted` false, fills the group and type from the registry, and prices them from its own price table, whatever cost the row claims. The key still chooses the token counts that price comes from, so a posted row can show spend that never happened: that is why it is marked `trusted` false. A row sent twice with one `external_id` is stored once:
 
 ```sh test
 row='{"external_id": "app-row-1", "started_at": "'$(date -u +%Y-%m-%dT%H:%M:%SZ)'", "operation": "support.triage",

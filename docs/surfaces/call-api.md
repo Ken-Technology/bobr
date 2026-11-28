@@ -289,7 +289,7 @@ const message = await client.messages.create(
 | -- | -- |
 | `operation` | The operation. Required. |
 | `request` | The chat request in bobr's canonical form: `messages`, each with a `role` and `content` as a list of parts such as `{"type": "text", "text": "..."}`, and optionally `system`, `max_tokens`, `temperature`, `thinking`, `tools`. Required. |
-| `model` | The model to run when the registry does not know `operation`. |
+| `model` | The model in the request. It runs when the registry sets no model, and over the project defaults' and the group's model for a new operation or one still in group `unsorted`; a model set on the operation, a variant or an override beats it. |
 | `tenant`, `entity`, `unit` | As `X-Bobr-Tenant`, `X-Bobr-Entity` and `X-Bobr-Unit`. |
 | `deadline_ms` | The whole call's deadline, at most 600000. 0 or absent means `X-Bobr-Deadline-Ms`, or 10 minutes without it. |
 | `variant` | As `X-Bobr-Variant`. Both set and different is 400. |
@@ -425,7 +425,7 @@ done
 {"inserted":0,"skipped":1}
 ```
 
-A reported row is stored with `source` `ingest` and `trusted` false, in the key's project, with `caller` set to the key's name, whatever the row says. bobr prices it from its own price table: a `cost_usd` in the row is checked but not kept, so a `call` key cannot make up spend. Reported rows never count toward a budget or a limit.
+A reported row is stored with `source` `ingest` and `trusted` false, in the key's project, with `caller` set to the key's name, whatever the row says. bobr prices it from its own price table: a `cost_usd` in the row is checked but not kept. The `usage` the price comes from is still the key's word, so a `call` key can report spend that never happened; `trusted` false marks the row as the key's word. Reported rows never count toward a budget or a limit.
 
 ```sh test
 bobr calls list --source ingest --json | jq '.calls[0] | {source, trusted, cost_source, external_id}'

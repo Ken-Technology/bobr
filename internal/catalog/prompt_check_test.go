@@ -56,9 +56,11 @@ func TestPromptCheckExit(t *testing.T) {
 	}{
 		{`{"ok": false}`, 7},
 		{`{"ok": true}`, 0},
-		{`{}`, 0},
-		{`{"changed": false}`, 0},
-		{`not json`, 0},
+		{`{}`, 8},
+		{`{"changed": false}`, 8},
+		{`{"ok": null}`, 8},
+		{`not json`, 8},
+		{``, 8},
 		{advisory, 0},
 	} {
 		if got := c.Exit([]byte(tc.body)); got != tc.want {
