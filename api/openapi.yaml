@@ -12187,9 +12187,8 @@ components:
             Never store the call's text, whatever else is configured. The
             write that sets it deletes the text already stored for the
             operation, its captures and response cache entries; clearing it
-            later does not bring them back. A call still running then, or
-            one that ended a moment before, may still keep its text until it
-            expires.
+            later does not bring them back. A call still running then stores
+            no text either.
         settings:
           $ref: "#/components/schemas/Settings"
         variants:
@@ -15401,13 +15400,16 @@ components:
     Capture:
       type: object
       description: The stored texts of one call, as the server holds them. The API returns them as CaptureText.
-      required: [call_id, project, created_at, expires_at, request, response]
+      required: [call_id, project, operation, created_at, expires_at, request, response]
       properties:
         call_id:
           type: string
           format: uuid
         project:
           type: string
+        operation:
+          type: string
+          description: The call's or span's operation, empty for none. Marking it sensitive deletes the capture.
         created_at:
           type: string
           format: date-time

@@ -196,9 +196,9 @@ var contractCases = []contractCase{
 		always: "key calls cost_usd wasted_cost_usd unpriced_calls input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens " +
 			"reasoning_tokens output_tokens errors"},
 	{name: "Capture",
-		value:  Capture{CallID: "c", Project: "p", CreatedAt: t0, ExpiresAt: t1, Request: []byte("req"), Response: []byte("resp")},
-		keys:   "call_id project created_at expires_at request response",
-		always: "call_id project created_at expires_at request response"},
+		value:  Capture{CallID: "c", Project: "p", Operation: "o", CreatedAt: t0, ExpiresAt: t1, Request: []byte("req"), Response: []byte("resp")},
+		keys:   "call_id project operation created_at expires_at request response",
+		always: "call_id project operation created_at expires_at request response"},
 	{name: "APIKey",
 		value:  APIKey{ID: "k1", Project: "p", Name: "ci", Role: RoleChange, Prefix: "bobr_abcdefg", CreatedAt: t0, RevokedAt: &t1, Tenant: "acme", Grants: []string{GrantTenantKeys}},
 		keys:   "id project name role prefix created_at revoked_at tenant grants",

@@ -5933,9 +5933,8 @@ export interface components {
              * @description Never store the call's text, whatever else is configured. The
              *     write that sets it deletes the text already stored for the
              *     operation, its captures and response cache entries; clearing it
-             *     later does not bring them back. A call still running then, or
-             *     one that ended a moment before, may still keep its text until it
-             *     expires.
+             *     later does not bring them back. A call still running then stores
+             *     no text either.
              */
             sensitive?: boolean;
             settings?: components["schemas"]["Settings"];
@@ -7894,6 +7893,8 @@ export interface components {
             /** Format: uuid */
             call_id: string;
             project: string;
+            /** @description The call's or span's operation, empty for none. Marking it sensitive deletes the capture. */
+            operation: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

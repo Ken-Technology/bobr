@@ -40,14 +40,42 @@ func (s *PG) GetCacheEntry(ctx context.Context, project, scope string, key []byt
 	return &e, nil
 }
 
-// PutCacheEntries inserts or replaces entries by key in one round trip; a replaced entry starts its hits again.
-// A sensitive entry is left out, and the error then wraps ErrInvalid and says how many were.
+// PutCacheEntries inserts or replaces entries by key in one transaction; a replaced entry starts its hits again.
+// A sensitive entry is left out, and the error then wraps ErrInvalid and says how many were. An entry the store
+// holds back (heldBack: its operation is sensitive now, or a purge that selects it came after it was filled) is left
+// out with no error.
 func (s *PG) PutCacheEntries(ctx context.Context, entries []core.CacheEntry) error {
-	b := &pgx.Batch{}
+	var keep []core.CacheEntry
 	left := 0
 	for _, e := range entries {
 		if e.Sensitive {
 			left++
+			continue
+		}
+		keep = append(keep, e)
+	}
+	if len(keep) > 0 {
+		// The projects' locks are taken shared: an entry writes no change row, and it only waits for a registry
+		// write or a purge in progress.
+		if err := s.writeTx(ctx, nil, func(tx pgx.Tx) error { return putCacheEntries(ctx, tx, keep) }); err != nil {
+			return err
+		}
+	}
+	if left > 0 {
+		return core.Errorf(core.ErrInvalid, "%d sensitive entries were left out: a sensitive answer is never stored", left)
+	}
+	return nil
+}
+
+// putCacheEntries upserts the entries heldBack lets through, in tx, in one batch.
+func putCacheEntries(ctx context.Context, tx pgx.Tx, entries []core.CacheEntry) error {
+	held, err := heldBack(ctx, tx, entries)
+	if err != nil {
+		return err
+	}
+	b := &pgx.Batch{}
+	for i, e := range entries {
+		if held[i] {
 			continue
 		}
 		b.Queue(`
@@ -64,16 +92,10 @@ func (s *PG) PutCacheEntries(ctx context.Context, entries []core.CacheEntry) err
 			e.Key, e.BaseKey, e.Project, e.Scope, e.Operation, e.Variant, e.Parts.Bytes(), e.Answer, e.SizeBytes,
 			e.SourceCallID, e.Vendor, e.VendorModel, e.CostUSD, e.Tokens, e.LatencyMS, e.CreatedAt, e.ExpiresAt, e.SourceTenant)
 	}
-	if b.Len() > 0 {
-		// No project lock: an entry writes no change row, so it never waits for a registry write.
-		if err := s.pool.SendBatch(ctx, b).Close(); err != nil {
-			return err
-		}
+	if b.Len() == 0 {
+		return nil
 	}
-	if left > 0 {
-		return core.Errorf(core.ErrInvalid, "%d sensitive entries were left out: a sensitive answer is never stored", left)
-	}
-	return nil
+	return tx.SendBatch(ctx, b).Close()
 }
 
 // DeleteCacheEntry deletes one entry of a project; one that is not there is no error.

@@ -901,8 +901,10 @@ type CachePredictInput struct {
 type ResponseCacheStore interface {
 	// GetCacheEntry reads one entry; ErrNotFound when there is none.                        (task 02)
 	GetCacheEntry(ctx context.Context, project, scope string, key []byte) (*CacheEntry, error)
-	// PutCacheEntries inserts or replaces entries by key, in one round trip. An entry with
+	// PutCacheEntries inserts or replaces entries by key, in one transaction. An entry with
 	// Sensitive set is left out, and the error then wraps ErrInvalid and says how many.     (task 02)
+	// An entry whose operation the store holds as sensitive now, or that a purge made after
+	// it was filled selects, is left out with no error.
 	PutCacheEntries(ctx context.Context, entries []CacheEntry) error
 	// DeleteCacheEntry deletes one entry (one that failed to open).                          (task 02)
 	DeleteCacheEntry(ctx context.Context, project string, key []byte) error

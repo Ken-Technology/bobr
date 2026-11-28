@@ -444,7 +444,8 @@ func (c *Cache) writeNext() bool {
 
 // purge runs del, the store's delete of the entries f selects in project, between two of the writer's batches,
 // then drops the answers f selects from the write queue and the buffer, whether or not del failed: an answer filled
-// before the purge is neither served from memory after it nor written after its delete.
+// before the purge is neither served from memory after it nor written after its delete. Another process's buffer is
+// out of reach; its writes go through the store, which leaves out an answer filled before a purge that selects it.
 func (c *Cache) purge(project string, f core.CachePurgeFilter, del func() error) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
