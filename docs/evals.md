@@ -203,7 +203,7 @@ A run reuses what earlier runs already paid for: when a candidate's answer to a 
 - the counts: results, scored, passed, **grader errors** (a judge that gave no usable answer), unscored, errors (the generation failed), skipped and reused;
 - **cost**, and the cost per generated item and the p50 and p95 latency, over the answers generated in this run (reused and recorded ones excluded).
 
-With a baseline, `bobr eval diff <run>` prints the **paired diff**: the candidate's score minus the baseline's over the cases both scored, with its interval, and the **flips**, the cases that pass on one side and fail on the other. A pairwise scorer adds its wins, losses and ties, and its flip rate.
+With a baseline, `bobr eval diff <run>` prints the **paired diff**: the candidate's score minus the baseline's over the cases both scored, with its interval, and the **flips**, the cases that pass on one side and fail on the other. A pairwise scorer adds its wins, losses and ties, and its flip rate. When the suite has a code scorer, each pair's block ends with a `code score` line: the same diff and flips over the code score alone, which is what the gate counts while a judge is not at `gate` (see [Which score counts](#which-score-counts)). With `--json` it is the answer's `code_diffs`.
 
 ### Explain
 
@@ -397,7 +397,7 @@ online: {share: 1, every: 1m, settle: 10s}
 ```
 
 - `settle` is how long after its end a trace (or a session's last trace) waits before it is scored: 10 seconds to 24 hours, by default 2 minutes for a trace and 10 minutes for a session.
-- The watermark is the later of the newest `trace_online` run's end of window and the suite's last write, and at most 24 hours old: backfill covers what is older. A run is due when `every` has passed since the watermark, and its window runs from the watermark to now minus `settle`. A window with no settled trace starts no run.
+- The watermark is the later of the newest `trace_online` run's end of window and the last edit that set the `online` block or changed the suite's `subject` or `where`, and at most 24 hours old: backfill covers what is older. Another edit, such as a new scorer, leaves it where it is, so the traces since the last window are still scored. A run is due when `every` has passed since the watermark, and its window runs from the watermark to now minus `settle`. A window with no settled trace starts no run.
 - `share` is the share of traces (or sessions) scored, picked by a hash of the suite and the id, so a trace is in or out for good.
 - A run scores at most 200 items.
 - A trace or session gets one item per suite: one that another run of the suite scored is skipped, so each is scored once.

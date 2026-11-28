@@ -53,15 +53,17 @@ type runRef struct{ project, id string }
 
 // runQueue holds the runs waiting for the executor and the cancel func of each run it executes.
 type runQueue struct {
-	mu      sync.Mutex
-	waiting []runRef
-	wake    chan struct{} // buffer 1: a send means "look at waiting"
-	running map[string]context.CancelCauseFunc
-	again   map[string]runRef // added while executing: queued again when that execution ends
+	mu       sync.Mutex
+	waiting  []runRef
+	wake     chan struct{} // buffer 1: a send means "look at waiting"
+	running  map[string]context.CancelCauseFunc
+	released map[string]bool   // executing, but no longer cancelled: the execution ends nothing more (release)
+	again    map[string]runRef // added while executing: queued again when that execution ends
 }
 
 func newRunQueue() *runQueue {
-	return &runQueue{wake: make(chan struct{}, 1), running: map[string]context.CancelCauseFunc{}, again: map[string]runRef{}}
+	return &runQueue{wake: make(chan struct{}, 1), running: map[string]context.CancelCauseFunc{}, released: map[string]bool{},
+		again: map[string]runRef{}}
 }
 
 // add queues a run unless it is waiting, and wakes the executor. A run executing now is queued again
@@ -85,15 +87,28 @@ func (q *runQueue) add(project, id string) {
 }
 
 // cancel cancels a run this process executes, with cause, and reports whether it did; it does nothing
-// for any other run.
+// for any other run, nor for one whose execution released it.
 func (q *runQueue) cancel(id string, cause error) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	c := q.running[id]
-	if c != nil {
-		c(cause)
+	if c == nil || q.released[id] {
+		return false
 	}
-	return c != nil
+	c(cause)
+	return true
+}
+
+// release is called by an execution that will write nothing more of its run: from then on cancel leaves it
+// alone, so Stop ends the run itself. It reports whether Stop cancelled the execution before: Stop then left
+// the run's end to it.
+func (q *runQueue) release(ctx context.Context, id string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.running[id] != nil {
+		q.released[id] = true
+	}
+	return errors.Is(context.Cause(ctx), errRunStopped)
 }
 
 // startedRun is a run taken from the queue, with its context.
@@ -121,6 +136,7 @@ func (q *runQueue) done(parent context.Context, id string) {
 	q.mu.Lock()
 	cancel := q.running[id]
 	delete(q.running, id)
+	delete(q.released, id)
 	r, again := q.again[id]
 	delete(q.again, id)
 	q.mu.Unlock()
@@ -219,17 +235,36 @@ type runEnd struct {
 	err    error  // failed
 }
 
-// execute runs one run until it ends or ctx ends.
+// execute runs one run until it ends or ctx ends. When it leaves the run without an end (it found the run
+// not running, the server is stopping, or it wrote a pause), it releases the run: a Stop that cancelled it
+// before, from its taking to its pause, left the run's end to it, so it ends the run as Stop would.
 func (s *Service) execute(ctx context.Context, project, id string) {
+	if s.executeRun(ctx, project, id) || !s.exec.release(ctx, id) {
+		return
+	}
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishWait)
+	defer cancel()
+	run, err := s.store.GetEvalRun(wctx, project, id)
+	if err != nil {
+		s.log.Warn("eval: a stopped run could not be read to end it", "run", id, "err", err)
+		return
+	}
+	if run.Status == core.RunStopped {
+		s.endStopped(ctx, run)
+	}
+}
+
+// executeRun runs one run until it ends or ctx ends, and reports whether it wrote the run's end.
+func (s *Service) executeRun(ctx context.Context, project, id string) bool {
 	run, err := s.store.GetEvalRun(ctx, project, id)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.log.Warn("eval: a run could not be read", "run", id, "err", err)
 		}
-		return
+		return false
 	}
 	if run.Status != core.RunRunning || run.Executor != core.ExecutorServer {
-		return
+		return false
 	}
 	x := &Exec{Run: run, Svc: s}
 	if a := s.API(); a != nil {
@@ -237,12 +272,12 @@ func (s *Service) execute(ctx context.Context, project, id string) {
 	}
 	plan, end := s.executeItems(ctx, x)
 	if ctx.Err() != nil && !errors.Is(context.Cause(ctx), errRunStopped) {
-		return // the server is stopping: the run stays running and resumes later
+		return false // the server is stopping: the run stays running and resumes later
 	}
 	if errors.Is(context.Cause(ctx), errRunStopped) {
 		end = runEnd{status: core.RunStopped, stop: &Stop{Status: core.RunStopped, Reason: core.StopRequested}}
 	}
-	s.finish(ctx, x, plan, end)
+	return s.finish(ctx, x, plan, end)
 }
 
 // executeItems plans the run and runs its remaining items. It answers the plan and how the run ended.
@@ -773,8 +808,9 @@ func (s *Service) scorePairs(ctx context.Context, x *Exec, it *Item, ps *pairSta
 // finish writes how the run ended: skipped results for a stop, the summary, the end hooks and the
 // run's last update. A pause writes its status and the summary so far, and runs no end hook. A stop
 // written meanwhile (from another process, or after this execution decided its end) wins: a pause
-// then ends as a stop does, and a done or failed run is written stopped with the stop's reason.
-func (s *Service) finish(ctx context.Context, x *Exec, plan []*Item, end runEnd) {
+// then ends as a stop does, and a done or failed run is written stopped with the stop's reason. It
+// reports whether it ended the run: false when it wrote a pause, or tried to.
+func (s *Service) finish(ctx context.Context, x *Exec, plan []*Item, end runEnd) bool {
 	// The run's own context may have ended with a stop: its last writes do not.
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishWait)
 	defer cancel()
@@ -788,7 +824,7 @@ func (s *Service) finish(ctx context.Context, x *Exec, plan []*Item, end runEnd)
 			if err != nil {
 				s.log.Warn("eval: a paused run could not be written", "run", run.ID, "err", err)
 			}
-			return
+			return false
 		}
 		end = runEnd{status: core.RunStopped, stop: &Stop{Status: core.RunStopped, Reason: reason}}
 	}
@@ -824,6 +860,7 @@ func (s *Service) finish(ctx context.Context, x *Exec, plan []*Item, end runEnd)
 	if err != nil {
 		s.log.Warn("eval: the end of a run could not be written", "run", run.ID, "err", err)
 	}
+	return true
 }
 
 // stoppedMeanwhile reports whether err, from a write of the run's end, is a conflict with a stop

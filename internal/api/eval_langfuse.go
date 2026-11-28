@@ -294,7 +294,8 @@ func (a *API) putLangfuseScores(ctx context.Context, batch []core.Score) (int, e
 }
 
 // langfuseCall answers the call whose row carries the external id, nil when none does. noText is set when a
-// row of the call is sensitive or zero-retention, or its operation is sensitive now.
+// row of the call is sensitive or zero-retention, or its operation is sensitive now, or the registry snapshot
+// cannot be read to tell.
 func (a *API) langfuseCall(ctx context.Context, project, externalID string) (*labelCall, error) {
 	if !utf8.ValidString(externalID) || strings.ContainsRune(externalID, 0) {
 		return nil, nil // no row carries it, and the database refuses it as text
@@ -312,7 +313,11 @@ func (a *API) langfuseCall(ctx context.Context, project, externalID string) (*la
 	if err != nil {
 		return nil, err
 	}
-	snap := a.ingestSnapshot(project)
+	snap, ok := a.readSnapshot(project)
+	if !ok { // an empty snapshot would mark no operation sensitive
+		call.noText = true
+		return call, nil
+	}
 	for _, row := range append(attempts, rows[0]) {
 		need, err := core.ParsePrivacy(row.Privacy)
 		if row.Sensitive || err != nil || (need != nil && need.ZDR) || snap.Operations[row.Operation].Sensitive {

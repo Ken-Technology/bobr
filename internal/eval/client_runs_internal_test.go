@@ -5,11 +5,15 @@ package eval
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // getCall calls GetCall through the interface, as the executor's parts call the store.
@@ -67,5 +71,48 @@ func TestFirstRunes(t *testing.T) {
 	}
 	if allocs := testing.AllocsPerRun(10, func() { _ = firstRunes(long, maxStopReason) }); allocs != 0 {
 		t.Fatalf("cutting a 1 Mi rune reason allocated %v times, want none", allocs)
+	}
+}
+
+// objectBackend answers the objects of objs, by kind then name, as the server does; any other is not found.
+type objectBackend struct {
+	ClientBackend
+	objs map[core.Kind]map[string]string
+}
+
+func (b objectBackend) GetObject(_ context.Context, kind core.Kind, name string) (*core.Object, error) {
+	spec, ok := b.objs[kind][name]
+	if !ok {
+		return nil, core.Errorf(core.ErrNotFound, "%s %s not found", kind, name)
+	}
+	return &core.Object{Kind: kind, Name: name, Spec: json.RawMessage(spec)}, nil
+}
+
+// TestClientRunJudgeOnFamily: in a client run, a judge that names a family is built on the family's current
+// model, as in a server run; a name that is neither a model nor a family is still a model that does not exist.
+func TestClientRunJudgeOnFamily(t *testing.T) {
+	b := objectBackend{objs: map[core.Kind]map[string]string{
+		core.KindModel:  {"judge-2": `{"capabilities":{"json_schema":true}}`},
+		core.KindFamily: {"judges": `{"catalog_family":"acme/judge","current":"judge-2"}`},
+	}}
+	for _, c := range []struct{ model, err string }{
+		{"judges", ""},
+		{"nothing", "scorer s: model nothing does not exist"},
+	} {
+		rj := core.RunJudge{Spec: core.JudgeSpec{Rubric: "helpful", Kind: core.JudgeClassify, Model: c.model}, Rubric: helpfulRubric}
+		run := &core.EvalRun{ID: "run-1", Project: "demo", Executor: core.ExecutorClient, Specs: core.RunSpecs{Judges: map[string]core.RunJudge{"j": rj}}}
+		cs := &clientStore{b: b, run: run}
+		svc := New(Options{Store: cs, Registry: registry.New(cs, time.Hour, slog.New(slog.DiscardHandler))})
+		sc, err := newJudgeScorer(&Exec{Run: run, Svc: svc}, core.ScorerSpec{Name: "s", Judge: "j"})
+		switch {
+		case c.err != "" && (err == nil || err.Error() != c.err):
+			t.Errorf("a judge on %s: %v, want %s", c.model, err, c.err)
+		case c.err == "" && err != nil:
+			t.Errorf("a judge on %s: %v, want it built", c.model, err)
+		case c.err == "":
+			if js := sc.(*judgeScorer); len(js.members) != 1 || js.members[0] != (judgeModel{name: c.model, jsonMode: true}) {
+				t.Errorf("a judge on %s asks %+v, want %s in JSON mode", c.model, js.members, c.model)
+			}
+		}
 	}
 }

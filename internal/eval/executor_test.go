@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -242,4 +243,95 @@ func TestStopWinsOverPause(t *testing.T) {
 		t.Fatalf("the run: %s (%s) resuming at %v, summary %+v, results by status %v; want stopped by request with the slow 2 skipped",
 			got.Status, got.StopReason, got.ResumeAt, got.Summary, byStatus)
 	}
+}
+
+// windowOwner is the lease name of the eval service copies the stop window tests execute runs on: the test
+// server's lease loop leaves their fresh leases alone.
+const windowOwner = "stop-window-test:1"
+
+// windowService is a copy of the test server's eval service on st that no executor takes runs from, and the
+// admin principal.
+func windowService(e *evaltest.Env, st core.Store) (*eval.Service, core.Principal) {
+	return eval.WithQueueForTest(e.Srv.Parts.Evals.(*eval.Service), st, windowOwner),
+		core.Principal{Project: e.Srv.Project, Name: "admin", Kind: "key", Role: core.RoleAdmin}
+}
+
+// wantStopEnded checks that a stopped run has its end: stopped by request, skipped results for at least skipped of
+// its n items and a summary that counts them, and its test spend counter closed.
+func wantStopEnded(t *testing.T, e *evaltest.Env, id string, n, skipped int) {
+	t.Helper()
+	got := storedRun(t, e, id)
+	results := e.Results(t, id)
+	byStatus := countBy(results, func(r core.EvalResult) string { return r.Status })
+	if got.Status != core.RunStopped || got.StopReason != core.StopRequested || got.Summary == nil || len(results) != n ||
+		byStatus[core.ResultSkipped] < skipped || got.Summary.Candidates[0].Skipped != byStatus[core.ResultSkipped] {
+		t.Fatalf("the run: %s (%s), summary %+v, results by status %v; want stopped by request with %d results, at least %d skipped",
+			got.Status, got.StopReason, got.Summary, byStatus, n, skipped)
+	}
+	resp, body := nativeCall(t, e, id)
+	wantBudgetRefusal(t, resp, body, "run:"+id)
+}
+
+// TestStopBeforeFirstRead: a stop that lands after this process's executor took a run and before the execution
+// read it ends the run. Stop cancels the execution and leaves the end to it, so the execution ends it.
+func TestStopBeforeFirstRead(t *testing.T) {
+	ctx := context.Background()
+	e := smokeEnv(t, 2)
+	svc, admin := windowService(e, e.Srv.Store)
+	run, err := svc.Start(ctx, admin, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eval.ExecuteTakenForTest(ctx, svc, e.Srv.Project, run.ID, func() {
+		if err := svc.Stop(ctx, admin, e.Srv.Project, run.ID); err != nil {
+			t.Errorf("stop: %v", err)
+		}
+	})
+	wantStopEnded(t, e, run.ID, 2, 2)
+}
+
+// pauseThenStop runs stop once, right after a run's pause is written: a stop that lands between the pause and
+// the end of the execution that wrote it.
+type pauseThenStop struct {
+	core.Store
+	once sync.Once
+	stop func()
+}
+
+func (s *pauseThenStop) UpdateRun(ctx context.Context, run *core.EvalRun, ifStatus ...string) error {
+	err := s.Store.UpdateRun(ctx, run, ifStatus...)
+	if err == nil && run.Status == core.RunPaused {
+		s.once.Do(s.stop)
+	}
+	return err
+}
+
+// TestStopAfterPauseWritten: a stop that lands after an execution wrote its run's pause and before the execution
+// ended ends the run: its unrun items are skipped, its summary written and its test spend counter closed.
+func TestStopAfterPauseWritten(t *testing.T) {
+	ctx := context.Background()
+	var seen atomic.Int32
+	eval.SwapStopRules(t, func(*eval.Exec, *eval.Outcome) *eval.Stop {
+		if seen.Add(1) == 1 {
+			return &eval.Stop{Status: core.RunPaused, Reason: core.StopPrecision}
+		}
+		return nil
+	})
+	e := smokeEnv(t, 4, slow("[q03]", 5*time.Second), slow("[q04]", 5*time.Second))
+	st := &pauseThenStop{Store: e.Srv.Store}
+	svc, admin := windowService(e, st)
+	run, err := svc.Start(ctx, admin, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.stop = func() {
+		if err := svc.Stop(ctx, admin, e.Srv.Project, run.ID); err != nil {
+			t.Errorf("stop: %v", err)
+		}
+	}
+	eval.ExecuteTakenForTest(ctx, svc, e.Srv.Project, run.ID, nil)
+	if seen.Load() == 0 {
+		t.Fatal("no item finished, so the run never paused")
+	}
+	wantStopEnded(t, e, run.ID, 4, 2)
 }

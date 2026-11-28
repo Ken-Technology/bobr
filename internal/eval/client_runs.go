@@ -728,30 +728,61 @@ func (s *clientStore) GetResult(_ context.Context, _ core.EvalKeys, _, id string
 }
 
 // LoadSnapshot answers a snapshot with only the models the run's judges name, read from the backend:
-// the judge scorer reads its model's capabilities from the registry.
+// the judge scorer reads its model's capabilities from the registry. A name that is no model is read as a
+// family, with its current model, which the gateway runs for it.
 func (s *clientStore) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, error) {
-	snap := &core.Snapshot{Project: project, Models: map[string]core.ModelSpec{}}
+	snap := &core.Snapshot{Project: project, Models: map[string]core.ModelSpec{}, Families: map[string]core.FamilySpec{}}
 	for _, name := range slices.Sorted(maps.Keys(s.run.Specs.Judges)) {
 		rj := s.run.Specs.Judges[name]
 		for _, m := range append([]string{rj.Spec.Model}, rj.Spec.Panel...) {
-			if _, done := snap.Models[m]; m == "" || done {
+			_, isFamily := snap.Families[m]
+			if _, done := snap.Models[m]; m == "" || done || isFamily {
 				continue
 			}
-			obj, err := s.b.GetObject(ctx, core.KindModel, m)
+			found, err := s.loadModel(ctx, snap, m)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				continue
+			}
+			obj, err := s.b.GetObject(ctx, core.KindFamily, m)
 			if errors.Is(err, core.ErrNotFound) {
 				continue // the judge scorer says the model does not exist
 			}
 			if err != nil {
 				return nil, err
 			}
-			var spec core.ModelSpec
-			if err := json.Unmarshal(obj.Spec, &spec); err != nil {
-				return nil, fmt.Errorf("model %s: its spec does not decode: %w", m, err)
+			var fam core.FamilySpec
+			if err := json.Unmarshal(obj.Spec, &fam); err != nil {
+				return nil, fmt.Errorf("family %s: its spec does not decode: %w", m, err)
 			}
-			snap.Models[m] = spec
+			snap.Families[m] = fam
+			if _, done := snap.Models[fam.Current]; fam.Current != "" && !done {
+				if _, err := s.loadModel(ctx, snap, fam.Current); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	return snap, nil
+}
+
+// loadModel reads model m from the backend into snap, and reports whether it exists.
+func (s *clientStore) loadModel(ctx context.Context, snap *core.Snapshot, m string) (bool, error) {
+	obj, err := s.b.GetObject(ctx, core.KindModel, m)
+	if errors.Is(err, core.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var spec core.ModelSpec
+	if err := json.Unmarshal(obj.Spec, &spec); err != nil {
+		return false, fmt.Errorf("model %s: its spec does not decode: %w", m, err)
+	}
+	snap.Models[m] = spec
+	return true, nil
 }
 
 // clientExec is one client run as ExecuteClient runs it.

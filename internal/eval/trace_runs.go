@@ -375,7 +375,7 @@ func traceOnlineRound(ctx context.Context, s *Service, now time.Time) error {
 // traceOnlineSuite starts a trace_online run of one trace or session suite with an online block when no run of
 // it is running or paused, it is due (now - settle >= watermark + every) and its window (watermark, now - settle]
 // holds a settled trace (or session) its where picks. The watermark is the later of its newest trace_online run's
-// until and the suite's last write, and at most traceOnlineMaxGap old.
+// until and the last edit that changed what its windows read (traceReadMoved), and at most traceOnlineMaxGap old.
 func traceOnlineSuite(ctx context.Context, s *Service, project string, obj core.Object, now time.Time) error {
 	var spec core.SuiteSpec
 	if err := json.Unmarshal(obj.Spec, &spec); err != nil {
@@ -407,7 +407,14 @@ func traceOnlineSuite(ctx context.Context, s *Service, project string, obj core.
 	if err != nil {
 		return fmt.Errorf("online.every %q is not a duration", spec.Online.Every)
 	}
-	wm := watermark(last, obj.UpdatedAt)
+	set := obj.UpdatedAt
+	if last == nil || last.CallFilter == nil || obj.UpdatedAt.After(last.CallFilter.Until) {
+		// The suite was written since the last window: only an edit of what its windows read moves the watermark.
+		if set, err = onlineSet(ctx, s, project, obj, traceReadMoved); err != nil {
+			return err
+		}
+	}
+	wm := watermark(last, set)
 	if oldest := now.Add(-traceOnlineMaxGap); wm.Before(oldest) {
 		wm = oldest
 	}
@@ -440,4 +447,14 @@ func traceOnlineSuite(ctx context.Context, s *Service, project string, obj core.
 	_, err = s.Start(context.WithValue(ctx, loopStarted{}, true), onlinePrincipal(project), core.StartRun{Kind: core.RunKindTraceOnline,
 		Suite: obj.Name, Candidates: []string{core.CandidateRecorded}, Calls: &core.RunCalls{Since: wm, Until: end, Share: spec.Online.Share}})
 	return err
+}
+
+// traceReadMoved reports whether a change of a trace or session suite moves its trace_online watermark: it sets
+// the online block, or changes what the windows read, the subject or the where. An edit of a scorer, a weight or
+// the online block's other fields does not, so the traces since the last window are still scored.
+func traceReadMoved(before, after *core.SuiteSpec) bool {
+	if onlineBlockSet(before, after) {
+		return true
+	}
+	return after != nil && after.Online != nil && (before.Subject != after.Subject || before.Where != after.Where)
 }

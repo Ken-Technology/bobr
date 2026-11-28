@@ -151,9 +151,10 @@ func (s *PG) NextLabel(ctx context.Context, project, rubric, person string, lock
 }
 
 // SubmitLabel writes scores, counts a.Actor's label on the item, clears its lock (done once it has
-// the labels it needs), creates labels.<rubric> when it is missing and upserts example into it, with
-// the dataset's change row, in one transaction. The item must be pending and locked by a.Actor,
-// whether or not the lock has expired; else the answer wraps core.ErrConflict.
+// the labels it needs), creates labels.<rubric> when it is missing and upserts example into it, its
+// labels merged into the live version's (mergeLabels), with the dataset's change row, in one
+// transaction. The item must be pending and locked by a.Actor, whether or not the lock has expired;
+// else the answer wraps core.ErrConflict.
 func (s *PG) SubmitLabel(ctx context.Context, k core.EvalKeys, project, itemID string, scores []core.Score, example *core.Case, a core.Audit) (*core.LabelItem, error) {
 	if err := checkAudit(a); err != nil {
 		return nil, err
@@ -209,7 +210,8 @@ func (s *PG) SubmitLabel(ctx context.Context, k core.EvalKeys, project, itemID s
 // putLabelExample creates the labels dataset of rubric when it is missing (or revives a deleted one)
 // and upserts example into it with PutCases' writeCases, in tx, with one change row from before to after. The
 // dataset's subject is the example's: trace for a case with a transcript of a trace, session for one of a
-// session, else call.
+// session, else call. The example's labels are merged into those of its live version, read in tx, so a
+// label written meanwhile is kept.
 func putLabelExample(ctx context.Context, tx pgx.Tx, k core.EvalKeys, project, rubric string, example *core.Case, a core.Audit) error {
 	name := core.LabelsDataset(rubric)
 	before, err := snapshotDataset(ctx, tx, project, name)
@@ -238,7 +240,7 @@ func putLabelExample(ctx context.Context, tx pgx.Tx, k core.EvalKeys, project, r
 	} else if have := cmp.Or(before.Subject, core.SubjectCall); have != subject {
 		return core.Errorf(core.ErrConflict, "dataset %s holds %s cases, not %s cases", name, have, subject)
 	}
-	batch, err := prepareCases(k, project, []core.Case{*example})
+	batch, err := mergeLabels(ctx, tx, k, project, name, []core.Case{*example})
 	if err != nil {
 		return err
 	}

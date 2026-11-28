@@ -189,6 +189,21 @@ func trUpdatedAt(t *testing.T, e *evaltest.Env, suite string) time.Time {
 	return obj.UpdatedAt
 }
 
+// trAge dates a suite's last write and every change of it ago, as if it was written then: the trace_online
+// watermark reads the time of the change that set its online block.
+func trAge(t *testing.T, e *evaltest.Env, suite string, ago time.Duration) {
+	t.Helper()
+	at := time.Now().Add(-ago).UTC().Truncate(time.Microsecond)
+	for _, q := range []string{
+		`UPDATE registry_objects SET updated_at = $3 WHERE project = $1 AND kind = 'suite' AND name = $2`,
+		`UPDATE registry_changes SET created_at = $3 WHERE project = $1 AND kind = 'suite' AND name = $2`,
+	} {
+		if _, err := e.Srv.Store.Pool().Exec(context.Background(), q, e.Srv.Project, suite, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // trBackfill runs bobr eval backfill on a suite over the last hour with share 1 and answers the run ended.
 func trBackfill(t *testing.T, e *evaltest.Env, suite string) *core.EvalRun {
 	t.Helper()
@@ -409,10 +424,7 @@ func TestTraceOnlineRound(t *testing.T) {
 	trSettle(t, e)
 	trApply(t, e)
 	// The suite was written five minutes ago, and $R and $V started a minute after it: every window is past.
-	if _, err := e.Srv.Store.Pool().Exec(context.Background(), `UPDATE registry_objects SET updated_at = now() - interval '5 minutes'
-		WHERE project = $1 AND kind = 'suite' AND name = 'agent-online'`, e.Srv.Project); err != nil {
-		t.Fatal(err)
-	}
+	trAge(t, e, "agent-online", 5*time.Minute)
 	written := trUpdatedAt(t, e, "agent-online")
 	trPost(t, e, "agent-run-3.json", written.Add(time.Minute))
 	trPost(t, e, "agent-secret-vip.json", written.Add(time.Minute))
@@ -523,10 +535,7 @@ func TestTraceOnlineSettleAndGap(t *testing.T) {
 
 	// A watermark 3 days old starts the window at now - 24h.
 	e.Put(t, core.KindSuite, "gap", trSuite("gap", "", 1))
-	if _, err := e.Srv.Store.Pool().Exec(ctx, `UPDATE registry_objects SET updated_at = now() - interval '3 days'
-		WHERE project = $1 AND kind = 'suite' AND name = 'gap'`, e.Srv.Project); err != nil {
-		t.Fatal(err)
-	}
+	trAge(t, e, "gap", 72*time.Hour)
 	gap := trTraces(t, e, "gap", 0x200, 1, func(int) time.Time { return time.Now().Add(-time.Hour) })
 	trSettle(t, e)
 	now := time.Now().Truncate(time.Microsecond)
@@ -566,6 +575,56 @@ func TestTraceOnlineSettleAndGap(t *testing.T) {
 		t.Fatalf("the suite whose newest run is done has %d runs after the round, want 2", len(runs))
 	}
 	e.Wait(t, runs[0].ID)
+}
+
+// An edit of a trace suite that keeps what its windows read (here its item_pass) leaves the trace_online watermark
+// where it is: a trace that ended after the last window and before the edit is in the next window. An edit of its
+// where moves the watermark to the edit, as setting the online block does.
+func TestTraceOnlineWatermarkKeptAcrossEdits(t *testing.T) {
+	e := trEnv(t)
+	spec := trSuite("edit", "10s", 1)
+	e.Put(t, core.KindSuite, "edit", spec)
+	trAge(t, e, "edit", 30*time.Minute)
+	first := trTraces(t, e, "edit", 0x300, 1, func(int) time.Time { return time.Now().Add(-20 * time.Minute) })
+	trSettle(t, e)
+	trRound(t, e, time.Now().Add(-15*time.Minute))
+	runs := trRuns(t, e, "edit", core.RunKindTraceOnline)
+	if len(runs) != 1 || runs[0].CallFilter == nil {
+		t.Fatalf("%d trace_online runs, want 1 with a window", len(runs))
+	}
+	last := e.Wait(t, runs[0].ID)
+	if got := trCaseIDs(e.Results(t, last.ID)); !slices.Equal(got, first) {
+		t.Fatalf("the first run scored %v, want %v", got, first)
+	}
+
+	between := trTraces(t, e, "edit", 0x301, 1, func(int) time.Time { return time.Now().Add(-10 * time.Minute) })
+	trSettle(t, e)
+	spec.ItemPass = 0.6
+	e.Put(t, core.KindSuite, "edit", spec)
+	trRound(t, e, trUpdatedAt(t, e, "edit").Add(time.Minute))
+	runs = trRuns(t, e, "edit", core.RunKindTraceOnline)
+	if len(runs) != 2 || runs[0].CallFilter == nil || !runs[0].CallFilter.Since.Equal(last.CallFilter.Until) {
+		t.Fatalf("after an edit of item_pass: trace_online runs %+v, want a second one since the first's until %s", runs, last.CallFilter.Until)
+	}
+	if got := trCaseIDs(e.Results(t, e.Wait(t, runs[0].ID).ID)); !slices.Equal(got, between) {
+		t.Errorf("the second run scored %v, want the trace that ended before the edit %v", got, between)
+	}
+
+	e.Put(t, core.KindSuite, "moved", trSuite("old", "10s", 1))
+	trAge(t, e, "moved", 30*time.Minute)
+	e.Put(t, core.KindSuite, "moved", trSuite("new", "10s", 1))
+	moved := trUpdatedAt(t, e, "moved")
+	trTraces(t, e, "new", 0x310, 1, func(int) time.Time { return moved.Add(-10 * time.Minute) })
+	after := trTraces(t, e, "new", 0x311, 1, func(int) time.Time { return moved.Add(time.Second) })
+	trSettle(t, e)
+	trRound(t, e, moved.Add(2*time.Minute))
+	runs = trRuns(t, e, "moved", core.RunKindTraceOnline)
+	if len(runs) != 1 || runs[0].CallFilter == nil || !runs[0].CallFilter.Since.Equal(moved) {
+		t.Fatalf("after an edit of where: trace_online runs %+v, want one since the edit %s", runs, moved)
+	}
+	if got := trCaseIDs(e.Results(t, e.Wait(t, runs[0].ID).ID)); !slices.Equal(got, after) {
+		t.Errorf("the run after the where edit scored %v, want only the trace after it %v", got, after)
+	}
 }
 
 // 200 items a trace_online run, 500 a trace_backfill run, 1,000 traces read.

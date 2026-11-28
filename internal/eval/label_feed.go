@@ -865,9 +865,9 @@ func (s *Service) SubmitLabel(ctx context.Context, p core.Principal, itemID stri
 			State: core.StateScored, Choice: key, Value: &v, Codes: in.Codes, OutputMAC: mac})
 	}
 
-	// The labelled example holds every label so far: the live one's, then this person's. A trace or session
-	// item's is the case from traces of it (t-<trace id> or its session case id), its source trace:<id> or
-	// session:<id>.
+	// The labelled example holds this person's label; the store merges it into the live one's labels in its
+	// transaction, so a label written meanwhile is kept. A trace or session item's is the case from traces of it
+	// (t-<trace id> or its session case id), its source trace:<id> or session:<id>.
 	meta := t.meta
 	meta.CallID, meta.SourceCase = t.callID, t.source()
 	example := &core.Case{ID: it.SubjectKey, Input: t.input, Recorded: t.output, Meta: meta}
@@ -876,18 +876,7 @@ func (s *Service) SubmitLabel(ctx context.Context, p core.Principal, itemID stri
 		c.Meta.SourceCase = it.SubjectKey
 		example = &c
 	}
-	var labels []core.CaseLabel
-	live, _, err := s.store.ListCases(ctx, s.keys, project, core.LabelsDataset(it.Rubric), core.CaseFilter{IDs: []string{example.ID}})
-	switch {
-	case errors.Is(err, core.ErrNotFound):
-	case err != nil:
-		return nil, err
-	case len(live) == 1 && len(live[0].Expected) > 0:
-		if err := json.Unmarshal(live[0].Expected, &labels); err != nil {
-			return nil, fmt.Errorf("labelled example %s: its labels do not decode", example.ID)
-		}
-	}
-	labels = append(labels, core.CaseLabel{Labeler: p.Name, Choices: in.Choices, Codes: in.Codes, At: s.clock.Now().UTC()})
+	labels := []core.CaseLabel{{Labeler: p.Name, Choices: in.Choices, Codes: in.Codes, At: s.clock.Now().UTC()}}
 	if example.Expected, err = json.Marshal(labels); err != nil {
 		return nil, err
 	}

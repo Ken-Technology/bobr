@@ -1272,22 +1272,30 @@ func (acc *evalsAcc) step18(t *testing.T) {
 			continue
 		}
 		run := out.Runs[0].ID
-		var res struct {
-			Results []struct {
-				Scores []struct {
-					Source string `json:"source"`
-				} `json:"scores"`
-			} `json:"results"`
+		// bobr eval export's results carry their scores; bobr eval results lists results without them.
+		var lines []struct {
+			Type   string `json:"type"`
+			Result *struct {
+				Scores []evalsResultScore `json:"scores"`
+			} `json:"result"`
 		}
-		evalsCLIJSON(t, srv, &res, "eval", "results", run)
-		imported := len(res.Results) == imp.results
-		for _, r := range res.Results {
-			for _, sc := range r.Scores {
-				imported = imported && sc.Source == "imported"
+		evalsCLIJSON(t, srv, &lines, "eval", "export", run)
+		results, scores, other := 0, 0, 0
+		for _, l := range lines {
+			if l.Type != "result" || l.Result == nil {
+				continue
+			}
+			results++
+			for _, sc := range l.Result.Scores {
+				scores++
+				if sc.Source != "imported" {
+					other++
+				}
 			}
 		}
-		if !imported {
-			t.Errorf("eval results %s: %d results, want %d with every score of source imported", run, len(res.Results), imp.results)
+		if results != imp.results || out.Scores == 0 || scores != out.Scores || other != 0 {
+			t.Errorf("eval export %s: %d results with %d scores, %d not of source imported; want %d results with the %d scores the import counted, all imported",
+				run, results, scores, other, imp.results, out.Scores)
 		}
 		if imp.args[1] == "json" {
 			kitRun = run
