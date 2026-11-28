@@ -147,12 +147,12 @@ describe('experiment page', () => {
     const rows = within(row.closest('table')!).getAllByRole('row');
     expect(rows[1]).toBe(row); // the first row under the column names
     expect(within(row).getByText('primary')).toBeTruthy();
-    expect(within(row).getByText('$0.004218')).toBeTruthy();
-    expect(within(row).getByText('$0.0003587')).toBeTruthy();
+    expect(within(row).getByText('$0.00422')).toBeTruthy();
+    expect(within(row).getByText('$0.00036')).toBeTruthy();
     expect(within(row).getByText('n=1,194')).toBeTruthy();
-    expect(within(row).getByText('-$0.003859')).toBeTruthy();
+    expect(within(row).getByText('-$0.00386')).toBeTruthy();
     expect(within(row).getByText('-91.5%')).toBeTruthy();
-    expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change -$0.003859, interval -$0.003961 to -$0.003757');
+    expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change -$0.00386, interval -$0.00396 to -$0.00376');
     expect(within(row).getByText('better').className).toContain('gr');
     expect(within(await metricRow('latency_ms')).queryByText('primary')).toBeNull();
   });
@@ -169,14 +169,45 @@ describe('experiment page', () => {
     expect(within(reply).getByText('+13.7%')).toBeTruthy();
     expect(within(reply).getByRole('img').getAttribute('aria-label')).toBe('change +13.7%, interval +7.6% to +19.9%');
     expect(within(await metricRow('error_rate')).getAllByText('0.0%').length).toBe(3); // both arms and the change
-    expect(within(await metricRow('score:helpful')).getByText('3.912')).toBeTruthy();
+    expect(within(await metricRow('score:helpful')).getByText('3.91')).toBeTruthy();
     expect(within(await metricRow('latency_p95')).getByText('4.1 s')).toBeTruthy();
   });
 
-  it('formats tokens as counts and other numbers with 4 significant digits', async () => {
+  it('formats tokens as counts and other numbers with the decimals of their row', async () => {
     open('#/experiments/reply-thinking');
     expect(within(await metricRow('output_tokens')).getByText('612')).toBeTruthy();
-    expect(within(await metricRow('calls_per_unit')).getByText('2.103')).toBeTruthy();
+    expect(within(await metricRow('calls_per_unit')).getByText('2.10')).toBeTruthy();
+    expect(within(await metricRow('calls_per_unit')).getByText('2.12')).toBeTruthy();
+  });
+
+  it("writes a row's values with the same decimals", async () => {
+    open('#/experiments/draft-concise?phase=3');
+    // The arms cost 0.0042301 and 0.0004102: the larger has three significant digits at five decimals.
+    const cost = await metricRow('cost_per_call');
+    expect(within(cost).getByText('$0.00423')).toBeTruthy();
+    expect(within(cost).getByText('$0.00041')).toBeTruthy();
+    expect(within(cost).getByRole('img').getAttribute('aria-label')).toBe('change -$0.00382, interval -$0.00399 to -$0.00365');
+  });
+
+  it("writes a row's comparison with decimals of its own", async () => {
+    open('#/experiments/draft-concise?phase=2');
+    // A judge's scores near 3.9 have two decimals; their change, under 0.21, keeps three.
+    const helpful = await metricRow('score:helpful');
+    expect(within(helpful).getByText('3.87')).toBeTruthy();
+    expect(within(helpful).getByText('-0.038')).toBeTruthy();
+    expect(within(helpful).getByRole('img').getAttribute('aria-label')).toBe('change -0.038, interval -0.210 to +0.134');
+  });
+
+  it('writes a cost guardrail with the decimals of its row', async () => {
+    const guarded = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', (r) => ({
+      ...r,
+      guardrails: [{ metric: 'cost_per_call', max_worse: 0.0005, variant: 'concise', change: -0.0038199, low: -0.003987, high: -0.003653, bound: -0.003653, broken: false }],
+    }));
+    open('#/experiments/draft-concise?phase=3', [guarded]);
+    const row = within(await card('Guardrails')).getByText('cost_per_call').closest('tr') as HTMLElement;
+    expect(within(row).getByText('+$0.00050')).toBeTruthy();
+    expect(within(row).getByText('-$0.00382')).toBeTruthy();
+    expect(within(row).getByText('[-$0.00399, -$0.00365]')).toBeTruthy();
   });
 
   it('marks advisory and descriptive rows', async () => {
