@@ -1070,54 +1070,25 @@ public class RulesTests
         Assert.Equal(("error", "server_error", 200), ((string?)row["status"], (string?)row["error_kind"], (int?)row["http_status"]));
     }
 
-    static int FreePort()
-    {
-        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return port;
-    }
-
     [Fact]
     public async Task TheClientsOwnHttpClientNeverFollowsARedirect()
     {
-        var root = $"http://127.0.0.1:{FreePort()}/";
-        using var listener = new HttpListener();
-        listener.Prefixes.Add(root);
-        listener.Start();
         var seen = new List<string>();
-        var serving = Task.Run(async () =>
+        await using (var server = new LoopbackServer(async context =>
         {
-            while (true)
+            lock (seen)
             {
-                HttpListenerContext context;
-                try
-                {
-                    context = await listener.GetContextAsync();
-                }
-                catch (Exception)
-                {
-                    return; // the listener stopped
-                }
-                lock (seen)
-                {
-                    seen.Add($"{context.Request.HttpMethod} {context.Request.Url!.AbsolutePath}");
-                }
-                await context.Request.InputStream.CopyToAsync(Stream.Null, Ct);
-                context.Response.StatusCode = 307;
-                context.Response.RedirectLocation = root + "elsewhere";
-                context.Response.Close();
+                seen.Add($"{context.Request.HttpMethod} {context.Request.Url!.AbsolutePath}");
             }
-        }, Ct);
-
-        using (var client = new BobrClient(new BobrOptions { Url = root, Key = "k", Timeout = TimeSpan.FromSeconds(10) }))
+            await context.Request.InputStream.CopyToAsync(Stream.Null, Ct);
+            context.Response.StatusCode = 307;
+            context.Response.RedirectLocation = context.Request.Url.GetLeftPart(UriPartial.Authority) + "/elsewhere";
+        }))
         {
+            using var client = new BobrClient(new BobrOptions { Url = server.Root, Key = "k", Timeout = TimeSpan.FromSeconds(10) });
             var e = await Assert.ThrowsAsync<BobrException>(() => client.CallAsync(Ask, Ct));
             Assert.Equal(("http_307", 307), (e.Code, e.Status));
         }
-        listener.Stop();
-        await serving;
         lock (seen)
         {
             Assert.Equal(["POST /v1/chat/completions"], seen); // R13: sent once, and nothing went to the new location

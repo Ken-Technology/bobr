@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
-using System.Net;
 using System.Text;
 using static Bobr.Tests.FallbackTests;
 
@@ -261,27 +260,13 @@ public class TraceContextTests
     [Fact]
     public async Task OwnedClientAddsNoTraceHeaders()
     {
-        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var root = $"http://127.0.0.1:{((IPEndPoint)probe.LocalEndpoint).Port}/";
-        probe.Stop();
-        using var listener = new HttpListener();
-        listener.Prefixes.Add(root);
-        listener.Start();
         var seen = new List<(string, string?, string?)>();
-        var serving = Task.Run(async () =>
+        const string own = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        var span = Span();
+        try
         {
-            while (true)
+            await using var server = new LoopbackServer(async context =>
             {
-                HttpListenerContext context;
-                try
-                {
-                    context = await listener.GetContextAsync();
-                }
-                catch (Exception)
-                {
-                    return; // the listener stopped
-                }
                 lock (seen)
                 {
                     seen.Add((context.Request.Url!.AbsolutePath, context.Request.Headers["traceparent"], context.Request.Headers["tracestate"]));
@@ -293,23 +278,14 @@ public class TraceContextTests
                 }
                 context.Response.ContentType = "application/json";
                 await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(CompletionJson), Ct);
-                context.Response.Close();
-            }
-        }, Ct);
-
-        const string own = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
-        var span = Span();
-        try
-        {
-            using var client = new BobrClient(new BobrOptions { Url = root, Key = "k", Timeout = TimeSpan.FromSeconds(10) });
+            });
+            using var client = new BobrClient(new BobrOptions { Url = server.Root, Key = "k", Timeout = TimeSpan.FromSeconds(10) });
             await client.CallAsync(Ask with { TraceParent = own }, Ct);
             await client.CallAsync(Ask, Ct);
         }
         finally
         {
             span.Stop();
-            listener.Stop();
-            await serving;
         }
         (string?, string?)[] want = [(own, null), ($"00-{TraceId}-{span.SpanId.ToHexString()}-01", "vendor1=abc")];
         lock (seen)
