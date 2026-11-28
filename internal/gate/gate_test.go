@@ -208,6 +208,26 @@ func TestVendorCircuit(t *testing.T) {
 	}
 }
 
+// TestRefusalSaysWhichCircuit: the account circuit's refusal, which an auth or billing answer opened, is marked
+// Account; the route circuit's, which server errors opened, is not.
+func TestRefusalSaysWhichCircuit(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	open(t, g, target("fake-a"))
+	if r := try(t, g, target("fake-a"), nil); r == nil || r.Kind != core.ErrCircuitOpen || r.Account {
+		t.Fatalf("route circuit: %+v, want circuit_open without Account", r)
+	}
+	for _, k := range []core.ErrorKind{core.ErrAuth, core.ErrBilling} {
+		b := target("fake-" + string(k))
+		if r := try(t, g, b, fail(k)); r != nil {
+			t.Fatal(r)
+		}
+		if r := try(t, g, b, nil); r == nil || r.Kind != core.ErrCircuitOpen || !r.Account {
+			t.Fatalf("account circuit after %s: %+v, want circuit_open with Account", k, r)
+		}
+	}
+}
+
 // TestVendorCircuitHasNoTrial: when the vendor circuit ends every try passes, and the next billing or auth
 // failure opens it again; the failure also counts toward the route state's own circuit.
 func TestVendorCircuitHasNoTrial(t *testing.T) {

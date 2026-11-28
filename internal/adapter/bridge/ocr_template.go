@@ -45,11 +45,12 @@ func ocrUserText(pages []int) string {
 	return "Return only these pages, counted from 0: " + strings.Join(idx, ", ") + "."
 }
 
-// ocrRequest builds the chat request of ocr/v1 for req: the system text, then one user message with the
+// ocrRequest builds the chat request of ocr/v1 for req to t: the system text, then one user message with the
 // document or image part and the text that asks for the pages. The part carries the caller's URL or data URI
 // unchanged: bobr fetches nothing, and the chat adapter decides whether its vendor takes the part. Max tokens
-// stays 0 (the adapter's default), and the request has no thinking level, tools or stop sequences.
-func ocrRequest(req *core.OCRRequest) (*core.Request, error) {
+// stays 0 (the adapter's default), the temperature is 0 unless the model takes none, and the request has no
+// thinking level, tools or stop sequences.
+func ocrRequest(t core.Target, req *core.OCRRequest) (*core.Request, error) {
 	var doc core.ContentPart
 	switch d := req.Document; {
 	case d.Type == core.OCRDocumentURL && d.DocumentURL != "":
@@ -59,11 +60,10 @@ func ocrRequest(req *core.OCRRequest) (*core.Request, error) {
 	default: // the handler refuses these first; this is a backstop
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the document type must be document_url or image_url"}
 	}
-	zero := 0.0
 	return &core.Request{
 		System:         []core.ContentPart{{Type: core.PartText, Text: ocrSystem}},
 		Messages:       []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{doc, {Type: core.PartText, Text: ocrUserText(req.Pages)}}}},
 		ResponseFormat: &core.ResponseFormat{Type: "json_schema", Name: ocrSchemaName, Schema: ocrSchema}, // not strict: bobr checks every answer
-		Temperature:    &zero,
+		Temperature:    temperature(t),
 	}, nil
 }

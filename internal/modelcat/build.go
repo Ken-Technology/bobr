@@ -188,9 +188,9 @@ func priced(p core.Price) bool {
 }
 
 // buildCapabilities: thinking levels are those every kept offer with capabilities accepts, in ladder order; tools,
-// JSON schema, streaming and prompt cache are true only when every such offer says so; with no such offer they
-// are the old model's. The context window and max output are the smallest above 0 of the kept offers, else the
-// identity's, else the old model's.
+// JSON schema, streaming and prompt cache are true only when every such offer says so, and no temperature when any
+// does; with no such offer they are the old model's. The context window and max output are the smallest above 0 of
+// the kept offers, else the identity's, else the old model's.
 func buildCapabilities(from core.ModelSpec, m core.CatalogModel, kept []core.Offer) core.Capabilities {
 	var withCaps []core.Capabilities
 	for _, o := range kept {
@@ -210,6 +210,7 @@ func buildCapabilities(from core.ModelSpec, m core.CatalogModel, kept []core.Off
 			c.JSONSchema = c.JSONSchema && oc.JSONSchema
 			c.Streaming = c.Streaming && oc.Streaming
 			c.PromptCache = c.PromptCache && oc.PromptCache
+			c.NoTemperature = c.NoTemperature || oc.NoTemperature
 		}
 		for _, level := range core.ThinkingLadder {
 			if !slices.ContainsFunc(withCaps, func(oc core.Capabilities) bool { return !slices.Contains(oc.ThinkingLevels, level) }) {

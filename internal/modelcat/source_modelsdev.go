@@ -111,6 +111,7 @@ type mdEntry struct {
 	Family           *string       `json:"family"`
 	Reasoning        *bool         `json:"reasoning"`
 	ReasoningOptions []mdReasoning `json:"reasoning_options"`
+	Temperature      *bool         `json:"temperature"`
 	ToolCall         *bool         `json:"tool_call"`
 	StructuredOutput *bool         `json:"structured_output"`
 	Knowledge        *string       `json:"knowledge"`
@@ -425,10 +426,12 @@ func mdPrice(c *mdCost) (core.Price, bool) {
 	return core.Price{Input: c.Input, Output: c.Output, CacheRead: c.CacheRead, CacheWrite: c.CacheWrite, Reasoning: c.Reasoning}, true
 }
 
-// mdCapabilities is an entry's capabilities. Streaming is left false: models.dev says nothing about it.
+// mdCapabilities is an entry's capabilities. Streaming is left false: models.dev says nothing about it. Only
+// temperature false marks the model as taking no temperature: a missing key leaves it taking one.
 func mdCapabilities(e mdEntry) core.Capabilities {
 	c := core.Capabilities{ThinkingLevels: mdThinking(e), Tools: e.ToolCall != nil && *e.ToolCall,
-		JSONSchema: e.StructuredOutput != nil && *e.StructuredOutput, PromptCache: e.Cost != nil && e.Cost.CacheRead > 0}
+		JSONSchema: e.StructuredOutput != nil && *e.StructuredOutput, PromptCache: e.Cost != nil && e.Cost.CacheRead > 0,
+		NoTemperature: e.Temperature != nil && !*e.Temperature}
 	if e.Limit != nil {
 		c.MaxOutputTokens, c.ContextWindow = e.Limit.Output, e.Limit.Context
 	}
