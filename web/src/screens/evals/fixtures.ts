@@ -284,8 +284,8 @@ export const explains: Record<string, Record<string, CaseExplain>> = Object.from
 
 // diffs is diffRun's answer by run id.
 export const diffs: Record<string, RunDiff> = {
-  'run-q2': { diffs: [CONCISE_VS_DEFAULT], pairwise: [] },
-  'run-pair-1': { diffs: [], pairwise: [PAIRWISE] },
+  'run-q2': { diffs: [CONCISE_VS_DEFAULT], code_diffs: [CODE_CONCISE_VS_DEFAULT], pairwise: [] },
+  'run-pair-1': { diffs: [], code_diffs: [], pairwise: [PAIRWISE] },
 };
 
 // gates is gateRun's answer by run id, for the runs with a baseline.
@@ -354,7 +354,7 @@ export const fixtures: FixtureRoute[] = [
   {
     method: 'GET',
     path: new RegExp(`${RUN}/diff$`),
-    reply: (_r, m) => (known(m) ? { body: diffs[known(m).id] ?? ({ diffs: [], pairwise: [] } satisfies RunDiff) } : notFound(`run ${m![1]}`)),
+    reply: (_r, m) => (known(m) ? { body: diffs[known(m).id] ?? ({ diffs: [], code_diffs: [], pairwise: [] } satisfies RunDiff) } : notFound(`run ${m![1]}`)),
   },
   {
     method: 'GET',

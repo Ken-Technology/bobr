@@ -75,11 +75,13 @@ func printEvalExplain(w io.Writer, body []byte) error {
 }
 
 // printEvalDiff writes one block per pair: the diff with its interval, the flips the answer lists, and how
-// many held-out flips it hid.
+// many held-out flips it hid; then the same on the code score, which the gate reads while a judge is below
+// gate, when the suite has a code scorer.
 func printEvalDiff(w io.Writer, body []byte) error {
 	var ans struct {
-		RunID string            `json:"run_id"`
-		Diffs []core.PairedDiff `json:"diffs"`
+		RunID     string            `json:"run_id"`
+		Diffs     []core.PairedDiff `json:"diffs"`
+		CodeDiffs []core.PairedDiff `json:"code_diffs"`
 	}
 	if err := json.Unmarshal(body, &ans); err != nil {
 		return err
@@ -90,23 +92,11 @@ func printEvalDiff(w io.Writer, body []byte) error {
 	}
 	firstFlip := ""
 	for _, d := range ans.Diffs {
-		diff := scoreText(d.Diff)
-		if d.Low != nil && d.High != nil {
-			diff += fmt.Sprintf(" [%.3f, %.3f]", *d.Low, *d.High)
-		}
-		fmt.Fprintf(&b, "%s vs %s: diff %s on %s\n", d.Candidate, d.Baseline, diff, plural(d.N, "case"))
-		heldListed := 0
-		for _, f := range d.Flips {
-			fmt.Fprintf(&b, "  %s (%s): %s passes\n", f.CaseID, f.Split, f.Passes)
-			if f.Split == core.SplitHoldout {
-				heldListed++
+		writeDiff(&b, d.Candidate+" vs "+d.Baseline, "  ", d, &firstFlip)
+		for _, c := range ans.CodeDiffs {
+			if c.Candidate == d.Candidate && c.Baseline == d.Baseline {
+				writeDiff(&b, "  code score", "    ", c, &firstFlip)
 			}
-			if firstFlip == "" {
-				firstFlip = f.CaseID
-			}
-		}
-		if hidden := d.HoldoutFlips - heldListed; hidden > 0 {
-			fmt.Fprintf(&b, "  %s not shown\n", plural(hidden, "held-out flip"))
 		}
 		b.WriteString("\n")
 	}
@@ -117,6 +107,29 @@ func printEvalDiff(w io.Writer, body []byte) error {
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// writeDiff writes the label and d with its interval, then under it, indented, d's flips and how many held-out
+// flips it hid. firstFlip keeps the first flip's case id.
+func writeDiff(b *strings.Builder, label, indent string, d core.PairedDiff, firstFlip *string) {
+	diff := scoreText(d.Diff)
+	if d.Low != nil && d.High != nil {
+		diff += fmt.Sprintf(" [%.3f, %.3f]", *d.Low, *d.High)
+	}
+	fmt.Fprintf(b, "%s: diff %s on %s\n", label, diff, plural(d.N, "case"))
+	heldListed := 0
+	for _, f := range d.Flips {
+		fmt.Fprintf(b, "%s%s (%s): %s passes\n", indent, f.CaseID, f.Split, f.Passes)
+		if f.Split == core.SplitHoldout {
+			heldListed++
+		}
+		if *firstFlip == "" {
+			*firstFlip = f.CaseID
+		}
+	}
+	if hidden := d.HoldoutFlips - heldListed; hidden > 0 {
+		fmt.Fprintf(b, "%s%s not shown\n", indent, plural(hidden, "held-out flip"))
+	}
 }
 
 // plural writes n and the word, with an s unless n is 1.

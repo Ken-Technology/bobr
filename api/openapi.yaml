@@ -3243,7 +3243,7 @@ paths:
       x-bobr-role: read
       responses:
         "200":
-          description: The paired diffs and the pairwise judges' comparisons.
+          description: The paired diffs on the score and on the code score, and the pairwise judges' comparisons.
           content:
             application/json:
               schema:
@@ -21846,13 +21846,22 @@ components:
             $ref: "#/components/schemas/EvalResult"
     RunDiff:
       type: object
-      required: [diffs, pairwise]
+      required: [diffs, code_diffs, pairwise]
       properties:
         run_id:
           type: string
           description: The run's id, so a client can name the run in its next step. Always set.
         diffs:
           type: array
+          items:
+            $ref: "#/components/schemas/PairedDiff"
+        code_diffs:
+          type: array
+          description: |
+            The same pairs on the code score, which the gate reads while a
+            judge of the suite is below `gate`. Empty when the suite has no
+            code scorer. Held-out flips are listed to people and admin keys
+            only, as in `diffs`.
           items:
             $ref: "#/components/schemas/PairedDiff"
         pairwise:

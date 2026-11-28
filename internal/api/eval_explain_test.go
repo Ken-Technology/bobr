@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -56,9 +57,10 @@ type exExplain struct {
 }
 
 type exDiff struct {
-	RunID    string                 `json:"run_id"`
-	Diffs    []core.PairedDiff      `json:"diffs"`
-	Pairwise []core.PairwiseSummary `json:"pairwise"`
+	RunID     string                 `json:"run_id"`
+	Diffs     []core.PairedDiff      `json:"diffs"`
+	CodeDiffs []core.PairedDiff      `json:"code_diffs"`
+	Pairwise  []core.PairwiseSummary `json:"pairwise"`
 }
 
 func exText(r core.EvalResult) string {
@@ -229,6 +231,11 @@ func TestDiffRunHidesHeldOutFlips(t *testing.T) {
 		t.Fatalf("the admin key sees flips %v (%d held out), want %v", got, d.HoldoutFlips, flipped)
 	}
 
+	// The suite's one scorer is a code scorer: the code diff is the same, its held-out flips too.
+	if cd := dsDecode[exDiff](t, body).CodeDiffs; len(cd) != 1 || !reflect.DeepEqual(cd[0], d) {
+		t.Fatalf("the admin key's code diffs %+v, want the diff %+v", cd, d)
+	}
+
 	for _, key := range []string{change, e.Srv.AdminKey} {
 		resp, body = e.Srv.Do(t, "GET", exPath(run.ID), "", "Authorization", "Bearer "+key)
 		dsWant(t, "get the run", resp, body, http.StatusOK, `"holdout_flips":4`)
@@ -237,6 +244,80 @@ func TestDiffRunHidesHeldOutFlips(t *testing.T) {
 				t.Fatalf("the stored summary names held-out case %s: %s", c, body)
 			}
 		}
+	}
+}
+
+// The gate reads the code score while a judge is below gate, so the diff answers the code diffs beside the
+// score's: the summary's to every key, and with their held-out flips, read from the code scores, to the admin
+// key. On c25 the full score passes both sides, as a judge can, and only the code score flips.
+func TestDiffRunCodeDiffs(t *testing.T) {
+	ctx := context.Background()
+	e, change := exEnv(t)
+	cand, base := "variant:concise", "variant:default"
+	f := func(v float64) *float64 { return &v }
+	pair := func(n int, diff float64, flips []core.Flip, held int) core.PairedDiff {
+		return core.PairedDiff{Candidate: cand, Baseline: base, N: n, Diff: f(diff), Low: f(diff - 0.5), High: f(diff + 0.5),
+			Flips: flips, HoldoutFlips: held}
+	}
+	summary := &core.RunSummary{
+		Candidates: []core.CandidateSummary{{Candidate: base}, {Candidate: cand}},
+		Diffs:      []core.PairedDiff{pair(4, -0.25, []core.Flip{{CaseID: "c01", Split: core.SplitDev, Passes: base}}, 1)},
+		CodeDiffs:  []core.PairedDiff{pair(4, -0.5, []core.Flip{{CaseID: "c02", Split: core.SplitDev, Passes: base}}, 2)},
+	}
+	run := &core.EvalRun{ID: core.NewID(), Project: e.Srv.Project, Kind: core.RunKindRun, Split: core.SplitAll, Repeats: 1,
+		Candidates: []core.Candidate{{Kind: core.CandidateVariant, Raw: cand, Variant: "concise"}, {Kind: core.CandidateVariant, Raw: base, Variant: "default"}},
+		Baseline:   base, Executor: core.ExecutorClient, Status: core.RunDone, Summary: summary, CreatedBy: "admin", CreatedByKind: "key"}
+	if err := e.Srv.Store.CreateRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	var results []core.EvalResult
+	for _, r := range []struct {
+		caseID, candidate string
+		score, code       float64
+	}{
+		{"c09", cand, 0, 0}, {"c09", base, 1, 1}, // flips on both
+		{"c25", cand, 1, 0}, {"c25", base, 1, 1}, // flips on the code score only
+		{"c27", cand, 1, 1}, {"c27", base, 1, 1},
+	} {
+		results = append(results, core.EvalResult{ID: core.ResultID(run.ID, r.caseID, r.candidate, 0), RunID: run.ID,
+			Project: run.Project, CaseID: r.caseID, Candidate: r.candidate, Split: core.SplitHoldout, ConfigHash: "h",
+			Status: core.ResultOK, Score: f(r.score), CodeScore: f(r.code), State: core.StateScored})
+	}
+	if _, err := e.Srv.Store.PutResults(ctx, e.Keys(), results); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, body := e.Srv.Do(t, "GET", exPath(run.ID, "diff"), "", "Authorization", "Bearer "+change)
+	dsWant(t, "a change key's diff", resp, body, http.StatusOK)
+	ans := dsDecode[exDiff](t, body)
+	if !reflect.DeepEqual(ans.Diffs, summary.Diffs) || !reflect.DeepEqual(ans.CodeDiffs, summary.CodeDiffs) {
+		t.Fatalf("a change key's diff %s, want the summary's diffs %+v and code diffs %+v", body, summary.Diffs, summary.CodeDiffs)
+	}
+	for _, c := range []string{"c09", "c25", "c27"} {
+		if strings.Contains(string(body), `"`+c+`"`) {
+			t.Fatalf("a change key's diff names held-out case %s: %s", c, body)
+		}
+	}
+
+	resp, body = e.Srv.Do(t, "GET", exPath(run.ID, "diff"), "")
+	dsWant(t, "the admin key's diff", resp, body, http.StatusOK)
+	ans = dsDecode[exDiff](t, body)
+	flipIDs := func(d []core.PairedDiff) []string {
+		if len(d) != 1 {
+			t.Fatalf("diffs %+v, want one", d)
+		}
+		var ids []string
+		for _, fl := range d[0].Flips {
+			ids = append(ids, fl.CaseID+" "+fl.Split+" "+fl.Passes)
+		}
+		return ids
+	}
+	if got, want := flipIDs(ans.Diffs), []string{"c01 dev " + base, "c09 holdout " + base}; !slices.Equal(got, want) {
+		t.Fatalf("the admin key's diff flips %v, want %v", got, want)
+	}
+	want := []string{"c02 dev " + base, "c09 holdout " + base, "c25 holdout " + base}
+	if got := flipIDs(ans.CodeDiffs); !slices.Equal(got, want) || ans.CodeDiffs[0].HoldoutFlips != 2 || *ans.CodeDiffs[0].Diff != -0.5 {
+		t.Fatalf("the admin key's code diff %+v, want flips %v, 2 held out and the diff -0.5", ans.CodeDiffs[0], want)
 	}
 }
 
@@ -250,7 +331,7 @@ func TestDiffRunNoSummary(t *testing.T) {
 	}
 	resp, body := e.Srv.Do(t, "GET", exPath(run.ID, "diff"), "")
 	dsWant(t, "the diff of a run with no summary", resp, body, http.StatusOK)
-	if strings.TrimSpace(string(body)) != `{"run_id":"`+run.ID+`","diffs":[],"pairwise":[]}` {
-		t.Fatalf("diff %s, want empty diffs and pairwise", body)
+	if strings.TrimSpace(string(body)) != `{"run_id":"`+run.ID+`","diffs":[],"code_diffs":[],"pairwise":[]}` {
+		t.Fatalf("diff %s, want empty diffs, code diffs and pairwise", body)
 	}
 }

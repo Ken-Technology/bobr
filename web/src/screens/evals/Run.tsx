@@ -111,12 +111,34 @@ function Candidates({ run }: { run: EvalRun }) {
   );
 }
 
-function DiffBlock({ run, d }: { run: EvalRun; d: PairedDiff }) {
-  const tone = diffTone(d);
-  const code = codeDiffOf(run.summary, d);
-  const codeTone = code && diffTone(code);
+// Flips lists a diff's flips, each a link to its case, then how many held-out flips it has when it does not
+// list them all.
+function Flips({ run, d, what }: { run: EvalRun; d: PairedDiff; what: 'flip' | 'code flip' }) {
   const flips = d.flips ?? [];
   const listedHoldout = flips.filter((f) => f.split === 'holdout').length;
+  return (
+    <>
+      {flips.length > 0 && (
+        <div className="ev-flips">
+          <span className="muted">{what === 'flip' ? 'Flips' : 'Code flips'}</span>
+          {flips.map((f) => (
+            <span key={f.case_id} className="ev-fl">
+              <a className="mono" href={runHref(run.id, f.case_id)}>{f.case_id}</a>
+              <span className="muted">{`${f.passes} passes`}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {(d.holdout_flips ?? 0) > listedHoldout && <div className="muted ev-hf">{plural(d.holdout_flips ?? 0, `held-out ${what}`)}</div>}
+    </>
+  );
+}
+
+// DiffBlock is one pair's diff, then its diff on the code score, which the gate reads while a judge is
+// below gate, each with its flips.
+function DiffBlock({ run, d, code }: { run: EvalRun; d: PairedDiff; code?: PairedDiff }) {
+  const tone = diffTone(d);
+  const codeTone = code && diffTone(code);
   return (
     <div className="ev-db">
       <div className="ev-dl">
@@ -126,24 +148,16 @@ function DiffBlock({ run, d }: { run: EvalRun; d: PairedDiff }) {
         <span className="muted">{`on ${plural(d.n, 'case')}`}</span>
         <Status tone={tone.tone}>{tone.text}</Status>
       </div>
+      <Flips run={run} d={d} what="flip" />
       {code && codeTone && (
-        <div className="ev-dl ev-dc">
-          <span>{`Code score ${fmtDiff(code.diff)} ${fmtInterval(code.low, code.high)} on ${plural(code.n, 'case')}`}</span>
-          <Status tone={codeTone.tone}>{codeTone.text}</Status>
-        </div>
+        <>
+          <div className="ev-dl ev-dc">
+            <span>{`Code score ${fmtDiff(code.diff)} ${fmtInterval(code.low, code.high)} on ${plural(code.n, 'case')}`}</span>
+            <Status tone={codeTone.tone}>{codeTone.text}</Status>
+          </div>
+          <Flips run={run} d={code} what="code flip" />
+        </>
       )}
-      {flips.length > 0 && (
-        <div className="ev-flips">
-          <span className="muted">Flips</span>
-          {flips.map((f) => (
-            <span key={f.case_id} className="ev-fl">
-              <a className="mono" href={runHref(run.id, f.case_id)}>{f.case_id}</a>
-              <span className="muted">{`${f.passes} passes`}</span>
-            </span>
-          ))}
-        </div>
-      )}
-      {(d.holdout_flips ?? 0) > listedHoldout && <div className="muted ev-hf">{plural(d.holdout_flips ?? 0, 'held-out flip')}</div>}
     </div>
   );
 }
@@ -172,7 +186,7 @@ function Diff({ run, diff }: { run: EvalRun; diff: { data?: RunDiff; error?: unk
   return (
     <Card className="ev-card">
       <CardHeader title="Diff" />
-      {ds.map((d) => <DiffBlock key={`${d.candidate} ${d.baseline}`} run={run} d={d} />)}
+      {ds.map((d) => <DiffBlock key={`${d.candidate} ${d.baseline}`} run={run} d={d} code={codeDiffOf(diff.data, d)} />)}
       {ps.map((p) => <PairwiseLine key={`${p.judge} ${p.candidate} ${p.baseline}`} p={p} />)}
     </Card>
   );
