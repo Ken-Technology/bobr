@@ -8,13 +8,14 @@ import './page.css';
 import { type HTMLAttributes, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { ago, count, dateShort, delta, duration, sig4 } from '../../lib/format';
+import { ago, count, dateShort, delta, duration } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Pill, Segmented, Tabs } from '../../ui/kit';
 import { headerProblem } from '../registry/registry';
 import { History } from './History';
+import { fixed, places } from './places';
 
 type S = components['schemas'];
 type Detail = S['ExperimentDetail'];
@@ -62,25 +63,32 @@ function unitOf(metric: string): Unit {
   return 'num';
 }
 
-function body(unit: Unit, a: number): string {
+// body writes a in its unit. A cost or a plain number has dp decimals, one count for the numbers written side by side
+// (see places): "$0.00423" and "$0.00041".
+function body(unit: Unit, a: number, dp: number): string {
   switch (unit) {
-    case 'usd': return '$' + sig4(a);
+    case 'usd': return '$' + fixed(a, dp);
     case 'ms': return duration(a);
     case 'pct': return (a * 100).toFixed(1) + '%';
     case 'count': return count(a);
-    default: return sig4(a);
+    default: return fixed(a, dp);
   }
 }
 
 // signed puts sign before text, unless text rounds to zero: -0.12 ms is "0 ms", not "-0 ms".
 const signed = (sign: string, text: string) => (/[1-9]/.test(text) ? sign + text : text);
 // value is a metric's value in its unit; change is a difference, with its sign. Missing is "-".
-const value = (metric: string, v?: number) => (fin(v) ? signed(v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v))) : '-');
-const change = (metric: string, v?: number) => (fin(v) ? signed(v > 0 ? '+' : v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v))) : '-');
+const value = (metric: string, dp: number, v?: number) => (fin(v) ? signed(v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v), dp)) : '-');
+const change = (metric: string, dp: number, v?: number) =>
+  (fin(v) ? signed(v > 0 ? '+' : v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v), dp)) : '-');
+// A metrics row writes its arms' values with one count of decimals and its comparisons with another.
+const valuePlaces = (m: Metric) => places(m.arms.map((a) => a.value));
+const changePlaces = (m: Metric) => places((m.comparisons ?? []).flatMap((c) => [c.change, c.low, c.high]));
 
 // guardNum writes a guardrail's number as the metrics table writes its metric: in the metric's unit, or in percent
 // of the control's value when the guardrail is relative. An error_rate change of 0.25 is "+25.0%", as in the table.
-const guardNum = (g: Guard, v?: number) => (!fin(v) ? '-' : g.relative ? delta(v) : change(g.metric, v));
+const guardNum = (g: Guard, v?: number) =>
+  (!fin(v) ? '-' : g.relative ? delta(v) : change(g.metric, places([g.max_worse, g.change, g.low, g.high]), v));
 
 // share is a fraction as a percent with one decimal, without a trailing ".0": "54.7%", "50%".
 const share = (f: number) => (f * 100).toFixed(1).replace(/\.0$/, '') + '%';
@@ -303,7 +311,7 @@ function scaleOf(m: Metric): number {
 
 // IntervalBar draws a comparison's interval on its row's scale, or says it has none. It never
 // draws an interval the report did not give, nor a zero-width one.
-function IntervalBar({ m, c, scale, gray }: { m: Metric; c: Comparison; scale: number; gray: boolean }) {
+function IntervalBar({ m, c, scale, gray, dp }: { m: Metric; c: Comparison; scale: number; gray: boolean; dp: number }) {
   if (!fin(c.low) || !fin(c.high) || !(c.high > c.low)) return <span className="exp-none">no interval</span>;
   const x = (v: number) => 60 + (60 * v) / scale;
   const tone = gray ? 'exp-gray' : c.verdict === 'better' ? 'exp-better' : c.verdict === 'worse' ? 'exp-worse' : 'exp-gray';
@@ -314,7 +322,7 @@ function IntervalBar({ m, c, scale, gray }: { m: Metric; c: Comparison; scale: n
       height={16}
       viewBox="0 0 120 16"
       role="img"
-      aria-label={`change ${change(m.metric, c.change)}, interval ${change(m.metric, c.low)} to ${change(m.metric, c.high)}`}
+      aria-label={`change ${change(m.metric, dp, c.change)}, interval ${change(m.metric, dp, c.low)} to ${change(m.metric, dp, c.high)}`}
     >
       <line className="exp-zero" x1={60} x2={60} y1={1} y2={15} />
       <rect className="exp-ci" x={x(c.low)} y={6} width={x(c.high) - x(c.low)} height={4} rx={2} />
@@ -323,19 +331,19 @@ function IntervalBar({ m, c, scale, gray }: { m: Metric; c: Comparison; scale: n
   );
 }
 
-function CompareCell({ m, c, scale }: { m: Metric; c?: Comparison; scale: number }) {
+function CompareCell({ m, c, scale, dp }: { m: Metric; c?: Comparison; scale: number; dp: number }) {
   if (!c) return <span className="muted">-</span>;
   const descriptive = m.role === 'descriptive';
   const advisory = m.role === 'advisory';
   return (
     <div className="exp-cmp">
       <div className="exp-chg">
-        <span title="Change against the control">{change(m.metric, c.change)}</span>
+        <span title="Change against the control">{change(m.metric, dp, c.change)}</span>
         {fin(c.relative) && <span className="muted" title="Relative change">{delta(c.relative)}</span>}
       </div>
       {!descriptive && (
         <div className="exp-chg">
-          <IntervalBar m={m} c={c} scale={scale} gray={advisory} />
+          <IntervalBar m={m} c={c} scale={scale} gray={advisory} dp={dp} />
           {advisory ? (
             <Chip tone="outline" className="exp-verdict exp-muted" title="Shown only: a judge below gate does not decide">{c.verdict}</Chip>
           ) : (
@@ -370,6 +378,8 @@ function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
             <tbody>
               {r.metrics.map((m, i) => {
                 const scale = scaleOf(m);
+                const vdp = valuePlaces(m);
+                const cdp = changePlaces(m);
                 return (
                   <tr key={m.metric} className={cx(m.role !== 'decides' && 'exp-quiet')}>
                     <th scope="row">
@@ -383,14 +393,14 @@ function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
                       const v = m.arms.find((x) => x.variant === a);
                       return (
                         <td key={a} data-label={a}>
-                          <div>{value(m.metric, v?.value)}</div>
+                          <div>{value(m.metric, vdp, v?.value)}</div>
                           {v && <div className="exp-n">{`n=${count(v.n)}`}</div>}
                         </td>
                       );
                     })}
                     {treatments.map((t) => (
                       <td key={`vs-${t}`} data-label={`${t} vs ${r.control}`}>
-                        <CompareCell m={m} c={m.comparisons?.find((c) => c.variant === t)} scale={scale} />
+                        <CompareCell m={m} c={m.comparisons?.find((c) => c.variant === t)} scale={scale} dp={cdp} />
                       </td>
                     ))}
                   </tr>

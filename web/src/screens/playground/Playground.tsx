@@ -154,88 +154,90 @@ export function Playground({ query }: { query: URLSearchParams }) {
   return (
     <>
       <PageHeader icon="prompt" crumbs={[{ label: 'Prompts', href: href('prompts') }]} title="Playground" />
-      <div className="content pg-wide">
-        <div className="pg-top">
-          <Card>
-            <CardHeader title="Variables">
-              <select
-                className="input pg-pick"
-                aria-label="Fill from example"
-                value=""
-                disabled={!examples.length}
-                onChange={(e) => {
-                  const ex = examples.find((x) => x.name === e.target.value);
-                  if (ex) fill(ex.variables);
-                }}
-              >
-                <option value="">Fill from example</option>
-                {examples.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
-              </select>
-              <LoadFromCall operation={entries[0].col.operation} onLoad={fill} />
-            </CardHeader>
-            <div className="pg-body">
-              {variables.length
-                ? <VariablesForm variables={variables} values={values} onChange={setValues} />
-                : <p className="pg-note">No column declares a variable.</p>}
-            </div>
-          </Card>
-          <Card>
-            <CardHeader title="Messages" />
-            <div className="pg-body">
-              {messages.map((m, i) => (
-                <div key={i} className="pg-msg">
-                  <select className="input pg-role" aria-label={`Message ${i + 1} role`} value={m.role} onChange={(e) => setMessage(i, { ...m, role: e.target.value as Role })}>
-                    {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-                  </select>
-                  <textarea className="input" aria-label={`Message ${i + 1}`} rows={2} value={m.text} onChange={(e) => setMessage(i, { ...m, text: e.target.value })} />
-                  <IconButton icon="x" label={`Remove message ${i + 1}`} disabled={messages.length === 1} onClick={() => setMessages(messages.filter((_, j) => j !== i))} />
-                </div>
-              ))}
-              <div className="pg-acts">
-                <Button size="sm" onClick={() => setMessages([...messages, { role: messages[messages.length - 1]?.role === 'user' ? 'assistant' : 'user', text: '' }])}>
-                  Add message
-                </Button>
+      <div className="scroll">
+        <div className="content pg-wide">
+          <div className="pg-top">
+            <Card>
+              <CardHeader title="Variables" className="pg-varh">
+                <select
+                  className="input pg-pick"
+                  aria-label="Fill from example"
+                  value=""
+                  disabled={!examples.length}
+                  onChange={(e) => {
+                    const ex = examples.find((x) => x.name === e.target.value);
+                    if (ex) fill(ex.variables);
+                  }}
+                >
+                  <option value="">Fill from example</option>
+                  {examples.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+                </select>
+                <LoadFromCall operation={entries[0].col.operation} onLoad={fill} />
+              </CardHeader>
+              <div className="pg-body">
+                {variables.length
+                  ? <VariablesForm variables={variables} values={values} onChange={setValues} />
+                  : <p className="pg-note">No column declares a variable.</p>}
               </div>
-            </div>
-          </Card>
-        </div>
-
-        <div className="pg-run">
-          <div className="pg-acts">
-            <Button variant="primary" disabled={!allowed || busy || !ready} title={allowed ? undefined : NO_ROLE} onClick={() => void runAll()}>
-              {busy ? 'Running' : 'Run'}
-            </Button>
-            <Button disabled={entries.length >= MAX_COLUMNS} onClick={addColumn}>Add column</Button>
-            {!allowed && <span className="pg-note">{NO_ROLE}</span>}
+            </Card>
+            <Card>
+              <CardHeader title="Messages" />
+              <div className="pg-body">
+                {messages.map((m, i) => (
+                  <div key={i} className="pg-msg">
+                    <select className="input pg-role" aria-label={`Message ${i + 1} role`} value={m.role} onChange={(e) => setMessage(i, { ...m, role: e.target.value as Role })}>
+                      {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                    </select>
+                    <textarea className="input" aria-label={`Message ${i + 1}`} rows={2} value={m.text} onChange={(e) => setMessage(i, { ...m, text: e.target.value })} />
+                    <IconButton icon="x" label={`Remove message ${i + 1}`} disabled={messages.length === 1} onClick={() => setMessages(messages.filter((_, j) => j !== i))} />
+                  </div>
+                ))}
+                <div className="pg-acts">
+                  <Button size="sm" onClick={() => setMessages([...messages, { role: messages[messages.length - 1]?.role === 'user' ? 'assistant' : 'user', text: '' }])}>
+                    Add message
+                  </Button>
+                </div>
+              </div>
+            </Card>
           </div>
-          {run && (
-            <p className="pg-note">
-              Run <a className="mono" href={'#/calls?' + new URLSearchParams({ q: `run:${run}` }).toString()}>{run}</a>, counted as test spend
-            </p>
-          )}
-          {runError && <p className="pg-err" role="alert">{runError}</p>}
-        </div>
 
-        <div className="pg-cols" data-n={entries.length}>
-          {entries.map((e, i) => (
-            <Column
-              key={e.key}
-              n={i + 1}
-              col={e.col}
-              invalid={e.invalid}
-              spec={specs[i]}
-              detail={details[i]}
-              summaries={summaryList}
-              models={modelNames}
-              result={e.result}
-              onChange={(col, invalid) => update(e.key, (x) => ({ ...x, col, invalid }))}
-              onRemove={entries.length > 1 ? () => setEntries(entries.filter((x) => x.key !== e.key)) : undefined}
-              onSaved={() => {
-                summaries.reload();
-                refresh();
-              }}
-            />
-          ))}
+          <div className="pg-run">
+            <div className="pg-acts">
+              <Button variant="primary" disabled={!allowed || busy || !ready} title={allowed ? undefined : NO_ROLE} onClick={() => void runAll()}>
+                {busy ? 'Running' : 'Run'}
+              </Button>
+              <Button disabled={entries.length >= MAX_COLUMNS} onClick={addColumn}>Add column</Button>
+              {!allowed && <span className="pg-note">{NO_ROLE}</span>}
+            </div>
+            {run && (
+              <p className="pg-note">
+                Run <a className="mono" href={'#/calls?' + new URLSearchParams({ q: `run:${run}` }).toString()}>{run}</a>, counted as test spend
+              </p>
+            )}
+            {runError && <p className="pg-err" role="alert">{runError}</p>}
+          </div>
+
+          <div className="pg-cols" data-n={entries.length}>
+            {entries.map((e, i) => (
+              <Column
+                key={e.key}
+                n={i + 1}
+                col={e.col}
+                invalid={e.invalid}
+                spec={specs[i]}
+                detail={details[i]}
+                summaries={summaryList}
+                models={modelNames}
+                result={e.result}
+                onChange={(col, invalid) => update(e.key, (x) => ({ ...x, col, invalid }))}
+                onRemove={entries.length > 1 ? () => setEntries(entries.filter((x) => x.key !== e.key)) : undefined}
+                onSaved={() => {
+                  summaries.reload();
+                  refresh();
+                }}
+              />
+            ))}
+          </div>
         </div>
       </div>
     </>

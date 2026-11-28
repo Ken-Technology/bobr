@@ -6,11 +6,12 @@
 // experiment. The address names the phase (?phase=N); without one the server answers the current phase.
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { components } from '../../api/schema';
-import { count, dateShort, delta, duration, sig4, timeOfDay } from '../../lib/format';
+import { count, dateShort, delta, duration, timeOfDay } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useRoute } from '../../shell/route';
 import { Card, CardHeader, EmptyState, ErrorState, Pill } from '../../ui/kit';
 import './history.css';
+import { fixed, places } from './places';
 
 type S = components['schemas'];
 
@@ -93,16 +94,19 @@ function signed(v: number, body: string): string {
   return (v > 0 ? '+' : v < 0 ? '-' : '') + body;
 }
 
-// change writes a change of metric with its sign, by the metric's name, as the Results tab does: "-$0.0038",
-// "-150 ms", "+1.2%", "+12", "-0.41".
-function change(metric: string, v: number): string {
+// change writes a change of metric with its sign, by the metric's name, as the Results tab does: "-$0.00380",
+// "-150 ms", "+1.2%", "+12", "-0.410". A cost or a plain number has dp decimals, the same across its table or axis.
+function change(metric: string, v: number, dp: number): string {
   const a = Math.abs(v);
-  if (metric.startsWith('cost')) return signed(v, '$' + sig4(a));
+  if (metric.startsWith('cost')) return signed(v, '$' + fixed(a, dp));
   if (metric.endsWith('_ms')) return signed(v, duration(a));
   if (PERCENT.includes(metric) || metric.startsWith('outcome:')) return delta(v);
   if (metric.endsWith('_tokens')) return signed(v, count(a));
-  return signed(v, sig4(a));
+  return signed(v, fixed(a, dp));
 }
+
+// hourText is an hour's time without its seconds, always 00: "09:00".
+const hourText = (iso: string) => timeOfDay(iso).slice(0, 5);
 
 const finite = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -200,8 +204,9 @@ function Chart({ points, arms, metric, control, phase, start }:
   }
   s = s > 0 ? s * 1.1 : 1;
 
-  const top = change(metric, s);
-  const bottom = change(metric, -s);
+  const dp = places([s]);
+  const top = change(metric, s, dp);
+  const bottom = change(metric, -s, dp);
   // The y labels end 8px left of the plot.
   const L = Math.max(32, Math.ceil(14 + CHAR * Math.max(top.length, bottom.length)));
   const x = (t: number) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
@@ -235,7 +240,7 @@ function Chart({ points, arms, metric, control, phase, start }:
           return (
             <g key={h.iso}>
               <line className="exh-tick" x1={cx} x2={cx} y1={H - B} y2={H - B + 4} />
-              <text className="exh-ax" x={cx} y={H - B + 16} textAnchor={anchor}>{timeOfDay(h.iso)}</text>
+              <text className="exh-ax" x={cx} y={H - B + 16} textAnchor={anchor}>{hourText(h.iso)}</text>
               {newDay && <text className="exh-ax" x={cx} y={H - B + 31} textAnchor={anchor}>{day}</text>}
             </g>
           );
@@ -272,6 +277,8 @@ function Chart({ points, arms, metric, control, phase, start }:
 }
 
 function PointTable({ points, arms, metric, phase }: { points: S['ReportPoint'][]; arms: string[]; metric: string; phase: number }) {
+  const shown = points.flatMap((p) => (p.comparisons ?? []).filter((c) => arms.includes(c.variant)));
+  const dp = places(shown.flatMap((c) => [c.change, c.low, c.high]));
   return (
     <table className="exh-table" aria-label={`${metric} by hour, phase ${phase}`}>
       <thead>
@@ -282,10 +289,10 @@ function PointTable({ points, arms, metric, phase }: { points: S['ReportPoint'][
           const c = p.comparisons?.find((x) => x.variant === arm);
           return (
             <tr key={`${p.hour} ${arm}`}>
-              <td>{dateShort(p.hour)} {timeOfDay(p.hour)}</td>
-              <td>{arm}</td>
-              <td className="r mono">{finite(c?.change) ? change(metric, c.change) : '-'}</td>
-              <td className="r mono">{hasInterval(c) ? `[${change(metric, c.low)}, ${change(metric, c.high)}]` : 'no interval'}</td>
+              <td>{dateShort(p.hour)} {hourText(p.hour)}</td>
+              <td className="exh-armc">{arm}</td>
+              <td className="r mono exh-chg">{finite(c?.change) ? change(metric, c.change, dp) : '-'}</td>
+              <td className="r mono exh-int">{hasInterval(c) ? `[${change(metric, c.low, dp)}, ${change(metric, c.high, dp)}]` : 'no interval'}</td>
             </tr>
           );
         }))}

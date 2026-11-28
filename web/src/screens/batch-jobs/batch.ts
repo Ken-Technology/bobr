@@ -4,7 +4,7 @@
 // The batch jobs screen's pure parts: rows done, rows per lane, a projected finish, the timeline of a
 // job's chunks, and an event's detail in plain words.
 import type { components } from '../../api/schema';
-import { count, money } from '../../lib/format';
+import { count, dateShort, money, timeOfDay } from '../../lib/format';
 
 type S = components['schemas'];
 export type Job = S['BatchJob'];
@@ -20,6 +20,13 @@ export const LANES = ['sync', 'flex', 'batch'];
 // time, so jobs made in the same minute share them; the last ones are random.
 export function shortId(id: string): string {
   return id.replace(/-/g, '').slice(-8);
+}
+
+// when is a time as "14:03" today, else "Nov 23, 14:03".
+export function when(iso: string, now: Date): string {
+  const d = new Date(iso);
+  const today = d.toDateString() === now.toDateString();
+  return today ? timeOfDay(iso).slice(0, 5) : `${dateShort(iso)}, ${timeOfDay(iso).slice(0, 5)}`;
 }
 
 // doneOf is the rows in a terminal state (succeeded, failed, canceled) over all rows: the counts' own
@@ -154,13 +161,38 @@ function value(key: string, v: unknown): string {
   return json.length > MAX_VALUE ? json.slice(0, MAX_VALUE) + '...' : json;
 }
 
-// eventWords is an event's detail as "key: value" pairs joined by ", ": whole numbers with count, money
-// (a key ending in _usd) with money, and a nested value as its JSON, cut at 200 characters.
-export function eventWords(e: JobEvent): string {
+const plural = (n: number, one: string) => `${count(n)} ${n === 1 ? one : `${one}s`}`;
+const str = (v: unknown): v is string => typeof v === 'string';
+const num = (v: unknown): v is number => typeof v === 'number';
+
+// WORDS are the detail keys the server writes, each as a phrase. A value of an unexpected type gives
+// undefined, and keeps the raw "key: value" form.
+const WORDS = new Map<string, (v: unknown, now: Date) => string | undefined>([
+  ['rows', (v) => (num(v) ? plural(v, 'row') : undefined)],
+  ['chunks', (v) => (Array.isArray(v) ? plural(v.length, 'chunk') : num(v) ? plural(v, 'chunk') : undefined)],
+  ['chunk', (v) => (str(v) ? `Chunk ${shortId(v)}` : undefined)],
+  ['deadline_at', (v, now) => (str(v) && !Number.isNaN(Date.parse(v)) ? `Deadline ${when(v, now)}` : undefined)],
+  ['est_usd', (v) => (num(v) ? `Estimate ${money(v)}` : undefined)],
+  ['usd', (v) => (num(v) ? `Cost ${money(v)}` : undefined)],
+  ['vendor_batch_id', (v) => (str(v) ? `Vendor batch ${v}` : undefined)],
+  ['source', (v) => (str(v) ? `Source ${v}` : undefined)],
+  ['reason', (v) => (str(v) ? `Reason ${v}` : undefined)],
+  ['target', (v) => (str(v) ? `Target ${v}` : undefined)],
+  ['from', (v) => (str(v) ? `From ${v}` : undefined)],
+  ['to', (v) => (str(v) ? `To ${v}` : undefined)],
+  ['lanes', (v) => (Array.isArray(v) && v.every(str) ? `Lanes ${v.join(', ')}` : undefined)],
+]);
+
+// eventWords is an event's detail in words joined by " · ": a known key as a phrase ("Deadline 17:13",
+// "Estimate $0.84", "Vendor batch batch_0001"), any other as "key: value", whole numbers with count,
+// money (a key ending in _usd) with money, and a nested value as its JSON, cut at 200 characters. Rows
+// and a chunk the event's own columns show already are left out.
+export function eventWords(e: JobEvent, now: Date = new Date()): string {
   const detail = e.detail as Record<string, unknown> | undefined;
   if (!detail || typeof detail !== 'object') return '';
   return Object.entries(detail)
     .filter(([k, v]) => !HIDDEN.has(k) && v !== null && v !== undefined)
-    .map(([k, v]) => `${k}: ${value(k, v)}`)
-    .join(', ');
+    .filter(([k, v]) => !(k === 'rows' && v === e.rows) && !(k === 'chunk' && v === e.chunk_id))
+    .map(([k, v]) => WORDS.get(k)?.(v, now) ?? `${k}: ${value(k, v)}`)
+    .join(' · ');
 }
