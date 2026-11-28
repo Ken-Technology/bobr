@@ -52,8 +52,9 @@ export const TRACES: TraceSummary[] = Array.from({ length: 30 }, (_, i) => {
     environment: i % 6 === 3 ? 'staging' : '', tags: i % 4 === 0 ? ['beta'] : [],
     // The agent run's totals are the sums of its spans in fixtures.ts; its summary is still being built.
     ...(i === 0 && {
-      trace_id: AGENT_TRACE, root_span_id: 'b7ad6b7169203331', duration_ms: 3700, cost_usd: 0.026967, input_tokens: 2739, cache_read_tokens: 1920, reasoning_tokens: 743,
-      output_tokens: 271, operations: ['support-bot.chat', 'support.reply'], models: ['small-1', 'large-1'], stale: true,
+      trace_id: AGENT_TRACE, root_span_id: 'b7ad6b7169203331', duration_ms: 3700, cost_usd: 0.026967, input_tokens: 2739,
+      cache_read_tokens: 1920, reasoning_tokens: 743, output_tokens: 271, operations: ['support-bot.chat', 'support.reply'],
+      models: ['small-1', 'large-1'], stale: true,
     }),
   });
 });

@@ -14,6 +14,7 @@
 .tl .tl-dates button{display:inline-flex;margin-right:-4px;padding:0;border:0;background:transparent;color:var(--muted);cursor:pointer}
 .tl .tl-wait{min-height:120px}
 .tl > .empty{padding-bottom:64px}
+.tl .empty .link{color:var(--violet)}
 .tl .tl-wrap,.tl .tl-section{overflow-x:auto}
 .tl .tl-section{margin:0 -28px 8px}
 .tl .tl-table{width:100%;border-collapse:collapse;font-size:13.5px}
