@@ -3,7 +3,7 @@
 
 // The frame every screen lives in: the sidebar on the canvas, one main card, and on a phone the
 // bottom bar with its More sheet.
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSession } from '../session/session';
 import { EmptyState, Icon, type IconName, Mark, PageHeader, Segmented } from '../ui/kit';
 import { href, useRoute } from './route';
@@ -102,6 +102,46 @@ function NavLink({ e, on }: { e: Entry; on: boolean }) {
   );
 }
 
+// MoreSheet is the phone's list of the entries off the bar. Only the list scrolls, fading at the
+// bottom while more of it is below; the theme switch and Sign out stay pinned under it.
+function MoreSheet({ onClose }: { onClose(): void }) {
+  const s = useSession();
+  const list = useRef<HTMLDivElement>(null);
+  const [below, setBelow] = useState(false);
+  const measure = () => {
+    const el = list.current;
+    if (el) setBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 1);
+  };
+  useLayoutEffect(() => {
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+  return (
+    <>
+      <div className="scrim on" onClick={onClose} />
+      <div className="sheet on" role="dialog" aria-label="More">
+        <div ref={list} className={below ? 'sheet-list fade' : 'sheet-list'} onScroll={measure}>
+          {PHONE_MORE.map((e) => (
+            <a key={e.path} href={href(e.path)} onClick={onClose}>
+              <Icon name={e.icon} />
+              {e.label}
+            </a>
+          ))}
+        </div>
+        <div className="sheet-foot">
+          <ThemeSwitch />
+          <span className="sp" />
+          <button type="button" className="row" onClick={() => void s.signOut()}>
+            <Icon name="logout" />
+            Sign out
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 // Placeholder is the page for a path no screen claims.
 function Placeholder({ path }: { path: string }) {
   const e = ENTRIES.find((x) => x.path === path);
@@ -173,27 +213,7 @@ export function Shell() {
           More
         </button>
       </nav>
-      {more && (
-        <>
-          <div className="scrim on" onClick={() => setMore(false)} />
-          <div className="sheet on" role="dialog" aria-label="More">
-            {PHONE_MORE.map((e) => (
-              <a key={e.path} href={href(e.path)} onClick={() => setMore(false)}>
-                <Icon name={e.icon} />
-                {e.label}
-              </a>
-            ))}
-            <div className="thm">
-              <span>Theme</span>
-              <ThemeSwitch />
-            </div>
-            <button type="button" className="row" onClick={() => void s.signOut()}>
-              <Icon name="logout" />
-              Sign out
-            </button>
-          </div>
-        </>
-      )}
+      {more && <MoreSheet onClose={() => setMore(false)} />}
     </div>
   );
 }

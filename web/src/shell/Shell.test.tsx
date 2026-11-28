@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
-import { act, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { api } from '../api/client';
 import { renderWithApp } from '../test/render';
 import { initials } from './Shell';
@@ -16,6 +16,8 @@ const names = (el: HTMLElement, role: 'link' | 'button') => within(el).getAllByR
 const labels = (bar: boolean) => navEntries.filter((e) => !!e.bar === bar).map((e) => e.label);
 
 describe('shell', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('lists the sections in the sidebar, the project, and the person', async () => {
     renderWithApp();
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
@@ -41,6 +43,24 @@ describe('shell', () => {
     expect(names(sheet, 'link')).toEqual([...labels(false), 'Settings']);
     expect(within(sheet).getByRole('group', { name: 'Theme' })).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: 'Sign out' })).toBeTruthy();
+  });
+
+  it('scrolls only the More list, fading its foot while more is below, under a pinned theme and Sign out', async () => {
+    // jsdom lays nothing out: every element says it is 600px tall with 400px showing.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
+    const { user } = renderWithApp();
+    const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
+    await user.click(within(bar).getByRole('button', { name: 'More' }));
+    const sheet = screen.getByRole('dialog', { name: 'More' });
+    const list = within(sheet).getByRole('link', { name: 'Settings' }).parentElement!;
+    expect(list).not.toBe(sheet);
+    expect(list.contains(within(sheet).getByRole('group', { name: 'Theme' }))).toBe(false);
+    expect(list.contains(within(sheet).getByRole('button', { name: 'Sign out' }))).toBe(false);
+    expect(list.classList.contains('fade')).toBe(true);
+    Object.defineProperty(list, 'scrollTop', { configurable: true, value: 200 });
+    fireEvent.scroll(list);
+    expect(list.classList.contains('fade')).toBe(false);
   });
 
   it('shows "Not in this build yet" for a section with no screen', async () => {

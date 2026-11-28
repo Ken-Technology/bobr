@@ -21,6 +21,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HINT = 'Filter, e.g. vendor:fake-a -status:ok cost:>0.01 (tier counts from 0)';
 const TIER_NOTE = 'Counted from 1. In a filter, tier counts from 0.';
 const SETTINGS = '/admin/v1/objects/settings/project';
+const staleTitle = (r: CallRow) => `Picked ${r.picked}; ${r.model} ran`;
 
 type Show = 'all' | 'failed' | 'other';
 type Params = [string, string | undefined][];
@@ -164,7 +165,7 @@ function Row({ g, open, href, now }: { g: CallGroup; open: boolean; href: string
       </span>
       <span className="cell c-model">
         <span className="mono">{r.model}</span>
-        {pickOf(r)?.stale && <Pill tone="amber" title={`Picked ${r.picked}; ${r.model} ran`}>stale</Pill>}
+        {pickOf(r)?.stale && <Pill tone="amber" title={staleTitle(r)}>stale</Pill>}
       </span>
       <span className="cell c-vendor">
         <span className="mono">{r.vendor}</span>
@@ -177,7 +178,7 @@ function Row({ g, open, href, now }: { g: CallGroup; open: boolean; href: string
       <span className="c-meta">
         <span className={`c-dot ${st.tone}`} />
         <span className="mono">{r.model}</span>
-        {pickOf(r)?.stale && <Pill tone="amber">stale</Pill>}
+        {pickOf(r)?.stale && <Pill tone="amber" title={staleTitle(r)}>stale</Pill>}
         <span className="dt">·</span>
         <span className="mono">{r.vendor}</span>
         {r.payer === 'tenant' && <Pill tone="outline">tenant key</Pill>}
@@ -243,11 +244,12 @@ function QueryBar({ value, refused, onApply }: { value: string; refused?: string
   );
 }
 
-function Empty({ view }: { view: View }) {
+// Empty says why no call shows; a filter that matches nothing offers to clear it.
+function Empty({ view, onClear }: { view: View; onClear(): void }) {
   const narrowed = !!(view.q || view.since || view.until || view.job_id);
   if (!narrowed && !view.outcome) return <EmptyState title="No calls yet.">Calls through the gateway show up here.</EmptyState>;
   if (!narrowed && view.outcome === 'failed') return <EmptyState title="No failed calls." />;
-  return <EmptyState title="No calls match these filters." />;
+  return <EmptyState title="No calls match these filters." action={<Button size="sm" onClick={onClear}>Clear filters</Button>} />;
 }
 
 const statusTerm = (t: string) => /^-?status:/.test(t);
@@ -261,6 +263,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const traceUrl = (settings.data?.spec as SettingsSpec | undefined)?.observability?.trace_url;
   // outcome is read from the rows here, as the API filters rows; see callQuery.
   const groups = groupCalls(list.rows).filter((g) => !view.outcome || outcomeOf(g.latest) === view.outcome);
+  // A stale pill says only "stale": one line above the list says what it means.
+  const stale = groups.some((g) => pickOf(g.latest)?.stale);
   const now = new Date();
 
   const go = (id: string | undefined, v: View) => navigate(callHref(id, viewParams(v)));
@@ -309,7 +313,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
       />
     );
   } else if (!list.loading && !groups.length) {
-    body = <Empty view={view} />;
+    body = <Empty view={view} onClear={() => go(openId, { q: '' })} />;
   } else {
     body = (
       <div className="scroll calls">
@@ -348,6 +352,12 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
         <QueryBar key={openId ?? ''} value={textOf(view)} refused={list.refused} onApply={onApply} />
         {phone && showControl}
       </div>
+      {stale && (
+        <p className="calls-note">
+          <Pill tone="amber">stale</Pill>
+          <span>means the model picked for the call is not the one that ran.</span>
+        </p>
+      )}
       {body}
       {openId && <CallPanel key={openId} id={openId} traceUrl={traceUrl} onClose={() => navigate(here(undefined))} />}
     </div>

@@ -3,7 +3,7 @@
 
 /* The cache screen. Every rule sits under .cr, the screen's root, so nothing reaches another screen. */
 .cr{display:flex;flex-direction:column;flex:1;min-height:0;
-  --cr-hits:var(--green-dot);--cr-misses:var(--faint);--cr-bypasses:var(--amber-dot);--cr-refreshes:var(--violet);--cr-others:color-mix(in srgb,var(--faint) 40%,var(--track))}
+  --cr-hits:var(--green-dot);--cr-misses:var(--faint);--cr-bypasses:var(--amber-dot);--cr-refreshes:var(--violet);--cr-partials:color-mix(in srgb,var(--green-dot) 45%,var(--track));--cr-others:color-mix(in srgb,var(--faint) 40%,var(--track))}
 .cr .cr-subtabs{display:none}
 .cr .mono{font-family:var(--mono)}
 .cr .cr-muted{margin:0;font-size:13px;color:var(--muted)}
@@ -16,7 +16,7 @@
 
 /* the table: one button per row */
 .cr .cr-table ul{list-style:none;margin:0;padding:0}
-.cr .cr-tr{display:grid;grid-template-columns:minmax(0,1fr) 64px 64px 64px 128px 76px 64px 88px;gap:12px;align-items:center;width:100%;min-height:42px;padding:0 16px;border:0;border-top:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-size:13.5px;text-align:left;cursor:pointer;transition:background-color 150ms var(--ease)}
+.cr .cr-tr{display:grid;grid-template-columns:minmax(0,1fr) 64px 64px 64px 128px 76px 96px 64px 88px;gap:12px;align-items:center;width:100%;min-height:42px;padding:0 16px;border:0;border-top:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-size:13.5px;text-align:left;cursor:pointer;transition:background-color 150ms var(--ease)}
 .cr .cr-th{min-height:34px;font-size:12px;color:var(--muted);border-top:0;cursor:default}
 .cr .cr-tr > :nth-child(n+2){text-align:right;white-space:nowrap}
 .cr button.cr-tr:hover{background:var(--hover)}
@@ -44,6 +44,7 @@
 .cr .cr-misses{background:var(--cr-misses)}
 .cr .cr-bypasses{background:var(--cr-bypasses)}
 .cr .cr-refreshes{background:var(--cr-refreshes)}
+.cr .cr-partials{background:var(--cr-partials)}
 .cr .cr-others{background:var(--cr-others)}
 .cr .cr-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:12px;color:var(--muted)}
 .cr .cr-legend span{display:inline-flex;align-items:center;gap:6px}

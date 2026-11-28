@@ -71,6 +71,7 @@ const PARTS: { key: keyof Omit<Mix, 'calls'>; one: string; many: string }[] = [
   { key: 'misses', one: 'miss', many: 'misses' },
   { key: 'bypasses', one: 'bypass', many: 'bypasses' },
   { key: 'refreshes', one: 'refresh', many: 'refreshes' },
+  { key: 'partials', one: 'partial', many: 'partial' },
   { key: 'others', one: 'other', many: 'other' },
 ];
 
@@ -78,7 +79,7 @@ function words(m: Mix): string {
   return PARTS.map((p) => `${count(m[p.key])} ${m[p.key] === 1 ? p.one : p.many}`).join(', ');
 }
 
-const ZERO: Mix = { calls: 0, hits: 0, misses: 0, bypasses: 0, refreshes: 0, others: 0 };
+const ZERO: Mix = { calls: 0, hits: 0, misses: 0, bypasses: 0, refreshes: 0, partials: 0, others: 0 };
 
 // Days asks for each day's stats at once and draws one stacked bar per day.
 function Days({ operation, days }: { operation: string; days: CrDay[] }) {

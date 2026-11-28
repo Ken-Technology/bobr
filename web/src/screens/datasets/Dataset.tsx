@@ -13,7 +13,9 @@ import { count, dateShort } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, type Session, useSession } from '../../session/session';
 import { href } from '../../shell/route';
+import { Icon } from '../../ui/Icon';
 import { Button, Card, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
+import { type Parsed, parseRequest, parseResponse } from '../calls/capture';
 import { headerProblem } from '../registry/registry';
 import './datasets.css';
 
@@ -27,6 +29,7 @@ export type CaseCounts = Ok<'putCases'>;
 export type CallScores = Ok<'listCallScores'>;
 export type Case = S['Case'];
 type Score = S['Score'];
+type Label = S['CaseLabel'];
 type DatasetList = Ok<'listDatasets'>;
 type Side = 'all' | 'dev' | 'holdout';
 
@@ -37,6 +40,7 @@ const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'bobr did not answer. Try again.');
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${count(n)} ${many}`);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ');
 
 // seesHoldout reports whether the session may see held-out cases: a signed-in person of any role,
 // or an admin key. Held-out cases decide gates, so a key below admin sees their counts only.
@@ -55,10 +59,35 @@ function lastAsk(input: Case['input']): string {
   return (m?.content ?? []).filter((p) => p.type === 'text').map((p) => p.text ?? '').join(' ');
 }
 
-// expectedText is a string as it is, any other JSON as compact JSON, and "-" for none.
+// isLabels reports whether an expected answer is a labelled example's labels: a list of CaseLabel.
+function isLabels(v: unknown): v is Label[] {
+  return Array.isArray(v) && v.length > 0 && v.every((l) => isObj(l) && typeof l.labeler === 'string' && isObj(l.choices));
+}
+
+// labelText is one person's labels as "ana: helpful = yes": the labeler's name before the @, then
+// each criterion's choice, then any codes.
+function labelText(l: Label): string {
+  const at = l.labeler.indexOf('@');
+  const who = at > 0 ? l.labeler.slice(0, at) : l.labeler;
+  const choices = Object.entries(l.choices).map(([name, key]) => `${name} = ${String(key)}`).join(', ') || '-';
+  const codes = Array.isArray(l.codes) && l.codes.length ? ` (codes: ${l.codes.join(', ')})` : '';
+  return `${who}: ${choices}${codes}`;
+}
+
+// expectedText is the expected answer on one line: a string as it is, labels as "ana: helpful = yes"
+// joined by "; ", any other JSON as compact JSON, and "-" for none.
 function expectedText(v: unknown): string {
   if (v === undefined || v === null) return '-';
+  if (isLabels(v)) return oneLine(v.map(labelText).join('; '));
   return oneLine(typeof v === 'string' ? v : JSON.stringify(v));
+}
+
+// expectedFull is the expected answer whole: a string as it is, each person's labels on a line, any
+// other JSON indented, and "-" for none.
+function expectedFull(v: unknown): string {
+  if (v === undefined || v === null) return '-';
+  if (isLabels(v)) return v.map(labelText).join('\n');
+  return typeof v === 'string' ? v : JSON.stringify(v, null, 2);
 }
 
 function Facts({ d, holdout }: { d: DatasetInfo; holdout: boolean }) {
@@ -81,17 +110,68 @@ function Facts({ d, holdout }: { d: DatasetInfo; holdout: boolean }) {
   );
 }
 
+// Turns is a request's or a response's turns, each under its role, or its text as it is.
+function Turns({ parsed }: { parsed: Parsed }) {
+  if ('raw' in parsed) return <div className="ds-pre">{parsed.raw}{parsed.cut && <span className="muted"> (cut)</span>}</div>;
+  if (!parsed.turns.length) return <span className="muted">-</span>;
+  return (
+    <div className="ds-turns">
+      {parsed.turns.map((t, i) => (
+        <div key={i}>
+          <div className="ds-role">
+            {t.role}
+            {t.kind === 'tool_call' && <> - tool call <span className="mono">{t.name}</span></>}
+            {t.kind === 'tool_result' && ' - tool result'}
+            {t.kind === 'thinking' && ' - thinking'}
+          </div>
+          <div className={cx('ds-pre', (t.kind === 'tool_call' || t.kind === 'tool_result') && 'mono')}>{t.text}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// CaseDetail is a case in full under its row: the whole input, the expected answer and the recorded output.
+function CaseDetail({ c }: { c: Case }) {
+  const none = c.expected === undefined || c.expected === null;
+  const json = !none && typeof c.expected !== 'string' && !isLabels(c.expected);
+  return (
+    <dl className="ds-detail">
+      <div><dt>Input</dt><dd><Turns parsed={parseRequest(JSON.stringify(c.input ?? null))} /></dd></div>
+      <div><dt>Expected</dt><dd className={cx('ds-pre', json && 'mono', none && 'muted')}>{expectedFull(c.expected)}</dd></div>
+      <div>
+        <dt>Output</dt>
+        <dd>{c.recorded ? <Turns parsed={parseResponse(JSON.stringify(c.recorded))} /> : <span className="muted">-</span>}</dd>
+      </div>
+    </dl>
+  );
+}
+
+// CaseRow is a case on one line. A click on the row, or Enter on its id, opens the case in full
+// under it; a click on its call link only follows the link.
 function CaseRow({ c }: { c: Case }) {
+  const [open, setOpen] = useState(false);
   const callId = c.meta?.call_id;
   return (
-    <div className="ds-cr">
-      <span className="mono ds-name">{c.id}</span>
-      <span>{c.split === 'holdout' ? <Pill tone="amber">held out</Pill> : <Pill tone="outline">dev</Pill>}</span>
-      <span className="ds-ell ds-in">{oneLine(lastAsk(c.input))}</span>
-      <span className="ds-ell ds-ex muted">{expectedText(c.expected)}</span>
-      <span className="muted ds-opt">{c.recorded != null ? 'recorded' : ''}</span>
-      <span className="ds-ell ds-opt">{callId && <a className="mono" href={href('calls', callId)}>{callId}</a>}</span>
-      <span className="muted ds-r ds-opt">{c.valid_from ? dateShort(c.valid_from) : ''}</span>
+    <div className={cx('ds-case', open && 'on')}>
+      <div
+        className="ds-cr"
+        onClick={(e) => {
+          if (!(e.target instanceof Element && e.target.closest('a'))) setOpen((o) => !o);
+        }}
+      >
+        <button type="button" className="ds-id" aria-expanded={open}>
+          <Icon name={open ? 'chev' : 'chevr'} size={12} />
+          <span className="mono ds-name">{c.id}</span>
+        </button>
+        <span>{c.split === 'holdout' ? <Pill tone="amber">held out</Pill> : <Pill tone="outline">dev</Pill>}</span>
+        <span className="ds-ell ds-in">{oneLine(lastAsk(c.input))}</span>
+        <span className="ds-ell ds-ex muted">{expectedText(c.expected)}</span>
+        <span className="muted ds-opt">{c.recorded != null ? 'recorded' : '-'}</span>
+        <span className="ds-ell ds-opt">{callId ? <a className="mono" href={href('calls', callId)}>{callId}</a> : <span className="muted">-</span>}</span>
+        <span className="muted ds-r ds-opt">{c.valid_from ? dateShort(c.valid_from) : '-'}</span>
+      </div>
+      {open && <CaseDetail c={c} />}
     </div>
   );
 }
@@ -243,7 +323,7 @@ export function DatasetPage({ name }: { name: string }) {
 
   let body;
   if (is404(ds.error)) {
-    body = <EmptyState title={`No dataset named ${name}`} action={<a href="#/datasets">All datasets</a>} />;
+    body = <EmptyState title={`No dataset named ${name}`} action={<a className="link" href="#/datasets">All datasets</a>} />;
   } else if (ds.error) {
     body = <ErrorState error={ds.error} onRetry={ds.reload} />;
   } else if (d) {

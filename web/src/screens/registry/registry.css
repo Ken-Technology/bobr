@@ -29,8 +29,12 @@
 .rg .rg-lock{display:inline-flex;color:var(--muted)}
 .rg .rg-op{grid-template-columns:minmax(0,1.3fr) 96px minmax(0,1fr) 72px 64px}
 .rg .rg-model{grid-template-columns:minmax(0,1fr) 110px minmax(0,1.3fr) minmax(0,1fr)}
-.rg .rg-vendor{grid-template-columns:minmax(0,120px) 80px minmax(0,1.4fr) minmax(0,1fr) 116px minmax(0,1.4fr)}
-.rg .rg-vendor.ed{grid-template-columns:minmax(0,120px) 80px minmax(0,1.4fr) minmax(0,1fr) 116px minmax(0,1.4fr) 128px}
+/* Each row is its own grid, so every width is fixed or a share, never the content's, and the header lines up.
+   The Key column holds "secret <name>-key" whole; the actions column has room for Mapping when a vendor is mapped. */
+.rg .rg-vendor{grid-template-columns:minmax(0,104px) 80px minmax(0,1.4fr) minmax(136px,1fr) 112px minmax(0,1.4fr)}
+.rg .rg-vendor.ed{grid-template-columns:minmax(0,104px) 80px minmax(0,1.4fr) minmax(136px,1fr) 112px minmax(0,1.4fr) 128px}
+.rg .rg-vendor.ed.ed3{grid-template-columns:minmax(0,104px) 80px minmax(0,1.4fr) minmax(136px,1fr) 112px minmax(0,1.4fr) 192px}
+.rg .rg-sub{display:none}
 .rg .rg-badges{display:flex;flex-wrap:wrap;gap:4px;padding:4px 0;min-width:0}
 .rg .rg-member,.rg .rg-user{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-ov{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto}
@@ -102,7 +106,8 @@
 .rg .rseg{display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:500;min-width:0;white-space:nowrap;overflow:hidden}
 .rg .rseg.live{background:var(--violet);color:var(--on-violet)}
 .rg .rseg.fb{background:var(--sel);color:var(--text)}
-.rg .rseg .w{font-weight:600}
+.rg .rseg span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rg .rseg .w{font-weight:600;flex-shrink:0}
 .rg .vrows{margin-top:6px}
 .rg .vrow{display:grid;grid-template-columns:minmax(0,120px) minmax(0,1fr) auto 48px;gap:12px;align-items:center;min-height:40px;font-size:13.5px;border-bottom:1px solid var(--line)}
 .rg .vrow:last-child{border-bottom:0}
@@ -156,13 +161,19 @@
   .rg .chg{padding:14px;grid-template-columns:28px minmax(0,1fr)}
   .rg .chg .btn{grid-column:2;justify-self:start}
   .rg .rg-tr{padding:0 14px}
+  /* An operation or model row is two lines: the name, and a muted line under it with what the desktop columns show. */
+  .rg .rg-op:not(.th),.rg .rg-model:not(.th){row-gap:2px;padding-top:8px;padding-bottom:8px}
+  .rg .rg-sub{display:block;grid-column:1;grid-row:2;min-width:0;font-size:12.5px;overflow-wrap:anywhere}
   .rg .rg-op{grid-template-columns:minmax(0,1fr) minmax(0,auto) auto}
   .rg .rg-op > .rg-type,.rg .rg-op > .rg-think{display:none}
-  .rg .rg-op.th{display:none}
-  .rg .rg-model{grid-template-columns:minmax(0,1fr) auto}
-  .rg .rg-model > :nth-child(2),.rg .rg-model > :nth-child(4){display:none}
+  .rg .rg-op > .rg-name{grid-column:1;grid-row:1}
+  .rg .rg-op > .rg-ell{grid-column:2;grid-row:1 / span 2}
+  .rg .rg-op > .rg-flags{grid-column:3;grid-row:1 / span 2}
+  .rg .rg-op.th,.rg .rg-model.th{display:none}
+  .rg .rg-model{grid-template-columns:minmax(0,1fr)}
+  .rg .rg-model > :not(.rg-name):not(.rg-sub){display:none}
   .rg .rg-vendor,.rg .rg-vendor.ed{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
-  .rg .rg-vendor.ed{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
+  .rg .rg-vendor.ed,.rg .rg-vendor.ed.ed3{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
   .rg .rg-vendor > :nth-child(2),.rg .rg-vendor > :nth-child(4),.rg .rg-vendor > :nth-child(5){display:none}
   .rg .rg-vendor > .rg-priv{grid-column:1 / -1;order:1;padding-bottom:8px}
   .rg .rg-vendor.th > .rg-priv{display:none}

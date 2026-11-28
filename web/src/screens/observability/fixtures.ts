@@ -160,7 +160,8 @@ export const fixtures: FixtureRoute[] = [
           day: new Date(LOADED).toISOString().slice(0, 10),
           counts: {
             accepted: 412, duplicate: 18, skipped_gateway: 230, skipped_not_model: 64, skipped_outer_span: 41, text_dropped_sensitive: 7,
-            rejected_invalid: 3, rejected_limit: 0,
+            rejected_invalid: 3, rejected_limit: 0, span_stored: 1386, span_duplicate: 22, span_dropped_sampled: 0, span_dropped_limit: 0,
+            span_dropped_time: 4, span_text_dropped_sensitive: 9, score_imported: 31,
           },
         },
       } satisfies OtelStatus,

@@ -229,7 +229,8 @@ function tableRows(root: HTMLElement): string[][] {
   return within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent ?? ''));
 }
 
-const hourText = (iso: string) => `${dateShort(iso)} ${timeOfDay(iso)}`;
+// An hour is written without its seconds: "Nov 13 09:00".
+const hourText = (iso: string) => `${dateShort(iso)} ${timeOfDay(iso).slice(0, 5)}`;
 
 describe('experiment history', () => {
   it('reads the primary metric for the phase in the address', async () => {
@@ -281,15 +282,33 @@ describe('experiment history', () => {
     expect(rows).toHaveLength(8);
     expect(rows.every((r) => r[1] === 'concise')).toBe(true);
     expect(rows[0][0]).toBe(hourText('2026-11-13T09:00:00Z'));
+    expect(rows[0][0]).toMatch(/^[A-Z][a-z]{2} \d{1,2} \d{2}:\d{2}$/);
     expect(rows[7][0]).toBe(hourText('2026-11-13T16:00:00Z'));
     expect(rows[7][2]).toBe('-$0.00385');
-    expect(rows[7][3]).toBe('[-$0.0039, -$0.0038]');
+    expect(rows[7][3]).toBe('[-$0.00390, -$0.00380]');
   });
 
-  it('writes money with no padding zeros', async () => {
+  it('writes every number of the table with the same decimals', async () => {
     const { root } = await shown('#/experiments/draft-concise/history?phase=3');
     await within(root).findByRole('table');
-    expect(tableRows(root)[0].slice(2)).toEqual(['-$0.0021', '[-$0.0049, +$0.0007]']);
+    // The largest, 0.0049, has three significant digits at five decimals, so every number has five.
+    expect(tableRows(root).map((r) => r.slice(2))).toEqual([
+      ['-$0.00210', '[-$0.00490, +$0.00070]'],
+      ['-$0.00240', '[-$0.00380, -$0.00100]'],
+    ]);
+  });
+
+  it('writes the axis with three significant digits and its hours without seconds', async () => {
+    const point = { hour: PHASES[1].start, computed_at: PHASES[1].start, phase: 2, metric: 'cost_per_call',
+      arms: [{ variant: 'default', n: 40 }, { variant: 'concise', n: 40 }],
+      comparisons: [{ variant: 'concise', change: -0.003405, low: -0.005048, high: -0.001762, verdict: 'better', alpha: 0.05 }] } satisfies S['ReportPoint'];
+    const history: FixtureRoute = { method: 'GET', path: '/admin/v1/experiments/draft-concise/history',
+      reply: () => ({ body: { points: [point] } satisfies S['ReportHistory'] }) };
+    const { root } = await shown('#/experiments/draft-concise/history?phase=2', DETAIL, history);
+    const labels = [...(await within(root).findByRole('img')).querySelectorAll('text')].map((t) => t.textContent);
+    // s = 0.005048 * 1.1 = 0.0055528.
+    expect(labels).toEqual(['+$0.00555', '0', '-$0.00555', timeOfDay(PHASES[1].start).slice(0, 5), dateShort(PHASES[1].start)]);
+    expect(tableRows(root)[0].slice(2)).toEqual(['-$0.00341', '[-$0.00505, -$0.00176]']);
   });
 
   it('draws the chart at the width it gets, so a phone keeps its text size', async () => {
@@ -381,7 +400,7 @@ describe('experiment history', () => {
     const rows = tableRows(root);
     expect(rows).toHaveLength(6);
     expect(rows[0][3]).toBe('no interval');
-    expect(rows[1][3]).toBe('[-$0.006, -$0.0016]');
+    expect(rows[1][3]).toBe('[-$0.00600, -$0.00160]');
     const band = chart.querySelectorAll('[data-arm="concise"] polygon');
     expect(band).toHaveLength(1);
     // The band runs over the five hours after the first: five points along its low side, five along its high side.

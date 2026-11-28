@@ -7,27 +7,27 @@ import { useState } from 'react';
 import type { ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { ago, count, money } from '../../lib/format';
+import { ago, count } from '../../lib/format';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { Changes } from './Changes';
-import { byName, editRole, modelsRun, opView, type Registry, specOf } from './registry';
+import { byName, editRole, modelsRun, opView, priceUsd, type Registry, routeText, specOf } from './registry';
 import { RouteTiers } from './RouteTiers';
 import { FROM_LABEL } from './Settings';
 import { SpecEditor } from './SpecEditor';
 
 type Price = NonNullable<ModelSpec['price']>;
 
-// priceText is "$3.00 in, $15.00 out per 1M tokens", or "$0.0060 per second" for a unit price.
-export function priceText(p: Price | undefined): string {
+// priceText is "$3.00 in, $15.00 out per 1M tokens", or "$0.006 per second" for a unit price. Without
+// perTokens a token price leaves out "per 1M tokens", for the phone's line under the name.
+export function priceText(p: Price | undefined, perTokens = true): string {
   if (!p) return 'No price';
-  if (p.per_unit) return `${money(p.per_unit)} per ${p.unit_kind ?? 'unit'}`;
+  if (p.per_unit) return `${priceUsd(p.per_unit)} per ${p.unit_kind ?? 'unit'}`;
   const parts: string[] = [];
-  if (p.input) parts.push(`${money(p.input)} in`);
-  if (p.output) parts.push(`${money(p.output)} out`);
-  return parts.length ? `${parts.join(', ')} per 1M tokens` : 'No price';
+  if (p.input) parts.push(`${priceUsd(p.input)} in`);
+  if (p.output) parts.push(`${priceUsd(p.output)} out`);
+  if (!parts.length) return 'No price';
+  return perTokens ? `${parts.join(', ')} per 1M tokens` : parts.join(', ');
 }
-
-const tiersText = (n: number) => (n === 1 ? '1 tier' : `${count(n)} tiers`);
 
 export function ModelList({ r }: { r: Registry }) {
   let body;
@@ -47,16 +47,15 @@ export function ModelList({ r }: { r: Registry }) {
             </div>
             {r.models.map((o) => {
               const m = specOf<ModelSpec>(o);
-              const route = m.route ?? [];
+              const types = (m.types ?? []).join(', ');
+              const route = routeText(m.route);
               return (
                 <div key={o.name} className="rg-tr rg-model">
                   <a className="mono rg-name" href={href('models', o.name)}>{o.name}</a>
-                  <span className="muted">{(m.types ?? []).join(', ')}</span>
+                  <span className="muted">{types}</span>
                   <span>{priceText(m.price)}</span>
-                  <span className="rg-ell">
-                    {(route[0]?.vendors ?? []).map((v) => v.vendor).join(', ')}
-                    {route.length > 0 && <span className="muted">{` · ${tiersText(route.length)}`}</span>}
-                  </span>
+                  <span className="rg-ell" title={route || undefined}>{route || <span className="faint">No route</span>}</span>
+                  <span className="muted rg-sub">{[types, route, priceText(m.price, false)].filter(Boolean).join(' · ')}</span>
                 </div>
               );
             })}
@@ -81,22 +80,22 @@ function PriceRows({ p }: { p: Price }) {
   const row = (label: string, v: number | undefined, zero: string) => (
     <div className="rg-kvr" key={label}>
       <dt>{label}</dt>
-      <dd className={v ? undefined : 'muted rg-zero'}>{v ? money(v) : zero}</dd>
+      <dd className={v ? undefined : 'muted rg-zero'}>{v ? priceUsd(v) : zero}</dd>
     </div>
   );
   return (
     <dl className="kv rg-price">
       {byToken(p) && (
         <>
-          {row('Input', p.input, money(0))}
+          {row('Input', p.input, priceUsd(0))}
           {row('Cache read', p.cache_read, 'Billed at input')}
           {row('Cache write, 5 minutes', p.cache_write, 'Billed at input')}
           {row('Cache write, 1 hour', p.cache_write_long, 'Billed as a cache write')}
           {row('Reasoning', p.reasoning, 'Billed as output')}
-          {row('Output', p.output, money(0))}
+          {row('Output', p.output, priceUsd(0))}
         </>
       )}
-      {p.per_unit ? row(`Per ${p.unit_kind ?? 'unit'}`, p.per_unit, money(0)) : null}
+      {p.per_unit ? row(`Per ${p.unit_kind ?? 'unit'}`, p.per_unit, priceUsd(0)) : null}
     </dl>
   );
 }

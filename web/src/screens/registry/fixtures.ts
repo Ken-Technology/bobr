@@ -20,13 +20,17 @@ const SEEDS: [ObjectKind, string, unknown][] = [
   ['group', 'support', { settings: { model: 'small-1', eval_gate: 'required' }, owners: ['ana@example.com'] }],
   ['group', 'search', { owners: ['ana@example.com'] }],
   ['group', 'agents', { owners: ['ana@example.com'] }],
+  // Its prompt and support.classify's are the bindings the prompts fixtures list.
   ['operation', 'support.reply', {
     group: 'support', type: 'chat',
-    settings: { model: 'large-1', thinking: 'medium', max_tokens: 1024, privacy: { zdr: true }, picks: { models: [{ model: 'small-2' }] } },
+    settings: {
+      model: 'large-1', thinking: 'medium', max_tokens: 1024, prompt: { name: 'support/reply-system', label: 'production' },
+      privacy: { zdr: true }, picks: { models: [{ model: 'small-2' }] },
+    },
     // The arms of the running experiment reply-thinking, as the experiments fixtures have them.
     variants: [{ name: 'default', weight: 80 }, { name: 'low-thinking', weight: 20, settings: { thinking: 'low' } }],
   }],
-  ['operation', 'support.classify', { group: 'support', type: 'chat' }],
+  ['operation', 'support.classify', { group: 'support', type: 'chat', settings: { prompt: { name: 'support/triage', label: 'production' } } }],
   // An evaluation operation, so the verdict drift screen (#/drift) has data in the demo.
   ['operation', 'lead.fit', { group: 'support', type: 'evaluation', settings: { eval_gate: 'off' } }],
   ['operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'embed-1' } }],
@@ -125,9 +129,26 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
 
 // TUNED_WHY is the reason of the last edit where the default one does not fit what it changed. An
 // operation's last edit leaves thinking alone: support.reply's experiment compares thinking levels.
-// The default names no effect, as the edit it sits on raises a cost for some objects (large-1's
-// input price) and lowers it for others.
+// The default names no effect, as the edit it sits on raises a cost for some objects and lowers it for others.
 const TUNED_WHY: Partial<Record<ObjectKind, string>> = { operation: 'The eval scored the default temperature higher' };
+
+type Edits = [string, string, unknown, string, unknown];
+const round = (n: number) => Math.round(n * 1e6) / 1e6;
+
+// modelEdits are a model's edits and the reasons of the first two, from its own spec so that each reason fits
+// what it changed: its types are added, then its vendor raises the price it bills most (output, or input when it
+// bills no output) by a quarter, then the weekly review trims its input price. undefined for a model with no
+// types or input price, which takes the shared edits.
+function modelEdits(spec: unknown): { edits: Edits; why: [string, string] } | undefined {
+  const s = spec as { types?: string[]; price?: { input?: number; output?: number } };
+  const p = s.price ?? {};
+  if (!s.types?.length || !p.input) return undefined;
+  const raised = p.output ? 'output' : 'input';
+  return {
+    edits: ['types', `price.${raised}`, round(p[raised]! * 0.8), 'price.input', round(p.input * 1.1)],
+    why: [`Added ${s.types.join(' and ')}`, `Vendor raised its ${raised} price`],
+  };
+}
 
 interface Stored { kind: ObjectKind; name: string; version: number; spec: unknown; updated_at: string; updated_by: string }
 
@@ -145,7 +166,8 @@ function change(c: Omit<Change, 'id' | 'project'>): Change {
 
 // history invents four changes for any kind and name, ending at spec.
 function history(kind: ObjectKind, name: string, spec: unknown): Change[] {
-  const [filled, edited, editedWas, tuned, tunedWas] = EDITS[kind] ?? EDITS.operation;
+  const model = kind === 'model' ? modelEdits(spec) : undefined;
+  const [filled, edited, editedWas, tuned, tunedWas] = model?.edits ?? EDITS[kind] ?? EDITS.operation;
   const s3 = setPath(spec, tuned, tunedWas);
   const s2 = setPath(s3, edited, editedWas);
   const s1 = setPath(s2, filled, undefined);
@@ -153,10 +175,12 @@ function history(kind: ObjectKind, name: string, spec: unknown): Change[] {
   const list = [
     change({ ...base, version: 1, before: null, after: s1 as never, reason: 'Initial registry', actor: 'bootstrap', actor_kind: 'bootstrap', created_at: at(480) }),
     change({
-      ...base, version: 2, before: s1 as never, after: s2 as never, reason: 'Registered on its first call', actor: 'gateway', actor_kind: 'system', created_at: at(216),
+      // The gateway registers an operation on its first call; a person adds a model's types.
+      ...base, version: 2, before: s1 as never, after: s2 as never, reason: model?.why[0] ?? 'Registered on its first call',
+      actor: model ? 'bo@example.com' : 'gateway', actor_kind: model ? 'user' : 'system', created_at: at(216),
     }),
     change({
-      ...base, version: 3, before: s2 as never, after: s3 as never, reason: 'Replies were cut off at the old limit', actor: 'ana@example.com', actor_kind: 'user',
+      ...base, version: 3, before: s2 as never, after: s3 as never, reason: model?.why[1] ?? 'Replies were cut off at the old limit', actor: 'ana@example.com', actor_kind: 'user',
       created_at: at(72),
     }),
     change({
@@ -311,7 +335,7 @@ export const PRESETS: S['Preset'][] = [
   preset('vertex-anthropic', 'anthropic', 'https://{region}-aiplatform.googleapis.com', ['chat'], 'https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude', {
     auth: 'google_service_account', platform: 'vertex',
   }),
-  preset('vertex-gemini', 'gemini', 'https://{region}-aiplatform.googleapis.com', ['chat', 'embedding'], 'https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference', {
+  preset('vertex-gemini', 'gemini', 'https://{region}-aiplatform.googleapis.com', ['chat'], 'https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference', {
     auth: 'google_service_account', platform: 'vertex',
   }),
   preset('vllm', 'openai', 'http://localhost:8000/v1', ['chat', 'embedding', 'rerank'], 'https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html', { dialect: { thinking: 'chat_template_kwargs' } }),

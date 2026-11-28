@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, SettingsSpec, Variant } from '../../api/types';
 import {
-  changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, headerProblem, NAME, opView, type Registry, TEMPLATES,
+  changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, headerProblem, NAME, opView, priceUsd, type Registry, routeText,
+  TEMPLATES,
 } from './registry';
 
 const model: ModelSpec = {
@@ -155,10 +156,44 @@ describe('changes', () => {
       ),
     ).toEqual([
       'sensitive: removed (was true)',
-      'settings.max_tokens: 512 to 1024',
-      'settings.model: small-1 to large-1',
-      'settings.temperature: set to 0.2',
+      'max tokens: 512 to 1,024',
+      'model: small-1 to large-1',
+      'temperature: set to 0.2',
     ]);
+  });
+
+  it("names a model's types and prices and a setting in words, and keeps any other path as it is", () => {
+    expect(changeLines({ types: ['chat'], price: { input: 2.5, output: 12 } }, { types: ['chat', 'rerank'], price: { input: 3, output: 15, cache_read: 0.3 } })).toEqual([
+      'cache read price: set to $0.30',
+      'input price: $2.50 to $3.00',
+      'output price: $12.00 to $15.00',
+      'types: chat to chat, rerank',
+    ]);
+    expect(changeLines({ settings: { vendors: ['fake-a'] } }, { settings: { vendors: ['fake-c', 'fake-a'], eval_gate: 'required' } })).toEqual([
+      'eval gate: set to required',
+      'vendors: fake-a to fake-c, fake-a',
+    ]);
+    expect(changeLines({ defaults: { thinking: 'medium' } }, { defaults: { thinking: 'low', max_tokens: 2048 } })).toEqual([
+      'default max tokens: set to 2,048',
+      'default thinking: medium to low',
+    ]);
+    expect(changeLines({ limit: 5, price: { unit_kind: 'second' } }, { limit: 1000, price: { unit_kind: 'image' } })).toEqual([
+      'limit: 5 to 1000',
+      'price.unit_kind: second to image',
+    ]);
+  });
+});
+
+describe('prices and routes', () => {
+  it('writes a price with two decimals from a cent up, more only when it has them, and significant digits under a cent', () => {
+    expect([0.2, 0.8, 1.6, 3, 15, 2.5, 0.075, 1234.5].map(priceUsd)).toEqual(['$0.20', '$0.80', '$1.60', '$3.00', '$15.00', '$2.50', '$0.075', '$1,234.50']);
+    expect([0, 0.006, 0.0042, 0.000022, 0.00375].map(priceUsd)).toEqual(['$0.00', '$0.006', '$0.0042', '$0.000022', '$0.00375']);
+  });
+
+  it('lists every tier of a route in order', () => {
+    expect(routeText(model.route)).toBe('fake-a, fake-b → fake-c');
+    expect(routeText([{ vendors: [{ vendor: 'fake-a', vendor_model: 'a' }, { vendor: 'fake-a', vendor_model: 'a', lane: 'batch' }] }])).toBe('fake-a');
+    expect(routeText(undefined)).toBe('');
   });
 });
 

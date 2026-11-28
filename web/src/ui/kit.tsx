@@ -114,7 +114,9 @@ export function Tabs<T extends string>({ value, tabs, className, ...rest }:
   );
 }
 
-// PageHeader is the 48px bar every page opens with. On a phone the mark takes the icon's place.
+// PageHeader is the 48px bar every page opens with. On a phone the icon, the separators and all but
+// the last crumb are hidden: the last crumb is a back link in the icon's place, and a page with no
+// crumbs shows the mark there.
 export function PageHeader({ icon, title, crumbs, tabs, actions, className, ...rest }: {
   icon?: IconName;
   title: ReactNode;
@@ -124,16 +126,24 @@ export function PageHeader({ icon, title, crumbs, tabs, actions, className, ...r
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
   return (
     <header {...rest} className={cx('hdr', className)}>
-      <span className="only-phone hdr-mark">
-        <Mark size={18} />
-      </span>
+      {!crumbs?.length && (
+        <span className="only-phone hdr-mark">
+          <Mark size={18} />
+        </span>
+      )}
       {icon && <Icon name={icon} className="hide-phone" />}
-      {crumbs?.map((c) => (
-        <Fragment key={c.href}>
-          <a className="crumb hide-phone" href={c.href}>{c.label}</a>
-          <Icon name="chevr" size={12} className="sep hide-phone" />
-        </Fragment>
-      ))}
+      {crumbs?.map((c, i) => {
+        const last = i === crumbs.length - 1;
+        return (
+          <Fragment key={c.href}>
+            <a className={last ? 'crumb back' : 'crumb hide-phone'} href={c.href}>
+              {last && <Icon name="chevr" size={14} className="only-phone" />}
+              {c.label}
+            </a>
+            <Icon name="chevr" size={12} className="sep hide-phone" />
+          </Fragment>
+        );
+      })}
       <h1 className="title">{title}</h1>
       {tabs}
       <span className="sp" />
