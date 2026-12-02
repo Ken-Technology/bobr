@@ -52,9 +52,11 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
   const admin = can(useSession(), 'admin');
   const asked = query.get('bucket') || null;
   const path = `/admin/v1/budgets/${encodeURIComponent(name)}`;
-  const status = useApi<BudgetStatus>(path, asked ? { bucket: asked } : undefined);
-  const explain = useApi<BudgetExplain>(`${path}/explain`);
-  const alerts = useApi<BudgetAlertList>('/admin/v1/budget-alerts', { budget: name });
+  // #/budget with no name, only ever typed, names no budget: the page asks for nothing.
+  const named = name !== '';
+  const status = useApi<BudgetStatus>(named ? path : null, asked ? { bucket: asked } : undefined);
+  const explain = useApi<BudgetExplain>(named ? `${path}/explain` : null);
+  const alerts = useApi<BudgetAlertList>(named ? '/admin/v1/budget-alerts' : null, { budget: name });
   // While another bucket loads, the page keeps the last answer and the bucket it was for, so it does
   // not blank, the bucket table stays with its pages and search, and the preview is not asked again.
   const last = useRef<{ asked: string | null; data: BudgetStatus } | undefined>(undefined);
@@ -89,7 +91,7 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
     />
   );
 
-  if (missing(status.error)) {
+  if (!named || missing(status.error)) {
     return (
       <div className="bud bdt">
         {header}

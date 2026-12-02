@@ -3,17 +3,20 @@
 
 // The Batch targets screen: what bobr has measured about each route entry a batch job can go to,
 // or the priors it plans with until it has 10 samples. It reads GET /admin/v1/batch/targets, with
-// the model and vendor filters from the hash query.
+// the model and vendor filters from the hash query. A phone shows each target as a card row in place
+// of the table.
 import { type ReactNode, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Filters, filterHref, filtersFrom } from '../../ui/filter';
 import { Card, EmptyState, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
 import {
-  busyRate, cancelMs, inFlight, num, sortTargets, span, TARGET_FACETS, type Target, type TargetList, TARGETS_PATH, targetName, times,
+  busyRate, cancelMs, facts, failRate, inFlight, num, sortTargets, span, TARGET_FACETS, type Target, type TargetList, TARGETS_PATH,
+  targetName, times,
 } from './targets';
 
 const TABS: { value: 'jobs' | 'targets'; label: string; href: string }[] = [
@@ -21,6 +24,8 @@ const TABS: { value: 'jobs' | 'targets'; label: string; href: string }[] = [
   { value: 'targets', label: 'Targets', href: '#/batch-targets' },
 ];
 const TURNAROUND = 'Batch: from submit to end. Sync and flex: call latency.';
+const FOOT = 'p50 and p95 are the turnaround from submit to end on the batch lane and the call latency on sync and flex. '
+  + 'A target plans with its priors until it has 10 samples.';
 
 // notBuilt reports the answer of a server whose target stats are not built yet.
 function notBuilt(e: unknown): boolean {
@@ -28,6 +33,8 @@ function notBuilt(e: unknown): boolean {
 }
 
 const dash = <span className="muted">-</span>;
+const key = (t: Target) => `${t.model} ${t.target.vendor} ${t.target.lane} ${t.target.vendor_model} ${t.tier}`;
+const source = (t: Target) => <Status tone={t.stats.source === 'measured' ? 'ok' : 'none'}>{t.stats.source || 'prior'}</Status>;
 const or = (v: number | undefined, f: (n: number) => string): ReactNode => (v === undefined ? dash : f(v));
 
 function InFlight({ t }: { t: Target }) {
@@ -58,22 +65,48 @@ const COLUMNS: Column[] = [
     head: 'Row failures',
     title: 'Rows expired or errored over rows submitted. Flex also shows how often the vendor was busy.',
     r: true,
+    // The column shows when the answer carries the rate, measured or not: before a first sample it reads "-".
     carries: (t) => t.stats.row_fail_rate,
     cell: (t) => {
       const busy = busyRate(t);
-      return <>{or(num(t.stats.row_fail_rate), percent)}{busy !== undefined && <small className="bt-sub">busy {percent(busy)}</small>}</>;
+      return <>{or(failRate(t), percent)}{busy !== undefined && <small className="bt-sub">busy {percent(busy)}</small>}</>;
     },
   },
   { head: 'In flight', title: 'Vendor batches in flight against max_active. Batch only.', carries: (t) => t.max_active, cell: (t) => <InFlight t={t} /> },
   { head: 'Samples', title: 'Ended batches or calls the numbers come from.', r: true, carries: (t) => t.stats.samples, cell: (t) => or(num(t.stats.samples), count) },
-  {
-    head: 'Source',
-    cell: (t) => <Status tone={t.stats.source === 'measured' ? 'ok' : 'none'}>{t.stats.source || 'prior'}</Status>,
-  },
+  { head: 'Source', cell: source },
 ];
 
+// Item is a target on a phone: its name and source, its model and the vendor's id for it, then the
+// numbers the answer carries. A line breaks between two numbers, after the dot, never inside one.
+function Item({ t }: { t: Target }) {
+  const f = facts(t);
+  return (
+    <li className="bt-item">
+      <span className="bt-l1"><b className="mono">{targetName(t)}</b>{source(t)}</span>
+      <span className="bt-l2 mono">{t.model} · {t.target.vendor_model}</span>
+      {f.length > 0 && (
+        <span className="bt-l3">
+          {f.map((x, i) => <span key={x}>{i ? ' ' : ''}<span className="bt-f">{x}{i < f.length - 1 ? '\u00a0·' : ''}</span></span>)}
+        </span>
+      )}
+    </li>
+  );
+}
+
 function Table({ targets }: { targets: Target[] }) {
+  const phone = usePhone();
   const cols = COLUMNS.filter((c) => !c.carries || targets.some((t) => num(c.carries!(t)) !== undefined));
+  if (phone) {
+    return (
+      <Card>
+        <ul className="bt-list" aria-label="Targets">
+          {targets.map((t) => <Item key={key(t)} t={t} />)}
+        </ul>
+        <p className="bt-foot">{FOOT}</p>
+      </Card>
+    );
+  }
   return (
     <Card>
       <div className="bt-wrap">
@@ -83,14 +116,14 @@ function Table({ targets }: { targets: Target[] }) {
           </thead>
           <tbody>
             {targets.map((t) => (
-              <tr key={`${t.model} ${t.target.vendor} ${t.target.lane} ${t.target.vendor_model} ${t.tier}`}>
+              <tr key={key(t)}>
                 {cols.map((c) => <td key={c.head} className={c.r ? 'r' : undefined}>{c.cell(t)}</td>)}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="bt-foot">p50 and p95 are the turnaround from submit to end on the batch lane and the call latency on sync and flex. A target plans with its priors until it has 10 samples.</p>
+      <p className="bt-foot">{FOOT}</p>
     </Card>
   );
 }

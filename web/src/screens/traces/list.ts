@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type Query } from '../../api/client';
 import type { components } from '../../api/schema';
-import { dateShort, timeOfDay } from '../../lib/format';
+import { utcStamp, utcWhen } from '../../lib/format';
 import { href } from '../../shell/route';
 import { BYS, type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
 
@@ -74,9 +74,10 @@ export function matchHref(traceId: string, m: TraceTextMatch): string {
   return `${href('traces', 't', traceId)}?span=${encodeURIComponent(m.span_id || m.call_id || '')}`;
 }
 
-// at is the date and the minute: "Nov 20, 14:03"; when is the time of day today, else at.
-export const at = (t: string) => `${dateShort(t)}, ${timeOfDay(t).slice(0, 5)}`;
-export const when = (t: string, now: Date) => (new Date(t).toDateString() === now.toDateString() ? timeOfDay(t) : at(t));
+// at is the date and the minute in UTC, labeled, for a time on its own: "Nov 20, 14:03 UTC". when is
+// a list's time in UTC under a head that says so: the time of day today, else "Nov 20, 14:03".
+export const at = (t: string) => `${utcStamp(t)} UTC`;
+export const when = (t: string, now: Date) => utcWhen(t, now);
 
 // usePaged reads a list route's pages: the first for a new query (the rows shown stay until it
 // answers, and stay when it is refused, with no next page: theirs belongs to the old query), the next

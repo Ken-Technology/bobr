@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { ago, count, dateShort, delta, duration, money, moneyShort, percent, sig4, timeOfDay, tokens, units } from './format';
+import {
+  ago, count, dateShort, delta, duration, money, moneyShort, percent, sig4, timeOfDay, tokens, units, utcStamp, utcTime, utcWhen,
+} from './format';
+
+// The tests run in Node, which reads TZ; the app's types leave Node's out.
+declare const process: { env: Record<string, string | undefined> };
 
 describe('format', () => {
   it('writes money', () => {
@@ -75,5 +80,25 @@ describe('format', () => {
     expect(ago(new Date(2026, 10, 23, 16, 27, 0).toISOString(), now)).toBe('3 min ago');
     expect(ago(at, now)).toBe('2 h ago');
     expect(ago(new Date(2026, 10, 20, 9, 0, 0).toISOString(), now)).toBe('Nov 20');
+  });
+
+  it('writes the call and trace pages\' times in UTC, whatever the browser\'s zone', () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'Asia/Tokyo'; // UTC+9: 23:30 UTC on Nov 22 is 08:30 on Nov 23 there
+    try {
+      const late = '2026-11-22T23:30:05Z';
+      expect(timeOfDay(late)).toBe('08:30:05'); // the local helpers do follow the zone
+      expect(utcTime(late)).toBe('23:30:05');
+      expect(utcTime(late, false)).toBe('23:30');
+      expect(utcStamp(late)).toBe('Nov 22, 23:30');
+      expect(utcStamp(late, true)).toBe('Nov 22, 23:30:05');
+      // Today is the UTC day: at 01:00 UTC on Nov 23 (10:00 in Tokyo) a call at 23:30 UTC was yesterday.
+      expect(utcWhen(late, new Date('2026-11-23T01:00:00Z'))).toBe('Nov 22, 23:30');
+      expect(utcWhen(late, new Date('2026-11-22T23:59:00Z'))).toBe('23:30:05');
+      expect(utcWhen('2026-11-23T00:00:00Z', new Date('2026-11-23T01:00:00Z'))).toBe('00:00:00');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 });

@@ -68,8 +68,14 @@ function Member({ who }: { who: string }) {
   return <span>Anyone at <span className="mono">{who.slice(1)}</span></span>;
 }
 
+// SSO_LATER is the Members card's note on a server that signs in with API keys only (no OpenID
+// Connect): members sign in with their work account, which this server does not offer yet.
+const SSO_LATER = 'This server signs in with API keys only. The members list applies once single sign-on is set up.';
+
 export function SettingsPage({ r }: { r: Registry }) {
-  const admin = can(useSession(), editRole('settings'));
+  const session = useSession();
+  const admin = can(session, editRole('settings'));
+  const keyOnly = session.mode === 'key';
   const [editing, setEditing] = useState(false);
   const s = specOf<SettingsSpec>(r.settings);
   const members = Object.entries(s.members ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
@@ -107,6 +113,7 @@ export function SettingsPage({ r }: { r: Registry }) {
           </div>
           <Card>
             <CardHeader title="Members" />
+            {keyOnly && members.length > 0 && <p className="rg-note">{SSO_LATER}</p>}
             {members.length ? (
               <div className="rg-rows">
                 {members.map(([who, role]) => (
@@ -117,7 +124,9 @@ export function SettingsPage({ r }: { r: Registry }) {
                 ))}
               </div>
             ) : (
-              <EmptyState title="No one can sign in to this project yet." />
+              keyOnly
+                ? <EmptyState title="No members yet.">{SSO_LATER}</EmptyState>
+                : <EmptyState title="No one can sign in to this project yet." />
             )}
           </Card>
         </div>

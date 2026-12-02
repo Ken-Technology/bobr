@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -109,8 +110,12 @@ describe('registry', () => {
   it('draws the route in the vendor order the operation sets, with timeouts and own capabilities', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/support.draft/route' });
     expect(await screen.findByText('Vendor order from the operation: fake-c, fake-a')).toBeTruthy();
-    expect(screen.getByText('Tier 2')).toBeTruthy();
-    expect(screen.queryByText('Tier 3')).toBeNull();
+    // Tiers count from 0, as the ledger, the call filter, the CLI and the API count them.
+    expect(screen.getByText('Tier 0')).toBeTruthy();
+    expect(screen.getByText('If every vendor in tier 0 fails, tier 1')).toBeTruthy();
+    expect(screen.getByText('Tier 1')).toBeTruthy();
+    expect(screen.getByText('If tier 0 fails')).toBeTruthy();
+    expect(screen.queryByText('Tier 2')).toBeNull();
     expect(screen.queryByText('fake-b')).toBeNull();
     const [c] = screen.getAllByText('fake-c');
     const [a] = screen.getAllByText('fake-a');
@@ -146,6 +151,8 @@ describe('registry', () => {
     expect(window.location.hash).toContain('q=reply');
   });
 });
+
+const SSO_LATER = 'This server signs in with API keys only. The members list applies once single sign-on is set up.';
 
 // signedInAs answers /admin/v1/me with a person of role.
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -243,11 +250,33 @@ describe('registry: screens', () => {
     const members = [...document.querySelectorAll('.rg-member')].map((m) => m.textContent);
     expect(members).toEqual(['Anyone at example.comread', 'ana@example.comadmin', 'bo@example.comread']);
     expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
+    expect(screen.queryByText(SSO_LATER)).toBeNull(); // this server signs in with single sign-on
     const defaults = screen.getByText('Defaults').closest('.card') as HTMLElement;
     expect(within(defaults).getByText('Eval gate', { selector: 'dt' }).parentElement?.textContent).toBe('Eval gateNot set (off)');
     expect(within(defaults).getByText('Thinking', { selector: 'dt' }).parentElement?.textContent).toBe('Thinkinglow');
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByText('Edit project settings', { selector: '.ph-t' })).toBeTruthy();
+  });
+
+  it('says the members wait for single sign-on on a server that signs in with keys only', async () => {
+    const settings: Objects = { ...OBJECTS, settings: [obj('settings', 'project', { members: { '@example.com': 'read' } })] };
+    const signIn = async (user: UserEvent) => {
+      await user.type(await screen.findByLabelText('API key'), 'bobr_k');
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    };
+    let { user } = renderWithApp({ routes: routes([], settings), hash: '#/settings', search: '?fixture=key' });
+    await signIn(user);
+    const members = (await screen.findByText('Members')).closest('.card') as HTMLElement;
+    expect(within(members).getByText(SSO_LATER)).toBeTruthy();
+    expect([...members.querySelectorAll('.rg-member')].map((m) => m.textContent)).toEqual(['Anyone at example.comread']);
+    cleanup();
+
+    // With no members, the card does not say that no one can sign in: a key signs in.
+    ({ user } = renderWithApp({ routes: routes([]), hash: '#/settings', search: '?fixture=key' }));
+    await signIn(user);
+    expect(await screen.findByText('No members yet.')).toBeTruthy();
+    expect(screen.getByText(SSO_LATER)).toBeTruthy();
+    expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
   });
 
   it('says no one can sign in without members, and Edit creates the settings object when there is none', async () => {
@@ -275,7 +304,7 @@ describe('registry: screens', () => {
 
   it("titles each route segment with its vendor and share, since a narrow one cuts them", async () => {
     renderWithApp({ routes: routes([]), hash: '#/models/large-1' });
-    await screen.findByText('Tier 2');
+    await screen.findByText('Tier 1');
     expect([...document.querySelectorAll('.rseg')].map((x) => x.getAttribute('title'))).toEqual(['fake-a 75%', 'fake-b 25%', 'fake-c 100%']);
   });
 
@@ -366,7 +395,7 @@ describe('registry: screens', () => {
     expect(await screen.findByText('Vendor order from group: fake-c, fake-x')).toBeTruthy();
     const warn = screen.getByText('Vendor fake-x is not in the route of model large-1.');
     expect(warn.classList.contains('rg-warn')).toBe(true);
-    expect(screen.queryByText('Tier 1')).toBeNull();
+    expect(screen.queryByText('Tier 0')).toBeNull();
   });
 
   it('runs a family\'s current model: names the family and that model, its thinking levels and its route', async () => {

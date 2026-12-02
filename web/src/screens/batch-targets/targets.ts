@@ -3,7 +3,7 @@
 
 // The pure part of the Batch targets screen: names, order and the numbers each lane shows.
 import type { components } from '../../api/schema';
-import { count, duration } from '../../lib/format';
+import { count, duration, percent } from '../../lib/format';
 import type { Facet } from '../../ui/filter';
 
 type S = components['schemas'];
@@ -71,9 +71,19 @@ export function cancelMs(t: Target): number | undefined {
   return t.target.lane === 'batch' ? ms(t.stats.cancel_s) : undefined;
 }
 
-// busyRate is the share of flex attempts the vendor turned away busy; the flex lane only.
+// measured reports whether the target has ended a batch or a call: with 0 samples its rates are
+// nothing yet, not 0%. An answer without samples keeps its rates.
+const measured = (t: Target) => num(t.stats.samples) !== 0;
+
+// failRate is the share of rows expired or errored; undefined before the first sample.
+export function failRate(t: Target): number | undefined {
+  return measured(t) ? num(t.stats.row_fail_rate) : undefined;
+}
+
+// busyRate is the share of flex attempts the vendor turned away busy; the flex lane only, and
+// undefined before the first sample.
 export function busyRate(t: Target): number | undefined {
-  return t.target.lane === 'flex' ? num(t.stats.flex_busy_rate) : undefined;
+  return t.target.lane === 'flex' && measured(t) ? num(t.stats.flex_busy_rate) : undefined;
 }
 
 // span is a duration that may run to hours: under a minute as duration writes it ("820 ms",
@@ -84,4 +94,25 @@ export function span(msecs: number): string {
   if (s < 59.5) return duration(msecs);
   if (s < 3570) return one(s / 60, 'min');
   return one(s / 3600, 'h');
+}
+
+// facts are a target's numbers as a phone shows them under its name, the ones the answer carries:
+// "p50 31 s", "p95 48 s", "cancel 1.5 min", "3.0% row failures", "busy 6.0%", "2 of 10 in flight",
+// "12 samples".
+export function facts(t: Target): string[] {
+  const out: string[] = [];
+  const { p50, p95 } = times(t);
+  const cancel = cancelMs(t);
+  const fail = failRate(t);
+  const busy = busyRate(t);
+  const fl = inFlight(t);
+  const n = num(t.stats.samples);
+  if (p50 !== undefined) out.push(`p50 ${span(p50)}`);
+  if (p95 !== undefined) out.push(`p95 ${span(p95)}`);
+  if (cancel !== undefined) out.push(`cancel ${span(cancel)}`);
+  if (fail !== undefined) out.push(`${percent(fail)} row failures`);
+  if (busy !== undefined) out.push(`busy ${percent(busy)}`);
+  if (fl) out.push(`${fl.text} in flight`);
+  if (n !== undefined) out.push(`${count(n)} ${n === 1 ? 'sample' : 'samples'}`);
+  return out;
 }

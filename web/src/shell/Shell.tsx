@@ -106,8 +106,9 @@ function NavLink({ e, on }: { e: Entry; on: boolean }) {
 }
 
 // MoreSheet is the phone's list of the entries off the bar. Only the list scrolls, fading at the
-// bottom while more of it is below; the theme switch and Sign out stay pinned under it.
-function MoreSheet({ entries, onClose }: { entries: Entry[]; onClose(): void }) {
+// bottom while more of it is below; the theme switch and Sign out stay pinned under it. Escape closes
+// it through onEscape, which puts the focus back on the button that opened it.
+function MoreSheet({ entries, onClose, onEscape }: { entries: Entry[]; onClose(): void; onEscape(): void }) {
   const s = useSession();
   const list = useRef<HTMLDivElement>(null);
   const [below, setBelow] = useState(false);
@@ -120,6 +121,17 @@ function MoreSheet({ entries, onClose }: { entries: Entry[]; onClose(): void }) 
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, []);
+  // The sheet hears Escape wherever the focus is, and first: it listens on window in the capture
+  // phase and stops the key there, so a panel open under the sheet (a call, a trace) stays open.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      onEscape();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onEscape]);
   return (
     <>
       <div className="scrim on" onClick={onClose} />
@@ -168,6 +180,7 @@ export function Shell() {
   const s = useSession();
   const route = useRoute();
   const [more, setMore] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
   const screen = findScreen(route.path);
   const active = screen?.nav ?? route.path;
   const entries = shown(s);
@@ -210,6 +223,7 @@ export function Shell() {
           </a>
         ))}
         <button
+          ref={moreButton}
           type="button"
           className={more || phoneMore.some((e) => e.path === active) ? 'on' : undefined}
           aria-expanded={more}
@@ -219,7 +233,16 @@ export function Shell() {
           More
         </button>
       </nav>
-      {more && <MoreSheet entries={phoneMore} onClose={() => setMore(false)} />}
+      {more && (
+        <MoreSheet
+          entries={phoneMore}
+          onClose={() => setMore(false)}
+          onEscape={() => {
+            setMore(false);
+            moreButton.current?.focus();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,13 +1,14 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { findScreen } from '../../shell/screens';
 import { renderWithApp } from '../../test/render';
 import { fixtures, target, targetsAnswer } from './fixtures';
 import { TARGETS_PATH, type Target } from './targets';
+import { PHONE } from '../../lib/usePhone';
 
 const HASH = '#/batch-targets';
 const answer = (targets: Target[]): FixtureRoute => ({ method: 'GET', path: TARGETS_PATH, reply: () => ({ body: { targets } }) });
@@ -141,6 +142,23 @@ describe('batch targets', () => {
     expect(text).not.toMatch(/NaN|undefined|null/);
   });
 
+  it('shows no failure rate before the first sample', async () => {
+    const fresh = target('small-1', 'fake-b', 'flex', { source: 'prior', samples: 0, row_fail_rate: 0, flex_busy_rate: 0 });
+    const measured = target('small-1', 'fake-a', 'flex', { samples: 40, row_fail_rate: 0, flex_busy_rate: 0 });
+    renderWithApp({ routes: [answer([fresh, measured])], hash: HASH });
+    expect(cell(await row('fake-b@flex'), 'Row failures')).toBe('-');
+    expect(cell(await row('fake-a@flex'), 'Row failures')).toBe('0%busy 0%'); // measured: a real 0%
+  });
+
+  it('keeps the Row failures column on a new server, where no target has a sample yet', async () => {
+    const fresh = (vendor: string, lane: 'batch' | 'flex') => target('small-1', vendor, lane, { source: 'prior', samples: 0, row_fail_rate: 0, flex_busy_rate: 0 });
+    renderWithApp({ routes: [answer([fresh('fake-a', 'batch'), fresh('fake-b', 'flex')])], hash: HASH });
+    await row('fake-a@batch');
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Row failures');
+    expect(cell(await row('fake-a@batch'), 'Row failures')).toBe('-');
+    expect(cell(await row('fake-b@flex'), 'Row failures')).toBe('-');
+  });
+
   it('hides a column no target carries a number for', async () => {
     const bare = (t: Target): Target => {
       const stats = { ...t.stats } as Record<string, unknown>;
@@ -171,5 +189,32 @@ describe('batch targets', () => {
   it('the demo answers a measured fake-a@batch', () => {
     const a = targetsAnswer(new URLSearchParams('model=small-1')).targets.find((t) => t.target.vendor === 'fake-a' && t.target.lane === 'batch');
     expect(a?.stats.source).toBe('measured');
+  });
+});
+
+describe('batch targets on a phone', () => {
+  // phone makes the window a phone's width.
+  const phone = () =>
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows each target as a card row with its numbers, in place of the table', async () => {
+    phone();
+    renderWithApp({ routes: fixtures, hash: HASH });
+    const list = await screen.findByRole('list', { name: 'Targets' });
+    expect(screen.queryByRole('table')).toBeNull();
+    const items = within(list).getAllByRole('listitem');
+    // Sorted as the table is: model, then batch, flex, sync, then vendor.
+    expect(items.map((li) => li.querySelector('.bt-l1 b')?.textContent)).toEqual(['fake-a@batch', 'fake-b@batch', 'fake-a@flex', 'fake-a@sync']);
+    const [a, b] = items;
+    expect(within(a).getByText('measured').className).toContain('ok');
+    expect(a.querySelector('.bt-l2')?.textContent).toBe('small-1 · a-small-1');
+    expect(a.querySelector('.bt-l3')?.textContent?.replace(/\u00a0/g, ' '))
+      .toBe('p50 31 s · p95 48 s · cancel 1.5 min · 3.0% row failures · 2 of 10 in flight · 12 samples');
+    // Each number is kept whole, with its dot, so a line breaks only between two of them.
+    expect([...a.querySelectorAll('.bt-f')].map((x) => x.textContent)).toEqual(
+      ['p50 31 s\u00a0·', 'p95 48 s\u00a0·', 'cancel 1.5 min\u00a0·', '3.0% row failures\u00a0·', '2 of 10 in flight\u00a0·', '12 samples']);
+    expect(within(b).getByText('prior').className).not.toContain('ok');
+    expect(screen.getByText(/A target plans with its priors until it has 10 samples/)).toBeTruthy();
   });
 });
