@@ -24,7 +24,8 @@ import (
 // PG is the Postgres implementation of core.Store.
 type PG struct {
 	pool  *pgxpool.Pool
-	locks locks // TryLock's own connection (locks.go)
+	keys  *pgxpool.Pool // the key check's own connections, at most keyConns: FindKey reads only these
+	locks locks         // TryLock's own connection (locks.go)
 
 	budgets budgetCount // budgets: the count hook and its order, in budget_count.go
 }
@@ -43,7 +44,15 @@ const (
 	bootstrapLock int64 = 0x626f6272626f6f74 // "bobrboot"
 )
 
-// Open connects to databaseURL and pings it once. It does not migrate.
+// keyConns is how many connections the key check holds at most, beside the pool. The API reads the key of each
+// request that sends one this process holds (FindKey), so a revoke on any process stops it everywhere at once. On
+// its own connections that read never waits behind slow queries or ledger writes on a small pool, where it would
+// time out and fall back to memory, and it never holds a connection they need. One read is about one round trip,
+// so two connections answer thousands a second.
+const keyConns = 2
+
+// Open connects to databaseURL and pings it once. It does not migrate. Beside the pool the URL configures, it
+// opens up to keyConns connections for FindKey, the first when the first key is read.
 func Open(ctx context.Context, databaseURL string) (*PG, error) {
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
@@ -53,12 +62,20 @@ func Open(ctx context.Context, databaseURL string) (*PG, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &PG{pool: pool}, nil
+	cfg := pool.Config()
+	cfg.MaxConns, cfg.MinConns, cfg.MinIdleConns = keyConns, 0, 0
+	keys, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &PG{pool: pool, keys: keys}, nil
 }
 
-// Close closes every connection, TryLock's included.
+// Close closes every connection, TryLock's and the key check's included.
 func (s *PG) Close() {
 	s.locks.close()
+	s.keys.Close()
 	s.pool.Close()
 }
 

@@ -444,3 +444,61 @@ func TestMemoryStale(t *testing.T) {
 		}
 	}
 }
+
+// heldLoad is a store whose LoadSnapshot returns snap, and, while hold is set, signals started and waits for release
+// first: a load that read the database before a revoke and finishes after it.
+type heldLoad struct {
+	core.Store
+	snap    *core.Snapshot
+	hold    atomic.Bool
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *heldLoad) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, error) {
+	if s.hold.Load() {
+		s.started <- struct{}{}
+		<-s.release
+	}
+	return s.snap, nil
+}
+
+// Forget drops a key from memory for good: a load that read the key before its revoke cannot bring it back.
+func TestMemoryForget(t *testing.T) {
+	k := core.APIKey{ID: "k1", Project: "demo", Name: "agent", Role: core.RoleRead}
+	other := core.APIKey{ID: "k2", Project: "demo", Name: "other", Role: core.RoleRead}
+	st := &heldLoad{snap: &core.Snapshot{Project: "demo", LastChangeID: 1,
+		Keys: map[string]core.APIKey{"hash-agent": k, "hash-other": other}},
+		started: make(chan struct{}), release: make(chan struct{})}
+	m := registry.New(st, time.Hour, slog.New(slog.DiscardHandler))
+	if _, err := m.Snapshot("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := m.Key("hash-agent"); !found {
+		t.Fatal("the loaded key is not held")
+	}
+
+	st.hold.Store(true)
+	done := make(chan error)
+	go func() { done <- m.Refresh(context.Background(), "demo") }()
+	<-st.started // the load has read the key as live
+	m.Forget("hash-agent")
+	if _, found, _ := m.Key("hash-agent"); found {
+		t.Fatal("Forget left the key in memory")
+	}
+	close(st.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := m.Key("hash-agent"); found {
+		t.Fatal("a load that read the key before Forget brought it back")
+	}
+	if _, found, _ := m.Key("hash-other"); !found {
+		t.Fatal("Forget dropped another key")
+	}
+	m.Forget("hash-agent") // again: nothing changes
+	m.Forget("no-such-hash")
+	if _, found, _ := m.Key("hash-other"); !found {
+		t.Fatal("Forget of a key not held dropped another key")
+	}
+}

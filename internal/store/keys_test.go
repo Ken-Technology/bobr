@@ -8,8 +8,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
@@ -220,6 +222,41 @@ func TestLastAdminKeyIsNotRevoked(t *testing.T) {
 	e1, e2 := <-errs, <-errs
 	if (e1 == nil) == (e2 == nil) || !errors.Is(errors.Join(e1, e2), core.ErrConflict) {
 		t.Fatalf("two revokes at once: %v, %v", e1, e2)
+	}
+}
+
+// FindKey reads on the key check's own connections: with every connection of the pool taken, as slow queries or
+// ledger writes can take a small pool's, it still answers, so a request's key check does not time out and fall
+// back to the keys in memory.
+func TestFindKeyDoesNotWaitForThePool(t *testing.T) {
+	ctx := context.Background()
+	u, err := url.Parse(testdb.New(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("pool_max_conns", "1")
+	u.RawQuery = q.Encode()
+	st, err := store.Open(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	newProject(t, st, "demo")
+	k := core.APIKey{ID: core.NewID(), Project: "demo", Name: "agent", Role: core.RoleCall, Prefix: "bobr_agentpf"}
+	if _, err := st.CreateKey(ctx, k, "agent-hash", audit); err != nil {
+		t.Fatal(err)
+	}
+
+	conn, err := st.Pool().Acquire(ctx) // the pool's only connection
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	fctx, cancel := context.WithTimeout(ctx, 5*time.Second) // only a bound: the read does not wait for the pool
+	defer cancel()
+	if got, err := st.FindKey(fctx, "agent-hash"); err != nil || got.ID != k.ID {
+		t.Fatalf("find key with the pool taken: %+v %v", got, err)
 	}
 }
 

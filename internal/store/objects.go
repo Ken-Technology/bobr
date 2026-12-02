@@ -538,7 +538,8 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 		rows.Close()
 		snap.IndexRunning() // ab: the experiment in force on each operation, so a call scans none
 
-		// The sealed secrets and the live keys, so a call reads neither from the database.
+		// The sealed secrets, so a call reads none from the database, and the live keys, so the key check refuses
+		// any other key with no query and serves these while the database does not answer.
 		secrets, _ := tx.Query(ctx, `SELECT name, ciphertext FROM secrets WHERE project = $1`, project)
 		var name string
 		var sealed []byte

@@ -7,7 +7,6 @@ package registry
 import (
 	"context"
 	"log/slog"
-	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -30,6 +29,7 @@ type Memory struct {
 	mu    sync.RWMutex
 	snaps map[string]*core.Snapshot
 	keys  map[string]core.APIKey // the keys of every held snapshot, by SHA-256; rebuilt on each load
+	gone  map[string]struct{}    // the SHA-256 of each key Forget dropped, which keys never holds again
 	ready bool                   // a poll has loaded every project, so keys holds every live key
 	first map[string]*firstLoad  // the first load of each project not held yet, while it runs
 	loads int64                  // numbers each load as it starts
@@ -46,7 +46,7 @@ type firstLoad struct {
 // New returns a registry on st that Run polls every interval.
 func New(st core.Store, every time.Duration, log *slog.Logger) *Memory {
 	return &Memory{st: st, every: every, log: log, snaps: map[string]*core.Snapshot{}, keys: map[string]core.APIKey{},
-		first: map[string]*firstLoad{}, stale: map[string]int64{}}
+		gone: map[string]struct{}{}, first: map[string]*firstLoad{}, stale: map[string]int64{}}
 }
 
 // Snapshot returns the held snapshot, loading the project first if it is not held yet (with a 5-second timeout).
@@ -91,12 +91,27 @@ func (m *Memory) Snapshot(project string) (*core.Snapshot, error) {
 // a revoked one forgotten, within the poll interval; the process that made the
 // write calls Refresh and sees it at once. Memory can therefore still hold a key
 // another process revoked: the key check (api.authenticate) asks the store about
-// every key found here, and trusts this answer alone when the store does not answer.
+// every key found here, calls Forget when the store says it is not live, and
+// trusts this answer alone when the store does not answer.
 func (m *Memory) Key(sha256Hex string) (key core.APIKey, found, known bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	key, found = m.keys[sha256Hex]
 	return key, found, found || m.ready
+}
+
+// Forget drops the key with this SHA-256 from memory for good: Key never finds
+// it again, not even after a load that read the key before it was revoked. The
+// key check calls it when the database says a key memory holds is not live, so
+// a process that has seen a revoke keeps refusing the key while the database is
+// down, before its poll has reloaded the project. A revoked key never comes
+// back, so the set it keeps only grows by keys revoked while this process held
+// them.
+func (m *Memory) Forget(sha256Hex string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.gone[sha256Hex] = struct{}{}
+	delete(m.keys, sha256Hex)
 }
 
 // Refresh reloads one project now. When the load fails, the project is stale until a load succeeds.
@@ -224,7 +239,11 @@ func (m *Memory) load(ctx context.Context, project string) (*core.Snapshot, erro
 			keys[hash] = k
 		}
 	}
-	maps.Copy(keys, snap.Keys)
+	for hash, k := range snap.Keys {
+		if _, gone := m.gone[hash]; !gone { // a load that read the key before the revoke Forget saw
+			keys[hash] = k
+		}
+	}
 	m.keys = keys
 	return snap, nil
 }

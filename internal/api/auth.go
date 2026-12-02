@@ -88,12 +88,16 @@ const keyCheckWarnEvery = time.Minute
 //
 // The registry's memory holds every live key once its first load is done, and a key it does not hold then is
 // refused without a query. A key it holds is checked against the database on each request, with one lookup on
-// the unique index of api_keys.sha256, because memory learns of a revoke on another process only at its next
-// poll: so a revoke answered by any process stops the key on every process at once. When that lookup fails or
-// takes longer than keyCheckTimeout, the key is served from memory, so a database outage does not take the API
-// down, and a warning is logged at most once every keyCheckWarnEvery. Until the first load is done, a key memory
-// does not hold goes to the database too; a database that cannot answer then is 503 unavailable with
-// Retry-After: 1, which a client treats as the gateway being down, never as a bad key.
+// the unique index of api_keys.sha256 (on the store's own key connections, so a busy pool does not delay it),
+// because memory learns of a revoke on another process only at its next poll: so a revoke answered by any process
+// stops the key on every process at once. A key the database says is not live is dropped from memory for good
+// (registry.Memory.Forget), so the process keeps refusing it even if the database stops answering before its
+// next poll. When the lookup fails or takes longer than keyCheckTimeout, the key is served from memory, so a
+// database outage does not take the API down, and a warning is logged at most once every keyCheckWarnEvery: a key
+// revoked on another process and not read here since keeps working on this process until the database answers.
+// Until the first load is done, a key memory does not hold goes to the database too; a database that cannot
+// answer then is 503 unavailable with Retry-After: 1, which a client treats as the gateway being down, never as a
+// bad key.
 func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat) (core.Principal, bool) {
 	key := bearer(r)
 	if key == "" && f == FormatAnthropic {
@@ -127,6 +131,7 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 	hash := hashKey(key)
 	k, found, known := a.p.Registry.Key(hash)
 	if found || !known {
+		held := found
 		ctx, cancel := context.WithTimeout(r.Context(), keyCheckTimeout)
 		fromStore, err := a.p.Store.FindKey(ctx, hash)
 		cancel()
@@ -135,7 +140,7 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 			k, found = *fromStore, fromStore.RevokedAt == nil
 		case errors.Is(err, core.ErrNotFound):
 			found = false
-		case found:
+		case held:
 			if r.Context().Err() == nil {
 				a.warnKeyCheck(err)
 			}
@@ -144,6 +149,9 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 			w.Header().Set("Retry-After", "1")
 			writeError(w, f, http.StatusServiceUnavailable, "unavailable", "bobr cannot check keys right now; try again")
 			return core.Principal{}, false
+		}
+		if held && !found {
+			a.p.Registry.Forget(hash) // fail closed: memory never serves it again, not even while the database is down
 		}
 	}
 	if !found {
