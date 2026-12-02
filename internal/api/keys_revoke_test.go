@@ -8,9 +8,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -98,41 +100,79 @@ func keySum(key string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// keysDown is a store whose FindKey fails while down is set, as a database the process cannot reach does. It
-// remembers the deadline of the last FindKey's context.
+// keysDown is a store whose FindKey fails at once while down is set, as a database the process cannot reach
+// does, and waits until its context ends while hang is set, as a database that stops answering does. It counts
+// the FindKey calls and remembers the deadline of the last one's context. holdNext holds the next call open.
 type keysDown struct {
 	core.Store
-	down *atomic.Bool
+	down, hang atomic.Bool
+	calls      atomic.Int64
 
 	mu       sync.Mutex
-	deadline time.Time // zero when the last call's context had none
+	deadline time.Time   // zero when the last call's context had none
+	held     *heldLookup // the next call's, from holdNext
+}
+
+// heldLookup is a FindKey call that has read the key and waits to answer what it read: started closes when it
+// has read it, and the call answers when the test closes release.
+type heldLookup struct{ started, release chan struct{} }
+
+// holdNext makes the next FindKey read the key, close started, and wait for release before it answers what it
+// read, as a lookup whose answer is still on its way does.
+func (s *keysDown) holdNext() heldLookup {
+	h := heldLookup{started: make(chan struct{}), release: make(chan struct{})}
+	s.mu.Lock()
+	s.held = &h
+	s.mu.Unlock()
+	return h
 }
 
 func (s *keysDown) FindKey(ctx context.Context, sha256Hex string) (*core.APIKey, error) {
+	s.calls.Add(1)
 	d, _ := ctx.Deadline()
 	s.mu.Lock()
 	s.deadline = d
+	held := s.held
+	s.held = nil
 	s.mu.Unlock()
-	if s.down.Load() {
-		return nil, errors.New("dial tcp 10.0.0.5:5432: connection refused")
+	switch {
+	case s.down.Load():
+		return nil, errors.New("connection refused")
+	case s.hang.Load():
+		<-ctx.Done()
+		return nil, ctx.Err()
 	}
-	return s.Store.FindKey(ctx, sha256Hex)
+	k, err := s.Store.FindKey(ctx, sha256Hex)
+	if held != nil {
+		close(held.started)
+		select {
+		case <-held.release:
+		case <-ctx.Done():
+		}
+	}
+	return k, err
 }
 
-// While the database does not answer the key check, a key the process holds keeps working from memory, so an
-// outage does not take the API down; a key memory no longer holds, revoked or never made, stays refused. That
-// includes a key revoked on another process that this one has read as revoked since, though its registry has not
-// reloaded: the read dropped it from memory for good. The check waits at most a second for the database, and the
-// warning is logged once, not once a request. The registry polls once an hour here, so no poll drops a key.
-func TestKeyCheckWhenTheDatabaseIsDownServesHeldKeys(t *testing.T) {
-	log := servertest.CaptureLog(t)
-	var down atomic.Bool
+// startKeysDown starts a server on a keysDown store, whose registry polls once an hour, so no poll drops a key.
+func startKeysDown(t *testing.T) (*servertest.Server, *keysDown) {
+	t.Helper()
 	var keys *keysDown
 	srv := servertest.Start(t, func(p *api.Parts) {
-		keys = &keysDown{Store: p.Store, down: &down}
+		keys = &keysDown{Store: p.Store}
 		p.Store = keys
 		p.Registry = registry.New(p.Store, time.Hour, slog.New(slog.DiscardHandler))
 	})
+	return srv, keys
+}
+
+// While the database does not answer the key check, a key the process holds keeps working from memory, so an
+// outage does not take the API down; a key memory no longer holds, revoked or never made, stays refused, and
+// never reaches the database. That includes a key revoked on another process that this one has read as revoked
+// since, though its registry has not reloaded: the read dropped it from memory for good. The check waits at most
+// a second for the database, and the warning is logged once, not once a request.
+func TestKeyCheckWhenTheDatabaseIsDownServesHeldKeys(t *testing.T) {
+	log := servertest.CaptureLog(t)
+	srv, keys := startKeysDown(t)
 	goneKey, gone := rolesNewKey(t, srv, "gone", core.RoleRead)
 	if resp, body := srv.Do(t, "DELETE", "/admin/v1/keys/"+gone.ID, "", core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("revoke: %d %s", resp.StatusCode, body)
@@ -154,7 +194,22 @@ func TestKeyCheckWhenTheDatabaseIsDownServesHeldKeys(t *testing.T) {
 		t.Fatal("the read that found the key revoked left it in memory")
 	}
 
-	down.Store(true)
+	// The keys memory does not hold are refused with no lookup, with the database up and with it down.
+	refused := []string{goneKey, seenKey, core.KeyPrefix + strings.Repeat("x", 40)}
+	refuse := func(when string) {
+		t.Helper()
+		calls := keys.calls.Load()
+		for _, k := range refused {
+			resp, body := srv.Do(t, "GET", "/admin/v1/me", "", rolesAs(k)...)
+			wantError(t, resp, body, http.StatusUnauthorized, "unauthorized", "invalid API key")
+		}
+		if n := keys.calls.Load() - calls; n != 0 {
+			t.Fatalf("%s: the keys memory does not hold made %d lookups; want none", when, n)
+		}
+	}
+	refuse("database up")
+
+	keys.down.Store(true)
 	for range 3 {
 		if resp, body := srv.Do(t, "GET", "/admin/v1/me", ""); resp.StatusCode != http.StatusOK {
 			t.Fatalf("a held key with the database down: %d %s", resp.StatusCode, body)
@@ -166,28 +221,168 @@ func TestKeyCheckWhenTheDatabaseIsDownServesHeldKeys(t *testing.T) {
 	if left := time.Until(deadline); deadline.IsZero() || left > time.Second {
 		t.Fatalf("the key check's deadline is %v away; want at most a second", left)
 	}
-	for _, k := range []string{goneKey, seenKey, core.KeyPrefix + strings.Repeat("x", 40)} {
-		resp, body = srv.Do(t, "GET", "/admin/v1/me", "", rolesAs(k)...)
-		wantError(t, resp, body, http.StatusUnauthorized, "unauthorized", "invalid API key")
-	}
+	refuse("database down")
 
 	const warning = "key check: the database did not answer; serving the key this process holds"
 	if n := strings.Count(log.String(), warning); n != 1 {
 		t.Fatalf("the warning is logged %d times; want once:\n%s", n, log)
 	}
 
-	down.Store(false)
+	keys.down.Store(false)
 	resp, body = srv.Do(t, "GET", "/admin/v1/me", "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("the database is back: %d %s", resp.StatusCode, body)
 	}
 }
 
+// When the database stops answering, the request whose lookup times out waits the second, and the key check then
+// pauses the lookups of the keys it holds: the requests that follow make no lookup and answer at once, from
+// memory. A key it does not hold is still refused with no lookup.
+func TestKeyCheckPausesLookupsAfterOneFails(t *testing.T) {
+	srv, keys := startKeysDown(t)
+	if resp, body := srv.Do(t, "GET", "/admin/v1/me", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("before: %d %s", resp.StatusCode, body)
+	}
+
+	keys.hang.Store(true)
+	start := time.Now()
+	if resp, body := srv.Do(t, "GET", "/admin/v1/me", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the request whose lookup timed out: %d %s", resp.StatusCode, body)
+	}
+	if d := time.Since(start); d < 900*time.Millisecond {
+		t.Fatalf("the request whose lookup timed out answered in %v; want about a second", d)
+	}
+	calls := keys.calls.Load()
+	for range 5 {
+		start := time.Now()
+		if resp, body := srv.Do(t, "GET", "/admin/v1/me", ""); resp.StatusCode != http.StatusOK {
+			t.Fatalf("a held key in the pause: %d %s", resp.StatusCode, body)
+		}
+		if d := time.Since(start); d > 500*time.Millisecond {
+			t.Fatalf("a held key in the pause answered in %v; want at once", d)
+		}
+	}
+	resp, body := srv.Do(t, "GET", "/admin/v1/me", "", rolesAs(core.KeyPrefix+strings.Repeat("x", 40))...)
+	wantError(t, resp, body, http.StatusUnauthorized, "unauthorized", "invalid API key")
+	if n := keys.calls.Load() - calls; n != 0 {
+		t.Fatalf("%d lookups in the pause; want none", n)
+	}
+}
+
+// serveKey sends GET /admin/v1/me with key to h in process and returns the status.
+func serveKey(h http.Handler, key string) int {
+	req := httptest.NewRequest("GET", "/admin/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer "+key)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Code
+}
+
+// waitFor waits up to 5 seconds for cond.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !cond(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("waited 5s for %s", what)
+		}
+	}
+}
+
+// Concurrent requests with one key share the key check's lookups: while one lookup is in flight, every request
+// that arrives waits for the one next lookup, so 32 requests make 2 lookups, not 32.
+func TestKeyCheckSharesLookupsOfOneKey(t *testing.T) {
+	srv, keys := startKeysDown(t)
+	a := api.New(srv.Parts) // its own key check, which KeyLookupWaiting reads
+	h := a.Handler()
+	if code := serveKey(h, srv.AdminKey); code != http.StatusOK {
+		t.Fatalf("before: %d", code)
+	}
+
+	const n = 32
+	before := keys.calls.Load()
+	held := keys.holdNext()
+	codes := make(chan int, n)
+	go func() { codes <- serveKey(h, srv.AdminKey) }()
+	<-held.started
+	for range n - 1 {
+		go func() { codes <- serveKey(h, srv.AdminKey) }()
+	}
+	waitFor(t, "the requests to wait for the next lookup", func() bool {
+		return api.KeyLookupWaiting(a, keySum(srv.AdminKey)) == n-1
+	})
+	close(held.release)
+	for range n {
+		if code := <-codes; code != http.StatusOK {
+			t.Fatalf("a request: %d", code)
+		}
+	}
+	if got := keys.calls.Load() - before; got != 2 {
+		t.Fatalf("%d requests with one key made %d lookups; want 2", n, got)
+	}
+}
+
+// A request that arrives after a revoke answered never takes the answer of a lookup that started before it: here
+// that lookup read the key as live before the revoke and answers after it. The request that started it gets 200,
+// as it would have before the revoke; the one that arrived after the revoke waits for the next lookup, which reads
+// the revoke, and gets 401.
+func TestKeyCheckAfterARevokeSharesNoEarlierLookup(t *testing.T) {
+	srv, keys := startKeysDown(t)
+	a := api.New(srv.Parts)
+	h := a.Handler()
+	key, k := rolesNewKey(t, srv, "agent", core.RoleRead)
+	if code := serveKey(h, key); code != http.StatusOK {
+		t.Fatalf("before the revoke: %d", code)
+	}
+
+	before := keys.calls.Load()
+	held := keys.holdNext()
+	early := make(chan int, 1)
+	go func() { early <- serveKey(h, key) }()
+	<-held.started // the lookup has read the key, live
+
+	// Revoked in the database only, as another process's revoke is.
+	audit := core.Audit{Actor: "admin", ActorKind: "key", Reason: "test"}
+	if _, _, err := srv.Store.RevokeKey(context.Background(), srv.Project, k.ID, audit); err != nil {
+		t.Fatal(err)
+	}
+	late := make(chan int, 1)
+	go func() { late <- serveKey(h, key) }()
+	waitFor(t, "the request after the revoke to wait for the next lookup", func() bool {
+		return api.KeyLookupWaiting(a, keySum(key)) == 1
+	})
+	close(held.release)
+
+	if code := <-early; code != http.StatusOK {
+		t.Fatalf("the request that arrived before the revoke: %d; want 200", code)
+	}
+	if code := <-late; code != http.StatusUnauthorized {
+		t.Fatalf("the request that arrived after the revoke: %d; want 401", code)
+	}
+	if got := keys.calls.Load() - before; got != 2 {
+		t.Fatalf("%d lookups; want 2", got)
+	}
+}
+
 // BenchmarkKeyCheck measures one keyed request in process, without the network, on GET /admin/v1/me, which only
-// answers the caller: with a key the process holds, which costs the key check one lookup in the database, serially
-// and from many goroutines at once; and with a key it does not hold, which memory refuses with no query.
+// answers the caller. With a key the process holds, which costs the key check a lookup in the database: one request
+// at a time, then 64 and 512 at once with one key, whose requests share lookups, and with 512 keys, whose lookups
+// each take one of the key connections. With a key it does not hold, which memory refuses with no query.
 func BenchmarkKeyCheck(b *testing.B) {
 	srv := servertest.Start(b)
+	ctx := context.Background()
+	audit := core.Audit{Actor: "admin", ActorKind: "key", Reason: "bench"}
+	var many []string
+	for i := range 512 {
+		key := core.KeyPrefix + fmt.Sprintf("%040d", i)
+		k := core.APIKey{ID: core.NewID(), Project: srv.Project, Name: fmt.Sprintf("bench-%d", i), Role: core.RoleRead, Prefix: key[:12]}
+		if _, err := srv.Store.CreateKey(ctx, k, keySum(key), audit); err != nil {
+			b.Fatal(err)
+		}
+		many = append(many, key)
+	}
+	if err := srv.Parts.Registry.Refresh(ctx, srv.Project); err != nil {
+		b.Fatal(err)
+	}
 	status := func(key string) int {
 		req := httptest.NewRequest("GET", "/admin/v1/me", nil)
 		req.Header.Set("Authorization", "Bearer "+key)
@@ -204,17 +399,23 @@ func BenchmarkKeyCheck(b *testing.B) {
 			}
 		}
 	})
-	b.Run("held-parallel", func(b *testing.B) {
+	parallel := func(b *testing.B, requests int, keys []string) {
 		b.ReportAllocs()
+		b.SetParallelism(max(1, requests/runtime.GOMAXPROCS(0)))
+		var next atomic.Int64
 		b.RunParallel(func(pb *testing.PB) {
 			for pb.Next() {
-				if got := status(srv.AdminKey); got != http.StatusOK {
+				if got := status(keys[next.Add(1)%int64(len(keys))]); got != http.StatusOK {
 					b.Errorf("status %d", got) // never Fatal off the benchmark's goroutine
 					return
 				}
 			}
 		})
-	})
+	}
+	for _, n := range []int{64, 512} {
+		b.Run(fmt.Sprintf("one-key-%d", n), func(b *testing.B) { parallel(b, n, []string{srv.AdminKey}) })
+		b.Run(fmt.Sprintf("512-keys-%d", n), func(b *testing.B) { parallel(b, n, many) })
+	}
 	b.Run("unknown", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {

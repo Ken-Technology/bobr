@@ -135,6 +135,7 @@ type API struct {
 
 	metricsAdmin metricsAdmin // the catalog admin project, for GET /metrics and the health job; see InstanceAdmin
 
+	lookups        *keyLookups  // the key check's lookups in the database; see authenticate
 	keyCheckWarned atomic.Int64 // when the key check last logged that it served a key from memory, in Unix nanoseconds
 }
 
@@ -175,6 +176,9 @@ func New(p Parts) *API {
 	}
 	a := &API{p: p, bodies: semaphore.NewWeighted(budget)}
 	a.otlp = semaphore.NewWeighted(otlpInFlight)
+	a.lookups = newKeyLookups(func(ctx context.Context, sha256Hex string) (*core.APIKey, error) {
+		return a.p.Store.FindKey(ctx, sha256Hex)
+	})
 	for _, bind := range p.Bind {
 		bind(a)
 	}
