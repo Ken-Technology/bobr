@@ -64,6 +64,18 @@ const SEEDS: [ObjectKind, string, unknown][] = [
     route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/small-2', weight: 1 }, { vendor: 'fake-b', vendor_model: 'small-2-b', weight: 1 }] }],
   }],
   ['model', 'embed-1', { types: ['embedding'], price: { input: 0.02 }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/embed-1' }] }] }],
+  // No price of its own: each route vendor carries the price its calls bill at, as a registry whose prices all
+  // come from vendor offers has it. Tier 1's two vendors bill one price, the fallback another.
+  ['model', 'mid-1', {
+    types: ['chat'], capabilities: { tools: true, streaming: true, prompt_cache: true, max_output_tokens: 16000 },
+    route: [
+      { vendors: [
+        { vendor: 'fake-a', vendor_model: 'fake-a/mid-1', weight: 2, price: { input: 0.1113, output: 0.4451, cache_read: 0.0223, cache_write: 0.139 } },
+        { vendor: 'fake-b', vendor_model: 'mid-1-b', weight: 1, price: { input: 0.1113, output: 0.4451, cache_read: 0.0223, cache_write: 0.139 } },
+      ] },
+      { vendors: [{ vendor: 'fake-c', vendor_model: 'c-mid-1', price: { input: 0.2, output: 0.8, cache_read: 0.05 } }] },
+    ],
+  }],
   ['vendor', 'fake-a', {
     ...vendor('a', 'openai'), privacy: { zdr: 'account', no_training: 'account', regions: ['eu-west-1'], evidence: 'Demo DPA, section 4' },
   }],
@@ -135,19 +147,24 @@ const TUNED_WHY: Partial<Record<ObjectKind, string>> = { operation: 'The eval sc
 type Edits = [string, string, unknown, string, unknown];
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
 
-// modelEdits are a model's edits and the reasons of the first two, from its own spec so that each reason fits
-// what it changed: its types are added, then its vendor raises the price it bills most (output, or input when it
-// bills no output) by a quarter, then the weekly review trims its input price. undefined for a model with no
-// types or input price, which takes the shared edits.
-function modelEdits(spec: unknown): { edits: Edits; why: [string, string] } | undefined {
-  const s = spec as { types?: string[]; price?: { input?: number; output?: number } };
-  const p = s.price ?? {};
+type TokenPrice = { input?: number; output?: number };
+
+// modelEdits are a model's edits and their reasons, from its own spec so that each reason fits what it changed:
+// its types are added, then its vendor raises the price it bills most (output, or input when it bills no output)
+// by a quarter, then the weekly review trims its input price. A model priced only on its route vendors had the
+// first one's price as its own until the last edit moved it there. undefined for a model with no types or input
+// price, which takes the shared edits.
+function modelEdits(spec: unknown): { edits: Edits; why: [string, string, string?] } | undefined {
+  const s = spec as { types?: string[]; price?: TokenPrice; route?: { vendors?: { price?: TokenPrice }[] }[] };
+  const moved = !s.price;
+  const p = s.price ?? s.route?.flatMap((t) => t.vendors ?? []).find((v) => v.price?.input)?.price ?? {};
   if (!s.types?.length || !p.input) return undefined;
   const raised = p.output ? 'output' : 'input';
-  return {
-    edits: ['types', `price.${raised}`, round(p[raised]! * 0.8), 'price.input', round(p.input * 1.1)],
-    why: [`Added ${s.types.join(' and ')}`, `Vendor raised its ${raised} price`],
-  };
+  const why: [string, string] = [`Added ${s.types.join(' and ')}`, `Vendor raised its ${raised} price`];
+  if (moved) {
+    return { edits: ['types', `price.${raised}`, round(p[raised]! * 0.8), 'price', { input: p.input, output: p.output }], why: [...why, 'Priced on each route vendor instead'] };
+  }
+  return { edits: ['types', `price.${raised}`, round(p[raised]! * 0.8), 'price.input', round(p.input * 1.1)], why };
 }
 
 interface Stored { kind: ObjectKind; name: string; version: number; spec: unknown; updated_at: string; updated_by: string }
@@ -184,7 +201,7 @@ function history(kind: ObjectKind, name: string, spec: unknown): Change[] {
       created_at: at(72),
     }),
     change({
-      ...base, version: 4, before: s3 as never, after: clone(spec) as never, reason: TUNED_WHY[kind] ?? 'Agreed in the weekly model review', actor: 'ops-agent', actor_kind: 'key',
+      ...base, version: 4, before: s3 as never, after: clone(spec) as never, reason: model?.why[2] ?? TUNED_WHY[kind] ?? 'Agreed in the weekly model review', actor: 'ops-agent', actor_kind: 'key',
       on_behalf_of: 'TASK-7', created_at: at(5),
     }),
   ];

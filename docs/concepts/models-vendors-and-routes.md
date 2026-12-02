@@ -124,7 +124,7 @@ An operation can pick and order vendors of its model's route for itself: the `ve
 
 ## Prices
 
-The gateway prices every call from the model's price, or the route vendor's when it has one, at the version of the model the call ran on. A price changes only through a registry write, so each change is audited and revertible like any other. `bobr price show` reads the current price and every route vendor's own:
+The gateway prices every call from the model's price, or the route vendor's when it has one, at the version of the model the call ran on. A route vendor's price replaces the model's whole, so a model can have no price of its own and still bill every call at its vendors' prices. The web app's model page shows the price each route vendor bills, and a model with no price of its own takes its first route vendor's price on its Price card and the range of its route's prices in the models list. A price changes only through a registry write, so each change is audited and revertible like any other. `bobr price show` reads the current price and every route vendor's own:
 
 ```sh test
 bobr price show small-1

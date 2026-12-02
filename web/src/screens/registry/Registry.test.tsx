@@ -288,6 +288,7 @@ describe('registry: screens', () => {
     expect(priceOf('Cache write, 1 hour')).toBe('Billed as a cache write');
     expect(priceOf('Reasoning')).toBe('Billed as output');
     expect(priceOf('Output')).toBe('$0.80');
+    expect(document.querySelector('.rg-source')?.textContent).toBe("The model's own price: every route vendor bills it.");
   });
 
   it('gives a per-unit price in its unit, not per 1M tokens', async () => {
@@ -302,6 +303,82 @@ describe('registry: screens', () => {
     expect(screen.queryByText(/per 1M tokens/)).toBeNull();
     expect(priceOf('Per second')).toBe('$0.006');
     expect(screen.queryByText('Cache read')).toBeNull();
+  });
+
+  // mid-1 has no price of its own: tier 1's two vendors bill one price, the fallback another. bare-1 has no price anywhere.
+  const routePriced: Objects = {
+    ...OBJECTS,
+    model: [
+      ...OBJECTS.model,
+      obj('model', 'mid-1', {
+        types: ['chat'],
+        route: [
+          { vendors: [
+            { vendor: 'fake-a', vendor_model: 'a-mid', weight: 3, price: { input: 0.1113, output: 0.4451, cache_read: 0.0223 } },
+            { vendor: 'fake-b', vendor_model: 'b-mid', price: { input: 0.1113, output: 0.4451, cache_read: 0.0223 } },
+          ] },
+          { vendors: [{ vendor: 'fake-c', vendor_model: 'c-mid', price: { input: 0.2, output: 0.8 } }] },
+        ],
+      }),
+      obj('model', 'bare-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-bare' }] }] }),
+    ],
+  };
+  const vendorRows = () => [...document.querySelectorAll('.vrow')].map((r) => [r.querySelector('.n')?.textContent, r.querySelector('.pr')?.textContent]);
+
+  it("lists a model with no price of its own at its route's prices, and No price only when nothing bills", async () => {
+    renderWithApp({ routes: routes([], routePriced), hash: '#/models' });
+    await screen.findByRole('link', { name: 'mid-1' });
+    const cells = (name: string) => [...rowOf(name).children].map((c) => c.textContent);
+    expect(cells('mid-1')[2]).toBe('$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens');
+    expect(cells('mid-1')[4]).toBe('chat · fake-a, fake-b → fake-c · $0.1113 to $0.20 in, $0.4451 to $0.80 out');
+    expect(cells('bare-1')[2]).toBe('No price');
+    expect(cells('large-1')[2]).toBe('$3.00 in, $15.00 out per 1M tokens');
+  });
+
+  it("prices a model with no price of its own from tier 1, says so, and gives each route vendor's price", async () => {
+    renderWithApp({ routes: routes([], routePriced), hash: '#/models/mid-1' });
+    expect(await screen.findByText('USD per 1M tokens')).toBeTruthy();
+    expect(priceOf('Input')).toBe('$0.1113');
+    expect(priceOf('Cache read')).toBe('$0.0223');
+    expect(priceOf('Output')).toBe('$0.4451');
+    expect(document.querySelector('.rg-source')?.textContent).toBe(
+      'From fake-a in tier 1. The model has no price of its own, so each call bills at the price of the route vendor that serves it. Other vendors bill other prices, shown on the Route card.',
+    );
+    expect(vendorRows()).toEqual([
+      ['fake-a', '$0.1113 in, $0.4451 out, $0.0223 cache read per 1M tokens'],
+      ['fake-b', '$0.1113 in, $0.4451 out, $0.0223 cache read per 1M tokens'],
+      ['fake-c', '$0.20 in, $0.80 out per 1M tokens'],
+    ]);
+    expect(screen.getAllByText('Own price')).toHaveLength(3);
+  });
+
+  it('says No price, not $0.00, when neither the model nor a route vendor has one', async () => {
+    renderWithApp({ routes: routes([], routePriced), hash: '#/models/bare-1' });
+    expect(await screen.findByText('Tier 1')).toBeTruthy();
+    const card = screen.getByText('Price', { selector: 'h2' }).closest('.card') as HTMLElement;
+    expect(within(card).queryByText('$0.00')).toBeNull();
+    expect(within(card).queryByText('USD per 1M tokens')).toBeNull();
+    expect(within(card).getByText('No price')).toBeTruthy();
+    expect(within(card).getByText('Neither the model nor any route vendor has a price, so its calls are recorded at no cost.')).toBeTruthy();
+    expect(vendorRows()).toEqual([['fake-a', 'No price']]);
+    expect(screen.queryByText('Own price')).toBeNull();
+  });
+
+  it("gives every route vendor the model's own price, and names a vendor that bills its own instead", async () => {
+    const override: Objects = {
+      ...OBJECTS,
+      model: [obj('model', 'large-1', {
+        types: ['chat'], price: { input: 3, output: 15 },
+        route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-large' }, { vendor: 'fake-b', vendor_model: 'b-large', price: { input: 2, output: 10 } }] }],
+      })],
+    };
+    renderWithApp({ routes: routes([], override), hash: '#/models/large-1' });
+    expect(await screen.findByText('Tier 1')).toBeTruthy();
+    expect(priceOf('Input')).toBe('$3.00');
+    expect(document.querySelector('.rg-source')?.textContent).toBe("The model's own price. fake-b bills its own price instead, shown on the Route card.");
+    expect(vendorRows()).toEqual([['fake-a', '$3.00 in, $15.00 out per 1M tokens'], ['fake-b', '$2.00 in, $10.00 out per 1M tokens']]);
+    expect(document.querySelector('.vrow .pr')?.getAttribute('title')).toBe("The model's price");
+    expect(screen.getAllByText('Own price')).toHaveLength(1);
   });
 
   it('greys the thinking levels the model does not accept', async () => {
@@ -722,6 +799,12 @@ describe('registry: demo fixtures', () => {
     cleanup();
     renderWithApp({ routes: fixtures, hash: '#/models/embed-1' });
     expect(await why('input price: $0.016 to $0.022')).toContain('Vendor raised its input price');
+    cleanup();
+    // mid-1 is priced only on its route vendors: its last change moved its own price there.
+    renderWithApp({ routes: fixtures, hash: '#/models/mid-1' });
+    expect(await why('output price: $0.3561 to $0.4451')).toContain('Vendor raised its output price');
+    expect(await why('input price: removed (was $0.1113)')).toContain('Priced on each route vendor instead');
+    expect(priceOf('Input')).toBe('$0.1113');
   });
 
   it('answer a check, a save and a revert as the server would', async () => {
