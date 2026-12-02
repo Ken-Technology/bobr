@@ -22726,8 +22726,8 @@ components:
           type: boolean
     View:
       type: object
-      description: A saved query and the page it opens. `owner` is empty for a shared view.
-      required: [project, name, owner, page, query, updated_at, updated_by]
+      description: A saved query and the page it opens. `owner` is empty for a shared view. A preset, which bobr ships and nobody saved, has no `updated_at`.
+      required: [project, name, owner, page, query, updated_by]
       properties:
         project:
           type: string

@@ -44,6 +44,13 @@ func init() {
 			return getObject(core.KindSettings, settingsName), nil
 		},
 		Print: printChannels,
+		ToolAnswer: func(body []byte) ([]byte, error) {
+			list, err := channelRows(body)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(list)
+		},
 	})
 	register(Command{
 		Path:    []string{"channel", "test"},
@@ -102,24 +109,13 @@ func buildChannelSet(v Values) (Request, error) {
 // printChannels prints one line per channel of the settings object, by name, then where health
 // notifications go.
 func printChannels(w io.Writer, body []byte) error {
-	var o core.Object
-	if err := json.Unmarshal(body, &o); err != nil {
+	list, err := channelRows(body)
+	if err != nil {
 		return err
-	}
-	var spec core.SettingsSpec
-	if len(o.Spec) > 0 {
-		if err := json.Unmarshal(o.Spec, &spec); err != nil {
-			return err
-		}
-	}
-	obs := spec.Observability
-	if obs == nil {
-		obs = &core.ObservabilitySettings{}
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tTYPE\tSENDS TO\tSIGNED BY\tSTATE")
-	for _, name := range slices.Sorted(maps.Keys(obs.Channels)) {
-		c := obs.Channels[name]
+	for _, c := range list.Channels {
 		to, signed, state := c.URL, c.SecretRef, "on"
 		if to == "" && c.URLRef != "" {
 			to = "secret " + c.URLRef
@@ -133,17 +129,45 @@ func printChannels(w io.Writer, body []byte) error {
 		if c.Disabled {
 			state = "off"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", name, c.Type, to, signed, state)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", c.Name, c.Type, to, signed, state)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
 	}
-	if obs.HealthChannel != "" {
-		_, err := fmt.Fprintf(w, "health notifications go to %s\n", obs.HealthChannel)
+	if list.HealthChannel != "" {
+		_, err := fmt.Fprintf(w, "health notifications go to %s\n", list.HealthChannel)
 		return err
 	}
-	_, err := fmt.Fprintln(w, "health notifications: not set")
+	_, err = fmt.Fprintln(w, "health notifications: not set")
 	return err
+}
+
+// channelList is the channels as bobr channel list prints them and the channel_list tool answers them.
+type channelList struct {
+	Channels      []channelRow `json:"channels"`                 // by name, never null
+	HealthChannel string       `json:"health_channel,omitempty"` // where health notifications go
+}
+
+// channelRow is one channel: its name and its settings.
+type channelRow struct {
+	Name string `json:"name"`
+	core.ChannelSpec
+}
+
+// channelRows reads the channels of the settings object, sorted by name, and its health channel.
+func channelRows(body []byte) (channelList, error) {
+	spec, err := settingsSpec(body)
+	if err != nil {
+		return channelList{}, err
+	}
+	list := channelList{Channels: []channelRow{}}
+	if obs := spec.Observability; obs != nil {
+		for _, name := range slices.Sorted(maps.Keys(obs.Channels)) {
+			list.Channels = append(list.Channels, channelRow{Name: name, ChannelSpec: obs.Channels[name]})
+		}
+		list.HealthChannel = obs.HealthChannel
+	}
+	return list, nil
 }
 
 // printChannelTest prints "sent to <name>: HTTP <status>".

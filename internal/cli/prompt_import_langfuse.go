@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/promptimport"
 )
@@ -46,7 +47,7 @@ func runPromptImportLangfuse(ctx context.Context, env Env, args []string) int {
 	var renames listFlag
 	fs.Var(&renames, "rename", "the bobr name of one Langfuse prompt, as `old=new`; give it once per prompt")
 	reason := fs.String("reason", "", "why this import is made; it is added to the reason of each change")
-	onBehalfOf := fs.String("on-behalf-of", "", "the issue or person this import is made for")
+	onBehalfOf := fs.String("on-behalf-of", "", catalog.OnBehalfHelp)
 	dryRun := fs.Bool("dry-run", false, "read Langfuse and show what would be written, without writing anything")
 	jsonOut := fs.Bool("json", false, "print the answer as JSON")
 	pos, code, ok := localParse(env, c, fs, args)
@@ -86,7 +87,7 @@ func runPromptImportLangfuse(ctx context.Context, env Env, args []string) int {
 	// A bobr connection that cannot work stops the import before Langfuse is read.
 	if conn, err := connection(env.Getenv); err != nil {
 		return localUnreachable(env, configError{err})
-	} else if p := urlProblem(conn.url); p != "" {
+	} else if p := sendProblem(conn); p != "" {
 		return localUnreachable(env, configError{errors.New(p)})
 	}
 

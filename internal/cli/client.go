@@ -5,6 +5,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -86,6 +87,19 @@ func connection(getenv func(string) string) (conn, error) {
 	}
 	return c, nil
 }
+
+// keyProblem says why c cannot send a command's request, or "" when it can: it has no key, and every route a
+// command calls needs one. Saying so here beats the server's "unauthorized: missing API key", which does not say
+// where the CLI looks for a key.
+func keyProblem(c conn) string {
+	if c.key == "" {
+		return "no API key: set BOBR_KEY, or run bobr init to create a project and save its key"
+	}
+	return ""
+}
+
+// sendProblem is urlProblem, else keyProblem: why c cannot send a command's request, or "" when it can.
+func sendProblem(c conn) string { return cmp.Or(urlProblem(c.url), keyProblem(c)) }
 
 // trimURL drops spaces and trailing slashes, so two spellings of one URL compare equal.
 func trimURL(u string) string { return strings.TrimRight(strings.TrimSpace(u), "/") }

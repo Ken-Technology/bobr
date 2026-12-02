@@ -35,6 +35,7 @@ func init() {
 		Path:    []string{"score", "add"},
 		Summary: "Score one call, trace, span or session by hand, such as a thumbs up (stored with source feedback)",
 		Mutates: true,
+		OneOf:   scoreTargets,
 		Args: append(scoreTargetArgs("to score"),
 			Arg{Name: "name", Kind: ArgString, Required: true, Help: "the score's name, such as user_rating"},
 			Arg{Name: "value", Kind: ArgFloat, Help: "a number; set --value or --choice"},
@@ -84,6 +85,7 @@ func init() {
 		Path:    []string{"score", "list"},
 		Summary: "List every score on one call, trace (its spans' and calls' too), span or session, oldest first, whatever its source",
 		Args:    scoreTargetArgs("whose scores to list"),
+		OneOf:   scoreTargets,
 		Build: func(v Values) (Request, error) {
 			if err := checkScoreTarget(v); err != nil {
 				return Request{}, err
@@ -103,6 +105,9 @@ func init() {
 		Print: printScores,
 	})
 }
+
+// scoreTargets are the arguments of which score add and score list take exactly one.
+var scoreTargets = []string{"call", "trace", "session"}
 
 // scoreTargetArgs are the targets of score add and score list: one of --call, --trace and --session,
 // and --span only with --trace. what ends each help.

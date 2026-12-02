@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -56,7 +57,7 @@ func runModelCacheSet(ctx context.Context, env Env, args []string) int {
 	affinity := fs.String("affinity", "", "how a call asks for the replica that holds its cache: prompt_cache_key, header:<name> or none")
 	clearRules := fs.Bool("clear", false, "start from empty rules; with no rule flag, remove the rules so the adapter's defaults apply")
 	reason := fs.String("reason", "", "why this change is made; it is stored on the change (required)")
-	onBehalfOf := fs.String("on-behalf-of", "", "the issue or person this change is made for")
+	onBehalfOf := fs.String("on-behalf-of", "", catalog.OnBehalfHelp)
 	dryRun := fs.Bool("dry-run", false, "check the change and show it, without writing anything")
 	jsonOut := fs.Bool("json", false, "print the answer as JSON")
 	pos, code, ok := localParse(env, c, fs, args)

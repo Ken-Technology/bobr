@@ -11983,7 +11983,7 @@ export interface components {
             values: string[];
             negate?: boolean;
         };
-        /** @description A saved query and the page it opens. `owner` is empty for a shared view. */
+        /** @description A saved query and the page it opens. `owner` is empty for a shared view. A preset, which bobr ships and nobody saved, has no `updated_at`. */
         View: {
             project: string;
             name: string;
@@ -11992,7 +11992,7 @@ export interface components {
             page: "analytics" | "calls" | "traces";
             query: components["schemas"]["QuerySpec"];
             /** Format: date-time */
-            updated_at: string;
+            updated_at?: string;
             updated_by: string;
         };
         /** @description The state of one series of one alert. `series` is empty without `by`. */

@@ -37,7 +37,7 @@ bobr <any>
 
 ## Connect
 
-The CLI reaches bobr at `BOBR_URL` (default `http://localhost:8080`) with the key in `BOBR_KEY`. Whatever is unset comes from `$HOME/.config/bobr/config.json`, which `bobr init` writes. The saved key is sent only to the saved URL: with `BOBR_URL` set to another server, set `BOBR_KEY` too, or the command exits 3.
+The CLI reaches bobr at `BOBR_URL` (default `http://localhost:8080`) with the key in `BOBR_KEY`. Whatever is unset comes from `$HOME/.config/bobr/config.json`, which `bobr init` writes. The saved key is sent only to the saved URL: with `BOBR_URL` set to another server, set `BOBR_KEY` too, or the command exits 3. With no key at all, a command exits 3 with `no API key: set BOBR_KEY, or run bobr init to create a project and save its key`, and sends nothing.
 
 On a fresh server, `bobr init` creates the first project and its first admin key:
 
@@ -256,7 +256,7 @@ bobr op show support.reply --json
 
 A write whose new spec equals the stored one answers 200 with `"changed": false` and the code `no_change`. It exits 0: nothing needed doing.
 
-**An error answer from bobr** is its body, and the exit code follows its status (3, 5 or 6):
+**An error answer from bobr** is its body, and the exit code follows its status (3, 5 or 6). A message that names a header the CLI sends from a flag names the flag instead: the admin API's `X-Bobr-On-Behalf-Of is required for a change key` is `--on-behalf-of is required for a change key`, and the same goes for `X-Bobr-Reason` (`--reason`) and `Idempotency-Key` (`--idempotency-key`):
 
 ```json
 {"error": {"code": "conflict", "message": "operation support.reply exists"}}
@@ -268,7 +268,7 @@ A write whose new spec equals the stored one answers 200 with `"changed": false`
 {"error": {"code": "usage", "message": "bobr group add: flag provided but not defined: -no-such-flag"}}
 ```
 
-**No usable config** (exit 3): the config file cannot be read or parsed, the bobr URL is not an `http://` or `https://` URL, `BOBR_URL` names another server than the one the saved key is for and `BOBR_KEY` is unset, the key (`BOBR_KEY` or the config file) or `BOBR_BOOTSTRAP_TOKEN` holds a line break or another control character, or `bobr init` finds `HOME` unset:
+**No usable config** (exit 3): the config file cannot be read or parsed, the bobr URL is not an `http://` or `https://` URL, `BOBR_URL` names another server than the one the saved key is for and `BOBR_KEY` is unset, there is no key at all (`no API key: set BOBR_KEY, or run bobr init to create a project and save its key`, and nothing is sent), the key (`BOBR_KEY` or the config file) or `BOBR_BOOTSTRAP_TOKEN` holds a line break or another control character, or `bobr init` finds `HOME` unset:
 
 ```json
 {"error": {"code": "config", "message": "BOBR_URL is http://bobr-b:8080, but the key in /home/dev/.config/bobr/config.json was saved for http://bobr-a:8080; set BOBR_KEY to a key for http://bobr-b:8080, so the saved key is not sent to another server"}}
@@ -305,7 +305,7 @@ The CLI writes these codes itself, for failures that are not an answer from bobr
 | Code | Exit | When |
 | -- | -- | -- |
 | `usage` | 2 | the command line is wrong |
-| `config` | 3 | no usable connection: the config file, a URL that is not `http://` or `https://`, `BOBR_URL` without `BOBR_KEY`, `HOME` |
+| `config` | 3 | no usable connection: the config file, a URL that is not `http://` or `https://`, `BOBR_URL` without `BOBR_KEY`, no key at all, `HOME` |
 | `unreachable` | 4 | no answer from bobr |
 | `local` | 1 | a local step failed: standard input, a file to read, printing, saving |
 | `http` | 3, 5 or 6 | an error answer whose body is not JSON |
@@ -318,7 +318,7 @@ Every change to config is audited and can be reverted. A write command takes:
 
 - `--dry-run`: bobr checks the change and answers with what it would write, with change `id` 0, and writes nothing. Run it first when you are not sure; the answer shows the object as it would be.
 - `--reason`: why the change is made. It is stored on the change, and `bobr audit list` shows it. Some writes require it, such as `op set`, `set` and `delete`, and their help says so. On the others, without it, the reason is the command line, such as `bobr op add support.reply`. An agent should always give a real reason.
-- `--on-behalf-of`: the issue or person the change is made for, such as the ticket an agent works on.
+- `--on-behalf-of`: the issue or person the change is made for, such as the ticket an agent works on. A key with the change role must give it; without it, bobr answers `invalid: --on-behalf-of is required for a change key` and writes nothing.
 
 ```sh
 bobr op add support.reply --group support --model small-1 --reason "new support flow" --dry-run --json
@@ -428,7 +428,7 @@ A batch job runs one operation on many rows by a deadline, each row on the cheap
 | `bobr batch start <id>` | `POST /v1/batch/jobs/{id}/start` | starts a draft: its deadline counts from now |
 | `bobr batch close <id>` | `POST /v1/batch/jobs/{id}/close` | closes an open job: it takes no more rows and ends once they are done |
 | `bobr batch cancel <id>` | `POST /v1/batch/jobs/{id}/cancel` | cancels the job, with an optional `--reason`; rows not done yet are canceled. Another key's job needs role `change` |
-| `bobr batch list` | `GET /v1/batch/jobs` | lists jobs, newest first, filtered by the optional `--state` and `--operation` and paged with `--cursor` and `--limit`: a `call` key sees its own, `read` and above every job of the project |
+| `bobr batch list` | `GET /v1/batch/jobs` | lists jobs, newest first, filtered by the optional `--state` and `--operation` and paged with `--cursor` and `--limit`: a `call` key sees its own, `read` and above every job of the project. It prints a table, then the next page's cursor, or `no batch jobs`; `--json` prints the answer |
 | `bobr batch show <id>` | `GET /v1/batch/jobs/{id}` | shows a job: its state, row counts and cost |
 | `bobr batch results <id>` | `GET /v1/batch/jobs/{id}/results` | shows the rows' results in the order they were added, up to 1,000 a page; the optional `--state` filters them, `--after` and `--limit` page them |
 | `bobr batch submit <file> --op <operation>` | several | creates, fills and starts a job from a file of any size; CLI only |

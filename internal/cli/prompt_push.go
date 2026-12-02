@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/promptfile"
 )
@@ -44,7 +45,7 @@ func runPromptPush(ctx context.Context, env Env, args []string) int {
 	prune := fs.Bool("prune", false, "delete each prompt under --prefix that has no file")
 	force := fs.Bool("force", false, "write over prompts that changed in bobr since their file was pulled (admin)")
 	reason := fs.String("reason", "", "why: the audit reason (default: the command line)")
-	onBehalf := fs.String("on-behalf-of", "", "who the change is made for, for the audit row")
+	onBehalf := fs.String("on-behalf-of", "", catalog.OnBehalfHelp)
 	dryRun := fs.Bool("dry-run", false, "print each prompt's diff and write nothing")
 	jsonOut := fs.Bool("json", false, "print the answer as JSON")
 	pos, code, ok := localParse(env, promptPush, fs, args)

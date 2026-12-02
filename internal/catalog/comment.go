@@ -15,7 +15,10 @@ import (
 )
 
 // The comment commands: a person's note on a trace, a span of it, or a session. A comment is data, not a
-// registry change: none is a Write; add and delete Mutate.
+// registry change: none is a Write. add Mutates, and delete is Destructive.
+
+// commentTargets are the arguments of which add and list take exactly one.
+var commentTargets = []string{"trace", "session"}
 
 // commentTargetArgs are the arguments that name a comment's target.
 var commentTargetArgs = []Arg{
@@ -29,6 +32,7 @@ func init() {
 		Path:    []string{"comment", "add"},
 		Summary: "Comment on a trace, a span of it, or a session; the text is sealed at rest, and refused on a sensitive trace or session",
 		Mutates: true,
+		OneOf:   commentTargets,
 		Args: append(append([]Arg{}, commentTargetArgs...),
 			Arg{Name: "text", Kind: ArgString, Required: true, Stdin: true, Help: "the comment, 1 to 4000 characters; - reads it from standard input"}),
 		Build: func(v Values) (Request, error) {
@@ -53,6 +57,7 @@ func init() {
 		Path:    []string{"comment", "list"},
 		Summary: "List the comments on a trace (and its spans), a span of it, or a session, oldest first, at most 500",
 		Args:    commentTargetArgs,
+		OneOf:   commentTargets,
 		Build: func(v Values) (Request, error) {
 			if err := commentTarget(v); err != nil {
 				return Request{}, err
@@ -68,10 +73,10 @@ func init() {
 		Print: printComments,
 	})
 	register(Command{
-		Path:    []string{"comment", "delete"},
-		Summary: "Delete a comment: your own, or any with an admin key",
-		Mutates: true,
-		Args:    []Arg{{Name: "id", Kind: ArgString, Positional: true, Required: true, Help: "the comment's id, from bobr comment list --json"}},
+		Path:        []string{"comment", "delete"},
+		Summary:     "Delete a comment: your own, or any with an admin key",
+		Destructive: true,
+		Args:        []Arg{{Name: "id", Kind: ArgString, Positional: true, Required: true, Help: "the comment's id, from bobr comment list --json"}},
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "DELETE", Path: "/admin/v1/comments/" + url.PathEscape(v.String("id"))}, nil
 		},

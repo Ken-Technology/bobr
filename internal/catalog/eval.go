@@ -148,7 +148,8 @@ func init() {
 		Path:    []string{"eval", "stop"},
 		Summary: "Stop a running or paused eval run; its unrun items are skipped",
 		Args:    []Arg{{Name: "run", Kind: ArgString, Positional: true, Required: true, Help: "the run id, from bobr eval list"}},
-		Mutates: true,
+		// It skips the unrun items for good, so its MCP tool is destructive.
+		Destructive: true,
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "POST", Path: evalRunsPath(v.String("run"), "stop")}, nil
 		},

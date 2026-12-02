@@ -17,6 +17,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -146,7 +147,7 @@ func runPriceImport(ctx context.Context, env Env, args []string) int {
 	fs := flag.NewFlagSet("bobr price import", flag.ContinueOnError)
 	force := fs.Bool("force", false, "accept a token rate above 1000 USD per million tokens")
 	reason := fs.String("reason", "", "why this change is made; it is stored on each change (default: bobr price import <file name>)")
-	onBehalfOf := fs.String("on-behalf-of", "", "the issue or person this change is made for")
+	onBehalfOf := fs.String("on-behalf-of", "", catalog.OnBehalfHelp)
 	dryRun := fs.Bool("dry-run", false, "check the changes and show them, without writing anything")
 	jsonOut := fs.Bool("json", false, "print the answer as JSON")
 	pos, code, ok := localParse(env, c, fs, args)

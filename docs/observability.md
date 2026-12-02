@@ -346,7 +346,7 @@ bobr view delete errs
 
 A duration in `--since` is kept relative to now, so the view always shows the last 24 hours. `bobr query --view NAME` runs a view; flags given beside it override the view's.
 
-Every project has eleven presets, shared views that cannot be changed or deleted: `cost-by-operation`, `errors-by-vendor`, `p95-latency-by-model`, `cache-share-by-operation`, `wasted-cost-by-vendor`, `ttft-by-operation`, `unpriced-calls-by-model`, `price-drift-by-model`, and three over the trace store ([Traces](traces.md#analytics-and-alerts-on-traces)): `cost-per-trace-by-name`, `tool-errors-by-tool` and `slowest-steps-by-name`.
+Every project has eleven presets, shared views that cannot be changed or deleted: `cost-by-operation`, `errors-by-vendor`, `p95-latency-by-model`, `cache-share-by-operation`, `wasted-cost-by-vendor`, `ttft-by-operation`, `unpriced-calls-by-model`, `price-drift-by-model`, and three over the trace store ([Traces](traces.md#analytics-and-alerts-on-traces)): `cost-per-trace-by-name`, `tool-errors-by-tool` and `slowest-steps-by-name`. A preset has no `updated_at`, since nobody saved it, and its `updated_by` is `bobr`.
 
 ### Rollups
 

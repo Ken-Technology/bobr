@@ -253,3 +253,53 @@ func TestMCPHTTPTransport(t *testing.T) {
 		t.Errorf("group legacy: the change row is %+v", c)
 	}
 }
+
+// TestMCPChangeKeyNeedsOnBehalfOf checks the refusal of a change key's write without on-behalf-of: over MCP it names
+// the argument, and over plain HTTP the header, as before. With on-behalf-of the same call writes.
+func TestMCPChangeKeyNeedsOnBehalfOf(t *testing.T) {
+	srv := servertest.Start(t)
+	agent := viewsKey(t, srv, "agent", core.RoleChange)
+	call := func(args map[string]any) map[string]any {
+		t.Helper()
+		status, out := mcpSend(t, srv, "tools/call", map[string]any{"name": "group_add", "arguments": args}, "Authorization", "Bearer "+agent)
+		res, _ := out["result"].(map[string]any)
+		if status != http.StatusOK || res == nil {
+			t.Fatalf("tools/call group_add: status %d, answer %v", status, out)
+		}
+		return res
+	}
+	res := call(map[string]any{"name": "support", "reason": "a group for support"})
+	if text := mcpText(res); res["isError"] != true || !strings.Contains(text, `"invalid"`) ||
+		!strings.Contains(text, "on-behalf-of is required for a change key") || strings.Contains(text, core.HeaderOnBehalf) {
+		t.Errorf("group_add without on-behalf-of: isError %v, %s", res["isError"], text)
+	}
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/group/support", `{"spec":{}}`, "Authorization", "Bearer "+agent, core.HeaderReason, "r")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), core.HeaderOnBehalf+" is required for a change key") {
+		t.Errorf("PUT without the header: %d %s", resp.StatusCode, body)
+	}
+	if res = call(map[string]any{"name": "support", "reason": "a group for support", "on-behalf-of": "OPS-7"}); res["isError"] != false {
+		t.Errorf("group_add with on-behalf-of: %s", mcpText(res))
+	}
+}
+
+// TestMCPListToolsAnswerLists checks the list tools whose route answers a whole object, against a real server: each
+// answers {"<items>": [...]}, never the object.
+func TestMCPListToolsAnswerLists(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.MustCLI(t, "member", "set", "ana@example.com", "--role", "admin", "--reason", "first admin")
+	for tool, want := range map[string]string{
+		"member_list":        `{"members":[{"who":"ana@example.com","role":"admin"}]}`,
+		"channel_list":       `{"channels":[]}`,
+		"otel_exporter_list": `{"exporters":[]}`,
+	} {
+		res := mcpTool(t, srv, tool, map[string]any{})
+		var got, exp any
+		if err := json.Unmarshal([]byte(mcpText(res)), &got); err != nil || res["isError"] != false {
+			t.Fatalf("%s: %v %s", tool, err, mcpText(res))
+		}
+		_ = json.Unmarshal([]byte(want), &exp)
+		if !reflect.DeepEqual(got, exp) {
+			t.Errorf("%s: %s, want %s", tool, mcpText(res), want)
+		}
+	}
+}

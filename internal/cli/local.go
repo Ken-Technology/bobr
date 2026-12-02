@@ -161,7 +161,7 @@ func localSend(ctx context.Context, env Env, r localRequest) (status int, body [
 	if err != nil {
 		return 0, nil, configError{err}
 	}
-	if p := urlProblem(c.url); p != "" {
+	if p := sendProblem(c); p != "" {
 		return 0, nil, configError{errors.New(p)}
 	}
 	// A header HTTP cannot carry is the command's fault, never a reason to retry. Its message names the flags,

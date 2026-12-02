@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -81,7 +83,8 @@ func init() {
 	register(Command{
 		Path:    []string{"batch", "cancel"},
 		Summary: "Cancel a batch job: rows not done yet are canceled",
-		Mutates: true,
+		// It drops the rows not done yet, so its MCP tool is destructive.
+		Destructive: true,
 		Args: []Arg{
 			batchIDArg,
 			{Name: "reason", Kind: ArgString, Help: "why the job is canceled; the job keeps it"},
@@ -106,6 +109,7 @@ func init() {
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "GET", Path: "/v1/batch/jobs", Query: batchQuery(v, "state", "operation", "cursor", "limit")}, nil
 		},
+		Print: printBatchJobs,
 	})
 	register(Command{
 		Path:    []string{"batch", "show"},
@@ -261,4 +265,31 @@ func parseRows(content string, max int) ([]json.RawMessage, error) {
 		rows = append(rows, raw)
 	}
 	return rows, nil
+}
+
+// printBatchJobs prints one line per job under ID OPERATION STATE ROWS SUCCEEDED FAILED COST CREATED, then the next
+// page's cursor when there is one. No jobs prints "no batch jobs".
+func printBatchJobs(w io.Writer, body []byte) error {
+	var page core.BatchJobPage
+	if err := json.Unmarshal(body, &page); err != nil {
+		return err
+	}
+	if len(page.Jobs) == 0 {
+		_, err := fmt.Fprintln(w, "no batch jobs")
+		return err
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tOPERATION\tSTATE\tROWS\tSUCCEEDED\tFAILED\tCOST\tCREATED")
+	for _, j := range page.Jobs {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%d\t%s\t%s\n", j.ID, j.Operation, j.State, j.Counts.Total, j.Counts.Succeeded,
+			j.Counts.Failed, strconv.FormatFloat(j.CostUSD, 'f', -1, 64), j.CreatedAt.UTC().Format(time.RFC3339))
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if page.NextCursor != "" {
+		_, err := fmt.Fprintf(w, "next cursor: %s\n", page.NextCursor)
+		return err
+	}
+	return nil
 }

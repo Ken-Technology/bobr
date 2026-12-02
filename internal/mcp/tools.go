@@ -5,6 +5,7 @@ package mcp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/catalog"
+	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 // Tool is one MCP tool: one catalog command that is not CLIOnly.
@@ -27,10 +29,10 @@ type Tool struct {
 	Annotations ToolAnnotations `json:"annotations"`
 }
 
-// ToolAnnotations are hints a client may show, set from the command's Write and Mutates flags.
+// ToolAnnotations are hints a client may show, set from the command's Write, Mutates and Destructive flags.
 type ToolAnnotations struct {
-	ReadOnlyHint    bool `json:"readOnlyHint"`    // neither Write nor Mutates
-	DestructiveHint bool `json:"destructiveHint"` // Write
+	ReadOnlyHint    bool `json:"readOnlyHint"`    // none of Write, Mutates and Destructive
+	DestructiveHint bool `json:"destructiveHint"` // Write or Destructive
 }
 
 // toolName is what the tools page allows in a tool name.
@@ -49,11 +51,60 @@ const stdinHelp = "Give the value itself; - reads standard input only on the CLI
 // fileHelp ends the description of a File argument: the CLI reads the file it names, a tool call takes the content.
 const fileHelp = "Give the file's content, not a path."
 
+// flagWord is a CLI flag in a help or a message: "--trace".
+var flagWord = regexp.MustCompile(`--[a-z0-9][a-z0-9-]*`)
+
+// cliCommand matches text that ends with the words of a bobr command, as "the grammar of bobr traces list ": a flag
+// right after them is that command's, not the tool's argument.
+var cliCommand = regexp.MustCompile(`\bbobr(?: [a-z0-9<>-]+)* $`)
+
+// argWords writes each flag of c's arguments in text as the argument's name, as a tool call gives it: "name one
+// target: --trace or --session" is "name one target: trace or session". A flag c does not have, or one that follows
+// a bobr command line, stays as written.
+func argWords(c catalog.Command, text string) string {
+	names := map[string]bool{}
+	for _, a := range c.AllArgs() {
+		names[a.Name] = true
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range flagWord.FindAllStringIndex(text, -1) {
+		name := text[m[0]+2 : m[1]]
+		if !names[name] || cliCommand.MatchString(text[:m[0]]) {
+			continue
+		}
+		b.WriteString(text[last:m[0]])
+		b.WriteString(name)
+		last = m[1]
+	}
+	b.WriteString(text[last:])
+	return b.String()
+}
+
+// headerArgs are the headers a command sends from one of its arguments, by header: an answer that names the
+// header is about the argument.
+var headerArgs = map[string]string{
+	core.HeaderReason:         "reason",
+	core.HeaderOnBehalf:       "on-behalf-of",
+	core.HeaderIdempotencyKey: "idempotency-key",
+}
+
+// oneOfSentence says which arguments a call gives exactly one of: "Give exactly one of trace and session.".
+func oneOfSentence(names []string) string {
+	if len(names) < 2 {
+		return ""
+	}
+	return "Give exactly one of " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + "."
+}
+
 // newTool builds the tool of one command. It panics on a Default its kind cannot parse.
 func newTool(c catalog.Command) Tool {
-	desc := c.Summary
+	desc := argWords(c, c.Summary)
 	if c.Write {
 		desc = sentences(desc, writeSentence)
+	}
+	if s := oneOfSentence(c.OneOf); s != "" {
+		desc = sentences(desc, s)
 	}
 	props := map[string]any{}
 	var required []string
@@ -71,10 +122,10 @@ func newTool(c catalog.Command) Tool {
 		default:
 			p["type"] = "string"
 		}
-		help := a.Help
+		help := argWords(c, a.Help)
 		switch {
 		case c.Write && a.Name == "reason" && c.ReasonHelp != "":
-			help = c.ReasonHelp
+			help = argWords(c, c.ReasonHelp)
 		case c.Write && a.Name == "reason":
 			help = reasonHelp
 		case a.File:
@@ -119,7 +170,8 @@ func sentences(text, more string) string {
 }
 
 // callTool runs one tool call: the arguments to Values, Prepare, the Doer, and the result. A problem with the
-// arguments is a usage error, and then no request is sent.
+// arguments is a usage error, and then no request is sent. Every message names arguments, not the CLI's flags or
+// the headers they become.
 func callTool(ctx context.Context, do Doer, c catalog.Command, args map[string]any) map[string]any {
 	v, err := toolValues(c, args)
 	if err != nil {
@@ -127,7 +179,7 @@ func callTool(ctx context.Context, do Doer, c catalog.Command, args map[string]a
 	}
 	req, err := prepare(c, v)
 	if err != nil {
-		return errorResult("usage", err.Error())
+		return errorResult("usage", argWords(c, err.Error()))
 	}
 	if err := plainHeaders(req.Header); err != nil {
 		return errorResult("usage", err.Error())
@@ -141,8 +193,48 @@ func callTool(ctx context.Context, do Doer, c catalog.Command, args map[string]a
 		// router's path cleaning (a name like ".."), before any route ran. The CLI follows it to an error
 		// answer; here it is one at once, never a success.
 		return errorResult("not_found", fmt.Sprintf("no such route: bobr redirected %s %s (HTTP %d)", req.Method, req.Path, status))
+	case status >= 400:
+		return textResult(indentBody(headerWords(c, body)), true)
+	case c.ToolAnswer != nil:
+		answer, err := c.ToolAnswer(body)
+		if err != nil {
+			return errorResult("local", "cannot read the answer: "+err.Error())
+		}
+		return textResult(indentBody(answer), false)
 	}
-	return textResult(indentBody(body), status >= 400 || failedInside(c, body))
+	return textResult(indentBody(body), failedInside(c, body))
+}
+
+// headerWords names, in an error answer's message, each header c sends from an argument as that argument: the
+// admin API's "X-Bobr-On-Behalf-Of is required for a change key" is "on-behalf-of is required for a change key".
+// An answer that names no such header comes back as it came.
+func headerWords(c catalog.Command, body []byte) []byte {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var ans map[string]any
+	if dec.Decode(&ans) != nil {
+		return body
+	}
+	e, _ := ans["error"].(map[string]any)
+	msg, ok := e["message"].(string)
+	if !ok {
+		return body
+	}
+	has := map[string]bool{}
+	for _, a := range c.AllArgs() {
+		has[a.Name] = true
+	}
+	words := msg
+	for _, header := range slices.Sorted(maps.Keys(headerArgs)) {
+		if arg := headerArgs[header]; has[arg] {
+			words = strings.ReplaceAll(words, header, arg)
+		}
+	}
+	if words == msg {
+		return body
+	}
+	e["message"] = words
+	return marshal(ans)
 }
 
 // failedInside reports whether a 2xx answer says the call it made failed: Exit gives 5 or 6 (cli.ExitAPI and
@@ -157,12 +249,12 @@ func failedInside(c catalog.Command, body []byte) bool {
 }
 
 // plainHeaders refuses a header value with a control character other than tab, such as a line break inside
-// reason. net/http refuses to send one, which would read as bobr being unreachable.
+// reason, naming the argument it came from. net/http refuses to send one, which would read as bobr being unreachable.
 func plainHeaders(h map[string]string) error {
 	names := slices.Sorted(maps.Keys(h))
 	for _, name := range names {
 		if strings.ContainsFunc(h[name], func(r rune) bool { return (r < 0x20 && r != '\t') || r == 0x7f }) {
-			return fmt.Errorf("%s must not hold control characters, such as a line break: write reason and on-behalf-of on one line", name)
+			return fmt.Errorf("%s must not hold control characters, such as a line break: write it on one line", cmp.Or(headerArgs[name], name))
 		}
 	}
 	return nil

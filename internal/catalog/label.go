@@ -156,12 +156,16 @@ func labelTime(flag, value string, now time.Time) (string, error) {
 }
 
 // printLabelQueues prints one line per rubric, "helpful: 0 pending, 34 done", adding the skipped and
-// locked counts when they are not 0, then what to do next.
+// locked counts when they are not 0, then what to do next. No queues prints "no label queues" and how to fill one.
 func printLabelQueues(w io.Writer, body []byte) error {
 	var ans struct {
 		Queues []core.LabelQueue `json:"queues"`
 	}
 	if err := json.Unmarshal(body, &ans); err != nil {
+		return err
+	}
+	if len(ans.Queues) == 0 {
+		_, err := fmt.Fprintln(w, "no label queues\nnext: bobr label enqueue --rubric <rubric> --from-run <run>")
 		return err
 	}
 	pending := 0

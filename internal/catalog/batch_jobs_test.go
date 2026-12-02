@@ -195,8 +195,9 @@ func TestBatchQueries(t *testing.T) {
 }
 
 // TestBatchToolNames proves the eight commands are MCP tools by their words, none CLI-only and none an
-// audited write, and each summary is one plain line under 80 characters. Other batch commands may exist
-// (later tasks add some): only these eight are checked.
+// audited write, each prints its answer as JSON but batch list, which prints a table like the other lists, and
+// each summary is one plain line under 80 characters. Other batch commands may exist (later tasks add some): only
+// these eight are checked.
 func TestBatchToolNames(t *testing.T) {
 	want := []string{"batch_add", "batch_cancel", "batch_close", "batch_create", "batch_list", "batch_results", "batch_show", "batch_start"}
 	var got []string
@@ -205,8 +206,8 @@ func TestBatchToolNames(t *testing.T) {
 			continue
 		}
 		got = append(got, ToolName(c))
-		if c.CLIOnly || c.Write || c.Print != nil {
-			t.Errorf("bobr %s: CLIOnly %v, Write %v, Print set %v; want all false", strings.Join(c.Path, " "), c.CLIOnly, c.Write, c.Print != nil)
+		if c.CLIOnly || c.Write || (c.Print != nil) != (ToolName(c) == "batch_list") {
+			t.Errorf("bobr %s: CLIOnly %v, Write %v, Print set %v", strings.Join(c.Path, " "), c.CLIOnly, c.Write, c.Print != nil)
 		}
 		if len(c.Summary) >= 80 || strings.ContainsAny(c.Summary, "\n\u2014") {
 			t.Errorf("bobr %s: summary %q is not one plain line under 80 characters", strings.Join(c.Path, " "), c.Summary)

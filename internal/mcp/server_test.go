@@ -212,8 +212,8 @@ func TestToolCalls(t *testing.T) {
 		{"an unknown argument", map[string]any{"name": "a", "reason": "r", "colour": "red"}, "colour"},
 		{"no name", map[string]any{"reason": "r"}, "name"},
 		{"- for a File argument", map[string]any{"name": "a", "reason": "r", "notes": "-"}, "notes"},
-		{"a line break in reason", map[string]any{"name": "a", "reason": "why\nnot"}, "X-Bobr-Reason"},
-		{"a line break in on-behalf-of", map[string]any{"name": "a", "reason": "r", "on-behalf-of": "DEV\r\n7"}, "X-Bobr-On-Behalf-Of"},
+		{"a line break in reason", map[string]any{"name": "a", "reason": "why\nnot"}, "reason must not hold control characters"},
+		{"a line break in on-behalf-of", map[string]any{"name": "a", "reason": "r", "on-behalf-of": "OPS\r\n7"}, "on-behalf-of must not hold control characters"},
 		{"a string for a bool", map[string]any{"name": "a", "reason": "r", "dry-run": "yes"}, "dry-run"},
 		{"a number in a list", map[string]any{"name": "a", "reason": "r", "owner": []any{"x", 1}}, "owner"},
 		{"a string for a list", map[string]any{"name": "a", "reason": "r", "owner": "x"}, "owner"},
@@ -588,16 +588,19 @@ func TestCatalogTools(t *testing.T) {
 			t.Errorf("%s: write %v, mutates %v, destructive %v, annotations %+v", tool.Name, c.Write, c.Mutates, c.Destructive, tool.Annotations)
 		}
 	}
-	// outcome_add stores an outcome and view_save a view without being audited writes: neither is read-only, and
-	// neither is destructive.
-	for _, name := range []string{"outcome_add", "view_save"} {
+	// outcome_add stores an outcome and comment_add a comment without being audited writes: neither is read-only,
+	// and neither is destructive.
+	for _, name := range []string{"outcome_add", "comment_add"} {
 		if a := byName[name].Annotations; a.ReadOnlyHint || a.DestructiveHint {
 			t.Errorf("%s: annotations %+v, want neither read-only nor destructive", name, a)
 		}
 	}
-	// view_delete deletes a view, a shared one too, without being an audited write: it is destructive.
-	if a := byName["view_delete"].Annotations; a.ReadOnlyHint || !a.DestructiveHint {
-		t.Errorf("view_delete: annotations %+v, want destructive and not read-only", a)
+	// view_delete deletes a view and view_save replaces one of the same name, a shared one too, without being
+	// audited writes: both are destructive.
+	for _, name := range []string{"view_delete", "view_save"} {
+		if a := byName[name].Annotations; a.ReadOnlyHint || !a.DestructiveHint {
+			t.Errorf("%s: annotations %+v, want destructive and not read-only", name, a)
+		}
 	}
 	if a := byName["outcome_list"].Annotations; !a.ReadOnlyHint {
 		t.Errorf("outcome_list: annotations %+v, want read-only", a)
