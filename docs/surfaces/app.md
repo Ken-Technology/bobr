@@ -40,7 +40,7 @@ The footer of the sidebar shows who you are and your role, the light or dark the
 
 ## The screens
 
-The sidebar lists these screens, in this order, with Settings as the fixed link at its foot. Every screen reads with the role `read`.
+The sidebar lists these screens, in this order, with Settings as the fixed link at its foot. Every screen reads with the role `read`, except Keys, which only an admin sees.
 
 | Screen | What it shows | What you can do there |
 | -- | -- | -- |
@@ -56,11 +56,12 @@ The sidebar lists these screens, in this order, with Settings as the fixed link 
 | Analytics | one measure broken down by one dimension over a time range: a chart of the top series and a table | pick the measure, the dimension and the range; the view lives in the address, so a link to it opens the same view |
 | Alerts | the project's alerts and their state | open one: its rule, a 24-hour chart against its threshold and its events; mute, disable or edit it |
 | Observability | three tabs: Exporters, where bobr sends each call as spans, with each exporter's health today; Channels, where notifications go; Ingest, what apps that skip the gateway send it | send a test to an exporter or a channel; an admin adds, edits and deletes them and sets the trace link |
+| Keys | the project's API keys, live ones newest first and revoked ones apart: each key's name, its first 12 characters, its role, the tenant and grants it is bound to, and when and by whom it was created and revoked. Never a key itself: bobr shows a key once, where it is made | revoke a key, with a reason, after a confirm that names it. A key made on Agents, with `bobr key create` or through the API is listed here |
 | Settings | the project's defaults, how long captured text is kept, the change webhook and the members; on a server that signs in with keys only, a note that the members apply once single sign-on is set up | edit the settings |
 
 The Calls and trace pages write times in UTC, the zone their filters read a date in, and say so: a column's head ends in "(UTC)", a time on its own ends in "UTC", and the phone's call list, which hides the column heads, says "Times in UTC" once above its rows. Route tiers count from 0 on every screen, as in a filter (`tier:0`), the CLI (`--tier`) and the API, so a route's first tier is tier 0.
 
-Edits of operations, groups, overrides, models, vendors and settings end in one editor: the object's spec as JSON, checked with a dry run that shows what would change, then saved with a reason. It saves only if the object is still at the version you opened, and otherwise asks you to open it again. Revoking a tenant key, switching its mode and deleting a pick are audited but final: nothing reverts them.
+Edits of operations, groups, overrides, models, vendors and settings end in one editor: the object's spec as JSON, checked with a dry run that shows what would change, then saved with a reason. It saves only if the object is still at the version you opened, and otherwise asks you to open it again. Revoking an API key or a tenant key, switching a tenant key's mode and deleting a pick are audited but final: nothing reverts them. A revoked API key's next request gets 401, and the project's last admin key cannot be revoked.
 
 Experiments (`#/experiments`) lists the A/B experiments.
 
@@ -68,16 +69,18 @@ Experiments (`#/experiments`) lists the A/B experiments.
 
 The app calls the same admin API as the CLI, so your role decides what succeeds, and the app hides the buttons your role cannot use:
 
-- `read` reads every screen, captured text included.
+- `read` reads every screen but Keys, captured text included.
 - `change` also edits operations, groups, overrides, models, prompts and alerts, and reverts their changes.
-- `admin` also edits vendors, the project's settings and members, the observability exporters and channels, and tenant keys (a `change` key with the grant `tenant_keys` may too). Only an admin can move a prompt label past a failed check.
+- `admin` also edits vendors, the project's settings and members, the observability exporters and channels, and tenant keys (a `change` key with the grant `tenant_keys` may too). Only an admin sees Keys and revokes API keys there, as the API lets only an admin list and revoke them. Only an admin can move a prompt label past a failed check.
 
 The server still decides each write: a change to an operation's sensitive flag or a capture setting needs `admin` whoever makes it, and the app shows the refusal. [Roles and the audit trail](../concepts/roles-and-the-audit-trail.md) has the whole table.
 
 ## On a phone
 
-On a narrow screen the sidebar becomes a bar at the bottom. It holds the screens marked for it, Spend, Operations, Models and Calls, then More. More opens a sheet with every other screen in order, then Settings, the theme and Sign out; Escape closes it and only it, so a call or trace open under the sheet stays open.
+On a narrow screen the sidebar becomes a bar at the bottom. It holds the screens marked for it, Spend, Operations, Models and Calls, then More. More opens a sheet with every other screen your role sees, in order, then Settings, the theme and Sign out; Escape closes it and only it, so a call or trace open under the sheet stays open.
 
 Lists too wide for a phone become card rows: a call, a batch job or a batch target is a few lines, with its key numbers under its name.
+
+On Keys, each key is one row of two lines: its name, with Revoke on the right, and under it a line with its role, its first 12 characters, what it is bound to and when it was created, so nothing scrolls sideways.
 
 [Web app screens](../web.md) is for contributors: how a screen joins the navigation and the bar.
