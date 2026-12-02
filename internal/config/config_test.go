@@ -92,6 +92,7 @@ func TestLoadAll(t *testing.T) {
 		OIDCClientID:      "client",
 		OIDCClientSecret:  "secret",
 		AllowedDomains:    []string{"example.com", "example.org"},
+		KeyCheckConns:     2,
 
 		// batch: the defaults.
 		BatchTick:    10 * time.Second,
@@ -367,6 +368,28 @@ func TestLoadBatch(t *testing.T) {
 	} {
 		if _, err := load(map[string]string{tc.name: tc.value}); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s=%s: error %v, want it to say %q", tc.name, tc.value, err, tc.want)
+		}
+	}
+}
+
+// The key check's connections default to 2, and a value that is not a whole number from 1 to 100 is named.
+func TestLoadKeyCheckConns(t *testing.T) {
+	load := func(v string) (Config, error) {
+		m := map[string]string{"BOBR_DATABASE_URL": "postgres://u:p@db:5432/bobr", "BOBR_MASTER_KEY": key32}
+		if v != "" {
+			m["BOBR_KEY_CHECK_CONNS"] = v
+		}
+		return Load(env(m))
+	}
+	for v, want := range map[string]int{"": 2, "1": 1, "8": 8, "100": 100} {
+		if c, err := load(v); err != nil || c.KeyCheckConns != want {
+			t.Errorf("BOBR_KEY_CHECK_CONNS=%q: %d (%v), want %d", v, c.KeyCheckConns, err, want)
+		}
+	}
+	const msg = "BOBR_KEY_CHECK_CONNS must be a whole number from 1 to 100"
+	for _, v := range []string{"0", "-1", "101", "x", "2.5"} {
+		if _, err := load(v); err == nil || !strings.Contains(err.Error(), msg) {
+			t.Errorf("BOBR_KEY_CHECK_CONNS=%s: error %v, want it to say %q", v, err, msg)
 		}
 	}
 }

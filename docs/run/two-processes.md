@@ -18,7 +18,7 @@ One process is enough for the load of most teams. A second one is for the moment
 | Master key | the same `BOBR_MASTER_KEY`, or one cannot open what the other sealed | |
 | Listen address | | `BOBR_LISTEN`, or its own host or container |
 | Ledger spill file | | `BOBR_LEDGER_SPILL` |
-| Limits | | `BOBR_BODY_BUDGET`, `BOBR_BATCH_WORKERS` and the other limits count per process |
+| Limits | | `BOBR_BODY_BUDGET`, `BOBR_BATCH_WORKERS`, `BOBR_KEY_CHECK_CONNS` and the other limits count per process |
 
 The spill file holds the call rows the ledger could not write to the database yet, and the process writes them later. Two processes on one spill path take turns through a lock file next to it, `<spill file>.lock`, and either one writes the rows the other left; still, give each its own path. The default path, `<user cache folder>/bobr/ledger-<port>.ndjson`, already differs by port on one host, but two containers both listen on port 8080 inside: give each its own home volume, as below.
 
@@ -80,6 +80,7 @@ services:
       BOBR_LOG_LEVEL: ${BOBR_LOG_LEVEL:-}
       BOBR_BATCH_TICK: ${BOBR_BATCH_TICK:-}
       BOBR_BATCH_WORKERS: ${BOBR_BATCH_WORKERS:-}
+      BOBR_KEY_CHECK_CONNS: ${BOBR_KEY_CHECK_CONNS:-}
       BOBR_CATALOG_DIR: /catalog
       BOBR_CATALOG_OFFLINE: ${BOBR_CATALOG_OFFLINE:-}
       BOBR_CATALOG_ADMIN_PROJECT: ${BOBR_CATALOG_ADMIN_PROJECT:-}
@@ -129,9 +130,9 @@ Until you recreate `bobr-b`, it runs the old version on the schema the new `bobr
 
 **Registry changes reach both.** Each process holds the registry in memory and asks the database every 2 seconds whether a project's last change moved, and reloads the projects that changed. The process that made a change serves it at once; the other serves it within a few seconds. A key created on one process works on the other within a few seconds too.
 
-**A revoked key stops on both at once.** Each process holds the live keys in memory, and still checks a key it holds against the database on every request, with one lookup on an indexed column; a key it does not hold is refused with no lookup. The lookup runs on up to 2 connections each process keeps for it beside its pool, so slow queries on a small pool do not hold it up. So once `bobr key revoke` answers, on either process, the key's next request gets 401 on both, and the lookup that refused it drops the key from that process's memory. A request already past the key check when the revoke lands, such as a streamed answer, runs to its end.
+**A revoked key stops on both at once.** Each process holds the live keys in memory, and still checks a key it holds against the database on every request, with one lookup on an indexed column; a key it does not hold is refused with no lookup. The lookup runs on connections each process keeps for it beside its pool, up to `BOBR_KEY_CHECK_CONNS` (2 by default), so slow queries on a small pool do not hold it up. Requests that send the same key at the same time share a lookup, but only one that started after they arrived. So once `bobr key revoke` answers, on either process, the key's next request gets 401 on both, however busy the key is, and the lookup that refused it drops the key from that process's memory. A request already past the key check when the revoke lands, such as a streamed answer, runs to its end.
 
-When the database does not answer that lookup within a second, the process serves the key from memory, so a database outage does not take the API down, and logs a warning at most once a minute. A key the process has found revoked, or dropped at a reload, stays refused. A key revoked on the other process that this one has not looked up since can still work on this one until this one reaches the database again.
+When the database does not answer that lookup within a second, the process serves the key from memory, so a database outage does not take the API down, and logs a warning at most once a minute. For the next 2 seconds, one registry poll, it then skips the lookup of every key it holds and serves them from memory too, so while the database hangs, only the requests that reach it as a pause ends wait the second, not every request. A key the process has found revoked, or dropped at a reload, stays refused, and a key it does not hold is still refused with no lookup. A process that has not loaded its keys yet answers 503 while it cannot reach the database. A key revoked on the other process that this one has not looked up since can still work on this one until this one reaches the database again.
 
 **Background jobs run once a round.** bobr runs work in the background, such as the A/B reports and the alert checks. Each job that must run once takes a database lock named after it for each round, so only one process runs a round at a time; the other skips it. Each process still starts its own rounds, and a round checks in the database whether its work is due, so the work is not done twice. A job marked per-process runs in both, with no lock: work about the process itself, and the batch scheduler, where each process takes the batch jobs that are due with a row lock and a lease of its own, so no two take the same one.
 

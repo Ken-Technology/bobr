@@ -166,8 +166,8 @@ func (s *PG) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a
 	return ch, nil
 }
 
-// FindKey returns the key with this hash, revoked or not. It reads on the key check's own connections (keyConns),
-// so the key check of a request never waits for the pool.
+// FindKey returns the key with this hash, revoked or not. It reads on the key check's own connections
+// (Options.KeyConns), never the pool's, so a busy pool does not delay a request's key check.
 func (s *PG) FindKey(ctx context.Context, sha256Hex string) (*core.APIKey, error) {
 	k, err := scanKey(s.keys.QueryRow(ctx, `SELECT `+keyColumns+` FROM api_keys WHERE sha256 = $1`, sha256Hex))
 	if err != nil {

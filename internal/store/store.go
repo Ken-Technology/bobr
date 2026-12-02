@@ -4,6 +4,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +25,7 @@ import (
 // PG is the Postgres implementation of core.Store.
 type PG struct {
 	pool  *pgxpool.Pool
-	keys  *pgxpool.Pool // the key check's own connections, at most keyConns: FindKey reads only these
+	keys  *pgxpool.Pool // the key check's own connections, at most Options.KeyConns: FindKey reads only these
 	locks locks         // TryLock's own connection (locks.go)
 
 	budgets budgetCount // budgets: the count hook and its order, in budget_count.go
@@ -44,16 +45,29 @@ const (
 	bootstrapLock int64 = 0x626f6272626f6f74 // "bobrboot"
 )
 
-// keyConns is how many connections the key check holds at most, beside the pool. The API reads the key of each
-// request that sends one this process holds (FindKey), so a revoke on any process stops it everywhere at once. On
-// its own connections that read never waits behind slow queries or ledger writes on a small pool, where it would
-// time out and fall back to memory, and it never holds a connection they need. One read is about one round trip,
-// so two connections answer thousands a second.
-const keyConns = 2
+// DefaultKeyConns is how many connections the key check holds at most beside the pool when Options.KeyConns is 0:
+// the default of BOBR_KEY_CHECK_CONNS (config.DefaultKeyCheckConns).
+const DefaultKeyConns = 2
 
-// Open connects to databaseURL and pings it once. It does not migrate. Beside the pool the URL configures, it
-// opens up to keyConns connections for FindKey, the first when the first key is read.
+// Options are OpenWith's settings beyond the URL. The zero value takes each default.
+type Options struct {
+	// KeyConns is how many connections the key check holds at most beside the pool; 0 means DefaultKeyConns. The
+	// API looks up the key of each request that sends one this process holds (FindKey), so a revoke on any process
+	// stops it everywhere at once. On its own connections that lookup never waits behind slow queries or ledger
+	// writes on a small pool, and never holds a connection they need. A lookup is about one round trip, and the API
+	// shares one among the concurrent requests that send the same key, so these connections answer about KeyConns
+	// lookups of different keys per round trip; past that, lookups wait for one of them.
+	KeyConns int
+}
+
+// Open is OpenWith with the default Options.
 func Open(ctx context.Context, databaseURL string) (*PG, error) {
+	return OpenWith(ctx, databaseURL, Options{})
+}
+
+// OpenWith connects to databaseURL and pings it once. It does not migrate. Beside the pool the URL configures, it
+// opens up to o.KeyConns connections for FindKey, the first when the first key is read.
+func OpenWith(ctx context.Context, databaseURL string, o Options) (*PG, error) {
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
 		return nil, err
@@ -63,7 +77,7 @@ func Open(ctx context.Context, databaseURL string) (*PG, error) {
 		return nil, err
 	}
 	cfg := pool.Config()
-	cfg.MaxConns, cfg.MinConns, cfg.MinIdleConns = keyConns, 0, 0
+	cfg.MaxConns, cfg.MinConns, cfg.MinIdleConns = int32(cmp.Or(o.KeyConns, DefaultKeyConns)), 0, 0
 	keys, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		pool.Close()

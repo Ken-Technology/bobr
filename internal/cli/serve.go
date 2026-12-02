@@ -43,6 +43,8 @@ Run the bobr server. Settings come from the environment:
   BOBR_BATCH_TICK       how often the batch scheduler runs, as a duration
                         (default 10s, at least 1s)
   BOBR_BATCH_WORKERS    sync and flex batch rows run at once (default 32)
+  BOBR_KEY_CHECK_CONNS  database connections for checking API keys, beside the
+                        pool (default 2, from 1 to 100)
 `
 
 // runServe is `bobr serve`. It logs JSON lines to stderr. It takes no word but --help and --json:
