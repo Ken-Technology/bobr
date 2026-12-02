@@ -151,6 +151,10 @@ func TestOneOfInDescription(t *testing.T) {
 			t.Errorf("comment_list %s: description %q, want %q", arg, p["description"], want)
 		}
 	}
+	// A description that names a boolean flag reads as the argument's value over MCP.
+	if d := byName["view_delete"].Description; !strings.Contains(d, "or the shared one when shared is true (needs the change role)") {
+		t.Errorf("view_delete: description %q", d)
+	}
 	// A flag of another bobr command stays a flag.
 	props, _ = byName["traces_send"].InputSchema["properties"].(map[string]any)
 	if p, _ := props["where"].(map[string]any); !strings.Contains(p["description"].(string), "bobr traces list --where") {

@@ -156,9 +156,9 @@ type Command struct {
 	// message to an outside endpoint (otel replay, channel test), so the MCP server does not list it as read-only.
 	// A Write always mutates.
 	Mutates bool
-	// Destructive marks a command that deletes data without being a Write (view delete, comment delete), or that
-	// cancels or stops work so what is left undone is dropped (batch cancel, eval stop), so the MCP server lists it
-	// as destructive, and so not read-only. A Write always is.
+	// Destructive marks a command that deletes or replaces data without being a Write (view delete, comment delete,
+	// view save), or that cancels or stops work so what is left undone is dropped (batch cancel, eval stop), so the
+	// MCP server lists it as destructive, and so not read-only. A Write always is.
 	Destructive bool
 	// OneOf names arguments of which a call gives exactly one, such as a comment's target, trace or session. Build
 	// still checks it; the MCP tool's description says it, since a tool's input schema cannot.

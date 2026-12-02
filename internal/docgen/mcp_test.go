@@ -78,11 +78,14 @@ func TestMCPToolSection(t *testing.T) {
 		{Name: "op_show", Title: "bobr op show", Description: "Show an operation", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			Annotations: mcp.ToolAnnotations{ReadOnlyHint: true}},
 		{Name: "outcome_add", Title: "bobr outcome add", Description: "Record an outcome", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}}},
+		{Name: "batch_cancel", Title: "bobr batch cancel", Description: "Cancel a batch job", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+			Annotations: mcp.ToolAnnotations{DestructiveHint: true}},
 	}
 	schema := Schema{Commands: []SchemaCommand{
 		{Words: []string{"op", "show"}, MCP: true},
 		{Words: []string{"op", "set"}, MCP: true, Write: true},
 		{Words: []string{"outcome", "add"}, MCP: true},
+		{Words: []string{"batch", "cancel"}, MCP: true},
 		{Words: []string{"init"}, Usage: "bobr init"},
 	}}
 	files, err := mcpPage(tools, schema)
@@ -108,6 +111,11 @@ func TestMCPToolSection(t *testing.T) {
 	}
 	if add := section(t, page, "## outcome_add"); !strings.Contains(add, "\nChanges data; not an audited write.\n") || strings.Contains(add, "Read-only.") {
 		t.Errorf("outcome_add, neither read-only nor an audited write:\n%s", add)
+	}
+	// A destructive tool that is not an audited write may delete or replace data, or drop work not done yet.
+	if c := section(t, page, "## batch_cancel"); !strings.Contains(c, "\nDeletes or replaces data, or drops work not done yet; not an audited write.\n") ||
+		strings.Contains(c, "An audited write.") {
+		t.Errorf("batch_cancel, destructive and not an audited write:\n%s", c)
 	}
 	if strings.Index(page, "## op_set") > strings.Index(page, "## op_show") {
 		t.Error("the sections are not in the order of the tools")

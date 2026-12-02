@@ -29,10 +29,10 @@ type Tool struct {
 	Annotations ToolAnnotations `json:"annotations"`
 }
 
-// ToolAnnotations are hints a client may show, set from the command's Write and Mutates flags.
+// ToolAnnotations are hints a client may show, set from the command's Write, Mutates and Destructive flags.
 type ToolAnnotations struct {
-	ReadOnlyHint    bool `json:"readOnlyHint"`    // neither Write nor Mutates
-	DestructiveHint bool `json:"destructiveHint"` // Write
+	ReadOnlyHint    bool `json:"readOnlyHint"`    // none of Write, Mutates and Destructive
+	DestructiveHint bool `json:"destructiveHint"` // Write or Destructive
 }
 
 // toolName is what the tools page allows in a tool name.

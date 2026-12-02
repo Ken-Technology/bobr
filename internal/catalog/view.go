@@ -57,8 +57,9 @@ func init() {
 			{Name: "page", Kind: ArgString, Default: "analytics", Help: "the page the view opens in the web app: analytics, calls or traces"},
 			{Name: "shared", Kind: ArgBool, Help: "save it for the whole project, not only you; needs the change role"},
 		},
-		Build:   buildViewSave,
-		Mutates: true,
+		Build: buildViewSave,
+		// It replaces a saved view of the same name, a shared one too, so its MCP tool is destructive.
+		Destructive: true,
 		Print: func(w io.Writer, body []byte) error {
 			var v core.View
 			if err := json.Unmarshal(body, &v); err != nil {
@@ -70,7 +71,7 @@ func init() {
 	})
 	register(Command{
 		Path:    []string{"view", "delete"},
-		Summary: "Delete a saved view: your own, or the shared one with --shared (needs the change role); presets stay",
+		Summary: "Delete a saved view: your own, or the shared one when --shared is true (needs the change role); presets stay",
 		Args: []Arg{viewNameArg,
 			{Name: "shared", Kind: ArgBool, Help: "delete the shared view of this name, not your own; needs the change role"}},
 		Build: func(v Values) (Request, error) {

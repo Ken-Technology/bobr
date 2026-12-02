@@ -256,7 +256,7 @@ bobr op show support.reply --json
 
 A write whose new spec equals the stored one answers 200 with `"changed": false` and the code `no_change`. It exits 0: nothing needed doing.
 
-**An error answer from bobr** is its body, and the exit code follows its status (3, 5 or 6):
+**An error answer from bobr** is its body, and the exit code follows its status (3, 5 or 6). A message that names a header the CLI sends from a flag names the flag instead: the admin API's `X-Bobr-On-Behalf-Of is required for a change key` is `--on-behalf-of is required for a change key`, and the same goes for `X-Bobr-Reason` (`--reason`) and `Idempotency-Key` (`--idempotency-key`):
 
 ```json
 {"error": {"code": "conflict", "message": "operation support.reply exists"}}
@@ -318,7 +318,7 @@ Every change to config is audited and can be reverted. A write command takes:
 
 - `--dry-run`: bobr checks the change and answers with what it would write, with change `id` 0, and writes nothing. Run it first when you are not sure; the answer shows the object as it would be.
 - `--reason`: why the change is made. It is stored on the change, and `bobr audit list` shows it. Some writes require it, such as `op set`, `set` and `delete`, and their help says so. On the others, without it, the reason is the command line, such as `bobr op add support.reply`. An agent should always give a real reason.
-- `--on-behalf-of`: the issue or person the change is made for, such as the ticket an agent works on.
+- `--on-behalf-of`: the issue or person the change is made for, such as the ticket an agent works on. A key with the change role must give it; without it, bobr answers `invalid: --on-behalf-of is required for a change key` and writes nothing.
 
 ```sh
 bobr op add support.reply --group support --model small-1 --reason "new support flow" --dry-run --json

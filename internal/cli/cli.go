@@ -13,11 +13,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/catalog"
+	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 // Env is everything one run of bobr reads and writes.
@@ -253,9 +255,10 @@ func answerExit(cmd catalog.Command, body []byte) int {
 
 // answerError prints an error answer and returns exitFor(status): under --json its body on stdout
 // (or, when the body is not JSON, a CodeHTTP error, so stdout still holds one JSON value), else one
-// line on stderr.
+// line on stderr. Either way its message names the flags, not the headers they are sent as (flagWords).
 func answerError(env Env, jsonOut bool, status int, body []byte) int {
 	exit := exitFor(status)
+	body = flagWords(body)
 	if jsonOut {
 		if answerJSONError(body) != nil || len(strings.TrimSpace(string(body))) == 0 {
 			return fail(env, true, exit, CodeHTTP, httpAnswerText(status, body), "")
@@ -275,6 +278,47 @@ func answerError(env Env, jsonOut bool, status int, body []byte) int {
 		fmt.Fprintf(env.Stderr, "error: %s\n", httpAnswerText(status, body))
 	}
 	return exit
+}
+
+// flagHeaders are the headers the CLI sends from one of its flags, by header. The CLI sends none of them from
+// anything else a refusal could be about (a write's default reason is the command line), so an error answer
+// that names one is about its flag.
+var flagHeaders = map[string]string{
+	core.HeaderReason:         "--reason",
+	core.HeaderOnBehalf:       "--on-behalf-of",
+	core.HeaderIdempotencyKey: "--idempotency-key",
+}
+
+// flagWords names, in an error answer's message, each header of flagHeaders as its flag, as the MCP server names
+// the tool's argument: the admin API's "X-Bobr-On-Behalf-Of is required for a change key" is "--on-behalf-of is
+// required for a change key". An answer that names no such header, or is not JSON, comes back as it came.
+func flagWords(body []byte) []byte {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var ans map[string]any
+	if dec.Decode(&ans) != nil {
+		return body
+	}
+	e, _ := ans["error"].(map[string]any)
+	msg, ok := e["message"].(string)
+	if !ok {
+		return body
+	}
+	words := msg
+	for _, header := range slices.Sorted(maps.Keys(flagHeaders)) {
+		words = strings.ReplaceAll(words, header, flagHeaders[header])
+	}
+	if words == msg {
+		return body
+	}
+	e["message"] = words
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(ans) != nil {
+		return body
+	}
+	return out.Bytes()
 }
 
 // printJSON prints a body as indented JSON; an empty body prints {}.
