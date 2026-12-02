@@ -97,6 +97,29 @@ export function dateShort(iso: string): string {
   return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
 }
 
+// The call and trace pages write their times in UTC, the zone their filters read a date in, so a time
+// reads the same in every browser. They say so: a column's head ends in "(UTC)", and a time on its own
+// in " UTC".
+
+// utcTime is "14:03:12", in UTC; without seconds "14:03".
+export function utcTime(iso: string, seconds = true): string {
+  const d = new Date(iso);
+  const hm = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  return seconds ? `${hm}:${pad(d.getUTCSeconds())}` : hm;
+}
+
+// utcStamp is the date and the minute, "Nov 20, 14:03", in UTC; with seconds "Nov 20, 14:03:12".
+export function utcStamp(iso: string, seconds = false): string {
+  const d = new Date(iso);
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${utcTime(iso, seconds)}`;
+}
+
+// utcWhen is a time as a list shows it: the time of day when it falls on now's UTC day, "14:03:12",
+// else utcStamp, "Nov 20, 14:03".
+export function utcWhen(iso: string, now: Date): string {
+  return new Date(iso).toISOString().slice(0, 10) === now.toISOString().slice(0, 10) ? utcTime(iso) : utcStamp(iso);
+}
+
 // ago is "just now", "3 min ago", "2 h ago", and from a day back the date, "Nov 20".
 export function ago(iso: string, now: Date = new Date()): string {
   const s = (now.getTime() - new Date(iso).getTime()) / 1000;

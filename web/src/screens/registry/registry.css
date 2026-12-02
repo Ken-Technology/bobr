@@ -31,6 +31,7 @@
 .rg .rg-model{grid-template-columns:minmax(0,1fr) 110px minmax(0,1.3fr) minmax(0,1fr)}
 /* Each row is its own grid, so every width is fixed or a share, never the content's, and the header lines up.
    The Key column holds "secret <name>-key" whole; the actions column has room for Mapping when a vendor is mapped. */
+.rg .rg-priv-l{display:none}
 .rg .rg-vendor{grid-template-columns:minmax(0,104px) 80px minmax(0,1.4fr) minmax(136px,1fr) 112px minmax(0,1.4fr)}
 .rg .rg-vendor.ed{grid-template-columns:minmax(0,104px) 80px minmax(0,1.4fr) minmax(136px,1fr) 112px minmax(0,1.4fr) 128px}
 .rg .rg-vendor.ed.ed3{grid-template-columns:minmax(0,104px) 80px minmax(0,1.4fr) minmax(136px,1fr) 112px minmax(0,1.4fr) 192px}
@@ -175,7 +176,10 @@
   .rg .rg-vendor,.rg .rg-vendor.ed{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
   .rg .rg-vendor.ed,.rg .rg-vendor.ed.ed3{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
   .rg .rg-vendor > :nth-child(2),.rg .rg-vendor > :nth-child(4),.rg .rg-vendor > :nth-child(5){display:none}
-  .rg .rg-vendor > .rg-priv{grid-column:1 / -1;order:1;padding-bottom:8px}
+  .rg .rg-vendor > .rg-priv{grid-column:1 / -1;order:1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding-bottom:8px}
+  .rg .rg-vendor > .rg-priv > .rg-priv-l{display:inline;color:var(--muted)}
+  /* the badges flow on the label's line */
+  .rg .rg-vendor > .rg-priv > .rg-badges{display:contents}
   .rg .rg-vendor.th > .rg-priv{display:none}
   .rg .rg-ov{grid-template-columns:minmax(0,1fr) auto}
   .rg .rg-ov > :nth-child(2){display:none}

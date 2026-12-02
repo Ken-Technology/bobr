@@ -56,7 +56,9 @@ The sidebar lists these screens, in this order, with Settings as the fixed link 
 | Analytics | one measure broken down by one dimension over a time range: a chart of the top series and a table | pick the measure, the dimension and the range; the view lives in the address, so a link to it opens the same view |
 | Alerts | the project's alerts and their state | open one: its rule, a 24-hour chart against its threshold and its events; mute, disable or edit it |
 | Observability | three tabs: Exporters, where bobr sends each call as spans, with each exporter's health today; Channels, where notifications go; Ingest, what apps that skip the gateway send it | send a test to an exporter or a channel; an admin adds, edits and deletes them and sets the trace link |
-| Settings | the project's defaults, how long captured text is kept, the change webhook and the members | edit the settings |
+| Settings | the project's defaults, how long captured text is kept, the change webhook and the members; on a server that signs in with keys only, a note that the members apply once single sign-on is set up | edit the settings |
+
+The Calls and trace pages write times in UTC, the zone their filters read a date in, and say so: a column's head ends in "(UTC)", and a time on its own ends in "UTC". Route tiers count from 0 on every screen, as in a filter (`tier:0`), the CLI (`--tier`) and the API, so a route's first tier is tier 0.
 
 Edits of operations, groups, overrides, models, vendors and settings end in one editor: the object's spec as JSON, checked with a dry run that shows what would change, then saved with a reason. It saves only if the object is still at the version you opened, and otherwise asks you to open it again. Revoking a tenant key, switching its mode and deleting a pick are audited but final: nothing reverts them.
 
@@ -74,6 +76,8 @@ The server still decides each write: a change to an operation's sensitive flag o
 
 ## On a phone
 
-On a narrow screen the sidebar becomes a bar at the bottom. It holds the screens marked for it, Spend, Operations, Models and Calls, then More. More opens a sheet with every other screen in order, then Settings, the theme and Sign out.
+On a narrow screen the sidebar becomes a bar at the bottom. It holds the screens marked for it, Spend, Operations, Models and Calls, then More. More opens a sheet with every other screen in order, then Settings, the theme and Sign out; Escape closes it.
+
+Lists too wide for a phone become card rows: a call, a batch job or a batch target is a few lines, with its key numbers under its name.
 
 [Web app screens](../web.md) is for contributors: how a screen joins the navigation and the bar.

@@ -7,7 +7,7 @@
 import { useId, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { CallDetail, CallRow, CaptureText } from '../../api/types';
-import { dateShort, duration, money, timeOfDay, tokens } from '../../lib/format';
+import { duration, money, tokens, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Button, EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, Status } from '../../ui/kit';
@@ -35,7 +35,7 @@ function Attempt({ a }: { a: CallRow }) {
       <span className={ok ? 'nd ok' : 'nd x'}><Icon name={ok ? 'check' : 'x'} size={12} /></span>
       <div>
         <div className="t1">
-          {a.vendor} <span className="mono muted vm">{a.vendor_model}</span> <span className="tr">Tier {(a.tier ?? 0) + 1}</span>
+          {a.vendor} <span className="mono muted vm">{a.vendor_model}</span> <span className="tr">Tier {a.tier ?? 0}</span>
         </div>
         <div className="t2">{line}</div>
         {note && <div className={ok ? 't2 fn' : 't2 em'}>{note}</div>}
@@ -239,7 +239,7 @@ function Detail({ id, attempts, traceUrl }: { id: string; attempts: CallRow[]; t
   return (
     <>
       <div className="pmeta">
-        {first.started_at && <span>{`${dateShort(first.started_at)}, ${timeOfDay(first.started_at)}`}</span>}
+        {first.started_at && <span>{`${utcStamp(first.started_at, true)} UTC`}</span>}
         <span className="mono">{first.call_id || id}</span>
         {last.tenant && <span>Tenant <span className="mono">{last.tenant}</span></span>}
         {last.entity && <span>Entity <span className="mono">{last.entity}</span></span>}

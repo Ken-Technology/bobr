@@ -64,7 +64,7 @@ function isTime(v: string): boolean {
 const when = (key: string) => (v: string) => (isDate(v) || isTime(v) ? undefined : `${key} takes a date (2026-11-20) or a time.`);
 
 // CALL_FACETS are the call list's filters before the grammar, one hash parameter each, as older
-// links still carry them; tier there counts from 1, as the app shows tiers. Four of them the screen
+// links still carry them; tier there counts from 1, as the app showed tiers then. Four of them the screen
 // still reads itself, from the text and the hash (see OWN), and checks with these rules. outcome is
 // the call's, from its last attempt: outcome:failed is the failed calls.
 export const CALL_FACETS: Facet[] = [

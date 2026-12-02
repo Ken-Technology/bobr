@@ -103,8 +103,9 @@ function NavLink({ e, on }: { e: Entry; on: boolean }) {
 }
 
 // MoreSheet is the phone's list of the entries off the bar. Only the list scrolls, fading at the
-// bottom while more of it is below; the theme switch and Sign out stay pinned under it.
-function MoreSheet({ onClose }: { onClose(): void }) {
+// bottom while more of it is below; the theme switch and Sign out stay pinned under it. Escape closes
+// it through onEscape, which puts the focus back on the button that opened it.
+function MoreSheet({ onClose, onEscape }: { onClose(): void; onEscape(): void }) {
   const s = useSession();
   const list = useRef<HTMLDivElement>(null);
   const [below, setBelow] = useState(false);
@@ -117,6 +118,14 @@ function MoreSheet({ onClose }: { onClose(): void }) {
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, []);
+  // The sheet hears Escape wherever the focus is, as the account menu does.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onEscape();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onEscape]);
   return (
     <>
       <div className="scrim on" onClick={onClose} />
@@ -165,6 +174,7 @@ export function Shell() {
   const s = useSession();
   const route = useRoute();
   const [more, setMore] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
   const screen = findScreen(route.path);
   const active = screen?.nav ?? route.path;
 
@@ -204,6 +214,7 @@ export function Shell() {
           </a>
         ))}
         <button
+          ref={moreButton}
           type="button"
           className={more || PHONE_MORE.some((e) => e.path === active) ? 'on' : undefined}
           aria-expanded={more}
@@ -213,7 +224,15 @@ export function Shell() {
           More
         </button>
       </nav>
-      {more && <MoreSheet onClose={() => setMore(false)} />}
+      {more && (
+        <MoreSheet
+          onClose={() => setMore(false)}
+          onEscape={() => {
+            setMore(false);
+            moreButton.current?.focus();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -3,7 +3,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
-import { timeOfDay } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -31,7 +30,7 @@ function row(over: Record<string, unknown>) {
   };
 }
 
-// Call A got an empty answer from fake-a in tier 1 (billed), then an answer cut at the token limit from fake-b in tier 2.
+// Call A got an empty answer from fake-a in tier 0 (billed), then an answer cut at the token limit from fake-b in tier 1.
 // Call B answered at once. Newest first, as the server answers.
 const A1 = row({ id: A, call_id: A, status: 'error', error_kind: 'empty_output', http_status: 200, finish_reason: '', latency_ms: 180, cost_usd: 0.004 });
 const A2 = row({ id: '0193a1b2-0000-7000-8000-0000000000a2', call_id: A, attempt: 2, fell_back: true, tier: 1, vendor: 'fake-b', vendor_model: 'b-large', started_at: '2026-11-23T11:58:00.200Z', finish_reason: 'length', has_capture: true });
@@ -124,7 +123,7 @@ describe('calls', () => {
   });
 
   it('marks a sensitive call with a lock and a refused call in amber, and dates a call older than today', async () => {
-    const old = new Date(2026, 10, 20, 14, 3, 27).toISOString(); // Nov 20, 14:03 in local time
+    const old = '2026-11-20T14:03:27Z'; // Nov 20, 14:03 UTC, whatever the browser's zone
     const R = '0193a1b2-0000-7000-8000-0000000000e1';
     const R1 = row({ id: R, call_id: R, operation: 'support.limited', status: 'refused', error_kind: 'limited', cost_usd: 0, latency_ms: 0, started_at: old });
     const list: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [B1, C1, R1], next_cursor: '' } }) };
@@ -138,8 +137,12 @@ describe('calls', () => {
     const status = refused.querySelector('.c-st .st')!;
     expect(status.textContent).toBe('Refused');
     expect(status.classList.contains('warn')).toBe(true);
+    // Times are UTC: the column head says so, and the phone's line under a call ends in UTC.
+    expect(document.querySelector('.ctr.th')?.firstElementChild?.textContent).toBe('Time (UTC)');
     expect(refused.querySelector('.c-time')?.textContent).toBe('Nov 20, 14:03');
-    expect(sensitive.querySelector('.c-time')?.textContent).toBe(timeOfDay(C1.started_at as string));
+    expect(refused.querySelector('.c-meta')?.textContent).toMatch(/Nov 20, 14:03 UTC$/);
+    expect(sensitive.querySelector('.c-time')?.textContent).toBe('11:40:00'); // today, so the time of day
+    expect(sensitive.querySelector('.c-meta')?.textContent).toMatch(/11:40:00 UTC$/);
   });
 
   it('shows all calls again on All, keeping the other filters', async () => {
@@ -242,6 +245,8 @@ describe('calls', () => {
     const { user } = renderWithApp({ routes: [none], hash: '#/calls' });
     expect(await screen.findByText('No calls yet.')).toBeTruthy();
     expect(screen.getByText('Calls through the gateway show up here.')).toBeTruthy();
+    // With no call loaded, the example names no vendor.
+    expect((screen.getByLabelText('Filter or call id') as HTMLInputElement).placeholder).toBe('Filter, e.g. -status:ok tier:1 cost:>0.01');
 
     await user.click(screen.getByRole('button', { name: 'Failed' }));
     expect(await screen.findByText('No failed calls.')).toBeTruthy();
@@ -288,7 +293,8 @@ describe('calls: the filter grammar', () => {
   it('sends the filter text as q', async () => {
     const { user, calls } = renderWithApp({ routes, hash: '#/calls' });
     await screen.findAllByRole('link', { name: /support\.reply/ });
-    expect(field().placeholder).toBe('Filter, e.g. vendor:fake-a -status:ok cost:>0.01 (tier counts from 0)');
+    // The example names a vendor of the calls loaded, the newest row's.
+    expect(field().placeholder).toBe('Filter, e.g. vendor:fake-b -status:ok tier:1 cost:>0.01');
 
     await user.type(field(), 'vendor:fake-a -status:ok{Enter}');
     await waitFor(() => expect(lastList(calls).query.get('q')).toBe('vendor:fake-a -status:ok'));
@@ -394,17 +400,17 @@ describe('calls: the filter grammar', () => {
 
     const head = document.querySelector('.ctr.th')!;
     expect([...head.children].map((c) => c.textContent)).toEqual(
-      ['Time', 'Operation', 'Model', 'Vendor', 'Tier', 'Attempt', 'Cache', 'TTFT', 'Cost', 'Latency', 'Status'],
+      ['Time (UTC)', 'Operation', 'Model', 'Vendor', 'Tier', 'Attempt', 'Cache', 'TTFT', 'Cost', 'Latency', 'Status'],
     );
-    expect(within(head as HTMLElement).getByText('Tier').getAttribute('title')).toBe('Counted from 1. In a filter, tier counts from 0.');
+    expect(within(head as HTMLElement).getByText('Tier').getAttribute('title')).toBe('The route tier, counted from 0 as in a filter, the CLI and the API.');
 
     const cell = (r: HTMLElement, c: string) => r.querySelector(`.${c}`)?.textContent;
-    expect(cell(a, 'c-tier')).toBe('2'); // ledger tier 1: a filter would say tier:1
+    expect(cell(a, 'c-tier')).toBe('1'); // ledger tier 1, as a filter says it: tier:1
     expect(cell(a, 'c-att')).toBe('2');
     expect(within(a.querySelector<HTMLElement>('.c-att')!).getByTitle('Fell back after 2 attempts')).toBeTruthy();
     expect(cell(a, 'c-cache')).toBe('-');  // off
     expect(cell(a, 'c-ttft')).toBe('-');   // not streamed
-    expect(cell(b, 'c-tier')).toBe('1');
+    expect(cell(b, 'c-tier')).toBe('0');
     expect(cell(b, 'c-att')).toBe('1');
     expect(b.querySelector('.c-att .fbk')).toBeNull();
     expect(cell(b, 'c-cache')).toBe('hit');
@@ -434,8 +440,9 @@ describe('calls: the filter grammar', () => {
     expect(chevron.getAttribute('aria-label')).toBe('Hide attempts');
     const subs = [...document.querySelectorAll<HTMLElement>('.ctr.sub')];
     expect(subs.map((r) => [r.querySelector('.c-att')?.textContent, r.querySelector('.c-tier')?.textContent, r.querySelector('.c-vendor')?.textContent]))
-      .toEqual([['1', '1', 'fake-a'], ['2', '2', 'fake-b']]);
+      .toEqual([['1', '0', 'fake-a'], ['2', '1', 'fake-b']]);
     expect(subs[0].querySelector('.c-st')?.textContent).toBe('Empty answer');
+    expect(subs[1].querySelector('.c-meta')?.textContent).toContain('Tier 1');
     expect(subs[0].querySelector('.c-cost')?.textContent).toBe('$0.0040');
     expect(subs[0].querySelector('.c-lat')?.textContent).toBe('180 ms');
     expect(subs[1].querySelector('.c-st')?.textContent).toBe('Success');
@@ -564,7 +571,8 @@ describe('call panel', () => {
     expect(screen.getByText('Order 1042 left the warehouse today.').closest('details')).toBeNull();
     expect(screen.getByText('The order number is in the question.').closest('details')).toBeTruthy(); // thinking, apart
     expect(screen.getByText('Empty answer after 180 ms')).toBeTruthy();  // the failed first attempt
-    expect(screen.getByText('Tier 2')).toBeTruthy();
+    expect(screen.getByText('Tier 1')).toBeTruthy(); // the second attempt's tier, counted from 0 as the list counts it
+    expect(screen.getByText('Nov 23, 11:58:00 UTC')).toBeTruthy(); // the call's start
     expect(screen.getByText('Cut off at the token limit.')).toBeTruthy();
     expect(screen.getByText('800')).toBeTruthy();                    // cached tokens of the final attempt
     expect(screen.getByText('Cut to the capture size limit: the start was kept.')).toBeTruthy();

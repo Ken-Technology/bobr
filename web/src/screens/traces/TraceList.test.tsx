@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { timeOfDay } from '../../lib/format';
+import { utcTime } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { SavedView } from '../analytics/analytics';
 import { matcher, summary } from './fixtures_list';
@@ -76,11 +76,11 @@ describe('trace list', () => {
     expect(screen.getByRole('link', { name: 'Sessions' }).getAttribute('href')).toBe('#/traces/sessions');
     expect(screen.getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('#/traces/users');
     expect(within(table()).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(
-      ['Time', 'Name', 'User', 'Session', 'Duration', 'Steps', 'Calls', 'Cost', 'Tokens', 'Errors', 'Tags', 'Environment']);
+      ['Time (UTC)', 'Name', 'User', 'Session', 'Duration', 'Steps', 'Calls', 'Cost', 'Tokens', 'Errors', 'Tags', 'Environment']);
     const rows = within(table()).getAllByRole('row').slice(1);
     expect(rows.map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent))).toEqual([
-      [timeOfDay(T1.started_at), 'invoke_agent support-bot', 'user-7', 'sess-42', '2.4 s', '6', '3', '$0.0123', '1.5k', '2', 'betarefunds', 'default'],
-      [timeOfDay(T2.started_at), 'invoke_agent shop-search', 'user-8', 'sess-50', '640 ms', '3', '1', '$0.5000', '1.3k', '0', '', 'staging'],
+      [utcTime(T1.started_at), 'invoke_agent support-bot', 'user-7', 'sess-42', '2.4 s', '6', '3', '$0.0123', '1.5k', '2', 'betarefunds', 'default'],
+      [utcTime(T2.started_at), 'invoke_agent shop-search', 'user-8', 'sess-50', '640 ms', '3', '1', '$0.5000', '1.3k', '0', '', 'staging'],
     ]);
     expect(within(rows[0]).getByText('2').className).toContain('fail');
     expect(within(rows[1]).getByText('0').className).not.toContain('fail');
@@ -93,6 +93,7 @@ describe('trace list', () => {
     expect(cards).toHaveLength(2);
     expect(within(cards[1]).getByRole('link', { name: /invoke_agent shop-search/ }).getAttribute('href')).toBe(`#/traces/t/${T2.trace_id}`);
     expect(within(cards[0]).getByText('error').className).toContain('fail');
+    expect(within(cards[0]).getByText(`${utcTime(T1.started_at)} UTC`)).toBeTruthy(); // a card has no column head, so its time says UTC
     expect(within(cards[0]).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
   });
 
@@ -127,7 +128,7 @@ describe('trace list', () => {
     expect((screen.getByRole('textbox', { name: 'Filter' }) as HTMLInputElement).value).toBe('user:user-7');
     const range = screen.getByRole('group', { name: 'Time range' });
     expect(within(range).queryByRole('button', { pressed: true })).toBeNull();
-    expect(screen.getByText(/^Nov 24, \d\d:\d\d - Nov 24, \d\d:\d\d$/)).toBeTruthy();
+    expect(screen.getByText('Nov 24, 10:00 - Nov 24, 11:00 UTC')).toBeTruthy(); // the dates in UTC, as the address has them
   });
 
   it("a 400 shows the server's message and keeps the rows", async () => {
@@ -216,7 +217,7 @@ describe('trace list', () => {
     await screen.findByRole('table', { name: 'Traces' });
     const first = asked(calls)[0];
     expect([first.get('since'), first.get('until')]).toEqual([null, '2026-11-24T11:00:00Z']);
-    expect(screen.getByText(/^Until Nov 24, \d\d:\d\d$/)).toBeTruthy();
+    expect(screen.getByText('Until Nov 24, 11:00 UTC')).toBeTruthy();
     expect(screen.queryByText(/NaN|undefined/)).toBeNull();
     cleanup();
 

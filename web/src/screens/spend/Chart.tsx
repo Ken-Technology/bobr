@@ -4,8 +4,8 @@
 // The daily spend chart: the shown month as a violet line with its area, the month before as a dashed
 // line, both by day of the month. Hovering shows a hairline and a tooltip; a click opens that day.
 import { type PointerEvent, useLayoutEffect, useRef, useState } from 'react';
-import { count, money, tokens } from '../../lib/format';
-import { niceMax } from './data';
+import { money } from '../../lib/format';
+import { axisFormat, niceMax } from './data';
 
 export interface ChartProps {
   days: number; // days in the shown month
@@ -23,12 +23,6 @@ export interface ChartProps {
 const R = 6;
 const T = 10;
 const B = 26;
-
-// axis is a y label: "$0", "$400", "$1.2k".
-function axis(v: number): string {
-  if (v >= 1000) return '$' + tokens(v);
-  return Number.isInteger(v) ? '$' + count(v) : money(v);
-}
 
 export function Chart({ days, current, previous, label, previousLabel, monthName, previousName, today, ariaLabel, onOpen }: ChartProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -54,10 +48,12 @@ export function Chart({ days, current, previous, label, previousLabel, monthName
   const shownPrev = previous.slice(0, Math.min(previous.length, days));
   const max = Math.max(0, ...current, ...shownPrev);
   const { top, step } = niceMax(max);
-  // With nothing spent there is no scale to read: only the $0 baseline is drawn.
+  // With nothing spent there is no scale to read: only the $0 baseline is drawn. Every label has the
+  // precision of the step.
+  const axis = axisFormat(step, top);
   const grid = (max > 0 ? [0, step, 2 * step, top] : [0]).map((v) => ({ v, text: axis(v) }));
-  // The y labels end 10px left of the plot. 44px holds "$1.2k"; a label under a dollar, "$0.0030", needs
-  // more, at about 6.6px a character.
+  // The y labels end 10px left of the plot. 44px holds "$400" and "$12k"; "$1,200" and a label under a
+  // dollar, "$0.003", need more, at about 6.6px a character.
   const L = Math.max(44, Math.ceil(10 + 6.6 * Math.max(...grid.map((g) => g.text.length))));
   const span = Math.max(1, days - 1);
   const x = (i: number) => L + (i * (W - L - R)) / span;

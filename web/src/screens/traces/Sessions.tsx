@@ -4,9 +4,9 @@
 // The sessions page, #/traces/sessions: the sessions of a time range with their totals; and the sessions
 // table the user page shows too.
 import type { ReactNode } from 'react';
-import { ago, count, money } from '../../lib/format';
+import { ago, count, money, utcStamp } from '../../lib/format';
 import { href, navigate } from '../../shell/route';
-import { at, PAGE, rangeSince, RANGES, type SessionSummary, usePaged } from './list';
+import { PAGE, rangeSince, RANGES, type SessionSummary, usePaged } from './list';
 import { Cards, Errors, IdLink, Paged, plural, RangePick, Table, TracesHeader, useNow } from './TraceList';
 
 // rangeOf is a page's range from its address: one of RANGES, else 24 hours.
@@ -38,7 +38,7 @@ export function SessionTable({ rows, now }: { rows: SessionSummary[]; now: Date 
     <>
       <Table label="Sessions" rows={rows} to={sessionHref} cols={[
         ['Session', (s) => <IdLink kind="sessions" id={s.session_id} />], ['User', (s) => <IdLink kind="users" id={s.user_id} />],
-        ['First', (s) => at(s.first_at)], ['Last', (s) => ago(s.last_at, now), 'tl-muted'], ['Traces', (s) => count(s.traces), 'r'],
+        ['First (UTC)', (s) => utcStamp(s.first_at)], ['Last', (s) => ago(s.last_at, now), 'tl-muted'], ['Traces', (s) => count(s.traces), 'r'],
         ['Calls', (s) => count(s.calls), 'r'], ['Cost', (s) => money(s.cost_usd), 'r'], ['Errors', (s) => <Errors n={s.errors} />, 'r'],
       ]} />
       <Cards label="Session cards" rows={rows} to={sessionHref} head={(s) => <><b className="mono">{s.session_id}</b>{money(s.cost_usd)}</>}

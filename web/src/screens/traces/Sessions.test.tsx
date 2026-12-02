@@ -62,7 +62,7 @@ describe('sessions', () => {
     const { calls, user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions' });
     const table = await screen.findByRole('table', { name: 'Sessions' });
     expect(within(table).getAllByRole('columnheader').map((th) => th.textContent))
-      .toEqual(['Session', 'User', 'First', 'Last', 'Traces', 'Calls', 'Cost', 'Errors']);
+      .toEqual(['Session', 'User', 'First (UTC)', 'Last', 'Traces', 'Calls', 'Cost', 'Errors']);
     const rows = within(table).getAllByRole('row').slice(1);
     const cells = [...rows[0].querySelectorAll('td')].map((td) => td.textContent);
     expect(cells[0]).toBe('sess-42');

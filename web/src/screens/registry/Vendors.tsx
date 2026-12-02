@@ -55,7 +55,8 @@ export function VendorList({ r }: { r: Registry }) {
                     {v.key_ref ? <>secret <span className="mono">{v.key_ref}</span></> : <span className="muted">No key</span>}
                   </span>
                   <span className="muted">{headersText(Object.keys(v.headers ?? {}).length)}</span>
-                  <span className="rg-priv"><PrivacyBadges p={v.privacy} none="None declared" /></span>
+                  {/* A phone shows privacy on its own line under the vendor, with no column head over it, so it says what it is. */}
+                  <span className="rg-priv"><span className="rg-priv-l">Privacy:</span><PrivacyBadges p={v.privacy} none="None declared" /></span>
                   {admin && (
                     <span className="rg-flags">
                       <Button size="xs" aria-label={`Edit privacy of vendor ${o.name}`} onClick={() => setPrivacyOf(o)}>Privacy</Button>

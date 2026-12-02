@@ -7,7 +7,7 @@
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, ApiError, type Query } from '../../api/client';
 import type { ApiObject, CallList, CallRow, SettingsSpec } from '../../api/types';
-import { count, dateShort, duration, money, timeOfDay } from '../../lib/format';
+import { count, duration, money, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
@@ -18,8 +18,9 @@ import './calls.css';
 
 const PAGE = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const HINT = 'Filter, e.g. vendor:fake-a -status:ok cost:>0.01 (tier counts from 0)';
-const TIER_NOTE = 'Counted from 1. In a filter, tier counts from 0.';
+// hint is the filter field's example, with a vendor from the calls loaded when there is one.
+const hint = (vendor?: string) => `Filter, e.g. ${vendor ? `vendor:${vendor} ` : ''}-status:ok tier:1 cost:>0.01`;
+const TIER_NOTE = 'The route tier, counted from 0 as in a filter, the CLI and the API.';
 const SETTINGS = '/admin/v1/objects/settings/project';
 const staleTitle = (r: CallRow) => `Picked ${r.picked}; ${r.model} ran`;
 
@@ -77,17 +78,14 @@ function useCallList(request: Query) {
   return { ...current, more: () => load(current.next), retry: () => load(current.failed ?? '') };
 }
 
-// when is the time of day for a call today, else the date and the minute: "Nov 20, 14:03".
-function when(iso: string | undefined, now: Date): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const today = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-  return today ? timeOfDay(iso) : `${dateShort(iso)}, ${timeOfDay(iso).slice(0, 5)}`;
-}
+// when is a call's time in UTC: the time of day for a call today, else the date and the minute,
+// "Nov 20, 14:03".
+const when = (iso: string | undefined, now: Date) => (iso ? utcWhen(iso, now) : '');
 
-// The columns this list adds for an attempt: the tier counted from 1, as the app shows tiers; the
-// response cache's word, off as "-"; the time to the first chunk, "-" without one.
-const tierOf = (r: CallRow) => (r.tier ?? 0) + 1;
+// The columns this list adds for an attempt: the tier counted from 0, as the ledger, a filter, the
+// CLI and the API count it; the response cache's word, off as "-"; the time to the first chunk, "-"
+// without one.
+const tierOf = (r: CallRow) => r.tier ?? 0;
 const cacheOf = (r: CallRow) => (!r.cache_status || r.cache_status === 'off' ? '-' : r.cache_status);
 const ttftOf = (r: CallRow) => (r.ttft_ms ? duration(r.ttft_ms) : '-');
 
@@ -184,7 +182,7 @@ function Row({ g, open, href, now }: { g: CallGroup; open: boolean; href: string
         {r.payer === 'tenant' && <Pill tone="outline">tenant key</Pill>}
         {tries > 1 && <span className="fbk"><Icon name="fallback" size={12} /></span>}
         <span className="dt">·</span>
-        <span>{at}</span>
+        <span>{at && `${at} UTC`}</span>
       </span>
     </a>
   );
@@ -192,7 +190,7 @@ function Row({ g, open, href, now }: { g: CallGroup; open: boolean; href: string
 
 // QueryBar is the filter field: the grammar, held as typed. Enter applies it, and an error from
 // onApply or the server's message shows under it; Esc puts back the applied text.
-function QueryBar({ value, refused, onApply }: { value: string; refused?: string; onApply(text: string): string[] }) {
+function QueryBar({ value, refused, placeholder, onApply }: { value: string; refused?: string; placeholder: string; onApply(text: string): string[] }) {
   const [text, setText] = useState(value);
   const [errors, setErrors] = useState<string[]>([]);
   const errId = useId();
@@ -225,7 +223,7 @@ function QueryBar({ value, refused, onApply }: { value: string; refused?: string
         <input
           className="input"
           value={text}
-          placeholder={HINT}
+          placeholder={placeholder}
           aria-label="Filter or call id"
           aria-invalid={shown.length ? true : undefined}
           aria-describedby={shown.length ? errId : undefined}
@@ -318,7 +316,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     body = (
       <div className="scroll calls">
         <div className="ctr th">
-          <span>Time</span><span>Operation</span><span>Model</span><span>Vendor</span>
+          <span>Time (UTC)</span><span>Operation</span><span>Model</span><span>Vendor</span>
           <span className="r c-tier" title={TIER_NOTE}>Tier</span><span className="r c-att">Attempt</span>
           <span className="c-cache">Cache</span><span className="r c-ttft">TTFT</span>
           <span className="r">Cost</span><span className="r">Latency</span><span>Status</span>
@@ -349,7 +347,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
       <PageHeader icon="calls" title="Calls" actions={phone ? undefined : showControl} />
       <div className="calls-bar">
         {/* Keyed by the open call: opening or closing one resets the field to the filters, so a typed call id does not stay. */}
-        <QueryBar key={openId ?? ''} value={textOf(view)} refused={list.refused} onApply={onApply} />
+        <QueryBar key={openId ?? ''} value={textOf(view)} refused={list.refused} placeholder={hint(list.rows.find((r) => r.vendor)?.vendor)} onApply={onApply} />
         {phone && showControl}
       </div>
       {stale && (

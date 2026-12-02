@@ -11,7 +11,7 @@
 /* lane pills: the plain pill with a dot in the lane's colour (--lane, set by .lane-* in kit.css, as on the jobs screen) */
 .bt .pill[class*="lane-"]::before{content:"";width:6px;height:6px;border-radius:9px;background:var(--lane);flex:none}
 
-/* the table, edge to edge; it scrolls sideways on a narrow screen */
+/* the table, edge to edge; it scrolls sideways on a screen too narrow for it but wider than a phone */
 .bt .bt-wrap{overflow-x:auto}
 .bt .bt-table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
 .bt .bt-table th{height:34px;padding:0 12px;font-size:12px;font-weight:400;text-align:left;color:var(--muted);border-bottom:1px solid var(--line);white-space:nowrap}
@@ -30,6 +30,15 @@
 .bt .bt-fl{display:inline-flex;flex-direction:column;gap:4px;min-width:64px}
 .bt .bt-bar{display:block;height:4px;border-radius:4px;background:var(--track);overflow:hidden}
 .bt .bt-bar i{display:block;height:100%;border-radius:4px;background:var(--violet)}
+
+/* a phone's list in place of the table: a target as a card row, its numbers on the third line */
+.bt .bt-list{margin:0;padding:0;list-style:none}
+.bt .bt-item{display:flex;flex-direction:column;gap:3px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.bt .bt-l1{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px}
+.bt .bt-l1 b{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt .bt-l2{font-size:12.5px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt .bt-l3{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bt .bt-f{white-space:nowrap}
 
 @media (max-width:767px){
   .bt .bt-table th:first-child,.bt .bt-table td:first-child{padding-left:14px}

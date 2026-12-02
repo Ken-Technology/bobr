@@ -1,7 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// A route as a ladder of tiers: what is configured, not which circuits are open.
+// A route as a ladder of tiers: what is configured, not which circuits are open. Tiers count from 0,
+// as the ledger, the call filter, the CLI and the API count them.
 import { Fragment } from 'react';
 import type { ModelSpec, RouteVendor } from '../../api/types';
 import { count, duration, percent } from '../../lib/format';
@@ -70,13 +71,13 @@ export function RouteTiers({ model, name, vendors, from }: { model?: ModelSpec; 
               {i > 0 && (
                 <div className="hop">
                   <Icon name="fallback" size={14} />
-                  <span>If every vendor in tier {i} fails, tier {i + 1}</span>
+                  <span>If every vendor in tier {i - 1} fails, tier {i}</span>
                 </div>
               )}
               <div className="tier">
                 <div className="tl">
-                  <b>Tier {i + 1}</b>
-                  <small>{i === 0 ? 'First choice' : `If tier ${i} fails`}</small>
+                  <b>Tier {i}</b>
+                  <small>{i === 0 ? 'First choice' : `If tier ${i - 1} fails`}</small>
                 </div>
                 <div>
                   <div className="rbar">
