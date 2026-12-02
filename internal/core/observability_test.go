@@ -361,7 +361,7 @@ func init() {
 		contractCase{name: "View",
 			value:  View{Project: "p", Name: "v1", Owner: "ana@example.com", Page: "analytics", Query: query, UpdatedAt: t0, UpdatedBy: "ana@example.com"},
 			keys:   "project name owner page query updated_at updated_by",
-			always: "project name owner page query updated_at updated_by"},
+			always: "project name owner page query updated_by"}, // a preset has no updated_at
 		contractCase{name: "AlertState",
 			value:  AlertState{Project: "p", Alert: "a1", Series: "fake-a", State: "firing", Since: t0, Value: 0.3, Calls: 40, LastNotifiedAt: t1},
 			keys:   "project alert series state since value calls last_notified_at",
