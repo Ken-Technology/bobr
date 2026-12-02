@@ -3,9 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ModelSpec } from '../../api/types';
-import { billedPrice, listPrices, priced, priceSource, priceText, ratesText, routePrices, sourceText } from './price';
+import { billedPrice, billsTokens, listPrices, priced, priceSource, priceText, ratesText, routePrices, sourceText, span, unitRates } from './price';
 
-// A model priced only on its route vendors: tier 1's two vendors bill one price, the fallback another.
+// A model priced only on its route vendors: tier 0's two vendors bill one price, the fallback another.
 const routeOnly: ModelSpec = {
   types: ['chat'],
   route: [
@@ -54,8 +54,8 @@ describe('billedPrice', () => {
 });
 
 describe('routePrices', () => {
-  it('lists the entries that bill something, in route order, with their tier from 1', () => {
-    expect(routePrices(routeOnly).map((e) => [e.tier, e.vendor, e.price.input])).toEqual([[1, 'fake-a', 0.1113], [1, 'fake-b', 0.1113], [2, 'fake-c', 0.2]]);
+  it('lists the entries that bill something, in route order, with their tier from 0 as the server counts it', () => {
+    expect(routePrices(routeOnly).map((e) => [e.tier, e.vendor, e.price.input])).toEqual([[0, 'fake-a', 0.1113], [0, 'fake-b', 0.1113], [1, 'fake-c', 0.2]]);
   });
 
   it('reads the sync route only: a flex or batch entry bills only its lane', () => {
@@ -71,7 +71,7 @@ describe('routePrices', () => {
 
   it("skips an entry with no price when the model has none either, and gives the model's to one when it has", () => {
     const partly: ModelSpec = { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a' }] }, { vendors: [{ vendor: 'fake-b', vendor_model: 'b', price: { input: 1 } }] }] };
-    expect(routePrices(partly).map((e) => [e.tier, e.vendor])).toEqual([[2, 'fake-b']]);
+    expect(routePrices(partly).map((e) => [e.tier, e.vendor])).toEqual([[1, 'fake-b']]);
     expect(routePrices({ ...partly, price: { input: 3 } }).map((e) => [e.vendor, e.price.input])).toEqual([['fake-a', 3], ['fake-b', 1]]);
   });
 });
@@ -91,10 +91,10 @@ describe('priceSource', () => {
 
   it("falls back to the first route entry with a price when the model has none, and says whether the others bill the same", () => {
     expect(priceSource(routeOnly)).toEqual({
-      from: 'route', price: { input: 0.1113, output: 0.4451, cache_read: 0.0223 }, vendor: 'fake-a', tier: 1, count: 3, same: false,
+      from: 'route', price: { input: 0.1113, output: 0.4451, cache_read: 0.0223 }, vendor: 'fake-a', tier: 0, count: 3, same: false,
     });
     const one: ModelSpec = { ...routeOnly, route: [routeOnly.route![0]] };
-    expect(priceSource(one)).toMatchObject({ from: 'route', vendor: 'fake-a', tier: 1, count: 2, same: true });
+    expect(priceSource(one)).toMatchObject({ from: 'route', vendor: 'fake-a', tier: 0, count: 2, same: true });
   });
 
   it('treats a model price that bills nothing as no price of its own', () => {
@@ -114,8 +114,8 @@ describe('sourceText', () => {
     expect(sourceText({ from: 'model', price: p, overrides: ['fake-b', 'fake-c'] })).toBe(
       "The model's own price. fake-b and fake-c bill their own prices instead, shown on the Route card.",
     );
-    const route = { from: 'route', price: p, vendor: 'fake-a', tier: 1 } as const;
-    const lead = 'From fake-a in tier 1. The model has no price of its own, so each call bills at the price of the route vendor that serves it.';
+    const route = { from: 'route', price: p, vendor: 'fake-a', tier: 0 } as const;
+    const lead = 'From fake-a in tier 0. The model has no price of its own, so each call bills at the price of the route vendor that serves it.';
     expect(sourceText({ ...route, count: 1, same: true })).toBe(lead);
     expect(sourceText({ ...route, count: 2, same: true })).toBe(`${lead} Every route vendor with a price bills the same.`);
     expect(sourceText({ ...route, count: 3, same: false })).toBe(`${lead} Other vendors bill other prices, shown on the Route card.`);
@@ -125,22 +125,43 @@ describe('sourceText', () => {
 
 describe('the models list price', () => {
   it("shows the model's own price, else a range over its route's prices", () => {
-    expect(priceText(listPrices({ ...routeOnly, price: { input: 3, output: 15 } }))).toBe('$3.00 in, $15.00 out per 1M tokens');
-    expect(priceText(listPrices(routeOnly))).toBe('$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens');
-    expect(priceText(listPrices(routeOnly), false)).toBe('$0.1113 to $0.20 in, $0.4451 to $0.80 out');
+    // fake-d has no price of its own, so it bills the model's.
+    const own = listPrices({ ...routeOnly, price: { input: 3, output: 15 }, route: [...routeOnly.route!, { vendors: [{ vendor: 'fake-d', vendor_model: 'd-mid' }] }] });
+    expect(priceText(own.prices)).toBe('$3.00 in, $15.00 out per 1M tokens');
+    expect(own.note).toBeUndefined();
+    const route = listPrices(routeOnly);
+    expect(priceText(route.prices)).toBe('$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens');
+    expect(priceText(route.prices, false)).toBe('$0.1113 to $0.20 in, $0.4451 to $0.80 out');
+    expect(route.note).toBe("The model has no price of its own: its route vendors' prices");
   });
 
-  it("shows tier 1's price when every entry bills the same", () => {
-    expect(priceText(listPrices({ ...routeOnly, route: [routeOnly.route![0]] }))).toBe('$0.1113 in, $0.4451 out per 1M tokens');
+  it("shows the route's prices when every route vendor bills its own instead of the model's", () => {
+    const vendors = (prices: ({ input: number; output: number } | undefined)[]) =>
+      prices.map((price, i) => ({ vendor: `fake-${i}`, vendor_model: `m-${i}`, price }));
+    const all: ModelSpec = { types: ['chat'], price: { input: 3, output: 15 }, route: [{ vendors: vendors([{ input: 1, output: 2 }, { input: 1, output: 2 }]) }] };
+    expect(priceText(listPrices(all).prices)).toBe('$1.00 in, $2.00 out per 1M tokens');
+    expect(listPrices(all).note).toBe("Every route vendor bills its own price, not the model's");
+    // One vendor without a price of its own still bills the model's, so the model's is the price to show.
+    const some: ModelSpec = { ...all, route: [{ vendors: vendors([{ input: 1, output: 2 }, undefined]) }] };
+    expect(listPrices(some)).toEqual({ prices: [{ input: 3, output: 15 }] });
+    // A model with a price and no route keeps its own.
+    expect(listPrices({ ...all, route: [] })).toEqual({ prices: [{ input: 3, output: 15 }] });
+  });
+
+  it("shows tier 0's price when every entry bills the same", () => {
+    expect(priceText(listPrices({ ...routeOnly, route: [routeOnly.route![0]] }).prices)).toBe('$0.1113 in, $0.4451 out per 1M tokens');
   });
 
   it('gives every rate of a price that bills neither input nor output, never No price', () => {
     expect(priceText([{ audio_input: 32, audio_output: 64 }])).toBe('$32.00 audio in, $64.00 audio out per 1M tokens');
     expect(priceText([{ cache_read: 0.1 }], false)).toBe('$0.10 cache read per 1M tokens');
+    expect(priceText([{ audio_input: 32, per_unit: 0.01, unit_kind: 'image' }])).toBe('$32.00 audio in per 1M tokens; $0.01 per image');
   });
 
   it('says No price only when nothing bills', () => {
-    expect(priceText(listPrices({ types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a' }] }] }))).toBe('No price');
+    const bare = listPrices({ types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a' }] }] });
+    expect(bare).toEqual({ prices: [], note: undefined });
+    expect(priceText(bare.prices)).toBe('No price');
     expect(priceText([])).toBe('No price');
   });
 
@@ -148,6 +169,32 @@ describe('the models list price', () => {
     expect(priceText([{ per_unit: 0.006, unit_kind: 'second' }])).toBe('$0.006 per second');
     expect(priceText([{ per_unit: 0.006, unit_kind: 'second' }, { per_unit: 0.004, unit_kind: 'second' }])).toBe('$0.004 to $0.006 per second');
     expect(priceText([{ unit_kind: 'page', unit_rules: [{ when: { quality: 'high' }, per_unit: 0.01 }] }])).toBe('$0.01 per page');
+  });
+
+  it('gives the token rates and the unit price of a price that bills both', () => {
+    const both = { input: 1, per_unit: 0.002, unit_kind: 'image' };
+    expect(priceText([both])).toBe('$1.00 in per 1M tokens; $0.002 per image');
+    expect(priceText([both], false)).toBe('$1.00 in; $0.002 per image');
+    expect(priceText([both, { input: 2, output: 4, per_unit: 0.003, unit_kind: 'image' }])).toBe('$1.00 to $2.00 in, $4.00 out per 1M tokens; $0.002 to $0.003 per image');
+  });
+});
+
+describe('billsTokens', () => {
+  it('counts any rate per 1M tokens, audio and image ones included, and no unit price', () => {
+    expect(billsTokens({ input: 1 })).toBe(true);
+    expect(billsTokens({ audio_output: 4 })).toBe(true);
+    expect(billsTokens({ image_input: 2 })).toBe(true);
+    expect(billsTokens({ per_unit: 0.04, unit_kind: 'image' })).toBe(false);
+    expect(billsTokens({ unit_kind: 'image', unit_rules: [{ when: { size: '1024x1024' }, per_unit: 0.04 }] })).toBe(false);
+  });
+});
+
+describe('span of unit rates', () => {
+  it('gives the per_unit and every unit rule as one price or a range', () => {
+    expect(span([{ unit_kind: 'image', unit_rules: [{ when: { size: '1024x1024' }, per_unit: 0.04 }] }], unitRates)).toBe('$0.04');
+    const rules = { per_unit: 0.04, unit_kind: 'image', unit_rules: [{ when: { size: '1024x1792' }, per_unit: 0.08 }] };
+    expect(span([rules], unitRates)).toBe('$0.04 to $0.08');
+    expect(span([{ input: 1 }], unitRates)).toBeUndefined();
   });
 });
 

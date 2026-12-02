@@ -65,7 +65,7 @@ const SEEDS: [ObjectKind, string, unknown][] = [
   }],
   ['model', 'embed-1', { types: ['embedding'], price: { input: 0.02 }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/embed-1' }] }] }],
   // No price of its own: each route vendor carries the price its calls bill at, as a registry whose prices all
-  // come from vendor offers has it. Tier 1's two vendors bill one price, the fallback another.
+  // come from vendor offers has it. Tier 0's two vendors bill one price, the fallback another.
   ['model', 'mid-1', {
     types: ['chat'], capabilities: { tools: true, streaming: true, prompt_cache: true, max_output_tokens: 16000 },
     route: [
@@ -152,8 +152,8 @@ type TokenPrice = { input?: number; output?: number };
 // modelEdits are a model's edits and their reasons, from its own spec so that each reason fits what it changed:
 // its types are added, then its vendor raises the price it bills most (output, or input when it bills no output)
 // by a quarter, then the weekly review trims its input price. A model priced only on its route vendors had the
-// first one's price as its own until the last edit moved it there. undefined for a model with no types or input
-// price, which takes the shared edits.
+// first one's price as its own too, until the last edit removed it as no call billed it. undefined for a model
+// with no types or input price, which takes the shared edits.
 function modelEdits(spec: unknown): { edits: Edits; why: [string, string, string?] } | undefined {
   const s = spec as { types?: string[]; price?: TokenPrice; route?: { vendors?: { price?: TokenPrice }[] }[] };
   const moved = !s.price;
@@ -162,7 +162,7 @@ function modelEdits(spec: unknown): { edits: Edits; why: [string, string, string
   const raised = p.output ? 'output' : 'input';
   const why: [string, string] = [`Added ${s.types.join(' and ')}`, `Vendor raised its ${raised} price`];
   if (moved) {
-    return { edits: ['types', `price.${raised}`, round(p[raised]! * 0.8), 'price', { input: p.input, output: p.output }], why: [...why, 'Priced on each route vendor instead'] };
+    return { edits: ['types', `price.${raised}`, round(p[raised]! * 0.8), 'price', { input: p.input, output: p.output }], why: [...why, "Removed the model's own price: each route vendor has its own"] };
   }
   return { edits: ['types', `price.${raised}`, round(p[raised]! * 0.8), 'price.input', round(p.input * 1.1)], why };
 }
