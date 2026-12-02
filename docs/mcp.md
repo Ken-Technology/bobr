@@ -26,7 +26,7 @@ Key (shown once):
 bobr_...
 ```
 
-A `change` key can do what an agent needs to tune an operation, always with a reason: switch its model, thinking level or vendor order, add and weigh variants, and add overrides. It cannot touch vendors, keys, secrets or the project's settings, and it cannot change a sensitive flag or a capture setting at any level: those writes stay with admins (`core.NeedsAdmin` decides, as for the CLI), and bobr answers them with `forbidden`. A key per agent also keeps the audit trail readable, since each change row names the key that made it, and `bobr key revoke <id>`, with the id from `bobr key list`, ends one agent's access without touching the others ([Revoke an agent's key](#revoke-an-agents-key)). [Roles and the audit trail](concepts/roles-and-the-audit-trail.md) has the whole table.
+A `change` key can do what an agent needs to tune an operation, always with a reason: switch its model, thinking level or vendor order, add and weigh variants, and add overrides. It cannot touch vendors, keys, secrets or the project's settings, and it cannot change a sensitive flag or a capture setting at any level: those writes stay with admins (`core.NeedsAdmin` decides, as for the CLI), and bobr answers them with `forbidden`. A key per agent also keeps the audit trail readable, since each change row names the key that made it, and `bobr key revoke <id>`, with the id from `bobr key list`, or Revoke on the app's Keys screen, ends one agent's access without touching the others ([Revoke an agent's key](#revoke-an-agents-key)). [Roles and the audit trail](concepts/roles-and-the-audit-trail.md) has the whole table.
 
 On the demo, create one and keep it in `AGENT_KEY` instead of on the screen, then check its role:
 
@@ -356,7 +356,7 @@ A change to a capture setting or a sensitive flag through `set` or `op_set` come
 
 ## Revoke an agent's key
 
-When an agent is done, or its key leaks, an admin revokes the key. `bobr key revoke` takes the key's id, which `bobr key list` shows, not its name: `bobr key revoke triage-agent` answers `not_found`, and the key keeps working.
+When an agent is done, or its key leaks, an admin revokes the key, with `bobr key revoke` or with Revoke on the app's [Keys screen](surfaces/app.md). `bobr key revoke` takes the key's id, which `bobr key list` shows, not its name: `bobr key revoke triage-agent` answers `not_found`, and the key keeps working.
 
 ```sh test
 id=$(bobr key list --json | jq -r '.[] | select(.name == "triage-agent") | .id')

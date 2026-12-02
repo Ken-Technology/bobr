@@ -91,7 +91,7 @@ bobr key create agent-1 --role read --reason "docs: the same name again" --json
 ...
 ```
 
-`bobr key revoke <id>` stops a key at once. Revoke the agent's key, with the id the create printed:
+`bobr key revoke <id>` stops a key at once, as does Revoke on the app's [Keys screen](../surfaces/app.md), which lists the same keys for an admin. Revoke the agent's key, with the id the create printed:
 
 ```sh test
 bobr key revoke "$agent_id" --reason "docs: the agent is done"

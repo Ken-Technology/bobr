@@ -231,9 +231,6 @@ function KeyCard() {
         <div className="ag-cb">
           <Copyable text={key} label="the new key" />
           <p className="ag-plain ag-once">Copy this key now. bobr shows a key only once.</p>
-          <p className="ag-plain">
-            Find it by its name on <a className="link" href={href('keys')}>Keys</a> to revoke it when the agent is done.
-          </p>
           <div className="ag-acts">
             <Button variant="primary" onClick={done}>Done</Button>
           </div>
@@ -250,6 +247,9 @@ function KeyCard() {
           <div className="ag-acts">
             <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Creating...' : 'Create key'}</Button>
           </div>
+          <p className="ag-hint">
+            Revoke a key on <a className="link" href={href('keys')}>Keys</a> when its agent is done.
+          </p>
         </form>
       )}
     </Card>

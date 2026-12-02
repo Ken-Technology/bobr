@@ -67,7 +67,7 @@ Experiments (`#/experiments`) lists the A/B experiments.
 
 The app calls the same admin API as the CLI, so your role decides what succeeds, and the app hides the buttons your role cannot use:
 
-- `read` reads every screen, captured text included.
+- `read` reads every screen but Keys, captured text included.
 - `change` also edits operations, groups, overrides, models, prompts and alerts, and reverts their changes.
 - `admin` also edits vendors, the project's settings and members, the observability exporters and channels, and tenant keys (a `change` key with the grant `tenant_keys` may too). Only an admin sees Keys and revokes API keys there, as the API lets only an admin list and revoke them. Only an admin can move a prompt label past a failed check.
 

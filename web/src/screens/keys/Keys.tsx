@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
-import { ago } from '../../lib/format';
+import { ago, dateShort, timeOfDay } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -53,7 +53,24 @@ export function boundText(k: APIKey): string {
   return [k.tenant ? `tenant ${k.tenant}` : '', ...(k.grants ?? [])].filter(Boolean).join(', ');
 }
 
-const when = (iso: string, by?: string) => (by ? `${ago(iso)} by ${by}` : ago(iso));
+// stamp is when a key was made or revoked: "3 h ago" within a day, then the date, with the year when it
+// isn't now's: "Nov 26", "Nov 26, 2025".
+export function stamp(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (now.getTime() - d.getTime() < 86_400_000 || d.getFullYear() === now.getFullYear()) return ago(iso, now);
+  return `${dateShort(iso)}, ${d.getFullYear()}`;
+}
+
+// stampFull is the date and time in full, for the hover: "Nov 26, 2025, 14:03".
+export function stampFull(iso: string): string {
+  return `${dateShort(iso)}, ${new Date(iso).getFullYear()}, ${timeOfDay(iso).slice(0, 5)}`;
+}
+
+// when is a created or revoked cell: the date and who, and for the hover the full date and time and who.
+function when(iso: string, by?: string): { text: string; title: string } {
+  const who = by ? ` by ${by}` : '';
+  return { text: stamp(iso) + who, title: stampFull(iso) + who };
+}
 
 function Bound({ k }: { k: APIKey }) {
   if (!k.tenant && !k.grants?.length) return <span className="faint">-</span>;
@@ -80,10 +97,10 @@ function Header({ revoked }: { revoked?: boolean }) {
 
 function Row({ k, who, mine, onRevoke }: { k: APIKey; who?: Authors; mine: boolean; onRevoke?(): void }) {
   const created = when(k.created_at, who?.created);
-  const revoked = k.revoked_at ? when(k.revoked_at, who?.revoked) : '';
+  const revoked = k.revoked_at ? when(k.revoked_at, who?.revoked) : undefined;
   const bound = boundText(k);
   // The phone's line under the name: what the desktop columns show.
-  const sub = [k.role, `${k.prefix}…`, bound, `created ${created}`, revoked && `revoked ${revoked}`].filter(Boolean).join(' · ');
+  const sub = [k.role, `${k.prefix}…`, bound, `created ${created.text}`, revoked && `revoked ${revoked.text}`].filter(Boolean).join(' · ');
   return (
     <div className={k.revoked_at ? 'ky-tr ky-row rv' : 'ky-tr ky-row'}>
       <span className="ky-name">
@@ -95,9 +112,9 @@ function Row({ k, who, mine, onRevoke }: { k: APIKey; who?: Authors; mine: boole
       <span className="ky-bound">
         <Bound k={k} />
       </span>
-      <span className="ky-ell" title={created}>{created}</span>
-      {k.revoked_at ? (
-        <span className="ky-ell" title={revoked}>{revoked}</span>
+      <span className="ky-ell" title={created.title}>{created.text}</span>
+      {revoked ? (
+        <span className="ky-ell" title={revoked.title}>{revoked.text}</span>
       ) : (
         <span className="ky-act">
           <Button size="xs" aria-label={`Revoke key ${k.name}`} onClick={onRevoke}>Revoke</Button>
@@ -160,7 +177,15 @@ function KeyList() {
 
   let body;
   if (keys.error !== undefined) body = <ErrorState error={keys.error} onRetry={keys.reload} />;
-  else if (!keys.data) body = null;
+  else if (!keys.data) {
+    body = (
+      <div className="scroll">
+        <div className="content">
+          <p className="ky-hint">Loading the keys...</p>
+        </div>
+      </div>
+    );
+  }
   else {
     const { live, revoked } = split(Array.isArray(keys.data) ? keys.data : []);
     body = (

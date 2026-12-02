@@ -8,7 +8,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { agentFixtures } from '../agents/fixtures';
-import { authors, boundText, split } from './Keys';
+import { authors, boundText, split, stamp, stampFull } from './Keys';
 import { DEMO_KEY, keyFixtures } from './fixtures';
 import { nav } from './index';
 
@@ -88,6 +88,12 @@ describe('keys', () => {
     expect(within(triage).getByText(/by bo@example\.com$/, { selector: '.ky-ell' })).toBeTruthy();
     expect(within(triage).queryByRole('button')).toBeNull();
 
+    // A key from another year shows the year; the hover has the full date and time.
+    const old = row('Revoked keys', 'old-ingest');
+    const made = within(old).getByText(/, \d{4} by admin$/, { selector: '.ky-ell' });
+    expect(made.getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} by admin$/);
+    expect(within(ci).getByText(/by ana@example\.com$/, { selector: '.ky-ell' }).getAttribute('title')).toMatch(/, \d{4}, \d{2}:\d{2} by ana@example\.com$/);
+
     // The phone's line under the name holds what the columns show.
     expect(ci.querySelector('.ky-sub')!.textContent).toMatch(/^change · bobr_Zp81mKr… · created .+ by ana@example\.com$/);
     expect(document.body.textContent).not.toMatch(WHOLE_KEY);
@@ -113,7 +119,7 @@ describe('keys', () => {
     expect(screen.queryByRole('complementary', { name: 'Revoke key ci-deploy' })).toBeNull();
     const sent = deletes(calls);
     expect(sent).toHaveLength(1);
-    expect(sent[0].path).toBe('/admin/v1/keys/key-2');
+    expect(sent[0].path).toBe('/admin/v1/keys/key-3');
     expect(sent[0].headers['X-Bobr-Reason']).toBe('the deploy job moved');
     expect(names('Live keys')).not.toContain('ci-deploy');
     expect(names('Revoked keys')[0]).toBe('ci-deploy');
@@ -139,7 +145,7 @@ describe('keys', () => {
     const panel = screen.getByRole('complementary', { name: 'Revoke key admin' });
     await user.type(within(panel).getByLabelText('Reason'), 'try the last admin key');
     await user.click(within(panel).getByRole('button', { name: 'Revoke key' }));
-    expect(await within(panel).findByText("the project's last admin key cannot be revoked")).toBeTruthy();
+    expect(await within(panel).findByText("this is the project's last admin key")).toBeTruthy();
     expect(within(panel).getByRole('button', { name: 'Revoke key' }).hasAttribute('disabled')).toBe(false);
     expect(names('Live keys')).toContain('admin');
   });
@@ -159,13 +165,25 @@ describe('keys', () => {
     await user.type(screen.getByLabelText('Reason'), 'for the release agent');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(await screen.findByText(DEMO_KEY)).toBeTruthy();
-    // The link under the shown-once key, not the sidebar's.
-    await user.click(within(screen.getByText(/to revoke it when the agent is done\.$/)).getByRole('link', { name: 'Keys' }));
+    // No link leaves the shown-once key: the hint to Keys is back with the form after Done.
+    expect(screen.queryByText(/when its agent is done\.$/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(within(screen.getByText(/when its agent is done\.$/)).getByRole('link', { name: 'Keys' }));
     await screen.findByRole('heading', { level: 2, name: 'Live keys' });
     expect(names('Live keys')[0]).toBe('release-bot');
     expect(within(row('Live keys', 'release-bot')).getByText('bobr_DEMOdem…')).toBeTruthy();
     // Leaving Agents dropped the key: Keys shows its first 12 characters only.
     expect(document.body.textContent).not.toContain(DEMO_KEY);
+  });
+
+  it('says it is loading until the keys come', async () => {
+    let answer: (r: { body: APIKey[] }) => void = () => {};
+    const slow: FixtureRoute = { method: 'GET', path: '/admin/v1/keys', reply: () => new Promise((r) => { answer = r; }) };
+    renderWithApp({ routes: [slow, ...keyFixtures()], hash: '#/keys' });
+    expect(await screen.findByText('Loading the keys...')).toBeTruthy();
+    answer({ body: [] });
+    expect(await screen.findByText('No live keys.')).toBeTruthy();
+    expect(screen.queryByText('Loading the keys...')).toBeNull();
   });
 
   it('shows an error when the keys do not load, and tries again', async () => {
@@ -221,6 +239,18 @@ describe('key helpers', () => {
     expect(got.get('a')).toEqual({ created: 'ana@example.com', revoked: 'bo@example.com' });
     expect(got.get('b')).toEqual({ created: 'admin' });
     expect(got.has('c')).toBe(false);
+  });
+
+  it('stamp shows the year only for a date from another year, and stampFull always has it, with the time', () => {
+    const now = new Date(2026, 11, 2, 12, 0);
+    const at = (y: number, mo: number, d: number, h = 9, mi = 30) => new Date(y, mo, d, h, mi).toISOString();
+    expect(stamp(at(2026, 11, 2, 9, 0), now)).toBe('3 h ago');
+    expect(stamp(at(2026, 10, 26), now)).toBe('Nov 26');
+    expect(stamp(at(2025, 10, 26), now)).toBe('Nov 26, 2025');
+    // Within a day it is "ago", even across a new year.
+    expect(stamp(at(2026, 11, 31, 23, 0), new Date(2027, 0, 1, 1, 0))).toBe('2 h ago');
+    expect(stamp(at(2026, 11, 30), new Date(2027, 0, 1, 1, 0))).toBe('Dec 30, 2026');
+    expect(stampFull(at(2026, 10, 26, 14, 3))).toBe('Nov 26, 2026, 14:03');
   });
 
   it('boundText names the tenant and the grants', () => {

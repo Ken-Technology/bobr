@@ -40,10 +40,11 @@ interface Seed {
 }
 
 // SEEDS are oldest first, as the server lists keys. Their names stay clear of the ones the Agents tests create.
+// The first two were made over a year ago, so the list shows dates with their year.
 const SEEDS: Seed[] = [
-  { name: 'admin', role: 'admin', prefix: 'bobr_4hT9wQe', made: 64, by: 'bootstrap' },
+  { name: 'admin', role: 'admin', prefix: 'bobr_4hT9wQe', made: 420, by: 'bootstrap' },
+  { name: 'old-ingest', role: 'call', prefix: 'bobr_q2Lx7Vb', made: 400, by: 'admin', revoked: { days: 9, by: 'ana@example.com' } },
   { name: 'ci-deploy', role: 'change', prefix: 'bobr_Zp81mKr', made: 41, by: 'ana@example.com' },
-  { name: 'old-ingest', role: 'call', prefix: 'bobr_q2Lx7Vb', made: 38, by: 'admin', revoked: { days: 9, by: 'ana@example.com' } },
   { name: 'dashboard-reader', role: 'read', prefix: 'bobr_Rk3sYeu', made: 30, by: 'ana@example.com' },
   { name: 'checkout-web', role: 'call', prefix: 'bobr_8bVn0cH', made: 22, by: 'ana@example.com', tenant: 'tenant-a' },
   { name: 'triage-agent', role: 'change', prefix: 'bobr_mW5uJdN', made: 17, by: 'ana@example.com', revoked: { days: 3, by: 'bo@example.com' } },
@@ -115,7 +116,7 @@ export function keyFixtures(): FixtureRoute[] {
         if (!key) return error(404, 'not_found', `key ${id} does not exist`);
         if (key.revoked_at) return { body: { ...key } };
         if (key.role === 'admin' && keys.filter((k) => k.role === 'admin' && !k.revoked_at).length === 1) {
-          return error(409, 'conflict', "the project's last admin key cannot be revoked");
+          return error(409, 'conflict', "this is the project's last admin key");
         }
         key.revoked_at = new Date().toISOString();
         log(key, false, 'ana@example.com', reason, key.revoked_at);
