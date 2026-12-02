@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { callsLink, dailyCost, isoMidnight, monthOf, nextMonth, niceMax, previousMonth, type Row, totalsByKey } from './data';
+import {
+  axisFormat, callsLink, dailyCost, isoMidnight, monthOf, nextMonth, niceMax, previousMonth, type Row, sameDays, totalsByKey,
+} from './data';
 
 const now = new Date('2026-11-23T12:00:00Z');
 
@@ -138,5 +140,40 @@ describe('niceMax', () => {
   it('has a positive top with nothing spent', () => {
     expect(niceMax(0).top).toBeGreaterThan(0);
     expect(niceMax(0).step * 3).toBe(niceMax(0).top);
+  });
+});
+
+describe('axisFormat', () => {
+  // labels are the chart's y labels for a day's top spend, as the chart draws them.
+  const labels = (max: number) => {
+    const { top, step } = niceMax(max);
+    const f = axisFormat(step, top);
+    return [0, step, 2 * step, top].map(f);
+  };
+
+  it('writes every label of an axis in the precision of its step', () => {
+    expect(labels(0.00011)).toEqual(['$0', '$0.00004', '$0.00008', '$0.00012']); // not $0.000040 beside $0.00012
+    expect(labels(0.002)).toEqual(['$0', '$0.001', '$0.002', '$0.003']);
+    expect(labels(0.5)).toEqual(['$0', '$0.20', '$0.40', '$0.60']); // cents have two decimals at least
+    expect(labels(7)).toEqual(['$0', '$2.50', '$5.00', '$7.50']); // not $5 beside $2.50
+    expect(labels(50)).toEqual(['$0', '$20', '$40', '$60']);
+    expect(labels(951)).toEqual(['$0', '$400', '$800', '$1,200']);
+    expect(labels(7000)).toEqual(['$0', '$2,500', '$5,000', '$7,500']);
+    expect(labels(11_000)).toEqual(['$0', '$4k', '$8k', '$12k']);
+    expect(labels(2e7)).toEqual(['$0', '$10M', '$20M', '$30M']);
+  });
+
+  it('writes the baseline alone as $0', () => {
+    expect(axisFormat(1, 3)(0)).toBe('$0');
+  });
+});
+
+describe('sameDays', () => {
+  it('is the days of a month the headline compares with, up to its last', () => {
+    const oct = monthOf('2026-10', new Date('2026-11-23T12:00:00Z'));
+    const nov = monthOf('2026-11', new Date('2026-11-23T12:00:00Z'));
+    expect(sameDays(oct, 23)).toBe('Oct 1-23');
+    expect(sameDays(oct, 1)).toBe('Oct 1');
+    expect(sameDays(nov, 31)).toBe('Nov 1-30'); // on Dec 31, November's same days end on Nov 30
   });
 });

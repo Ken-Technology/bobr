@@ -45,6 +45,24 @@ describe('shell', () => {
     expect(within(sheet).getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 
+  it('closes the More sheet on Escape and puts the focus back on More', async () => {
+    const { user } = renderWithApp();
+    const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
+    const more = within(bar).getByRole('button', { name: 'More' });
+    await user.click(more);
+    const sheet = screen.getByRole('dialog', { name: 'More' });
+    within(sheet).getByRole('link', { name: 'Settings' }).focus(); // the focus is in the sheet, not on More
+    expect(document.activeElement).not.toBe(more);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull();
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(more);
+    // A key other than Escape leaves an open sheet open.
+    await user.click(more);
+    await user.keyboard('{ArrowDown}');
+    expect(screen.queryByRole('dialog', { name: 'More' })).toBeTruthy();
+  });
+
   it('scrolls only the More list, fading its foot while more is below, under a pinned theme and Sign out', async () => {
     // jsdom lays nothing out: every element says it is 600px tall with 400px showing.
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(600);

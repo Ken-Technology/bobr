@@ -96,11 +96,11 @@ describe('trace view: header and tree', () => {
     expect(within(s6).getByText('large-1')).toBeTruthy();
     const attempts = [...s6.querySelectorAll<HTMLElement>('.tv-at')];
     expect(attempts).toHaveLength(2);
-    expect(within(attempts[0]).getByText('Tier 1')).toBeTruthy();
+    expect(within(attempts[0]).getByText('Tier 0')).toBeTruthy(); // tiers count from 0, as the ledger does
     expect(within(attempts[0]).getByText('fake-a')).toBeTruthy();
     expect(within(attempts[0]).getByText('rate_limit')).toBeTruthy();
     expect(within(attempts[0]).getByText('error').className).toContain('fail');
-    expect(within(attempts[1]).getByText('Tier 1')).toBeTruthy(); // fake-b is the other vendor of tier 0
+    expect(within(attempts[1]).getByText('Tier 0')).toBeTruthy(); // fake-b is the other vendor of tier 0
     expect(within(attempts[1]).getByText('fake-b')).toBeTruthy();
     expect(within(attempts[1]).getByText('1.9 s')).toBeTruthy();
     expect(within(attempts[1]).getByText(money(0.025767))).toBeTruthy();
@@ -163,6 +163,7 @@ describe('trace view: side panel', () => {
     expect(args.tagName).toBe('PRE');
     expect(within(s3).getByText(/"status": "shipped"/).tagName).toBe('PRE');
     expect(within(s3).getByText('lookup_order')).toBeTruthy(); // the tool, among the facts
+    expect(within(s3).getByText('Started').nextElementSibling?.textContent).toMatch(/^[A-Z][a-z]{2} \d+, \d\d:\d\d:\d\d UTC$/);
     expect(within(s3).getByText('gen_ai.tool.call.arguments', { exact: false })).toBeTruthy();
 
     await user.click(pick(row(list, 1)));

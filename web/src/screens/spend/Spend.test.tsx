@@ -49,7 +49,7 @@ describe('spend', () => {
 
     expect(await screen.findByText('$500.00')).toBeTruthy();                // spent this month
     expect(screen.getByText('+117.4%')).toBeTruthy();                      // 500 against 230
-    expect(screen.getByText(/against \$230\.00 by Oct 23/)).toBeTruthy();  // October's days 1 to 23
+    expect(screen.getByText(/against \$230\.00 on Oct 1-23/)).toBeTruthy(); // October's days 1 to 23
     expect(screen.getByText('$666.67')).toBeTruthy();                       // projected: 500 / (22.5 / 30)
     expect(screen.getByText(/October closed at \$530\.00/)).toBeTruthy();
 
@@ -322,7 +322,7 @@ describe('spend', () => {
   it('says when the filter matches nothing, and links to the month without it', async () => {
     const { user } = renderWithApp({ routes: [{ ...spend, reply: () => ({ body: { rows: [] } }) }], hash: '#/spend?by=operation&group=nope' });
     expect(await screen.findByText('No calls in November match this filter.')).toBeTruthy();
-    expect(screen.getByText('Nothing spent in October by Oct 23')).toBeTruthy();  // not "by Oct 23" alone, read as November
+    expect(screen.getByText('Nothing spent on Oct 1-23')).toBeTruthy();  // the same days of last month
     // An all-zero month has no scale: the chart draws its $0 baseline and no gridline or label above it.
     const chart = screen.getByRole('img', { name: /^Daily spend/ });
     expect(chart.querySelectorAll('line.g-line')).toHaveLength(1);
@@ -355,7 +355,7 @@ describe('spend', () => {
         ? [row('support', '2026-12-31', 120)] : [row('support', '2026-11-30', 100)] } }),
     };
     renderWithApp({ routes: [dec], hash: '#/spend' });
-    expect(await screen.findByText(/against \$100\.00 by Nov 30/)).toBeTruthy();
+    expect(await screen.findByText(/against \$100\.00 on Nov 1-30/)).toBeTruthy();
   });
 
   it('leaves room for the y labels of a spend under a dollar', async () => {
@@ -367,9 +367,20 @@ describe('spend', () => {
     renderWithApp({ routes: [tiny], hash: '#/spend' });
     const svg = await screen.findByRole('img', { name: /^Daily spend,/ });
     const labels = [...svg.querySelectorAll('g text')];
-    expect(labels.map((t) => t.textContent)).toContain('$0.0030');
+    expect(labels.map((t) => t.textContent)).toEqual(['$0', '$0.001', '$0.002', '$0.003']); // one precision on the axis
     // An 11px label is at most 6.4px a character; it ends at its x, so it needs that much room on its left.
     for (const t of labels) expect(Number(t.getAttribute('x'))).toBeGreaterThanOrEqual(6.4 * t.textContent!.length);
+  });
+
+  it('writes the y labels of a spend in thousandths of a cent in one precision', async () => {
+    const tiny: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: () => ({ body: { rows: [row('support', '2026-11-02', 0.00011)] } }),
+    };
+    renderWithApp({ routes: [tiny], hash: '#/spend' });
+    const svg = await screen.findByRole('img', { name: /^Daily spend,/ });
+    expect([...svg.querySelectorAll('g text')].map((t) => t.textContent)).toEqual(['$0', '$0.00004', '$0.00008', '$0.00012']);
   });
 
   it('keeps the 44px label column for whole-dollar labels', async () => {

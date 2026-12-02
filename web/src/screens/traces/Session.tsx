@@ -5,7 +5,7 @@
 // root's input and output text (none when the trace is sensitive or has none), and its calls outside
 // any trace.
 import type { CallRow } from '../../api/types';
-import { count, duration, money } from '../../lib/format';
+import { count, duration, money, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { ErrorState, PageHeader, Status } from '../../ui/kit';
@@ -56,7 +56,7 @@ export function Session({ id }: { id: string }) {
           {data.calls.length > 0 && <h2 className="tl-head">Calls outside traces</h2>}
           {data.calls.length > 0 && (
             <Table label="Calls outside traces" className="tl-section" rows={data.calls} to={callHref} cols={[
-              ['Time', (c) => <a href={callHref(c)}>{c.started_at ? at(c.started_at) : ''}</a>], ['Operation', (c) => c.operation, 'mono'],
+              ['Time (UTC)', (c) => <a href={callHref(c)}>{c.started_at ? utcStamp(c.started_at) : ''}</a>], ['Operation', (c) => c.operation, 'mono'],
               ['Model', (c) => c.model, 'mono'], ['Status', (c) => <Status tone={TONE[c.status ?? 'error']}>{c.status}</Status>],
               ['Cost', (c) => money(c.cost_usd ?? 0), 'r'],
             ]} />

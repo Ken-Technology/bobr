@@ -4,6 +4,7 @@
 // The spend screen's arithmetic: months in UTC, and the sums over the rows of GET /admin/v1/spend.
 // Everything here is pure, so the screen only renders what these functions return.
 import type { SpendRow } from '../../api/types';
+import { count } from '../../lib/format';
 import { type Filters, filterHref } from '../../ui/filter';
 
 const DAY = 86_400_000;
@@ -112,6 +113,14 @@ export function callsLink(since: Date, until: Date, filters: Filters): string {
   return filterHref('calls', { ...filters, since: isoDate(since), until: isoDate(until) });
 }
 
+// sameDays is m's days 1 to day, the days the headline compares with: "Oct 1-23", or "Oct 1" alone.
+// The month may be shorter than the one it is compared with, so day stops at its last day.
+export function sameDays(m: Month, day: number): string {
+  const last = Math.min(day, m.days);
+  const mon = m.name.slice(0, 3);
+  return last > 1 ? `${mon} 1-${last}` : `${mon} 1`;
+}
+
 const STEPS = [1, 2, 2.5, 4, 5, 10];
 
 // niceMax is the chart's y scale: four gridlines 0, step, 2*step and 3*step = top, with top >= max
@@ -123,4 +132,24 @@ export function niceMax(max: number): { top: number; step: number } {
   const unit = STEPS.find((s) => s * power >= raw * (1 - 1e-9)) ?? 10;
   const step = Number((unit * power).toPrecision(12));
   return { top: Number((3 * step).toPrecision(12)), step };
+}
+
+// axisFormat writes the chart's y labels in one precision, the one its step needs: whole dollars,
+// "$400", "$1,200"; from $10,000 thousands, "$4k", "$12k", and from $10M millions, "$4M"; with a step
+// under a whole dollar as many decimals as the step has, at least two: "$0.20", "$0.40", "$0.60", or
+// "$0.00004", "$0.00008", "$0.00012". The baseline is "$0".
+export function axisFormat(step: number, top: number): (v: number) => string {
+  if (top >= 10_000) {
+    const [size, unit] = top >= 1e7 ? [1e6, 'M'] : [1e3, 'k'];
+    return (v) => (v === 0 ? '$0' : `$${count(v / size)}${unit}`);
+  }
+  const d = Number.isInteger(step) ? 0 : Math.max(2, decimals(step));
+  const f = new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  return (v) => (v === 0 ? '$0' : '$' + f.format(v));
+}
+
+// decimals is how many decimals x needs, at most 12.
+function decimals(x: number): number {
+  for (let d = 0; d < 12; d++) if (Math.abs(Number(x.toFixed(d)) - x) <= Math.abs(x) * 1e-9) return d;
+  return 12;
 }

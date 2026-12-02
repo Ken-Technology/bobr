@@ -9,6 +9,7 @@ import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
+import { href } from '../../shell/route';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented } from '../../ui/kit';
 import { headerProblem, NAME } from '../registry/registry';
 
@@ -246,6 +247,9 @@ function KeyCard() {
           <div className="ag-acts">
             <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Creating...' : 'Create key'}</Button>
           </div>
+          <p className="ag-hint">
+            Revoke a key on <a className="link" href={href('keys')}>Keys</a> when its agent is done.
+          </p>
         </form>
       )}
     </Card>

@@ -6,7 +6,7 @@
 // it is only ever React text, never markup, a link or an image source.
 import { Fragment, type ReactNode, useEffect, useState } from 'react';
 import { ApiError } from '../../api/client';
-import { dateShort, duration, timeOfDay } from '../../lib/format';
+import { duration, utcStamp, utcTime } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { ErrorState, Icon, Kbd, Panel, Status } from '../../ui/kit';
@@ -41,7 +41,7 @@ function Facts({ s }: { s: SpanDetail['span'] }) {
     ['Type', s.type],
     ['Status', <Status tone={TONE[s.status]}>{s.status}</Status>],
     ['Duration', duration(s.latency_ms)],
-    ['Started', `${dateShort(s.started_at)}, ${timeOfDay(s.started_at)}`],
+    ['Started', `${utcStamp(s.started_at, true)} UTC`],
   ];
   for (const [label, v] of [['Service', s.service], ['Operation', s.operation], ['Tool', s.tool], ['Agent', s.agent], ['Model', s.model]]) {
     if (v) rows.push([label as string, v]);
@@ -150,7 +150,7 @@ function Body({ d }: { d: SpanDetail }) {
           <h3>Events</h3>
           {s.events!.map((e, i) => (
             <div key={i} className="tv-event">
-              <b>{e.name}</b> <span className="muted">{timeOfDay(e.at)}</span>
+              <b>{e.name}</b> <span className="muted">{utcTime(e.at)} UTC</span>
               <Pairs className="tv-attrs" rows={attrRows(e.attributes)} />
             </div>
           ))}

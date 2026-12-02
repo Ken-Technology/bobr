@@ -112,6 +112,10 @@ describe('tenancy: vendor badges', () => {
     expect(within(r).getByText('region us')).toBeTruthy();
     expect(within(rowOf('fake-a')).getByText('None declared')).toBeTruthy();
     expect(screen.getByText('Privacy', { selector: '.th > span' })).toBeTruthy();
+    // A phone hides the column heads and puts privacy on its own line, so the cell says what it is; the
+    // desktop hides that label under its Privacy head.
+    expect(rowOf('fake-a').querySelector('.rg-priv')?.textContent).toBe('Privacy:None declared');
+    expect(within(z).getByText('Privacy:').className).toBe('rg-priv-l');
   });
 
   it('shows a route entry\'s own claims', async () => {

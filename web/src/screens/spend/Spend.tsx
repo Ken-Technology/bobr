@@ -16,7 +16,9 @@ import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, PageHeader, Segmented } from '../../ui/kit';
 import { CALL_FACETS } from '../calls/calls';
 import { Chart } from './Chart';
-import { callsLink, dailyCost, isoMidnight, type KeyTotal, type Month, monthOf, nextMonth, previousMonth, type Row, totalsByKey } from './data';
+import {
+  callsLink, dailyCost, isoMidnight, type KeyTotal, type Month, monthOf, nextMonth, previousMonth, type Row, sameDays, totalsByKey,
+} from './data';
 
 type By = 'group' | 'operation' | 'model' | 'vendor' | 'tenant' | 'variant';
 const BY: { value: By; label: string }[] = [
@@ -171,11 +173,12 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
   const prevShort = prevMonth.name.slice(0, 3);
   const monthLink = callsLink(month.start, month.end, filters);
 
-  // The month before may be shorter: on Dec 31 its same days end on Nov 30.
-  const when = today ? `by ${short(prevMonth, Math.min(today, prevMonth.days))}` : `in ${prevMonth.name}`;
+  // The same days of last month, "on Oct 1-23", or the whole month, "in October". The month before may
+  // be shorter: on Dec 31 its same days end on Nov 30.
+  const when = today ? `on ${sameDays(prevMonth, today)}` : `in ${prevMonth.name}`;
   const against = prevSame > 0
     ? <><b>{delta(total / prevSame - 1)}</b> against {money(prevSame)} {when}</>
-    : <>Nothing spent {today ? `in ${prevMonth.name} ` : ''}{when}</>;
+    : <>Nothing spent {when}</>;
 
   const hasWasted = cur.some((r) => r.wasted_cost_usd !== undefined);
   const wasted = sum(cur, (r) => r.wasted_cost_usd ?? 0);

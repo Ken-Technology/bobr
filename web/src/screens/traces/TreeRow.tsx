@@ -35,11 +35,11 @@ function CallFacts({ node }: { node: CallNode }) {
   );
 }
 
-// Attempt is one ledger row of the call; tiers count from 1, as the calls screen shows them.
+// Attempt is one ledger row of the call; tiers count from 0, as the ledger and the calls screen count them.
 function Attempt({ a }: { a: CallAttempt }) {
   return (
     <div className="tv-at">
-      <span className="tv-tier">Tier {a.tier + 1}</span>
+      <span className="tv-tier">Tier {a.tier}</span>
       <span>{a.vendor}</span>
       <span className="mono muted">{a.vendor_model}</span>
       <Status tone={callTone(a.status)}>{a.status}</Status>

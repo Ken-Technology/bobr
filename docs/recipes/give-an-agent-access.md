@@ -92,7 +92,7 @@ In your own project, run it from the project's folder without `--dir`. For an ag
 
 ## 5. Revoke the key
 
-When the agent is done, revoke its key by its id. It stops working at once:
+When the agent is done, revoke its key by its id, or with Revoke on the app's [Keys screen](../surfaces/app.md). It stops working at once:
 
 ```sh test
 bobr key revoke "$AGENT_KEY_ID" --reason "agent-1 is done"

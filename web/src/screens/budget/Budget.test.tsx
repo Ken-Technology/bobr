@@ -389,6 +389,16 @@ describe('budget detail screen', () => {
     expect(screen.queryByRole('heading', { name: 'Alerts' })).toBeNull();
   });
 
+  it('asks for nothing at #/budget with no name', async () => {
+    for (const hash of ['#/budget', '#/budget/']) {
+      const { calls } = renderWithApp({ hash, routes: routesAt() });
+      expect(await screen.findByText('No budget named')).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'All budgets' }).getAttribute('href')).toBe('#/budgets');
+      expect(calls.filter((c) => c.path.startsWith('/admin/v1/budget')).map((c) => `${c.method} ${c.path}`)).toEqual([]);
+      cleanup();
+    }
+  });
+
   it('decodes the name once, so a % in the address names a budget', async () => {
     const { calls } = renderWithApp({ hash: '#/budget/100%25', routes: routesAt() });
     expect(await screen.findByText('No budget named 100%')).toBeTruthy();

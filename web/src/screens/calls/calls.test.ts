@@ -155,9 +155,9 @@ describe('CALL_FACETS', () => {
     expect(errors('since:2026-11-20T08:00:00.5+02:00')).toEqual([]);
   });
 
-  it('takes a tier from 1 and a known status', () => {
+  it('takes an old link\'s tier from 1 and a known status', () => {
     expect(errors('tier:1 status:refused')).toEqual([]);
-    expect(errors('tier:0')).toHaveLength(1);
+    expect(errors('tier:0')).toEqual(['tier in an old link counts from 1; in the filter, tier:0 is the first tier.']);
     expect(errors('tier:1.5')).toHaveLength(1);
     expect(errors('status:lost')).toHaveLength(1);
   });

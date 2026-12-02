@@ -8,7 +8,7 @@
 // table, the cards and the paged body serve the sessions and users pages too.
 import { type ReactNode, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
-import { count, duration, money, tokens } from '../../lib/format';
+import { count, duration, money, tokens, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
@@ -174,7 +174,7 @@ export function TraceList({ query }: { query: URLSearchParams }) {
   const pickOrder = (o?: string) => (o === NEWEST ? undefined : o);
   // A filter the server refuses (400) keeps the rows shown, its message under the field.
   const refused = list.error instanceof ApiError && list.error.status === 400 ? list.error.message : undefined;
-  const dates = p.since && p.until ? `${at(p.since)} - ${at(p.until)}` : p.since ? `Since ${at(p.since)}` : p.until && `Until ${at(p.until)}`;
+  const dates = p.since && p.until ? `${utcStamp(p.since)} - ${at(p.until)}` : p.since ? `Since ${at(p.since)}` : p.until && `Until ${at(p.until)}`;
 
   return (
     <div className="tl an">
@@ -224,7 +224,7 @@ export function TraceList({ query }: { query: URLSearchParams }) {
       <Paged list={{ ...list, error: refused ? undefined : list.error }} empty={p.q ? 'No traces match this filter.' : 'No traces in this range'}
         emptyAction={p.q && <a className="link" href={listHref({ ...p, q: undefined, view: undefined })}>Clear filter</a>}>
         <Table label="Traces" rows={list.rows} to={traceHref} cols={[
-          ['Time', (t) => when(t.started_at, now), 'tl-muted'], ['Name', (t) => <><a href={traceHref(t)}>{t.name || t.trace_id}</a><Matches t={t} /></>],
+          ['Time (UTC)', (t) => when(t.started_at, now), 'tl-muted'], ['Name', (t) => <><a href={traceHref(t)}>{t.name || t.trace_id}</a><Matches t={t} /></>],
           ['User', (t) => <IdLink kind="users" id={t.user_id} />], ['Session', (t) => <IdLink kind="sessions" id={t.session_id} />],
           ['Duration', (t) => duration(t.duration_ms), 'r'], ['Steps', (t) => count(t.spans), 'r'], ['Calls', (t) => count(t.calls), 'r'],
           ['Cost', (t) => money(t.cost_usd), 'r'], ['Tokens', (t) => tokens(traceTokens(t)), 'r'], ['Errors', (t) => <Errors n={t.errors} />, 'r'],
@@ -232,7 +232,7 @@ export function TraceList({ query }: { query: URLSearchParams }) {
         ]} />
         <Cards label="Trace cards" rows={list.rows} to={traceHref}
           head={(t) => <><b>{t.name || t.trace_id}</b><Status tone={t.status === 'error' ? 'fail' : 'ok'}>{t.status}</Status></>}
-          facts={(t) => [when(t.started_at, now), duration(t.duration_ms), money(t.cost_usd), plural(t.spans, 'step'), plural(t.calls, 'call')]}
+          facts={(t) => [`${when(t.started_at, now)} UTC`, duration(t.duration_ms), money(t.cost_usd), plural(t.spans, 'step'), plural(t.calls, 'call')]}
           links={(t) => <><IdLink kind="users" id={t.user_id} /><IdLink kind="sessions" id={t.session_id} /><Matches t={t} /></>} />
       </Paged>
     </div>
