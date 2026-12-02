@@ -88,7 +88,7 @@ The CLI writes these codes itself, for failures that are not an answer from bobr
 | Code | Exit | When |
 | -- | -- | -- |
 | `usage` | 2 | the command line is wrong |
-| `config` | 3 | no usable connection: the config file, a URL that is not `http://` or `https://`, `BOBR_URL` without `BOBR_KEY`, `HOME` |
+| `config` | 3 | no usable connection: the config file, a URL that is not `http://` or `https://`, `BOBR_URL` without `BOBR_KEY`, no key at all, `HOME` |
 | `unreachable` | 4 | no answer from bobr |
 | `local` | 1 | a local step failed: standard input, a file to read, printing, saving |
 | `http` | 3, 5 or 6 | an error answer whose body is not JSON, usually from a proxy in front of bobr or a `BOBR_URL` that points at another server |
@@ -115,6 +115,24 @@ Every other code comes from bobr: `unauthorized` (401, exit 3); `forbidden` (403
 ```sh
 BOBR_URL=http://bobr-b:8080 BOBR_KEY=<a key for bobr-b> bobr status
 ```
+
+- **Symptom:** a command exits 3 with `no API key`.
+- **Cause:** neither `BOBR_KEY` nor the config file holds a key. The CLI says so instead of sending a request bobr would refuse:
+
+```sh test exit=3
+BOBR_KEY= HOME=/nonexistent bobr status --json
+```
+
+```text output
+{
+  "error": {
+    "code": "config",
+    "message": "no API key: set BOBR_KEY, or run bobr init to create a project and save its key"
+  }
+}
+```
+
+- **Fix:** set `BOBR_KEY` to a key an admin made for you with `bobr key create`, or, on a new server, run `bobr init` to create a project and save its first key.
 
 ### `unreachable` (exit 4)
 

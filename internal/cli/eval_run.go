@@ -84,7 +84,7 @@ func runEvalRun(ctx context.Context, env Env, args []string) int {
 		if err != nil {
 			return fail(env, *jsonOut, ExitConfig, CodeConfig, err.Error(), "")
 		}
-		if p := urlProblem(conn.url); p != "" {
+		if p := sendProblem(conn); p != "" {
 			return fail(env, *jsonOut, ExitConfig, CodeConfig, p, "")
 		}
 		run, err := evalclient.Resume(ctx, evalClientOptions(env, conn), *resume)
@@ -128,7 +128,7 @@ func runEvalRun(ctx context.Context, env Env, args []string) int {
 	if err != nil {
 		return fail(env, *jsonOut, ExitConfig, CodeConfig, err.Error(), "")
 	}
-	if p := urlProblem(conn.url); p != "" {
+	if p := sendProblem(conn); p != "" {
 		return fail(env, *jsonOut, ExitConfig, CodeConfig, p, "")
 	}
 	// A runner: candidate runs on this machine: the run is a client run, executed here.

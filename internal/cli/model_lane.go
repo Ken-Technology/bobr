@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -158,7 +159,7 @@ func laneDefine(fs *flag.FlagSet, verb string) laneFlags {
 		vendor:     fs.String("vendor", "", "the entry's vendor; required"),
 		lane:       fs.String("lane", "", "the entry's lane: flex or batch; required"),
 		reason:     fs.String("reason", "", "why this change is made; it is stored on the change (default: bobr model lane "+verb+" <model>)"),
-		onBehalfOf: fs.String("on-behalf-of", "", "the issue or person this change is made for"),
+		onBehalfOf: fs.String("on-behalf-of", "", catalog.OnBehalfHelp),
 		dryRun:     fs.Bool("dry-run", false, "check the change and show it, without writing anything"),
 		jsonOut:    fs.Bool("json", false, "print the answer as JSON"),
 	}

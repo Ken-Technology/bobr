@@ -109,7 +109,7 @@ func TestLabelPrint(t *testing.T) {
 			"helpful: 0 pending, 34 done\nnext: bobr judge calibrate <judge>\n"},
 		{`{"queues":[{"rubric":"accurate","pending":3,"done":1,"skipped":2,"locked":1},{"rubric":"helpful","pending":2,"done":0,"skipped":0,"locked":0}]}`,
 			"accurate: 3 pending, 1 done, 2 skipped, 1 locked\nhelpful: 2 pending, 0 done\nnext: open Labels in the app to label 5 pending items\n"},
-		{`{"queues":[]}`, "next: bobr judge calibrate <judge>\n"},
+		{`{"queues":[]}`, "no label queues\nnext: bobr label enqueue --rubric <rubric> --from-run <run>\n"},
 	} {
 		b.Reset()
 		if err := queues.Print(&b, []byte(c.body)); err != nil {

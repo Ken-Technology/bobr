@@ -181,6 +181,13 @@ func TestViewsPresetsStay(t *testing.T) {
 	if !reflect.DeepEqual(v, want) {
 		t.Fatalf("GET cost-by-operation: %+v, want %+v", v, want)
 	}
+	// A preset has no updated_at, alone or in the list: bobr ships it and nobody saved it.
+	for _, path := range []string{"/admin/v1/views/cost-by-operation", "/admin/v1/views"} {
+		resp, body = viewsAs(t, srv, changer, "GET", path, "")
+		if resp.StatusCode != http.StatusOK || strings.Contains(string(body), "updated_at") {
+			t.Errorf("GET %s: %d %s, want no updated_at on a preset", path, resp.StatusCode, body)
+		}
+	}
 }
 
 // Each bad request answers 400 invalid with its message, and the checks run in their order.

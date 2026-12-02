@@ -115,7 +115,7 @@ type View struct {
 	Owner     string    `json:"owner"`
 	Page      string    `json:"page"` // one of ViewPages
 	Query     QuerySpec `json:"query"`
-	UpdatedAt time.Time `json:"updated_at"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"` // absent on a preset, which bobr ships and nobody saved
 	UpdatedBy string    `json:"updated_by"`
 }
 

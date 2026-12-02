@@ -156,9 +156,17 @@ type Command struct {
 	// message to an outside endpoint (otel replay, channel test), so the MCP server does not list it as read-only.
 	// A Write always mutates.
 	Mutates bool
-	// Destructive marks a command that deletes data without being a Write (view delete), so the MCP server lists
-	// it as destructive, and so not read-only. A Write always is.
+	// Destructive marks a command that deletes data without being a Write (view delete, comment delete), or that
+	// cancels or stops work so what is left undone is dropped (batch cancel, eval stop), so the MCP server lists it
+	// as destructive, and so not read-only. A Write always is.
 	Destructive bool
+	// OneOf names arguments of which a call gives exactly one, such as a comment's target, trace or session. Build
+	// still checks it; the MCP tool's description says it, since a tool's input schema cannot.
+	OneOf []string
+	// ToolAnswer, when set, turns a 2xx answer into the MCP tool's answer: for a list command whose route answers
+	// a whole object (variant list reads the operation), the list the CLI prints, as {"<items>": [...]} like the
+	// other lists. The CLI's --json prints the answer as it came.
+	ToolAnswer func(body []byte) ([]byte, error)
 }
 
 // ToolName is the MCP tool name of c: its words joined by "_", each "-" in a word made "_" too, so every tool name
@@ -178,6 +186,10 @@ func (c Command) Usage() string {
 	return s
 }
 
+// OnBehalfHelp is the help of every on-behalf-of argument. A key with the change role must give it; a signed-in
+// person who leaves it out acts for themselves, and an admin key needs none.
+const OnBehalfHelp = "the issue or person this change is made for; required with a key of the change role"
+
 // AllArgs is c.Args, plus reason and on-behalf-of (strings) and dry-run (bool) when c.Write.
 func (c Command) AllArgs() []Arg {
 	args := slices.Clone(c.Args)
@@ -191,7 +203,7 @@ func (c Command) AllArgs() []Arg {
 		}
 		args = append(args,
 			Arg{Name: "reason", Kind: ArgString, Required: c.NeedsReason, Help: reason},
-			Arg{Name: "on-behalf-of", Kind: ArgString, Help: "the issue or person this change is made for"},
+			Arg{Name: "on-behalf-of", Kind: ArgString, Help: OnBehalfHelp},
 			Arg{Name: "dry-run", Kind: ArgBool, Help: "check the change and show it, without writing anything"},
 		)
 	}

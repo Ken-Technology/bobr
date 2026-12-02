@@ -106,15 +106,27 @@ func TestPromptSetTextFile(t *testing.T) {
 func TestConnection(t *testing.T) {
 	srv := servertest.Start(t)
 
-	// No key and no config file: the server refuses.
-	env := map[string]string{"BOBR_URL": srv.URL, "HOME": t.TempDir()}
+	// No key and no config file: the CLI says how to set one, and sends nothing. --curl, which sends nothing either,
+	// still prints the request.
+	keyless := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("a command with no key sent %s %s", r.Method, r.URL.Path)
+	}))
+	defer keyless.Close()
+	env := map[string]string{"BOBR_URL": keyless.URL, "HOME": t.TempDir()}
 	_, stderr, code := run(env, "", "status")
-	if code != 3 || !strings.HasPrefix(stderr, "error: unauthorized: missing API key") {
+	if code != 3 || stderr != "error: no API key: set BOBR_KEY, or run bobr init to create a project and save its key\n" {
 		t.Fatalf("status with no key: exit %d, %q", code, stderr)
 	}
 	stdout, _, code := run(env, "", "status", "--json")
-	if code != 3 || !strings.Contains(stdout, `"unauthorized"`) {
+	if code != 3 || !strings.Contains(stdout, `"code": "config"`) || !strings.Contains(stdout, "no API key: set BOBR_KEY") {
 		t.Fatalf("status --json with no key: exit %d, %q", code, stdout)
+	}
+	if stdout, _, code = run(env, "", "status", "--curl"); code != 0 || !strings.HasPrefix(stdout, "curl ") || !strings.Contains(stdout, "/admin/v1/status") {
+		t.Fatalf("status --curl with no key: exit %d, %q", code, stdout)
+	}
+	// A local command that sends a request says it too.
+	if _, stderr, code = run(env, "", "price", "set", "small-1", "--input", "1", "--output", "2"); code != 3 || !strings.Contains(stderr, "no API key") {
+		t.Fatalf("price set with no key: exit %d, %q", code, stderr)
 	}
 
 	// The config file fills what the environment leaves unset.

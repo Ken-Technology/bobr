@@ -4,7 +4,6 @@
 package catalog
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -51,7 +50,30 @@ func init() {
 			return getObject(core.KindSettings, settingsName), nil
 		},
 		Print: printMembers,
+		ToolAnswer: func(body []byte) ([]byte, error) {
+			rows, err := memberRows(body)
+			return toolList("members", rows, err)
+		},
 	})
+}
+
+// memberRow is one member as bobr member list prints it and the member_list tool answers it.
+type memberRow struct {
+	Who  string `json:"who"`
+	Role string `json:"role"`
+}
+
+// memberRows reads the members of the settings object, sorted by who.
+func memberRows(body []byte) ([]memberRow, error) {
+	spec, err := settingsSpec(body)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]memberRow, 0, len(spec.Members))
+	for _, who := range slices.Sorted(maps.Keys(spec.Members)) {
+		rows = append(rows, memberRow{Who: who, Role: fmt.Sprint(spec.Members[who])})
+	}
+	return rows, nil
 }
 
 // membersPatch is the PATCH of the settings object that merges members into its members: a nil role removes one.
@@ -62,18 +84,14 @@ func membersPatch(members map[string]any) Request {
 
 // printMembers prints one line per member of the settings object, sorted by who.
 func printMembers(w io.Writer, body []byte) error {
-	var o core.Object
-	if err := json.Unmarshal(body, &o); err != nil {
-		return err
-	}
-	var spec core.SettingsSpec
-	if err := json.Unmarshal(o.Spec, &spec); err != nil {
+	rows, err := memberRows(body)
+	if err != nil {
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "WHO\tROLE")
-	for _, who := range slices.Sorted(maps.Keys(spec.Members)) {
-		fmt.Fprintf(tw, "%s\t%s\n", who, spec.Members[who])
+	for _, r := range rows {
+		fmt.Fprintf(tw, "%s\t%s\n", r.Who, r.Role)
 	}
 	return tw.Flush()
 }

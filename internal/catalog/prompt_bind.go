@@ -92,7 +92,7 @@ func isVersion(s string) bool {
 
 // printPromptBind prints a bind or an unbind: "operation <op> now binds <ref>" (with " (variant <v>)") or "operation
 // <op> binds no prompt", then " (change <id>)"; "operation <op> is unchanged (v<N>)", or "dry run: operation <op>
-// would be v<N>; nothing was written".
+// would be version N; nothing was written".
 func printPromptBind(w io.Writer, body []byte) error {
 	var a writeAnswer
 	if err := json.Unmarshal(body, &a); err != nil {
@@ -104,7 +104,7 @@ func printPromptBind(w io.Writer, body []byte) error {
 		_, err := fmt.Fprintf(w, "operation %s is unchanged (v%d)\n", o.Name, o.Version)
 		return err
 	case a.Change.ID == 0:
-		_, err := fmt.Fprintf(w, "dry run: operation %s would be v%d; nothing was written\n", o.Name, o.Version)
+		_, err := fmt.Fprintf(w, "dry run: operation %s would be version %d; nothing was written\n", o.Name, o.Version)
 		return err
 	}
 	variant, ref, err := movedBinding(a.Change)

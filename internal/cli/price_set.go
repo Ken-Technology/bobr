@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -231,7 +232,7 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 	clearPrice := fs.Bool("clear", false, "start from an empty price; with --vendor and no other price flag, remove the override")
 	force := fs.Bool("force", false, "accept a token rate above 1000 USD per million tokens")
 	reason := fs.String("reason", "", "why this change is made; it is stored on the change (default: bobr price set <model>)")
-	onBehalfOf := fs.String("on-behalf-of", "", "the issue or person this change is made for")
+	onBehalfOf := fs.String("on-behalf-of", "", catalog.OnBehalfHelp)
 	dryRun := fs.Bool("dry-run", false, "check the change and show it, without writing anything")
 	jsonOut := fs.Bool("json", false, "print the answer as JSON")
 	pos, code, ok := localParse(env, c, fs, args)

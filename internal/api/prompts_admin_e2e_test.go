@@ -117,7 +117,7 @@ func TestPromptSetFromFile(t *testing.T) {
 	admLine(t, "the same prompt set", out, "support/reply-system is unchanged (v1)")
 
 	out = srv.MustCLI(t, "prompt", "set", "support/reply-system", "--text", "Hello {{customer_name}}", "--dry-run")
-	admLine(t, "prompt set --dry-run", out, "dry run: support/reply-system would be v2; nothing was written")
+	admLine(t, "prompt set --dry-run", out, "dry run: prompt support/reply-system would be version 2; nothing was written")
 	if show, _ = admJSON(t, srv, "prompt", "show", "support/reply-system"); at(show, "newest_version") != 1.0 {
 		t.Fatalf("after the dry run: %v", show)
 	}

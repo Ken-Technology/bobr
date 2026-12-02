@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,6 +94,10 @@ func init() {
 			return getObject(core.KindOperation, v.String("op")), nil
 		},
 		Print: printVariants,
+		ToolAnswer: func(body []byte) ([]byte, error) {
+			rows, err := variantRows(body)
+			return toolList("variants", rows, err)
+		},
 	})
 }
 
@@ -167,18 +172,26 @@ func variantSettingsPatch(v Values) (map[string]any, error) {
 	return patch, nil
 }
 
-// printVariants prints an operation object's variants, one line each under NAME WEIGHT SHARE MODEL. The share is
-// the variant's weight over the sum of the weights, rounded to one decimal place. The model is the variant's own,
-// else the operation's, else "-". An operation with no variants runs default at 100.
-func printVariants(w io.Writer, body []byte) error {
+// variantRow is one variant as bobr variant list prints it and the variant_list tool answers it.
+type variantRow struct {
+	Name     string        `json:"name"`
+	Weight   int           `json:"weight"`
+	Share    float64       `json:"share"`             // the share of calls it draws now, from 0 to 1, to three places
+	Model    string        `json:"model,omitempty"`   // its own model, else the operation's
+	Settings core.Settings `json:"settings,omitzero"` // its own settings, over the operation's
+}
+
+// variantRows reads an operation object's variants. The share is the variant's weight over the sum of the weights.
+// An operation with no variants runs default at 100.
+func variantRows(body []byte) ([]variantRow, error) {
 	var o core.Object
 	if err := json.Unmarshal(body, &o); err != nil {
-		return err
+		return nil, err
 	}
 	var spec core.OperationSpec
 	if len(o.Spec) > 0 {
 		if err := json.Unmarshal(o.Spec, &spec); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	vs := spec.Variants
@@ -189,21 +202,29 @@ func printVariants(w io.Writer, body []byte) error {
 	for _, v := range vs {
 		sum += v.Weight
 	}
+	rows := make([]variantRow, 0, len(vs))
+	for _, v := range vs {
+		r := variantRow{Name: v.Name, Weight: v.Weight, Model: cmp.Or(v.Settings.Model, spec.Settings.Model), Settings: v.Settings}
+		if sum > 0 {
+			r.Share = math.Round(float64(v.Weight)*1000/float64(sum)) / 1000
+		}
+		rows = append(rows, r)
+	}
+	return rows, nil
+}
+
+// printVariants prints an operation object's variants, one line each under NAME WEIGHT SHARE MODEL. The share is a
+// percentage, to one decimal place. The model is the variant's own, else the operation's, else "-".
+func printVariants(w io.Writer, body []byte) error {
+	rows, err := variantRows(body)
+	if err != nil {
+		return err
+	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tWEIGHT\tSHARE\tMODEL")
-	for _, v := range vs {
-		share := 0.0
-		if sum > 0 {
-			share = math.Round(float64(v.Weight)*1000/float64(sum)) / 10
-		}
-		model := v.Settings.Model
-		if model == "" {
-			model = spec.Settings.Model
-		}
-		if model == "" {
-			model = "-"
-		}
-		fmt.Fprintf(tw, "%s\t%d\t%s%%\t%s\n", v.Name, v.Weight, strconv.FormatFloat(share, 'f', -1, 64), model)
+	for _, r := range rows {
+		share := math.Round(r.Share*1000) / 10
+		fmt.Fprintf(tw, "%s\t%d\t%s%%\t%s\n", r.Name, r.Weight, strconv.FormatFloat(share, 'f', -1, 64), cmp.Or(r.Model, "-"))
 	}
 	return tw.Flush()
 }

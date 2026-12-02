@@ -386,9 +386,9 @@ One tool per command of the catalog, except a command marked CLI-only (`CLIOnly`
 
 - **name:** `catalog.ToolName` of the command: its words joined by `_`, with each `-` in a word made `_` too. `bobr group add` is `group_add`, `bobr secret list` is `secret_list`, `bobr calls list` is `calls_list`, `bobr tenant-key mode` is `tenant_key_mode`.
 - **title:** `bobr` and the words, like `bobr group add`.
-- **description:** the command's one-line help. A command that changes config adds that it is an audited write.
-- **inputSchema:** one property per argument, keyed by the flag's name without dashes (`max-tokens`, `on-behalf-of`, `dry-run`). The positional argument is a property too, by its name: `bobr op add support.reply` is `{"name": "support.reply"}`. A string flag takes a string, a number flag a number (a whole number where the CLI wants one), a yes-or-no flag `true` or `false`, and a repeatable flag an array of strings. An argument the schema does not list is refused.
-- **annotations:** `{"readOnlyHint": false, "destructiveHint": true}` on a tool that changes config or deletes data (`view_delete`), `{"readOnlyHint": false, "destructiveHint": false}` on one that stores data without changing config (`outcome_add`, `view_save`) or sends stored data or a test message to an outside endpoint (`otel_replay`, `traces_send`, `otel_test`, `channel_test`), and `{"readOnlyHint": true, "destructiveHint": false}` on every other. They are hints for the client to show; bobr's checks do not read them.
+- **description:** the command's one-line help. A command that changes config adds that it is an audited write. A command that takes exactly one of some arguments says so, as `comment_list` does with `Give exactly one of trace and session.` and `score_list` with `Give exactly one of call, trace and session.`: the input schema has no `oneOf` at its top level, which several clients refuse.
+- **inputSchema:** one property per argument, keyed by the flag's name without dashes (`max-tokens`, `on-behalf-of`, `dry-run`). The positional argument is a property too, by its name: `bobr op add support.reply` is `{"name": "support.reply"}`. A string flag takes a string, a number flag a number (a whole number where the CLI wants one), a yes-or-no flag `true` or `false`, and a repeatable flag an array of strings. An argument the schema does not list is refused. A description names the tool's other arguments as properties, `with trace: a span id`, where the CLI's help says `--trace`.
+- **annotations:** `{"readOnlyHint": false, "destructiveHint": true}` on a tool that changes config, deletes data (`view_delete`, `comment_delete`) or drops work not done yet (`batch_cancel`, `eval_stop`), `{"readOnlyHint": false, "destructiveHint": false}` on one that stores data without changing config (`outcome_add`, `view_save`) or sends stored data or a test message to an outside endpoint (`otel_replay`, `traces_send`, `otel_test`, `channel_test`), and `{"readOnlyHint": true, "destructiveHint": false}` on every other. They are hints for the client to show; bobr's checks do not read them.
 
 The A/B tools are `ab_list`, `ab_show`, `ab_report`, `ab_history`, `ab_plan`, `ab_start`, `ab_ramp`, `ab_stop`, `ab_conclude` and `ab_replay`, the variant tools `variant_add`, `variant_set`, `variant_rm` and `variant_list`, and `outcome_add` and `outcome_list`. An agent creates an experiment with the `set` tool, kind `experiment`. [A/B tests](ab.md) explains them.
 
@@ -407,7 +407,7 @@ The commands the CLI runs itself are not tools: `help`, `init`, `serve`, `versio
 Every tool that changes config is an audited write, and its change row records why and for whom:
 
 - `reason` is **required** over MCP, on every write. The CLI fills a missing reason with the command line; an agent says why instead. A missing or blank reason is refused before any request is sent.
-- `on-behalf-of` names the issue or the person the agent acts for. It is stored on the change row.
+- `on-behalf-of` names the issue or the person the agent acts for. It is stored on the change row. A key with the `change` role must give it: without it the write comes back as a tool error with the code `invalid` and the message `on-behalf-of is required for a change key: name the person or issue the change is for`. An `admin` key may leave it out.
 - `dry-run: true` checks the change and shows it without writing anything.
 
 ## Roles
@@ -471,12 +471,15 @@ The result holds one text block, the admin API's answer as indented JSON (shorte
 }
 ```
 
+Four list tools read their list out of a larger object, so they answer the list, as the CLI prints it, in the shape of the other list tools: `variant_list` answers `{"variants": [{"name", "weight", "share", "model", "settings"}]}` (`share` from 0 to 1), `member_list` `{"members": [{"who", "role"}]}`, `channel_list` `{"channels": [{"name", "type", ...}], "health_channel"}` and `otel_exporter_list` `{"exporters": [{"name", "endpoint", ...}]}`, each sorted by name, with an empty list as `[]`. `bobr <command> --json` prints the admin API's answer for them: the operation, or the project's settings.
+
 A call that fails is still a result, with `isError: true` and the error in the text, in the admin API's format `{"error": {"code", "message"}}`:
 
-- an error answer of the admin API (`not_found`, `conflict`, `forbidden`, ...) as it came;
+- an error answer of the admin API (`not_found`, `conflict`, `forbidden`, ...) as it came, except that a message naming a header the tool sends from an argument names the argument: the admin API's `X-Bobr-On-Behalf-Of is required for a change key` is `on-behalf-of is required for a change key` over MCP. An HTTP caller still reads the header's name;
 - a 200 answer that holds a failed call, such as a `prompt_run` whose column a test spend cap refused (`budget_exceeded` in `columns[0].error`), as it came: the answers for which the CLI exits 5 or 6;
-- `usage`: the arguments are wrong (a missing `reason`, a string for a number, an unknown argument, a line break in `reason`), and nothing was sent;
-- `unreachable`: `bobr mcp` could not reach the bobr server.
+- `usage`: the arguments are wrong (a missing `reason`, a string for a number, an unknown argument, a line break in `reason`, neither or both of `trace` and `session` on `comment_list`), and nothing was sent. The message names arguments, not the CLI's flags: `name one target: trace or session`;
+- `unreachable`: `bobr mcp` could not reach the bobr server;
+- `local`: a list tool above could not read the answer it got.
 
 These are the codes `bobr <command> --json` prints for the same failures, so an agent reads one set of codes. A tool name bobr does not have, or a message it cannot read, is a JSON-RPC error instead.
 

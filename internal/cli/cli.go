@@ -209,6 +209,9 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 		}
 		return ExitOK
 	}
+	if p := keyProblem(c); p != "" {
+		return fail(env, asJSON, ExitConfig, CodeConfig, p, "")
+	}
 	status, body, err := send(ctx, c, req)
 	if err != nil {
 		return fail(env, asJSON, ExitNetwork, CodeUnreachable, fmt.Sprintf("cannot reach bobr at %s: %v", c.url, err), "")

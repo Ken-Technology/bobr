@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -36,6 +37,10 @@ func init() {
 			return getObject(core.KindSettings, settingsName), nil
 		},
 		Print: printExporters,
+		ToolAnswer: func(body []byte) ([]byte, error) {
+			rows, err := exporterRows(body)
+			return toolList("exporters", rows, err)
+		},
 	})
 	register(Command{
 		Path:        []string{"otel", "exporter", "delete"},
@@ -120,38 +125,51 @@ func printOtelStatus(w io.Writer, body []byte) error {
 
 // printExporters prints one line per exporter of the settings object, sorted by name, with the defaults shown.
 func printExporters(w io.Writer, body []byte) error {
-	var o core.Object
-	if err := json.Unmarshal(body, &o); err != nil {
+	rows, err := exporterRows(body)
+	if err != nil {
 		return err
 	}
-	var spec core.SettingsSpec
-	if err := json.Unmarshal(o.Spec, &spec); err != nil {
-		return err
-	}
-	if spec.Observability == nil || len(spec.Observability.Exporters) == 0 {
+	if len(rows) == 0 {
 		_, err := fmt.Fprintln(w, "no exporters; add one with bobr otel exporter set")
 		return err
 	}
-	exporters := spec.Observability.Exporters
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tENDPOINT\tPROTOCOL\tCONTENT\tSAMPLE\tSTATE")
-	for _, name := range slices.Sorted(maps.Keys(exporters)) {
-		e := exporters[name]
-		protocol, content, sample, state := e.Protocol, e.Content, e.Sample, "enabled"
-		if protocol == "" {
-			protocol = core.ProtocolProtobuf
-		}
-		if content == "" {
-			content = core.ContentRef
-		}
-		if sample == 0 {
-			sample = 1
-		}
+	for _, e := range rows {
+		state := "enabled"
 		if e.Disabled {
 			state = "disabled"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", name, e.Endpoint, protocol, content,
-			strconv.FormatFloat(sample, 'g', -1, 64), state)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Name, e.Endpoint, e.Protocol, e.Content,
+			strconv.FormatFloat(e.Sample, 'g', -1, 64), state)
 	}
 	return tw.Flush()
+}
+
+// exporterRow is one exporter as bobr otel exporter list prints it and the otel_exporter_list tool answers it: its
+// name and its settings, with the protocol, content and sample it gets by default filled in.
+type exporterRow struct {
+	Name string `json:"name"`
+	core.ExporterSpec
+}
+
+// exporterRows reads the exporters of the settings object, sorted by name.
+func exporterRows(body []byte) ([]exporterRow, error) {
+	spec, err := settingsSpec(body)
+	if err != nil {
+		return nil, err
+	}
+	var exporters map[string]core.ExporterSpec
+	if spec.Observability != nil {
+		exporters = spec.Observability.Exporters
+	}
+	rows := make([]exporterRow, 0, len(exporters))
+	for _, name := range slices.Sorted(maps.Keys(exporters)) {
+		e := exporters[name]
+		e.Protocol = cmp.Or(e.Protocol, core.ProtocolProtobuf)
+		e.Content = cmp.Or(e.Content, core.ContentRef)
+		e.Sample = cmp.Or(e.Sample, 1)
+		rows = append(rows, exporterRow{Name: name, ExporterSpec: e})
+	}
+	return rows, nil
 }

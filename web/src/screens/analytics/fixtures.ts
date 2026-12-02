@@ -525,13 +525,16 @@ const PRESETS: [string, string, string][] = [
   ['slowest-steps-by-name', 'step_latency_p95_ms', 'span_name'],
 ];
 
-// startViews is the demo's list: the eleven presets and two views of the signed-in person.
+// startViews is the demo's list: the eleven presets, which have no updated_at, as bobr answers them, and two views of
+// the signed-in person.
 function startViews(): SavedView[] {
   const at = '2026-11-20T09:00:00Z';
   const view = (name: string, owner: string, query: QuerySpec): SavedView =>
-    ({ project: 'demo', name, owner, page: 'analytics', query, updated_at: at, updated_by: owner || 'bobr' });
+    ({ project: 'demo', name, owner, page: 'analytics', query, updated_at: at, updated_by: owner });
+  const preset = (name: string, query: QuerySpec): SavedView =>
+    ({ project: 'demo', name, owner: '', page: 'analytics', query, updated_by: 'bobr' });
   return [
-    ...PRESETS.map(([name, m, b]) => view(name, '', { measures: [m], by: [b] })),
+    ...PRESETS.map(([name, m, b]) => preset(name, { measures: [m], by: [b] })),
     view('support-spend-week', ME, { measures: ['cost_usd'], by: ['model'], where: 'operation:support.*', window: '7d' }),
     view('slow-agents', ME, { measures: ['latency_p95_ms'], by: ['vendor'], where: 'group:agents', compare: 'previous' }),
   ];

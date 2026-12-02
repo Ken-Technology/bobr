@@ -46,7 +46,7 @@ func TestPromptPrinters(t *testing.T) {
 		{"set now", printPromptSet, `{"object":{"name":"a/b","version":2},"change":{"id":5,"before":{"type":"text"}}}`, "a/b is now v2\n"},
 		{"set unchanged", printPromptSet, `{"changed":false,"object":{"name":"a/b","version":2}}`, "a/b is unchanged (v2)\n"},
 		{"set dry run", printPromptSet, `{"object":{"name":"a/b","version":3},"change":{"id":0}}`,
-			"dry run: a/b would be v3; nothing was written\n"},
+			"dry run: prompt a/b would be version 3; nothing was written\n"},
 		{"label moved", printPromptLabel,
 			`{"object":{"name":"a/b"},"change":{"id":7,"before":{"labels":{"production":1}},"after":{"labels":{"production":2}}},` +
 				`"warnings":[{"name":"evals","ok":false,"message":"score fell","advisory":true}]}`,

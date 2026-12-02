@@ -129,7 +129,7 @@ func absent(spec json.RawMessage) bool {
 }
 
 // printPromptSet prints a prompt write: "created <name> v<N>", "<name> is now v<N>", "<name> is unchanged (v<N>)",
-// or "dry run: <name> would be v<N>; nothing was written".
+// or "dry run: prompt <name> would be version N; nothing was written", as every other write's dry run.
 func printPromptSet(w io.Writer, body []byte) error {
 	var a writeAnswer
 	if err := json.Unmarshal(body, &a); err != nil {
@@ -141,7 +141,7 @@ func printPromptSet(w io.Writer, body []byte) error {
 	case a.unchanged():
 		_, err = fmt.Fprintf(w, "%s is unchanged (v%d)\n", o.Name, o.Version)
 	case a.Change.ID == 0:
-		_, err = fmt.Fprintf(w, "dry run: %s would be v%d; nothing was written\n", o.Name, o.Version)
+		_, err = fmt.Fprintf(w, "dry run: prompt %s would be version %d; nothing was written\n", o.Name, o.Version)
 	case absent(a.Change.Before):
 		_, err = fmt.Fprintf(w, "created %s v%d\n", o.Name, o.Version)
 	default:
