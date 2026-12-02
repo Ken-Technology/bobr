@@ -4,10 +4,10 @@
 // The frame every screen lives in: the sidebar on the canvas, one main card, and on a phone the
 // bottom bar with its More sheet.
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useSession } from '../session/session';
+import { can, type Session, useSession } from '../session/session';
 import { EmptyState, Icon, type IconName, Mark, PageHeader, Segmented } from '../ui/kit';
 import { href, useRoute } from './route';
-import { findScreen, navEntries } from './screens';
+import { findScreen, type NavEntry, navEntries } from './screens';
 import { type Theme, useTheme } from './theme';
 
 interface Entry { path: string; label: string; icon: IconName }
@@ -16,8 +16,11 @@ interface Entry { path: string; label: string; icon: IconName }
 // the footer link. The phone bar holds the entries with bar, and its More sheet the rest.
 const SETTINGS: Entry = { path: 'settings', label: 'Settings', icon: 'settings' };
 const ENTRIES: Entry[] = [...navEntries, SETTINGS];
-const PHONE_BAR = navEntries.filter((e) => e.bar);
-const PHONE_MORE: Entry[] = [...navEntries.filter((e) => !e.bar), SETTINGS];
+
+// shown is the entries the signed-in role sees: an entry with a role needs it or higher.
+function shown(s: Session): NavEntry[] {
+  return navEntries.filter((e) => !e.role || can(s, e.role));
+}
 
 const ROLES = { call: 'Call', read: 'Read', change: 'Change', admin: 'Admin' } as const;
 
@@ -104,7 +107,7 @@ function NavLink({ e, on }: { e: Entry; on: boolean }) {
 
 // MoreSheet is the phone's list of the entries off the bar. Only the list scrolls, fading at the
 // bottom while more of it is below; the theme switch and Sign out stay pinned under it.
-function MoreSheet({ onClose }: { onClose(): void }) {
+function MoreSheet({ entries, onClose }: { entries: Entry[]; onClose(): void }) {
   const s = useSession();
   const list = useRef<HTMLDivElement>(null);
   const [below, setBelow] = useState(false);
@@ -122,7 +125,7 @@ function MoreSheet({ onClose }: { onClose(): void }) {
       <div className="scrim on" onClick={onClose} />
       <div className="sheet on" role="dialog" aria-label="More">
         <div ref={list} className={below ? 'sheet-list fade' : 'sheet-list'} onScroll={measure}>
-          {PHONE_MORE.map((e) => (
+          {entries.map((e) => (
             <a key={e.path} href={href(e.path)} onClick={onClose}>
               <Icon name={e.icon} />
               {e.label}
@@ -167,6 +170,9 @@ export function Shell() {
   const [more, setMore] = useState(false);
   const screen = findScreen(route.path);
   const active = screen?.nav ?? route.path;
+  const entries = shown(s);
+  const phoneBar = entries.filter((e) => e.bar);
+  const phoneMore: Entry[] = [...entries.filter((e) => !e.bar), SETTINGS];
 
   // A new page closes the More sheet.
   useEffect(() => setMore(false), [route.path]);
@@ -184,7 +190,7 @@ export function Shell() {
           <span className="proj" title="Project"><span className="dot" />{s.principal!.project}</span>
         </div>
         <nav className="nav" aria-label="Sections">
-          {navEntries.map((e) => <NavLink key={e.path} e={e} on={active === e.path} />)}
+          {entries.map((e) => <NavLink key={e.path} e={e} on={active === e.path} />)}
         </nav>
         <div className="side-foot">
           <NavLink e={SETTINGS} on={active === SETTINGS.path} />
@@ -197,7 +203,7 @@ export function Shell() {
       </main>
 
       <nav className="tabbar" aria-label="Sections on phone">
-        {PHONE_BAR.map((e) => (
+        {phoneBar.map((e) => (
           <a key={e.path} href={href(e.path)} className={active === e.path ? 'on' : undefined} aria-current={active === e.path ? 'page' : undefined}>
             <Icon name={e.icon} size={20} />
             {e.label}
@@ -205,7 +211,7 @@ export function Shell() {
         ))}
         <button
           type="button"
-          className={more || PHONE_MORE.some((e) => e.path === active) ? 'on' : undefined}
+          className={more || phoneMore.some((e) => e.path === active) ? 'on' : undefined}
           aria-expanded={more}
           onClick={() => setMore(!more)}
         >
@@ -213,7 +219,7 @@ export function Shell() {
           More
         </button>
       </nav>
-      {more && <MoreSheet onClose={() => setMore(false)} />}
+      {more && <MoreSheet entries={phoneMore} onClose={() => setMore(false)} />}
     </div>
   );
 }
