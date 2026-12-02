@@ -1,0 +1,43 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The API keys. Every rule sits under .ky, the screen's root, or .ky-dialog, its revoke panel, so nothing reaches another screen. */
+.ky{display:flex;flex-direction:column;flex:1;min-height:0}
+.ky .ky-stack{display:flex;flex-direction:column;gap:16px}
+.ky .ky-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
+.ky .ky-hint{margin:0;font-size:12.5px;color:var(--muted)}
+.ky .ky-hint .link{font-size:inherit}
+
+/* list rows, edge to edge. Each row is its own grid, so every width is fixed or a share, never the content's,
+   and the header lines up. */
+.ky .ky-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
+.ky .ky-tr:not(.th):hover{background:var(--hover)}
+.ky .ky-tr.th{min-height:34px;font-size:12px;color:var(--muted);border-top:0}
+.ky .ky-list > .ky-tr:last-child{border-radius:0 0 10px 10px}
+.ky .ky-row{grid-template-columns:minmax(0,1.3fr) 112px 64px minmax(0,1.2fr) minmax(0,1.3fr) 64px}
+/* A revoked key has two dates with a name each, and is rarely bound: the dates get the room. */
+.ky .ky-row.rv{grid-template-columns:minmax(0,1fr) 112px 64px minmax(0,.7fr) minmax(0,1.3fr) minmax(0,1.3fr)}
+.ky .ky-row.rv:not(.th) > :not(.ky-sub){color:var(--muted)}
+.ky .ky-name{display:flex;align-items:center;gap:6px;min-width:0;font-weight:500}
+.ky .ky-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ky .ky-bound{display:flex;flex-wrap:wrap;gap:4px;padding:6px 0;min-width:0}
+.ky .ky-act{display:flex;justify-content:flex-end}
+.ky .ky-sub{display:none}
+
+/* the revoke panel */
+.ky-dialog .ky-form{display:flex;flex-direction:column;gap:14px}
+.ky-dialog .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}
+.ky-dialog .ky-warn{margin:0;font-size:13px;color:var(--amber);font-weight:500}
+.ky-dialog .ky-acts{display:flex;gap:8px}
+
+@media (max-width:767px){
+  .ky .ky-note{padding:4px 14px 14px}
+  .ky .ky-tr{padding:0 14px}
+  /* A key is two lines: the name, and a muted line under it with what the desktop columns show. Revoke stays on the right. */
+  .ky .ky-row.th{display:none}
+  .ky .ky-row,.ky .ky-row.rv{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding-top:8px;padding-bottom:8px}
+  .ky .ky-row > *{display:none}
+  .ky .ky-row > .ky-name{display:flex;grid-column:1;grid-row:1}
+  .ky .ky-row > .ky-act{display:flex;grid-column:2;grid-row:1 / span 2}
+  .ky .ky-row > .ky-sub{display:block;grid-column:1;grid-row:2;min-width:0;font-size:12.5px;overflow-wrap:anywhere}
+}

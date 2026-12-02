@@ -9,6 +9,7 @@ import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
+import { href } from '../../shell/route';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented } from '../../ui/kit';
 import { headerProblem, NAME } from '../registry/registry';
 
@@ -230,6 +231,9 @@ function KeyCard() {
         <div className="ag-cb">
           <Copyable text={key} label="the new key" />
           <p className="ag-plain ag-once">Copy this key now. bobr shows a key only once.</p>
+          <p className="ag-plain">
+            Find it by its name on <a className="link" href={href('keys')}>Keys</a> to revoke it when the agent is done.
+          </p>
           <div className="ag-acts">
             <Button variant="primary" onClick={done}>Done</Button>
           </div>

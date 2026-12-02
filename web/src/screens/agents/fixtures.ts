@@ -1,17 +1,15 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Invented skills and a fake key maker for `pnpm demo`. The key has the server's format, "bobr_" and 40
-// base62 characters, and is plainly not a real one.
+// Invented skills for `pnpm demo`. The keys the screen makes go to the Keys screen's fixture store, so a key
+// made here is listed there.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { NAME } from '../registry/registry';
+import { DEMO_KEY, keyFixtures } from '../keys/fixtures';
+
+export { DEMO_KEY };
 
 type SkillList = components['schemas']['SkillList'];
-type CreateKeyResponse = components['schemas']['CreateKeyResponse'];
-type Role4Key = components['schemas']['Role4Key'];
-
-export const DEMO_KEY = 'bobr_DEMOdemoDEMOdemoDEMOdemoDEMOdemoDEMOdemo';
 
 const SKILLS: SkillList = {
   skills: [
@@ -30,43 +28,12 @@ const SKILLS: SkillList = {
   ],
 };
 
-const ROLES: Role4Key[] = ['call', 'read', 'change', 'admin'];
+const skills: FixtureRoute = { method: 'GET', path: '/admin/v1/skills', reply: () => ({ body: SKILLS }) };
 
-function error(status: number, code: string, message: string) {
-  return { status, body: { error: { code, message } } };
-}
-
-// agentFixtures answers the skills and key creation; each call starts with no key taken.
+// agentFixtures answers the skills, and the keys from a new key store: each call starts with the seeded keys only.
 export function agentFixtures(): FixtureRoute[] {
-  const taken = new Set<string>();
-  return [
-    { method: 'GET', path: '/admin/v1/skills', reply: () => ({ body: SKILLS }) },
-    {
-      method: 'POST',
-      path: '/admin/v1/keys',
-      reply: (req) => {
-        const body = JSON.parse(req.body ?? '{}') as { name?: string; role?: Role4Key };
-        const name = body.name ?? '';
-        if (!req.headers['X-Bobr-Reason']) return error(400, 'invalid', 'a key write needs X-Bobr-Reason');
-        if (!NAME.test(name)) return error(400, 'invalid', `invalid key name "${name}"`);
-        if (!body.role || !ROLES.includes(body.role)) return error(400, 'invalid', 'role must be call, read, change or admin');
-        if (taken.has(name)) return error(409, 'conflict', `key "${name}" already exists`);
-        taken.add(name);
-        const made: CreateKeyResponse = {
-          key: DEMO_KEY,
-          api_key: {
-            id: `demo-key-${taken.size}`,
-            project: 'demo',
-            name,
-            role: body.role,
-            prefix: DEMO_KEY.slice(0, 12),
-            created_at: new Date().toISOString(),
-          },
-        };
-        return { status: 201, body: made };
-      },
-    },
-  ];
+  return [skills, ...keyFixtures()];
 }
 
-export const fixtures: FixtureRoute[] = agentFixtures();
+// The demo's key routes are the Keys screen's, one store for both screens.
+export const fixtures: FixtureRoute[] = [skills];

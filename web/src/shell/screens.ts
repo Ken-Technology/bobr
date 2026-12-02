@@ -4,6 +4,7 @@
 // Screens plug in without editing shared files: each folder src/screens/<name>/index.tsx exports
 // screens: ScreenDef[] and its sidebar lines nav: NavEntry[], and the shell finds them here.
 import type { ReactNode } from 'react';
+import type { Role4Key } from '../api/types';
 import type { IconName } from '../ui/icons';
 
 export interface ScreenDef {
@@ -21,6 +22,7 @@ export interface NavEntry {
   icon: IconName; // from web/src/ui/icons.ts
   order: number; // its place in the sidebar, smallest first; unique across the app
   bar?: boolean; // also on the phone's bottom bar; at most four entries set it
+  role?: Role4Key; // the lowest role that sees the entry, as the API's role check for the screen's reads; absent is every role
 }
 
 const modules = import.meta.glob<{ screens?: ScreenDef[]; nav?: NavEntry[] }>('../screens/*/index.tsx', { eager: true });

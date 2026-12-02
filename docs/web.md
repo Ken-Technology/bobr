@@ -23,6 +23,7 @@ A `NavEntry` has:
 - `icon` - a name from `web/src/ui/icons.ts`.
 - `order` - its place in the sidebar, smallest first. It is unique across the app: take it from the table below.
 - `bar` - also on the phone's bottom bar.
+- `role` - the lowest role that sees the entry, in the sidebar and the More sheet. Leave it out and every role sees it. Set it only when the screen's reads need more than `read` on the server, to the role the API checks: Keys sets `admin`, as listing keys does. The screen still checks the role itself, for someone who opens its address.
 
 Settings is not an entry: it is the fixed link at the foot of the sidebar, and the last link in the phone's More sheet.
 
@@ -66,6 +67,7 @@ These are the numbers taken so far. A screen takes its number from this table an
 | 60 | Cache | `layers` | `cache` (cache) |
 | 62 | Batch | `stack` | `batch-jobs` (batch) |
 | 70 | Agents | `bot` | `agents` (surfaces) |
+| 72 | Keys | `key` | `keys` (surfaces) |
 
 Screens that are not entries highlight one with `ScreenDef.nav`:
 
