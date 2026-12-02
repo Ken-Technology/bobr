@@ -49,7 +49,7 @@ The sidebar lists these screens, in this order, with Settings as the fixed link 
 | Operations | every operation, by group, with its model, thinking level and A/B tests | open one: its model, thinking level, variants, overrides, privacy and picks, its route, and its changes; add an operation, edit one or its group, revert a change |
 | Prompts | every prompt in folders by name, with its labels, newest version, bindings and last 7 days of calls | open one: its versions, a diff of any two, its labels and bindings; move, promote or remove a label |
 | Evals, Judges, Labels, Datasets | placeholders for now, which say "Coming soon" | nothing yet |
-| Models | every model, with its price | open one: its price, capabilities, route, the operations that run it and its changes; edit it |
+| Models | every model, with its price: its own, else what its route vendors bill (also when each has its own), as a range when they differ | open one: its price and where it comes from (its own, else the first route vendor with one), capabilities, its route with the price each vendor bills, the operations that run it and its changes; edit it |
 | Vendors | each vendor's base URL and the secret its key comes from; header values are never shown | edit a vendor and its privacy |
 | Tenants | every tenant seen in the ledger in the last 30 days, or with a key or a stored pick, with its spend by who paid | open one: its keys, stored picks, the overrides that name it and its spend; switch a key's mode, revoke a key, delete a pick |
 | Calls | every call through the gateway, newest first, its vendor attempts grouped under it | filter the list; open a call: its attempts on a timeline, its tokens and cost, and its captured text when capture kept some and the call was not sensitive |

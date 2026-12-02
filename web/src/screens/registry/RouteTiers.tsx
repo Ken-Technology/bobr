@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A route as a ladder of tiers: what is configured, not which circuits are open. Tiers count from 0,
-// as the ledger, the call filter, the CLI and the API count them.
+// as the ledger, the call filter, the CLI and the API count them. Each vendor's row says the price
+// its calls bill at: its own, else the model's.
 import { Fragment } from 'react';
 import type { ModelSpec, RouteVendor } from '../../api/types';
 import { count, duration, percent } from '../../lib/format';
 import { Icon, Pill } from '../../ui/kit';
+import { billedPrice, priced, ratesText } from './price';
 import { effectiveRoute, type Source } from './registry';
 import { PrivacyBadges } from './Vendors';
 
@@ -89,18 +91,25 @@ export function RouteTiers({ model, name, vendors, from }: { model?: ModelSpec; 
                     ))}
                   </div>
                   <div className="vrows">
-                    {vs.map((v, j) => (
-                      <div key={j} className="vrow">
-                        <span className="n">{v.vendor}</span>
-                        <span className="vm">
-                          <span className="mono">{v.vendor_model}</span>
-                          {v.capabilities && <Pill tone="neutral" title={capabilitiesText(v.capabilities)}>Own capabilities</Pill>}
-                          <PrivacyBadges p={v.privacy} />
-                        </span>
-                        <span className="lim">{limitsText(v.limits, v.timeout_ms)}</span>
-                        <span className="w">{percent(weight(v) / total)}</span>
-                      </div>
-                    ))}
+                    {vs.map((v, j) => {
+                      const billed = billedPrice(model, v);
+                      return (
+                        <div key={j} className="vrow">
+                          <span className="n">{v.vendor}</span>
+                          <span className="vm">
+                            <span className="mono">{v.vendor_model}</span>
+                            {v.capabilities && <Pill tone="neutral" title={capabilitiesText(v.capabilities)}>Own capabilities</Pill>}
+                            {billed.own && <Pill tone="neutral" title="This vendor's price replaces the model's">Own price</Pill>}
+                            <PrivacyBadges p={v.privacy} />
+                          </span>
+                          <span className="lim">{limitsText(v.limits, v.timeout_ms)}</span>
+                          <span className="w">{percent(weight(v) / total)}</span>
+                          <span className={priced(billed.price) ? 'pr' : 'pr faint'} title={!billed.own && priced(billed.price) ? "The model's price" : undefined}>
+                            {ratesText(billed.price)}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>

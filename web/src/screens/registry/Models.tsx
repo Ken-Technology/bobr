@@ -10,24 +10,11 @@ import { href } from '../../shell/route';
 import { ago, count } from '../../lib/format';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { Changes } from './Changes';
+import { billsTokens, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
 import { byName, editRole, modelsRun, opView, priceUsd, type Registry, routeText, specOf } from './registry';
 import { RouteTiers } from './RouteTiers';
 import { FROM_LABEL } from './Settings';
 import { SpecEditor } from './SpecEditor';
-
-type Price = NonNullable<ModelSpec['price']>;
-
-// priceText is "$3.00 in, $15.00 out per 1M tokens", or "$0.006 per second" for a unit price. Without
-// perTokens a token price leaves out "per 1M tokens", for the phone's line under the name.
-export function priceText(p: Price | undefined, perTokens = true): string {
-  if (!p) return 'No price';
-  if (p.per_unit) return `${priceUsd(p.per_unit)} per ${p.unit_kind ?? 'unit'}`;
-  const parts: string[] = [];
-  if (p.input) parts.push(`${priceUsd(p.input)} in`);
-  if (p.output) parts.push(`${priceUsd(p.output)} out`);
-  if (!parts.length) return 'No price';
-  return perTokens ? `${parts.join(', ')} per 1M tokens` : parts.join(', ');
-}
 
 export function ModelList({ r }: { r: Registry }) {
   let body;
@@ -49,13 +36,14 @@ export function ModelList({ r }: { r: Registry }) {
               const m = specOf<ModelSpec>(o);
               const types = (m.types ?? []).join(', ');
               const route = routeText(m.route);
+              const { prices, note } = listPrices(m);
               return (
                 <div key={o.name} className="rg-tr rg-model">
                   <a className="mono rg-name" href={href('models', o.name)}>{o.name}</a>
                   <span className="muted">{types}</span>
-                  <span>{priceText(m.price)}</span>
+                  <span title={note}>{priceText(prices)}</span>
                   <span className="rg-ell" title={route || undefined}>{route || <span className="faint">No route</span>}</span>
-                  <span className="muted rg-sub">{[types, route, priceText(m.price, false)].filter(Boolean).join(' · ')}</span>
+                  <span className="muted rg-sub">{[types, route, priceText(prices, false)].filter(Boolean).join(' · ')}</span>
                 </div>
               );
             })}
@@ -72,30 +60,35 @@ export function ModelList({ r }: { r: Registry }) {
   );
 }
 
-// byToken reports whether a price bills tokens: it has no unit price, or an input or output price too.
-const byToken = (p: Price) => !p.per_unit || !!p.input || !!p.output;
-
-// Per million tokens, with what a price of 0 means, as the server bills it.
+// Per million tokens, with what a price of 0 means, as the server bills it. An audio or image rate
+// shows only when the price sets one, as a call's audio and image tokens otherwise bill at input or
+// output. The unit row is a range when the price's unit rules bill other unit prices.
 function PriceRows({ p }: { p: Price }) {
-  const row = (label: string, v: number | undefined, zero: string) => (
+  const row = (label: string, v: string | undefined, zero: string) => (
     <div className="rg-kvr" key={label}>
       <dt>{label}</dt>
-      <dd className={v ? undefined : 'muted rg-zero'}>{v ? priceUsd(v) : zero}</dd>
+      <dd className={v ? undefined : 'muted rg-zero'}>{v ?? zero}</dd>
     </div>
   );
+  const usd = (v: number | undefined) => (v ? priceUsd(v) : undefined);
+  const unit = span([p], unitRates);
   return (
     <dl className="kv rg-price">
-      {byToken(p) && (
+      {billsTokens(p) && (
         <>
-          {row('Input', p.input, priceUsd(0))}
-          {row('Cache read', p.cache_read, 'Billed at input')}
-          {row('Cache write, 5 minutes', p.cache_write, 'Billed at input')}
-          {row('Cache write, 1 hour', p.cache_write_long, 'Billed as a cache write')}
-          {row('Reasoning', p.reasoning, 'Billed as output')}
-          {row('Output', p.output, priceUsd(0))}
+          {row('Input', usd(p.input), priceUsd(0))}
+          {p.audio_input ? row('Audio input', usd(p.audio_input), '') : null}
+          {p.image_input ? row('Image input', usd(p.image_input), '') : null}
+          {row('Cache read', usd(p.cache_read), 'Billed at input')}
+          {row('Cache write, 5 minutes', usd(p.cache_write), 'Billed at input')}
+          {row('Cache write, 1 hour', usd(p.cache_write_long), 'Billed as a cache write')}
+          {row('Reasoning', usd(p.reasoning), 'Billed as output')}
+          {row('Output', usd(p.output), priceUsd(0))}
+          {p.audio_output ? row('Audio output', usd(p.audio_output), '') : null}
+          {p.image_output ? row('Image output', usd(p.image_output), '') : null}
         </>
       )}
-      {p.per_unit ? row(`Per ${p.unit_kind ?? 'unit'}`, p.per_unit, priceUsd(0)) : null}
+      {unit ? row(`Per ${p.unit_kind ?? 'unit'}`, unit, '') : null}
     </dl>
   );
 }
@@ -126,7 +119,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
     );
   }
   const m = specOf<ModelSpec>(o);
-  const price = m.price ?? {};
+  const source = priceSource(m);
+  const price = source.from === 'none' ? undefined : source.price;
   const caps = m.capabilities ?? {};
   const users = r.operations.map((op) => opView(r, op)).filter((v) => modelsRun(v).has(name));
   return (
@@ -143,9 +137,12 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <div className="two rg-top">
             <Card>
               <CardHeader title="Price">
-                <span className="muted rg-hint">{byToken(price) ? 'USD per 1M tokens' : `USD per ${price.unit_kind ?? 'unit'}`}</span>
+                {price && <span className="muted rg-hint">{billsTokens(price) ? 'USD per 1M tokens' : `USD per ${price.unit_kind ?? 'unit'}`}</span>}
               </CardHeader>
-              <div className="cb"><PriceRows p={price} /></div>
+              <div className="cb">
+                {price ? <PriceRows p={price} /> : <p className="rg-plain">No price</p>}
+                <p className="foot rg-source">{sourceText(source)}</p>
+              </div>
             </Card>
             <Card>
               <CardHeader title="Capabilities" />

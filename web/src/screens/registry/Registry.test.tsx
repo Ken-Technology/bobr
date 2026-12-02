@@ -317,6 +317,7 @@ describe('registry: screens', () => {
     expect(priceOf('Cache write, 1 hour')).toBe('Billed as a cache write');
     expect(priceOf('Reasoning')).toBe('Billed as output');
     expect(priceOf('Output')).toBe('$0.80');
+    expect(document.querySelector('.rg-source')?.textContent).toBe("The model's own price: every route vendor bills it.");
   });
 
   it('gives a per-unit price in its unit, not per 1M tokens', async () => {
@@ -331,6 +332,149 @@ describe('registry: screens', () => {
     expect(screen.queryByText(/per 1M tokens/)).toBeNull();
     expect(priceOf('Per second')).toBe('$0.006');
     expect(screen.queryByText('Cache read')).toBeNull();
+  });
+
+  // Prices the Price card once showed as Input $0.00 and Output $0.00, each on media-1's one route vendor, as a
+  // registry priced on vendor offers has them: the card gives the rates each bills.
+  const media = (types: string[], price: object): Objects => ({
+    ...OBJECTS,
+    model: [...OBJECTS.model, obj('model', 'media-1', { types, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-media', price }] }] })],
+  });
+  const priceCard = () => screen.getByText('Price', { selector: 'h2' }).closest('.card') as HTMLElement;
+  const priceRows = () => [...priceCard().querySelectorAll('.rg-kvr')].map((r) => [r.querySelector('dt')?.textContent, r.querySelector('dd')?.textContent]);
+
+  it('gives a price made only of unit rules per unit, not $0.00 per 1M tokens', async () => {
+    renderWithApp({ routes: routes([], media(['image'], { unit_kind: 'image', unit_rules: [{ when: { size: '1024x1024' }, per_unit: 0.04 }] })), hash: '#/models/media-1' });
+    expect(await screen.findByText('USD per image')).toBeTruthy();
+    expect(priceRows()).toEqual([['Per image', '$0.04']]);
+    expect(within(priceCard()).queryByText('$0.00')).toBeNull();
+    expect(within(priceCard()).queryByText('USD per 1M tokens')).toBeNull();
+  });
+
+  it('gives a per-unit price and its unit rules as a range', async () => {
+    const price = { per_unit: 0.04, unit_kind: 'image', unit_rules: [{ when: { size: '1024x1792' }, per_unit: 0.08 }] };
+    renderWithApp({ routes: routes([], media(['image'], price)), hash: '#/models/media-1' });
+    expect(await screen.findByText('USD per image')).toBeTruthy();
+    expect(priceRows()).toEqual([['Per image', '$0.04 to $0.08']]);
+  });
+
+  it('gives the audio rates of an audio price', async () => {
+    renderWithApp({ routes: routes([], media(['speech'], { audio_input: 32, audio_output: 64 })), hash: '#/models/media-1' });
+    expect(await screen.findByText('USD per 1M tokens')).toBeTruthy();
+    expect(priceRows()).toEqual([
+      ['Input', '$0.00'], ['Audio input', '$32.00'], ['Cache read', 'Billed at input'], ['Cache write, 5 minutes', 'Billed at input'],
+      ['Cache write, 1 hour', 'Billed as a cache write'], ['Reasoning', 'Billed as output'], ['Output', '$0.00'], ['Audio output', '$64.00'],
+    ]);
+  });
+
+  it('gives the image rates of an image price', async () => {
+    renderWithApp({ routes: routes([], media(['image'], { input: 5, image_input: 10, image_output: 40 })), hash: '#/models/media-1' });
+    expect(await screen.findByText('USD per 1M tokens')).toBeTruthy();
+    expect(priceOf('Input')).toBe('$5.00');
+    expect(priceOf('Image input')).toBe('$10.00');
+    expect(priceOf('Output')).toBe('$0.00');
+    expect(priceOf('Image output')).toBe('$40.00');
+    expect(screen.queryByText('Audio input', { selector: 'dt' })).toBeNull();
+  });
+
+  it('gives the token rates and the unit price of a price that bills both', async () => {
+    renderWithApp({ routes: routes([], media(['ocr'], { input: 1, per_unit: 0.002, unit_kind: 'page' })), hash: '#/models/media-1' });
+    expect(await screen.findByText('USD per 1M tokens')).toBeTruthy();
+    expect(priceOf('Input')).toBe('$1.00');
+    expect(priceOf('Per page')).toBe('$0.002');
+  });
+
+  // mid-1 has no price of its own: tier 0's two vendors bill one price, the fallback another. bare-1 has no price anywhere.
+  // over-1 has a price, but every route vendor bills its own instead.
+  const routePriced: Objects = {
+    ...OBJECTS,
+    model: [
+      ...OBJECTS.model,
+      obj('model', 'mid-1', {
+        types: ['chat'],
+        route: [
+          { vendors: [
+            { vendor: 'fake-a', vendor_model: 'a-mid', weight: 3, price: { input: 0.1113, output: 0.4451, cache_read: 0.0223 } },
+            { vendor: 'fake-b', vendor_model: 'b-mid', price: { input: 0.1113, output: 0.4451, cache_read: 0.0223 } },
+          ] },
+          { vendors: [{ vendor: 'fake-c', vendor_model: 'c-mid', price: { input: 0.2, output: 0.8 } }] },
+        ],
+      }),
+      obj('model', 'bare-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-bare' }] }] }),
+      obj('model', 'over-1', {
+        types: ['chat'], price: { input: 3, output: 15 },
+        route: [{ vendors: [
+          { vendor: 'fake-a', vendor_model: 'a-over', price: { input: 1, output: 2 } },
+          { vendor: 'fake-b', vendor_model: 'b-over', price: { input: 1.5, output: 3 } },
+        ] }],
+      }),
+    ],
+  };
+  const vendorRows = () => [...document.querySelectorAll('.vrow')].map((r) => [r.querySelector('.n')?.textContent, r.querySelector('.pr')?.textContent]);
+
+  it("lists a model with no price of its own at its route's prices, and No price only when nothing bills", async () => {
+    renderWithApp({ routes: routes([], routePriced), hash: '#/models' });
+    await screen.findByRole('link', { name: 'mid-1' });
+    const cells = (name: string) => [...rowOf(name).children].map((c) => c.textContent);
+    expect(cells('mid-1')[2]).toBe('$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens');
+    expect(cells('mid-1')[4]).toBe('chat · fake-a, fake-b → fake-c · $0.1113 to $0.20 in, $0.4451 to $0.80 out');
+    expect(cells('bare-1')[2]).toBe('No price');
+    expect(cells('large-1')[2]).toBe('$3.00 in, $15.00 out per 1M tokens');
+    // over-1's own price bills no call: every route vendor bills its own.
+    expect(cells('over-1')[2]).toBe('$1.00 to $1.50 in, $2.00 to $3.00 out per 1M tokens');
+    const titleOf = (name: string) => rowOf(name).children[2].getAttribute('title');
+    expect(titleOf('over-1')).toBe("Every route vendor bills its own price, not the model's");
+    expect(titleOf('mid-1')).toBe("The model has no price of its own: its route vendors' prices");
+    expect(titleOf('large-1')).toBeNull();
+    expect(titleOf('bare-1')).toBeNull();
+  });
+
+  it("prices a model with no price of its own from tier 0, says so, and gives each route vendor's price", async () => {
+    renderWithApp({ routes: routes([], routePriced), hash: '#/models/mid-1' });
+    expect(await screen.findByText('USD per 1M tokens')).toBeTruthy();
+    expect(priceOf('Input')).toBe('$0.1113');
+    expect(priceOf('Cache read')).toBe('$0.0223');
+    expect(priceOf('Output')).toBe('$0.4451');
+    expect(document.querySelector('.rg-source')?.textContent).toBe(
+      'From fake-a in tier 0. The model has no price of its own, so each call bills at the price of the route vendor that serves it. Other vendors bill other prices, shown on the Route card.',
+    );
+    expect(vendorRows()).toEqual([
+      ['fake-a', '$0.1113 in, $0.4451 out, $0.0223 cache read per 1M tokens'],
+      ['fake-b', '$0.1113 in, $0.4451 out, $0.0223 cache read per 1M tokens'],
+      ['fake-c', '$0.20 in, $0.80 out per 1M tokens'],
+    ]);
+    expect(screen.getAllByText('Own price')).toHaveLength(3);
+    // The note's tier is the Route card's: both count from 0.
+    expect(screen.getByText('Tier 0')).toBeTruthy();
+  });
+
+  it('says No price, not $0.00, when neither the model nor a route vendor has one', async () => {
+    renderWithApp({ routes: routes([], routePriced), hash: '#/models/bare-1' });
+    expect(await screen.findByText('Tier 0')).toBeTruthy();
+    const card = screen.getByText('Price', { selector: 'h2' }).closest('.card') as HTMLElement;
+    expect(within(card).queryByText('$0.00')).toBeNull();
+    expect(within(card).queryByText('USD per 1M tokens')).toBeNull();
+    expect(within(card).getByText('No price')).toBeTruthy();
+    expect(within(card).getByText('Neither the model nor any route vendor has a price, so its calls are recorded at no cost.')).toBeTruthy();
+    expect(vendorRows()).toEqual([['fake-a', 'No price']]);
+    expect(screen.queryByText('Own price')).toBeNull();
+  });
+
+  it("gives every route vendor the model's own price, and names a vendor that bills its own instead", async () => {
+    const override: Objects = {
+      ...OBJECTS,
+      model: [obj('model', 'large-1', {
+        types: ['chat'], price: { input: 3, output: 15 },
+        route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-large' }, { vendor: 'fake-b', vendor_model: 'b-large', price: { input: 2, output: 10 } }] }],
+      })],
+    };
+    renderWithApp({ routes: routes([], override), hash: '#/models/large-1' });
+    expect(await screen.findByText('Tier 0')).toBeTruthy();
+    expect(priceOf('Input')).toBe('$3.00');
+    expect(document.querySelector('.rg-source')?.textContent).toBe("The model's own price. fake-b bills its own price instead, shown on the Route card.");
+    expect(vendorRows()).toEqual([['fake-a', '$3.00 in, $15.00 out per 1M tokens'], ['fake-b', '$2.00 in, $10.00 out per 1M tokens']]);
+    expect(document.querySelector('.vrow .pr')?.getAttribute('title')).toBe("The model's price");
+    expect(screen.getAllByText('Own price')).toHaveLength(1);
   });
 
   it('greys the thinking levels the model does not accept', async () => {
@@ -751,6 +895,12 @@ describe('registry: demo fixtures', () => {
     cleanup();
     renderWithApp({ routes: fixtures, hash: '#/models/embed-1' });
     expect(await why('input price: $0.016 to $0.022')).toContain('Vendor raised its input price');
+    cleanup();
+    // mid-1 is priced only on its route vendors: its last change removed its own price, which no call billed.
+    renderWithApp({ routes: fixtures, hash: '#/models/mid-1' });
+    expect(await why('output price: $0.3561 to $0.4451')).toContain('Vendor raised its output price');
+    expect(await why('input price: removed (was $0.1113)')).toContain("Removed the model's own price: each route vendor has its own");
+    expect(priceOf('Input')).toBe('$0.1113');
   });
 
   it('answer a check, a save and a revert as the server would', async () => {
