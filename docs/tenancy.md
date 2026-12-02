@@ -825,7 +825,7 @@ A breaker that server errors or timeouts opened on a tenant's key is the vendor'
 
 bobr never disables a key by itself. A key that cannot be read (a bad sealed value, a missing master key) fails that attempt with `server_error`, "bobr: the tenant key could not be read", and then follows the key's mode and the operation's setting. Telling the tenant that its key failed is the product's job: it reads key health from `bobr tenant-key list` or its route, `GET /admin/v1/tenants/{tenant}/keys`.
 
-To stop a tenant's calls on a key at once, revoke it. Here `support.byok` requires a tenant key, so `acme`'s next call is refused:
+To stop a tenant's calls on a key, revoke it. The process that answers the revoke stops using the key at once; another bobr process on the same database stops at its next registry poll, within a few seconds ([Two processes on one database](run/two-processes.md#how-the-two-work-on-one-database)). Here `support.byok` requires a tenant key, so `acme`'s next call is refused:
 
 ```sh
 bobr tenant-key revoke acme fake-k --reason "acme closed its fake-k account"

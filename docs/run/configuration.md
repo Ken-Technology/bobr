@@ -38,6 +38,8 @@ Every other variable is optional. An empty value counts as unset. The [configura
 | `BOBR_DATABASE_URL` | none, required | the Postgres URL; bobr retries for up to 30 seconds while the database is still starting |
 | `BOBR_LEDGER_SPILL` | `<user cache folder>/bobr/ledger-<port>.ndjson` | the file for call rows the database cannot take yet; bobr writes them later. Keep it on a disk that survives a restart. The release `compose.yaml` sets `/home/nonroot/ledger-spill.ndjson`, in the bobr home volume |
 
+Each bobr process opens the connection pool the URL sizes (`pool_max_conns`, by default the larger of 4 and the number of CPUs), one more connection for the background jobs' locks, and up to 2 for the key check. Count all of them when you size the database's `max_connections`.
+
 ### Keys and sign-in
 
 | Variable | Default | Meaning |
