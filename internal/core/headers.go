@@ -33,6 +33,11 @@ const (
 	HeaderFirstTokenDeadline = "X-Bobr-First-Token-Deadline-Ms" // streams: per attempt, the most milliseconds until the first content
 	HeaderIdleDeadline       = "X-Bobr-Idle-Deadline-Ms"        // streams: per attempt, the longest gap between chunks in milliseconds
 
+	// HeaderAttempts is a request header and the response header of the same name. "1" on a call asks for
+	// every attempt of the call on its answer: a buffered answer, an error included, carries X-Bobr-Attempts,
+	// the base64url (no padding) of the JSON array of the call's attempts in the native answer's form.
+	HeaderAttempts = "X-Bobr-Attempts"
+
 	// Response headers.
 	HeaderCallID   = "X-Bobr-Call-Id"
 	HeaderVendor   = "X-Bobr-Vendor"

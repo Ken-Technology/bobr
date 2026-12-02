@@ -704,7 +704,7 @@ func TestOpenAPIHeadersMatchCore(t *testing.T) {
 		}
 	}
 	for _, h := range []string{core.HeaderCallID, core.HeaderVendor, core.HeaderModel, core.HeaderVariant,
-		core.HeaderCache, core.HeaderCost, core.HeaderFellBack} {
+		core.HeaderCache, core.HeaderCost, core.HeaderFellBack, core.HeaderAttempts} {
 		if !responseHeaders[h] {
 			t.Errorf("response header %s is on no response in openapi.yaml", h)
 		}
@@ -712,13 +712,16 @@ func TestOpenAPIHeadersMatchCore(t *testing.T) {
 }
 
 // TestOpenAPIRouteHeaders checks the request headers each route must list:
-// the session on the three chat routes, and the audit headers on every write.
+// the session on the three chat routes, X-Bobr-Attempts on the call routes, and the audit headers on every write.
 func TestOpenAPIRouteHeaders(t *testing.T) {
 	doc := loadDoc(t)
 	want := map[string][]string{
-		"POST /v1/chat/completions":                   {core.HeaderSession},
-		"POST /v1/messages":                           {core.HeaderSession},
-		"POST /v1/calls":                              {core.HeaderSession},
+		"POST /v1/chat/completions":                   {core.HeaderSession, core.HeaderAttempts},
+		"POST /v1/messages":                           {core.HeaderSession, core.HeaderAttempts},
+		"POST /v1/calls":                              {core.HeaderSession, core.HeaderAttempts},
+		"POST /v1/embeddings":                         {core.HeaderAttempts},
+		"POST /v1/rerank":                             {core.HeaderAttempts},
+		"POST /v2/rerank":                             {core.HeaderAttempts},
 		"PUT /admin/v1/objects/{kind}/{name}":         {core.HeaderReason, core.HeaderOnBehalf},
 		"DELETE /admin/v1/objects/{kind}/{name}":      {core.HeaderReason, core.HeaderOnBehalf},
 		"PATCH /admin/v1/objects/{kind}/{name}":       {core.HeaderReason, core.HeaderOnBehalf},

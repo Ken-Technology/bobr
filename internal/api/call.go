@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -57,6 +58,7 @@ type CallInput struct {
 	DeadlineMS   int64             // X-Bobr-Deadline-Ms, or the native body's deadline_ms: the whole call; 0 for none, -1 for a bad value
 	FirstTokenMS int64             // X-Bobr-First-Token-Deadline-Ms: streams, per attempt; 0 for none, -1 for a bad value
 	IdleMS       int64             // X-Bobr-Idle-Deadline-Ms: streams, per attempt; 0 for none, -1 for a bad value
+	Attempts     int               // X-Bobr-Attempts: 1 lists every attempt on the answer; 0 when absent, -1 for a bad value
 	// Set only by in-process callers; no header sets them.
 	Source      string // a core.Source*; "" means core.SourceGateway
 	Lane        string // "" or core.LaneSync for a live call
@@ -95,6 +97,7 @@ type CallResult struct {
 	Trace    core.TraceContext // the call's trace context; TraceID always set
 	Overhead time.Duration     // bobr's own time: before the first vendor attempt and after the last
 	Rows     []core.CallRow    // every row the call recorded, in order
+	Attempts bool              // the call sent X-Bobr-Attempts: 1, so setCallHeaders lists Rows in the answer's header
 
 	// accountRefused: the last attempt was refused by its vendor's account circuit (core.VendorError.Account),
 	// which an auth or billing answer opened, not by a route circuit that server errors or timeouts opened.
@@ -132,7 +135,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	// The input is checked before the call id is taken: it keeps the caller's call id only when the rows can
 	// be numbered under it.
 	inputErr := checkCallInput(&in)
-	res := &CallResult{CallID: in.CallID}
+	res := &CallResult{CallID: in.CallID, Attempts: in.Attempts == 1}
 	if res.CallID == "" {
 		res.CallID = core.NewID()
 	}
@@ -704,6 +707,10 @@ func checkCallInput(in *CallInput) error {
 			refuse("%s must be a whole number from 1 to %d", f.name, maxDeadlineMS)
 		}
 	}
+	if in.Attempts != 0 && in.Attempts != 1 {
+		in.Attempts = 0
+		refuse("%s must be 1", core.HeaderAttempts)
+	}
 	switch in.Lane {
 	case "", core.LaneSync, core.LaneFlex, core.LaneBatch:
 	default:
@@ -808,6 +815,7 @@ func (a *API) refuse(w http.ResponseWriter, f ErrorFormat, in CallInput, status 
 	callID := core.NewID()
 	res := &CallResult{CallID: callID, Trace: callTrace(in.Trace, callID)}
 	_ = checkCallInput(&in) // only to empty a field the row must not store
+	res.Attempts = in.Attempts == 1
 	row := a.baseRow(res, in)
 	row.Status, row.ErrorKind, row.HTTPStatus, row.ErrorMessage = "refused", core.ErrBadRequest, 0, cutRunes(msg, 500)
 	retry := "false"
@@ -877,6 +885,7 @@ func callInputFrom(r *http.Request) CallInput {
 		DeadlineMS:   deadlineHeader(h(core.HeaderDeadline)),
 		FirstTokenMS: deadlineHeader(h(core.HeaderFirstTokenDeadline)),
 		IdleMS:       deadlineHeader(h(core.HeaderIdleDeadline)),
+		Attempts:     attemptsHeader(h(core.HeaderAttempts)),
 		Privacy:      h(core.HeaderPrivacy), // tenancy
 		Pick:         h(core.HeaderPick),    // tenancy
 	}
@@ -898,9 +907,32 @@ func deadlineHeader(v string) int64 {
 	return n
 }
 
+// attemptsHeader is X-Bobr-Attempts's value: 0 when absent, 1 for "1", else -1.
+func attemptsHeader(v string) int {
+	switch v {
+	case "":
+		return 0
+	case "1":
+		return 1
+	}
+	return -1
+}
+
+// attemptsValue is the X-Bobr-Attempts answer header for rows: the base64url, without padding, of the JSON array
+// nativeAttempts makes of them, in attempt order. It holds no text of the call, and no vendor message. "" when the
+// rows cannot be written as JSON, so the header is left out and the answer goes on.
+func attemptsValue(rows []core.CallRow) string {
+	b, err := json.Marshal(nativeAttempts(rows))
+	if err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
 // setCallHeaders writes the X-Bobr-* response headers for res: the call id, the vendor, the model and
 // the variant, the cache status (with its reason, and its age on a hit), the cost, fell-back, the last
-// attempt's budget mark, the trace id, bobr's overhead, the thinking override and the last attempt's payer.
+// attempt's budget mark, the trace id, bobr's overhead, the thinking override, every attempt when the call asked
+// for them (X-Bobr-Attempts) and the last attempt's payer.
 // The error answer's own headers (Retry-After, x-should-retry) come from writeCallError and refuse.
 func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	h := w.Header()
@@ -935,6 +967,13 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	h.Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10))
 	if v := thinkingOverride(res.ThinkingCaller, res.ThinkingRegistry); v != "" {
 		h.Set(core.HeaderThinkingOverride, v)
+	}
+	// Every attempt, on success and on error alike; a call refused before any vendor has its one refused row. A
+	// streamed answer leaves it out, as it does the payer, below: sseSink.Begin's CallResult never sets Attempts.
+	if res.Attempts {
+		if v := attemptsValue(res.Rows); v != "" {
+			h.Set(core.HeaderAttempts, v)
+		}
 	}
 	// tenancy: who paid for the last attempt. A streamed answer leaves it out: sseSink.Begin in chat_stream.go
 	// builds its CallResult from stream state, with no rows, and its headers go out before any attempt ends. A

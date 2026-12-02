@@ -194,6 +194,7 @@ func (a *API) refusedCall(ctx context.Context, in CallInput, err error) *CallRes
 	res := &CallResult{CallID: core.NewID()}
 	res.Trace = callTrace(in.Trace, res.CallID)
 	_ = checkCallInput(&in) // only to empty a field the row must not store
+	res.Attempts = in.Attempts == 1
 	row := a.refusedRow(ctx, res, in, "", err)
 	snap, _ := a.p.Registry.Snapshot(in.Principal.Project) // only for the row's group
 	row.Group = refusedGroup(snap, in.Operation)

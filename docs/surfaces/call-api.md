@@ -65,6 +65,7 @@ The operation, tenant, entity, unit, session, variant, run and prompt values are
 | `X-Bobr-Deadline-Ms` | The whole call's deadline in milliseconds, every attempt included, from 1 to 600000. On `/v1/calls` the body's `deadline_ms` wins. |
 | `X-Bobr-First-Token-Deadline-Ms` | Streams: per attempt, the most milliseconds until the first content. A breach moves the call to the next vendor. |
 | `X-Bobr-Idle-Deadline-Ms` | Streams: per attempt, the longest gap between two chunks in milliseconds. A breach before the first content moves the call to the next vendor; after it, the stream ends with a `timeout` error event. |
+| `X-Bobr-Attempts` | `1` lists every attempt of the call on its answer, in the `X-Bobr-Attempts` answer header. Any other value answers 400 `invalid`. |
 | `traceparent` | W3C trace context, version `00`, so bobr's spans join your trace. A malformed value counts as absent. |
 | `tracestate` | W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. |
 
@@ -89,6 +90,7 @@ Three more request headers are in bobr but not for your calls. bobr sends `X-Bob
 | `X-Bobr-Trace-Id` | The call's trace id: your W3C trace id, else the call id without dashes. |
 | `X-Bobr-Overhead-Ms` | bobr's own time for the call in whole milliseconds, before the first vendor attempt and after the last. On a stream it is a trailer after the last event. |
 | `X-Bobr-Thinking-Override` | Sent when the registry's thinking level replaced a different level the request asked for: `caller=<the request's level>, registry=<the registry's level>`. The call ran with the registry's level. |
+| `X-Bobr-Attempts` | Sent when the call asked with `X-Bobr-Attempts: 1`: every attempt, in order, as the base64url (no padding) of a JSON array of the objects the native answer lists in `attempts`. On success and on an error alike; a call refused before any vendor lists its one refused attempt. No prompt, answer or vendor message. Absent on a stream. |
 | `x-should-retry` | On every error answer of a call route. `true` only when bobr itself held the call back (`limited`, `circuit_open`), with `Retry-After`; `false` on every other error. |
 
 `X-Bobr-Signature` is not on call answers: it signs bobr's change webhooks.

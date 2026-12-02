@@ -1369,6 +1369,7 @@ paths:
         - $ref: "#/components/parameters/DeadlineHeader"
         - $ref: "#/components/parameters/FirstTokenDeadlineHeader"
         - $ref: "#/components/parameters/IdleDeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
         content:
@@ -1411,6 +1412,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
             X-Bobr-Payer:
               $ref: "#/components/headers/Payer"
             X-Bobr-Privacy:
@@ -1470,6 +1473,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
         content:
@@ -1502,6 +1506,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
             X-Bobr-Payer:
               $ref: "#/components/headers/Payer"
             X-Bobr-Privacy:
@@ -1535,6 +1541,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
         content:
@@ -1567,6 +1574,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
             X-Bobr-Payer:
               $ref: "#/components/headers/Payer"
             X-Bobr-Privacy:
@@ -1626,6 +1635,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
         content:
@@ -1658,6 +1668,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
             X-Bobr-Payer:
               $ref: "#/components/headers/Payer"
             X-Bobr-Privacy:
@@ -1738,6 +1750,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
         - name: anthropic-version
           in: header
           schema:
@@ -1776,6 +1789,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
             X-Bobr-Payer:
               $ref: "#/components/headers/Payer"
             X-Bobr-Privacy:
@@ -1818,6 +1833,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
         - $ref: "#/components/parameters/LaneHeader"
       requestBody:
         required: true
@@ -1853,6 +1869,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
             X-Bobr-Payer:
               $ref: "#/components/headers/Payer"
             X-Bobr-Privacy:
@@ -1979,6 +1997,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
         content:
@@ -2011,6 +2030,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
             X-Bobr-Payer:
               $ref: "#/components/headers/Payer"
             X-Bobr-Privacy:
@@ -2083,6 +2104,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
         content:
@@ -2118,6 +2140,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
             X-Bobr-Payer:
               $ref: "#/components/headers/Payer"
             X-Bobr-Privacy:
@@ -2167,6 +2191,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
         content:
@@ -2203,6 +2228,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
             X-Bobr-Payer:
               $ref: "#/components/headers/Payer"
             X-Bobr-Privacy:
@@ -2244,6 +2271,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
         content:
@@ -2276,6 +2304,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
             X-Bobr-Payer:
               $ref: "#/components/headers/Payer"
             X-Bobr-Privacy:
@@ -2316,6 +2346,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
         content:
@@ -2348,6 +2379,8 @@ paths:
               $ref: "#/components/headers/TraceId"
             X-Bobr-Overhead-Ms:
               $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
             X-Bobr-Payer:
               $ref: "#/components/headers/Payer"
             X-Bobr-Privacy:
@@ -10905,6 +10938,18 @@ components:
         type: integer
         minimum: 1
         maximum: 600000
+    AttemptsHeader:
+      name: X-Bobr-Attempts
+      in: header
+      description: |
+        `1` asks for every attempt of the call on its answer, in the
+        `X-Bobr-Attempts` response header. A buffered answer carries it,
+        an error included; a streamed answer does not. Absent asks for
+        nothing. Any other value answers 400 `invalid`.
+      schema:
+        type: string
+        enum:
+          - "1"
 
     # tenancy: the tenancy workstream's parameters.
     PickHeader:
@@ -11101,6 +11146,18 @@ components:
         On every answer of the call, an error and a stream's start included.
       schema:
         type: string
+    Attempts:
+      description: |
+        Sent when the call asked with `X-Bobr-Attempts: 1`: every attempt
+        of the call, in attempt order, as the base64url (RFC 4648 section
+        5, no padding) of a JSON array of `NativeAttempt` objects, the
+        native answer's `attempts`. On success and on error answers alike;
+        a call refused before any vendor lists its one refused attempt.
+        The attempts hold no prompt, answer or vendor message. Left out on
+        streamed answers; a streamed call that fails before its first chunk
+        answers as an error, which carries it.
+      schema:
+        type: string
     Cost:
       description: |
         The call's cost in USD, as a decimal. Absent on streamed answers,
@@ -11252,6 +11309,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Attempts:
+          $ref: "#/components/headers/Attempts"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
@@ -11281,6 +11340,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Attempts:
+          $ref: "#/components/headers/Attempts"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
@@ -11312,6 +11373,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Attempts:
+          $ref: "#/components/headers/Attempts"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
@@ -11334,6 +11397,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Attempts:
+          $ref: "#/components/headers/Attempts"
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
         x-should-retry:
