@@ -20,7 +20,8 @@ import (
 // so a change any process makes is served within a few poll intervals.
 //
 // It also holds every live API key, indexed by the key's SHA-256, so the key
-// check reads no database once every project is loaded.
+// check refuses a key it does not hold with no query once every project is
+// loaded, and still serves a key it holds while the database does not answer.
 type Memory struct {
 	st    core.Store
 	every time.Duration
@@ -88,7 +89,9 @@ func (m *Memory) Snapshot(project string) (*core.Snapshot, error) {
 // project, and the caller must then ask the store, because the key may belong
 // to a project not loaded yet. A key written by another process is found, and
 // a revoked one forgotten, within the poll interval; the process that made the
-// write calls Refresh and sees it at once.
+// write calls Refresh and sees it at once. Memory can therefore still hold a key
+// another process revoked: the key check (api.authenticate) asks the store about
+// every key found here, and trusts this answer alone when the store does not answer.
 func (m *Memory) Key(sha256Hex string) (key core.APIKey, found, known bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

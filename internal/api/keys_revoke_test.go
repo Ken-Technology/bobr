@@ -42,26 +42,29 @@ func TestRevokeStopsTheKeyOnEveryProcess(t *testing.T) {
 	if _, found, _ := other.Parts.Registry.Key(hash); !found {
 		t.Fatal("the other process does not hold the key before the revoke")
 	}
-	resp, body := other.Do(t, "GET", "/admin/v1/me", "", rolesAs(key)...)
-	if resp.StatusCode != http.StatusOK || at(decode(t, body), "role") != "change" {
-		t.Fatalf("me on the other process before the revoke: %d %s", resp.StatusCode, body)
+	// Each surface: the admin API, the OpenAI routes and the MCP.
+	surfaces := []struct{ method, path, body string }{
+		{"GET", "/admin/v1/me", ""},
+		{"GET", "/v1/models", ""},
+		{"POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`},
+	}
+	for _, s := range surfaces {
+		if resp, body := other.Do(t, s.method, s.path, s.body, rolesAs(key)...); resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s on the other process before the revoke: %d %s", s.path, resp.StatusCode, body)
+		}
 	}
 
-	resp, body = srv.Do(t, "DELETE", "/admin/v1/keys/"+row.ID, "", core.HeaderReason, "test")
+	resp, body := srv.Do(t, "DELETE", "/admin/v1/keys/"+row.ID, "", core.HeaderReason, "test")
 	if resp.StatusCode != http.StatusOK || at(decode(t, body), "revoked_at") == nil {
 		t.Fatalf("revoke: %d %s", resp.StatusCode, body)
 	}
 
-	// The very next request on the other process, on each surface: the admin API, the OpenAI routes and the MCP.
-	resp, body = other.Do(t, "GET", "/admin/v1/me", "", rolesAs(key)...)
-	wantError(t, resp, body, http.StatusUnauthorized, "unauthorized", "invalid API key")
-	resp, body = other.Do(t, "GET", "/v1/models", "", rolesAs(key)...)
-	if resp.StatusCode != http.StatusUnauthorized || at(decode(t, body), "error", "code") != "unauthorized" {
-		t.Fatalf("/v1/models on the other process after the revoke: %d %s", resp.StatusCode, body)
-	}
-	resp, body = other.Do(t, "POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, rolesAs(key)...)
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("/mcp on the other process after the revoke: %d %s", resp.StatusCode, body)
+	// The very next request on the other process, on each surface.
+	for _, s := range surfaces {
+		resp, body := other.Do(t, s.method, s.path, s.body, rolesAs(key)...)
+		if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), "invalid API key") {
+			t.Fatalf("%s on the other process after the revoke: %d %s", s.path, resp.StatusCode, body)
+		}
 	}
 	if _, found, _ := other.Parts.Registry.Key(hash); !found {
 		t.Fatal("the other process reloaded its registry: the test no longer shows that the database refused the key")
