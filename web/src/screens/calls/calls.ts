@@ -74,7 +74,7 @@ export const CALL_FACETS: Facet[] = [
   { key: 'vendor', label: 'vendor' },
   { key: 'status', label: 'status', values: ['ok', 'error', 'refused'] },
   { key: 'outcome', label: 'outcome', values: ['ok', 'failed', 'refused'] },
-  { key: 'tier', label: 'tier', check: (v) => (/^[1-9]\d*$/.test(v) ? undefined : 'tier takes a whole number from 1.') },
+  { key: 'tier', label: 'tier', check: (v) => (/^[1-9]\d*$/.test(v) ? undefined : 'tier in an old link counts from 1; in the filter, tier:0 is the first tier.') },
   { key: 'tenant', label: 'tenant' },
   { key: 'job_id', label: 'batch job' },
   { key: 'payer', label: 'payer', values: ['operator', 'tenant'] },

@@ -182,7 +182,7 @@ function Row({ g, open, href, now }: { g: CallGroup; open: boolean; href: string
         {r.payer === 'tenant' && <Pill tone="outline">tenant key</Pill>}
         {tries > 1 && <span className="fbk"><Icon name="fallback" size={12} /></span>}
         <span className="dt">·</span>
-        <span>{at && `${at} UTC`}</span>
+        <span>{at}</span>
       </span>
     </a>
   );
@@ -321,6 +321,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           <span className="c-cache">Cache</span><span className="r c-ttft">TTFT</span>
           <span className="r">Cost</span><span className="r">Latency</span><span>Status</span>
         </div>
+        {/* A phone hides the column heads, so it says the zone once here rather than on every line. */}
+        <p className="c-utc">Times in UTC</p>
         {groups.map((g) => {
           const id = g.latest.call_id || g.latest.id;
           return <Call key={id} g={g} open={!!openId && id === openId} href={here(id)} now={now} />;

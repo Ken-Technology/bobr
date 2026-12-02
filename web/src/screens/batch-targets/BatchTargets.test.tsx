@@ -150,6 +150,15 @@ describe('batch targets', () => {
     expect(cell(await row('fake-a@flex'), 'Row failures')).toBe('0%busy 0%'); // measured: a real 0%
   });
 
+  it('keeps the Row failures column on a new server, where no target has a sample yet', async () => {
+    const fresh = (vendor: string, lane: 'batch' | 'flex') => target('small-1', vendor, lane, { source: 'prior', samples: 0, row_fail_rate: 0, flex_busy_rate: 0 });
+    renderWithApp({ routes: [answer([fresh('fake-a', 'batch'), fresh('fake-b', 'flex')])], hash: HASH });
+    await row('fake-a@batch');
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Row failures');
+    expect(cell(await row('fake-a@batch'), 'Row failures')).toBe('-');
+    expect(cell(await row('fake-b@flex'), 'Row failures')).toBe('-');
+  });
+
   it('hides a column no target carries a number for', async () => {
     const bare = (t: Target): Target => {
       const stats = { ...t.stats } as Record<string, unknown>;

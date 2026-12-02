@@ -137,12 +137,15 @@ describe('calls', () => {
     const status = refused.querySelector('.c-st .st')!;
     expect(status.textContent).toBe('Refused');
     expect(status.classList.contains('warn')).toBe(true);
-    // Times are UTC: the column head says so, and the phone's line under a call ends in UTC.
+    // Times are UTC: the column head says so, and on a phone, which hides the heads, one line above
+    // the list says so once; the line under each call ends in its time.
     expect(document.querySelector('.ctr.th')?.firstElementChild?.textContent).toBe('Time (UTC)');
+    expect(document.querySelectorAll('.c-utc')).toHaveLength(1);
+    expect(document.querySelector('.c-utc')?.textContent).toBe('Times in UTC');
     expect(refused.querySelector('.c-time')?.textContent).toBe('Nov 20, 14:03');
-    expect(refused.querySelector('.c-meta')?.textContent).toMatch(/Nov 20, 14:03 UTC$/);
+    expect(refused.querySelector('.c-meta')?.lastElementChild?.textContent).toBe('Nov 20, 14:03');
     expect(sensitive.querySelector('.c-time')?.textContent).toBe('11:40:00'); // today, so the time of day
-    expect(sensitive.querySelector('.c-meta')?.textContent).toMatch(/11:40:00 UTC$/);
+    expect(sensitive.querySelector('.c-meta')?.lastElementChild?.textContent).toBe('11:40:00');
   });
 
   it('shows all calls again on All, keeping the other filters', async () => {
@@ -690,6 +693,23 @@ describe('call panel details', () => {
     expect(await screen.findByText('No call with this id.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(window.location.hash).toBe('#/calls?model=large-1');
+  });
+
+  // On a phone the panel fills the screen and More stays on the bar under it: Escape closes only the sheet.
+  it('Escape over an open call closes the More sheet, not the call', async () => {
+    const { user } = renderWithApp({ routes: detail, hash: `#/calls/${D}` });
+    await screen.findByText('lookup_order');
+    const more = within(screen.getByRole('navigation', { name: 'Sections on phone' })).getByRole('button', { name: 'More' });
+    await user.click(more);
+    within(screen.getByRole('dialog', { name: 'More' })).getByRole('link', { name: 'Settings' }).focus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull();
+    expect(document.activeElement).toBe(more);
+    expect(screen.getByText('lookup_order')).toBeTruthy();
+    expect(window.location.hash).toBe(`#/calls/${D}`);
+    // With the sheet gone, the next Escape closes the call as before.
+    await user.keyboard('{Escape}');
+    expect(window.location.hash).toBe('#/calls');
   });
 
   it.each([

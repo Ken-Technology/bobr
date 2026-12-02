@@ -65,7 +65,8 @@ const COLUMNS: Column[] = [
     head: 'Row failures',
     title: 'Rows expired or errored over rows submitted. Flex also shows how often the vendor was busy.',
     r: true,
-    carries: failRate,
+    // The column shows when the answer carries the rate, measured or not: before a first sample it reads "-".
+    carries: (t) => t.stats.row_fail_rate,
     cell: (t) => {
       const busy = busyRate(t);
       return <>{or(failRate(t), percent)}{busy !== undefined && <small className="bt-sub">busy {percent(busy)}</small>}</>;

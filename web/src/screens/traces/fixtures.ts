@@ -62,7 +62,7 @@ export const AGENT_SPANS: TraceSpan[] = [
 ];
 
 // AGENT_CALL is call 23 of the calls fixtures as the trace's call node: fake-a answered with a rate
-// limit and the gateway fell back to fake-b, both in tier 0 (Tier 1 on screen). Its fields are its last
+// limit and the gateway fell back to fake-b, both in tier 0, as the screen shows it. Its fields are its last
 // attempt's; its cost and tokens are over both.
 export const AGENT_CALL: CallNode = {
   node_id: '9e1d4c2b7a6f0006', parent_span_id: '00f067aa0ba90205', call_id: '0194a3c0-5e1d-7a00-8000-000000000171',

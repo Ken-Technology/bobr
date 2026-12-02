@@ -118,13 +118,16 @@ function MoreSheet({ onClose, onEscape }: { onClose(): void; onEscape(): void })
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, []);
-  // The sheet hears Escape wherever the focus is, as the account menu does.
+  // The sheet hears Escape wherever the focus is, and first: it listens on window in the capture
+  // phase and stops the key there, so a panel open under the sheet (a call, a trace) stays open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onEscape();
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      onEscape();
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [onEscape]);
   return (
     <>
