@@ -142,7 +142,7 @@ func TestKeyCheck(t *testing.T) {
 // downStore is a store that cannot reach its database.
 type downStore struct{ core.Store }
 
-func (downStore) FindKey(context.Context, string) (*core.APIKey, error) {
+func (downStore) FindKeys(context.Context, []string) (map[string]core.APIKey, error) {
 	return nil, errors.New("dial tcp 10.0.0.5:5432: connection refused")
 }
 

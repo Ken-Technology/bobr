@@ -199,7 +199,6 @@ Optional lines, each empty or absent by default:
 | `BOBR_LOG_LEVEL` | `debug`, `info` (default), `warn` or `error`. |
 | `BOBR_BATCH_TICK` | How often the batch scheduler runs a round, such as `10s` (the default); at least `1s`. |
 | `BOBR_BATCH_WORKERS` | The sync and flex batch rows one process runs at once, `32` by default; at least 1. |
-| `BOBR_KEY_CHECK_CONNS` | The most database connections one process holds for checking API keys, beside its pool, `2` by default; from 1 to 100 ([docs/run/configuration.md](docs/run/configuration.md#the-database-and-the-ledger)). |
 | `BOBR_CATALOG_DIR` | The folder, an absolute path inside the bobr container, that a `file` catalog source reads ([docs/catalog-file.md](docs/catalog-file.md)). Unset means no file source runs. |
 | `BOBR_CATALOG_OFFLINE` | `true` fetches no public model catalog; the catalog built into bobr still loads. Default `false`. |
 | `BOBR_CATALOG_ADMIN_PROJECT` | The project whose `catalog_source` objects set the catalog sources every project shares. Unset means the oldest project. |

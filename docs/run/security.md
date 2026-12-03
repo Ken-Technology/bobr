@@ -71,7 +71,7 @@ BOBR_KEY=$CALL_KEY bobr key list --json
 }
 ```
 
-`bobr key list` shows every key of the project by name, role and prefix, never the key. `bobr key revoke <id>` revokes one: once it answers, every bobr process on the database refuses the key's next request, because each process checks the key against the database on every request. A process that cannot reach its database serves the live keys it last loaded, less any it has found revoked, until it can ([Two processes on one database](two-processes.md#how-the-two-work-on-one-database)). bobr refuses to revoke a project's last admin key. A `call` or `change` key can also be bound to one tenant with `--tenant`, so it calls only as that tenant.
+`bobr key list` shows every key of the project by name, role and prefix, never the key. `bobr key revoke <id>` revokes one: once it answers, every bobr process on the database refuses the key's next request, because each process checks the key against the database on every request, however many keys call it. The one exception is a database that fails: when a process's key check query fails or does not answer within a second, that process serves the live keys it last loaded, less any it has found revoked, to the requests that query was for and for the next 2 seconds, and checks again after that ([Two processes on one database](two-processes.md#how-the-two-work-on-one-database)). bobr refuses to revoke a project's last admin key. A `call` or `change` key can also be bound to one tenant with `--tenant`, so it calls only as that tenant.
 
 ## Creating projects
 

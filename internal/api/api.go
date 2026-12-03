@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/semaphore"
@@ -135,8 +134,7 @@ type API struct {
 
 	metricsAdmin metricsAdmin // the catalog admin project, for GET /metrics and the health job; see InstanceAdmin
 
-	lookups        *keyLookups  // the key check's lookups in the database; see authenticate
-	keyCheckWarned atomic.Int64 // when the key check last logged that it served a key from memory, in Unix nanoseconds
+	lookups *keyLookups // the key check's lookups in the database; see authenticate
 }
 
 // New returns the API on p. Each call hook and the notifier left nil is its no-op from internal/simple,
@@ -176,8 +174,8 @@ func New(p Parts) *API {
 	}
 	a := &API{p: p, bodies: semaphore.NewWeighted(budget)}
 	a.otlp = semaphore.NewWeighted(otlpInFlight)
-	a.lookups = newKeyLookups(func(ctx context.Context, sha256Hex string) (*core.APIKey, error) {
-		return a.p.Store.FindKey(ctx, sha256Hex)
+	a.lookups = newKeyLookups(func(ctx context.Context, sha256Hexes []string) (map[string]core.APIKey, error) {
+		return a.p.Store.FindKeys(ctx, sha256Hexes)
 	})
 	for _, bind := range p.Bind {
 		bind(a)

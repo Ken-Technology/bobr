@@ -37,21 +37,17 @@ Every other variable is optional. An empty value counts as unset. The [configura
 | -- | -- | -- |
 | `BOBR_DATABASE_URL` | none, required | the Postgres URL; bobr retries for up to 30 seconds while the database is still starting |
 | `BOBR_LEDGER_SPILL` | `<user cache folder>/bobr/ledger-<port>.ndjson` | the file for call rows the database cannot take yet; bobr writes them later. Keep it on a disk that survives a restart. The release `compose.yaml` sets `/home/nonroot/ledger-spill.ndjson`, in the bobr home volume |
-| `BOBR_KEY_CHECK_CONNS` | `2` | the most connections each process holds for the key check, beside its pool, from 1 to 100; see below |
 
-Each bobr process opens the connection pool the URL sizes (`pool_max_conns`, by default the larger of 4 and the number of CPUs), one more connection for the background jobs' locks, and up to `BOBR_KEY_CHECK_CONNS` (2 by default) for the key check. Count all of them when you size the database's `max_connections`.
+Each bobr process opens the connection pool the URL sizes (`pool_max_conns`, by default the larger of 4 and the number of CPUs), one more connection for the background jobs' locks, and up to 2 for the key check. Count all of them when you size the database's `max_connections`.
 
-The key check looks up the key of each request in the database, so a revoked key stops at once on every process ([Two processes on one database](two-processes.md#how-the-two-work-on-one-database)). Requests that send the same key at the same time share a lookup, so one busy key costs the database about one lookup per round trip, however many requests send it. A lookup of a different key takes a key connection for about one round trip, so each process checks at most about `BOBR_KEY_CHECK_CONNS` different keys per round trip: about 2,000 a second with 2 connections at a 1 ms round trip. Past that, requests wait for a key connection, and one that waits more than a second counts as a failed lookup: the process serves the keys it holds from memory for the next 2 seconds, as it does while the database is down.
+The key check looks up the key of each request in the database, so a revoked key stops at once on every process ([Two processes on one database](two-processes.md#how-the-two-work-on-one-database)). It batches the lookups: each process runs one key check query at a time, which looks up every key that the requests waiting for it send, up to 1,000 different keys. So the database sees about one key check query per round trip from each process, however many requests and different keys call it. A key that bobr does not hold, such as a made-up one, is refused from memory with no lookup.
 
 Measured with `GET /v1/models` on one machine, with a round trip to the database of about 0.45 ms:
 
 | | requests a second | median at 64 requests at once | median at 512 at once |
 | -- | -- | -- | -- |
-| one key | 15,000 to 30,000 | 3 ms | 3 to 7 ms |
-| 512 keys at once, 2 key connections | about 4,000 | 15 ms | 100 to 130 ms |
-| 512 keys at once, `BOBR_KEY_CHECK_CONNS=8` | about 10,000 | 6 ms | 48 ms |
-
-Raise `BOBR_KEY_CHECK_CONNS` when many keys call one process at once. A key that bobr does not hold, such as a made-up one, is refused from memory with no lookup, so it never counts against these connections.
+| one key | 14,000 to 31,000 | 3 ms | 4 to 8 ms |
+| 512 keys at once | 13,000 to 26,000 | 3 to 4 ms | 9 to 11 ms |
 
 ### Keys and sign-in
 

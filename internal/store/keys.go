@@ -18,10 +18,11 @@ import (
 
 const keyColumns = `id, project, name, role, prefix, created_at, revoked_at, tenant, grants`
 
-func scanKey(row pgx.Row) (core.APIKey, error) {
+// scanKey scans a row of keyColumns, then the columns after them into more.
+func scanKey(row pgx.Row, more ...any) (core.APIKey, error) {
 	var k core.APIKey
 	var role, grants string
-	err := row.Scan(&k.ID, &k.Project, &k.Name, &role, &k.Prefix, &k.CreatedAt, &k.RevokedAt, &k.Tenant, &grants)
+	err := row.Scan(append([]any{&k.ID, &k.Project, &k.Name, &role, &k.Prefix, &k.CreatedAt, &k.RevokedAt, &k.Tenant, &grants}, more...)...)
 	k.Role, k.Grants = core.Role4Key(role), splitGrants(grants)
 	k.CreatedAt = k.CreatedAt.UTC()
 	if k.RevokedAt != nil {
@@ -166,14 +167,34 @@ func (s *PG) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a
 	return ch, nil
 }
 
-// FindKey returns the key with this hash, revoked or not. It reads on the key check's own connections
-// (Options.KeyConns), never the pool's, so a busy pool does not delay a request's key check.
+// FindKey returns the key with this hash, revoked or not.
 func (s *PG) FindKey(ctx context.Context, sha256Hex string) (*core.APIKey, error) {
-	k, err := scanKey(s.keys.QueryRow(ctx, `SELECT `+keyColumns+` FROM api_keys WHERE sha256 = $1`, sha256Hex))
+	k, err := scanKey(s.pool.QueryRow(ctx, `SELECT `+keyColumns+` FROM api_keys WHERE sha256 = $1`, sha256Hex))
 	if err != nil {
 		return nil, pgError(err, "no such key", "")
 	}
 	return &k, nil
+}
+
+// FindKeys returns the keys with these hashes by hash, revoked or not; a hash no key has is not in the map. It is
+// one query on the unique index of api_keys.sha256, on the key check's own connections (keyCheckConns), never the
+// pool's, so a busy pool does not delay a request's key check.
+func (s *PG) FindKeys(ctx context.Context, sha256Hexes []string) (map[string]core.APIKey, error) {
+	rows, _ := s.keys.Query(ctx, `SELECT `+keyColumns+`, sha256 FROM api_keys WHERE sha256 = ANY($1)`, sha256Hexes)
+	defer rows.Close()
+	found := make(map[string]core.APIKey, len(sha256Hexes))
+	for rows.Next() {
+		var sum string
+		k, err := scanKey(rows, &sum)
+		if err != nil {
+			return nil, err
+		}
+		found[sum] = k
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return found, nil
 }
 
 // ListKeys returns every key of the project, revoked ones included, oldest first.

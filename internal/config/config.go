@@ -43,10 +43,6 @@ type Config struct {
 	// rows the database cannot take yet. They are written to the database later, also by the next process on
 	// this file. With port 0 the default is "": each process spills to a temporary folder of its own.
 	LedgerSpill string
-	// BOBR_KEY_CHECK_CONNS, a whole number from 1 to 100, default 2: the most connections each process holds for
-	// the key check, beside its pool. Requests with the same key share one lookup; lookups of different keys
-	// each take one of these connections for about a round trip.
-	KeyCheckConns int
 
 	// OpenID Connect sign-in for the web app, all optional. With no issuer,
 	// sign-in is off. Setting the client id, the client secret or the domains
@@ -88,10 +84,6 @@ const (
 	DefaultBatchWorkers = 32
 )
 
-// DefaultKeyCheckConns is BOBR_KEY_CHECK_CONNS when it is unset. A Config built by hand leaves KeyCheckConns 0,
-// which the store reads as the same default (store.DefaultKeyConns).
-const DefaultKeyCheckConns = 2
-
 // Load reads the environment. It returns an error that names every missing or malformed variable at once.
 func Load(getenv func(string) string) (Config, error) {
 	var problems []string
@@ -131,15 +123,6 @@ func Load(getenv func(string) string) (Config, error) {
 		problems = append(problems, "BOBR_LISTEN must be a host and port, like :8080 or 127.0.0.1:8080")
 	} else if c.LedgerSpill == "" && port != "0" {
 		c.LedgerSpill = ledgerSpill(port)
-	}
-
-	c.KeyCheckConns = DefaultKeyCheckConns
-	if v := get("BOBR_KEY_CHECK_CONNS"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 100 {
-			problems = append(problems, "BOBR_KEY_CHECK_CONNS must be a whole number from 1 to 100")
-		}
-		c.KeyCheckConns = n
 	}
 
 	switch c.LogLevel {

@@ -5,8 +5,9 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,134 +15,174 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// keyCheckTimeout is the longest the key check waits for the database before it serves a key from memory.
+// keyCheckTimeout is the longest one batch of key lookups may take. A batch that has not answered by then has
+// failed.
 const keyCheckTimeout = time.Second
 
-// keyCheckPause is how long the key check serves the keys memory holds with no lookup after a lookup failed: one
+// keyCheckPause is how long the key check serves the keys memory holds with no lookup after a batch failed: one
 // registry poll (wire.go polls every 2 seconds).
 const keyCheckPause = 2 * time.Second
 
-// errKeyCheckTimeout is what a request gets when its lookup has not answered within keyCheckTimeout.
-var errKeyCheckTimeout = errors.New("the key lookup did not answer within a second")
+// keyBatchMax is the most different keys one batch looks up. A key past it waits for the batch after.
+const keyBatchMax = 1000
 
-// keyLookups runs the key check's lookups in the database (Store.FindKey), sharing each among the concurrent
-// requests that send the same key, so the database sees at most one lookup of a key at a time however many
-// requests send it.
+// keyLookups runs the key check's lookups in the database in batches: one query (Store.FindKeys) looks up every
+// key that the requests waiting for the batch send, and one batch runs at a time. So the database sees one key
+// check query at a time from a process, however many requests and different keys it serves.
 //
-// A request only waits for a lookup that starts after it arrives. With no lookup of its key in flight it starts
-// one; with one in flight it waits for the next, which starts when the one in flight ends and which every request
-// that arrives meanwhile shares. The lookup in flight may have read the key before a revoke committed, so a
-// request that arrives after a revoke answered never takes that lookup's answer. A request waits about two round
-// trips at most.
+// A request only takes the answer of a batch that starts after it arrives. With no batch in flight it starts one
+// at once. With one in flight it joins the next, which starts when the one in flight ends, with every key sent
+// meanwhile, up to keyBatchMax different keys; a key past that joins the batch after. The batch in flight may have
+// read a key before a revoke committed, so a request that arrives after a revoke answered never takes its answer.
 //
-// When a lookup fails, the requests waiting for the next one get its error too, and paused is true for
-// keyCheckPause: the key check then serves the keys memory holds with no lookup, so a database that hangs costs a
-// request the timeout once a pause, not on every request.
+// A batch runs with its own deadline, keyCheckTimeout, never a request's, because many requests share it. When a
+// batch fails or runs out of time, paused is true for keyCheckPause, and the batches queued behind it get its
+// error with no query of their own: the key check then serves the keys memory holds with no lookup, so a database
+// that hangs costs a request the timeout once a pause, not on every request. Only a failed batch starts a pause;
+// a request that waits long does not.
 type keyLookups struct {
-	find    func(ctx context.Context, sha256Hex string) (*core.APIKey, error)
+	find    func(ctx context.Context, sha256Hexes []string) (map[string]core.APIKey, error)
 	timeout time.Duration // keyCheckTimeout
 	pause   time.Duration // keyCheckPause
+	max     int           // keyBatchMax
+	start   time.Time     // when the key check was made: pausedUntil and warnAfter count from it, on the monotonic clock
 
-	mu     sync.Mutex
-	queues map[string]*keyQueue // by the key's SHA-256, while a lookup of the key is in flight
+	mu      sync.Mutex
+	running bool        // a batch is in flight
+	queued  []*keyBatch // the batches that start after it, oldest first
 
-	pausedUntil atomic.Int64 // in Unix nanoseconds; paused is true before it
+	pausedUntil atomic.Int64 // in nanoseconds since start; paused is true before it
+	warnAfter   atomic.Int64 // in nanoseconds since start; warn is true from it
 }
 
-// keyQueue is one key's lookups while one is in flight.
-type keyQueue struct {
-	next *keyLookup // starts when the one in flight ends; nil while no request waits for it
-}
-
-// keyLookup is one lookup. Its key and err are set before done closes.
-type keyLookup struct {
+// keyBatch is one query's lookups. Its keys and err are set before done closes.
+type keyBatch struct {
 	done    chan struct{}
-	waiting int // the requests that wait for it, under keyLookups.mu
-	key     *core.APIKey
+	waiting map[string]int // the requests that wait for each key, by its SHA-256; under keyLookups.mu until it starts
+	keys    map[string]core.APIKey
 	err     error
 }
 
-func newKeyLookups(find func(ctx context.Context, sha256Hex string) (*core.APIKey, error)) *keyLookups {
-	return &keyLookups{find: find, timeout: keyCheckTimeout, pause: keyCheckPause, queues: map[string]*keyQueue{}}
+func newKeyLookups(find func(ctx context.Context, sha256Hexes []string) (map[string]core.APIKey, error)) *keyLookups {
+	return &keyLookups{find: find, timeout: keyCheckTimeout, pause: keyCheckPause, max: keyBatchMax, start: time.Now()}
 }
 
-// get returns the key with this SHA-256 as a lookup that starts after the call reads it, revoked or not, or that
-// lookup's error. It waits at most l.timeout, and returns ctx's error when ctx ends first.
+// get returns the key with this SHA-256 as a batch that starts after the call read it, revoked or not, or that
+// batch's error: core.ErrNotFound when the database has no such key. It returns ctx's error when ctx ends first.
+// It waits for the batch in flight, if any, and then its own, each at most l.timeout.
 func (l *keyLookups) get(ctx context.Context, sha256Hex string) (*core.APIKey, error) {
-	lk := l.join(sha256Hex)
-	timer := time.NewTimer(l.timeout)
-	defer timer.Stop()
+	b := l.join(sha256Hex)
 	select {
-	case <-lk.done:
-		return lk.key, lk.err
+	case <-b.done:
+		if b.err != nil {
+			return nil, b.err
+		}
+		k, ok := b.keys[sha256Hex]
+		if !ok {
+			return nil, core.Errorf(core.ErrNotFound, "no such key")
+		}
+		return &k, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case <-timer.C:
-		l.failed()
-		return nil, errKeyCheckTimeout
 	}
 }
 
-// join returns the lookup of the key a request that arrives now waits for: the next one when one is in flight,
-// else a new one it starts.
-func (l *keyLookups) join(sha256Hex string) *keyLookup {
+// join returns the batch a request with this key that arrives now waits for: a new one it starts when none is in
+// flight, else a queued one, which starts later.
+func (l *keyLookups) join(sha256Hex string) *keyBatch {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if q := l.queues[sha256Hex]; q != nil {
-		if q.next == nil {
-			q.next = &keyLookup{done: make(chan struct{})}
-		}
-		q.next.waiting++
-		return q.next
+	if !l.running {
+		b := newKeyBatch()
+		b.waiting[sha256Hex] = 1
+		l.running = true
+		go l.run(b)
+		return b
 	}
-	q, lk := &keyQueue{}, &keyLookup{done: make(chan struct{}), waiting: 1}
-	l.queues[sha256Hex] = q
-	go l.run(sha256Hex, q, lk)
-	return lk
+	for _, b := range l.queued {
+		if _, ok := b.waiting[sha256Hex]; ok {
+			b.waiting[sha256Hex]++
+			return b
+		}
+	}
+	if n := len(l.queued); n == 0 || len(l.queued[n-1].waiting) >= l.max {
+		l.queued = append(l.queued, newKeyBatch())
+	}
+	b := l.queued[len(l.queued)-1]
+	b.waiting[sha256Hex]++
+	return b
 }
 
-// run runs lk, then the next lookup of the key while a request waits for one. When a lookup fails, the next one
-// does not run: its requests get the same error, and the next request to arrive starts a lookup again.
-func (l *keyLookups) run(sha256Hex string, q *keyQueue, lk *keyLookup) {
-	for lk != nil {
-		lk.key, lk.err = l.lookup(sha256Hex)
-		failed := lk.err != nil && !errors.Is(lk.err, core.ErrNotFound)
-		if failed {
+func newKeyBatch() *keyBatch {
+	return &keyBatch{done: make(chan struct{}), waiting: map[string]int{}}
+}
+
+// run runs b, then each queued batch in turn. When a batch fails, the queued ones do not run: their requests get
+// the same error, and the next request to arrive starts a batch again.
+func (l *keyLookups) run(b *keyBatch) {
+	for b != nil {
+		b.keys, b.err = l.lookup(slices.Collect(maps.Keys(b.waiting)))
+		if b.err != nil {
 			l.failed()
 		}
-		close(lk.done)
+		close(b.done)
 
 		l.mu.Lock()
-		next := q.next
-		q.next = nil
-		if next == nil || failed {
-			delete(l.queues, sha256Hex)
+		var next *keyBatch
+		var dropped []*keyBatch
+		switch {
+		case b.err != nil:
+			dropped, l.queued = l.queued, nil
+		case len(l.queued) > 0:
+			next = l.queued[0]
+			l.queued = slices.Delete(l.queued, 0, 1)
 		}
+		l.running = next != nil
 		l.mu.Unlock()
-		if next != nil && failed {
-			next.err = lk.err
-			close(next.done)
-			next = nil
+		for _, d := range dropped {
+			d.err = b.err
+			close(d.done)
 		}
-		lk = next
+		b = next
 	}
 }
 
-// lookup is one Store.FindKey, with its own timeout: no one request's context, because several share it. A panic
-// is its error, so the requests waiting for it get an answer and the key's next lookup can start.
-func (l *keyLookups) lookup(sha256Hex string) (key *core.APIKey, err error) {
+// lookup is one Store.FindKeys, with a deadline of its own, l.timeout, which it keeps even when the store does
+// not: its requests get an answer by then, and the next batch can start. A panic is its error.
+func (l *keyLookups) lookup(sha256Hexes []string) (map[string]core.APIKey, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), l.timeout)
 	defer cancel()
-	defer func() {
-		if v := recover(); v != nil {
-			key, err = nil, fmt.Errorf("the key lookup panicked: %T", v)
-		}
+	type result struct {
+		keys map[string]core.APIKey
+		err  error
+	}
+	answer := make(chan result, 1)
+	go func() {
+		defer func() {
+			if v := recover(); v != nil {
+				answer <- result{err: fmt.Errorf("the key lookup panicked: %T", v)}
+			}
+		}()
+		keys, err := l.find(ctx, sha256Hexes)
+		answer <- result{keys, err}
 	}()
-	return l.find(ctx, sha256Hex)
+	select {
+	case r := <-answer:
+		return r.keys, r.err
+	case <-ctx.Done():
+		return nil, fmt.Errorf("the key lookup did not answer within %v: %w", l.timeout, ctx.Err())
+	}
 }
 
 // failed starts a pause: paused is true for l.pause from now.
-func (l *keyLookups) failed() { l.pausedUntil.Store(time.Now().Add(l.pause).UnixNano()) }
+func (l *keyLookups) failed() { l.pausedUntil.Store(int64(time.Since(l.start) + l.pause)) }
 
-// paused reports whether a lookup failed less than l.pause ago.
-func (l *keyLookups) paused() bool { return time.Now().UnixNano() < l.pausedUntil.Load() }
+// paused reports whether a batch failed less than l.pause ago.
+func (l *keyLookups) paused() bool { return int64(time.Since(l.start)) < l.pausedUntil.Load() }
+
+// warn reports whether the key check may log that it served a key from memory now: at most once every
+// keyCheckWarnEvery, because during an outage every request would.
+func (l *keyLookups) warn() bool {
+	now, after := int64(time.Since(l.start)), l.warnAfter.Load()
+	return now >= after && l.warnAfter.CompareAndSwap(after, now+int64(keyCheckWarnEvery))
+}

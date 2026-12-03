@@ -100,9 +100,10 @@ func keySum(key string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// keysDown is a store whose FindKey fails at once while down is set, as a database the process cannot reach
-// does, and waits until its context ends while hang is set, as a database that stops answering does. It counts
-// the FindKey calls and remembers the deadline of the last one's context. holdNext holds the next call open.
+// keysDown is a store whose FindKeys, the key check's query, fails at once while down is set, as a database the
+// process cannot reach does, and waits until its context ends while hang is set, as a database that stops
+// answering does. It counts the FindKeys calls and remembers the deadline of the last one's context. holdNext
+// holds the next call open.
 type keysDown struct {
 	core.Store
 	down, hang atomic.Bool
@@ -113,12 +114,12 @@ type keysDown struct {
 	held     *heldLookup // the next call's, from holdNext
 }
 
-// heldLookup is a FindKey call that has read the key and waits to answer what it read: started closes when it
-// has read it, and the call answers when the test closes release.
+// heldLookup is a FindKeys call that has read the keys and waits to answer what it read: started closes when it
+// has read them, and the call answers when the test closes release.
 type heldLookup struct{ started, release chan struct{} }
 
-// holdNext makes the next FindKey read the key, close started, and wait for release before it answers what it
-// read, as a lookup whose answer is still on its way does.
+// holdNext makes the next FindKeys read the keys, close started, and wait for release before it answers what it
+// read, as a query whose answer is still on its way does.
 func (s *keysDown) holdNext() heldLookup {
 	h := heldLookup{started: make(chan struct{}), release: make(chan struct{})}
 	s.mu.Lock()
@@ -127,7 +128,7 @@ func (s *keysDown) holdNext() heldLookup {
 	return h
 }
 
-func (s *keysDown) FindKey(ctx context.Context, sha256Hex string) (*core.APIKey, error) {
+func (s *keysDown) FindKeys(ctx context.Context, sha256Hexes []string) (map[string]core.APIKey, error) {
 	s.calls.Add(1)
 	d, _ := ctx.Deadline()
 	s.mu.Lock()
@@ -142,7 +143,7 @@ func (s *keysDown) FindKey(ctx context.Context, sha256Hex string) (*core.APIKey,
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	k, err := s.Store.FindKey(ctx, sha256Hex)
+	k, err := s.Store.FindKeys(ctx, sha256Hexes)
 	if held != nil {
 		close(held.started)
 		select {
@@ -288,36 +289,82 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// Concurrent requests with one key share the key check's lookups: while one lookup is in flight, every request
-// that arrives waits for the one next lookup, so 32 requests make 2 lookups, not 32.
-func TestKeyCheckSharesLookupsOfOneKey(t *testing.T) {
+// Concurrent requests share the key check's queries, whatever their keys: while one query is in flight, every
+// request that arrives waits for the one next query, which looks up all their keys. So 32 requests with one key and
+// 8 with 8 other keys make 2 queries, not 40 and not 9.
+func TestKeyCheckBatchesLookups(t *testing.T) {
 	srv, keys := startKeysDown(t)
-	a := api.New(srv.Parts) // its own key check, which KeyLookupWaiting reads
+	a := api.New(srv.Parts) // its own key check, which KeyLookupsWaiting reads
 	h := a.Handler()
 	if code := serveKey(h, srv.AdminKey); code != http.StatusOK {
 		t.Fatalf("before: %d", code)
+	}
+	var others []string
+	for i := range 8 {
+		key, _ := rolesNewKey(t, srv, fmt.Sprintf("agent-%d", i), core.RoleRead)
+		others = append(others, key)
 	}
 
 	const n = 32
 	before := keys.calls.Load()
 	held := keys.holdNext()
-	codes := make(chan int, n)
+	codes := make(chan int, n+len(others))
 	go func() { codes <- serveKey(h, srv.AdminKey) }()
 	<-held.started
 	for range n - 1 {
 		go func() { codes <- serveKey(h, srv.AdminKey) }()
 	}
-	waitFor(t, "the requests to wait for the next lookup", func() bool {
-		return api.KeyLookupWaiting(a, keySum(srv.AdminKey)) == n-1
+	for _, key := range others {
+		go func() { codes <- serveKey(h, key) }()
+	}
+	waitFor(t, "the requests to wait for the next query", func() bool {
+		return api.KeyLookupsWaiting(a) == n-1+len(others)
 	})
 	close(held.release)
-	for range n {
+	for range n + len(others) {
 		if code := <-codes; code != http.StatusOK {
 			t.Fatalf("a request: %d", code)
 		}
 	}
 	if got := keys.calls.Load() - before; got != 2 {
-		t.Fatalf("%d requests with one key made %d lookups; want 2", n, got)
+		t.Fatalf("%d requests with %d keys made %d queries; want 2", n+len(others), 1+len(others), got)
+	}
+}
+
+// A request whose client goes away while its key check waits for the database is refused, never served from
+// memory: here the key is revoked in the database only, so memory would still let it in.
+func TestKeyCheckClientGoneIsNotServedFromMemory(t *testing.T) {
+	srv, keys := startKeysDown(t)
+	a := api.New(srv.Parts)
+	h := a.Handler()
+	key, k := rolesNewKey(t, srv, "agent", core.RoleRead)
+	audit := core.Audit{Actor: "admin", ActorKind: "key", Reason: "test"}
+	if _, _, err := srv.Store.RevokeKey(context.Background(), srv.Project, k.ID, audit); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := srv.Parts.Registry.Key(keySum(key)); !found {
+		t.Fatal("the process does not hold the key revoked elsewhere")
+	}
+
+	held := keys.holdNext()
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest("GET", "/admin/v1/me", nil).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer "+key)
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(rec, req)
+	}()
+	<-held.started
+	cancel()
+	<-done
+	close(held.release)
+	if rec.Code != 499 {
+		t.Fatalf("a request whose client went away during the key check: %d %s; want 499", rec.Code, rec.Body)
+	}
+	if code := serveKey(h, key); code != http.StatusUnauthorized {
+		t.Fatalf("the next request: %d; want 401", code)
 	}
 }
 
@@ -347,8 +394,8 @@ func TestKeyCheckAfterARevokeSharesNoEarlierLookup(t *testing.T) {
 	}
 	late := make(chan int, 1)
 	go func() { late <- serveKey(h, key) }()
-	waitFor(t, "the request after the revoke to wait for the next lookup", func() bool {
-		return api.KeyLookupWaiting(a, keySum(key)) == 1
+	waitFor(t, "the request after the revoke to wait for the next query", func() bool {
+		return api.KeyLookupsWaiting(a) == 1
 	})
 	close(held.release)
 
@@ -365,8 +412,8 @@ func TestKeyCheckAfterARevokeSharesNoEarlierLookup(t *testing.T) {
 
 // BenchmarkKeyCheck measures one keyed request in process, without the network, on GET /admin/v1/me, which only
 // answers the caller. With a key the process holds, which costs the key check a lookup in the database: one request
-// at a time, then 64 and 512 at once with one key, whose requests share lookups, and with 512 keys, whose lookups
-// each take one of the key connections. With a key it does not hold, which memory refuses with no query.
+// at a time, then 64 and 512 at once with one key and with 512 keys, whose requests share the key check's queries
+// either way. With a key it does not hold, which memory refuses with no query.
 func BenchmarkKeyCheck(b *testing.B) {
 	srv := servertest.Start(b)
 	ctx := context.Background()

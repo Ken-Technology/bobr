@@ -134,7 +134,7 @@ func (s *Server) Background(ctx context.Context) (stop func()) {
 // stops the background work, closes the ledger and the database and returns
 // nil.
 func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version string) error {
-	st, err := openStore(ctx, cfg.DatabaseURL, store.Options{KeyConns: cfg.KeyCheckConns}, log)
+	st, err := openStore(ctx, cfg.DatabaseURL, log)
 	if err != nil {
 		return err
 	}
@@ -205,13 +205,13 @@ func httpServer(h http.Handler, log *slog.Logger) *http.Server {
 // openStore opens the database, retrying once a second for up to 30 seconds
 // while it refuses connections, so bobr can start beside a database that is
 // still booting. Any other error, such as a wrong password, fails at once.
-func openStore(ctx context.Context, databaseURL string, o store.Options, log *slog.Logger) (*store.PG, error) {
+func openStore(ctx context.Context, databaseURL string, log *slog.Logger) (*store.PG, error) {
 	if _, err := pgxpool.ParseConfig(databaseURL); err != nil {
 		return nil, fmt.Errorf("BOBR_DATABASE_URL: %w", err)
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		st, err := store.OpenWith(ctx, databaseURL, o)
+		st, err := store.Open(ctx, databaseURL)
 		if err == nil {
 			return st, nil
 		}
