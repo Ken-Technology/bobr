@@ -231,94 +231,105 @@ func TestKeyLookupsFailedBatch(t *testing.T) {
 // pause and takes nothing from the requests that share its batch. A batch that panics answers its requests with
 // an error and leaves the next batch free to start.
 func TestKeyLookupsTimeoutCancelAndPanic(t *testing.T) {
-	var deadline atomic.Int64
-	hang := newKeyLookups(func(ctx context.Context, hashes []string) (map[string]core.APIKey, error) {
-		d, _ := ctx.Deadline()
-		deadline.Store(int64(time.Until(d)))
-		<-ctx.Done()
-		return nil, ctx.Err()
-	})
-	hang.timeout = 50 * time.Millisecond
-	if _, err := hang.get(context.Background(), "h"); !errors.Is(err, context.DeadlineExceeded) || !hang.paused() {
-		t.Fatalf("a batch that does not answer: %v, paused %v", err, hang.paused())
-	}
-	if d := time.Duration(deadline.Load()); d <= 0 || d > hang.timeout {
-		t.Fatalf("the batch's deadline was %v away; want at most %v", d, hang.timeout)
-	}
-
-	stuck := make(chan struct{})
-	defer close(stuck)
-	var stuckCalls atomic.Int32
-	deaf := newKeyLookups(func(ctx context.Context, hashes []string) (map[string]core.APIKey, error) {
-		stuckCalls.Add(1)
-		<-stuck // ignores ctx
-		return nil, nil
-	})
-	deaf.timeout = 50 * time.Millisecond
-	start := time.Now()
-	if _, err := deaf.get(context.Background(), "h"); !errors.Is(err, context.DeadlineExceeded) || !deaf.paused() {
-		t.Fatalf("a store that ignores the deadline: %v, paused %v", err, deaf.paused())
-	}
-	if d := time.Since(start); d > 20*deaf.timeout {
-		t.Fatalf("the request waited %v; want about %v", d, deaf.timeout)
-	}
-	if _, err := deaf.get(context.Background(), "h"); err == nil || stuckCalls.Load() != 2 {
-		t.Fatalf("the next batch after a stuck one: %v, %d queries", err, stuckCalls.Load())
-	}
-
-	// Each query takes 60% of the deadline, so a request queued behind one waits longer than the deadline.
-	const slowQuery = 600 * time.Millisecond // of keyCheckTimeout, a second
-	var slowCalls atomic.Int32
-	slowStarted := make(chan struct{}, 2)
-	slow := newKeyLookups(func(ctx context.Context, hashes []string) (map[string]core.APIKey, error) {
-		n := slowCalls.Add(1)
-		slowStarted <- struct{}{}
-		time.Sleep(slowQuery)
-		return map[string]core.APIKey{"h": {Name: strconv.Itoa(int(n))}}, nil
-	})
-	start = time.Now()
-	first := getAsync(context.Background(), slow, "h")
-	<-slowStarted
-	if k, err := slow.get(context.Background(), "h"); err != nil || k.Name != "2" || slow.paused() {
-		t.Fatalf("a request queued behind a slow batch: %+v %v, paused %v", k, err, slow.paused())
-	}
-	if d := time.Since(start); d <= slow.timeout {
-		t.Fatalf("the queued request waited %v; want two queries, more than the deadline %v", d, slow.timeout)
-	}
-	if got := <-first; got != "1" {
-		t.Fatalf("the first request got %q", got)
-	}
-
-	f := newFakeFind(true)
-	shared := newKeyLookups(f.find)
-	inFlight := getAsync(context.Background(), shared, "h")
-	<-f.started
-	ctx, cancel := context.WithCancel(context.Background())
-	gone := getAsync(ctx, shared, "h")
-	stays := getAsync(context.Background(), shared, "h")
-	waitWaiting(t, shared, 2)
-	cancel()
-	if got := <-gone; got != "error: "+context.Canceled.Error() {
-		t.Fatalf("a request whose client went away: %q", got)
-	}
-	close(f.release)
-	if a, b := <-inFlight, <-stays; a != "1" || b != "2" || shared.paused() {
-		t.Fatalf("the requests beside one whose client went away: %q and %q, paused %v", a, b, shared.paused())
-	}
-
-	var panics atomic.Int32
-	p := newKeyLookups(func(ctx context.Context, hashes []string) (map[string]core.APIKey, error) {
-		if panics.Add(1) == 1 {
-			panic("boom")
+	t.Run("deadline", func(t *testing.T) {
+		var deadline atomic.Int64
+		hang := newKeyLookups(func(ctx context.Context, hashes []string) (map[string]core.APIKey, error) {
+			d, _ := ctx.Deadline()
+			deadline.Store(int64(time.Until(d)))
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+		hang.timeout = 50 * time.Millisecond
+		if _, err := hang.get(context.Background(), "h"); !errors.Is(err, context.DeadlineExceeded) || !hang.paused() {
+			t.Fatalf("a batch that does not answer: %v, paused %v", err, hang.paused())
 		}
-		return map[string]core.APIKey{"h": {Name: "agent"}}, nil
+		if d := time.Duration(deadline.Load()); d <= 0 || d > hang.timeout {
+			t.Fatalf("the batch's deadline was %v away; want at most %v", d, hang.timeout)
+		}
 	})
-	if _, err := p.get(context.Background(), "h"); err == nil || !strings.Contains(err.Error(), "panicked") {
-		t.Fatalf("a batch that panicked: %v", err)
-	}
-	if k, err := p.get(context.Background(), "h"); err != nil || k.Name != "agent" {
-		t.Fatalf("the batch after a panic: %+v %v", k, err)
-	}
+
+	t.Run("store ignores the deadline", func(t *testing.T) {
+		stuck := make(chan struct{})
+		defer close(stuck)
+		var calls atomic.Int32
+		deaf := newKeyLookups(func(ctx context.Context, hashes []string) (map[string]core.APIKey, error) {
+			calls.Add(1)
+			<-stuck // ignores ctx
+			return nil, nil
+		})
+		deaf.timeout = 50 * time.Millisecond
+		start := time.Now()
+		if _, err := deaf.get(context.Background(), "h"); !errors.Is(err, context.DeadlineExceeded) || !deaf.paused() {
+			t.Fatalf("a store that ignores the deadline: %v, paused %v", err, deaf.paused())
+		}
+		if d := time.Since(start); d > 20*deaf.timeout {
+			t.Fatalf("the request waited %v; want about %v", d, deaf.timeout)
+		}
+		// A request that arrives after the failed batch answered starts a batch of its own.
+		if _, err := deaf.get(context.Background(), "h"); err == nil || calls.Load() != 2 {
+			t.Fatalf("the next batch after a stuck one: %v, %d queries; want 2", err, calls.Load())
+		}
+	})
+
+	t.Run("slow batch", func(t *testing.T) {
+		// Each query takes 60% of the deadline, so a request queued behind one waits longer than the deadline.
+		const slowQuery = 600 * time.Millisecond // of keyCheckTimeout, a second
+		var calls atomic.Int32
+		started := make(chan struct{}, 2)
+		slow := newKeyLookups(func(ctx context.Context, hashes []string) (map[string]core.APIKey, error) {
+			n := calls.Add(1)
+			started <- struct{}{}
+			time.Sleep(slowQuery)
+			return map[string]core.APIKey{"h": {Name: strconv.Itoa(int(n))}}, nil
+		})
+		start := time.Now()
+		first := getAsync(context.Background(), slow, "h")
+		<-started
+		if k, err := slow.get(context.Background(), "h"); err != nil || k.Name != "2" || slow.paused() {
+			t.Fatalf("a request queued behind a slow batch: %+v %v, paused %v", k, err, slow.paused())
+		}
+		if d := time.Since(start); d <= slow.timeout {
+			t.Fatalf("the queued request waited %v; want two queries, more than the deadline %v", d, slow.timeout)
+		}
+		if got := <-first; got != "1" {
+			t.Fatalf("the first request got %q", got)
+		}
+	})
+
+	t.Run("client gone", func(t *testing.T) {
+		f := newFakeFind(true)
+		shared := newKeyLookups(f.find)
+		inFlight := getAsync(context.Background(), shared, "h")
+		<-f.started
+		ctx, cancel := context.WithCancel(context.Background())
+		gone := getAsync(ctx, shared, "h")
+		stays := getAsync(context.Background(), shared, "h")
+		waitWaiting(t, shared, 2)
+		cancel()
+		if got := <-gone; got != "error: "+context.Canceled.Error() {
+			t.Fatalf("a request whose client went away: %q", got)
+		}
+		close(f.release)
+		if a, b := <-inFlight, <-stays; a != "1" || b != "2" || shared.paused() {
+			t.Fatalf("the requests beside one whose client went away: %q and %q, paused %v", a, b, shared.paused())
+		}
+	})
+
+	t.Run("panic", func(t *testing.T) {
+		var calls atomic.Int32
+		p := newKeyLookups(func(ctx context.Context, hashes []string) (map[string]core.APIKey, error) {
+			if calls.Add(1) == 1 {
+				panic("boom")
+			}
+			return map[string]core.APIKey{"h": {Name: "agent"}}, nil
+		})
+		if _, err := p.get(context.Background(), "h"); err == nil || !strings.Contains(err.Error(), "panicked") {
+			t.Fatalf("a batch that panicked: %v", err)
+		}
+		if k, err := p.get(context.Background(), "h"); err != nil || k.Name != "agent" {
+			t.Fatalf("the batch after a panic: %+v %v", k, err)
+		}
+	})
 }
 
 // The pause and the warning count on the monotonic clock from when the key check was made, so a wall clock that

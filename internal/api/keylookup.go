@@ -118,14 +118,14 @@ func newKeyBatch() *keyBatch {
 }
 
 // run runs b, then each queued batch in turn. When a batch fails, the queued ones do not run: their requests get
-// the same error, and the next request to arrive starts a batch again.
+// the same error, and the next request to arrive starts a batch again. The queue moves on before b's requests get
+// its answer, so a request that arrives after that answer never joins a batch the failed one dropped.
 func (l *keyLookups) run(b *keyBatch) {
 	for b != nil {
 		b.keys, b.err = l.lookup(slices.Collect(maps.Keys(b.waiting)))
 		if b.err != nil {
 			l.failed()
 		}
-		close(b.done)
 
 		l.mu.Lock()
 		var next *keyBatch
@@ -139,6 +139,7 @@ func (l *keyLookups) run(b *keyBatch) {
 		}
 		l.running = next != nil
 		l.mu.Unlock()
+		close(b.done)
 		for _, d := range dropped {
 			d.err = b.err
 			close(d.done)
