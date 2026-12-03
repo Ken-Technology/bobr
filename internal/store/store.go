@@ -24,7 +24,8 @@ import (
 // PG is the Postgres implementation of core.Store.
 type PG struct {
 	pool  *pgxpool.Pool
-	locks locks // TryLock's own connection (locks.go)
+	keys  *pgxpool.Pool // the key check's own connections, at most keyCheckConns: only FindKeys reads on them
+	locks locks         // TryLock's own connection (locks.go)
 
 	budgets budgetCount // budgets: the count hook and its order, in budget_count.go
 }
@@ -43,7 +44,15 @@ const (
 	bootstrapLock int64 = 0x626f6272626f6f74 // "bobrboot"
 )
 
-// Open connects to databaseURL and pings it once. It does not migrate.
+// keyCheckConns is how many connections the key check holds at most beside the pool. The API runs one key check
+// query at a time, which looks up every key its waiting requests send (FindKeys), so it uses one; the other is a
+// spare, so the next query does not wait while a connection that a timed-out query broke is closed. On its own
+// connections the key check never waits behind slow queries or ledger writes on a small pool, and never holds a
+// connection they need.
+const keyCheckConns = 2
+
+// Open connects to databaseURL and pings it once. It does not migrate. Beside the pool the URL configures, it
+// opens up to keyCheckConns connections for FindKeys, the first when the first key is read.
 func Open(ctx context.Context, databaseURL string) (*PG, error) {
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
@@ -53,12 +62,20 @@ func Open(ctx context.Context, databaseURL string) (*PG, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &PG{pool: pool}, nil
+	cfg := pool.Config()
+	cfg.MaxConns, cfg.MinConns, cfg.MinIdleConns = keyCheckConns, 0, 0
+	keys, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &PG{pool: pool, keys: keys}, nil
 }
 
-// Close closes every connection, TryLock's included.
+// Close closes every connection, TryLock's and the key check's included.
 func (s *PG) Close() {
 	s.locks.close()
+	s.keys.Close()
 	s.pool.Close()
 }
 

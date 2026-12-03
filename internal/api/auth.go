@@ -78,9 +78,27 @@ func (a *API) wrap(rt Route) http.Handler {
 	})
 }
 
+// keyCheckWarnEvery is how often, at most, the key check logs that it served a key from memory.
+const keyCheckWarnEvery = time.Minute
+
 // authenticate finds the request's key. It writes the 401 itself and returns false when there is no valid key.
-// The key comes from the registry's memory, which holds every live key once its first load is done; only until
-// then does a key it does not hold go to the database. A database that cannot answer is 503 unavailable with
+//
+// The registry's memory holds every live key once its first load is done, and a key it does not hold then is
+// refused without a query. A key it holds is checked against the database on each request, because memory learns
+// of a revoke on another process only at its next poll: so a revoke answered by any process stops the key on every
+// process at once. The lookups run in batches (keyLookups): one query on the unique index of api_keys.sha256 looks
+// up every key the waiting requests send, one query at a time, on the store's own key connections, so a busy pool
+// does not delay it. A request only takes the answer of a batch that started after it arrived, so the guarantee
+// holds under any load. A key the database says is not live is dropped from memory for good
+// (registry.Memory.Forget), so the process keeps refusing it even if the database stops answering before its next
+// poll. A request whose client goes away while it waits is refused (499), never served from memory.
+//
+// When a batch fails or takes longer than keyCheckTimeout, its requests are served from memory, so a database
+// outage does not take the API down, and a warning is logged at most once every keyCheckWarnEvery. The key check
+// then skips the lookup of every key memory holds for keyCheckPause and serves them from memory, so a database that
+// hangs does not add the timeout to every request: a key revoked on another process and not read here since keeps
+// working on this process until the pause ends and a lookup answers. Until the first load is done, a key memory
+// does not hold goes to the database too, pause or not; a database that cannot answer then is 503 unavailable with
 // Retry-After: 1, which a client treats as the gateway being down, never as a bad key.
 func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat) (core.Principal, bool) {
 	key := bearer(r)
@@ -114,16 +132,34 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 	}
 	hash := hashKey(key)
 	k, found, known := a.p.Registry.Key(hash)
-	if !known {
-		fromStore, err := a.p.Store.FindKey(r.Context(), hash)
+	switch {
+	case found && a.lookups.paused():
+		// A batch failed less than keyCheckPause ago: serve the key from memory, with no lookup.
+	case found || !known:
+		held := found
+		fromStore, err := a.lookups.get(r.Context(), hash)
 		switch {
 		case err == nil:
 			k, found = *fromStore, fromStore.RevokedAt == nil
-		case !errors.Is(err, core.ErrNotFound):
+		case errors.Is(err, core.ErrNotFound):
+			found = false
+		case r.Context().Err() != nil:
+			// The client went away before the lookup answered: no answer from memory, which may be stale.
+			writeError(w, f, 499, "canceled", "the request was canceled")
+			return core.Principal{}, false
+		case held:
+			if a.lookups.warn() {
+				a.p.Log.Warn("key check: the database did not answer; serving the key this process holds, which may have been revoked on another process",
+					"err", err)
+			}
+		default:
 			a.p.Log.Warn("key check: the database did not answer", "err", err)
 			w.Header().Set("Retry-After", "1")
 			writeError(w, f, http.StatusServiceUnavailable, "unavailable", "bobr cannot check keys right now; try again")
 			return core.Principal{}, false
+		}
+		if held && !found {
+			a.p.Registry.Forget(hash) // fail closed: memory never serves it again, not even while the database is down
 		}
 	}
 	if !found {

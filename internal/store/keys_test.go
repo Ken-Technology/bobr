@@ -8,8 +8,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
@@ -220,6 +222,61 @@ func TestLastAdminKeyIsNotRevoked(t *testing.T) {
 	e1, e2 := <-errs, <-errs
 	if (e1 == nil) == (e2 == nil) || !errors.Is(errors.Join(e1, e2), core.ErrConflict) {
 		t.Fatalf("two revokes at once: %v, %v", e1, e2)
+	}
+}
+
+// FindKeys answers many keys in one query, by hash and revoked or not, and leaves out a hash no key has. It reads
+// on the key check's own connections: with every connection of the pool taken, as slow queries or ledger writes can
+// take a small pool's, it still answers, so a request's key check does not time out and fall back to the keys in
+// memory.
+func TestFindKeys(t *testing.T) {
+	ctx := context.Background()
+	u, err := url.Parse(testdb.New(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("pool_max_conns", "1")
+	u.RawQuery = q.Encode()
+	st, err := store.Open(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	newProject(t, st, "demo")
+	k := core.APIKey{ID: core.NewID(), Project: "demo", Name: "agent", Role: core.RoleCall, Prefix: "bobr_agentpf",
+		Tenant: "acme", Grants: []string{"tenant_keys"}}
+	if _, err := st.CreateKey(ctx, k, "agent-hash", audit); err != nil {
+		t.Fatal(err)
+	}
+	gone := core.APIKey{ID: core.NewID(), Project: "demo", Name: "gone", Role: core.RoleRead, Prefix: "bobr_gonepfx"}
+	if _, err := st.CreateKey(ctx, gone, "gone-hash", audit); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.RevokeKey(ctx, "demo", gone.ID, audit); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := st.FindKeys(ctx, nil); err != nil || len(found) != 0 {
+		t.Fatalf("no hashes: %+v %v", found, err)
+	}
+
+	conn, err := st.Pool().Acquire(ctx) // the pool's only connection
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	fctx, cancel := context.WithTimeout(ctx, 5*time.Second) // only a bound: the read does not wait for the pool
+	defer cancel()
+	found, err := st.FindKeys(fctx, []string{"agent-hash", "gone-hash", "unknown-hash"})
+	if err != nil || len(found) != 2 {
+		t.Fatalf("find keys with the pool taken: %+v %v", found, err)
+	}
+	if got := found["agent-hash"]; got.ID != k.ID || got.Name != "agent" || got.Role != core.RoleCall || got.Prefix != k.Prefix ||
+		got.Tenant != "acme" || !slices.Equal(got.Grants, k.Grants) || got.CreatedAt.IsZero() || got.RevokedAt != nil {
+		t.Fatalf("the live key: %+v", got)
+	}
+	if got := found["gone-hash"]; got.ID != gone.ID || got.RevokedAt == nil {
+		t.Fatalf("the revoked key: %+v", got)
 	}
 }
 

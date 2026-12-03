@@ -150,7 +150,9 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.p.Log.Info("key revoked", "project", p.Project, "name", key.Name, "role", key.Role)
-	warnings := a.refresh(r, p.Project) // drops the key from memory, so its next request on this process is 401
+	// Every process's key check asks the database, so the key is refused everywhere already; the refresh drops it
+	// from this process's memory too, which a request falls back on while the database does not answer.
+	warnings := a.refresh(r, p.Project)
 	writeJSON(w, http.StatusOK, struct {
 		*core.APIKey
 		Warnings []core.CheckResult `json:"warnings,omitempty"`

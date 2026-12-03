@@ -367,7 +367,7 @@ bobr key revoke "$id" --reason "docs: the triage agent is done"
 key triage-agent is revoked
 ```
 
-The key stops working at once: its next MCP request gets `401`.
+The key stops working at once: its next MCP request gets `401`, on every bobr process that shares the database, not only the one that answered the revoke.
 
 ```sh test
 curl -sS -o /dev/null -w '%{http_code}\n' "$BOBR_URL/mcp" \

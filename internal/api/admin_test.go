@@ -133,10 +133,8 @@ func TestKeyCheck(t *testing.T) {
 	if _, _, err := srv.Store.RevokeKey(context.Background(), "demo", keys[0].ID, audit); err != nil {
 		t.Fatal(err)
 	}
-	// Keys are served from memory: the process that revokes refreshes, as the key routes do; others see it within the poll.
-	if err := srv.Parts.Registry.Refresh(context.Background(), "demo"); err != nil {
-		t.Fatal(err)
-	}
+	// Revoked in the database only, with no registry reload, as another process's revoke is: the key check asks
+	// the database about a key it holds, so the next request is refused.
 	resp, body = srv.Do(t, "GET", "/admin/v1/status", "")
 	wantError(t, resp, body, 401, "unauthorized", "invalid API key")
 }
@@ -144,7 +142,7 @@ func TestKeyCheck(t *testing.T) {
 // downStore is a store that cannot reach its database.
 type downStore struct{ core.Store }
 
-func (downStore) FindKey(context.Context, string) (*core.APIKey, error) {
+func (downStore) FindKeys(context.Context, []string) (map[string]core.APIKey, error) {
 	return nil, errors.New("dial tcp 10.0.0.5:5432: connection refused")
 }
 

@@ -217,6 +217,9 @@ type Store interface {
 	// CreateKey stores a new key. A taken name is ErrExists.
 	CreateKey(ctx context.Context, key APIKey, sha256Hex string, a Audit) (*Change, error)
 	FindKey(ctx context.Context, sha256Hex string) (*APIKey, error)
+	// FindKeys returns the keys with these hashes by hash, revoked or not, in one query; a hash no key has is not
+	// in the map. The API's key check calls it with every key its waiting requests send.
+	FindKeys(ctx context.Context, sha256Hexes []string) (map[string]APIKey, error)
 	ListKeys(ctx context.Context, project string) ([]APIKey, error)
 	// RevokeKey sets the key's RevokedAt and returns the revoked key. A key
 	// already revoked is returned as it is, with a nil Change; nothing is written.
