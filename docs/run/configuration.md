@@ -47,7 +47,7 @@ Measured with `GET /v1/models` on one machine, with a round trip to the database
 | | requests a second | median at 64 requests at once | median at 512 at once |
 | -- | -- | -- | -- |
 | one key | 14,000 to 31,000 | 3 ms | 4 to 8 ms |
-| 512 keys at once | 13,000 to 26,000 | 3 to 4 ms | 9 to 11 ms |
+| 512 keys at once | 13,000 to 28,000 | 3 to 4 ms | 7 to 11 ms |
 
 ### Keys and sign-in
 
