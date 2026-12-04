@@ -13354,8 +13354,9 @@ export interface components {
          *     `X-Bobr-Attempts` response header, cut to the newest that fit in
          *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
          *     buffered answer carries them, an error included; a streamed answer
-         *     does not. Absent asks for nothing. Any other value answers 400
-         *     `invalid`.
+         *     lists every attempt in the closing SSE comment
+         *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+         *     other value answers 400 `invalid`.
          */
         AttemptsHeader: "1";
         /**
@@ -13461,9 +13462,11 @@ export interface components {
          *     2048 bytes. `GET /admin/v1/calls/{id}` lists them all. On success
          *     and on error answers alike; a call refused before any vendor lists
          *     its one refused attempt. The attempts hold no prompt, answer or
-         *     vendor message. Left out on streamed answers; a streamed call that
-         *     fails before its first chunk answers as an error, which carries it.
-         *     `GET /v1/models` never sends it.
+         *     vendor message. Left out on streamed answers, which end with the
+         *     SSE comment `: bobr-attempts <value>`, encoded the same way but
+         *     never cut, since it is in the body; a streamed call that fails
+         *     before its first chunk answers as an error, which carries the
+         *     header. `GET /v1/models` never sends it.
          */
         Attempts: string;
         /**
@@ -14632,8 +14635,9 @@ export interface operations {
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
                  *     buffered answer carries them, an error included; a streamed answer
-                 *     does not. Absent asks for nothing. Any other value answers 400
-                 *     `invalid`.
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -14654,7 +14658,13 @@ export interface operations {
              *     trailer after the last event, not as a header. A cache hit on a
              *     streamed call is replayed as a stream: one chunk with the stored
              *     content, one with the finish reason, then the usage chunk when
-             *     asked for and `data: [DONE]`.
+             *     asked for and `data: [DONE]`. A streamed call that asked with
+             *     `X-Bobr-Attempts: 1` gets its attempts in an SSE comment instead
+             *     of the header: `: bobr-attempts <value>`, the value encoded as the
+             *     `X-Bobr-Attempts` header's, right before the stream's last event
+             *     (`data: [DONE]`, or the error event of a stream that failed after
+             *     its first chunk). It lists every attempt, those that failed before
+             *     the stream began included. SSE clients skip comment lines.
              */
             200: {
                 headers: {
@@ -14774,8 +14784,9 @@ export interface operations {
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
                  *     buffered answer carries them, an error included; a streamed answer
-                 *     does not. Absent asks for nothing. Any other value answers 400
-                 *     `invalid`.
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -14884,8 +14895,9 @@ export interface operations {
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
                  *     buffered answer carries them, an error included; a streamed answer
-                 *     does not. Absent asks for nothing. Any other value answers 400
-                 *     `invalid`.
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15004,8 +15016,9 @@ export interface operations {
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
                  *     buffered answer carries them, an error included; a streamed answer
-                 *     does not. Absent asks for nothing. Any other value answers 400
-                 *     `invalid`.
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15152,8 +15165,9 @@ export interface operations {
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
                  *     buffered answer carries them, an error included; a streamed answer
-                 *     does not. Absent asks for nothing. Any other value answers 400
-                 *     `invalid`.
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
                 "anthropic-version"?: string;
@@ -15264,8 +15278,9 @@ export interface operations {
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
                  *     buffered answer carries them, an error included; a streamed answer
-                 *     does not. Absent asks for nothing. Any other value answers 400
-                 *     `invalid`.
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
                 /**
@@ -15422,8 +15437,9 @@ export interface operations {
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
                  *     buffered answer carries them, an error included; a streamed answer
-                 *     does not. Absent asks for nothing. Any other value answers 400
-                 *     `invalid`.
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15542,8 +15558,9 @@ export interface operations {
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
                  *     buffered answer carries them, an error included; a streamed answer
-                 *     does not. Absent asks for nothing. Any other value answers 400
-                 *     `invalid`.
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15654,8 +15671,9 @@ export interface operations {
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
                  *     buffered answer carries them, an error included; a streamed answer
-                 *     does not. Absent asks for nothing. Any other value answers 400
-                 *     `invalid`.
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15769,8 +15787,9 @@ export interface operations {
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
                  *     buffered answer carries them, an error included; a streamed answer
-                 *     does not. Absent asks for nothing. Any other value answers 400
-                 *     `invalid`.
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15879,8 +15898,9 @@ export interface operations {
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
                  *     buffered answer carries them, an error included; a streamed answer
-                 *     does not. Absent asks for nothing. Any other value answers 400
-                 *     `invalid`.
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
