@@ -379,11 +379,39 @@ func encodeContent(parts []core.ContentPart, raw bool) (any, error) {
 			return nil, errors.New("an image with no URL (a file source) cannot be sent to an OpenAI-format vendor")
 		case p.Type == core.PartImage:
 			out = append(out, map[string]any{"type": "image_url", "image_url": map[string]string{"url": p.ImageURL}})
+		case p.Type == core.PartDocument:
+			f, err := filePart(p)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, f)
 		default:
 			return nil, fmt.Errorf("%s cannot be sent to an OpenAI-format vendor", aPart(p.Type))
 		}
 	}
 	return out, nil
+}
+
+// filePart is a document part as a file part: a base64 PDF data URI goes whole as file_data, named by the part's
+// Filename or document.pdf. A URL is refused before the call: an OpenAI-format vendor takes a file only inline.
+func filePart(p core.ContentPart) (any, error) {
+	rest, isData := strings.CutPrefix(p.DocumentURL, "data:")
+	meta, data, ok := strings.Cut(rest, ",")
+	media, b64 := strings.CutSuffix(meta, ";base64")
+	media, _, _ = strings.Cut(media, ";")
+	switch {
+	case p.DocumentURL == "":
+		return nil, errors.New("a document part with no URL cannot be sent to an OpenAI-format vendor")
+	case !isData:
+		return nil, errors.New("a document URL cannot be sent to an OpenAI-format vendor: send the PDF as a base64 data URI")
+	case !ok || !b64 || !strings.EqualFold(media, "application/pdf") || data == "":
+		return nil, errors.New("a document data URI for an OpenAI-format vendor must be a base64 PDF (application/pdf)")
+	}
+	name := p.Filename
+	if name == "" {
+		name = "document.pdf"
+	}
+	return map[string]any{"type": "file", "file": map[string]string{"file_data": p.DocumentURL, "filename": name}}, nil
 }
 
 // aPart names a part of type t in an error: "a <type> part" (the type cut to 40 bytes) when the type is plain,
