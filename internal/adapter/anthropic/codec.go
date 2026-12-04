@@ -7,8 +7,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/base"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -199,6 +201,15 @@ func wirePartBlock(p core.ContentPart, format string) (wireBlock, error) {
 		} else {
 			b = wireBlock{"type": "image", "source": map[string]any{"type": "url", "url": p.ImageURL}}
 		}
+	case p.Type == core.PartDocument:
+		src, err := wireDocumentSource(p.DocumentURL)
+		if err != nil {
+			return nil, err
+		}
+		b = wireBlock{"type": "document", "source": src}
+		if p.Filename != "" {
+			b["title"] = p.Filename
+		}
 	case p.Type == core.PartThinking:
 		if p.Signature == "" {
 			return nil, nil // thinking from another vendor cannot be passed back to Anthropic
@@ -213,6 +224,22 @@ func wirePartBlock(p core.ContentPart, format string) (wireBlock, error) {
 		b["cache_control"] = c
 	}
 	return b, nil
+}
+
+// wireDocumentSource is the source of a document block: a base64 PDF data URI goes as base64, its scheme and media
+// type in any case, an https URL as url, which Anthropic fetches itself (bobr never does). Anything else is
+// refused before the call.
+func wireDocumentSource(uri string) (map[string]any, error) {
+	if media, data, ok := base.SplitDataURI(uri); ok {
+		if media != "application/pdf" || data == "" {
+			return nil, badRequest("a document data URI for an Anthropic-format vendor must be a base64 PDF (application/pdf)")
+		}
+		return map[string]any{"type": "base64", "media_type": "application/pdf", "data": data}, nil
+	}
+	if u, err := url.Parse(uri); err == nil && strings.EqualFold(u.Scheme, "https") && u.Host != "" {
+		return map[string]any{"type": "url", "url": uri}, nil
+	}
+	return nil, badRequest("a document for an Anthropic-format vendor must be an https URL or a base64 PDF data URI")
 }
 
 // wireDataURI splits "data:<media type>;base64,<data>".

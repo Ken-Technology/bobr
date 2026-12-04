@@ -146,7 +146,7 @@ func TestEncodeRawPart(t *testing.T) {
 		{"type":"text","text":"Summarize it."}]}]`)
 
 	req.Format = "openai"
-	anthRefused(t, req, "a document part cannot be sent to an Anthropic-format vendor")
+	anthRefused(t, req, "a document for an Anthropic-format vendor must be an https URL or a base64 PDF data URI")
 
 	// A native call's caller chooses the type: one that is not plain is not named back.
 	odd := core.ContentPart{Type: "x y\u0001\u001b[31mRED"}
