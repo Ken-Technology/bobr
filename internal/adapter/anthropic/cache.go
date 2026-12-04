@@ -65,13 +65,19 @@ func finishCache(req *core.Request, w *wireRequest) {
 	}
 
 	// Minimum size, at about 4 bytes a token. The estimate errs toward keeping a breakpoint. Once the prefix
-	// reaches the floor every later breakpoint keeps its place, so no later block is measured.
+	// reaches the floor every later breakpoint keeps its place, so no later block is measured. A document
+	// block reaches it alone, whatever the size of its source here: a URL source is a few bytes, and Anthropic
+	// counts every PDF page as an image and its text, over a thousand tokens.
 	var marks []wireBlock
 	total := 0
 	for _, b := range blocks {
 		if total < 4*cacheMinTokens {
-			raw, _ := json.Marshal(b)
-			total += len(raw)
+			if b["type"] == "document" {
+				total = 4 * cacheMinTokens
+			} else {
+				raw, _ := json.Marshal(b)
+				total += len(raw)
+			}
 		}
 		if _, has := b["cache_control"]; !has {
 			continue
