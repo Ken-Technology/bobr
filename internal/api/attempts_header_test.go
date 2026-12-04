@@ -6,8 +6,10 @@ package api_test
 import (
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -51,6 +53,16 @@ func attemptsOf(t *testing.T, resp *http.Response) []map[string]any {
 	return out
 }
 
+// attemptsTotal reads the answer's X-Bobr-Attempts-Total header.
+func attemptsTotal(t *testing.T, resp *http.Response) int {
+	t.Helper()
+	n, err := strconv.Atoi(resp.Header.Get(core.HeaderAttemptsTotal))
+	if err != nil {
+		t.Fatalf("X-Bobr-Attempts-Total %q: %v", resp.Header.Get(core.HeaderAttemptsTotal), err)
+	}
+	return n
+}
+
 // wantAttempt checks the fields of one decoded attempt that the tests set apart: an error kind of "" must be
 // absent, and an HTTP status of 0 is not checked.
 func wantAttempt(t *testing.T, got map[string]any, n int, vendor, status, kind string, httpStatus int) {
@@ -80,6 +92,9 @@ func TestAttemptsHeaderFallback(t *testing.T) {
 	}
 	wantAttempt(t, got[0], 1, "fake-a", "error", string(core.ErrServer), 500)
 	wantAttempt(t, got[1], 2, "fake-b", "ok", "", 0)
+	if n := attemptsTotal(t, resp); n != 2 {
+		t.Fatalf("X-Bobr-Attempts-Total = %d, want 2", n)
+	}
 
 	a.Script(fakevendor.Reply{Status: 500})
 	resp, body = srv.Do(t, "POST", "/v1/calls",
@@ -96,7 +111,8 @@ func TestAttemptsHeaderFallback(t *testing.T) {
 	}
 
 	resp, body = chat(t, srv, sayHi)
-	if resp.StatusCode != http.StatusOK || resp.Header.Values(core.HeaderAttempts) != nil {
+	if resp.StatusCode != http.StatusOK || resp.Header.Values(core.HeaderAttempts) != nil ||
+		resp.Header.Values(core.HeaderAttemptsTotal) != nil {
 		t.Fatalf("without the request header: %d %v %s", resp.StatusCode, resp.Header, body)
 	}
 }
@@ -148,11 +164,102 @@ func TestAttemptsHeaderBadValue(t *testing.T) {
 	} {
 		resp, body := srv.Do(t, "POST", path, call, core.HeaderOperation, "support.reply", core.HeaderAttempts, "yes")
 		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "X-Bobr-Attempts must be 1") ||
-			resp.Header.Values(core.HeaderAttempts) != nil || resp.Header.Get(core.HeaderCallID) == "" {
+			resp.Header.Values(core.HeaderAttempts) != nil || resp.Header.Values(core.HeaderAttemptsTotal) != nil ||
+			resp.Header.Get(core.HeaderCallID) == "" {
 			t.Fatalf("%s: %d %v %s", path, resp.StatusCode, resp.Header, body)
 		}
 	}
 	if n := len(fv.Requests()); n != 0 {
 		t.Fatalf("the vendor got %d requests", n)
 	}
+}
+
+// TestAttemptsHeaderCapped: a call that answers on its eighth vendor, after seven 429s, has more attempts than
+// fit in the header's 2048 bytes. The header keeps the newest that fit, the answering one last, the count header
+// says 8, and every answer header together stays under the 4 KiB a proxy such as nginx holds by default.
+func TestAttemptsHeaderCapped(t *testing.T) {
+	srv, fv := slice(t)
+	const n = 8
+	tiers := `{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}`
+	for i := 2; i <= n; i++ {
+		name := "spare-" + strconv.Itoa(i)
+		resp, body := srv.Do(t, "PUT", "/admin/v1/objects/vendor/"+name,
+			`{"spec":{"adapter":"openai","base_url":"`+fv.URL+`/v1","key_ref":"`+name+`"}}`, core.HeaderReason, "attempts test")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("put %s: %d %s", name, resp.StatusCode, body)
+		}
+		srv.MustCLI(t, "vendor", "key", "set", name, "--value", fv.Key) // one fake vendor serves them all
+		tiers += `,{"vendors":[{"vendor":"` + name + `","vendor_model":"small-1"}]}`
+	}
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1",
+		`{"spec":{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},"price":{"input":1,"output":2},"route":[`+
+			tiers+`]}}`, core.HeaderReason, "attempts test")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("put small-1: %d %s", resp.StatusCode, body)
+	}
+	for range n - 1 {
+		fv.Script(fakevendor.Reply{Status: 429})
+	}
+
+	resp, body = chat(t, srv, sayHi, core.HeaderAttempts, "1")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "spare-8" {
+		t.Fatalf("%d %v %s", resp.StatusCode, resp.Header, body)
+	}
+	if v := resp.Header.Get(core.HeaderAttempts); len(v) > 2048 {
+		t.Fatalf("X-Bobr-Attempts is %d bytes, over 2048", len(v))
+	}
+	got := attemptsOf(t, resp)
+	if len(got) == 0 || len(got) >= n {
+		t.Fatalf("the header lists %d attempts, want fewer than %d and at least 1", len(got), n)
+	}
+	for i, a := range got { // the newest, in order
+		k := n - len(got) + 1 + i
+		wantKind, status, vendor := string(core.ErrRateLimit), "error", "spare-"+strconv.Itoa(k)
+		if k == n {
+			wantKind, status = "", "ok"
+		}
+		wantAttempt(t, a, k, vendor, status, wantKind, 0)
+	}
+	if total := attemptsTotal(t, resp); total != n {
+		t.Fatalf("X-Bobr-Attempts-Total = %d, want %d", total, n)
+	}
+	size := len("HTTP/1.1 200 OK\r\n\r\n")
+	for name, values := range resp.Header {
+		for _, v := range values {
+			size += len(name) + len(": ") + len(v) + len("\r\n")
+		}
+	}
+	if size >= 4096 {
+		t.Fatalf("the answer's headers take %d bytes, over 4 KiB: %v", size, resp.Header)
+	}
+}
+
+// A stream that begins carries neither attempts header, even after a fallback. A streamed call whose vendors all
+// fail before the first chunk answers as an error that is not streamed, with every attempt.
+func TestAttemptsHeaderStreams(t *testing.T) {
+	srv, fakeA, fakeB := streamTwoVendors(t)
+	fakeA.Script(fakevendor.Reply{Status: 500})
+	resp := streamPostWith(t, srv, streamSayHi, core.HeaderAttempts, "1")
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" ||
+		resp.Header.Get(core.HeaderFellBack) != "true" || resp.Header.Values(core.HeaderAttempts) != nil ||
+		resp.Header.Values(core.HeaderAttemptsTotal) != nil {
+		t.Fatalf("stream: %d %v %s", resp.StatusCode, resp.Header, b)
+	}
+
+	fakeA.Script(fakevendor.Reply{Status: 500})
+	fakeB.Script(fakevendor.Reply{Status: 500})
+	resp = streamPostWith(t, srv, streamSayHi, core.HeaderAttempts, "1")
+	b, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadGateway || resp.Header.Get("Content-Type") == "text/event-stream" {
+		t.Fatalf("failed stream: %d %v %s", resp.StatusCode, resp.Header, b)
+	}
+	got := attemptsOf(t, resp)
+	if len(got) != 2 || attemptsTotal(t, resp) != 2 {
+		t.Fatalf("attempts = %v", got)
+	}
+	wantAttempt(t, got[0], 1, "fake-a", "error", string(core.ErrServer), 500)
+	wantAttempt(t, got[1], 2, "fake-b", "error", string(core.ErrServer), 500)
 }

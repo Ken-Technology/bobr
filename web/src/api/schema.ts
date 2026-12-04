@@ -13104,6 +13104,7 @@ export interface components {
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
+                "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -13132,6 +13133,7 @@ export interface components {
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
+                "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -13162,6 +13164,7 @@ export interface components {
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
+                "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -13183,6 +13186,7 @@ export interface components {
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
+                "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
                 [name: string]: unknown;
@@ -13346,10 +13350,12 @@ export interface components {
          */
         IdleDeadlineHeader: number;
         /**
-         * @description `1` asks for every attempt of the call on its answer, in the
-         *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-         *     an error included; a streamed answer does not. Absent asks for
-         *     nothing. Any other value answers 400 `invalid`.
+         * @description `1` asks for the call's attempts on its answer, in the
+         *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+         *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+         *     buffered answer carries them, an error included; a streamed answer
+         *     does not. Absent asks for nothing. Any other value answers 400
+         *     `invalid`.
          */
         AttemptsHeader: "1";
         /**
@@ -13443,16 +13449,30 @@ export interface components {
          */
         ThinkingOverride: string;
         /**
-         * @description Sent when the call asked with `X-Bobr-Attempts: 1`: every attempt
-         *     of the call, in attempt order, as the base64url (RFC 4648 section
-         *     5, no padding) of a JSON array of `NativeAttempt` objects, the
-         *     native answer's `attempts`. On success and on error answers alike;
-         *     a call refused before any vendor lists its one refused attempt.
-         *     The attempts hold no prompt, answer or vendor message. Left out on
-         *     streamed answers; a streamed call that fails before its first chunk
-         *     answers as an error, which carries it.
+         * @description Sent by the call routes when the call asked with
+         *     `X-Bobr-Attempts: 1`: the call's attempts, in attempt order, as the
+         *     base64url (RFC 4648 section 5, no padding) of a JSON array of
+         *     `NativeAttempt` objects, the native answer's `attempts`. The value
+         *     is at most 2048 bytes, so the answer's headers fit a proxy's
+         *     default buffer (4 KiB in nginx): when every attempt does not fit,
+         *     it holds the newest that do, the last attempt last, and
+         *     `X-Bobr-Attempts-Total` says how many there were; it holds none
+         *     (`W10`, an empty array) only when the last attempt alone is over
+         *     2048 bytes. `GET /admin/v1/calls/{id}` lists them all. On success
+         *     and on error answers alike; a call refused before any vendor lists
+         *     its one refused attempt. The attempts hold no prompt, answer or
+         *     vendor message. Left out on streamed answers; a streamed call that
+         *     fails before its first chunk answers as an error, which carries it.
+         *     `GET /v1/models` never sends it.
          */
         Attempts: string;
+        /**
+         * @description Sent with `X-Bobr-Attempts`, by the call routes, when the call
+         *     asked with `X-Bobr-Attempts: 1`: how many attempts the call made.
+         *     When it is more than `X-Bobr-Attempts` lists, the list was cut to
+         *     the newest attempts, and `GET /admin/v1/calls/{id}` lists them all.
+         */
+        AttemptsTotal: number;
         /**
          * @description The call's cost in USD, as a decimal. Absent on streamed answers,
          *     whose headers go out before the cost is known.
@@ -14608,10 +14628,12 @@ export interface operations {
                  */
                 "X-Bobr-Idle-Deadline-Ms"?: components["parameters"]["IdleDeadlineHeader"];
                 /**
-                 * @description `1` asks for every attempt of the call on its answer, in the
-                 *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-                 *     an error included; a streamed answer does not. Absent asks for
-                 *     nothing. Any other value answers 400 `invalid`.
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     does not. Absent asks for nothing. Any other value answers 400
+                 *     `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -14649,6 +14671,7 @@ export interface operations {
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
@@ -14747,10 +14770,12 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
-                 * @description `1` asks for every attempt of the call on its answer, in the
-                 *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-                 *     an error included; a streamed answer does not. Absent asks for
-                 *     nothing. Any other value answers 400 `invalid`.
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     does not. Absent asks for nothing. Any other value answers 400
+                 *     `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -14778,6 +14803,7 @@ export interface operations {
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
@@ -14854,10 +14880,12 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
-                 * @description `1` asks for every attempt of the call on its answer, in the
-                 *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-                 *     an error included; a streamed answer does not. Absent asks for
-                 *     nothing. Any other value answers 400 `invalid`.
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     does not. Absent asks for nothing. Any other value answers 400
+                 *     `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -14885,6 +14913,7 @@ export interface operations {
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
@@ -14971,10 +15000,12 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
-                 * @description `1` asks for every attempt of the call on its answer, in the
-                 *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-                 *     an error included; a streamed answer does not. Absent asks for
-                 *     nothing. Any other value answers 400 `invalid`.
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     does not. Absent asks for nothing. Any other value answers 400
+                 *     `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15002,6 +15033,7 @@ export interface operations {
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
@@ -15116,10 +15148,12 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
-                 * @description `1` asks for every attempt of the call on its answer, in the
-                 *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-                 *     an error included; a streamed answer does not. Absent asks for
-                 *     nothing. Any other value answers 400 `invalid`.
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     does not. Absent asks for nothing. Any other value answers 400
+                 *     `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
                 "anthropic-version"?: string;
@@ -15149,6 +15183,7 @@ export interface operations {
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
@@ -15225,10 +15260,12 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
-                 * @description `1` asks for every attempt of the call on its answer, in the
-                 *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-                 *     an error included; a streamed answer does not. Absent asks for
-                 *     nothing. Any other value answers 400 `invalid`.
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     does not. Absent asks for nothing. Any other value answers 400
+                 *     `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
                 /**
@@ -15265,6 +15302,7 @@ export interface operations {
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
@@ -15380,10 +15418,12 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
-                 * @description `1` asks for every attempt of the call on its answer, in the
-                 *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-                 *     an error included; a streamed answer does not. Absent asks for
-                 *     nothing. Any other value answers 400 `invalid`.
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     does not. Absent asks for nothing. Any other value answers 400
+                 *     `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15411,6 +15451,7 @@ export interface operations {
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
@@ -15497,10 +15538,12 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
-                 * @description `1` asks for every attempt of the call on its answer, in the
-                 *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-                 *     an error included; a streamed answer does not. Absent asks for
-                 *     nothing. Any other value answers 400 `invalid`.
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     does not. Absent asks for nothing. Any other value answers 400
+                 *     `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15529,6 +15572,7 @@ export interface operations {
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
@@ -15606,10 +15650,12 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
-                 * @description `1` asks for every attempt of the call on its answer, in the
-                 *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-                 *     an error included; a streamed answer does not. Absent asks for
-                 *     nothing. Any other value answers 400 `invalid`.
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     does not. Absent asks for nothing. Any other value answers 400
+                 *     `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15642,6 +15688,7 @@ export interface operations {
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
@@ -15718,10 +15765,12 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
-                 * @description `1` asks for every attempt of the call on its answer, in the
-                 *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-                 *     an error included; a streamed answer does not. Absent asks for
-                 *     nothing. Any other value answers 400 `invalid`.
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     does not. Absent asks for nothing. Any other value answers 400
+                 *     `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15749,6 +15798,7 @@ export interface operations {
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;
@@ -15825,10 +15875,12 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
-                 * @description `1` asks for every attempt of the call on its answer, in the
-                 *     `X-Bobr-Attempts` response header. A buffered answer carries it,
-                 *     an error included; a streamed answer does not. Absent asks for
-                 *     nothing. Any other value answers 400 `invalid`.
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     does not. Absent asks for nothing. Any other value answers 400
+                 *     `invalid`.
                  */
                 "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
             };
@@ -15856,6 +15908,7 @@ export interface operations {
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
                     "X-Bobr-Privacy": components["headers"]["Privacy"];
                     [name: string]: unknown;

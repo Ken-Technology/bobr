@@ -15,6 +15,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -918,7 +919,7 @@ func attemptsHeader(v string) int {
 	return -1
 }
 
-// attemptsValue is the X-Bobr-Attempts answer header for rows: the base64url, without padding, of the JSON array
+// attemptsValue is the X-Bobr-Attempts encoding of rows: the base64url, without padding, of the JSON array
 // nativeAttempts makes of them, in attempt order. It holds no text of the call, and no vendor message. "" when the
 // rows cannot be written as JSON, so the header is left out and the answer goes on.
 func attemptsValue(rows []core.CallRow) string {
@@ -927,6 +928,35 @@ func attemptsValue(rows []core.CallRow) string {
 		return ""
 	}
 	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// maxAttemptsHeader is the most bytes the X-Bobr-Attempts answer header's value takes: about four attempts. A
+// proxy keeps every answer header in one buffer, 4 KiB by default in nginx, and answers 502 without bobr's call id
+// when they pass it; an SDK reads that 502 as the gateway down and calls the vendor itself, so a call that
+// succeeded would be billed twice. 2048 bytes leave the rest of that buffer to bobr's other headers.
+const maxAttemptsHeader = 2048
+
+// attemptsAnswer is the X-Bobr-Attempts answer header for rows: attemptsValue of the newest rows whose value fits in
+// maxAttemptsHeader bytes, so the attempt that answered or failed last stays whenever it fits alone. It lists none
+// when even that one does not fit. X-Bobr-Attempts-Total says how many there were, and GET /admin/v1/calls/{id}
+// lists them all.
+func attemptsAnswer(rows []core.CallRow) string {
+	size, kept := len("[]"), 0
+	for _, a := range slices.Backward(nativeAttempts(rows)) {
+		b, err := json.Marshal(a)
+		if err != nil {
+			return ""
+		}
+		next := size + len(b)
+		if kept > 0 {
+			next++ // the comma before it
+		}
+		if base64.RawURLEncoding.EncodedLen(next) > maxAttemptsHeader {
+			break
+		}
+		size, kept = next, kept+1
+	}
+	return attemptsValue(rows[len(rows)-kept:])
 }
 
 // setCallHeaders writes the X-Bobr-* response headers for res: the call id, the vendor, the model and
@@ -968,12 +998,14 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	if v := thinkingOverride(res.ThinkingCaller, res.ThinkingRegistry); v != "" {
 		h.Set(core.HeaderThinkingOverride, v)
 	}
-	// Every attempt, on success and on error alike; a call refused before any vendor has its one refused row. A
-	// streamed answer leaves it out, as it does the payer, below: sseSink.Begin's CallResult never sets Attempts.
+	// The attempts, on success and on error alike; a call refused before any vendor has its one refused row. The
+	// newest that fit in maxAttemptsHeader, and the count of them all. A streamed answer leaves both out, as it does
+	// the payer, below: sseSink.Begin's CallResult never sets Attempts.
 	if res.Attempts {
-		if v := attemptsValue(res.Rows); v != "" {
+		if v := attemptsAnswer(res.Rows); v != "" {
 			h.Set(core.HeaderAttempts, v)
 		}
+		h.Set(core.HeaderAttemptsTotal, strconv.Itoa(len(res.Rows)))
 	}
 	// tenancy: who paid for the last attempt. A streamed answer leaves it out: sseSink.Begin in chat_stream.go
 	// builds its CallResult from stream state, with no rows, and its headers go out before any attempt ends. A
