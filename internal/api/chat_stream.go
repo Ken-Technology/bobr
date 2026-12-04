@@ -21,6 +21,9 @@ import (
 // A cache hit is replayed the same way. A call that fails before its first content answers as a call that is
 // not streamed. A failure after it ends the stream with one error event in OpenAI's error shape and no [DONE].
 // X-Bobr-Overhead-Ms follows the last event as a trailer, on success and after an error event.
+// When the call asked with X-Bobr-Attempts: 1, the comment ": bobr-attempts <value>" (encoded as the X-Bobr-Attempts
+// header, but every attempt, those that failed before the stream began included, never cut to the header's cap) goes
+// right before the stream's last event, data: [DONE] or the error event, so a client that stops at either has read it.
 // A panic in the attempt is the attempt's server_error (sendStream). A panic after the headers anywhere else ends
 // the stream with an error event too (endPanickedStream).
 func (a *API) chatCompletionsStream(w http.ResponseWriter, r *http.Request, in CallInput) {
@@ -47,6 +50,7 @@ func (a *API) chatCompletionsStream(w http.ResponseWriter, r *http.Request, in C
 				_ = s.write(b)
 			}
 		}
+		s.writeAttempts(res)
 		s.ended = true
 		_ = s.write([]byte("[DONE]"))
 		w.Header().Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10)) // a trailer: Begin declared it
@@ -59,6 +63,7 @@ func (a *API) chatCompletionsStream(w http.ResponseWriter, r *http.Request, in C
 		a.p.Log.Error("call failed", "call_id", res.CallID, "err", res.Err)
 		message = internalMessage
 	}
+	s.writeAttempts(res)
 	s.writeError(code, message)
 	w.Header().Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10))
 }
@@ -152,6 +157,26 @@ func (s *sseSink) writeError(code, message string) {
 	e.Error.Message, e.Error.Type, e.Error.Code = message, "server_error", code
 	b, _ := json.Marshal(e)
 	_ = s.write(b)
+}
+
+// streamAttemptsComment names the SSE comment that lists a stream's attempts. SSE clients skip a line that starts
+// with a colon, so a client that did not ask sees nothing new.
+const streamAttemptsComment = "bobr-attempts"
+
+// writeAttempts sends the comment ": bobr-attempts <value>" with every attempt of the call, when it asked for them
+// with X-Bobr-Attempts: 1. The value is encoded as the X-Bobr-Attempts header is, base64url JSON with no text of the
+// call, but holds every attempt: the body has no header buffer to outgrow, so maxAttemptsHeader does not apply.
+func (s *sseSink) writeAttempts(res *CallResult) {
+	if !res.Attempts {
+		return
+	}
+	v := attemptsValue(res.Rows)
+	if v == "" {
+		return
+	}
+	if _, err := fmt.Fprintf(s.w, ": %s %s\n\n", streamAttemptsComment, v); err == nil {
+		_ = s.rc.Flush()
+	}
 }
 
 // write sends one event and flushes it.
