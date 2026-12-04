@@ -704,7 +704,7 @@ func TestOpenAPIHeadersMatchCore(t *testing.T) {
 		}
 	}
 	for _, h := range []string{core.HeaderCallID, core.HeaderVendor, core.HeaderModel, core.HeaderVariant,
-		core.HeaderCache, core.HeaderCost, core.HeaderFellBack, core.HeaderAttempts} {
+		core.HeaderCache, core.HeaderCost, core.HeaderFellBack, core.HeaderAttempts, core.HeaderAttemptsTotal} {
 		if !responseHeaders[h] {
 			t.Errorf("response header %s is on no response in openapi.yaml", h)
 		}
@@ -716,12 +716,9 @@ func TestOpenAPIHeadersMatchCore(t *testing.T) {
 func TestOpenAPIRouteHeaders(t *testing.T) {
 	doc := loadDoc(t)
 	want := map[string][]string{
-		"POST /v1/chat/completions":                   {core.HeaderSession, core.HeaderAttempts},
-		"POST /v1/messages":                           {core.HeaderSession, core.HeaderAttempts},
-		"POST /v1/calls":                              {core.HeaderSession, core.HeaderAttempts},
-		"POST /v1/embeddings":                         {core.HeaderAttempts},
-		"POST /v1/rerank":                             {core.HeaderAttempts},
-		"POST /v2/rerank":                             {core.HeaderAttempts},
+		"POST /v1/chat/completions":                   {core.HeaderSession},
+		"POST /v1/messages":                           {core.HeaderSession},
+		"POST /v1/calls":                              {core.HeaderSession},
 		"PUT /admin/v1/objects/{kind}/{name}":         {core.HeaderReason, core.HeaderOnBehalf},
 		"DELETE /admin/v1/objects/{kind}/{name}":      {core.HeaderReason, core.HeaderOnBehalf},
 		"PATCH /admin/v1/objects/{kind}/{name}":       {core.HeaderReason, core.HeaderOnBehalf},
@@ -731,6 +728,30 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 		"POST /admin/v1/keys":                         {core.HeaderReason, core.HeaderOnBehalf},
 		"DELETE /admin/v1/keys/{id}":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"PUT /admin/v1/secrets/{name}":                {core.HeaderReason, core.HeaderOnBehalf},
+	}
+	// A call route is one whose success answer carries X-Bobr-Call-Id: it reads X-Bobr-Attempts, and each of its
+	// answers that carries the call id lists both attempts headers, but a 499, which nobody reads. A call route
+	// added later cannot leave them out.
+	calls := 0
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			if !callRoute(op) {
+				continue
+			}
+			calls++
+			key := method + " " + path
+			want[key] = append(want[key], core.HeaderAttempts)
+			for code, resp := range op.Responses.Map() {
+				for _, h := range []string{core.HeaderAttempts, core.HeaderAttemptsTotal} {
+					if code != "499" && resp.Value.Headers[core.HeaderCallID] != nil && resp.Value.Headers[h] == nil {
+						t.Errorf("route %s: answer %s does not list header %s", key, code, h)
+					}
+				}
+			}
+		}
+	}
+	if calls < 11 {
+		t.Errorf("found %d call routes, want at least 11", calls)
 	}
 	for key, headers := range want {
 		method, path, _ := strings.Cut(key, " ")
@@ -755,6 +776,16 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 			}
 		}
 	}
+}
+
+// callRoute reports whether op is a call route: a success answer that carries X-Bobr-Call-Id.
+func callRoute(op *openapi3.Operation) bool {
+	for code, resp := range op.Responses.Map() {
+		if strings.HasPrefix(code, "2") && resp.Value.Headers[core.HeaderCallID] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // TestOpenAPIDryRun checks that every audited write (a route that takes
