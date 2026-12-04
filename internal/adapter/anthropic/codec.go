@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/base"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -225,11 +226,12 @@ func wirePartBlock(p core.ContentPart, format string) (wireBlock, error) {
 	return b, nil
 }
 
-// wireDocumentSource is the source of a document block: a base64 PDF data URI goes as base64, an https URL as
-// url, which Anthropic fetches itself (bobr never does). Anything else is refused before the call.
+// wireDocumentSource is the source of a document block: a base64 PDF data URI goes as base64, its scheme and media
+// type in any case, an https URL as url, which Anthropic fetches itself (bobr never does). Anything else is
+// refused before the call.
 func wireDocumentSource(uri string) (map[string]any, error) {
-	if media, data, ok := wireDataURI(uri); ok {
-		if media, _, _ = strings.Cut(media, ";"); !strings.EqualFold(media, "application/pdf") || data == "" {
+	if media, data, ok := base.SplitDataURI(uri); ok {
+		if media != "application/pdf" || data == "" {
 			return nil, badRequest("a document data URI for an Anthropic-format vendor must be a base64 PDF (application/pdf)")
 		}
 		return map[string]any{"type": "base64", "media_type": "application/pdf", "data": data}, nil
