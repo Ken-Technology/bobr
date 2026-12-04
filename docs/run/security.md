@@ -145,6 +145,7 @@ bobr member set <email|@domain> --role read|change|admin --reason "first admin"
 
 - **Listen on loopback.** The release `compose.yaml` publishes bobr on `127.0.0.1` only. `bobr serve` alone listens on every interface unless `BOBR_LISTEN` says otherwise, such as `127.0.0.1:8080`.
 - **Put TLS in front.** bobr serves plain HTTP. Serve it to others through a proxy that terminates TLS, and point `BOBR_PUBLIC_URL` at the proxy's https URL.
+- **Let the proxy pass 8 KiB of answer headers.** A call that asks for its attempts (`X-Bobr-Attempts: 1`) gets up to 2 KiB of them in one header, on top of bobr's other headers. nginx keeps an answer's headers in `proxy_buffer_size`, one memory page by default (4 KiB on most Linux hosts), and answers 502 without `X-Bobr-Call-Id` when they do not fit, which the SDKs read as bobr being down ([When the gateway is down](../concepts/when-the-gateway-is-down.md)). Set `proxy_buffer_size 8k;` in nginx, or the same limit on another proxy.
 - **Keep vendor and webhook URLs off your network.** With `BOBR_OUTBOUND_PRIVATE=deny`, bobr refuses vendor and webhook URLs that reach loopback or private addresses. Link-local and cloud metadata addresses are refused either way.
 - **Vendor headers are not secret.** The extra headers a vendor sends (`bobr vendor add --header Name=Value`) are readable by any `read` key and written by `bobr export`, so a vendor key never goes there. A header name may not start with `X-Bobr-`: bobr sets those itself.
 
