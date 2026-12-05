@@ -70,7 +70,7 @@ spec:
     - pool:
         initial: 2      # a new member's limit before anything is learned; 0 or unset means 4
         min: 1          # the lowest a learned limit goes; 0 or unset means 1; not above initial
-        queue_ms: 2000  # how long a call may wait when every member is full; 0 to 30000, default 0
+        queue_ms: 2000  # how long a call may wait when every member is full; 0 to 600000, default 0
       vendors:
         - vendor: fake-a
           vendor_model: m-1
@@ -115,10 +115,12 @@ For each call, bobr looks at the pool's members:
 - **Spill.** A member with as many calls in flight as its learned limit is skipped, and so is one cooling down after a vendor 429 with `Retry-After`.
 - **Spread.** The rest get traffic by their free share, `(L - in flight) / L`, times their weight, where `L` is the member's learned limit.
 - **Backstop.** The learned limits are written into the copy of the route the gate checks, so the gate holds each member to them too: its concurrency, and the learned requests and tokens per minute when the vendor stated them and they are not above a configured limit.
-- **Wait.** When every member of a pool in the route's first tier is full, a call waits for a free slot, first come first served, up to `queue_ms`. It never waits past its own deadline, and at most 4 callers per slot of the pool wait; the rest go on at once. While every member is cooling down, every caller waits for the cool-down to end, since the tier as configured would only meet the open circuit.
+- **Wait.** When every member of a pool in the route's first tier is full, a call waits for a free slot, first come first served, up to `queue_ms`. It never waits past its own deadline, and at most 4 callers per slot of the pool wait; the rest go on at once. While every member is cooling down, every caller waits for the cool-down to end, since the tier as configured would only meet the open circuit. A caller whose `queue_ms` or deadline ends before the cool-down does goes on at once instead of waiting for nothing.
 - **Go on.** When the members are still full, the tier goes on as configured, so the call is handled as it would be without the pool: the route moves on to the next tier when the tier fails.
 
 A pool never makes a call fail that its route would have served without it. A call that fails on a pool tier before anything was sent to a member it skipped runs again, the last time on the route as configured. A call whose try got a vendor 429 with `Retry-After`, after every member got one, waits for the cool-down at the front of the queue and runs again, when the cool-down ends within its `queue_ms` and its deadline. So a pool absorbs a vendor's 429 instead of passing it on.
+
+A vendor whose `Retry-After` runs to minutes needs a `queue_ms` and deadlines that long. `queue_ms` goes up to 600000, the longest deadline a call takes. With a single member, a pool is a queue in front of one vendor: `initial` and `min` both at the member's `limits.concurrency` keep its limit where it is configured, and its callers wait out the vendor's cool-down, one trial first, instead of each getting the open circuit.
 
 Load it with 30 calls at a time, three rounds of 120 calls:
 

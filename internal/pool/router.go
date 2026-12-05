@@ -357,7 +357,8 @@ func queueKey(ms []*member) string {
 // run that tr marks front, and waits for a slot to free or a cool-down to end, until until and never past
 // ctx. At most 4 times the members' total slots wait per queue, unless every member cools down: past that,
 // and when its wait is over, a call goes on with what the tier has now, its members with room, or the tier
-// as configured when none has.
+// as configured when none has. While every member cools down, a call whose wait (until) or deadline ends
+// before the first cool-down does goes on at once: waiting would end at the same open circuit.
 //
 // A call that goes on with the pool's first tier reserves one of its slots, in tr, until the run's first
 // attempt: calls planned at the same moment, or woken by the same free slot, then see each other, instead
@@ -387,6 +388,11 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 				}
 				room, slots, cool, allCool := roomLocked(rt[0], tiers[0], now)
 				room -= p.reserved[key]
+				if allCool && (cool >= wake || pastDeadline(ctx, cool)) {
+					// The cool-down outlasts the call's wait or its deadline: waiting would only hold the call
+					// until it meets the gate's open circuit anyway, so it goes on now.
+					wake = 0
+				}
 				wake = min(wake, cool)
 				// While every member cools down, the tier as configured meets the gate's open circuit: the
 				// call waits for the cool-down to end, however many wait before it.
@@ -430,6 +436,12 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 		}
 		timer.Stop()
 	}
+}
+
+// pastDeadline reports whether ctx's deadline comes before d from now, or at that moment.
+func pastDeadline(ctx context.Context, d time.Duration) bool {
+	dl, ok := ctx.Deadline()
+	return ok && time.Until(dl) <= d
 }
 
 // roomLocked is the free slots of a pool tier's members now (a member cooling down has none), their total

@@ -150,6 +150,37 @@ func TestAVendor429IsAbsorbed(t *testing.T) {
 	}
 }
 
+// A call that comes while every member cools down, and whose deadline or queue_ms ends before the cool-down
+// does, goes on at once to the gate's open circuit instead of waiting for nothing.
+func TestACoolDownPastTheCallsWaitIsNotWaitedFor(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		queueMS int
+		timeout time.Duration
+	}{{"deadline", 600000, time.Second}, {"queue_ms", 500, time.Minute}} {
+		r, _, res := gatedPool(core.PoolSpec{Initial: 4, QueueMS: c.queueMS})
+		v := &limitVendor{first: 1, retry: 5 * time.Second}
+		// The vendor's 429 cools the member, and opens the gate's circuit, for 5 s: past the first call's deadline.
+		first, cancelFirst := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		err := r.Do(first, testSnap(), res, core.RouteHints{}, v.send, noAttempt)
+		cancelFirst()
+		if e, ok := err.(*core.VendorError); !ok || e.Kind != core.ErrRateLimit {
+			t.Fatalf("%s: the first call answered %v, want the vendor's 429", c.name, err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+		start := time.Now()
+		err = r.Do(ctx, testSnap(), res, core.RouteHints{}, v.send, noAttempt)
+		took := time.Since(start)
+		cancel()
+		if e, ok := err.(*core.VendorError); !ok || e.Kind != core.ErrCircuitOpen || took > 300*time.Millisecond {
+			t.Errorf("%s: Do = %v after %v, want the open circuit at once", c.name, err, took)
+		}
+		if seen, _ := v.counts(); seen != 1 {
+			t.Errorf("%s: the vendor saw %d tries, want the 429 alone", c.name, seen)
+		}
+	}
+}
+
 type callName struct{}
 
 // A call whose vendor answered a 429 waits for the cool-down at the front of the queue: it held a slot

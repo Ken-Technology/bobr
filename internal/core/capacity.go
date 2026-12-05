@@ -15,10 +15,14 @@ import (
 type PoolSpec struct {
 	Initial int `json:"initial,omitempty"` // a new member's limit before anything is learned
 	Min     int `json:"min,omitempty"`
-	QueueMS int `json:"queue_ms,omitempty"` // how long a call may wait for a free member, 0 to 30000
+	QueueMS int `json:"queue_ms,omitempty"` // how long a call may wait for a free member, 0 to MaxQueueMS
 }
 
-// validate: Initial and Min at least 0; QueueMS 0 to 30,000; Min not above Initial when both are above 0.
+// MaxQueueMS is the longest queue_ms a pool takes: the longest deadline a call takes, so a pool can wait out a
+// vendor's Retry-After of minutes, as long as the call's own deadline lets it.
+const MaxQueueMS = 600000
+
+// validate: Initial and Min at least 0; QueueMS 0 to MaxQueueMS; Min not above Initial when both are above 0.
 func (s *PoolSpec) validate(p *problems, field string) {
 	if s.Initial < 0 {
 		p.add(field+".initial", "must be at least 0")
@@ -26,8 +30,8 @@ func (s *PoolSpec) validate(p *problems, field string) {
 	if s.Min < 0 {
 		p.add(field+".min", "must be at least 0")
 	}
-	if s.QueueMS < 0 || s.QueueMS > 30000 {
-		p.add(field+".queue_ms", "must be 0 to 30000, got %d", s.QueueMS)
+	if s.QueueMS < 0 || s.QueueMS > MaxQueueMS {
+		p.add(field+".queue_ms", "must be 0 to %d, got %d", MaxQueueMS, s.QueueMS)
 	}
 	if s.Initial > 0 && s.Min > 0 && s.Min > s.Initial {
 		p.add(field+".min", "must not be above initial (%d), got %d", s.Initial, s.Min)

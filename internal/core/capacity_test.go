@@ -14,14 +14,14 @@ func TestPoolSpecValidate(t *testing.T) {
 	model := func(pool string) json.RawMessage {
 		return json.RawMessage(`{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"x"}],"pool":` + pool + `}]}`)
 	}
-	decoded, err := DecodeSpec(KindModel, model(`{"initial":4,"min":1,"queue_ms":2000}`))
+	decoded, err := DecodeSpec(KindModel, model(`{"initial":4,"min":1,"queue_ms":600000}`))
 	if err != nil {
 		t.Fatalf("a valid pool: %v", err)
 	}
-	if p := decoded.(*ModelSpec).Route[0].Pool; p == nil || *p != (PoolSpec{Initial: 4, Min: 1, QueueMS: 2000}) {
+	if p := decoded.(*ModelSpec).Route[0].Pool; p == nil || *p != (PoolSpec{Initial: 4, Min: 1, QueueMS: 600000}) {
 		t.Fatalf("pool decoded as %+v", p)
 	}
-	for _, pool := range []string{`{"queue_ms":30001}`, `{"min":5,"initial":2}`, `{"initial":-1}`, `{"min":-1}`, `{"queue_ms":-1}`} {
+	for _, pool := range []string{`{"queue_ms":600001}`, `{"min":5,"initial":2}`, `{"initial":-1}`, `{"min":-1}`, `{"queue_ms":-1}`} {
 		_, err := DecodeSpec(KindModel, model(pool))
 		if err == nil || !strings.Contains(err.Error(), "route[0].pool") {
 			t.Errorf("pool %s: %v, want a problem with route[0].pool", pool, err)
