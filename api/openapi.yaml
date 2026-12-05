@@ -19836,7 +19836,7 @@ components:
         queue_ms:
           type: integer
           minimum: 0
-          maximum: 30000
+          maximum: 600000
           description: How long a call may wait for a free member.
     CapacityMember:
       type: object
