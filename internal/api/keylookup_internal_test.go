@@ -23,8 +23,14 @@ func KeyLookupsWaiting(a *API) int {
 	return a.lookups.waiting()
 }
 
+// ResolveLive is a's resolveLive, the resolve with the tenant key check, for the benchmark in package api_test.
+func ResolveLive(a *API, ctx context.Context, snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, error) {
+	_, res, err := a.resolveLive(ctx, snap, in)
+	return res, err
+}
+
 // waiting is how many requests wait for a queued batch.
-func (l *keyLookups) waiting() int {
+func (l *keyLookups[V]) waiting() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	n := 0
@@ -73,7 +79,7 @@ func (f *fakeFind) callsSoFar() [][]string {
 }
 
 // getAsync runs l.get in the background; the answer arrives on the channel it returns.
-func getAsync(ctx context.Context, l *keyLookups, h string) <-chan string {
+func getAsync(ctx context.Context, l *keyLookups[core.APIKey], h string) <-chan string {
 	answer := make(chan string, 1)
 	go func() {
 		k, err := l.get(ctx, h)
@@ -87,7 +93,7 @@ func getAsync(ctx context.Context, l *keyLookups, h string) <-chan string {
 }
 
 // waitWaiting waits up to 5 seconds until n requests wait for a queued batch of l.
-func waitWaiting(t *testing.T, l *keyLookups, n int) {
+func waitWaiting(t *testing.T, l *keyLookups[core.APIKey], n int) {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); l.waiting() != n; time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
@@ -172,6 +178,48 @@ func TestKeyLookupsBatchHoldsAtMostMaxKeys(t *testing.T) {
 	wantCalls := [][]string{{"h"}, {"k0", "k1", "k2"}, {"k3", "k4", "k5"}, {"k6"}}
 	if calls := f.callsSoFar(); !slices.EqualFunc(calls, wantCalls, slices.Equal) {
 		t.Fatalf("queries %v; want %v", calls, wantCalls)
+	}
+}
+
+// getAll joins every key before it waits, so a call's keys share one query: with no batch in flight, one batch it
+// starts; with one in flight, the next one, never the one in flight. A key the database does not have is left out of
+// the answer. Keys past l.max go to the batch after, and getAll waits for both.
+func TestKeyLookupsGetAllSharesOneBatch(t *testing.T) {
+	f := newFakeFind(true)
+	l := newKeyLookups(f.find)
+	l.max = 3
+
+	first := make(chan map[string]core.APIKey, 1)
+	go func() {
+		got, _ := l.getAll(context.Background(), []string{"a", "b"})
+		first <- got
+	}()
+	<-f.started
+	later := make(chan map[string]core.APIKey, 1)
+	go func() {
+		got, _ := l.getAll(context.Background(), []string{"a", "c", "d", "e"})
+		later <- got
+	}()
+	waitWaiting(t, l, 4)
+	close(f.release)
+
+	if got := <-first; len(got) != 2 || got["a"].Name != "1" || got["b"].Name != "1" {
+		t.Fatalf("the first call got %v; want a and b from query 1", got)
+	}
+	got := <-later
+	if len(got) != 4 || got["a"].Name != "2" || got["c"].Name != "2" || got["d"].Name != "2" || got["e"].Name != "3" {
+		t.Fatalf("the later call got %v; want a, c and d from query 2 and e from query 3", got)
+	}
+	wantCalls := [][]string{{"a", "b"}, {"a", "c", "d"}, {"e"}}
+	if calls := f.callsSoFar(); !slices.EqualFunc(calls, wantCalls, slices.Equal) {
+		t.Fatalf("queries %v; want %v", calls, wantCalls)
+	}
+
+	none := newKeyLookups(func(ctx context.Context, keys []string) (map[string]core.TenantKeyState, error) {
+		return map[string]core.TenantKeyState{"live": {Live: true}}, nil
+	})
+	if got, err := none.getAll(context.Background(), []string{"live", "unknown"}); err != nil || len(got) != 1 || !got["live"].Live {
+		t.Fatalf("a key the database does not have: %v %v", got, err)
 	}
 }
 
@@ -335,7 +383,7 @@ func TestKeyLookupsTimeoutCancelAndPanic(t *testing.T) {
 // The pause and the warning count on the monotonic clock from when the key check was made, so a wall clock that
 // steps does not move them. The warning is due at once, then at most once every keyCheckWarnEvery.
 func TestKeyLookupsPauseAndWarnClock(t *testing.T) {
-	l := newKeyLookups(nil)
+	l := newKeyLookups[core.APIKey](nil)
 	if l.paused() {
 		t.Fatal("paused before any batch failed")
 	}

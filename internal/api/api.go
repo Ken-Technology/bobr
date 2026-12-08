@@ -134,7 +134,8 @@ type API struct {
 
 	metricsAdmin metricsAdmin // the catalog admin project, for GET /metrics and the health job; see InstanceAdmin
 
-	lookups *keyLookups // the key check's lookups in the database; see authenticate
+	lookups       *keyLookups[core.APIKey]         // the key check's lookups in the database; see authenticate
+	tenantLookups *keyLookups[core.TenantKeyState] // the tenant key check's lookups in the database; see checkTenantKeys
 }
 
 // New returns the API on p. Each call hook and the notifier left nil is its no-op from internal/simple,
@@ -176,6 +177,9 @@ func New(p Parts) *API {
 	a.otlp = semaphore.NewWeighted(otlpInFlight)
 	a.lookups = newKeyLookups(func(ctx context.Context, sha256Hexes []string) (map[string]core.APIKey, error) {
 		return a.p.Store.FindKeys(ctx, sha256Hexes)
+	})
+	a.tenantLookups = newKeyLookups(func(ctx context.Context, ids []string) (map[string]core.TenantKeyState, error) {
+		return a.p.Store.TenantKeyStates(ctx, ids)
 	})
 	for _, bind := range p.Bind {
 		bind(a)

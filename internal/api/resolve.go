@@ -65,7 +65,8 @@ func (a *API) resolve(w http.ResponseWriter, r *http.Request) {
 			in.Type = op.Type
 		}
 	}
-	res, err := a.p.Resolver.Resolve(registry.WithoutRegistering(r.Context()), snap, in)
+	// tenancy: with the tenant key check, as a call resolves, so a key revoked on another process shows as gone here too.
+	_, res, err := a.resolveLive(registry.WithoutRegistering(r.Context()), snap, in)
 	var ve *core.VendorError
 	switch {
 	case err == nil:

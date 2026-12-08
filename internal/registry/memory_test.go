@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -500,5 +501,74 @@ func TestMemoryForget(t *testing.T) {
 	m.Forget("no-such-hash")
 	if _, found, _ := m.Key("hash-other"); !found {
 		t.Fatal("Forget of a key not held dropped another key")
+	}
+}
+
+// ForgetTenantKeys drops a tenant key from memory for good and puts the key that replaced it in its place: the held
+// snapshot no longer has the key, a load that read it before the revoke cannot bring it back, and no snapshot a
+// caller already holds, or the store answered, is written.
+func TestMemoryForgetTenantKeys(t *testing.T) {
+	key := func(id, tenant string) core.TenantKey {
+		return core.TenantKey{ID: id, Project: "demo", Tenant: tenant, Vendor: "fake-a", Sealed: []byte("sealed-" + id)}
+	}
+	acme1, acme2, beta1, gamma1 := key("tk_acme1", "acme"), key("tk_acme2", "acme"), key("tk_beta1", "beta"), key("tk_gamma1", "gamma")
+	loaded := &core.Snapshot{Project: "demo", LastChangeID: 1,
+		TenantKeys:   map[string]core.TenantKey{acme1.ID: acme1, beta1.ID: beta1, gamma1.ID: gamma1},
+		TenantKeyIDs: map[string]string{"acme\x00fake-a": acme1.ID, "beta\x00fake-a": beta1.ID, "gamma\x00fake-a": gamma1.ID}}
+	st := &heldLoad{snap: loaded, started: make(chan struct{}), release: make(chan struct{})}
+	m := registry.New(st, time.Hour, slog.New(slog.DiscardHandler))
+	before, err := m.Snapshot("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st.hold.Store(true)
+	done := make(chan error)
+	go func() { done <- m.Refresh(context.Background(), "demo") }()
+	<-st.started // the load has read every key as live
+
+	// acme's key was replaced by acme2 and gamma's revoked; a successor for beta, whose key is live, is not taken.
+	stray := key("tk_beta2", "beta")
+	got := m.ForgetTenantKeys(before, []string{acme1.ID, gamma1.ID}, []core.TenantKey{acme2, stray})
+	want := func(snap *core.Snapshot, when string) {
+		t.Helper()
+		ids := map[string]string{"acme\x00fake-a": acme2.ID, "beta\x00fake-a": beta1.ID}
+		if len(snap.TenantKeys) != 2 || snap.TenantKeys[acme2.ID].ID != acme2.ID || snap.TenantKeys[beta1.ID].ID != beta1.ID ||
+			!maps.Equal(snap.TenantKeyIDs, ids) || snap.LastChangeID != 1 {
+			t.Fatalf("%s: keys %v, ids %q, change %d", when, slices.Sorted(maps.Keys(snap.TenantKeys)), snap.TenantKeyIDs, snap.LastChangeID)
+		}
+	}
+	want(got, "the answer")
+	held, _ := m.Snapshot("demo")
+	want(held, "the held snapshot")
+	if !m.HoldsTenantKey("demo", acme2.ID) || m.HoldsTenantKey("demo", acme1.ID) || m.HoldsTenantKey("demo", gamma1.ID) ||
+		m.HoldsTenantKey("nope", beta1.ID) {
+		t.Fatal("HoldsTenantKey does not answer from the held snapshot")
+	}
+	if len(before.TenantKeys) != 3 || len(loaded.TenantKeys) != 3 || before.TenantKeyIDs["acme\x00fake-a"] != acme1.ID {
+		t.Fatal("ForgetTenantKeys wrote into a snapshot it was handed")
+	}
+
+	close(st.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	held, _ = m.Snapshot("demo")
+	if _, ok := held.TenantKeys[acme1.ID]; ok || held.TenantKeyIDs["acme\x00fake-a"] == acme1.ID {
+		t.Fatal("a load that read the key before ForgetTenantKeys brought it back")
+	}
+	if _, ok := held.TenantKeys[gamma1.ID]; ok || held.TenantKeys[beta1.ID].ID != beta1.ID || len(loaded.TenantKeys) != 3 {
+		t.Fatalf("after the load: %v; the store's snapshot %v", held.TenantKeys, loaded.TenantKeys)
+	}
+
+	// A caller's snapshot of a project the registry does not hold is copied, and nothing is held.
+	other := &core.Snapshot{Project: "other",
+		TenantKeys:   map[string]core.TenantKey{"tk_x": {ID: "tk_x", Project: "other", Tenant: "t", Vendor: "v"}},
+		TenantKeyIDs: map[string]string{"t\x00v": "tk_x"}}
+	if got := m.ForgetTenantKeys(other, []string{"tk_x"}, nil); len(got.TenantKeys) != 0 || len(got.TenantKeyIDs) != 0 || len(other.TenantKeys) != 1 {
+		t.Fatalf("a project not held: %+v; the caller's %+v", got, other)
+	}
+	if m.HoldsTenantKey("other", "tk_x") {
+		t.Fatal("a project not held holds a tenant key")
 	}
 }
