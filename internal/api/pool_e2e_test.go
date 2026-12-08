@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -19,7 +20,25 @@ import (
 
 // TestPoolSpreadsBySpareCapacity is acceptance step 16 in small: a pool of two fake vendors, one that takes
 // 2 requests at once and one that takes 6 and states its rate limits. 80 calls, 8 at a time, all answer
-// 200, the roomier vendor serves more than 1.5 times the calls of the other, and few tries meet a 429.
+// 200, the roomier vendor serves more than 1.5 times the calls of the other, no try meets a 429, and the
+// pool's learned limits show fake-p1 held at 2 and fake-p2 grown past its initial 2.
+//
+// Each entry states what its vendor takes as its limits.concurrency, so the pool learns no limit past it:
+// both members start at 2, and fake-p2 grows to 6 as its calls succeed. Learning a limit from a vendor's 429
+// would cool the member down for its Retry-After, a second of real time, and whether a call then still fit
+// its queue_ms would turn on goroutine scheduling (the learner and the cool-down have tests of their own in
+// internal/pool). Here the answers don't turn on timing:
+//   - The gate holds each vendor to its stated limit, on the pool's copies and on the route as configured,
+//     so neither fake ever has more in flight than it takes, and none answers a 429.
+//   - The gate may still turn down a try on a full vendor (an error row of kind limited), but the calls in
+//     flight never pass the 8 the vendors take together, so even a call that goes on with the route as
+//     configured finds a free slot: every call answers 200. queue_ms is long, so only a freed slot ends a
+//     wait, never a timer.
+//   - fake-p1 holds at most 2 of the 8 calls in flight, so it serves about a quarter of them, some 24 with
+//     fake-p2 still growing at the start; the spread check fails only from 32, far past what a slow call or
+//     two can move.
+//   - The learned limits are the check only a pool passes: with the same entries and no pool, the gate alone
+//     spreads the calls just as well, but the model has no pool members to list.
 func TestPoolSpreadsBySpareCapacity(t *testing.T) {
 	srv := servertest.Start(t)
 	p1, p2 := fakevendor.Start(t), fakevendor.Start(t)
@@ -33,12 +52,15 @@ func TestPoolSpreadsBySpareCapacity(t *testing.T) {
 		v.Key = "sk-" + name
 	}
 	srv.MustCLI(t, "set", "model", "pooled-1", "--reason", "pool test", "--spec", `{"types":["chat"],"price":{"input":1,"output":2},`+
-		`"route":[{"pool":{"initial":2,"queue_ms":2000},"vendors":[`+
-		`{"vendor":"fake-p1","vendor_model":"m-1"},{"vendor":"fake-p2","vendor_model":"m-1"}]}]}`)
+		`"route":[{"pool":{"initial":2,"queue_ms":30000},"vendors":[`+
+		`{"vendor":"fake-p1","vendor_model":"m-1","limits":{"concurrency":2}},`+
+		`{"vendor":"fake-p2","vendor_model":"m-1","limits":{"concurrency":6}}]}]}`)
 	srv.MustCLI(t, "group", "add", "support")
 	srv.MustCLI(t, "op", "add", "support.pooled", "--group", "support", "--model", "pooled-1")
 
-	const calls, parallel = 80, 8
+	// parallel must never pass the sum of the vendors' limits (2 + 6): past it, a call the pool sends on with
+	// the route as configured can find every vendor full and fail.
+	const calls, parallel = 80, 2 + 6
 	statuses := make(chan string, calls)
 	sem := make(chan struct{}, parallel)
 	var wg sync.WaitGroup
@@ -66,8 +88,8 @@ func TestPoolSpreadsBySpareCapacity(t *testing.T) {
 		t.Errorf("answers other than 200: %v", bad)
 	}
 	n1, n2 := len(p1.Requests()), len(p2.Requests())
-	if float64(n2) <= 1.5*float64(n1) {
-		t.Errorf("fake-p2 got %d requests and fake-p1 %d: want more than 1.5 times", n2, n1)
+	if n1 == 0 || float64(n2) <= 1.5*float64(n1) {
+		t.Errorf("fake-p2 got %d requests and fake-p1 %d: want both served, fake-p2 more than 1.5 times", n2, n1)
 	}
 
 	resp, body := srv.Do(t, "GET", "/admin/v1/calls?operation=support.pooled&status=error&limit=500", "")
@@ -84,13 +106,36 @@ func TestPoolSpreadsBySpareCapacity(t *testing.T) {
 	for _, row := range list.Calls {
 		kinds[row.ErrorKind]++
 	}
-	if kinds[core.ErrRateLimit] >= 10 {
-		t.Errorf("%d tries met a 429, want fewer than 10", kinds[core.ErrRateLimit])
+	if n := kinds[core.ErrRateLimit]; n > 0 {
+		t.Errorf("%d tries met a 429, want none: a vendor got more calls at once than its limit", n)
 	}
-	t.Logf("%d calls in %v: fake-p1 %d requests, fake-p2 %d; error rows by kind %v", calls, took.Round(time.Millisecond), n1, n2, kinds)
+
+	// The pool's learned limits, saved by its capacity job: fake-p1 held at its stated 2, fake-p2 grown past
+	// the initial 2 as its calls succeeded. A model with no pool lists no members.
+	ran := false
+	for _, j := range srv.Parts.Jobs {
+		if j.Name == "budget.capacity" {
+			if err := j.Run(t.Context(), nil); err != nil {
+				t.Fatal(err)
+			}
+			ran = true
+		}
+	}
+	if !ran {
+		t.Fatal("no budget.capacity job")
+	}
+	cl, _ := capacityList(t, srv, "--model", "pooled-1")
+	m1, m2 := capacityMember(t, cl, "fake-p1"), capacityMember(t, cl, "fake-p2")
+	if m1.Concurrency != 2 || m2.Concurrency <= 2 {
+		t.Errorf("learned limits: fake-p1 %v (%s), fake-p2 %v (%s); want fake-p1 held at 2 and fake-p2 past its initial 2",
+			m1.Concurrency, m1.LimitsSource, m2.Concurrency, m2.LimitsSource)
+	}
+	t.Logf("%d calls in %v: fake-p1 %d requests, fake-p2 %d; error rows by kind %v; learned limits fake-p1 %v (%s), fake-p2 %v (%s)",
+		calls, took.Round(time.Millisecond), n1, n2, kinds, m1.Concurrency, m1.LimitsSource, m2.Concurrency, m2.LimitsSource)
 }
 
-// poolCall sends one chat call on support.pooled and answers its status, or the error that stopped it.
+// poolCall sends one chat call on support.pooled and answers its status, or the error that stopped it with
+// the call's attempts, decoded from X-Bobr-Attempts.
 func poolCall(srv *servertest.Server) string {
 	req, err := http.NewRequest("POST", srv.URL+"/v1/chat/completions",
 		strings.NewReader(`{"model":"pooled-1","messages":[{"role":"user","content":"Say hi"}]}`))
@@ -100,6 +145,7 @@ func poolCall(srv *servertest.Server) string {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
 	req.Header.Set(core.HeaderOperation, "support.pooled")
+	req.Header.Set(core.HeaderAttempts, "1")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err.Error()
@@ -107,7 +153,11 @@ func poolCall(srv *servertest.Server) string {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		return resp.Status + ": " + string(b)
+		attempts := resp.Header.Get(core.HeaderAttempts)
+		if js, err := base64.RawURLEncoding.DecodeString(attempts); err == nil {
+			attempts = string(js)
+		}
+		return resp.Status + ": " + string(b) + " attempts: " + attempts
 	}
 	return "200"
 }
