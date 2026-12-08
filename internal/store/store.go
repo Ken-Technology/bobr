@@ -24,7 +24,7 @@ import (
 // PG is the Postgres implementation of core.Store.
 type PG struct {
 	pool  *pgxpool.Pool
-	keys  *pgxpool.Pool // the key check's own connections, at most keyCheckConns: only FindKeys reads on them
+	keys  *pgxpool.Pool // the key checks' own connections, at most keyCheckConns: only FindKeys and TenantKeyStates read on them
 	locks locks         // TryLock's own connection (locks.go)
 
 	budgets budgetCount // budgets: the count hook and its order, in budget_count.go
@@ -44,15 +44,16 @@ const (
 	bootstrapLock int64 = 0x626f6272626f6f74 // "bobrboot"
 )
 
-// keyCheckConns is how many connections the key check holds at most beside the pool. The API runs one key check
-// query at a time, which looks up every key its waiting requests send (FindKeys), so it uses one; the other is a
-// spare, so the next query does not wait while a connection that a timed-out query broke is closed. On its own
-// connections the key check never waits behind slow queries or ledger writes on a small pool, and never holds a
-// connection they need.
-const keyCheckConns = 2
+// keyCheckConns is how many connections the key checks hold at most beside the pool. The API runs one API key check
+// query at a time, which looks up every key its waiting requests send (FindKeys), and one tenant key check query at
+// a time, which looks up every tenant key its waiting calls would send on (TenantKeyStates), so they use two; the
+// third is a spare, so the next query does not wait while a connection that a timed-out query broke is closed. On
+// their own connections the key checks never wait behind slow queries or ledger writes on a small pool, and never
+// hold a connection they need.
+const keyCheckConns = 3
 
 // Open connects to databaseURL and pings it once. It does not migrate. Beside the pool the URL configures, it
-// opens up to keyCheckConns connections for FindKeys, the first when the first key is read.
+// opens up to keyCheckConns connections for FindKeys and TenantKeyStates, the first when the first key is read.
 func Open(ctx context.Context, databaseURL string) (*PG, error) {
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {

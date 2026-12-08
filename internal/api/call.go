@@ -202,7 +202,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			rctx = registry.WithoutRegistering(ctx) // a tagged call is an experiment: it registers nothing
 		}
 		privacy, _ := core.ParsePrivacy(in.Privacy) // tenancy: checkCallInput refused a bad one
-		res.Resolved, err = a.p.Resolver.Resolve(rctx, snap, core.ResolveInput{
+		// tenancy: resolveLive checks the tenant keys the call runs on against the database; snap becomes the
+		// snapshot it resolved on, without a key it found revoked.
+		snap, res.Resolved, err = a.resolveLive(rctx, snap, core.ResolveInput{
 			Project: project, Operation: in.Operation, RequestedModel: in.Model, Type: in.Type,
 			Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Lane: in.Lane,
 			Variant: in.Variant, Override: in.Override,
@@ -490,6 +492,11 @@ func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, h
 	}
 	var key string
 	if id := t.Route.Credential; id != "" { // tenancy: an entry on a tenant's key opens that key, never the vendor's
+		if _, held := snap.TenantKeys[id]; held && !a.p.Registry.HoldsTenantKey(t.Project, id) {
+			// Revoked since the call resolved, and this process knows it (a revoke here, a tenant key check, a poll):
+			// nothing is sent on the key, and the route moves on as after any failed attempt.
+			return core.Usage{}, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the tenant key was revoked"}
+		}
 		tk, err := a.tenantKey(snap, id)
 		if err == nil && snap.TenantKeys[id].Vendor != t.Vendor {
 			err = errors.New("the tenant key belongs to another vendor") // a key goes only to its own vendor

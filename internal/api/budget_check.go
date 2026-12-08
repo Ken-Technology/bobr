@@ -49,7 +49,8 @@ func (a *API) checkBudgets(w http.ResponseWriter, r *http.Request) {
 	if spec, ok := snap.Operations[op]; ok && spec.Type != "" {
 		in.Type = spec.Type
 	}
-	res, err := a.p.Resolver.Resolve(registry.WithoutRegistering(r.Context()), snap, in)
+	// tenancy: with the tenant key check, as a call resolves, so the payer of each entry is the call's.
+	snap, res, err := a.resolveLive(registry.WithoutRegistering(r.Context()), snap, in)
 	var ve *core.VendorError
 	switch {
 	case err == nil:

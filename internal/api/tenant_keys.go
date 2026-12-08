@@ -315,10 +315,24 @@ func (a *API) putTenantKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The key this process holds for the tenant and vendor, which the put revokes, if any.
+	held, heldErr := a.p.Registry.Snapshot(project)
+	var old string
+	if heldErr == nil {
+		old = held.TenantKeyIDs[tenant+"\x00"+vendor]
+	}
 	stored, ch, err := a.p.Store.PutTenantKey(r.Context(), k, audit)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
+	}
+	if old != "" && old != stored.ID {
+		// The old key leaves this process's memory before the reload, with the new key in its place, as a revoke's
+		// does: even when the reload fails, no call here runs on the old key again, and none moves to the
+		// operator's key.
+		next := *stored
+		next.Sealed = k.Sealed // the store answers no sealed value
+		a.p.Registry.ForgetTenantKeys(held, map[string]*core.TenantKey{old: &next})
 	}
 	warnings := a.refresh(r, project) // this process routes the tenant's calls on the new key at once
 	a.p.Log.Info("tenant key set", "project", project, "tenant", tenant, "vendor", vendor, "id", stored.ID, "verified", stored.Verified)
@@ -432,7 +446,11 @@ func (a *API) deleteTenantKey(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	warnings := a.refresh(r, project) // drops the key from this process's snapshot, so no call runs on it here
+	// Dropped from this process's memory first, so no call runs on it here even when the reload fails.
+	if snap, err := a.p.Registry.Snapshot(project); err == nil {
+		a.p.Registry.ForgetTenantKeys(snap, map[string]*core.TenantKey{key.ID: nil})
+	}
+	warnings := a.refresh(r, project)
 	a.p.Log.Info("tenant key revoked", "project", project, "tenant", tenant, "vendor", vendor, "id", key.ID)
 	writeJSON(w, http.StatusOK, tenantKeyWrite{TenantKey: key, Change: ch, Warnings: warnings})
 }

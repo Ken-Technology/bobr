@@ -115,6 +115,14 @@ func TenantKeyChangeJSON(k TenantKey) []byte {
 	return b
 }
 
+// TenantKeyState is what the call path's tenant key check reads of one key in the database: whether it is still
+// live, and for a key revoked by a replace, the live key of the same project, tenant and vendor that replaced it,
+// Sealed included, so a process that has not reloaded yet runs the call on the new key rather than on none.
+type TenantKeyState struct {
+	Live bool
+	Next *TenantKey // nil when the key is live, or when no live key replaced it
+}
+
 // KeyHealth is what the ledger says about one tenant key.
 type KeyHealth struct {
 	LastOKAt      *time.Time `json:"last_ok_at,omitempty"`
@@ -252,6 +260,9 @@ type TenantKeyStore interface {
 	ListTenantKeys(ctx context.Context, project, tenant, vendor string, limit int, cursor string) ([]TenantKey, string, error)
 	// TenantKeyHealth answers the health of each key id over the calls since since.
 	TenantKeyHealth(ctx context.Context, project string, ids []string, since time.Time) (map[string]KeyHealth, error)
+	// TenantKeyStates answers the state of each of these key ids, by id, in one query on the key check's own
+	// connections; an id no key has is not in the map. The call path asks it before it sends on a tenant key.
+	TenantKeyStates(ctx context.Context, ids []string) (map[string]TenantKeyState, error)
 }
 
 // PickStore keeps stored picks. Embedded in Store.
