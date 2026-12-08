@@ -432,7 +432,11 @@ func (a *API) deleteTenantKey(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	warnings := a.refresh(r, project) // drops the key from this process's snapshot, so no call runs on it here
+	// Dropped from this process's memory first, so no call runs on it here even when the reload fails.
+	if snap, err := a.p.Registry.Snapshot(project); err == nil {
+		a.p.Registry.ForgetTenantKeys(snap, map[string]*core.TenantKey{key.ID: nil})
+	}
+	warnings := a.refresh(r, project)
 	a.p.Log.Info("tenant key revoked", "project", project, "tenant", tenant, "vendor", vendor, "id", key.ID)
 	writeJSON(w, http.StatusOK, tenantKeyWrite{TenantKey: key, Change: ch, Warnings: warnings})
 }

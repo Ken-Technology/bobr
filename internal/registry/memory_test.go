@@ -506,7 +506,9 @@ func TestMemoryForget(t *testing.T) {
 
 // ForgetTenantKeys drops a tenant key from memory for good and puts the key that replaced it in its place: the held
 // snapshot no longer has the key, a load that read it before the revoke cannot bring it back, and no snapshot a
-// caller already holds, or the store answered, is written.
+// caller already holds, or the store answered, is written. Such a load keeps a replaced key's slot with no key, so
+// the tenant never looks keyless (which would move an exclusive tenant's calls to the operator's key) until the next
+// ForgetTenantKeys puts the successor back.
 func TestMemoryForgetTenantKeys(t *testing.T) {
 	key := func(id, tenant string) core.TenantKey {
 		return core.TenantKey{ID: id, Project: "demo", Tenant: tenant, Vendor: "fake-a", Sealed: []byte("sealed-" + id)}
@@ -529,7 +531,7 @@ func TestMemoryForgetTenantKeys(t *testing.T) {
 
 	// acme's key was replaced by acme2 and gamma's revoked; a successor for beta, whose key is live, is not taken.
 	stray := key("tk_beta2", "beta")
-	got := m.ForgetTenantKeys(before, []string{acme1.ID, gamma1.ID}, []core.TenantKey{acme2, stray})
+	got := m.ForgetTenantKeys(before, map[string]*core.TenantKey{acme1.ID: &acme2, gamma1.ID: nil, "tk_beta0": &stray})
 	want := func(snap *core.Snapshot, when string) {
 		t.Helper()
 		ids := map[string]string{"acme\x00fake-a": acme2.ID, "beta\x00fake-a": beta1.ID}
@@ -554,18 +556,34 @@ func TestMemoryForgetTenantKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	held, _ = m.Snapshot("demo")
-	if _, ok := held.TenantKeys[acme1.ID]; ok || held.TenantKeyIDs["acme\x00fake-a"] == acme1.ID {
+	if _, ok := held.TenantKeys[acme1.ID]; ok {
 		t.Fatal("a load that read the key before ForgetTenantKeys brought it back")
 	}
-	if _, ok := held.TenantKeys[gamma1.ID]; ok || held.TenantKeys[beta1.ID].ID != beta1.ID || len(loaded.TenantKeys) != 3 {
-		t.Fatalf("after the load: %v; the store's snapshot %v", held.TenantKeys, loaded.TenantKeys)
+	if held.TenantKeyIDs["acme\x00fake-a"] != acme1.ID {
+		t.Fatalf("a load that read the database before the replace left acme's slot %q; want the replaced key's id, with no key",
+			held.TenantKeyIDs["acme\x00fake-a"])
+	}
+	if _, ok := held.TenantKeys[gamma1.ID]; ok || held.TenantKeyIDs["gamma\x00fake-a"] != "" || held.TenantKeys[beta1.ID].ID != beta1.ID ||
+		len(loaded.TenantKeys) != 3 {
+		t.Fatalf("after the load: %v %q; the store's snapshot %v", held.TenantKeys, held.TenantKeyIDs, loaded.TenantKeys)
+	}
+
+	// The next check puts the successor back in the kept slot; once that successor is revoked with nothing in its
+	// place, the slot goes.
+	held = m.ForgetTenantKeys(held, map[string]*core.TenantKey{acme1.ID: &acme2})
+	if held.TenantKeyIDs["acme\x00fake-a"] != acme2.ID || !m.HoldsTenantKey("demo", acme2.ID) {
+		t.Fatalf("the successor is not back: %q", held.TenantKeyIDs)
+	}
+	held = m.ForgetTenantKeys(held, map[string]*core.TenantKey{acme2.ID: nil})
+	if _, ok := held.TenantKeyIDs["acme\x00fake-a"]; ok || len(held.TenantKeys) != 1 {
+		t.Fatalf("after the successor's revoke: %v %q", held.TenantKeys, held.TenantKeyIDs)
 	}
 
 	// A caller's snapshot of a project the registry does not hold is copied, and nothing is held.
 	other := &core.Snapshot{Project: "other",
 		TenantKeys:   map[string]core.TenantKey{"tk_x": {ID: "tk_x", Project: "other", Tenant: "t", Vendor: "v"}},
 		TenantKeyIDs: map[string]string{"t\x00v": "tk_x"}}
-	if got := m.ForgetTenantKeys(other, []string{"tk_x"}, nil); len(got.TenantKeys) != 0 || len(got.TenantKeyIDs) != 0 || len(other.TenantKeys) != 1 {
+	if got := m.ForgetTenantKeys(other, map[string]*core.TenantKey{"tk_x": nil}); len(got.TenantKeys) != 0 || len(got.TenantKeyIDs) != 0 || len(other.TenantKeys) != 1 {
 		t.Fatalf("a project not held: %+v; the caller's %+v", got, other)
 	}
 	if m.HoldsTenantKey("other", "tk_x") {

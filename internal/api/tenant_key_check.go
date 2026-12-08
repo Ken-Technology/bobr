@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -38,11 +39,13 @@ func (a *API) resolveLive(ctx context.Context, snap *core.Snapshot, in core.Reso
 // wait for it. A call on the operator's keys only makes no lookup. It records each key it read in checked, with
 // whether it was live.
 //
-// When no key snap holds was revoked, it answers changed false. When one was, it drops it from the registry's memory
-// for good (registry.Memory.ForgetTenantKeys), with the key that replaced it, if any, in its place, and answers that
-// snapshot and changed true: the caller resolves again, so the call goes where the route's rules send a call of a
-// tenant with no key for that vendor, or on the key that replaced it, as on the process that answered the revoke.
-// A key snap does not hold is left to the attempt, which cannot open it.
+// When no key res runs on was revoked, it answers changed false. When one was, it drops it from the registry's
+// memory for good (registry.Memory.ForgetTenantKeys), with the key that replaced it, if any, in its place, and
+// answers that snapshot and changed true: the caller resolves again, so the call goes where the route's rules send a
+// call of a tenant with no key for that vendor, or on the key that replaced it, as on the process that answered the
+// revoke. That includes an entry whose key snap no longer holds, such as a replaced key's slot after a load that read
+// the database before the replace: the resolver keeps that entry, which no attempt can open, so the check puts the
+// successor in.
 //
 // When a lookup fails or takes longer than keyCheckTimeout, the call runs on the keys memory holds, so a database
 // outage does not stop calls, and a warning is logged at most once every keyCheckWarnEvery. For keyCheckPause after
@@ -69,24 +72,22 @@ func (a *API) checkTenantKeys(ctx context.Context, snap *core.Snapshot, res *cor
 		}
 		return snap, false
 	}
-	var gone []string
-	var next []core.TenantKey
+	gone := map[string]*core.TenantKey{}
 	for _, id := range ids {
 		st := states[id] // an id the database does not have reads as revoked, with no successor
 		checked[id] = st.Live
-		if _, held := snap.TenantKeys[id]; st.Live || !held {
+		if st.Live {
 			continue
 		}
-		gone = append(gone, id)
+		gone[id] = st.Next
 		if st.Next != nil {
-			next = append(next, *st.Next)
 			checked[st.Next.ID] = true // read live by the same query
 		}
 	}
 	if len(gone) == 0 {
 		return snap, false
 	}
-	a.p.Log.Info("tenant key check: a key this process held was revoked; it is no longer used", "project", snap.Project,
-		"key_ids", gone)
-	return a.p.Registry.ForgetTenantKeys(snap, gone, next), true
+	a.p.Log.Info("tenant key check: a tenant key was revoked; this process no longer uses it", "project", snap.Project,
+		"key_ids", slices.Sorted(maps.Keys(gone)))
+	return a.p.Registry.ForgetTenantKeys(snap, gone), true
 }

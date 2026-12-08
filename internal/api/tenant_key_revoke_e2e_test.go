@@ -32,22 +32,30 @@ var tkAudit = core.Audit{Actor: "admin", ActorKind: "key", Reason: "test"}
 // rvWorld is two bobr processes on one database, as two replicas behind one load balancer: srv answers the tenant
 // key writes, and other serves the calls. other's registry polls once an hour, so it never reloads during a test:
 // only its tenant key check can learn of a write srv made. fake-a takes the operator's key sk-fake-a and the tenant
-// keys acme-1 and acme-2; fake-b does not answer.
+// keys acme-1, acme-2 and beta-1; fake-b does not answer. tweaks change other's parts after that.
 type rvWorld struct {
 	srv, other *servertest.Server
 	a          *fakevendor.Vendor
 }
 
-func startRvWorld(t *testing.T) *rvWorld {
+func startRvWorld(t *testing.T, tweaks ...func(*api.Parts)) *rvWorld {
 	t.Helper()
 	w := &rvWorld{a: fakevendor.Start(t)}
-	w.a.Keys = []string{"acme-1", "acme-2"}
+	w.a.Keys = []string{"acme-1", "acme-2", "beta-1"}
 	w.srv = servertest.Start(t, func(p *api.Parts) { p.KeyVerifier = &tkVerifier{} })
 	w.srv.RegisterSlice(t, w.a, nil)
-	w.other = w.srv.Second(t, func(p *api.Parts) {
+	w.other = w.srv.Second(t, append([]func(*api.Parts){func(p *api.Parts) {
 		p.Registry = registry.New(p.Store, time.Hour, slog.New(slog.DiscardHandler))
-	})
+	}}, tweaks...)...)
 	return w
+}
+
+// setMode sets the mode of tenant's live key for fake-a through srv.
+func (w *rvWorld) setMode(t *testing.T, tenant string, mode core.TenantKeyMode) {
+	t.Helper()
+	if resp, body := tkDo(t, w.srv, "PATCH", tkPath(tenant, "fake-a"), `{"mode":"`+string(mode)+`"}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("mode: %d %s", resp.StatusCode, body)
+	}
 }
 
 // sync loads the project on other now, as its poll would, so it holds what srv wrote.
@@ -104,9 +112,7 @@ func TestTenantKeyRevokeStopsTheKeyOnEveryProcess(t *testing.T) {
 			w := startRvWorld(t)
 			id := tkSet(t, w.srv, "acme", "fake-a", "acme-1").TenantKey.ID
 			if c.mode != core.KeyModeFallback {
-				if resp, body := tkDo(t, w.srv, "PATCH", tkPath("acme", "fake-a"), `{"mode":"`+string(c.mode)+`"}`); resp.StatusCode != http.StatusOK {
-					t.Fatalf("mode: %d %s", resp.StatusCode, body)
-				}
+				w.setMode(t, "acme", c.mode)
 			}
 			if c.required {
 				w.srv.MustCLI(t, "op", "set", "support.reply", "--tenant-keys", "required", "--reason", "test")
@@ -159,9 +165,7 @@ func TestTenantKeyRevokeStopsTheKeyOnEveryProcess(t *testing.T) {
 func TestTenantKeyReplaceReachesEveryProcess(t *testing.T) {
 	w := startRvWorld(t)
 	first := tkSet(t, w.srv, "acme", "fake-a", "acme-1").TenantKey.ID
-	if resp, body := tkDo(t, w.srv, "PATCH", tkPath("acme", "fake-a"), `{"mode":"exclusive"}`); resp.StatusCode != http.StatusOK {
-		t.Fatalf("mode: %d %s", resp.StatusCode, body)
-	}
+	w.setMode(t, "acme", core.KeyModeExclusive)
 	before := w.sync(t)
 	resp, body := w.call(t, "acme")
 	w.wantServed(t, resp, body, "acme-1", core.PayerTenant)
@@ -184,6 +188,141 @@ func TestTenantKeyReplaceReachesEveryProcess(t *testing.T) {
 	}
 	if k, ok := now.TenantKeys[second]; !ok || k.Mode != core.KeyModeExclusive || now.TenantKeyIDs["acme\x00fake-a"] != second {
 		t.Fatalf("the other process's memory after the replace: %v", now.TenantKeyIDs)
+	}
+}
+
+// heldLoads is the other process's store. While hold is set, its next snapshot load reads the database, then waits
+// for release before it answers, as a poll that is slow to finish; while down is set, the tenant key check's query
+// fails at once, and while noLoads is set, so do snapshot loads. It counts the tenant key check's queries.
+type heldLoads struct {
+	core.Store
+	hold          atomic.Bool
+	read, release chan struct{} // read closes once the held load has read the database
+	down, noLoads atomic.Bool
+	checks        atomic.Int64
+}
+
+func (s *heldLoads) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, error) {
+	if s.noLoads.Load() {
+		return nil, errors.New("connection refused")
+	}
+	snap, err := s.Store.LoadSnapshot(ctx, project)
+	if s.hold.CompareAndSwap(true, false) {
+		close(s.read)
+		<-s.release
+	}
+	return snap, err
+}
+
+func (s *heldLoads) TenantKeyStates(ctx context.Context, ids []string) (map[string]core.TenantKeyState, error) {
+	s.checks.Add(1)
+	if s.down.Load() {
+		return nil, errors.New("connection refused")
+	}
+	return s.Store.TenantKeyStates(ctx, ids)
+}
+
+// startHeldWorld is startRvWorld with heldLoads as the other process's store, under its registry too. The returned
+// func releases a held load, once; the test's cleanup calls it too, so a test that fails first never leaves one waiting.
+func startHeldWorld(t *testing.T) (*rvWorld, *heldLoads, func()) {
+	st := &heldLoads{read: make(chan struct{}), release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(st.release) })
+	t.Cleanup(release)
+	w := startRvWorld(t, func(p *api.Parts) {
+		st.Store = p.Store
+		p.Store = st
+		p.Registry = registry.New(st, time.Hour, slog.New(slog.DiscardHandler))
+	})
+	return w, st, release
+}
+
+// A registry load on the other process that read the database just before a replace, and ends after that process's
+// tenant key check put the new key in, never leaves an exclusive tenant with no key, which would send its calls to
+// the operator's key: the tenant's slot keeps the replaced key, with nothing to open. The next check puts the new key
+// back. While the check cannot reach the database, the call fails on that entry, with nothing sent.
+func TestTenantKeyReplaceRacingAReload(t *testing.T) {
+	for _, down := range []bool{false, true} {
+		t.Run(map[bool]string{false: "the check answers", true: "the check fails"}[down], func(t *testing.T) {
+			w, st, release := startHeldWorld(t)
+			tkSet(t, w.srv, "acme", "fake-a", "acme-1")
+			w.setMode(t, "acme", core.KeyModeExclusive)
+			w.sync(t)
+
+			st.hold.Store(true)
+			loaded := make(chan error, 1)
+			go func() { loaded <- w.other.Parts.Registry.Refresh(context.Background(), w.srv.Project) }()
+			<-st.read // the load has read acme-1 as live
+
+			second := tkSet(t, w.srv, "acme", "fake-a", "acme-2").TenantKey.ID
+			resp, body := w.call(t, "acme")
+			w.wantServed(t, resp, body, "acme-2", core.PayerTenant)
+
+			release()
+			if err := <-loaded; err != nil {
+				t.Fatal(err)
+			}
+			st.down.Store(down)
+			sent := len(w.a.Requests())
+			resp, body = w.call(t, "acme")
+			if down {
+				if resp.StatusCode < 500 || len(w.a.Requests()) != sent {
+					t.Fatalf("answer %d %s with %d requests sent; want a server error with nothing sent", resp.StatusCode, body,
+						len(w.a.Requests())-sent)
+				}
+				return
+			}
+			w.wantServed(t, resp, body, "acme-2", core.PayerTenant)
+			if now, _ := w.other.Parts.Registry.Snapshot(w.srv.Project); now.TenantKeyIDs["acme\x00fake-a"] != second {
+				t.Fatalf("the other process's slot after the check: %q", now.TenantKeyIDs)
+			}
+		})
+	}
+}
+
+// The process that answers a revoke stops using the key even when its reload after the write fails and its tenant key
+// check cannot reach the database: the revoke drops the key from its memory first.
+func TestTenantKeyRevokeHereWhenTheReloadFails(t *testing.T) {
+	w, st, _ := startHeldWorld(t)
+	tkSet(t, w.srv, "acme", "fake-a", "acme-1")
+	w.sync(t)
+	st.noLoads.Store(true)
+	st.down.Store(true)
+	resp, body := tkDo(t, w.other, "DELETE", tkPath("acme", "fake-a"), "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "the registry reload failed") {
+		t.Fatalf("revoke: %d %s; want 200 with the reload's warning", resp.StatusCode, body)
+	}
+	resp, body = w.call(t, "acme")
+	w.wantServed(t, resp, body, "sk-fake-a", core.PayerOperator)
+}
+
+// A call that does not run on a tenant key makes no tenant key check query: no tenant, a tenant with no key, a tenant
+// whose key is for a vendor the route does not use, and an operation with tenant_keys off. A call on a tenant key
+// makes one.
+func TestTenantKeyCheckOnlyForCallsOnTenantKeys(t *testing.T) {
+	w, st, _ := startHeldWorld(t)
+	w.srv.MustCLI(t, "vendor", "add", "fake-c", "--adapter", "openai", "--base-url", "http://127.0.0.1:9")
+	tkSet(t, w.srv, "acme", "fake-a", "acme-1")
+	tkSet(t, w.srv, "beta", "fake-c", "beta-c") // small-1 routes fake-a, then fake-b: never fake-c
+	w.sync(t)
+	for _, tenant := range []string{"", "gamma", "beta"} {
+		resp, body := w.call(t, tenant)
+		w.wantServed(t, resp, body, "sk-fake-a", core.PayerOperator)
+	}
+	if n := st.checks.Load(); n != 0 {
+		t.Fatalf("calls on the operator's key made %d tenant key check queries", n)
+	}
+	resp, body := w.call(t, "acme")
+	w.wantServed(t, resp, body, "acme-1", core.PayerTenant)
+	if n := st.checks.Load(); n != 1 {
+		t.Fatalf("a call on a tenant key made %d tenant key check queries; want 1", n)
+	}
+
+	w.srv.MustCLI(t, "op", "set", "support.reply", "--tenant-keys", "off", "--reason", "test")
+	w.sync(t)
+	resp, body = w.call(t, "acme")
+	w.wantServed(t, resp, body, "sk-fake-a", core.PayerOperator)
+	if n := st.checks.Load(); n != 1 {
+		t.Fatalf("a call with tenant_keys off made %d more tenant key check queries", n-1)
 	}
 }
 
@@ -246,6 +385,10 @@ func TestTenantKeyCheckWhenTheDatabaseIsDown(t *testing.T) {
 		t.Fatalf("a call on a key the process found revoked made %d lookups; want none", n)
 	}
 
+	// The limit of an outage: beta's key, revoked on another process while this one cannot check it, still serves here.
+	if _, _, err := srv.Store.RevokeTenantKey(context.Background(), srv.Project, "beta", "fake-a", tkAudit); err != nil {
+		t.Fatal(err)
+	}
 	for range 3 {
 		resp, body = w.call(t, "beta")
 		w.wantServed(t, resp, body, "beta-1", core.PayerTenant)
@@ -289,28 +432,44 @@ func (r *revokeOnAdmit) Admit(ctx context.Context, in core.AdmitInput) core.Admi
 }
 
 // A call already past its tenant key check when the key is revoked sends nothing on the key once the process knows
-// of the revoke: that attempt fails with server_error, "bobr: the tenant key was revoked", and the route moves on.
+// of the revoke: that attempt fails with server_error, "bobr: the tenant key was revoked", and the call follows the
+// key's mode, as the call resolved it. A fallback key moves it to the operator's key; an exclusive key ends it, with
+// nothing sent, since the resolve left the operator's entries out.
 func TestTenantKeyRevokedDuringACallIsNotSent(t *testing.T) {
-	var srv *servertest.Server
-	a := fakevendor.Start(t)
-	a.Keys = []string{"acme-1"}
-	srv = servertest.Start(t, func(p *api.Parts) {
-		p.Admitter = &revokeOnAdmit{Admitter: p.Admitter, srv: &srv}
-		p.KeyVerifier = &tkVerifier{}
-	})
-	srv.RegisterSlice(t, a, nil)
-	tkSet(t, srv, "acme", "fake-a", "acme-1")
+	for _, mode := range []core.TenantKeyMode{core.KeyModeFallback, core.KeyModeExclusive} {
+		t.Run(string(mode), func(t *testing.T) {
+			var srv *servertest.Server
+			a := fakevendor.Start(t)
+			a.Keys = []string{"acme-1"}
+			srv = servertest.Start(t, func(p *api.Parts) {
+				p.Admitter = &revokeOnAdmit{Admitter: p.Admitter, srv: &srv}
+				p.KeyVerifier = &tkVerifier{}
+			})
+			srv.RegisterSlice(t, a, nil)
+			w := &rvWorld{srv: srv, other: srv, a: a}
+			tkSet(t, srv, "acme", "fake-a", "acme-1")
+			if mode != core.KeyModeFallback {
+				w.setMode(t, "acme", mode)
+			}
 
-	w := &rvWorld{srv: srv, other: srv, a: a}
-	resp, body := w.call(t, "acme", core.HeaderAttempts, "1")
-	w.wantServed(t, resp, body, "sk-fake-a", core.PayerOperator)
-	if n := len(a.Requests()); n != 1 {
-		t.Fatalf("fake-a got %d requests; want one, on the operator's key", n)
-	}
-	attempts := attemptsOf(t, resp)
-	if len(attempts) != 2 || attempts[0]["payer"] != core.PayerTenant || attempts[0]["error_kind"] != string(core.ErrServer) ||
-		attempts[1]["payer"] != core.PayerOperator || attempts[1]["status"] != "ok" {
-		t.Fatalf("attempts %v", attempts)
+			resp, body := w.call(t, "acme", core.HeaderAttempts, "1")
+			if mode == core.KeyModeExclusive {
+				if resp.StatusCode < 500 || !strings.Contains(string(body), "the tenant key was revoked") || len(a.Requests()) != 0 {
+					t.Fatalf("answer %d %s with %d requests sent; want a server error that says the key was revoked, with nothing sent",
+						resp.StatusCode, body, len(a.Requests()))
+				}
+				return
+			}
+			w.wantServed(t, resp, body, "sk-fake-a", core.PayerOperator)
+			if n := len(a.Requests()); n != 1 {
+				t.Fatalf("fake-a got %d requests; want one, on the operator's key", n)
+			}
+			attempts := attemptsOf(t, resp)
+			if len(attempts) != 2 || attempts[0]["payer"] != core.PayerTenant || attempts[0]["error_kind"] != string(core.ErrServer) ||
+				attempts[1]["payer"] != core.PayerOperator || attempts[1]["status"] != "ok" {
+				t.Fatalf("attempts %v", attempts)
+			}
+		})
 	}
 }
 
