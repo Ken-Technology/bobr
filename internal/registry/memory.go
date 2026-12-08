@@ -35,9 +35,10 @@ type Memory struct {
 	loads int64                  // numbers each load as it starts
 	stale map[string]int64       // each held project whose load failed, with the number of the latest such load
 
-	// goneTenantKeys holds the id of each tenant key ForgetTenantKeys dropped, which no held snapshot holds again:
-	// true when a newer key replaced it.
-	goneTenantKeys map[string]bool
+	// goneTenantKeys holds the id of each tenant key ForgetTenantKeys dropped, which no held snapshot holds again,
+	// with the live key that replaced it, Sealed included, or nil when nothing did. No replacement it holds is a key
+	// it holds as gone: see forgetTenantKey.
+	goneTenantKeys map[string]*core.TenantKey
 }
 
 // firstLoad is one first load of a project, which every caller that asks at the same time waits for.
@@ -50,7 +51,7 @@ type firstLoad struct {
 // New returns a registry on st that Run polls every interval.
 func New(st core.Store, every time.Duration, log *slog.Logger) *Memory {
 	return &Memory{st: st, every: every, log: log, snaps: map[string]*core.Snapshot{}, keys: map[string]core.APIKey{},
-		gone: map[string]struct{}{}, goneTenantKeys: map[string]bool{}, first: map[string]*firstLoad{}, stale: map[string]int64{}}
+		gone: map[string]struct{}{}, goneTenantKeys: map[string]*core.TenantKey{}, first: map[string]*firstLoad{}, stale: map[string]int64{}}
 }
 
 // Snapshot returns the held snapshot, loading the project first if it is not held yet (with a 5-second timeout).
@@ -119,49 +120,82 @@ func (m *Memory) Forget(sha256Hex string) {
 }
 
 // ForgetTenantKeys drops the tenant keys gone names from the project's held snapshot for good, and returns the
-// snapshot held afterwards. gone maps each key id to the live key that replaced it (a replace's new key), or nil
-// when nothing replaced it. No snapshot this process holds has a gone key again, not even one a load that read the
-// database before the revoke brings in. The call path calls it when the database says a key a call would run on is
-// no longer live (api's tenant key check), and so does a revoke this process answers: from then on this process
-// never sends on that key, not even while the database is down.
+// snapshot held afterwards. gone maps each key id to the live key that replaced it (a replace's new key, Sealed
+// included), or nil when nothing replaced it. No snapshot this process holds has a gone key again, not even one a
+// load that read the database before the revoke brings in. The call path calls it when the database says a key a
+// call would run on is no longer live (api's tenant key check), and so do a revoke and a replace this process
+// answers: from then on this process never sends on that key, not even while the database is down.
 //
-// A key nothing replaced leaves its tenant with no key for that vendor, as a reload after the revoke does. A
-// replaced key's successor takes its place where the snapshot has no live key for that tenant and vendor. A load
-// that read the database before the replace brings neither key: the slot then keeps the gone id with no key, which
-// the resolver reads as a key it cannot open, so the call fails on that entry rather than moving to the operator's
-// key, which an exclusive key forbids, and the next tenant key check puts the successor in.
+// Each slot (a tenant and a vendor) that names a gone key names the key that replaced it instead, or goes when
+// nothing replaced it, as a reload after the revoke leaves it. A load that read the database before a replace and
+// lands after this process learned of it gets the same: the registry puts the new key it was told of in the old
+// one's place (see load), so such a load never drops a live new key, and a tenant that has a key never looks
+// keyless. A slot that names another key keeps it: the snapshot has a key there as new as the replacement, or newer.
 //
-// The held snapshot is never written: the one put in its place is a copy with its own TenantKeys and TenantKeyIDs,
-// and the same LastChangeID, so the next poll still reloads the project. Tenant key ids are never reused, so the set
-// of gone ids only grows by keys revoked while this process held them.
+// When the snapshot holds none of these keys, it answers that snapshot itself. Otherwise the held snapshot is never
+// written: the one put in its place is a copy with its own TenantKeys and TenantKeyIDs, and the same LastChangeID,
+// so the next poll still reloads the project. Tenant key ids are never reused, so the set of gone ids only grows by
+// keys revoked while this process held them.
 //
-// snap is the caller's snapshot of the project: the one ForgetTenantKeys copies when the registry holds none.
+// snap is the caller's snapshot of the project: the one ForgetTenantKeys answers from when the registry holds none.
 func (m *Memory) ForgetTenantKeys(snap *core.Snapshot, gone map[string]*core.TenantKey) *core.Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var next []core.TenantKey
-	for id, k := range gone {
-		m.goneTenantKeys[id] = k != nil
-		if k != nil {
-			next = append(next, *k)
-		}
-	}
 	cur, held := m.snaps[snap.Project]
 	if !held {
 		cur = snap
 	}
-	cp := m.withoutGoneTenantKeys(cur, next)
+	// A held snapshot holds no key found gone before this call (load and ForgetTenantKeys drop them before they hold
+	// it), so only the keys gone names can be in it. When none is, the calls that waited on one lookup, which all
+	// report the same keys, copy nothing.
+	holds := !held
+	for id, next := range gone {
+		m.forgetTenantKey(id, next)
+		_, in := cur.TenantKeys[id]
+		holds = holds || in
+	}
+	if !holds {
+		return cur
+	}
+	cp := m.withoutGoneTenantKeys(cur)
 	if held {
 		m.snaps[snap.Project] = cp
 	}
 	return cp
 }
 
-// withoutGoneTenantKeys copies snap with its own TenantKeys and TenantKeyIDs, without the keys goneTenantKeys holds,
-// and with each key of next where the copy has no live key for its tenant and vendor. A gone key nothing replaced
-// leaves its slot; a replaced one keeps it, with no key, until a key of next fills it. It never writes into snap.
-// Its caller holds m.mu.
-func (m *Memory) withoutGoneTenantKeys(snap *core.Snapshot, next []core.TenantKey) *core.Snapshot {
+// forgetTenantKey records that the tenant key id is gone, replaced by next, or by nothing when next is nil. It keeps
+// no replacement that is itself gone: a next already gone stands for its own replacement, and each key that id
+// replaced takes next as its replacement, so a load that read the database before both replaces gets the newest
+// key. It keeps a copy of next, never the caller's. Its caller holds m.mu.
+func (m *Memory) forgetTenantKey(id string, next *core.TenantKey) {
+	if next != nil {
+		if r, gone := m.goneTenantKeys[next.ID]; gone {
+			next = r
+		} else {
+			k := *next
+			next = &k
+		}
+	}
+	if r, gone := m.goneTenantKeys[id]; gone && (r == nil) == (next == nil) && (r == nil || r.ID == next.ID) {
+		return // known already: every call that waited on one lookup reports the same key
+	}
+	for g, r := range m.goneTenantKeys {
+		if r != nil && r.ID == id {
+			m.goneTenantKeys[g] = next
+		}
+	}
+	m.goneTenantKeys[id] = next
+}
+
+// withoutGoneTenantKeys answers snap without the keys goneTenantKeys holds: each slot that names one names its
+// replacement instead, with the replacement's key, or goes when nothing replaced it. When snap holds no gone key, it
+// answers snap itself; otherwise a copy with its own TenantKeys and TenantKeyIDs. It never writes into snap. Its
+// caller holds m.mu.
+func (m *Memory) withoutGoneTenantKeys(snap *core.Snapshot) *core.Snapshot {
+	if !m.holdsGoneTenantKey(snap) {
+		return snap
+	}
 	cp := *snap
 	cp.TenantKeys = make(map[string]core.TenantKey, len(snap.TenantKeys))
 	for id, k := range snap.TenantKeys {
@@ -171,21 +205,34 @@ func (m *Memory) withoutGoneTenantKeys(snap *core.Snapshot, next []core.TenantKe
 	}
 	cp.TenantKeyIDs = make(map[string]string, len(snap.TenantKeyIDs))
 	for slot, id := range snap.TenantKeyIDs {
-		if replaced, gone := m.goneTenantKeys[id]; !gone || replaced {
+		next, gone := m.goneTenantKeys[id]
+		switch {
+		case !gone:
 			cp.TenantKeyIDs[slot] = id
+		case next != nil:
+			cp.TenantKeyIDs[slot], cp.TenantKeys[next.ID] = next.ID, *next
 		}
-	}
-	for _, k := range next {
-		slot := k.Tenant + "\x00" + k.Vendor
-		if _, gone := m.goneTenantKeys[k.ID]; gone || k.Project != cp.Project {
-			continue
-		}
-		if _, live := cp.TenantKeys[cp.TenantKeyIDs[slot]]; live {
-			continue // the snapshot already has a live key there, as new as the lookup's or newer
-		}
-		cp.TenantKeys[k.ID], cp.TenantKeyIDs[slot] = k, k.ID
 	}
 	return &cp
+}
+
+// holdsGoneTenantKey reports whether snap holds a key goneTenantKeys holds, or a slot that names one. Its caller
+// holds m.mu.
+func (m *Memory) holdsGoneTenantKey(snap *core.Snapshot) bool {
+	if len(m.goneTenantKeys) == 0 {
+		return false
+	}
+	for id := range snap.TenantKeys {
+		if _, gone := m.goneTenantKeys[id]; gone {
+			return true
+		}
+	}
+	for _, id := range snap.TenantKeyIDs {
+		if _, gone := m.goneTenantKeys[id]; gone {
+			return true
+		}
+	}
+	return false
 }
 
 // HoldsTenantKey reports whether the project's held snapshot holds the live tenant key id. A call already running
@@ -308,12 +355,9 @@ func (m *Memory) load(ctx context.Context, project string) (*core.Snapshot, erro
 	if cur != nil && cur.LastChangeID > snap.LastChangeID {
 		return cur, nil
 	}
-	for id := range snap.TenantKeys {
-		if _, gone := m.goneTenantKeys[id]; gone { // a load that read a tenant key before the revoke ForgetTenantKeys saw
-			snap = m.withoutGoneTenantKeys(snap, nil)
-			break
-		}
-	}
+	// A load that read a tenant key before a revoke or a replace ForgetTenantKeys saw: the key goes, and a replaced
+	// key's slot gets the new key, so the load drops neither the revoke nor the live new key.
+	snap = m.withoutGoneTenantKeys(snap)
 	var held []string
 	if cur != nil {
 		held = cur.Skipped

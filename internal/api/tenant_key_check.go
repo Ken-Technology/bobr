@@ -43,9 +43,7 @@ func (a *API) resolveLive(ctx context.Context, snap *core.Snapshot, in core.Reso
 // memory for good (registry.Memory.ForgetTenantKeys), with the key that replaced it, if any, in its place, and
 // answers that snapshot and changed true: the caller resolves again, so the call goes where the route's rules send a
 // call of a tenant with no key for that vendor, or on the key that replaced it, as on the process that answered the
-// revoke. That includes an entry whose key snap no longer holds, such as a replaced key's slot after a load that read
-// the database before the replace: the resolver keeps that entry, which no attempt can open, so the check puts the
-// successor in.
+// revoke.
 //
 // When a lookup fails or takes longer than keyCheckTimeout, the call runs on the keys memory holds, so a database
 // outage does not stop calls, and a warning is logged at most once every keyCheckWarnEvery. For keyCheckPause after

@@ -222,60 +222,117 @@ func (s *heldLoads) TenantKeyStates(ctx context.Context, ids []string) (map[stri
 	return s.Store.TenantKeyStates(ctx, ids)
 }
 
-// startHeldWorld is startRvWorld with heldLoads as the other process's store, under its registry too. The returned
-// func releases a held load, once; the test's cleanup calls it too, so a test that fails first never leaves one waiting.
-func startHeldWorld(t *testing.T) (*rvWorld, *heldLoads, func()) {
+// startHeldWorld is startRvWorld with heldLoads as the other process's store, under its registry too, then tweaks.
+// The returned func releases a held load, once; the test's cleanup calls it too, so a test that fails first never
+// leaves one waiting.
+func startHeldWorld(t *testing.T, tweaks ...func(*api.Parts)) (*rvWorld, *heldLoads, func()) {
 	st := &heldLoads{read: make(chan struct{}), release: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(st.release) })
 	t.Cleanup(release)
-	w := startRvWorld(t, func(p *api.Parts) {
+	w := startRvWorld(t, append([]func(*api.Parts){func(p *api.Parts) {
 		st.Store = p.Store
 		p.Store = st
 		p.Registry = registry.New(st, time.Hour, slog.New(slog.DiscardHandler))
-	})
+	}}, tweaks...)...)
 	return w, st, release
 }
 
-// A registry load on the other process that read the database just before a replace, and ends after that process's
-// tenant key check put the new key in, never leaves an exclusive tenant with no key, which would send its calls to
-// the operator's key: the tenant's slot keeps the replaced key, with nothing to open. The next check puts the new key
-// back. While the check cannot reach the database, the call fails on that entry, with nothing sent.
+// landOnAdmit is an admitter that runs land once, before the first attempt on a tenant key after armed is set: a
+// test lands a held registry load there, between a call's resolve and its attempt.
+type landOnAdmit struct {
+	core.Admitter
+	land  func() // set before armed
+	armed atomic.Bool
+}
+
+func (l *landOnAdmit) Admit(ctx context.Context, in core.AdmitInput) core.Admission {
+	if in.Target.Route.Credential != "" && l.armed.CompareAndSwap(true, false) {
+		l.land()
+	}
+	return l.Admitter.Admit(ctx, in)
+}
+
+// A registry load on the other process that read the database just before a replace, and lands after that process's
+// tenant key check found the replace, keeps the new key: the tenant's slot holds the new key, with its mode, never
+// the old key and never no key. So the tenant's calls keep running on the new key, also while the check cannot reach
+// the database: an exclusive tenant's calls never move to the operator's key, and a fallback tenant keeps the
+// operator's entries behind its key. A call already resolved on the new key when that load lands still runs on it.
 func TestTenantKeyReplaceRacingAReload(t *testing.T) {
-	for _, down := range []bool{false, true} {
-		t.Run(map[bool]string{false: "the check answers", true: "the check fails"}[down], func(t *testing.T) {
-			w, st, release := startHeldWorld(t)
-			tkSet(t, w.srv, "acme", "fake-a", "acme-1")
-			w.setMode(t, "acme", core.KeyModeExclusive)
-			w.sync(t)
+	for _, mode := range []core.TenantKeyMode{core.KeyModeExclusive, core.KeyModeFallback} {
+		for _, c := range []struct {
+			name          string
+			down, midCall bool
+		}{
+			{"the check answers", false, false},
+			{"the check fails", true, false},
+			{"during a call on the new key", false, true},
+		} {
+			t.Run(string(mode)+"/"+c.name, func(t *testing.T) {
+				adm := &landOnAdmit{}
+				w, st, release := startHeldWorld(t, func(p *api.Parts) {
+					adm.Admitter = p.Admitter
+					p.Admitter = adm
+				})
+				tkSet(t, w.srv, "acme", "fake-a", "acme-1")
+				w.setMode(t, "acme", mode)
+				w.sync(t)
 
-			st.hold.Store(true)
-			loaded := make(chan error, 1)
-			go func() { loaded <- w.other.Parts.Registry.Refresh(context.Background(), w.srv.Project) }()
-			<-st.read // the load has read acme-1 as live
+				st.hold.Store(true)
+				loaded := make(chan error, 1)
+				go func() { loaded <- w.other.Parts.Registry.Refresh(context.Background(), w.srv.Project) }()
+				<-st.read // the load has read acme-1 as live
 
-			second := tkSet(t, w.srv, "acme", "fake-a", "acme-2").TenantKey.ID
-			resp, body := w.call(t, "acme")
-			w.wantServed(t, resp, body, "acme-2", core.PayerTenant)
-
-			release()
-			if err := <-loaded; err != nil {
-				t.Fatal(err)
-			}
-			st.down.Store(down)
-			sent := len(w.a.Requests())
-			resp, body = w.call(t, "acme")
-			if down {
-				if resp.StatusCode < 500 || len(w.a.Requests()) != sent {
-					t.Fatalf("answer %d %s with %d requests sent; want a server error with nothing sent", resp.StatusCode, body,
-						len(w.a.Requests())-sent)
+				second := tkSet(t, w.srv, "acme", "fake-a", "acme-2").TenantKey.ID
+				land := func() {
+					release()
+					if err := <-loaded; err != nil {
+						t.Error(err)
+					}
 				}
-				return
-			}
-			w.wantServed(t, resp, body, "acme-2", core.PayerTenant)
-			if now, _ := w.other.Parts.Registry.Snapshot(w.srv.Project); now.TenantKeyIDs["acme\x00fake-a"] != second {
-				t.Fatalf("the other process's slot after the check: %q", now.TenantKeyIDs)
-			}
-		})
+				if c.midCall {
+					// The call's check finds the replace and resolves on acme-2; the load lands before the attempt.
+					adm.land = land
+					adm.armed.Store(true)
+				}
+				sent := len(w.a.Requests())
+				resp, body := w.call(t, "acme")
+				w.wantServed(t, resp, body, "acme-2", core.PayerTenant)
+				if n := len(w.a.Requests()) - sent; n != 1 {
+					t.Fatalf("the call sent %d requests; want one, on the new key", n)
+				}
+				if c.midCall {
+					if adm.armed.Load() {
+						t.Fatal("the load did not land during the call")
+					}
+				} else {
+					land()
+				}
+
+				now, err := w.other.Parts.Registry.Snapshot(w.srv.Project)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if k, ok := now.TenantKeys[second]; !ok || k.Mode != mode || now.TenantKeyIDs["acme\x00fake-a"] != second || len(now.TenantKeys) != 1 {
+					t.Fatalf("the other process's memory after the load: keys %v, slots %q", now.TenantKeys, now.TenantKeyIDs)
+				}
+
+				st.down.Store(c.down)
+				sent = len(w.a.Requests())
+				resp, body = w.call(t, "acme")
+				w.wantServed(t, resp, body, "acme-2", core.PayerTenant)
+				if n := len(w.a.Requests()) - sent; n != 1 {
+					t.Fatalf("the next call sent %d requests; want one, on the new key", n)
+				}
+				want := [][]string{{"fake-a/" + second}}
+				if mode == core.KeyModeFallback {
+					want = append(want, []string{"fake-a/"}, []string{"fake-b/"})
+				}
+				resp, body, res := resolveFor(t, w.other, "acme")
+				if res == nil || !sameRoute(routeOf(res), want) {
+					t.Fatalf("resolve on the other process: %d %s; want the route %v", resp.StatusCode, body, want)
+				}
+			})
+		}
 	}
 }
 
@@ -293,6 +350,29 @@ func TestTenantKeyRevokeHereWhenTheReloadFails(t *testing.T) {
 	}
 	resp, body = w.call(t, "acme")
 	w.wantServed(t, resp, body, "sk-fake-a", core.PayerOperator)
+}
+
+// The process that answers a replace runs the tenant's next call on the new key, with the old key's mode, even when
+// its reload after the write fails and its tenant key check cannot reach the database: the replace drops the old key
+// from its memory first, with the new key in its place, as a revoke does.
+func TestTenantKeyReplaceHereWhenTheReloadFails(t *testing.T) {
+	w, st, _ := startHeldWorld(t)
+	first := tkSet(t, w.srv, "acme", "fake-a", "acme-1").TenantKey.ID
+	w.setMode(t, "acme", core.KeyModeExclusive)
+	w.sync(t)
+	st.noLoads.Store(true)
+	st.down.Store(true)
+	resp, body := tkDo(t, w.other, "PUT", tkPath("acme", "fake-a"), `{"key":"acme-2"}`)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "the registry reload failed") {
+		t.Fatalf("replace: %d %s; want 200 with the reload's warning", resp.StatusCode, body)
+	}
+	second := tkDecode[tkWrite](t, body).TenantKey.ID
+	resp, body = w.call(t, "acme")
+	w.wantServed(t, resp, body, "acme-2", core.PayerTenant)
+	now, _ := w.other.Parts.Registry.Snapshot(w.srv.Project)
+	if _, ok := now.TenantKeys[first]; ok || now.TenantKeys[second].Mode != core.KeyModeExclusive || now.TenantKeyIDs["acme\x00fake-a"] != second {
+		t.Fatalf("the answering process's memory after the replace: keys %v, slots %q", now.TenantKeys, now.TenantKeyIDs)
+	}
 }
 
 // A call that does not run on a tenant key makes no tenant key check query: no tenant, a tenant with no key, a tenant
