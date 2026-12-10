@@ -251,13 +251,14 @@ func (a *API) audioSpeech(w http.ResponseWriter, r *http.Request) {
 	// usage and a descriptor of the audio in place of its bytes.
 	in.Capture = func() (request, response []byte) {
 		request, _ = json.Marshal(struct {
-			Model          string  `json:"model"`
-			Input          string  `json:"input"`
-			Voice          string  `json:"voice,omitempty"`
-			ResponseFormat string  `json:"response_format,omitempty"`
-			Speed          float64 `json:"speed,omitempty"`
-			Instructions   string  `json:"instructions,omitempty"`
-		}{model, req.Input, req.Voice, req.ResponseFormat, req.Speed, req.Instructions})
+			Model          string              `json:"model"`
+			Input          string              `json:"input"`
+			Voice          string              `json:"voice,omitempty"`
+			ResponseFormat string              `json:"response_format,omitempty"`
+			Speed          float64             `json:"speed,omitempty"`
+			Instructions   string              `json:"instructions,omitempty"`
+			VoiceSettings  *core.VoiceSettings `json:"voice_settings,omitempty"`
+		}{model, req.Input, req.Voice, req.ResponseFormat, req.Speed, req.Instructions, req.VoiceSettings})
 		var audio []byte
 		var usage core.Usage
 		if out != nil {
@@ -327,6 +328,13 @@ func speakRequest(body []byte) (*core.SpeakRequest, string, error) {
 	if raw, ok := embedField(top, "speed"); ok && (json.Unmarshal(raw, &req.Speed) != nil || req.Speed < 0.25 || req.Speed > 4) {
 		return nil, "", errors.New("speed must be from 0.25 to 4")
 	}
+	if raw, ok := embedField(top, "voice_settings"); ok {
+		vs, err := voiceSettings(raw)
+		if err != nil {
+			return nil, "", err
+		}
+		req.VoiceSettings = vs
+	}
 	if err := str("instructions", &req.Instructions); err != nil {
 		return nil, "", err
 	}
@@ -337,4 +345,54 @@ func speakRequest(body []byte) (*core.SpeakRequest, string, error) {
 		return nil, "", errors.New("stream_format must be audio; bobr answers the whole audio")
 	}
 	return req, model, nil
+}
+
+// voiceSettings reads a speech call's voice_settings: stability, similarity_boost and style from 0 to 1,
+// use_speaker_boost a boolean, speed from 0.25 to 4. A key set to null is not set. Another key, a wrong type, a
+// value out of range or none set is an error naming the key; it never quotes the caller's key or value. bobr adds
+// no defaults: a key left out stays unset.
+func voiceSettings(raw json.RawMessage) (*core.VoiceSettings, error) {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil || m == nil {
+		return nil, errors.New("voice_settings must be an object with at least one setting")
+	}
+	for k := range m {
+		switch k {
+		case "stability", "similarity_boost", "style", "use_speaker_boost", "speed":
+		default:
+			return nil, errors.New("voice_settings has an unknown key; the keys are stability, similarity_boost, style, use_speaker_boost and speed")
+		}
+	}
+	vs := &core.VoiceSettings{}
+	num := func(key string, lo, hi float64, dst **float64) error {
+		v, ok := embedField(m, key)
+		if !ok {
+			return nil
+		}
+		var f float64
+		if json.Unmarshal(v, &f) != nil || f < lo || f > hi {
+			return fmt.Errorf("voice_settings.%s must be a number from %g to %g", key, lo, hi)
+		}
+		*dst = &f
+		return nil
+	}
+	for _, err := range []error{
+		num("stability", 0, 1, &vs.Stability), num("similarity_boost", 0, 1, &vs.SimilarityBoost),
+		num("style", 0, 1, &vs.Style), num("speed", 0.25, 4, &vs.Speed),
+	} {
+		if err != nil {
+			return nil, err
+		}
+	}
+	if v, ok := embedField(m, "use_speaker_boost"); ok {
+		var b bool
+		if json.Unmarshal(v, &b) != nil {
+			return nil, errors.New("voice_settings.use_speaker_boost must be true or false")
+		}
+		vs.UseSpeakerBoost = &b
+	}
+	if *vs == (core.VoiceSettings{}) {
+		return nil, errors.New("voice_settings must be an object with at least one setting")
+	}
+	return vs, nil
 }

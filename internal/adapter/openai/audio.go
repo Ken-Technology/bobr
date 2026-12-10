@@ -243,7 +243,11 @@ func decodeTranscription(raw []byte) (*core.TranscribeResponse, error) {
 // Speak posts the text to t.BaseURL (trailing "/" trimmed) + "/audio/speech" and buffers the audio, at most
 // req.MaxBytes. OpenAI reports no usage for speech, so bobr counts the input's characters (UnitsCounted). Every
 // failure is a *core.VendorError; one the vendor billed comes back with the response, which carries the usage.
+// voice_settings is unavailable before any call: OpenAI's speech takes none, and bobr never drops them.
 func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakRequest) (*core.SpeakResponse, error) {
+	if req.VoiceSettings != nil { // another vendor of the route may take them
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: vendor " + t.Vendor + " takes no voice_settings"}
+	}
 	wire := struct {
 		Model          string  `json:"model"`
 		Input          string  `json:"input"`

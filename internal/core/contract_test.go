@@ -548,8 +548,11 @@ var contractCases = []contractCase{
 	{name: "TranscribeWord", value: TranscribeWord{Word: "hi", Start: 0.5, End: 1, Speaker: "s0"},
 		keys: "word start end speaker", always: "word start end"},
 	{name: "SpeakRequest",
-		value: SpeakRequest{Input: "hi", Voice: "alto", ResponseFormat: "wav", Speed: 1.25, Instructions: "calm", MaxBytes: 1 << 20},
-		keys:  "input voice response_format speed instructions", always: "input"},
+		value: SpeakRequest{Input: "hi", Voice: "alto", ResponseFormat: "wav", Speed: 1.25, Instructions: "calm",
+			VoiceSettings: &VoiceSettings{Speed: f(0.9)}, MaxBytes: 1 << 20},
+		keys: "input voice response_format speed instructions voice_settings", always: "input"},
+	{name: "VoiceSettings", value: VoiceSettings{Stability: f(0.5), SimilarityBoost: f(0.75), Style: f(0), UseSpeakerBoost: &yes, Speed: f(1.1)},
+		keys: "stability similarity_boost style use_speaker_boost speed", always: ""},
 	{name: "SpeakResponse", value: SpeakResponse{Audio: []byte("ID3"), ContentType: "audio/mpeg", Usage: usage},
 		keys: "audio content_type usage", always: "audio usage"},
 
@@ -605,7 +608,7 @@ var contractCases = []contractCase{
 
 	// batch: the batch workstream's types (batch*.go).
 	{name: "VendorBatch", value: vbatch,
-		keys:   "api max_rows max_bytes max_active queued_tokens window_hours expected_minutes cancel_minutes",
+		keys:   "api max_rows max_bytes max_active queued_tokens window_hours expected_minutes cancel_minutes upload_path file_purpose file_name_field",
 		always: ""},
 	{name: "FlexPolicy", value: flex, keys: "min_deadline_ms", always: "min_deadline_ms"},
 	{name: "BatchSettings", value: batchSettings, keys: "notify results_days max_stored_bytes max_running_jobs", always: ""},
@@ -697,7 +700,7 @@ var contractCases = []contractCase{
 // Values of the batch workstream's types the contract cases share.
 var (
 	vbatch = VendorBatch{API: "openai", MaxRows: 50000, MaxBytes: 200 << 20, MaxActive: 10, QueuedTokens: 1000000, WindowHours: 24,
-		ExpectedMinutes: 60, CancelMinutes: 5}
+		ExpectedMinutes: 60, CancelMinutes: 5, UploadPath: "/files/upload", FilePurpose: "batch-api", FileNameField: "file_name"}
 	flex          = FlexPolicy{MinDeadlineMS: 300000}
 	batchSettings = BatchSettings{Notify: []string{"ops"}, ResultsDays: 3, MaxStoredBytes: 1 << 30, MaxRunningJobs: 50}
 	jobSpec       = BatchJobSpec{Operation: "support.reply", Within: "2h", Deadline: &t1, Lanes: []string{LaneBatch, LaneSync},

@@ -70,7 +70,7 @@ Prefer a dependency to a port: the AWS SDK's SigV4 signer and its `eventstream` 
 
 ## Privacy request claims
 
-A tenancy privacy claim of level `request` (zero retention or no training only for requests that carry certain fields) works only when the adapter sends those fields: `Target.Headers` and `Target.ExtraBody`. An adapter that does declares it with `core.DeclarePrivacyRequest("<name>")` from an `init` function. Until it does, a vendor or route entry of that adapter with a `request` claim is refused ("a request claim needs adapter <name> to send request fields, and it does not declare that"). Today `openai` and `anthropic` declare it. See [Tenancy](../tenancy.md).
+A tenancy privacy claim of level `request` (zero retention or no training only for requests that carry certain fields) works only when the adapter sends those fields: `Target.Headers` and `Target.ExtraBody`. An adapter that does declares it with `core.DeclarePrivacyRequest("<name>")` in the `init` function of `internal/core/privacy.go`, so the server, the CLI and the store's write check all see it. Until it does, a vendor or route entry of that adapter with a `request` claim is refused ("a request claim needs adapter <name> to send request fields, and it does not declare that"). Today `openai`, `anthropic`, `mapped` and `wire` declare it. See [Tenancy](../tenancy.md).
 
 ## Checklist
 

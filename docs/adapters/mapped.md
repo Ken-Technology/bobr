@@ -115,6 +115,16 @@ The write changes nothing, and the CLI exits 5.
 
 `mapped` serves JSON in and JSON out: chat (not streamed), embedding, rerank, evaluation, OCR, image (base64 out) and transcription (the audio by URL or data URI). Binary bodies and streams, such as speech audio or a streamed chat, need a [wire](wire.md) vendor or a [built-in adapter](built-in.md). Its auth mode is `header`.
 
+## Privacy request claims
+
+A mapped vendor or route entry can claim zero retention or no training `request`: only for requests that carry certain fields. On a call that needs that property, bobr adds the claim's `request.headers` to the vendor request, and its `request.body` fields at the top level of the object the request mapping builds, for every type the vendor maps. A field the mapping already writes must hold the same JSON value as the claim. When it holds another value, the attempt fails with kind `privacy` before anything is sent, and the route moves on to its next vendor, the default action for that kind:
+
+```text
+bobr: mapping.evaluation.request writes zdr, which a privacy claim sets to another value: the call was not sent
+```
+
+The key header is set last, so a claim header never replaces it. See [Tenancy](../tenancy.md) for the claims themselves.
+
 ## Walkthrough
 
 These steps run judge-x against the fake vendor, which answers `POST /score` as judge-x would: `p` 0.8 for every pair and one credit per pair. Start it with an invented key:

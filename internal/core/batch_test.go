@@ -43,6 +43,9 @@ func TestVendorBatchValidate(t *testing.T) {
 		vendor("openai", `{"api":"openai","max_rows":50000,"max_bytes":209715200,"max_active":10,"queued_tokens":1000000,"window_hours":168,"expected_minutes":60,"cancel_minutes":5}`),
 		vendor("anthropic", `{"window_hours":24}`),
 		vendor("anthropic", `{"api":"anthropic"}`),
+		vendor("openai", `{"upload_path":"/files/upload","file_purpose":"batch-api","file_name_field":"file_name"}`),
+		vendor("anthropic", `{"api":"openai","upload_path":"/v2/files"}`),
+		vendor("openai", `{"upload_path":"/`+strings.Repeat("a", 127)+`","file_purpose":"`+strings.Repeat("b", 64)+`","file_name_field":"`+strings.Repeat("c", 64)+`"}`),
 	} {
 		if err := decodeErr(t, core.KindVendor, ok); err != "" {
 			t.Errorf("%s: %s", ok, err)
@@ -60,6 +63,18 @@ func TestVendorBatchValidate(t *testing.T) {
 		{vendor("openai", `{"window_hours":169}`), "batch.window_hours: must be at most 168"},
 		{vendor("anthropic", `{"window_hours":48}`), "batch.window_hours: the anthropic batch API has a fixed 24 hour window"},
 		{vendor("openai", `{"api":"anthropic","window_hours":48}`), "batch.window_hours: the anthropic batch API has a fixed 24 hour window"},
+		{vendor("openai", `{"upload_path":"files/upload"}`), "batch.upload_path: must be a path such as /files/upload"},
+		{vendor("openai", `{"upload_path":"/files/../admin"}`), "batch.upload_path: must be a path such as /files/upload"},
+		{vendor("openai", `{"upload_path":"/files?x=1"}`), "batch.upload_path: must be a path such as /files/upload"},
+		{vendor("openai", `{"file_purpose":"Batch API"}`), "batch.file_purpose: must be 1 to 64 characters of a-z, 0-9, '-' and '_'"},
+		{vendor("openai", `{"file_name_field":"file name"}`), "batch.file_name_field: must be 1 to 64 characters"},
+		{vendor("openai", `{"file_name_field":"purpose"}`), "batch.file_name_field: must not be file or purpose"},
+		{vendor("openai", `{"file_name_field":"file"}`), "batch.file_name_field: must not be file or purpose"},
+		{vendor("openai", `{"upload_path":"/"}`), "batch.upload_path: must be a path such as /files/upload"},
+		{vendor("openai", `{"upload_path":"/`+strings.Repeat("a", 128)+`"}`), "batch.upload_path: must be a path such as /files/upload"},
+		{vendor("openai", `{"file_purpose":"`+strings.Repeat("b", 65)+`"}`), "batch.file_purpose: must be 1 to 64 characters"},
+		{vendor("anthropic", `{"upload_path":"/files/upload"}`), "batch.upload_path: only the openai batch API takes it"},
+		{vendor("openai", `{"api":"anthropic","file_purpose":"batch"}`), "batch.file_purpose: only the openai batch API takes it"},
 		{vendor("openai", `{"max_row":5}`), `unknown field "max_row"`}, // the strict decode
 	} {
 		checkRefused(t, core.KindVendor, tc.spec, tc.want)

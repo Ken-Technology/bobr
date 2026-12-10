@@ -23,7 +23,7 @@ A wire server serves each type at `{base_url}/{type}`, where `base_url` is the v
 | `POST /evaluate` | `evaluation` | one verdict per item and question |
 | `GET /types` | none | `{"types": [...]}`: the types the server serves |
 
-**Requests.** A request body is the canonical request of its type plus the vendor's model id in `model`. A transcription's audio comes as `url`, which bobr never fetches, or as base64 in `data`. Every request carries the protocol version as `X-Bobr-Wire: 1` (the `Wire` header parameter of [api/wire.yaml](../../api/wire.yaml)), and the vendor key as `Authorization: Bearer <key>`. A vendor whose `key_header` is set sends `<key_header>: <key>` instead.
+**Requests.** A request body is the canonical request of its type plus the vendor's model id in `model`. A transcription's audio comes as `url`, which bobr never fetches, or as base64 in `data`. Every request carries the protocol version as `X-Bobr-Wire: 1` (the `Wire` header parameter of [api/wire.yaml](../../api/wire.yaml)), and the vendor key as `Authorization: Bearer <key>`. A vendor whose `key_header` is set sends `<key_header>: <key>` instead. A call that relies on a `request` [privacy claim](../tenancy.md) also carries the claim's headers, and its body fields at the top level of the body, never over a field the protocol defines.
 
 **Usage.** Every JSON answer carries `usage` in the canonical form: counts of 0 or more, a known `unit_kind`, valid `facts`, and never `units_counted`, which only bobr sets. A speech answer carries its usage as compact JSON in the `X-Bobr-Wire-Usage` header of the `/speak` answer; with none, bobr counts the characters of `input` and marks the usage `units_counted`. A transcript with no units bills its `duration` in seconds.
 

@@ -153,8 +153,12 @@ type speakBody struct {
 
 // Speak posts the request to {base_url}/speak and reads the audio bytes, at most req.MaxBytes of them. The usage
 // is the X-Bobr-Wire-Usage header's; with no header, or one with no count, units or cost, bobr counts the
-// input's characters.
+// input's characters. voice_settings is not part of the wire protocol yet: a request with them is unavailable,
+// before any call.
 func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakRequest) (*core.SpeakResponse, error) {
+	if req.VoiceSettings != nil { // another vendor of the route may take them
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: vendor " + t.Vendor + " takes no voice_settings"}
+	}
 	resp, err := a.send(ctx, t, Paths[core.TypeSpeech], "*/*", speakBody{Model: t.VendorModel, SpeakRequest: req})
 	if err != nil {
 		return nil, err
