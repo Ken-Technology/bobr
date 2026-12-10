@@ -268,7 +268,7 @@ type Frame struct {
 
 // ReadFrame reads one frame of at most max payload bytes (ErrTooBig past it). A frame that breaks the
 // rules (an RSV bit, the wrong masking for this side, a reserved opcode, a long or fragmented control
-// frame, a 64-bit length with its top bit set) is ErrProtocol.
+// frame, a close frame with a 1-byte body, a 64-bit length with its top bit set) is ErrProtocol.
 func (c *Conn) ReadFrame(max int64) (Frame, error) {
 	h := make([]byte, 2, 14)
 	if _, err := io.ReadFull(c.br, h); err != nil {
@@ -293,7 +293,7 @@ func (c *Conn) ReadFrame(max int64) (Frame, error) {
 	switch {
 	case h[0]&0x70 != 0, f.Masked == c.client, n>>63 != 0,
 		f.Opcode > OpBinary && f.Opcode < OpClose, f.Opcode > OpPong,
-		f.Opcode >= OpClose && (n > 125 || !f.Fin):
+		f.Opcode >= OpClose && (n > 125 || !f.Fin), f.Opcode == OpClose && n == 1:
 		return Frame{}, ErrProtocol
 	case n > uint64(max):
 		return Frame{}, ErrTooBig

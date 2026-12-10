@@ -142,6 +142,7 @@ func TestReadFrameRules(t *testing.T) {
 		"over max":             {true, wsproto.Encode(wsproto.OpBinary, make([]byte, 9), false), wsproto.ErrTooBig},
 		"126-byte ping":        {true, []byte{0x89, 126, 0, 126}, wsproto.ErrProtocol},
 		"length's top bit set": {true, []byte{0x82, 127, 0x80, 0, 0, 0, 0, 0, 0, 0}, wsproto.ErrProtocol},
+		"close with 1 byte":    {true, []byte{0x88, 0x01, 0x03}, wsproto.ErrProtocol},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, b := net.Pipe()
