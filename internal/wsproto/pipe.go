@@ -1,0 +1,229 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package wsproto
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+)
+
+// The sides of a relayed socket, for PipeResult.
+const (
+	ByCaller = "caller"
+	ByVendor = "vendor"
+	ByBobr   = "bobr"
+)
+
+// errFirstNotText is the error of a caller whose first data message is binary while FirstCallerText is set.
+var errFirstNotText = errors.New("wsproto: the caller's first message must be text")
+
+// PipeOptions shape one Pipe.
+type PipeOptions struct {
+	MaxMessage int64 // the most bytes of one message, either way; 0 means 1 MiB
+	// OnMessage is called for each whole data message, under the pipe's lock: data holds a text message's
+	// bytes and is nil for a binary one; size is the message's length.
+	OnMessage func(fromCaller, text bool, data []byte, size int64)
+	// FirstCallerText, when set, takes the caller's first data message, which must be text, and returns what
+	// the vendor gets instead. Its error (or a binary first message) closes both sides with 1008.
+	FirstCallerText func(msg []byte) ([]byte, error)
+	CloseWait       time.Duration // how long the closing handshake may take; 0 means 5 s
+	WriteIdle       time.Duration // the most one write may block; 0 means 30 s
+}
+
+// PipeResult is how a relayed socket ended.
+type PipeResult struct {
+	ClosedBy string // ByCaller, ByVendor or ByBobr
+	Code     int    // the close code that ended it; 1006 when a connection dropped with no close frame
+	Reason   string
+	Fault    string // with ByBobr: the side that broke a rule; "" when the context ended or FirstCallerText refused
+	Err      error  // with ByBobr: the rule broken, FirstCallerText's error or the context's error
+}
+
+type pipe struct {
+	o              PipeOptions
+	caller, vendor *Conn
+	mu             sync.Mutex // OnMessage calls and the result
+	res            PipeResult
+	ended          bool
+	done           chan struct{} // closed when the result is set
+	wg             sync.WaitGroup
+}
+
+// Pipe relays caller and vendor until the socket ends, then closes both connections and says how it ended.
+// Frames go through as they were read; ctx ending closes both sides with 1001.
+func Pipe(ctx context.Context, caller, vendor *Conn, o PipeOptions) PipeResult {
+	if o.MaxMessage <= 0 {
+		o.MaxMessage = 1 << 20
+	}
+	if o.CloseWait <= 0 {
+		o.CloseWait = 5 * time.Second
+	}
+	caller.WriteIdle, vendor.WriteIdle = o.WriteIdle, o.WriteIdle
+	p := &pipe{o: o, caller: caller, vendor: vendor, done: make(chan struct{})}
+	p.wg.Add(2)
+	go p.relay(caller, vendor, true)
+	go p.relay(vendor, caller, false)
+	both := make(chan struct{})
+	go func() { p.wg.Wait(); close(both) }()
+	select {
+	case <-ctx.Done():
+		if p.end(PipeResult{ClosedBy: ByBobr, Code: CloseGoingAway, Reason: "bobr: the socket's time is up", Err: ctx.Err()}) {
+			p.close(caller, CloseGoingAway, "bobr: the socket's time is up")
+			p.close(vendor, CloseGoingAway, "bobr: the socket's time is up")
+		}
+	case <-p.done:
+	case <-both:
+	}
+	t := time.NewTimer(o.CloseWait)
+	select {
+	case <-both:
+	case <-t.C:
+	}
+	t.Stop()
+	_ = caller.Close()
+	_ = vendor.Close()
+	<-both
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.res
+}
+
+// end sets the result unless one is set, and reports whether it did.
+func (p *pipe) end(r PipeResult) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ended {
+		return false
+	}
+	p.res, p.ended = r, true
+	close(p.done)
+	return true
+}
+
+// close sends c a close frame of bobr's own: masked to the vendor, where bobr is the client.
+func (p *pipe) close(c *Conn, code int, reason string) {
+	_, _ = c.send(CloseFrame(code, reason, c == p.vendor), true)
+}
+
+func side(fromCaller bool) (src, dst string) {
+	if fromCaller {
+		return ByCaller, ByVendor
+	}
+	return ByVendor, ByCaller
+}
+
+// relay copies src's frames to dst until src closes, breaks a rule or drops, or a write to dst fails.
+func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
+	defer p.wg.Done()
+	srcSide, dstSide := side(fromCaller)
+	// forward writes b to dst. A write that fails (dst is gone, or took nothing for WriteIdle) ends the
+	// socket as dst's drop: otherwise this direction would stop while the other went on.
+	forward := func(b []byte) bool {
+		if _, err := dst.send(b, false); err != nil {
+			p.broke(dst, src, dstSide, err)
+			return false
+		}
+		return true
+	}
+	rewrite := fromCaller && p.o.FirstCallerText != nil
+	inMessage, text := false, false
+	var size int64
+	var msg []byte
+	for {
+		f, err := src.ReadFrame(p.o.MaxMessage)
+		if err != nil {
+			p.broke(src, dst, srcSide, err)
+			return
+		}
+		switch {
+		case f.Opcode == OpClose:
+			code, reason := CloseCode(f.Payload)
+			p.end(PipeResult{ClosedBy: srcSide, Code: code, Reason: reason})
+			_, _ = dst.send(f.Raw, true) // dropped when bobr has closed dst already
+			return
+		case f.Opcode >= OpClose: // ping and pong go end to end
+			if !forward(f.Raw) {
+				return
+			}
+			continue
+		case (f.Opcode == OpContinuation) != inMessage:
+			p.broke(src, dst, srcSide, ErrProtocol) // a continuation with no message, or a new message inside one
+			return
+		}
+		if f.Opcode != OpContinuation {
+			text, size, msg = f.Opcode == OpText, 0, nil
+		}
+		inMessage = !f.Fin
+		size += int64(len(f.Payload))
+		if size > p.o.MaxMessage {
+			p.broke(src, dst, srcSide, ErrTooBig)
+			return
+		}
+		if text && (rewrite || p.o.OnMessage != nil) {
+			msg = append(msg, f.Payload...)
+		}
+		if rewrite {
+			if !text {
+				p.refuse(errFirstNotText)
+				return
+			}
+			if !f.Fin {
+				continue // held until the message is whole
+			}
+			out, err := p.o.FirstCallerText(msg)
+			if err != nil {
+				p.refuse(err)
+				return
+			}
+			rewrite, msg, size = false, out, int64(len(out))
+			if !forward(Encode(OpText, out, true)) {
+				return
+			}
+		} else if !forward(f.Raw) {
+			return
+		}
+		if f.Fin && p.o.OnMessage != nil {
+			p.mu.Lock()
+			p.o.OnMessage(fromCaller, text, msg, size)
+			p.mu.Unlock()
+		}
+	}
+}
+
+// broke ends the socket for an error on src: a broken rule (bobr closes src with its code and dst with
+// 1001) or a dropped connection, a read or write that failed (dst gets 1011 when the vendor dropped, 1001
+// when the caller did).
+func (p *pipe) broke(src, dst *Conn, srcSide string, err error) {
+	code := 0
+	switch {
+	case errors.Is(err, ErrProtocol):
+		code = CloseProtocolError
+	case errors.Is(err, ErrTooBig):
+		code = CloseTooBig
+	}
+	if code != 0 {
+		if p.end(PipeResult{ClosedBy: ByBobr, Code: code, Fault: srcSide, Err: err}) {
+			p.close(src, code, err.Error())
+			p.close(dst, CloseGoingAway, "bobr: the other side broke the protocol")
+		}
+		return
+	}
+	if p.end(PipeResult{ClosedBy: srcSide, Code: CloseAbnormal, Err: err}) {
+		if srcSide == ByVendor {
+			p.close(dst, CloseInternal, "bobr: the vendor's connection dropped")
+		} else {
+			p.close(dst, CloseGoingAway, "bobr: the caller's connection dropped")
+		}
+	}
+}
+
+// refuse ends the socket because the caller's first message was refused: both sides get 1008.
+func (p *pipe) refuse(err error) {
+	if p.end(PipeResult{ClosedBy: ByBobr, Code: ClosePolicy, Reason: "bobr: the first message was refused", Err: err}) {
+		p.close(p.caller, ClosePolicy, "bobr: the first message was refused")
+		p.close(p.vendor, ClosePolicy, "bobr: the first message was refused")
+	}
+}
