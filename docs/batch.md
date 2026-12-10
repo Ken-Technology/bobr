@@ -68,13 +68,24 @@ bobr set vendor vendor-a --patch '{"batch": {"max_active": 10, "expected_minutes
 
 | Field | Default | What it is |
 | -- | -- | -- |
-| `api` | the vendor's adapter | `openai` (OpenAI, Azure, Together and other OpenAI-compatible batch APIs) or `anthropic` (message batches) |
+| `api` | the vendor's adapter | `openai` (OpenAI's Batch API and the APIs shaped like it: files uploaded as JSONL, `/batches`, results as JSONL files) or `anthropic` (message batches) |
 | `max_active` | 20 | vendor batches in flight per project |
 | `expected_minutes` | the window | the turnaround bobr assumes until it has measured 10 batches |
 | `cancel_minutes` | 10 | the time bobr assumes a cancel takes, until it has measured the vendor's own |
 | `window_hours` | 24 | the completion window, at most 168; an `anthropic` API takes only 24 |
 | `max_rows`, `max_bytes` | the API's own | rows and bytes per vendor batch: 50,000 rows and 200 MB for `openai`, 100,000 rows and 256 MB for `anthropic` |
 | `queued_tokens` | no cap | input tokens queued at the vendor per vendor model |
+| `upload_path` | `/files` | `openai` only: where the batch file is uploaded, under the vendor's base URL |
+| `file_purpose` | `batch` | `openai` only: the upload's `purpose` field |
+| `file_name_field` | none | `openai` only: a form field the upload adds, holding the file's name, for a vendor that asks for one |
+
+The `openai` API reads the ways vendors shaped like OpenAI's differ in their answers, with no setting: statuses in any letter case, `created_at` as Unix seconds or an RFC 3339 time, a batch error as OpenAI's `errors` list object, a bare `errors` list or an `error` string, a create answer wrapped in `job`, a batch list answered as a bare list, and result lines with `status_code` 0, which are read by their body. A vendor that uploads files elsewhere sets the three upload fields:
+
+```sh
+bobr set vendor vendor-b --patch '{"batch": {"api": "openai", "upload_path": "/files/upload", "file_purpose": "batch-api", "file_name_field": "file_name"}}' --reason "vendor-b uploads batch files at /files/upload"
+```
+
+bobr finds a batch whose create got no answer by `metadata.bobr_chunk`. A vendor that drops a batch's metadata cannot be searched that way, so such a chunk is sent again.
 
 A new vendor with no `expected_minutes` gets no batch work for a deadline under a day until 10 of its batches have run: bobr does not guess that a vendor is fast. A vendor write needs role `admin`.
 

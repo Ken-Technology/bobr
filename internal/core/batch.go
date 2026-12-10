@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -31,6 +32,10 @@ type VendorBatch struct {
 	WindowHours     int    `json:"window_hours,omitempty"`     // the completion window; 0 means 24, at most 168
 	ExpectedMinutes int    `json:"expected_minutes,omitempty"` // prior turnaround until 10 batches are measured; 0 means the window
 	CancelMinutes   int    `json:"cancel_minutes,omitempty"`   // prior time a cancel takes to finish; 0 means 10
+	// openai: how the batch file is uploaded, for a vendor whose upload differs from OpenAI's.
+	UploadPath    string `json:"upload_path,omitempty"`     // the upload's path under the base URL; "" means /files
+	FilePurpose   string `json:"file_purpose,omitempty"`    // the upload's purpose field; "" means batch
+	FileNameField string `json:"file_name_field,omitempty"` // a form field that repeats the file's name; "" sends none
 }
 
 // The defaults of a vendor's batch block.
@@ -99,6 +104,53 @@ func (vb *VendorBatch) validate(p *problems, adapter string) {
 	case api == "anthropic" && vb.WindowHours > 0 && vb.WindowHours != defaultBatchWindowHours:
 		p.add("batch.window_hours", "the anthropic batch API has a fixed 24 hour window")
 	}
+	for _, f := range []struct{ field, value string }{
+		{"upload_path", vb.UploadPath}, {"file_purpose", vb.FilePurpose}, {"file_name_field", vb.FileNameField},
+	} {
+		if f.value != "" && api != "openai" {
+			p.add("batch."+f.field, "only the openai batch API takes it")
+		}
+	}
+	if vb.UploadPath != "" && !uploadPathOK(vb.UploadPath) {
+		p.add("batch.upload_path", `must be a path such as /files/upload: a leading /, then letters, digits, '/', '-', '_' and '.', no "..", at most 128 characters`)
+	}
+	if vb.FilePurpose != "" && !formNameOK(vb.FilePurpose) {
+		p.add("batch.file_purpose", "must be 1 to 64 characters of a-z, 0-9, '-' and '_'")
+	}
+	switch {
+	case vb.FileNameField == "":
+	case !formNameOK(vb.FileNameField):
+		p.add("batch.file_name_field", "must be 1 to 64 characters of a-z, 0-9, '-' and '_'")
+	case vb.FileNameField == "file" || vb.FileNameField == "purpose":
+		p.add("batch.file_name_field", "must not be file or purpose, which the upload already sends")
+	}
+}
+
+// uploadPathOK reports whether s is a path under a vendor's base URL: a leading /, then letters, digits, '/', '-',
+// '_' and '.', no "..", 2 to 128 bytes.
+func uploadPathOK(s string) bool {
+	if len(s) < 2 || len(s) > 128 || s[0] != '/' || strings.Contains(s, "..") {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("/-_.", c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// formNameOK reports whether s is 1 to 64 characters of a-z, 0-9, '-' and '_'.
+func formNameOK(s string) bool {
+	if len(s) < 1 || len(s) > 64 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 // FlexPolicy is when a native call runs on the flex lane first (Settings.Flex).

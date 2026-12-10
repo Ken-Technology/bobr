@@ -123,9 +123,10 @@ func refuse(msg string) *core.VendorError {
 	return &core.VendorError{Kind: core.ErrBadRequest, Message: msg}
 }
 
-// Submit uploads the items as a JSONL file to {base}/files and creates a batch of it at {base}/batches, with
-// the chunk id in its metadata. Each line's custom_id is the item's CustomID, bobr's own; nothing else of the
-// caller's is sent. A create the vendor refuses deletes the uploaded file.
+// Submit uploads the items as a JSONL file to {base}/files (or the block's upload_path, with its file_purpose and
+// file_name_field) and creates a batch of it at {base}/batches, with the chunk id in its metadata. Each line's
+// custom_id is the item's CustomID, bobr's own; nothing else of the caller's is sent. A create the vendor refuses
+// deletes the uploaded file.
 func (b *Batch) Submit(ctx context.Context, t core.Target, vb core.VendorBatch, chunkID string, items []core.BatchItem) (core.VendorBatchRef, error) {
 	if len(items) == 0 {
 		return core.VendorBatchRef{}, refuse("bobr: a vendor batch needs at least one row")
@@ -147,13 +148,19 @@ func (b *Batch) Submit(ctx context.Context, t core.Target, vb core.VendorBatch, 
 
 	// The multipart body is built in one buffer: the purpose, then the file's lines written into it as they
 	// are encoded. A chunk is at most vb.MaxBytes, which the planner keeps.
+	name := "bobr-" + chunkID + ".jsonl"
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
-	if err := mw.WriteField("purpose", "batch"); err != nil {
+	if err := mw.WriteField("purpose", cmp.Or(vb.FilePurpose, "batch")); err != nil {
 		return core.VendorBatchRef{}, refuse("bobr: the batch file could not be built")
 	}
+	if vb.FileNameField != "" { // a vendor that wants the file's name as a field of its own
+		if err := mw.WriteField(vb.FileNameField, name); err != nil {
+			return core.VendorBatchRef{}, refuse("bobr: the batch file could not be built")
+		}
+	}
 	h := textproto.MIMEHeader{}
-	h.Set("Content-Disposition", `form-data; name="file"; filename="`+quoteEscaper.Replace("bobr-"+chunkID+".jsonl")+`"`)
+	h.Set("Content-Disposition", `form-data; name="file"; filename="`+quoteEscaper.Replace(name)+`"`)
 	h.Set("Content-Type", "application/jsonl")
 	file, err := mw.CreatePart(h)
 	if err != nil {
@@ -181,7 +188,7 @@ func (b *Batch) Submit(ctx context.Context, t core.Target, vb core.VendorBatch, 
 	var uploaded struct {
 		ID string `json:"id"`
 	}
-	if _, err := b.send(ctx, t, http.MethodPost, "/files", mw.FormDataContentType(), &body, &uploaded); err != nil {
+	if _, err := b.send(ctx, t, http.MethodPost, cmp.Or(vb.UploadPath, "/files"), mw.FormDataContentType(), &body, &uploaded); err != nil {
 		return core.VendorBatchRef{}, err
 	}
 	if uploaded.ID == "" {
@@ -199,7 +206,10 @@ func (b *Batch) Submit(ctx context.Context, t core.Target, vb core.VendorBatch, 
 	if err != nil {
 		return core.VendorBatchRef{}, refuse("bobr: the batch could not be built")
 	}
-	var created batchObject
+	var created struct {
+		ID  string          `json:"id"`
+		Job json.RawMessage `json:"job"` // a vendor that wraps the new batch: {"job": {...}, "warning": "..."}
+	}
 	status, err := b.send(ctx, t, http.MethodPost, "/batches", "application/json", bytes.NewReader(create), &created)
 	switch {
 	case err != nil && status != 0 && (status < 200 || status > 299):
@@ -209,7 +219,16 @@ func (b *Batch) Submit(ctx context.Context, t core.Target, vb core.VendorBatch, 
 		return core.VendorBatchRef{}, err
 	case err != nil:
 		return core.VendorBatchRef{}, err
-	case created.ID == "":
+	}
+	if created.ID == "" {
+		var job struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(created.Job, &job) == nil {
+			created.ID = job.ID
+		}
+	}
+	if created.ID == "" {
 		return core.VendorBatchRef{}, badAnswer(core.ErrBadOutput, "the vendor's answer to the create names no batch")
 	}
 	return core.VendorBatchRef{ID: created.ID, Files: []string{uploaded.ID}}, nil
@@ -220,34 +239,59 @@ var quoteEscaper = strings.NewReplacer("\\", "\\\\", `"`, "\\\"")
 
 // batchObject is the part of OpenAI's batch object the adapter reads.
 type batchObject struct {
-	ID            string         `json:"id"`
-	Status        string         `json:"status"`
-	Endpoint      string         `json:"endpoint"`
-	InputFileID   string         `json:"input_file_id"`
-	OutputFileID  string         `json:"output_file_id"`
-	ErrorFileID   string         `json:"error_file_id"`
-	CreatedAt     float64        `json:"created_at"`
-	Metadata      map[string]any `json:"metadata"`
+	ID            string          `json:"id"`
+	Status        string          `json:"status"`
+	Endpoint      string          `json:"endpoint"`
+	InputFileID   string          `json:"input_file_id"`
+	OutputFileID  string          `json:"output_file_id"`
+	ErrorFileID   string          `json:"error_file_id"`
+	CreatedAt     json.RawMessage `json:"created_at"` // Unix seconds, or an RFC 3339 time on some vendors; read by created
+	Metadata      map[string]any  `json:"metadata"`
 	RequestCounts struct {
 		Total     int `json:"total"`
 		Completed int `json:"completed"`
 		Failed    int `json:"failed"`
 	} `json:"request_counts"`
-	Errors json.RawMessage `json:"errors"` // read by message: a shape other than OpenAI's list object is ignored
+	Errors json.RawMessage `json:"errors"` // read by message: OpenAI's list object, or a bare list
+	Error  json.RawMessage `json:"error"`  // read by message when errors has no message: one error string
 }
 
-// message is the first message of the batch's errors list, "" when there is none or the vendor sent errors in
-// another shape: an unexpected errors field must not fail every poll.
+// message is the batch's first error message: errors.data's first (OpenAI's list object), else a bare errors list's
+// first, else an error string; "" when there is none or the vendor sent another shape, which must not fail a poll.
 func (o batchObject) message() string {
-	var errs struct {
-		Data []struct {
-			Message string `json:"message"`
-		} `json:"data"`
+	type entry struct {
+		Message string `json:"message"`
 	}
-	if json.Unmarshal(o.Errors, &errs) != nil || len(errs.Data) == 0 {
-		return ""
+	var list struct {
+		Data []entry `json:"data"`
 	}
-	return errs.Data[0].Message
+	var bare []entry
+	var one string
+	switch {
+	case json.Unmarshal(o.Errors, &list) == nil && len(list.Data) > 0:
+		return list.Data[0].Message
+	case json.Unmarshal(o.Errors, &bare) == nil && len(bare) > 0:
+		return bare[0].Message
+	case json.Unmarshal(o.Error, &one) == nil:
+		return one
+	}
+	return ""
+}
+
+// created is when the batch was made, in Unix seconds: created_at as a number or as an RFC 3339 time; 0 when it is
+// neither.
+func (o batchObject) created() float64 {
+	var secs float64
+	if json.Unmarshal(o.CreatedAt, &secs) == nil {
+		return secs
+	}
+	var s string
+	if json.Unmarshal(o.CreatedAt, &s) == nil {
+		if at, err := time.Parse(time.RFC3339, s); err == nil {
+			return float64(at.Unix())
+		}
+	}
+	return 0
 }
 
 // batchStates maps OpenAI's batch statuses onto bobr's.
@@ -274,10 +318,11 @@ func (b *Batch) Status(ctx context.Context, t core.Target, ref core.VendorBatchR
 	return st, nil
 }
 
-// batch reads the batch object of id.
+// batch reads the batch object of id, its status in lower case: some vendors write it in capitals.
 func (b *Batch) batch(ctx context.Context, t core.Target, id string) (batchObject, error) {
 	var obj batchObject
 	_, err := b.send(ctx, t, http.MethodGet, "/batches/"+url.PathEscape(id), "", nil, &obj)
+	obj.Status = strings.ToLower(obj.Status)
 	return obj, err
 }
 
@@ -452,7 +497,9 @@ func resultLine(codec batchCodec, typ core.OperationType, line []byte) (core.Bat
 		default:
 			r.Status, r.Err = "errored", &core.VendorError{Kind: core.ErrServer, Message: msg}
 		}
-	case l.Response.StatusCode == http.StatusOK:
+	// A status of 0 is no HTTP status: some vendors write it on a line that succeeded. The body decides, as for a
+	// 200: a body that is not an answer is errored by the codec.
+	case l.Response.StatusCode == http.StatusOK || l.Response.StatusCode == 0:
 		codec.Decode(core.BatchItem{CustomID: l.CustomID, Type: typ}, l.Response.Body, &r)
 	default:
 		r.Status, r.Err = "errored", classify(l.Response.StatusCode, nil, l.Response.Body)
@@ -492,11 +539,16 @@ func (b *Batch) Find(ctx context.Context, t core.Target, chunkID string, since t
 			HasMore bool          `json:"has_more"`
 			LastID  string        `json:"last_id"`
 		}
-		if _, err := b.send(ctx, t, http.MethodGet, path, "", nil, &page); err != nil {
+		var raw json.RawMessage
+		if _, err := b.send(ctx, t, http.MethodGet, path, "", nil, &raw); err != nil {
 			return nil, err
 		}
+		// OpenAI answers a list object; some vendors shaped like it answer a bare list, which is all one page.
+		if json.Unmarshal(raw, &page) != nil && json.Unmarshal(raw, &page.Data) != nil {
+			return nil, badAnswer(core.ErrBadOutput, "the vendor's answer is not the JSON object of its batch API")
+		}
 		for _, obj := range page.Data {
-			if !since.IsZero() && obj.CreatedAt > 0 && obj.CreatedAt < float64(since.Unix()) {
+			if at := obj.created(); !since.IsZero() && at > 0 && at < float64(since.Unix()) {
 				return nil, nil
 			}
 			if chunk, _ := obj.Metadata["bobr_chunk"].(string); chunk == chunkID && obj.ID != "" {
