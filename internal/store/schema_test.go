@@ -47,6 +47,11 @@ var wantSchema = map[string][]string{
 		"before jsonb YES", "after jsonb YES", "reason text NO", "actor text NO", "actor_kind text NO",
 		"on_behalf_of text NO", "revert_of bigint YES", "created_at timestamp with time zone NO",
 	},
+	"prompt_archive": { // 0402
+		"project text NO", "tenant text NO", "name text NO", "version bigint NO", "spec jsonb NO", "source text NO",
+		"origin_at timestamp with time zone NO", "origin_by text NO", "meta jsonb NO", "external_id text NO",
+		"imported_at timestamp with time zone NO", "imported_by text NO",
+	},
 	"calls": {
 		"id uuid NO", "call_id uuid NO", "attempt integer NO", "project text NO",
 		"started_at timestamp with time zone NO", "operation text NO", "grp text NO", "variant text NO",
@@ -512,6 +517,7 @@ var wantIndexes = []string{
 
 	// prompts: 0400
 	"registry_changes_version", "calls_prompt",
+	"prompt_archive_external", "prompt_archive_names", // 0402
 
 	// adapters: 0800
 	"call_verdicts_expires", "call_verdicts_question",
