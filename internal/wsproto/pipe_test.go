@@ -116,8 +116,15 @@ func TestPipeForwardsTapsAndCloses(t *testing.T) {
 }
 
 func TestPipeRewritesTheFirstCallerText(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
 	caller, _, _, vendorIn, _ := relay(t, context.Background(), wsproto.PipeOptions{
 		FirstCallerText: func(msg []byte) ([]byte, error) { return append(msg, '!'), nil },
+		OnMessage: func(fromCaller, text bool, data []byte, size int64) {
+			mu.Lock()
+			defer mu.Unlock()
+			seen = append(seen, fmt.Sprintf("%q %d", data, size))
+		},
 	})
 	// The first message comes in two fragments; the vendor gets it whole, rewritten and masked.
 	_ = caller.WriteRaw([]byte{0x01, 0x83, 0, 0, 0, 0, 'S', 'e', 't'})
@@ -128,6 +135,11 @@ func TestPipeRewritesTheFirstCallerText(t *testing.T) {
 	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpText, []byte("second"), true))
 	if f := next(t, vendorIn); string(f.Payload) != "second" {
 		t.Fatalf("second message: %q", f.Payload)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) == 0 || seen[0] != `"Setup!" 6` { // the meter sees what the vendor got
+		t.Fatalf("taps = %q", seen)
 	}
 }
 
@@ -149,16 +161,30 @@ func TestPipeRefusesTheFirstCallerText(t *testing.T) {
 }
 
 func TestPipeCapsAMessage(t *testing.T) {
-	caller, _, callerIn, vendorIn, done := relay(t, context.Background(), wsproto.PipeOptions{MaxMessage: 8, CloseWait: 100 * time.Millisecond})
-	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpBinary, make([]byte, 9), true))
-	if code, _ := wsproto.CloseCode(next(t, callerIn).Payload); code != wsproto.CloseTooBig {
-		t.Fatalf("caller's close %d, want 1009", code)
-	}
-	if code, _ := wsproto.CloseCode(next(t, vendorIn).Payload); code != wsproto.CloseGoingAway {
-		t.Fatalf("vendor's close %d, want 1001", code)
-	}
-	if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Fault != wsproto.ByCaller || r.Code != wsproto.CloseTooBig {
-		t.Fatalf("result = %+v", r)
+	for name, sent := range map[string][][]byte{
+		"one frame": {wsproto.Encode(wsproto.OpBinary, make([]byte, 9), true)},
+		// Each fragment fits; the message does not.
+		"two fragments": {{0x02, 0x85, 0, 0, 0, 0, 1, 2, 3, 4, 5}, {0x80, 0x85, 0, 0, 0, 0, 6, 7, 8, 9, 10}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			caller, _, callerIn, vendorIn, done := relay(t, context.Background(), wsproto.PipeOptions{MaxMessage: 8, CloseWait: 100 * time.Millisecond})
+			for _, b := range sent {
+				_ = caller.WriteRaw(b)
+			}
+			if code, _ := wsproto.CloseCode(next(t, callerIn).Payload); code != wsproto.CloseTooBig {
+				t.Fatalf("caller's close %d, want 1009", code)
+			}
+			f := next(t, vendorIn)
+			for f.Opcode != wsproto.OpClose { // a fragment that fit went through first
+				f = next(t, vendorIn)
+			}
+			if code, _ := wsproto.CloseCode(f.Payload); code != wsproto.CloseGoingAway {
+				t.Fatalf("vendor's close %d, want 1001", code)
+			}
+			if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Fault != wsproto.ByCaller || r.Code != wsproto.CloseTooBig {
+				t.Fatalf("result = %+v", r)
+			}
+		})
 	}
 }
 
@@ -203,5 +229,79 @@ func TestPipeVendorStopsReading(t *testing.T) {
 	}
 	if r := result(t, done); r.ClosedBy != wsproto.ByVendor || r.Code != wsproto.CloseAbnormal || r.Err == nil {
 		t.Fatalf("result = %+v", r)
+	}
+}
+
+// A side that reads slowly is not a side that stopped: WriteIdle bounds each wait, not a whole frame.
+func TestPipeKeepsASlowReader(t *testing.T) {
+	caller, callerEnd := pair()
+	a, b := net.Pipe()
+	defer caller.Close()
+	defer b.Close()
+	callerIn := frames(caller)
+	frame := wsproto.Encode(wsproto.OpBinary, make([]byte, 768<<10), true)
+	got := make(chan struct{})
+	go func() { // the vendor takes 8 KiB every 5 ms: the frame takes about half a second
+		buf := make([]byte, 8<<10)
+		for total := 0; total < len(frame); {
+			n, err := b.Read(buf)
+			if err != nil {
+				return
+			}
+			total += n
+			time.Sleep(5 * time.Millisecond)
+		}
+		close(got)
+	}()
+	go wsproto.Pipe(context.Background(), callerEnd, wsproto.NewConn(a, true), wsproto.PipeOptions{WriteIdle: 300 * time.Millisecond})
+	_ = caller.WriteRaw(frame)
+	select {
+	case <-got:
+	case f := <-callerIn:
+		t.Fatalf("the caller got %+v", f)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the vendor did not get the frame")
+	}
+}
+
+// When the context ends, a side that is not reading does not hold Pipe past CloseWait.
+func TestPipeEndsWithinCloseWait(t *testing.T) {
+	caller, callerEnd := pair() // nothing reads the caller's end
+	vendorEnd, vendor := pair()
+	defer caller.Close()
+	defer vendor.Close()
+	_ = frames(vendor)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	r := wsproto.Pipe(ctx, callerEnd, vendorEnd, wsproto.PipeOptions{WriteIdle: 3 * time.Second, CloseWait: 100 * time.Millisecond})
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("Pipe took %v", took)
+	}
+	if r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.CloseGoingAway {
+		t.Fatalf("result = %+v", r)
+	}
+}
+
+// Messages read after bobr closed the other side never reach it, so the meter does not count them.
+func TestPipeCountsOnlyWhatWentOut(t *testing.T) {
+	var mu sync.Mutex
+	taps := 0
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	caller, _, callerIn, vendorIn, done := relay(t, ctx, wsproto.PipeOptions{
+		CloseWait: 300 * time.Millisecond,
+		OnMessage: func(bool, bool, []byte, int64) { mu.Lock(); taps++; mu.Unlock() },
+	})
+	next(t, callerIn) // bobr's 1001 to each side
+	next(t, vendorIn)
+	for range 3 {
+		_ = caller.WriteRaw(wsproto.Encode(wsproto.OpBinary, []byte("audio"), true))
+	}
+	result(t, done)
+	mu.Lock()
+	defer mu.Unlock()
+	if taps != 0 {
+		t.Fatalf("%d messages counted after bobr's close", taps)
 	}
 }

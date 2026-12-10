@@ -30,7 +30,7 @@ type PipeOptions struct {
 	// the vendor gets instead. Its error (or a binary first message) closes both sides with 1008.
 	FirstCallerText func(msg []byte) ([]byte, error)
 	CloseWait       time.Duration // how long the closing handshake may take; 0 means 5 s
-	WriteIdle       time.Duration // the most one write may block; 0 means 30 s
+	WriteIdle       time.Duration // each Conn's WriteIdle; 0 keeps the Conns' own (30 s when they are 0)
 }
 
 // PipeResult is how a relayed socket ended.
@@ -61,18 +61,28 @@ func Pipe(ctx context.Context, caller, vendor *Conn, o PipeOptions) PipeResult {
 	if o.CloseWait <= 0 {
 		o.CloseWait = 5 * time.Second
 	}
-	caller.WriteIdle, vendor.WriteIdle = o.WriteIdle, o.WriteIdle
+	if o.WriteIdle > 0 {
+		for _, c := range []*Conn{caller, vendor} {
+			c.wmu.Lock()
+			c.WriteIdle = o.WriteIdle
+			c.wmu.Unlock()
+		}
+	}
 	p := &pipe{o: o, caller: caller, vendor: vendor, done: make(chan struct{})}
 	p.wg.Add(2)
 	go p.relay(caller, vendor, true)
 	go p.relay(vendor, caller, false)
 	both := make(chan struct{})
 	go func() { p.wg.Wait(); close(both) }()
+	// bobr's closes when ctx ends go out on their own goroutines: a side that is not reading must not
+	// hold Pipe past CloseWait, after which closing the connections ends the writes.
+	var closing sync.WaitGroup
 	select {
 	case <-ctx.Done():
 		if p.end(PipeResult{ClosedBy: ByBobr, Code: CloseGoingAway, Reason: "bobr: the socket's time is up", Err: ctx.Err()}) {
-			p.close(caller, CloseGoingAway, "bobr: the socket's time is up")
-			p.close(vendor, CloseGoingAway, "bobr: the socket's time is up")
+			for _, c := range []*Conn{caller, vendor} {
+				closing.Go(func() { p.close(c, CloseGoingAway, "bobr: the socket's time is up") })
+			}
 		}
 	case <-p.done:
 	case <-both:
@@ -86,6 +96,7 @@ func Pipe(ctx context.Context, caller, vendor *Conn, o PipeOptions) PipeResult {
 	_ = caller.Close()
 	_ = vendor.Close()
 	<-both
+	closing.Wait()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.res
@@ -119,14 +130,16 @@ func side(fromCaller bool) (src, dst string) {
 func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 	defer p.wg.Done()
 	srcSide, dstSide := side(fromCaller)
-	// forward writes b to dst. A write that fails (dst is gone, or took nothing for WriteIdle) ends the
-	// socket as dst's drop: otherwise this direction would stop while the other went on.
-	forward := func(b []byte) bool {
-		if _, err := dst.send(b, false); err != nil {
+	// forward writes b to dst and reports whether it went out (not after bobr closed dst) and whether the
+	// relay goes on. A write that fails (dst is gone, or took nothing for WriteIdle) ends the socket as
+	// dst's drop: otherwise this direction would stop while the other went on.
+	forward := func(b []byte) (sent, ok bool) {
+		sent, err := dst.send(b, false)
+		if err != nil {
 			p.broke(dst, src, dstSide, err)
-			return false
+			return false, false
 		}
-		return true
+		return sent, true
 	}
 	rewrite := fromCaller && p.o.FirstCallerText != nil
 	inMessage, text := false, false
@@ -145,7 +158,7 @@ func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 			_, _ = dst.send(f.Raw, true) // dropped when bobr has closed dst already
 			return
 		case f.Opcode >= OpClose: // ping and pong go end to end
-			if !forward(f.Raw) {
+			if _, ok := forward(f.Raw); !ok {
 				return
 			}
 			continue
@@ -165,6 +178,7 @@ func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 		if text && (rewrite || p.o.OnMessage != nil) {
 			msg = append(msg, f.Payload...)
 		}
+		out := f.Raw
 		if rewrite {
 			if !text {
 				p.refuse(errFirstNotText)
@@ -173,19 +187,17 @@ func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 			if !f.Fin {
 				continue // held until the message is whole
 			}
-			out, err := p.o.FirstCallerText(msg)
-			if err != nil {
+			if msg, err = p.o.FirstCallerText(msg); err != nil {
 				p.refuse(err)
 				return
 			}
-			rewrite, msg, size = false, out, int64(len(out))
-			if !forward(Encode(OpText, out, true)) {
-				return
-			}
-		} else if !forward(f.Raw) {
+			rewrite, size, out = false, int64(len(msg)), Encode(OpText, msg, true)
+		}
+		sent, ok := forward(out)
+		if !ok {
 			return
 		}
-		if f.Fin && p.o.OnMessage != nil {
+		if f.Fin && sent && p.o.OnMessage != nil { // a message dropped after bobr's close is not counted
 			p.mu.Lock()
 			p.o.OnMessage(fromCaller, text, msg, size)
 			p.mu.Unlock()
