@@ -1,0 +1,106 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestRateLimitSpecDecodes(t *testing.T) {
+	got, err := DecodeSpec(KindRateLimit, json.RawMessage(
+		`{"match":{"group":["support"]},"split_by":["tenant"],"rpm":60,"bucket_limits":{"acme":600,"staff":0},"wait_ms":30000}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := got.(*RateLimitSpec).Defaults()
+	if s.RPM != 60 || s.BucketLimits["acme"] != 600 || s.WaitMS != 30000 || s.Mode != RateLimitEnforce || s.NoTenant != RateLimitSkip {
+		t.Fatalf("spec %+v", s)
+	}
+}
+
+// Each bad spec is refused with its own message.
+func TestRateLimitSpecRefused(t *testing.T) {
+	many := map[string]int{}
+	for i := range MaxRateLimitBucketKeys + 1 {
+		many[fmt.Sprintf("t%d", i)] = 1
+	}
+	manyJSON, _ := json.Marshal(many)
+	for _, tc := range []struct{ spec, want string }{
+		{`{}`, "rpm: must be above 0"},
+		{`{"rpm":0}`, "rpm: must be above 0"},
+		{`{"rpm":10,"split_by":["vendor"]}`, `split_by: unknown dimension "vendor"; use group, model, operation or tenant`},
+		{`{"rpm":10,"split_by":["tenant","model"]}`, "split_by: names at most one dimension, got 2"},
+		{`{"rpm":10,"bucket_limits":{"acme":5}}`, "bucket_limits: needs exactly one split_by dimension, got 0"},
+		{`{"rpm":10,"split_by":["tenant"],"bucket_limits":{"acme":-1}}`, `bucket_limits: the limit of "acme" must be 0 (not limited) or more`},
+		{`{"rpm":10,"split_by":["tenant"],"bucket_limits":{"a,b":5}}`, `bucket_limits: key "a,b" must be 1 to 128 printable characters with no comma`},
+		{`{"rpm":10,"split_by":["tenant"],"bucket_limits":` + string(manyJSON) + `}`, "bucket_limits: may hold at most 10000 keys, got 10001"},
+		{`{"rpm":10,"wait_ms":120001}`, "wait_ms: must be 0 to 120000, got 120001"},
+		{`{"rpm":10,"no_tenant":"count"}`, "no_tenant: needs split_by [tenant]"},
+		{`{"rpm":10,"split_by":["tenant"],"no_tenant":"drop"}`, `no_tenant: must be skip or count, got "drop"`},
+		{`{"rpm":10,"mode":"shadow"}`, `mode: must be enforce or observe, got "shadow"`},
+		{`{"rpm":10,"match":{"group":["g1"]},"exclude":{"group":["g1"]}}`, "match.group: match.group and exclude.group both name g1"},
+		{`{"rpm":10,"match":{"vendor":["v1"]}}`, `unknown field "vendor"`},
+		{`{"rpm":10,"note":"` + strings.Repeat("x", 501) + `"}`, "note: at most 500 characters"},
+	} {
+		_, err := DecodeSpec(KindRateLimit, json.RawMessage(tc.spec))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%.60s: error %v, want it to contain %q", tc.spec, err, tc.want)
+		}
+	}
+}
+
+// Bucket names the call's bucket and its requests a minute, and says whether the limit counts it.
+func TestRateLimitBucket(t *testing.T) {
+	s := RateLimitSpec{Match: RateLimitScope{Group: []string{"support"}}, Exclude: RateLimitScope{Operation: []string{"support.free"}},
+		SplitBy: []BudgetDim{BudgetDimTenant}, RPM: 60, BucketLimits: map[string]int{"big": 600, "staff": 0}}.Defaults()
+	for _, tc := range []struct {
+		call    RateLimitCall
+		bucket  string
+		rpm     int
+		counted bool
+	}{
+		{RateLimitCall{Group: "support", Operation: "support.reply", Tenant: "acme"}, "tenant=acme", 60, true},
+		{RateLimitCall{Group: "support", Operation: "support.reply", Tenant: "big"}, "tenant=big", 600, true},
+		{RateLimitCall{Group: "support", Operation: "support.reply", Model: "small-1", Tenant: "acme"}, "tenant=acme", 60, true},
+		{RateLimitCall{Group: "support", Operation: "support.reply", Tenant: "staff"}, "", 0, false}, // bucket_limits 0: not limited
+		{RateLimitCall{Group: "support", Operation: "support.reply"}, "", 0, false},                  // no tenant, no_tenant skip
+		{RateLimitCall{Group: "support", Operation: "support.free", Tenant: "acme"}, "", 0, false},   // excluded
+		{RateLimitCall{Group: "drafts", Operation: "drafts.write", Tenant: "acme"}, "", 0, false},    // not matched
+	} {
+		b, rpm, ok := s.Bucket(tc.call)
+		if b != tc.bucket || rpm != tc.rpm || ok != tc.counted {
+			t.Errorf("%+v: got %q %d %v, want %q %d %v", tc.call, b, rpm, ok, tc.bucket, tc.rpm, tc.counted)
+		}
+	}
+	s.NoTenant = RateLimitCount
+	if b, rpm, ok := s.Bucket(RateLimitCall{Group: "support", Operation: "support.reply"}); b != "tenant=" || rpm != 60 || !ok {
+		t.Errorf("no tenant, count: got %q %d %v", b, rpm, ok)
+	}
+	one := RateLimitSpec{RPM: 5}.Defaults()
+	if b, rpm, ok := one.Bucket(RateLimitCall{Operation: "x"}); b != "" || rpm != 5 || !ok {
+		t.Errorf("no split_by: got %q %d %v", b, rpm, ok)
+	}
+	byModel := RateLimitSpec{SplitBy: []BudgetDim{BudgetDimModel}, RPM: 5, BucketLimits: map[string]int{"big-1": 50}}.Defaults()
+	if b, rpm, ok := byModel.Bucket(RateLimitCall{Model: "big-1", Tenant: "acme"}); b != "model=big-1" || rpm != 50 || !ok {
+		t.Errorf("split by model: got %q %d %v", b, rpm, ok)
+	}
+	if b, rpm, ok := byModel.Bucket(RateLimitCall{Model: "small-1"}); b != "model=small-1" || rpm != 5 || !ok {
+		t.Errorf("split by model, no tenant: got %q %d %v", b, rpm, ok)
+	}
+}
+
+// Defaults fills mode and no_tenant and keeps what is set.
+func TestRateLimitDefaults(t *testing.T) {
+	s := RateLimitSpec{RPM: 1}.Defaults()
+	if s.Mode != RateLimitEnforce || s.NoTenant != RateLimitSkip {
+		t.Fatalf("defaults %+v", s)
+	}
+	s = RateLimitSpec{RPM: 1, Mode: RateLimitObserve, NoTenant: RateLimitCount}.Defaults()
+	if s.Mode != RateLimitObserve || s.NoTenant != RateLimitCount {
+		t.Fatalf("set values %+v", s)
+	}
+}

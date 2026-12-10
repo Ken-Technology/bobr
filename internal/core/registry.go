@@ -79,6 +79,9 @@ var AllKinds = []Kind{
 	// observability: alert
 	KindAlert,
 
+	// rate limits: rate_limit
+	KindRateLimit,
+
 	// catalog: catalog_source
 	KindCatalogSource,
 }
@@ -563,7 +566,7 @@ func ValidName(s string) bool {
 
 // DecodeSpec unmarshals an object's spec into the struct for its kind and validates it.
 // It returns one of *VendorSpec, *ModelSpec, *GroupSpec, *OperationSpec, *OverrideSpec, *SettingsSpec, *FamilySpec,
-// *CatalogSourceSpec, *AlertSpec.
+// *CatalogSourceSpec, *AlertSpec, *RateLimitSpec.
 // Unknown JSON fields are an error.
 func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	var v interface{ validate(*problems) }
@@ -614,6 +617,10 @@ func DecodeSpec(kind Kind, spec json.RawMessage) (any, error) {
 	// observability: alert
 	case KindAlert:
 		v = new(AlertSpec)
+
+	// rate limits: rate_limit
+	case KindRateLimit:
+		v = new(RateLimitSpec)
 
 	default:
 		return nil, fmt.Errorf("unknown kind %q", kind)
