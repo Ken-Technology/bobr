@@ -21,6 +21,7 @@ type Snapshot struct {
 	Vendors      map[string]VendorSpec
 	Models       map[string]ModelSpec
 	ModelVersion map[string]int64
+	ModelAliases map[string]string // each model alias, lower-cased, to its model; IndexModelAliases builds it
 	Groups       map[string]GroupSpec
 	Operations   map[string]OperationSpec
 	Overrides    []OverrideSpec
