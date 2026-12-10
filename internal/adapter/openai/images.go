@@ -24,17 +24,25 @@ func init() {
 	core.AddAdapterType("openai", core.TypeImage)
 }
 
-// imageRequest is the body of POST /images/generations. It holds only the fields the caller set: gpt-image-1
-// refuses response_format, and dall-e-3 refuses background.
+// imageRequest is the body of POST /images/generations, and of POST /images/edits in its JSON form (with images
+// and an optional mask). It holds only the fields the caller set: gpt-image-1 refuses response_format, and
+// dall-e-3 refuses background.
 type imageRequest struct {
-	Model          string `json:"model"`
-	Prompt         string `json:"prompt"`
-	N              int    `json:"n,omitempty"`
-	Size           string `json:"size,omitempty"`
-	Quality        string `json:"quality,omitempty"`
-	ResponseFormat string `json:"response_format,omitempty"`
-	Background     string `json:"background,omitempty"`
-	OutputFormat   string `json:"output_format,omitempty"`
+	Model          string       `json:"model"`
+	Prompt         string       `json:"prompt"`
+	N              int          `json:"n,omitempty"`
+	Size           string       `json:"size,omitempty"`
+	Quality        string       `json:"quality,omitempty"`
+	ResponseFormat string       `json:"response_format,omitempty"`
+	Background     string       `json:"background,omitempty"`
+	OutputFormat   string       `json:"output_format,omitempty"`
+	Images         []imageInput `json:"images,omitempty"`
+	Mask           *imageInput  `json:"mask,omitempty"`
+}
+
+// imageInput is one reference image or the mask of an edit body: the caller's URL or data URI, as sent.
+type imageInput struct {
+	ImageURL string `json:"image_url"`
 }
 
 // imageAnswer is the part of an image answer bobr reads. Other fields are ignored. created, size and quality
@@ -76,21 +84,36 @@ type imageUsage struct {
 }
 
 // Image posts to t.BaseURL (trailing "/" trimmed) + "/images/generations", the image API of OpenAI and of every
-// host that copies it. Every failure is a *core.VendorError. A 200 answer with no image comes back as the
-// response, which carries the usage, together with an empty_output error. An image the vendor answers by URL is
-// passed on as that URL, never fetched.
+// host that copies it; an edit (a request with reference images) posts the JSON edit body, images and mask as
+// {"image_url": ...} objects, to "/images/edits" instead. Every failure is a *core.VendorError. A 200 answer with
+// no image comes back as the response, which carries the usage, together with an empty_output error. An image the
+// vendor answers by URL is passed on as that URL, never fetched; a reference image goes as the caller sent it.
 func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
-	body, err := json.Marshal(imageRequest{
+	wire := imageRequest{
 		Model: t.VendorModel, Prompt: req.Prompt, N: max(0, req.N), Size: req.Size, Quality: req.Quality,
 		ResponseFormat: req.ResponseFormat, Background: req.Background, OutputFormat: req.OutputFormat,
-	})
+	}
+	path := "/images/generations"
+	if len(req.Images) > 0 {
+		path = "/images/edits"
+		wire.Images = make([]imageInput, len(req.Images))
+		for i, m := range req.Images {
+			wire.Images[i] = imageInput{ImageURL: m.URL}
+		}
+		if req.Mask != nil {
+			wire.Mask = &imageInput{ImageURL: req.Mask.URL}
+		}
+	} else if req.Mask != nil {
+		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: a mask needs reference images"}
+	}
+	body, err := json.Marshal(wire)
 	if err == nil {
 		body, err = withExtraBody(body, t.ExtraBody) // a "request" privacy claim's fields, never over bobr's
 	}
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
 	}
-	hr, err := imageNewRequest(ctx, t, body)
+	hr, err := imageNewRequest(ctx, t, path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -112,11 +135,11 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 	return imageDecode(resp.StatusCode, raw, req)
 }
 
-// imageNewRequest builds the POST of body to t.BaseURL (trailing "/" trimmed) + "/images/generations", with the
-// headers newRequest sends: Content-Type and Accept application/json, the vendor key and t.Headers. Its error is
-// a *core.VendorError.
-func imageNewRequest(ctx context.Context, t core.Target, body []byte) (*http.Request, error) {
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(t.BaseURL, "/")+"/images/generations", bytes.NewReader(body))
+// imageNewRequest builds the POST of body to t.BaseURL (trailing "/" trimmed) + path ("/images/generations" or
+// "/images/edits"), with the headers newRequest sends: Content-Type and Accept application/json, the vendor key and
+// t.Headers. Its error is a *core.VendorError.
+func imageNewRequest(ctx context.Context, t core.Target, path string, body []byte) (*http.Request, error) {
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(t.BaseURL, "/")+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrServer, Message: "bobr: the vendor's base URL is not valid"}
 	}

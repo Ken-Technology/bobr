@@ -104,8 +104,21 @@ func (a *Adapter) OCR(ctx context.Context, t core.Target, req *core.OCRRequest) 
 	return call[core.OCRResponse](ctx, a, t, core.TypeOCR, req)
 }
 
-// Image serves an image call through the image mapping; the images come back as base64.
+// Image serves an image call through the image mapping; the images come back as base64. An edit's reference images
+// are req.images and its mask req.mask, each {"url": ...} as the caller sent it. An edit goes only to a mapping
+// whose request reads req.images (and req.mask, for an edit with a mask); any other answers unavailable before a
+// call, so the route tries its next vendor and no reference image is dropped.
 func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
+	src := t.VendorSpec.Mapping[core.TypeImage].Request
+	for _, f := range []struct {
+		set  bool
+		name string
+	}{{len(req.Images) > 0, "req.images"}, {req.Mask != nil, "req.mask"}} {
+		if f.set && !strings.Contains(src, f.name) {
+			return nil, &core.VendorError{Kind: core.ErrUnavailable,
+				Message: "bobr: vendor " + t.Vendor + "'s image mapping reads no " + f.name}
+		}
+	}
 	return call[core.ImageResponse](ctx, a, t, core.TypeImage, req)
 }
 

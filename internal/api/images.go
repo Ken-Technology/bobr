@@ -9,13 +9,16 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/media"
 )
 
-// maxImageBody is the largest image request body: JSON text.
+// maxImageBody is the largest image generation body: JSON text. An edit body, which can carry its reference images
+// as data URIs, may be as large as the media limit (mediaMaxBytes).
 const maxImageBody = 1 << 20
 
 // maxImageField is the longest size, quality, background or output_format an image request may give, in bytes.
@@ -23,14 +26,30 @@ const maxImageField = 32
 
 // imageGenerations is POST /v1/images/generations: OpenAI's format in and out. An image the vendor answers by URL
 // is passed on as that URL, never fetched.
-func (a *API) imageGenerations(w http.ResponseWriter, r *http.Request) {
-	body, ok := a.readCallBodyLimit(w, r, FormatOpenAI, core.TypeImage, maxImageBody)
+func (a *API) imageGenerations(w http.ResponseWriter, r *http.Request) { a.imageCall(w, r, false) }
+
+// imageEdits is POST /v1/images/edits: OpenAI's JSON edit body (images as image_url, an optional mask) in, the
+// generation answer out. The reference images go to the vendor as sent; bobr never fetches them. An edit is an
+// image call like a generation: priced, routed, budgeted and captured the same way.
+func (a *API) imageEdits(w http.ResponseWriter, r *http.Request) { a.imageCall(w, r, true) }
+
+// imageCall serves both image routes; edit is true for POST /v1/images/edits.
+func (a *API) imageCall(w http.ResponseWriter, r *http.Request, edit bool) {
+	limit := int64(maxImageBody)
+	if edit {
+		limit = a.mediaMaxBytes() // reference images can come as data URIs
+	}
+	body, ok := a.readCallBodyLimit(w, r, FormatOpenAI, core.TypeImage, limit)
 	if !ok {
 		return
 	}
 	in := callInputFrom(r)
 	in.Type = core.TypeImage // first, so a refused body leaves an image row
-	req, model, err := imageRequest(body)
+	if edit && strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "multipart/") {
+		a.refuse(w, FormatOpenAI, in, http.StatusBadRequest, "invalid", "send a JSON body: images as image_url")
+		return
+	}
+	req, model, err := imageRequest(body, edit)
 	if err != nil {
 		a.refuse(w, FormatOpenAI, in, http.StatusBadRequest, "invalid", err.Error())
 		return
@@ -93,8 +112,8 @@ func (a *API) imageGenerations(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, imageResponse{Created: createdAt(), Data: out.Images, Usage: imageTokens(out.Usage)})
 }
 
-// imageResponse is the 200 body of POST /v1/images/generations, in OpenAI's shape (ImageCallResponse in
-// api/openapi.yaml).
+// imageResponse is the 200 body of POST /v1/images/generations and POST /v1/images/edits, in OpenAI's shape
+// (ImageCallResponse in api/openapi.yaml).
 type imageResponse struct {
 	Created int64            `json:"created"`
 	Data    []core.ImageData `json:"data"`
@@ -132,13 +151,24 @@ func imageMIME(format string) string {
 	return ""
 }
 
-// imageCapture is the capture of an image call: the request with its prompt, and the answer with a descriptor
-// for each image. A base64 image is described from its decoded bytes; a URL by its host only.
+// imageCapture is the capture of an image call: the request with its prompt and, in place of each reference image
+// and the mask of an edit, an input descriptor (images first, then the mask); and the answer with a descriptor for
+// each image. A base64 image is described from its decoded bytes; a URL by its host only.
 func imageCapture(model string, req *core.ImageRequest, out *core.ImageResponse, created int64) (request, response []byte) {
+	c := *req
+	c.Images, c.Mask = nil, nil
+	var inputs []core.CapturedMedia
+	for _, m := range req.Images {
+		inputs = append(inputs, core.DescribeMedia("input", m))
+	}
+	if req.Mask != nil {
+		inputs = append(inputs, core.DescribeMedia("input", *req.Mask))
+	}
 	request, _ = json.Marshal(struct {
 		Model string `json:"model,omitempty"`
 		*core.ImageRequest
-	}{model, req})
+		Media []core.CapturedMedia `json:"media,omitempty"`
+	}{model, &c, inputs})
 	mime := imageMIME(req.OutputFormat)
 	var revised []string
 	var media []core.CapturedMedia
@@ -170,10 +200,12 @@ func imageCapture(model string, req *core.ImageRequest, out *core.ImageResponse,
 	return request, response
 }
 
-// imageRequest reads an OpenAI image generation body: the request and the model it names. Fields it does not
-// know (user, style, moderation, output_compression and any other) are ignored. Its error names the field and
-// never quotes the body.
-func imageRequest(body []byte) (*core.ImageRequest, string, error) {
+// imageRequest reads an OpenAI image body: the request and the model it names. Fields it does not know (user,
+// style, moderation, output_compression and any other) are ignored. An edit body (edit true) must also carry
+// images, 1 to 16 {"image_url": ...} objects, and may carry a mask; a generation body may carry neither, so a
+// reference image sent to the wrong route is refused, never dropped. Its error names the field and never quotes
+// the body.
+func imageRequest(body []byte, edit bool) (*core.ImageRequest, string, error) {
 	var top map[string]json.RawMessage
 	if json.Unmarshal(body, &top) != nil || top == nil {
 		return nil, "", errors.New("the body must be a JSON object")
@@ -209,5 +241,59 @@ func imageRequest(body []byte) (*core.ImageRequest, string, error) {
 	if raw, ok := embedField(top, "partial_images"); ok && json.Unmarshal(raw, &partial) == nil && partial > 0 {
 		return nil, "", errors.New("stream is not supported; bobr answers the whole image")
 	}
+	rawImages, hasImages := embedField(top, "images")
+	rawMask, hasMask := embedField(top, "mask")
+	if !edit {
+		if hasImages || hasMask {
+			return nil, "", errors.New("images and mask go to /v1/images/edits")
+		}
+		return req, model, nil
+	}
+	var items []json.RawMessage
+	if !hasImages || json.Unmarshal(rawImages, &items) != nil || len(items) == 0 || len(items) > core.MaxImageInputs {
+		return nil, "", errors.New(`images must be an array of 1 to ` + strconv.Itoa(core.MaxImageInputs) + ` {"image_url": ...} objects`)
+	}
+	req.Images = make([]core.MediaInput, len(items))
+	for i, item := range items {
+		m, err := imageInput(item, "images["+strconv.Itoa(i)+"]")
+		if err != nil {
+			return nil, "", err
+		}
+		req.Images[i] = m
+	}
+	if hasMask {
+		m, err := imageInput(rawMask, "mask")
+		if err != nil {
+			return nil, "", err
+		}
+		req.Mask = &m
+	}
 	return req, model, nil
+}
+
+// imageInput reads one {"image_url": "..."} object of an edit: an absolute http(s) URL with a host and no user
+// info, or a base64 data URI of an image/* type that decodes to at least one byte. The string is kept as sent, in
+// URL. Any other key (file_id and the rest) is refused. Its error names the field, never the value.
+func imageInput(raw json.RawMessage, field string) (core.MediaInput, error) {
+	shape := errors.New(field + ` must be {"image_url": "<http(s) URL or data URI>"}`)
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil || len(obj) != 1 {
+		return core.MediaInput{}, shape
+	}
+	var s string
+	if v, ok := obj["image_url"]; !ok || json.Unmarshal(v, &s) != nil {
+		return core.MediaInput{}, shape
+	}
+	bad := errors.New(field + ".image_url must be an http(s) URL or a base64 data URI of an image")
+	if data, mime, isData, err := media.DataURI(s); isData {
+		if err != nil || len(data) == 0 || !strings.HasPrefix(mime, "image/") {
+			return core.MediaInput{}, bad
+		}
+		return core.MediaInput{URL: s}, nil
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.User != nil || u.Hostname() == "" || !strings.EqualFold(u.Scheme, "https") && !strings.EqualFold(u.Scheme, "http") {
+		return core.MediaInput{}, bad
+	}
+	return core.MediaInput{URL: s}, nil
 }

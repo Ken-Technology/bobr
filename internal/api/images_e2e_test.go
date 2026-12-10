@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -107,7 +108,7 @@ func TestImageRoute(t *testing.T) {
 			t.Fatalf("image: %d %s", resp.StatusCode, body)
 		}
 		if got := stub.calls(); len(got) != 1 || got[0].Vendor != "stub-i1" ||
-			got[0].Req != (core.ImageRequest{Prompt: "a red cube", N: 2, Size: "1024x1024"}) {
+			!reflect.DeepEqual(got[0].Req, core.ImageRequest{Prompt: "a red cube", N: 2, Size: "1024x1024"}) {
 			t.Fatalf("the stub got %+v", got)
 		}
 		var out struct {

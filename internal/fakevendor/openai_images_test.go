@@ -15,11 +15,17 @@ import (
 	"testing"
 )
 
-// openAIImagesPost posts body to the images path of v with Authorization: Bearer key, and returns the status and
-// the read body.
+// openAIImagesPost posts body to the images generation path of v with Authorization: Bearer key, and returns the
+// status and the read body.
 func openAIImagesPost(t *testing.T, v *Vendor, key, body string) (int, []byte) {
 	t.Helper()
-	req, err := http.NewRequest("POST", v.URL+"/v1/images/generations", strings.NewReader(body))
+	return openAIImagesPostTo(t, v, "/v1/images/generations", key, body)
+}
+
+// openAIImagesPostTo is openAIImagesPost to path.
+func openAIImagesPostTo(t *testing.T, v *Vendor, path, key, body string) (int, []byte) {
+	t.Helper()
+	req, err := http.NewRequest("POST", v.URL+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +91,25 @@ func TestOpenAIImagesDefault(t *testing.T) {
 			if err != nil || cfg.Width != 1 || cfg.Height != 1 {
 				t.Fatalf("%s: image %d: %+v, %v; want a 1x1 PNG", c.body, i, cfg, err)
 			}
+		}
+	}
+}
+
+func TestOpenAIImagesEdits(t *testing.T) {
+	v := Start(t)
+	v.Key = "sk-a"
+	status, body := openAIImagesPostTo(t, v, "/v1/images/edits", "sk-a",
+		`{"prompt":"p","images":[{"image_url":"data:image/png;base64,aGk="}],"n":2}`)
+	if status != http.StatusOK {
+		t.Fatalf("%d %s", status, body)
+	}
+	_, data := openAIImagesData(t, body)
+	if len(data) != 2 {
+		t.Fatalf("%d images: %s", len(data), body)
+	}
+	for i, d := range data {
+		if len(d) != 1 || d["b64_json"] != openAIImagePNG {
+			t.Errorf("image %d is %v, want only b64_json", i, d)
 		}
 	}
 }

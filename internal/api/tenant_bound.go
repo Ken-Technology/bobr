@@ -35,6 +35,7 @@ var tenantBoundPatterns = map[string]bool{
 	// adapters: the OCR and image routes.
 	"POST /v1/ocr":                true,
 	"POST /v1/images/generations": true,
+	"POST /v1/images/edits":       true,
 
 	"PUT /admin/v1/tenants/{tenant}/keys/{vendor}":    true,
 	"PATCH /admin/v1/tenants/{tenant}/keys/{vendor}":  true,

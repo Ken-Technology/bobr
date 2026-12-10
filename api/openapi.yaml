@@ -2354,7 +2354,8 @@ paths:
         sending it to the next vendor, since an image vendor that timed out may still be generating and billing,
         unless the route vendor sets its own action for timeout in its on map. A call is captured when a chat call
         of the same operation would be: the capture holds the prompt and the parameters, and a descriptor (a
-        base64 image's media type, size and SHA-256, or a URL's host only) in place of each image.
+        base64 image's media type, size and SHA-256, or a URL's host only) in place of each image. A body with
+        images or a mask answers 400: reference images go to POST /v1/images/edits, never silently dropped.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -2379,6 +2380,87 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ImageCallRequest"
+      responses:
+        "200":
+          description: The images, in the order the vendor answered them.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            X-Bobr-Vendor:
+              $ref: "#/components/headers/Vendor"
+            X-Bobr-Model:
+              $ref: "#/components/headers/Model"
+            X-Bobr-Variant:
+              $ref: "#/components/headers/Variant"
+            X-Bobr-Cost:
+              $ref: "#/components/headers/Cost"
+            X-Bobr-Fell-Back:
+              $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
+            X-Bobr-Attempts-Total:
+              $ref: "#/components/headers/AttemptsTotal"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageCallResponse"
+        default:
+          $ref: "#/components/responses/OpenAIError"
+
+  /v1/images/edits:
+    post:
+      operationId: editImage
+      tags: [gateway]
+      summary: Edit images from a prompt and reference images, in OpenAI's format
+      description: >-
+        Makes images from a prompt and 1 to 16 reference images, with an optional mask, in OpenAI's JSON format
+        (images as image_url objects; a multipart body is refused). Each image_url, an http or https URL or a
+        base64 data URI of an image, goes to the vendor as the caller sent it: bobr never fetches or decodes it.
+        The body may be as large as the media limit (BOBR_MEDIA_MAX_BYTES, 100 MiB by default). An edit is an
+        image call: it is routed, priced per image, budgeted and captured as a generation is, and the answer is
+        the generation's. The capture holds a descriptor (a data URI's media type, size and SHA-256, or a URL's
+        host only) in place of each reference image and the mask, never their bytes. The openai adapter posts the
+        edit to the vendor's /images/edits; a mapped vendor serves it only when its image mapping reads
+        req.images (and req.mask for a mask), and every other vendor answers unavailable, so the route goes on to
+        its next vendor and a reference image is never dropped.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OperationHeader"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/EntityHeader"
+        - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
+        - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageEditCallRequest"
       responses:
         "200":
           description: The images, in the order the vendor answered them.
@@ -17508,6 +17590,53 @@ components:
         output_format:
           type: string
           maxLength: 32
+    ImageEditCallRequest:
+      type: object
+      required: [prompt, images]
+      additionalProperties: true
+      properties:
+        model:
+          type: string
+        prompt:
+          type: string
+          minLength: 1
+        images:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/ImageInput"
+        mask:
+          $ref: "#/components/schemas/ImageInput"
+        n:
+          type: integer
+          minimum: 1
+          maximum: 10
+        size:
+          type: string
+          maxLength: 32
+        quality:
+          type: string
+          maxLength: 32
+        response_format:
+          type: string
+          enum:
+            - url
+            - b64_json
+        background:
+          type: string
+          maxLength: 32
+        output_format:
+          type: string
+          maxLength: 32
+    ImageInput:
+      type: object
+      required: [image_url]
+      additionalProperties: false
+      properties:
+        image_url:
+          type: string
+          description: An http or https URL the vendor fetches, or a base64 data URI of an image/* type. bobr never fetches it.
     ImageCallResponse:
       type: object
       required: [created, data]

@@ -15,6 +15,7 @@ This page is the reference for the model types beyond chat, embeddings and reran
 | `speech` | `POST /v1/audio/speech` | OpenAI's; the answer is the audio bytes | `openai` | `character` | the characters the vendor reports, else the characters of `input` as bobr counts them |
 | `ocr` | `POST /v1/ocr` | Mistral's OCR format | `openai` | `page` | the pages the vendor counts |
 | `image` | `POST /v1/images/generations` | OpenAI's | `openai` | `image` | the images the vendor answers |
+| `image` | `POST /v1/images/edits` | OpenAI's JSON edit body (reference images as `image_url`); the answer is the generation's | `openai` | `image` | the images the vendor answers |
 
 The `openai` error format is `{"error": {"message", "type", "param", "code"}}`, so OpenAI's own clients read it. bobr's admin format is `{"error": {"code", "message"}}`, with `kind` when a vendor failed.
 
@@ -102,7 +103,18 @@ curl -s "$BOBR_URL/v1/images/generations" -H "Authorization: Bearer $BOBR_KEY" \
   -d '{"prompt": "a red bicycle on a white wall", "n": 2, "size": "1024x1792"}'
 ```
 
-`n` is 1 to 10.
+`n` is 1 to 10. A body with `images` or `mask` answers 400: reference images go to the edits route.
+
+**Image edits.** `POST /v1/images/edits` takes the prompt and the generation fields plus `images`, 1 to 16 reference images, and an optional `mask`, each `{"image_url": "..."}`: an `http` or `https` URL, or a base64 data URI of an `image/*` type. The body is JSON only (a multipart body answers 400) and may be as large as the media limit (`BOBR_MEDIA_MAX_BYTES`, 100 MiB by default). Each `image_url` goes to the vendor as you sent it: bobr never fetches or decodes it. The capture keeps an `input` descriptor in place of each reference image, then the mask: a data URI's media type, size and SHA-256, or a URL's host only. An edit is priced, routed and budgeted as a generation.
+
+```sh
+curl -s "$BOBR_URL/v1/images/edits" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: poster.edit' -H 'Content-Type: application/json' \
+  -d '{"prompt": "put the logo on the mug", "size": "1024x1024",
+       "images": [{"image_url": "https://img.example.com/mug.png"}, {"image_url": "data:image/png;base64,iVBORw0KGgo..."}]}'
+```
+
+Which adapters serve an edit: `openai` posts the JSON edit body to the vendor's `/images/edits`; `mapped` serves it only when its image mapping's `request` reads `req.images` (and `req.mask`, for an edit with a mask); every other adapter, `wire` included, answers `unavailable` before any call, so the route goes on to its next vendor and a reference image is never dropped.
 
 ## What every type shares
 

@@ -11,6 +11,7 @@ import (
 
 func init() {
 	addFormat("POST /v1/images/generations", format{answer: openAIImagesAnswer, fail: openAIFail})
+	addFormat("POST /v1/images/edits", format{answer: openAIImagesAnswer, fail: openAIFail}) // the same answer
 }
 
 // openAIImagePNG is a 1x1 PNG, base64: the image of every built images answer.
