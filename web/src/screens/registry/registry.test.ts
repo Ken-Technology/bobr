@@ -203,6 +203,7 @@ describe('editing rules', () => {
     expect(editRole('settings')).toBe('admin');
     expect(editRole('catalog_source')).toBe('admin');
     expect(editRole('budget')).toBe('admin');
+    expect(editRole('rate_limit')).toBe('admin');
     expect(editRole('operation')).toBe('change');
     expect(editRole('model')).toBe('change');
     expect(editRole('family')).toBe('change');

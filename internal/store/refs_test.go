@@ -236,6 +236,9 @@ func TestRefRules(t *testing.T) {
 		// budgets: a budget names what exists
 		"budgetRefsRule",
 
+		// rate limits: a rate limit names what exists
+		"rateLimitRefsRule",
+
 		// observability: an alert names channels that exist
 		"channelRule",
 

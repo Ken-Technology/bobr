@@ -329,7 +329,7 @@ A command that sends anything but a `GET` and has no dry run is a decision writt
 
 ## Any registry object
 
-Five commands work on an object of any kind: `settings`, `vendor`, `model`, `group`, `operation`, `override`, and the kinds other features add, such as `prompt`, `experiment`, `budget` and `alert` (`bobr get --help` lists every kind). For `settings` the name is `project`, and it can be left out. Each one is also an MCP tool of the same name, with `kind` and `name` as arguments.
+Five commands work on an object of any kind: `settings`, `vendor`, `model`, `group`, `operation`, `override`, and the kinds other features add, such as `prompt`, `experiment`, `budget`, `rate_limit` and `alert` (`bobr get --help` lists every kind). For `settings` the name is `project`, and it can be left out. Each one is also an MCP tool of the same name, with `kind` and `name` as arguments.
 
 | Command | What it does | Example |
 | -- | -- | -- |

@@ -137,6 +137,9 @@ const EDITS: Record<ObjectKind, [string, string, unknown, string, unknown]> = {
 
   // observability: the alert kind.
   alert: ['severity', 'window', '10m', 'condition.value', 0.5],
+
+  // rate limits: the rate_limit kind.
+  rate_limit: ['mode', 'rpm', 30, 'wait_ms', 10000],
 };
 
 // TUNED_WHY is the reason of the last edit where the default one does not fit what it changed. An

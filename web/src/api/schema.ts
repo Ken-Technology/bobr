@@ -167,8 +167,8 @@ export interface paths {
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
          *     not block a write. A key below admin that holds the grant
-         *     `budget-limits:<name>` may patch budget `<name>` when the patch
-         *     changes only `bucket_limits`.
+         *     `budget-limits:<name>` or `rate-limits:<name>` may patch that budget
+         *     or rate limit when the patch changes only `bucket_limits`.
          */
         patch: operations["patchObject"];
         trace?: never;
@@ -5450,12 +5450,12 @@ export interface components {
          *     purge, which only writes a change row and cannot be reverted.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "trace_deletion";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "rate_limit" | "trace_deletion";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
          */
-        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "rubric" | "judge" | "suite" | "alert";
+        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "rubric" | "judge" | "suite" | "alert" | "rate_limit";
         /** @enum {string} */
         OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external";
         /**
@@ -5506,7 +5506,7 @@ export interface components {
             name: string;
             /** Format: int64 */
             version: number;
-            /** @description The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec, SettingsSpec, FamilySpec, CatalogSourceSpec or AlertSpec; BudgetSpec for kind budget. */
+            /** @description The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec, SettingsSpec, FamilySpec, CatalogSourceSpec or AlertSpec; BudgetSpec for kind budget; RateLimitSpec for kind rate_limit. */
             spec: Record<string, never>;
             deleted?: boolean;
             /** Format: date-time */
@@ -10153,6 +10153,64 @@ export interface components {
             models: string[];
             /** Format: date-time */
             until: string;
+        };
+        /**
+         * @description `enforce` (default) holds calls to the limit; `observe` only counts
+         *     and reports, and never waits or refuses.
+         * @enum {string}
+         */
+        RateLimitMode: "enforce" | "observe";
+        /**
+         * @description Only with `split_by: [tenant]`: whether a call that names no tenant
+         *     is counted, in bucket `tenant=` (`count`), or not (`skip`). Default
+         *     skip.
+         * @enum {string}
+         */
+        RateLimitNoTenant: "skip" | "count";
+        /** @description Selects calls. Values in a field are OR, fields are AND. A field left out selects all. */
+        RateLimitScope: {
+            group?: string[];
+            operation?: string[];
+            /** @description The model the call resolved to. */
+            model?: string[];
+            /** @description Each at most 128 printable characters, with no comma. */
+            tenant?: string[];
+        };
+        /**
+         * @description A rate limit object: requests a minute per bucket for the calls it
+         *     matches, and how long a call may wait for room. The groups,
+         *     operations and models it names must exist (`invalid`), so one a rate
+         *     limit names cannot be deleted (`conflict`). A value named in both
+         *     `match` and `exclude` is refused. A project holds at most 100 rate
+         *     limits. Writing a rate limit needs `admin`, except a PATCH that
+         *     changes only `bucket_limits` by a key holding the grant
+         *     `rate-limits:<name>`.
+         */
+        RateLimitSpec: {
+            match?: components["schemas"]["RateLimitScope"];
+            exclude?: components["schemas"]["RateLimitScope"];
+            /**
+             * @description At most 1 dimension. Each value of it counts in its own bucket.
+             *     None keeps one bucket for every call the rate limit matches.
+             */
+            split_by?: ("group" | "model" | "operation" | "tenant")[];
+            /** @description Requests a minute per bucket. */
+            rpm: number;
+            /**
+             * @description A bucket's own requests a minute, keyed by the bare value of the
+             *     one `split_by` dimension, such as `{"acme": 600}` for a rate limit
+             *     split by tenant (not `tenant=acme`). At most 10,000 keys, each 1 to
+             *     128 printable characters with no comma; each value 0 or more, and
+             *     0 means that value is not limited.
+             */
+            bucket_limits?: {
+                [key: string]: number;
+            };
+            /** @description How long a call may wait for room before it is refused. Default 0, no wait. */
+            wait_ms?: number;
+            no_tenant?: components["schemas"]["RateLimitNoTenant"];
+            mode?: components["schemas"]["RateLimitMode"];
+            note?: string;
         };
         /** @description The resolver moved the call to a cheaper model because the budgets named were spent with no vendor left. */
         BudgetSwitch: {
