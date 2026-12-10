@@ -5724,6 +5724,13 @@ export interface components {
              * @enum {string}
              */
             source?: "" | "manual" | "catalog" | "listing" | "carried";
+            /**
+             * @description The operator's plan or allowance pays for these calls: each costs
+             *     0, with cost source `subscription`, unless the vendor reported a
+             *     cost. Takes no rate and no unit rule; `unit_kind` and `unit_name`
+             *     may still label the units.
+             */
+            included?: boolean;
         };
         Capabilities: {
             /** @description The levels the model accepts; empty means no thinking control. */

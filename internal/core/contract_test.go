@@ -29,7 +29,7 @@ var (
 	id42  = int64(42)
 	raw   = json.RawMessage(`{"a":1}`)
 	price = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second", SourceURL: "https://example.com/p", AsOf: "2026-11-01", Source: "catalog",
-		AudioInput: 3, ImageInput: 2.5, AudioOutput: 8, ImageOutput: 30, UnitName: "credits", UnitRules: []UnitRule{unitRule}}
+		AudioInput: 3, ImageInput: 2.5, AudioOutput: 8, ImageOutput: 30, UnitName: "credits", UnitRules: []UnitRule{unitRule}, Included: true}
 	usage = Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 7, ReasoningTokens: 4, OutputTokens: 5, Units: 6, UnitKind: "second", VendorCostUSD: f(0.01), Raw: raw,
 		AudioInputTokens: 8, ImageInputTokens: 9, AudioOutputTokens: 10, ImageOutputTokens: 11, UnitsCounted: true, Facts: map[string]string{FactVoice: "alto"}}
 	part = ContentPart{Type: PartText, Text: "hi", ImageURL: "https://example.com/a.png", ToolCallID: "tc1", Signature: "sig", Cache: &CacheHint{TTLSeconds: 300}, Raw: raw,
@@ -89,7 +89,7 @@ var contractCases = []contractCase{
 		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples privacy otel_provider batch",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
-		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source",
+		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source included",
 		always: ""},
 	{name: "Capabilities", value: model.Capabilities,
 		keys:   "thinking_levels tools json_schema streaming prompt_cache max_output_tokens context_window no_temperature thinking_budgets",

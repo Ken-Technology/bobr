@@ -28,7 +28,7 @@ func init() {
 		path: []string{"price", "set"},
 		usage: "price set <model> [--vendor V] [--lane L] [--input N] [--cache-read N] [--cache-write N] [--cache-write-long N] " +
 			"[--reasoning N] [--output N] [--audio-input N] [--image-input N] [--audio-output N] [--image-output N] " +
-			"[--per-unit N] [--unit-kind K] [--unit-name S] [--rule 'k=v,k=v:N']... [--source-url U] [--as-of D] [--clear] [--force] " +
+			"[--per-unit N] [--unit-kind K] [--unit-name S] [--rule 'k=v,k=v:N']... [--included] [--source-url U] [--as-of D] [--clear] [--force] " +
 			"[--reason R] [--on-behalf-of X] [--dry-run] [--json]",
 		summary: "Change a model's price, or one route vendor's",
 		run:     runPriceSet,
@@ -60,10 +60,13 @@ func priceRates(p core.Price) []priceRate {
 	}
 }
 
-// priceHasRate reports whether a price has a rate other than 0, a unit rule's per_unit included. A
-// route vendor's price with none would make that vendor's calls free, because it replaces the model's
-// price whole.
+// priceHasRate reports whether a price sets what a call costs: a rate other than 0, a unit rule's per_unit, or
+// included. A route vendor's price with none would make that vendor's calls free by accident, because it replaces
+// the model's price whole; an included price says they are paid for.
 func priceHasRate(p core.Price) bool {
+	if p.Included {
+		return true
+	}
 	for _, r := range priceRates(p) {
 		if r.v != 0 {
 			return true
@@ -229,6 +232,7 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 	fs.Var(&ruleFlags, "rule", "a unit price rule: facts that must all match, then USD per unit; repeat for more rules, first match wins")
 	sourceURL := fs.String("source-url", "", "where the price was read, an http or https URL")
 	asOf := fs.String("as-of", "", "the day the price was read, YYYY-MM-DD")
+	included := fs.Bool("included", false, "the operator's plan or allowance pays for these calls: they cost 0, as subscription; takes no rate (use --clear)")
 	clearPrice := fs.Bool("clear", false, "start from an empty price; with --vendor and no other price flag, remove the override")
 	force := fs.Bool("force", false, "accept a token rate above 1000 USD per million tokens")
 	reason := fs.String("reason", "", "why this change is made; it is stored on the change (default: bobr price set <model>)")
@@ -260,11 +264,11 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 	}
 	priceFlags := false
 	for _, name := range []string{"input", "cache-read", "cache-write", "cache-write-long", "reasoning", "output",
-		"audio-input", "image-input", "audio-output", "image-output", "per-unit", "unit-kind", "unit-name", "rule", "source-url", "as-of"} {
+		"audio-input", "image-input", "audio-output", "image-output", "per-unit", "unit-kind", "unit-name", "rule", "included", "source-url", "as-of"} {
 		priceFlags = priceFlags || given[name]
 	}
 	if !priceFlags && !*clearPrice {
-		return localUsageError(env, c, fs, "give a price flag (--input, --output, --rule, ...), --unit-kind, --unit-name, --source-url, --as-of or --clear")
+		return localUsageError(env, c, fs, "give a price flag (--input, --output, --rule, --included, ...), --unit-kind, --unit-name, --source-url, --as-of or --clear")
 	}
 	if len(ruleFlags) > priceMaxRules {
 		return localUsageError(env, c, fs, fmt.Sprintf("--rule: at most %d rules", priceMaxRules))
@@ -331,6 +335,9 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 		}
 		if given["as-of"] {
 			base.AsOf = *asOf
+		}
+		if given["included"] {
+			base.Included = *included
 		}
 		return base
 	}
