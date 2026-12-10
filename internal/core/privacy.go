@@ -14,10 +14,12 @@ import (
 // route entry declares what it offers (VendorPrivacy); CheckPrivacy says whether the claims meet the requirement.
 
 func init() {
-	// Both adapters merge Target.ExtraBody into the body they send and send Target.Headers, since tenancy task 02.
-	// An adapter of another workstream declares itself in its own init function once it does too.
+	// These adapters merge Target.ExtraBody into the body they send and send Target.Headers. An adapter that
+	// starts to do both declares itself here.
 	DeclarePrivacyRequest("openai")
 	DeclarePrivacyRequest("anthropic")
+	DeclarePrivacyRequest(AdapterMapped)
+	DeclarePrivacyRequest("wire")
 }
 
 // regionNone is the region two requirements with no region in common narrow to. No vendor may declare it, so a

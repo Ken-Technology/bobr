@@ -199,3 +199,21 @@ func TestEvalWireErrors(t *testing.T) {
 		t.Fatalf("deadline: %v", err)
 	}
 }
+
+// tenancy: a privacy claim's headers and body fields reach a wire vendor.
+func TestEvalWireSendsPrivacyClaim(t *testing.T) {
+	fake := fakevendor.Start(t)
+	fake.Key = evalTestKey
+	tg := evalTarget(fake.URL + "/wire")
+	tg.Headers = map[string]string{"X-Zero-Retention": "on"}
+	tg.ExtraBody = map[string]json.RawMessage{"zdr": json.RawMessage(`true`)}
+	if _, err := New(outbound.NewClient(false)).Evaluate(context.Background(), tg, evalRequest()); err != nil {
+		t.Fatal(err)
+	}
+	got := fake.Requests()[0]
+	var body map[string]any
+	_ = json.Unmarshal(got.Body, &body)
+	if got.Header.Get("X-Zero-Retention") != "on" || body["zdr"] != true {
+		t.Fatalf("headers %v body %s", got.Header, got.Body)
+	}
+}
