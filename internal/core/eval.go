@@ -863,6 +863,10 @@ type DatasetStore interface {
 	ListDatasets(ctx context.Context, project string) ([]Dataset, error)
 	DeleteDataset(ctx context.Context, project, name string, a Audit, dryRun bool) (*Change, error)
 	PutCases(ctx context.Context, k EvalKeys, project, dataset string, cases []Case, a Audit, dryRun bool) (CaseCounts, *Change, error)
+	// PutCasesAt is PutCases dated at: the cases' valid_from, the valid_to of the rows it closes and its change row
+	// are at, and the dataset's created_at becomes at when it holds no case yet or was created after at. A dataset
+	// with a row valid from or closed after at is ErrConflict.
+	PutCasesAt(ctx context.Context, k EvalKeys, project, dataset string, cases []Case, at time.Time, a Audit, dryRun bool) (CaseCounts, *Change, error)
 	ListCases(ctx context.Context, k EvalKeys, project, dataset string, f CaseFilter) (cases []Case, nextCursor string, err error)
 	DeleteCase(ctx context.Context, project, dataset, id string, a Audit, dryRun bool) (*Change, error)
 	RevertDataset(ctx context.Context, project, dataset string, to time.Time, a Audit, dryRun bool) (CaseCounts, *Change, error)

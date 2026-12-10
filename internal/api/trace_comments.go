@@ -52,6 +52,15 @@ func commentText(text string) bool {
 		!strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' })
 }
 
+// maxCommentAuthor is the longest author a dated comment may name, in characters.
+const maxCommentAuthor = 128
+
+// commentAuthor reports whether s is 1 to 128 characters of valid UTF-8 with no control characters.
+func commentAuthor(s string) bool {
+	n := utf8.RuneCountInString(s)
+	return n >= 1 && n <= maxCommentAuthor && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
+}
+
 // listComments answers the comments on a trace, a span or a session, text opened.
 func (a *API) listComments(w http.ResponseWriter, r *http.Request) {
 	box := a.p.TraceComments
@@ -92,10 +101,12 @@ func (a *API) postComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		TraceID   string `json:"trace_id"`
-		SpanID    string `json:"span_id"`
-		SessionID string `json:"session_id"`
-		Text      string `json:"text"`
+		TraceID   string     `json:"trace_id"`
+		SpanID    string     `json:"span_id"`
+		SessionID string     `json:"session_id"`
+		Text      string     `json:"text"`
+		At        *time.Time `json:"at"`     // when the comment was first made, elsewhere; admin keys only
+		Author    string     `json:"author"` // who made it; admin keys only
 	}
 	if err := readJSON(w, r, 64<<10, &in); err != nil {
 		adminBadRequest(w, err.Error())
@@ -111,8 +122,29 @@ func (a *API) postComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r)
+	if (in.At != nil || in.Author != "") && !RoleAtLeast(p.Role, core.RoleAdmin) {
+		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", "at and author need an admin key")
+		return
+	}
+	author := p.Name
+	if in.Author != "" {
+		author = strings.TrimSpace(in.Author)
+		if !commentAuthor(author) {
+			adminBadRequest(w, "author must be 1 to 128 characters, with no control characters")
+			return
+		}
+	}
+	now := a.p.Clock.Now()
+	createdAt := now.UTC().Truncate(time.Microsecond)
+	if in.At != nil {
+		if !pastTime(*in.At, now) {
+			adminBadRequest(w, "at must be after 2000-01-01T00:00:00Z and not after now")
+			return
+		}
+		createdAt = in.At.UTC().Truncate(time.Microsecond)
+	}
 	c := core.TraceComment{ID: core.NewID(), Project: p.Project, TraceID: in.TraceID, SpanID: in.SpanID,
-		SessionID: in.SessionID, Author: p.Name, Text: text, CreatedAt: a.p.Clock.Now().UTC().Truncate(time.Microsecond)}
+		SessionID: in.SessionID, Author: author, Text: text, CreatedAt: createdAt}
 	sealed, err := box.Seal([]byte(text), commentAAD(p.Project, c.ID))
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)

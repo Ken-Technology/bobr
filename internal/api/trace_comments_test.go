@@ -174,7 +174,8 @@ func TestCommentChecks(t *testing.T) {
 		{`{` + trace + `"text":"` + strings.Repeat("é", 4001) + `"}`, 400, "text must be 1 to 4000 characters, with no control characters but newline and tab"},
 		{`{` + trace + `"text":"a\u0000b"}`, 400, "text must be 1 to 4000 characters, with no control characters but newline and tab"},
 		{`{` + trace + `"text":"a\u009b31mred"}`, 400, "text must be 1 to 4000 characters, with no control characters but newline and tab"},
-		{`{` + trace + `"text":"x","author":"someone"}`, 400, ""},
+		{`{` + trace + `"text":"x","created_at":"2025-03-01T10:00:00Z"}`, 400, ""}, // the time a comment carries is at, from an admin key
+		{`{` + trace + `"text":"x","author":" \t "}`, 400, "author must be 1 to 128 characters, with no control characters"},
 		{`{"trace_id":"1af7651916cd43dd8448eb211c80319c","text":"x"}`, 404, "trace 1af7651916cd43dd8448eb211c80319c does not exist"},
 		{`{` + trace + `"span_id":"00f067aa0ba902ff","text":"x"}`, 404, "span 00f067aa0ba902ff is not in trace " + agentTrace},
 		{`{"session_id":"sess-none","text":"x"}`, 404, "session sess-none does not exist"},

@@ -34,14 +34,26 @@ func init() {
 		Mutates: true,
 		OneOf:   commentTargets,
 		Args: append(append([]Arg{}, commentTargetArgs...),
-			Arg{Name: "text", Kind: ArgString, Required: true, Stdin: true, Help: "the comment, 1 to 4000 characters; - reads it from standard input"}),
+			Arg{Name: "text", Kind: ArgString, Required: true, Stdin: true, Help: "the comment, 1 to 4000 characters; - reads it from standard input"},
+			Arg{Name: "at", Kind: ArgString, Help: "when the comment was first made, an RFC 3339 time, for history from another tool; needs an admin key"},
+			Arg{Name: "author", Kind: ArgString, Help: "who made it, 1 to 128 characters (default: your key); needs an admin key"}),
 		Build: func(v Values) (Request, error) {
 			if err := commentTarget(v); err != nil {
 				return Request{}, err
 			}
-			return Request{Method: "POST", Path: "/admin/v1/comments", Body: map[string]string{
+			body := map[string]string{
 				"trace_id": v.String("trace"), "span_id": v.String("span"), "session_id": v.String("session"), "text": v.String("text"),
-			}}, nil
+			}
+			if at := v.String("at"); at != "" {
+				if _, err := time.Parse(time.RFC3339Nano, at); err != nil {
+					return Request{}, fmt.Errorf("--at must be an RFC 3339 time, like 2025-03-01T10:00:00Z")
+				}
+				body["at"] = at
+			}
+			if author := v.String("author"); author != "" {
+				body["author"] = author
+			}
+			return Request{Method: "POST", Path: "/admin/v1/comments", Body: body}, nil
 		},
 		Print: func(w io.Writer, body []byte) error {
 			var c core.TraceComment

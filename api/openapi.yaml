@@ -2875,6 +2875,16 @@ paths:
         - $ref: "#/components/parameters/Reason"
         - $ref: "#/components/parameters/OnBehalfOf"
         - $ref: "#/components/parameters/DryRun"
+        - name: at
+          in: query
+          description: |
+            Date the write at this RFC 3339 time, for history from another tool: the cases' valid_from, the
+            valid_to of rows it closes and its change row. The dataset's created_at becomes at when it holds no
+            case yet or was created after at. Admin keys only (403 `forbidden`). After 2000-01-01T00:00:00Z and not
+            after now. A dataset holding a case valid after at answers 409 `conflict`.
+          schema:
+            type: string
+            format: date-time
       requestBody:
         required: true
         content:
@@ -2902,6 +2912,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/eval/datasets/{name}/cases/{case}:
     parameters:
@@ -24062,6 +24074,15 @@ components:
         text:
           type: string
           minLength: 1
+        at:
+          type: string
+          format: date-time
+          description: When the comment was first made, elsewhere; its created_at. After 2000-01-01T00:00:00Z and not after now. Admin keys only (403 `forbidden`).
+        author:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Who made the comment; its author in place of the key's name. Admin keys only.
     CommentDeleted:
       type: object
       required: [id, deleted]
