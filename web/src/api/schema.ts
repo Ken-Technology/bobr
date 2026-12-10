@@ -6441,6 +6441,19 @@ export interface components {
             expected_minutes?: number;
             /** @description The time a cancel is assumed to take to finish. 0 means 10. */
             cancel_minutes?: number;
+            /**
+             * @description The openai batch API only: the path the batch file is uploaded
+             *     to, under the vendor's base URL. Absent means /files. No "..".
+             */
+            upload_path?: string;
+            /** @description The openai batch API only. The upload's purpose field. Absent means batch. */
+            file_purpose?: string;
+            /**
+             * @description The openai batch API only: a form field the upload adds, holding
+             *     the file's name, for a vendor that asks for one. Absent sends none.
+             *     Never file or purpose.
+             */
+            file_name_field?: string;
         };
         /** @description When a native call runs on the flex lane first. A narrower level's flex replaces the wider one whole. */
         FlexPolicy: {

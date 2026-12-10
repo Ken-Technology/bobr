@@ -595,7 +595,7 @@ var contractCases = []contractCase{
 
 	// batch: the batch workstream's types (batch*.go).
 	{name: "VendorBatch", value: vbatch,
-		keys:   "api max_rows max_bytes max_active queued_tokens window_hours expected_minutes cancel_minutes",
+		keys:   "api max_rows max_bytes max_active queued_tokens window_hours expected_minutes cancel_minutes upload_path file_purpose file_name_field",
 		always: ""},
 	{name: "FlexPolicy", value: flex, keys: "min_deadline_ms", always: "min_deadline_ms"},
 	{name: "BatchSettings", value: batchSettings, keys: "notify results_days max_stored_bytes max_running_jobs", always: ""},
@@ -687,7 +687,7 @@ var contractCases = []contractCase{
 // Values of the batch workstream's types the contract cases share.
 var (
 	vbatch = VendorBatch{API: "openai", MaxRows: 50000, MaxBytes: 200 << 20, MaxActive: 10, QueuedTokens: 1000000, WindowHours: 24,
-		ExpectedMinutes: 60, CancelMinutes: 5}
+		ExpectedMinutes: 60, CancelMinutes: 5, UploadPath: "/files/upload", FilePurpose: "batch-api", FileNameField: "file_name"}
 	flex          = FlexPolicy{MinDeadlineMS: 300000}
 	batchSettings = BatchSettings{Notify: []string{"ops"}, ResultsDays: 3, MaxStoredBytes: 1 << 30, MaxRunningJobs: 50}
 	jobSpec       = BatchJobSpec{Operation: "support.reply", Within: "2h", Deadline: &t1, Lanes: []string{LaneBatch, LaneSync},
