@@ -197,6 +197,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	// 1. Resolve, which also picks the variant and builds the effective route.
 	snap, err := a.p.Registry.Snapshot(project)
 	if err == nil {
+		err = canonicalNames(snap, &in) // an alias becomes its model, and an @level suffix the caller's level
+	}
+	if err == nil {
 		rctx := ctx
 		if in.Run != "" {
 			rctx = registry.WithoutRegistering(ctx) // a tagged call is an experiment: it registers nothing
@@ -663,9 +666,9 @@ func plainText(v string, limit int) bool {
 // checkCallInput refuses a call whose X-Bobr-* values, model name or job id are over 256 bytes, are not
 // valid UTF-8 or hold control characters; an in-process call whose call id is not a UUID, whose attempt
 // base is outside 0 to 100 or whose lane is unknown; dimensions outside 0 to 65536; a deadline that is not a
-// whole number from 1 to 600000 (0 is none); a pick that is not a model name; and one that has passed through
-// too many gateways. It empties each field it refuses, so the refused row never stores it, and the call id
-// with a refused attempt base, so the refused row never takes an id an earlier run holds.
+// whole number from 1 to 600000 (0 is none); a pick that is not a model name or alias, with an optional @level;
+// and one that has passed through too many gateways. It empties each field it refuses, so the refused row never
+// stores it, and the call id with a refused attempt base, so the refused row never takes an id an earlier run holds.
 // The error wraps core.ErrInvalid, or is errHops.
 func checkCallInput(in *CallInput) error {
 	var err error
@@ -688,9 +691,9 @@ func checkCallInput(in *CallInput) error {
 			refuse("%s must be at most %d bytes of valid UTF-8, with no control characters", f.name, maxCallField)
 		}
 	}
-	if in.Pick != "" && !core.ValidName(in.Pick) { // tenancy: a bad pick is refused, never ignored
+	if in.Pick != "" && !core.ValidModelRef(in.Pick) { // tenancy: a bad pick is refused, never ignored
 		in.Pick = ""
-		refuse("%s must be a model name", core.HeaderPick)
+		refuse("%s must be a model name or alias", core.HeaderPick)
 	}
 	if in.CallID != "" && !core.ValidID(in.CallID) {
 		in.CallID = ""

@@ -30,8 +30,8 @@ func (a *API) resolve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg)
 		return
 	}
-	if p := q.Get("pick"); p != "" && !core.ValidName(p) { // a bad pick is refused, never ignored
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "pick must be a model name")
+	if p := q.Get("pick"); p != "" && !core.ValidModelRef(p) { // a bad pick is refused, never ignored
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "pick must be a model name or alias")
 		return
 	}
 	need, err := core.ParsePrivacy(q.Get("privacy"))
@@ -57,6 +57,16 @@ func (a *API) resolve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
+	}
+	// As a call reads them: an alias is its model. An @level suffix is checked, but the level changes nothing here.
+	for _, name := range []*string{&in.RequestedModel, &in.Pick} {
+		if *name == "" {
+			continue
+		}
+		if *name, _, err = snap.CanonicalModel(*name); err != nil {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
+			return
+		}
 	}
 	if in.Type == "" {
 		// The named operation's own type, so a caller need not repeat it; else chat, as on the chat route.
