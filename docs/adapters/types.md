@@ -57,6 +57,28 @@ curl -s "$BOBR_URL/v1/audio/speech" -H "Authorization: Bearer $BOBR_KEY" \
   -d '{"input": "Thanks for your time today.", "voice": "alloy"}' -o reply.mp3
 ```
 
+`speed` (0.25 to 4) and `instructions` are OpenAI's. `voice_settings` is an object of voice settings, each key optional, at least one set: `stability`, `similarity_boost` and `style` (each a number from 0 to 1), `use_speaker_boost` (true or false) and `speed` (0.25 to 4). Another key, a wrong type or a value out of range is 400 `invalid` naming the key. bobr adds no defaults: a key you leave out is not sent. A key set to `null` counts as left out.
+
+```sh
+curl -s "$BOBR_URL/v1/audio/speech" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: call.voice' -H 'Content-Type: application/json' \
+  -d '{"input": "Thanks for your time today.", "voice": "v-123", "speed": 1.1,
+       "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}' -o reply.mp3
+```
+
+What each adapter sends:
+
+| Adapter | `speed` | `voice_settings` | `instructions` |
+| -- | -- | -- | -- |
+| `openai` (and every host on it) | sent | `unavailable` | sent |
+| `deepgram` | sent as the query parameter `speed` | `unavailable`: send `speed` | not sent |
+| `elevenlabs` | sent as `voice_settings.speed`, unless `voice_settings.speed` is set, which wins | sent with exactly the keys set | not sent |
+| `wire` | sent | `unavailable` (not part of the wire protocol yet) | sent |
+
+**A field an adapter cannot send is never dropped.** The adapter answers `unavailable` before any vendor call, so the route tries its next vendor; with none left, the call fails with 502 `unavailable`. bobr does not check a vendor's own ranges (Deepgram's speed range, for one): the vendor's 400 is `bad_request`, as for any field.
+
+**Deepgram's voices are models.** A `voice` that starts with `aura-` or `flux-` is the model sent, else the vendor model is. A model that starts with `flux-` posts to Deepgram's `/v2/speak`, any other to `/v1/speak`, with the same query, body and headers.
+
 **OCR.** A document or an image, as a URL or a base64 data URI. It goes to the vendor as it is: bobr fetches nothing for OCR.
 
 ```sh

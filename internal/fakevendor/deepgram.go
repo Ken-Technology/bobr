@@ -11,12 +11,13 @@ import (
 	"unicode/utf8"
 )
 
-// The deepgram format: prerecorded transcription on POST /v1/listen and speech on POST /v1/speak, with the key
-// in "Authorization: Token <key>".
+// The deepgram format: prerecorded transcription on POST /v1/listen and speech on POST /v1/speak (Aura voices)
+// and POST /v2/speak (Flux voices), which answer alike, with the key in "Authorization: Token <key>".
 
 func init() {
 	addFormat("POST /v1/listen", format{answer: deepgramListen, fail: deepgramFail, carries: tokenAuth("Token")})
 	addFormat("POST /v1/speak", format{answer: deepgramSpeak, fail: deepgramFail, carries: tokenAuth("Token")})
+	addFormat("POST /v2/speak", format{answer: deepgramSpeak, fail: deepgramFail, carries: tokenAuth("Token")})
 }
 
 // deepgramSpeechBytes is the length of every speech answer.

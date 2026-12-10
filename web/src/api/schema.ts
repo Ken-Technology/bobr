@@ -9149,8 +9149,29 @@ export interface components {
             };
             /** @enum {string} */
             response_format?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
+            /**
+             * @description Sent to every vendor that takes a speed; Deepgram and ElevenLabs
+             *     apply their own ranges.
+             */
             speed?: number;
             instructions?: string;
+            /**
+             * @description Voice settings, sent with exactly the keys set: bobr adds no
+             *     defaults, and a key set to null counts as left out. Another key, a
+             *     wrong type or a value out of range answers 400 `invalid` naming the
+             *     key. ElevenLabs takes them; a vendor that cannot send them answers
+             *     `unavailable` before any call, so the route tries its next vendor,
+             *     and with none left the call fails with 502 `unavailable`.
+             *     `voice_settings.speed` wins over the top-level `speed` where both
+             *     are sent.
+             */
+            voice_settings?: {
+                stability?: number;
+                similarity_boost?: number;
+                style?: number;
+                use_speaker_boost?: boolean;
+                speed?: number;
+            };
             /**
              * @description Only audio; bobr answers the whole audio, never server-sent events.
              * @enum {string}

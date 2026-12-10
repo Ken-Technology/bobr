@@ -16,8 +16,11 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// speakPath is Deepgram's text-to-speech endpoint.
-const speakPath = "/v1/speak"
+// Deepgram's text-to-speech endpoints: Aura voices on v1, Flux voices on v2.
+const (
+	speakPath     = "/v1/speak"
+	fluxSpeakPath = "/v2/speak"
+)
 
 // defaultSpeechMax is the audio cap when a request carries none: the default of BOBR_SPEECH_MAX_BYTES.
 const defaultSpeechMax = 25 << 20
@@ -37,26 +40,39 @@ var speakFormats = map[string]speakFormat{
 	"pcm":  {"linear16", "none", "audio/pcm"},
 }
 
-// Speak posts {"text": <input>} to {base_url}/v1/speak. The model is the request's voice when it starts with
-// "aura-" (Deepgram's voices are models), else the vendor model. Speed and instructions are not sent. The
-// answer is read up to req.MaxBytes; the usage is the characters Deepgram reports in dg-char-count, else the
-// input's characters, counted by bobr. Every failure is a *core.VendorError; audio over the cap, or none,
-// comes back as a response that carries the usage, together with the error.
+// Speak posts {"text": <input>}. The model is the request's voice when it starts with "aura-" or "flux-"
+// (Deepgram's voices are models), else the vendor model. A "flux-" model posts to {base_url}/v2/speak, any other
+// to {base_url}/v1/speak, with the same query, body and headers. A speed goes in the query as speed=<value>;
+// Deepgram's own range applies, and its 400 is bad_request. Instructions are not sent. voice_settings is
+// unavailable: Deepgram takes none, and bobr never drops them. The answer is read up to req.MaxBytes; the usage
+// is the characters Deepgram reports in dg-char-count, else the input's characters, counted by bobr. Every
+// failure is a *core.VendorError; audio over the cap, or none, comes back as a response that carries the usage,
+// together with the error.
 func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakRequest) (*core.SpeakResponse, error) {
 	f, ok := speakFormats[req.ResponseFormat]
 	if !ok {
 		// Another vendor of the route may give it.
 		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: deepgram cannot give response_format " + req.ResponseFormat}
 	}
+	if req.VoiceSettings != nil { // another vendor of the route may take them
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: deepgram takes no voice_settings; send speed"}
+	}
 	model := t.VendorModel
-	if strings.HasPrefix(req.Voice, "aura-") {
+	if strings.HasPrefix(req.Voice, "aura-") || strings.HasPrefix(req.Voice, "flux-") {
 		model = req.Voice
 	}
 	pairs := [][2]string{{"model", model}, {"encoding", f.encoding}}
 	if f.container != "" {
 		pairs = append(pairs, [2]string{"container", f.container})
 	}
+	if req.Speed > 0 {
+		pairs = append(pairs, [2]string{"speed", strconv.FormatFloat(req.Speed, 'f', -1, 64)})
+	}
 	q := query(t, pairs...)
+	path := speakPath
+	if strings.HasPrefix(q.Get("model"), "flux-") { // the model sent: a vendor's static query wins
+		path = fluxSpeakPath
+	}
 	body, _ := json.Marshal(struct { // a struct of one string field always encodes
 		Text string `json:"text"`
 	}{req.Input})
@@ -65,7 +81,7 @@ func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakReque
 		limit = defaultSpeechMax
 	}
 
-	status, h, raw, err := a.send(ctx, t, speakPath, q, "application/json", body, limit)
+	status, h, raw, err := a.send(ctx, t, path, q, "application/json", body, limit)
 	if errors.Is(err, errOverCap) {
 		// The vendor made and billed the audio; bobr does not buffer that much.
 		return &core.SpeakResponse{Usage: speakUsage(h, req.Input, q.Get("model"))},

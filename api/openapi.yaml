@@ -17692,8 +17692,43 @@ components:
           type: number
           minimum: 0.25
           maximum: 4
+          description: |
+            Sent to every vendor that takes a speed; Deepgram and ElevenLabs
+            apply their own ranges.
         instructions:
           type: string
+        voice_settings:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          description: |
+            Voice settings, sent with exactly the keys set: bobr adds no
+            defaults, and a key set to null counts as left out. Another key, a
+            wrong type or a value out of range answers 400 `invalid` naming the
+            key. ElevenLabs takes them; a vendor that cannot send them answers
+            `unavailable` before any call, so the route tries its next vendor,
+            and with none left the call fails with 502 `unavailable`.
+            `voice_settings.speed` wins over the top-level `speed` where both
+            are sent.
+          properties:
+            stability:
+              type: number
+              minimum: 0
+              maximum: 1
+            similarity_boost:
+              type: number
+              minimum: 0
+              maximum: 1
+            style:
+              type: number
+              minimum: 0
+              maximum: 1
+            use_speaker_boost:
+              type: boolean
+            speed:
+              type: number
+              minimum: 0.25
+              maximum: 4
         stream_format:
           type: string
           description: Only audio; bobr answers the whole audio, never server-sent events.
