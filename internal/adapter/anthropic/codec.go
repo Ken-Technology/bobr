@@ -69,6 +69,9 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 func wireEncode(req *core.Request, t core.Target, stream bool) ([]byte, error) {
 	w := &wireRequest{Model: t.VendorModel, MaxTokens: DefaultMaxTokens, Messages: []wireMessage{},
 		Temperature: req.Temperature, TopP: req.TopP, ServiceTier: t.ServiceTier, Stream: stream}
+	if t.NoTemperature {
+		w.Temperature = nil // the model takes none at this entry
+	}
 	if req.MaxTokens > 0 {
 		w.MaxTokens = req.MaxTokens
 	}

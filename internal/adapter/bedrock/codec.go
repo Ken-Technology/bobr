@@ -181,6 +181,9 @@ func encodeRequest(req *core.Request, t core.Target) ([]byte, string, error) {
 	}
 
 	inf := wireInference{Temperature: req.Temperature, TopP: req.TopP, StopSequences: req.Stop}
+	if t.NoTemperature {
+		inf.Temperature = nil // before the check below, so an otherwise empty config is still left out
+	}
 	if req.MaxTokens > 0 {
 		inf.MaxTokens = req.MaxTokens
 	}

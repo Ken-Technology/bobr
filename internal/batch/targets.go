@@ -125,10 +125,12 @@ func vendorTarget(t *Tick, snap *core.Snapshot, c core.BatchChunk) (core.Target,
 	if !ok {
 		return core.Target{}, &core.VendorError{Kind: core.ErrBadRequest, Message: "vendor " + c.Vendor + " is not registered"}
 	}
+	model := snap.Models[c.Model]
 	tg := core.Target{Project: c.Project, Model: c.Model, Vendor: c.Vendor, Adapter: vs.Adapter, BaseURL: vs.BaseURL,
-		KeyHeader: vs.KeyHeader, Headers: vs.Headers, MaxTokensField: vs.MaxTokensField, VendorModel: c.VendorModel, Tier: c.Tier}
-	if rv, ok := laneEntry(snap.Models[c.Model].Route, c.Vendor, c.Lane); ok {
-		tg.Route, tg.ServiceTier = rv, rv.ServiceTier
+		KeyHeader: vs.KeyHeader, Headers: vs.Headers, MaxTokensField: vs.MaxTokensField, VendorModel: c.VendorModel, Tier: c.Tier,
+		NoTemperature: model.Capabilities.NoTemperature}
+	if rv, ok := laneEntry(model.Route, c.Vendor, c.Lane); ok {
+		tg.Route, tg.ServiceTier, tg.NoTemperature = rv, rv.ServiceTier, rv.DropsTemperature(model.Capabilities)
 	}
 	sealed, ok := snap.Secrets[vs.KeyRef]
 	if vs.KeyRef == "" || !ok {

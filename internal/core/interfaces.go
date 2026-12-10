@@ -423,7 +423,7 @@ type Target struct {
 	Dialect         Dialect               // MergeDialect(the vendor's, the route vendor's)
 	Via             OperationType         // Route.Via
 	ThinkingBudgets map[ThinkingLevel]int // the route vendor's capabilities when set, else the model's
-	NoTemperature   bool                  // the same capabilities' NoTemperature: a bridge then sends no temperature
+	NoTemperature   bool                  // RouteVendor.DropsTemperature of the entry: no codec writes a temperature
 
 	// tenancy: ExtraBody holds top-level body fields the adapter adds, never over a field it wrote.
 	ExtraBody map[string]json.RawMessage

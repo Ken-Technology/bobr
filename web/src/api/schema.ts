@@ -5786,6 +5786,12 @@ export interface components {
             price?: components["schemas"]["Price"];
             capabilities?: components["schemas"]["Capabilities"];
             /**
+             * @description true: a call at this entry sends no temperature. false: it sends
+             *     its temperature even when the capabilities say no_temperature.
+             *     Unset: the entry's capabilities when set, else the model's.
+             */
+            no_temperature?: boolean;
+            /**
              * @description The most one attempt at this vendor may take, up to the first chunk
              *     of a stream. 0 or absent means only the call's own deadline.
              */

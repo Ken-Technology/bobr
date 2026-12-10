@@ -344,6 +344,9 @@ type RouteVendor struct {
 	// Capabilities replaces the model's Capabilities for this vendor when set.
 	// The pipeline maps the thinking level with it, once per target.
 	Capabilities *Capabilities `json:"capabilities,omitempty"`
+	// NoTemperature says whether a call at this entry sends its temperature: true sends none, false sends it
+	// even when the capabilities say no_temperature; nil leaves it to the capabilities (DropsTemperature).
+	NoTemperature *bool `json:"no_temperature,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk. A write sets at
 	// most MaxTimeoutMS.
@@ -371,6 +374,18 @@ func (rv RouteVendor) LaneOf() string {
 		return LaneSync
 	}
 	return rv.Lane
+}
+
+// DropsTemperature reports whether a call at this entry sends no temperature: NoTemperature when set, else the
+// entry's Capabilities' when set, else model, the model's capabilities.
+func (rv RouteVendor) DropsTemperature(model Capabilities) bool {
+	if rv.NoTemperature != nil {
+		return *rv.NoTemperature
+	}
+	if rv.Capabilities != nil {
+		return rv.Capabilities.NoTemperature
+	}
+	return model.NoTemperature
 }
 
 // Tier is one step of a route. The route engine tries the next tier when a tier fails.

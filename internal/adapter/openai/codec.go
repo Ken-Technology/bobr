@@ -281,7 +281,7 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 		}
 		out[key] = req.MaxTokens
 	}
-	if req.Temperature != nil {
+	if req.Temperature != nil && !t.NoTemperature {
 		out["temperature"] = *req.Temperature
 	}
 	if req.TopP != nil {

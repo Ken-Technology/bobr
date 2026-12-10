@@ -75,8 +75,14 @@ const maxAnswer = 32 << 20
 // maxRetryAfter caps the wait a vendor asks for.
 const maxRetryAfter = time.Hour
 
-// Chat serves a chat call (not streamed) through the chat mapping.
+// Chat serves a chat call (not streamed) through the chat mapping. The mapping's req carries no temperature when
+// the target takes none; the caller's request is not changed.
 func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*core.Response, error) {
+	if t.NoTemperature && req.Temperature != nil {
+		c := *req
+		c.Temperature = nil
+		req = &c
+	}
 	out, err := call[core.Response](ctx, a, t, core.TypeChat, req)
 	if out != nil && out.VendorModel == "" {
 		out.VendorModel = t.VendorModel

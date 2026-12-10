@@ -12068,6 +12068,12 @@ components:
           $ref: "#/components/schemas/Price"
         capabilities:
           $ref: "#/components/schemas/Capabilities"
+        no_temperature:
+          type: boolean
+          description: |
+            true: a call at this entry sends no temperature. false: it sends
+            its temperature even when the capabilities say no_temperature.
+            Unset: the entry's capabilities when set, else the model's.
         timeout_ms:
           type: integer
           minimum: 0

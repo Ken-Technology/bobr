@@ -422,3 +422,27 @@ func TestStreamUnsupported(t *testing.T) {
 		t.Fatalf("ChatStream: %v", err)
 	}
 }
+
+// The mapping's req carries no temperature for a target that takes none.
+func TestChatNoTemperature(t *testing.T) {
+	url, got := testVendor(t, 200, []byte(`{"reply": "hello"}`))
+	spec := core.VendorSpec{Adapter: core.AdapterMapped, Mapping: map[core.OperationType]core.Mapping{core.TypeChat: {Path: "/chat",
+		Request:  `{"req": req}`,
+		Response: `{"content": [{"type": "text", "text": resp.body.reply}], "usage": {"input_tokens": 1.0, "output_tokens": 1.0}}`}}}
+	temp := 0.3
+	req := &core.Request{Temperature: &temp,
+		Messages: []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}}}}
+	for i, noTemp := range []bool{true, false} {
+		tg := target(url, spec)
+		tg.NoTemperature = noTemp
+		if _, err := New(nil).Chat(context.Background(), tg, req); err != nil {
+			t.Fatal(err)
+		}
+		if sent := strings.Contains(string(got()[i].Body), `"temperature"`); sent == noTemp {
+			t.Errorf("NoTemperature %v: body %s", noTemp, got()[i].Body)
+		}
+	}
+	if req.Temperature == nil {
+		t.Error("the caller's request was changed")
+	}
+}
