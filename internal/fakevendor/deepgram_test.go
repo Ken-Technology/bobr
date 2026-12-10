@@ -119,6 +119,60 @@ func TestDeepgramListen(t *testing.T) {
 	}
 }
 
+func TestDeepgramListenMultichannel(t *testing.T) {
+	v := Start(t)
+	v.Key = "k-dg"
+	var out struct {
+		Metadata struct {
+			Duration float64 `json:"duration"`
+			Channels int     `json:"channels"`
+		} `json:"metadata"`
+		Results struct {
+			Channels []struct {
+				Alternatives []struct {
+					Transcript string `json:"transcript"`
+					Words      []struct {
+						Word           string `json:"word"`
+						PunctuatedWord string `json:"punctuated_word"`
+					} `json:"words"`
+				} `json:"alternatives"`
+			} `json:"channels"`
+			Utterances []struct {
+				Channel    *int   `json:"channel"`
+				Transcript string `json:"transcript"`
+			} `json:"utterances"`
+		} `json:"results"`
+	}
+	resp, body := deepgramPost(t, v, "/v1/listen?model=nova-3&multichannel=true", "application/json", "Token k-dg",
+		`{"url":"https://example.com/call.mp3"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("%v: %s", err, body)
+	}
+	chs, us := out.Results.Channels, out.Results.Utterances
+	if out.Metadata.Duration != 12.5 || out.Metadata.Channels != 2 || len(chs) != 2 || len(chs[0].Alternatives) != 1 || len(chs[1].Alternatives) != 1 {
+		t.Fatalf("answer %s", body)
+	}
+	a0, a1 := chs[0].Alternatives[0], chs[1].Alternatives[0]
+	if a0.Transcript != "hello" || len(a0.Words) != 1 || a0.Words[0].PunctuatedWord != "Hello" ||
+		a1.Transcript != "world." || len(a1.Words) != 1 || a1.Words[0].PunctuatedWord != "world." {
+		t.Fatalf("channels %s", body)
+	}
+	if len(us) != 2 || us[0].Channel == nil || *us[0].Channel != 0 || us[0].Transcript != "Hello" ||
+		us[1].Channel == nil || *us[1].Channel != 1 || us[1].Transcript != "world." {
+		t.Fatalf("utterances %s", body)
+	}
+
+	// multichannel=false answers the usual single channel.
+	_, body = deepgramPost(t, v, "/v1/listen?model=nova-3&multichannel=false", "application/json", "Token k-dg",
+		`{"url":"https://example.com/call.mp3"}`)
+	if err := json.Unmarshal(body, &out); err != nil || out.Metadata.Channels != 1 || len(out.Results.Channels) != 1 {
+		t.Fatalf("multichannel=false: %s", body)
+	}
+}
+
 func TestDeepgramSpeak(t *testing.T) {
 	v := Start(t)
 	v.Key = "k-dg"

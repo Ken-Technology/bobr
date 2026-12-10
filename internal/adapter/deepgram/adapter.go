@@ -8,7 +8,9 @@
 //
 // Every request carries the vendor's static query (VendorSpec.Query), which wins over any key the adapter
 // sets, and the key as "Authorization: Token <key>", or bare in the vendor's key_header when that is another
-// header.
+// header. A call that relies on a privacy "request" claim also carries the claim's headers, and its body fields
+// as query parameters, never over a parameter already set: Deepgram takes its options in the query, so a claim
+// {"mip_opt_out": true} is sent as mip_opt_out=true.
 //
 // Deepgram answers an error as {"err_code", "err_msg", "request_id"} or {"category", "message", "details"}.
 // The message is err_msg, else message, else the status text, cut to 300 bytes. The kinds:
@@ -31,9 +33,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -71,6 +75,7 @@ func init() {
 		Auth:      []string{core.AuthHeader},
 		KeyHeader: "Authorization",
 	})
+	core.DeclarePrivacyRequest("deepgram") // send sets Target.Headers; withClaim adds Target.ExtraBody to the query
 }
 
 var (
@@ -145,6 +150,42 @@ func query(t core.Target, pairs ...[2]string) url.Values {
 		}
 	}
 	return q
+}
+
+// withClaim adds a privacy request claim's body fields (t.ExtraBody) to q as query parameters, never over a
+// parameter q already holds (the vendor's static query, then bobr's own). Deepgram takes its options in the
+// query, so a claim such as {"mip_opt_out": true} is sent as mip_opt_out=true. A string goes unquoted, a boolean
+// or number as its JSON text; any other value is bad_request, before any call.
+func withClaim(q url.Values, t core.Target) (url.Values, error) {
+	for _, k := range slices.Sorted(maps.Keys(t.ExtraBody)) {
+		if q.Has(k) {
+			continue
+		}
+		d := json.NewDecoder(bytes.NewReader(t.ExtraBody[k]))
+		d.UseNumber()
+		var v any
+		err := d.Decode(&v)
+		if err == nil && d.Decode(new(any)) != io.EOF {
+			err = errors.New("data after the value")
+		}
+		var s string
+		switch x := v.(type) {
+		case string:
+			s = x
+		case bool:
+			s = strconv.FormatBool(x)
+		case json.Number:
+			s = x.String()
+		default: // an object, an array or null
+			err = errors.New("not a string, number or boolean")
+		}
+		if err != nil {
+			return nil, &core.VendorError{Kind: core.ErrBadRequest,
+				Message: "bobr: a deepgram request claim's body field " + k + " must be a string, number or boolean"}
+		}
+		q.Set(k, s)
+	}
+	return q, nil
 }
 
 // classify maps an error answer to a VendorError with the table in this package's doc comment.

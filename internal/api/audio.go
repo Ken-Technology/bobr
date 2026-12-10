@@ -73,8 +73,9 @@ func (a *API) audioTranscriptions(w http.ResponseWriter, r *http.Request) {
 			ResponseFormat         string               `json:"response_format"`
 			TimestampGranularities []string             `json:"timestamp_granularities,omitempty"`
 			Diarize                bool                 `json:"diarize,omitempty"`
+			Multichannel           bool                 `json:"multichannel,omitempty"`
 			Media                  []core.CapturedMedia `json:"media"`
-		}{model, req.Language, req.Prompt, req.ResponseFormat, req.TimestampGranularities, req.Diarize,
+		}{model, req.Language, req.Prompt, req.ResponseFormat, req.TimestampGranularities, req.Diarize, req.Multichannel,
 			[]core.CapturedMedia{core.DescribeMedia("input", req.Media)}})
 		response, _ = json.Marshal(out)
 		return request, response
@@ -102,7 +103,8 @@ func (a *API) audioTranscriptions(w http.ResponseWriter, r *http.Request) {
 			Text     string                   `json:"text"`
 			Segments []core.TranscribeSegment `json:"segments"`
 			Words    []core.TranscribeWord    `json:"words,omitempty"`
-		}{"transcribe", out.Language, out.Duration, out.Text, segments, out.Words})
+			Channels []core.TranscribeChannel `json:"channels,omitempty"`
+		}{"transcribe", out.Language, out.Duration, out.Text, segments, out.Words, out.Channels})
 	default:
 		writeJSON(w, http.StatusOK, struct {
 			Text string `json:"text"`
@@ -141,6 +143,11 @@ func transcribeRequest(contentType string, body []byte) (*core.TranscribeRequest
 				return nil, "", errors.New("diarize must be true or false")
 			}
 		}
+		if v, ok := first("multichannel"); ok {
+			if req.Multichannel, err = strconv.ParseBool(v); err != nil {
+				return nil, "", errors.New("multichannel must be true or false")
+			}
+		}
 		if v, ok := first("stream"); ok {
 			if stream, err := strconv.ParseBool(v); err == nil && stream {
 				return nil, "", errors.New("stream is not supported; bobr answers the whole transcription")
@@ -166,6 +173,9 @@ func transcribeRequest(contentType string, body []byte) (*core.TranscribeRequest
 		}
 		if raw, ok := embedField(top, "diarize"); ok && json.Unmarshal(raw, &req.Diarize) != nil {
 			return nil, "", errors.New("diarize must be true or false")
+		}
+		if raw, ok := embedField(top, "multichannel"); ok && json.Unmarshal(raw, &req.Multichannel) != nil {
+			return nil, "", errors.New("multichannel must be true or false")
 		}
 		if raw, ok := embedField(top, "timestamp_granularities"); ok && json.Unmarshal(raw, &req.TimestampGranularities) != nil {
 			return nil, "", errors.New("timestamp_granularities must be an array of strings")

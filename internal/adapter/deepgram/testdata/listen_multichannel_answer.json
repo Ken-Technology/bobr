@@ -1,0 +1,13 @@
+{
+  "metadata": {"request_id": "r-1", "duration": 12.5, "channels": 2},
+  "results": {
+    "channels": [
+      {"detected_language": "en", "alternatives": [{"transcript": "hello", "words": [{"word": "hello", "punctuated_word": "Hello", "start": 0.0, "end": 0.5}]}]},
+      {"alternatives": [{"transcript": "world.", "words": [{"word": "world", "punctuated_word": "world.", "start": 0.6, "end": 1.0}]}]}
+    ],
+    "utterances": [
+      {"start": 0.0, "end": 0.5, "transcript": "Hello", "channel": 0, "speaker": 0},
+      {"start": 0.6, "end": 1.0, "transcript": "world.", "channel": 1, "speaker": 0}
+    ]
+  }
+}

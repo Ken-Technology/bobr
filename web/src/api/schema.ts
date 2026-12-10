@@ -910,6 +910,16 @@ export interface paths {
          *     segments (each with its `speaker` when the call asked to diarize) and
          *     the words. The call is priced by the seconds the vendor reports.
          *
+         *     `multichannel` asks for one transcript per audio channel, such as a
+         *     call recorded with one speaker on each channel. Only vendors that can
+         *     split channels serve it (the `deepgram` adapter, and a `mapped` vendor
+         *     whose transcription mapping reads `req.multichannel`); the others
+         *     answer `unavailable`, so the route tries its next vendor. The answer's
+         *     `text` is the channels' texts joined with a newline, in channel order;
+         *     `verbose_json` adds `channels` and tags each segment with its
+         *     `channel`. Deepgram bills each channel's audio, so its units are the
+         *     seconds times the channels it answered.
+         *
          *     Limits: the body is read up to `BOBR_MEDIA_MAX_BYTES` (100 MiB by
          *     default, never above `BOBR_BODY_BUDGET`); a larger body answers 413.
          *     Send large audio as a URL. A URL goes to the vendor as it is when the
@@ -9195,6 +9205,8 @@ export interface components {
             "timestamp_granularities[]"?: ("segment" | "word")[];
             /** @description Ask the vendor to tell the speakers apart (a bobr extension). */
             diarize?: boolean;
+            /** @description One transcript per audio channel (a bobr extension); only vendors that can split channels serve it, the others answer unavailable. */
+            multichannel?: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -9215,6 +9227,8 @@ export interface components {
             response_format?: "json" | "text" | "verbose_json";
             timestamp_granularities?: ("segment" | "word")[];
             diarize?: boolean;
+            /** @description One transcript per audio channel; only vendors that can split channels serve it, the others answer unavailable. */
+            multichannel?: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -9229,8 +9243,10 @@ export interface components {
             duration: number;
             text: string;
             segments: components["schemas"]["TranscriptionSegment"][];
-            /** @description Present when the answer has words. */
+            /** @description Present when the answer has words. A multichannel answer keeps its words in each channel. */
             words?: components["schemas"]["TranscriptionWord"][];
+            /** @description Present for a multichannel call, one entry per audio channel in channel order. `text` is their texts joined with a newline. */
+            channels?: components["schemas"]["TranscriptionChannel"][];
         };
         TranscriptionSegment: {
             id: number;
@@ -9239,6 +9255,16 @@ export interface components {
             text: string;
             /** @description Set when the call asked to diarize. */
             speaker?: string;
+            /** @description The segment's audio channel, set for a multichannel call. */
+            channel?: number;
+        };
+        TranscriptionChannel: {
+            /** @description The audio channel, from 0. */
+            channel: number;
+            text: string;
+            /** @description The language the vendor detected on this channel, when it says. */
+            language?: string;
+            words?: components["schemas"]["TranscriptionWord"][];
         };
         TranscriptionWord: {
             word: string;

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"unicode/utf8"
 )
@@ -25,7 +26,9 @@ const deepgramSpeechBytes = 1024
 
 // deepgramListen answers a transcription: a JSON body must hold a url, any other body must not be empty (else
 // 400). The answer is always the same: "hello world", 12.5 seconds, two words and two utterances, each with
-// its speaker, whether or not the request asked to diarize.
+// its speaker, whether or not the request asked to diarize. With multichannel=true in the query it answers two
+// channels instead, "hello" (the word Hello) on channel 0 and "world." on channel 1, metadata.channels 2, and
+// utterances that carry their channel.
 func deepgramListen(w http.ResponseWriter, req Request, _ Reply) {
 	if mt, _, _ := mime.ParseMediaType(req.Header.Get("Content-Type")); mt == "application/json" {
 		var in struct {
@@ -53,6 +56,27 @@ func deepgramListen(w http.ResponseWriter, req Request, _ Reply) {
 		End        float64 `json:"end"`
 		Transcript string  `json:"transcript"`
 		Speaker    int     `json:"speaker"`
+		Channel    *int    `json:"channel,omitempty"`
+	}
+	if q, _ := url.ParseQuery(req.Query); q.Get("multichannel") == "true" {
+		channel := func(transcript string, only word) map[string]any {
+			return map[string]any{"alternatives": []any{map[string]any{"transcript": transcript, "confidence": 0.98, "words": []word{only}}}}
+		}
+		zero, one := 0, 1
+		writeJSON(w, http.StatusOK, map[string]any{
+			"metadata": map[string]any{"request_id": "fake-dg-request", "duration": 12.5, "channels": 2},
+			"results": map[string]any{
+				"channels": []any{
+					channel("hello", word{Word: "hello", Start: 0.0, End: 0.5, Confidence: 0.99, Speaker: 0, PunctuatedWord: "Hello"}),
+					channel("world.", word{Word: "world", Start: 0.6, End: 1.0, Confidence: 0.97, Speaker: 0, PunctuatedWord: "world."}),
+				},
+				"utterances": []utterance{
+					{ID: "fake-u1", Start: 0.0, End: 0.5, Transcript: "Hello", Speaker: 0, Channel: &zero},
+					{ID: "fake-u2", Start: 0.6, End: 1.0, Transcript: "world.", Speaker: 0, Channel: &one},
+				},
+			},
+		})
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"metadata": map[string]any{"request_id": "fake-dg-request", "duration": 12.5, "channels": 1},

@@ -130,8 +130,13 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 }
 
 // Transcribe serves a transcription call through the transcription mapping. The media goes to the vendor as
-// req.url: its URL, never fetched by bobr, or a data URI of its bytes.
+// req.url: its URL, never fetched by bobr, or a data URI of its bytes. A multichannel request is unavailable,
+// before any call, unless the mapping's request reads req.multichannel: the route tries its next vendor.
 func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.TranscribeRequest) (*core.TranscribeResponse, error) {
+	if req.Multichannel && !strings.Contains(t.VendorSpec.Mapping[core.TypeTranscription].Request, "req.multichannel") {
+		return nil, &core.VendorError{Kind: core.ErrUnavailable,
+			Message: "bobr: vendor " + t.Vendor + "'s transcription mapping reads no req.multichannel"}
+	}
 	return call[core.TranscribeResponse](ctx, a, t, core.TypeTranscription, req)
 }
 

@@ -108,8 +108,11 @@ type transcribeAnswer struct {
 
 // Transcribe posts the request to {base_url}/transcribe. Media given as a URL goes as url and is never fetched:
 // the vendor can. Media given as bytes goes base64 in data. An answer with no units is billed by its duration,
-// in seconds.
+// in seconds. A multichannel request is unavailable, before any call: the route tries its next vendor.
 func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.TranscribeRequest) (*core.TranscribeResponse, error) {
+	if req.Multichannel {
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: wire cannot transcribe channels apart"}
+	}
 	body := transcribeBody{Model: t.VendorModel, MIME: req.Media.MIME, Name: req.Media.Name, Language: req.Language,
 		Prompt: req.Prompt, Diarize: req.Diarize, ResponseFormat: req.ResponseFormat, TimestampGranularities: req.TimestampGranularities}
 	if req.Media.URL != "" {

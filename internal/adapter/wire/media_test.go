@@ -43,6 +43,18 @@ func TestTranscribeURLNotFetched(t *testing.T) {
 	}
 }
 
+func TestTranscribeMultichannelUnavailable(t *testing.T) {
+	srv, g := wireServer(t, answerJSON(200, `{"text":"hi","duration":3}`))
+	req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/a.mp3"}, Multichannel: true}
+	resp, err := New(outbound.NewClient(false)).Transcribe(context.Background(), testTarget(srv.URL, "stt-v1"), req)
+	if ve := vendorErr(t, err); resp != nil || ve.Kind != core.ErrUnavailable || ve.Message != "bobr: wire cannot transcribe channels apart" {
+		t.Fatalf("%+v %+v", resp, ve)
+	}
+	if method, _, _, _ := g.get(); method != "" {
+		t.Fatal("the vendor got a request")
+	}
+}
+
 func TestTranscribeBytes(t *testing.T) {
 	srv, g := wireServer(t, answerJSON(200, `{"text":"hello world","language":"en","duration":12.5,
 		"segments":[{"id":0,"start":0,"end":12.5,"text":"hello world"}]}`))

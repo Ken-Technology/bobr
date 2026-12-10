@@ -190,3 +190,91 @@ func TestDeepgramWrongTypeRefused(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
 	}
 }
+
+func TestDeepgramMultichannelByURL(t *testing.T) {
+	srv, fake := dgSetup(t)
+	srv.MustCLI(t, "model", "add", "nova-x", "--type", "transcription", "--tier", "fake-dg=nova-3")
+	srv.MustCLI(t, "price", "set", "nova-x", "--per-unit", "0.0001", "--unit-kind", "second")
+	srv.MustCLI(t, "op", "add", "call.dg", "--group", "support", "--type", "transcription", "--model", "nova-x")
+	resp, raw := srv.Do(t, "POST", "/v1/audio/transcriptions",
+		`{"url": "https://example.com/call.mp3", "multichannel": true, "response_format": "verbose_json"}`, core.HeaderOperation, "call.dg")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", resp.StatusCode, raw)
+	}
+	var out struct {
+		Text     string                   `json:"text"`
+		Channels []core.TranscribeChannel `json:"channels"`
+		Segments []core.TranscribeSegment `json:"segments"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.Text != "hello\nworld." || len(out.Channels) != 2 ||
+		out.Channels[1].Channel != 1 || out.Channels[1].Text != "world." || len(out.Segments) != 2 ||
+		out.Segments[0].Channel == nil || *out.Segments[0].Channel != 0 || out.Segments[1].Channel == nil || *out.Segments[1].Channel != 1 {
+		t.Fatalf("answer %s (%v)", raw, err)
+	}
+	if !strings.Contains(string(raw), `"channel":0`) || !strings.Contains(string(raw), `"channel":1`) {
+		t.Fatalf("answer %s", raw)
+	}
+	got := dgFakeRequests(t, fake)
+	if len(got) != 1 {
+		t.Fatalf("the fake got %d requests", len(got))
+	}
+	q := dgQuery(t, got[0].Query)
+	if q.Get("multichannel") != "true" || q.Get("utterances") != "true" || string(got[0].Body) != `{"url":"https://example.com/call.mp3"}` {
+		t.Fatalf("the fake got %s %s", got[0].Query, got[0].Body)
+	}
+	// Deepgram bills each channel's audio: 12.5 seconds times 2 channels.
+	if row := dgOneRow(t, srv, resp); row.Usage.Units != 25 || row.CostUSD != 0.0025 {
+		t.Fatalf("row %+v", row)
+	}
+
+	// json answers the joined text only, and text the joined text as is.
+	resp, raw = srv.Do(t, "POST", "/v1/audio/transcriptions",
+		`{"url": "https://example.com/call.mp3", "multichannel": true}`, core.HeaderOperation, "call.dg")
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(raw)) != `{"text":"hello\nworld."}` {
+		t.Fatalf("json: %d %q", resp.StatusCode, raw)
+	}
+	resp, raw = srv.Do(t, "POST", "/v1/audio/transcriptions",
+		`{"url": "https://example.com/call.mp3", "multichannel": true, "response_format": "text"}`, core.HeaderOperation, "call.dg")
+	if resp.StatusCode != http.StatusOK || string(raw) != "hello\nworld." {
+		t.Fatalf("text: %d %q", resp.StatusCode, raw)
+	}
+
+	// A single-channel call answers no channels.
+	resp, raw = srv.Do(t, "POST", "/v1/audio/transcriptions",
+		`{"url": "https://example.com/call.mp3", "response_format": "verbose_json"}`, core.HeaderOperation, "call.dg")
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(raw), `"channel`) {
+		t.Fatalf("single channel: %d %s", resp.StatusCode, raw)
+	}
+
+	// multichannel must be a boolean.
+	resp, raw = srv.Do(t, "POST", "/v1/audio/transcriptions",
+		`{"url": "https://example.com/call.mp3", "multichannel": "yes"}`, core.HeaderOperation, "call.dg")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), "multichannel must be true or false") {
+		t.Fatalf("bad multichannel: %d %s", resp.StatusCode, raw)
+	}
+}
+
+func TestDeepgramMipOptOutClaim(t *testing.T) {
+	srv := servertest.Start(t)
+	fake := fakevendor.Start(t)
+	fake.Key = "k-dg"
+	srv.MustCLI(t, "vendor", "add", "fake-dg", "--adapter", "deepgram", "--base-url", fake.URL)
+	srv.MustCLI(t, "vendor", "key", "set", "fake-dg", "--value", "k-dg")
+	srv.MustCLI(t, "set", "vendor", "fake-dg", "--patch",
+		`{"privacy":{"no_training":"request","request":{"body":{"mip_opt_out":true}}}}`, "--reason", "mip_opt_out on request")
+	srv.MustCLI(t, "group", "add", "support")
+	srv.MustCLI(t, "model", "add", "nova-x", "--type", "transcription", "--tier", "fake-dg=nova-3")
+	srv.MustCLI(t, "op", "add", "call.dg", "--group", "support", "--type", "transcription", "--model", "nova-x")
+	body := `{"url": "https://example.com/call.mp3"}`
+	if resp, raw := srv.Do(t, "POST", "/v1/audio/transcriptions", body, core.HeaderOperation, "call.dg",
+		core.HeaderPrivacy, "no-training"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("with the need: %d %s", resp.StatusCode, raw)
+	}
+	if resp, raw := srv.Do(t, "POST", "/v1/audio/transcriptions", body, core.HeaderOperation, "call.dg"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("without: %d %s", resp.StatusCode, raw)
+	}
+	got := dgFakeRequests(t, fake)
+	if len(got) != 2 || dgQuery(t, got[0].Query).Get("mip_opt_out") != "true" || dgQuery(t, got[1].Query).Has("mip_opt_out") {
+		t.Fatalf("the fake got %+v", got)
+	}
+}

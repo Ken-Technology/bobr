@@ -46,6 +46,7 @@ type listenAnswer struct {
 			End        float64 `json:"end"`
 			Transcript string  `json:"transcript"`
 			Speaker    *int    `json:"speaker"`
+			Channel    *int    `json:"channel"`
 		} `json:"utterances"`
 	} `json:"results"`
 }
@@ -54,17 +55,34 @@ type listenAnswer struct {
 // Deepgram to fetch: bobr never fetches it, and refuses one that names localhost or an address its own media
 // fetch refuses (see privateHost). Other media goes as its bytes, with its MIME type. The request's
 // prompt and timestamp granularities are not sent: Deepgram's prerecorded API has no prompt, and word timings
-// always come back. The usage is the seconds Deepgram reports. Every failure is a *core.VendorError; an
-// answer with no transcript comes back as the response, which carries the usage, together with the error.
+// always come back. A privacy request claim's body fields go in the query (see withClaim).
+//
+// A multichannel request sends multichannel=true and utterances=true. Its answer holds one TranscribeChannel per
+// channel Deepgram answered, in order, each with its words; Text is their texts joined with "\n", the top-level
+// Words stay empty, and the segments are Deepgram's utterances in its order, each with its channel (and its
+// speaker when the request also asked to diarize).
+//
+// The usage is the seconds Deepgram reports, times the channels it answered when multichannel=true was sent:
+// Deepgram bills each channel's audio. Every failure is a *core.VendorError; an answer with no transcript comes
+// back as the response, which carries the usage, together with the error.
 func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.TranscribeRequest) (*core.TranscribeResponse, error) {
 	pairs := [][2]string{{"model", t.VendorModel}, {"smart_format", "true"}}
 	if req.Language != "" {
 		pairs = append(pairs, [2]string{"language", req.Language})
 	}
-	if req.Diarize {
-		pairs = append(pairs, [2]string{"diarize", "true"}, [2]string{"utterances", "true"})
+	if req.Diarize || req.Multichannel {
+		pairs = append(pairs, [2]string{"utterances", "true"})
 	}
-	q := query(t, pairs...)
+	if req.Diarize {
+		pairs = append(pairs, [2]string{"diarize", "true"})
+	}
+	if req.Multichannel {
+		pairs = append(pairs, [2]string{"multichannel", "true"})
+	}
+	q, err := withClaim(query(t, pairs...), t)
+	if err != nil {
+		return nil, err
+	}
 
 	var body []byte
 	var contentType string
@@ -111,11 +129,12 @@ func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.Trans
 		out.Usage.Facts = map[string]string{core.FactDiarize: "true"}
 	}
 	channels := answer.Results.Channels
+	if q.Get("multichannel") == "true" && len(channels) > 1 {
+		out.Usage.Units *= float64(len(channels)) // Deepgram bills each channel's audio
+	}
 	if len(channels) == 0 || len(channels[0].Alternatives) == 0 {
 		return out, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: status, Message: "the vendor's answer holds no transcript"}
 	}
-	alt := channels[0].Alternatives[0]
-	out.Text = alt.Transcript // an empty transcript is valid: silence
 	out.Language = cmp.Or(channels[0].DetectedLanguage, req.Language)
 	speaker := func(s *int) string {
 		if !req.Diarize || s == nil {
@@ -123,6 +142,31 @@ func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.Trans
 		}
 		return strconv.Itoa(*s)
 	}
+	if req.Multichannel {
+		texts := make([]string, 0, len(channels))
+		for i, ch := range channels {
+			c := core.TranscribeChannel{Channel: i, Language: ch.DetectedLanguage}
+			if len(ch.Alternatives) > 0 {
+				c.Text = ch.Alternatives[0].Transcript
+				for _, w := range ch.Alternatives[0].Words {
+					c.Words = append(c.Words, core.TranscribeWord{
+						Word: cmp.Or(w.PunctuatedWord, w.Word), Start: w.Start, End: w.End, Speaker: speaker(w.Speaker),
+					})
+				}
+			}
+			out.Channels = append(out.Channels, c)
+			texts = append(texts, c.Text)
+		}
+		out.Text = strings.Join(texts, "\n")
+		for i, u := range answer.Results.Utterances {
+			out.Segments = append(out.Segments, core.TranscribeSegment{
+				ID: i, Start: u.Start, End: u.End, Text: u.Transcript, Speaker: speaker(u.Speaker), Channel: u.Channel,
+			})
+		}
+		return out, nil
+	}
+	alt := channels[0].Alternatives[0]
+	out.Text = alt.Transcript // an empty transcript is valid: silence
 	for _, w := range alt.Words {
 		out.Words = append(out.Words, core.TranscribeWord{
 			Word: cmp.Or(w.PunctuatedWord, w.Word), Start: w.Start, End: w.End, Speaker: speaker(w.Speaker),

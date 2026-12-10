@@ -74,6 +74,14 @@ func (r *recorder) one(t *testing.T) recorded {
 	return got[0]
 }
 
+// none fails the test when the server got a request.
+func (r *recorder) none(t *testing.T) {
+	t.Helper()
+	if n := len(r.requests()); n != 0 {
+		t.Fatalf("the server got %d requests, want none", n)
+	}
+}
+
 // target is vendor fake-dg at url, key k-dg, vendor model model, with the static query.
 func target(url, model string, static map[string]string) core.Target {
 	return core.Target{Project: "demo", Model: "nova-x", Vendor: "fake-dg", Adapter: "deepgram", BaseURL: url,

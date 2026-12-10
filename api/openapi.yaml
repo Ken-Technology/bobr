@@ -2097,6 +2097,16 @@ paths:
         segments (each with its `speaker` when the call asked to diarize) and
         the words. The call is priced by the seconds the vendor reports.
 
+        `multichannel` asks for one transcript per audio channel, such as a
+        call recorded with one speaker on each channel. Only vendors that can
+        split channels serve it (the `deepgram` adapter, and a `mapped` vendor
+        whose transcription mapping reads `req.multichannel`); the others
+        answer `unavailable`, so the route tries its next vendor. The answer's
+        `text` is the channels' texts joined with a newline, in channel order;
+        `verbose_json` adds `channels` and tags each segment with its
+        `channel`. Deepgram bills each channel's audio, so its units are the
+        seconds times the channels it answered.
+
         Limits: the body is read up to `BOBR_MEDIA_MAX_BYTES` (100 MiB by
         default, never above `BOBR_BODY_BUDGET`); a larger body answers 413.
         Send large audio as a URL. A URL goes to the vendor as it is when the
@@ -17803,6 +17813,9 @@ components:
         diarize:
           type: boolean
           description: Ask the vendor to tell the speakers apart (a bobr extension).
+        multichannel:
+          type: boolean
+          description: One transcript per audio channel (a bobr extension); only vendors that can split channels serve it, the others answer unavailable.
     TranscriptionJSONRequest:
       type: object
       description: bobr's JSON transcription request. Give exactly one of url and data.
@@ -17842,6 +17855,9 @@ components:
               - word
         diarize:
           type: boolean
+        multichannel:
+          type: boolean
+          description: One transcript per audio channel; only vendors that can split channels serve it, the others answer unavailable.
     Transcription:
       type: object
       required: [text]
@@ -17868,9 +17884,14 @@ components:
             $ref: "#/components/schemas/TranscriptionSegment"
         words:
           type: array
-          description: Present when the answer has words.
+          description: Present when the answer has words. A multichannel answer keeps its words in each channel.
           items:
             $ref: "#/components/schemas/TranscriptionWord"
+        channels:
+          type: array
+          description: Present for a multichannel call, one entry per audio channel in channel order. `text` is their texts joined with a newline.
+          items:
+            $ref: "#/components/schemas/TranscriptionChannel"
     TranscriptionSegment:
       type: object
       required: [id, start, end, text]
@@ -17886,6 +17907,27 @@ components:
         speaker:
           type: string
           description: Set when the call asked to diarize.
+        channel:
+          type: integer
+          minimum: 0
+          description: The segment's audio channel, set for a multichannel call.
+    TranscriptionChannel:
+      type: object
+      required: [channel, text]
+      properties:
+        channel:
+          type: integer
+          minimum: 0
+          description: The audio channel, from 0.
+        text:
+          type: string
+        language:
+          type: string
+          description: The language the vendor detected on this channel, when it says.
+        words:
+          type: array
+          items:
+            $ref: "#/components/schemas/TranscriptionWord"
     TranscriptionWord:
       type: object
       required: [word, start, end]
