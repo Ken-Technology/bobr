@@ -72,7 +72,8 @@ func TestDialAcceptEcho(t *testing.T) {
 		t.Fatalf("handshake: %d %v", resp.StatusCode, resp.Header)
 	}
 	big := strings.Repeat("a", 70000) // a 64-bit length
-	for _, msg := range []string{"hello", strings.Repeat("b", 300), big} {
+	for _, msg := range []string{"hello", strings.Repeat("b", 300), big,
+		"", strings.Repeat("c", 125), strings.Repeat("d", 126), strings.Repeat("e", 65535), strings.Repeat("f", 65536)} {
 		if err := c.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(msg), true)); err != nil {
 			t.Fatal(err)
 		}
@@ -111,6 +112,20 @@ func TestCheckUpgrade(t *testing.T) {
 	if err := wsproto.CheckUpgrade(r); err != nil {
 		t.Fatal(err)
 	}
+	for name, spoil := range map[string]func(r *http.Request){
+		"POST":          func(r *http.Request) { r.Method = http.MethodPost },
+		"HTTP/1.0":      func(r *http.Request) { r.Proto, r.ProtoMinor = "HTTP/1.0", 0 },
+		"HTTP/2":        func(r *http.Request) { r.Proto, r.ProtoMajor, r.ProtoMinor = "HTTP/2.0", 2, 0 },
+		"no Connection": func(r *http.Request) { r.Header.Set("Connection", "keep-alive") },
+		"version 8":     func(r *http.Request) { r.Header.Set("Sec-WebSocket-Version", "8") },
+		"short key":     func(r *http.Request) { r.Header.Set("Sec-WebSocket-Key", "c2hvcnQ=") },
+	} {
+		bad := r.Clone(context.Background())
+		spoil(bad)
+		if wsproto.CheckUpgrade(bad) == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
 }
 
 func TestReadFrameRules(t *testing.T) {
@@ -125,6 +140,8 @@ func TestReadFrameRules(t *testing.T) {
 		"fragmented ping":      {true, []byte{0x09, 0x00}, wsproto.ErrProtocol},
 		"reserved opcode":      {true, []byte{0x83, 0x00}, wsproto.ErrProtocol},
 		"over max":             {true, wsproto.Encode(wsproto.OpBinary, make([]byte, 9), false), wsproto.ErrTooBig},
+		"126-byte ping":        {true, []byte{0x89, 126, 0, 126}, wsproto.ErrProtocol},
+		"length's top bit set": {true, []byte{0x82, 127, 0x80, 0, 0, 0, 0, 0, 0, 0}, wsproto.ErrProtocol},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, b := net.Pipe()
@@ -139,14 +156,41 @@ func TestReadFrameRules(t *testing.T) {
 	}
 }
 
+// A write that fails may cut a frame, so nothing is written after it: a close would be read as that
+// frame's payload.
+func TestNothingIsWrittenAfterAFailedWrite(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	c := wsproto.NewConn(a, false)
+	c.WriteIdle = 50 * time.Millisecond
+	go func() { _, _ = io.ReadFull(b, make([]byte, 1024)) }() // takes 1 KiB, then stops reading
+	if err := c.WriteRaw(wsproto.Encode(wsproto.OpBinary, make([]byte, 256<<10), false)); err == nil {
+		t.Fatal("a frame nobody read went out")
+	}
+	more := make(chan int, 1)
+	go func() { // reads again: a close written now would arrive here
+		_ = b.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		n, _ := b.Read(make([]byte, 64))
+		more <- n
+	}()
+	if err := c.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", false)); err == nil {
+		t.Fatal("a close went out after a failed write")
+	}
+	if n := <-more; n != 0 {
+		t.Fatalf("read %d more bytes", n)
+	}
+}
+
 // wrapped stands for a server's writer wrapper: it reaches the connection only through Unwrap.
 type wrapped struct{ http.ResponseWriter }
 
 func (w wrapped) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-func TestAcceptClearsTheDeadline(t *testing.T) {
+// The server's write deadline, set before the handler, must not cut the socket off. net/http clears it on
+// Hijack today and Accept clears it again; this pins the behavior whichever does it.
+func TestAcceptOutlivesTheWriteDeadline(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// The server's write deadline, set before the handler, must not cut the socket off.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(50 * time.Millisecond))
 		c, err := wsproto.Accept(wrapped{w}, r, nil)
 		if err != nil {
@@ -236,26 +280,44 @@ func TestAcceptKeepsBytesSentWithTheUpgrade(t *testing.T) {
 	}
 }
 
-func TestDialNeverOffersOrTakesAnExtension(t *testing.T) {
-	offered := make(chan string, 1)
+// Dial offers no extension or subprotocol, even when the caller's headers name one, and refuses a 101 that
+// is not a plain answer to its request.
+func TestDialRefusesABad101(t *testing.T) {
+	offered := make(chan string, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		offered <- r.Header.Get("Sec-WebSocket-Extensions")
+		offered <- r.Header.Get("Sec-WebSocket-Extensions") + r.Header.Get("Sec-WebSocket-Protocol")
 		nc, rw, err := http.NewResponseController(w).Hijack()
 		if err != nil {
 			return
 		}
 		defer nc.Close()
-		_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
-			wsproto.AcceptKey(r.Header.Get("Sec-WebSocket-Key")) + "\r\nSec-WebSocket-Extensions: permessage-deflate\r\n\r\n")
+		h := map[string]string{"Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Accept": wsproto.AcceptKey(r.Header.Get("Sec-WebSocket-Key"))}
+		switch r.URL.Path {
+		case "/extension":
+			h["Sec-WebSocket-Extensions"] = "permessage-deflate"
+		case "/subprotocol":
+			h["Sec-WebSocket-Protocol"] = "chat"
+		case "/no-connection":
+			delete(h, "Connection")
+		case "/wrong-accept":
+			h["Sec-WebSocket-Accept"] = wsproto.AcceptKey("another key")
+		}
+		_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\n")
+		for k, v := range h {
+			_, _ = rw.WriteString(k + ": " + v + "\r\n")
+		}
+		_, _ = rw.WriteString("\r\n")
 		_ = rw.Flush()
 	}))
 	defer srv.Close()
-	_, _, err := wsproto.Dial(context.Background(), wsURL(srv, "/"), http.Header{"Sec-WebSocket-Extensions": {"permessage-deflate"}}, &net.Dialer{}, nil)
-	if !errors.Is(err, wsproto.ErrProtocol) {
-		t.Fatalf("err = %v, want a protocol error", err)
-	}
-	if ext := <-offered; ext != "" {
-		t.Fatalf("Dial offered %q", ext)
+	asks := http.Header{"Sec-WebSocket-Extensions": {"permessage-deflate"}, "Sec-WebSocket-Protocol": {"chat"}}
+	for _, path := range []string{"/extension", "/subprotocol", "/no-connection", "/wrong-accept"} {
+		if _, _, err := wsproto.Dial(context.Background(), wsURL(srv, path), asks, &net.Dialer{}, nil); !errors.Is(err, wsproto.ErrProtocol) {
+			t.Errorf("%s: err = %v, want a protocol error", path, err)
+		}
+		if got := <-offered; got != "" {
+			t.Errorf("%s: Dial offered %q", path, got)
+		}
 	}
 }
 
@@ -265,25 +327,40 @@ func TestDialEndsWithItsContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	go func() { // reads the upgrade and never answers it
-		if c, err := ln.Accept(); err == nil {
-			defer c.Close()
-			_, _ = io.Copy(io.Discard, c)
+	go func() { // reads each upgrade and never answers it
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer c.Close(); _, _ = io.Copy(io.Discard, c) }()
 		}
 	}()
+	dial := func(ctx context.Context) error {
+		done := make(chan error, 1)
+		go func() {
+			_, _, err := wsproto.Dial(ctx, "ws://"+ln.Addr().String()+"/", nil, &net.Dialer{}, nil)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(5 * time.Second):
+			t.Fatal("Dial went on after its context ended")
+			return nil
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background()) // no deadline: only its end can stop the handshake
 	time.AfterFunc(50*time.Millisecond, cancel)
-	done := make(chan error, 1)
-	go func() {
-		_, _, err := wsproto.Dial(ctx, "ws://"+ln.Addr().String()+"/", nil, &net.Dialer{}, nil)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("err = %v, want context.Canceled", err)
+	if err := dial(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	for range 10 { // the deadline's error, never a bare i/o timeout that raced it
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		err := dial(ctx)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("err = %v, want context.DeadlineExceeded", err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Dial went on after its context ended")
 	}
 }

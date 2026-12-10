@@ -168,9 +168,8 @@ func Dial(ctx context.Context, rawURL string, header http.Header, d *net.Dialer,
 	if err != nil {
 		return nil, nil, err
 	}
-	if dl, ok := ctx.Deadline(); ok {
-		_ = nc.SetDeadline(dl)
-	}
+	// ctx's end, its deadline included, stops a handshake that waits. It runs after ctx.Err() is set, so a
+	// handshake it stops always reports ctx's error, never a bare i/o timeout.
 	tcp := nc // the closure below must not read nc, which becomes the TLS connection
 	stop := context.AfterFunc(ctx, func() { _ = tcp.SetDeadline(time.Unix(1, 0)) })
 	defer stop()
@@ -228,7 +227,8 @@ func Dial(ctx context.Context, rawURL string, header http.Header, d *net.Dialer,
 		return nil, resp, &HandshakeError{Status: resp.StatusCode, Header: resp.Header, Body: body}
 	}
 	// No extension and no subprotocol was offered, so a 101 that names one is not an answer to this request.
-	if !hasToken(resp.Header, "Upgrade", "websocket") || resp.Header.Get("Sec-WebSocket-Accept") != AcceptKey(key) ||
+	if !hasToken(resp.Header, "Upgrade", "websocket") || !hasToken(resp.Header, "Connection", "upgrade") ||
+		resp.Header.Get("Sec-WebSocket-Accept") != AcceptKey(key) ||
 		resp.Header.Get("Sec-WebSocket-Extensions") != "" || resp.Header.Get("Sec-WebSocket-Protocol") != "" {
 		_ = nc.Close()
 		return nil, resp, fmt.Errorf("%w: the 101 answer is not a websocket upgrade bobr accepts", ErrProtocol)
@@ -243,12 +243,13 @@ func Dial(ctx context.Context, rawURL string, header http.Header, d *net.Dialer,
 // Conn is one open socket. ReadFrame is for one goroutine; WriteRaw may be called from any.
 type Conn struct {
 	net.Conn
-	WriteIdle time.Duration // the most one write may block; 0 means 30 s
+	WriteIdle time.Duration // the most a write may wait with nothing taken; 0 means 30 s
 
 	br        *bufio.Reader
 	client    bool // this side is the client: it masks what it writes and reads only unmasked frames
 	wmu       sync.Mutex
-	closeSent bool // a close frame was written; Pipe writes nothing after it
+	closeSent bool  // a close frame was written; Pipe writes nothing after it
+	werr      error // a write failed, maybe in the middle of a frame: nothing more is written
 }
 
 // NewConn wraps a connection that is already a socket: client is true on the side that dialed.
@@ -267,7 +268,7 @@ type Frame struct {
 
 // ReadFrame reads one frame of at most max payload bytes (ErrTooBig past it). A frame that breaks the
 // rules (an RSV bit, the wrong masking for this side, a reserved opcode, a long or fragmented control
-// frame) is ErrProtocol.
+// frame, a 64-bit length with its top bit set) is ErrProtocol.
 func (c *Conn) ReadFrame(max int64) (Frame, error) {
 	h := make([]byte, 2, 14)
 	if _, err := io.ReadFull(c.br, h); err != nil {
@@ -290,7 +291,7 @@ func (c *Conn) ReadFrame(max int64) (Frame, error) {
 		n = binary.BigEndian.Uint64(h[2:10])
 	}
 	switch {
-	case h[0]&0x70 != 0, f.Masked == c.client,
+	case h[0]&0x70 != 0, f.Masked == c.client, n>>63 != 0,
 		f.Opcode > OpBinary && f.Opcode < OpClose, f.Opcode > OpPong,
 		f.Opcode >= OpClose && (n > 125 || !f.Fin):
 		return Frame{}, ErrProtocol
@@ -320,27 +321,40 @@ func (c *Conn) ReadFrame(max int64) (Frame, error) {
 	return f, nil
 }
 
-// WriteRaw writes b, a whole frame, within WriteIdle.
+// WriteRaw writes b, a whole frame. It fails when the other side takes nothing for WriteIdle, and after
+// a write that failed, which may have cut a frame: the socket is then lost.
 func (c *Conn) WriteRaw(b []byte) error {
 	_, err := c.send(b, false)
 	return err
 }
 
-// send writes b unless a close was already written (it then reports false); isClose marks b as the close.
+// writePiece is the most one write deadline covers: a large frame goes out in pieces, each with a fresh
+// deadline, so WriteIdle cuts off a side that stopped reading, never one that reads slowly.
+const writePiece = 64 << 10
+
+// send writes b unless a close was already written (it then reports false, with no error) or a write
+// failed (false, with that error); isClose marks b as the close.
 func (c *Conn) send(b []byte, isClose bool) (bool, error) {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
-	if c.closeSent {
-		return false, nil
+	if c.werr != nil || c.closeSent {
+		return false, c.werr
 	}
 	c.closeSent = isClose
 	idle := c.WriteIdle
 	if idle <= 0 {
 		idle = defaultIdle
 	}
-	_ = c.SetWriteDeadline(time.Now().Add(idle))
-	_, err := c.Conn.Write(b)
-	return true, err
+	for len(b) > 0 {
+		_ = c.SetWriteDeadline(time.Now().Add(idle))
+		n, err := c.Conn.Write(b[:min(len(b), writePiece)])
+		if err != nil {
+			c.werr = err
+			return true, err
+		}
+		b = b[n:]
+	}
+	return true, nil
 }
 
 // Encode builds one final frame of op with payload, masked with a random key when mask is set (a client's frames).
