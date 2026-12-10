@@ -313,10 +313,26 @@ func TestValidatePrivacyNeed(t *testing.T) {
 }
 
 func TestAdaptersDeclared(t *testing.T) {
-	for _, a := range []string{"openai", "anthropic"} {
+	for _, a := range []string{"openai", "anthropic", AdapterMapped, "wire"} {
 		if !SendsPrivacyRequest(a) {
 			t.Errorf("adapter %s is not declared", a)
 		}
+	}
+}
+
+// A request claim on a mapped or wire vendor is met, and the store's write check reports nothing for it.
+func TestRequestClaimMappedAndWire(t *testing.T) {
+	claim := &VendorPrivacy{ZDR: PrivacyRequest, Request: &SendExtra{
+		Headers: map[string]string{"X-Zero-Retention": "on"}, Body: map[string]json.RawMessage{"zdr": json.RawMessage(`true`)}}}
+	for _, a := range []string{AdapterMapped, "wire"} {
+		send, reason, ok := CheckPrivacy(&PrivacyNeed{ZDR: true}, claim, a)
+		if !ok || reason != "" || send == nil || string(send.Body["zdr"]) != "true" {
+			t.Errorf("%s: ok %v, reason %q, send %+v", a, ok, reason, send)
+		}
+	}
+	snap := &Snapshot{Vendors: map[string]VendorSpec{"m1": {Adapter: AdapterMapped, Privacy: claim}, "w1": {Adapter: "wire", Privacy: claim}}}
+	if p := RequestClaimProblems(snap); len(p) != 0 {
+		t.Errorf("problems %v, want none", p)
 	}
 }
 
