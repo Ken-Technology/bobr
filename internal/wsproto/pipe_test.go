@@ -213,6 +213,78 @@ func TestPipeVendorDrops(t *testing.T) {
 	}
 }
 
+// closeOf skips the data frames ch gets and returns the code of its close.
+func closeOf(t *testing.T, ch <-chan wsproto.Frame) int {
+	t.Helper()
+	for {
+		if f := next(t, ch); f.Opcode == wsproto.OpClose {
+			code, _ := wsproto.CloseCode(f.Payload)
+			return code
+		}
+	}
+}
+
+func TestPipeCallerDrops(t *testing.T) {
+	caller, _, _, vendorIn, done := relay(t, context.Background(), wsproto.PipeOptions{CloseWait: 100 * time.Millisecond})
+	caller.Close()
+	if code := closeOf(t, vendorIn); code != wsproto.CloseGoingAway {
+		t.Fatalf("vendor's close %d, want 1001", code)
+	}
+	if r := result(t, done); r.ClosedBy != wsproto.ByCaller || r.Code != wsproto.CloseAbnormal {
+		t.Fatalf("result = %+v", r)
+	}
+}
+
+func TestPipeRuleBreaks(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fromCaller bool
+		frames     [][]byte
+	}{
+		"a masked frame from the vendor": {false, [][]byte{wsproto.Encode(wsproto.OpText, []byte("x"), true)}},
+		"a new message inside one":       {true, [][]byte{{0x01, 0x81, 0, 0, 0, 0, 'a'}, wsproto.Encode(wsproto.OpText, []byte("b"), true)}},
+		"a continuation with no message": {true, [][]byte{{0x80, 0x81, 0, 0, 0, 0, 'a'}}},
+		"a close with a 1-byte body":     {true, [][]byte{{0x88, 0x81, 0, 0, 0, 0, 0x03}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			caller, vendor, callerIn, vendorIn, done := relay(t, context.Background(), wsproto.PipeOptions{CloseWait: 100 * time.Millisecond})
+			src, fault, srcIn, dstIn := caller, wsproto.ByCaller, callerIn, vendorIn
+			if !tc.fromCaller {
+				src, fault, srcIn, dstIn = vendor, wsproto.ByVendor, vendorIn, callerIn
+			}
+			for _, b := range tc.frames {
+				_ = src.WriteRaw(b)
+			}
+			if code := closeOf(t, srcIn); code != wsproto.CloseProtocolError {
+				t.Fatalf("%s's close %d, want 1002", fault, code)
+			}
+			if code := closeOf(t, dstIn); code != wsproto.CloseGoingAway {
+				t.Fatalf("the other side's close %d, want 1001", code)
+			}
+			if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Fault != fault || r.Code != wsproto.CloseProtocolError || !errors.Is(r.Err, wsproto.ErrProtocol) {
+				t.Fatalf("result = %+v", r)
+			}
+		})
+	}
+}
+
+func TestPipeRefusesABinaryFirstMessage(t *testing.T) {
+	caller, _, callerIn, vendorIn, done := relay(t, context.Background(), wsproto.PipeOptions{
+		CloseWait:       100 * time.Millisecond,
+		FirstCallerText: func(msg []byte) ([]byte, error) { return msg, nil },
+	})
+	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpBinary, []byte{1, 2}, true))
+	for _, in := range []<-chan wsproto.Frame{callerIn, vendorIn} { // the vendor never gets the message
+		if f := next(t, in); f.Opcode != wsproto.OpClose {
+			t.Fatalf("got %+v before the close", f)
+		} else if code, _ := wsproto.CloseCode(f.Payload); code != wsproto.ClosePolicy {
+			t.Fatalf("close code %d, want 1008", code)
+		}
+	}
+	if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.ClosePolicy || r.Err == nil {
+		t.Fatalf("result = %+v", r)
+	}
+}
+
 func TestPipeVendorStopsReading(t *testing.T) {
 	caller, callerEnd := pair()
 	vendorEnd, vendor := pair() // nothing reads the vendor's end: a write to it blocks
