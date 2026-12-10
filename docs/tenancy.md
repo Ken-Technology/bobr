@@ -489,7 +489,7 @@ spec:
 
 ### A pick for one call
 
-A call picks with the header `X-Bobr-Pick: alt-1`, or `pick` in the native body. bobr does not read the OpenAI body's `model` as a pick, since every OpenAI client sends one, and it does not pick through `X-Bobr-Variant`, since a variant is an experiment arm. Picking needs only `call`.
+A call picks with the header `X-Bobr-Pick: alt-1`, or `pick` in the native body. A model's [alias](concepts/models-vendors-and-routes.md#aliases) picks that model too, in any case, and may end in `@<level>` to set the call's thinking level. bobr does not read the OpenAI body's `model` as a pick, since every OpenAI client sends one, and it does not pick through `X-Bobr-Variant`, since a variant is an experiment arm. Picking needs only `call`.
 
 ```sh
 ask -H 'X-Bobr-Operation: support.pickable' -H 'X-Bobr-Pick: alt-1'
@@ -519,7 +519,7 @@ HTTP/1.1 400 Bad Request
 | Stored | Yes | The picked model serves; `picked` is its name |
 | Stored | No longer (the list changed, or the key was revoked) | The operation's model serves; `picked` keeps the stored model's name. Never refused |
 
-A value that is not a model name is 400 `invalid` ("X-Bobr-Pick must be a model name"). A pick never weakens privacy: a picked model with no vendor that meets the requirement fails with `privacy_unmet`, and bobr does not swap in another model:
+A value that is not a model name or alias is 400 `invalid` ("X-Bobr-Pick must be a model name or alias"). A pick never weakens privacy: a picked model with no vendor that meets the requirement fails with `privacy_unmet`, and bobr does not swap in another model:
 
 ```sh
 bobr resolve --op support.pickable --pick alt-1 --privacy zdr

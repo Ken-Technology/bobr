@@ -5889,6 +5889,13 @@ export interface components {
             family?: string;
             /** @description The catalog identity this model is, such as `acme/swift-3`. */
             catalog?: string;
+            /**
+             * @description Other names a caller may use for this model in a request's
+             *     `model`, `X-Bobr-Pick` or a stored pick, matched in any case. Each
+             *     is no other object's name or alias. A caller may add `@<level>`
+             *     (none, minimal, low, medium, high, max) to set the thinking level.
+             */
+            aliases?: string[];
             types: components["schemas"]["OperationType"][];
             capabilities?: components["schemas"]["Capabilities"];
             price?: components["schemas"]["Price"];
@@ -8861,7 +8868,13 @@ export interface components {
         };
         NativeCallRequest: {
             operation: string;
-            /** @description The model to run when the registry does not know `operation`. */
+            /**
+             * @description The model to run when the registry does not know `operation`. A
+             *     model's alias, in any case, stands for that model, and `@<level>`
+             *     after it (none, minimal, low, medium, high, max) sets the thinking
+             *     level when `request` names none; any other suffix is 400
+             *     `invalid`. The rows record the model, not the alias.
+             */
             model?: string;
             request: components["schemas"]["Request"];
             tenant?: string;
@@ -8997,6 +9010,11 @@ export interface components {
             [key: string]: unknown;
         };
         OpenAIChatRequest: {
+            /**
+             * @description A model's name or alias, in any case for an alias, with an
+             *     optional `@<level>` (none, minimal, low, medium, high, max) that
+             *     sets the thinking level when `reasoning_effort` names none.
+             */
             model?: string;
             messages: ({
                 /** @enum {string} */
@@ -9307,6 +9325,11 @@ export interface components {
             };
         };
         AnthropicMessagesRequest: {
+            /**
+             * @description A model's name or alias, in any case for an alias, with an
+             *     optional `@<level>` (none, minimal, low, medium, high, max) that
+             *     sets the thinking level when the request names none.
+             */
             model: string;
             max_tokens: number;
             messages: {
@@ -9519,6 +9542,11 @@ export interface components {
             group?: string;
             tenant?: string;
             entity?: string;
+            /**
+             * @description A model, a family or a model's alias, in any case for an alias; an
+             *     alias is stored as its model. A stored pick sets no thinking
+             *     level, so `@` is 400 `invalid`.
+             */
             model: string;
         };
         PickWrite: {
@@ -13566,8 +13594,12 @@ export interface components {
         /**
          * @description The model this call runs, instead of the one the registry resolves:
          *     one of the models the operation's `picks` lists, else 400
-         *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-         *     valid UTF-8, with no control characters.
+         *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+         *     any case, picks that model, and `@<level>` after it (none, minimal,
+         *     low, medium, high, max) sets the call's thinking level when the
+         *     request and the model's own suffix name none; any other suffix is 400
+         *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+         *     characters.
          */
         PickHeader: string;
         /**
@@ -14576,7 +14608,8 @@ export interface operations {
                 /**
                  * @description The model in the request body. It is used when the call names no operation, one the registry does
                  *     not know, or one still in group `unsorted`: there it beats the project defaults and the group, and
-                 *     a model set on the operation, a variant or an override beats it.
+                 *     a model set on the operation, a variant or an override beats it. A model's alias stands for that
+                 *     model, and an `@<level>` suffix is checked as on a call.
                  */
                 model?: string;
                 /** @description The kind of call, as the call's route would give it. */
@@ -14794,8 +14827,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -14964,8 +15001,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15075,8 +15116,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15196,8 +15241,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15345,8 +15394,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15458,8 +15511,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15617,8 +15674,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15738,8 +15799,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15851,8 +15916,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15967,8 +16036,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -16078,8 +16151,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
