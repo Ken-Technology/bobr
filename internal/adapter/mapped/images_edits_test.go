@@ -39,4 +39,11 @@ func TestImageEditsNeedReqImages(t *testing.T) {
 	if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || len(got()) != 0 {
 		t.Fatalf("mask not read: %v, %d requests", err, len(got()))
 	}
+
+	// No image mapping at all: the same answer as a generation gets.
+	url, got = testVendor(t, 200, []byte(`{"data": [{"b64": "aGk="}]}`))
+	_, err = New(nil).Image(ctx, target(url, core.VendorSpec{Adapter: core.AdapterMapped}), edit)
+	if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || len(got()) != 0 {
+		t.Fatalf("no image mapping: %v, %d requests", err, len(got()))
+	}
 }
