@@ -2115,6 +2115,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/ab/archive/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import archived experiments as NDJSON
+         * @description The A/B archive keeps experiments run before bobr, or in another tool,
+         *     to read. Nothing on the call path, the registry or its snapshot reads
+         *     it: an archived experiment never assigns a unit or routes a call.
+         *     One JSON object per line, LF or CRLF, blank lines skipped, each with
+         *     `type` `experiment`, `readout` or `assignment` and an `external_id`.
+         *     An experiment is matched by `external_id`: a known one is updated when
+         *     a field differs, else counted unchanged. Its `name` follows the prompt
+         *     name rule and is unique in the project. A readout or an assignment
+         *     whose `external_id` is stored is skipped; its `experiment` must be
+         *     archived or be the name of an experiment line of the same body. At
+         *     most 64 MiB and 1 MiB per line. Every line is checked before any is
+         *     stored; the first problem answers `invalid` and names the line as
+         *     `line k`. Rows are written 1,000 per transaction, experiments first;
+         *     rows stored before a failed transaction stay, and running the import
+         *     again is safe. With `dry_run=true` nothing is written, and
+         *     `unknown_experiments` names each experiment that readouts or
+         *     assignments name and neither the archive nor the body holds.
+         */
+        post: operations["importABArchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mcp": {
         parameters: {
             query?: never;
@@ -8896,6 +8932,23 @@ export interface components {
         LedgerWriteResult: {
             inserted: number;
             /** @description Rows whose id already existed in the instance, in any project, or whose external_id already existed in the project. */
+            skipped: number;
+        };
+        ABArchiveImportResult: {
+            experiments: {
+                inserted: number;
+                updated: number;
+                unchanged: number;
+            };
+            readouts: components["schemas"]["ABArchiveRowCounts"];
+            assignments: components["schemas"]["ABArchiveRowCounts"];
+            dry_run: boolean;
+            /** @description On a dry run, the experiments readouts or assignments name that neither the archive nor the body holds. */
+            unknown_experiments?: string[];
+        };
+        ABArchiveRowCounts: {
+            inserted: number;
+            /** @description Rows whose external_id the project's archive already held. */
             skipped: number;
         };
         /** @description A JSON-RPC 2.0 request, notification or response. */
@@ -17780,6 +17833,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutcomeList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    importABArchive: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-ndjson": string;
+            };
+        };
+        responses: {
+            /** @description What the import wrote, or with dry_run would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ABArchiveImportResult"];
                 };
             };
             400: components["responses"]["Invalid"];
