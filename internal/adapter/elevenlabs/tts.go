@@ -34,13 +34,20 @@ type ttsBody struct {
 	VoiceSettings *voiceSettings `json:"voice_settings,omitempty"`
 }
 
+// voiceSettings is a request's voice_settings: only the keys set are sent.
 type voiceSettings struct {
-	Speed float64 `json:"speed"`
+	Stability       *float64 `json:"stability,omitempty"`
+	SimilarityBoost *float64 `json:"similarity_boost,omitempty"`
+	Style           *float64 `json:"style,omitempty"`
+	UseSpeakerBoost *bool    `json:"use_speaker_boost,omitempty"`
+	Speed           *float64 `json:"speed,omitempty"`
 }
 
 // Speak posts to {base_url}/v1/text-to-speech/{voice}?output_format=<f> and answers the audio, read up to
-// req.MaxBytes. It bills the characters ElevenLabs reports in character-cost, else the input's characters,
-// counted. instructions is not sent: ElevenLabs takes none.
+// req.MaxBytes. voice_settings carries exactly the keys the caller set; voice_settings.speed wins over the
+// request's speed, which fills it when unset. With neither, no voice_settings is sent. It bills the characters
+// ElevenLabs reports in character-cost, else the input's characters, counted. instructions is not sent:
+// ElevenLabs takes none.
 func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakRequest) (*core.SpeakResponse, error) {
 	if req.Voice == "" || req.Voice == "." || req.Voice == ".." { // a dot segment would change the vendor path
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: elevenlabs needs a voice id in voice"}
@@ -50,8 +57,16 @@ func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakReque
 		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: elevenlabs cannot give response_format " + req.ResponseFormat}
 	}
 	in := ttsBody{Text: req.Input, ModelID: t.VendorModel}
-	if req.Speed > 0 {
-		in.VoiceSettings = &voiceSettings{Speed: req.Speed}
+	vs := voiceSettings{}
+	if s := req.VoiceSettings; s != nil {
+		vs = voiceSettings{s.Stability, s.SimilarityBoost, s.Style, s.UseSpeakerBoost, s.Speed}
+	}
+	if vs.Speed == nil && req.Speed > 0 {
+		speed := req.Speed
+		vs.Speed = &speed
+	}
+	if vs != (voiceSettings{}) {
+		in.VoiceSettings = &vs
 	}
 	body, err := json.Marshal(in)
 	if err != nil {

@@ -538,8 +538,11 @@ var contractCases = []contractCase{
 	{name: "TranscribeWord", value: TranscribeWord{Word: "hi", Start: 0.5, End: 1, Speaker: "s0"},
 		keys: "word start end speaker", always: "word start end"},
 	{name: "SpeakRequest",
-		value: SpeakRequest{Input: "hi", Voice: "alto", ResponseFormat: "wav", Speed: 1.25, Instructions: "calm", MaxBytes: 1 << 20},
-		keys:  "input voice response_format speed instructions", always: "input"},
+		value: SpeakRequest{Input: "hi", Voice: "alto", ResponseFormat: "wav", Speed: 1.25, Instructions: "calm",
+			VoiceSettings: &VoiceSettings{Speed: f(0.9)}, MaxBytes: 1 << 20},
+		keys: "input voice response_format speed instructions voice_settings", always: "input"},
+	{name: "VoiceSettings", value: VoiceSettings{Stability: f(0.5), SimilarityBoost: f(0.75), Style: f(0), UseSpeakerBoost: &yes, Speed: f(1.1)},
+		keys: "stability similarity_boost style use_speaker_boost speed", always: ""},
 	{name: "SpeakResponse", value: SpeakResponse{Audio: []byte("ID3"), ContentType: "audio/mpeg", Usage: usage},
 		keys: "audio content_type usage", always: "audio usage"},
 

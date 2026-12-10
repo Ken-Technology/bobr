@@ -127,6 +127,12 @@ func TestDeepgramSpeak(t *testing.T) {
 		resp.Header.Get("dg-char-count") != "5" {
 		t.Fatalf("%d %v, %d bytes", resp.StatusCode, resp.Header, len(body))
 	}
+	// Flux voices' /v2/speak answers the same way.
+	resp, body = deepgramPost(t, v, "/v2/speak?model=flux-aria-en&speed=0.8", "application/json", "Token k-dg", `{"text":"héllo"}`)
+	if resp.StatusCode != http.StatusOK || len(body) != 1024 || resp.Header.Get("Content-Type") != "audio/mpeg" ||
+		resp.Header.Get("dg-char-count") != "5" {
+		t.Fatalf("v2: %d %v, %d bytes", resp.StatusCode, resp.Header, len(body))
+	}
 	again, _ := deepgramPost(t, v, "/v1/speak", "application/json", "Token k-dg", `{"text":"other text"}`)
 	if again.Header.Get("dg-char-count") != "10" {
 		t.Fatalf("dg-char-count %q", again.Header.Get("dg-char-count"))

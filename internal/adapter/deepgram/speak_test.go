@@ -6,6 +6,7 @@ package deepgram
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -31,7 +32,7 @@ func TestSpeakGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := srv.one(t)
-	if got.Method != "POST" || got.Path != "/v1/speak" || got.RawQuery != "encoding=mp3&model=aura-2-thalia-en" {
+	if got.Method != "POST" || got.Path != "/v1/speak" || got.RawQuery != "encoding=mp3&model=aura-2-thalia-en&speed=1.5" {
 		t.Fatalf("got %s %s?%s", got.Method, got.Path, got.RawQuery)
 	}
 	if got.Header.Get("Authorization") != "Token k-dg" || got.Header.Get("Content-Type") != "application/json" || got.Header.Get("Accept") != "*/*" {
@@ -46,6 +47,52 @@ func TestSpeakGolden(t *testing.T) {
 	u := out.Usage
 	if u.Units != 28 || u.UnitKind != core.UnitCharacter || u.UnitsCounted || len(u.Facts) != 1 || u.Facts["voice"] != "aura-2-thalia-en" {
 		t.Fatalf("usage %+v", u)
+	}
+}
+
+func TestSpeakFluxAndSpeed(t *testing.T) {
+	srv := newRecorder(t, 200, mp3Head("5"), []byte("ID3-a"))
+	req := &core.SpeakRequest{Input: "Hello", Voice: "flux-aria-en", Speed: 0.85, MaxBytes: 1 << 20}
+	if _, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "aura-2", nil), req); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.one(t); got.Path != "/v2/speak" || got.RawQuery != "encoding=mp3&model=flux-aria-en&speed=0.85" {
+		t.Fatalf("got %s?%s", got.Path, got.RawQuery)
+	}
+
+	// No speed: none sent, and an aura voice stays on /v1/speak.
+	srv = newRecorder(t, 200, mp3Head("5"), []byte("ID3-a"))
+	req = &core.SpeakRequest{Input: "Hello", Voice: "aura-asteria-en", MaxBytes: 1 << 20}
+	if _, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "aura-2", nil), req); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.one(t); got.Path != "/v1/speak" || got.RawQuery != "encoding=mp3&model=aura-asteria-en" {
+		t.Fatalf("got %s?%s", got.Path, got.RawQuery)
+	}
+
+	// A flux vendor model with a voice that is not a model goes to /v2/speak too.
+	srv = newRecorder(t, 200, mp3Head("5"), []byte("ID3-a"))
+	req = &core.SpeakRequest{Input: "Hello", Voice: "alloy", Speed: 1, MaxBytes: 1 << 20}
+	if _, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "flux-aria-en", nil), req); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.one(t); got.Path != "/v2/speak" || got.RawQuery != "encoding=mp3&model=flux-aria-en&speed=1" {
+		t.Fatalf("got %s?%s", got.Path, got.RawQuery)
+	}
+}
+
+func TestSpeakVoiceSettingsUnavailable(t *testing.T) {
+	srv := newRecorder(t, 200, mp3Head("5"), []byte("ID3-a"))
+	stability := 0.5
+	req := &core.SpeakRequest{Input: "Hello", Voice: "aura-2-thalia-en", MaxBytes: 1 << 20,
+		VoiceSettings: &core.VoiceSettings{Stability: &stability}}
+	_, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "aura-2", nil), req)
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable {
+		t.Fatalf("voice_settings: %v", err)
+	}
+	if n := len(srv.requests()); n != 0 {
+		t.Fatalf("the vendor got %d requests", n)
 	}
 }
 

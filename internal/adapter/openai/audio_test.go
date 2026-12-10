@@ -348,6 +348,24 @@ func TestSpeakGolden(t *testing.T) {
 	}
 }
 
+// voice_settings is unavailable before any call: an OpenAI-compatible vendor takes none, and bobr never drops it.
+func TestSpeakVoiceSettingsUnavailable(t *testing.T) {
+	tg, got := audioServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		_, _ = w.Write([]byte("audio"))
+	})
+	s := 0.5
+	req := hello28()
+	req.VoiceSettings = &core.VoiceSettings{Stability: &s}
+	_, err := New(nil).Speak(context.Background(), tg, req)
+	if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || ve.Message != "bobr: vendor fake-a takes no voice_settings" {
+		t.Fatalf("voice_settings: %+v", ve)
+	}
+	if n := len(got()); n != 0 {
+		t.Fatalf("the vendor got %d requests", n)
+	}
+}
+
 // The vendor's Content-Type serves when it is audio or octet-stream, else the format's.
 func TestSpeakContentType(t *testing.T) {
 	cases := []struct{ header, format, want string }{

@@ -12,6 +12,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -127,6 +128,36 @@ func TestElevenLabsSpeechEndToEnd(t *testing.T) {
 		row.Usage.UnitKind != core.UnitCharacter || row.Usage.UnitsCounted || math.Abs(row.CostUSD-0.0014) > 1e-12 ||
 		row.CostSource != core.CostPriceTable || row.Usage.Facts[core.FactVoice] != "v-123" {
 		t.Fatalf("row = %+v", row)
+	}
+}
+
+func TestElevenLabsVoiceSettingsEndToEnd(t *testing.T) {
+	srv, fake := elevenSetup(t)
+	resp, raw := srv.Do(t, "POST", "/v1/audio/speech",
+		`{"input": "Hi", "voice": "v-123", "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}`, core.HeaderOperation, "call.voice")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("speech: %d %s", resp.StatusCode, raw)
+	}
+	got := elevenRequests(t, fake)
+	if len(got) != 1 || !strings.Contains(string(got[0].Body), `"voice_settings":{"stability":0.5,"similarity_boost":0.75}`) {
+		t.Fatalf("the fake got %+v", got)
+	}
+	for _, bad := range []string{
+		`{"input": "Hi", "voice": "v-123", "voice_settings": {"stability": 2}}`,
+		`{"input": "Hi", "voice": "v-123", "voice_settings": {"pitch": 1}}`,
+		`{"input": "Hi", "voice": "v-123", "voice_settings": {}}`,
+		`{"input": "Hi", "voice": "v-123", "voice_settings": {"use_speaker_boost": "yes"}}`,
+		`{"input": "Hi", "voice": "v-123", "voice_settings": {"speed": 5}}`,
+		`{"input": "Hi", "voice": "v-123", "voice_settings": {"stability": null}}`,
+		`{"input": "Hi", "voice": "v-123", "voice_settings": [0.5]}`,
+	} {
+		if resp, raw := srv.Do(t, "POST", "/v1/audio/speech", bad, core.HeaderOperation, "call.voice"); resp.StatusCode != http.StatusBadRequest ||
+			!strings.Contains(string(raw), "voice_settings") {
+			t.Errorf("%s: %d %s", bad, resp.StatusCode, raw)
+		}
+	}
+	if n := len(elevenRequests(t, fake)); n != 1 {
+		t.Fatalf("a bad voice_settings reached the vendor: %d requests", n)
 	}
 }
 

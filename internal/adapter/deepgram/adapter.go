@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package deepgram speaks Deepgram's prerecorded speech-to-text and text-to-speech APIs: POST /v1/listen for
-// transcription and POST /v1/speak for speech. It is written from Deepgram's public API reference; nothing in
+// transcription and POST /v1/speak (Aura voices) or POST /v2/speak (Flux voices) for speech. It is written
+// from Deepgram's public API reference; nothing in
 // it is ported from other code.
 //
 // Every request carries the vendor's static query (VendorSpec.Query), which wins over any key the adapter
