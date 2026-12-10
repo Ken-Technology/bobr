@@ -520,10 +520,10 @@ var evContractCases = []contractCase{
 			Dataset: "support-gold", DatasetAsOf: &t0, Split: SplitAll, SampleN: 10, SampleSeed: 3, Repeats: 2, Fresh: true, StopPrecision: 0.05,
 			Candidates: []Candidate{evCand}, Baseline: "stable", CallFilter: &evCalls, Executor: ExecutorServer, Status: RunStopped,
 			StopReason: StopBudget, ResumeAt: &t1, CapUSD: 5, SpentUSD: 1.5, Owner: "host-1", HeartbeatAt: &t1, ParentRun: "run-0", Context: raw,
-			Summary: &evSummary, CreatedBy: "ci", CreatedByKind: "key", CreatedAt: t0, FinishedAt: &t1},
+			Summary: &evSummary, CreatedBy: "ci", CreatedByKind: "key", CreatedAt: t0, FinishedAt: &t1, ExternalID: "exp-7"},
 		keys: "id project kind suite suite_version specs dataset dataset_as_of split sample_n sample_seed repeats fresh stop_precision " +
 			"candidates baseline call_filter executor status stop_reason resume_at cap_usd spent_usd parent_run context summary " +
-			"created_by created_by_kind created_at finished_at",
+			"created_by created_by_kind created_at finished_at external_id",
 		always: "id project kind specs split repeats candidates executor status cap_usd spent_usd created_by created_by_kind created_at"},
 	{name: "RunSpecs", value: evSpecsV, keys: "suite judges", always: ""},
 	{name: "RunJudge", value: evRunJudge,

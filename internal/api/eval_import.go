@@ -43,21 +43,73 @@ const (
 	labelImportReason = "bobr label import"
 )
 
-// importRequest is ImportRequest: the file's text, or its bytes in base64, and the json format's mapping.
+// importRequest is ImportRequest: the file's text, or its bytes in base64, the json format's mapping, and
+// where the runs came from.
 type importRequest struct {
-	File     string `json:"file"`
-	Encoding string `json:"encoding,omitempty"`
-	Map      string `json:"map,omitempty"`
+	File       string     `json:"file"`
+	Encoding   string     `json:"encoding,omitempty"`
+	Map        string     `json:"map,omitempty"`
+	At         *time.Time `json:"at,omitempty"`          // when the runs were made; admin keys only
+	By         string     `json:"by,omitempty"`          // who made them; admin keys only
+	ExternalID string     `json:"external_id,omitempty"` // their id in the tool they come from
 }
 
-// importResult is ImportResult: the runs made and how many results, scores, labels and examples were stored
-// (labels: read).
+// importResult is ImportResult: the runs made, how many results, scores, labels and examples were stored
+// (labels: read), and the external ids of runs imported before.
 type importResult struct {
 	Runs     []core.EvalRun `json:"runs"`
 	Results  int            `json:"results"`
 	Scores   int            `json:"scores"`
 	Labels   int            `json:"labels"`
 	Examples int            `json:"examples"`
+	Skipped  []string       `json:"skipped"` // external ids of runs imported before, not written again
+}
+
+// importFloor is the earliest time an imported run or score may carry: a time must be after it.
+var importFloor = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// maxImportBy is the most bytes an imported run's author and external id may have.
+const maxImportBy = 256
+
+// importDatesNeedAdmin is the 403 message of a dated import below admin.
+const importDatesNeedAdmin = "at and by need an admin key"
+
+// importTime reports whether t may date an imported run or score: after 2000-01-01T00:00:00Z and not after now.
+func importTime(t time.Time) bool { return t.After(importFloor) && !t.After(time.Now()) }
+
+// importOrigins gives each run its at, by and external id: the file's, else the request's, the request's
+// external id suffixed /<run name> when the file holds several runs. Its error answers 400.
+func importOrigins(in importRequest, runs []importers.Run) error {
+	seen := map[string]bool{}
+	for i := range runs {
+		run := &runs[i]
+		if run.At == nil && in.At != nil {
+			at := *in.At
+			run.At = &at
+		}
+		run.By = cmp.Or(run.By, in.By)
+		if run.ExternalID == "" && in.ExternalID != "" {
+			run.ExternalID = in.ExternalID
+			if len(runs) > 1 {
+				run.ExternalID += "/" + run.Name
+			}
+		}
+		switch {
+		case run.At != nil && !importTime(*run.At):
+			return fmt.Errorf("run %d: at must be after 2000-01-01T00:00:00Z and not after now", i)
+		case !plainText(run.By, maxImportBy):
+			return fmt.Errorf("run %d: by must be at most %d bytes of valid UTF-8, with no control characters", i, maxImportBy)
+		case !plainText(run.ExternalID, maxImportBy):
+			return fmt.Errorf("run %d: external_id must be at most %d bytes of valid UTF-8, with no control characters", i, maxImportBy)
+		case run.ExternalID != "" && seen[run.ExternalID]:
+			return fmt.Errorf("run %d: another run of the file has the same external id", i)
+		}
+		seen[run.ExternalID] = run.ExternalID != ""
+		if run.At != nil {
+			*run.At = run.At.UTC().Truncate(time.Microsecond)
+		}
+	}
+	return nil
 }
 
 // readImport reads an import's body and the bytes of its file. ok is false, with the answer written, when
@@ -246,8 +298,33 @@ func (a *API) importResults(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p := principal(r)
-	ans := importResult{Runs: []core.EvalRun{}}
+	// Who may date a run is the rule, wherever the date comes from: the request or the file.
+	dated := in.At != nil || in.By != "" || slices.ContainsFunc(batch.Runs, func(run importers.Run) bool { return run.At != nil || run.By != "" })
+	if dated && !RoleAtLeast(p.Role, core.RoleAdmin) {
+		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", importDatesNeedAdmin)
+		return
+	}
+	if err := importOrigins(in, batch.Runs); err != nil {
+		adminBadRequest(w, err.Error())
+		return
+	}
+	var externalIDs []string
+	for _, run := range batch.Runs {
+		if run.ExternalID != "" {
+			externalIDs = append(externalIDs, run.ExternalID)
+		}
+	}
+	have, err := a.p.Store.ImportedRunIDs(r.Context(), p.Project, externalIDs)
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	ans := importResult{Runs: []core.EvalRun{}, Skipped: []string{}}
 	for _, ir := range batch.Runs {
+		if _, imported := have[ir.ExternalID]; imported && ir.ExternalID != "" {
+			ans.Skipped = append(ans.Skipped, ir.ExternalID)
+			continue
+		}
 		run, results, scores, err := a.writeImportedRun(r.Context(), p, format, ir)
 		if err != nil {
 			a.writeEvalError(w, err)
@@ -320,6 +397,12 @@ func checkImportedRun(r importers.Run) error {
 			if slices.ContainsFunc(sc.Codes, func(c string) bool { return !importText(c) }) {
 				return bad(fmt.Sprintf("score %d: a code %s", j, badImportText))
 			}
+			if !sc.CreatedAt.IsZero() && !importTime(sc.CreatedAt) {
+				return bad(fmt.Sprintf("score %d: at must be after 2000-01-01T00:00:00Z and not after now", j))
+			}
+			if sc.Comment != "" && !commentText(sc.Comment) {
+				return bad(fmt.Sprintf("score %d: its comment must be 1 to 4000 characters, with no control characters but newline and tab", j))
+			}
 		}
 	}
 	return nil
@@ -339,16 +422,26 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 		return nil, 0, 0, err
 	}
 	now := time.Now().UTC()
-	expires := now.AddDate(0, 0, days)
+	expires := now.AddDate(0, 0, days) // counted from the import, whatever the run's own date
+	finished := now
+	if r.At != nil {
+		finished = *r.At
+	}
 	run = &core.EvalRun{
 		ID: core.NewID(), Project: p.Project, Kind: core.RunKindImport, Split: core.SplitAll, Repeats: 1,
-		Executor: core.ExecutorClient, Status: core.RunDone, CreatedBy: p.Name, CreatedByKind: p.Kind, FinishedAt: &now,
+		Executor: core.ExecutorClient, Status: core.RunDone, CreatedBy: cmp.Or(r.By, p.Name), CreatedByKind: p.Kind,
+		FinishedAt: &finished, ExternalID: r.ExternalID,
+	}
+	if r.At != nil {
+		run.CreatedAt = *r.At
 	}
 	if run.Context, err = json.Marshal(struct {
-		Format string `json:"format"`
-		Source string `json:"source"`
-		Cases  int    `json:"cases"`
-	}{format, r.Name, len(r.Cases)}); err != nil {
+		Format     string    `json:"format"`
+		Source     string    `json:"source"`
+		Cases      int       `json:"cases"`
+		ImportedBy string    `json:"imported_by"`
+		ImportedAt time.Time `json:"imported_at"`
+	}{format, r.Name, len(r.Cases), p.Name, now}); err != nil {
 		return nil, 0, 0, err
 	}
 	named := map[string]bool{}
@@ -393,9 +486,14 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 					state = core.StateScored
 				}
 			}
+			scoredAt := sc.CreatedAt // zero: the database's clock dates it
+			if scoredAt.IsZero() && r.At != nil {
+				scoredAt = *r.At
+			}
 			res.Scores = append(res.Scores, core.Score{
 				Name: sc.Name, Criterion: sc.Criterion, Source: core.ScoreSourceImported, Judge: cmp.Or(sc.Judge, "imported:"+format+":"+sc.Name),
-				State: state, Choice: sc.Choice, Codes: sc.Codes, Value: sc.Value, Reason: sc.Reason,
+				State: state, Choice: sc.Choice, Codes: sc.Codes, Value: sc.Value, Reason: sc.Reason, Comment: sc.Comment,
+				CreatedAt: scoredAt.UTC().Truncate(time.Microsecond),
 			})
 		}
 		scores += len(res.Scores)
@@ -548,8 +646,12 @@ func (a *API) importLabels(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if in.Map != "" {
+	switch {
+	case in.Map != "":
 		adminBadRequest(w, "map is for bobr eval import --format json only")
+		return
+	case in.At != nil || in.By != "" || in.ExternalID != "":
+		adminBadRequest(w, "at, by and external_id are for bobr eval import only")
 		return
 	}
 	labels, err := importers.ReadLabels(format, file)
@@ -573,7 +675,7 @@ func (a *API) importLabels(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, importResult{Runs: []core.EvalRun{}, Scores: scores, Labels: len(labels), Examples: examples})
+	writeJSON(w, http.StatusOK, importResult{Runs: []core.EvalRun{}, Scores: scores, Labels: len(labels), Examples: examples, Skipped: []string{}})
 }
 
 // shown is a value from the file as an error shows it: cut to 64 bytes.
