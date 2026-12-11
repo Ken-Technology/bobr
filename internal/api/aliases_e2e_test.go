@@ -81,6 +81,17 @@ func TestModelAliases(t *testing.T) {
 		t.Fatalf("unknown: %d %s", resp.StatusCode, body)
 	}
 
+	// An '@' that starts no level on a name nothing holds, such as a dated id, is part of the name: an operation that
+	// sets the model ignores it as before, and with no operation it is not registered.
+	resp, body = srv.Do(t, "POST", "/v1/chat/completions", aliasChat("lab-model@20240620", ""), core.HeaderOperation, "support.reply")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderModel) != "small-1" {
+		t.Fatalf("dated id under an operation: %d, model %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderModel), body)
+	}
+	resp, body = srv.Do(t, "POST", "/v1/chat/completions", aliasChat("lab-model@20240620", ""))
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(body), "model lab-model@20240620 is not registered") {
+		t.Fatalf("dated id: %d %s", resp.StatusCode, body)
+	}
+
 	// X-Bobr-Pick and the native body's pick by alias pick swift-3, as does resolve's pick.
 	resp = callServedBy(t, srv, "support.pickable", "t1", "swift-3", core.HeaderPick, "lab/Swift-3")
 	if row := onlyRow(t, srv, resp); row.Model != "swift-3" || row.Picked != "swift-3" {

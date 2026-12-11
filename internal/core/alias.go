@@ -84,11 +84,16 @@ func (s *Snapshot) ModelByName(name string) (string, bool) {
 
 // CanonicalModel is SplitModelRef, then ModelByName on the name: the model a caller's name stands for and the
 // level its suffix sets. A name nothing holds comes back as it is, so the resolver answers that it is not
-// registered.
+// registered. A suffix that is not a level is ErrInvalid only after a name something holds; after any other
+// name, such as a dated id like "name@20240620", the '@' is part of the name and the whole of ref comes back, so
+// an operation that sets the model still ignores it.
 func (s *Snapshot) CanonicalModel(ref string) (string, ThinkingLevel, error) {
 	name, level, err := SplitModelRef(ref)
 	if err != nil {
-		return "", ThinkingUnset, err
+		if _, ok := s.ModelByName(ref[:strings.LastIndexByte(ref, '@')]); ok {
+			return "", ThinkingUnset, err
+		}
+		return ref, ThinkingUnset, nil
 	}
 	if m, ok := s.ModelByName(name); ok {
 		return m, level, nil

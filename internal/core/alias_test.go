@@ -60,8 +60,17 @@ func TestCanonicalModel(t *testing.T) {
 			}
 		}
 	}
-	if _, _, err := snap.CanonicalModel("lab/Swift-3@turbo"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("a bad level: %v", err)
+	// A suffix that is not a level is refused on a name something holds: a model, a family or an alias.
+	for _, bad := range []string{"lab/Swift-3@turbo", "swift-3@turbo", "swift@turbo", "SMALL-1@20240620"} {
+		if _, _, err := snap.CanonicalModel(bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("a bad level on %q: %v", bad, err)
+		}
+	}
+	// On a name nothing holds, such as a dated id, the whole name goes on as it is, '@' and all.
+	for _, ref := range []string{"lab-model@20240620", "unknown/x@turbo"} {
+		if model, level, err := snap.CanonicalModel(ref); err != nil || model != ref || level != ThinkingUnset {
+			t.Errorf("CanonicalModel(%q) = %q, %q, %v; want it unchanged", ref, model, level, err)
+		}
 	}
 }
 
