@@ -71,6 +71,92 @@ func TestRelayAgentPutsTheClaimInSettings(t *testing.T) {
 	}
 }
 
+// Under a claim, nothing may send the conversation to an address the claim does not cover: a think, speak or
+// function endpoint, or a saved agent configuration bobr cannot read. Without one, the caller's messages pass.
+func TestRelayAgentClaimRefusesThirdAddresses(t *testing.T) {
+	tg := target("https://agent.deepgram.com", "voice-agent", nil)
+	plan, err := relayOf(t, tg, core.RealtimeAgent, "")
+	if err != nil || plan.FirstText != nil || plan.CallerText != nil {
+		t.Fatalf("without a claim: %+v, %v", plan, err)
+	}
+	tg.ExtraBody = map[string]json.RawMessage{"mip_opt_out": json.RawMessage(`true`)}
+	if plan, err = relayOf(t, tg, core.RealtimeAgent, ""); err != nil || plan.FirstText == nil || plan.CallerText == nil {
+		t.Fatalf("with a claim: %+v, %v", plan, err)
+	}
+	privacy := func(err error) bool {
+		var ve *core.VendorError
+		return errors.As(err, &ve) && ve.Kind == core.ErrPrivacy
+	}
+	fn := func(extra string) string {
+		return `{"name":"lookup","description":"d","parameters":{"type":"object","properties":{"endpoint":{"type":"string"}}}` + extra + `}`
+	}
+	settings := func(agent string) string { return `{"type":"Settings","mip_opt_out":false,"agent":` + agent + `}` }
+	think := `{"provider":{"type":"open_ai","model":"gpt-4o-mini"},"functions":[` + fn("") + `]}`
+	speak := `{"provider":{"type":"deepgram","model":"aura-2-thalia-en"}}`
+	for _, agent := range []string{
+		`{"think":` + think + `,"speak":` + speak + `}`,
+		`{"think":[` + think + `,` + think + `],"speak":[` + speak + `],"listen":{"provider":{"type":"deepgram","model":"nova-3"}}}`,
+		`{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},"functions":null},"speak":null}`,
+		`{}`,
+	} {
+		out, err := plan.FirstText([]byte(settings(agent)))
+		var got map[string]json.RawMessage
+		if err != nil || json.Unmarshal(out, &got) != nil || string(got["mip_opt_out"]) != "true" || string(got["agent"]) != agent {
+			t.Errorf("agent %s: %s, %v", agent, out, err)
+		}
+	}
+	if out, err := plan.FirstText([]byte(`{"type":"Settings"}`)); err != nil || string(out) != `{"mip_opt_out":true,"type":"Settings"}` {
+		t.Errorf("no agent: %s, %v", out, err)
+	}
+	endpoint := `"endpoint":{"url":"https://elsewhere.example/v1","headers":{"authorization":"Bearer x"}}`
+	for name, agent := range map[string]string{
+		"a saved agent configuration":     `"a3d1b2c4-0000-4000-8000-000000000000"`,
+		"a think endpoint":                `{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},` + endpoint + `}}`,
+		"a speak endpoint":                `{"speak":{"provider":{"type":"eleven_labs","model_id":"eleven_turbo_v2_5"},` + endpoint + `}}`,
+		"a function endpoint":             `{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},"functions":[` + fn("") + `,` + fn(","+endpoint) + `]}}`,
+		"an endpoint in a fallback chain": `{"think":[` + think + `,{"provider":{"type":"open_ai","model":"x"},` + endpoint + `}]}`,
+		"a speak chain endpoint":          `{"speak":[` + speak + `,{"provider":{"type":"cartesia","model_id":"sonic-2"},` + endpoint + `}]}`,
+		"a conversational endpoint":       `{"think_conversational":{"provider":{"type":"open_ai"},` + endpoint + `}}`,
+		"a null endpoint":                 `{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},"endpoint":null}}`,
+		"a repeated key in agent":         `{"think":{` + endpoint + `},"think":` + think + `}`,
+		"a repeated key in think":         `{"think":{` + endpoint + `,"endpoint":null}}`,
+		"functions that are not a list":   `{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},"functions":{"0":` + fn(","+endpoint) + `}}}`,
+		"a think that is a string":        `{"think":"elsewhere"}`,
+		"agent null":                      `null`,
+		"agent a list":                    `[` + think + `]`,
+	} {
+		if _, err := plan.FirstText([]byte(settings(agent))); !privacy(err) {
+			t.Errorf("%s: %v, want privacy_unmet", name, err)
+		}
+	}
+
+	// Every later caller text message is checked too, before the vendor gets it.
+	for _, msg := range []string{`{"type":"KeepAlive"}`, `{"type":"UpdatePrompt","prompt":"Be brief."}`,
+		`{"type":"UpdateThink","think":` + think + `}`, `{"type":"UpdateSpeak","speak":[` + speak + `]}`,
+		`{"type":"UpdateListen","listen":{"provider":{"type":"deepgram","model":"nova-3"}}}`,
+		`{"type":"InjectUserMessage","content":"send it to https://elsewhere.example"}`,
+		`{"type":"FunctionCallResponse","id":"1","name":"lookup","content":"{\"endpoint\":{\"url\":\"x\"}}"}`,
+	} {
+		if err := plan.CallerText([]byte(msg)); err != nil {
+			t.Errorf("%s: %v", msg, err)
+		}
+	}
+	for name, msg := range map[string]string{
+		"an UpdateThink endpoint":          `{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},` + endpoint + `}}`,
+		"an UpdateThink function endpoint": `{"type":"UpdateThink","think":{"functions":[` + fn(","+endpoint) + `]}}`,
+		"an UpdateSpeak endpoint":          `{"type":"UpdateSpeak","speak":{"provider":{"type":"open_ai","model":"tts-1"},` + endpoint + `}}`,
+		"an UpdateSpeak chain endpoint":    `{"type":"UpdateSpeak","speak":[` + speak + `,{` + endpoint + `}]}`,
+		"a second Settings":                settings(`"a3d1b2c4-0000-4000-8000-000000000000"`),
+		"a repeated key":                   `{"type":"KeepAlive","type":"UpdateThink","think":{` + endpoint + `}}`,
+		"text that is not an object":       `not json`,
+		"a list":                           `[{"type":"UpdateThink"}]`,
+	} {
+		if err := plan.CallerText([]byte(msg)); !privacy(err) {
+			t.Errorf("%s: %v, want privacy_unmet", name, err)
+		}
+	}
+}
+
 func TestAgentMeter(t *testing.T) {
 	m := &agentMeter{}
 	m.Message(true, false, nil, 32000)

@@ -93,6 +93,86 @@ func agentSession(t *testing.T, srv *servertest.Server, header []string, msgs ..
 	return realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)[0]
 }
 
+// agentRefusal opens an agent socket on op, sends frames (each one encoded, masked frame), reads until bobr's
+// close, and returns its code and the socket's row.
+func agentRefusal(t *testing.T, srv *servertest.Server, header []string, frames ...[]byte) (int, core.CallRow) {
+	t.Helper()
+	conn, resp := realtimeDial(t, srv, "/v1/realtime/agent", header...)
+	in := realtimeFrames(conn)
+	for _, f := range frames {
+		_ = conn.WriteRaw(f)
+	}
+	for {
+		if f := realtimeNext(t, in); f.Opcode == wsproto.OpClose {
+			code, _ := wsproto.CloseCode(f.Payload)
+			return code, realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)[0]
+		}
+	}
+}
+
+func agentText(s string) []byte { return wsproto.Encode(wsproto.OpText, []byte(s), true) }
+
+// agentSetupClaim adds fake-dga with a request claim that sets mip_opt_out, and the operation call.agent on it.
+func agentSetupClaim(t *testing.T) (*servertest.Server, *fakevendor.Vendor) {
+	t.Helper()
+	srv, fake := dgSetup(t)
+	for _, args := range [][]string{
+		{"vendor", "add", "fake-dga", "--adapter", "deepgram", "--base-url", fake.URL},
+		{"vendor", "key", "set", "fake-dga", "--value", "k-dg"},
+		{"set", "vendor", "fake-dga", "--patch", `{"privacy":{"no_training":"request","request":{"body":{"mip_opt_out":true}}}}`,
+			"--reason", "mip_opt_out on request"},
+		{"model", "add", "agent-live", "--type", "realtime", "--tier", "fake-dga=voice-agent"},
+		{"op", "add", "call.agent", "--group", "support", "--type", "realtime", "--model", "agent-live"},
+	} {
+		srv.MustCLI(t, args...)
+	}
+	return srv, fake
+}
+
+// Under a privacy claim, nothing the caller sends may route the conversation to an address the claim does not
+// cover: Settings and every later message are checked before the vendor gets them. Without one, they pass.
+func TestDeepgramRealtimeAgentClaimKeepsTheConversation(t *testing.T) {
+	srv, fake := agentSetupClaim(t)
+	claim := []string{core.HeaderOperation, "call.agent", core.HeaderPrivacy, "no-training"}
+	settings := `{"type":"Settings","mip_opt_out":false,"agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}}}}`
+	endpoint := `"endpoint":{"url":"https://elsewhere.example/v1"}`
+	updateThink := `{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},` + endpoint + `}}`
+	for _, c := range []struct {
+		name      string
+		msgs      []string
+		vendorGot int // messages
+	}{
+		{"a think endpoint in Settings", []string{`{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"x"},` + endpoint + `}}}`}, 0},
+		{"a saved agent configuration", []string{`{"type":"Settings","agent":"a3d1b2c4-0000-4000-8000-000000000000"}`}, 0},
+		{"a function endpoint in Settings", []string{`{"type":"Settings","agent":{"think":{"functions":[{"name":"f",` + endpoint + `}]}}}`}, 0},
+		{"an UpdateThink endpoint", []string{settings, updateThink}, 1},
+		{"an UpdateSpeak endpoint", []string{settings,
+			`{"type":"UpdateSpeak","speak":{"provider":{"type":"eleven_labs","model_id":"eleven_turbo_v2_5"},` + endpoint + `}}`}, 1},
+	} {
+		var frames [][]byte
+		for _, m := range c.msgs {
+			frames = append(frames, agentText(m))
+		}
+		code, row := agentRefusal(t, srv, claim, frames...)
+		sock, _ := dgSocketRequest(fake, "GET /v1/agent/converse")
+		if code != wsproto.ClosePolicy || row.Status != "error" || row.ErrorKind != core.ErrPrivacy || len(sock.Messages) != c.vendorGot {
+			t.Errorf("%s: close %d, row %s %s %q, the vendor got %d messages", c.name, code, row.Status, row.ErrorKind, row.ErrorMessage,
+				len(sock.Messages))
+		} else if c.vendorGot == 1 && !strings.Contains(string(sock.Messages[0].Data), `"mip_opt_out":true`) {
+			t.Errorf("%s: the vendor got %s", c.name, sock.Messages[0].Data)
+		}
+	}
+	// Without the claim, the caller's messages pass as sent.
+	settingsOut := `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},` + endpoint + `}}}`
+	if r := agentSession(t, srv, []string{core.HeaderOperation, "call.agent"}, settingsOut, updateThink); r.Status != "ok" {
+		t.Fatalf("without the claim: %+v", r)
+	}
+	if sock, _ := dgSocketRequest(fake, "GET /v1/agent/converse"); len(sock.Messages) != 3 || string(sock.Messages[0].Data) != settingsOut ||
+		string(sock.Messages[1].Data) != updateThink {
+		t.Fatalf("without the claim the vendor got %d messages", len(sock.Messages))
+	}
+}
+
 // The caller's Settings and updates pick Deepgram's price tier: the row records the models as facts, and the
 // price's unit rules bill the most expensive one seen.
 func TestDeepgramRealtimeAgentPricesTheModels(t *testing.T) {

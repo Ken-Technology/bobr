@@ -150,7 +150,7 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		g := &relayGuard{a: a, plan: plan, callID: in.CallID, vendor: t.Vendor}
 		// ctx is the socket's: its life, and the caller's request.
 		end := wsproto.Pipe(ctx, caller, vendor, wsproto.PipeOptions{MaxMessage: realtimeMaxMessage, CloseWait: realtimeCloseWait,
-			OnMessage: g.onMessage(), FirstCallerText: g.firstText()})
+			OnMessage: g.onMessage(), FirstCallerText: g.firstText(), CallerText: g.callerText()})
 		return g.usage(time.Since(start)), closeError(end)
 	}
 	res := a.Call(ctx, in)
@@ -294,6 +294,21 @@ func (g *relayGuard) firstText() func(msg []byte) ([]byte, error) {
 			}
 		}()
 		return g.plan.FirstText(msg)
+	}
+}
+
+func (g *relayGuard) callerText() func(msg []byte) error {
+	if g.plan.CallerText == nil {
+		return nil
+	}
+	return func(msg []byte) (err error) {
+		defer func() {
+			if v := recover(); v != nil {
+				g.recovered(v)
+				err = &core.VendorError{Kind: core.ErrServer, Message: "bobr: the adapter failed on a message"}
+			}
+		}()
+		return g.plan.CallerText(msg)
 	}
 }
 

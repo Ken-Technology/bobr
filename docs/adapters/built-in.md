@@ -76,6 +76,15 @@ A tenancy privacy claim of level `request` (zero retention or no training only f
 
 A realtime relay (`core.Relayer`) gets the headers sent for it: the route sets `Target.Headers` over the plan's `Header` before it dials. The body fields it cannot place, since each vendor takes its options in its own place, such as the query or the first message. The relay sends every field of `Target.ExtraBody` there and sets `RelayPlan.ExtraBodySent`. When `Target.ExtraBody` has fields and the plan leaves `ExtraBodySent` false, the route fails the attempt with kind `privacy` before it dials, and tries its next vendor: a claim never reaches the vendor without its fields.
 
+A `deepgram` voice agent socket (`GET /v1/realtime/agent`) takes no query, so bobr sets the claim's fields at the top of the caller's first message, which must be its `Settings`. A claim covers Deepgram only, and a voice agent can send the conversation (transcripts, function arguments, the agent's text) to other addresses. So under a claim, bobr refuses these with kind `privacy` and closes the socket with 1008, before the vendor gets them:
+
+- a `Settings` whose `agent` is a string: a saved agent configuration, which bobr cannot read;
+- a `Settings` with an `endpoint` in `think`, `think_conversational` or `speak` (each provider of a fallback chain included), or in any function of `think`;
+- a later `UpdateThink` or `UpdateSpeak` with such an `endpoint`: bobr checks each caller text message once it is whole;
+- any caller text message that is not one JSON object, or that has a key twice in the parts bobr checks, since Deepgram might read the other value.
+
+Without a claim, they pass as the caller sent them. The live listen relay leaves out `callback` for the same reason.
+
 ## Checklist
 
 - [ ] `core.Adapter` unchanged; the type interfaces (`Transcriber`, `Speaker`, `OCRer`, `Imager`, `Evaluator`) for the types served

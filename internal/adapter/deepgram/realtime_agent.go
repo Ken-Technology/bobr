@@ -19,8 +19,10 @@ import (
 // listen, think and speak providers and models, and UpdateListen, UpdateThink and UpdateSpeak change them
 // mid-session; audio goes both ways. The vendor model is not sent: the caller's messages pick the models, and the
 // meter records them as facts, which price the socket's tier (agentMeter). The agent takes no query: its options,
-// mip_opt_out included, are top-level fields of Settings, so a privacy claim's fields go there. Deepgram serves it
-// on agent.deepgram.com and on its EU host api.eu.deepgram.com: the vendor's base URL picks the host.
+// mip_opt_out included, are top-level fields of Settings, so a privacy claim's fields go there. A claim covers
+// Deepgram only, so under one bobr also refuses whatever could send the conversation to another address: a saved
+// agent configuration, or an endpoint in Settings or a later update (agentStaysHere, agentCallerText). Deepgram
+// serves it on agent.deepgram.com and on its EU host api.eu.deepgram.com: the vendor's base URL picks the host.
 
 func init() { relayKinds[core.RealtimeAgent] = planAgent }
 
@@ -40,13 +42,14 @@ func planAgent(t core.Target, caller url.Values) (*core.RelayPlan, error) {
 	if len(t.ExtraBody) > 0 {
 		// Every claim field goes in Settings, or the first message is refused and the vendor gets nothing.
 		plan.FirstText, plan.ExtraBodySent = agentSettings(t.ExtraBody), true
+		plan.CallerText = agentCallerText
 	}
 	return plan, nil
 }
 
-// agentSettings returns the rewrite of the caller's first message: it must be a JSON object of type Settings,
-// and each claim field is set at its top level, over the caller's own value. Anything else is privacy_unmet,
-// and the vendor gets nothing.
+// agentSettings returns the rewrite of the caller's first message: it must be a JSON object of type Settings
+// whose agent sends the conversation nowhere else (agentStaysHere), and each claim field is set at its top level,
+// over the caller's own value. Anything else is privacy_unmet, and the vendor gets nothing.
 func agentSettings(claim map[string]json.RawMessage) func(msg []byte) ([]byte, error) {
 	refused := &core.VendorError{Kind: core.ErrPrivacy,
 		Message: "bobr: the first message of an agent socket must be its Settings, to carry the privacy claim"}
@@ -55,6 +58,9 @@ func agentSettings(claim map[string]json.RawMessage) func(msg []byte) ([]byte, e
 		var kind string
 		if json.Unmarshal(msg, &top) != nil || top == nil || json.Unmarshal(top["type"], &kind) != nil || kind != "Settings" {
 			return nil, refused
+		}
+		if err := agentStaysHere(top["agent"]); err != nil { // the agent the vendor gets: the last, as re-encoded below
+			return nil, err
 		}
 		for k, v := range claim {
 			top[k] = v
@@ -65,6 +71,93 @@ func agentSettings(claim map[string]json.RawMessage) func(msg []byte) ([]byte, e
 		}
 		return out, nil
 	}
+}
+
+// agentCallerText checks each later caller text message under a claim: it must be one JSON object with no key
+// twice, and a Settings (Deepgram refuses a second one; bobr does not count on that), UpdateThink or UpdateSpeak
+// must name no endpoint. Else privacy_unmet, and the vendor gets none of it.
+func agentCallerText(msg []byte) error {
+	top, ok := jsonObject(msg)
+	if !ok {
+		return &core.VendorError{Kind: core.ErrPrivacy,
+			Message: "bobr: under a privacy claim, each message on an agent socket must be one JSON object with no key twice, for bobr to check it"}
+	}
+	var kind string
+	_ = json.Unmarshal(top["type"], &kind)
+	switch kind {
+	case "Settings":
+		return agentStaysHere(top["agent"])
+	case "UpdateThink":
+		return blocksStayHere(top["think"])
+	case "UpdateSpeak":
+		return blocksStayHere(top["speak"])
+	}
+	return nil
+}
+
+// agentElsewhere is privacy_unmet for an agent that could send the conversation (transcripts, function arguments,
+// the agent's text) to an address no claim covers, as the listen relay leaves out callback.
+func agentElsewhere(what string) error {
+	return &core.VendorError{Kind: core.ErrPrivacy,
+		Message: "bobr: under a privacy claim, " + what + ": it could send the conversation to an address the claim does not cover"}
+}
+
+// agentStaysHere checks a Settings' agent: absent, or an object whose think, think_conversational and speak blocks
+// pass blocksStayHere. A string is a saved agent configuration, which bobr cannot read; anything else, or a key
+// that comes twice, cannot be checked. Each is privacy_unmet.
+func agentStaysHere(raw json.RawMessage) error {
+	if raw == nil {
+		return nil
+	}
+	agent, ok := jsonObject(raw)
+	if !ok {
+		if json.Unmarshal(raw, new(string)) == nil {
+			return agentElsewhere("an agent socket cannot use a saved agent configuration")
+		}
+		return agentElsewhere("bobr must read the agent's settings exactly to check them, and could not")
+	}
+	for _, block := range []string{"think", "think_conversational", "speak"} {
+		if err := blocksStayHere(agent[block]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// blocksStayHere checks a think or speak block (an object, or an array of them): none may hold an endpoint, nor
+// may any of its functions. A block bobr cannot read exactly is privacy_unmet too.
+func blocksStayHere(raw json.RawMessage) error {
+	if raw == nil {
+		return nil
+	}
+	unread := agentElsewhere("bobr must read the agent's think and speak blocks exactly to check them for endpoints, and could not")
+	blocks, ok := agentBlocks(raw)
+	if !ok {
+		return unread
+	}
+	for _, b := range blocks {
+		if _, has := b["endpoint"]; has {
+			return agentElsewhere("an agent's think or speak block cannot name an endpoint")
+		}
+		fns, has := b["functions"]
+		if !has {
+			continue
+		}
+		var list []json.RawMessage
+		if json.Unmarshal(fns, &list) != nil {
+			return unread
+		}
+		for _, f := range list {
+			fn, ok := jsonObject(f)
+			if !ok {
+				return unread
+			}
+			if _, has := fn["endpoint"]; has {
+				return agentElsewhere("an agent's function cannot name an endpoint")
+			}
+		}
+	}
+	return nil
 }
 
 // agentUnknown is an agent fact's value for what bobr cannot read exactly: a saved agent configuration (Settings'

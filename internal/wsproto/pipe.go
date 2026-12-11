@@ -29,8 +29,12 @@ type PipeOptions struct {
 	// FirstCallerText, when set, takes the caller's first data message, which must be text, and returns what
 	// the vendor gets instead. Its error (or a binary first message) closes both sides with 1008.
 	FirstCallerText func(msg []byte) ([]byte, error)
-	CloseWait       time.Duration // how long the closing handshake may take; 0 means 5 s
-	WriteIdle       time.Duration // each Conn's WriteIdle; 0 keeps the Conns' own (30 s when they are 0)
+	// CallerText, when set, checks each whole text message from the caller that FirstCallerText does not take,
+	// before the vendor gets any of it: a fragmented one is held until it is whole, then sent as one frame. Its
+	// error closes both sides with 1008.
+	CallerText func(msg []byte) error
+	CloseWait  time.Duration // how long the closing handshake may take; 0 means 5 s
+	WriteIdle  time.Duration // each Conn's WriteIdle; 0 keeps the Conns' own (30 s when they are 0)
 }
 
 // PipeResult is how a relayed socket ended.
@@ -38,8 +42,8 @@ type PipeResult struct {
 	ClosedBy string // ByCaller, ByVendor or ByBobr
 	Code     int    // the close code that ended it; 1006 when a connection dropped with no close frame
 	Reason   string
-	Fault    string // with ByBobr: the side that broke a rule; "" when the context ended or FirstCallerText refused
-	Err      error  // with ByBobr: the rule broken, FirstCallerText's error or the context's error
+	Fault    string // with ByBobr: the side that broke a rule; "" when the context ended or a caller message was refused
+	Err      error  // with ByBobr: the rule broken, FirstCallerText's or CallerText's error, or the context's
 }
 
 type pipe struct {
@@ -156,6 +160,7 @@ func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 		return sent, true
 	}
 	rewrite := fromCaller && p.o.FirstCallerText != nil
+	check := fromCaller && p.o.CallerText != nil
 	inMessage, text := false, false
 	var size int64
 	var msg []byte
@@ -190,23 +195,35 @@ func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 			p.broke(src, dst, srcSide, ErrTooBig)
 			return
 		}
-		if text && (rewrite || p.o.OnMessage != nil) {
+		if text && (rewrite || check || p.o.OnMessage != nil) {
 			msg = append(msg, f.Payload...)
 		}
 		out := f.Raw
-		if rewrite {
+		switch {
+		case rewrite:
 			if !text {
-				p.refuse(errFirstNotText)
+				p.refuse(errFirstNotText, "bobr: the first message was refused")
 				return
 			}
 			if !f.Fin {
 				continue // held until the message is whole
 			}
 			if msg, err = p.o.FirstCallerText(msg); err != nil {
-				p.refuse(err)
+				p.refuse(err, "bobr: the first message was refused")
 				return
 			}
 			rewrite, size, out = false, int64(len(msg)), Encode(OpText, msg, true)
+		case check && text:
+			if !f.Fin {
+				continue // held until the message is whole
+			}
+			if err := p.o.CallerText(msg); err != nil {
+				p.refuse(err, "bobr: a message was refused")
+				return
+			}
+			if f.Opcode == OpContinuation { // the held fragments go as one frame
+				out = Encode(OpText, msg, true)
+			}
 		}
 		sent, ok := forward(out)
 		if !ok {
@@ -247,10 +264,10 @@ func (p *pipe) broke(src, dst *Conn, srcSide string, err error) {
 	}
 }
 
-// refuse ends the socket because the caller's first message was refused: both sides get 1008.
-func (p *pipe) refuse(err error) {
-	if p.end(PipeResult{ClosedBy: ByBobr, Code: ClosePolicy, Reason: "bobr: the first message was refused", Err: err}) {
-		p.close(p.caller, ClosePolicy, "bobr: the first message was refused")
-		p.close(p.vendor, ClosePolicy, "bobr: the first message was refused")
+// refuse ends the socket because a message of the caller's was refused: both sides get 1008 with reason.
+func (p *pipe) refuse(err error, reason string) {
+	if p.end(PipeResult{ClosedBy: ByBobr, Code: ClosePolicy, Reason: reason, Err: err}) {
+		p.close(p.caller, ClosePolicy, reason)
+		p.close(p.vendor, ClosePolicy, reason)
 	}
 }
