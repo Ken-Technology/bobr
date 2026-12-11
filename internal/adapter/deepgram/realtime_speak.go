@@ -6,7 +6,6 @@ package deepgram
 import (
 	"bytes"
 	"encoding/json"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -24,12 +23,12 @@ func init() { relayKinds[core.RealtimeSpeak] = planSpeak }
 // speakParams are the caller parameters bobr relays on either speak path.
 var speakParams = []string{"encoding", "sample_rate", "mip_opt_out", "tag"}
 
-func planSpeak(t core.Target, caller url.Values) (*core.RelayPlan, error) {
+func planSpeak(t core.Target, req core.RelayRequest) (*core.RelayPlan, error) {
 	path := "/v1/speak"
 	if strings.HasPrefix(t.VendorModel, "flux") {
 		path = "/v2/speak"
 	}
-	q, err := relayQuery(t, caller, speakParams, map[string]string{"model": t.VendorModel}, true)
+	q, err := relayQuery(t, req.Query, speakParams, map[string]string{"model": t.VendorModel}, true)
 	if err != nil {
 		return nil, err
 	}

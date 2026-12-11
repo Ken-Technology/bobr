@@ -29,6 +29,10 @@ var RealtimeKinds = []RealtimeKind{RealtimeListen, RealtimeSpeak, RealtimeAgent}
 type RelayRequest struct {
 	Kind  RealtimeKind
 	Query url.Values // the caller's query, model left out; the adapter keeps what its allow-list names
+	// Private says the call has a privacy requirement (Resolved.Privacy), whatever claim meets it: the vendor's
+	// account, its regions, or a request claim (whose body fields are Target.ExtraBody, and may be none). The plan
+	// keeps the socket within the claim, such as refusing what would send the conversation to another address.
+	Private bool
 }
 
 // RelayPlan is how bobr relays one socket to the vendor.
@@ -43,7 +47,7 @@ type RelayPlan struct {
 	PassHeaders []string
 	// FirstText, when set, takes the caller's first data message, which must be text, and returns what the vendor
 	// gets instead. Its error, a *VendorError, closes the socket with 1008 and is the row's error; a binary first
-	// message is privacy_unmet, as only a plan that carries a privacy claim sets FirstText.
+	// message is privacy_unmet, as only a plan under a privacy claim (RelayRequest.Private) sets FirstText.
 	FirstText func(msg []byte) ([]byte, error)
 	// CallerText, when set, checks each later whole text message from the caller (each one, when FirstText is
 	// nil) before the vendor gets it. Its error, a *VendorError, closes the socket with 1008 and is the row's error.

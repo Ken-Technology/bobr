@@ -79,12 +79,16 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 	var rateWait time.Duration
 	var rateMark *core.RateLimitMark
 	in.rated = func(wait time.Duration, mark *core.RateLimitMark) { rateWait, rateMark = wait, mark }
+	// tenancy: whether the call has a privacy requirement, as the row's privacy_met says. Every route entry left
+	// meets it, by any claim, and the plan keeps the socket within that claim.
+	private := false
+	in.resolved = func(rs *core.Resolved) { private = rs.Privacy != nil }
 	in.Do = func(actx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 		rl, ok := core.AdapterAs[core.Relayer](ad)
 		if !ok {
 			return core.Usage{}, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: vendor " + t.Vendor + " cannot relay realtime sockets"}
 		}
-		plan, err := rl.Relay(t, core.RelayRequest{Kind: kind, Query: query})
+		plan, err := rl.Relay(t, core.RelayRequest{Kind: kind, Query: query, Private: private})
 		if err != nil {
 			return core.Usage{}, err
 		}
@@ -212,9 +216,9 @@ func closeError(res wsproto.PipeResult) error {
 	if errors.As(res.Err, &ve) {
 		return ve // the plan's FirstText or CallerText refused a message
 	}
-	if errors.Is(res.Err, wsproto.ErrFirstNotText) { // only a plan that carries a privacy claim sets FirstText
+	if errors.Is(res.Err, wsproto.ErrFirstNotText) { // only a plan under a privacy claim sets FirstText
 		return &core.VendorError{Kind: core.ErrPrivacy,
-			Message: "bobr: the first message of the socket must be text, to carry the privacy claim"}
+			Message: "bobr: under a privacy claim, the first message of the socket must be text, for bobr to check it"}
 	}
 	if errors.Is(res.Err, wsproto.ErrCallerBinary) {
 		return &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: this socket takes only text messages from the caller"}

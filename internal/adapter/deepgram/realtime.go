@@ -21,7 +21,7 @@ import (
 // region), wss:// for https:// and ws:// for http://. Each kind's file adds its planner to relayKinds in init.
 
 // relayKinds plans each realtime kind the adapter relays.
-var relayKinds = map[core.RealtimeKind]func(t core.Target, q url.Values) (*core.RelayPlan, error){}
+var relayKinds = map[core.RealtimeKind]func(t core.Target, req core.RelayRequest) (*core.RelayPlan, error){}
 
 var _ core.Relayer = (*Adapter)(nil)
 
@@ -31,7 +31,7 @@ func (a *Adapter) Relay(t core.Target, req core.RelayRequest) (*core.RelayPlan, 
 	if plan == nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: deepgram does not relay " + cutBytes(string(req.Kind), 64) + " sockets yet"}
 	}
-	return plan(t, req.Query)
+	return plan(t, req)
 }
 
 // repeatable are the parameters Deepgram's live references take more than once (string[]), each value its own:

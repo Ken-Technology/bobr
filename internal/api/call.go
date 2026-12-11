@@ -80,6 +80,9 @@ type CallInput struct {
 	// rated, when set, gets the rate limits' wait and mark once they let the call go ahead, before its first
 	// attempt: the realtime relay puts them on its 101, which goes out inside an attempt, before Call returns.
 	rated func(wait time.Duration, mark *core.RateLimitMark)
+	// resolved, when set, gets the call's resolved config once the call resolved, before its first attempt: the
+	// realtime relay reads the call's privacy requirement from it.
+	resolved func(*core.Resolved)
 	// HoldFor is how long the budgets hold each attempt's money in flight while its row is not written
 	// (core.AdmitInput.HoldFor); 0 means 10 minutes. A realtime socket sets its life and the close wait.
 	HoldFor time.Duration
@@ -252,6 +255,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		return refused(err)
 	}
 	rs := res.Resolved
+	if in.resolved != nil {
+		in.resolved(rs)
+	}
 
 	// The registry wins over the request.
 	var base core.Request

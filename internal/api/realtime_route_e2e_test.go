@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -189,11 +190,13 @@ func init() {
 	core.DeclarePrivacyRequest("relayclaim")
 }
 
-// headerVendor is a socket server that keeps each handshake's request and serves the socket until it closes.
+// headerVendor is a socket server that keeps each handshake's request and each text message it gets, and serves
+// the socket until it closes.
 type headerVendor struct {
 	*httptest.Server
-	mu  sync.Mutex
-	got []*http.Request
+	mu    sync.Mutex
+	got   []*http.Request
+	texts []string
 }
 
 func startHeaderVendor(t *testing.T) *headerVendor {
@@ -213,9 +216,14 @@ func startHeaderVendor(t *testing.T) *headerVendor {
 			if err != nil {
 				return
 			}
-			if f.Opcode == wsproto.OpClose {
+			switch f.Opcode {
+			case wsproto.OpClose:
 				_ = c.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", false))
 				return
+			case wsproto.OpText:
+				v.mu.Lock()
+				v.texts = append(v.texts, string(f.Payload))
+				v.mu.Unlock()
 			}
 		}
 	}))
@@ -229,9 +237,23 @@ func (v *headerVendor) handshakes() []*http.Request {
 	return slices.Clone(v.got)
 }
 
+// textsGot returns the text messages v got, over every socket.
+func (v *headerVendor) textsGot() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Clone(v.texts)
+}
+
 // rtClaimVendor adds vendor name on adapter, served by v, with a zdr request claim whose request fields are
 // request, and routes live-m to it alone.
 func rtClaimVendor(t *testing.T, srv *servertest.Server, name, adapter string, v *headerVendor, request string) {
+	t.Helper()
+	rtPrivacyVendor(t, srv, name, adapter, v, `{"zdr":"request","request":`+request+`}`)
+}
+
+// rtPrivacyVendor adds vendor name on adapter, served by v, with the privacy claims privacy, and routes live-m to
+// it alone.
+func rtPrivacyVendor(t *testing.T, srv *servertest.Server, name, adapter string, v *headerVendor, privacy string) {
 	t.Helper()
 	srv.MustCLI(t, "vendor", "add", name, "--adapter", adapter, "--base-url", v.URL)
 	srv.MustCLI(t, "vendor", "key", "set", name, "--value", "k-"+name)
@@ -242,7 +264,7 @@ func rtClaimVendor(t *testing.T, srv *servertest.Server, name, adapter string, v
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &obj) != nil || obj.Spec == nil {
 		t.Fatalf("get vendor %s: %d %s", name, resp.StatusCode, body)
 	}
-	obj.Spec["privacy"] = json.RawMessage(`{"zdr":"request","request":` + request + `}`)
+	obj.Spec["privacy"] = json.RawMessage(privacy)
 	spec, _ := json.Marshal(obj.Spec)
 	routePut(t, srv, "vendor", name, string(spec))
 	rtRoute(t, srv, `{"vendors":[{"vendor":"`+name+`","vendor_model":"m1"}]}`)
@@ -289,5 +311,54 @@ func TestRealtimeRefusesAClaimThePlanDropped(t *testing.T) {
 	conn.Close()
 	if got := w.handshakes(); len(got) != 1 || got[0].URL.Query().Get("zdr") != "true" {
 		t.Fatalf("a plan that sent the claim's body: %v", got)
+	}
+}
+
+// TestRealtimeAgentChecksUnderAnAccountClaim: a call whose privacy requirement a deepgram vendor meets by its
+// account or its regions, with no request fields, gets the voice agent's checks all the same: a Settings that
+// would send the conversation to another address closes the socket with 1008, privacy_unmet, before the vendor
+// gets it. A Settings that stays with Deepgram passes, and a call with no requirement is not checked.
+func TestRealtimeAgentChecksUnderAnAccountClaim(t *testing.T) {
+	srv, _, _, _ := rtSetup(t)
+	v := startHeaderVendor(t)
+	rtPrivacyVendor(t, srv, "dg-z", "deepgram", v, `{"zdr":"account","regions":["eu"],"evidence":"assumed for the test"}`)
+	elsewhere := `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},` +
+		`"endpoint":{"url":"https://elsewhere.example"}}}}`
+	for _, need := range []string{"zdr", "region=eu"} {
+		conn, resp := realtimeDial(t, srv, "/v1/realtime/agent", core.HeaderOperation, "call.live", core.HeaderPrivacy, need)
+		in := realtimeFrames(conn)
+		_ = conn.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(elsewhere), true))
+		f := realtimeNext(t, in)
+		if code, _ := wsproto.CloseCode(f.Payload); f.Opcode != wsproto.OpClose || code != wsproto.ClosePolicy {
+			t.Fatalf("%s: close %+v, want 1008", need, f)
+		}
+		rows := realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)
+		if r := rows[0]; len(rows) != 1 || r.Vendor != "dg-z" || r.Status != "error" || r.ErrorKind != core.ErrPrivacy {
+			t.Fatalf("%s: rows %+v", need, rows)
+		}
+	}
+	if got := v.textsGot(); len(got) != 0 {
+		t.Fatalf("the vendor got %q under a claim", got)
+	}
+
+	stays := `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}}}}`
+	for _, c := range []struct{ need, msg string }{{"zdr", stays}, {"", elsewhere}} {
+		header := []string{core.HeaderOperation, "call.live"}
+		if c.need != "" {
+			header = append(header, core.HeaderPrivacy, c.need)
+		}
+		conn, resp := realtimeDial(t, srv, "/v1/realtime/agent", header...)
+		in := realtimeFrames(conn)
+		_ = conn.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(c.msg), true))
+		_ = conn.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", true))
+		if f := realtimeNext(t, in); f.Opcode != wsproto.OpClose {
+			t.Fatalf("%q: close reply %+v", c.need, f)
+		}
+		if r := realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)[0]; r.Status != "ok" {
+			t.Fatalf("%q: row %+v", c.need, r)
+		}
+	}
+	if got := v.textsGot(); len(got) != 2 || !strings.Contains(got[0], "gpt-4o-mini") || got[1] != elsewhere {
+		t.Fatalf("the vendor got %q", got)
 	}
 }

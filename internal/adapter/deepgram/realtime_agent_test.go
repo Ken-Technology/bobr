@@ -157,6 +157,45 @@ func TestRelayAgentClaimRefusesThirdAddresses(t *testing.T) {
 	}
 }
 
+// A claim that is met with no body fields (the vendor's account, its regions, or a request claim of headers
+// only) still covers Deepgram only: the relay checks the agent's messages as under a body claim, and adds nothing.
+func TestRelayAgentChecksUnderEveryClaim(t *testing.T) {
+	claims := &core.VendorPrivacy{ZDR: core.PrivacyAccount, Regions: []string{"eu"}}
+	for _, header := range []string{"zdr", "region=eu"} {
+		need, err := core.ParsePrivacy(header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		send, reason, ok := core.CheckPrivacy(need, claims, "deepgram")
+		if !ok || send != nil {
+			t.Fatalf("%s: met %v (%s), send %+v; want met with no request fields", header, ok, reason, send)
+		}
+		tg := target("https://api.eu.deepgram.com", "voice-agent", nil)
+		plan, err := New(nil).Relay(tg, core.RelayRequest{Kind: core.RealtimeAgent, Private: true})
+		if err != nil || plan.FirstText == nil || plan.CallerText == nil {
+			t.Fatalf("%s: plan %+v, %v; want the first and later messages checked", header, plan, err)
+		}
+		var ve *core.VendorError
+		elsewhere := `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},` +
+			`"endpoint":{"url":"https://elsewhere.example"}}}}`
+		if _, err := plan.FirstText([]byte(elsewhere)); !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy {
+			t.Fatalf("%s: a think endpoint in Settings: %v, want privacy_unmet", header, err)
+		}
+		if _, err := plan.FirstText([]byte(`{"type":"Settings","agent":"a3d1b2c4-0000-4000-8000-000000000000"}`)); !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy {
+			t.Fatalf("%s: a saved agent configuration: %v, want privacy_unmet", header, err)
+		}
+		out, err := plan.FirstText([]byte(agentStandard))
+		var got map[string]json.RawMessage
+		if err != nil || json.Unmarshal(out, &got) != nil || len(got) != 3 || string(got["type"]) != `"Settings"` {
+			t.Fatalf("%s: a Settings that stays here: %s, %v; want it as sent, with no field added", header, out, err)
+		}
+		if err := plan.CallerText([]byte(`{"type":"UpdateSpeak","speak":{"provider":{"type":"open_ai","model":"tts-1"},` +
+			`"endpoint":{"url":"https://elsewhere.example"}}}`)); !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy {
+			t.Fatalf("%s: an UpdateSpeak endpoint: %v, want privacy_unmet", header, err)
+		}
+	}
+}
+
 func TestAgentMeter(t *testing.T) {
 	m := &agentMeter{}
 	m.Message(true, false, nil, 32000)

@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -20,14 +19,15 @@ import (
 // mid-session; audio goes both ways. The vendor model is not sent: the caller's messages pick the models, and the
 // meter records them as facts, which price the socket's tier (agentMeter). The agent takes no query: its options,
 // mip_opt_out included, are top-level fields of Settings, so a privacy claim's fields go there. A claim covers
-// Deepgram only, so under one bobr also refuses whatever could send the conversation to another address: a saved
-// agent configuration, or an endpoint in Settings or a later update (agentStaysHere, agentCallerText). Deepgram
-// serves it on agent.deepgram.com and on its EU host api.eu.deepgram.com: the vendor's base URL picks the host.
+// Deepgram only, so under one, whichever claim meets the call (the vendor's account, its regions or a request
+// claim), bobr also refuses whatever could send the conversation to another address: a saved agent
+// configuration, or an endpoint in Settings or a later update (agentStaysHere, agentCallerText). Deepgram serves
+// it on agent.deepgram.com and on its EU host api.eu.deepgram.com: the vendor's base URL picks the host.
 
 func init() { relayKinds[core.RealtimeAgent] = planAgent }
 
-func planAgent(t core.Target, caller url.Values) (*core.RelayPlan, error) {
-	if len(caller) > 0 {
+func planAgent(t core.Target, req core.RelayRequest) (*core.RelayPlan, error) {
+	if len(req.Query) > 0 {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: deepgram agent sockets take no query parameters"}
 	}
 	// A static query would be dropped here, and with it a static mip_opt_out: refuse rather than relay without it.
@@ -39,8 +39,11 @@ func planAgent(t core.Target, caller url.Values) (*core.RelayPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(t.ExtraBody) > 0 {
-		// Every claim field goes in Settings, or the first message is refused and the vendor gets nothing.
+	// Under a claim the first message must be a Settings that sends the conversation nowhere else, and so must
+	// every later message, whichever claim meets the call. A request claim's fields, when it has any, go in that
+	// Settings, or the first message is refused and the vendor gets nothing. ExtraBody has fields only under a
+	// claim; it counts too, so a claim's fields are never sent unchecked.
+	if req.Private || len(t.ExtraBody) > 0 {
 		plan.FirstText, plan.ExtraBodySent = agentSettings(t.ExtraBody), true
 		plan.CallerText = agentCallerText
 	}
@@ -48,11 +51,12 @@ func planAgent(t core.Target, caller url.Values) (*core.RelayPlan, error) {
 }
 
 // agentSettings returns the rewrite of the caller's first message: it must be a JSON object of type Settings
-// whose agent sends the conversation nowhere else (agentStaysHere), and each claim field is set at its top level,
-// over the caller's own value. Anything else is privacy_unmet, and the vendor gets nothing.
+// whose agent sends the conversation nowhere else (agentStaysHere), and each claim field, if any, is set at its
+// top level, over the caller's own value. Anything else is privacy_unmet, and the vendor gets nothing. The
+// message is re-encoded either way, so the vendor gets the agent bobr checked even when a key came twice.
 func agentSettings(claim map[string]json.RawMessage) func(msg []byte) ([]byte, error) {
 	refused := &core.VendorError{Kind: core.ErrPrivacy,
-		Message: "bobr: the first message of an agent socket must be its Settings, to carry the privacy claim"}
+		Message: "bobr: under a privacy claim, the first message of an agent socket must be its Settings, for bobr to check it and carry the claim's fields"}
 	return func(msg []byte) ([]byte, error) {
 		var top map[string]json.RawMessage
 		var kind string

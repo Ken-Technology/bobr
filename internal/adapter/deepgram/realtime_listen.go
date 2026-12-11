@@ -31,12 +31,12 @@ var (
 		"keyterm", "mip_opt_out", "tag"}
 )
 
-func planListen(t core.Target, caller url.Values) (*core.RelayPlan, error) {
+func planListen(t core.Target, req core.RelayRequest) (*core.RelayPlan, error) {
 	path, allowed := "/v1/listen", listenV1
 	if strings.HasPrefix(t.VendorModel, "flux") {
 		path, allowed = "/v2/listen", listenV2
 	}
-	q, err := relayQuery(t, caller, allowed, map[string]string{"model": t.VendorModel}, true)
+	q, err := relayQuery(t, req.Query, allowed, map[string]string{"model": t.VendorModel}, true)
 	if err != nil {
 		return nil, err
 	}
