@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"math/big"
 	"net"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -167,10 +166,26 @@ func TestPipeRefusesTheFirstCallerText(t *testing.T) {
 	}
 }
 
+// tapped waits for OnMessage's next tap and fails unless it is want.
+func tapped(t *testing.T, taps <-chan string, want string) {
+	t.Helper()
+	select {
+	case got := <-taps:
+		if got != want {
+			t.Fatalf("tap %s, want %s", got, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no tap %s within 5 s", want)
+	}
+}
+
 func TestPipeChecksEachCallerText(t *testing.T) {
 	refused := errors.New("an endpoint")
 	var mu sync.Mutex
-	var checked, seen []string
+	var checked []string
+	// OnMessage runs after a message went out, on its direction's own goroutine, so the two directions' taps
+	// come in no set order: the test waits for each message's tap before it sends the next message.
+	taps := make(chan string, 16)
 	caller, vendor, callerIn, vendorIn, done := relay(t, context.Background(), wsproto.PipeOptions{
 		CloseWait:       100 * time.Millisecond,
 		FirstCallerText: func(msg []byte) ([]byte, error) { return msg, nil },
@@ -184,19 +199,19 @@ func TestPipeChecksEachCallerText(t *testing.T) {
 			return nil
 		},
 		OnMessage: func(fromCaller, text bool, data []byte, size int64) {
-			mu.Lock()
-			defer mu.Unlock()
-			seen = append(seen, fmt.Sprintf("%t %q %d", fromCaller, data, size))
+			taps <- fmt.Sprintf("%t %q %d", fromCaller, data, size)
 		},
 	})
 	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpText, []byte("first"), true)) // FirstCallerText's, not checked
 	if f := next(t, vendorIn); string(f.Payload) != "first" {
 		t.Fatalf("first: %q", f.Payload)
 	}
+	tapped(t, taps, `true "first" 5`)
 	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpText, []byte("ok"), true))
 	if f := next(t, vendorIn); string(f.Payload) != "ok" || !f.Fin {
 		t.Fatalf("ok: %+v", f)
 	}
+	tapped(t, taps, `true "ok" 2`)
 	// A fragmented message is held until it is whole, then checked and sent whole; a ping inside it goes on.
 	_ = caller.WriteRaw([]byte{0x01, 0x82, 0, 0, 0, 0, 'g', 'o'})
 	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpPing, []byte("p"), true))
@@ -207,15 +222,18 @@ func TestPipeChecksEachCallerText(t *testing.T) {
 	if f := next(t, vendorIn); f.Opcode != wsproto.OpText || !f.Fin || !f.Masked || string(f.Payload) != "good" {
 		t.Fatalf("whole: %+v %q", f, f.Payload)
 	}
+	tapped(t, taps, `true "good" 4`)
 	// Binary messages and the vendor's text are not checked.
 	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpBinary, []byte("bad"), true))
 	if f := next(t, vendorIn); f.Opcode != wsproto.OpBinary {
 		t.Fatalf("binary: %+v", f)
 	}
+	tapped(t, taps, `true "" 3`)
 	_ = vendor.WriteRaw(wsproto.Encode(wsproto.OpText, []byte("bad"), false))
 	if f := next(t, callerIn); string(f.Payload) != "bad" {
 		t.Fatalf("vendor text: %q", f.Payload)
 	}
+	tapped(t, taps, `false "bad" 3`)
 	// A refused message, even in fragments, never reaches the vendor: both sides get 1008.
 	_ = caller.WriteRaw([]byte{0x01, 0x81, 0, 0, 0, 0, 'b'})
 	_ = caller.WriteRaw([]byte{0x80, 0x82, 0, 0, 0, 0, 'a', 'd'})
@@ -235,8 +253,10 @@ func TestPipeChecksEachCallerText(t *testing.T) {
 	if fmt.Sprint(checked) != "[ok good bad]" {
 		t.Fatalf("checked %q", checked)
 	}
-	if fmt.Sprint(seen) != `[true "first" 5 true "ok" 2 true "good" 4 true "" 3 false "bad" 3]` {
-		t.Fatalf("taps %q", seen)
+	select { // Pipe has returned, so every tap is in: the refused message has none
+	case s := <-taps:
+		t.Fatalf("an extra tap %s", s)
+	default:
 	}
 }
 
@@ -368,22 +388,24 @@ func TestPipeRefusesABinaryFirstMessage(t *testing.T) {
 // With CallerTextOnly, a binary message from the caller closes both sides with 1008 before the vendor gets any of
 // it, while text from the caller and binary from the vendor go through.
 func TestPipeRefusesCallerBinaryWhenTextOnly(t *testing.T) {
-	var got []string
+	taps := make(chan string, 16) // the two directions' taps come in no set order: wait for each (see tapped)
 	caller, vendor, callerIn, vendorIn, done := relay(t, context.Background(), wsproto.PipeOptions{
 		CloseWait:      100 * time.Millisecond,
 		CallerTextOnly: true,
 		OnMessage: func(fromCaller, text bool, data []byte, size int64) {
-			got = append(got, fmt.Sprintf("%v %v %d", fromCaller, text, size))
+			taps <- fmt.Sprintf("%v %v %d", fromCaller, text, size)
 		},
 	})
 	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(`hi`), true))
 	if f := next(t, vendorIn); f.Opcode != wsproto.OpText || string(f.Payload) != "hi" {
 		t.Fatalf("vendor got %+v", f)
 	}
+	tapped(t, taps, "true true 2")
 	_ = vendor.WriteRaw(wsproto.Encode(wsproto.OpBinary, []byte{9, 9, 9}, false))
 	if f := next(t, callerIn); f.Opcode != wsproto.OpBinary {
 		t.Fatalf("caller got %+v", f)
 	}
+	tapped(t, taps, "false false 3")
 	// The first fragment of a binary message: refused before any of it goes on.
 	_ = caller.WriteRaw([]byte{0x02, 0x82, 0, 0, 0, 0, '{', '}'})
 	for _, in := range []<-chan wsproto.Frame{callerIn, vendorIn} { // the vendor never gets the message
@@ -396,8 +418,10 @@ func TestPipeRefusesCallerBinaryWhenTextOnly(t *testing.T) {
 	if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.ClosePolicy || !errors.Is(r.Err, wsproto.ErrCallerBinary) {
 		t.Fatalf("result = %+v", r)
 	}
-	if want := []string{"true true 2", "false false 3"}; !slices.Equal(got, want) {
-		t.Fatalf("counted %q, want %q", got, want)
+	select { // Pipe has returned, so every tap is in: the refused message has none
+	case s := <-taps:
+		t.Fatalf("an extra tap %s", s)
+	default:
 	}
 }
 
