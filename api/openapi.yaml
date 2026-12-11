@@ -21903,9 +21903,15 @@ components:
           $ref: "#/components/schemas/PromptSpec"
         thinking:
           $ref: "#/components/schemas/ThinkingLevel"
+          description: |
+            The column's thinking level. It wins over the registry's and over
+            a route entry's `reasoning`.
         max_tokens:
           type: integer
           minimum: 0
+          description: |
+            The column's max tokens; 0 or absent for none. It wins over the
+            registry's and over a route entry's `max_tokens`.
         temperature:
           type: number
           minimum: 0
@@ -21948,7 +21954,8 @@ components:
           $ref: "#/components/schemas/Request"
           description: |
             The request as the vendor got it: the system and messages after
-            the prompt fill, without the variables.
+            the prompt fill, without the variables, and the max tokens and
+            thinking level the last attempt sent, after its route entry's caps.
         response:
           $ref: "#/components/schemas/Response"
         usage:

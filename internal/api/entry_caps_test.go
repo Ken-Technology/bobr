@@ -287,3 +287,31 @@ func TestRouteEntryCapsObserved(t *testing.T) {
 		t.Fatalf("max tokens by row %v; want 6000 for %s and 2000 for %s", sent, rows[0].ID, rows[1].ID)
 	}
 }
+
+// TestRouteEntryCapsOverride: an eval candidate's or a climb's explicit settings (the native body's, inside a run)
+// win over the entries' own max_tokens and reasoning for that call, since a person asked for them; a setting it
+// does not give keeps the entries'.
+func TestRouteEntryCapsOverride(t *testing.T) {
+	srv, fakes := capsRoute(t)
+	low, medium := core.ThinkingLow, core.ThinkingMedium
+	resp, body := srv.Do(t, "POST", "/v1/calls", nativeBody("support.open", `,"settings":{"thinking":"low","max_tokens":6000}`, ""),
+		core.HeaderRun, "eval-run-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
+	}
+	if mt, eff := capsSent(t, fakes); mt != [3]int{6000, 6000, 6000} || eff != [3]string{"low", "low", "low"} {
+		t.Fatalf("settings 6000, low: max_tokens %v, reasoning_effort %q", mt, eff)
+	}
+	capsRows(t, srv, resp.Header.Get(core.HeaderCallID), [3]core.ThinkingLevel{low, low, low})
+
+	// Only the level: the entries still cap the max tokens, and fake-b's high gives way to the medium asked.
+	resp, body = srv.Do(t, "POST", "/v1/calls", nativeBody("support.open", `,"settings":{"thinking":"medium"}`, ""),
+		core.HeaderRun, "eval-run-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
+	}
+	if mt, eff := capsSent(t, fakes); mt != [3]int{8000, 3000, 2000} || eff != [3]string{"medium", "medium", "medium"} {
+		t.Fatalf("settings medium: max_tokens %v, reasoning_effort %q", mt, eff)
+	}
+	capsRows(t, srv, resp.Header.Get(core.HeaderCallID), [3]core.ThinkingLevel{medium, medium, medium})
+}

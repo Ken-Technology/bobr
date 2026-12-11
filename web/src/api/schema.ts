@@ -11439,7 +11439,15 @@ export interface components {
             variant?: string;
             prompt?: components["schemas"]["PromptRef"];
             draft?: components["schemas"]["PromptSpec"];
+            /**
+             * @description The column's thinking level. It wins over the registry's and over
+             *     a route entry's `reasoning`.
+             */
             thinking?: components["schemas"]["ThinkingLevel"];
+            /**
+             * @description The column's max tokens; 0 or absent for none. It wins over the
+             *     registry's and over a route entry's `max_tokens`.
+             */
             max_tokens?: number;
             temperature?: number;
         };
@@ -11466,7 +11474,8 @@ export interface components {
             prompt?: components["schemas"]["PromptVersionRef"];
             /**
              * @description The request as the vendor got it: the system and messages after
-             *     the prompt fill, without the variables.
+             *     the prompt fill, without the variables, and the max tokens and
+             *     thinking level the last attempt sent, after its route entry's caps.
              */
             request?: components["schemas"]["Request"];
             response?: components["schemas"]["Response"];

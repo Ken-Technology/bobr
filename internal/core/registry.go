@@ -514,6 +514,19 @@ func (rv RouteVendor) ThinkingFor(asked ThinkingLevel) ThinkingLevel {
 	return asked
 }
 
+// Overridden is the entry as a call with the explicit settings s runs it: an eval candidate's, a playground
+// column's or a climb's (ResolveInput.Override; nil for none). A max_tokens or thinking level s sets wins over the
+// entry's own for that call, since a person asked for it; the level still steps down when its budget does not fit.
+func (rv RouteVendor) Overridden(s *Settings) RouteVendor {
+	if s != nil && s.MaxTokens > 0 {
+		rv.MaxTokens = 0
+	}
+	if s != nil && s.Thinking != ThinkingUnset {
+		rv.Reasoning = ThinkingUnset
+	}
+	return rv
+}
+
 // Shape sets req's max tokens and thinking level as a call that runs with the level asked sends them at this
 // entry, and answers the level it runs with here (ThinkingFor). model is the model's capabilities: m maps the level
 // onto the entry's (CapabilitiesOf), and ThinkingWithin steps it down until its thinking budget fits under the

@@ -102,3 +102,29 @@ type ladder struct{}
 func (ladder) Map(caps Capabilities, asked ThinkingLevel) ThinkingLevel {
 	return MapThinking(caps, asked)
 }
+
+// TestRouteVendorOverridden: an explicit max_tokens or thinking level (an eval candidate's, a playground column's)
+// drops the entry's own for that call; one it does not set keeps the entry's.
+func TestRouteVendorOverridden(t *testing.T) {
+	rv := RouteVendor{Vendor: "v1", MaxTokens: 3000, Reasoning: ThinkingHigh}
+	for _, c := range []struct {
+		name      string
+		s         *Settings
+		maxTokens int
+		reasoning ThinkingLevel
+	}{
+		{"no override", nil, 3000, ThinkingHigh},
+		{"model only", &Settings{Model: "m"}, 3000, ThinkingHigh},
+		{"max tokens", &Settings{MaxTokens: 6000}, 0, ThinkingHigh},
+		{"thinking", &Settings{Thinking: ThinkingLow}, 3000, ThinkingUnset},
+		{"both", &Settings{MaxTokens: 6000, Thinking: ThinkingLow}, 0, ThinkingUnset},
+	} {
+		got := rv.Overridden(c.s)
+		if got.MaxTokens != c.maxTokens || got.Reasoning != c.reasoning || got.Vendor != "v1" {
+			t.Errorf("%s: %+v, want max tokens %d, reasoning %q", c.name, got, c.maxTokens, c.reasoning)
+		}
+	}
+	if rv.MaxTokens != 3000 || rv.Reasoning != ThinkingHigh {
+		t.Errorf("the entry itself changed: %+v", rv)
+	}
+}
