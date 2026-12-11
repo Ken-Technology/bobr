@@ -515,13 +515,21 @@ func TestAudioHeaders(t *testing.T) {
 	}
 }
 
-// A privacy claim's request fields go in both bodies. The transcription form never writes one over a field bobr
-// wrote; the speech body is JSON, where a field bobr wrote with another value refuses the call with kind privacy
-// and sends nothing.
+// A privacy claim's request fields go in both bodies. A field bobr wrote with another value refuses the call with
+// kind privacy and sends nothing, in the transcription form as in the speech body.
 func TestAudioExtraBody(t *testing.T) {
 	tg, got := audioServer(t, answerJSON(`{"text":"a"}`))
 	tg.ExtraBody = map[string]json.RawMessage{"zdr": json.RawMessage(`true`), "data_collection": json.RawMessage(`"deny"`),
 		"model": json.RawMessage(`"other-model"`)}
+	_, err := New(nil).Transcribe(context.Background(), tg, &core.TranscribeRequest{Media: core.MediaInput{Data: []byte("x")}})
+	if ve, ok := errors.AsType[*core.VendorError](err); !ok || ve.Kind != core.ErrPrivacy || !ve.NotSent || len(got()) != 0 {
+		t.Fatalf("transcription with a claim's other model: %v, %d requests; want a privacy refusal, not sent", err, len(got()))
+	}
+	_, err = New(nil).Speak(context.Background(), tg, hello28())
+	if ve, ok := errors.AsType[*core.VendorError](err); !ok || ve.Kind != core.ErrPrivacy || !ve.NotSent || len(got()) != 0 {
+		t.Fatalf("speech with a claim's other model: %v, %d requests; want a privacy refusal, not sent", err, len(got()))
+	}
+	delete(tg.ExtraBody, "model")
 	if _, err := New(nil).Transcribe(context.Background(), tg, &core.TranscribeRequest{Media: core.MediaInput{Data: []byte("x")}}); err != nil {
 		t.Fatal(err)
 	}
@@ -530,11 +538,6 @@ func TestAudioExtraBody(t *testing.T) {
 		!slices.Equal(values["model"], []string{"whisper-1"}) {
 		t.Fatalf("fields = %v", values)
 	}
-	_, err := New(nil).Speak(context.Background(), tg, hello28())
-	if ve, ok := errors.AsType[*core.VendorError](err); !ok || ve.Kind != core.ErrPrivacy || !ve.NotSent || len(got()) != 1 {
-		t.Fatalf("speech with a claim's other model: %v, %d requests; want a privacy refusal, not sent", err, len(got()))
-	}
-	delete(tg.ExtraBody, "model")
 	_, _ = New(nil).Speak(context.Background(), tg, hello28())
 	var sent map[string]any
 	if err := json.Unmarshal(got()[1].Body, &sent); err != nil {
@@ -542,6 +545,81 @@ func TestAudioExtraBody(t *testing.T) {
 	}
 	if sent["zdr"] != true || sent["data_collection"] != "deny" || sent["model"] != "whisper-1" {
 		t.Fatalf("sent %s", got()[1].Body)
+	}
+}
+
+// A privacy claim's request fields are fields of the transcription form, after bobr's, in name order: a JSON string
+// as its text, any other value as its JSON, service_tier and stream like any other field. A field the form already
+// writes must hold the claim's value, once, and is then sent once. Another value, a field the form writes more than
+// once, the file part, or a value that is not JSON is refused with kind privacy before anything is sent, as on a
+// JSON body: the call never goes out without a field its vendor's claim relies on. A security rule.
+func TestTranscribeClaimFields(t *testing.T) {
+	tg, got := audioServer(t, answerJSON(`{"text":"a"}`))
+	media := core.MediaInput{Data: []byte("x"), MIME: "audio/wav"}
+	claim := func(kv ...string) core.Target {
+		c := tg
+		c.ExtraBody = map[string]json.RawMessage{}
+		for i := 0; i < len(kv); i += 2 {
+			c.ExtraBody[kv[i]] = json.RawMessage(kv[i+1])
+		}
+		return c
+	}
+	conflict := func(key string) string {
+		return "bobr: the request writes " + key + ", which a privacy claim sets to another value: the call was not sent"
+	}
+	for _, c := range []struct {
+		name  string
+		claim []string
+		req   core.TranscribeRequest
+		want  string
+	}{
+		{"the route's model", []string{"model", `"other-model"`}, core.TranscribeRequest{Media: media}, conflict("model")},
+		{"the caller's language", []string{"zdr", `true`, "language", `"de"`}, core.TranscribeRequest{Media: media, Language: "en"}, conflict("language")},
+		{"the caller's prompt", []string{"prompt", `"p"`}, core.TranscribeRequest{Media: media, Prompt: "q"}, conflict("prompt")},
+		{"the format bobr asks for", []string{"response_format", `"text"`}, core.TranscribeRequest{Media: media}, conflict("response_format")},
+		{"the file part", []string{"file", `"x"`}, core.TranscribeRequest{Media: media}, conflict("file")},
+		{"a field written twice", []string{"timestamp_granularities[]", `"word"`}, core.TranscribeRequest{Media: media,
+			ResponseFormat: core.TranscribeVerbose, TimestampGranularities: []string{"segment", "word"}}, conflict("timestamp_granularities[]")},
+		{"a value that is not JSON", []string{"zdr", `tru`}, core.TranscribeRequest{Media: media},
+			"bobr: the request cannot add zdr, which a privacy claim sets: its value is not JSON: the call was not sent"},
+	} {
+		_, err := New(nil).Transcribe(context.Background(), claim(c.claim...), &c.req)
+		if ve, ok := errors.AsType[*core.VendorError](err); !ok || ve.Kind != core.ErrPrivacy || !ve.NotSent || ve.Message != c.want {
+			t.Errorf("%s: %v, want a privacy refusal, not sent: %q", c.name, err, c.want)
+		}
+	}
+	if n := len(got()); n != 0 {
+		t.Fatalf("%d requests sent, want none", n)
+	}
+
+	// The same value goes once, as the form writes it; the claim's other fields follow bobr's, in name order.
+	req := &core.TranscribeRequest{Media: media, Language: "en", ResponseFormat: core.TranscribeVerbose, TimestampGranularities: []string{"word"}}
+	c := claim("zdr", `true`, "data_collection", `"deny"`, "service_tier", `"flex"`, "temperature", `0.5`, "model", `"whisper-1"`,
+		"language", `"en"`, "timestamp_granularities[]", `"word"`)
+	if _, err := New(nil).Transcribe(context.Background(), c, req); err != nil {
+		t.Fatal(err)
+	}
+	g := got()[0]
+	values, _, _, _ := formOf(t, g)
+	for k, want := range map[string]string{"zdr": "true", "data_collection": "deny", "service_tier": "flex", "temperature": "0.5",
+		"model": "whisper-1", "language": "en", "timestamp_granularities[]": "word", "response_format": "verbose_json"} {
+		if !slices.Equal(values[k], []string{want}) {
+			t.Errorf("field %s = %q, want %q once", k, values[k], want)
+		}
+	}
+	_, params, _ := mime.ParseMediaType(g.Header.Get("Content-Type"))
+	r := multipart.NewReader(bytes.NewReader(g.Body), params["boundary"])
+	var names []string
+	for {
+		p, err := r.NextPart()
+		if err != nil {
+			break
+		}
+		names = append(names, p.FormName())
+	}
+	want := []string{"model", "file", "language", "response_format", "timestamp_granularities[]", "data_collection", "service_tier", "temperature", "zdr"}
+	if !slices.Equal(names, want) {
+		t.Errorf("fields in order %q, want %q", names, want)
 	}
 }
 
