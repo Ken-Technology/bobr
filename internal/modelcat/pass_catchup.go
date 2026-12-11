@@ -231,7 +231,8 @@ func catchupLacks(spec core.ModelSpec, offer core.Offer, hasOffer bool) string {
 func catchupEntry(snap *core.Snapshot, from, spec core.ModelSpec, tv core.RouteVendor, l core.Listing, offer core.Offer,
 	hasOffer bool) core.RouteVendor {
 	nv := tv
-	nv.VendorModel, nv.Capabilities, nv.Price = l.VendorModel, nil, nil
+	// The new model's capabilities decide what the entry accepts: its own capabilities and no_temperature go.
+	nv.VendorModel, nv.Capabilities, nv.NoTemperature, nv.Price = l.VendorModel, nil, nil, nil
 	nv.On = maps.Clone(tv.On)
 	nv.Credential, nv.Send = "", nil // output only, never written
 	price := buildPrice(snap.Vendors[tv.Vendor].Catalog, offer, hasOffer, l, from, tv)

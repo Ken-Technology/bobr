@@ -400,6 +400,15 @@ func (rv RouteVendor) DropsTemperature(model Capabilities) bool {
 	return model.NoTemperature
 }
 
+// PriceOf is the price a call at this entry bills: the entry's own Price when set, which replaces the model's whole,
+// else model, the model's price.
+func (rv RouteVendor) PriceOf(model Price) Price {
+	if rv.Price != nil {
+		return *rv.Price
+	}
+	return model
+}
+
 // Tier is one step of a route. The route engine tries the next tier when a tier fails.
 type Tier struct {
 	Vendors []RouteVendor `json:"vendors"`

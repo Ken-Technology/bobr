@@ -221,6 +221,31 @@ func TestRecordAttemptRow(t *testing.T) {
 	}
 }
 
+// An included price costs 0 as subscription whatever the usage, so an attempt that reports none is still priced:
+// the batch entry's price when it sets one, else the model's. The entry's own rates replace an included model price
+// whole. A money rule.
+func TestCallRowIncludedPriceNoUsage(t *testing.T) {
+	f := newLedgerFixture(t)
+	included := &core.Price{Included: true}
+	for _, c := range []struct {
+		name       string
+		model      core.Price
+		entry      *core.Price
+		wantSource core.CostSource
+	}{
+		{"the entry's price included", core.Price{Input: 1, Output: 2}, included, core.CostSubscription},
+		{"the model's price included", *included, nil, core.CostSubscription},
+		{"the entry's rates over an included model price", *included, &core.Price{Input: 0.5}, core.CostNone},
+	} {
+		a := f.okAttempt(0)
+		a.Usage = core.Usage{}
+		a.Res.Model.Price, a.Target.Route.Price = c.model, c.entry
+		if row := callRow(f.tk, a); row.CostUSD != 0 || row.CostSource != c.wantSource {
+			t.Errorf("%s: cost %v source %q, want 0 %q", c.name, row.CostUSD, row.CostSource, c.wantSource)
+		}
+	}
+}
+
 // callRowsEqual compares two ledger rows, their start times as instants.
 func callRowsEqual(a, b core.CallRow) bool {
 	if !a.StartedAt.Equal(b.StartedAt) {

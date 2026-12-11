@@ -51,8 +51,8 @@ func init() {
 
 // formatPrice is the one-line form of a price: the rates that are not 0, in the order
 // input, cache_read, cache_write, cache_write_long, reasoning, output, per_unit, each as
-// "<name> <number>", joined by ", ", then " per <unit_kind>" when unit_kind is set; "none"
-// when every rate is 0. Then "; as of <as_of>" and "; source <source_url>" when set.
+// "<name> <number>", joined by ", ", then " per <unit_kind>" when unit_kind is set; "included"
+// for an included price, else "none", when every rate is 0. Then "; as of <as_of>" and "; source <source_url>" when set.
 // Numbers print with strconv.FormatFloat(v, 'f', -1, 64): "input 1, cache_read 0.1, output 2".
 func formatPrice(p core.Price) string {
 	var rates []string
@@ -68,6 +68,9 @@ func formatPrice(p core.Price) string {
 		}
 	}
 	s := "none"
+	if p.Included {
+		s = "included" // an included price has no rates
+	}
 	if len(rates) > 0 {
 		s = strings.Join(rates, ", ")
 	}

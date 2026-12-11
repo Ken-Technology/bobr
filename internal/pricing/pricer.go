@@ -46,10 +46,7 @@ func (Pricer) Cost(model core.ModelSpec, rv core.RouteVendor, u core.Usage) (flo
 	if u.VendorCostUSD != nil && *u.VendorCostUSD >= 0 {
 		return *u.VendorCostUSD, core.CostVendorReported
 	}
-	p := model.Price
-	if rv.Price != nil {
-		p = *rv.Price // replaces the model's price whole
-	}
+	p := rv.PriceOf(model.Price) // the route vendor's price replaces the model's whole
 	if p.Included {
 		return 0, core.CostSubscription // the operator's plan or allowance pays for the call
 	}

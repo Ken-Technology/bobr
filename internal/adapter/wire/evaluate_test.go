@@ -98,9 +98,9 @@ func TestEvalWireAdapter(t *testing.T) {
 		t.Fatalf("key_header request: %v ?%s", got.Header, got.Query)
 	}
 
-	// tenancy: a privacy claim's body fields are added, never over a field bobr wrote.
+	// tenancy: a privacy claim's body fields are added; a field bobr wrote with the same value meets the claim.
 	tg = evalTarget(fake.URL + "/wire")
-	tg.ExtraBody = map[string]json.RawMessage{"store": json.RawMessage("false"), "model": json.RawMessage(`"other"`)}
+	tg.ExtraBody = map[string]json.RawMessage{"store": json.RawMessage("false"), "model": json.RawMessage(`"judge-v1"`)}
 	if _, err := ad.Evaluate(ctx, tg, evalRequest()); err != nil {
 		t.Fatal(err)
 	}
@@ -215,5 +215,53 @@ func TestEvalWireSendsPrivacyClaim(t *testing.T) {
 	_ = json.Unmarshal(got.Body, &body)
 	if got.Header.Get("X-Zero-Retention") != "on" || body["zdr"] != true {
 		t.Fatalf("headers %v body %s", got.Header, got.Body)
+	}
+}
+
+// tenancy: a claim's body field that the wire body already holds must hold the same JSON value. Another value, such
+// as a caller's own extra where the claim sets extra, fails closed with kind privacy, and nothing is sent: on the
+// decoded paths (post) and on the streamed ones (send). A security rule.
+func TestWireRefusesAClaimTheBodyContradicts(t *testing.T) {
+	fake := fakevendor.Start(t)
+	fake.Key = evalTestKey
+	ad := New(outbound.NewClient(false))
+	ctx := context.Background()
+
+	tg := evalTarget(fake.URL + "/wire")
+	tg.ExtraBody = map[string]json.RawMessage{"extra": json.RawMessage(`{"zdr":true}`)}
+	_, err := ad.Evaluate(ctx, tg, evalRequest()) // the caller sends extra {"temperature":0}
+	ve := vendorErr(t, err)
+	want := "bobr: the wire request writes extra, which a privacy claim sets to another value: the call was not sent"
+	if ve.Kind != core.ErrPrivacy || ve.Message != want {
+		t.Fatalf("kind %s message %q, want privacy %q", ve.Kind, ve.Message, want)
+	}
+	if n := len(fake.Requests()); n != 0 {
+		t.Fatalf("%d requests sent, want none", n)
+	}
+
+	// The same value, keys in another order, meets the claim: sent once.
+	tg.ExtraBody = map[string]json.RawMessage{"extra": json.RawMessage(`{ "temperature": 0 }`)}
+	if _, err := ad.Evaluate(ctx, tg, evalRequest()); err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]json.RawMessage
+	_ = json.Unmarshal(fake.Requests()[0].Body, &body)
+	if string(body["extra"]) != `{"temperature":0}` {
+		t.Fatalf("extra on the wire %s", body["extra"])
+	}
+
+	// A stream goes through send: the same rule.
+	srv, g := wireServer(t, sse("data: [DONE]\n\n"))
+	st := testTarget(srv.URL, "chat-v1")
+	st.ExtraBody = map[string]json.RawMessage{"model": json.RawMessage(`"other"`)}
+	s, err := ad.ChatStream(ctx, st, chatRequest())
+	if s != nil {
+		_ = s.Close()
+	}
+	if ve := vendorErr(t, err); ve.Kind != core.ErrPrivacy {
+		t.Fatalf("stream: kind %s (%s), want privacy", ve.Kind, ve.Message)
+	}
+	if method, _, _, _ := g.get(); method != "" {
+		t.Fatal("stream: a request was sent")
 	}
 }

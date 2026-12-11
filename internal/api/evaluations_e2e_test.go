@@ -309,6 +309,25 @@ func TestEvalRouteIncludedPrice(t *testing.T) {
 	}
 }
 
+// An included price costs 0 as subscription whatever the usage: an answered call whose vendor reports no usage is
+// still priced, so it never counts in unpriced_calls. A money rule.
+func TestEvalRouteIncludedPriceNoUsage(t *testing.T) {
+	srv, w1, _ := evalRouteSetup(t)
+	srv.MustCLI(t, "price", "set", "judge-1", "--clear", "--included", "--unit-kind", "vendor_unit", "--unit-name", "billable_tokens")
+	answers := `[{"question":"b2b","kind":"boolean","boolean":true,"probability":0.9},
+		{"question":"size","kind":"choice","choice":"small","confidence":0.7},
+		{"question":"intent","kind":"score","score":1,"level":"medium"}]`
+	w1.Script(fakevendor.Reply{Body: `{"verdicts":[{"item":"c1","answers":` + answers + `},{"item":"c2","answers":` + answers + `}]}`})
+	resp, body := evalRouteCall(t, srv, "lead.fit", evalRouteBody)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-w1" {
+		t.Fatalf("%d vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+	}
+	rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 1 || rows[0].Status != "ok" || rows[0].Usage.Units != 0 || rows[0].CostUSD != 0 || rows[0].CostSource != core.CostSubscription {
+		t.Fatalf("rows %+v", rows)
+	}
+}
+
 // A caller keeps a vendor out of one evaluation by picking a second model whose route leaves it out, which the
 // operation lists in its picks. With no pick the operation's own model runs; a model outside the list is refused.
 func TestEvalRoutePickLeavesAVendorOut(t *testing.T) {

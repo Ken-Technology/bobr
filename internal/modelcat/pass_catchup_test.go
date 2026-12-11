@@ -166,6 +166,24 @@ func TestCatchUpPutsVendorBack(t *testing.T) {
 	}
 }
 
+// A caught-up entry drops the template entry's no_temperature, as a built one does: the new model's capabilities
+// decide whether a call at it sends a temperature.
+func TestCatchUpDropsEntryNoTemperature(t *testing.T) {
+	drop := true
+	template := catchupTwoTiers()
+	template[1].Vendors[0].NoTemperature = &drop // swift-2 at fake-b sends no temperature
+	s, cs := catchupSetup(t, template)
+	cs.listings = append(cs.listings, listing("fake-b", "swift-3", "acme/swift-3"))
+	catchupRun(t, s)
+	route := cs.snap.Models["swift-3"].Route
+	if len(route) != 2 || len(route[1].Vendors) != 1 || route[1].Vendors[0].Vendor != "fake-b" {
+		t.Fatalf("route %+v, want fake-b back in tier 2", route)
+	}
+	if rv := route[1].Vendors[0]; rv.NoTemperature != nil {
+		t.Errorf("fake-b's entry keeps no_temperature %v from swift-2's", *rv.NoTemperature)
+	}
+}
+
 func TestCatchUpKeepsTierPosition(t *testing.T) {
 	template := []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-2"}, {Vendor: "fake-b", VendorModel: "swift-2"}}}}
 	s, cs := catchupSetup(t, template)

@@ -352,12 +352,9 @@ func (a *Adapter) Rerank(ctx context.Context, t core.Target, req *core.RerankReq
 // and returns the answer unread. It is for the answers post cannot decode: a stream and audio bytes. Every
 // failure but an auth.Apply error is a *core.VendorError, and no message holds the URL or the key.
 func (a *Adapter) send(ctx context.Context, t core.Target, path, accept string, body any) (*http.Response, error) {
-	raw, err := json.Marshal(body)
-	if err == nil {
-		raw, err = withExtraBody(raw, t.ExtraBody)
-	}
-	if err != nil {
-		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the wire request could not be encoded"}
+	raw, ve := encode(t, body)
+	if ve != nil {
+		return nil, ve
 	}
 	u := strings.TrimRight(t.BaseURL, "/") + path
 	if len(t.VendorSpec.Query) > 0 {

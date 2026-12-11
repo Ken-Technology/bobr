@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -70,12 +71,9 @@ var vendorKinds = map[core.ErrorKind]bool{
 // post sends body as JSON to the target's base URL plus path, and decodes a 2xx answer strictly into out.
 // Every failure but an auth.Apply error is a *core.VendorError, and no message holds the URL or the key.
 func (a *Adapter) post(ctx context.Context, t core.Target, path string, body, out any) error {
-	raw, err := json.Marshal(body)
-	if err == nil {
-		raw, err = withExtraBody(raw, t.ExtraBody)
-	}
-	if err != nil {
-		return &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the wire request could not be encoded"}
+	raw, ve := encode(t, body)
+	if ve != nil {
+		return ve
 	}
 	u := strings.TrimRight(t.BaseURL, "/") + path
 	if len(t.VendorSpec.Query) > 0 {
@@ -126,22 +124,18 @@ func (a *Adapter) post(ctx context.Context, t core.Target, path string, body, ou
 	return nil
 }
 
-// withExtraBody adds each field of extra that body's top level does not hold (tenancy: a privacy claim's request
-// fields, never over a field bobr wrote). With no extra, body comes back as it is.
-func withExtraBody(body []byte, extra map[string]json.RawMessage) ([]byte, error) {
-	if len(extra) == 0 {
-		return body, nil
+// encode is body as JSON with a met privacy claim's body fields (t.ExtraBody) at its top level. tenancy: a field
+// the body already holds, a protocol field such as model or the caller's extra, must hold the claim's value; another
+// value fails closed with kind privacy, and the caller sends nothing.
+func encode(t core.Target, body any) ([]byte, *core.VendorError) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the wire request could not be encoded"}
 	}
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(body, &top); err != nil {
-		return nil, err
+	if raw, err = base.WithClaimBody(raw, t.ExtraBody); err != nil {
+		return nil, &core.VendorError{Kind: core.ErrPrivacy, Message: fmt.Sprintf("bobr: the wire request %v: the call was not sent", err)}
 	}
-	for k, v := range extra {
-		if _, written := top[k]; !written {
-			top[k] = v
-		}
-	}
-	return json.Marshal(top)
+	return raw, nil
 }
 
 // transportError is a request that got no answer, or lost it half way. Go's own message names the address
