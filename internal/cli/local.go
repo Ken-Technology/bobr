@@ -217,16 +217,22 @@ type usageErr struct{ error }
 func (e usageErr) Unwrap() error { return e.error }
 
 // localUnreachable prints a localSend error through fail, "error: <err>" on stderr or the JSON
-// error on stdout, and returns ExitConfig for a configError, ExitUsage for a usageErr, else ExitNetwork.
+// error on stdout, and returns its exit code from localSendExit.
 func localUnreachable(env Env, err error) int {
-	exit, code := ExitNetwork, CodeUnreachable
+	exit, code := localSendExit(err)
+	return fail(env, jsonWanted(env.Args), exit, code, err.Error(), "")
+}
+
+// localSendExit answers the exit code and error code of a localSend error: ExitConfig for a configError, ExitUsage
+// for a usageErr, else ExitNetwork.
+func localSendExit(err error) (int, string) {
 	switch {
 	case errors.As(err, new(configError)):
-		exit, code = ExitConfig, CodeConfig
+		return ExitConfig, CodeConfig
 	case errors.As(err, new(usageErr)):
-		exit, code = ExitUsage, CodeUsage
+		return ExitUsage, CodeUsage
 	}
-	return fail(env, jsonWanted(env.Args), exit, code, err.Error(), "")
+	return ExitNetwork, CodeUnreachable
 }
 
 // localFail prints an error answer as a catalog command does and returns exitFor(status): under
