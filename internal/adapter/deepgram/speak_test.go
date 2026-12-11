@@ -56,8 +56,10 @@ func TestSpeakFluxAndSpeed(t *testing.T) {
 	if _, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "aura-2", nil), req); err != nil {
 		t.Fatal(err)
 	}
-	if got := srv.one(t); got.Path != "/v2/speak" || got.RawQuery != "encoding=mp3&model=flux-aria-en&speed=0.85" {
-		t.Fatalf("got %s?%s", got.Path, got.RawQuery)
+	// The same headers as /v1/speak: the answer is audio, not JSON.
+	if got := srv.one(t); got.Path != "/v2/speak" || got.RawQuery != "encoding=mp3&model=flux-aria-en&speed=0.85" ||
+		got.Header.Get("Accept") != "*/*" || got.Header.Get("Content-Type") != "application/json" || got.Header.Get("Authorization") != "Token k-dg" {
+		t.Fatalf("got %s?%s, headers %v", got.Path, got.RawQuery, got.Header)
 	}
 
 	// No speed: none sent, and an aura voice stays on /v1/speak.
@@ -76,8 +78,8 @@ func TestSpeakFluxAndSpeed(t *testing.T) {
 	if _, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "flux-aria-en", nil), req); err != nil {
 		t.Fatal(err)
 	}
-	if got := srv.one(t); got.Path != "/v2/speak" || got.RawQuery != "encoding=mp3&model=flux-aria-en&speed=1" {
-		t.Fatalf("got %s?%s", got.Path, got.RawQuery)
+	if got := srv.one(t); got.Path != "/v2/speak" || got.RawQuery != "encoding=mp3&model=flux-aria-en&speed=1" || got.Header.Get("Accept") != "*/*" {
+		t.Fatalf("got %s?%s, Accept %q", got.Path, got.RawQuery, got.Header.Get("Accept"))
 	}
 }
 

@@ -146,7 +146,7 @@ func TestDeepgramSpeech(t *testing.T) {
 	}
 	q := dgQuery(t, got[0].Query)
 	if got[0].Path != "/v1/speak" || q.Get("model") != "aura-2-thalia-en" || q.Get("encoding") != "mp3" || q.Get("mip_opt_out") != "true" ||
-		got[0].Headers["Authorization"] != "Token k-dg" || string(got[0].Body) != `{"text":"Hello there, this is a test."}` {
+		got[0].Headers["Authorization"] != "Token k-dg" || got[0].Headers["Accept"] != "*/*" || string(got[0].Body) != `{"text":"Hello there, this is a test."}` {
 		t.Fatalf("the fake got %s?%s, headers %v, body %s", got[0].Path, got[0].Query, got[0].Headers, got[0].Body)
 	}
 
@@ -157,7 +157,7 @@ func TestDeepgramSpeech(t *testing.T) {
 		t.Fatalf("row = %+v", row)
 	}
 
-	// A flux voice goes to /v2/speak, and the speed goes in the query.
+	// A flux voice goes to /v2/speak with the same headers, and the speed goes in the query.
 	resp, raw = srv.Do(t, "POST", "/v1/audio/speech", `{"input": "Hi", "voice": "flux-aria-en", "speed": 0.8}`, core.HeaderOperation, "call.dgvoice")
 	if resp.StatusCode != http.StatusOK || len(raw) != 1024 {
 		t.Fatalf("flux: status %d, %d bytes", resp.StatusCode, len(raw))
@@ -168,8 +168,8 @@ func TestDeepgramSpeech(t *testing.T) {
 	}
 	q = dgQuery(t, got[1].Query)
 	if got[1].Method != "POST" || got[1].Path != "/v2/speak" || q.Get("model") != "flux-aria-en" || q.Get("speed") != "0.8" ||
-		q.Get("encoding") != "mp3" || q.Get("mip_opt_out") != "true" {
-		t.Fatalf("flux: the fake got %s %s?%s", got[1].Method, got[1].Path, got[1].Query)
+		q.Get("encoding") != "mp3" || q.Get("mip_opt_out") != "true" || got[1].Headers["Accept"] != "*/*" || got[1].Headers["Authorization"] != "Token k-dg" {
+		t.Fatalf("flux: the fake got %s %s?%s, headers %v", got[1].Method, got[1].Path, got[1].Query, got[1].Headers)
 	}
 
 	// voice_settings: Deepgram takes none, so the call fails unavailable before any vendor call.

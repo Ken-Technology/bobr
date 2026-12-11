@@ -103,7 +103,7 @@ func (a *Adapter) send(ctx context.Context, t core.Target, path string, q url.Va
 	}
 	hr.Header.Set("Content-Type", contentType)
 	accept := "application/json"
-	if path == speakPath {
+	if path == speakPath || path == fluxSpeakPath {
 		accept = "*/*" // the answer is the audio
 	}
 	hr.Header.Set("Accept", accept)
