@@ -79,8 +79,9 @@ func agentSettings(claim map[string]json.RawMessage) func(msg []byte) ([]byte, e
 }
 
 // agentCallerText checks each later caller text message under a claim: it must be one JSON object with no key
-// twice, and a Settings (Deepgram refuses a second one; bobr does not count on that), UpdateThink or UpdateSpeak
-// must name no endpoint. Else privacy_unmet, and the vendor gets none of it.
+// twice, and an UpdateThink or UpdateSpeak must name no endpoint. A later Settings is refused whatever it holds:
+// it could undo what the first one carried, such as a claim field (mip_opt_out), and Deepgram refuses a second
+// one anyway; bobr does not count on that. Else privacy_unmet, and the vendor gets none of it.
 func agentCallerText(msg []byte) error {
 	top, ok := jsonObject(msg)
 	if !ok {
@@ -91,7 +92,8 @@ func agentCallerText(msg []byte) error {
 	_ = json.Unmarshal(top["type"], &kind)
 	switch kind {
 	case "Settings":
-		return agentStaysHere(top["agent"])
+		return &core.VendorError{Kind: core.ErrPrivacy,
+			Message: "bobr: under a privacy claim, an agent socket takes one Settings, its first message: a later one could undo the claim"}
 	case "UpdateThink":
 		return blocksStayHere(top["think"])
 	case "UpdateSpeak":

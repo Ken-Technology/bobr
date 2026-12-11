@@ -200,6 +200,25 @@ func TestRelayAgentChecksUnderEveryClaim(t *testing.T) {
 	}
 }
 
+// Under a claim a later Settings is refused, whatever it holds: {"mip_opt_out":false} would undo the claim field
+// the first Settings carried, and bobr does not count on Deepgram refusing a second Settings.
+func TestRelayAgentClaimRefusesASecondSettings(t *testing.T) {
+	tg := target("https://agent.deepgram.com", "voice-agent", nil)
+	tg.ExtraBody = map[string]json.RawMessage{"mip_opt_out": json.RawMessage(`true`)}
+	for _, private := range []bool{true, false} { // a body claim plans the checks even if Private were unset
+		plan, err := New(nil).Relay(tg, core.RelayRequest{Kind: core.RealtimeAgent, Private: private})
+		if err != nil || plan.CallerText == nil {
+			t.Fatalf("plan %+v, %v", plan, err)
+		}
+		for _, msg := range []string{`{"type":"Settings","mip_opt_out":false}`, `{"type":"Settings"}`, agentStandard} {
+			var ve *core.VendorError
+			if err := plan.CallerText([]byte(msg)); !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy {
+				t.Errorf("a later %s: %v, want privacy_unmet", msg, err)
+			}
+		}
+	}
+}
+
 func TestAgentMeter(t *testing.T) {
 	m := &agentMeter{}
 	m.Message(true, false, nil, 32000)
