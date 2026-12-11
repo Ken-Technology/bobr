@@ -312,21 +312,29 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	if err := encodeTools(req, out); err != nil {
 		return nil, err
 	}
-	// tenancy: a privacy claim's request fields, never over a field bobr wrote. They go before the caller's Extra,
-	// which then cannot undo them.
-	for k, v := range t.ExtraBody {
-		if _, written := out[k]; !written && k != "stream" && k != "service_tier" {
-			out[k] = v
+	body, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	// tenancy: a privacy claim's request fields. A field bobr wrote must hold the claim's value, else nothing is sent
+	// (withClaim). They go before the caller's Extra, which then cannot undo them.
+	if body, err = withClaim(body, t); err != nil {
+		return nil, err
+	}
+	if !same || len(req.Extra) == 0 {
+		return body, nil
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil {
+		return nil, err
+	}
+	for k, v := range req.Extra {
+		// stream is the adapter's to set, and only the route sets the service tier a call is billed at.
+		if _, written := top[k]; !written && k != "stream" && k != "service_tier" && !thinkingField[k] {
+			top[k] = v
 		}
 	}
-	if same {
-		for k, v := range req.Extra {
-			if _, written := out[k]; !written && k != "stream" && k != "service_tier" && !thinkingField[k] {
-				out[k] = v
-			}
-		}
-	}
-	return json.Marshal(out)
+	return json.Marshal(top)
 }
 
 // thinkingField is every key a thinking form writes. A caller's own is never sent: writeThinking writes the

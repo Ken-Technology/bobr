@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/base"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -35,11 +37,11 @@ func (a *Adapter) Embed(ctx context.Context, t core.Target, req *core.EmbedReque
 		wire.Input = []string{}
 	}
 	body, err := json.Marshal(wire)
-	if err == nil {
-		body, err = withExtraBody(body, t.ExtraBody)
-	}
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
+	}
+	if body, err = withClaim(body, t); err != nil {
+		return nil, err
 	}
 	status, h, raw, err := embedPost(ctx, a.hc, t, "/embeddings", body)
 	if err != nil {
@@ -103,11 +105,11 @@ func (a *Adapter) Rerank(ctx context.Context, t core.Target, req *core.RerankReq
 		wire.Documents = []string{}
 	}
 	body, err := json.Marshal(wire)
-	if err == nil {
-		body, err = withExtraBody(body, t.ExtraBody)
-	}
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
+	}
+	if body, err = withClaim(body, t); err != nil {
+		return nil, err
 	}
 	status, h, raw, err := embedPost(ctx, a.hc, t, "/rerank", body)
 	if err != nil {
@@ -185,22 +187,26 @@ func (a *Adapter) Rerank(ctx context.Context, t core.Target, req *core.RerankReq
 	return out, nil
 }
 
-// withExtraBody adds each field of extra that body's top level does not hold (tenancy: a privacy claim's request
-// fields, never over a field bobr wrote). body is a JSON object; with no extra it comes back as it is.
-func withExtraBody(body []byte, extra map[string]json.RawMessage) ([]byte, error) {
-	if len(extra) == 0 {
-		return body, nil
+// withClaim adds a privacy claim's request fields (t.ExtraBody) at body's top level with base.WithClaimBody
+// (tenancy). body is a JSON object bobr built; with no fields it comes back as it is. A field body already holds,
+// stream and service_tier included, must hold the claim's value: another fails closed with kind privacy and
+// NotSent, so nothing is sent, the attempt's row is refused, and the route tries its next vendor.
+func withClaim(body []byte, t core.Target) ([]byte, error) {
+	out, err := base.WithClaimBody(body, t.ExtraBody)
+	if err != nil {
+		return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
+			Message: "bobr: the request " + err.Error() + ": the call was not sent"}
 	}
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(body, &top); err != nil {
-		return nil, err
+	return out, nil
+}
+
+// encodeError is the error of a request body that was not built: withClaim's refusal as it is, anything else
+// bad_request.
+func encodeError(err error) *core.VendorError {
+	if ve, ok := errors.AsType[*core.VendorError](err); ok {
+		return ve
 	}
-	for k, v := range extra {
-		if _, written := top[k]; !written && k != "stream" && k != "service_tier" {
-			top[k] = v
-		}
-	}
-	return json.Marshal(top)
+	return &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: " + err.Error()}
 }
 
 // embedPost sends one JSON POST with the same headers as Chat and returns the status, headers and body (at most

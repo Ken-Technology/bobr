@@ -43,7 +43,7 @@ func (a *Adapter) Name() string { return "openai" }
 func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*core.Response, error) {
 	body, err := EncodeRequest(req, t)
 	if err != nil {
-		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: " + err.Error()}
+		return nil, encodeError(err)
 	}
 	hr, err := newRequest(ctx, t, body, "application/json")
 	if err != nil {

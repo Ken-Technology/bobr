@@ -247,12 +247,16 @@ func TestImageKeyHeader(t *testing.T) {
 	}
 }
 
-// A "request" privacy claim's body fields are sent, never over a field bobr wrote: the openai adapter is declared
-// to send them for every type it serves.
+// A "request" privacy claim's body fields are sent: the openai adapter is declared to send them for every type it
+// serves. One that sets a field bobr wrote to another value is refused with kind privacy, and nothing is sent.
 func TestImageExtraBody(t *testing.T) {
 	srv, got := imageServer(t, 200, nil, imageOK)
 	tg := imageTarget(srv, "dall-e-3")
 	tg.ExtraBody = map[string]json.RawMessage{"zdr": json.RawMessage(`true`), "model": json.RawMessage(`"other"`)}
+	if _, err := New(srv.Client()).Image(context.Background(), tg, &core.ImageRequest{Prompt: "p"}); !privacyRefused(err) {
+		t.Fatalf("a claim's other model: %v, want a privacy refusal, not sent", err)
+	}
+	delete(tg.ExtraBody, "model")
 	if _, err := New(srv.Client()).Image(context.Background(), tg, &core.ImageRequest{Prompt: "p"}); err != nil {
 		t.Fatal(err)
 	}
