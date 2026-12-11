@@ -3653,6 +3653,14 @@ paths:
       description: |
         Each imported run is a run of kind `import`. Imported scores never
         decide a gate.
+
+        A json mapping may name `run_at`, `run_by` and `run_id` (paths from
+        the file's root) and, per score, `comment` and `at` (paths in each
+        item). Dating a run or naming who made it, by the request's `at` and
+        `by` or the file's `run_at` and `run_by`, needs an admin key. A run
+        whose external id the project holds is skipped and listed in
+        `skipped`; another import writing the same external id at the same
+        moment answers 409.
       x-bobr-role: change
       parameters:
         - name: format
@@ -3686,6 +3694,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/eval/labels/import:
     post:
@@ -21813,6 +21823,9 @@ components:
         finished_at:
           type: [string, "null"]
           format: date-time
+        external_id:
+          type: string
+          description: An imported run's id in the tool it came from.
     RunSpecs:
       type: object
       description: The specs a run copied at its start.
@@ -22664,9 +22677,26 @@ components:
         map:
           type: string
           description: The mapping YAML of the json format.
+        at:
+          type: string
+          format: date-time
+          description: |
+            When the runs were made, in the tool they come from: each run's created_at and finished_at, and the
+            created_at of its scores that carry none. A json mapping's run_at wins. After 2000-01-01T00:00:00Z and not
+            after now. Admin keys only (403 `forbidden`), as is a file that dates its run. Eval import only.
+        by:
+          type: string
+          maxLength: 256
+          description: Who made the runs; their created_by. A json mapping's run_by wins. Admin keys only. Eval import only.
+        external_id:
+          type: string
+          maxLength: 256
+          description: |
+            The runs' id in the tool they come from; with several runs, run i's is `<external_id>/<run name>`. A json
+            mapping's run_id wins. A run whose external id the project holds is skipped. Eval import only.
     ImportResult:
       type: object
-      required: [runs, results, scores, labels]
+      required: [runs, results, scores, labels, skipped]
       properties:
         runs:
           type: array
@@ -22681,6 +22711,11 @@ components:
         examples:
           type: integer
           description: The labelled examples a label import added or changed.
+        skipped:
+          type: array
+          items:
+            type: string
+          description: External ids of runs imported before; none was written again.
     LangfuseImportRequest:
       type: object
       additionalProperties: false

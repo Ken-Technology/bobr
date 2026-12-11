@@ -767,6 +767,28 @@ bobr eval import --format bobr --file run.jsonl
 
 Each file becomes a run of kind `import`, with its scores of source `imported`. `--format bobr` reads what `bobr eval export <run>` writes; `--format json` reads any JSON results file, with a mapping YAML that says where each field is. `bobr eval import langfuse` imports datasets, dataset runs and scores from a Langfuse project, and needs an `admin` key.
 
+An import can keep where its runs came from. `--at` dates the runs (their created and finished time, and their scores' time when a score has none of its own), `--by` names who made them, and both need an `admin` key. `--external-id` is the runs' id in the other tool: importing the same id again skips the run and lists it as skipped, so an import can run again safely. With several runs in one file, each run's id is `<id>/<run name>`. The run's context keeps who imported it and when (`imported_by`, `imported_at`), and its outputs expire counted from the import, not from the run's own date.
+
+```sh
+bobr eval import --format json --file results.json --map map.yaml --at 2025-03-01T10:00:00Z --by alice --external-id exp-7
+```
+
+A json mapping can read the same from the file: `run_at`, `run_by` and `run_id` are paths from the file's root, and each score may name `comment` and `at`, paths in each item. The file's values win over the flags. A file that dates its run or names who made it needs an `admin` key too; a score's own comment and time do not.
+
+```yaml
+items: results
+case_id: id
+output: answer
+run_at: meta.created_at
+run_by: meta.author
+run_id: meta.id
+scores:
+  - name: helpful
+    value: scores.helpful
+    comment: notes
+    at: scored_at
+```
+
 An imported score never decides a gate: a gate whose baseline is an imported run (`recorded:<run>/<candidate>`) answers undecided.
 
 People's labels from before can come too: `bobr label import --file labels.csv`, with an `admin` key, adds them as labels that calibration counts. A label on an answer people already labelled in the app becomes a second person's label on it.

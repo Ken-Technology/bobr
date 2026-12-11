@@ -1619,6 +1619,14 @@ export interface paths {
          * Import eval results from a file
          * @description Each imported run is a run of kind `import`. Imported scores never
          *     decide a gate.
+         *
+         *     A json mapping may name `run_at`, `run_by` and `run_id` (paths from
+         *     the file's root) and, per score, `comment` and `at` (paths in each
+         *     item). Dating a run or naming who made it, by the request's `at` and
+         *     `by` or the file's `run_at` and `run_by`, needs an admin key. A run
+         *     whose external id the project holds is skipped and listed in
+         *     `skipped`; another import writing the same external id at the same
+         *     moment answers 409.
          */
         post: operations["importResults"];
         delete?: never;
@@ -11379,6 +11387,8 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             finished_at?: string | null;
+            /** @description An imported run's id in the tool it came from. */
+            external_id?: string;
         };
         /** @description The specs a run copied at its start. */
         RunSpecs: {
@@ -11845,6 +11855,20 @@ export interface components {
             encoding?: "" | "base64";
             /** @description The mapping YAML of the json format. */
             map?: string;
+            /**
+             * Format: date-time
+             * @description When the runs were made, in the tool they come from: each run's created_at and finished_at, and the
+             *     created_at of its scores that carry none. A json mapping's run_at wins. After 2000-01-01T00:00:00Z and not
+             *     after now. Admin keys only (403 `forbidden`), as is a file that dates its run. Eval import only.
+             */
+            at?: string;
+            /** @description Who made the runs; their created_by. A json mapping's run_by wins. Admin keys only. Eval import only. */
+            by?: string;
+            /**
+             * @description The runs' id in the tool they come from; with several runs, run i's is `<external_id>/<run name>`. A json
+             *     mapping's run_id wins. A run whose external id the project holds is skipped. Eval import only.
+             */
+            external_id?: string;
         };
         ImportResult: {
             runs: components["schemas"]["EvalRun"][];
@@ -11853,6 +11877,8 @@ export interface components {
             labels: number;
             /** @description The labelled examples a label import added or changed. */
             examples?: number;
+            /** @description External ids of runs imported before; none was written again. */
+            skipped: string[];
         };
         LangfuseImportRequest: {
             /**
@@ -17304,6 +17330,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     importLabels: {

@@ -22,7 +22,7 @@ import (
 // evalRunColumns is every column of eval_runs, in the order scanEvalRun reads them.
 const evalRunColumns = `id, project, kind, suite, suite_version, specs, dataset, dataset_as_of, split, sample_n, sample_seed,
 	repeats, fresh, stop_precision, candidates, baseline, call_filter, executor, status, stop_reason, resume_at, cap_usd,
-	spent_usd, owner, heartbeat_at, parent_run, context, summary, created_by, created_by_kind, created_at, finished_at`
+	spent_usd, owner, heartbeat_at, parent_run, context, summary, created_by, created_by_kind, created_at, finished_at, external_id`
 
 // resultColumns is every column of eval_results but output, in the order scanResult reads them.
 const resultColumns = `id, run_id, project, case_id, case_valid_from, call_id, candidate, repeat, split, config_hash,
@@ -80,8 +80,8 @@ func jsonValue(v any, isNil bool) (any, error) {
 	return b, nil
 }
 
-// CreateRun inserts r, every column from it; created_at comes from the database and is written back
-// to r.CreatedAt.
+// CreateRun inserts r, every column from it; created_at is r.CreatedAt when set, else the database's now(), and
+// is written back to r.CreatedAt. A run whose external id another run of the project holds is ErrExists.
 func (s *PG) CreateRun(ctx context.Context, r *core.EvalRun) error {
 	specs, err := json.Marshal(r.Specs)
 	if err != nil {
@@ -106,15 +106,19 @@ func (s *PG) CreateRun(ctx context.Context, r *core.EvalRun) error {
 	err = s.pool.QueryRow(ctx, `INSERT INTO eval_runs (id, project, kind, suite, suite_version, specs, dataset, dataset_as_of,
 		split, sample_n, sample_seed, repeats, fresh, stop_precision, candidates, baseline, call_filter, executor, status,
 		stop_reason, resume_at, cap_usd, spent_usd, owner, heartbeat_at, parent_run, context, summary, created_by,
-		created_by_kind, finished_at)
+		created_by_kind, finished_at, created_at, external_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-		$24, $25, $26, $27, $28, $29, $30, $31) RETURNING created_at`,
+		$24, $25, $26, $27, $28, $29, $30, $31, COALESCE($32::timestamptz, now()), $33) RETURNING created_at`,
 		r.ID, r.Project, r.Kind, r.Suite, r.SuiteVersion, specs, r.Dataset, r.DatasetAsOf,
 		r.Split, r.SampleN, r.SampleSeed, r.Repeats, r.Fresh, r.StopPrecision, cands, r.Baseline, filter, r.Executor, r.Status,
 		r.StopReason, r.ResumeAt, r.CapUSD, r.SpentUSD, r.Owner, r.HeartbeatAt, nullID(r.ParentRun), runCtx, summary, r.CreatedBy,
-		r.CreatedByKind, r.FinishedAt).Scan(&r.CreatedAt)
+		r.CreatedByKind, r.FinishedAt, nullTime(r.CreatedAt), nullText(r.ExternalID)).Scan(&r.CreatedAt)
 	if err != nil {
-		return pgError(err, "", fmt.Sprintf("run %s already exists", r.ID))
+		exists := fmt.Sprintf("run %s already exists", r.ID)
+		if r.ExternalID != "" {
+			exists += ", or another run of the project holds its external id"
+		}
+		return pgError(err, "", exists)
 	}
 	r.CreatedAt = r.CreatedAt.UTC()
 	return nil
@@ -123,13 +127,16 @@ func (s *PG) CreateRun(ctx context.Context, r *core.EvalRun) error {
 func scanEvalRun(row pgx.Row) (core.EvalRun, error) {
 	var r core.EvalRun
 	var specs, cands, filter, runCtx, summary []byte
-	var parent *string
+	var parent, external *string
 	err := row.Scan(&r.ID, &r.Project, &r.Kind, &r.Suite, &r.SuiteVersion, &specs, &r.Dataset, &r.DatasetAsOf, &r.Split,
 		&r.SampleN, &r.SampleSeed, &r.Repeats, &r.Fresh, &r.StopPrecision, &cands, &r.Baseline, &filter, &r.Executor,
 		&r.Status, &r.StopReason, &r.ResumeAt, &r.CapUSD, &r.SpentUSD, &r.Owner, &r.HeartbeatAt, &parent, &runCtx, &summary,
-		&r.CreatedBy, &r.CreatedByKind, &r.CreatedAt, &r.FinishedAt)
+		&r.CreatedBy, &r.CreatedByKind, &r.CreatedAt, &r.FinishedAt, &external)
 	if err != nil {
 		return r, err
+	}
+	if external != nil {
+		r.ExternalID = *external
 	}
 	if err := json.Unmarshal(specs, &r.Specs); err != nil {
 		return r, fmt.Errorf("run %s: its specs do not decode: %w", r.ID, err)
@@ -175,6 +182,19 @@ func (s *PG) GetEvalRun(ctx context.Context, project, id string) (*core.EvalRun,
 		return nil, pgError(err, fmt.Sprintf("run %s not found", id), "")
 	}
 	return &r, nil
+}
+
+// ImportedRunIDs answers, of externalIDs, the ones a run of the project holds: external id -> run id.
+func (s *PG) ImportedRunIDs(ctx context.Context, project string, externalIDs []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(externalIDs) == 0 {
+		return out, nil
+	}
+	rows, _ := s.pool.Query(ctx, `SELECT external_id, id::text FROM eval_runs WHERE project = $1 AND external_id = ANY($2)`,
+		project, externalIDs)
+	var external, id string
+	_, err := pgx.ForEachRow(rows, []any{&external, &id}, func() error { out[external] = id; return nil })
+	return out, err
 }
 
 // ListEvalRuns answers the project's runs newest first, by f's filters, with the last id as
@@ -223,8 +243,8 @@ func (s *PG) ListEvalRuns(ctx context.Context, project string, f core.RunFilter)
 	return runs, nextCursor, nil
 }
 
-// UpdateRun writes r's status, stop reason, resume time, cap, spend, context, summary and finish
-// time. With ifStatus, only when the stored status is one of them.
+// UpdateRun writes r's status, stop reason, resume time, cap, spend, context, summary, finish time and
+// external id. With ifStatus, only when the stored status is one of them.
 func (s *PG) UpdateRun(ctx context.Context, r *core.EvalRun, ifStatus ...string) error {
 	if !core.ValidID(r.ID) {
 		return runNotFound(r.ID)
@@ -238,10 +258,11 @@ func (s *PG) UpdateRun(ctx context.Context, r *core.EvalRun, ifStatus ...string)
 		runCtx = []byte("{}")
 	}
 	query := `UPDATE eval_runs SET status = $3, stop_reason = $4, resume_at = $5, cap_usd = $6, spent_usd = $7,
-		context = $8, summary = $9, finished_at = $10 WHERE project = $1 AND id = $2`
-	args := []any{r.Project, r.ID, r.Status, r.StopReason, r.ResumeAt, r.CapUSD, r.SpentUSD, runCtx, summary, r.FinishedAt}
+		context = $8, summary = $9, finished_at = $10, external_id = $11 WHERE project = $1 AND id = $2`
+	args := []any{r.Project, r.ID, r.Status, r.StopReason, r.ResumeAt, r.CapUSD, r.SpentUSD, runCtx, summary, r.FinishedAt,
+		nullText(r.ExternalID)}
 	if len(ifStatus) > 0 {
-		query += ` AND status = ANY($11)`
+		query += ` AND status = ANY($12)`
 		args = append(args, ifStatus)
 	}
 	tag, err := s.pool.Exec(ctx, query, args...)

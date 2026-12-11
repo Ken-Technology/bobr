@@ -28,12 +28,15 @@ type Batch struct {
 }
 
 // Run is one imported run: its source's own name, its candidates, cases and results (each result
-// with its Output and Scores, Source core.ScoreSourceImported).
+// with its Output and Scores, Source core.ScoreSourceImported), and where it came from when the file says.
 type Run struct {
 	Name       string
 	Candidates []string
 	Cases      []core.Case
 	Results    []core.EvalResult
+	At         *time.Time // when the run was made, in the tool it came from; nil for none
+	By         string     // who made it there; "" for none
+	ExternalID string     // its id there; "" for none
 }
 
 // Label is one person's label from an old tool. Subject is a case id, call id or external id.

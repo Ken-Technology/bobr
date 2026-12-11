@@ -13,6 +13,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -26,10 +27,13 @@ func init() { Register("json", mappedImporter{}) }
 
 type mappedImporter struct{}
 
-// mapping is the mapping YAML. Every path is dotted, from an item (items: from the root); a segment of
-// digits indexes an array.
+// mapping is the mapping YAML. Every path is dotted, from an item (items, run_at, run_by and run_id: from the
+// root); a segment of digits indexes an array.
 type mapping struct {
 	Run            string        `yaml:"run"`             // the run's name; "" means json
+	RunAt          string        `yaml:"run_at"`          // the run's RFC 3339 time
+	RunBy          string        `yaml:"run_by"`          // who made the run
+	RunID          string        `yaml:"run_id"`          // the run's id in the tool it came from
 	Items          string        `yaml:"items"`           // the list of items; "" means the root is the list
 	CaseID         string        `yaml:"case_id"`         // required
 	Candidate      string        `yaml:"candidate"`       // a path, or
@@ -42,11 +46,14 @@ type mapping struct {
 	Scores         []mappedScore `yaml:"scores"`
 }
 
-// mappedScore is one score of each item: Value is a path to a number, Pass a path to a boolean.
+// mappedScore is one score of each item: Value is a path to a number, Pass a path to a boolean, Comment a
+// path to a string and At a path to an RFC 3339 time. An item without a comment or a time has none.
 type mappedScore struct {
-	Name  string `yaml:"name"`
-	Value string `yaml:"value"`
-	Pass  string `yaml:"pass"`
+	Name    string `yaml:"name"`
+	Value   string `yaml:"value"`
+	Pass    string `yaml:"pass"`
+	Comment string `yaml:"comment"`
+	At      string `yaml:"at"`
 }
 
 // readMapping decodes and checks the mapping YAML.
@@ -106,6 +113,9 @@ func (mappedImporter) Read(_ context.Context, in Input) (*Batch, error) {
 		return nil, fmt.Errorf("items path %s is not a list in the file", pathName(m.Items))
 	}
 	run := Run{Name: m.Run}
+	if err := m.runFields(root, &run); err != nil {
+		return nil, err
+	}
 	seenCase, seenCandidate := map[string]bool{}, map[string]bool{}
 	for i, item := range items {
 		res, err := m.result(i, item)
@@ -123,6 +133,54 @@ func (mappedImporter) Read(_ context.Context, in Input) (*Batch, error) {
 		run.Results = append(run.Results, res)
 	}
 	return &Batch{Runs: []Run{run}}, nil
+}
+
+// runFields reads run_at, run_by and run_id from the file's root into run.
+func (m *mapping) runFields(root any, run *Run) error {
+	if m.RunAt != "" {
+		v, ok := lookup(root, m.RunAt)
+		if !ok {
+			return fmt.Errorf("run_at path %s is missing", m.RunAt)
+		}
+		t, ok := timeValue(v)
+		if !ok {
+			return fmt.Errorf("run_at path %s is not an RFC 3339 time", m.RunAt)
+		}
+		run.At = &t
+	}
+	if m.RunBy != "" {
+		v, ok := lookup(root, m.RunBy)
+		if !ok {
+			return fmt.Errorf("run_by path %s is missing", m.RunBy)
+		}
+		s, isString := v.(string)
+		if !isString || s == "" {
+			return fmt.Errorf("run_by path %s is not a string", m.RunBy)
+		}
+		run.By = s
+	}
+	if m.RunID != "" {
+		v, ok := lookup(root, m.RunID)
+		if !ok {
+			return fmt.Errorf("run_id path %s is missing", m.RunID)
+		}
+		id, isText := idText(v)
+		if !isText || id == "" {
+			return fmt.Errorf("run_id path %s is not a string or a number", m.RunID)
+		}
+		run.ExternalID = id
+	}
+	return nil
+}
+
+// timeValue reads an RFC 3339 time string, in UTC.
+func timeValue(v any) (time.Time, bool) {
+	s, ok := v.(string)
+	if !ok {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	return t.UTC(), err == nil
 }
 
 // result reads item i.
@@ -202,9 +260,24 @@ func (m *mapping) result(i int, item any) (core.EvalResult, error) {
 			}
 		}
 		total += value
-		res.Scores = append(res.Scores, core.Score{
+		sc := core.Score{
 			Name: s.Name, Source: core.ScoreSourceImported, Judge: "imported:json:" + s.Name, State: core.StateScored, Value: &value,
-		})
+		}
+		if v, ok = lookup(item, s.Comment); ok && s.Comment != "" {
+			text, isString := v.(string)
+			if !isString {
+				return res, notA("comment of score "+s.Name, s.Comment, "a string")
+			}
+			sc.Comment = text
+		}
+		if v, ok = lookup(item, s.At); ok && s.At != "" {
+			t, isTime := timeValue(v)
+			if !isTime {
+				return res, notA("at of score "+s.Name, s.At, "an RFC 3339 time")
+			}
+			sc.CreatedAt = t
+		}
+		res.Scores = append(res.Scores, sc)
 	}
 	switch {
 	case m.Score != "":

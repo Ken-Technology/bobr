@@ -153,8 +153,14 @@ func (a *API) langfuseOptions(ctx context.Context, project string, in langfuseIm
 // writeLangfuse writes what the reader read: the datasets with their cases, then the runs, then the scores on
 // calls. It stops at the first error; what it wrote before stays, and the import may run again.
 func (a *API) writeLangfuse(ctx context.Context, p core.Principal, op string, b *importers.LangfuseBatch) (*langfuseImportResult, error) {
-	// Every run is checked before the first write, so a run the import cannot store writes nothing.
+	// Every run is checked before the first write, so a run the import cannot store writes nothing. A run's
+	// scores are dated when they are written, not at their Langfuse time: a Langfuse run carries no origin.
 	for _, lr := range b.Runs {
+		for i := range lr.Run.Results {
+			for j := range lr.Run.Results[i].Scores {
+				lr.Run.Results[i].Scores[j].CreatedAt = time.Time{}
+			}
+		}
 		if err := checkImportedRun(lr.Run); err != nil {
 			return nil, err
 		}

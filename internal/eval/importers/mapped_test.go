@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/importers"
@@ -145,6 +146,43 @@ func TestMappedErrors(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), "SECRET") {
 			t.Fatalf("%s: the error %q holds a value from the file", c.name, err)
+		}
+	}
+}
+
+func TestMappedOrigin(t *testing.T) {
+	file := `{"meta":{"at":"2025-03-01T10:00:00Z","by":"alice","id":7},
+		"items":[{"id":"c1","out":"yes","s":0.5,"note":"close call","when":"2025-03-02T09:00:00Z"},{"id":"c2","out":"no","s":1}]}`
+	mapping := "items: items\ncase_id: id\noutput: out\nrun_at: meta.at\nrun_by: meta.by\nrun_id: meta.id\n" +
+		"scores:\n  - name: q\n    value: s\n    comment: note\n    at: when\n"
+	b, err := readMapped(t, file, mapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := b.Runs[0]
+	if run.At == nil || !run.At.Equal(time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)) || run.By != "alice" || run.ExternalID != "7" {
+		t.Fatalf("run at %v by %q id %q", run.At, run.By, run.ExternalID)
+	}
+	first, second := run.Results[0].Scores[0], run.Results[1].Scores[0]
+	if first.Comment != "close call" || !first.CreatedAt.Equal(time.Date(2025, 3, 2, 9, 0, 0, 0, time.UTC)) ||
+		second.Comment != "" || !second.CreatedAt.IsZero() {
+		t.Fatalf("scores %+v %+v", first, second)
+	}
+	if b, err := readMapped(t, file, "items: items\ncase_id: id\noutput: out\n"); err != nil || b.Runs[0].At != nil ||
+		b.Runs[0].By != "" || b.Runs[0].ExternalID != "" {
+		t.Fatalf("a mapping without run_at, run_by and run_id: %+v %v", b, err)
+	}
+	for _, c := range []struct{ mapping, want string }{
+		{"items: items\ncase_id: id\noutput: out\nrun_at: meta.by\n", "run_at path meta.by is not an RFC 3339 time"},
+		{"items: items\ncase_id: id\noutput: out\nrun_at: meta.nope\n", "run_at path meta.nope is missing"},
+		{"items: items\ncase_id: id\noutput: out\nrun_by: meta.nope\n", "run_by path meta.nope is missing"},
+		{"items: items\ncase_id: id\noutput: out\nrun_by: meta.id\n", "run_by path meta.id is not a string"},
+		{"items: items\ncase_id: id\noutput: out\nrun_id: meta\n", "run_id path meta is not a string or a number"},
+		{"items: items\ncase_id: id\noutput: out\nscores:\n  - name: q\n    value: s\n    at: note\n", "is not an RFC 3339 time"},
+		{"items: items\ncase_id: id\noutput: out\nscores:\n  - name: q\n    value: s\n    comment: s\n", "comment of score q path s is not a string"},
+	} {
+		if _, err := readMapped(t, file, c.mapping); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: %v, want %q", c.mapping, err, c.want)
 		}
 	}
 }
