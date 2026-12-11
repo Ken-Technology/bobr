@@ -53,6 +53,21 @@ func (s *brokenSlots) ListCacheSlots(ctx context.Context, project, scope string,
 	return slots, s.broken, err
 }
 
+// listRace is the fake store whose ListCacheSlots runs during, when set, once it has read the rows and before it
+// returns them: a write that lands while the list is in flight.
+type listRace struct {
+	*fakeStore
+	during func()
+}
+
+func (s *listRace) ListCacheSlots(ctx context.Context, project, scope string, base []byte) ([]core.CacheEntry, [][]byte, error) {
+	rows, broken, err := s.fakeStore.ListCacheSlots(ctx, project, scope, base)
+	if s.during != nil {
+		s.during()
+	}
+	return rows, broken, err
+}
+
 // bucketQuery is cacheQuery at temperature 0.7 with buckets n.
 func bucketQuery(text string, n int) core.CacheQuery {
 	q := cacheQuery(text)
@@ -169,6 +184,32 @@ func TestBucketsSeeQueuedFills(t *testing.T) {
 	if h.st.getCount() != gets {
 		t.Error("a queued slot was read from the store")
 	}
+}
+
+// TestBucketsSeeFillWrittenDuringList: an answer the writer stores and takes out of the buffer while the list is
+// in flight still fills its slot: the list read the table before the answer reached it, and the buffer no longer
+// holds it, so a picker that read the buffer after the list would see the slot free and send the call to the vendor.
+func TestBucketsSeeFillWrittenDuringList(t *testing.T) {
+	st := &listRace{}
+	h := newHarness(t, func(cfg *Config) {
+		st.fakeStore = cfg.Store.(*fakeStore)
+		cfg.Store = st
+	}, WithBuckets())
+	q := bucketQuery("Tell a joke", 3)
+	base := h.baseKey(q)
+	h.fillSlots(t, q, "A", "B")
+	release := h.blockPuts()
+	defer release()
+	if l := h.fill(t, again(q), "C"); l.Key != hex.EncodeToString(SlotKey(base, 2)) {
+		t.Fatalf("fill: key %s, want slot 2", l.Key)
+	}
+	st.during = func() {
+		st.during = nil
+		release()
+		h.written(t)
+	}
+	h.pickInOrder(t, 2)
+	h.wantHit(t, again(q), "C")
 }
 
 func TestBucketsServeAtRandom(t *testing.T) {
