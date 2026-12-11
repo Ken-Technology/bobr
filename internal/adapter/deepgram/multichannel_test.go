@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"reflect"
 	"testing"
 
@@ -126,7 +127,35 @@ func TestPrivacyRequestFieldsAsQuery(t *testing.T) {
 		t.Fatalf("query %q headers %v", got.RawQuery, got.Header)
 	}
 
+	// The same value in other text is the same value: a boolean in any case, a number by its value. The query's
+	// text is sent, once.
+	for _, c := range []struct {
+		static map[string]string
+		field  string
+		value  string
+		query  string
+	}{
+		{map[string]string{"x": "1"}, "x", "1.0", "x=1"},
+		{map[string]string{"x": "1.0"}, "x", "1", "x=1.0"},
+		{map[string]string{"x": "250"}, "x", "2.5e2", "x=250"},
+		{map[string]string{"x": "-0"}, "x", "0", "x=-0"},
+		{map[string]string{"mip_opt_out": "True"}, "mip_opt_out", "true", "mip_opt_out=True"},
+		{map[string]string{"mip_opt_out": "FALSE"}, "mip_opt_out", "false", "mip_opt_out=FALSE"},
+	} {
+		srv = newRecorder(t, 200, jsonHead(), golden(t, "listen_answer.json"))
+		tg = target(srv.URL, "nova-3", c.static)
+		tg.ExtraBody = map[string]json.RawMessage{c.field: json.RawMessage(c.value)}
+		if _, err := New(srv.Client()).Transcribe(context.Background(), tg, req); err != nil {
+			t.Fatalf("%v %s=%s: %v", c.static, c.field, c.value, err)
+		}
+		got, err := url.ParseQuery(srv.one(t).RawQuery)
+		if err != nil || len(got[c.field]) != 1 || c.field+"="+got.Get(c.field) != c.query {
+			t.Fatalf("%v %s=%s: sent %v (%v)", c.static, c.field, c.value, got, err)
+		}
+	}
+
 	// A claim field the static query, or bobr's own parameters, set to another value fails closed: nothing is sent.
+	// Only a boolean ignores case, and only a JSON number compares by value.
 	for _, c := range []struct {
 		static map[string]string
 		field  string
@@ -134,8 +163,19 @@ func TestPrivacyRequestFieldsAsQuery(t *testing.T) {
 	}{
 		{map[string]string{"mip_opt_out": "false"}, "mip_opt_out", "true"},
 		{map[string]string{"mip_opt_out": "1"}, "mip_opt_out", "true"},
+		{map[string]string{"mip_opt_out": "yes"}, "mip_opt_out", "true"},
+		{map[string]string{"x": "2"}, "x", "1"},
+		{map[string]string{"x": "0x10"}, "x", "16"},
+		{map[string]string{"x": "+1"}, "x", "1"},
+		{map[string]string{"x": "1/1"}, "x", "1"},
+		{map[string]string{"x": "1 "}, "x", "1"},
+		{map[string]string{"x": "12345678901234567891"}, "x", "12345678901234567890"},
+		{map[string]string{"tag": "A"}, "tag", `"a"`},
+		{map[string]string{"tag": "1.0"}, "tag", `"1"`},
+		{map[string]string{"tag": "True"}, "tag", `"true"`},
 		{nil, "model", `"other"`},
 		{nil, "smart_format", "false"},
+		{nil, "smart_format", `"TRUE"`},
 	} {
 		srv = newRecorder(t, 200, jsonHead(), golden(t, "listen_answer.json"))
 		tg = target(srv.URL, "nova-3", c.static)
