@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,5 +88,48 @@ func TestChangeOrigin(t *testing.T) {
 	if err := json.Unmarshal(s.After, &after); err != nil || after.ChangeID != second.ID || after.Kind != "prompt" ||
 		after.Name != "greeting" || after.Version != second.Version || !after.OriginAt.Equal(later) || after.OriginBy != "git:bob" {
 		t.Fatalf("origin change after %s %v", s.After, err)
+	}
+}
+
+// TestChangeOriginChangeOnlyKinds: a change of a kind that lives only in the change log, such as the origin change a
+// stamp writes or a key change, has no version to date, so a stamp on one is invalid and writes nothing.
+func TestChangeOriginChangeOnlyKinds(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	audit := core.Audit{Reason: "set the origin", Actor: "k-admin", ActorKind: "key"}
+	at := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
+	_, ch, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindPrompt, Name: "greeting",
+		Spec: json.RawMessage(`{"type":"text","text":"Hello."}`), Reason: "import", Actor: "k-admin",
+		ActorKind: "key", ActorRole: core.RoleAdmin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetChangeOrigin(ctx, "demo", ch.ID, at, "git:alice", audit); err != nil {
+		t.Fatalf("stamp of a prompt change: %v", err)
+	}
+	stamps, err := st.ListChanges(ctx, "demo", core.KindOrigin, "", 0, 10)
+	if err != nil || len(stamps) != 1 {
+		t.Fatalf("origin changes %+v %v, want one", stamps, err)
+	}
+	keys, err := st.ListChanges(ctx, "demo", core.KindKey, "", 0, 10)
+	if err != nil || len(keys) == 0 {
+		t.Fatalf("key changes %+v %v, want the admin key's", keys, err)
+	}
+	for _, c := range []struct {
+		id   int64
+		want string
+	}{{stamps[0].ID, "an origin change has no origin"}, {keys[0].ID, "a key change has no origin"}} {
+		_, err := st.SetChangeOrigin(ctx, "demo", c.id, at, "git:bob", audit)
+		if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("stamp of change %d: %v, want invalid %q", c.id, err, c.want)
+		}
+		got, err := st.GetChange(ctx, "demo", c.id)
+		if err != nil || got.OriginAt != nil || got.OriginBy != "" {
+			t.Errorf("change %d after a refused stamp: %+v %v", c.id, got, err)
+		}
+	}
+	if stamps, err := st.ListChanges(ctx, "demo", core.KindOrigin, "", 0, 10); err != nil || len(stamps) != 1 {
+		t.Fatalf("origin changes after refused stamps %+v %v, want one", stamps, err)
 	}
 }

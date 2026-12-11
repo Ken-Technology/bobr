@@ -200,7 +200,7 @@ type Store interface {
 	GetChange(ctx context.Context, project string, id int64) (*Change, error)
 	// SetChangeOrigin sets the original time and author of a change that has none and answers the change. It
 	// writes one change of kind origin with a's actor and reason in the same transaction. A change that has one
-	// is ErrConflict; no such change is ErrNotFound.
+	// is ErrConflict; no such change is ErrNotFound; a change of a kind in ChangeOnlyKinds is ErrInvalid.
 	SetChangeOrigin(ctx context.Context, project string, id int64, at time.Time, by string, a Audit) (*Change, error)
 	// ListChanges returns changes newest first. kind "" means every kind and
 	// name "" every name. beforeID 0 starts at the newest change; otherwise

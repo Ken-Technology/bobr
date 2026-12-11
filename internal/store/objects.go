@@ -432,24 +432,34 @@ type originChange struct {
 
 // SetChangeOrigin sets the original time and author of a change that has none and answers the change. The stamp
 // is a write, so it writes one change of kind origin in the same transaction: named by the stamped change's id,
-// with a's actor and reason, no before, and an after that holds the stamped change and the origin it sets.
+// with a's actor and reason, no before, and an after that holds the stamped change and the origin it sets. A change
+// of a kind in core.ChangeOnlyKinds, such as an earlier stamp's origin change, has no version to date: it is
+// ErrInvalid.
 func (s *PG) SetChangeOrigin(ctx context.Context, project string, id int64, at time.Time, by string, a core.Audit) (*core.Change, error) {
 	if err := checkAudit(a); err != nil {
 		return nil, err
+	}
+	changeOnly := make([]string, len(core.ChangeOnlyKinds))
+	for i, k := range core.ChangeOnlyKinds {
+		changeOnly[i] = string(k)
 	}
 	var c core.Change
 	err := s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
 		var err error
 		c, err = scanChange(tx.QueryRow(ctx, `UPDATE registry_changes SET origin_at = $3, origin_by = $4
-			WHERE project = $1 AND id = $2 AND origin_at IS NULL RETURNING `+changeColumns, project, id, at.UTC(), by))
+			WHERE project = $1 AND id = $2 AND origin_at IS NULL AND kind <> ALL($5) RETURNING `+changeColumns,
+			project, id, at.UTC(), by, changeOnly))
 		if errors.Is(err, pgx.ErrNoRows) {
-			var exists bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM registry_changes WHERE project = $1 AND id = $2)`,
-				project, id).Scan(&exists); err != nil {
+			var kind string
+			err := tx.QueryRow(ctx, `SELECT kind FROM registry_changes WHERE project = $1 AND id = $2`, project, id).Scan(&kind)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return core.Errorf(core.ErrNotFound, "change %d does not exist", id)
+			}
+			if err != nil {
 				return err
 			}
-			if !exists {
-				return core.Errorf(core.ErrNotFound, "change %d does not exist", id)
+			if slices.Contains(changeOnly, kind) {
+				return core.Errorf(core.ErrInvalid, "%s has no origin", core.AKindChange(core.Kind(kind)))
 			}
 			return core.Errorf(core.ErrConflict, "change %d already has an origin", id)
 		}

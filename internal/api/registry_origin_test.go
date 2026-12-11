@@ -135,8 +135,32 @@ func TestChangeOriginPatch(t *testing.T) {
 		!strings.Contains(string(stamp.After), `"origin_at":"2025-03-01T10:00:00Z"`) || !strings.Contains(string(stamp.After), `"origin_by":"git:alice"`) {
 		t.Fatalf("origin change %+v after %s", stamp, stamp.After)
 	}
-	if resp, out := srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", stamp.ID), "", core.HeaderReason, "undo"); resp.StatusCode != http.StatusBadRequest {
+	if resp, out := srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", stamp.ID), "", core.HeaderReason, "undo"); resp.StatusCode != http.StatusBadRequest ||
+		!strings.Contains(string(out), "an origin change cannot be reverted") {
 		t.Fatalf("revert of an origin change: %d %s, want 400", resp.StatusCode, out)
+	}
+
+	// A change of a kind that lives only in the change log has no version to date: the origin change the stamp
+	// wrote and a key change answer 400 and write no second origin change.
+	resp, out = srv.Do(t, "GET", "/admin/v1/changes?kind=key&limit=1", "")
+	var keyPage struct {
+		Changes []core.Change `json:"changes"`
+	}
+	if err := json.Unmarshal(out, &keyPage); err != nil || resp.StatusCode != http.StatusOK || len(keyPage.Changes) != 1 {
+		t.Fatalf("key changes: %d %s", resp.StatusCode, out)
+	}
+	for _, c := range []struct {
+		id   int64
+		want string
+	}{{stamp.ID, "an origin change has no origin"}, {keyPage.Changes[0].ID, "a key change has no origin"}} {
+		resp, out := srv.Do(t, "PATCH", fmt.Sprintf("/admin/v1/changes/%d/origin", c.id), body)
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(out), c.want) {
+			t.Errorf("stamp of change %d: %d %s, want 400 %q", c.id, resp.StatusCode, out, c.want)
+		}
+	}
+	resp, out = srv.Do(t, "GET", "/admin/v1/changes?kind=origin&limit=50", "")
+	if err := json.Unmarshal(out, &page); err != nil || resp.StatusCode != http.StatusOK || len(page.Changes) != 1 {
+		t.Fatalf("origin changes after refused stamps: %d %s, want one", resp.StatusCode, out)
 	}
 }
 
