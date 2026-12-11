@@ -96,7 +96,7 @@ A privacy requirement, from `X-Bobr-Privacy` or the settings, drops every route 
 
 A `request` claim's headers go on the vendor's handshake. Its body fields go where the vendor takes its options, and only on sockets that need the property the claim offers:
 
-- **listen and speak:** as query parameters, over any value the caller or the vendor's static `query` set. A field must be a string, a number or a boolean, and must not be `model`; anything else fails the attempt with kind `privacy` before the dial, and the route tries its next entry.
+- **listen and speak:** as query parameters, over any value the caller or the vendor's static `query` set. A field must be a string, a number or a boolean, and must not set `model` to another model; anything else fails the attempt with kind `privacy` before the dial, and the route tries its next entry.
 - **agent:** at the top level of the caller's first message, over the caller's own value. That message must be the agent's `Settings`. Anything else, such as audio first, closes the socket with 1008 and a `privacy` row, and the vendor gets none of the caller's messages.
 
 On an agent socket under any privacy requirement, whichever claim meets it, bobr also refuses with 1008 whatever could send the conversation to another address: a saved agent configuration, an `endpoint` in a `think` or `speak` block or a function, and a message it cannot read exactly. It refuses a later `Settings` too, which could undo what the first one carried. [Adding a built-in adapter](adapters/built-in.md#privacy-request-claims) has the full list.
@@ -147,7 +147,7 @@ A `deepgram` vendor relays all three kinds:
 
 - **Host:** the vendor's base URL host, so its region, with `https` as `wss` (`http` as `ws`). Deepgram serves the voice agent on `agent.deepgram.com` (and in the EU on `api.eu.deepgram.com`), so an agent operation routes to a vendor with that base URL.
 - **Key:** `Authorization: Token <key>`, or the bare key in the vendor's `key_header`.
-- **Model:** a listen or speak socket dials the route entry's vendor model, which also picks the path and prices the row. A vendor whose static `query` sets `model`, even to the same name, cannot serve one: that attempt is `unavailable` before the dial, and the route tries its next entry.
+- **Model:** a listen or speak socket dials the route entry's vendor model, which also picks the path and prices the row. A vendor whose static `query` sets `model` to another model cannot serve one: that attempt is `unavailable` before the dial, and the route tries its next entry. A static `model` equal to the route entry's is sent once, as on a prerecorded call.
 - **Query:** `extra`, `keyterm`, `keywords`, `redact`, `replace`, `search` and `tag` may repeat; any other parameter twice is 400. The parameters the meters read must come in one form, such as `true` and not `True` ([Deepgram live listen](adapters/types.md#deepgram-live-listen)). `callback` is refused: it would send the transcript to a third address.
 - **speak:** the caller sends JSON text messages only. A binary message closes the socket with 1008 and `bad_request` before the vendor gets any of it.
 - **agent:** the socket takes no query, and a vendor with a static `query` cannot serve it: that attempt is `unavailable` before the dial, and the route tries its next entry. Put a `mip_opt_out` there in a `request` claim instead. A caller binary message that is one JSON object closes the socket with 1008, since bobr reads control messages only as text.

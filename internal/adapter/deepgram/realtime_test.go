@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -117,31 +118,68 @@ func TestRelayClaimWinsAndFailsClosed(t *testing.T) {
 }
 
 // TestRelayRouteModelOnly: a socket dials the route's model, which picks the path and prices the row. A vendor whose
-// static query sets model, even to the route's own, cannot serve a listen or speak socket: unavailable, so the route
-// tries its next vendor. A claim that sets model is privacy_unmet. Both refuse before the dial.
+// static query sets model to another one cannot serve a listen or speak socket: unavailable, so the route tries its
+// next vendor. A claim that sets model to another one is privacy_unmet. Both refuse before the dial.
 func TestRelayRouteModelOnly(t *testing.T) {
 	for _, c := range []struct {
 		kind  core.RealtimeKind
 		model string
 	}{{core.RealtimeListen, "nova-3"}, {core.RealtimeListen, "flux-general-en"}, {core.RealtimeSpeak, "aura-2-thalia-en"}} {
-		for _, static := range []string{"flux-general-en", "nova-2", c.model} {
-			_, err := relayOf(t, target("https://api.deepgram.com", c.model, map[string]string{"model": static}), c.kind, "")
+		for _, other := range []string{"flux-general-en", "nova-2", "Nova-3", c.model + " "} {
+			if other == c.model {
+				continue
+			}
+			_, err := relayOf(t, target("https://api.deepgram.com", c.model, map[string]string{"model": other}), c.kind, "")
 			var ve *core.VendorError
 			if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || !ve.NotSent ||
-				ve.Message != "bobr: vendor fake-dg's static query sets model, which a deepgram socket takes from the route only" {
-				t.Errorf("%s on %s with a static model=%s: err = %+v, want unavailable, not sent", c.kind, c.model, static, err)
+				ve.Message != "bobr: vendor fake-dg's static query sets model to another value than the route's, the one a deepgram socket dials" {
+				t.Errorf("%s on %s with a static model=%q: err = %+v, want unavailable, not sent", c.kind, c.model, other, err)
 			}
-		}
-		tg := target("https://api.deepgram.com", c.model, nil)
-		tg.ExtraBody = map[string]json.RawMessage{"model": json.RawMessage(`"flux-general-en"`)}
-		_, err := relayOf(t, tg, c.kind, "")
-		var ve *core.VendorError
-		if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy || !ve.NotSent {
-			t.Errorf("%s on %s with a claim's model: err = %+v, want privacy_unmet, not sent", c.kind, c.model, err)
+			tg := target("https://api.deepgram.com", c.model, nil)
+			tg.ExtraBody = map[string]json.RawMessage{"model": json.RawMessage(strconv.Quote(other))}
+			_, err = relayOf(t, tg, c.kind, "")
+			if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy || !ve.NotSent {
+				t.Errorf("%s on %s with a claim's model=%q: err = %+v, want privacy_unmet, not sent", c.kind, c.model, other, err)
+			}
 		}
 		plan, err := relayOf(t, target("https://api.deepgram.com", c.model, map[string]string{"tag": "x"}), c.kind, "")
 		if err != nil || !strings.Contains(plan.URL, "model="+c.model+"&") {
 			t.Errorf("%s on %s: %v, %+v; want the route's model dialed", c.kind, c.model, err, plan)
+		}
+	}
+}
+
+// TestRelayStaticModelSameAsRoute: a vendor whose static query sets model to the route entry's own model, and a
+// claim that sets it to the same, serve listen and speak sockets as on a prerecorded call: the dialed, path-picking
+// and priced model are the same one, sent once.
+func TestRelayStaticModelSameAsRoute(t *testing.T) {
+	for _, c := range []struct {
+		kind  core.RealtimeKind
+		model string
+		path  string
+	}{
+		{core.RealtimeListen, "nova-3", "/v1/listen"},
+		{core.RealtimeListen, "flux-general-en", "/v2/listen"},
+		{core.RealtimeSpeak, "aura-2-thalia-en", "/v1/speak"},
+	} {
+		static := target("https://api.deepgram.com", c.model, map[string]string{"model": c.model})
+		claim := target("https://api.deepgram.com", c.model, nil)
+		claim.ExtraBody = map[string]json.RawMessage{"model": json.RawMessage(strconv.Quote(c.model)), "mip_opt_out": json.RawMessage(`true`)}
+		both := target("https://api.deepgram.com", c.model, map[string]string{"model": c.model})
+		both.ExtraBody = claim.ExtraBody
+		for name, tg := range map[string]core.Target{"static": static, "claim": claim, "static and claim": both} {
+			plan, err := relayOf(t, tg, c.kind, "")
+			if err != nil {
+				t.Errorf("%s on %s, model=%s from the %s: %v", c.kind, c.model, c.model, name, err)
+				continue
+			}
+			u, err := url.Parse(plan.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if u.Path != c.path || len(u.Query()["model"]) != 1 || u.Query().Get("model") != c.model {
+				t.Errorf("%s on %s, model=%s from the %s: dialed %s, want %s with model=%s once", c.kind, c.model, c.model, name, plan.URL, c.path, c.model)
+			}
 		}
 	}
 }
