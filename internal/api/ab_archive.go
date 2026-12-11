@@ -257,11 +257,14 @@ func abArchiveObject(raw json.RawMessage, optional bool) bool {
 	return t[0] == '{'
 }
 
-// GET /admin/v1/ab/archive/{name} answers at most this many readouts, holding at most this many bytes of payloads:
-// an import allows a payload of up to 1 MiB, so the count alone would let one read hold gigabytes.
+// GET /admin/v1/ab/archive/{name} answers at most abArchiveMaxReadouts readouts and at most pageBytes of their JSON
+// beyond the first: the count alone does not bound it, since an import allows a payload of up to 1 MiB and writeJSON
+// writes each '<', '>' or '&' in it as six bytes, so one readout can answer about 6 MB. The store stops reading at
+// abArchiveMaxStored bytes of stored payloads, which bounds what a read holds in memory; Postgres writes a jsonb
+// payload with a space after each ',' and ':', at most half again its JSON, so that cap never cuts a page short.
 const (
 	abArchiveMaxReadouts = 5000
-	abArchiveMaxPayload  = 16 << 20
+	abArchiveMaxStored   = 2 * pageBytes
 )
 
 // listABArchive is GET /admin/v1/ab/archive: one page of archived experiments, newest origin_at first.
@@ -287,17 +290,22 @@ func (a *API) listABArchive(w http.ResponseWriter, r *http.Request) {
 }
 
 // getABArchive is GET /admin/v1/ab/archive/{name}: one archived experiment, its oldest readouts and its assignments
-// per arm.
+// per arm. The MCP tool ab_archive_show runs this route in-process, so the same caps bound its answer.
 func (a *API) getABArchive(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !core.ValidPromptName(name) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", abArchiveNameRule("name", name))
 		return
 	}
-	d, err := a.p.Store.GetABArchive(r.Context(), principal(r).Project, name, abArchiveMaxReadouts, abArchiveMaxPayload)
+	d, err := a.p.Store.GetABArchive(r.Context(), principal(r).Project, name, abArchiveMaxReadouts, abArchiveMaxStored)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
+	}
+	// The readouts stop at pageBytes of JSON as writeJSON writes them; the ones cut are still stored, so the answer
+	// says more are.
+	if n := fitPage(d.Readouts, pageBytes); n < len(d.Readouts) {
+		d.Readouts, d.ReadoutsTruncated = d.Readouts[:n], true
 	}
 	writeJSON(w, http.StatusOK, d)
 }

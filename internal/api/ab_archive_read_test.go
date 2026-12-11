@@ -107,7 +107,7 @@ func TestABArchiveRead(t *testing.T) {
 	}
 }
 
-// A read holds at most 16 MiB of readout payloads: 20 readouts of about 1 MB answer the oldest 16, marked truncated.
+// A read holds at most 16 MiB of readouts: 20 readouts of about 1 MB answer the oldest 16, marked truncated.
 func TestABArchiveReadPayloadBudget(t *testing.T) {
 	srv := servertest.Start(t)
 	var b strings.Builder
@@ -129,5 +129,40 @@ func TestABArchiveReadPayloadBudget(t *testing.T) {
 	}
 	if out := srv.MustCLI(t, "ab", "archive", "show", "subject/big"); !strings.Contains(out, "readouts: 16 (the oldest 16; more are stored)") {
 		t.Fatalf("ab archive show subject/big:\n%.500s", out)
+	}
+}
+
+// The 16 MiB counts readouts as the answer writes them, not as stored: writeJSON escapes each '<' to six bytes, so 16
+// readouts of about 1 MB of '<' would answer about 96 MiB, past the 64 MiB the CLI reads. 20 such readouts answer the
+// oldest 2, about 6 MB each, marked truncated, over HTTP, through the MCP tool and through the CLI alike.
+func TestABArchiveReadEncodedBudget(t *testing.T) {
+	srv := servertest.Start(t)
+	var b strings.Builder
+	b.WriteString(`{"type":"experiment","name":"subject/tags","arms":[{"name":"control","control":true}],` +
+		`"origin_at":"2025-03-01T00:00:00Z","external_id":"e-tags"}` + "\n")
+	pad := strings.Repeat("<", 1_000_000)
+	for i := range 20 {
+		fmt.Fprintf(&b, `{"type":"readout","experiment":"subject/tags","at":"2025-03-02T00:00:%02dZ","payload":{"pad":%q},"external_id":"r-%02d"}`+"\n",
+			i, pad, i)
+	}
+	if status, v := abArchivePost(t, srv, "", b.String()); status != http.StatusOK || at(v, "readouts", "inserted") != 20.0 {
+		t.Fatalf("import: %d %v", status, v)
+	}
+	oldestTwo := func(via string, body []byte) {
+		t.Helper()
+		var d core.ABArchiveDetail
+		if err := json.Unmarshal(body, &d); err != nil || len(body) > 16<<20 || len(d.Readouts) != 2 || !d.ReadoutsTruncated ||
+			d.Readouts[0].ExternalID != "r-00" || d.Readouts[1].ExternalID != "r-01" {
+			t.Fatalf("%s: %d bytes, %d readouts, truncated %v (%v)", via, len(body), len(d.Readouts), d.ReadoutsTruncated, err)
+		}
+	}
+	resp, body := srv.Do(t, "GET", "/admin/v1/ab/archive/subject%2Ftags", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET subject/tags: %d %.300s", resp.StatusCode, body)
+	}
+	oldestTwo("GET subject/tags", body)
+	oldestTwo("ab_archive_show", []byte(mcpText(mcpTool(t, srv, "ab_archive_show", map[string]any{"name": "subject/tags"}))))
+	if out := srv.MustCLI(t, "ab", "archive", "show", "subject/tags"); !strings.Contains(out, "readouts: 2 (the oldest 2; more are stored)") {
+		t.Fatalf("ab archive show subject/tags:\n%.500s", out)
 	}
 }
