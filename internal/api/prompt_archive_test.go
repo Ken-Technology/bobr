@@ -79,6 +79,40 @@ func TestPromptArchiveImportRoute(t *testing.T) {
 	}
 }
 
+// A meta jsonb would refuse is refused by the line check, before any chunk is written: with it on line 1,001 nothing
+// is stored, where the first 1,000 lines would commit and the import answer 500. A lone surrogate, which jsonb also
+// refuses, is stored as U+FFFD, and a number keeps its digits.
+func TestPromptArchiveImportMeta(t *testing.T) {
+	srv := servertest.Start(t)
+	line := func(id, meta string) string {
+		return `{"name":"bulk/a","spec":{"type":"text","text":"x"},"origin_at":"2024-01-01T00:00:00Z","meta":` + meta +
+			`,"external_id":"` + id + `"}` + "\n"
+	}
+	var b strings.Builder
+	for i := range 1000 {
+		b.WriteString(line(fmt.Sprintf("m-%d", i), `{"n":1}`))
+	}
+	for _, meta := range []string{`{"a":1e1000000}`, `{"a":[1e-99999]}`, `{"a":{"b":0.` + strings.Repeat("1", 70) + `}}`} {
+		status, v := promptArchivePost(t, srv, "", b.String()+line("m-bad", meta))
+		wantPrefix(t, status, v, http.StatusBadRequest, "invalid", "line 1001: meta holds a number that cannot be stored")
+	}
+	var n int
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM prompt_archive`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d rows stored (%v), want 0", n, err)
+	}
+
+	meta := `{"a":"x\ud800y","id":123456789012345678901234567890,"tiny":1e-300,"nested":[{"b":"\udfff"}]}`
+	if status, v := promptArchivePost(t, srv, "", line("s-1", meta)); status != http.StatusOK || at(v, "inserted") != 1.0 {
+		t.Fatalf("import of a lone surrogate: %d %v", status, v)
+	}
+	var a, id, b2 string
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT meta->>'a', meta->>'id', meta#>>'{nested,0,b}'
+		FROM prompt_archive WHERE external_id = 's-1'`).Scan(&a, &id, &b2); err != nil || a != "x\ufffdy" ||
+		id != "123456789012345678901234567890" || b2 != "\ufffd" {
+		t.Fatalf("stored meta a %q, id %q, nested b %q (%v)", a, id, b2, err)
+	}
+}
+
 // promptArchiveCLIResult is what bobr prompt archive import --json prints.
 type promptArchiveCLIResult struct {
 	core.PromptArchiveResult

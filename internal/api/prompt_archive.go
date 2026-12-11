@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -93,7 +95,6 @@ func promptArchiveLine(line []byte) (core.ArchivedPrompt, string) {
 	if _, err := dec.Token(); err != io.EOF {
 		return l, "more than one JSON value"
 	}
-	meta := bytes.TrimSpace(l.Meta)
 	switch {
 	case !core.ValidTenant(l.Tenant):
 		return l, "tenant must be at most 256 bytes of plain text, with no space at either end"
@@ -106,12 +107,72 @@ func promptArchiveLine(line []byte) (core.ArchivedPrompt, string) {
 		return l, "origin_at is required"
 	case !plainText(l.Source, maxCallField) || !plainText(l.OriginBy, maxCallField):
 		return l, "source and origin_by must each be at most 256 bytes of plain text"
-	case len(meta) > 0 && string(meta) != "null" && meta[0] != '{':
-		return l, "meta must be a JSON object"
 	}
+	meta, msg := promptArchiveMeta(l.Meta)
+	if msg != "" {
+		return l, msg
+	}
+	l.Meta = meta
 	if err := core.ValidateArchivedPrompt(l.Spec); err != nil {
 		return l, "spec: " + err.Error()
 	}
 	l.Spec.Config = nil // a null config, the only one ValidateArchivedPrompt lets through, is not stored
 	return l, ""
+}
+
+// promptArchiveMeta answers meta as it is stored, nil for none, or its problem. meta is an object or null. It reaches
+// jsonb, which refuses some valid JSON Go accepts; the import would then fail after earlier chunks were written, so
+// the line check settles it: decoded and encoded again, a lone surrogate becomes U+FFFD, and a number jsonb refuses
+// is refused here.
+func promptArchiveMeta(raw json.RawMessage) (json.RawMessage, string) {
+	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
+		return nil, ""
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber() // a number goes back out as written, so an id past 2^53 keeps its digits
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		return nil, "meta must be a JSON object"
+	}
+	if !jsonbNumbers(m) {
+		return nil, "meta holds a number that cannot be stored: each must be a finite float64 written in at most 64 bytes, " +
+			"with an exponent from -9999 to 9999"
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return out, ""
+}
+
+// jsonbNumbers reports whether every number in v, decoded with UseNumber, is one Postgres's jsonb stores: a finite
+// float64 written in at most 64 bytes, with an exponent from -9999 to 9999. jsonb refuses 1e999999, which
+// strconv.ParseFloat refuses too, and also 1e-999999 and a fraction of 20,000 digits, which strconv.ParseFloat reads
+// as 0 or rounds.
+func jsonbNumbers(v any) bool {
+	switch v := v.(type) {
+	case json.Number:
+		n := string(v)
+		if _, err := strconv.ParseFloat(n, 64); err != nil || len(n) > 64 {
+			return false
+		}
+		if i := strings.IndexAny(n, "eE"); i >= 0 {
+			if e, err := strconv.Atoi(n[i+1:]); err != nil || e < -9999 || e > 9999 {
+				return false
+			}
+		}
+	case map[string]any:
+		for _, x := range v {
+			if !jsonbNumbers(x) {
+				return false
+			}
+		}
+	case []any:
+		for _, x := range v {
+			if !jsonbNumbers(x) {
+				return false
+			}
+		}
+	}
+	return true
 }

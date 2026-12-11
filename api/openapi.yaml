@@ -6655,10 +6655,12 @@ paths:
         prompt's versions oldest first. `spec` is `type` `text` with `text`,
         or `chat` with 1 to 100 `messages` (system, user or assistant), and
         an optional `description`; `variables`, `examples`, `tags` and
-        `config` are refused. The template is not parsed. At most 64 MiB and
-        1 MiB per line. Every line
-        is checked before any is stored; the first problem answers `invalid`
-        and names the line as `line k`. Lines are written 1,000 per
+        `config` are refused. The template is not parsed. `meta` is an object
+        or null; a lone surrogate in it is stored as U+FFFD, and each number
+        in it must be a finite float64 written in at most 64 bytes, with an
+        exponent from -9999 to 9999. At most 64 MiB and 1 MiB per line.
+        Every line is checked before any is stored; the first problem answers
+        `invalid` and names the line as `line k`. Lines are written 1,000 per
         transaction under the project's archive lock; lines stored before a
         failed transaction stay, and running the import again is safe. With
         `dry_run=true` nothing is written.
