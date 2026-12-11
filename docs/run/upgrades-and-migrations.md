@@ -39,6 +39,21 @@ Stop `bobr serve`, put the new binary from the release archive in place of the o
 
 A process of v0.2.5 or older ignores a [batch](../batch.md) row's own `privacy` when it plans and runs the job's rows, so on sync it could call a vendor that does not meet the requirement. bobr guards this: while any process whose heartbeat it saw in the last 30 seconds reports a release of v0.2.5 or older, a job create, a row add and a file upload whose rows carry `privacy` answer 409 `conflict` and store nothing, with a message that says to retry once every process is upgraded. Rows without `privacy` go in as before. A process that reports no release version, such as `dev` from a build that sets none, is not counted, so upgrade such a process before you send rows with `privacy`. Migration 1022 also makes the database refuse an older process's plan of such a row onto flex or batch.
 
+From v0.2.8, an [eval import](../evals.md#import) keeps its outputs unless the project sets `tests.imported_output_days` or `tests.output_days`, and migration 0503 clears the old expiry of the imports stored before it. An import that a process of v0.2.7 or older writes while another process already runs v0.2.8 still gets the old expiry, the import plus `tests.output_days` (default 90), and is deleted then. Once every process runs v0.2.8, run this once to clear that expiry where v0.2.8 would have stored none. It touches only imports written since 0503 ran, in projects that set neither setting or set `tests.imported_output_days` to 0:
+
+```sql
+UPDATE eval_results SET output_expires_at = NULL
+WHERE output_expires_at IS NOT NULL AND output IS NOT NULL
+  AND run_id IN (SELECT id FROM eval_runs WHERE kind = 'import')
+  AND created_at >= (SELECT applied_at - interval '1 hour' FROM schema_migrations WHERE version = 503)
+  AND NOT EXISTS (
+    SELECT 1 FROM registry_objects o
+    WHERE o.project = eval_results.project AND o.kind = 'settings' AND o.name = 'project' AND NOT o.deleted
+      AND COALESCE(o.spec #> '{tests,imported_output_days}', o.spec #> '{tests,output_days}') > '0');
+```
+
+Under Docker Compose, pipe it to `docker compose exec -T postgres psql -U bobr -d bobr`.
+
 ## Migrations
 
 The database schema ships inside the binary, as numbered SQL migrations. Each time `bobr serve` starts, before it listens, it applies every migration the database does not list yet in its `schema_migrations` table:
