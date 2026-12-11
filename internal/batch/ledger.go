@@ -208,7 +208,8 @@ func callRow(tk *Tick, a attempt) core.CallRow {
 	if !row.Sensitive {
 		row.ErrorMessage = cut(redact.Text(a.Message, a.Target.APIKey), maxMessage)
 	}
-	if hasUsage(a.Usage) {
+	// An included price is priced whatever the usage: it costs 0 as subscription, never unpriced.
+	if hasUsage(a.Usage) || a.Target.Route.PriceOf(model.Price).Included {
 		// The chunk's batch entry: its price is the batch price.
 		usd, src := tk.Parts.Pricer.Cost(model, a.Target.Route, a.Usage)
 		row.CostUSD, row.CostSource = round9(usd), src

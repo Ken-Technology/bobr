@@ -415,8 +415,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if sm, ok := core.AdapterAs[core.SchemaModer](a.p.Adapters[att.Target.Adapter]); ok && sent != nil {
 			row.SchemaMode = sm.SchemaMode(sent, att.Target)
 		}
-		// A failed attempt the vendor billed is priced too: the ledger records what was charged.
-		if hasUsage(att.Usage) {
+		// A failed attempt the vendor billed is priced too: the ledger records what was charged. An included price
+		// is priced whatever the usage: it costs 0 as subscription, never unpriced.
+		if hasUsage(att.Usage) || att.Target.Route.PriceOf(rs.Model.Price).Included {
 			cost, src := a.p.Pricer.Cost(rs.Model, att.Target.Route, att.Usage)
 			row.CostUSD, row.CostSource = round9(cost), src
 			res.CostUSD = round9(res.CostUSD + row.CostUSD)
