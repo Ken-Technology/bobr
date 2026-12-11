@@ -98,7 +98,7 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		// tenancy: a privacy claim's fields reach the vendor or the socket never opens. bobr adds the headers
 		// itself; only the adapter knows where the vendor takes body fields, so its plan must say it sent them.
 		if len(t.ExtraBody) > 0 && !plan.ExtraBodySent {
-			return core.Usage{}, &core.VendorError{Kind: core.ErrPrivacy,
+			return core.Usage{}, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
 				Message: "bobr: vendor " + t.Vendor + " does not send the privacy claim's body fields on a realtime socket: the socket was not opened"}
 		}
 		header := plan.Header.Clone()

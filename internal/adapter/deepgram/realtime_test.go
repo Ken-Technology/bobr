@@ -110,7 +110,7 @@ func TestRelayClaimWinsAndFailsClosed(t *testing.T) {
 		tg.ExtraBody = map[string]json.RawMessage{"retention": json.RawMessage(field)}
 		_, err = relayOf(t, tg, core.RealtimeListen, "")
 		var ve *core.VendorError
-		if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy {
+		if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy || !ve.NotSent {
 			t.Fatalf("claim field %s: err = %v, want privacy_unmet", field, err)
 		}
 	}
@@ -324,7 +324,7 @@ func TestRelayQueryMeteredForms(t *testing.T) {
 	}
 	tg := target("https://api.deepgram.com", "nova-3", nil)
 	tg.ExtraBody = map[string]json.RawMessage{"sample_rate": json.RawMessage(`16000.0`)}
-	if _, err := relayOf(t, tg, core.RealtimeListen, ""); !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy {
+	if _, err := relayOf(t, tg, core.RealtimeListen, ""); !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy || !ve.NotSent {
 		t.Fatalf("a claim's sample_rate 16000.0: %+v", err)
 	}
 }
