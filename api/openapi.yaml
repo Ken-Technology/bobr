@@ -323,8 +323,8 @@ paths:
         `invalid`; deleting an object that something still uses answers 409
         `conflict` and names the users. Problems already in the registry do
         not block a write. A key below admin that holds the grant
-        `budget-limits:<name>` may patch budget `<name>` when the patch
-        changes only `bucket_limits`.
+        `budget-limits:<name>` or `rate-limits:<name>` may patch that budget
+        or rate limit when the patch changes only `bucket_limits`.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -11599,6 +11599,7 @@ components:
         - pick
         - tenant_key
         - alert
+        - rate_limit
         - trace_deletion
     ObjectKind:
       type: string
@@ -11620,6 +11621,7 @@ components:
         - judge
         - suite
         - alert
+        - rate_limit
     OperationType:
       type: string
       enum:
@@ -11735,7 +11737,7 @@ components:
           format: int64
         spec:
           type: object
-          description: The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec, SettingsSpec, FamilySpec, CatalogSourceSpec or AlertSpec; BudgetSpec for kind budget.
+          description: The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec, SettingsSpec, FamilySpec, CatalogSourceSpec or AlertSpec; BudgetSpec for kind budget; RateLimitSpec for kind rate_limit.
         deleted:
           type: boolean
         updated_at:
@@ -15668,8 +15670,8 @@ components:
           description: What the key may do beyond its role.
           items:
             type: string
-            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit.
 
     # ---- Interfaces (internal/core/interfaces.go) ----
 
@@ -15786,8 +15788,8 @@ components:
           description: What the key may do beyond its role.
           items:
             type: string
-            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit.
 
     # ---- Prompts (internal/core/prompt.go) ----
 
@@ -16870,8 +16872,8 @@ components:
           description: What the key may do beyond its role; call and change keys only.
           items:
             type: string
-            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit.
     CreateKeyResponse:
       type: object
       required: [key, api_key]
@@ -19663,6 +19665,109 @@ components:
         until:
           type: string
           format: date-time
+    RateLimitMode:
+      type: string
+      description: |
+        `enforce` (default) holds calls to the limit; `observe` only counts
+        and reports, and never waits or refuses.
+      enum:
+        - enforce
+        - observe
+    RateLimitNoTenant:
+      type: string
+      description: |
+        Only with `split_by: [tenant]`: whether a call that names no tenant
+        is counted, in bucket `tenant=` (`count`), or not (`skip`). Default
+        skip.
+      enum:
+        - skip
+        - count
+    RateLimitScope:
+      type: object
+      description: Selects calls. Values in a field are OR, fields are AND. A field left out selects all.
+      additionalProperties: false
+      properties:
+        group:
+          type: array
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        operation:
+          type: array
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        model:
+          type: array
+          description: The model the call resolved to.
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        tenant:
+          type: array
+          description: Each at most 128 printable characters, with no comma.
+          items:
+            type: string
+            maxLength: 128
+    RateLimitSpec:
+      type: object
+      description: |
+        A rate limit object: requests a minute per bucket for the calls it
+        matches, and how long a call may wait for room. The groups,
+        operations and models it names must exist (`invalid`), so one a rate
+        limit names cannot be deleted (`conflict`). A value named in both
+        `match` and `exclude` is refused. A project holds at most 100 rate
+        limits. Writing a rate limit needs `admin`, except a PATCH that
+        changes only `bucket_limits` by a key holding the grant
+        `rate-limits:<name>`.
+      additionalProperties: false
+      required: [rpm]
+      properties:
+        match:
+          $ref: "#/components/schemas/RateLimitScope"
+        exclude:
+          $ref: "#/components/schemas/RateLimitScope"
+        split_by:
+          type: array
+          description: |
+            At most 1 dimension. Each value of it counts in its own bucket.
+            None keeps one bucket for every call the rate limit matches.
+          maxItems: 1
+          items:
+            type: string
+            enum:
+              - group
+              - model
+              - operation
+              - tenant
+        rpm:
+          type: integer
+          minimum: 1
+          description: Requests a minute per bucket.
+        bucket_limits:
+          type: object
+          description: |
+            A bucket's own requests a minute, keyed by the bare value of the
+            one `split_by` dimension, such as `{"acme": 600}` for a rate limit
+            split by tenant (not `tenant=acme`). At most 10,000 keys, each 1 to
+            128 printable characters with no comma; each value 0 or more, and
+            0 means that value is not limited.
+          maxProperties: 10000
+          additionalProperties:
+            type: integer
+            minimum: 0
+        wait_ms:
+          type: integer
+          minimum: 0
+          maximum: 120000
+          description: How long a call may wait for room before it is refused. Default 0, no wait.
+        no_tenant:
+          $ref: "#/components/schemas/RateLimitNoTenant"
+        mode:
+          $ref: "#/components/schemas/RateLimitMode"
+        note:
+          type: string
+          maxLength: 500
     BudgetSwitch:
       type: object
       description: The resolver moved the call to a cheaper model because the budgets named were spent with no vendor left.

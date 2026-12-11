@@ -357,6 +357,10 @@ var coreSchemas = map[string]any{
 	"BillsImport":         core.BillsImport{},
 	"BillReconcileRow":    core.BillReconcileRow{},
 
+	// rate limits:
+	"RateLimitScope": core.RateLimitScope{},
+	"RateLimitSpec":  core.RateLimitSpec{},
+
 	// batch:
 	"VendorBatch": core.VendorBatch{}, "FlexPolicy": core.FlexPolicy{}, "BatchSettings": core.BatchSettings{},
 	"BatchJobSpec": core.BatchJobSpec{}, "RowCounts": core.RowCounts{}, "LaneTotals": core.LaneTotals{},
@@ -506,6 +510,10 @@ var coreEnums = map[string][]string{
 	"BudgetAlertKind": strs([]core.BudgetAlertKind{core.BudgetAlertThreshold, core.BudgetAlertExhausted, core.BudgetAlertOver,
 		core.BudgetAlertBlocked, core.BudgetAlertSwitched, core.BudgetAlertForecast, core.BudgetAlertVendorBilling,
 		core.BudgetAlertUnbucketed}),
+
+	// rate limits:
+	"RateLimitMode":     strs([]core.RateLimitMode{core.RateLimitEnforce, core.RateLimitObserve}),
+	"RateLimitNoTenant": strs([]core.RateLimitNoTenant{core.RateLimitSkip, core.RateLimitCount}),
 
 	// batch:
 	"BatchJobState": strs([]core.BatchJobState{core.JobDraft, core.JobRunning, core.JobCanceling, core.JobCompleted, core.JobCanceled}),

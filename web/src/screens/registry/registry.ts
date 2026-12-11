@@ -272,7 +272,7 @@ export function changeLines(before: unknown, after: unknown, revertOf?: number):
 }
 
 // CHANGE_KINDS are the kinds a change key may write, as the server's changeRoleKinds lists them
-// (internal/core/registry.go); every other kind (vendor, settings, catalog_source, budget) needs admin.
+// (internal/core/registry.go); every other kind (vendor, settings, catalog_source, budget, rate_limit) needs admin.
 const CHANGE_KINDS = new Set<string>([
   'model', 'group', 'operation', 'override', 'family', 'prompt', 'prompt_labels', 'experiment', 'rubric', 'judge', 'suite', 'alert',
 ]);
@@ -311,6 +311,9 @@ export const TEMPLATES: Record<ObjectKind, unknown> = {
 
   // observability: the alert kind.
   alert: { measure: '', window: '5m', condition: { op: '>', value: 0 } },
+
+  // rate limits: the rate_limit kind.
+  rate_limit: { rpm: 60 },
 };
 
 // MAX_HEADER is the most UTF-8 bytes the server takes in X-Bobr-Reason and X-Bobr-On-Behalf-Of,

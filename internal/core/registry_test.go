@@ -283,6 +283,9 @@ func TestDecodeSpecTypes(t *testing.T) {
 		// observability: alert
 		KindAlert: {`{"measure":"calls","window":"1h","condition":{"op":"<","value":1}}`,
 			&AlertSpec{Measure: "calls", Window: "1h", Condition: Condition{Op: "<", Value: 1}}},
+
+		// rate limits: rate_limit
+		KindRateLimit: {`{"match":{"group":["g1"]},"rpm":5}`, &RateLimitSpec{Match: RateLimitScope{Group: []string{"g1"}}, RPM: 5}},
 	}
 	for _, kind := range AllKinds {
 		tc, ok := cases[kind]

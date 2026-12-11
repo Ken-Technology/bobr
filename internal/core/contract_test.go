@@ -400,6 +400,16 @@ var contractCases = []contractCase{
 		keys:   "operation metric mde alpha power share since units baseline unit_variance units_per_day units_per_arm days days_fixed",
 		always: "operation metric mde alpha power share since units baseline unit_variance units_per_day units_per_arm days days_fixed"},
 
+	// rate limits: the rate limits' types.
+	{name: "RateLimitScope", value: RateLimitScope{Group: []string{"g"}, Operation: []string{"o"}, Model: []string{"m1"}, Tenant: []string{"t1"}},
+		keys: "group operation model tenant", always: ""},
+	{name: "RateLimitSpec",
+		value: RateLimitSpec{Match: RateLimitScope{Group: []string{"g"}}, Exclude: RateLimitScope{Tenant: []string{"t2"}},
+			SplitBy: []BudgetDim{BudgetDimTenant}, RPM: 60, BucketLimits: map[string]int{"t-big": 600}, WaitMS: 30000,
+			NoTenant: RateLimitCount, Mode: RateLimitObserve, Note: "n"},
+		keys:   "match exclude split_by rpm bucket_limits wait_ms no_tenant mode note",
+		always: "rpm"},
+
 	// catalog: the model catalog's types.
 	{name: "FamilySpec",
 		value:  FamilySpec{CatalogFamily: "acme/swift", Current: "swift-2", Follow: "latest", Locked: true},
@@ -939,6 +949,9 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 
 		// observability: alert
 		KindAlert: AlertSpec{},
+
+		// rate limits: rate_limit
+		KindRateLimit: RateLimitSpec{},
 	}
 	small := map[Kind]string{
 		KindVendor:    `{"adapter":"openai","base_url":"https://api.example.com/v1"}`,
@@ -968,6 +981,9 @@ func TestSpecsHaveNoEmptyBlocks(t *testing.T) {
 
 		// observability: alert
 		KindAlert: `{"measure":"calls","window":"5m","condition":{"op":">","value":0}}`,
+
+		// rate limits: rate_limit
+		KindRateLimit: `{"match":{"group":["g1"]},"exclude":{},"rpm":60}`,
 	}
 	for _, kind := range AllKinds {
 		z, ok := zero[kind]

@@ -168,7 +168,7 @@ func keyBindingProblem(role core.Role4Key, tenant string, grants []string) strin
 	}
 	for i, g := range grants {
 		if !core.ValidGrant(g) {
-			return fmt.Sprintf("grant must be tenant_keys or budget-limits:<budget>, not %q", g)
+			return fmt.Sprintf("grant must be tenant_keys, budget-limits:<budget> or rate-limits:<rate limit>, not %q", g)
 		}
 		if slices.Contains(grants[:i], g) {
 			return fmt.Sprintf("grant %s is given twice", g)
