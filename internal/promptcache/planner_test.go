@@ -21,6 +21,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/promptcache/sim"
 	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
@@ -498,7 +499,7 @@ func TestPlannerSkips(t *testing.T) {
 		for _, l := range w {
 			got[fmt.Sprint(l["operation"], "/", l["variant"])] = l["msg"] == "cache plans: variant skipped"
 		}
-		if len(w) != 2 || !got["support.gone/"] || !got["support.mixed/y"] {
+		if len(w) != 2 || !got["support.gone/default"] || !got["support.mixed/y"] {
 			t.Errorf("warnings %v, want one each for support.gone and support.mixed y", w)
 		}
 		var skipped []string
@@ -508,7 +509,7 @@ func TestPlannerSkips(t *testing.T) {
 			}
 		}
 		slices.Sort(skipped)
-		if want := []string{"support.ab/x", "support.ab/y", "support.pick/", "triage/"}; !slices.Equal(skipped, want) {
+		if want := []string{"support.ab/x", "support.ab/y", "support.pick/default", "triage/default"}; !slices.Equal(skipped, want) {
 			t.Errorf("Debug skips %v, want %v", skipped, want)
 		}
 		var summary []map[string]any
@@ -527,6 +528,85 @@ func TestPlannerSkips(t *testing.T) {
 		}
 		if p := f.active(t, "support.long", "default"); p == nil || p.Plan.TTL != core.CacheTTLLong {
 			t.Errorf("support.long: %+v, want its plan", p)
+		}
+	})
+
+	t.Run("a plan in force when its operation stops setting a model", func(t *testing.T) {
+		f := planSetup(t)
+		// Plans in force for support.long (no variants) and support.reply a; variant b has none.
+		long := f.activate(t, "support.long", "default", planLong, planT0.Add(-2*time.Hour), "replaced")
+		replyA := f.activate(t, "support.reply", "a", planLong, planT0.Add(-2*time.Hour), "replaced")
+		chain := Chain{Fingerprint: NoFingerprint{}, Source: NewPlanCache(f.st, nil), Apply: NewApplier(applyTestMAC),
+			Hold: NoHold{}, Record: NoRecord{}}
+		// apply runs a call of operation's variant that names small-1 itself, as its callers do once the
+		// operation sets no model, and answers the plan the chain applied and the hints it set.
+		apply := func(operation, variant string) (int64, []string) {
+			t.Helper()
+			if err := chain.Source.(*PlanCache).Load(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			snap, _ := f.reg.Snapshot("demo")
+			rs, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: "demo", Operation: operation,
+				Type: core.TypeChat, Variant: variant, RequestedModel: "small-1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := applyTestRequest()
+			id, _ := chain.Plan(context.Background(), core.PlanInput{CallID: "call-1", Project: "demo", Resolved: rs}, req, &core.RouteHints{})
+			return id, applyHints(req)
+		}
+		if id, hints := apply("support.long", "default"); id != long || len(hints) == 0 {
+			t.Fatalf("support.long before: plan %d, hints %v; want plan %d with its hints", id, hints, long)
+		}
+
+		// The operator removes the model: each call now names its own.
+		op := f.reg.op("support.long")
+		op.Settings.Model = ""
+		f.reg.setOp("support.long", op)
+		op = f.reg.op("support.reply")
+		op.Settings.Model = ""
+		f.reg.setOp("support.reply", op)
+		for i := range 3 {
+			f.clock.set(planT0.Add(time.Duration(i) * time.Hour))
+			f.round(t, nil)
+		}
+
+		for _, v := range []struct {
+			operation, variant string
+			id                 int64
+		}{{"support.long", "default", long}, {"support.reply", "a", replyA}} {
+			rows := f.history(t, v.operation, v.variant)
+			if len(rows) == 0 || rows[0].ID != v.id || rows[0].Active || rows[0].EndReason != "no_model" ||
+				rows[0].EndedAt == nil || !rows[0].EndedAt.Equal(planT0) {
+				t.Errorf("%s %s: %+v, want plan %d ended no_model at %s", v.operation, v.variant, rows, v.id, planT0)
+			}
+			if id, hints := apply(v.operation, v.variant); id != 0 || len(hints) != 0 {
+				t.Errorf("%s %s after: plan %d, hints %v; want no plan", v.operation, v.variant, id, hints)
+			}
+		}
+		warned := map[string]int{}
+		for _, l := range f.warns(t) {
+			if l["msg"] != "cache plan ended, its operation sets no model" || l["reason"] != "no_model" {
+				t.Errorf("warning %v, want only the plans that ended", l)
+			}
+			warned[fmt.Sprint(l["operation"], "/", l["variant"], "/", l["plan"])]++
+		}
+		want := map[string]int{fmt.Sprint("support.long/default/", long): 1, fmt.Sprint("support.reply/a/", replyA): 1}
+		if !reflect.DeepEqual(warned, want) {
+			t.Errorf("warnings %v, want one for each plan that ended, once", warned)
+		}
+		// Every round still skips the three variants quietly: Debug lines and one Info count each round.
+		var counts []any
+		for _, l := range f.lines(t, "INFO") {
+			if strings.HasPrefix(fmt.Sprint(l["msg"]), "cache plans: variants skipped because their operation sets no model") {
+				counts = append(counts, l["variants"])
+			}
+		}
+		if !reflect.DeepEqual(counts, []any{float64(3), float64(3), float64(3)}) {
+			t.Errorf("Info counts %v, want 3 in each of 3 rounds", counts)
+		}
+		if f.search.count("support.long/default")+f.search.count("support.reply/a")+f.search.count("support.reply/b") != 0 {
+			t.Error("a variant whose operation sets no model was searched")
 		}
 	})
 

@@ -17093,10 +17093,16 @@ components:
           format: date-time
         end_reason:
           type: string
+          description: |
+            How the plan ended: `replaced` by a newer plan, `reverted`
+            because it underdelivered, `off` because plans are off for the
+            variant or it turned sensitive, or `no_model` because its
+            operation stopped setting a model, so each call names its own.
           enum:
             - replaced
             - reverted
             - "off"
+            - no_model
     CacheCalibration:
       type: object
       description: A vendor model's fitted cache, from a window of recorded calls.

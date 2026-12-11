@@ -146,6 +146,15 @@ func TestEndCachePlan(t *testing.T) {
 	if err := st.EndCachePlan(ctx, "demo", "support.reply", "b", "gone", at); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("end reason gone: %v, want ErrInvalid", err)
 	}
+	// The planner ends a plan whose operation stopped setting a model with no_model.
+	if err := st.EndCachePlan(ctx, "demo", "support.reply", "b", "no_model", at); err != nil {
+		t.Fatalf("end reason no_model: %v", err)
+	}
+	for _, r := range cachePlanRows(t, st) {
+		if r.ID == b && (r.Active || r.EndReason != "no_model") {
+			t.Errorf("b: %+v, want ended with no_model", r)
+		}
+	}
 }
 
 func TestCachePlanHistory(t *testing.T) {

@@ -8707,8 +8707,14 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             ended_at?: string;
-            /** @enum {string} */
-            end_reason?: "replaced" | "reverted" | "off";
+            /**
+             * @description How the plan ended: `replaced` by a newer plan, `reverted`
+             *     because it underdelivered, `off` because plans are off for the
+             *     variant or it turned sensitive, or `no_model` because its
+             *     operation stopped setting a model, so each call names its own.
+             * @enum {string}
+             */
+            end_reason?: "replaced" | "reverted" | "off" | "no_model";
         };
         /** @description A vendor model's fitted cache, from a window of recorded calls. */
         CacheCalibration: {

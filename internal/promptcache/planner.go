@@ -167,14 +167,7 @@ func (pl *Planner) Round(ctx context.Context, n core.Notifier) error {
 			if !planChat(snap.Operations[operation]) {
 				continue
 			}
-			variants, err := planVariants(snap, project, operation)
-			if err != nil {
-				if pl.planSkipped(project, operation, "", err) {
-					noModel++
-				}
-				continue
-			}
-			for _, variant := range variants {
+			for _, variant := range planVariants(snap, operation) {
 				err := pl.planStepTimed(ctx, n, snap, project, operation, variant, false)
 				if ctx.Err() != nil {
 					return ctx.Err()
@@ -190,8 +183,9 @@ func (pl *Planner) Round(ctx context.Context, n core.Notifier) error {
 
 // planSkipped logs one variant's failure and reports whether it is the expected one: a variant whose operation sets
 // no model (core.ErrNoModel) runs the model each call names, so there is no route to plan for and the levers could
-// not replay it either. That is logged at Debug, and the round counts it. Any other failure, such as a model that
-// is not registered or does not serve chat, is logged at Warn.
+// not replay it either. That is logged at Debug, and the round counts it; planStep has already ended the plan of a
+// variant that had one in force, with a warning. Any other failure, such as a model that is not registered or does
+// not serve chat, is logged at Warn.
 func (pl *Planner) planSkipped(project, operation, variant string, err error) (noModel bool) {
 	if errors.Is(err, core.ErrNoModel) {
 		pl.log.Debug("cache plans: variant skipped, its operation sets no model", "project", project,
@@ -205,21 +199,18 @@ func (pl *Planner) planSkipped(project, operation, variant string, err error) (n
 // planChat reports whether an operation is a chat operation: no type is chat.
 func planChat(op core.OperationSpec) bool { return op.Type == "" || op.Type == core.TypeChat }
 
-// planVariants is the names of the operation's variants; for one with none, the variant the resolver answers.
-func planVariants(snap *core.Snapshot, project, operation string) ([]string, error) {
+// planVariants is the names of the operation's variants; for one with none, core.DefaultVariant, the variant every
+// call of it resolves to.
+func planVariants(snap *core.Snapshot, operation string) []string {
 	op := snap.Operations[operation]
-	if len(op.Variants) > 0 {
-		out := make([]string, 0, len(op.Variants))
-		for _, v := range op.Variants {
-			out = append(out, v.Name)
-		}
-		return out, nil
+	if len(op.Variants) == 0 {
+		return []string{core.DefaultVariant}
 	}
-	rs, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: operation, Type: op.Type, Fallback: true})
-	if err != nil {
-		return nil, err
+	out := make([]string, 0, len(op.Variants))
+	for _, v := range op.Variants {
+		out = append(out, v.Name)
 	}
-	return []string{rs.Variant}, nil
+	return out
 }
 
 // planStepTimed is planStep under the planner's timeout: a variant that runs past it keeps its plan.
@@ -229,12 +220,19 @@ func (pl *Planner) planStepTimed(ctx context.Context, n core.Notifier, snap *cor
 	return pl.planStep(ctx, n, snap, project, operation, variant, asked)
 }
 
-// planStep plans one variant: it ends its plan when plans are off for it, reverts a plan that underdelivers, and
-// otherwise puts the cheapest plan in force when it passes the bar. asked (compute) ignores the quiet days.
+// planStep plans one variant: it ends its plan when plans are off for it or its operation no longer sets a model,
+// reverts a plan that underdelivers, and otherwise puts the cheapest plan in force when it passes the bar. asked
+// (compute) ignores the quiet days.
 func (pl *Planner) planStep(ctx context.Context, n core.Notifier, snap *core.Snapshot, project, operation, variant string, asked bool) error {
 	now := pl.clock.Now().UTC()
 	rs, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: operation,
 		Type: snap.Operations[operation].Type, Variant: variant})
+	if errors.Is(err, core.ErrNoModel) {
+		if endErr := pl.planEndNoModel(ctx, project, operation, variant, now); endErr != nil {
+			return endErr
+		}
+		return err
+	}
 	if err != nil {
 		return err
 	}
@@ -314,6 +312,26 @@ func (pl *Planner) planStep(ctx context.Context, n core.Notifier, snap *core.Sna
 		NewPlanID         int64   `json:"new_plan_id"`
 		ExpectedReadShare float64 `json:"expected_read_share"`
 	}{old, id, c.ReadShare})
+	return nil
+}
+
+// planEndNoModel ends the variant's plan in force, if any, now that its operation sets no model. Each call then names
+// its own model, and a plan put in force while the operation set one would go on adding its breakpoints to every call,
+// whatever model it names, so the plan ends with reason no_model and one warning. A variant with no plan in force
+// changes nothing and logs nothing here.
+func (pl *Planner) planEndNoModel(ctx context.Context, project, operation, variant string, now time.Time) error {
+	hist, err := pl.store.CachePlanHistory(ctx, project, operation, variant, 1)
+	if err != nil {
+		return err
+	}
+	if len(hist) == 0 || !hist[0].Active {
+		return nil
+	}
+	if err := pl.store.EndCachePlan(ctx, project, operation, variant, "no_model", now); err != nil {
+		return err
+	}
+	pl.log.Warn("cache plan ended, its operation sets no model", "project", project, "operation", operation,
+		"variant", variant, "plan", hist[0].ID, "reason", "no_model")
 	return nil
 }
 
@@ -480,9 +498,7 @@ func (pl *Planner) Compute(ctx context.Context, project, operation, variant stri
 	}
 	variants := []string{variant}
 	if variant == "" {
-		if variants, err = planVariants(snap, project, operation); err != nil {
-			return nil, err
-		}
+		variants = planVariants(snap, operation)
 	}
 	n := pl.planNotifier()
 	var first error

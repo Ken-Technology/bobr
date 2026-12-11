@@ -601,7 +601,7 @@ type CachePlanRecord struct {
 	Active            bool               `json:"active"`
 	CreatedAt         time.Time          `json:"created_at"`
 	EndedAt           *time.Time         `json:"ended_at,omitempty"`
-	EndReason         string             `json:"end_reason,omitempty"` // replaced | reverted | off
+	EndReason         string             `json:"end_reason,omitempty"` // replaced | reverted | off | no_model
 }
 
 // ---- Predictions, tiers, calibrations (spec 4.4, 4.5, 4.9) ----

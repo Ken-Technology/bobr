@@ -144,7 +144,7 @@ bobr cache plan show --op <op> --json > bobr-receipts/plan-show.json
 bobr cache plan history --op <op> --json > bobr-receipts/plan-history.json
 ```
 
-Each of `plans` has `variant`, `plan` (its levers), `expected_read_share`, `saving_usd_day`, `levers` (each lever tried), `reason`, `active`, `created_at`, and on an ended plan `ended_at` and `end_reason` (`replaced`, `reverted` or `off`). An empty list means no lever saves enough. bobr reverts a plan on its own when, after a day and 200 calls, the achieved share falls more than 0.05 below the plan before it (`end_reason` `reverted`); for 7 days after, the hourly planner chooses no new one.
+Each of `plans` has `variant`, `plan` (its levers), `expected_read_share`, `saving_usd_day`, `levers` (each lever tried), `reason`, `active`, `created_at`, and on an ended plan `ended_at` and `end_reason` (`replaced`, `reverted`, `off` or `no_model`, when the operation stopped setting a model). An empty list means no lever saves enough. bobr reverts a plan on its own when, after a day and 200 calls, the achieved share falls more than 0.05 below the plan before it (`end_reason` `reverted`); for 7 days after, the hourly planner chooses no new one.
 
 `bobr cache plan compute` (needs a `change` key) runs the planner now. The plan it chooses is in force on production calls at once, with no audit row, and it skips the 7 quiet days after a revert. Treat it as a change to how production calls are sent (Rule 4): run it only with the person's written yes, and never when `plan-history.json` shows a plan that ended `reverted` in the last 7 days unless the person says so. Otherwise leave the choice to the hourly planner.
 
