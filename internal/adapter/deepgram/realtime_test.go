@@ -184,3 +184,86 @@ func TestListenMeterEdges(t *testing.T) {
 		t.Fatalf("multichannel Metadata: %+v", u)
 	}
 }
+
+func TestRelayListenOnceOnlyParameters(t *testing.T) {
+	// A parameter Deepgram takes once is bad_request when it comes twice: bobr meters one value, and Deepgram may
+	// read another.
+	for name, c := range map[string]struct{ model, query string }{
+		"sample_rate on flux": {"flux-general-en", "encoding=linear16&sample_rate=48000&sample_rate=16000"},
+		"encoding on flux":    {"flux-general-en", "encoding=linear16&encoding=mulaw&sample_rate=16000"},
+		"multichannel":        {"nova-3", "channels=2&multichannel=false&multichannel=true"},
+		"channels":            {"nova-3", "channels=1&channels=2&multichannel=true"},
+		"mip_opt_out":         {"nova-3", "mip_opt_out=false&mip_opt_out=true"},
+		"the same value":      {"nova-3", "sample_rate=16000&sample_rate=16000"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := relayOf(t, target("https://api.deepgram.com", c.model, nil), core.RealtimeListen, c.query)
+			var ve *core.VendorError
+			if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest {
+				t.Fatalf("err = %v, want bad_request", err)
+			}
+		})
+	}
+	// The parameters Deepgram documents as repeatable keep every value, in order.
+	for model, names := range map[string][]string{
+		"nova-3":          {"extra", "keyterm", "keywords", "redact", "replace", "search", "tag"},
+		"flux-general-en": {"keyterm", "tag"},
+	} {
+		caller := url.Values{}
+		for _, k := range names {
+			caller[k] = []string{"a:1", "b:2"}
+		}
+		plan, err := relayOf(t, target("https://api.deepgram.com", model, nil), core.RealtimeListen, caller.Encode())
+		if err != nil {
+			t.Fatalf("%s: %v", model, err)
+		}
+		u, err := url.Parse(plan.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range names {
+			if got := u.Query()[k]; len(got) != 2 || got[0] != "a:1" || got[1] != "b:2" {
+				t.Errorf("%s: %s = %q, want both values", model, k, got)
+			}
+		}
+	}
+}
+
+func TestListenMeterLinear32AndLifeChannels(t *testing.T) {
+	// linear32 is 4 bytes a sample: 60 seconds of 16 kHz audio sent in a 2-second socket are 60 seconds.
+	l32 := newListenMeter(url.Values{"encoding": {"linear32"}, "sample_rate": {"16000"}})
+	l32.Message(true, false, nil, 60*16000*4)
+	if u := l32.Usage(2 * time.Second); u.Units != 60 || !u.UnitsCounted {
+		t.Fatalf("linear32: %+v", u)
+	}
+	// A multichannel socket billed by its life is billed for each channel, as the other two counts are.
+	multi := newListenMeter(url.Values{"encoding": {"opus"}, "channels": {"2"}, "multichannel": {"true"}})
+	multi.Message(true, false, nil, 1000)
+	if u := multi.Usage(10 * time.Second); u.Units != 20 || !u.UnitsCounted {
+		t.Fatalf("multichannel life: %+v", u)
+	}
+	// Without multichannel, Deepgram mixes the channels: the life counts once.
+	mixed := newListenMeter(url.Values{"encoding": {"opus"}, "channels": {"2"}})
+	if u := mixed.Usage(10 * time.Second); u.Units != 10 || !u.UnitsCounted {
+		t.Fatalf("mixed life: %+v", u)
+	}
+}
+
+func TestListenMeterZeroMetadata(t *testing.T) {
+	// A Metadata message that reports 0 seconds is Deepgram's count: a socket that sent no audio and stayed open
+	// an hour on KeepAlive is billed 0, not its life.
+	zero := newListenMeter(url.Values{"encoding": {"opus"}, "channels": {"2"}, "multichannel": {"true"}})
+	msg := []byte(`{"type":"Metadata","request_id":"r","duration":0,"channels":2}`)
+	zero.Message(false, true, msg, int64(len(msg)))
+	if u := zero.Usage(time.Hour); u.Units != 0 || u.UnitsCounted || string(u.Raw) != string(msg) {
+		t.Fatalf("zero Metadata: units %v counted %v raw %s", u.Units, u.UnitsCounted, u.Raw)
+	}
+	// A Metadata message with a negative duration, or none, is not a count: the socket's life is.
+	for _, bad := range []string{`{"type":"Metadata","duration":-1}`, `{"type":"Metadata","channels":1}`, `{"type":"Metadata","duration":"5"}`} {
+		m := newListenMeter(url.Values{"encoding": {"opus"}})
+		m.Message(false, true, []byte(bad), int64(len(bad)))
+		if u := m.Usage(4 * time.Second); u.Units != 4 || !u.UnitsCounted || u.Raw != nil {
+			t.Fatalf("%s: %+v", bad, u)
+		}
+	}
+}

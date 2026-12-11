@@ -170,7 +170,7 @@ func withClaim(q url.Values, t core.Target) (url.Values, error) {
 				Message: "bobr: a deepgram request claim's body field " + k + " must be a string, number or boolean: the call was not sent"}
 		}
 		if q.Has(k) {
-			if !sameValue(q.Get(k), v, s) {
+			if !sameValue(q.Get(k), t.ExtraBody[k], s) {
 				return nil, &core.VendorError{Kind: core.ErrPrivacy,
 					Message: "bobr: the query sets " + k + ", which a privacy claim sets to another value: the call was not sent"}
 			}
@@ -181,12 +181,18 @@ func withClaim(q url.Values, t core.Target) (url.Values, error) {
 	return q, nil
 }
 
-// sameValue reports whether have, a query parameter's text, holds the claim's value v, whose query text is s: the
-// same text, a boolean in any case (True is true), or a JSON number of the same value (1.0 is 1, 2.5e2 is 250).
-// Any other text, such as 0x10 or +1 for a number, is another value.
-func sameValue(have string, v any, s string) bool {
+// sameValue reports whether have, a query parameter's text, holds the claim's value raw (one JSON scalar, see
+// claimScalar), whose query text is s: the same text, a boolean in any case (True is true), or a JSON number of
+// the same value (1.0 is 1, 2.5e2 is 250). Any other text, such as 0x10 or +1 for a number, is another value.
+func sameValue(have string, raw json.RawMessage, s string) bool {
 	if have == s {
 		return true
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	var v any
+	if d.Decode(&v) != nil {
+		return false
 	}
 	switch v.(type) {
 	case bool:
