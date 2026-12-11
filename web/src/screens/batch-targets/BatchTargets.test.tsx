@@ -173,7 +173,8 @@ describe('batch targets', () => {
   });
 
   it('says it is loading until the answer comes', async () => {
-    let send!: () => void;
+    // send is set when the request reaches the route, which can be after the screen first says loading.
+    let send: (() => void) | undefined;
     const held: FixtureRoute = {
       method: 'GET', path: TARGETS_PATH,
       reply: () => new Promise((resolve) => { send = () => resolve({ body: { targets: [target('small-1', 'fake-a', 'batch')] } }); }),
@@ -181,7 +182,8 @@ describe('batch targets', () => {
     renderWithApp({ routes: [held], hash: HASH });
     expect(await screen.findByText('Loading targets')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
-    send();
+    await waitFor(() => expect(send).toBeDefined());
+    send!();
     await row('fake-a@batch');
     expect(screen.queryByText('Loading targets')).toBeNull();
   });
