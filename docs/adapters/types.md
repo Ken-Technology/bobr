@@ -301,6 +301,20 @@ bobr price set omni-1 --input 2.5 --output 10 --audio-input 40 --audio-output 80
 
 `bobr price set` is CLI-only. Run `bobr price set --help` for every flag, and see [docs/cli.md](../cli.md) for the exit codes.
 
+### Deepgram live listen
+
+A live listen socket (`GET /v1/realtime/listen` on a `deepgram` vendor) counts seconds: the duration of Deepgram's `Metadata` message when one came, else the audio bobr relayed, read with the query's `encoding` (`linear16`, `linear32`, `mulaw` or `alaw`), `sample_rate` and `channels`, else the socket's life. With `multichannel=true`, each count is times the channels, as Deepgram bills each channel's audio.
+
+Deepgram may read a parameter in more forms than the meter does, such as `multichannel=True`, which Python's `urlencode` writes for `True`. So the parameters the meter reads must come in the one form it reads, or the socket is refused `bad_request` before bobr dials, with a `refused` row:
+
+| Parameter | Accepted form |
+| -- | -- |
+| `multichannel` | `true` or `false` |
+| `encoding` | lowercase letters, digits, `-` and `_`, such as `linear16` or `ogg-opus` |
+| `sample_rate`, `channels` | a whole number of 1 to 9 digits, with no sign and no leading zero, such as `16000` |
+
+The same holds on a live speak socket, and for the vendor's static `query`: a vendor whose static `query` sets one in another form is `unavailable` for sockets, and the route tries its next vendor.
+
 ### Deepgram voice agents
 
 Deepgram bills a voice agent socket (`GET /v1/realtime/agent` on a `deepgram` vendor) per minute, at a tier the caller's models set, not bobr's vendor model. bobr counts the socket's seconds and reads the caller's `Settings` and its `UpdateListen`, `UpdateThink` and `UpdateSpeak` messages. It records each listen, think and speak provider and model as the list facts `agent_listen`, `agent_think` and `agent_speak`:

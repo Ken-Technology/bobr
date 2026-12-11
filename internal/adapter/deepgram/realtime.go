@@ -38,12 +38,52 @@ func (a *Adapter) Relay(t core.Target, req core.RelayRequest) (*core.RelayPlan, 
 // keyterm=Ada&keyterm=Brook boosts two terms. Deepgram takes any other parameter once.
 var repeatable = []string{"extra", "keyterm", "keywords", "redact", "replace", "search", "tag"}
 
+// metered are the parameters a socket's meter reads, each with the one form of its value bobr relays: Deepgram may
+// read other forms the same way (True as true, LINEAR16 as linear16, 016000 as 16000), and the meter would then
+// count another usage than Deepgram bills. A boolean is true or false; an encoding is lowercase letters, digits, -
+// and _; a number is a whole number of 1 to 9 digits, with no sign and no leading zero.
+var metered = map[string]struct {
+	form string
+	ok   func(string) bool
+}{
+	"channels":     {"a whole number, such as 2", wholeNumber},
+	"encoding":     {"a lowercase encoding name, such as linear16", encodingName},
+	"multichannel": {"true or false", boolText},
+	"sample_rate":  {"a whole number, such as 16000", wholeNumber},
+}
+
+// unmetered is the form k must take when v is not in it, and "" when it is or k is not metered.
+func unmetered(k, v string) string {
+	if m, ok := metered[k]; ok && !m.ok(v) {
+		return m.form
+	}
+	return ""
+}
+
+func boolText(v string) bool { return v == "true" || v == "false" }
+
+func wholeNumber(v string) bool {
+	if v == "" || len(v) > 9 || len(v) > 1 && v[0] == '0' {
+		return false
+	}
+	return !strings.ContainsFunc(v, func(r rune) bool { return r < '0' || r > '9' })
+}
+
+func encodingName(v string) bool {
+	return v != "" && !strings.ContainsFunc(v, func(r rune) bool {
+		return !('a' <= r && r <= 'z' || '0' <= r && r <= '9' || r == '-' || r == '_')
+	})
+}
+
 // relayQuery is the query of a socket, each step over the one before: the caller's parameters that allowed names
 // (any other is bad_request), set, the vendor's static query, and with claimInQuery the fields of the privacy
 // claim the call relies on (Target.ExtraBody), so a claim always reaches the vendor; a field that is not a string,
 // number or boolean is privacy_unmet. A repeatable caller parameter keeps every value; any other that comes more
 // than once is bad_request, since bobr meters one value (sample_rate, multichannel) and Deepgram might read another.
-// Each refusal comes before the dial, so it carries NotSent: its row is refused, never a call sent.
+// A metered parameter must hold its value in the form the meter reads (see metered), so Deepgram gets exactly what
+// bobr meters: from the caller anything else is bad_request; from the vendor's static query, its config, it is
+// unavailable, and the route tries its next vendor; from a claim, privacy_unmet. Each refusal comes before the
+// dial, so a bad_request or unavailable one carries NotSent: its row is refused, never a call sent.
 func relayQuery(t core.Target, caller url.Values, allowed []string, set map[string]string, claimInQuery bool) (url.Values, error) {
 	q := url.Values{}
 	for _, k := range slices.Sorted(maps.Keys(caller)) {
@@ -55,12 +95,23 @@ func relayQuery(t core.Target, caller url.Values, allowed []string, set map[stri
 			return nil, &core.VendorError{Kind: core.ErrBadRequest, NotSent: true,
 				Message: "bobr: query parameter " + k + " comes more than once, and deepgram takes it once"}
 		}
+		for _, v := range caller[k] {
+			if form := unmetered(k, v); form != "" {
+				return nil, &core.VendorError{Kind: core.ErrBadRequest, NotSent: true,
+					Message: "bobr: query parameter " + k + " must be " + form + " on a deepgram socket, the form bobr meters"}
+			}
+		}
 		q[k] = slices.Clone(caller[k])
 	}
 	for k, v := range set {
 		q.Set(k, v)
 	}
-	for k, v := range t.VendorSpec.Query {
+	for _, k := range slices.Sorted(maps.Keys(t.VendorSpec.Query)) {
+		v := t.VendorSpec.Query[k]
+		if form := unmetered(k, v); form != "" {
+			return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true,
+				Message: "bobr: vendor " + t.Vendor + "'s static query sets " + k + " in a form bobr does not meter on a socket; it must be " + form}
+		}
 		q.Set(k, v)
 	}
 	if claimInQuery {
@@ -69,6 +120,10 @@ func relayQuery(t core.Target, caller url.Values, allowed []string, set map[stri
 			if !ok {
 				return nil, &core.VendorError{Kind: core.ErrPrivacy,
 					Message: "bobr: the privacy claim's field " + k + " cannot be sent as a query parameter: the socket was not opened"}
+			}
+			if form := unmetered(k, s); form != "" {
+				return nil, &core.VendorError{Kind: core.ErrPrivacy,
+					Message: "bobr: the privacy claim's field " + k + " must be " + form + " on a deepgram socket, the form bobr meters: the socket was not opened"}
 			}
 			q.Set(k, s)
 		}
