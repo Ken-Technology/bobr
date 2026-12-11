@@ -465,6 +465,7 @@ type EvalRun struct {
 	CreatedAt     time.Time       `json:"created_at"`
 	FinishedAt    *time.Time      `json:"finished_at,omitempty"`
 	ExternalID    string          `json:"external_id,omitempty"` // an imported run's id in the tool it came from; unique in the project
+	Tenant        string          `json:"tenant,omitempty"`      // the tenant the run belongs to; "" for none. Set when it is made
 }
 
 // RunSpecs holds the specs a run copied at its start: edits during the run do not change it.
@@ -801,6 +802,7 @@ type CalibrationDev struct {
 // RunFilter picks runs, newest first.
 type RunFilter struct {
 	Suite, Kind, Status, Executor string
+	Tenant                        string // only the runs of this tenant; "" for every run
 	Cursor                        string // answer runs older than the run with this id
 	Limit                         int    // 0 means 50; at most 200
 }

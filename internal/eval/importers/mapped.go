@@ -27,13 +27,14 @@ func init() { Register("json", mappedImporter{}) }
 
 type mappedImporter struct{}
 
-// mapping is the mapping YAML. Every path is dotted, from an item (items, run_at, run_by and run_id: from the
-// root); a segment of digits indexes an array.
+// mapping is the mapping YAML. Every path is dotted, from an item (items, run_at, run_by, run_id and run_tenant:
+// from the root); a segment of digits indexes an array.
 type mapping struct {
 	Run            string        `yaml:"run"`             // the run's name; "" means json
 	RunAt          string        `yaml:"run_at"`          // the run's RFC 3339 time
 	RunBy          string        `yaml:"run_by"`          // who made the run
 	RunID          string        `yaml:"run_id"`          // the run's id in the tool it came from
+	RunTenant      string        `yaml:"run_tenant"`      // the tenant the run belongs to
 	Items          string        `yaml:"items"`           // the list of items; "" means the root is the list
 	CaseID         string        `yaml:"case_id"`         // required
 	Candidate      string        `yaml:"candidate"`       // a path, or
@@ -135,7 +136,7 @@ func (mappedImporter) Read(_ context.Context, in Input) (*Batch, error) {
 	return &Batch{Runs: []Run{run}}, nil
 }
 
-// runFields reads run_at, run_by and run_id from the file's root into run.
+// runFields reads run_at, run_by, run_id and run_tenant from the file's root into run.
 func (m *mapping) runFields(root any, run *Run) error {
 	if m.RunAt != "" {
 		v, ok := lookup(root, m.RunAt)
@@ -169,6 +170,17 @@ func (m *mapping) runFields(root any, run *Run) error {
 			return fmt.Errorf("run_id path %s is not a string or a number", m.RunID)
 		}
 		run.ExternalID = id
+	}
+	if m.RunTenant != "" {
+		v, ok := lookup(root, m.RunTenant)
+		if !ok {
+			return fmt.Errorf("run_tenant path %s is missing", m.RunTenant)
+		}
+		s, isString := v.(string)
+		if !isString || s == "" {
+			return fmt.Errorf("run_tenant path %s is not a string", m.RunTenant)
+		}
+		run.Tenant = s
 	}
 	return nil
 }

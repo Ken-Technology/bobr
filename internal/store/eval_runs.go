@@ -22,7 +22,7 @@ import (
 // evalRunColumns is every column of eval_runs, in the order scanEvalRun reads them.
 const evalRunColumns = `id, project, kind, suite, suite_version, specs, dataset, dataset_as_of, split, sample_n, sample_seed,
 	repeats, fresh, stop_precision, candidates, baseline, call_filter, executor, status, stop_reason, resume_at, cap_usd,
-	spent_usd, owner, heartbeat_at, parent_run, context, summary, created_by, created_by_kind, created_at, finished_at, external_id`
+	spent_usd, owner, heartbeat_at, parent_run, context, summary, created_by, created_by_kind, created_at, finished_at, external_id, tenant`
 
 // resultColumns is every column of eval_results but output, in the order scanResult reads them.
 const resultColumns = `id, run_id, project, case_id, case_valid_from, call_id, candidate, repeat, split, config_hash,
@@ -80,8 +80,9 @@ func jsonValue(v any, isNil bool) (any, error) {
 	return b, nil
 }
 
-// CreateRun inserts r, every column from it; created_at is r.CreatedAt when set, else the database's now(), and
-// is written back to r.CreatedAt. A run whose external id another run of the project holds is ErrExists.
+// CreateRun inserts r, every column from it (its tenant included); created_at is r.CreatedAt when set, else the
+// database's now(), and is written back to r.CreatedAt. A run whose external id another run of the project holds
+// is ErrExists.
 func (s *PG) CreateRun(ctx context.Context, r *core.EvalRun) error {
 	return insertRun(ctx, s.pool, r)
 }
@@ -134,13 +135,13 @@ func insertRun(ctx context.Context, q rowQuerier, r *core.EvalRun) error {
 	err = q.QueryRow(ctx, `INSERT INTO eval_runs (id, project, kind, suite, suite_version, specs, dataset, dataset_as_of,
 		split, sample_n, sample_seed, repeats, fresh, stop_precision, candidates, baseline, call_filter, executor, status,
 		stop_reason, resume_at, cap_usd, spent_usd, owner, heartbeat_at, parent_run, context, summary, created_by,
-		created_by_kind, finished_at, created_at, external_id)
+		created_by_kind, finished_at, created_at, external_id, tenant)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-		$24, $25, $26, $27, $28, $29, $30, $31, COALESCE($32::timestamptz, now()), $33) RETURNING created_at`,
+		$24, $25, $26, $27, $28, $29, $30, $31, COALESCE($32::timestamptz, now()), $33, $34) RETURNING created_at`,
 		r.ID, r.Project, r.Kind, r.Suite, r.SuiteVersion, specs, r.Dataset, r.DatasetAsOf,
 		r.Split, r.SampleN, r.SampleSeed, r.Repeats, r.Fresh, r.StopPrecision, cands, r.Baseline, filter, r.Executor, r.Status,
 		r.StopReason, r.ResumeAt, r.CapUSD, r.SpentUSD, r.Owner, r.HeartbeatAt, nullID(r.ParentRun), runCtx, summary, r.CreatedBy,
-		r.CreatedByKind, r.FinishedAt, nullTime(r.CreatedAt), nullText(r.ExternalID)).Scan(&r.CreatedAt)
+		r.CreatedByKind, r.FinishedAt, nullTime(r.CreatedAt), nullText(r.ExternalID), r.Tenant).Scan(&r.CreatedAt)
 	if err != nil {
 		exists := fmt.Sprintf("run %s already exists", r.ID)
 		if r.ExternalID != "" {
@@ -159,7 +160,7 @@ func scanEvalRun(row pgx.Row) (core.EvalRun, error) {
 	err := row.Scan(&r.ID, &r.Project, &r.Kind, &r.Suite, &r.SuiteVersion, &specs, &r.Dataset, &r.DatasetAsOf, &r.Split,
 		&r.SampleN, &r.SampleSeed, &r.Repeats, &r.Fresh, &r.StopPrecision, &cands, &r.Baseline, &filter, &r.Executor,
 		&r.Status, &r.StopReason, &r.ResumeAt, &r.CapUSD, &r.SpentUSD, &r.Owner, &r.HeartbeatAt, &parent, &runCtx, &summary,
-		&r.CreatedBy, &r.CreatedByKind, &r.CreatedAt, &r.FinishedAt, &external)
+		&r.CreatedBy, &r.CreatedByKind, &r.CreatedAt, &r.FinishedAt, &external, &r.Tenant)
 	if err != nil {
 		return r, err
 	}
@@ -235,7 +236,7 @@ func (s *PG) ListEvalRuns(ctx context.Context, project string, f core.RunFilter)
 	}
 	where := `project = $1`
 	for _, c := range []struct{ col, v string }{
-		{"suite", f.Suite}, {"kind", f.Kind}, {"status", f.Status}, {"executor", f.Executor},
+		{"suite", f.Suite}, {"kind", f.Kind}, {"status", f.Status}, {"executor", f.Executor}, {"tenant", f.Tenant},
 	} {
 		if c.v != "" {
 			where += ` AND ` + c.col + ` = ` + arg(c.v)

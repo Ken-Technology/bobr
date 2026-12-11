@@ -49,6 +49,7 @@ func init() {
 			{Name: "at", Kind: ArgString, Help: "when the runs were made, an RFC 3339 time; needs an admin key (default: the file's run_at, else now)"},
 			{Name: "by", Kind: ArgString, Help: "who made the runs; needs an admin key (default: the file's run_by, else your key)"},
 			{Name: "external-id", Kind: ArgString, Help: "the runs' id in the tool they come from; a run bobr already holds by that id is skipped"},
+			{Name: "tenant", Kind: ArgString, Help: "the tenant the runs belong to; needs an admin key (default: the file's run_tenant, else none)"},
 		},
 		Mutates: true,
 		Build: func(v Values) (Request, error) {
@@ -64,6 +65,9 @@ func init() {
 			}
 			if id := v.String("external-id"); id != "" {
 				body["external_id"] = id
+			}
+			if tenant := v.String("tenant"); tenant != "" {
+				body["tenant"] = tenant
 			}
 			return Request{Method: "POST", Path: "/admin/v1/eval/import", Query: url.Values{"format": {v.String("format")}}, Body: body}, nil
 		},
