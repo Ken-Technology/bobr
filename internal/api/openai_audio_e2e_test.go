@@ -197,3 +197,40 @@ func TestOpenAIAudioSpeechEndToEnd(t *testing.T) {
 		t.Fatalf("over the cap row = %+v", row)
 	}
 }
+
+// A request claim's body field is a field of the transcription form. One that the caller's form sets to another
+// value is refused before anything is sent: the attempt's row is refused, kind privacy, and does not say privacy
+// met, and with no other vendor that meets zdr the call fails closed. The same value goes once. A security rule: a
+// call never goes out without a field its vendor's claim relies on.
+func TestOpenAIAudioTranscriptionClaimFields(t *testing.T) {
+	srv, fakeA := openAIAudioSetup(t)
+	srv.MustCLI(t, "set", "vendor", "fake-a", "--patch",
+		`{"privacy":{"zdr":"request","request":{"body":{"zdr":true,"language":"de"}}}}`, "--reason", "test: a claim on the form")
+	audio := []byte("RIFFdata")
+	body, ct := audioForm(t, "call.wav", "audio/wav", audio, "model", "any", "language", "en")
+	resp, raw := srv.Do(t, "POST", "/v1/audio/transcriptions", body, "Content-Type", ct, core.HeaderOperation, "call.transcribe",
+		core.HeaderPrivacy, "zdr")
+	if resp.StatusCode == http.StatusOK {
+		t.Fatalf("a zdr call whose form contradicts the claim: %d %s", resp.StatusCode, raw)
+	}
+	if n := len(fakeA.Requests()); n != 0 {
+		t.Fatalf("the vendor got %d requests", n)
+	}
+	if row := audioOneRow(t, srv, resp); row.Vendor != "fake-a" || row.Status != "refused" || row.ErrorKind != core.ErrPrivacy ||
+		row.PrivacyMet || row.Privacy != "zdr" {
+		t.Fatalf("row %+v, want a refused privacy row at fake-a that does not say privacy_met", row)
+	}
+
+	body, ct = audioForm(t, "call.wav", "audio/wav", audio, "model", "any", "language", "de")
+	resp, raw = srv.Do(t, "POST", "/v1/audio/transcriptions", body, "Content-Type", ct, core.HeaderOperation, "call.transcribe",
+		core.HeaderPrivacy, "zdr")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-a" {
+		t.Fatalf("a zdr call whose form agrees with the claim: %d %s", resp.StatusCode, raw)
+	}
+	if _, values, _, _ := openAIAudioSent(t, fakeA); strings.Join(values["zdr"], ",") != "true" || strings.Join(values["language"], ",") != "de" {
+		t.Fatalf("the fake got fields %v, want zdr true and language de once", values)
+	}
+	if row := audioOneRow(t, srv, resp); row.Status != "ok" || !row.PrivacyMet {
+		t.Fatalf("row %+v, want ok with privacy met", row)
+	}
+}

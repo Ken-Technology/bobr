@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -69,6 +70,9 @@ func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.Trans
 		return nil, mediaError(err)
 	}
 	body, contentType, err := transcribeBody(t, req, data)
+	if ve, ok := errors.AsType[*core.VendorError](err); ok {
+		return nil, ve // a privacy claim's field the form cannot carry: nothing is sent
+	}
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
 	}
@@ -100,9 +104,30 @@ func mediaError(err error) error {
 }
 
 // transcribeBody builds the multipart body: model, file, language, prompt, response_format and
-// timestamp_granularities[], in that order, then the fields of t.ExtraBody bobr did not write. It returns the
-// body and its Content-Type.
+// timestamp_granularities[], in that order, then a privacy claim's request fields (claimForm). It returns the body
+// and its Content-Type. A claim field the form cannot carry is claimForm's *core.VendorError, before any write.
 func transcribeBody(t core.Target, req *core.TranscribeRequest, data []byte) (*bytes.Buffer, string, error) {
+	format := core.TranscribeJSON
+	if req.ResponseFormat == core.TranscribeVerbose {
+		format = core.TranscribeVerbose
+	}
+	tail := [][2]string{{"language", req.Language}, {"prompt", req.Prompt}, {"response_format", format}}
+	if format == core.TranscribeVerbose {
+		for _, g := range req.TimestampGranularities {
+			tail = append(tail, [2]string{"timestamp_granularities[]", g})
+		}
+	}
+	written := map[string][]string{"file": nil} // the file part holds the media, never a claim's text
+	for _, f := range append([][2]string{{"model", t.VendorModel}}, tail...) {
+		if f[1] != "" {
+			written[f[0]] = append(written[f[0]], f[1])
+		}
+	}
+	claims, err := claimForm(t.ExtraBody, written)
+	if err != nil {
+		return nil, "", err
+	}
+
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	if testBoundary != "" {
@@ -134,39 +159,54 @@ func transcribeBody(t core.Target, req *core.TranscribeRequest, data []byte) (*b
 	}
 	_, _ = part.Write(data)
 
-	field("language", req.Language)
-	field("prompt", req.Prompt)
-	format := core.TranscribeJSON
-	if req.ResponseFormat == core.TranscribeVerbose {
-		format = core.TranscribeVerbose
+	for _, f := range tail {
+		field(f[0], f[1])
 	}
-	field("response_format", format)
-	if format == core.TranscribeVerbose {
-		for _, g := range req.TimestampGranularities {
-			field("timestamp_granularities[]", g)
-		}
-	}
-	// tenancy: a privacy claim's request fields, never over a field bobr wrote. A JSON string goes as its text,
-	// anything else as its JSON.
-	written := []string{"model", "file", "language", "prompt", "response_format", "timestamp_granularities[]"}
-	keys := make([]string, 0, len(t.ExtraBody))
-	for k := range t.ExtraBody {
-		if !slices.Contains(written, k) && k != "stream" && k != "service_tier" {
-			keys = append(keys, k)
-		}
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		var s string
-		if json.Unmarshal(t.ExtraBody[k], &s) != nil {
-			s = string(t.ExtraBody[k])
-		}
-		field(k, s)
+	for _, f := range claims {
+		_ = w.WriteField(f[0], f[1])
 	}
 	if err := w.Close(); err != nil {
 		return nil, "", err
 	}
 	return &buf, w.FormDataContentType(), nil
+}
+
+// claimForm is a privacy claim's request fields (extra, Target.ExtraBody) as form fields, in name order, under the
+// rule base.WithClaimBody keeps on a JSON body (tenancy). A form field is text: a JSON string goes as its text, any
+// other JSON value as its compact JSON. A field the form already writes (written: its values by name, the file part
+// included) must hold exactly that text, once, and is then sent once, as the form writes it. Another value, a field
+// the form writes more than once, the file part, or a value that is not JSON fails closed with kind privacy and
+// NotSent (claimRefused), so nothing is sent, the attempt's row is refused, and the route tries its next vendor.
+func claimForm(extra map[string]json.RawMessage, written map[string][]string) ([][2]string, error) {
+	var out [][2]string
+	for _, k := range slices.Sorted(maps.Keys(extra)) {
+		s, ok := formText(extra[k])
+		if !ok {
+			return nil, claimRefused("cannot add " + k + ", which a privacy claim sets: its value is not JSON")
+		}
+		if have, ok := written[k]; ok {
+			if len(have) != 1 || have[0] != s {
+				return nil, claimRefused("writes " + k + ", which a privacy claim sets to another value")
+			}
+			continue
+		}
+		out = append(out, [2]string{k, s})
+	}
+	return out, nil
+}
+
+// formText is raw as a form field's text: a JSON string's text, else its compact JSON. ok is false when raw is not
+// one JSON value.
+func formText(raw json.RawMessage) (string, bool) {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s, true
+	}
+	var b bytes.Buffer
+	if json.Compact(&b, raw) != nil {
+		return "", false
+	}
+	return b.String(), true
 }
 
 // mediaType is the lowercase media type of a Content-Type value, without its parameters.
