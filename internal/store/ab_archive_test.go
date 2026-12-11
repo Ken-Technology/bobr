@@ -75,4 +75,21 @@ func TestImportABArchive(t *testing.T) {
 	if names, err := st.ArchivedExperimentNames(ctx, "p2", []string{"subject/shorter"}); err != nil || len(names) != 0 {
 		t.Fatalf("project p2 sees %v (%v)", names, err)
 	}
+
+	// A readout naming an experiment by the name an experiment line of the same import renames it from is refused
+	// before anything is written, on a dry run too.
+	rename := abArchiveExperiment("subject/shortest", "exp-1", "Shorter subjects")
+	rename.Line = 3
+	stale := core.ABArchiveImport{Experiments: []core.ABArchiveExperiment{rename}, Readouts: []core.ABArchiveReadout{
+		{Experiment: "subject/shorter", At: abArchiveAt(3), Payload: json.RawMessage(`{}`), ExternalID: "ro-2"}}}
+	for _, dryRun := range []bool{true, false} {
+		_, err = st.ImportABArchive(ctx, "p1", "importer", stale, dryRun)
+		if !errors.Is(err, core.ErrInvalid) ||
+			!strings.HasPrefix(err.Error(), "line 3: this line renames experiment subject/shorter to subject/shortest") {
+			t.Fatalf("a readout naming a renamed experiment's old name (dry run %v): %v", dryRun, err)
+		}
+	}
+	if names, err := st.ArchivedExperimentNames(ctx, "p1", []string{"subject/shorter"}); err != nil || len(names) != 1 {
+		t.Fatalf("after the refused rename the archive holds %v (%v), want subject/shorter", names, err)
+	}
 }

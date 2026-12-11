@@ -62,6 +62,9 @@ func (s *PG) ArchivedExperimentNames(ctx context.Context, project string, names 
 // transaction, the child foreign keys deferred, that rolls back.
 func (s *PG) ImportABArchive(ctx context.Context, project, by string, in core.ABArchiveImport, dryRun bool) (core.ABArchiveResult, error) {
 	res := core.ABArchiveResult{DryRun: dryRun}
+	if err := s.abArchiveRenames(ctx, project, in); err != nil {
+		return res, err
+	}
 	var steps []func(tx pgx.Tx) error
 	for chunk := range slices.Chunk(in.Experiments, abArchiveChunk) {
 		steps = append(steps, func(tx pgx.Tx) error { return abArchiveExperimentChunk(ctx, tx, project, by, chunk, &res) })
@@ -92,6 +95,53 @@ func (s *PG) ImportABArchive(ctx context.Context, project, by string, in core.AB
 		}
 	}
 	return res, nil
+}
+
+// abArchiveRenames refuses an import whose readout or assignment names an archived experiment by the name an
+// experiment line of the same import renames it from: its foreign key would fail once the rename is written. It
+// reads before anything is written, so a refused import stores nothing, and a dry run refuses it too.
+func (s *PG) abArchiveRenames(ctx context.Context, project string, in core.ABArchiveImport) error {
+	if len(in.Experiments) == 0 || len(in.Readouts)+len(in.Assignments) == 0 {
+		return nil
+	}
+	lines := make(map[string]core.ABArchiveExperiment, len(in.Experiments)) // external_id -> its experiment line
+	names := make(map[string]bool, len(in.Experiments))
+	ids := make([]string, len(in.Experiments))
+	for i, e := range in.Experiments {
+		lines[e.ExternalID], names[e.Name], ids[i] = e, true, e.ExternalID
+	}
+	gone := map[string]core.ABArchiveExperiment{} // a stored name this import renames away, to the line renaming it
+	rows, _ := s.pool.Query(ctx, `SELECT name, external_id FROM ab_archive_experiments WHERE project = $1 AND external_id = ANY($2)`, project, ids)
+	var name, id string
+	if _, err := pgx.ForEachRow(rows, []any{&name, &id}, func() error {
+		if e := lines[id]; e.Name != name && !names[name] {
+			gone[name] = e
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	stale := func(experiment string) error {
+		if e, ok := gone[experiment]; ok {
+			return core.Errorf(core.ErrInvalid, "line %d: this line renames experiment %s to %s, but a readout or an assignment of this body still names %s",
+				e.Line, experiment, e.Name, experiment)
+		}
+		return nil
+	}
+	for _, r := range in.Readouts {
+		if err := stale(r.Experiment); err != nil {
+			return err
+		}
+	}
+	for _, a := range in.Assignments {
+		if err := stale(a.Experiment); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // abArchiveExperimentChunk upserts one chunk of experiments and adds its counts to res. A name the archive holds
