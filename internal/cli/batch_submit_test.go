@@ -390,6 +390,29 @@ func TestSubmitOpenAIFormat(t *testing.T) {
 	}
 }
 
+// TestSubmitOpenAIPrivacyNotObject proves that an OpenAI batch line whose privacy is not a requirement object, null
+// and a null field included, exits 2 with the server's message and sends nothing: a line that fills privacy from a
+// template and leaves it unset never loses the requirement quietly.
+func TestSubmitOpenAIPrivacyNotObject(t *testing.T) {
+	srv, _ := submitServer(t)
+	before := len(submitJobs(t, srv))
+	body := `"body": {"messages": [{"role": "user", "content": "x"}]}`
+	good := `{"custom_id": "ok-1", "method": "POST", "url": "/v1/chat/completions", ` + body + `}`
+	for _, privacy := range []string{`null`, `"zdr"`, `[]`, `{"zdr": null}`, `{"zdr": true, "no_training": null}`, `{"regions": null}`,
+		`{"zdr": true, "color": 1}`} {
+		line := `{"custom_id": "x-1", "method": "POST", "url": "/v1/chat/completions", "privacy": ` + privacy + `, ` + body + `}`
+		path := submitFile(t, "bad.jsonl", good+"\n"+line+"\n")
+		want := path + ":2: privacy must be an object of zdr, no_training and regions, as a call's privacy"
+		if _, errOut, code := srv.CLI(t, "batch", "submit", path, "--op", "support.reply", "--format", "openai"); code != cli.ExitUsage ||
+			!strings.Contains(errOut, want) {
+			t.Errorf("privacy %s: exit %d, stderr %q; want 2 and %q", privacy, code, errOut, want)
+		}
+	}
+	if after := len(submitJobs(t, srv)); after != before {
+		t.Errorf("bad privacy lines stored %d jobs, want none", after-before)
+	}
+}
+
 // submitRun is one run of the CLI that ends on its own goroutine.
 type submitRun struct {
 	stdout, stderr string
