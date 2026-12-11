@@ -30,10 +30,21 @@ const (
 	FactDiarize    = "diarize"
 	FactBridge     = "bridge"
 	FactRealtime   = "realtime" // the kind of a realtime socket: listen, speak or agent
+	// A voice agent's listen, think and speak providers and models over one socket, such as
+	// "open_ai/gpt-4o-mini": each a list fact (ListFacts).
+	FactAgentListen = "agent_listen"
+	FactAgentSpeak  = "agent_speak"
+	FactAgentThink  = "agent_think"
 )
 
 // FactKeys is every fact key, sorted.
-var FactKeys = []string{FactBridge, FactDiarize, FactLanguage, FactQuality, FactRealtime, FactResolution, FactSize, FactVoice}
+var FactKeys = []string{FactAgentListen, FactAgentSpeak, FactAgentThink, FactBridge, FactDiarize, FactLanguage, FactQuality,
+	FactRealtime, FactResolution, FactSize, FactVoice}
+
+// ListFacts are the facts whose value lists every value a call used, joined with ',', such as each model a voice
+// agent ran over one socket. A unit rule names one value, and the call's units bill at the most expensive rate any
+// combination of the listed values gets (see pricing.Pricer).
+var ListFacts = []string{FactAgentListen, FactAgentSpeak, FactAgentThink}
 
 const (
 	MaxFacts   = 8  // keys in Usage.Facts and in one UnitRule.When

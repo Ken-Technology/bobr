@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
 	"github.com/Ken-Technology/bobr/internal/wsproto"
 )
 
@@ -65,5 +67,82 @@ func TestDeepgramRealtimeAgent(t *testing.T) {
 	}
 	if _, n := dgSocketRequest(fake, "GET /v1/agent/converse"); n != 1 {
 		t.Fatalf("the vendor saw %d agent sockets, want 1", n)
+	}
+}
+
+// agentSession opens an agent socket on op, sends msgs (text) after the Welcome, then one audio message, waits
+// for its echo so the vendor has read them all, closes, and returns the socket's row.
+func agentSession(t *testing.T, srv *servertest.Server, header []string, msgs ...string) core.CallRow {
+	t.Helper()
+	conn, resp := realtimeDial(t, srv, "/v1/realtime/agent", header...)
+	in := realtimeFrames(conn)
+	if f := realtimeNext(t, in); !strings.Contains(string(f.Payload), `"type":"Welcome"`) {
+		t.Fatalf("welcome: %s", f.Payload)
+	}
+	for _, msg := range msgs {
+		_ = conn.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(msg), true))
+	}
+	if f := realtimeNext(t, in); !strings.Contains(string(f.Payload), `"type":"SettingsApplied"`) {
+		t.Fatalf("applied: %s", f.Payload)
+	}
+	_ = conn.WriteRaw(wsproto.Encode(wsproto.OpBinary, make([]byte, 64), true))
+	if f := realtimeNext(t, in); f.Opcode != wsproto.OpBinary {
+		t.Fatalf("agent audio: %+v", f)
+	}
+	_ = conn.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", true))
+	return realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)[0]
+}
+
+// The caller's Settings and updates pick Deepgram's price tier: the row records the models as facts, and the
+// price's unit rules bill the most expensive one seen.
+func TestDeepgramRealtimeAgentPricesTheModels(t *testing.T) {
+	srv, fake := dgSetup(t)
+	for _, args := range [][]string{
+		{"vendor", "add", "fake-dga", "--adapter", "deepgram", "--base-url", fake.URL},
+		{"vendor", "key", "set", "fake-dga", "--value", "k-dg"},
+		{"model", "add", "agent-standard", "--type", "realtime", "--tier", "fake-dga=standard"},
+		{"price", "set", "agent-standard", "--per-unit", "0.0027", "--unit-kind", "second",
+			"--rule", "agent_think=open_ai/gpt-4o-mini:0.00125"},
+		{"op", "add", "call.agent", "--group", "support", "--type", "realtime", "--model", "agent-standard"},
+	} {
+		srv.MustCLI(t, args...)
+	}
+	settings := func(think string) string {
+		return `{"type":"Settings","agent":{"listen":{"provider":{"type":"deepgram","model":"nova-3"}},` +
+			`"think":{"provider":` + think + `},"speak":{"provider":{"type":"deepgram","model":"aura-2-thalia-en"}}}}`
+	}
+	op := []string{core.HeaderOperation, "call.agent"}
+	for _, c := range []struct {
+		name  string
+		msgs  []string
+		think string  // the row's agent_think fact
+		rate  float64 // USD per second
+	}{
+		{"a standard model", []string{settings(`{"type":"open_ai","model":"gpt-4o-mini"}`)}, "open_ai/gpt-4o-mini", 0.00125},
+		{"an advanced model", []string{settings(`{"type":"anthropic","model":"claude-sonnet-4-5"}`)}, "anthropic/claude-sonnet-4-5", 0.0027},
+		{"an update to an advanced model", []string{settings(`{"type":"open_ai","model":"gpt-4o-mini"}`),
+			`{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-5"}}}`}, "open_ai/gpt-4o-mini,open_ai/gpt-5", 0.0027},
+		{"a saved agent configuration", []string{`{"type":"Settings","agent":"a3d1b2c4-0000-4000-8000-000000000000"}`}, "unknown", 0.0027},
+	} {
+		r := agentSession(t, srv, op, c.msgs...)
+		if r.Status != "ok" || r.Usage.Facts[core.FactAgentThink] != c.think || r.Usage.Facts[core.FactRealtime] != "agent" ||
+			r.Usage.Units <= 0 || math.Abs(r.CostUSD-r.Usage.Units*c.rate) > 1e-9 {
+			t.Errorf("%s: row = %+v", c.name, r)
+		}
+		if c.think != "unknown" && (r.Usage.Facts[core.FactAgentListen] != "deepgram/nova-3" ||
+			r.Usage.Facts[core.FactAgentSpeak] != "deepgram/aura-2-thalia-en") {
+			t.Errorf("%s: facts %v", c.name, r.Usage.Facts)
+		}
+	}
+	// With no claim, the vendor gets every message as the caller sent it.
+	var socks []fakevendor.Request
+	for _, q := range fake.Requests() {
+		if q.Pattern == "GET /v1/agent/converse" {
+			socks = append(socks, q)
+		}
+	}
+	if len(socks) != 4 || len(socks[2].Messages) != 3 ||
+		string(socks[2].Messages[1].Data) != `{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-5"}}}` {
+		t.Fatalf("the vendor got %d sockets", len(socks))
 	}
 }

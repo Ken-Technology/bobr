@@ -270,6 +270,7 @@ A model's `price` bills tokens per million, units per unit, or both. See [api/op
 - **`units_counted`.** When bobr counted the units or the tokens itself because the vendor reported none (speech characters, a stream with no usage), a cost above 0 is an `estimate`.
 - **Facts.** An adapter may set facts on a usage, such as `size`, `quality`, `voice`, `language`, `diarize` and `bridge`. Only adapters set them, never from request text: at most 8 keys, each key and value at most 64 characters.
 - **`unit_rules`.** A unit price can depend on the facts. The first rule whose every `when` entry equals the call's fact sets the price per unit; else `per_unit` does.
+- **List facts.** `agent_listen`, `agent_speak` and `agent_think` each hold every value a call used, joined with `,`, such as `open_ai/gpt-4o-mini,open_ai/gpt-5`. A rule names one value. bobr prices each combination of the listed values, with the first matching rule or `per_unit`, and bills the most expensive rate: a call bills at the priciest thing it used. See [Deepgram voice agents](#deepgram-voice-agents).
 - **`included`.** A price with `included: true` is paid by your plan or a free allowance: each call costs 0 with cost source `subscription`, so it never counts in `unpriced_calls`, and its units are still recorded. A vendor-reported cost still wins. It takes no rate and no unit rule; `unit_kind` and `unit_name` may label the units.
 
 ```yaml
@@ -299,6 +300,35 @@ bobr price set omni-1 --input 2.5 --output 10 --audio-input 40 --audio-output 80
 ```
 
 `bobr price set` is CLI-only. Run `bobr price set --help` for every flag, and see [docs/cli.md](../cli.md) for the exit codes.
+
+### Deepgram voice agents
+
+Deepgram bills a voice agent socket (`GET /v1/realtime/agent` on a `deepgram` vendor) per minute, at a tier the caller's models set, not bobr's vendor model. bobr counts the socket's seconds and reads the caller's `Settings` and its `UpdateListen`, `UpdateThink` and `UpdateSpeak` messages. It records each listen, think and speak provider and model as the list facts `agent_listen`, `agent_think` and `agent_speak`:
+
+- A value is `<provider type>/<model>`, such as `open_ai/gpt-4o-mini`, `deepgram/nova-3` or `eleven_labs/eleven_turbo_v2_5` (`model_id` for Eleven Labs and Cartesia). A provider that names no model is its type alone, such as `aws_polly`. Each provider of a fallback chain counts.
+- A fact lists every value the socket used, the latest last. A caller that switches models mid-call bills at the most expensive one for the whole socket.
+- The value is `unknown` for what bobr cannot read exactly: a saved agent configuration (`agent` is its id), a provider or model that is not a plain name, a key that comes twice, or more values than fit in 64 characters.
+
+Price `unknown` at your top tier. The simplest way is `per_unit` at the top tier, so `unknown` and every model your rules do not name bill there, and a rule for each cheaper model. Two tiers, with example rates:
+
+```yaml
+price:
+  unit_kind: second
+  per_unit: 0.0027           # the top tier: every model no rule names, and unknown
+  unit_rules:
+    - when: {agent_think: open_ai/gpt-4o-mini}
+      per_unit: 0.00125      # the standard tier
+    - when: {agent_think: google/gemini-2.5-flash}
+      per_unit: 0.00125
+```
+
+```sh
+bobr price set agent-1 --unit-kind second --per-unit 0.0027 \
+  --rule 'agent_think=open_ai/gpt-4o-mini:0.00125' --rule 'agent_think=google/gemini-2.5-flash:0.00125' \
+  --reason "voice agent tiers"
+```
+
+With this price, a socket that ran `open_ai/gpt-4o-mini` throughout costs 0.00125 a second. One that started on it and switched to `open_ai/gpt-5` (`agent_think: open_ai/gpt-4o-mini,open_ai/gpt-5`) costs 0.0027 a second for its whole life. A rule may also name `agent_speak` or `agent_listen`, alone or with `agent_think`. bobr counted the seconds itself, so the cost is an `estimate`. Deepgram's pricing page has the tiers and rates of your plan.
 
 ## Next
 

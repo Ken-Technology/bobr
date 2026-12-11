@@ -6,10 +6,14 @@ package deepgram
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/pricing"
 )
 
 func TestRelayAgent(t *testing.T) {
@@ -70,7 +74,148 @@ func TestRelayAgentPutsTheClaimInSettings(t *testing.T) {
 func TestAgentMeter(t *testing.T) {
 	m := &agentMeter{}
 	m.Message(true, false, nil, 32000)
-	if u := m.Usage(90 * time.Second); u.Units != 90 || !u.UnitsCounted || u.UnitKind != core.UnitSecond || u.Facts[core.FactRealtime] != "agent" {
+	if u := m.Usage(90 * time.Second); u.Units != 90 || !u.UnitsCounted || u.UnitKind != core.UnitSecond || u.Facts[core.FactRealtime] != "agent" ||
+		len(u.Facts) != 1 {
 		t.Fatalf("usage %+v", u)
+	}
+}
+
+// agentFacts runs the caller's text messages through a fresh agent meter and returns the facts it records.
+func agentFacts(t *testing.T, msgs ...string) map[string]string {
+	t.Helper()
+	m := &agentMeter{}
+	for _, msg := range msgs {
+		m.Message(true, true, []byte(msg), int64(len(msg)))
+	}
+	u := m.Usage(time.Minute)
+	if err := core.ValidFacts(u.Facts); err != nil {
+		t.Fatalf("facts %v: %v", u.Facts, err)
+	}
+	return u.Facts
+}
+
+const agentStandard = `{"type":"Settings","audio":{},"agent":{` +
+	`"listen":{"provider":{"type":"deepgram","model":"nova-3"}},` +
+	`"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},"prompt":"Be brief."},` +
+	`"speak":{"provider":{"type":"deepgram","model":"aura-2-thalia-en"}}}}`
+
+// The meter records the providers and models the caller picks, each a list of every value seen over the session,
+// the latest last, so a price's unit rules bill the most expensive.
+func TestAgentMeterRecordsTheModels(t *testing.T) {
+	f := agentFacts(t, agentStandard)
+	if f[core.FactAgentListen] != "deepgram/nova-3" || f[core.FactAgentThink] != "open_ai/gpt-4o-mini" ||
+		f[core.FactAgentSpeak] != "deepgram/aura-2-thalia-en" || f[core.FactRealtime] != "agent" {
+		t.Fatalf("facts %v", f)
+	}
+	// Mid-session updates add their models; a model seen again moves to the end. UpdateListen changes only what
+	// it names, so one with no model keeps the model.
+	f = agentFacts(t, agentStandard,
+		`{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-5"}}}`,
+		`{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}}}`,
+		`{"type":"UpdateSpeak","speak":[{"provider":{"type":"eleven_labs","model_id":"eleven_turbo_v2_5"},"endpoint":{"url":"https://tts.example"}},`+
+			`{"provider":{"type":"deepgram","model":"aura-2-thalia-en"}}]}`,
+		`{"type":"UpdateListen","listen":{"provider":{"type":"deepgram","eot_threshold":0.8}}}`,
+		`{"type":"UpdateListen","listen":{"provider":{"type":"deepgram","version":"v2","model":"flux-general-en"}}}`,
+		`{"type":"KeepAlive"}`, `{"type":"InjectUserMessage","content":"{\"type\":\"UpdateThink\"}"}`)
+	if f[core.FactAgentThink] != "open_ai/gpt-5,open_ai/gpt-4o-mini" ||
+		f[core.FactAgentSpeak] != "eleven_labs/eleven_turbo_v2_5,deepgram/aura-2-thalia-en" ||
+		f[core.FactAgentListen] != "deepgram/nova-3,deepgram/flux-general-en" {
+		t.Fatalf("facts after updates %v", f)
+	}
+	// A think fallback chain records each provider; a provider that names no model is its type alone.
+	f = agentFacts(t, `{"type":"Settings","agent":{"think":[{"provider":{"type":"anthropic","model":"claude-sonnet-4-5"}},`+
+		`{"provider":{"type":"aws_bedrock","model":"anthropic/claude-3-5-haiku-20240307-v1:0"}}],"speak":{"provider":{"type":"aws_polly","voice":"Joanna"}}}}`)
+	if f[core.FactAgentThink] != "unknown" || f[core.FactAgentSpeak] != "aws_polly" || f[core.FactAgentListen] != "" {
+		t.Fatalf("fallback chain %v", f) // the two think values are 76 characters: more than a fact holds
+	}
+	f = agentFacts(t, `{"type":"Settings","agent":{"think":[{"provider":{"type":"anthropic","model":"claude-sonnet-4-5"}},`+
+		`{"provider":{"type":"google","model":"gemini-2.5-flash"}}]}}`)
+	if f[core.FactAgentThink] != "anthropic/claude-sonnet-4-5,google/gemini-2.5-flash" {
+		t.Fatalf("fallback chain %v", f)
+	}
+}
+
+// What the meter cannot read exactly is "unknown", which the operator prices at the top tier.
+func TestAgentMeterUnknown(t *testing.T) {
+	all := func(f map[string]string) bool {
+		return f[core.FactAgentListen] == "unknown" && f[core.FactAgentThink] == "unknown" && f[core.FactAgentSpeak] == "unknown"
+	}
+	for name, msg := range map[string]string{
+		"a saved agent configuration": `{"type":"Settings","agent":"a3d1b2c4-0000-4000-8000-000000000000"}`,
+		"a repeated key in agent":     `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}},"think":{}}}`,
+		"a repeated top-level key":    `{"type":"Settings","agent":{},"agent":{}}`,
+		"agent is not an object":      `{"type":"Settings","agent":[1]}`,
+	} {
+		if f := agentFacts(t, msg); !all(f) {
+			t.Errorf("%s: facts %v, want every agent fact unknown", name, f)
+		}
+	}
+	for name, think := range map[string]string{
+		"a repeated model key":     `{"provider":{"type":"open_ai","model":"gpt-4o-mini","model":"gpt-5"}}`,
+		"model and model_id":       `{"provider":{"type":"open_ai","model":"gpt-4o-mini","model_id":"gpt-5"}}`,
+		"a model that is no name":  `{"provider":{"type":"open_ai","model":"gpt 5"}}`,
+		"a model with a comma":     `{"provider":{"type":"open_ai","model":"gpt-4o-mini,x"}}`,
+		"a model that is a number": `{"provider":{"type":"open_ai","model":5}}`,
+		"a null model":             `{"provider":{"type":"open_ai","model":null}}`,
+		"a long model":             `{"provider":{"type":"open_ai","model":"` + strings.Repeat("m", 64) + `"}}`,
+		"no provider type":         `{"provider":{"model":"gpt-4o-mini"}}`,
+		"no provider":              `{"prompt":"hi"}`,
+		"a block that is a string": `"gpt-4o-mini"`,
+	} {
+		f := agentFacts(t, `{"type":"Settings","agent":{"listen":{"provider":{"type":"deepgram","model":"nova-3"}},"think":`+think+`}}`)
+		if f[core.FactAgentThink] != "unknown" || f[core.FactAgentListen] != "deepgram/nova-3" {
+			t.Errorf("%s: facts %v", name, f)
+		}
+	}
+	// Keys are read exactly as sent: a case-folded key is not the model, as Deepgram does not read it either.
+	if f := agentFacts(t, `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","Model":"gpt-5","model":"gpt-4o-mini"}},`+
+		`"Speak":{"provider":{"type":"open_ai","model":"tts-1-hd"}}}}`); f[core.FactAgentThink] != "open_ai/gpt-4o-mini" || f[core.FactAgentSpeak] != "" {
+		t.Fatalf("case-folded keys: %v", f)
+	}
+	// An update bobr cannot read exactly adds unknown to every fact: it may switch any model.
+	if f := agentFacts(t, agentStandard, `{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}},"think":{}}`); f[core.FactAgentListen] != "deepgram/nova-3,unknown" ||
+		f[core.FactAgentThink] != "open_ai/gpt-4o-mini,unknown" || f[core.FactAgentSpeak] != "deepgram/aura-2-thalia-en,unknown" {
+		t.Fatalf("a repeated key in an update: %v", f)
+	}
+	// More values than fit in a fact's 64 characters collapse to unknown; later values still count.
+	msgs := []string{agentStandard}
+	for i := range 6 {
+		msgs = append(msgs, fmt.Sprintf(`{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"model-%d"}}}`, i))
+	}
+	if f := agentFacts(t, msgs...); f[core.FactAgentThink] != "unknown,open_ai/model-3,open_ai/model-4,open_ai/model-5" {
+		t.Fatalf("overflow: %v", f)
+	}
+	// The vendor's messages, binary messages and text that is not JSON are not the caller's choices.
+	m := &agentMeter{}
+	m.Message(false, true, []byte(agentStandard), 1)
+	m.Message(true, true, []byte("not json"), 8)
+	m.Message(true, false, nil, 640)
+	if u := m.Usage(time.Second); len(u.Facts) != 1 {
+		t.Fatalf("facts %v", u.Facts)
+	}
+}
+
+// The facts price the socket: an operator prices per_unit at the top tier and names the cheaper models in rules.
+func TestAgentMeterPricesTheTier(t *testing.T) {
+	price := core.Price{PerUnit: 0.0027, UnitKind: core.UnitSecond, UnitRules: []core.UnitRule{
+		{When: map[string]string{core.FactAgentThink: "open_ai/gpt-4o-mini"}, PerUnit: 0.00125}}}
+	for _, c := range []struct {
+		msgs []string
+		want float64
+	}{
+		{[]string{agentStandard}, 0.00125},
+		{[]string{strings.Replace(agentStandard, `"open_ai","model":"gpt-4o-mini"`, `"anthropic","model":"claude-sonnet-4-5"`, 1)}, 0.0027},
+		{[]string{agentStandard, `{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-5"}}}`,
+			`{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}}}`}, 0.0027},
+		{[]string{`{"type":"Settings","agent":"a3d1b2c4-0000-4000-8000-000000000000"}`}, 0.0027},
+	} {
+		m := &agentMeter{}
+		for _, msg := range c.msgs {
+			m.Message(true, true, []byte(msg), int64(len(msg)))
+		}
+		u := m.Usage(100 * time.Second)
+		if usd, _ := (pricing.Pricer{}).Cost(core.ModelSpec{Price: price}, core.RouteVendor{}, u); math.Abs(usd-100*c.want) > 1e-9 {
+			t.Errorf("%v: cost %v, want %v", u.Facts, usd, 100*c.want)
+		}
 	}
 }
