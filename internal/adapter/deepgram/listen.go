@@ -57,8 +57,12 @@ type listenAnswer struct {
 // prompt and timestamp granularities are not sent: Deepgram's prerecorded API has no prompt, and word timings
 // always come back. A privacy request claim's body fields go in the query (see withClaim).
 //
+// The meter reads multichannel and diarize (listenMetered), which Deepgram reads in any case, so the query must
+// hold each as true or false (see metered): a vendor's static query in another form is unavailable, and a privacy
+// claim's field privacy_unmet, before any call. The caller's request is a boolean, sent as true.
+//
 // A multichannel request sends multichannel=true and utterances=true; one whose vendor's static query sets
-// multichannel to anything else is unavailable, before any call. The answer follows what Deepgram was sent, so a
+// multichannel to false is unavailable, before any call. The answer follows what Deepgram was sent, so a
 // static multichannel=true answers the same way: one TranscribeChannel per channel Deepgram answered, in order,
 // each with its words; Text is their texts joined with "\n", the top-level Words stay empty, and the segments are
 // Deepgram's utterances in its order, each with its channel (and its speaker when the request also asked to
@@ -84,6 +88,19 @@ func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.Trans
 	q, err := withClaim(query(t, pairs...), t)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range listenMetered {
+		form := unmetered(k, q.Get(k))
+		if !q.Has(k) || form == "" {
+			continue
+		}
+		// bobr's own parameters are always true; the vendor's registry write refuses a static query in another form.
+		if _, static := t.VendorSpec.Query[k]; static {
+			return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true,
+				Message: "bobr: vendor " + t.Vendor + "'s static query sets " + k + " in a form bobr does not meter; it must be " + form}
+		}
+		return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
+			Message: "bobr: the privacy claim's field " + k + " must be " + form + ", the form bobr meters: the call was not sent"}
 	}
 	multi := q.Get("multichannel") == "true" // what Deepgram is sent, which shapes and bills its answer
 	if req.Multichannel && !multi {
@@ -194,6 +211,11 @@ func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.Trans
 	}
 	return out, nil
 }
+
+// listenMetered are the parameters both listen meters read, prerecorded and live: multichannel multiplies the
+// seconds by the channels, and diarize sets the diarize fact. A vendor's static query must hold each in the form
+// the meters read (checkSpec).
+var listenMetered = []string{"diarize", "multichannel"}
 
 // httpURL reports whether s is an absolute http or https URL with a host.
 func httpURL(s string) bool {

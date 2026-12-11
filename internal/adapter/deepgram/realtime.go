@@ -38,7 +38,8 @@ func (a *Adapter) Relay(t core.Target, req core.RelayRequest) (*core.RelayPlan, 
 // keyterm=Ada&keyterm=Brook boosts two terms. Deepgram takes any other parameter once.
 var repeatable = []string{"extra", "keyterm", "keywords", "redact", "replace", "search", "tag"}
 
-// metered are the parameters a socket's meter reads, each with the one form of its value bobr relays: Deepgram may
+// metered are the parameters a socket's meter reads, each with the one form of its value bobr relays (a prerecorded
+// transcription's meter reads two of them, listenMetered, held to the same forms): Deepgram may
 // read other forms the same way (True as true, LINEAR16 as linear16, 016000 as 16000), and the meter would then
 // count another usage than Deepgram bills. A boolean is true or false; an encoding is lowercase letters, digits, -
 // and _; a number is a whole number of 1 to 9 digits, with no sign and no leading zero.

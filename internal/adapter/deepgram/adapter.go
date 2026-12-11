@@ -77,9 +77,29 @@ func init() {
 		Types:     []core.OperationType{core.TypeTranscription, core.TypeSpeech, core.TypeRealtime},
 		Auth:      []string{core.AuthHeader},
 		KeyHeader: "Authorization",
+		Check:     checkSpec,
 	})
 	// internal/core/privacy.go declares that deepgram sends privacy request fields: send sets Target.Headers,
 	// and withClaim adds Target.ExtraBody to the query.
+}
+
+// checkSpec refuses a vendor whose static query sets a parameter both listen meters read (listenMetered) in another
+// form than they read it: Deepgram reads multichannel=True as true and bills every channel, while bobr would meter
+// one. A live socket refuses the other metered parameters (encoding, sample_rate, channels) in another form when it
+// opens (relayQuery): only its meter reads them.
+func checkSpec(s core.VendorSpec) error {
+	var p []string
+	for _, k := range listenMetered {
+		if v, ok := s.Query[k]; ok {
+			if form := unmetered(k, v); form != "" {
+				p = append(p, "query."+k+": must be "+form+", the form bobr meters")
+			}
+		}
+	}
+	if len(p) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(p, "; "))
 }
 
 var (

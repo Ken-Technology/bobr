@@ -71,7 +71,8 @@ curl -s "$BOBR_URL/v1/audio/transcriptions" -H "Authorization: Bearer $BOBR_KEY"
 - `text` is the channels' texts joined with a newline, in channel order, so `json` and `text` answer that. `language` is the first channel's.
 - Only `deepgram` serves it, and a `mapped` vendor whose transcription mapping reads `req.multichannel`. `openai`, `elevenlabs`, `wire` and any other `mapped` vendor answer `unavailable` before any call, so the route tries its next vendor.
 - Deepgram bills each channel's audio, so a `deepgram` answer's units are the audio's seconds times the channels it answered: 12.5 seconds of stereo audio are 25 units. `duration` stays the audio's length.
-- A `deepgram` vendor whose static `query` sets `multichannel=true` answers every call this way, since Deepgram splits and bills the channels of every call it is sent. One whose static `query` sets `multichannel` to anything else answers a multichannel call `unavailable` before any call: Deepgram would mix the channels.
+- A `deepgram` vendor whose static `query` sets `multichannel=true` answers every call this way, since Deepgram splits and bills the channels of every call it is sent. One whose static `query` sets `multichannel=false` answers a multichannel call `unavailable` before any call: Deepgram would mix the channels.
+- Deepgram reads `multichannel` and `diarize` in any case, so `multichannel=True` splits and bills every channel. bobr meters only `true` and `false`, so a `deepgram` vendor whose static `query` sets either in another form is refused when it is written. A privacy claim's body field that sets either in another form fails the attempt with kind `privacy` before any call. A caller's `multichannel` and `diarize` are booleans (`True` in a multipart form is true), and bobr sends them as `true`.
 
 **Speech.** The answer is the whole audio, buffered, with the `Content-Type` of its format (`audio/mpeg` for the default `mp3`):
 
@@ -313,7 +314,7 @@ Deepgram may read a parameter in more forms than the meter does, such as `multic
 | `encoding` | lowercase letters, digits, `-` and `_`, such as `linear16` or `ogg-opus` |
 | `sample_rate`, `channels` | a whole number of 1 to 9 digits, with no sign and no leading zero, such as `16000` |
 
-The same holds on a live speak socket, and for the vendor's static `query`: a vendor whose static `query` sets one in another form is `unavailable` for sockets, and the route tries its next vendor.
+The same holds on a live speak socket, and for the vendor's static `query`. A static `multichannel` or `diarize` in another form is refused when the vendor is written, as for prerecorded transcription. A vendor whose static `query` sets `encoding`, `sample_rate` or `channels` in another form is `unavailable` for sockets, and the route tries its next vendor.
 
 ### Deepgram voice agents
 
