@@ -195,7 +195,13 @@ func callTool(ctx context.Context, do Doer, c catalog.Command, args map[string]a
 		return errorResult("not_found", fmt.Sprintf("no such route: bobr redirected %s %s (HTTP %d)", req.Method, req.Path, status))
 	case status >= 400:
 		return textResult(indentBody(headerWords(c, body)), true)
-	case c.ToolAnswer != nil:
+	}
+	if c.Check != nil {
+		if err := c.Check(v, body); err != nil {
+			return errorResult("unsupported", err.Error())
+		}
+	}
+	if c.ToolAnswer != nil {
 		answer, err := c.ToolAnswer(body)
 		if err != nil {
 			return errorResult("local", "cannot read the answer: "+err.Error())

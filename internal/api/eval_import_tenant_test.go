@@ -100,3 +100,79 @@ func TestEvalImportTenant(t *testing.T) {
 	resp, out = srv.Do(t, "POST", "/admin/v1/eval/labels/import?format=csv", `{"file":"subject,rubric,labeler\n","tenant":"acme"}`)
 	wantError(t, resp, out, http.StatusBadRequest, "invalid", "at, by, external_id and tenant are for bobr eval import only")
 }
+
+// eoImportRuns posts eoImport and answers its runs' external ids and its skipped ids, failing unless it answers 200.
+func eoImportRuns(t *testing.T, srv *servertest.Server, extra string, header ...string) (runs, skipped []string) {
+	t.Helper()
+	resp, out := eoImport(t, srv, eoPlain, extra, header...)
+	var ans eoAnswer
+	if err := json.Unmarshal(out, &ans); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("import %s: %d %s", extra, resp.StatusCode, out)
+	}
+	runs = []string{}
+	for _, r := range ans.Runs {
+		runs = append(runs, r.ExternalID+"@"+r.Tenant)
+	}
+	return runs, ans.Skipped
+}
+
+// An external id is the project's, whatever the tenant. An import whose run's id a run of another tenant holds, or a
+// run of none, answers 409 and writes nothing, rather than skip the run as imported before: the run's tenant never
+// changes, so a skip would leave that tenant's run missing while the answer says it is there. The same tenant skips.
+func TestEvalImportHeldExternalID(t *testing.T) {
+	srv := servertest.Start(t)
+	keys := rolesKeys(t, srv)
+	change := []string{"Authorization", "Bearer " + keys[core.RoleChange]}
+	held := func(t *testing.T, extra, id string, header ...string) {
+		t.Helper()
+		before := eoRuns(t, srv)
+		resp, out := eoImport(t, srv, eoPlain, extra, header...)
+		wantError(t, resp, out, http.StatusConflict, "conflict", "run 0: external id "+id+" is held by a run of another tenant")
+		if n := eoRuns(t, srv); n != before {
+			t.Fatalf("%d runs after the refused import, want %d", n, before)
+		}
+	}
+
+	t.Run("an earlier import without a tenant holds the id", func(t *testing.T) {
+		if runs, _ := eoImportRuns(t, srv, `,"external_id":"hist-1"`); !slices.Equal(runs, []string{"hist-1@"}) {
+			t.Fatalf("untagged import: %v", runs)
+		}
+		held(t, `,"tenant":"acme","external_id":"hist-1"`, "hist-1")
+		if got := etRuns(t, srv, "?tenant=acme"); len(got) != 0 {
+			t.Fatalf("tenant acme: %v, want none", got)
+		}
+	})
+
+	t.Run("a change key took the id first", func(t *testing.T) {
+		if runs, _ := eoImportRuns(t, srv, `,"external_id":"acme-1"`, change...); !slices.Equal(runs, []string{"acme-1@"}) {
+			t.Fatalf("change key import: %v", runs)
+		}
+		held(t, `,"tenant":"acme","external_id":"acme-1"`, "acme-1")
+	})
+
+	t.Run("another tenant holds the id", func(t *testing.T) {
+		if runs, _ := eoImportRuns(t, srv, `,"tenant":"acme","external_id":"exp-7"`); !slices.Equal(runs, []string{"exp-7@acme"}) {
+			t.Fatalf("acme import: %v", runs)
+		}
+		held(t, `,"tenant":"globex","external_id":"exp-7"`, "exp-7")
+		held(t, `,"external_id":"exp-7"`, "exp-7") // no tenant is another tenant too
+		if got := etRuns(t, srv, "?tenant=globex"); len(got) != 0 {
+			t.Fatalf("tenant globex: %v, want none", got)
+		}
+	})
+
+	t.Run("the same tenant skips", func(t *testing.T) {
+		runs, skipped := eoImportRuns(t, srv, `,"tenant":"acme","external_id":"exp-7"`)
+		if len(runs) != 0 || !slices.Equal(skipped, []string{"exp-7"}) {
+			t.Fatalf("acme import again: runs %v, skipped %v; want none and exp-7", runs, skipped)
+		}
+		runs, skipped = eoImportRuns(t, srv, `,"external_id":"hist-1"`)
+		if len(runs) != 0 || !slices.Equal(skipped, []string{"hist-1"}) {
+			t.Fatalf("untagged import again: runs %v, skipped %v; want none and hist-1", runs, skipped)
+		}
+	})
+
+	if got := strings.Join(etRuns(t, srv, ""), " "); got != "acme-1@ exp-7@acme hist-1@" {
+		t.Fatalf("every run: %s", got)
+	}
+}

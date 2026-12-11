@@ -22,7 +22,7 @@ import (
 const (
 	ExitConfig   = 3 // no usable config or key, or bobr rejected the key (401)
 	ExitNetwork  = 4 // no answer from bobr: refused, reset, DNS, timeout; retry
-	ExitAPI      = 5 // bobr answered a 4xx other than 401 and 429; do not retry
+	ExitAPI      = 5 // bobr answered a 4xx other than 401 and 429, or ignored an argument (CodeUnsupported); do not retry
 	ExitAPIRetry = 6 // bobr answered 429 or a 5xx; retry later
 
 	ExitCheckFailed = 7 // a check ran and failed, such as a regression: do not retry; fix what it found
@@ -35,6 +35,9 @@ const (
 	CodeConfig      = "config"      // exit 3: no usable connection (config file, BOBR_URL without BOBR_KEY, HOME)
 	CodeUnreachable = "unreachable" // exit 4: no answer from bobr
 	CodeLocal       = "local"       // exit 1: a local step failed (standard input, printing, saving)
+	// CodeUnsupported is a 2xx answer that ignored an argument, as a server older than the argument gives (exit 5):
+	// catalog.Command.Check refused it.
+	CodeUnsupported = "unsupported"
 	// CodeHTTP is an error answer whose body is not JSON, such as a proxy's error page: bobr itself always
 	// answers JSON. The exit code follows the status, as for any error answer.
 	CodeHTTP = "http"

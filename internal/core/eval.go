@@ -886,11 +886,17 @@ type DatasetStore interface {
 	RevertDataset(ctx context.Context, project, dataset string, to time.Time, a Audit, dryRun bool) (CaseCounts, *Change, error)
 }
 
+// HeldRun is the run that holds an external id: its id and its tenant, "" for none.
+type HeldRun struct {
+	ID     string
+	Tenant string
+}
+
 // RunStore holds runs, results and scores, the run leases and the reuse lookups.
 type RunStore interface {
 	CreateRun(ctx context.Context, r *EvalRun) error
-	// ImportedRunIDs answers, of externalIDs, the ones a run of the project holds: external id -> run id.
-	ImportedRunIDs(ctx context.Context, project string, externalIDs []string) (map[string]string, error)
+	// ImportedRunIDs answers, of externalIDs, the ones a run of the project holds: external id -> that run.
+	ImportedRunIDs(ctx context.Context, project string, externalIDs []string) (map[string]HeldRun, error)
 	GetEvalRun(ctx context.Context, project, id string) (*EvalRun, error)
 	ListEvalRuns(ctx context.Context, project string, f RunFilter) (runs []EvalRun, nextCursor string, err error)
 	// UpdateRun writes r's Status, StopReason, ResumeAt, CapUSD, SpentUSD, Context, Summary,

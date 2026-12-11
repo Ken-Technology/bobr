@@ -213,16 +213,18 @@ func (s *PG) GetEvalRun(ctx context.Context, project, id string) (*core.EvalRun,
 	return &r, nil
 }
 
-// ImportedRunIDs answers, of externalIDs, the ones a run of the project holds: external id -> run id.
-func (s *PG) ImportedRunIDs(ctx context.Context, project string, externalIDs []string) (map[string]string, error) {
-	out := map[string]string{}
+// ImportedRunIDs answers, of externalIDs, the ones a run of the project holds: external id -> that run's id and
+// tenant. An external id is the project's, whatever the tenant.
+func (s *PG) ImportedRunIDs(ctx context.Context, project string, externalIDs []string) (map[string]core.HeldRun, error) {
+	out := map[string]core.HeldRun{}
 	if len(externalIDs) == 0 {
 		return out, nil
 	}
-	rows, _ := s.pool.Query(ctx, `SELECT external_id, id::text FROM eval_runs WHERE project = $1 AND external_id = ANY($2)`,
+	rows, _ := s.pool.Query(ctx, `SELECT external_id, id::text, tenant FROM eval_runs WHERE project = $1 AND external_id = ANY($2)`,
 		project, externalIDs)
-	var external, id string
-	_, err := pgx.ForEachRow(rows, []any{&external, &id}, func() error { out[external] = id; return nil })
+	var external string
+	var held core.HeldRun
+	_, err := pgx.ForEachRow(rows, []any{&external, &held.ID, &held.Tenant}, func() error { out[external] = held; return nil })
 	return out, err
 }
 

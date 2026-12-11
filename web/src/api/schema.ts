@@ -1679,7 +1679,10 @@ export interface paths {
          *     `by` or the file's `run_at` and `run_by`, needs an admin key. A run
          *     whose external id the project holds is skipped and listed in
          *     `skipped`; another import writing the same external id at the same
-         *     moment answers 409.
+         *     moment answers 409. An external id is unique in the project, all
+         *     tenants included: when the run holding it has another tenant than the
+         *     imported run, or one of the two has none, the import answers 409
+         *     `conflict` and writes nothing.
          */
         post: operations["importResults"];
         delete?: never;
@@ -12453,7 +12456,8 @@ export interface components {
             by?: string;
             /**
              * @description The runs' id in the tool they come from; with several runs, run i's is `<external_id>/<run name>`. A json
-             *     mapping's run_id wins. A run whose external id the project holds is skipped. Eval import only.
+             *     mapping's run_id wins. A run whose external id the project holds is skipped when the run holding it has
+             *     the same tenant, or both have none; otherwise the import answers 409. Eval import only.
              */
             external_id?: string;
             /**

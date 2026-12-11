@@ -48,7 +48,7 @@ func init() {
 			{Name: "map", Kind: ArgString, File: true, Help: "the mapping YAML of the json format: where each field of a result is"},
 			{Name: "at", Kind: ArgString, Help: "when the runs were made, an RFC 3339 time; needs an admin key (default: the file's run_at, else now)"},
 			{Name: "by", Kind: ArgString, Help: "who made the runs; needs an admin key (default: the file's run_by, else your key)"},
-			{Name: "external-id", Kind: ArgString, Help: "the runs' id in the tool they come from; a run bobr already holds by that id is skipped"},
+			{Name: "external-id", Kind: ArgString, Help: "the runs' id in the tool they come from, unique across the project's tenants: a run bobr already holds by that id is skipped, or refused when it has another tenant"},
 			{Name: "tenant", Kind: ArgString, Help: "the tenant the runs belong to; needs an admin key (default: the file's run_tenant, else none)"},
 		},
 		Mutates: true,
