@@ -48,6 +48,8 @@ A `.jsonl` file holds one case per line: an `id`, the `input` (the request the o
 
 Adding a file again is safe: a case whose id exists is replaced only when it differs, and `bobr dataset add` answers how many cases were added, changed and unchanged. An add that changes nothing writes no change row.
 
+Cases moved from another tool can keep their date. With an `admin` key, `bobr dataset add <name> --file cases.jsonl --at 2025-03-01T10:00:00Z` dates the write at that time: the cases are valid from it, as-of reads and reverts see them from then, and a dataset that holds no case yet (or was created after it) is dated then too. A dataset that holds a case valid after that time answers 409 `conflict`, so add older history first. Several adds dated the same time are fine, but replacing a case whose live version starts at that very time is a `conflict` too: two versions of a case cannot start at once.
+
 ### The split
 
 Each case is on one of two sides: **dev** or **held out**. bobr decides the side from the case's id: a case is held out when the sha256 of its id is 0 modulo 5, so about one case in five. Nobody chooses it, on purpose:

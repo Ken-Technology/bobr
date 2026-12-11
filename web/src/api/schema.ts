@@ -12712,6 +12712,13 @@ export interface components {
             span_id?: string;
             session_id?: string;
             text: string;
+            /**
+             * Format: date-time
+             * @description When the comment was first made, elsewhere; its created_at. After 2000-01-01T00:00:00Z and not after now. Admin keys only (403 `forbidden`).
+             */
+            at?: string;
+            /** @description Who made the comment; its author in place of the key's name. Admin keys only. */
+            author?: string;
         };
         CommentDeleted: {
             /** Format: uuid */
@@ -16342,6 +16349,13 @@ export interface operations {
             query?: {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
+                /**
+                 * @description Date the write at this RFC 3339 time, for history from another tool: the cases' valid_from, the
+                 *     valid_to of rows it closes and its change row. The dataset's created_at becomes at when it holds no
+                 *     case yet or was created after at. Admin keys only (403 `forbidden`). After 2000-01-01T00:00:00Z and not
+                 *     after now. A dataset holding a case valid after at answers 409 `conflict`.
+                 */
+                at?: string;
             };
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
@@ -16379,6 +16393,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     deleteCase: {

@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -338,8 +339,22 @@ func badMeta(m core.CaseMeta) string {
 // version closes that version and inserts the new one, an equal one is left alone. The store sets
 // each case's side; c.Split and c.ValidFrom are ignored. A batch that adds or changes nothing writes
 // no change row and answers a nil change. In a labels dataset each case's labels are merged into its
-// live version's in the same transaction (mergeLabels), so two writes at once both keep theirs.
+// live version's in the same transaction (mergeLabels), so two writes at once both keep theirs. The write
+// is dated now; PutCasesAt dates it at a time in the past.
 func (s *PG) PutCases(ctx context.Context, k core.EvalKeys, project, dataset string, cases []core.Case, a core.Audit, dryRun bool) (core.CaseCounts, *core.Change, error) {
+	return s.putCases(ctx, k, project, dataset, cases, time.Time{}, a, dryRun)
+}
+
+// PutCasesAt is PutCases with the write dated at (see core.EvalStore).
+func (s *PG) PutCasesAt(ctx context.Context, k core.EvalKeys, project, dataset string, cases []core.Case, at time.Time, a core.Audit, dryRun bool) (core.CaseCounts, *core.Change, error) {
+	if at.IsZero() {
+		return core.CaseCounts{}, nil, core.Errorf(core.ErrInvalid, "at is required")
+	}
+	return s.putCases(ctx, k, project, dataset, cases, at.UTC().Truncate(time.Microsecond), a, dryRun)
+}
+
+// putCases is PutCases, dated at when at is not zero.
+func (s *PG) putCases(ctx context.Context, k core.EvalKeys, project, dataset string, cases []core.Case, at time.Time, a core.Audit, dryRun bool) (core.CaseCounts, *core.Change, error) {
 	if err := checkAudit(a); err != nil {
 		return core.CaseCounts{}, nil, err
 	}
@@ -361,12 +376,23 @@ func (s *PG) PutCases(ctx context.Context, k core.EvalKeys, project, dataset str
 		if before == nil {
 			return datasetNotFound(dataset)
 		}
+		if !at.IsZero() {
+			if err := dateWrite(ctx, tx, project, dataset, at); err != nil {
+				return err
+			}
+		}
 		if before.Kind == core.DatasetLabels {
 			if batch, err = mergeLabels(ctx, tx, k, project, dataset, cases); err != nil {
 				return err
 			}
 		}
 		if counts, err = writeCases(ctx, tx, k, project, dataset, before.Kind, cmp.Or(before.Subject, core.SubjectCall), batch); err != nil {
+			var pgErr *pgconn.PgError
+			if !at.IsZero() && errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				// A dated write replaced a case whose live version starts at at: its new version would too.
+				return core.Errorf(core.ErrConflict, "dataset %s: a case this write replaces is valid from %s already, and two versions of a case cannot start at the same time",
+					dataset, at.Format(time.RFC3339Nano))
+			}
 			return err
 		}
 		after, err := snapshotDataset(ctx, tx, project, dataset)
@@ -390,6 +416,27 @@ func (s *PG) PutCases(ctx context.Context, k core.EvalKeys, project, dataset str
 		return core.CaseCounts{}, nil, err
 	}
 	return counts, ch, nil
+}
+
+// dateWrite makes at the time of this write, for every txNow after it, once it has checked that no row of the
+// dataset is valid from or closed after at. The dataset's created_at becomes at when it holds no case row yet or
+// was created after at, so a revert or an as-of read reaches back to the dated cases.
+func dateWrite(ctx context.Context, tx pgx.Tx, project, dataset string, at time.Time) error {
+	var newest *time.Time
+	if err := tx.QueryRow(ctx, `SELECT max(greatest(valid_from, valid_to)) FROM eval_cases
+		WHERE project = $1 AND dataset = $2`, project, dataset).Scan(&newest); err != nil {
+		return err
+	}
+	if newest != nil && newest.After(at) {
+		return core.Errorf(core.ErrConflict, "dataset %s holds a case valid at %s, after %s: a write may not be dated before it",
+			dataset, newest.UTC().Format(time.RFC3339Nano), at.UTC().Format(time.RFC3339Nano))
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('bobr.write_time', $1, true)`, at.UTC().Format(time.RFC3339Nano)); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE eval_datasets SET created_at = $3 WHERE project = $1 AND name = $2
+		AND (created_at > $3 OR NOT EXISTS (SELECT 1 FROM eval_cases WHERE project = $1 AND dataset = $2))`, project, dataset, at)
+	return err
 }
 
 // mergeLabels answers cases prepared with each one's labels merged into the labels of its live version,
