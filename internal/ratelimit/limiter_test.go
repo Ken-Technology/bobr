@@ -245,6 +245,18 @@ func TestTakeSharesAcrossProcesses(t *testing.T) {
 	}
 }
 
+// The one job reads the live processes every 10 seconds in every process.
+func TestJobs(t *testing.T) {
+	l, _, _ := newLimiter(t, []core.NodeInfo{{ID: "n1"}, {ID: "n2"}})
+	jobs := l.Jobs()
+	if len(jobs) != 1 || jobs[0].Name != "ratelimit.live" || jobs[0].Every != 10*time.Second || !jobs[0].PerProcess {
+		t.Fatalf("Jobs() = %+v", jobs)
+	}
+	if err := jobs[0].Run(context.Background(), nil); err != nil || l.live != 2 {
+		t.Fatalf("a round: %v, live %d", err, l.live)
+	}
+}
+
 // A process the heartbeat does not list yet counts itself.
 func TestRefreshCountsItself(t *testing.T) {
 	l, _, _ := newLimiter(t, []core.NodeInfo{{ID: "n2"}, {ID: "n3"}})

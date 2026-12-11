@@ -717,7 +717,7 @@ func TestOpenAPIHeadersMatchCore(t *testing.T) {
 	}
 	for _, h := range []string{core.HeaderCallID, core.HeaderVendor, core.HeaderModel, core.HeaderVariant,
 		core.HeaderCache, core.HeaderCost, core.HeaderFellBack, core.HeaderAttempts, core.HeaderAttemptsTotal,
-		core.HeaderError, core.HeaderErrorKind} {
+		core.HeaderError, core.HeaderErrorKind, core.HeaderRateWait, core.HeaderRateLimit} {
 		if !responseHeaders[h] {
 			t.Errorf("response header %s is on no response in openapi.yaml", h)
 		}

@@ -126,6 +126,10 @@ type Parts struct {
 	KeyVerifier  core.KeyVerifier // checks a tenant key with its vendor when it is set; nil is tenancy.Unverified
 
 	// surfaces: the CLI's, MCP's and web app's parts.
+
+	// rate limits: the call path's step 3b, after the cache lookup and before the cache plan, once per gateway
+	// call. nil is simple.RateLimiter, which limits nothing.
+	RateLimiter core.RateLimiter
 }
 
 // API serves every route.
@@ -158,6 +162,9 @@ func New(p Parts) *API {
 	}
 	if p.Admitter == nil {
 		p.Admitter = simple.Admitters{}
+	}
+	if p.RateLimiter == nil {
+		p.RateLimiter = simple.RateLimiter{}
 	}
 	if p.Observer == nil {
 		p.Observer = simple.Observer{}

@@ -1,0 +1,206 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/ratelimit"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+type rlClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *rlClock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+
+// rlSlice boots the slice with a rate limiter on a fake clock, whose waits move the clock on and end at once, and
+// writes rate limit per-tenant with spec.
+func rlSlice(t *testing.T, spec string) (*servertest.Server, *fakevendor.Vendor) {
+	t.Helper()
+	clk := &rlClock{t: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	srv, fv := slice(t, func(p *api.Parts) {
+		p.RateLimiter = ratelimit.New(ratelimit.Options{Clock: clk, After: func(d time.Duration) <-chan time.Time {
+			clk.mu.Lock()
+			clk.t = clk.t.Add(d)
+			clk.mu.Unlock()
+			ch := make(chan time.Time, 1)
+			ch <- clk.Now()
+			return ch
+		}})
+	})
+	tbStatus(t, srv, http.StatusOK, "PUT", "/admin/v1/objects/rate_limit/per-tenant", `{"spec":`+spec+`}`, core.HeaderReason, "test")
+	return srv, fv
+}
+
+// wantRateRefused checks the headers of a call a rate limit refused.
+func wantRateRefused(t *testing.T, resp *http.Response, retryAfter, limit string) {
+	t.Helper()
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != retryAfter ||
+		resp.Header.Get(core.HeaderShouldRetry) != "true" || resp.Header.Get(core.HeaderRateLimit) != limit ||
+		resp.Header.Get(core.HeaderRateWait) != "" {
+		t.Fatalf("got %d %v", resp.StatusCode, resp.Header)
+	}
+}
+
+// A full bucket with no wait refuses the call with 429 rate_limited before any vendor, and records a refused row.
+func TestRateLimitRefusesCall(t *testing.T) {
+	srv, fv := rlSlice(t, `{"split_by":["tenant"],"rpm":1}`)
+	if resp, body := chat(t, srv, sayHi, core.HeaderTenant, "acme"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first call: %d %s", resp.StatusCode, body)
+	}
+	resp, body := chat(t, srv, sayHi, core.HeaderTenant, "acme")
+	wantOpenAIError(t, resp, body, http.StatusTooManyRequests, core.CodeRateLimited, "rate limit per-tenant is full for tenant=acme (rpm 1)")
+	wantRateRefused(t, resp, "60", `name="per-tenant", bucket="tenant=acme", rpm=1, action=refused`)
+	if row := oneRow(t, srv, resp); row.Status != "refused" || row.ErrorKind != core.ErrLimited {
+		t.Fatalf("row %+v", row)
+	}
+	if n := len(fv.Requests()); n != 1 {
+		t.Fatalf("the vendor got %d requests, want 1", n)
+	}
+	if resp, body := chat(t, srv, sayHi, core.HeaderTenant, "globex"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("another tenant: %d %s", resp.StatusCode, body)
+	}
+}
+
+// With wait_ms the call waits for room and then goes to the vendor; the answer says how long it waited.
+func TestRateLimitWaitsThenSends(t *testing.T) {
+	srv, fv := rlSlice(t, `{"split_by":["tenant"],"rpm":1,"wait_ms":120000}`)
+	resp, _ := chat(t, srv, sayHi, core.HeaderTenant, "acme")
+	if resp.Header.Get(core.HeaderRateWait) != "" || resp.Header.Get(core.HeaderRateLimit) != "" {
+		t.Fatalf("first call: %v", resp.Header)
+	}
+	resp, body := chat(t, srv, sayHi, core.HeaderTenant, "acme")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderRateWait) != "60000" ||
+		resp.Header.Get(core.HeaderRateLimit) != `name="per-tenant", bucket="tenant=acme", rpm=1, action=waited` {
+		t.Fatalf("second call: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+	if n := len(fv.Requests()); n != 2 {
+		t.Fatalf("the vendor got %d requests, want 2", n)
+	}
+}
+
+// The Anthropic route answers a rate_limit_error and the native route code rate_limited with kind limited, each
+// with Retry-After and x-should-retry: true.
+func TestRateLimitRefusalFormats(t *testing.T) {
+	srv, fv := rlSlice(t, `{"rpm":1}`)
+	if resp, body := chat(t, srv, sayHi); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first call: %d %s", resp.StatusCode, body)
+	}
+	const limit = `name="per-tenant", rpm=1, action=refused`
+	resp, body := msgsPost(t, srv, `{"model":"small-1","max_tokens":64,"messages":[{"role":"user","content":"Say hi"}]}`)
+	wantRateRefused(t, resp, "60", limit)
+	if v := decode(t, body); at(v, "type") != "error" || at(v, "error", "type") != "rate_limit_error" ||
+		at(v, "error", "message") != "rate limit per-tenant is full for all calls (rpm 1)" {
+		t.Fatalf("anthropic: %s", body)
+	}
+	resp, body = srv.Do(t, "POST", "/v1/calls",
+		`{"operation":"support.reply","request":{"messages":[{"role":"user","content":[{"type":"text","text":"Say hi"}]}]}}`)
+	wantRateRefused(t, resp, "60", limit)
+	if v := decode(t, body); at(v, "error", "code") != core.CodeRateLimited || at(v, "error", "kind") != string(core.ErrLimited) {
+		t.Fatalf("native: %s", body)
+	}
+	if n := len(fv.Requests()); n != 1 {
+		t.Fatalf("the vendor got %d requests, want 1", n)
+	}
+}
+
+// A streamed answer carries the wait in its headers, and an observe limit marks the call it would have held.
+func TestRateLimitStreamAndObserve(t *testing.T) {
+	srv, _ := rlSlice(t, `{"split_by":["tenant"],"rpm":1,"wait_ms":120000}`)
+	tbStatus(t, srv, http.StatusOK, "PUT", "/admin/v1/objects/rate_limit/trial", `{"spec":{"rpm":1,"mode":"observe"}}`, core.HeaderReason, "test")
+	stream := `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`
+	if resp, body := chat(t, srv, stream, core.HeaderTenant, "acme"); resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderRateLimit) != "" {
+		t.Fatalf("first call: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+	resp, body := chat(t, srv, stream, core.HeaderTenant, "acme")
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") ||
+		resp.Header.Get(core.HeaderRateWait) != "60000" ||
+		resp.Header.Get(core.HeaderRateLimit) != `name="per-tenant", bucket="tenant=acme", rpm=1, action=waited` {
+		t.Fatalf("streamed call: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+	// The wait moved the clock on a minute, so trial has room for one more call.
+	if resp, body := chat(t, srv, sayHi, core.HeaderTenant, "globex"); resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderRateLimit) != "" {
+		t.Fatalf("third call: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+	resp, body = chat(t, srv, sayHi, core.HeaderTenant, "initech") // per-tenant has room; trial is full
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderRateWait) != "" ||
+		resp.Header.Get(core.HeaderRateLimit) != `name="trial", rpm=1, action=observed` {
+		t.Fatalf("observed call: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+}
+
+// recLimiter records what each call asked the rate limiter and lets it through.
+type recLimiter struct {
+	mu  sync.Mutex
+	got []core.RateLimitInput
+}
+
+func (r *recLimiter) Take(_ context.Context, in core.RateLimitInput) core.RateLimitTake {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.got = append(r.got, in)
+	return core.RateLimitTake{}
+}
+
+func (r *recLimiter) calls() []core.RateLimitInput {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]core.RateLimitInput(nil), r.got...)
+}
+
+// Only gateway calls the cache did not answer are counted: no batch row, flex lane, playground or eval call.
+func TestRateLimitCountsGatewayCallsOnly(t *testing.T) {
+	rec := &recLimiter{}
+	srv, _ := slice(t, func(p *api.Parts) { p.RateLimiter = rec })
+	if resp, body := chat(t, srv, sayHi, core.HeaderTenant, "acme"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("gateway call: %d %s", resp.StatusCode, body)
+	}
+	got := rec.calls()
+	if len(got) != 1 || got[0].Project != "demo" || got[0].Snap == nil ||
+		got[0].Call != (core.RateLimitCall{Group: "support", Operation: "support.reply", Model: "small-1", Tenant: "acme"}) {
+		t.Fatalf("gateway call: %+v", got)
+	}
+
+	// A call on lane flex runs on the model's flex entry, so small-1 gets one.
+	srv.MustCLI(t, "set", "model", "small-1", "--patch", `{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"},`+
+		`{"vendor":"fake-a","vendor_model":"small-1","lane":"flex","service_tier":"flex"}]}]}`, "--reason", "r")
+	a := api.New(srv.Parts)
+	for name, set := range map[string]func(*api.CallInput){
+		"eval":       func(in *api.CallInput) { in.Source = core.SourceEval },
+		"playground": func(in *api.CallInput) { in.Source = core.SourcePlayground },
+		"batch row":  func(in *api.CallInput) { in.JobID = "j1" },
+		"flex lane":  func(in *api.CallInput) { in.Lane = core.LaneFlex },
+	} {
+		in := api.CallInput{Principal: core.Principal{Project: "demo", Name: "runner", Kind: "key", Role: core.RoleAdmin},
+			Operation: "support.reply", Tenant: "acme", Request: &core.Request{Messages: []core.Message{{Role: core.RoleUser,
+				Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}}}}}
+		set(&in)
+		if res := a.Call(context.Background(), in); res.Err != nil {
+			t.Fatalf("%s: %v", name, res.Err)
+		}
+		if n := len(rec.calls()); n != 1 {
+			t.Fatalf("%s: the rate limiter was asked %d times, want 1", name, n)
+		}
+	}
+
+	hits := &recLimiter{}
+	srv, fv := slice(t, func(p *api.Parts) { p.RateLimiter, p.Cache = hits, hitCache{storedAt: time.Now()} })
+	if resp, body := chat(t, srv, sayHi, core.HeaderTenant, "acme"); resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderCache) != "hit" {
+		t.Fatalf("cache hit: %d %s", resp.StatusCode, body)
+	}
+	if n := len(hits.calls()); n != 0 || len(fv.Requests()) != 0 {
+		t.Fatalf("cache hit: the rate limiter was asked %d times", n)
+	}
+}
