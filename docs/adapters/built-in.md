@@ -4,12 +4,12 @@ test: none
 
 # Adding a built-in adapter
 
-This page is for contributors who add an adapter to bobr itself: Go code under `internal/adapter/` that speaks one vendor API format. Read it when a vendor needs something a [mapped](mapped.md) or [wire](wire.md) vendor cannot give, such as a binary body, a stream, or a signing scheme. It covers the contract, requests, errors, tests, the fake vendor, porting rules, and a checklist.
+This page is for contributors who add an adapter to bobr itself: Go code under `internal/adapter/` that speaks one vendor API format. Read it when a vendor needs something a [mapped](mapped.md) or [wire](wire.md) vendor cannot give, such as a binary body, a stream, or a signing scheme. It covers the contract, requests, errors, tests, the fake vendor, porting rules, realtime sockets, and a checklist.
 
 ## The contract
 
 - **`core.Adapter` does not change.** Every adapter has `Name`, `Chat`, `ChatStream`, `Embed` and `Rerank`.
-- **One optional interface per type.** An adapter serves a newer type by implementing its interface: `core.Transcriber` (`Transcribe`), `core.Speaker` (`Speak`), `core.OCRer` (`OCR`), `core.Imager` (`Image`) and `core.Evaluator` (`Evaluate`). The route finds them with `core.AdapterAs`, so a wrapper never hides them.
+- **One optional interface per type.** An adapter serves a newer type by implementing its interface: `core.Transcriber` (`Transcribe`), `core.Speaker` (`Speak`), `core.OCRer` (`OCR`), `core.Imager` (`Image`), `core.Evaluator` (`Evaluate`) and `core.Relayer` (`Relay`, for `realtime` sockets). The route finds them with `core.AdapterAs`, so a wrapper never hides them.
 - **`base.Base`** (`internal/adapter/base`) answers `core.ErrUnsupported` to the four chat-family methods. Embed it in an adapter whose vendor serves none of them, and write `Name` and the methods of the types it does serve.
 - **`core.AdapterInfo`** describes the adapter: `Name`; `Types`, the types it serves; `Served`, a func that gives one vendor's types in place of `Types` (as `mapped` does from its mapping); `Auth`, the auth modes it signs with (`header` is always one); `KeyHeader`, the header that carries the key in `header` mode (empty or `Authorization` means `Authorization: Bearer <key>`; any other header gets the bare key); `Dialects`, whether it reads a [dialect](dialects-and-presets.md#dialects); and `Check`, a func that checks a vendor spec of this adapter after the shared checks. `Check` runs on every registry write and every snapshot load, so keep it cheap and never panic.
 - **Register it** with `core.RegisterAdapter` in the package's `init()`. A file that adds a type to an adapter calls `core.AddAdapterType("<name>", core.TypeOCR)` from its own `init()`, and a file that adds an auth mode calls `core.AddAdapterAuth`.
@@ -68,6 +68,27 @@ Port code only from MIT, Apache-2.0 or BSD sources. Put the source and its licen
 
 Prefer a dependency to a port: the AWS SDK's SigV4 signer and its `eventstream` decoder (`github.com/aws/aws-sdk-go-v2`), `cel.dev/cel-go`, and `golang.org/x/oauth2` are already in `go.mod`. A change that adds a module runs `go mod tidy` and `make notices`, and commits `go.mod`, `go.sum` and `THIRD_PARTY_NOTICES`; CI checks that `THIRD_PARTY_NOTICES` is fresh. No vendor SDK goes on the call path: the AWS modules are its signer and stream decoder, not a Bedrock client.
 
+## Realtime sockets
+
+An adapter relays [realtime sockets](../realtime.md) by implementing `core.Relayer` and listing `core.TypeRealtime` in its types. `Relay(t core.Target, req core.RelayRequest) (*core.RelayPlan, error)` plans one socket: `req.Kind` is `listen`, `speak` or `agent`, `req.Query` is the caller's query without `model`, and `req.Private` says the call has a privacy requirement. The adapter never dials: bobr dials the plan's URL through the outbound dialer, bounds the handshake, relays the frames, caps each message at 1 MiB, ends the socket at its life, and writes its row. The plan says the rest:
+
+| Field | What it is |
+| -- | -- |
+| `URL` | `ws://` or `wss://` on the vendor's own host (its base URL's, so its region), with the query bobr sends |
+| `Header` | the key header; bobr sets `Target.Headers` (the vendor's and a privacy claim's) over it |
+| `PassHeaders` | headers of the vendor's 101 that bobr copies onto its own, such as a request id |
+| `ExtraBodySent` | the plan sends every field of `Target.ExtraBody`; see [Privacy request claims](#privacy-request-claims) |
+| `FirstText` | rewrites the caller's first message, which must be text, before the vendor gets it; its error closes the socket with 1008 |
+| `CallerText`, `CallerBinary` | check each later whole text or binary message from the caller; an error closes the socket with 1008 and is the row's error |
+| `CallerTextOnly` | refuses a binary message from the caller with 1008 and `bad_request`, for a meter that reads only text |
+| `Refused` | maps a handshake answer other than 101 to the attempt's error; nil makes it `server_error` |
+| `Meter` | a `core.RealtimeMeter`: `Message` sees each whole data message, `Usage` gives the units at the close |
+
+- **Refuse before the dial.** `Relay`'s error is a `*core.VendorError` with `NotSent`: `bad_request` for a kind or a query parameter the adapter does not relay, `unavailable` for a vendor config that cannot serve the socket (the route tries its next entry), `privacy` for a claim field it cannot send. Its row is `refused`.
+- **Allow-list the query.** Pass only the parameters the vendor's live reference names, and leave out any that would send the conversation to a third address, as `deepgram` leaves out `callback`. A parameter the meter reads must come in the one form it reads, or the vendor may bill another usage than bobr counts.
+- **Meter what the vendor reports,** such as a final duration or a billed character count, and count only when it reports nothing; set `UnitsCounted` then. bobr calls the meter from one goroutine at a time, and recovers a panic in it or in a check, so a vendor's garbage never takes the process down.
+- **The fake vendor** gets the socket path as a format whose `answer` calls `socket` (`internal/fakevendor/socket.go`), which accepts the upgrade and logs each caller message on `Request.Messages`. `deepgram_socket.go` is an example.
+
 ## Privacy request claims
 
 A tenancy privacy claim of level `request` (zero retention or no training only for requests that carry certain fields) works only when the adapter sends those fields: `Target.Headers` and `Target.ExtraBody`. An adapter that does declares it with `core.DeclarePrivacyRequest("<name>")` in the `init` function of `internal/core/privacy.go`, so the server, the CLI and the store's write check all see it. Until it does, a vendor or route entry of that adapter with a `request` claim is refused ("a request claim needs adapter <name> to send request fields, and it does not declare that"). Today `openai`, `anthropic`, `mapped`, `wire` and `deepgram` declare it.
@@ -80,7 +101,7 @@ On a vendor with `platform: vertex`, `anthropic` makes the body Vertex takes (no
 
 `deepgram` sends a claim's body fields as query parameters, since Deepgram takes its options in the query. Each field must be a string, a number or a boolean: `{"mip_opt_out": true}` is sent as `mip_opt_out=true`. A field the query already holds, from the vendor's static `query` or from bobr's own parameters such as `model`, must hold the same value, and is then sent once, as the query has it. A boolean matches in any case (`True` is `true`) and a number matches by value (`1.0` is `1`); a string must match exactly. Another value, or an object, an array or `null`, fails the attempt with kind `privacy` before anything is sent: the claim cannot be sent as declared, so the route tries its next vendor. See [Tenancy](../tenancy.md).
 
-A realtime relay (`core.Relayer`) gets the headers sent for it: the route sets `Target.Headers` over the plan's `Header` before it dials. The body fields it cannot place, since each vendor takes its options in its own place, such as the query or the first message. The relay sends every field of `Target.ExtraBody` there and sets `RelayPlan.ExtraBodySent`. When `Target.ExtraBody` has fields and the plan leaves `ExtraBodySent` false, the route fails the attempt with kind `privacy` before it dials, writes its row as `refused` (never `privacy_met`), and tries its next vendor: a claim never reaches the vendor without its fields. `RelayRequest.Private` tells the relay that the call has a privacy requirement at all, whichever claim meets it: the vendor's account, its regions, or a request claim with or without body fields.
+A realtime relay (`core.Relayer`) gets the headers sent for it: the route sets `Target.Headers` over the plan's `Header` before it dials. The body fields it cannot place, since each vendor takes its options in its own place. The relay sends every field of `Target.ExtraBody` there and sets `RelayPlan.ExtraBodySent`: in the URL's query, as `deepgram` does on listen and speak sockets, or, for a vendor that takes its options in the first message, in the `FirstText` rewrite of the caller's first message, as the `deepgram` voice agent does with its `Settings`. When `Target.ExtraBody` has fields and the plan leaves `ExtraBodySent` false, the route fails the attempt with kind `privacy` before it dials, writes its row as `refused` (never `privacy_met`), and tries its next vendor: a claim never reaches the vendor without its fields. `RelayRequest.Private` tells the relay that the call has a privacy requirement at all, whichever claim meets it: the vendor's account, its regions, or a request claim with or without body fields.
 
 A `deepgram` voice agent socket (`GET /v1/realtime/agent`) takes no query, so bobr sets a request claim's fields at the top of the caller's first message, which must be its `Settings`. For the same reason a `deepgram` vendor with a static `query` cannot serve one, since a static `mip_opt_out` would be lost: bobr answers that attempt `unavailable` before it dials, its row is `refused`, and the route tries its next vendor. A query parameter from the caller is `bad_request`, also before the dial, and its row is `refused` too. A claim covers Deepgram only, and a voice agent can send the conversation (transcripts, function arguments, the agent's text) to other addresses. So under a claim, any claim the call relies on (`zdr` met by the account, `region=eu` met by the vendor's regions, or a request claim), bobr refuses these with kind `privacy` and closes the socket with 1008, before the vendor gets them:
 
@@ -96,7 +117,7 @@ Without a claim, they pass as the caller sent them, except a binary message that
 
 ## Checklist
 
-- [ ] `core.Adapter` unchanged; the type interfaces (`Transcriber`, `Speaker`, `OCRer`, `Imager`, `Evaluator`) for the types served
+- [ ] `core.Adapter` unchanged; the type interfaces (`Transcriber`, `Speaker`, `OCRer`, `Imager`, `Evaluator`, `Relayer`) for the types served
 - [ ] `base.Base` embedded when the vendor serves no chat-family method
 - [ ] `core.AdapterInfo` registered with `core.RegisterAdapter` in `init()`; `core.AddAdapterType` from each file that adds a type
 - [ ] one `p.Adapters["<name>"] = <pkg>.New(client)` line in the `adapters` block of `internal/server/wire.go`, after a blank line
@@ -106,5 +127,5 @@ Without a claim, they pass as the caller sent them, except a binary message that
 - [ ] a fake vendor format file registered with `addFormat`, its key check through `format.carries`, fixed defaults
 - [ ] ports only from MIT, Apache-2.0 or BSD, credited in the file and in `NOTICE`; a new module with `go mod tidy`, `make notices` and its files committed
 - [ ] `core.DeclarePrivacyRequest` only once the adapter sends `Target.Headers` and `Target.ExtraBody`
-- [ ] a `core.Relayer` sends `Target.ExtraBody` and sets `RelayPlan.ExtraBodySent`
+- [ ] a `core.Relayer` sends `Target.ExtraBody` and sets `RelayPlan.ExtraBodySent`; its query is an allow-list, and the fake vendor answers its socket paths
 - [ ] a preset in `internal/adapter/presets/presets.yaml` if the vendor has public API docs (see [Presets](dialects-and-presets.md#presets))

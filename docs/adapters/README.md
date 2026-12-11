@@ -42,7 +42,7 @@ bobr adapters
 NAME        TYPES                                                            AUTH                           KEY HEADER
 anthropic   chat                                                             header,google_service_account  x-api-key
 bedrock     chat                                                             header,aws_sigv4               Authorization
-deepgram    transcription,speech                                             header                         Authorization
+deepgram    transcription,speech,realtime                                    header                         Authorization
 elevenlabs  transcription,speech                                             header                         xi-api-key
 gemini      chat,embedding                                                   header,google_service_account  x-goog-api-key
 mapped      chat,embedding,rerank,evaluation,ocr,image,transcription         header                         Authorization

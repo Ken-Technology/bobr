@@ -141,6 +141,8 @@ It exits 5, and nothing is written.
 bobr set vendor dg --patch '{"privacy":{"no_training":"request","request":{"body":{"mip_opt_out":true}}}}' --reason "mip_opt_out on request"
 ```
 
+On a [realtime socket](realtime.md#privacy), bobr sends a `request` claim's body fields as query parameters, or at the top level of the voice agent's first message, its `Settings`, and refuses or closes the socket rather than relay it without them.
+
 A `request` claim on a vendor of another adapter is refused when it is written:
 
 ```sh
