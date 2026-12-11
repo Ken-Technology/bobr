@@ -40,8 +40,11 @@ func planSpeak(t core.Target, caller url.Values) (*core.RelayPlan, error) {
 	return plan, err
 }
 
-// speakMeter counts a speak socket's characters: SessionMetadata's total when it came, else the sum of the
-// SpeechMetadata counts, else the characters of the caller's Speak texts (see speakRunes).
+// speakMeter counts a speak socket's characters: SessionMetadata's total when it came, else the larger of the sum
+// of the SpeechMetadata counts and the characters of the caller's Speak texts (see speakRunes), marked counted when
+// bobr's own count is the larger. Deepgram sends SessionMetadata only after a Close message, and bobr meters a
+// vendor message only once it reached the caller, so a turn whose SpeechMetadata never came (the caller dropped,
+// or closed without Close) still bills its text. The cost: text cleared or interrupted on such a socket bills too.
 type speakMeter struct {
 	counted int64 // runes of the caller's Speak texts
 	billed  int64 // the sum of SpeechMetadata.billable_character_count
@@ -118,7 +121,7 @@ func (m *speakMeter) Usage(time.Duration) core.Usage {
 	switch {
 	case m.total >= 0:
 		u.Units, u.Raw = float64(m.total), m.raw
-	case m.billed > 0:
+	case m.billed > 0 && m.billed >= m.counted:
 		u.Units = float64(m.billed)
 	default:
 		u.Units, u.UnitsCounted = float64(m.counted), true

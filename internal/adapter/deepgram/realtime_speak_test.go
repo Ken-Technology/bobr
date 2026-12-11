@@ -6,6 +6,7 @@ package deepgram
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,6 +55,27 @@ func TestSpeakMeter(t *testing.T) {
 	}
 	m.Message(false, true, []byte(`{"type":"SessionMetadata","total_billable_character_count":12}`), 60)
 	if u := m.Usage(time.Second); u.Units != 12 || u.UnitsCounted || len(u.Raw) == 0 {
+		t.Fatalf("session metadata: %+v", u)
+	}
+}
+
+// With no SessionMetadata, a turn whose SpeechMetadata never reached bobr (the caller dropped, or closed the
+// socket without a Close message) still bills its characters: the row bills the larger of the two counts.
+func TestSpeakMeterLostSpeechMetadata(t *testing.T) {
+	speak := func(m *speakMeter, text string) {
+		b, _ := json.Marshal(map[string]string{"type": "Speak", "text": text})
+		m.Message(true, true, b, int64(len(b)))
+	}
+	m := newSpeakMeter()
+	speak(m, "a")
+	m.Message(false, true, []byte(`{"type":"SpeechMetadata","sequence_id":1,"billable_character_count":1}`), 60)
+	speak(m, strings.Repeat("x", 5000))
+	m.Message(false, false, nil, 10000) // its audio
+	if u := m.Usage(time.Second); u.Units != 5001 || !u.UnitsCounted {
+		t.Fatalf("lost speech metadata: %+v", u)
+	}
+	m.Message(false, true, []byte(`{"type":"SessionMetadata","total_billable_character_count":4000}`), 60)
+	if u := m.Usage(time.Second); u.Units != 4000 || u.UnitsCounted { // the vendor's session total stands
 		t.Fatalf("session metadata: %+v", u)
 	}
 }
