@@ -3315,6 +3315,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/prompts/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the prompt archive
+         * @description Archived prompts, one per `(tenant, name)`, by tenant and then name in
+         *     byte order, a page at a time, with how many prompts and tenants the
+         *     filter matches on every page. The archive is read only, and no
+         *     snapshot, fetch, render or call reads it. This path is the archive's,
+         *     so it never answers a registry prompt named `archive`: read that one
+         *     with `GET /admin/v1/prompts?prefix=archive&full=true`.
+         */
+        get: operations["listPromptArchive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompts/archive/{name}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List an archived prompt's versions, oldest first
+         * @description One archived prompt's versions with their specs as imported, oldest
+         *     first, at most 100 a page since a spec holds up to 256 KiB. 404 when
+         *     the archive holds no version of the prompt for the tenant.
+         */
+        get: operations["listArchivedPromptVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/operations/{name}/prompt": {
         parameters: {
             query?: never;
@@ -11000,6 +11050,7 @@ export interface components {
         };
         PromptList: {
             prompts: components["schemas"]["PromptSummary"][];
+            archived?: components["schemas"]["PromptArchiveCount"];
         };
         PromptArchiveImportResult: {
             inserted: number;
@@ -11008,6 +11059,65 @@ export interface components {
             /** @description Inserted lines older than the version they follow. */
             out_of_order: number;
             dry_run: boolean;
+        };
+        PromptArchiveCount: {
+            /** @description Archived prompts, one per (tenant, name). */
+            prompts: number;
+            /** @description Distinct tenants among them; the prompts with no tenant count as one. */
+            tenants: number;
+        };
+        PromptArchivePage: {
+            prompts: components["schemas"]["ArchivedPromptSummary"][];
+            /** @description Archived prompts the filter matches, on every page. */
+            total: number;
+            tenants: number;
+            /** @description Present when another page follows. */
+            next_cursor?: string;
+        };
+        ArchivedPromptSummary: {
+            tenant: string;
+            name: string;
+            versions: number;
+            /**
+             * Format: date-time
+             * @description The earliest origin_at of its versions.
+             */
+            oldest_at: string;
+            /**
+             * Format: date-time
+             * @description The latest origin_at of its versions.
+             */
+            newest_at: string;
+            /** @description The newest version's source. */
+            source: string;
+            /** @description Always true; an archived prompt is no registry prompt. */
+            read_only: boolean;
+        };
+        ArchivedPromptVersionList: {
+            tenant: string;
+            name: string;
+            versions: components["schemas"]["ArchivedPromptVersion"][];
+            /**
+             * Format: int64
+             * @description Present when another page follows.
+             */
+            next_after?: number;
+        };
+        ArchivedPromptVersion: {
+            /** Format: int64 */
+            version: number;
+            spec: components["schemas"]["PromptSpec"];
+            source: string;
+            /** Format: date-time */
+            origin_at: string;
+            origin_by: string;
+            meta: {
+                [key: string]: unknown;
+            };
+            external_id: string;
+            /** Format: date-time */
+            imported_at: string;
+            imported_by: string;
         };
         PromptSummary: {
             name: string;
@@ -20539,6 +20649,71 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listPromptArchive: {
+        parameters: {
+            query?: {
+                /** @description Only this tenant's archived prompts; empty is the prompts with no tenant. Absent is every tenant's. */
+                tenant?: string;
+                /** @description Only names that start with this, of a-z, 0-9, ".", "_", "-" and "/". */
+                prefix?: string;
+                /** @description The next page, from next_cursor. */
+                cursor?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of archived prompts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptArchivePage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listArchivedPromptVersions: {
+        parameters: {
+            query?: {
+                /** @description Whose archived prompt; absent or empty is the prompt with no tenant. */
+                tenant?: string;
+                /** @description Only versions above this one; next_after of the last page. */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description A prompt name, 1-256 characters of segments of a-z, 0-9, ".", "_" and "-", each starting with a letter or digit, joined by "/" and sent as %2F, with no "..". */
+                name: components["parameters"]["PromptName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of versions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchivedPromptVersionList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     bindPrompt: {

@@ -23,10 +23,16 @@ func init() {
 		Summary: "List a prompt's versions, newest first, with who wrote each, why, and the labels on it now",
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "prompt name, like support/reply-system"},
-			{Name: "limit", Kind: ArgInt, Help: "how many versions, 1 to 500 (default 50)"},
+			{Name: "limit", Kind: ArgInt, Help: "how many versions, 1 to 500 (default 50); with --archived 1 to 100"},
 			{Name: "before", Kind: ArgInt, Help: "only versions below this one: the next page"},
+			{Name: "archived", Kind: ArgBool, Help: "list the prompt's archived versions instead, oldest first"},
+			{Name: "tenant", Kind: ArgString, Help: "with --archived: whose archived prompt (default: the one with no tenant)"},
+			{Name: "after", Kind: ArgInt, Help: "with --archived: only versions above this one: the next page"},
 		},
 		Build: func(v Values) (Request, error) {
+			if v.Bool("archived") || v.Has("tenant") || v.Has("after") {
+				return promptArchiveHistoryRequest(v)
+			}
 			q := url.Values{}
 			for _, k := range []string{"limit", "before"} {
 				if v.Has(k) {
@@ -35,7 +41,7 @@ func init() {
 			}
 			return Request{Method: "GET", Path: promptPath(v.String("name")) + "/versions", Query: q}, nil
 		},
-		Print: printPromptHistory,
+		PrintArgs: printPromptHistoryArgs,
 	})
 	register(Command{
 		Path:    []string{"prompt", "diff"},

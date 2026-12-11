@@ -133,6 +133,8 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/prompts/render", "read"},
 	{"POST", "/admin/v1/prompts/push", "change"},
 	{"POST", "/admin/v1/prompts/archive/import", "admin"},
+	{"GET", "/admin/v1/prompts/archive", "read"},
+	{"GET", "/admin/v1/prompts/archive/{name}/versions", "read"},
 	{"PUT", "/admin/v1/operations/{name}/prompt", "change"},
 	{"POST", "/admin/v1/playground/runs", "change"},
 	{"GET", "/v1/prompts/{name}", "call"},
@@ -385,7 +387,8 @@ var coreSchemas = map[string]any{
 	"PromptSpec": core.PromptSpec{}, "PromptMessage": core.PromptMessage{}, "PromptVariable": core.PromptVariable{},
 	"PromptExample": core.PromptExample{}, "PromptLabelsSpec": core.PromptLabelsSpec{}, "PromptSettings": core.PromptSettings{},
 	"ResolvedPrompt": core.ResolvedPrompt{}, "PromptVersionRef": core.PromptVersionRef{}, "CheckResult": core.CheckResult{},
-	"PromptVersionStats": core.PromptVersionStats{},
+	"PromptVersionStats": core.PromptVersionStats{}, "PromptArchiveCount": core.PromptArchiveCount{},
+	"ArchivedPromptSummary": core.ArchivedPromptSummary{}, "ArchivedPromptVersion": core.ArchivedPromptVersion{},
 
 	// evals:
 	"TestSettings": core.TestSettings{},

@@ -636,6 +636,17 @@ var contractCases = []contractCase{
 	{name: "PromptArchiveResult", value: PromptArchiveResult{Inserted: 3, Skipped: 1, OutOfOrder: 1, DryRun: true},
 		keys:   "inserted skipped out_of_order dry_run",
 		always: "inserted skipped out_of_order dry_run"},
+	{name: "ArchivedPromptSummary",
+		value: ArchivedPromptSummary{Tenant: "acme", Name: "support/a", Versions: 2, OldestAt: t0, NewestAt: t0.Add(time.Hour), Source: "git",
+			ReadOnly: true},
+		keys:   "tenant name versions oldest_at newest_at source read_only",
+		always: "tenant name versions oldest_at newest_at source read_only"},
+	{name: "PromptArchiveCount", value: PromptArchiveCount{Prompts: 3, Tenants: 2}, keys: "prompts tenants", always: "prompts tenants"},
+	{name: "ArchivedPromptVersion",
+		value: ArchivedPromptVersion{Version: 1, Spec: raw, Source: "git", OriginAt: t0, OriginBy: "ana", Meta: raw, ExternalID: "x1",
+			ImportedAt: t0, ImportedBy: "importer"},
+		keys:   "version spec source origin_at origin_by meta external_id imported_at imported_by",
+		always: "version spec source origin_at origin_by meta external_id imported_at imported_by"},
 
 	// tenancy: privacy routing, picks and tenant keys.
 	{name: "PrivacyNeed", value: need, keys: "zdr no_training regions", always: ""},

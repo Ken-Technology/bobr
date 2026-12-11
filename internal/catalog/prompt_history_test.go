@@ -15,7 +15,7 @@ func TestPromptHistoryBuild(t *testing.T) {
 	prepare := func(words []string, v Values) Request {
 		t.Helper()
 		c, _, ok := Find(words)
-		if !ok || c.Write || c.Print == nil {
+		if !ok || c.Write || (c.Print == nil && c.PrintArgs == nil) {
 			t.Fatalf("%v: found %v", words, ok)
 		}
 		req, err := c.Prepare(v)
