@@ -329,7 +329,7 @@ func init() {
 		contractCase{name: "TraceComment",
 			value: TraceComment{ID: "01900000-0000-7000-8000-000000000003", Project: "p", TraceID: "0af7651916cd43dd8448eb211c80319c",
 				SpanID: "b7ad6b7169203331", SessionID: "sess-42", Author: "ana@example.com", Text: "wrong tool", CreatedAt: t0,
-				Sealed: []byte("sealed")},
+				Sealed: []byte("sealed"), PostedBy: "k-admin"},
 			keys:   "id trace_id span_id session_id author text created_at",
 			always: "id author text created_at"},
 		contractCase{name: "TraceMedia",

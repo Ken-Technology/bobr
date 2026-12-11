@@ -33,10 +33,10 @@ func commentTraces(t *testing.T, st *store.PG) {
 	putTrace(t, st, []core.SpanRecord{span}, []core.CallRow{row})
 }
 
-// comment is a comment of author on a target, its sealed body the bytes "sealed-<n>".
+// comment is a comment of author on a target, posted by the key of that name, its sealed body the bytes "sealed-<n>".
 func comment(project, traceID, spanID, sessionID, author string, n int) (core.TraceComment, []byte) {
 	return core.TraceComment{ID: core.NewID(), Project: project, TraceID: traceID, SpanID: spanID, SessionID: sessionID,
-		Author: author, CreatedAt: spanT0.Add(time.Duration(n) * time.Second)}, fmt.Appendf(nil, "sealed-%d", n)
+		Author: author, PostedBy: author, CreatedAt: spanT0.Add(time.Duration(n) * time.Second)}, fmt.Appendf(nil, "sealed-%d", n)
 }
 
 func putComment(t *testing.T, st *store.PG, c core.TraceComment, sealed []byte) {
@@ -291,7 +291,7 @@ func TestDeleteComment(t *testing.T) {
 	if err := st.DeleteComment(ctx, "demo", mine.ID, "k-change", false); err != nil {
 		t.Fatalf("the author deletes: %v", err)
 	}
-	want := "comment " + theirs.ID + " was written by someone else; only its author or an admin key can delete it"
+	want := "comment " + theirs.ID + " was posted by another key; only that key or an admin key can delete it"
 	if err := st.DeleteComment(ctx, "demo", theirs.ID, "k-change", false); !errors.Is(err, core.ErrConflict) || err.Error() != want {
 		t.Fatalf("another author: %v", err)
 	}
@@ -306,6 +306,40 @@ func TestDeleteComment(t *testing.T) {
 			err.Error() != "comment "+id+" does not exist" {
 			t.Fatalf("delete %s: %v", id, err)
 		}
+	}
+}
+
+// Whose comment it is to delete is the key that posted it, not its author; a comment stored with no poster, from
+// before posted_by was kept, is an admin key's to delete only.
+func TestDeleteCommentChecksThePoster(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	commentTraces(t, st)
+	imported, sealed := comment("demo", traceT, "", "", "alice", 1)
+	imported.PostedBy = "k-admin"
+	putComment(t, st, imported, sealed)
+	var postedBy string
+	if err := st.Pool().QueryRow(ctx, `SELECT posted_by FROM trace_comments WHERE id = $1`, imported.ID).Scan(&postedBy); err != nil ||
+		postedBy != "k-admin" {
+		t.Fatalf("posted_by %q (%v), want k-admin", postedBy, err)
+	}
+	if err := st.DeleteComment(ctx, "demo", imported.ID, "alice", false); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("the key named like the author: %v, want ErrConflict", err)
+	}
+	if err := st.DeleteComment(ctx, "demo", imported.ID, "k-admin", false); err != nil {
+		t.Fatalf("the key that posted it: %v", err)
+	}
+
+	before := core.NewID()
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO trace_comments (id, project, trace_id, author, body)
+		VALUES ($1, 'demo', $2, 'alice', 'x')`, before, traceT); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteComment(ctx, "demo", before, "alice", false); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("a comment with no poster, by its author: %v, want ErrConflict", err)
+	}
+	if err := st.DeleteComment(ctx, "demo", before, "alice", true); err != nil {
+		t.Fatalf("a comment with no poster, by an admin key: %v", err)
 	}
 }
 
@@ -341,5 +375,49 @@ func TestCommentsStayInProject(t *testing.T) {
 	}
 	if got := listComments(t, st, "demo", traceT, "", ""); len(got) != 1 {
 		t.Fatalf("demo lists %+v", got)
+	}
+}
+
+// A session's comment goes with the session, as a trace's comment goes with its trace: a comment dated long before
+// keep_days, as an import from another tool dates it, stays while the session holds a trace summary or a call
+// outside traces, and goes once neither is left.
+func TestRetentionKeepsSessionCommentWhileItsSessionHasATrace(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	commentTraces(t, st) // traceT in sess-c; listT2, a gateway row outside traces, in sess-r
+	refresh(t, st, 1)
+	old := spanT0.AddDate(-1, 0, 0)
+	for _, session := range []string{"sess-c", "sess-r"} {
+		c, sealed := comment("demo", "", "", session, "ana@example.com", 1)
+		c.CreatedAt = old
+		putComment(t, st, c, sealed)
+	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO trace_comments (id, project, session_id, author, body, created_at)
+		VALUES ($1, 'demo', 'sess-gone', 'ana@example.com', 'x', $2)`, core.NewID(), old); err != nil {
+		t.Fatal(err)
+	}
+	retain := func(before time.Time) {
+		t.Helper()
+		for {
+			n, err := st.DeleteTracesBefore(ctx, "demo", before, 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n == 0 {
+				return
+			}
+		}
+	}
+	count := func(session string) int {
+		return traceRows(t, st, `SELECT count(*) FROM trace_comments WHERE session_id = $1`, session)
+	}
+
+	retain(spanT0) // both traces are newer than before; every comment is older
+	if c, r, gone := count("sess-c"), count("sess-r"), count("sess-gone"); c != 1 || r != 1 || gone != 0 {
+		t.Fatalf("with the traces kept: sess-c %d, sess-r %d, sess-gone %d comments; want 1, 1 and 0", c, r, gone)
+	}
+	retain(spanT0.AddDate(1, 0, 0)) // now traceT is older; sess-r's ledger row stays, as rows always do
+	if c, r := count("sess-c"), count("sess-r"); c != 0 || r != 1 {
+		t.Fatalf("with traceT gone: sess-c %d, sess-r %d comments; want 0 and 1", c, r)
 	}
 }

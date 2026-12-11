@@ -7,11 +7,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
@@ -157,5 +160,91 @@ func TestEvalImportOriginRuns(t *testing.T) {
 	resp, out = srv.Do(t, "POST", "/admin/v1/eval/labels/import?format=csv", `{"file":"subject,rubric,labeler\n","external_id":"x"}`)
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(out), "for bobr eval import only") {
 		t.Fatalf("label import with an external id: %d %s, want 400", resp.StatusCode, out)
+	}
+}
+
+// eoStore fails PutResults and UpdateRun while down is set, the way a server that stops between an import's run and
+// its results leaves the run; with twin set, a successful PutResults is followed by another run taking twin as its
+// external id, the way a second import of the same run that finishes first does.
+type eoStore struct {
+	core.Store
+	down *atomic.Bool
+	twin string
+}
+
+var errEOStopped = errors.New("the server stopped")
+
+func (s eoStore) PutResults(ctx context.Context, k core.EvalKeys, results []core.EvalResult) (int, error) {
+	if s.down.Load() {
+		return 0, errEOStopped
+	}
+	n, err := s.Store.PutResults(ctx, k, results)
+	if err != nil || s.twin == "" || len(results) == 0 {
+		return n, err
+	}
+	run, err := s.Store.GetEvalRun(ctx, results[0].Project, results[0].RunID)
+	if err != nil {
+		return n, err
+	}
+	twin := *run
+	twin.ID, twin.ExternalID, twin.CreatedAt = core.NewID(), s.twin, time.Time{}
+	return n, s.Store.CreateRun(ctx, &twin)
+}
+
+func (s eoStore) UpdateRun(ctx context.Context, r *core.EvalRun, ifStatus ...string) error {
+	if s.down.Load() {
+		return errEOStopped
+	}
+	return s.Store.UpdateRun(ctx, r, ifStatus...)
+}
+
+// An import whose results were never stored holds no external id, so importing the run again writes it.
+func TestEvalImportRunWithoutResultsIsNotSkipped(t *testing.T) {
+	down := new(atomic.Bool)
+	srv := servertest.Start(t, func(p *api.Parts) { p.Store = eoStore{Store: p.Store, down: down} })
+	down.Store(true)
+	if resp, out := eoImport(t, srv, eoDated, ""); resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("the import the server stopped in: %d %s, want 500", resp.StatusCode, out)
+	}
+	down.Store(false)
+	var held int
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM eval_runs WHERE external_id = 'exp-7'`).Scan(&held); err != nil || held != 0 {
+		t.Fatalf("%d runs hold exp-7 with no results stored (%v), want 0", held, err)
+	}
+	resp, out := eoImport(t, srv, eoDated, "")
+	var ans eoAnswer
+	if err := json.Unmarshal(out, &ans); err != nil || resp.StatusCode != http.StatusOK || len(ans.Runs) != 1 ||
+		ans.Runs[0].ExternalID != "exp-7" || len(ans.Skipped) != 0 {
+		t.Fatalf("the import again: %d %s, want exp-7 written", resp.StatusCode, out)
+	}
+	var results int
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM eval_results WHERE run_id = $1`, ans.Runs[0].ID).Scan(&results); err != nil || results != 2 {
+		t.Fatalf("the run holds %d results (%v), want 2", results, err)
+	}
+}
+
+// When another import took the external id while this one stored its results, this one answers 409 and its run is
+// marked failed, without the id.
+func TestEvalImportExternalIDTakenMeanwhile(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.Store = eoStore{Store: p.Store, down: new(atomic.Bool), twin: "exp-7"} })
+	resp, out := eoImport(t, srv, eoDated, "")
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(out), "exp-7") {
+		t.Fatalf("an import whose id was taken meanwhile: %d %s, want 409 naming exp-7", resp.StatusCode, out)
+	}
+	rows, err := srv.Store.Pool().Query(context.Background(), `SELECT status, COALESCE(external_id, '') FROM eval_runs
+		WHERE kind = 'import' ORDER BY external_id NULLS FIRST`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for rows.Next() {
+		var status, external string
+		if err := rows.Scan(&status, &external); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, status+" "+external)
+	}
+	if rows.Err() != nil || strings.Join(got, ", ") != "failed , done exp-7" {
+		t.Fatalf("runs %q (%v), want this import's failed with no id and the other's done with exp-7", got, rows.Err())
 	}
 }

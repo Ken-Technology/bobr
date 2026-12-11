@@ -250,7 +250,7 @@ func (s *PG) GetTrace(ctx context.Context, project, traceID string) (*core.Trace
 // DeleteTracesBefore deletes, in one transaction and statements of at most batch rows, the spans of up to 100
 // traces of project that ended before before, the captures of those spans that have no call id, then the
 // summaries, comments, media and dirty marks of those traces once no span of them is left, and comments on a
-// session only written before before. It answers every row it deleted: 0 means nothing is left. Ledger rows
+// session only dated before before whose session is gone. It answers every row it deleted: 0 means nothing is left. Ledger rows
 // are never deleted, nor the capture of a model-call span, which is its row's and follows capture_days.
 func (s *PG) DeleteTracesBefore(ctx context.Context, project string, before time.Time, batch int) (int64, error) {
 	if batch < 1 {
@@ -324,9 +324,16 @@ func (s *PG) DeleteTracesBefore(ctx context.Context, project string, before time
 				}
 			}
 		}
-		// Comments on a session only.
-		_, err = exec(`DELETE FROM trace_comments WHERE id IN (SELECT id FROM trace_comments
-			WHERE project = $1 AND trace_id = '' AND created_at < $2 LIMIT $3)`, project, before, batch)
+		// Comments on a session only, once the session is gone, as a trace's go with its trace: no summary and no
+		// call outside traces (what a session is, see ListSessions) carries it, nor a span of a trace not summarized
+		// yet. Its own date only keeps a newer comment, so an imported comment dated long ago stays with its session.
+		_, err = exec(`DELETE FROM trace_comments WHERE id IN (SELECT c.id FROM trace_comments c
+			WHERE c.project = $1 AND c.trace_id = '' AND c.created_at < $2
+			AND NOT EXISTS (SELECT 1 FROM traces t WHERE t.project = $1 AND t.session_id = c.session_id)
+			AND NOT EXISTS (SELECT 1 FROM calls r WHERE r.project = $1 AND r.session_id = c.session_id AND r.parent_span_id = '')
+			AND NOT EXISTS (SELECT 1 FROM traces_dirty d JOIN spans s ON s.project = d.project AND s.trace_id = d.trace_id
+				WHERE d.project = $1 AND s.session_id = c.session_id)
+			LIMIT $3)`, project, before, batch)
 		return err
 	})
 	if err != nil {

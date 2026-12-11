@@ -133,7 +133,7 @@ func TestCommentRoles(t *testing.T) {
 	}
 	resp, out = del(keys[core.RoleChange], admins.ID)
 	wantError(t, resp, out, http.StatusForbidden, "forbidden",
-		"comment "+admins.ID+" was written by someone else; only its author or an admin key can delete it")
+		"comment "+admins.ID+" was posted by another key; only that key or an admin key can delete it")
 	resp, out = del(keys[core.RoleRead], mine.ID)
 	wantError(t, resp, out, http.StatusForbidden, "forbidden", "")
 	if got := commentList(t, srv, keys[core.RoleRead], "trace="+agentTrace); len(got) != 2 {
@@ -151,6 +151,31 @@ func TestCommentRoles(t *testing.T) {
 	wantError(t, resp, out, http.StatusNotFound, "not_found", "comment "+admins.ID+" does not exist")
 	if got := commentList(t, srv, keys[core.RoleRead], "trace="+agentTrace); len(got) != 0 {
 		t.Fatalf("after the deletes: %+v", got)
+	}
+}
+
+// A comment belongs to the key that posted it, not to the name it carries: a comment an admin key imported with the
+// author k-change is not the k-change key's to delete.
+func TestCommentImportedAuthorIsNotTheOwner(t *testing.T) {
+	srv := postAgentRun(t)
+	keys := rolesKeys(t, srv)
+	imported := commentOK(t, srv, keys[core.RoleAdmin],
+		`{"trace_id":"`+agentTrace+`","text":"from the old tool","author":"k-change","at":"2025-03-01T10:00:00Z"}`)
+	mine := commentOK(t, srv, keys[core.RoleChange], `{"trace_id":"`+agentTrace+`","text":"looks slow"}`)
+	if imported.Author != "k-change" || mine.Author != "k-change" {
+		t.Fatalf("authors %q and %q, want k-change", imported.Author, mine.Author)
+	}
+	del := func(key, id string) (*http.Response, []byte) {
+		return srv.Do(t, "DELETE", "/admin/v1/comments/"+id, "", "Authorization", "Bearer "+key)
+	}
+	resp, out := del(keys[core.RoleChange], imported.ID)
+	wantError(t, resp, out, http.StatusForbidden, "forbidden",
+		"comment "+imported.ID+" was posted by another key; only that key or an admin key can delete it")
+	if resp, out = del(keys[core.RoleChange], mine.ID); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the change key deletes the comment it posted: %d %s", resp.StatusCode, out)
+	}
+	if resp, out = del(keys[core.RoleAdmin], imported.ID); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the admin key deletes the imported comment: %d %s", resp.StatusCode, out)
 	}
 }
 

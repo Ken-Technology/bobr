@@ -144,7 +144,7 @@ func (a *API) postComment(w http.ResponseWriter, r *http.Request) {
 		createdAt = in.At.UTC().Truncate(time.Microsecond)
 	}
 	c := core.TraceComment{ID: core.NewID(), Project: p.Project, TraceID: in.TraceID, SpanID: in.SpanID,
-		SessionID: in.SessionID, Author: author, Text: text, CreatedAt: createdAt}
+		SessionID: in.SessionID, Author: author, Text: text, CreatedAt: createdAt, PostedBy: p.Name}
 	sealed, err := box.Seal([]byte(text), commentAAD(p.Project, c.ID))
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
@@ -157,7 +157,7 @@ func (a *API) postComment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, c)
 }
 
-// deleteComment deletes the caller's own comment; admin deletes any.
+// deleteComment deletes a comment the caller's key posted, whatever author it names; admin deletes any.
 func (a *API) deleteComment(w http.ResponseWriter, r *http.Request) {
 	if a.p.TraceComments == nil {
 		a.notBuilt(w, r)
