@@ -18,14 +18,15 @@ type Sample = components['schemas']['Sample'];
 type TestAnswer = components['schemas']['VendorTestAnswer'];
 
 const METHODS = ['POST', 'PUT', 'GET'];
-const EXPRS: { key: 'request' | 'response' | 'usage' | 'error'; label: string; hint: string }[] = [
+const EXPRS: { key: 'request' | 'response' | 'usage' | 'error' | 'refuse'; label: string; hint: string }[] = [
   { key: 'request', label: 'Request', hint: "CEL over req: the vendor's request body" },
   { key: 'response', label: 'Response', hint: 'CEL over req and resp: the canonical answer' },
   { key: 'usage', label: 'Usage', hint: 'Optional. CEL: the usage of the call' },
   { key: 'error', label: 'Error', hint: 'Optional. CEL: the error kind of a non-2xx answer' },
+  { key: 'refuse', label: 'Refuse', hint: 'Optional. CEL: a refusal message from a 2xx answer; "" means the answer stands' },
 ];
 
-type MapForm = Record<'method' | 'path' | 'request' | 'response' | 'usage' | 'error', string>;
+type MapForm = Record<'method' | 'path' | 'request' | 'response' | 'usage' | 'error' | 'refuse', string>;
 interface SampleForm { id: number; type: string; request: string; response: string; status: string; headers?: Record<string, string> }
 interface Run { text: string; answer?: TestAnswer; error?: string }
 
@@ -51,7 +52,9 @@ export function VendorMappingPanel({ object, onClose, onSaved }: { object: ApiOb
   const [type, setType] = useState(types[0] ?? '');
   const [maps, setMaps] = useState<Record<string, MapForm>>(() => Object.fromEntries(types.map((t) => {
     const m: Mapping = stored.mapping![t];
-    return [t, { method: m.method ?? '', path: m.path, request: m.request, response: m.response, usage: m.usage ?? '', error: m.error ?? '' }];
+    return [t, {
+      method: m.method ?? '', path: m.path, request: m.request, response: m.response, usage: m.usage ?? '', error: m.error ?? '', refuse: m.refuse ?? '',
+    }];
   })));
   const [samples, setSamples] = useState<SampleForm[]>(() => (stored.samples ?? []).map((s) => ({
     id: nextId++, type: s.type, request: pretty(s.request), response: pretty(s.response), status: s.status === undefined ? '' : String(s.status), headers: s.headers,
@@ -86,6 +89,7 @@ export function VendorMappingPanel({ object, onClose, onSaved }: { object: ApiOb
       mapping[t] = {
         ...(m.method ? { method: m.method } : {}), path: m.path, request: m.request, response: m.response,
         ...(m.usage.trim() ? { usage: m.usage } : {}), ...(m.error.trim() ? { error: m.error } : {}),
+        ...(m.refuse.trim() ? { refuse: m.refuse } : {}),
       };
     }
     return { spec: { ...stored, mapping, samples: parsedSamples.samples } };
@@ -144,7 +148,7 @@ export function VendorMappingPanel({ object, onClose, onSaved }: { object: ApiOb
             <input className="input mono" value={m.path} autoComplete="off" spellCheck={false} onChange={(e) => setMap({ path: e.target.value })} />
           </Field>
         </div>
-        {EXPRS.map((x) => <div key={x.key}>{area(x.label, m[x.key], (v) => setMap({ [x.key]: v }), { hint: x.hint, rows: x.key === 'error' ? 2 : 4 })}</div>)}
+        {EXPRS.map((x) => <div key={x.key}>{area(x.label, m[x.key], (v) => setMap({ [x.key]: v }), { hint: x.hint, rows: x.key === 'error' || x.key === 'refuse' ? 2 : 4 })}</div>)}
 
         <h3 className="vf-h">Samples</h3>
         {samples.map((s, i) => s.type === type && (

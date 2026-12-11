@@ -23,6 +23,7 @@ type Mapping struct {
 	Response string `json:"response"`         // builds the canonical answer from req and resp
 	Usage    string `json:"usage,omitempty"`  // builds the usage; "" means none
 	Error    string `json:"error,omitempty"`  // names the error kind of a non-2xx answer; "" means the standard table
+	Refuse   string `json:"refuse,omitempty"` // a refusal message from a 2xx answer; "" (or none) means the answer stands
 }
 
 // Sample is one recorded vendor answer a mapping is checked on at write time.
@@ -78,6 +79,7 @@ func validateMapping(s *VendorSpec, p *problems) {
 			required   bool
 		}{
 			{"request", m.Request, true}, {"response", m.Response, true}, {"usage", m.Usage, false}, {"error", m.Error, false},
+			{"refuse", m.Refuse, false},
 		} {
 			switch {
 			case e.expr == "" && e.required:

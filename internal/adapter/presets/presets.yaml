@@ -62,6 +62,12 @@
   types: [transcription, speech]
   docs_url: https://developers.deepgram.com/reference
 
+- name: deepinfra
+  adapter: openai
+  base_url: https://api.deepinfra.com/v1/openai
+  types: [chat, embedding, image]
+  docs_url: https://docs.deepinfra.com/
+
 - name: deepseek
   adapter: openai
   base_url: https://api.deepseek.com

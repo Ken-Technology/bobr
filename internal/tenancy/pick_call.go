@@ -21,7 +21,8 @@ import (
 func (st *state) pickCall() error {
 	own, policy, pick := st.res.ModelName, st.res.Settings.Picks, st.in.Pick
 	if !core.ValidName(pick) {
-		// The API refuses such a value first; it is caller text, so it is never echoed.
+		// The API turns an alias into its model and refuses a value that is no name or alias first, so this is an
+		// alias nothing holds. It is caller text, so it is never echoed.
 		return badRequest(core.CodePickNotAllowed, "the pick is not a model name")
 	}
 	pm, ok := core.AllowedPick(policy, own, pick)

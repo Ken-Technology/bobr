@@ -50,6 +50,29 @@ curl -s "$BOBR_URL/v1/audio/transcriptions" -H "Authorization: Bearer $BOBR_KEY"
 
 `response_format` is `json` (the default, `{"text": "..."}`), `text` or `verbose_json`, which adds the language, the duration, the segments and the words. `diarize: true` asks the vendor to tell the speakers apart, and each segment then names its `speaker`.
 
+`multichannel: true` (`-F multichannel=true` in the form) asks for one transcript per audio channel, for a recording with one speaker on each channel, such as a phone call:
+
+```sh
+curl -s "$BOBR_URL/v1/audio/transcriptions" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: call.notes' -H 'Content-Type: application/json' \
+  -d '{"url": "https://media.example/calls/0412.wav", "multichannel": true, "response_format": "verbose_json"}'
+```
+
+```json
+{"task": "transcribe", "language": "en", "duration": 12.5, "text": "hello\nworld.",
+ "segments": [{"id": 0, "start": 0, "end": 0.5, "text": "Hello", "channel": 0},
+              {"id": 1, "start": 0.6, "end": 1, "text": "world.", "channel": 1}],
+ "channels": [{"channel": 0, "text": "hello", "language": "en", "words": [{"word": "Hello", "start": 0, "end": 0.5}]},
+              {"channel": 1, "text": "world.", "words": [{"word": "world.", "start": 0.6, "end": 1}]}]}
+```
+
+- `channels` holds one entry per channel, in channel order, each with its text, the language the vendor detected on it and its words. The top-level `words` stay empty: each channel holds its own.
+- Each segment names its `channel`, and its `speaker` too when the call also asked to diarize.
+- `text` is the channels' texts joined with a newline, in channel order, so `json` and `text` answer that. `language` is the first channel's.
+- Only `deepgram` serves it, and a `mapped` vendor whose transcription mapping reads `req.multichannel`. `openai`, `elevenlabs`, `wire` and any other `mapped` vendor answer `unavailable` before any call, so the route tries its next vendor.
+- Deepgram bills each channel's audio, so a `deepgram` answer's units are the audio's seconds times the channels it answered: 12.5 seconds of stereo audio are 25 units. `duration` stays the audio's length.
+- A `deepgram` vendor whose static `query` sets `multichannel=true` answers every call this way, since Deepgram splits and bills the channels of every call it is sent. One whose static `query` sets `multichannel` to anything else answers a multichannel call `unavailable` before any call: Deepgram would mix the channels.
+
 **Speech.** The answer is the whole audio, buffered, with the `Content-Type` of its format (`audio/mpeg` for the default `mp3`):
 
 ```sh

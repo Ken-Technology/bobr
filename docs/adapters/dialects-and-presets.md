@@ -128,6 +128,7 @@ azure-openai      openai      (--base-url)                                      
 bedrock           bedrock     https://bedrock-runtime.{region}.amazonaws.com    chat
 cerebras          openai      https://api.cerebras.ai/v1                        chat
 deepgram          deepgram    https://api.deepgram.com                          transcription,speech
+deepinfra         openai      https://api.deepinfra.com/v1/openai               chat,embedding,image
 deepseek          openai      https://api.deepseek.com                          chat
 elevenlabs        elevenlabs  https://api.elevenlabs.io                         speech,transcription
 fireworks         openai      https://api.fireworks.ai/inference/v1             chat,embedding
@@ -145,6 +146,8 @@ vllm              openai      http://localhost:8000/v1                          
 xai               openai      https://api.x.ai/v1                               chat,image
 ```
 
+`deepinfra` is DeepInfra's OpenAI-compatible API; it answers images as base64 only. For its native API (reference images, its own cost) add a [mapped vendor](mapped.md#a-native-image-api-deepinfra).
+
 `azure-openai` has no base URL: give yours with `--base-url`. The `mistral` preset is Mistral's OCR on the `mistral` adapter; Mistral's chat is OpenAI-compatible, so add it with `--adapter openai --base-url https://api.mistral.ai/v1`. `ollama`, `vllm` and `lmstudio` run on your own machine, and bobr reaches them only while `BOBR_OUTBOUND_PRIVATE` is `allow` (the default).
 
 `bobr vendor add <name> --preset P` starts from preset `P`, and any other flag overrides its field:
@@ -157,7 +160,7 @@ bobr vendor add demo-azure --preset azure-openai --base-url https://demo-proj.op
 An unknown preset is a usage error (exit 2) that lists the presets:
 
 ```text
-bobr vendor add: unknown preset "nosuch"; the presets are: anthropic, azure-openai, bedrock, cerebras, deepgram, deepseek, elevenlabs, fireworks, gemini, groq, lmstudio, mistral, ollama, openai, openrouter, together, vertex-anthropic, vertex-gemini, vllm, xai
+bobr vendor add: unknown preset "nosuch"; the presets are: anthropic, azure-openai, bedrock, cerebras, deepgram, deepinfra, deepseek, elevenlabs, fireworks, gemini, groq, lmstudio, mistral, ollama, openai, openrouter, together, vertex-anthropic, vertex-gemini, vllm, xai
 ```
 
 In the app, the Vendors screen has **Add from preset**, which fills the vendor form from a preset and shows the preset's API docs link.

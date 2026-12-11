@@ -132,6 +132,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/prompts/{name}/check", "read"},
 	{"POST", "/admin/v1/prompts/render", "read"},
 	{"POST", "/admin/v1/prompts/push", "change"},
+	{"POST", "/admin/v1/prompts/archive/import", "admin"},
 	{"PUT", "/admin/v1/operations/{name}/prompt", "change"},
 	{"POST", "/admin/v1/playground/runs", "change"},
 	{"GET", "/v1/prompts/{name}", "call"},
@@ -803,8 +804,9 @@ func callRoute(op *openapi3.Operation) bool {
 }
 
 // TestOpenAPIDryRun checks that every audited write (a route that takes
-// X-Bobr-Reason) has a dry run, that no other route but the A/B archive import
-// has one, and that the writes that are not config changes take neither.
+// X-Bobr-Reason) has a dry run, that no other route but the A/B and prompt
+// archive imports has one, and that the writes that are not config changes take
+// neither.
 func TestOpenAPIDryRun(t *testing.T) {
 	doc := loadDoc(t)
 	// Writes that take a reason but change no config, so they have no dry run.
@@ -816,6 +818,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 	dryRunOnly := map[string]bool{
 		// the A/B archive: history, not config; a client sending a file in batches checks each batch first.
 		"POST /admin/v1/ab/archive/import": true,
+		// the prompt archive: it appends to the archive, which is not the registry.
+		"POST /admin/v1/prompts/archive/import": true,
 	}
 	audited := 0
 	for path, item := range doc.Paths.Map() {

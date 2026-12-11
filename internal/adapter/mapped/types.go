@@ -332,9 +332,19 @@ func checkImage(req *core.ImageRequest, r *core.ImageResponse) error {
 }
 
 // checkTranscribe: the text may be empty; the duration is 0 or more (bad_output).
-func checkTranscribe(_ *core.TranscribeRequest, r *core.TranscribeResponse) error {
+func checkTranscribe(req *core.TranscribeRequest, r *core.TranscribeResponse) error {
 	if r.Duration < 0 {
 		return answerError(core.ErrBadOutput, "the duration must be 0 or more")
+	}
+	for _, c := range r.Channels {
+		if !req.Multichannel || c.Channel < 0 {
+			return answerError(core.ErrBadOutput, "channels answer only a multichannel call, each numbered 0 or more")
+		}
+	}
+	for _, s := range r.Segments {
+		if s.Channel != nil && (!req.Multichannel || *s.Channel < 0) {
+			return answerError(core.ErrBadOutput, "a segment's channel answers only a multichannel call, numbered 0 or more")
+		}
 	}
 	return nil
 }

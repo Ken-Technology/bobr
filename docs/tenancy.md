@@ -135,7 +135,13 @@ error: invalid: invalid vendor spec: privacy.evidence: is required when a claim 
 
 It exits 5, and nothing is written.
 
-**A `request` claim needs `request.headers` or `request.body`.** bobr adds those headers and top-level body fields to the vendor request only on a call that needs that property and that this vendor serves. `fake-r` claims `zdr` on request, so a `zdr` call it serves carries `"zdr": true` and `"data_collection": "deny"` in its body, and other calls do not ([What happens on a call](#what-happens-on-a-call) shows both). It works only on a vendor whose adapter sends request fields: `openai`, `anthropic`, `mapped` and `wire` do, and no other adapter does yet. A `request` claim on a vendor of another adapter is refused when it is written:
+**A `request` claim needs `request.headers` or `request.body`.** bobr adds those headers and top-level body fields to the vendor request only on a call that needs that property and that this vendor serves. `fake-r` claims `zdr` on request, so a `zdr` call it serves carries `"zdr": true` and `"data_collection": "deny"` in its body, and other calls do not ([What happens on a call](#what-happens-on-a-call) shows both). It works only on a vendor whose adapter sends request fields: `openai`, `anthropic`, `mapped`, `wire` and `deepgram` do, and no other adapter does yet. `deepgram` sends the body fields as query parameters, since Deepgram takes its options in the query: a Deepgram vendor whose operator has their own evidence that Deepgram's `mip_opt_out` option keeps a request out of its model training can declare it as a claim, and `mip_opt_out=true` then goes only on the calls that need `no-training`, while a static `query` of `mip_opt_out=true` sends it on every call. A static `query` that sets the same parameter to another value fails such a call closed:
+
+```sh
+bobr set vendor dg --patch '{"privacy":{"no_training":"request","request":{"body":{"mip_opt_out":true}}}}' --reason "mip_opt_out on request"
+```
+
+A `request` claim on a vendor of another adapter is refused when it is written:
 
 ```sh
 bobr set vendor fake-g --spec "{\"adapter\": \"gemini\", \"base_url\": \"$FAKE_A/v1beta\", \"privacy\": {\"zdr\": \"request\", \"request\": {\"headers\": {\"X-Zero-Retention\": \"on\"}}}}" --reason "try a request claim" --dry-run
@@ -190,7 +196,7 @@ In a registry file (`bobr export`, `bobr apply`), a vendor with every claim look
 kind: vendor
 name: fake-y
 spec:
-  adapter: openai                  # openai, anthropic, mapped and wire send request fields
+  adapter: openai                  # openai, anthropic, mapped, wire and deepgram send request fields
   base_url: http://127.0.0.1:9901/v1
   key_ref: fake-y                  # the stored key: bobr vendor key set fake-y --value -
   privacy:
@@ -489,7 +495,7 @@ spec:
 
 ### A pick for one call
 
-A call picks with the header `X-Bobr-Pick: alt-1`, or `pick` in the native body. bobr does not read the OpenAI body's `model` as a pick, since every OpenAI client sends one, and it does not pick through `X-Bobr-Variant`, since a variant is an experiment arm. Picking needs only `call`.
+A call picks with the header `X-Bobr-Pick: alt-1`, or `pick` in the native body. A model's [alias](concepts/models-vendors-and-routes.md#aliases) picks that model too, in any case, and may end in `@<level>` to set the call's thinking level. bobr does not read the OpenAI body's `model` as a pick, since every OpenAI client sends one, and it does not pick through `X-Bobr-Variant`, since a variant is an experiment arm. Picking needs only `call`.
 
 ```sh
 ask -H 'X-Bobr-Operation: support.pickable' -H 'X-Bobr-Pick: alt-1'
@@ -519,7 +525,7 @@ HTTP/1.1 400 Bad Request
 | Stored | Yes | The picked model serves; `picked` is its name |
 | Stored | No longer (the list changed, or the key was revoked) | The operation's model serves; `picked` keeps the stored model's name. Never refused |
 
-A value that is not a model name is 400 `invalid` ("X-Bobr-Pick must be a model name"). A pick never weakens privacy: a picked model with no vendor that meets the requirement fails with `privacy_unmet`, and bobr does not swap in another model:
+A value that cannot be a model name or alias, such as one with a space or a suffix that is not `@<level>`, is 400 `invalid` ("X-Bobr-Pick must be a model name or alias"); a well-formed name no model holds is 400 `pick_not_allowed`. A pick never weakens privacy: a picked model with no vendor that meets the requirement fails with `privacy_unmet`, and bobr does not swap in another model:
 
 ```sh
 bobr resolve --op support.pickable --pick alt-1 --privacy zdr

@@ -408,6 +408,62 @@ func TestAudioTranscriptionRoute(t *testing.T) {
 	wantError(t, resp, raw, http.StatusNotFound, "not_found", "")
 }
 
+// multichannel reaches the adapter from the form and from JSON, and verbose_json renders the channels beside
+// the segments.
+func TestAudioTranscriptionMultichannel(t *testing.T) {
+	srv, stub := audioSetup(t)
+	zero, one := 0, 1
+	stub.setTranscribe(func(context.Context, *core.TranscribeRequest) (*core.TranscribeResponse, error) {
+		return &core.TranscribeResponse{
+			Text: "hello\nworld.", Language: "en", Duration: 12.5,
+			Channels: []core.TranscribeChannel{
+				{Channel: 0, Text: "hello", Language: "en", Words: []core.TranscribeWord{{Word: "hello", Start: 0, End: 0.5}}},
+				{Channel: 1, Text: "world."},
+			},
+			Segments: []core.TranscribeSegment{
+				{ID: 0, Start: 0, End: 0.5, Text: "hello", Channel: &zero},
+				{ID: 1, Start: 0.6, End: 1, Text: "world.", Channel: &one},
+			},
+			Usage: core.Usage{Units: 25, UnitKind: core.UnitSecond},
+		}, nil
+	})
+	transcribe := func(body, contentType string) (*http.Response, []byte) {
+		t.Helper()
+		return srv.Do(t, "POST", "/v1/audio/transcriptions", body, "Content-Type", contentType, core.HeaderOperation, "call.transcribe")
+	}
+
+	body, ct := audioForm(t, "a.wav", "audio/wav", []byte("RIFF"), "multichannel", "true", "response_format", "verbose_json")
+	resp, raw := transcribe(body, ct)
+	want := `{"task":"transcribe","language":"en","duration":12.5,"text":"hello\nworld.",` +
+		`"segments":[{"id":0,"start":0,"end":0.5,"text":"hello","channel":0},{"id":1,"start":0.6,"end":1,"text":"world.","channel":1}],` +
+		`"channels":[{"channel":0,"text":"hello","language":"en","words":[{"word":"hello","start":0,"end":0.5}]},{"channel":1,"text":"world."}]}`
+	if resp.StatusCode != http.StatusOK || !sameJSON(t, decode(t, raw), want) {
+		t.Fatalf("verbose: %d %s, want %s", resp.StatusCode, raw, want)
+	}
+	if got := stub.lastT(t); !got.Multichannel {
+		t.Fatalf("the stub got %+v", got)
+	}
+	capReq, _ := audioCapture(t, srv, resp.Header.Get(core.HeaderCallID))
+	if !strings.Contains(capReq, `"multichannel":true`) {
+		t.Fatalf("captured request %s", capReq)
+	}
+
+	resp, raw = transcribe(`{"data":"aGk=","multichannel":true}`, "application/json")
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(raw)) != `{"text":"hello\nworld."}` || !stub.lastT(t).Multichannel {
+		t.Fatalf("json: %d %s", resp.StatusCode, raw)
+	}
+	body, ct = audioForm(t, "a.wav", "audio/wav", []byte("RIFF"), "multichannel", "false")
+	if resp, raw = transcribe(body, ct); resp.StatusCode != http.StatusOK || stub.lastT(t).Multichannel {
+		t.Fatalf("false: %d %s", resp.StatusCode, raw)
+	}
+
+	maybe, maybeType := audioForm(t, "a.wav", "audio/wav", []byte("RIFF"), "multichannel", "maybe")
+	for _, c := range []struct{ body, ct string }{{maybe, maybeType}, {`{"data":"aGk=","multichannel":"yes"}`, "application/json"}} {
+		resp, raw := transcribe(c.body, c.ct)
+		wantOpenAIError(t, resp, raw, http.StatusBadRequest, "invalid", "multichannel must be true or false")
+	}
+}
+
 // A media URL the adapter needs as bytes is fetched with the route's media client, and not at all when
 // fetching is off.
 func TestAudioTranscriptionFetch(t *testing.T) {

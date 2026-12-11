@@ -40,7 +40,7 @@ var (
 	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60, Scope: "project", Sampling: true, Buckets: 2, IgnoreFields: []string{"user_ref"}, Plan: "off", HoldMS: 500, Predict: &yes}, Capture: &yes, Privacy: &need, Picks: &picks, TenantKeys: TenantKeysRequired, Flex: &flex, EvalGate: EvalGateRequired}
 	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000,
 		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra, NoTemperature: &yes}
-	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
+	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Aliases: []string{"lab/m1"}, Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
 		NoTemperature: true, ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
 	expSpec     = ExperimentSpec{Operation: "op1", Control: "default", Unit: UnitTenant, Primary: MetricRef{Metric: "cost_per_call", Better: BetterLower}, Guardrails: []Guardrail{{Metric: "error_rate", MaxWorse: 0.02, Relative: true}}, Metrics: []string{"outcome:reply"}, OutcomeWindowSeconds: 3600, MDE: 0.05, PlannedUnits: 1000, Alpha: 0.05, Mode: ExperimentModeFixed, AutoStop: &yes, State: ExperimentConcluded, StartedAt: &t0, EndedAt: &t1, EndReason: "concluded", Shipped: "concise"}
 	phase       = Phase{Number: 2, Start: t0, End: &t1, ChangeID: 7, Weights: map[string]int{"default": 50, "concise": 50}, Arms: []string{"concise", "default"}, Variants: []Variant{{Name: "default", Weight: 50, Settings: sett}}}
@@ -56,7 +56,7 @@ var (
 	archArm     = ABArchiveArm{Name: "short", Control: true, Description: "d", Config: raw}
 	dialect     = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter}
 	unitRule    = UnitRule{When: map[string]string{FactSize: "1024x1024"}, PerUnit: 0.04}
-	mapping     = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'"}
+	mapping     = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'", Refuse: "''"}
 	sample      = Sample{Type: TypeChat, Request: raw, Status: 200, Headers: map[string]string{"x-request-id": "r1"}, Response: raw}
 	reqVal      = Request{System: []ContentPart{part}, Messages: []Message{{Role: RoleUser, Content: []ContentPart{part}}}, Tools: []Tool{{Name: "lookup"}}, ToolChoice: &ToolChoice{Mode: "auto"}, ResponseFormat: &ResponseFormat{Type: "text"}, MaxTokens: 10, Temperature: f(0.2), TopP: f(0.9), Stop: []string{"\n"}, Thinking: ThinkingHigh, Stream: true, PromptCacheKey: "k", SessionID: "s", Format: "native", Variables: map[string]string{"name": "Ana"}, Extra: map[string]json.RawMessage{"x": raw}}
 	pmsg        = PromptMessage{Role: RoleUser, Content: "Hi {{name}}", Placeholder: "history"}
@@ -101,7 +101,7 @@ var contractCases = []contractCase{
 		always: "vendor vendor_model"},
 	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}, Pool: &budPool}, keys: "vendors pool", always: "vendors"},
 	{name: "ModelSpec", value: model,
-		keys:   "family catalog types capabilities price route",
+		keys:   "family catalog aliases types capabilities price route",
 		always: "types route"},
 	{name: "CachePolicy", value: *sett.Cache, keys: "response ttl_seconds scope sampling buckets ignore_fields plan hold_ms predict", always: ""},
 	{name: "PromptRef", value: PromptRef{Name: "p", Label: "prod", Version: 4}, keys: "name label version", always: "name"},
@@ -497,7 +497,7 @@ var contractCases = []contractCase{
 	// adapters:
 	{name: "Dialect", value: dialect, keys: "thinking stream_usage cost_field", always: ""},
 	{name: "UnitRule", value: unitRule, keys: "when per_unit", always: "when per_unit"},
-	{name: "Mapping", value: mapping, keys: "method path request response usage error", always: "path request response"},
+	{name: "Mapping", value: mapping, keys: "method path request response usage error refuse", always: "path request response"},
 	{name: "Sample", value: sample, keys: "type request status headers response", always: "type request response"},
 	{name: "MediaInput",
 		value: MediaInput{URL: "https://example.com/a.wav", Data: []byte("RIFF"), MIME: "audio/wav", Name: "a.wav",
@@ -560,16 +560,18 @@ var contractCases = []contractCase{
 		keys: "verdicts usage", always: "verdicts usage"},
 	{name: "TranscribeRequest",
 		value: TranscribeRequest{Media: MediaInput{URL: "https://example.com/a.wav"}, Language: "en", Prompt: "p", ResponseFormat: TranscribeVerbose,
-			TimestampGranularities: []string{"word"}, Diarize: true},
-		keys:   "media language prompt response_format timestamp_granularities diarize",
+			TimestampGranularities: []string{"word"}, Diarize: true, Multichannel: true},
+		keys:   "media language prompt response_format timestamp_granularities diarize multichannel",
 		always: "media"},
 	{name: "TranscribeResponse",
 		value: TranscribeResponse{Text: "hi", Language: "en", Duration: 1.5, Segments: []TranscribeSegment{{Text: "hi"}},
-			Words: []TranscribeWord{{Word: "hi"}}, Usage: usage},
-		keys:   "text language duration segments words usage",
+			Words: []TranscribeWord{{Word: "hi"}}, Channels: []TranscribeChannel{{Text: "hi"}}, Usage: usage},
+		keys:   "text language duration segments words channels usage",
 		always: "text usage"},
-	{name: "TranscribeSegment", value: TranscribeSegment{ID: 1, Start: 0.5, End: 1.5, Text: "hi", Speaker: "s0"},
-		keys: "id start end text speaker", always: "id start end text"},
+	{name: "TranscribeSegment", value: TranscribeSegment{ID: 1, Start: 0.5, End: 1.5, Text: "hi", Speaker: "s0", Channel: new(int)},
+		keys: "id start end text speaker channel", always: "id start end text"},
+	{name: "TranscribeChannel", value: TranscribeChannel{Channel: 1, Text: "hi", Language: "en", Words: []TranscribeWord{{Word: "hi"}}},
+		keys: "channel text language words", always: "channel text"},
 	{name: "TranscribeWord", value: TranscribeWord{Word: "hi", Start: 0.5, End: 1, Speaker: "s0"},
 		keys: "word start end speaker", always: "word start end"},
 	{name: "SpeakRequest",
@@ -605,6 +607,14 @@ var contractCases = []contractCase{
 			MeanInputTokens: 120.5, MeanOutputTokens: 40.25},
 		keys:   "version calls refused errors cost_usd p50_ms p95_ms mean_input_tokens mean_output_tokens",
 		always: "version calls refused errors cost_usd p50_ms p95_ms mean_input_tokens mean_output_tokens"},
+	{name: "ArchivedPrompt",
+		value: ArchivedPrompt{Tenant: "acme", Name: "support/a", Spec: PromptSpec{Type: "text", Text: "t"}, Source: "git", OriginAt: t0,
+			OriginBy: "ana", Meta: raw, ExternalID: "x1"},
+		keys:   "tenant name spec source origin_at origin_by meta external_id",
+		always: "name spec origin_at external_id"},
+	{name: "PromptArchiveResult", value: PromptArchiveResult{Inserted: 3, Skipped: 1, OutOfOrder: 1, DryRun: true},
+		keys:   "inserted skipped out_of_order dry_run",
+		always: "inserted skipped out_of_order dry_run"},
 
 	// tenancy: privacy routing, picks and tenant keys.
 	{name: "PrivacyNeed", value: need, keys: "zdr no_training regions", always: ""},

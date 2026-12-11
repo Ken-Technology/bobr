@@ -30,6 +30,7 @@ type TranscribeRequest struct {
 	ResponseFormat         string     `json:"response_format,omitempty"`         // the caller's format; the route renders the answer
 	TimestampGranularities []string   `json:"timestamp_granularities,omitempty"` // "segment", "word"
 	Diarize                bool       `json:"diarize,omitempty"`
+	Multichannel           bool       `json:"multichannel,omitempty"` // one transcript per audio channel
 }
 
 // TranscribeResponse is the canonical transcription answer. An empty Text is a valid answer (silence).
@@ -39,6 +40,8 @@ type TranscribeResponse struct {
 	Duration float64             `json:"duration,omitempty"` // seconds
 	Segments []TranscribeSegment `json:"segments,omitempty"`
 	Words    []TranscribeWord    `json:"words,omitempty"`
+	// Channels is set for a multichannel request, in channel order; Text is their texts joined with "\n".
+	Channels []TranscribeChannel `json:"channels,omitempty"`
 	Usage    Usage               `json:"usage"`
 }
 
@@ -49,6 +52,15 @@ type TranscribeSegment struct {
 	End     float64 `json:"end"`
 	Text    string  `json:"text"`
 	Speaker string  `json:"speaker,omitempty"` // set when the request asked to diarize
+	Channel *int    `json:"channel,omitempty"` // set for a multichannel request
+}
+
+// TranscribeChannel is the transcript of one audio channel of a multichannel request.
+type TranscribeChannel struct {
+	Channel  int              `json:"channel"`
+	Text     string           `json:"text"`
+	Language string           `json:"language,omitempty"`
+	Words    []TranscribeWord `json:"words,omitempty"`
 }
 
 // TranscribeWord is one word of a transcript, with its times in seconds.

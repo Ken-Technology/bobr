@@ -58,8 +58,12 @@ var audioExt = map[string]string{
 // Transcribe posts the media to t.BaseURL (trailing "/" trimmed) + "/audio/transcriptions" as multipart form
 // data. OpenAI cannot fetch a URL, so a URL input is fetched first through req.Media.Bytes. The vendor always
 // gets json or verbose_json, since bobr reads the usage from the JSON answer; the route writes a caller's text.
-// Every failure is a *core.VendorError.
+// Every failure is a *core.VendorError. A multichannel request is unavailable, before any call: the route tries
+// its next vendor.
 func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.TranscribeRequest) (*core.TranscribeResponse, error) {
+	if req.Multichannel {
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: openai cannot transcribe channels apart"}
+	}
 	data, err := req.Media.Bytes(ctx)
 	if err != nil {
 		return nil, mediaError(err)

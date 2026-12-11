@@ -44,10 +44,10 @@ var speakFormats = map[string]speakFormat{
 // (Deepgram's voices are models), else the vendor model. A "flux-" model posts to {base_url}/v2/speak, any other
 // to {base_url}/v1/speak, with the same query, body and headers. A speed goes in the query as speed=<value>;
 // Deepgram's own range applies, and its 400 is bad_request. Instructions are not sent. voice_settings is
-// unavailable: Deepgram takes none, and bobr never drops them. The answer is read up to req.MaxBytes; the usage
-// is the characters Deepgram reports in dg-char-count, else the input's characters, counted by bobr. Every
-// failure is a *core.VendorError; audio over the cap, or none, comes back as a response that carries the usage,
-// together with the error.
+// unavailable: Deepgram takes none, and bobr never drops them. A privacy request claim's body fields go in the
+// query (see withClaim). The answer is read up to req.MaxBytes; the usage is the characters Deepgram reports in
+// dg-char-count, else the input's characters, counted by bobr. Every failure is a *core.VendorError; audio over
+// the cap, or none, comes back as a response that carries the usage, together with the error.
 func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakRequest) (*core.SpeakResponse, error) {
 	f, ok := speakFormats[req.ResponseFormat]
 	if !ok {
@@ -68,7 +68,10 @@ func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakReque
 	if req.Speed > 0 {
 		pairs = append(pairs, [2]string{"speed", strconv.FormatFloat(req.Speed, 'f', -1, 64)})
 	}
-	q := query(t, pairs...)
+	q, err := withClaim(query(t, pairs...), t)
+	if err != nil {
+		return nil, err
+	}
 	path := speakPath
 	if strings.HasPrefix(q.Get("model"), "flux-") { // the model sent: a vendor's static query wins
 		path = fluxSpeakPath
