@@ -88,7 +88,7 @@ func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.Trans
 	multi := q.Get("multichannel") == "true" // what Deepgram is sent, which shapes and bills its answer
 	if req.Multichannel && !multi {
 		// Deepgram would mix the channels into one transcript; another vendor of the route may split them.
-		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: vendor " + t.Vendor + "'s static query turns multichannel off"}
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: vendor " + t.Vendor + "'s static query turns multichannel off"}
 	}
 
 	var body []byte

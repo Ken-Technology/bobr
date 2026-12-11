@@ -99,7 +99,7 @@ What each adapter sends:
 | `elevenlabs` | sent as `voice_settings.speed`, unless `voice_settings.speed` is set, which wins | sent with exactly the keys set | not sent |
 | `wire` | sent | `unavailable` (not part of the wire protocol yet) | sent |
 
-**A field an adapter cannot send is never dropped.** The adapter answers `unavailable` before any vendor call, so the route tries its next vendor; with none left, the call fails with 502 `unavailable`. bobr does not check a vendor's own ranges (Deepgram's speed range, for one): the vendor's 400 is `bad_request`, as for any field.
+**`speed` and `voice_settings` are never dropped.** Every adapter sends `speed`. One that cannot send `voice_settings` answers `unavailable` before any vendor call, so the route tries its next vendor; with none left, the call fails with 502 `unavailable`. `instructions` is different: `deepgram` and `elevenlabs` leave it out, and the call goes on without it. bobr does not check a vendor's own ranges (Deepgram's speed range, for one): the vendor's 400 is `bad_request`, as for any field.
 
 **Deepgram's voices are models.** A `voice` that starts with `aura-` or `flux-` is the model sent, else the vendor model is. A model that starts with `flux-` posts to Deepgram's `/v2/speak`, any other to `/v1/speak`, with the same query, body and headers.
 
@@ -137,12 +137,13 @@ curl -s "$BOBR_URL/v1/images/edits" -H "Authorization: Bearer $BOBR_KEY" \
        "images": [{"image_url": "https://img.example.com/mug.png"}, {"image_url": "data:image/png;base64,iVBORw0KGgo..."}]}'
 ```
 
-Which adapters serve an edit: `openai` posts the JSON edit body to the vendor's `/images/edits`; `mapped` serves it only when its image mapping's `request` reads `req.images` (and `req.mask`, for an edit with a mask); every other adapter, `wire` included, answers `unavailable` before any call, so the route goes on to its next vendor and a reference image is never dropped. That refusal is a failed attempt like any `unavailable` answer: it writes its row and counts toward the vendor's circuit for that model, so send edits to a model whose route starts with a vendor that serves them.
+Which adapters serve an edit: `openai` posts the JSON edit body to the vendor's `/images/edits`; `mapped` serves it only when its image mapping's `request` reads `req.images` (and `req.mask`, for an edit with a mask); every other adapter, `wire` included, answers `unavailable` before any call, so the route goes on to its next vendor and a reference image is never dropped. That refusal writes its row like any failed attempt, but it never counts toward the vendor's circuit, so edits never hold up that model's generations. A route that starts with a vendor that serves edits saves the extra attempt.
 
 ## What every type shares
 
 - **Headers.** The same as rerank. In: `X-Bobr-Operation`, `X-Bobr-Tenant`, `X-Bobr-Entity`, `X-Bobr-Unit`, `X-Bobr-Run`, `X-Bobr-Variant` and `traceparent`. Out: `X-Bobr-Call-Id`, `X-Bobr-Vendor`, `X-Bobr-Model`, `X-Bobr-Cost`, `X-Bobr-Fell-Back` and `X-Bobr-Trace-Id`.
 - **One ledger row per attempt,** refused and failed ones included.
+- **A call an adapter cannot serve as asked** (`voice_settings`, `multichannel`, a `response_format` it cannot give, an image edit) is refused `unavailable` before anything is sent. It writes its row and the route tries its next vendor, but it never counts toward the vendor's circuit: a client that keeps sending such calls never blocks the ordinary calls on that model.
 - **Fallback by error kind.** A route vendor's `on` map says what each kind does; with none, `bad_request`, `refused` and `canceled` stop the call and the other kinds try the next vendor. An image call stops on `timeout` too (see [Media](#media)).
 - **The admit step.** Budgets and spend caps cover these calls as they cover chat.
 - **No response cache** (`X-Bobr-Cache: off`) and no bobr prompt-cache markers.

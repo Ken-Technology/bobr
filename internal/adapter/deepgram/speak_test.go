@@ -56,8 +56,10 @@ func TestSpeakFluxAndSpeed(t *testing.T) {
 	if _, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "aura-2", nil), req); err != nil {
 		t.Fatal(err)
 	}
-	if got := srv.one(t); got.Path != "/v2/speak" || got.RawQuery != "encoding=mp3&model=flux-aria-en&speed=0.85" {
-		t.Fatalf("got %s?%s", got.Path, got.RawQuery)
+	// The same headers as /v1/speak: the answer is audio, not JSON.
+	if got := srv.one(t); got.Path != "/v2/speak" || got.RawQuery != "encoding=mp3&model=flux-aria-en&speed=0.85" ||
+		got.Header.Get("Accept") != "*/*" || got.Header.Get("Content-Type") != "application/json" || got.Header.Get("Authorization") != "Token k-dg" {
+		t.Fatalf("got %s?%s, headers %v", got.Path, got.RawQuery, got.Header)
 	}
 
 	// No speed: none sent, and an aura voice stays on /v1/speak.
@@ -76,8 +78,8 @@ func TestSpeakFluxAndSpeed(t *testing.T) {
 	if _, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "flux-aria-en", nil), req); err != nil {
 		t.Fatal(err)
 	}
-	if got := srv.one(t); got.Path != "/v2/speak" || got.RawQuery != "encoding=mp3&model=flux-aria-en&speed=1" {
-		t.Fatalf("got %s?%s", got.Path, got.RawQuery)
+	if got := srv.one(t); got.Path != "/v2/speak" || got.RawQuery != "encoding=mp3&model=flux-aria-en&speed=1" || got.Header.Get("Accept") != "*/*" {
+		t.Fatalf("got %s?%s, Accept %q", got.Path, got.RawQuery, got.Header.Get("Accept"))
 	}
 }
 
@@ -88,7 +90,7 @@ func TestSpeakVoiceSettingsUnavailable(t *testing.T) {
 		VoiceSettings: &core.VoiceSettings{Stability: &stability}}
 	_, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "aura-2", nil), req)
 	var ve *core.VendorError
-	if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable {
+	if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || !ve.NotSent {
 		t.Fatalf("voice_settings: %v", err)
 	}
 	if n := len(srv.requests()); n != 0 {
@@ -150,7 +152,7 @@ func TestSpeakFormats(t *testing.T) {
 	srv := newRecorder(t, 200, mp3Head("2"), []byte("ID3"))
 	_, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "aura-2", nil),
 		&core.SpeakRequest{Input: "Hi", ResponseFormat: "ulaw", MaxBytes: 1 << 20})
-	if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || ve.Message != "bobr: deepgram cannot give response_format ulaw" {
+	if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != "bobr: deepgram cannot give response_format ulaw" {
 		t.Fatalf("ulaw: %+v", ve)
 	}
 	if n := len(srv.requests()); n != 0 {

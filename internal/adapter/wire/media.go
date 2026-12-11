@@ -113,7 +113,7 @@ type transcribeAnswer struct {
 // call, so the route tries its next vendor, and an answer that holds channels is bad_output.
 func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.TranscribeRequest) (*core.TranscribeResponse, error) {
 	if req.Multichannel {
-		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: wire cannot transcribe channels apart"}
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: wire cannot transcribe channels apart"}
 	}
 	body := transcribeBody{Model: t.VendorModel, MIME: req.Media.MIME, Name: req.Media.Name, Language: req.Language,
 		Prompt: req.Prompt, Diarize: req.Diarize, ResponseFormat: req.ResponseFormat, TimestampGranularities: req.TimestampGranularities}
@@ -165,7 +165,7 @@ type speakBody struct {
 // before any call.
 func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakRequest) (*core.SpeakResponse, error) {
 	if req.VoiceSettings != nil { // another vendor of the route may take them
-		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: vendor " + t.Vendor + " takes no voice_settings"}
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: vendor " + t.Vendor + " takes no voice_settings"}
 	}
 	resp, err := a.send(ctx, t, Paths[core.TypeSpeech], "*/*", speakBody{Model: t.VendorModel, SpeakRequest: req})
 	if err != nil {
@@ -277,7 +277,7 @@ type imageAnswer struct {
 // vendor and no reference image is dropped.
 func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
 	if len(req.Images) > 0 || req.Mask != nil {
-		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: a wire vendor cannot edit images"}
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: a wire vendor cannot edit images"}
 	}
 	var ans imageAnswer
 	if err := a.post(ctx, t, Paths[core.TypeImage], imageBody{Model: t.VendorModel, ImageRequest: req}, &ans); err != nil {

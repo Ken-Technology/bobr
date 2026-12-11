@@ -28,7 +28,7 @@ func TestImageEditsNeedReqImages(t *testing.T) {
 	url, got = testVendor(t, 200, []byte(`{"data": [{"b64": "aGk="}]}`))
 	_, err = New(nil).Image(ctx, target(url, spec(`{"prompt": req.prompt}`)), edit)
 	var ve *core.VendorError
-	if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || len(got()) != 0 {
+	if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || !ve.NotSent || len(got()) != 0 {
 		t.Fatalf("no req.images: %v, %d requests", err, len(got()))
 	}
 
@@ -36,7 +36,7 @@ func TestImageEditsNeedReqImages(t *testing.T) {
 	masked.Mask = &core.MediaInput{URL: "data:image/png;base64,aGk="}
 	url, got = testVendor(t, 200, []byte(`{"data": [{"b64": "aGk="}]}`))
 	_, err = New(nil).Image(ctx, target(url, spec(`{"prompt": req.prompt, "refs": req.images.map(i, i.url)}`)), &masked)
-	if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || len(got()) != 0 {
+	if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || !ve.NotSent || len(got()) != 0 {
 		t.Fatalf("mask not read: %v, %d requests", err, len(got()))
 	}
 

@@ -242,7 +242,7 @@ func TestTranscribeMultichannelUnavailable(t *testing.T) {
 	tg, got := audioServer(t, answerJSON(`{"text":"a"}`))
 	resp, err := New(nil).Transcribe(context.Background(), tg,
 		&core.TranscribeRequest{Media: core.MediaInput{Data: []byte("RIFF")}, Multichannel: true})
-	if ve := vendorError(t, err); resp != nil || ve.Kind != core.ErrUnavailable || ve.Message != "bobr: openai cannot transcribe channels apart" {
+	if ve := vendorError(t, err); resp != nil || ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != "bobr: openai cannot transcribe channels apart" {
 		t.Fatalf("%+v, %+v", resp, ve)
 	}
 	if n := len(got()); n != 0 {
@@ -370,7 +370,7 @@ func TestSpeakVoiceSettingsUnavailable(t *testing.T) {
 	req := hello28()
 	req.VoiceSettings = &core.VoiceSettings{Stability: &s}
 	_, err := New(nil).Speak(context.Background(), tg, req)
-	if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || ve.Message != "bobr: vendor fake-a takes no voice_settings" {
+	if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != "bobr: vendor fake-a takes no voice_settings" {
 		t.Fatalf("voice_settings: %+v", ve)
 	}
 	if n := len(got()); n != 0 {

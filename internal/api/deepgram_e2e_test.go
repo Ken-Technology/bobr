@@ -146,7 +146,7 @@ func TestDeepgramSpeech(t *testing.T) {
 	}
 	q := dgQuery(t, got[0].Query)
 	if got[0].Path != "/v1/speak" || q.Get("model") != "aura-2-thalia-en" || q.Get("encoding") != "mp3" || q.Get("mip_opt_out") != "true" ||
-		got[0].Headers["Authorization"] != "Token k-dg" || string(got[0].Body) != `{"text":"Hello there, this is a test."}` {
+		got[0].Headers["Authorization"] != "Token k-dg" || got[0].Headers["Accept"] != "*/*" || string(got[0].Body) != `{"text":"Hello there, this is a test."}` {
 		t.Fatalf("the fake got %s?%s, headers %v, body %s", got[0].Path, got[0].Query, got[0].Headers, got[0].Body)
 	}
 
@@ -157,7 +157,7 @@ func TestDeepgramSpeech(t *testing.T) {
 		t.Fatalf("row = %+v", row)
 	}
 
-	// A flux voice goes to /v2/speak, and the speed goes in the query.
+	// A flux voice goes to /v2/speak with the same headers, and the speed goes in the query.
 	resp, raw = srv.Do(t, "POST", "/v1/audio/speech", `{"input": "Hi", "voice": "flux-aria-en", "speed": 0.8}`, core.HeaderOperation, "call.dgvoice")
 	if resp.StatusCode != http.StatusOK || len(raw) != 1024 {
 		t.Fatalf("flux: status %d, %d bytes", resp.StatusCode, len(raw))
@@ -168,8 +168,8 @@ func TestDeepgramSpeech(t *testing.T) {
 	}
 	q = dgQuery(t, got[1].Query)
 	if got[1].Method != "POST" || got[1].Path != "/v2/speak" || q.Get("model") != "flux-aria-en" || q.Get("speed") != "0.8" ||
-		q.Get("encoding") != "mp3" || q.Get("mip_opt_out") != "true" {
-		t.Fatalf("flux: the fake got %s %s?%s", got[1].Method, got[1].Path, got[1].Query)
+		q.Get("encoding") != "mp3" || q.Get("mip_opt_out") != "true" || got[1].Headers["Accept"] != "*/*" || got[1].Headers["Authorization"] != "Token k-dg" {
+		t.Fatalf("flux: the fake got %s %s?%s, headers %v", got[1].Method, got[1].Path, got[1].Query, got[1].Headers)
 	}
 
 	// voice_settings: Deepgram takes none, so the call fails unavailable before any vendor call.
@@ -180,6 +180,30 @@ func TestDeepgramSpeech(t *testing.T) {
 	}
 	if n := len(dgFakeRequests(t, fake)); n != 2 {
 		t.Fatalf("voice_settings: the fake got %d requests, want 2", n)
+	}
+}
+
+// TestDeepgramRefusalLeavesTheCircuitClosed: a call Deepgram cannot serve is refused before anything is sent, so
+// however often a caller sends one, the vendor's circuit stays closed for the plain calls on the same model.
+func TestDeepgramRefusalLeavesTheCircuitClosed(t *testing.T) {
+	srv, fake := dgSetup(t)
+	srv.MustCLI(t, "model", "add", "aura-x", "--type", "speech", "--tier", "fake-dg=aura-2")
+	srv.MustCLI(t, "price", "set", "aura-x", "--per-unit", "0.00005", "--unit-kind", "character")
+	srv.MustCLI(t, "op", "add", "call.dgvoice", "--group", "support", "--type", "speech", "--model", "aura-x")
+
+	for i := range 6 {
+		resp, raw := srv.Do(t, "POST", "/v1/audio/speech", `{"input": "Hi", "voice": "aura-2-thalia-en", "voice_settings": {"stability": 0.5}}`,
+			core.HeaderOperation, "call.dgvoice")
+		if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "unavailable") {
+			t.Fatalf("voice_settings call %d: %d %s", i+1, resp.StatusCode, raw)
+		}
+	}
+	resp, raw := srv.Do(t, "POST", "/v1/audio/speech", `{"input": "Hi", "voice": "aura-2-thalia-en"}`, core.HeaderOperation, "call.dgvoice")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-dg" {
+		t.Fatalf("plain call after the refusals: %d %s", resp.StatusCode, raw)
+	}
+	if n := len(dgFakeRequests(t, fake)); n != 1 {
+		t.Fatalf("the fake got %d requests, want 1", n)
 	}
 }
 

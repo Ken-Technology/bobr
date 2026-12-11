@@ -36,6 +36,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"math/big"
 	"net"
 	"net/http"
 	"net/url"
@@ -105,7 +106,7 @@ func (a *Adapter) send(ctx context.Context, t core.Target, path string, q url.Va
 	}
 	hr.Header.Set("Content-Type", contentType)
 	accept := "application/json"
-	if path == speakPath {
+	if path == speakPath || path == fluxSpeakPath {
 		accept = "*/*" // the answer is the audio
 	}
 	hr.Header.Set("Accept", accept)
@@ -158,8 +159,9 @@ func query(t core.Target, pairs ...[2]string) url.Values {
 // withClaim adds a privacy request claim's body fields (t.ExtraBody) to q as query parameters. Deepgram takes its
 // options in the query, so a claim such as {"mip_opt_out": true} is sent as mip_opt_out=true. A string goes
 // unquoted, a boolean or number as its JSON text. A parameter q already holds (the vendor's static query, or
-// bobr's own) must hold the same text, and is sent once. Any other value (an object, an array or null), or another
-// text, is kind privacy, before any call: the claim cannot be sent as declared, so the route tries its next vendor.
+// bobr's own) must hold the same value (see sameValue), and is sent once, as q holds it. Any other value (an object,
+// an array or null), or another value in q, is kind privacy, before any call: the claim cannot be sent as declared,
+// so the route tries its next vendor.
 func withClaim(q url.Values, t core.Target) (url.Values, error) {
 	for _, k := range slices.Sorted(maps.Keys(t.ExtraBody)) {
 		s, ok := claimScalar(t.ExtraBody[k])
@@ -168,7 +170,7 @@ func withClaim(q url.Values, t core.Target) (url.Values, error) {
 				Message: "bobr: a deepgram request claim's body field " + k + " must be a string, number or boolean: the call was not sent"}
 		}
 		if q.Has(k) {
-			if q.Get(k) != s {
+			if !sameValue(q.Get(k), v, s) {
 				return nil, &core.VendorError{Kind: core.ErrPrivacy,
 					Message: "bobr: the query sets " + k + ", which a privacy claim sets to another value: the call was not sent"}
 			}
@@ -177,6 +179,27 @@ func withClaim(q url.Values, t core.Target) (url.Values, error) {
 		q.Set(k, s)
 	}
 	return q, nil
+}
+
+// sameValue reports whether have, a query parameter's text, holds the claim's value v, whose query text is s: the
+// same text, a boolean in any case (True is true), or a JSON number of the same value (1.0 is 1, 2.5e2 is 250).
+// Any other text, such as 0x10 or +1 for a number, is another value.
+func sameValue(have string, v any, s string) bool {
+	if have == s {
+		return true
+	}
+	switch v.(type) {
+	case bool:
+		return strings.EqualFold(have, s)
+	case json.Number:
+		if !json.Valid([]byte(have)) {
+			return false
+		}
+		x, okX := new(big.Rat).SetString(have)
+		y, okY := new(big.Rat).SetString(s)
+		return okX && okY && x.Cmp(y) == 0
+	}
+	return false
 }
 
 // classify maps an error answer to a VendorError with the table in this package's doc comment.
