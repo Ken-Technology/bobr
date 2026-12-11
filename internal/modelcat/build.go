@@ -119,7 +119,8 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 			}
 			seen[rv.Vendor] = true
 			nv := rv
-			nv.VendorModel, nv.Capabilities, nv.Price = l.VendorModel, nil, nil
+			// The new model's capabilities decide what the entry accepts: its own capabilities and no_temperature go.
+			nv.VendorModel, nv.Capabilities, nv.NoTemperature, nv.Price = l.VendorModel, nil, nil, nil
 			nv.On = maps.Clone(rv.On)
 			nv.Credential, nv.Send = "", nil // output only, never written
 			price := buildPrice(snap.Vendors[rv.Vendor].Catalog, offer, hasOffer, l, from, rv)

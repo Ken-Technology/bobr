@@ -409,6 +409,36 @@ func TestBuildSpecPrices(t *testing.T) {
 	}
 }
 
+// A built entry drops the old entry's no_temperature with its capabilities: the new model's capabilities, from the
+// catalog, decide whether a call at it sends a temperature.
+func TestBuildSpecDropsEntryNoTemperature(t *testing.T) {
+	st := newCatStore()
+	st.offers = []core.Offer{
+		{Provider: "demo-a", ProviderModel: "swift-3", ModelID: "acme/swift-3", Capabilities: core.Capabilities{Tools: true}},
+		{Provider: "demo-b", ProviderModel: "swift-3", ModelID: "acme/swift-3", Capabilities: core.Capabilities{Tools: true, NoTemperature: true}},
+	}
+	s := newCatService(t, st)
+	keep := false
+	from := swift2()
+	from.Route[1].Vendors[0].NoTemperature = &keep // swift-2 at fake-b takes a temperature
+	from.Route[1].Vendors[0].Capabilities = &core.Capabilities{}
+	listed := map[string]core.Listing{"fake-a": listing("fake-a", "swift-3", "acme/swift-3"), "fake-b": listing("fake-b", "swift-3", "acme/swift-3")}
+	got, err := s.buildSpec(context.Background(), st.snap, from, swift3(), listed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Capabilities.NoTemperature {
+		t.Fatalf("capabilities %+v: an offer that takes no temperature is enough to send none", got.Capabilities)
+	}
+	for _, tier := range got.Route {
+		for _, rv := range tier.Vendors {
+			if rv.NoTemperature != nil || rv.Capabilities != nil || !rv.DropsTemperature(got.Capabilities) {
+				t.Errorf("entry %s: no_temperature %v, capabilities %v; want neither, and no temperature sent", rv.Vendor, rv.NoTemperature, rv.Capabilities)
+			}
+		}
+	}
+}
+
 func TestBuildSpecCapabilities(t *testing.T) {
 	st := newCatStore()
 	levels := func(ls ...core.ThinkingLevel) []core.ThinkingLevel { return ls }
