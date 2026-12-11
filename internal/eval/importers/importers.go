@@ -37,6 +37,7 @@ type Run struct {
 	At         *time.Time // when the run was made, in the tool it came from; nil for none
 	By         string     // who made it there; "" for none
 	ExternalID string     // its id there; "" for none
+	Tenant     string     // the tenant it belongs to; "" for none
 }
 
 // Label is one person's label from an old tool. Subject is a case id, call id or external id.

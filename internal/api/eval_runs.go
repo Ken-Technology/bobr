@@ -74,7 +74,11 @@ func (a *API) listRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	f := core.RunFilter{Suite: q.Get("suite"), Cursor: q.Get("cursor")}
+	f := core.RunFilter{Suite: q.Get("suite"), Tenant: q.Get("tenant"), Cursor: q.Get("cursor")}
+	if !core.ValidTenant(f.Tenant) {
+		adminBadRequest(w, "tenant must be at most 256 bytes of plain text, with no space at either end")
+		return
+	}
 	var ok bool
 	if f.Kind, ok = evalEnum(w, r, "kind", runKinds); !ok {
 		return

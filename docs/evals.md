@@ -809,6 +809,13 @@ scores:
     at: scored_at
 ```
 
+An import can also name the tenant its runs belong to, when they hold one customer's history: `--tenant`, or a json mapping's `run_tenant` (a path from the file's root, which wins over the flag). It needs an `admin` key, like `--at` and `--by`, and follows the tenant rule: at most 256 bytes of plain text, with no space at either end. The run answers it as `tenant`, and `bobr eval list --tenant acme` (`GET /admin/v1/eval/runs?tenant=acme`) lists that tenant's runs only. A key bound to a tenant reaches no eval route, these included: read a tenant's runs with a project key.
+
+```sh
+bobr eval import --format json --file acme-results.json --map map.yaml --tenant acme --external-id acme-2025-03
+bobr eval list --kind import --tenant acme
+```
+
 An imported score never decides a gate: a gate whose baseline is an imported run (`recorded:<run>/<candidate>`) answers undecided.
 
 People's labels from before can come too: `bobr label import --file labels.csv`, with an `admin` key, adds them as labels that calibration counts. A label on an answer people already labelled in the app becomes a second person's label on it.
