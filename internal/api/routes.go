@@ -142,6 +142,8 @@ func (a *API) Routes() []Route {
 
 		{"POST /v1/images/generations", core.RoleCall, FormatOpenAI, a.imageGenerations},
 
+		{"POST /v1/images/edits", core.RoleCall, FormatOpenAI, a.imageEdits},
+
 		{"GET /admin/v1/calls/{id}/verdicts", core.RoleRead, FormatAdmin, a.callVerdicts},
 
 		{"POST /admin/v1/vendors/{name}/test", core.RoleAdmin, FormatAdmin, a.vendorTest},

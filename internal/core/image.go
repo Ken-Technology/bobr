@@ -13,6 +13,9 @@ type Imager interface {
 // MaxImages is the most images one call may ask for.
 const MaxImages = 10
 
+// MaxImageInputs is the most reference images one edit may send.
+const MaxImageInputs = 16
+
 // ImageRequest is the canonical image request. The model is the target's, never a field here.
 type ImageRequest struct {
 	Prompt         string `json:"prompt"`
@@ -22,6 +25,10 @@ type ImageRequest struct {
 	ResponseFormat string `json:"response_format,omitempty"` // "url" | "b64_json"
 	Background     string `json:"background,omitempty"`
 	OutputFormat   string `json:"output_format,omitempty"`
+	// Images are the reference images of an edit, each the caller's image_url (an http(s) URL or a base64 data
+	// URI) in URL. bobr never fetches them or changes them: they go to the vendor as sent. Empty for a generation.
+	Images []MediaInput `json:"images,omitempty"`
+	Mask   *MediaInput  `json:"mask,omitempty"` // the edit's mask, as Images; nil for none
 }
 
 // ImageResponse is the canonical image answer.

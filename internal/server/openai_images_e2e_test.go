@@ -111,4 +111,31 @@ func TestImageOpenAIEndToEnd(t *testing.T) {
 			t.Fatalf("the fake got %d more requests: %+v", len(reqs)-before, reqs[before:])
 		}
 	})
+
+	t.Run("an edit goes to /images/edits with its references as sent", func(t *testing.T) {
+		before := len(fv.Requests())
+		// The reference URL is on the fake itself, which logs every request on any path: a fetch would show there.
+		ref := fv.URL + "/files/ref.png?sig=s"
+		resp, body := srv.Do(t, "POST", "/v1/images/edits", `{"model":"any","prompt":"a mug","n":2,`+
+			`"images":[{"image_url":"data:image/png;base64,aGk="},{"image_url":"`+ref+`"}],"mask":{"image_url":"data:image/png;base64,aGk="}}`,
+			core.HeaderOperation, "art.make")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("edit: %d %s", resp.StatusCode, body)
+		}
+		if a := decode(body); len(a.Data) != 2 || a.Data[0]["b64_json"] == "" {
+			t.Fatalf("answer %s", body)
+		}
+		srv.Settle(t)
+		reqs := fv.Requests()
+		if len(reqs) != before+1 || reqs[before].Path != "/v1/images/edits" {
+			t.Fatalf("the fake got %d more requests: %+v", len(reqs)-before, reqs[before:])
+		}
+		var got, want any
+		_ = json.Unmarshal(reqs[before].Body, &got)
+		_ = json.Unmarshal([]byte(`{"model":"dall-e-3","prompt":"a mug","n":2,"images":[{"image_url":"data:image/png;base64,aGk="},`+
+			`{"image_url":"`+ref+`"}],"mask":{"image_url":"data:image/png;base64,aGk="}}`), &want)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("the fake got %s", reqs[before].Body)
+		}
+	})
 }

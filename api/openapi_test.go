@@ -223,6 +223,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/audio/speech", "call"},
 	{"POST", "/v1/ocr", "call"},
 	{"POST", "/v1/images/generations", "call"},
+	{"POST", "/v1/images/edits", "call"},
 	{"GET", "/admin/v1/calls/{id}/verdicts", "read"},
 	{"POST", "/admin/v1/vendors/{name}/test", "admin"},
 	{"GET", "/admin/v1/adapters", "read"},

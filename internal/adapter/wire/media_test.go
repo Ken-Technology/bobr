@@ -256,6 +256,26 @@ func TestOCRAndImage(t *testing.T) {
 	}
 }
 
+// An edit (reference images or a mask) is not part of the wire protocol: it answers unavailable before any call,
+// so the route tries its next vendor and no reference image is dropped.
+func TestImageEditUnavailable(t *testing.T) {
+	ad := New(outbound.NewClient(false))
+	ref := core.MediaInput{URL: "data:image/png;base64,aGk="}
+	for name, req := range map[string]*core.ImageRequest{
+		"images": {Prompt: "a mug", Images: []core.MediaInput{ref}},
+		"mask":   {Prompt: "a mug", Mask: &ref},
+	} {
+		srv, g := wireServer(t, answerJSON(200, `{"images":[{"b64_json":"aGk="}]}`))
+		_, err := ad.Image(context.Background(), testTarget(srv.URL, "image-v1"), req)
+		if ve := vendorErr(t, err); ve.Kind != core.ErrUnavailable {
+			t.Fatalf("%s: %+v", name, ve)
+		}
+		if method, _, _, _ := g.get(); method != "" {
+			t.Fatalf("%s: the wire vendor got a request", name)
+		}
+	}
+}
+
 func TestUsageIsUntrusted(t *testing.T) {
 	facts := map[string]string{}
 	for i := range 9 {
