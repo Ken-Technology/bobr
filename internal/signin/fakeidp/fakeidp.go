@@ -38,6 +38,7 @@ type IdP struct {
 	verified     bool
 	deny         bool
 	issuer       string // the iss tokens carry; "" means URL
+	discIssuer   string // the issuer the discovery document names; "" means URL
 	codes        map[string]grant
 	keySetGets   int
 }
@@ -79,11 +80,19 @@ func (p *IdP) Deny() {
 	p.deny = true
 }
 
-// SetIssuer changes the iss the tokens carry (the discovery document keeps URL).
+// SetIssuer changes the iss the tokens carry ("" means URL); the discovery document's issuer is SetDiscoveryIssuer's.
 func (p *IdP) SetIssuer(iss string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.issuer = iss
+}
+
+// SetDiscoveryIssuer changes the issuer the discovery document names ("" means URL). The document stays at
+// URL + "/.well-known/openid-configuration".
+func (p *IdP) SetDiscoveryIssuer(iss string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.discIssuer = iss
 }
 
 // Sign returns an RS256 token over claims with the current key and its kid.
@@ -127,8 +136,14 @@ func (p *IdP) KeySetFetches() int {
 }
 
 func (p *IdP) discovery(w http.ResponseWriter, r *http.Request) {
+	p.mu.Lock()
+	issuer := p.discIssuer
+	p.mu.Unlock()
+	if issuer == "" {
+		issuer = p.URL
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"issuer":                                p.URL,
+		"issuer":                                issuer,
 		"authorization_endpoint":                p.URL + "/authorize",
 		"token_endpoint":                        p.URL + "/token",
 		"jwks_uri":                              p.URL + "/jwks",
