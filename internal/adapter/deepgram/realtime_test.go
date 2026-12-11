@@ -118,12 +118,12 @@ func TestRelayClaimWinsAndFailsClosed(t *testing.T) {
 
 func TestClaimScalar(t *testing.T) {
 	for raw, want := range map[string]string{`"a b"`: "a b", `true`: "true", `false`: "false", `0.25`: "0.25", ` 7 `: "7", `1e3`: "1e3"} {
-		if got, ok := claimScalar(json.RawMessage(raw)); !ok || got != want {
+		if got, _, ok := claimScalar(json.RawMessage(raw)); !ok || got != want {
 			t.Errorf("claimScalar(%s) = %q, %v; want %q", raw, got, ok, want)
 		}
 	}
 	for _, raw := range []string{`null`, `{}`, `[]`, `"a" "b"`, ``, `tru`} {
-		if got, ok := claimScalar(json.RawMessage(raw)); ok {
+		if got, _, ok := claimScalar(json.RawMessage(raw)); ok {
 			t.Errorf("claimScalar(%s) = %q, want not ok", raw, got)
 		}
 	}

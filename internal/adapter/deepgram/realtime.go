@@ -55,35 +55,35 @@ func relayQuery(t core.Target, caller url.Values, allowed []string, set map[stri
 	}
 	if claimInQuery {
 		for _, k := range slices.Sorted(maps.Keys(t.ExtraBody)) {
-			v, ok := claimScalar(t.ExtraBody[k])
+			s, _, ok := claimScalar(t.ExtraBody[k])
 			if !ok {
 				return nil, &core.VendorError{Kind: core.ErrPrivacy,
 					Message: "bobr: the privacy claim's field " + k + " cannot be sent as a query parameter: the socket was not opened"}
 			}
-			q.Set(k, v)
+			q.Set(k, s)
 		}
 	}
 	return q, nil
 }
 
-// claimScalar is a claim field's JSON as query text: a string as is, a number as written, a boolean as true or
-// false. ok is false for null, an object, an array, or anything that is not one JSON value.
-func claimScalar(raw json.RawMessage) (string, bool) {
+// claimScalar is a claim field's JSON as query text s: a string as is, a number as written, a boolean as true or
+// false. v is the decoded value (a string, a bool or a json.Number). ok is false for null, an object, an array, or
+// anything that is not one JSON value.
+func claimScalar(raw json.RawMessage) (s string, v any, ok bool) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
-	var v any
 	if d.Decode(&v) != nil || d.Decode(new(any)) != io.EOF {
-		return "", false
+		return "", nil, false
 	}
 	switch x := v.(type) {
 	case string:
-		return x, true
+		return x, v, true
 	case bool:
-		return strconv.FormatBool(x), true
+		return strconv.FormatBool(x), v, true
 	case json.Number:
-		return x.String(), true
+		return x.String(), v, true
 	}
-	return "", false
+	return "", nil, false
 }
 
 // relayPlan is a plan to path on the vendor's host with q and meter: the key as "Authorization: Token <key>", or
