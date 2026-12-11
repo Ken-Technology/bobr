@@ -253,6 +253,21 @@ var wantSchema = map[string][]string{
 		"project text NO", "experiment text NO", "phase integer NO", "run_id text NO", "dataset text NO",
 		"started_at timestamp with time zone NO",
 	},
+	"ab_archive_experiments": { // 0610
+		"project text NO", "name text NO", "tenant text NO", "kind text NO", "title text NO", "hypothesis text NO",
+		"primary_metric text NO", "arms jsonb NO", "status text NO", "decision jsonb YES",
+		"started_at timestamp with time zone YES", "ended_at timestamp with time zone YES",
+		"origin_at timestamp with time zone NO", "origin_by text NO", "meta jsonb NO", "external_id text NO",
+		"imported_at timestamp with time zone NO", "imported_by text NO",
+	},
+	"ab_archive_readouts": { // 0610
+		"project text NO", "experiment text NO", "at timestamp with time zone NO", "payload jsonb NO",
+		"external_id text NO", "imported_at timestamp with time zone NO",
+	},
+	"ab_archive_assignments": { // 0610
+		"project text NO", "experiment text NO", "unit_key text NO", "arm text NO", "at timestamp with time zone NO",
+		"meta jsonb NO", "external_id text NO",
+	},
 
 	// catalog: 0700
 	"catalog_source_state": {
@@ -486,6 +501,8 @@ var wantIndexes = []string{
 	"eval_scores_call", "eval_scores_external", "eval_scores_result", "eval_scores_verdict",
 
 	"ab_outcomes_external", "ab_outcomes_name_time", "ab_outcomes_unit", "ab_replays_phase", // 0600
+	"ab_archive_assignments_arm", "ab_archive_experiments_external", "ab_archive_experiments_tenant",
+	"ab_archive_readouts_experiment", // 0610
 
 	// catalog: 0700
 	"catalog_history_run", "catalog_history_subject", "catalog_models_family", "catalog_models_lab", "catalog_offers_model",

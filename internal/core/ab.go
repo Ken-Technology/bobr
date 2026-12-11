@@ -795,4 +795,9 @@ type ABStore interface {
 	// LatestReplay answers the newest replay of a phase that started at or after since, the phase's start, so a
 	// replay of an earlier experiment of the same name is not one (task 18).
 	LatestReplay(ctx context.Context, project, experiment string, phase int, since time.Time) (*ReplaySummary, error)
+	// ArchivedExperimentNames answers the names of names that the project's A/B archive holds.
+	ArchivedExperimentNames(ctx context.Context, project string, names []string) ([]string, error)
+	// ImportABArchive writes an import of the A/B archive, experiments first, 1,000 rows per transaction, as by.
+	// With dryRun it writes nothing: every chunk runs in one transaction that rolls back.
+	ImportABArchive(ctx context.Context, project, by string, in ABArchiveImport, dryRun bool) (ABArchiveResult, error)
 }
