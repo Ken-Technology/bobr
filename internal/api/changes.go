@@ -115,7 +115,7 @@ func (a *API) revertObject(w http.ResponseWriter, r *http.Request) {
 // Below admin, the write is pinned to the version the role check read, so a write in between answers conflict.
 func (a *API) revertTo(w http.ResponseWriter, r *http.Request, in core.PutObject, ch *core.Change) {
 	if slices.Contains(core.ChangeOnlyKinds, ch.Kind) {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf("a %s change cannot be reverted", ch.Kind))
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", core.AKindChange(ch.Kind)+" cannot be reverted")
 		return
 	}
 	id := ch.ID

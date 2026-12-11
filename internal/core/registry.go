@@ -127,6 +127,14 @@ func JoinKinds(lists ...[]Kind) string {
 	return strings.Join(names, ", ")
 }
 
+// AKindChange names a change of kind k with its article, for messages: "a prompt change", "an origin change".
+func AKindChange(k Kind) string {
+	if k != "" && strings.ContainsRune("aeiou", rune(k[0])) {
+		return "an " + string(k) + " change"
+	}
+	return "a " + string(k) + " change"
+}
+
 // Object is one versioned registry object: a kind, a name and a JSON spec.
 type Object struct {
 	Project   string          `json:"project"`

@@ -280,11 +280,12 @@ export interface paths {
         /**
          * Set when and by whom a change's version was first made
          * @description Sets `origin_at` and `origin_by` on a change written with none, such as a version imported from another
-         *     tool before its dates were kept. Once only: a change that has an origin answers 409 `conflict`. The stamp
-         *     writes one change of kind `origin`, named by the stamped change's id, with the caller as its actor, the
-         *     reason `set the origin of change <id>`, and an `after` that holds the stamped change (`change_id`, `kind`,
-         *     `name`, `version`) and the `origin_at` and `origin_by` it sets. Not a config change: this takes no
-         *     `X-Bobr-Reason` and has no dry run.
+         *     tool before its dates were kept. Once only: a change that has an origin answers 409 `conflict`. A change of
+         *     a kind only the change log holds, such as `key`, `secret` or an earlier stamp's `origin` change, has no
+         *     version to date and answers 400 `invalid`. The stamp writes one change of kind `origin`, named by the
+         *     stamped change's id, with the caller as its actor, the reason `set the origin of change <id>`, and an
+         *     `after` that holds the stamped change (`change_id`, `kind`, `name`, `version`) and the `origin_at` and
+         *     `origin_by` it sets. Not a config change: this takes no `X-Bobr-Reason` and has no dry run.
          */
         patch: operations["setChangeOrigin"];
         trace?: never;

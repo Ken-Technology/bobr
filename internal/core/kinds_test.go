@@ -31,6 +31,12 @@ func TestKindLists(t *testing.T) {
 	if got := JoinKinds(AllKinds[:2], ChangeOnlyKinds[:1]); got != string(AllKinds[0])+", "+string(AllKinds[1])+", "+string(ChangeOnlyKinds[0]) {
 		t.Errorf("JoinKinds = %q", got)
 	}
+	for k, want := range map[Kind]string{KindPrompt: "a prompt change", KindOrigin: "an origin change",
+		KindOverride: "an override change", KindKey: "a key change"} {
+		if got := AKindChange(k); got != want {
+			t.Errorf("AKindChange(%s) = %q, want %q", k, got, want)
+		}
+	}
 }
 
 // TestNeedsAdminByKind checks that NeedsAdmin answers by kind as it did before the kinds became a list: a write that
