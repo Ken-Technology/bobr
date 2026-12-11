@@ -7,12 +7,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -163,53 +163,66 @@ func TestEvalImportOriginRuns(t *testing.T) {
 	}
 }
 
-// eoStore fails PutResults and UpdateRun while down is set, the way a server that stops between an import's run and
-// its results leaves the run; with twin set, a successful PutResults is followed by another run taking twin as its
-// external id, the way a second import of the same run that finishes first does.
-type eoStore struct {
+// eoTwinStore stores another run holding twin as its external id just before an import writes its run, the way a
+// second import of the same run that finishes first does.
+type eoTwinStore struct {
 	core.Store
-	down *atomic.Bool
 	twin string
 }
 
-var errEOStopped = errors.New("the server stopped")
-
-func (s eoStore) PutResults(ctx context.Context, k core.EvalKeys, results []core.EvalResult) (int, error) {
-	if s.down.Load() {
-		return 0, errEOStopped
-	}
-	n, err := s.Store.PutResults(ctx, k, results)
-	if err != nil || s.twin == "" || len(results) == 0 {
-		return n, err
-	}
-	run, err := s.Store.GetEvalRun(ctx, results[0].Project, results[0].RunID)
-	if err != nil {
-		return n, err
-	}
-	twin := *run
+func (s eoTwinStore) CreateImportedRun(ctx context.Context, k core.EvalKeys, r *core.EvalRun, results []core.EvalResult) (int, error) {
+	twin := *r
 	twin.ID, twin.ExternalID, twin.CreatedAt = core.NewID(), s.twin, time.Time{}
-	return n, s.Store.CreateRun(ctx, &twin)
-}
-
-func (s eoStore) UpdateRun(ctx context.Context, r *core.EvalRun, ifStatus ...string) error {
-	if s.down.Load() {
-		return errEOStopped
+	if err := s.Store.CreateRun(ctx, &twin); err != nil {
+		return 0, err
 	}
-	return s.Store.UpdateRun(ctx, r, ifStatus...)
+	return s.Store.CreateImportedRun(ctx, k, r, results)
 }
 
-// An import whose results were never stored holds no external id, so importing the run again writes it.
-func TestEvalImportRunWithoutResultsIsNotSkipped(t *testing.T) {
-	down := new(atomic.Bool)
-	srv := servertest.Start(t, func(p *api.Parts) { p.Store = eoStore{Store: p.Store, down: down} })
-	down.Store(true)
+// eoImportRows answers the project's import runs as "status external_id", the id-less first, and how many results
+// and imported scores are stored.
+func eoImportRows(t *testing.T, srv *servertest.Server) (runs []string, results, scores int) {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := srv.Store.Pool().Query(ctx, `SELECT status || ' ' || COALESCE(external_id, '') FROM eval_runs
+		WHERE kind = 'import' ORDER BY external_id NULLS FIRST`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runs, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Store.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM eval_results),
+		(SELECT count(*) FROM eval_scores WHERE source = 'imported')`).Scan(&results, &scores); err != nil {
+		t.Fatal(err)
+	}
+	return runs, results, scores
+}
+
+// An import the server stops in before it is stored leaves no run: not one that holds the external id with part
+// of its results, and not a done run without the id that a second import would write again. The run, its results
+// and its id are one transaction; here the second result's insert fails after the run, the first result and its
+// score are written in it. Importing the run again writes it once, and a third import skips it.
+func TestEvalImportStoppedPartWayLeavesNoRun(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.Start(t)
+	for _, sql := range []string{
+		`CREATE FUNCTION eo_stop() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the server stopped'; END $$`,
+		`CREATE TRIGGER eo_stop BEFORE INSERT ON eval_results FOR EACH ROW WHEN (NEW.case_id = 'c2') EXECUTE FUNCTION eo_stop()`,
+	} {
+		if _, err := srv.Store.Pool().Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if resp, out := eoImport(t, srv, eoDated, ""); resp.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("the import the server stopped in: %d %s, want 500", resp.StatusCode, out)
 	}
-	down.Store(false)
-	var held int
-	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM eval_runs WHERE external_id = 'exp-7'`).Scan(&held); err != nil || held != 0 {
-		t.Fatalf("%d runs hold exp-7 with no results stored (%v), want 0", held, err)
+	if runs, results, scores := eoImportRows(t, srv); len(runs) != 0 || results != 0 || scores != 0 {
+		t.Fatalf("after the stopped import: runs %q, %d results, %d scores; want none", runs, results, scores)
+	}
+
+	if _, err := srv.Store.Pool().Exec(ctx, `DROP TRIGGER eo_stop ON eval_results`); err != nil {
+		t.Fatal(err)
 	}
 	resp, out := eoImport(t, srv, eoDated, "")
 	var ans eoAnswer
@@ -217,34 +230,25 @@ func TestEvalImportRunWithoutResultsIsNotSkipped(t *testing.T) {
 		ans.Runs[0].ExternalID != "exp-7" || len(ans.Skipped) != 0 {
 		t.Fatalf("the import again: %d %s, want exp-7 written", resp.StatusCode, out)
 	}
-	var results int
-	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM eval_results WHERE run_id = $1`, ans.Runs[0].ID).Scan(&results); err != nil || results != 2 {
-		t.Fatalf("the run holds %d results (%v), want 2", results, err)
+	resp, out = eoImport(t, srv, eoDated, "")
+	if err := json.Unmarshal(out, &ans); err != nil || resp.StatusCode != http.StatusOK || len(ans.Runs) != 0 ||
+		len(ans.Skipped) != 1 || ans.Skipped[0] != "exp-7" {
+		t.Fatalf("a third import: %d %s, want exp-7 skipped", resp.StatusCode, out)
+	}
+	if runs, results, scores := eoImportRows(t, srv); strings.Join(runs, ", ") != "done exp-7" || results != 2 || scores != 2 {
+		t.Fatalf("after the imports: runs %q, %d results, %d scores; want one done run with exp-7, 2 and 2", runs, results, scores)
 	}
 }
 
-// When another import took the external id while this one stored its results, this one answers 409 and its run is
-// marked failed, without the id.
+// When another import took the external id after this one checked it, this one answers 409 and stores nothing.
 func TestEvalImportExternalIDTakenMeanwhile(t *testing.T) {
-	srv := servertest.Start(t, func(p *api.Parts) { p.Store = eoStore{Store: p.Store, down: new(atomic.Bool), twin: "exp-7"} })
+	srv := servertest.Start(t, func(p *api.Parts) { p.Store = eoTwinStore{Store: p.Store, twin: "exp-7"} })
 	resp, out := eoImport(t, srv, eoDated, "")
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(out), "exp-7") {
 		t.Fatalf("an import whose id was taken meanwhile: %d %s, want 409 naming exp-7", resp.StatusCode, out)
 	}
-	rows, err := srv.Store.Pool().Query(context.Background(), `SELECT status, COALESCE(external_id, '') FROM eval_runs
-		WHERE kind = 'import' ORDER BY external_id NULLS FIRST`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for rows.Next() {
-		var status, external string
-		if err := rows.Scan(&status, &external); err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, status+" "+external)
-	}
-	if rows.Err() != nil || strings.Join(got, ", ") != "failed , done exp-7" {
-		t.Fatalf("runs %q (%v), want this import's failed with no id and the other's done with exp-7", got, rows.Err())
+	if runs, results, scores := eoImportRows(t, srv); strings.Join(runs, ", ") != "done exp-7" || results != 0 || scores != 0 {
+		t.Fatalf("runs %q, %d results, %d scores; want only the other import's done run with exp-7, and none of this one's",
+			runs, results, scores)
 	}
 }

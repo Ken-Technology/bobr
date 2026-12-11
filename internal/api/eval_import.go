@@ -503,29 +503,11 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 	for _, f := range adjust {
 		f(run)
 	}
-	// The run takes its external id only once its results are stored, so an id never names a run without them: a
-	// server that stops in between, or a failure here, leaves an import that can run again.
-	external := run.ExternalID
-	run.ExternalID = ""
-	if err := a.p.Store.CreateRun(ctx, run); err != nil {
+	// The run, its results and its external id are written in one transaction, so a server that stops part way, or
+	// a failure, leaves no run and an import that can run again. Another import of the same run may have stored it
+	// first; that one keeps the id, and this one answers 409 and stores nothing.
+	if results, err = a.p.Store.CreateImportedRun(ctx, a.p.EvalKeys, run, stored); err != nil {
 		return nil, 0, 0, err
-	}
-	failed := func(err error) (*core.EvalRun, int, int, error) {
-		run.Status, run.Summary, run.ExternalID = core.RunFailed, nil, ""
-		if uerr := a.p.Store.UpdateRun(context.WithoutCancel(ctx), run); uerr != nil {
-			a.p.Log.Warn("eval import: the run of a failed import is not marked failed", "run", run.ID, "err", uerr)
-		}
-		return nil, 0, 0, err
-	}
-	if results, err = a.p.Store.PutResults(ctx, a.p.EvalKeys, stored); err != nil {
-		return failed(err) // the results are written in one transaction, so none is stored
-	}
-	if external != "" {
-		run.ExternalID = external
-		// Another import of the same run may have stored it first; that one keeps the id, and this one answers 409.
-		if err := a.p.Store.UpdateRun(context.WithoutCancel(ctx), run); err != nil {
-			return failed(err)
-		}
 	}
 	return run, results, scores, nil
 }

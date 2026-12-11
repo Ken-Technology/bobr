@@ -9,6 +9,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,6 +181,69 @@ func TestPutResultsSkipsDuplicates(t *testing.T) {
 	}
 	if _, _, err := st.ListResults(ctx, "demo", core.EvalResultFilter{}); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("ListResults with no run: %v, want invalid", err)
+	}
+}
+
+// CreateImportedRun stores an imported run, its results and their scores in one transaction: a failure part way
+// leaves no run and no result, and the run's created_at as the caller set it; an external id another run holds
+// is ErrExists and stores nothing; else all of it is stored.
+func TestCreateImportedRunIsOneTransaction(t *testing.T) {
+	ctx := context.Background()
+	st, keys := dsSetup(t)
+	imported := func(external string) (*core.EvalRun, []core.EvalResult) {
+		r := &core.EvalRun{ID: core.NewID(), Project: "demo", Kind: core.RunKindImport, Split: core.SplitAll, Repeats: 1,
+			Executor: core.ExecutorClient, Status: core.RunDone, CreatedBy: "admin", CreatedByKind: "key", ExternalID: external}
+		first, second := resultFixture(r, "one", "fine"), resultFixture(r, "two", "fine")
+		second.CaseID, second.ID = "c02", core.ResultID(r.ID, "c02", "variant:default", 0)
+		return r, []core.EvalResult{first, second}
+	}
+	stored := func(runID string) (results, scores int) {
+		t.Helper()
+		if err := st.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM eval_results WHERE run_id = $1),
+			(SELECT count(*) FROM eval_scores WHERE run_id = $1)`, runID).Scan(&results, &scores); err != nil {
+			t.Fatal(err)
+		}
+		return results, scores
+	}
+
+	// The second result's score takes the first's id, so it fails after the run and the first result are written.
+	r, results := imported("exp-1")
+	results[0].Scores[0].ID = core.NewID()
+	results[1].Scores = []core.Score{results[0].Scores[0]}
+	if _, err := st.CreateImportedRun(ctx, keys, r, results); err == nil {
+		t.Fatal("a run whose second score fails is stored")
+	}
+	if _, err := st.GetEvalRun(ctx, "demo", r.ID); !errors.Is(err, core.ErrNotFound) || !r.CreatedAt.IsZero() {
+		t.Fatalf("after the failure: GetEvalRun %v, created_at %v; want not found and unset", err, r.CreatedAt)
+	}
+	if held, err := st.ImportedRunIDs(ctx, "demo", []string{"exp-1"}); err != nil || len(held) != 0 {
+		t.Fatalf("after the failure the project holds %v (%v), want no exp-1", held, err)
+	}
+	if res, sc := stored(r.ID); res != 0 || sc != 0 {
+		t.Fatalf("after the failure: %d results and %d scores stored, want none", res, sc)
+	}
+
+	results[1].Scores[0].ID = ""
+	if n, err := st.CreateImportedRun(ctx, keys, r, results); err != nil || n != 2 {
+		t.Fatalf("CreateImportedRun: %d, %v; want 2 results", n, err)
+	}
+	got, err := st.GetEvalRun(ctx, "demo", r.ID)
+	if err != nil || got.Status != core.RunDone || got.ExternalID != "exp-1" || got.CreatedAt.IsZero() {
+		t.Fatalf("the stored run: %+v, %v; want done with exp-1", got, err)
+	}
+	if res, sc := stored(r.ID); res != 2 || sc != 2 {
+		t.Fatalf("%d results and %d scores stored, want 2 and 2", res, sc)
+	}
+
+	twin, twinResults := imported("exp-1")
+	if _, err := st.CreateImportedRun(ctx, keys, twin, twinResults); !errors.Is(err, core.ErrExists) || !strings.Contains(err.Error(), "exp-1") {
+		t.Fatalf("a second run with exp-1: %v, want ErrExists naming it", err)
+	}
+	if _, err := st.GetEvalRun(ctx, "demo", twin.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("the refused run: %v, want not found", err)
+	}
+	if res, sc := stored(twin.ID); res != 0 || sc != 0 {
+		t.Fatalf("the refused run stored %d results and %d scores, want none", res, sc)
 	}
 }
 

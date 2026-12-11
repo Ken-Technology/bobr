@@ -887,6 +887,11 @@ type RunStore interface {
 	// PutResults inserts results with their Scores in one transaction; a result whose (run, case,
 	// candidate, repeat) exists is skipped with its scores.
 	PutResults(ctx context.Context, k EvalKeys, results []EvalResult) (inserted int, err error)
+	// CreateImportedRun creates r and inserts its results with their Scores in one transaction, as CreateRun
+	// and PutResults do, so all of it is stored or none: a failure or a stop part way leaves no run, and an
+	// external id never names a run without its results. An external id another run of the project holds is
+	// ErrExists.
+	CreateImportedRun(ctx context.Context, k EvalKeys, r *EvalRun, results []EvalResult) (inserted int, err error)
 	ListResults(ctx context.Context, project string, f EvalResultFilter) (results []EvalResult, nextCursor string, err error)
 	GetResult(ctx context.Context, k EvalKeys, project, id string) (*EvalResult, error)
 	PutScores(ctx context.Context, k EvalKeys, scores []Score) error
