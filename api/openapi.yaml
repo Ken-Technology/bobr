@@ -2437,7 +2437,7 @@ paths:
         - $ref: "#/components/parameters/TraceStateHeader"
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
-        - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/RealtimeDeadlineHeader"
       responses:
         "101":
           description: |
@@ -11456,6 +11456,17 @@ components:
         type: integer
         minimum: 1
         maximum: 600000
+    RealtimeDeadlineHeader:
+      name: X-Bobr-Deadline-Ms
+      in: header
+      description: |
+        A realtime socket's most life, from its 101 to its close; 1 hour when
+        absent. Any other value than a whole number from 1 to 14400000 (4
+        hours) answers 400 `invalid`.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 14400000
     FirstTokenDeadlineHeader:
       name: X-Bobr-First-Token-Deadline-Ms
       in: header

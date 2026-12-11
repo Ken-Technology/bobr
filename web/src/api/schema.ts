@@ -13936,6 +13936,12 @@ export interface components {
          */
         DeadlineHeader: number;
         /**
+         * @description A realtime socket's most life, from its 101 to its close; 1 hour when
+         *     absent. Any other value than a whole number from 1 to 14400000 (4
+         *     hours) answers 400 `invalid`.
+         */
+        RealtimeDeadlineHeader: number;
+        /**
          * @description Streams: per attempt, the most milliseconds until the first content;
          *     the shorter of this and the route vendor's `timeout_ms` wins; a breach
          *     moves the call to the next vendor. After the first content a breach
@@ -16606,11 +16612,11 @@ export interface operations {
                  */
                 "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
                 /**
-                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
-                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
-                 *     to 600000 answers 400 `invalid`.
+                 * @description A realtime socket's most life, from its 101 to its close; 1 hour when
+                 *     absent. Any other value than a whole number from 1 to 14400000 (4
+                 *     hours) answers 400 `invalid`.
                  */
-                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["RealtimeDeadlineHeader"];
             };
             path: {
                 kind: "listen" | "speak" | "agent";
