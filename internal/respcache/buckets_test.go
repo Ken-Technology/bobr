@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"slices"
 	"strconv"
 	"testing"
@@ -18,7 +19,7 @@ import (
 )
 
 // ListCacheSlots lists the fake store's entries under a base key, pinned to project and scope, without answers.
-func (s *fakeStore) ListCacheSlots(_ context.Context, project, scope string, base []byte) ([]core.CacheEntry, [][]byte, error) {
+func (s *fakeStore) ListCacheSlots(_ context.Context, project, scope string, base []byte) ([]core.CacheEntry, []core.CacheEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []core.CacheEntry
@@ -34,23 +35,35 @@ func (s *fakeStore) ListCacheSlots(_ context.Context, project, scope string, bas
 // failingSlots is the fake store with a ListCacheSlots that fails.
 type failingSlots struct{ *fakeStore }
 
-func (failingSlots) ListCacheSlots(context.Context, string, string, []byte) ([]core.CacheEntry, [][]byte, error) {
+func (failingSlots) ListCacheSlots(context.Context, string, string, []byte) ([]core.CacheEntry, []core.CacheEntry, error) {
 	return nil, nil, errors.New("connection refused")
 }
 
-// brokenSlots is the fake store that reports the keys in broken as rows that do not decode, whether or not
-// they are still there, and leaves them out of the slots.
+// brokenSlots is the fake store that reports the keys in broken as rows that do not decode, and leaves them out
+// of the slots: each the row under it as listed, with its created_at, or the key alone when no row is there. With
+// during set, it runs during once it has read the rows and before it returns them, as listRace does.
 type brokenSlots struct {
 	*fakeStore
 	broken [][]byte
+	during func()
 }
 
-func (s *brokenSlots) ListCacheSlots(ctx context.Context, project, scope string, base []byte) ([]core.CacheEntry, [][]byte, error) {
+func (s *brokenSlots) ListCacheSlots(ctx context.Context, project, scope string, base []byte) ([]core.CacheEntry, []core.CacheEntry, error) {
 	rows, _, err := s.fakeStore.ListCacheSlots(ctx, project, scope, base)
-	slots := slices.DeleteFunc(rows, func(e core.CacheEntry) bool {
-		return slices.ContainsFunc(s.broken, func(k []byte) bool { return bytes.Equal(k, e.Key) })
-	})
-	return slots, s.broken, err
+	var broken []core.CacheEntry
+	for _, k := range s.broken {
+		i := slices.IndexFunc(rows, func(e core.CacheEntry) bool { return bytes.Equal(k, e.Key) })
+		if i < 0 {
+			broken = append(broken, core.CacheEntry{Key: k})
+			continue
+		}
+		broken = append(broken, core.CacheEntry{Key: k, CreatedAt: rows[i].CreatedAt})
+		rows = slices.Delete(rows, i, i+1)
+	}
+	if s.during != nil {
+		s.during()
+	}
+	return rows, broken, err
 }
 
 // listRace is the fake store whose ListCacheSlots runs during, when set, once it has read the rows and before it
@@ -60,7 +73,7 @@ type listRace struct {
 	during func()
 }
 
-func (s *listRace) ListCacheSlots(ctx context.Context, project, scope string, base []byte) ([]core.CacheEntry, [][]byte, error) {
+func (s *listRace) ListCacheSlots(ctx context.Context, project, scope string, base []byte) ([]core.CacheEntry, []core.CacheEntry, error) {
 	rows, broken, err := s.fakeStore.ListCacheSlots(ctx, project, scope, base)
 	if s.during != nil {
 		s.during()
@@ -380,6 +393,103 @@ func TestBucketsBrokenRows(t *testing.T) {
 	if e, ok := h.st.stored(slot1); !ok || e.SourceCallID != r.CallID {
 		t.Errorf("slot 1 holds %+v (%v), want the queued answer, not deleted after it", e, ok)
 	}
+}
+
+// TestBucketsBrokenRowRefilledDuringList: slot 1's row does not decode. A first caller finds it, counts it, queues
+// its delete and fills slot 1 with D. A second caller reads D in the buffer; while its list is in flight, the writer
+// deletes the broken row, writes D and takes it out of the buffer, so the list still reports the broken row. D
+// replaced that row: the second caller neither counts it again nor deletes D, and serves D.
+func TestBucketsBrokenRowRefilledDuringList(t *testing.T) {
+	st := &brokenSlots{}
+	h := newHarness(t, func(cfg *Config) {
+		st.fakeStore = cfg.Store.(*fakeStore)
+		cfg.Store = st
+	}, WithBuckets())
+	q := bucketQuery("Tell a joke", 3)
+	base := h.baseKey(q)
+	h.fillSlots(t, q, "A", "B", "C")
+	slot1 := SlotKey(base, 1)
+	st.broken = [][]byte{slot1}
+	for len(h.st.putStarted) > 0 {
+		<-h.st.putStarted
+	}
+
+	// The writer holds another answer, so what the first caller queues waits behind it.
+	release := h.blockPuts()
+	defer release()
+	h.fill(t, cacheQuery("Something else"), "other")
+	<-h.st.putStarted
+
+	h.clock.Add(time.Second) // D is created after the broken row
+	r := again(q)
+	l := h.wantMiss(t, r, ReasonNotFound)
+	if l.Key != hex.EncodeToString(slot1) {
+		t.Fatalf("first caller: key %s, want slot 1", l.Key)
+	}
+	h.c.Fill(r, l, textAnswer("D"), rowOf(r))
+
+	st.during = func() {
+		st.during = nil
+		release()
+		h.written(t)
+	}
+	h.pickInOrder(t, 1)
+	h.wantHit(t, again(q), "D")
+	h.written(t)
+	if e, ok := h.st.stored(slot1); !ok || e.SourceCallID != r.CallID {
+		t.Fatalf("slot 1 holds %+v (%v): D, a good answer written to slot 1, was deleted as a bad entry", e, ok)
+	}
+	if b, s := h.c.badEntries.Load(), h.c.storeErrors.Load(); b != 1 || s != 0 {
+		t.Errorf("bad entries %d, store errors %d, want 1 and 0: one row did not decode", b, s)
+	}
+}
+
+// TestBucketsBrokenRowRefilledByAnotherProcess: slot 1's row does not decode, and another process, which shares the
+// store, refills slot 1 with D while this process's list is in flight. The list reports the broken row and no
+// buffer here holds D, so this process counts the row and frees its slot; its delete is of the row as listed, its
+// created_at too, so it misses D. D stays, and is served from then on.
+func TestBucketsBrokenRowRefilledByAnotherProcess(t *testing.T) {
+	st := &brokenSlots{}
+	h := newHarness(t, func(cfg *Config) {
+		st.fakeStore = cfg.Store.(*fakeStore)
+		cfg.Store = st
+	}, WithBuckets())
+	other := &harness{st: h.st, reg: h.reg, clock: h.clock, log: &logRecorder{}}
+	c, err := New(Config{Store: st, Registry: h.reg, Master: testMaster, Clock: h.clock, Log: slog.New(other.log)}, WithBuckets())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close(context.Background()) })
+	other.c = c
+
+	q := bucketQuery("Tell a joke", 3)
+	base := h.baseKey(q)
+	h.fillSlots(t, q, "A", "B", "C")
+	slot1 := SlotKey(base, 1)
+	st.broken = [][]byte{slot1}
+
+	h.clock.Add(time.Second) // D is created after the broken row
+	r := again(q)
+	st.during = func() {
+		st.during = nil
+		if l := other.fill(t, r, "D"); l.Key != hex.EncodeToString(slot1) {
+			t.Fatalf("the other process: key %s, want slot 1", l.Key)
+		}
+		other.written(t)
+		st.broken = nil // D decodes
+	}
+	if l := h.wantMiss(t, again(q), ReasonNotFound); l.Key != hex.EncodeToString(slot1) {
+		t.Fatalf("key %s, want slot 1, which the list reported broken", l.Key)
+	}
+	h.written(t)
+	if e, ok := h.st.stored(slot1); !ok || e.SourceCallID != r.CallID {
+		t.Fatalf("slot 1 holds %+v (%v): the delete of the broken row removed D, the answer written over it", e, ok)
+	}
+	if b, s := h.c.badEntries.Load(), h.c.storeErrors.Load(); b != 1 || s != 0 {
+		t.Errorf("bad entries %d, store errors %d, want 1 and 0", b, s)
+	}
+	h.pickInOrder(t, 1)
+	h.wantHit(t, again(q), "D")
 }
 
 // TestBucketsQueuedOtherScope: an entry in the buffer under a slot's key but of another project or scope does

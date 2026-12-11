@@ -91,11 +91,13 @@ func (noSlots) Pick(context.Context, string, string, []byte, int, func(*core.Cac
 	return nil, nil, false, nil
 }
 
-// write is one queued store write: an entry to put, or, with put nil, an entry to delete.
+// write is one queued store write: an entry to put, or, with put nil, an entry to delete. A delete with createdAt
+// set deletes the entry only while it is the row created then (see core.ResponseCacheStore.DeleteCacheEntry).
 type write struct {
-	put     *core.CacheEntry
-	project string
-	key     []byte
+	put       *core.CacheEntry
+	project   string
+	key       []byte
+	createdAt time.Time
 }
 
 // Cache is the response cache: a core.ResponseCache.
@@ -495,7 +497,7 @@ func (c *Cache) write(batch []write) {
 	for _, w := range batch {
 		if w.put != nil {
 			puts = append(puts, *w.put)
-		} else if err := c.cfg.Store.DeleteCacheEntry(ctx, w.project, w.key); err != nil {
+		} else if err := c.cfg.Store.DeleteCacheEntry(ctx, w.project, w.key, w.createdAt); err != nil {
 			c.storeErrors.Add(1)
 		}
 	}

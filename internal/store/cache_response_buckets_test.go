@@ -42,7 +42,7 @@ func TestListCacheSlots(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(broken) != 0 {
-		t.Errorf("broken %x, want none", broken)
+		t.Errorf("broken %+v, want none", broken)
 	}
 	if len(got) != 3 {
 		t.Fatalf("%d slots, want 3: %+v", len(got), got)
@@ -84,8 +84,8 @@ func TestListCacheSlots(t *testing.T) {
 		t.Errorf("scope t2: %+v %v, want the one entry of that scope", got, err)
 	}
 
-	// A row whose component hashes do not decode is left out, so its slot reads as free, and its key comes back
-	// as broken; the others still list.
+	// A row whose component hashes do not decode is left out, so its slot reads as free, and comes back as broken
+	// with its key and created_at, for a delete of that row only; the others still list.
 	if _, err := st.Pool().Exec(ctx, `UPDATE response_cache SET parts = '\x01' WHERE key = $1`, want[1].Key); err != nil {
 		t.Fatal(err)
 	}
@@ -93,8 +93,8 @@ func TestListCacheSlots(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("with one corrupt row: %d slots, %v; want 2", len(got), err)
 	}
-	if len(broken) != 1 || !bytes.Equal(broken[0], want[1].Key) {
-		t.Errorf("broken %x, want the corrupt row's key %x", broken, want[1].Key)
+	if len(broken) != 1 || !bytes.Equal(broken[0].Key, want[1].Key) || !broken[0].CreatedAt.Equal(want[1].CreatedAt) {
+		t.Errorf("broken %+v, want the corrupt row's key %x created at %v", broken, want[1].Key, want[1].CreatedAt)
 	}
 	for _, e := range got {
 		if bytes.Equal(e.Key, want[1].Key) {
