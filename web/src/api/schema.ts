@@ -3294,8 +3294,10 @@ export interface paths {
          *     body, is skipped. A line older (`origin_at`) than the version it
          *     follows is appended and counted in `out_of_order`, so send each
          *     prompt's versions oldest first. `spec` is `type` `text` with `text`,
-         *     or `chat` with 1 to 100 `messages` (system, user or assistant); the
-         *     template is not parsed. At most 64 MiB and 1 MiB per line. Every line
+         *     or `chat` with 1 to 100 `messages` (system, user or assistant), and
+         *     an optional `description`; `variables`, `examples`, `tags` and
+         *     `config` are refused. The template is not parsed. At most 64 MiB and
+         *     1 MiB per line. Every line
          *     is checked before any is stored; the first problem answers `invalid`
          *     and names the line as `line k`. Lines are written 1,000 per
          *     transaction under the project's archive lock; lines stored before a

@@ -18,8 +18,8 @@ import (
 )
 
 // promptArchiveSample is three archived versions: two of support/reply-system with no tenant (the first with a
-// template no renderer would accept), one of tenant acme's.
-const promptArchiveSample = `{"name":"support/reply-system","spec":{"type":"text","text":"ARCHIVED one {{name"},"source":"git","origin_at":"2024-01-01T00:00:00Z","origin_by":"ana","external_id":"g-1"}
+// template no renderer would accept, and a null config), one of tenant acme's.
+const promptArchiveSample = `{"name":"support/reply-system","spec":{"type":"text","text":"ARCHIVED one {{name","config":null},"source":"git","origin_at":"2024-01-01T00:00:00Z","origin_by":"ana","external_id":"g-1"}
 {"name":"support/reply-system","spec":{"type":"chat","messages":[{"role":"system","content":"ARCHIVED two"}]},"source":"git","origin_at":"2024-02-01T00:00:00Z","external_id":"g-2"}
 {"tenant":"acme","name":"support/reply-system","spec":{"type":"text","text":"ARCHIVED acme"},"source":"tool-export","origin_at":"2024-03-01T00:00:00Z","meta":{"id":7},"external_id":"a-1"}
 `
@@ -42,6 +42,9 @@ func TestPromptArchiveImportRoute(t *testing.T) {
 		{`{"name":"a","version":3,"spec":{"type":"text","text":"x"}` + tail, `line 1: json: unknown field "version"`},
 		{`{"name":"Support/A","spec":{"type":"text","text":"x"}` + tail, `line 1: name "Support/A" must be`},
 		{`{"name":"a","spec":{"type":"text","text":"x"},"meta":[1]` + tail, "line 1: meta must be a JSON object"},
+		// config is the registry's, and would reach jsonb unchecked: Postgres refuses this lone surrogate.
+		{`{"name":"a","spec":{"type":"text","text":"x","config":{"a":"\ud800"}}` + tail, "line 1: spec: config is not kept in the archive"},
+		{`{"name":"a","spec":{"type":"text","text":"x","tags":["t"]}` + tail, "line 1: spec: tags are not kept in the archive"},
 		// Two external_ids that differ only in an invalid byte (a Latin-1 export): decoded, both would read as "id-" and U+FFFD.
 		{`{"name":"a","spec":{"type":"text","text":"x"},"origin_at":"2024-01-01T00:00:00Z","external_id":"id-` + "\xff\"}\n" +
 			`{"name":"a","spec":{"type":"text","text":"x"},"origin_at":"2024-01-01T00:00:00Z","external_id":"id-` + "\xfe\"}",
@@ -68,6 +71,11 @@ func TestPromptArchiveImportRoute(t *testing.T) {
 	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT string_agg(tenant || ':' || version || ':' || external_id, ' '
 		ORDER BY tenant, version) FROM prompt_archive`).Scan(&stored); err != nil || stored != ":1:g-1 :2:g-2 acme:1:a-1" {
 		t.Fatalf("stored %q (%v)", stored, err)
+	}
+	var spec string
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT spec::text FROM prompt_archive WHERE external_id = 'g-1'`).
+		Scan(&spec); err != nil || spec != `{"text": "ARCHIVED one {{name", "type": "text"}` {
+		t.Fatalf("g-1 spec %s (%v), want no config", spec, err)
 	}
 }
 

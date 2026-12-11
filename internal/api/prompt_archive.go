@@ -112,5 +112,6 @@ func promptArchiveLine(line []byte) (core.ArchivedPrompt, string) {
 	if err := core.ValidateArchivedPrompt(l.Spec); err != nil {
 		return l, "spec: " + err.Error()
 	}
+	l.Spec.Config = nil // a null config, the only one ValidateArchivedPrompt lets through, is not stored
 	return l, ""
 }
