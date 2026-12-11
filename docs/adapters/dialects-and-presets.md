@@ -25,6 +25,8 @@ The `openai` adapter serves every host that speaks Chat Completions. A vendor de
 | | `openrouter` | asks for `usage: {include: true}` and takes `usage.cost` as the vendor's reported cost |
 | `image_options` | `top_level` (the default) | sends an image call's `output_format`, `frame_count` and `frame_duration_ms` at the body's top level, as OpenAI takes them |
 | | `provider_options` | sends them as `outputFormat`, `frameCount` and `frameDurationMs` under `providerOptions.<maker>`, where the maker is the vendor model before its first `/` (`openai/gpt-image-2` gives `openai`); an AI-SDK gateway reads a maker's own options there. A call that sets one of them on a model with no maker is `unavailable`, not sent, so the route tries its next vendor. Every other image field stays at the top level |
+| `image_api` | `images` (the default) | sends an image call to the host's images endpoint, `/images/generations` or `/images/edits` |
+| | `chat` | sends it to `/chat/completions` with image output (`modalities: ["image", "text"]`), for an image model a host serves only through chat, and reads the images from the answer's `message.images`. A route vendor usually sets it ([Image models served through chat](types.md#image-models-served-through-chat)) |
 
 **The toggle rule.** `thinking_type`, `enable_thinking` and `chat_template_kwargs` are toggles: on or off. So a model on a vendor whose merged dialect is a toggle declares at most `none` and one other level. bobr checks it when the model or the vendor is written:
 
@@ -39,6 +41,15 @@ A model that declares no thinking levels never gets a thinking field, whatever t
 **`max_tokens_field` stays where it was:** on the vendor (`--max-tokens-field max_completion_tokens`), not in the dialect.
 
 **Image options.** `image_options` matters only on image calls (generations and edits); chat, embeddings and the other types ignore it. A gateway that takes a maker's options under `providerOptions` often takes its own privacy switch there too, such as `providerOptions.gateway.disallowPromptTraining`, declared as a `request` privacy claim. On an image call bobr merges the claim's `providerOptions` and the maker's key by key, so both are sent; a claim that sets one of the maker's options to another value still fails the call closed ([Tenancy](../tenancy.md)).
+
+**Image API.** A host usually serves most of its image models on its images endpoint and only some, such as Gemini's image models on OpenRouter or an AI-SDK gateway, through Chat Completions. So `image_api: chat` usually goes on the route vendor of the model that needs it, not on the vendor, and the vendor's other image models keep the images endpoint:
+
+```json
+{"types": ["image"], "price": {"per_unit": 0.04, "unit_kind": "image"},
+ "route": [{"vendors": [{"vendor": "router-a", "vendor_model": "google/gemini-image-x", "dialect": {"image_api": "chat"}}]}]}
+```
+
+On such a call `image_options` says where the aspect ratio and resolution go: `image_config: {aspect_ratio, image_size}` for `top_level`, `providerOptions.<maker>.imageConfig: {aspectRatio, imageSize}` for `provider_options`. `cost_field: openrouter` reads the host's cost as on chat. `image_api` matters only on image calls.
 
 `bobr vendor add` takes `--dialect k=v`, once per field:
 

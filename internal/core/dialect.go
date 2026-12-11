@@ -22,6 +22,10 @@ type Dialect struct {
 	// providerOptions.<maker> in camelCase as an AI-SDK gateway reads them, the maker being the vendor model
 	// before its first "/".
 	ImageOptions string `json:"image_options,omitempty"` // "" means top_level
+	// ImageAPI is how an image call reaches the host: images (the default, its images endpoint) or chat (Chat
+	// Completions with image output, for an image model the host serves only through chat). A host serves most
+	// image models on its images endpoint, so this is usually set on a route vendor.
+	ImageAPI string `json:"image_api,omitempty"` // "" means images
 }
 
 const (
@@ -36,6 +40,8 @@ const (
 	DialectOpenRouter         = "openrouter"
 	DialectTopLevel           = "top_level"
 	DialectProviderOptions    = "provider_options"
+	DialectImages             = "images"
+	DialectChat               = "chat"
 )
 
 // MergeDialect merges field by field: the route vendor's field when it is not "", else the vendor's. Either may be nil.
@@ -56,6 +62,9 @@ func MergeDialect(vendor, route *Dialect) Dialect {
 		}
 		if route.ImageOptions != "" {
 			d.ImageOptions = route.ImageOptions
+		}
+		if route.ImageAPI != "" {
+			d.ImageAPI = route.ImageAPI
 		}
 	}
 	return d
@@ -90,5 +99,10 @@ func (d *Dialect) validate(p *problems, field string) {
 	case "", DialectTopLevel, DialectProviderOptions:
 	default:
 		p.add(field+".image_options", "must be top_level or provider_options, got %q", d.ImageOptions)
+	}
+	switch d.ImageAPI {
+	case "", DialectImages, DialectChat:
+	default:
+		p.add(field+".image_api", "must be images or chat, got %q", d.ImageAPI)
 	}
 }

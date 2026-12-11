@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"time"
 )
@@ -18,14 +19,17 @@ func init() {
 // openAISeq numbers the built answers, for their ids.
 var openAISeq atomic.Int64
 
-// openAIAnswer writes an OpenAI chat completion for r.
+// openAIAnswer writes an OpenAI chat completion for r. A request whose modalities hold image, as a host that serves
+// image models through Chat Completions takes it, gets one PNG in message.images and its completion tokens counted
+// as image tokens, unless r's finish reason is content_filter. A streamed answer never carries an image.
 func openAIAnswer(w http.ResponseWriter, req Request, r Reply) {
 	if wantsStream(req.Body) {
 		answerOpenAIStream(w, req, r)
 		return
 	}
 	var in struct {
-		Model string `json:"model"`
+		Model      string   `json:"model"`
+		Modalities []string `json:"modalities"`
 	}
 	_ = json.Unmarshal(req.Body, &in)
 	text, finish := r.Text, r.FinishReason
@@ -35,14 +39,17 @@ func openAIAnswer(w http.ResponseWriter, req Request, r Reply) {
 	if finish == "" {
 		finish = "stop"
 	}
+	message := map[string]any{"role": "assistant", "content": text, "refusal": nil, "annotations": []any{}}
+	usage := openAIUsage(r.Usage)
+	if slices.Contains(in.Modalities, "image") && finish != "content_filter" {
+		message["images"] = []any{map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64," + openAIImagePNG}}}
+		usage["completion_tokens_details"].(map[string]any)["image_tokens"] = usage["completion_tokens"]
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": fmt.Sprintf("chatcmpl-fake-%d", openAISeq.Add(1)), "object": "chat.completion", "created": time.Now().Unix(),
 		"model": in.Model, "system_fingerprint": "fp_fake", "service_tier": "default",
-		"choices": []any{map[string]any{
-			"index": 0, "finish_reason": finish, "logprobs": nil,
-			"message": map[string]any{"role": "assistant", "content": text, "refusal": nil, "annotations": []any{}},
-		}},
-		"usage": openAIUsage(r.Usage),
+		"choices": []any{map[string]any{"index": 0, "finish_reason": finish, "logprobs": nil, "message": message}},
+		"usage":   usage,
 	})
 }
 

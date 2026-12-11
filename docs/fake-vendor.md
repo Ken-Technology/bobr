@@ -39,7 +39,7 @@ The command sets every flag before it answers its first request, and prints its 
 
 | Path | Format | Answer |
 | -- | -- | -- |
-| `/v1/chat/completions` | OpenAI | a chat completion, or a stream of chunks when the body has `"stream": true` (with a usage chunk when `stream_options.include_usage` is true) |
+| `/v1/chat/completions` | OpenAI | a chat completion, or a stream of chunks when the body has `"stream": true` (with a usage chunk when `stream_options.include_usage` is true). When the body's `modalities` holds `image` and the reply's finish reason is not `content_filter`, the message also carries one 1x1 PNG as `images: [{"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}]` and the usage reports the completion tokens as `completion_tokens_details.image_tokens`, as a host that serves image models through chat answers; a stream never does |
 | `/v1/messages` | Anthropic | a message, or its server-sent events when the body has `"stream": true` |
 | `/v1/embeddings` | OpenAI | one vector per input, listed in reverse index order |
 | `/v1/rerank` | Cohere v2, Jina and Together | the documents scored by length, highest first |

@@ -97,7 +97,11 @@ type imageUsage struct {
 // vendor answers by URL is passed on as that URL, never fetched; a reference image goes as the caller sent it. A
 // dialect with image_options provider_options moves the output options under providerOptions.<maker>
 // (imageProviderOptions), and a privacy claim's body merges into an object the body already holds (withClaimDeep).
+// A dialect with image_api chat serves the call through Chat Completions instead (imageChat).
 func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
+	if t.Dialect.ImageAPI == core.DialectChat {
+		return a.imageChat(ctx, t, req)
+	}
 	wire := imageRequest{
 		Model: t.VendorModel, Prompt: req.Prompt, N: max(0, req.N), Size: req.Size, Quality: req.Quality,
 		ResponseFormat: req.ResponseFormat, Background: req.Background, OutputFormat: req.OutputFormat,
@@ -131,26 +135,36 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 	if body, err = withClaimDeep(body, t); err != nil { // a "request" privacy claim's fields
 		return nil, err
 	}
-	hr, err := imageNewRequest(ctx, t, path, body)
+	status, h, raw, err := a.imagePost(ctx, t, path, body)
 	if err != nil {
 		return nil, err
 	}
+	if status < 200 || status > 299 {
+		return nil, imageClassify(status, h, raw)
+	}
+	return imageDecode(status, raw, req)
+}
+
+// imagePost posts body to path (imageNewRequest) and reads the answer: its status, headers and at most
+// imageMaxAnswer bytes. A request that got no whole answer, or an answer larger than that, is a *core.VendorError.
+func (a *Adapter) imagePost(ctx context.Context, t core.Target, path string, body []byte) (int, http.Header, []byte, error) {
+	hr, err := imageNewRequest(ctx, t, path, body)
+	if err != nil {
+		return 0, nil, nil, err
+	}
 	resp, err := a.hc.Do(hr)
 	if err != nil {
-		return nil, transportError(ctx, err, false)
+		return 0, nil, nil, transportError(ctx, err, false)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(imageMaxAnswer)+1))
 	if err != nil {
-		return nil, transportError(ctx, err, true)
+		return 0, nil, nil, transportError(ctx, err, true)
 	}
 	if len(raw) > imageMaxAnswer {
-		return nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: resp.StatusCode, Message: "the vendor's answer is larger than 100 MiB"}
+		return 0, nil, nil, &core.VendorError{Kind: core.ErrBadOutput, HTTPStatus: resp.StatusCode, Message: "the vendor's answer is larger than 100 MiB"}
 	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, imageClassify(resp.StatusCode, resp.Header, raw)
-	}
-	return imageDecode(resp.StatusCode, raw, req)
+	return resp.StatusCode, resp.Header, raw, nil
 }
 
 // imageProviderOptions moves wire's output_format, frame_count and frame_duration_ms into providerOptions.<maker>,
@@ -164,8 +178,7 @@ func imageProviderOptions(t core.Target, wire *imageRequest) (map[string]json.Ra
 	}
 	maker, ok := providerOptionsMaker(t.VendorModel)
 	if !ok {
-		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: vendor " + t.Vendor +
-			" sends image options under providerOptions.<maker>, and model " + t.VendorModel + " names no maker"}
+		return nil, noMakerError(t)
 	}
 	o := map[string]any{}
 	if wire.OutputFormat != "" {
@@ -185,6 +198,13 @@ func imageProviderOptions(t core.Target, wire *imageRequest) (map[string]json.Ra
 	return map[string]json.RawMessage{"providerOptions": raw}, nil
 }
 
+// noMakerError is the error of a call that needs providerOptions.<maker> on a model that names no maker:
+// unavailable, not sent, so the route tries its next vendor.
+func noMakerError(t core.Target) *core.VendorError {
+	return &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: vendor " + t.Vendor +
+		" sends image options under providerOptions.<maker>, and model " + t.VendorModel + " names no maker"}
+}
+
 // providerOptionsMaker is the key of a model maker's options under providerOptions: the vendor model before its
 // first "/", such as openai for openai/gpt-image-2. ok is false when the model names none.
 func providerOptionsMaker(vendorModel string) (maker string, ok bool) {
@@ -192,9 +212,9 @@ func providerOptionsMaker(vendorModel string) (maker string, ok bool) {
 	return maker, ok && maker != ""
 }
 
-// imageNewRequest builds the POST of body to t.BaseURL (trailing "/" trimmed) + path ("/images/generations" or
-// "/images/edits"), with the headers newRequest sends: Content-Type and Accept application/json, the vendor key and
-// t.Headers. Its error is a *core.VendorError.
+// imageNewRequest builds the POST of body to t.BaseURL (trailing "/" trimmed) + path ("/images/generations",
+// "/images/edits", or "/chat/completions" for image_api chat), with the headers newRequest sends: Content-Type and
+// Accept application/json, the vendor key and t.Headers. Its error is a *core.VendorError.
 func imageNewRequest(ctx context.Context, t core.Target, path string, body []byte) (*http.Request, error) {
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(t.BaseURL, "/")+path, bytes.NewReader(body))
 	if err != nil {

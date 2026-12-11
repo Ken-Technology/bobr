@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"image/gif"
+	"image/png"
 	"net/http"
 	"reflect"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
@@ -176,5 +178,68 @@ func TestImageProviderOptionsThroughFakeVendor(t *testing.T) {
 	if sent.Model != "openai/gpt-image-x" || sent.OutputFormat != nil || sent.FrameCount != nil ||
 		o["frameCount"] != 9.0 || o["frameDurationMs"] != 200.0 || o["outputFormat"] != "gif" {
 		t.Fatalf("the fake got %s", reqs[0].Body)
+	}
+}
+
+// A model whose route vendor serves images through Chat Completions (dialect image_api chat) answers an image
+// generation end to end against the fake vendor: bobr posts the chat request with image output, and the caller gets
+// the one PNG of the chat answer, priced as one image.
+func TestChatServedImageThroughFakeVendor(t *testing.T) {
+	srv := servertest.Start(t)
+	fv := fakevendor.Start(t)
+	fv.Key = "k-c"
+	srv.MustCLI(t, "vendor", "add", "fake-c", "--adapter", "openai", "--base-url", fv.URL+"/v1")
+	srv.MustCLI(t, "vendor", "key", "set", "fake-c", "--value", "k-c")
+	spec := `{"spec":{"types":["image"],"price":{"per_unit":0.04,"unit_kind":"image"},"route":[{"vendors":[` +
+		`{"vendor":"fake-c","vendor_model":"google/gemini-image-x","dialect":{"image_api":"chat"}}]}]}}`
+	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/img-c", spec, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("model img-c: %d %s", resp.StatusCode, body)
+	}
+	srv.MustCLI(t, "group", "add", "art")
+	srv.MustCLI(t, "op", "add", "art.chat", "--group", "art", "--type", "image", "--model", "img-c")
+
+	resp, body := srv.Do(t, "POST", "/v1/images/generations", `{"model":"img-c","prompt":"a red cube","aspect_ratio":"3:2"}`,
+		core.HeaderOperation, "art.chat")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	var answer struct {
+		Data []struct {
+			B64JSON string `json:"b64_json"`
+			URL     string `json:"url"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &answer); err != nil || len(answer.Data) != 1 || answer.Data[0].URL != "" {
+		t.Fatalf("%v: %s", err, body)
+	}
+	raw, err := base64.StdEncoding.DecodeString(answer.Data[0].B64JSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := png.Decode(bytes.NewReader(raw)); err != nil {
+		t.Fatalf("the answer is not a PNG: %v", err)
+	}
+
+	reqs := fv.Requests()
+	if len(reqs) != 1 || reqs[0].Path != "/v1/chat/completions" {
+		t.Fatalf("the fake got %+v", reqs)
+	}
+	var sent struct {
+		Model       string            `json:"model"`
+		Modalities  []string          `json:"modalities"`
+		ImageConfig map[string]string `json:"image_config"`
+		Prompt      *string           `json:"prompt"`
+	}
+	if err := json.Unmarshal(reqs[0].Body, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent.Model != "google/gemini-image-x" || !reflect.DeepEqual(sent.Modalities, []string{"image", "text"}) ||
+		!reflect.DeepEqual(sent.ImageConfig, map[string]string{"aspect_ratio": "3:2"}) || sent.Prompt != nil {
+		t.Fatalf("the fake got %s", reqs[0].Body)
+	}
+
+	row := oneRow(t, srv, resp)
+	if row.Status != "ok" || row.Type != core.TypeImage || row.Usage.Units != 1 || row.Usage.UnitKind != core.UnitImage || row.CostUSD != 0.04 {
+		t.Fatalf("row %+v", row)
 	}
 }

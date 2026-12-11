@@ -16,7 +16,7 @@ func TestAdaptersVendorAddFlags(t *testing.T) {
 	v := Values{"name": "judge-a", "adapter": "openai", "base-url": "https://judge.example.com/v1",
 		"auth": "aws_sigv4", "platform": "vertex", "region": "eu-west-1", "service": "bedrock", "project": "proj-1",
 		"query":   []string{"api-version=2026-01-01", "tier=a=b"},
-		"dialect": []string{"thinking=enable_thinking", "stream_usage=none", "cost_field=openrouter", "image_options=provider_options"}}
+		"dialect": []string{"thinking=enable_thinking", "stream_usage=none", "cost_field=openrouter", "image_options=provider_options", "image_api=chat"}}
 	req, err := add.Prepare(v)
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestAdaptersVendorAddFlags(t *testing.T) {
 	want := core.VendorSpec{Adapter: "openai", BaseURL: "https://judge.example.com/v1", KeyRef: "judge-a",
 		Auth: "aws_sigv4", Platform: "vertex", Region: "eu-west-1", Service: "bedrock", Project: "proj-1",
 		Query:   map[string]string{"api-version": "2026-01-01", "tier": "a=b"},
-		Dialect: &core.Dialect{Thinking: "enable_thinking", StreamUsage: "none", CostField: "openrouter", ImageOptions: "provider_options"}}
+		Dialect: &core.Dialect{Thinking: "enable_thinking", StreamUsage: "none", CostField: "openrouter", ImageOptions: "provider_options", ImageAPI: "chat"}}
 	if got := body["spec"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("spec:\ngot  %+v\nwant %+v", got, want)
 	}
@@ -38,8 +38,8 @@ func TestAdaptersVendorAddFlags(t *testing.T) {
 	}{
 		{"query", "x", `--query "x": want name=value`},
 		{"query", "=v", `--query "=v": want name=value`},
-		{"dialect", "speed=fast", `--dialect "speed=fast": want thinking=, stream_usage=, cost_field= or image_options=`},
-		{"dialect", "thinking", `--dialect "thinking": want thinking=, stream_usage=, cost_field= or image_options=`},
+		{"dialect", "speed=fast", `--dialect "speed=fast": want thinking=, stream_usage=, cost_field=, image_options= or image_api=`},
+		{"dialect", "thinking", `--dialect "thinking": want thinking=, stream_usage=, cost_field=, image_options= or image_api=`},
 	} {
 		v := Values{"name": "judge-a", "adapter": "openai", "base-url": "x", tc.flag: []string{tc.value}}
 		if _, err := add.Prepare(v); err == nil || err.Error() != tc.msg {

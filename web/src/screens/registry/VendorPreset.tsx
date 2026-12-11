@@ -28,9 +28,10 @@ const DIALECT: Record<keyof Dialect, [string, string][]> = {
   stream_usage: ['include_usage', 'always', 'none'].map((v) => [v, v]),
   cost_field: [['', 'None'], ['openrouter', 'openrouter']],
   image_options: ['top_level', 'provider_options'].map((v) => [v, v]),
+  image_api: ['images', 'chat'].map((v) => [v, v]),
 };
 const DIALECT_LABEL: Record<keyof Dialect, string> = {
-  thinking: 'Thinking field', stream_usage: 'Stream usage', cost_field: 'Cost field', image_options: 'Image options',
+  thinking: 'Thinking field', stream_usage: 'Stream usage', cost_field: 'Cost field', image_options: 'Image options', image_api: 'Image API',
 };
 const PLATFORMS: Record<string, [string, string][]> = {
   gemini: [['ai_studio', 'ai_studio'], ['vertex', 'vertex']],
@@ -59,7 +60,7 @@ function formOf(p: Preset): PresetForm {
     query: Object.entries(p.query ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'),
     dialect: {
       thinking: p.dialect?.thinking || 'reasoning_effort', stream_usage: p.dialect?.stream_usage || 'include_usage', cost_field: p.dialect?.cost_field ?? '',
-      image_options: p.dialect?.image_options || 'top_level',
+      image_options: p.dialect?.image_options || 'top_level', image_api: p.dialect?.image_api || 'images',
     },
   };
 }

@@ -13431,6 +13431,13 @@ components:
             `provider_options` (`providerOptions.<maker>` in camelCase, the
             maker being the vendor model before its first `/`, as an AI-SDK
             gateway reads them).
+        image_api:
+          type: string
+          description: |
+            How an image call reaches the host: `images` (the default, its
+            images endpoint) or `chat` (Chat Completions with image output,
+            for image models a host serves only through chat). Usually set on
+            a route vendor.
     UnitRule:
       type: object
       description: Prices the units of a call whose facts match. Every `when` entry must equal the call's fact.

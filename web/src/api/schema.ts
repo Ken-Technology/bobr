@@ -6508,6 +6508,13 @@ export interface components {
              *     gateway reads them).
              */
             image_options?: string;
+            /**
+             * @description How an image call reaches the host: `images` (the default, its
+             *     images endpoint) or `chat` (Chat Completions with image output,
+             *     for image models a host serves only through chat). Usually set on
+             *     a route vendor.
+             */
+            image_api?: string;
         };
         /** @description Prices the units of a call whose facts match. Every `when` entry must equal the call's fact. */
         UnitRule: {

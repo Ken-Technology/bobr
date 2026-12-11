@@ -233,6 +233,23 @@ describe('vendors: add from a preset', () => {
     expect(specOf(writes[0]).dialect).toEqual({ image_options: 'provider_options' });
   });
 
+  it('writes image_api when Image API is chat', async () => {
+    const writes: ApiRequest[] = [];
+    const { user, select } = await open(writes, 'openai');
+    expect(value('Image API')).toBe('images');
+    expect(Array.from((screen.getByLabelText('Image API') as HTMLSelectElement).options).map((o) => o.value)).toEqual(['images', 'chat']);
+    await user.selectOptions(select, 'mistral');
+    expect(screen.queryByLabelText('Image API')).toBeNull();
+    await user.selectOptions(select, 'openai');
+    await user.selectOptions(screen.getByLabelText('Image API'), 'chat');
+
+    await user.type(screen.getByLabelText('Name'), 'my-router');
+    await user.type(screen.getByLabelText('Reason'), 'add a chat-served image host');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(specOf(writes[0]).dialect).toEqual({ image_api: 'chat' });
+  });
+
   it('shows platform, region and auth under the adapter', async () => {
     const vendors = [
       obj('fake-v', { adapter: 'gemini', base_url: 'https://us-central1-aiplatform.googleapis.com', platform: 'vertex', region: 'us-central1' }),
@@ -250,7 +267,7 @@ describe('vendors: add from a preset', () => {
 describe('vendors: buildSpec', () => {
   const form: PresetForm = {
     adapter: 'openai', base_url: 'https://api.example.com/v1', key_header: '', auth: 'header', platform: '', region: '', service: '', project: '', query: '',
-    dialect: { thinking: 'reasoning_effort', stream_usage: 'include_usage', cost_field: '', image_options: 'top_level' },
+    dialect: { thinking: 'reasoning_effort', stream_usage: 'include_usage', cost_field: '', image_options: 'top_level', image_api: 'images' },
   };
 
   it('buildSpec leaves out what is not set', () => {
