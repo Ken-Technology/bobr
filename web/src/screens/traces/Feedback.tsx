@@ -6,7 +6,7 @@
 // A score shows on its span, on the span of its call when it has no span, and on the root span when
 // it has neither (a score on the trace). Scores are added through POST /v1/scores, a gateway route
 // that takes an API key only: the sign-in cookie never authenticates it, so a cookie sign-in gets
-// the CLI command instead of the form. No route deletes a score.
+// the CLI command instead of the form. DELETE /v1/scores, also key-only, withdraws one; this panel does not.
 //
 // A comment shows on its span, or on the root span when it has none. The author, or an admin,
 // deletes one; a sensitive trace keeps none. Score and comment text comes from people and apps: it

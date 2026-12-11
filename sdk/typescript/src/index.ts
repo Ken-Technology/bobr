@@ -45,6 +45,7 @@ export type {
   Score,
   ScoreInput,
   ScoreResult,
+  DeleteScoreResult,
   ScoreTarget,
   StreamEvent,
   Thinking,

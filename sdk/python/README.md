@@ -51,7 +51,7 @@ answer = oa.chat.completions.create(
 ## What else it does
 
 - **Fallback and the ledger queue**: when the gateway is down, a call goes to the operation's first vendor with your key, and its row waits in a queue; `client.flush()` posts it, and `config_path` keeps configs and rows across restarts.
-- **Scores and outcomes**: `client.score(call_id, name=...)` scores a call, and `client.outcome(name, ...)` records a business result.
+- **Scores and outcomes**: `client.score(call_id, name=...)` scores a call, `client.delete_score(external_id=...)` (or `delete_score(score_id)`) withdraws a score, and `client.outcome(name, ...)` records a business result.
 - **Cache and budgets**: `cache=bobr.CacheOptions(...)` steers bobr's response cache, `result.cache` and `result.budget` say what happened, and `client.check_budgets(operation)` asks before a call.
 - **Pick and privacy**: `pick=` runs a model from the operation's allow-list, `privacy=bobr.PrivacyNeed(...)` sets what the vendor must meet, and `client.tenant_keys` and `client.picks` manage tenants' own keys and stored picks.
 - **Batch jobs**: `client.batch.submit(operation, rows, within="4h")` starts a batch job, and its handle waits for it and reads the results.

@@ -241,4 +241,30 @@ public class OutcomeTests
         Assert.Empty(handler.Seen);
         Assert.Equal(["bobr: outcome not stored: timeout (status 0)", "bobr: outcome not stored: client_error (status 0)"], warnings.Lines);
     }
+
+    [Fact]
+    public async Task DeleteScoreWithdrawsByIdOrExternalIdAndNeverThrows()
+    {
+        using var warnings = new Warnings();
+        var (client, handler) = Rig(r => r.RequestUri!.Query.EndsWith("=gone", StringComparison.Ordinal)
+            ? FakeHandler.Answer(HttpStatusCode.NotFound, """{"error":{"code":"not_found","message":"no such score"}}""", "application/json")
+            : new HttpResponseMessage(HttpStatusCode.NoContent));
+        using (client)
+        {
+            Assert.Equal(new ScoreResult(true, null, null), await client.DeleteScoreAsync("s 1", cancellationToken: Ct));
+            Assert.True((await client.DeleteScoreAsync(externalId: "fb 1&x", cancellationToken: Ct)).Ok);
+            var gone = await client.DeleteScoreAsync(externalId: "gone", cancellationToken: Ct);
+            Assert.Equal((false, "not_found", 404), (gone.Ok, gone.Error?.Code, gone.Error?.Status));
+        }
+        Assert.Equal(["http://bobr.test/v1/scores/s%201", "http://bobr.test/v1/scores?external_id=fb%201%26x", "http://bobr.test/v1/scores?external_id=gone"],
+            handler.Seen.Select(s => s.Request.RequestUri!.AbsoluteUri));
+        Assert.All(handler.Seen, s => Assert.Equal((HttpMethod.Delete, "Bearer k", (JsonNode?)null), (s.Request.Method, s.Authorization, s.Body)));
+        var (down, _) = Rig(_ => throw new HttpRequestException("Connection refused"));
+        using (down)
+        {
+            var result = await down.DeleteScoreAsync("s1", cancellationToken: Ct);
+            Assert.Equal((false, "gateway_unreachable", 0), (result.Ok, result.Error?.Code, result.Error?.Status));
+        }
+        Assert.Equal(["bobr: score failed: not_found (404)", "bobr: score failed: gateway_unreachable (0)"], warnings.Lines);
+    }
 }

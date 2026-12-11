@@ -386,6 +386,9 @@ export interface ScoreTarget { callId?: string; traceId?: string; spanId?: strin
 // ScoreResult is the score as bobr stored it, or the error that kept it from being stored.
 export type ScoreResult = { ok: true; score: Score } | { ok: false; error: BobrError };
 
+// DeleteScoreResult says the score was withdrawn, or holds the error that kept it.
+export type DeleteScoreResult = { ok: true } | { ok: false; error: BobrError };
+
 // A variable's value: a string, or a number or boolean written as JSON writes it.
 export type VariableValue = string | number | boolean;
 export type Variables = Record<string, VariableValue>;

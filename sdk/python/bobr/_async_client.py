@@ -306,6 +306,13 @@ class AsyncClient:
         except Exception as e:
             return ScoreResult(ok=False, error=feedback.not_stored("score", e))
 
+    async def delete_score(self, score_id: str | None = None, *, external_id: str | None = None) -> ScoreResult:
+        """Withdraw a score the app posted (R20), once, as Client.delete_score. Never raises."""
+        try:
+            return await self._run(feedback.delete_score(self._state, score_id, external_id=external_id))
+        except Exception as e:
+            return ScoreResult(ok=False, error=feedback.not_stored("score", e))
+
     def otlp_config(self) -> OtlpConfig:
         """The endpoint and header for the app's own OTLP exporter: <url>/otlp/v1/traces with this client's key."""
         return tracing.otlp_config(self)

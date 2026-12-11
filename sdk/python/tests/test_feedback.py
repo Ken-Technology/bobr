@@ -321,3 +321,35 @@ def test_async_outcome_lets_cancel_through() -> None:
         await c.close()
 
     asyncio.run(run())
+
+
+def test_delete_score_by_id_or_external_id_and_never_raises(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.WARNING, logger="bobr")
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("external_id") == "gone":
+            return httpx.Response(404, json={"error": {"code": "not_found", "message": "no such score"}})
+        return httpx.Response(204)
+
+    c = client(recorder(handler, seen))
+    assert c.delete_score("s1") == bobr.ScoreResult(ok=True)
+    assert c.delete_score(external_id="fb 1&x") == bobr.ScoreResult(ok=True)
+    assert [(q.method, str(q.url), q.content) for q in seen] == [
+        ("DELETE", f"{URL}/v1/scores/s1", b""),
+        ("DELETE", f"{URL}/v1/scores?external_id=fb+1%26x", b""),
+    ]
+    assert seen[0].headers["authorization"] == f"Bearer {KEY}"
+    r = c.delete_score(external_id="gone")
+    assert r.ok is False and r.error is not None and (r.error.code, r.error.status) == ("not_found", 404)
+
+    async def run() -> bobr.ScoreResult:
+        down = async_client(refused)
+        try:
+            return await down.delete_score(external_id="fb-1")
+        finally:
+            await down.close()
+
+    r = asyncio.run(run())
+    assert r.ok is False and r.error is not None and r.error.code == "gateway_unreachable"
+    assert warnings(caplog) == ["bobr: score failed: not_found (404)", "bobr: score failed: gateway_unreachable (0)"]

@@ -14,7 +14,7 @@ import { fillMessages, Prompts, type PromptHost } from "./prompts.js";
 import { withTrace } from "./trace.js";
 import type {
   BobrOptions, BudgetCheck, BudgetCheckQuery, CallRequest, CallResult, LedgerRow, OutcomeInput, OutcomeResult, ReportResult, ResolveQuery, Resolved,
-  Score, ScoreInput, ScoreResult, ScoreTarget, StreamEvent,
+  DeleteScoreResult, Score, ScoreInput, ScoreResult, ScoreTarget, StreamEvent,
 } from "./types.js";
 import type { CallScope, EvalRequest, EvalResult, OcrRequest, OcrResult } from "./types.js";
 import { uuidv7 } from "./uuid.js";
@@ -333,6 +333,24 @@ export class Bobr {
       const first = isObject(out) && Array.isArray(out.scores) ? out.scores[0] : undefined;
       if (!isObject(first)) throw new BobrError("bad_response", "bobr's scores answer holds no score", 200);
       return { ok: true, score: first as unknown as Score };
+    } catch (e) {
+      const error = e instanceof BobrError ? e : new BobrError("local", e instanceof Error ? e.message : String(e), 0);
+      console.warn(`bobr: score failed: ${logCode(error)} (${error.status})`);
+      return { ok: false, error };
+    }
+  }
+
+  // deleteScore withdraws a score the app posted (R20), once (R13): by bobr's id, or by { externalId } it was posted
+  // with, such as when a person clears a rating. It never throws: a failure, not_found for a score bobr does not hold,
+  // is returned as { ok: false, error } and logged as score logs it.
+  async deleteScore(score: string | { externalId: string }): Promise<DeleteScoreResult> {
+    try {
+      const path = typeof score === "string" ? `/v1/scores/${encodeURIComponent(score)}`
+        : `/v1/scores?${new URLSearchParams({ external_id: score.externalId })}`;
+      const res = await this.send(`${this.url}${path}`, { method: "DELETE", headers: this.headers(false) });
+      if (res instanceof NoAnswer) throw this.unreachable(res);
+      if (res.status !== 204) throw await errorFrom(res);
+      return { ok: true };
     } catch (e) {
       const error = e instanceof BobrError ? e : new BobrError("local", e instanceof Error ? e.message : String(e), 0);
       console.warn(`bobr: score failed: ${logCode(error)} (${error.status})`);
