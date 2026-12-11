@@ -57,7 +57,7 @@ The vendor's static `query` and `headers` go on every request, and the key goes 
 
 **The variables.**
 
-- `req` is the canonical request as JSON: the body the caller sent to bobr's route, as a map. Numbers are doubles. For transcription, the media is `req.url`: its URL, which bobr never fetches, or a data URI of its bytes. For image, an edit's reference images are `req.images` (`[{"url": ...}]`, each an http(s) URL or a data URI, never fetched) and its mask `req.mask` (`{"url": ...}`). A generation has neither key, so a mapping that serves both guards them: `has(req.images) ? req.images.map(i, i.url) : []`. A mapping whose `request` does not name `req.images` answers an edit `unavailable`, and one that does not name `req.mask` answers an edit with a mask `unavailable`, before any call.
+- `req` is the canonical request as JSON: the body the caller sent to bobr's route, as a map. Numbers are doubles. For transcription, the media is `req.url`: its URL, which bobr never fetches, or a data URI of its bytes. `req.multichannel` is `true` on a call that asks for one transcript per audio channel, and absent otherwise, so read it as `has(req.multichannel) && req.multichannel`. A transcription mapping whose `request` does not name `req.multichannel` cannot split channels: bobr answers such a call `unavailable` before any call, and the route tries its next vendor. Its `response` then gives `channels` (each `{"channel", "text", "language", "words"}`) and each segment's `channel`, numbered from 0; channels on a call that did not ask for them are `bad_output`. For image, an edit's reference images are `req.images` (`[{"url": ...}]`, each an http(s) URL or a data URI, never fetched) and its mask `req.mask` (`{"url": ...}`). A generation has neither key, so a mapping that serves both guards them: `has(req.images) ? req.images.map(i, i.url) : []`. A mapping whose `request` does not name `req.images` answers an edit `unavailable`, and one that does not name `req.mask` answers an edit with a mask `unavailable`, before any call.
 - `resp` is the vendor's answer: `resp.status` (an int), `resp.headers` (by lower-case name, the first value of each) and `resp.body` (the JSON value, or the text when the body is not JSON).
 - `model` is the vendor's model id, a string. It is `""` when a sample runs.
 
@@ -71,7 +71,7 @@ The vendor's static `query` and `headers` go on every request, and the key goes 
 | `evaluation` | `{"verdicts": [{"item", "answers": [...]}]}` | every check of [Evaluation](types.md#evaluation) |
 | `ocr` | `{"model", "pages": [{"index", "markdown", "images", "dimensions"}]}` | at least one page (`empty_output`) |
 | `image` | `{"created", "images": [{"b64_json", "revised_prompt"}]}` | at least one image, each with base64 in `b64_json` |
-| `transcription` | `{"text", "language", "duration", "segments", "words"}` | a `duration` of 0 or more; empty text is valid |
+| `transcription` | `{"text", "language", "duration", "segments", "words", "channels"}` | a `duration` of 0 or more; empty text is valid |
 
 `usage` gives bobr's usage: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_long_tokens`, `reasoning_tokens`, the four modality counts, `units`, `unit_kind`, `vendor_cost_usd`, `raw` and `facts` (see [Units and prices](types.md#units-and-prices)). No count may be negative. bobr runs `usage` before `response`, so an answer that fails later still keeps what the vendor billed.
 

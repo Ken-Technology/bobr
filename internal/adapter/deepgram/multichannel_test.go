@@ -1,0 +1,194 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package deepgram
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+func TestListenMultichannel(t *testing.T) {
+	srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
+	req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: true}
+	out, err := New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", nil), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.one(t); got.RawQuery != "model=nova-3&multichannel=true&smart_format=true&utterances=true" ||
+		string(got.Body) != `{"url":"https://example.com/call.mp3"}` {
+		t.Fatalf("got %s %s", got.RawQuery, got.Body)
+	}
+	zero, one := 0, 1
+	want := &core.TranscribeResponse{
+		Text: "hello\nworld.", Language: "en", Duration: 12.5,
+		Channels: []core.TranscribeChannel{
+			{Channel: 0, Text: "hello", Language: "en", Words: []core.TranscribeWord{{Word: "Hello", Start: 0, End: 0.5}}},
+			{Channel: 1, Text: "world.", Words: []core.TranscribeWord{{Word: "world.", Start: 0.6, End: 1}}},
+		},
+		Segments: []core.TranscribeSegment{
+			{ID: 0, Start: 0, End: 0.5, Text: "Hello", Channel: &zero},
+			{ID: 1, Start: 0.6, End: 1, Text: "world.", Channel: &one},
+		},
+		Usage: core.Usage{Units: 25, UnitKind: core.UnitSecond},
+	}
+	if !reflect.DeepEqual(out, want) {
+		g, _ := json.Marshal(out)
+		w, _ := json.Marshal(want)
+		t.Fatalf("answer\n %s\nwant\n %s", g, w)
+	}
+}
+
+func TestListenMultichannelDiarized(t *testing.T) {
+	srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
+	req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: true, Diarize: true}
+	out, err := New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", nil), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.one(t); got.RawQuery != "diarize=true&model=nova-3&multichannel=true&smart_format=true&utterances=true" {
+		t.Fatalf("query %s", got.RawQuery)
+	}
+	// A diarized multichannel answer tags each segment with its channel and its speaker.
+	if len(out.Segments) != 2 || out.Segments[1].Speaker != "0" || out.Segments[1].Channel == nil || *out.Segments[1].Channel != 1 ||
+		out.Usage.Facts[core.FactDiarize] != "true" || out.Usage.Units != 25 || len(out.Words) != 0 {
+		g, _ := json.Marshal(out)
+		t.Fatalf("answer %s", g)
+	}
+}
+
+func TestListenMultichannelStaticQuery(t *testing.T) {
+	// A static multichannel=true makes Deepgram answer, and bill, each channel even when the request did not ask:
+	// the answer and the units follow what was sent, so no channel's text is dropped.
+	srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
+	req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}}
+	out, err := New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", map[string]string{"multichannel": "true"}), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Usage.Units != 25 || out.Text != "hello\nworld." || len(out.Channels) != 2 || len(out.Words) != 0 {
+		g, _ := json.Marshal(out)
+		t.Fatalf("answer %s", g)
+	}
+
+	// A static query that turns multichannel off would mix the channels: a multichannel request is unavailable, and
+	// nothing is sent.
+	for _, off := range []string{"false", "0"} {
+		srv = newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
+		req = &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: true}
+		_, err = New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", map[string]string{"multichannel": off}), req)
+		if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || ve.Message != "bobr: vendor fake-dg's static query turns multichannel off" {
+			t.Fatalf("multichannel=%s: %+v", off, ve)
+		}
+		srv.none(t)
+	}
+}
+
+func TestListenMultichannelFirstChannelEmpty(t *testing.T) {
+	// A multichannel answer fails only when no channel holds a transcript: a first channel with none is empty text.
+	srv := newRecorder(t, 200, jsonHead(), []byte(`{"metadata": {"duration": 2}, "results": {"channels": [
+		{"alternatives": []}, {"alternatives": [{"transcript": "world."}]}]}}`))
+	req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: true}
+	out, err := New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", nil), req)
+	if err != nil || out.Text != "\nworld." || len(out.Channels) != 2 || out.Channels[0].Text != "" || out.Usage.Units != 4 {
+		g, _ := json.Marshal(out)
+		t.Fatalf("answer %s (%v)", g, err)
+	}
+
+	srv = newRecorder(t, 200, jsonHead(), []byte(`{"metadata": {"duration": 2}, "results": {"channels": [{"alternatives": []}, {"alternatives": []}]}}`))
+	out, err = New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", nil), req)
+	if ve := vendorError(t, err); ve.Kind != core.ErrBadOutput || out == nil || out.Usage.Units != 4 {
+		t.Fatalf("no transcript: %+v %+v", out, ve)
+	}
+}
+
+func TestPrivacyRequestFieldsAsQuery(t *testing.T) {
+	if !core.SendsPrivacyRequest("deepgram") {
+		t.Fatal("deepgram does not declare privacy request fields")
+	}
+	srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_answer.json"))
+	tg := target(srv.URL, "nova-3", map[string]string{"smart_format": "false"})
+	tg.ExtraBody = map[string]json.RawMessage{"mip_opt_out": json.RawMessage("true"), "tag": json.RawMessage(`"a b"`),
+		"model": json.RawMessage(`"nova-3"`), "smart_format": json.RawMessage("false"), "rate": json.RawMessage(" 1.5 ")}
+	tg.Headers = map[string]string{"X-Claim": "on"}
+	req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/a.mp3"}}
+	if _, err := New(srv.Client()).Transcribe(context.Background(), tg, req); err != nil {
+		t.Fatal(err)
+	}
+	got := srv.one(t)
+	// The claim adds its fields; one the static query or bobr already set to the same value is sent once.
+	if got.RawQuery != "mip_opt_out=true&model=nova-3&rate=1.5&smart_format=false&tag=a+b" || got.Header.Get("X-Claim") != "on" {
+		t.Fatalf("query %q headers %v", got.RawQuery, got.Header)
+	}
+
+	// A claim field the static query, or bobr's own parameters, set to another value fails closed: nothing is sent.
+	for _, c := range []struct {
+		static map[string]string
+		field  string
+		value  string
+	}{
+		{map[string]string{"mip_opt_out": "false"}, "mip_opt_out", "true"},
+		{map[string]string{"mip_opt_out": "1"}, "mip_opt_out", "true"},
+		{nil, "model", `"other"`},
+		{nil, "smart_format", "false"},
+	} {
+		srv = newRecorder(t, 200, jsonHead(), golden(t, "listen_answer.json"))
+		tg = target(srv.URL, "nova-3", c.static)
+		tg.ExtraBody = map[string]json.RawMessage{c.field: json.RawMessage(c.value)}
+		_, err := New(srv.Client()).Transcribe(context.Background(), tg, req)
+		if ve := vendorError(t, err); ve.Kind != core.ErrPrivacy ||
+			ve.Message != "bobr: the query sets "+c.field+", which a privacy claim sets to another value: the call was not sent" {
+			t.Fatalf("%v %s=%s: %+v", c.static, c.field, c.value, ve)
+		}
+		srv.none(t)
+	}
+
+	for _, bad := range []string{`{"x":1}`, `[1]`, `null`} {
+		srv = newRecorder(t, 200, jsonHead(), golden(t, "listen_answer.json"))
+		tg = target(srv.URL, "nova-3", nil)
+		tg.ExtraBody = map[string]json.RawMessage{"bad": json.RawMessage(bad)}
+		_, err := New(srv.Client()).Transcribe(context.Background(), tg, req)
+		var ve *core.VendorError
+		if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy ||
+			ve.Message != "bobr: a deepgram request claim's body field bad must be a string, number or boolean: the call was not sent" {
+			t.Fatalf("%s: %v", bad, err)
+		}
+		srv.none(t)
+	}
+}
+
+func TestSpeakPrivacyRequestFields(t *testing.T) {
+	srv := newRecorder(t, 200, mp3Head("2"), []byte("ID3"))
+	tg := target(srv.URL, "aura-2", nil)
+	tg.ExtraBody = map[string]json.RawMessage{"mip_opt_out": json.RawMessage("true")}
+	if _, err := New(srv.Client()).Speak(context.Background(), tg, &core.SpeakRequest{Input: "Hi", MaxBytes: 1 << 20}); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.one(t); got.Path != "/v1/speak" || got.RawQuery != "encoding=mp3&mip_opt_out=true&model=aura-2" {
+		t.Fatalf("got %s?%s", got.Path, got.RawQuery)
+	}
+
+	// A claim cannot change the model, nor so the path: another value fails closed.
+	srv = newRecorder(t, 200, mp3Head("2"), []byte("ID3"))
+	tg = target(srv.URL, "aura-2", nil)
+	tg.ExtraBody = map[string]json.RawMessage{"model": json.RawMessage(`"flux-x"`)}
+	_, err := New(srv.Client()).Speak(context.Background(), tg, &core.SpeakRequest{Input: "Hi", MaxBytes: 1 << 20})
+	if ve := vendorError(t, err); ve.Kind != core.ErrPrivacy {
+		t.Fatalf("model field: %+v", ve)
+	}
+	srv.none(t)
+
+	srv = newRecorder(t, 200, mp3Head("2"), []byte("ID3"))
+	tg = target(srv.URL, "aura-2", nil)
+	tg.ExtraBody = map[string]json.RawMessage{"bad": json.RawMessage(`["x"]`)}
+	_, err = New(srv.Client()).Speak(context.Background(), tg, &core.SpeakRequest{Input: "Hi", MaxBytes: 1 << 20})
+	if ve := vendorError(t, err); ve.Kind != core.ErrPrivacy {
+		t.Fatalf("array field: %+v", ve)
+	}
+	srv.none(t)
+}

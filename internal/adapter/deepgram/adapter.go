@@ -8,7 +8,9 @@
 //
 // Every request carries the vendor's static query (VendorSpec.Query), which wins over any key the adapter
 // sets, and the key as "Authorization: Token <key>", or bare in the vendor's key_header when that is another
-// header.
+// header. A call that relies on a privacy "request" claim also carries the claim's headers, and its body fields
+// as query parameters: Deepgram takes its options in the query, so a claim {"mip_opt_out": true} is sent as
+// mip_opt_out=true. A parameter already set to another value fails the call closed (see withClaim).
 //
 // Deepgram answers an error as {"err_code", "err_msg", "request_id"} or {"category", "message", "details"}.
 // The message is err_msg, else message, else the status text, cut to 300 bytes. The kinds:
@@ -31,9 +33,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -71,6 +75,8 @@ func init() {
 		Auth:      []string{core.AuthHeader},
 		KeyHeader: "Authorization",
 	})
+	// internal/core/privacy.go declares that deepgram sends privacy request fields: send sets Target.Headers,
+	// and withClaim adds Target.ExtraBody to the query.
 }
 
 var (
@@ -145,6 +151,47 @@ func query(t core.Target, pairs ...[2]string) url.Values {
 		}
 	}
 	return q
+}
+
+// withClaim adds a privacy request claim's body fields (t.ExtraBody) to q as query parameters. Deepgram takes its
+// options in the query, so a claim such as {"mip_opt_out": true} is sent as mip_opt_out=true. A string goes
+// unquoted, a boolean or number as its JSON text. A parameter q already holds (the vendor's static query, or
+// bobr's own) must hold the same text, and is sent once. Any other value (an object, an array or null), or another
+// text, is kind privacy, before any call: the claim cannot be sent as declared, so the route tries its next vendor.
+func withClaim(q url.Values, t core.Target) (url.Values, error) {
+	for _, k := range slices.Sorted(maps.Keys(t.ExtraBody)) {
+		d := json.NewDecoder(bytes.NewReader(t.ExtraBody[k]))
+		d.UseNumber()
+		var v any
+		err := d.Decode(&v)
+		if err == nil && d.Decode(new(any)) != io.EOF {
+			err = errors.New("data after the value")
+		}
+		var s string
+		switch x := v.(type) {
+		case string:
+			s = x
+		case bool:
+			s = strconv.FormatBool(x)
+		case json.Number:
+			s = x.String()
+		default: // an object, an array or null
+			err = errors.New("not a string, number or boolean")
+		}
+		if err != nil { // the vendor's claim cannot be sent, so this vendor cannot meet it; the next one may
+			return nil, &core.VendorError{Kind: core.ErrPrivacy,
+				Message: "bobr: a deepgram request claim's body field " + k + " must be a string, number or boolean: the call was not sent"}
+		}
+		if q.Has(k) {
+			if q.Get(k) != s {
+				return nil, &core.VendorError{Kind: core.ErrPrivacy,
+					Message: "bobr: the query sets " + k + ", which a privacy claim sets to another value: the call was not sent"}
+			}
+			continue
+		}
+		q.Set(k, s)
+	}
+	return q, nil
 }
 
 // classify maps an error answer to a VendorError with the table in this package's doc comment.

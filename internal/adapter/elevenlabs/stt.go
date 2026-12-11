@@ -36,8 +36,12 @@ type sttWord struct {
 // Transcribe posts the media to {base_url}/v1/speech-to-text as multipart/form-data. An https URL goes as
 // cloud_storage_url, which ElevenLabs fetches itself, so bobr never reads it; any other media goes as the file
 // part, through MediaInput.Bytes. It bills the transcript's length in seconds, read from the end of its last entry:
-// Scribe reports no duration. prompt and timestamp_granularities are not sent: Scribe takes neither.
+// Scribe reports no duration. prompt and timestamp_granularities are not sent: Scribe takes neither. A multichannel
+// request is unavailable, before any call: the route tries its next vendor.
 func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.TranscribeRequest) (*core.TranscribeResponse, error) {
+	if req.Multichannel {
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: elevenlabs cannot transcribe channels apart"}
+	}
 	body, contentType, err := a.sttBody(ctx, t, req)
 	if err != nil {
 		return nil, err
