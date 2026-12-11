@@ -68,10 +68,12 @@ type Request struct {
 	Header     http.Header
 	Body       []byte
 	ReceivedAt time.Time
-	AnsweredAt time.Time // zero while the answer is still being written
+	AnsweredAt time.Time // zero while the answer is still being written; on a socket path, when the socket closed
+	Messages   []Message // on a socket path: each whole data message the caller sent, in order
 
-	in *http.Request // only on the copy a format answers: in.PathValue reads the pattern's wildcards
-	v  *Vendor       // only on the copy a format answers: the vendor, for state a feature keeps per vendor
+	in  *http.Request // only on the copy a format answers: in.PathValue reads the pattern's wildcards
+	v   *Vendor       // only on the copy a format answers: the vendor, for state a feature keeps per vendor
+	log *Request      // only on the copy a format answers: the logged request, which a socket appends Messages to
 }
 
 // Vendor is a running fake vendor.
@@ -376,7 +378,7 @@ func (v *Vendor) serveFormat(f format, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := *req
-	in.in, in.v = r, v
+	in.in, in.v, in.log = r, v, req
 	reply.Usage = v.usage(in, reply.Usage)
 	if u := reply.Usage; u != nil && u.check() != nil {
 		// A usage set in Go that the routes would refuse, such as more cache tokens than prompt tokens, would

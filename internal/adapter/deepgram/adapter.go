@@ -6,6 +6,8 @@
 // from Deepgram's public API reference; nothing in
 // it is ported from other code.
 //
+// It also relays Deepgram's live sockets for GET /v1/realtime/{kind} (realtime.go).
+//
 // Every request carries the vendor's static query (VendorSpec.Query), which wins over any key the adapter
 // sets, and the key as "Authorization: Token <key>", or bare in the vendor's key_header when that is another
 // header. A call that relies on a privacy "request" claim also carries the claim's headers, and its body fields
@@ -71,7 +73,7 @@ func (a *Adapter) Name() string { return "deepgram" }
 func init() {
 	core.RegisterAdapter(core.AdapterInfo{
 		Name:      "deepgram",
-		Types:     []core.OperationType{core.TypeTranscription, core.TypeSpeech},
+		Types:     []core.OperationType{core.TypeTranscription, core.TypeSpeech, core.TypeRealtime},
 		Auth:      []string{core.AuthHeader},
 		KeyHeader: "Authorization",
 	})
@@ -160,25 +162,8 @@ func query(t core.Target, pairs ...[2]string) url.Values {
 // text, is kind privacy, before any call: the claim cannot be sent as declared, so the route tries its next vendor.
 func withClaim(q url.Values, t core.Target) (url.Values, error) {
 	for _, k := range slices.Sorted(maps.Keys(t.ExtraBody)) {
-		d := json.NewDecoder(bytes.NewReader(t.ExtraBody[k]))
-		d.UseNumber()
-		var v any
-		err := d.Decode(&v)
-		if err == nil && d.Decode(new(any)) != io.EOF {
-			err = errors.New("data after the value")
-		}
-		var s string
-		switch x := v.(type) {
-		case string:
-			s = x
-		case bool:
-			s = strconv.FormatBool(x)
-		case json.Number:
-			s = x.String()
-		default: // an object, an array or null
-			err = errors.New("not a string, number or boolean")
-		}
-		if err != nil { // the vendor's claim cannot be sent, so this vendor cannot meet it; the next one may
+		s, ok := claimScalar(t.ExtraBody[k])
+		if !ok { // the vendor's claim cannot be sent, so this vendor cannot meet it; the next one may
 			return nil, &core.VendorError{Kind: core.ErrPrivacy,
 				Message: "bobr: a deepgram request claim's body field " + k + " must be a string, number or boolean: the call was not sent"}
 		}
