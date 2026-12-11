@@ -4,7 +4,10 @@
 package api_test
 
 import (
+	"bytes"
 	"encoding/base64"
+	"encoding/json"
+	"image/gif"
 	"net/http"
 	"reflect"
 	"strings"
@@ -121,5 +124,57 @@ func TestImageShapeFields(t *testing.T) {
 				t.Fatalf("a refused call reached the adapter: %+v", got)
 			}
 		})
+	}
+}
+
+// A vendor whose dialect sends image options under providerOptions.<maker> serves a GIF end to end against the fake
+// vendor: the frames reach it as providerOptions.openai, and the caller gets its 2-frame GIF.
+func TestImageProviderOptionsThroughFakeVendor(t *testing.T) {
+	srv := servertest.Start(t)
+	fv := dialectVendor(t, srv, "fake-g", "k-g", "image_options=provider_options")
+	srv.MustCLI(t, "model", "add", "img-g", "--type", "image", "--tier", "fake-g=openai/gpt-image-x")
+	srv.MustCLI(t, "price", "set", "img-g", "--per-unit", "0.04", "--unit-kind", "image")
+	srv.MustCLI(t, "group", "add", "art")
+	srv.MustCLI(t, "op", "add", "art.gif", "--group", "art", "--type", "image", "--model", "img-g")
+
+	resp, body := srv.Do(t, "POST", "/v1/images/generations",
+		`{"model":"img-g","prompt":"a spinning wheel","output_format":"gif","frame_count":9,"frame_duration_ms":200}`,
+		core.HeaderOperation, "art.gif")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	var answer struct {
+		Data []struct {
+			B64JSON string `json:"b64_json"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &answer); err != nil || len(answer.Data) != 1 {
+		t.Fatalf("%v: %s", err, body)
+	}
+	raw, err := base64.StdEncoding.DecodeString(answer.Data[0].B64JSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, err := gif.DecodeAll(bytes.NewReader(raw)); err != nil || len(g.Image) != 2 {
+		t.Fatalf("the answer is not a 2-frame GIF: %v", err)
+	}
+
+	reqs := fv.Requests()
+	if len(reqs) != 1 || reqs[0].Path != "/v1/images/generations" {
+		t.Fatalf("the fake got %+v", reqs)
+	}
+	var sent struct {
+		Model           string                    `json:"model"`
+		OutputFormat    *string                   `json:"output_format"`
+		FrameCount      *int                      `json:"frame_count"`
+		ProviderOptions map[string]map[string]any `json:"providerOptions"`
+	}
+	if err := json.Unmarshal(reqs[0].Body, &sent); err != nil {
+		t.Fatal(err)
+	}
+	o := sent.ProviderOptions["openai"]
+	if sent.Model != "openai/gpt-image-x" || sent.OutputFormat != nil || sent.FrameCount != nil ||
+		o["frameCount"] != 9.0 || o["frameDurationMs"] != 200.0 || o["outputFormat"] != "gif" {
+		t.Fatalf("the fake got %s", reqs[0].Body)
 	}
 }

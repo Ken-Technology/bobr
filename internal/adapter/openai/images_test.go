@@ -397,3 +397,124 @@ func TestImageShapeFieldsWire(t *testing.T) {
 		}
 	}
 }
+
+// providerOptionsTarget is an imageTarget whose dialect sends image options under providerOptions.<maker>, with a
+// request claim that writes providerOptions.gateway.disallowPromptTraining, as an AI-SDK gateway's no-training switch.
+func providerOptionsTarget(srv *httptest.Server, vendorModel string) core.Target {
+	tg := imageTarget(srv, vendorModel)
+	tg.Dialect = core.Dialect{ImageOptions: core.DialectProviderOptions}
+	tg.ExtraBody = map[string]json.RawMessage{"providerOptions": json.RawMessage(`{"gateway": {"disallowPromptTraining": true}}`)}
+	return tg
+}
+
+// imageNothingSent fails the test when srv got a request.
+func imageNothingSent(t *testing.T, got chan imageGot) {
+	t.Helper()
+	select {
+	case r := <-got:
+		t.Fatalf("the vendor got %s %s %s", r.Method, r.Path, r.Body)
+	default:
+	}
+}
+
+// With image_options provider_options, output_format, frame_count and frame_duration_ms go in camelCase under
+// providerOptions.<maker>, merged with a claim's own providerOptions; every other field stays at the top level. A
+// claim that sets one of them to another value, and a model that names no maker, are refused before anything is sent.
+func TestImageProviderOptions(t *testing.T) {
+	gif := core.ImageRequest{Prompt: "p", Size: "1024x1024", Quality: "high", OutputFormat: "gif", FrameCount: 9, FrameDurationMs: 200}
+
+	t.Run("generation", func(t *testing.T) {
+		srv, got := imageServer(t, 200, nil, imageOK)
+		if _, err := New(srv.Client()).Image(context.Background(), providerOptionsTarget(srv, "openai/gpt-image-x"), &gif); err != nil {
+			t.Fatal(err)
+		}
+		r := <-got
+		want := `{"model":"openai/gpt-image-x","prompt":"p","providerOptions":{"gateway":{"disallowPromptTraining":true},` +
+			`"openai":{"frameCount":9,"frameDurationMs":200,"outputFormat":"gif"}},"quality":"high","size":"1024x1024"}`
+		if r.Path != "/v1/images/generations" || string(r.Body) != want {
+			t.Errorf("%s body\n got %s\nwant %s", r.Path, r.Body, want)
+		}
+	})
+
+	t.Run("edit", func(t *testing.T) {
+		srv, got := imageServer(t, 200, nil, imageOK)
+		req := core.ImageRequest{Prompt: "p", OutputFormat: "gif", FrameCount: 9, AspectRatio: "3:2",
+			Images: []core.MediaInput{{URL: "data:image/png;base64,aGk="}}}
+		if _, err := New(srv.Client()).Image(context.Background(), providerOptionsTarget(srv, "openai/gpt-image-x"), &req); err != nil {
+			t.Fatal(err)
+		}
+		r := <-got
+		want := `{"aspect_ratio":"3:2","images":[{"image_url":"data:image/png;base64,aGk="}],"model":"openai/gpt-image-x","prompt":"p",` +
+			`"providerOptions":{"gateway":{"disallowPromptTraining":true},"openai":{"frameCount":9,"outputFormat":"gif"}}}`
+		if r.Path != "/v1/images/edits" || string(r.Body) != want {
+			t.Errorf("%s body\n got %s\nwant %s", r.Path, r.Body, want)
+		}
+	})
+
+	t.Run("a claim that sets an option to another value", func(t *testing.T) {
+		srv, got := imageServer(t, 200, nil, imageOK)
+		tg := providerOptionsTarget(srv, "openai/gpt-image-x")
+		tg.ExtraBody = map[string]json.RawMessage{"providerOptions": json.RawMessage(`{"openai": {"outputFormat": "png"}}`)}
+		_, err := New(srv.Client()).Image(context.Background(), tg, &gif)
+		if !privacyRefused(err) || !strings.Contains(err.Error(), "providerOptions.openai.outputFormat") {
+			t.Fatalf("got %v, want a privacy refusal naming providerOptions.openai.outputFormat", err)
+		}
+		imageNothingSent(t, got)
+	})
+
+	t.Run("a model that names no maker", func(t *testing.T) {
+		for _, model := range []string{"gpt-image-x", "/gpt-image-x"} {
+			srv, got := imageServer(t, 200, nil, imageOK)
+			for _, req := range []core.ImageRequest{gif, {Prompt: "p", OutputFormat: "png"}, {Prompt: "p", OutputFormat: "gif", FrameDurationMs: 200}} {
+				_, err := New(srv.Client()).Image(context.Background(), providerOptionsTarget(srv, model), &req)
+				ve, ok := errors.AsType[*core.VendorError](err)
+				want := "bobr: vendor v sends image options under providerOptions.<maker>, and model " + model + " names no maker"
+				if !ok || ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != want {
+					t.Fatalf("%s %+v: got %v, want unavailable, not sent: %s", model, req, err, want)
+				}
+			}
+			imageNothingSent(t, got)
+
+			// A call with none of the three is sent as on any vendor.
+			if _, err := New(srv.Client()).Image(context.Background(), providerOptionsTarget(srv, model), &core.ImageRequest{Prompt: "p", Size: "1024x1024"}); err != nil {
+				t.Fatal(err)
+			}
+			want := `{"model":"` + model + `","prompt":"p","providerOptions":{"gateway":{"disallowPromptTraining":true}},"size":"1024x1024"}`
+			if r := <-got; string(r.Body) != want {
+				t.Errorf("%s with no options: body\n got %s\nwant %s", model, r.Body, want)
+			}
+		}
+	})
+
+	t.Run("a still image", func(t *testing.T) {
+		srv, got := imageServer(t, 200, nil, imageOK)
+		req := core.ImageRequest{Prompt: "p", Size: "1024x1024", AspectRatio: "3:2", Resolution: "1k"}
+		if _, err := New(srv.Client()).Image(context.Background(), providerOptionsTarget(srv, "openai/gpt-image-x"), &req); err != nil {
+			t.Fatal(err)
+		}
+		want := `{"aspect_ratio":"3:2","model":"openai/gpt-image-x","prompt":"p","providerOptions":{"gateway":{"disallowPromptTraining":true}},` +
+			`"resolution":"1k","size":"1024x1024"}`
+		if r := <-got; string(r.Body) != want {
+			t.Errorf("body\n got %s\nwant %s", r.Body, want)
+		}
+	})
+
+	t.Run("top_level sends what no dialect sends", func(t *testing.T) {
+		for _, extra := range []map[string]json.RawMessage{nil, {"providerOptions": json.RawMessage(`{"gateway":{"disallowPromptTraining":true}}`)}} {
+			var bodies [][]byte
+			for _, d := range []core.Dialect{{}, {ImageOptions: core.DialectTopLevel}} {
+				srv, got := imageServer(t, 200, nil, imageOK)
+				tg := imageTarget(srv, "openai/gpt-image-x")
+				tg.Dialect, tg.ExtraBody = d, extra
+				if _, err := New(srv.Client()).Image(context.Background(), tg, &gif); err != nil {
+					t.Fatal(err)
+				}
+				bodies = append(bodies, (<-got).Body)
+			}
+			if !bytes.Equal(bodies[0], bodies[1]) || !bytes.Contains(bodies[1], []byte(`"frame_count":9,"frame_duration_ms":200`)) ||
+				!bytes.Contains(bodies[1], []byte(`"output_format":"gif"`)) || bytes.Contains(bodies[1], []byte(`"openai"`)) {
+				t.Errorf("claim %s: top_level sent %s, no dialect %s", extra, bodies[1], bodies[0])
+			}
+		}
+	})
+}

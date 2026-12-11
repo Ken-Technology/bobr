@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/base"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -93,7 +94,9 @@ type imageUsage struct {
 // host that copies it; an edit (a request with reference images) posts the JSON edit body, images and mask as
 // {"image_url": ...} objects, to "/images/edits" instead. Every failure is a *core.VendorError. A 200 answer with
 // no image comes back as the response, which carries the usage, together with an empty_output error. An image the
-// vendor answers by URL is passed on as that URL, never fetched; a reference image goes as the caller sent it.
+// vendor answers by URL is passed on as that URL, never fetched; a reference image goes as the caller sent it. A
+// dialect with image_options provider_options moves the output options under providerOptions.<maker>
+// (imageProviderOptions), and a privacy claim's body merges into an object the body already holds (withClaimDeep).
 func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
 	wire := imageRequest{
 		Model: t.VendorModel, Prompt: req.Prompt, N: max(0, req.N), Size: req.Size, Quality: req.Quality,
@@ -113,11 +116,19 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 	} else if req.Mask != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: a mask needs reference images"}
 	}
+	options, err := imageProviderOptions(t, &wire)
+	if err != nil {
+		return nil, err
+	}
 	body, err := json.Marshal(wire)
+	if err == nil {
+		// bobr's own options cannot conflict: wire no longer holds them.
+		body, err = base.WithClaimBodyDeep(body, options)
+	}
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
 	}
-	if body, err = withClaim(body, t); err != nil { // a "request" privacy claim's fields
+	if body, err = withClaimDeep(body, t); err != nil { // a "request" privacy claim's fields
 		return nil, err
 	}
 	hr, err := imageNewRequest(ctx, t, path, body)
@@ -140,6 +151,45 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 		return nil, imageClassify(resp.StatusCode, resp.Header, raw)
 	}
 	return imageDecode(resp.StatusCode, raw, req)
+}
+
+// imageProviderOptions moves wire's output_format, frame_count and frame_duration_ms into providerOptions.<maker>,
+// in camelCase as outputFormat, frameCount and frameDurationMs, when t's dialect sets image_options
+// provider_options: an AI-SDK gateway reads a model maker's own options there and drops them at the top level. It
+// returns the body fields to add (nil when the dialect is top_level or none of the three is set). A model that
+// names no maker is unavailable, not sent, so the route tries its next vendor.
+func imageProviderOptions(t core.Target, wire *imageRequest) (map[string]json.RawMessage, error) {
+	if t.Dialect.ImageOptions != core.DialectProviderOptions || (wire.OutputFormat == "" && wire.FrameCount <= 0 && wire.FrameDurationMs <= 0) {
+		return nil, nil
+	}
+	maker, ok := providerOptionsMaker(t.VendorModel)
+	if !ok {
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: vendor " + t.Vendor +
+			" sends image options under providerOptions.<maker>, and model " + t.VendorModel + " names no maker"}
+	}
+	o := map[string]any{}
+	if wire.OutputFormat != "" {
+		o["outputFormat"] = wire.OutputFormat
+	}
+	if wire.FrameCount > 0 {
+		o["frameCount"] = wire.FrameCount
+	}
+	if wire.FrameDurationMs > 0 {
+		o["frameDurationMs"] = wire.FrameDurationMs
+	}
+	raw, err := json.Marshal(map[string]any{maker: o})
+	if err != nil {
+		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
+	}
+	wire.OutputFormat, wire.FrameCount, wire.FrameDurationMs = "", 0, 0
+	return map[string]json.RawMessage{"providerOptions": raw}, nil
+}
+
+// providerOptionsMaker is the key of a model maker's options under providerOptions: the vendor model before its
+// first "/", such as openai for openai/gpt-image-2. ok is false when the model names none.
+func providerOptionsMaker(vendorModel string) (maker string, ok bool) {
+	maker, _, ok = strings.Cut(vendorModel, "/")
+	return maker, ok && maker != ""
 }
 
 // imageNewRequest builds the POST of body to t.BaseURL (trailing "/" trimmed) + path ("/images/generations" or

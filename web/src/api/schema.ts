@@ -6497,6 +6497,14 @@ export interface components {
             stream_usage?: string;
             /** @description A cost the host reports in its usage that bobr reads, `openrouter`. Absent means none. */
             cost_field?: string;
+            /**
+             * @description Where an image call's `output_format`, `frame_count` and
+             *     `frame_duration_ms` go: `top_level` (the default) or
+             *     `provider_options` (`providerOptions.<maker>` in camelCase, the
+             *     maker being the vendor model before its first `/`, as an AI-SDK
+             *     gateway reads them).
+             */
+            image_options?: string;
         };
         /** @description Prices the units of a call whose facts match. Every `when` entry must equal the call's fact. */
         UnitRule: {

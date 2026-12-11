@@ -137,8 +137,10 @@ func vendorFlags(spec core.VendorSpec, v Values) (core.VendorSpec, error) {
 			spec.Dialect.StreamUsage = val
 		case "cost_field":
 			spec.Dialect.CostField = val
+		case "image_options":
+			spec.Dialect.ImageOptions = val
 		default:
-			return spec, fmt.Errorf("--dialect %q: want thinking=, stream_usage= or cost_field=", d)
+			return spec, fmt.Errorf("--dialect %q: want thinking=, stream_usage=, cost_field= or image_options=", d)
 		}
 	}
 	return spec, nil

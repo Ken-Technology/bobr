@@ -23,6 +23,8 @@ The `openai` adapter serves every host that speaks Chat Completions. A vendor de
 | | `none` | sends no `stream_options`, which the host refuses; bobr counts the stream's tokens itself, so its usage is `units_counted` and its cost an `estimate` |
 | `cost_field` | none (the default) | reads no cost from the host |
 | | `openrouter` | asks for `usage: {include: true}` and takes `usage.cost` as the vendor's reported cost |
+| `image_options` | `top_level` (the default) | sends an image call's `output_format`, `frame_count` and `frame_duration_ms` at the body's top level, as OpenAI takes them |
+| | `provider_options` | sends them as `outputFormat`, `frameCount` and `frameDurationMs` under `providerOptions.<maker>`, where the maker is the vendor model before its first `/` (`openai/gpt-image-2` gives `openai`); an AI-SDK gateway reads a maker's own options there. A call that sets one of them on a model with no maker is `unavailable`, not sent, so the route tries its next vendor. Every other image field stays at the top level |
 
 **The toggle rule.** `thinking_type`, `enable_thinking` and `chat_template_kwargs` are toggles: on or off. So a model on a vendor whose merged dialect is a toggle declares at most `none` and one other level. bobr checks it when the model or the vendor is written:
 
@@ -35,6 +37,8 @@ A model that declares no thinking levels never gets a thinking field, whatever t
 **Reasoning text.** The adapter reads a host's reasoning from `reasoning_content`, else from `reasoning`, whichever is a non-empty string, and returns it as thinking parts.
 
 **`max_tokens_field` stays where it was:** on the vendor (`--max-tokens-field max_completion_tokens`), not in the dialect.
+
+**Image options.** `image_options` matters only on image calls (generations and edits); chat, embeddings and the other types ignore it. A gateway that takes a maker's options under `providerOptions` often takes its own privacy switch there too, such as `providerOptions.gateway.disallowPromptTraining`, declared as a `request` privacy claim. On an image call bobr merges the claim's `providerOptions` and the maker's key by key, so both are sent; a claim that sets one of the maker's options to another value still fails the call closed ([Tenancy](../tenancy.md)).
 
 `bobr vendor add` takes `--dialect k=v`, once per field:
 

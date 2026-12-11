@@ -141,6 +141,24 @@ It exits 5, and nothing is written.
 bobr set vendor dg --patch '{"privacy":{"no_training":"request","request":{"body":{"mip_opt_out":true}}}}' --reason "mip_opt_out on request"
 ```
 
+**A field the request already writes.** A claim's body field that the body bobr built also holds must hold the same JSON value; another fails the call closed, with error kind `privacy`: nothing is sent, the attempt's row is `refused`, and the route tries its next vendor. An image call through `openai` merges one level deeper: where the body and the claim both hold an object under the same key, the two merge key by key, recursively, so a gateway's no-training switch and a model maker's image options can share one `providerOptions` object (the `image_options` [dialect](adapters/dialects-and-presets.md#dialects)). A vendor whose claim is
+
+```yaml
+request:
+  body:
+    providerOptions:
+      gateway:
+        disallowPromptTraining: true
+```
+
+sends an animated GIF call with `"providerOptions": {"gateway": {"disallowPromptTraining": true}, "openai": {"outputFormat": "gif"}}`. Every leaf of the claim is sent, and a leaf both hold must still be the same value, so a claim of `providerOptions.openai.outputFormat: png` refuses that call:
+
+```text
+bobr: the request writes providerOptions.openai.outputFormat, which a privacy claim sets to another value: the call was not sent
+```
+
+Every other call type compares a top-level field whole.
+
 On a [realtime socket](realtime.md#privacy), bobr sends a `request` claim's body fields as query parameters, or at the top level of the voice agent's first message, its `Settings`, and refuses or closes the socket rather than relay it without them.
 
 A `request` claim on a vendor of another adapter is refused when it is written:

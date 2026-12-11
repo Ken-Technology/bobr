@@ -10,8 +10,8 @@ import (
 )
 
 func TestAdaptersDialect(t *testing.T) {
-	vendor := &Dialect{Thinking: DialectReasoning, StreamUsage: DialectAlways}
-	route := &Dialect{Thinking: DialectNone, CostField: DialectOpenRouter}
+	vendor := &Dialect{Thinking: DialectReasoning, StreamUsage: DialectAlways, ImageOptions: DialectTopLevel}
+	route := &Dialect{Thinking: DialectNone, CostField: DialectOpenRouter, ImageOptions: DialectProviderOptions}
 	for _, c := range []struct {
 		name          string
 		vendor, route *Dialect
@@ -20,14 +20,15 @@ func TestAdaptersDialect(t *testing.T) {
 		{"both nil", nil, nil, Dialect{}},
 		{"vendor only", vendor, nil, *vendor},
 		{"route only", nil, route, *route},
-		{"route fields win, vendor fills the rest", vendor, route, Dialect{Thinking: DialectNone, StreamUsage: DialectAlways, CostField: DialectOpenRouter}},
+		{"route fields win, vendor fills the rest", vendor, route,
+			Dialect{Thinking: DialectNone, StreamUsage: DialectAlways, CostField: DialectOpenRouter, ImageOptions: DialectProviderOptions}},
 		{"an empty route dialect keeps the vendor's", vendor, &Dialect{}, *vendor},
 	} {
 		if got := MergeDialect(c.vendor, c.route); got != c.want {
 			t.Errorf("%s: MergeDialect = %+v, want %+v", c.name, got, c.want)
 		}
 	}
-	if *vendor != (Dialect{Thinking: DialectReasoning, StreamUsage: DialectAlways}) {
+	if *vendor != (Dialect{Thinking: DialectReasoning, StreamUsage: DialectAlways, ImageOptions: DialectTopLevel}) {
 		t.Errorf("MergeDialect changed its input: %+v", *vendor)
 	}
 
@@ -47,12 +48,16 @@ func TestAdaptersDialect(t *testing.T) {
 		`{"thinking":"enable_thinking"}`,
 		`{"thinking":"chat_template_kwargs"}`,
 		`{"thinking":"none"}`,
+		`{"image_options":"top_level"}`,
+		`{"image_options":"provider_options"}`,
+		`{"image_options":""}`,
 		`{}`,
 	}
 	invalid := map[string]string{
 		`{"thinking":"budget"}`:        `.thinking: must be reasoning_effort, reasoning, thinking_type, enable_thinking, chat_template_kwargs or none, got "budget"`,
 		`{"stream_usage":"sometimes"}`: `.stream_usage: must be include_usage, always or none, got "sometimes"`,
 		`{"cost_field":"litellm"}`:     `.cost_field: must be openrouter, got "litellm"`,
+		`{"image_options":"nested"}`:   `.image_options: must be top_level or provider_options, got "nested"`,
 	}
 	vendorSpec := func(d string) string {
 		return `{"adapter":"openai","base_url":"https://api.example.com/v1","dialect":` + d + `}`
