@@ -102,6 +102,19 @@ func TestModelAliases(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderModel) != "swift-3" {
 		t.Fatalf("native pick: %d, model %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderModel), body)
 	}
+	// The body's pick and X-Bobr-Pick naming one model, by its name and by an alias, are the same value; the same
+	// model at two levels is not.
+	nativePick := `{"operation":"support.pickable","pick":"lab/Swift-3",` +
+		`"request":{"messages":[{"role":"user","content":[{"type":"text","text":"Say hi"}]}]}}`
+	resp, body = srv.Do(t, "POST", "/v1/calls", nativePick, core.HeaderPick, "swift-3")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderModel) != "swift-3" {
+		t.Fatalf("native pick by alias and header by name: %d, model %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderModel), body)
+	}
+	resp, body = srv.Do(t, "POST", "/v1/calls", strings.Replace(nativePick, `"lab/Swift-3"`, `"lab/Swift-3@high"`, 1), core.HeaderPick, "SWIFT-3@low")
+	if msg, _ := at(decode(t, body), "error", "message").(string); resp.StatusCode != http.StatusBadRequest ||
+		msg != "pick is set in the body and in X-Bobr-Pick with different values" {
+		t.Fatalf("native pick and header at two levels: %d %s", resp.StatusCode, body)
+	}
 	resp, body = srv.Do(t, "POST", "/v1/chat/completions", pickChat, core.HeaderOperation, "support.pickable", core.HeaderPick, "lab/nothing")
 	if resp.StatusCode != http.StatusBadRequest || at(decode(t, body), "error", "code") != core.CodePickNotAllowed {
 		t.Fatalf("pick of an alias nothing holds: %d %s", resp.StatusCode, body)
