@@ -6762,9 +6762,10 @@ paths:
         (system, user or assistant), and
         an optional `description`; `variables`, `examples`, `tags` and
         `config` are refused. The template is not parsed. `meta` is an object
-        or null; a lone surrogate in it is stored as U+FFFD, and each number
-        in it must be a finite float64 written in at most 64 bytes, with an
-        exponent from -9999 to 9999. At most 64 MiB and 1 MiB per line.
+        or null. A line holding `\u0000`, a lone UTF-16 surrogate, or a number
+        that is not a finite float64 written in at most 64 bytes, with an
+        exponent from -9999 to 9999, is refused, since Postgres cannot store
+        it. At most 64 MiB and 1 MiB per line.
         Every line is checked before any is stored; the first problem answers
         `invalid` and names the line as `line k`. Lines are written 1,000 per
         transaction under the project's archive lock; lines stored before a
