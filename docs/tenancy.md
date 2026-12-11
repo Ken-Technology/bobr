@@ -519,7 +519,7 @@ HTTP/1.1 400 Bad Request
 | Stored | Yes | The picked model serves; `picked` is its name |
 | Stored | No longer (the list changed, or the key was revoked) | The operation's model serves; `picked` keeps the stored model's name. Never refused |
 
-A value that is not a model name or alias is 400 `invalid` ("X-Bobr-Pick must be a model name or alias"). A pick never weakens privacy: a picked model with no vendor that meets the requirement fails with `privacy_unmet`, and bobr does not swap in another model:
+A value that cannot be a model name or alias, such as one with a space or a suffix that is not `@<level>`, is 400 `invalid` ("X-Bobr-Pick must be a model name or alias"); a well-formed name no model holds is 400 `pick_not_allowed`. A pick never weakens privacy: a picked model with no vendor that meets the requirement fails with `privacy_unmet`, and bobr does not swap in another model:
 
 ```sh
 bobr resolve --op support.pickable --pick alt-1 --privacy zdr
