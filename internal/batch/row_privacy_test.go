@@ -99,3 +99,18 @@ func TestDecodeLinePrivacy(t *testing.T) {
 		t.Errorf("a bad region: %v", err)
 	}
 }
+
+// releaseBefore reads the version a process heartbeats: a release before the minimum is old, and a version that
+// names no release is not, since bobr cannot tell how old that build is.
+func TestReleaseBefore(t *testing.T) {
+	min := [3]int{0, 2, 6}
+	for v, want := range map[string]bool{
+		"0.2.5": true, "v0.2.5": true, "0.2.0": true, "0.1.9": true, "0.2.5-rc.1": true, "0.2.5+build.7": true,
+		"0.2.6": false, "0.2.6-rc.1": false, "0.3.0": false, "1.0.0": false, "0.10.0": false, "v0.2.6": false,
+		"dev": false, "devel": false, "": false, "0.2": false, "0.2.5.1": false, "x.2.5": false, "0.2.": false,
+	} {
+		if got := releaseBefore(v, min); got != want {
+			t.Errorf("releaseBefore(%q) = %v, want %v", v, got, want)
+		}
+	}
+}

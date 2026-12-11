@@ -37,7 +37,7 @@ From a checkout, pull the new code and rebuild: `docker compose up -d --build`.
 
 Stop `bobr serve`, put the new binary from the release archive in place of the old one, and start it again with the same environment. With [two processes](two-processes.md) on one database, upgrade them one at a time, so the other keeps serving.
 
-Send [batch](../batch.md) rows with `privacy` only once every process runs a release that has it. An older process ignores a row's own `privacy` when it plans and runs the job's rows. Migration 1022 makes the database refuse its plan of such a row onto flex or batch, but on sync it can still call a vendor that does not meet the requirement.
+A process of v0.2.5 or older ignores a [batch](../batch.md) row's own `privacy` when it plans and runs the job's rows, so on sync it could call a vendor that does not meet the requirement. bobr guards this: while any process whose heartbeat it saw in the last 30 seconds reports a release of v0.2.5 or older, a job create, a row add and a file upload whose rows carry `privacy` answer 409 `conflict` and store nothing, with a message that says to retry once every process is upgraded. Rows without `privacy` go in as before. A process that reports no release version, such as `dev` from a build that sets none, is not counted, so upgrade such a process before you send rows with `privacy`. Migration 1022 also makes the database refuse an older process's plan of such a row onto flex or batch.
 
 ## Migrations
 
