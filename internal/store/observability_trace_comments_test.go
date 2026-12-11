@@ -33,10 +33,10 @@ func commentTraces(t *testing.T, st *store.PG) {
 	putTrace(t, st, []core.SpanRecord{span}, []core.CallRow{row})
 }
 
-// comment is a comment of author on a target, its sealed body the bytes "sealed-<n>".
+// comment is a comment of author on a target, posted by the key of that name, its sealed body the bytes "sealed-<n>".
 func comment(project, traceID, spanID, sessionID, author string, n int) (core.TraceComment, []byte) {
 	return core.TraceComment{ID: core.NewID(), Project: project, TraceID: traceID, SpanID: spanID, SessionID: sessionID,
-		Author: author, CreatedAt: spanT0.Add(time.Duration(n) * time.Second)}, fmt.Appendf(nil, "sealed-%d", n)
+		Author: author, PostedBy: author, CreatedAt: spanT0.Add(time.Duration(n) * time.Second)}, fmt.Appendf(nil, "sealed-%d", n)
 }
 
 func putComment(t *testing.T, st *store.PG, c core.TraceComment, sealed []byte) {
@@ -291,7 +291,7 @@ func TestDeleteComment(t *testing.T) {
 	if err := st.DeleteComment(ctx, "demo", mine.ID, "k-change", false); err != nil {
 		t.Fatalf("the author deletes: %v", err)
 	}
-	want := "comment " + theirs.ID + " was written by someone else; only its author or an admin key can delete it"
+	want := "comment " + theirs.ID + " was posted by another key; only that key or an admin key can delete it"
 	if err := st.DeleteComment(ctx, "demo", theirs.ID, "k-change", false); !errors.Is(err, core.ErrConflict) || err.Error() != want {
 		t.Fatalf("another author: %v", err)
 	}
@@ -306,6 +306,40 @@ func TestDeleteComment(t *testing.T) {
 			err.Error() != "comment "+id+" does not exist" {
 			t.Fatalf("delete %s: %v", id, err)
 		}
+	}
+}
+
+// Whose comment it is to delete is the key that posted it, not its author; a comment stored with no poster, from
+// before posted_by was kept, is an admin key's to delete only.
+func TestDeleteCommentChecksThePoster(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	commentTraces(t, st)
+	imported, sealed := comment("demo", traceT, "", "", "alice", 1)
+	imported.PostedBy = "k-admin"
+	putComment(t, st, imported, sealed)
+	var postedBy string
+	if err := st.Pool().QueryRow(ctx, `SELECT posted_by FROM trace_comments WHERE id = $1`, imported.ID).Scan(&postedBy); err != nil ||
+		postedBy != "k-admin" {
+		t.Fatalf("posted_by %q (%v), want k-admin", postedBy, err)
+	}
+	if err := st.DeleteComment(ctx, "demo", imported.ID, "alice", false); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("the key named like the author: %v, want ErrConflict", err)
+	}
+	if err := st.DeleteComment(ctx, "demo", imported.ID, "k-admin", false); err != nil {
+		t.Fatalf("the key that posted it: %v", err)
+	}
+
+	before := core.NewID()
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO trace_comments (id, project, trace_id, author, body)
+		VALUES ($1, 'demo', $2, 'alice', 'x')`, before, traceT); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteComment(ctx, "demo", before, "alice", false); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("a comment with no poster, by its author: %v, want ErrConflict", err)
+	}
+	if err := st.DeleteComment(ctx, "demo", before, "alice", true); err != nil {
+		t.Fatalf("a comment with no poster, by an admin key: %v", err)
 	}
 }
 

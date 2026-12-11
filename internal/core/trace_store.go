@@ -58,8 +58,8 @@ type TraceStore interface {
 	PutComment(ctx context.Context, c TraceComment, sealed []byte) error
 	// ListComments answers the comments on a trace, a span of it, or a session, each with Sealed set. Task 51.
 	ListComments(ctx context.Context, project, traceID, spanID, sessionID string) ([]TraceComment, error)
-	// DeleteComment deletes author's comment, or any author's with any. Task 51.
-	DeleteComment(ctx context.Context, project, id, author string, any bool) error
+	// DeleteComment deletes the comment the key named postedBy posted, or any comment with any. Task 51.
+	DeleteComment(ctx context.Context, project, id, postedBy string, any bool) error
 	// DeleteTrace deletes one trace and everything of it, and writes one trace_deletion change. Task 52.
 	DeleteTrace(ctx context.Context, project, traceID string, dryRun bool, a Audit) (TraceDeletion, error)
 	// DeleteTraces deletes the traces f selects and everything of them, and writes one trace_deletion change. Task 52.

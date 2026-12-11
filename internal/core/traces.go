@@ -282,6 +282,7 @@ type TraceComment struct {
 	Text      string    `json:"text"`
 	CreatedAt time.Time `json:"created_at"`
 	Sealed    []byte    `json:"-"` // the sealed body as the store reads and writes it; never in an answer
+	PostedBy  string    `json:"-"` // the name of the key that posted it, whose comment it is to delete; written only
 }
 
 // Where a media item came from.

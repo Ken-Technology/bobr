@@ -421,7 +421,7 @@ var wantSchema = map[string][]string{
 	},
 	"trace_comments": {
 		"id uuid NO", "project text NO", "trace_id text NO", "span_id text NO", "session_id text NO",
-		"author text NO", "body bytea NO", "created_at timestamp with time zone NO",
+		"author text NO", "body bytea NO", "created_at timestamp with time zone NO", "posted_by text YES",
 	},
 	"trace_media": {
 		"id uuid NO", "project text NO", "trace_id text NO", "span_id text NO", "content_type text NO",
