@@ -325,8 +325,8 @@ paths:
         `invalid`; deleting an object that something still uses answers 409
         `conflict` and names the users. Problems already in the registry do
         not block a write. A key below admin that holds the grant
-        `budget-limits:<name>` may patch budget `<name>` when the patch
-        changes only `bucket_limits`.
+        `budget-limits:<name>` or `rate-limits:<name>` may patch that budget
+        or rate limit when the patch changes only `bucket_limits`.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -2408,7 +2408,8 @@ paths:
         sending it to the next vendor, since an image vendor that timed out may still be generating and billing,
         unless the route vendor sets its own action for timeout in its on map. A call is captured when a chat call
         of the same operation would be: the capture holds the prompt and the parameters, and a descriptor (a
-        base64 image's media type, size and SHA-256, or a URL's host only) in place of each image.
+        base64 image's media type, size and SHA-256, or a URL's host only) in place of each image. A body with
+        images or a mask answers 400: reference images go to POST /v1/images/edits, never silently dropped.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -2433,6 +2434,88 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ImageCallRequest"
+      responses:
+        "200":
+          description: The images, in the order the vendor answered them.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            X-Bobr-Vendor:
+              $ref: "#/components/headers/Vendor"
+            X-Bobr-Model:
+              $ref: "#/components/headers/Model"
+            X-Bobr-Variant:
+              $ref: "#/components/headers/Variant"
+            X-Bobr-Cost:
+              $ref: "#/components/headers/Cost"
+            X-Bobr-Fell-Back:
+              $ref: "#/components/headers/FellBack"
+            X-Bobr-Cache-Age:
+              $ref: "#/components/headers/CacheAge"
+            X-Bobr-Cache-Reason:
+              $ref: "#/components/headers/CacheReason"
+            X-Bobr-Budget:
+              $ref: "#/components/headers/Budget"
+            X-Bobr-Trace-Id:
+              $ref: "#/components/headers/TraceId"
+            X-Bobr-Overhead-Ms:
+              $ref: "#/components/headers/OverheadMs"
+            X-Bobr-Attempts:
+              $ref: "#/components/headers/Attempts"
+            X-Bobr-Attempts-Total:
+              $ref: "#/components/headers/AttemptsTotal"
+            X-Bobr-Payer:
+              $ref: "#/components/headers/Payer"
+            X-Bobr-Privacy:
+              $ref: "#/components/headers/Privacy"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageCallResponse"
+        default:
+          $ref: "#/components/responses/OpenAIError"
+
+  /v1/images/edits:
+    post:
+      operationId: editImage
+      tags: [gateway]
+      summary: Edit images from a prompt and reference images, in OpenAI's format
+      description: >-
+        Makes images from a prompt and 1 to 16 reference images, with an optional mask, in OpenAI's JSON format
+        (images as image_url objects; a multipart body is refused). Each image_url, an http or https URL or a
+        base64 data URI of an image, goes to the vendor exactly as the caller sent it: bobr never fetches a URL,
+        and only checks that a data URI decodes to an image.
+        The body may be as large as the media limit (BOBR_MEDIA_MAX_BYTES, 100 MiB by default). An edit is an
+        image call: it is routed, priced per image, budgeted and captured as a generation is, and the answer is
+        the generation's. The capture holds a descriptor (a data URI's media type, size and SHA-256, or a URL's
+        host only) in place of each reference image and the mask, never their bytes. The openai adapter posts the
+        edit to the vendor's /images/edits; a mapped vendor serves it only when its image mapping reads
+        req.images (and req.mask for a mask), and every other vendor answers unavailable, so the route goes on to
+        its next vendor and a reference image is never dropped.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OperationHeader"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/EntityHeader"
+        - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/VariantHeader"
+        - $ref: "#/components/parameters/PromptHeader"
+        - $ref: "#/components/parameters/CacheControlHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
+        - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/AttemptsHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageEditCallRequest"
       responses:
         "200":
           description: The images, in the order the vendor answered them.
@@ -11674,6 +11757,7 @@ components:
         - pick
         - tenant_key
         - alert
+        - rate_limit
         - trace_deletion
     ObjectKind:
       type: string
@@ -11695,6 +11779,7 @@ components:
         - judge
         - suite
         - alert
+        - rate_limit
     OperationType:
       type: string
       enum:
@@ -11810,7 +11895,7 @@ components:
           format: int64
         spec:
           type: object
-          description: The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec, SettingsSpec, FamilySpec, CatalogSourceSpec or AlertSpec; BudgetSpec for kind budget.
+          description: The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec, SettingsSpec, FamilySpec, CatalogSourceSpec or AlertSpec; BudgetSpec for kind budget; RateLimitSpec for kind rate_limit.
         deleted:
           type: boolean
         updated_at:
@@ -15751,8 +15836,8 @@ components:
           description: What the key may do beyond its role.
           items:
             type: string
-            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit.
 
     # ---- Interfaces (internal/core/interfaces.go) ----
 
@@ -15869,8 +15954,8 @@ components:
           description: What the key may do beyond its role.
           items:
             type: string
-            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit.
 
     # ---- Prompts (internal/core/prompt.go) ----
 
@@ -16953,8 +17038,8 @@ components:
           description: What the key may do beyond its role; call and change keys only.
           items:
             type: string
-            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127})$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget.
+            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127})$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit.
     CreateKeyResponse:
       type: object
       required: [key, api_key]
@@ -17689,6 +17774,53 @@ components:
         output_format:
           type: string
           maxLength: 32
+    ImageEditCallRequest:
+      type: object
+      required: [prompt, images]
+      additionalProperties: true
+      properties:
+        model:
+          type: string
+        prompt:
+          type: string
+          minLength: 1
+        images:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/ImageInput"
+        mask:
+          $ref: "#/components/schemas/ImageInput"
+        n:
+          type: integer
+          minimum: 1
+          maximum: 10
+        size:
+          type: string
+          maxLength: 32
+        quality:
+          type: string
+          maxLength: 32
+        response_format:
+          type: string
+          enum:
+            - url
+            - b64_json
+        background:
+          type: string
+          maxLength: 32
+        output_format:
+          type: string
+          maxLength: 32
+    ImageInput:
+      type: object
+      required: [image_url]
+      additionalProperties: false
+      properties:
+        image_url:
+          type: string
+          description: An http or https URL the vendor fetches, or a base64 data URI of an image/* type. bobr never fetches it.
     ImageCallResponse:
       type: object
       required: [created, data]
@@ -19746,6 +19878,109 @@ components:
         until:
           type: string
           format: date-time
+    RateLimitMode:
+      type: string
+      description: |
+        `enforce` (default) holds calls to the limit; `observe` only counts
+        and reports, and never waits or refuses.
+      enum:
+        - enforce
+        - observe
+    RateLimitNoTenant:
+      type: string
+      description: |
+        Only with `split_by: [tenant]`: whether a call that names no tenant
+        is counted, in bucket `tenant=` (`count`), or not (`skip`). Default
+        skip.
+      enum:
+        - skip
+        - count
+    RateLimitScope:
+      type: object
+      description: Selects calls. Values in a field are OR, fields are AND. A field left out selects all.
+      additionalProperties: false
+      properties:
+        group:
+          type: array
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        operation:
+          type: array
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        model:
+          type: array
+          description: The model the call resolved to.
+          items:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        tenant:
+          type: array
+          description: Each at most 128 printable characters, with no comma.
+          items:
+            type: string
+            maxLength: 128
+    RateLimitSpec:
+      type: object
+      description: |
+        A rate limit object: requests a minute per bucket for the calls it
+        matches, and how long a call may wait for room. The groups,
+        operations and models it names must exist (`invalid`), so one a rate
+        limit names cannot be deleted (`conflict`). A value named in both
+        `match` and `exclude` is refused. A project holds at most 100 rate
+        limits. Writing a rate limit needs `admin`, except a PATCH that
+        changes only `bucket_limits` by a key holding the grant
+        `rate-limits:<name>`.
+      additionalProperties: false
+      required: [rpm]
+      properties:
+        match:
+          $ref: "#/components/schemas/RateLimitScope"
+        exclude:
+          $ref: "#/components/schemas/RateLimitScope"
+        split_by:
+          type: array
+          description: |
+            At most 1 dimension. Each value of it counts in its own bucket.
+            None keeps one bucket for every call the rate limit matches.
+          maxItems: 1
+          items:
+            type: string
+            enum:
+              - group
+              - model
+              - operation
+              - tenant
+        rpm:
+          type: integer
+          minimum: 1
+          description: Requests a minute per bucket.
+        bucket_limits:
+          type: object
+          description: |
+            A bucket's own requests a minute, keyed by the bare value of the
+            one `split_by` dimension, such as `{"acme": 600}` for a rate limit
+            split by tenant (not `tenant=acme`). At most 10,000 keys, each 1 to
+            128 printable characters with no comma; each value 0 or more, and
+            0 means that value is not limited.
+          maxProperties: 10000
+          additionalProperties:
+            type: integer
+            minimum: 0
+        wait_ms:
+          type: integer
+          minimum: 0
+          maximum: 120000
+          description: How long a call may wait for room before it is refused. Default 0, no wait.
+        no_tenant:
+          $ref: "#/components/schemas/RateLimitNoTenant"
+        mode:
+          $ref: "#/components/schemas/RateLimitMode"
+        note:
+          type: string
+          maxLength: 500
     BudgetSwitch:
       type: object
       description: The resolver moved the call to a cheaper model because the budgets named were spent with no vendor left.

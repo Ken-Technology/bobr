@@ -101,7 +101,7 @@ func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObje
 	if !core.NeedsAdmin(in.Kind, before, after) {
 		return version, true
 	}
-	if budgetGrantWrite(r, in, before, after) { // budgets: a budget-limits grant, held to the version read here
+	if budgetGrantWrite(r, in, before, after) { // budgets, rate limits: a limits grant, held to the version read here
 		return version, true
 	}
 	writeError(w, FormatAdmin, http.StatusForbidden, "forbidden",

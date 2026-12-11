@@ -167,8 +167,8 @@ export interface paths {
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
          *     not block a write. A key below admin that holds the grant
-         *     `budget-limits:<name>` may patch budget `<name>` when the patch
-         *     changes only `bucket_limits`.
+         *     `budget-limits:<name>` or `rate-limits:<name>` may patch that budget
+         *     or rate limit when the patch changes only `bucket_limits`.
          */
         patch: operations["patchObject"];
         trace?: never;
@@ -1012,9 +1012,29 @@ export interface paths {
         put?: never;
         /**
          * Generate images from a prompt, in OpenAI's format
-         * @description Generates images from a prompt in OpenAI's format. An image comes back as the vendor gave it, a URL or base64; bobr never fetches a URL. The call is priced per image. A timeout stops the call rather than sending it to the next vendor, since an image vendor that timed out may still be generating and billing, unless the route vendor sets its own action for timeout in its on map. A call is captured when a chat call of the same operation would be: the capture holds the prompt and the parameters, and a descriptor (a base64 image's media type, size and SHA-256, or a URL's host only) in place of each image.
+         * @description Generates images from a prompt in OpenAI's format. An image comes back as the vendor gave it, a URL or base64; bobr never fetches a URL. The call is priced per image. A timeout stops the call rather than sending it to the next vendor, since an image vendor that timed out may still be generating and billing, unless the route vendor sets its own action for timeout in its on map. A call is captured when a chat call of the same operation would be: the capture holds the prompt and the parameters, and a descriptor (a base64 image's media type, size and SHA-256, or a URL's host only) in place of each image. A body with images or a mask answers 400: reference images go to POST /v1/images/edits, never silently dropped.
          */
         post: operations["createImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/images/edits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edit images from a prompt and reference images, in OpenAI's format
+         * @description Makes images from a prompt and 1 to 16 reference images, with an optional mask, in OpenAI's JSON format (images as image_url objects; a multipart body is refused). Each image_url, an http or https URL or a base64 data URI of an image, goes to the vendor exactly as the caller sent it: bobr never fetches a URL, and only checks that a data URI decodes to an image. The body may be as large as the media limit (BOBR_MEDIA_MAX_BYTES, 100 MiB by default). An edit is an image call: it is routed, priced per image, budgeted and captured as a generation is, and the answer is the generation's. The capture holds a descriptor (a data URI's media type, size and SHA-256, or a URL's host only) in place of each reference image and the mask, never their bytes. The openai adapter posts the edit to the vendor's /images/edits; a mapped vendor serves it only when its image mapping reads req.images (and req.mask for a mask), and every other vendor answers unavailable, so the route goes on to its next vendor and a reference image is never dropped.
+         */
+        post: operations["editImage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5510,12 +5530,12 @@ export interface components {
          *     purge, which only writes a change row and cannot be reverted.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "trace_deletion";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "rate_limit" | "trace_deletion";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
          */
-        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "rubric" | "judge" | "suite" | "alert";
+        ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "rubric" | "judge" | "suite" | "alert" | "rate_limit";
         /** @enum {string} */
         OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external";
         /**
@@ -5566,7 +5586,7 @@ export interface components {
             name: string;
             /** Format: int64 */
             version: number;
-            /** @description The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec, SettingsSpec, FamilySpec, CatalogSourceSpec or AlertSpec; BudgetSpec for kind budget. */
+            /** @description The spec for the kind - VendorSpec, ModelSpec, GroupSpec, OperationSpec, OverrideSpec, SettingsSpec, FamilySpec, CatalogSourceSpec or AlertSpec; BudgetSpec for kind budget; RateLimitSpec for kind rate_limit. */
             spec: Record<string, never>;
             deleted?: boolean;
             /** Format: date-time */
@@ -9155,6 +9175,25 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        ImageEditCallRequest: {
+            model?: string;
+            prompt: string;
+            images: components["schemas"]["ImageInput"][];
+            mask?: components["schemas"]["ImageInput"];
+            n?: number;
+            size?: string;
+            quality?: string;
+            /** @enum {string} */
+            response_format?: "url" | "b64_json";
+            background?: string;
+            output_format?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        ImageInput: {
+            /** @description An http or https URL the vendor fetches, or a base64 data URI of an image/* type. bobr never fetches it. */
+            image_url: string;
+        };
         ImageCallResponse: {
             /**
              * Format: int64
@@ -10287,6 +10326,64 @@ export interface components {
             models: string[];
             /** Format: date-time */
             until: string;
+        };
+        /**
+         * @description `enforce` (default) holds calls to the limit; `observe` only counts
+         *     and reports, and never waits or refuses.
+         * @enum {string}
+         */
+        RateLimitMode: "enforce" | "observe";
+        /**
+         * @description Only with `split_by: [tenant]`: whether a call that names no tenant
+         *     is counted, in bucket `tenant=` (`count`), or not (`skip`). Default
+         *     skip.
+         * @enum {string}
+         */
+        RateLimitNoTenant: "skip" | "count";
+        /** @description Selects calls. Values in a field are OR, fields are AND. A field left out selects all. */
+        RateLimitScope: {
+            group?: string[];
+            operation?: string[];
+            /** @description The model the call resolved to. */
+            model?: string[];
+            /** @description Each at most 128 printable characters, with no comma. */
+            tenant?: string[];
+        };
+        /**
+         * @description A rate limit object: requests a minute per bucket for the calls it
+         *     matches, and how long a call may wait for room. The groups,
+         *     operations and models it names must exist (`invalid`), so one a rate
+         *     limit names cannot be deleted (`conflict`). A value named in both
+         *     `match` and `exclude` is refused. A project holds at most 100 rate
+         *     limits. Writing a rate limit needs `admin`, except a PATCH that
+         *     changes only `bucket_limits` by a key holding the grant
+         *     `rate-limits:<name>`.
+         */
+        RateLimitSpec: {
+            match?: components["schemas"]["RateLimitScope"];
+            exclude?: components["schemas"]["RateLimitScope"];
+            /**
+             * @description At most 1 dimension. Each value of it counts in its own bucket.
+             *     None keeps one bucket for every call the rate limit matches.
+             */
+            split_by?: ("group" | "model" | "operation" | "tenant")[];
+            /** @description Requests a minute per bucket. */
+            rpm: number;
+            /**
+             * @description A bucket's own requests a minute, keyed by the bare value of the
+             *     one `split_by` dimension, such as `{"acme": 600}` for a rate limit
+             *     split by tenant (not `tenant=acme`). At most 10,000 keys, each 1 to
+             *     128 printable characters with no comma; each value 0 or more, and
+             *     0 means that value is not limited.
+             */
+            bucket_limits?: {
+                [key: string]: number;
+            };
+            /** @description How long a call may wait for room before it is refused. Default 0, no wait. */
+            wait_ms?: number;
+            no_tenant?: components["schemas"]["RateLimitNoTenant"];
+            mode?: components["schemas"]["RateLimitMode"];
+            note?: string;
         };
         /** @description The resolver moved the call to a cheaper model because the budgets named were spent with no vendor left. */
         BudgetSwitch: {
@@ -16131,6 +16228,117 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ImageCallRequest"];
+            };
+        };
+        responses: {
+            /** @description The images, in the order the vendor answered them. */
+            200: {
+                headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Variant": components["headers"]["Variant"];
+                    "X-Bobr-Cost": components["headers"]["Cost"];
+                    "X-Bobr-Fell-Back": components["headers"]["FellBack"];
+                    "X-Bobr-Cache-Age": components["headers"]["CacheAge"];
+                    "X-Bobr-Cache-Reason": components["headers"]["CacheReason"];
+                    "X-Bobr-Budget": components["headers"]["Budget"];
+                    "X-Bobr-Trace-Id": components["headers"]["TraceId"];
+                    "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Attempts": components["headers"]["Attempts"];
+                    "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
+                    "X-Bobr-Payer": components["headers"]["Payer"];
+                    "X-Bobr-Privacy": components["headers"]["Privacy"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageCallResponse"];
+                };
+            };
+            default: components["responses"]["OpenAIError"];
+        };
+    };
+    editImage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+                /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Tenant"?: components["parameters"]["TenantHeader"];
+                /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
+                /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /**
+                 * @description The variant to run instead of drawing one, including a variant of
+                 *     weight 0. An operation with no variant of that name answers 404
+                 *     `not_found`. Recorded on the rows as `variant_forced`. A call that
+                 *     names no operation answers 400. At most 256 bytes of valid UTF-8,
+                 *     with no control characters.
+                 */
+                "X-Bobr-Variant"?: components["parameters"]["VariantHeader"];
+                /**
+                 * @description The prompt version the app rendered, `name@version`; recorded on the
+                 *     rows when the server's prompt store holds that version; a server
+                 *     without prompts ignores it. At most 256 bytes of valid UTF-8, with no
+                 *     control characters.
+                 */
+                "X-Bobr-Prompt"?: components["parameters"]["PromptHeader"];
+                /**
+                 * @description Comma-separated `no-cache`, `no-store`, `max-age=<seconds>`; unknown
+                 *     directives are ignored; with the response cache off it changes
+                 *     nothing.
+                 */
+                "X-Bobr-Cache-Control"?: components["parameters"]["CacheControlHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+                /**
+                 * @description `1` asks for the call's attempts on its answer, in the
+                 *     `X-Bobr-Attempts` response header, cut to the newest that fit in
+                 *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
+                 *     buffered answer carries them, an error included; a streamed answer
+                 *     lists every attempt in the closing SSE comment
+                 *     `: bobr-attempts <value>` instead. Absent asks for nothing. Any
+                 *     other value answers 400 `invalid`.
+                 */
+                "X-Bobr-Attempts"?: components["parameters"]["AttemptsHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImageEditCallRequest"];
             };
         };
         responses: {

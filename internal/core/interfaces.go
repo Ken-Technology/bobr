@@ -33,6 +33,8 @@ type Snapshot struct {
 
 	Budgets map[string]BudgetSpec // live budgets by name, with defaults
 
+	RateLimits map[string]RateLimitSpec // rate limits: live rate limits by name, with defaults
+
 	// tenancy: the live tenant keys and the stored picks, so a call reads neither from the database. The one read is
 	// the tenant key check's: whether each key a call would run on is still live (Store.TenantKeyStates).
 	TenantKeys   map[string]TenantKey // live tenant keys by id, Sealed included

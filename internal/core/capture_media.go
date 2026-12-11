@@ -40,9 +40,10 @@ func DescribeMedia(role string, m MediaInput) CapturedMedia {
 			c.MIME = typ
 		}
 		if len(meta) >= 7 && strings.EqualFold(meta[len(meta)-7:], ";base64") {
-			// Hashed as it is decoded, so the bytes are never held a second time.
+			// Hashed as it is decoded, so the bytes are never held a second time. The decoder skips line breaks;
+			// the padding is trimmed with any line breaks after it, as a MIME-style encoder ends its output.
 			h := sha256.New()
-			n, err := io.Copy(h, base64.NewDecoder(base64.RawStdEncoding, strings.NewReader(strings.TrimRight(payload, "="))))
+			n, err := io.Copy(h, base64.NewDecoder(base64.RawStdEncoding, strings.NewReader(strings.TrimRight(payload, "=\r\n"))))
 			if err == nil && n > 0 {
 				c.Size, c.SHA256 = n, hex.EncodeToString(h.Sum(nil))
 			}

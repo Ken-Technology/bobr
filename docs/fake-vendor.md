@@ -43,6 +43,7 @@ The command sets every flag before it answers its first request, and prints its 
 | `/v1/messages` | Anthropic | a message, or its server-sent events when the body has `"stream": true` |
 | `/v1/embeddings` | OpenAI | one vector per input, listed in reverse index order |
 | `/v1/rerank` | Cohere v2, Jina and Together | the documents scored by length, highest first |
+| `POST /v1/images/generations`, `POST /v1/images/edits` | OpenAI | the request's `n` images (default 1, at most 10), each a 1x1 PNG in `b64_json`, or `https://images.example/fake-<i>.png` in `url` when `response_format` is `url`. It reports no usage and no size |
 | `POST /v1beta/models/<model>:generateContent` | Gemini on AI Studio | a `generateContent` answer: one candidate with the reply's text, else `hello`, and `modelVersion` `<model>`. A reply finish reason `length` is `MAX_TOKENS`, `content_filter` is `SAFETY`, else `STOP`. With no reply usage it reports 12 prompt, 5 candidate and 7 thought tokens. The key may also come as `?key=<key>` |
 | `POST /v1beta/models/<model>:streamGenerateContent` | Gemini on AI Studio | the same answer as server-sent events: one event per piece of the reply's text, split before each space unless the stream reply sets its pieces, each ending with `\r\n\r\n`; the last event adds the finish reason and the usage. There is no `[DONE]` |
 | `POST /v1beta/models/<model>:embedContent` | Gemini on AI Studio | `{"embedding": {"values": [...]}}`: one vector of `outputDimensionality` values (default 4), element j being 1/(j+2) |

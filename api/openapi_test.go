@@ -224,6 +224,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/audio/speech", "call"},
 	{"POST", "/v1/ocr", "call"},
 	{"POST", "/v1/images/generations", "call"},
+	{"POST", "/v1/images/edits", "call"},
 	{"GET", "/admin/v1/calls/{id}/verdicts", "read"},
 	{"POST", "/admin/v1/vendors/{name}/test", "admin"},
 	{"GET", "/admin/v1/adapters", "read"},
@@ -357,6 +358,10 @@ var coreSchemas = map[string]any{
 	"HoldRelease":         core.HoldRelease{},
 	"BillsImport":         core.BillsImport{},
 	"BillReconcileRow":    core.BillReconcileRow{},
+
+	// rate limits:
+	"RateLimitScope": core.RateLimitScope{},
+	"RateLimitSpec":  core.RateLimitSpec{},
 
 	// batch:
 	"VendorBatch": core.VendorBatch{}, "FlexPolicy": core.FlexPolicy{}, "BatchSettings": core.BatchSettings{},
@@ -507,6 +512,10 @@ var coreEnums = map[string][]string{
 	"BudgetAlertKind": strs([]core.BudgetAlertKind{core.BudgetAlertThreshold, core.BudgetAlertExhausted, core.BudgetAlertOver,
 		core.BudgetAlertBlocked, core.BudgetAlertSwitched, core.BudgetAlertForecast, core.BudgetAlertVendorBilling,
 		core.BudgetAlertUnbucketed}),
+
+	// rate limits:
+	"RateLimitMode":     strs([]core.RateLimitMode{core.RateLimitEnforce, core.RateLimitObserve}),
+	"RateLimitNoTenant": strs([]core.RateLimitNoTenant{core.RateLimitSkip, core.RateLimitCount}),
 
 	// batch:
 	"BatchJobState": strs([]core.BatchJobState{core.JobDraft, core.JobRunning, core.JobCanceling, core.JobCompleted, core.JobCanceled}),

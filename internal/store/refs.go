@@ -61,6 +61,9 @@ var refRules = []refRule{
 	// budgets: a budget names what exists
 	budgetRefsRule,
 
+	// rate limits: a rate limit names what exists
+	rateLimitRefsRule,
+
 	// observability: an alert names channels that exist
 	channelRule,
 
@@ -110,6 +113,8 @@ type refRegistry struct {
 
 	budgets map[string]*core.BudgetSpec // budgets: decoded here once for budgetRefsRule
 
+	rateLimits map[string]*core.RateLimitSpec // rate limits: decoded here once for rateLimitRefsRule
+
 	families map[string]*core.FamilySpec // catalog: decoded here once for vendorOrderRule
 }
 
@@ -124,8 +129,8 @@ func registryOf(objs map[objKey]json.RawMessage) *refRegistry {
 	return decodeRegistry(objs)
 }
 
-// decodeRegistry decodes the objects of the foundation's kinds, budgets and families; one that does not decode is
-// left out.
+// decodeRegistry decodes the objects of the foundation's kinds, budgets, rate limits and families; one that does not
+// decode is left out.
 func decodeRegistry(objs map[objKey]json.RawMessage) *refRegistry {
 	r := &refRegistry{objs: objs, models: map[string]*core.ModelSpec{}, groups: map[string]*core.GroupSpec{},
 		ops: map[string]*core.OperationSpec{}, overrides: map[string]*core.OverrideSpec{}}
@@ -150,6 +155,11 @@ func decodeRegistry(objs map[objKey]json.RawMessage) *refRegistry {
 				r.budgets = map[string]*core.BudgetSpec{}
 			}
 			r.budgets[k.Name] = v
+		case *core.RateLimitSpec:
+			if r.rateLimits == nil {
+				r.rateLimits = map[string]*core.RateLimitSpec{}
+			}
+			r.rateLimits[k.Name] = v
 		case *core.FamilySpec:
 			if r.families == nil {
 				r.families = map[string]*core.FamilySpec{}

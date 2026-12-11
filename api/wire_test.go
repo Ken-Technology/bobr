@@ -37,7 +37,10 @@ var wireSchemas = map[string]any{
 	// that sets it unavailable, before any call, so no speak body carries it.
 	"SpeakRequest": slices.DeleteFunc(jsonKeys(reflect.TypeOf(core.SpeakRequest{})), func(k string) bool { return k == "voice_settings" }),
 	"OCRRequest":   core.OCRRequest{}, "OCRDocument": core.OCRDocument{}, "OCRResponse": core.OCRResponse{}, "OCRPage": core.OCRPage{},
-	"ImageRequest": core.ImageRequest{}, "ImageResponse": core.ImageResponse{}, "ImageData": core.ImageData{},
+	// core.ImageRequest without images and mask: an edit is not part of the wire protocol, and the adapter answers
+	// one unavailable before it sends anything.
+	"ImageRequest":  slices.DeleteFunc(jsonKeys(reflect.TypeOf(core.ImageRequest{})), func(k string) bool { return k == "images" || k == "mask" }),
+	"ImageResponse": core.ImageResponse{}, "ImageData": core.ImageData{},
 	"EvalResponse": core.EvalResponse{},
 }
 

@@ -37,7 +37,9 @@ func TestAdaptersCapturedMedia(t *testing.T) {
 
 	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 	sum := sha256.Sum256(png)
-	for _, uri := range []string{"data:image/png;base64,iVBORw0KGgo=", "DATA:image/png;BASE64,iVBORw0KGgo"} {
+	// Padded, unpadded, and wrapped with line breaks after the padding, as MIME-style encoders write it.
+	for _, uri := range []string{"data:image/png;base64,iVBORw0KGgo=", "DATA:image/png;BASE64,iVBORw0KGgo",
+		"data:image/png;base64,iVBORw0K\nGgo=\n", "data:image/png;base64,iVBORw0KGgo=\r\n"} {
 		c := core.DescribeMedia("output", core.MediaInput{URL: uri, Fetch: fetch})
 		if c != (core.CapturedMedia{Role: "output", MIME: "image/png", Size: 8, SHA256: hex.EncodeToString(sum[:])}) {
 			t.Errorf("%s: %+v", uri, c)
