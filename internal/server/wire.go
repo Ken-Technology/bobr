@@ -322,6 +322,7 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 
 	// adapters: the vendor adapters beyond openai and anthropic.
 	p.MediaMaxBytes, p.SpeechMaxBytes, p.MediaFetchOff = cfg.MediaMaxBytes, cfg.SpeechMaxBytes, cfg.MediaFetchOff
+	p.RealtimeMaxSockets = cfg.RealtimeMaxSockets
 	p.MediaClient = outbound.NewClient(true) // caller URLs: private ranges refused, whatever BOBR_OUTBOUND_PRIVATE says
 	// Vendor sockets follow BOBR_OUTBOUND_PRIVATE, as the adapters' client does.
 	p.RealtimeDialer = outbound.NewDialer(cfg.OutboundPrivate == "deny")

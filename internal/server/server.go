@@ -157,7 +157,10 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 		log.Warn("OpenID Connect sign-in is on and no project has members, so nobody can sign in. " +
 			"With an admin key, run: bobr member set <email or @domain> --role admin")
 	}
-	hs := httpServer(srv.Handler, log)
+	// A realtime socket is a hijacked connection, which Shutdown does not wait for: close each one as the
+	// shutdown starts, so its handler returns and writes its row inside stop's wait, before the ledger closes.
+	// Closers would run too late: after the ledger has closed.
+	hs := httpServer(srv.Handler, log, srv.API.CloseRealtime)
 	// The poll outlives ctx: it stops after the requests in flight have finished.
 	stop := srv.Background(context.WithoutCancel(ctx))
 	defer stop()
@@ -193,13 +196,16 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 // server-wide write timeout and no whole-request read timeout: streamed answers
 // and long AI calls run as long as they need. Each write to a client may block
 // at most writeIdle (deadline.go), so a client that stops reading is cut off.
-func httpServer(h http.Handler, log *slog.Logger) *http.Server {
-	return &http.Server{
+// onShutdown runs, on its own goroutine, as soon as Shutdown starts.
+func httpServer(h http.Handler, log *slog.Logger, onShutdown func()) *http.Server {
+	hs := &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
+	hs.RegisterOnShutdown(onShutdown)
+	return hs
 }
 
 // openStore opens the database, retrying once a second for up to 30 seconds

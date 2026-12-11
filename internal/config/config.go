@@ -75,6 +75,9 @@ type Config struct {
 	SpeechMaxBytes int64
 	// BOBR_MEDIA_FETCH, "on" (the default) or "off": whether bobr fetches a media URL for a vendor that needs the bytes.
 	MediaFetchOff bool
+	// BOBR_REALTIME_MAX_SOCKETS, a whole number from 1 to 100000, default 256: the realtime sockets one process
+	// holds at once.
+	RealtimeMaxSockets int
 }
 
 // The defaults of the batch variables. A Config built by hand, as tests do, leaves both 0: wire.go reads 0 as
@@ -188,6 +191,14 @@ func Load(getenv func(string) string) (Config, error) {
 		c.MediaFetchOff = true
 	default:
 		problems = append(problems, "BOBR_MEDIA_FETCH must be on or off")
+	}
+	c.RealtimeMaxSockets = 256
+	if v := get("BOBR_REALTIME_MAX_SOCKETS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 100000 {
+			problems = append(problems, "BOBR_REALTIME_MAX_SOCKETS must be a whole number from 1 to 100000")
+		}
+		c.RealtimeMaxSockets = n
 	}
 
 	if c.PublicURL != "" && !httpURL(c.PublicURL) {

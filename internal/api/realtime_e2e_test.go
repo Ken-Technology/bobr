@@ -133,11 +133,11 @@ func (v *rtVendor) handshakes() []string {
 
 // rtSetup starts bobr with the relay stub and three vendors: rt-busy refuses every upgrade with 429, rt-a and
 // rt-c serve sockets. Model live-m routes rt-busy, then rt-a, then rt-c, one tier each, at 0.001 USD a second;
-// operation call.live (type realtime) uses it.
-func rtSetup(t *testing.T) (srv *servertest.Server, busy, a, c *rtVendor) {
+// operation call.live (type realtime) uses it. The tweaks change the parts after the relay stub is added.
+func rtSetup(t *testing.T, tweaks ...func(*api.Parts)) (srv *servertest.Server, busy, a, c *rtVendor) {
 	t.Helper()
 	busy, a, c = startRTVendor(t, http.StatusTooManyRequests), startRTVendor(t, 0), startRTVendor(t, 0)
-	srv = servertest.Start(t, func(p *api.Parts) { p.Adapters["relaystub"] = relayStub{} })
+	srv = servertest.Start(t, append([]func(*api.Parts){func(p *api.Parts) { p.Adapters["relaystub"] = relayStub{} }}, tweaks...)...)
 	for _, args := range [][]string{
 		{"vendor", "add", "rt-busy", "--adapter", "relaystub", "--base-url", busy.URL},
 		{"vendor", "key", "set", "rt-busy", "--value", "k-busy"},

@@ -35,6 +35,9 @@ Run the bobr server. Settings come from the environment:
                         from 1MiB to BOBR_BODY_BUDGET)
   BOBR_SPEECH_MAX_BYTES the largest speech answer bobr buffers, like 25MiB
                         (default 25MiB, from 1MiB to 1GiB)
+  BOBR_REALTIME_MAX_SOCKETS
+                        the realtime sockets one process holds at once
+                        (default 256, from 1 to 100000)
   BOBR_MEDIA_FETCH      on or off: whether bobr fetches a media URL for a vendor
                         that needs the bytes (default on)
   BOBR_LEDGER_SPILL     file for call rows the database cannot take yet; keep it

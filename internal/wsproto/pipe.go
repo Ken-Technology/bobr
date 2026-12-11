@@ -53,7 +53,8 @@ type pipe struct {
 }
 
 // Pipe relays caller and vendor until the socket ends, then closes both connections and says how it ended.
-// Frames go through as they were read; ctx ending closes both sides with 1001.
+// Frames go through as they were read; ctx ending closes both sides with 1001, its reason the cause ctx was
+// canceled with (context.Cause) when one was given, else "bobr: the socket's time is up".
 func Pipe(ctx context.Context, caller, vendor *Conn, o PipeOptions) PipeResult {
 	if o.MaxMessage <= 0 {
 		o.MaxMessage = 1 << 20
@@ -79,9 +80,13 @@ func Pipe(ctx context.Context, caller, vendor *Conn, o PipeOptions) PipeResult {
 	var closing sync.WaitGroup
 	select {
 	case <-ctx.Done():
-		if p.end(PipeResult{ClosedBy: ByBobr, Code: CloseGoingAway, Reason: "bobr: the socket's time is up", Err: ctx.Err()}) {
+		reason := "bobr: the socket's time is up"
+		if cause := context.Cause(ctx); cause != nil && cause != ctx.Err() {
+			reason = cause.Error() // the cause the context was canceled with, such as bobr stopping
+		}
+		if p.end(PipeResult{ClosedBy: ByBobr, Code: CloseGoingAway, Reason: reason, Err: ctx.Err()}) {
 			for _, c := range []*Conn{caller, vendor} {
-				closing.Go(func() { p.close(c, CloseGoingAway, "bobr: the socket's time is up") })
+				closing.Go(func() { p.close(c, CloseGoingAway, reason) })
 			}
 		}
 	case <-p.done:
