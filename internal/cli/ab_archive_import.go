@@ -12,6 +12,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"slices"
@@ -54,8 +55,8 @@ func runABArchiveImport(ctx context.Context, env Env, args []string) int {
 	}
 	res := abArchiveTotals{ABArchiveResult: core.ABArchiveResult{DryRun: *dryRun}}
 	sent := false // whether the server took a batch
-	// fail reports a problem found on this side: the file cannot be read, a line is too long, or a dry run names
-	// an experiment no line holds.
+	// fail reports a problem found on this side: the file cannot be read, a line is too long, a line breaks a rule
+	// over the whole file, or a dry run names an experiment no line holds.
 	fail := func(code string, msgs ...string) int {
 		if *jsonOut {
 			res.Error = &ledgerImportError{Code: code, Message: msgs[0]}
@@ -83,7 +84,10 @@ func runABArchiveImport(ctx context.Context, env Env, args []string) int {
 	if *dryRun {
 		query = url.Values{"dry_run": {"true"}}
 	}
-	seen := map[string]bool{}   // the experiment lines' names, up to the end of the batch being built
+	// The server checks one batch. Over the whole file, the CLI refuses what it would refuse in one body: a dry run rolls
+	// each batch back, so the server cannot see an earlier batch.
+	seen := map[string]int64{}  // each experiment line's name, up to the end of the batch being built, to its line
+	ids := map[string]int64{}   // each experiment line's external_id, to its line
 	named := map[string]int64{} // each experiment a readout or an assignment names, to the first line naming it
 	var unknown []string        // a dry run's experiments that no line up to the end of the batch naming them holds
 	var body bytes.Buffer
@@ -125,9 +129,13 @@ func runABArchiveImport(ctx context.Context, env Env, args []string) int {
 		res.Readouts.Skipped += got.Readouts.Skipped
 		res.Assignments.Inserted += got.Assignments.Inserted
 		res.Assignments.Skipped += got.Assignments.Skipped
+		if len(got.Renamed) > 0 && res.Renamed == nil {
+			res.Renamed = map[string]string{}
+		}
+		maps.Copy(res.Renamed, got.Renamed)
 		// A dry run rolls each batch back, so the server cannot see an experiment of an earlier batch: seen can.
 		for _, e := range got.UnknownExperiments {
-			if !seen[e] && !slices.Contains(unknown, e) {
+			if _, ok := seen[e]; !ok && !slices.Contains(unknown, e) {
 				unknown = append(unknown, e)
 			}
 		}
@@ -156,12 +164,37 @@ func runABArchiveImport(ctx context.Context, env Env, args []string) int {
 				return code
 			}
 		}
-		var head struct{ Type, Name, Experiment string } // the names only; the server checks the line
+		var head struct { // the names only; the server checks the line
+			Type, Name, Experiment string
+			ExternalID             string `json:"external_id"`
+		}
 		_ = json.Unmarshal(line, &head)
+		ref := head.Experiment // the experiment the line names
 		if head.Type == "experiment" {
-			seen[head.Name] = true
-		} else if _, ok := named[head.Experiment]; !ok && head.Experiment != "" {
-			named[head.Experiment] = res.Lines
+			ref = head.Name
+			if n, ok := seen[ref]; ok {
+				return fail("invalid", fmt.Sprintf("line %d: experiment %s is on line %d too", res.Lines, ref, n))
+			}
+			if n, ok := ids[head.ExternalID]; ok {
+				return fail("invalid", fmt.Sprintf("line %d: external_id %q is on line %d too", res.Lines, head.ExternalID, n))
+			}
+		}
+		if to, ok := res.Renamed[ref]; ok { // an earlier batch renames ref; this batch's own renames the server checks
+			return fail("invalid", fmt.Sprintf("line %d: line %d renames experiment %s to %s, but this line still names %s",
+				res.Lines, seen[to], ref, to, ref))
+		}
+		switch {
+		case head.Type == "experiment":
+			if ref != "" {
+				seen[ref] = res.Lines
+			}
+			if head.ExternalID != "" {
+				ids[head.ExternalID] = res.Lines
+			}
+		case ref != "":
+			if _, ok := named[ref]; !ok {
+				named[ref] = res.Lines
+			}
 		}
 		body.Write(line)
 		body.WriteByte('\n')

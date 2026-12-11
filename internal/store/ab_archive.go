@@ -62,7 +62,7 @@ func (s *PG) ArchivedExperimentNames(ctx context.Context, project string, names 
 // transaction, the child foreign keys deferred, that rolls back.
 func (s *PG) ImportABArchive(ctx context.Context, project, by string, in core.ABArchiveImport, dryRun bool) (core.ABArchiveResult, error) {
 	res := core.ABArchiveResult{DryRun: dryRun}
-	if err := s.abArchiveRenames(ctx, project, in); err != nil {
+	if err := s.abArchiveRenames(ctx, project, in, &res); err != nil {
 		return res, err
 	}
 	var steps []func(tx pgx.Tx) error
@@ -97,11 +97,12 @@ func (s *PG) ImportABArchive(ctx context.Context, project, by string, in core.AB
 	return res, nil
 }
 
-// abArchiveRenames refuses an import whose readout or assignment names an archived experiment by the name an
-// experiment line of the same import renames it from: its foreign key would fail once the rename is written. It
-// reads before anything is written, so a refused import stores nothing, and a dry run refuses it too.
-func (s *PG) abArchiveRenames(ctx context.Context, project string, in core.ABArchiveImport) error {
-	if len(in.Experiments) == 0 || len(in.Readouts)+len(in.Assignments) == 0 {
+// abArchiveRenames sets res.Renamed to the archived names the import's experiment lines rename, and refuses an
+// import whose readout or assignment names an archived experiment by the name an experiment line of the same import
+// renames it from: its foreign key would fail once the rename is written. It reads before anything is written, so a
+// refused import stores nothing, and a dry run refuses it too.
+func (s *PG) abArchiveRenames(ctx context.Context, project string, in core.ABArchiveImport, res *core.ABArchiveResult) error {
+	if len(in.Experiments) == 0 {
 		return nil
 	}
 	lines := make(map[string]core.ABArchiveExperiment, len(in.Experiments)) // external_id -> its experiment line
@@ -116,6 +117,10 @@ func (s *PG) abArchiveRenames(ctx context.Context, project string, in core.ABArc
 	if _, err := pgx.ForEachRow(rows, []any{&name, &id}, func() error {
 		if e := lines[id]; e.Name != name && !names[name] {
 			gone[name] = e
+			if res.Renamed == nil {
+				res.Renamed = map[string]string{}
+			}
+			res.Renamed[name] = e.Name
 		}
 		return nil
 	}); err != nil {
