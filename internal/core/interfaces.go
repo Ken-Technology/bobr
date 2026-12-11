@@ -146,6 +146,10 @@ var (
 	ErrCheckFailed     = errors.New("check failed")   // a promotion check failed; 409; wrapped by *CheckError
 )
 
+// ErrNoModel is a resolve of an operation that sets no model when the request names none: its callers name the
+// model of each call. It wraps ErrInvalid, so errors.Is finds it as either, and a call still answers 400 invalid.
+var ErrNoModel = fmt.Errorf("no model: %w", ErrInvalid)
+
 // CheckResult is one promotion check's answer.
 type CheckResult struct {
 	Name     string `json:"name"`

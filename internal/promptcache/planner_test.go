@@ -240,6 +240,12 @@ func (f *planFixture) round(t *testing.T, n core.Notifier) {
 // warns is the log lines at Warn.
 func (f *planFixture) warns(t *testing.T) []map[string]any {
 	t.Helper()
+	return f.lines(t, "WARN")
+}
+
+// lines is the log lines at level ("DEBUG", "INFO", "WARN").
+func (f *planFixture) lines(t *testing.T, level string) []map[string]any {
+	t.Helper()
 	var out []map[string]any
 	sc := bufio.NewScanner(bytes.NewReader(f.logs.Bytes()))
 	for sc.Scan() {
@@ -247,7 +253,7 @@ func (f *planFixture) warns(t *testing.T) []map[string]any {
 		if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
 			t.Fatalf("log line %q: %v", sc.Text(), err)
 		}
-		if m["level"] == "WARN" {
+		if m["level"] == level {
 			out = append(out, m)
 		}
 	}
@@ -467,6 +473,60 @@ func TestPlannerSkips(t *testing.T) {
 		w := f.warns(t)
 		if len(w) != 1 || w[0]["project"] != "demo" || w[0]["operation"] != "support.reply" || w[0]["variant"] != "a" || w[0]["err"] != "boom" {
 			t.Errorf("warnings %v, want one for support.reply a", w)
+		}
+	})
+
+	t.Run("operations that set no model", func(t *testing.T) {
+		f := planSetup(t)
+		f.reg.snap.Models["embed-1"] = core.ModelSpec{Types: []core.OperationType{core.TypeEmbedding},
+			Route: []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "embed-1"}}}}}
+		// Each call of these names its model: none has a model to plan for, and none is a fault.
+		f.reg.setOp("support.pick", core.OperationSpec{Group: "support", Type: core.TypeChat})
+		f.reg.setOp("support.ab", core.OperationSpec{Group: "support", Type: core.TypeChat,
+			Variants: []core.Variant{{Name: "x", Weight: 50}, {Name: "y", Weight: 50}}})
+		f.reg.setOp("triage", core.OperationSpec{Group: core.UnsortedGroup})
+		// These name a model that cannot serve them: faults, each a warning.
+		f.reg.setOp("support.gone", core.OperationSpec{Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "gone-1"}})
+		f.reg.setOp("support.mixed", core.OperationSpec{Group: "support", Type: core.TypeChat, Variants: []core.Variant{
+			{Name: "x", Weight: 50, Settings: core.Settings{Model: "small-1"}},
+			{Name: "y", Weight: 50, Settings: core.Settings{Model: "embed-1"}}}})
+		f.search.answer("support.long/default", planPassing(planLong))
+		f.round(t, nil)
+
+		w := f.warns(t)
+		got := map[string]bool{}
+		for _, l := range w {
+			got[fmt.Sprint(l["operation"], "/", l["variant"])] = l["msg"] == "cache plans: variant skipped"
+		}
+		if len(w) != 2 || !got["support.gone/"] || !got["support.mixed/y"] {
+			t.Errorf("warnings %v, want one each for support.gone and support.mixed y", w)
+		}
+		var skipped []string
+		for _, l := range f.lines(t, "DEBUG") {
+			if l["msg"] == "cache plans: variant skipped, its operation sets no model" {
+				skipped = append(skipped, fmt.Sprint(l["operation"], "/", l["variant"]))
+			}
+		}
+		slices.Sort(skipped)
+		if want := []string{"support.ab/x", "support.ab/y", "support.pick/", "triage/"}; !slices.Equal(skipped, want) {
+			t.Errorf("Debug skips %v, want %v", skipped, want)
+		}
+		var summary []map[string]any
+		for _, l := range f.lines(t, "INFO") {
+			if strings.HasPrefix(fmt.Sprint(l["msg"]), "cache plans: variants skipped because their operation sets no model") {
+				summary = append(summary, l)
+			}
+		}
+		if len(summary) != 1 || summary[0]["variants"] != float64(4) {
+			t.Errorf("Info summaries %v, want one of 4 variants", summary)
+		}
+		for _, key := range []string{"support.pick/default", "support.ab/x", "support.ab/y", "triage/default"} {
+			if n := f.search.count(key); n != 0 {
+				t.Errorf("%s searched %d times, want 0", key, n)
+			}
+		}
+		if p := f.active(t, "support.long", "default"); p == nil || p.Plan.TTL != core.CacheTTLLong {
+			t.Errorf("support.long: %+v, want its plan", p)
 		}
 	})
 
