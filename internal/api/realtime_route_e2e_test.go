@@ -296,8 +296,8 @@ func TestRealtimeSendsTheClaimHeaders(t *testing.T) {
 }
 
 // TestRealtimeRefusesAClaimThePlanDropped: a call that relies on a claim with body fields (Target.ExtraBody) is
-// refused with privacy_unmet before the dial when the adapter's plan does not say it sent them; one whose plan
-// does goes through.
+// refused with privacy_unmet before the dial when the adapter's plan does not say it sent them, and its row is
+// refused, not privacy_met: nothing went out. One whose plan does goes through.
 func TestRealtimeRefusesAClaimThePlanDropped(t *testing.T) {
 	srv, _, _, _ := rtSetup(t, func(p *api.Parts) { p.Adapters["relayclaim"] = relayClaim{} })
 	v := startHeaderVendor(t)
@@ -310,6 +310,10 @@ func TestRealtimeRefusesAClaimThePlanDropped(t *testing.T) {
 	}
 	if n := len(v.handshakes()); n != 0 {
 		t.Fatalf("the vendor got %d handshakes", n)
+	}
+	rows := realtimeRows(t, srv, he.Header.Get(core.HeaderCallID), 1)
+	if r := rows[0]; len(rows) != 1 || r.Status != "refused" || r.ErrorKind != core.ErrPrivacy || r.PrivacyMet || r.Sent() {
+		t.Fatalf("the refused socket's rows %+v", rows)
 	}
 
 	w := startHeaderVendor(t)
