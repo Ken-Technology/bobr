@@ -383,6 +383,10 @@ type PromptStore interface {
 	GetObjectVersions(ctx context.Context, project string, kind Kind, refs []ObjectVersionRef) ([]Change, error)
 	// PromptStats returns one row per prompt version that calls used since since, newest version first.
 	PromptStats(ctx context.Context, project, name string, since time.Time) ([]PromptVersionStats, error)
+	// ImportPromptArchive appends lines to the project's prompt archive as by: each new line is version max+1 of its
+	// (tenant, name) in order, and a stored or repeated external_id is skipped. 1,000 lines per transaction, each
+	// under the project's archive lock; with dryRun every chunk runs in one transaction that rolls back.
+	ImportPromptArchive(ctx context.Context, project, by string, lines []ArchivedPrompt, dryRun bool) (PromptArchiveResult, error)
 }
 
 // ObjectVersionRef names one version of one object of a kind GetObjectVersions reads.

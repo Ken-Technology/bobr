@@ -607,6 +607,14 @@ var contractCases = []contractCase{
 			MeanInputTokens: 120.5, MeanOutputTokens: 40.25},
 		keys:   "version calls refused errors cost_usd p50_ms p95_ms mean_input_tokens mean_output_tokens",
 		always: "version calls refused errors cost_usd p50_ms p95_ms mean_input_tokens mean_output_tokens"},
+	{name: "ArchivedPrompt",
+		value: ArchivedPrompt{Tenant: "acme", Name: "support/a", Spec: PromptSpec{Type: "text", Text: "t"}, Source: "git", OriginAt: t0,
+			OriginBy: "ana", Meta: raw, ExternalID: "x1"},
+		keys:   "tenant name spec source origin_at origin_by meta external_id",
+		always: "name spec origin_at external_id"},
+	{name: "PromptArchiveResult", value: PromptArchiveResult{Inserted: 3, Skipped: 1, OutOfOrder: 1, DryRun: true},
+		keys:   "inserted skipped out_of_order dry_run",
+		always: "inserted skipped out_of_order dry_run"},
 
 	// tenancy: privacy routing, picks and tenant keys.
 	{name: "PrivacyNeed", value: need, keys: "zdr no_training regions", always: ""},
