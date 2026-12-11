@@ -12,7 +12,7 @@ bobr prompt import langfuse --url https://langfuse.example.com --public-key pk-l
 ```
 
 ```text
-3 prompts read, 5 versions imported, 4 labels moved
+3 prompts read, 5 versions imported, 4 labels moved, 5 origins stamped
 renamed Onboarding/Welcome to onboarding/welcome
 ```
 
@@ -70,7 +70,7 @@ bobr numbers a prompt's versions from 1, whatever Langfuse's numbers were. A Lan
 Every version's reason starts with a marker: `langfuse import <Langfuse name> v<N>`, then the commit message and your `--reason`, like `langfuse import Onboarding/Welcome v1: first draft (move prompts to bobr)`. A second run reads the reasons of each prompt's changes, finds every version it wrote, and writes nothing again:
 
 ```text
-3 prompts read, 0 versions imported, 0 labels moved
+3 prompts read, 0 versions imported, 0 labels moved, 0 origins stamped
 ```
 
 A prompt deleted in bobr after an import is imported again by the next run: only the changes since the newest delete count, so its versions come back, numbered after the delete, with their labels.
@@ -84,7 +84,7 @@ When bobr refuses a write partway, the import stops at that write, prints `stopp
 ```text
 would import Onboarding/Welcome v1 as onboarding/welcome v1
 would move onboarding/welcome label production to v2
-dry run: 3 prompts read, 5 versions imported, 4 labels moved
+dry run: 3 prompts read, 5 versions imported, 4 labels moved, 5 origins stamped
 ```
 
 ## Protected labels
@@ -117,3 +117,5 @@ A version imported from another tool can keep when and by whom it was first made
 - `bobr audit origin <change-id> --at 2025-03-01T10:00:00Z --by git:alice` sets them on a change written before, once: a change that has an origin answers 409 `conflict`. It calls `PATCH /admin/v1/changes/{id}/origin`. The stamp is a write, so it leaves one change of kind `origin` in the audit trail, named by the stamped change's id: who stamped it, and the time and author it set (`bobr audit list --kind origin`).
 
 Only an `admin` key may set an origin; any other key gets 403 `forbidden`. A bad time, a time out of range, an author over 256 bytes, or an author with no time answers 400 `invalid`. `GET /admin/v1/changes` and `GET /admin/v1/prompts/{name}/versions` carry the origin when there is one, and `bobr prompt history` shows it in place of the write's time and actor.
+
+`bobr prompt import langfuse` keeps each version's date and author this way: a version it writes takes Langfuse's `createdAt` as `origin_at` and `langfuse:<createdBy>` as `origin_by` (`langfuse` when Langfuse names nobody). Run it again and it stamps the versions an earlier run wrote with no origin, as `bobr audit origin` does (one change of kind `origin` each), and writes no version. The summary counts both as origins stamped. A version with no `createdAt`, or one bobr would refuse, gets no origin. With a key below `admin`, the import writes every version with no origin and warns `origins not kept`; run it again with an admin key to stamp them.

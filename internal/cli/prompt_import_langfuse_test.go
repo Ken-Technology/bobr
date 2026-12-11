@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakelangfuse"
@@ -435,5 +436,67 @@ func TestImportLangfuseJSON(t *testing.T) {
 	if v.PromptsRead != 3 || v.VersionsImported != 5 || v.DryRun ||
 		!reflect.DeepEqual(v.Renames, []map[string]string{{"from": "Onboarding/Welcome", "to": "onboarding/welcome"}}) {
 		t.Errorf("summary %s", out)
+	}
+}
+
+func TestImportLangfuseKeepsOrigins(t *testing.T) {
+	t1 := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
+	f := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "dated/one", Versions: []langfuse.Prompt{
+		{Type: "text", Prompt: json.RawMessage(`"Text A."`), CreatedAt: &t1, CreatedBy: "alice"},
+	}}}}
+	s, lf := importStart(t, fakelangfuse.WithFixture(f))
+	if out := s.MustCLI(t, importArgs(lf)...); !strings.Contains(out, "1 versions imported") || !strings.Contains(out, "1 origins stamped") {
+		t.Fatalf("import printed %q", out)
+	}
+	cs := importChanges(t, s, core.KindPrompt, "dated/one")
+	if len(cs) != 1 || cs[0].OriginAt == nil || !cs[0].OriginAt.Equal(t1) || cs[0].OriginBy != "langfuse:alice" {
+		t.Fatalf("changes %+v", cs)
+	}
+	if out := s.MustCLI(t, importArgs(lf)...); !strings.Contains(out, "0 origins stamped") {
+		t.Fatalf("rerun printed %q", out)
+	}
+}
+
+// TestImportLangfuseOriginsNeedAdmin: a change key writes every version with no origin and warns once; an admin
+// key run after it writes nothing and stamps each version; a third run stamps nothing.
+func TestImportLangfuseOriginsNeedAdmin(t *testing.T) {
+	t1 := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2025, 4, 2, 11, 30, 0, 0, time.UTC)
+	f := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "dated/two", Versions: []langfuse.Prompt{
+		{Type: "text", Prompt: json.RawMessage(`"Text A."`), CreatedAt: &t1, CreatedBy: "alice"},
+		{Type: "text", Prompt: json.RawMessage(`"Text B."`), CreatedAt: &t2},
+	}}}}
+	s, lf := importStart(t, fakelangfuse.WithFixture(f))
+	admin := s.Env["BOBR_KEY"]
+	s.Env["BOBR_KEY"] = promptKey(t, s, "importer", core.RoleChange)
+	out := s.MustCLI(t, importArgs(lf, "--on-behalf-of", "OPS-1")...)
+	if !strings.Contains(out, "2 versions imported, 0 labels moved, 0 origins stamped") ||
+		strings.Count(out, "warning: origins not kept") != 1 {
+		t.Fatalf("change key import printed %q", out)
+	}
+	for _, c := range importChanges(t, s, core.KindPrompt, "dated/two") {
+		if c.OriginAt != nil || c.OriginBy != "" {
+			t.Fatalf("change %+v has an origin a change key set", c)
+		}
+	}
+
+	s.Env["BOBR_KEY"] = admin
+	if out := s.MustCLI(t, importArgs(lf)...); !strings.Contains(out, "0 versions imported, 0 labels moved, 2 origins stamped") ||
+		strings.Contains(out, "origins not kept") {
+		t.Fatalf("admin rerun printed %q", out)
+	}
+	cs := importChanges(t, s, core.KindPrompt, "dated/two") // newest first
+	if len(cs) != 2 || cs[1].OriginAt == nil || !cs[1].OriginAt.Equal(t1) || cs[1].OriginBy != "langfuse:alice" ||
+		cs[0].OriginAt == nil || !cs[0].OriginAt.Equal(t2) || cs[0].OriginBy != "langfuse" {
+		t.Fatalf("changes after stamping %+v", cs)
+	}
+	if stamps := importChanges(t, s, core.KindOrigin, ""); len(stamps) != 2 {
+		t.Fatalf("%d origin changes after stamping two versions, want 2: %+v", len(stamps), stamps)
+	}
+	if out := s.MustCLI(t, importArgs(lf)...); !strings.Contains(out, "0 versions imported, 0 labels moved, 0 origins stamped") {
+		t.Fatalf("third run printed %q", out)
+	}
+	if stamps := importChanges(t, s, core.KindOrigin, ""); len(stamps) != 2 {
+		t.Fatalf("%d origin changes after a run that stamped nothing, want 2", len(stamps))
 	}
 }

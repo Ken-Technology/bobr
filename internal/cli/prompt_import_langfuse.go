@@ -4,13 +4,17 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/catalog"
@@ -160,7 +164,8 @@ func printImportSummary(env Env, jsonOut bool, sum *promptimport.Summary) {
 			}
 		}
 	}
-	fmt.Fprintf(env.Stdout, "%s%d prompts read, %d versions imported, %d labels moved\n", prefix, sum.PromptsRead, sum.VersionsImported, sum.LabelsMoved)
+	fmt.Fprintf(env.Stdout, "%s%d prompts read, %d versions imported, %d labels moved, %d origins stamped\n",
+		prefix, sum.PromptsRead, sum.VersionsImported, sum.LabelsMoved, sum.OriginsStamped)
 	for _, r := range sum.Renames {
 		fmt.Fprintf(env.Stdout, "renamed %s to %s\n", r.From, r.To)
 	}
@@ -261,7 +266,7 @@ func (b *bobrTarget) Get(ctx context.Context, kind core.Kind, name string) (int6
 	return obj.Version, obj.Spec, true, nil
 }
 
-func (b *bobrTarget) Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string) (int64, bool, error) {
+func (b *bobrTarget) Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string, origin *promptimport.Origin) (int64, bool, error) {
 	body, err := json.Marshal(struct {
 		Spec     any    `json:"spec"`
 		Expected *int64 `json:"expected_version,omitempty"`
@@ -273,14 +278,44 @@ func (b *bobrTarget) Put(ctx context.Context, kind core.Kind, name string, spec 
 	if b.onBehalfOf != "" {
 		header[core.HeaderOnBehalf] = b.onBehalfOf
 	}
+	if origin != nil {
+		header[core.HeaderOriginAt] = origin.At.UTC().Format(time.RFC3339Nano)
+		if origin.By != "" {
+			header[core.HeaderOriginBy] = origin.By
+		}
+	}
 	var answer struct {
 		Object core.Object `json:"object"`
 		Error  struct {
 			Code string `json:"code"`
 		} `json:"error"`
 	}
-	if err := b.send(ctx, localRequest{Method: "PUT", Path: objectsPath(kind, name), Header: header, Body: body}, &answer); err != nil {
+	err = b.send(ctx, localRequest{Method: "PUT", Path: objectsPath(kind, name), Header: header, Body: body}, &answer)
+	var refused *bobrAnswer
+	if origin != nil && errors.As(err, &refused) && refused.status == http.StatusForbidden &&
+		bytes.Contains(refused.body, []byte(core.HeaderOriginAt)) {
+		return 0, false, promptimport.ErrOriginRefused
+	}
+	if err != nil {
 		return 0, false, err
 	}
 	return answer.Object.Version, answer.Error.Code != "no_change", nil
+}
+
+// SetOrigin stamps a change written with no origin: PATCH /admin/v1/changes/{id}/origin, which needs an admin key.
+func (b *bobrTarget) SetOrigin(ctx context.Context, changeID int64, o promptimport.Origin) error {
+	body, err := json.Marshal(struct {
+		At time.Time `json:"origin_at"`
+		By string    `json:"origin_by,omitempty"`
+	}{o.At.UTC(), o.By})
+	if err != nil {
+		return err
+	}
+	var ch core.Change
+	err = b.send(ctx, localRequest{Method: "PATCH", Path: "/admin/v1/changes/" + strconv.FormatInt(changeID, 10) + "/origin", Body: body}, &ch)
+	var refused *bobrAnswer
+	if errors.As(err, &refused) && refused.status == http.StatusForbidden {
+		return promptimport.ErrOriginRefused
+	}
+	return err
 }

@@ -7,12 +7,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/langfuse"
@@ -24,9 +27,58 @@ type Target interface {
 	Changes(ctx context.Context, name string) ([]core.Change, error)
 	// Get returns the object's version and spec, found false when it does not exist.
 	Get(ctx context.Context, kind core.Kind, name string) (version int64, spec json.RawMessage, found bool, err error)
-	// Put writes spec with reason. expected is the version it replaces (0: must not exist). It returns
-	// the object's version after the write, and whether it changed (false for no_change).
-	Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string) (version int64, changed bool, err error)
+	// Put writes spec with reason, and with origin when it is not nil. expected is the version it replaces (0: must
+	// not exist). It returns the object's version after the write, and whether it changed (false for no_change).
+	// It answers ErrOriginRefused when bobr refuses the origin, having written nothing.
+	Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string, origin *Origin) (version int64, changed bool, err error)
+	// SetOrigin sets the origin of a change written with none. It answers ErrOriginRefused when bobr refuses it.
+	SetOrigin(ctx context.Context, changeID int64, o Origin) error
+}
+
+// Origin is when and by whom a version was first made, in the tool it came from.
+type Origin struct {
+	At time.Time
+	By string
+}
+
+// ErrOriginRefused is what a Target answers when bobr refuses an origin: setting one needs an admin key.
+var ErrOriginRefused = errors.New("bobr refused the origin: it needs an admin key")
+
+// originRefused is the warning of an import whose origins bobr refused.
+const originRefused = "origins not kept: setting a version's original date and author needs an admin key"
+
+// originFloor is the earliest origin bobr takes: an origin must be after it, and not after now.
+var originFloor = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// maxOriginBy is the most bytes bobr takes in an origin's author.
+const maxOriginBy = 256
+
+// versionOrigin is the origin of a Langfuse version: its createdAt, by "langfuse:" + createdBy ("langfuse" when it
+// names nobody), with control characters dropped and cut to 256 bytes. nil when the version has no createdAt bobr
+// takes. The time is cut to the microsecond bobr keeps, so the check here is the check bobr makes.
+func versionOrigin(p *langfuse.Prompt) *Origin {
+	if p.CreatedAt == nil {
+		return nil
+	}
+	at := p.CreatedAt.UTC().Truncate(time.Microsecond)
+	if !at.After(originFloor) || at.After(time.Now()) {
+		return nil
+	}
+	by := "langfuse"
+	if who := strings.TrimSpace(p.CreatedBy); who != "" {
+		by += ":" + who
+	}
+	by = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, by)
+	for len(by) > maxOriginBy {
+		_, size := utf8.DecodeLastRuneInString(by)
+		by = by[:len(by)-size]
+	}
+	return &Origin{At: at, By: by}
 }
 
 // Options are the choices of one import.
@@ -41,6 +93,7 @@ type Summary struct {
 	PromptsRead      int             `json:"prompts_read"`
 	VersionsImported int             `json:"versions_imported"`
 	LabelsMoved      int             `json:"labels_moved"`
+	OriginsStamped   int             `json:"origins_stamped"` // versions whose change got an origin in this run, written with one or stamped
 	Renames          []Rename        `json:"renames"`
 	Warnings         []string        `json:"warnings"`
 	Prompts          []PromptSummary `json:"prompts"`
@@ -167,6 +220,54 @@ type importer struct {
 	bobr   map[string]string
 	mapped map[string]map[int64]int64 // Langfuse name -> Langfuse version -> bobr version
 	sum    *Summary
+	// noOrigins is set once bobr refused an origin: the rest of the run sends none.
+	noOrigins bool
+}
+
+// refuseOrigins stops this run's origins and warns once.
+func (im *importer) refuseOrigins() {
+	if !im.noOrigins {
+		im.noOrigins = true
+		im.sum.Warnings = append(im.sum.Warnings, originRefused)
+	}
+}
+
+// putVersion writes one prompt version with its origin. When bobr refuses the origin, it writes the version with
+// none and sends no origin for the rest of the run.
+func (im *importer) putVersion(ctx context.Context, name string, spec any, reason string, o *Origin) (int64, bool, error) {
+	if im.noOrigins {
+		o = nil
+	}
+	v, changed, err := im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, o)
+	if o != nil && errors.Is(err, ErrOriginRefused) {
+		im.refuseOrigins()
+		return im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, nil)
+	}
+	if err == nil && changed && o != nil {
+		im.sum.OriginsStamped++
+	}
+	return v, changed, err
+}
+
+// stamp sets the origin of a version an earlier run wrote, when its change has none. A dry run only counts it.
+func (im *importer) stamp(ctx context.Context, c core.Change, o *Origin) error {
+	if o == nil || c.ID == 0 || c.OriginAt != nil || im.noOrigins {
+		return nil
+	}
+	if im.opts.DryRun {
+		im.sum.OriginsStamped++
+		return nil
+	}
+	err := im.dst.SetOrigin(ctx, c.ID, *o)
+	switch {
+	case errors.Is(err, ErrOriginRefused):
+		im.refuseOrigins()
+		return nil
+	case err != nil:
+		return err
+	}
+	im.sum.OriginsStamped++
+	return nil
 }
 
 // prompt writes one prompt's versions in order, then its labels.
@@ -177,6 +278,7 @@ func (im *importer) prompt(ctx context.Context, lf string, versions []*langfuse.
 		return err
 	}
 	live := sinceDelete(changes)
+	marks := markedChanges(lf, live)
 	mapped := markers(lf, live)
 	im.mapped[lf] = map[int64]int64{}
 	ps := PromptSummary{Langfuse: lf, Name: name, Versions: []VersionSummary{}, Labels: []LabelMove{}}
@@ -215,6 +317,10 @@ func (im *importer) prompt(ctx context.Context, lf string, versions []*langfuse.
 		switch {
 		case isMarked:
 			vs.Bobr = marked
+			if err := im.stamp(ctx, marks[p.Version], versionOrigin(p)); err != nil {
+				im.sum.Prompts = append(im.sum.Prompts, ps)
+				return err
+			}
 		case prev != nil && bytes.Equal(raw, prev):
 			vs.Bobr = prevBobr
 		case isPast:
@@ -225,8 +331,11 @@ func (im *importer) prompt(ctx context.Context, lf string, versions []*langfuse.
 			newest++
 			vs.Bobr, vs.Imported = newest, true
 			cur, curBobr = raw, newest
+			if versionOrigin(p) != nil {
+				im.sum.OriginsStamped++
+			}
 		default:
-			v, changed, err := im.dst.Put(ctx, core.KindPrompt, name, spec, nil, Reason(lf, p.Version, p.CommitMessage, im.opts.Reason))
+			v, changed, err := im.putVersion(ctx, name, spec, Reason(lf, p.Version, p.CommitMessage, im.opts.Reason), versionOrigin(p))
 			if err != nil {
 				im.sum.Prompts = append(im.sum.Prompts, ps)
 				return err
@@ -286,12 +395,12 @@ func sameJSON(a, b []byte) bool {
 	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
 }
 
-// markers maps each Langfuse version of lf that a change of the prompt names in its reason to that change's
-// version: the reason starts with Marker(lf, N), then ends or goes on with ":" or " ". The newest change wins.
-// Only the changes since the newest delete count.
-func markers(lf string, changes []core.Change) map[int64]int64 {
+// markedChanges maps each Langfuse version of lf that a change of the prompt names in its reason to that change:
+// the reason starts with Marker(lf, N), then ends or goes on with ":" or " ". The newest change wins. Only the
+// changes since the newest delete count.
+func markedChanges(lf string, changes []core.Change) map[int64]core.Change {
 	prefix := clean("langfuse import " + lf + " v")
-	out := map[int64]int64{}
+	out := map[int64]core.Change{}
 	for _, c := range sinceDelete(changes) {
 		if !strings.HasPrefix(c.Reason, prefix) {
 			continue
@@ -309,8 +418,17 @@ func markers(lf string, changes []core.Change) map[int64]int64 {
 			continue
 		}
 		if _, ok := out[n]; !ok {
-			out[n] = c.Version
+			out[n] = c
 		}
+	}
+	return out
+}
+
+// markers is markedChanges' bobr versions: Langfuse version -> bobr version.
+func markers(lf string, changes []core.Change) map[int64]int64 {
+	out := map[int64]int64{}
+	for n, c := range markedChanges(lf, changes) {
+		out[n] = c.Version
 	}
 	return out
 }
@@ -355,7 +473,7 @@ func (im *importer) labels(ctx context.Context, lf, name string, versions []*lan
 		if !found {
 			version = 0
 		}
-		_, changed, err := im.dst.Put(ctx, core.KindPromptLabels, name, spec, &version, withReason("langfuse import "+lf+" labels", im.opts.Reason))
+		_, changed, err := im.dst.Put(ctx, core.KindPromptLabels, name, spec, &version, withReason("langfuse import "+lf+" labels", im.opts.Reason), nil)
 		if err != nil {
 			return err
 		}

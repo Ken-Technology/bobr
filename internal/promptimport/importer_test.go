@@ -12,10 +12,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakelangfuse"
@@ -29,6 +32,7 @@ type memPut struct {
 	Spec     json.RawMessage
 	Expected *int64
 	Reason   string
+	Origin   *Origin
 }
 
 type memObject struct {
@@ -43,7 +47,10 @@ type memTarget struct {
 	last     map[string]int64         // kind/name -> the newest version ever written
 	changes  map[string][]core.Change // prompt name -> its change rows, oldest first
 	puts     []memPut
-	refuseAt int // the Put number (1-based) to refuse; 0 for none
+	refuseAt int   // the Put number (1-based) to refuse; 0 for none
+	nextID   int64 // the last change id given
+	// refuseOrigins answers ErrOriginRefused to any origin, as bobr does for a key below admin.
+	refuseOrigins bool
 }
 
 var errRefused = errors.New("bobr refused the write")
@@ -69,19 +76,42 @@ func (m *memTarget) Get(_ context.Context, kind core.Kind, name string) (int64, 
 	return o.version, o.spec, true, nil
 }
 
-func (m *memTarget) Put(_ context.Context, kind core.Kind, name string, spec any, expected *int64, reason string) (int64, bool, error) {
+func (m *memTarget) Put(_ context.Context, kind core.Kind, name string, spec any, expected *int64, reason string, origin *Origin) (int64, bool, error) {
 	raw, err := json.Marshal(spec)
 	if err != nil {
 		return 0, false, err
 	}
-	m.puts = append(m.puts, memPut{kind, name, raw, expected, reason})
+	m.puts = append(m.puts, memPut{kind, name, raw, expected, reason, origin})
 	if len(m.puts) == m.refuseAt {
 		return 0, false, errRefused
 	}
-	return m.write(kind, name, raw, expected, reason)
+	if origin != nil && m.refuseOrigins {
+		return 0, false, ErrOriginRefused
+	}
+	return m.write(kind, name, raw, expected, reason, origin)
 }
 
-func (m *memTarget) write(kind core.Kind, name string, raw json.RawMessage, expected *int64, reason string) (int64, bool, error) {
+func (m *memTarget) SetOrigin(_ context.Context, id int64, o Origin) error {
+	if m.refuseOrigins {
+		return ErrOriginRefused
+	}
+	for name, cs := range m.changes {
+		for i := range cs {
+			if cs[i].ID != id {
+				continue
+			}
+			if cs[i].OriginAt != nil {
+				return fmt.Errorf("change %d already has an origin", id)
+			}
+			at := o.At
+			m.changes[name][i].OriginAt, m.changes[name][i].OriginBy = &at, o.By
+			return nil
+		}
+	}
+	return fmt.Errorf("change %d does not exist", id)
+}
+
+func (m *memTarget) write(kind core.Kind, name string, raw json.RawMessage, expected *int64, reason string, origin *Origin) (int64, bool, error) {
 	key := string(kind) + "/" + name
 	o := m.objects[key]
 	if o != nil && bytes.Equal(o.spec, raw) {
@@ -93,7 +123,13 @@ func (m *memTarget) write(kind core.Kind, name string, raw json.RawMessage, expe
 	m.last[key]++
 	m.objects[key] = &memObject{version: m.last[key], spec: raw}
 	if kind == core.KindPrompt {
-		m.changes[name] = append(m.changes[name], core.Change{Kind: kind, Name: name, Version: m.last[key], After: raw, Reason: reason})
+		m.nextID++
+		c := core.Change{ID: m.nextID, Kind: kind, Name: name, Version: m.last[key], After: raw, Reason: reason}
+		if origin != nil {
+			at := origin.At
+			c.OriginAt, c.OriginBy = &at, origin.By
+		}
+		m.changes[name] = append(m.changes[name], c)
 	}
 	return m.last[key], true, nil
 }
@@ -105,14 +141,15 @@ func (m *memTarget) remove(kind core.Kind, name, reason string) {
 	m.last[key]++
 	delete(m.objects, key)
 	if kind == core.KindPrompt {
-		m.changes[name] = append(m.changes[name], core.Change{Kind: kind, Name: name, Version: m.last[key], Reason: reason})
+		m.nextID++
+		m.changes[name] = append(m.changes[name], core.Change{ID: m.nextID, Kind: kind, Name: name, Version: m.last[key], Reason: reason})
 	}
 }
 
 // seed writes an object as another writer would, with no Put recorded.
 func (m *memTarget) seed(t *testing.T, kind core.Kind, name, spec, reason string) {
 	t.Helper()
-	if _, _, err := m.write(kind, name, json.RawMessage(spec), nil, reason); err != nil {
+	if _, _, err := m.write(kind, name, json.RawMessage(spec), nil, reason, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -578,5 +615,104 @@ func TestClient(t *testing.T) {
 	var se *SourceError
 	if !errors.As(err, &se) || !strings.HasPrefix(err.Error(), "cannot reach Langfuse at "+down.URL+": ") {
 		t.Errorf("down: %v", err)
+	}
+}
+
+// originFixture is one prompt, greeting, with two versions Langfuse dated: v1 by alice, v2 by nobody named.
+func originFixture() (fakelangfuse.Fixture, time.Time, time.Time) {
+	t1 := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2025, 4, 2, 11, 30, 0, 0, time.UTC)
+	v1, v2 := fixtureVersion("Hello."), fixtureVersion("Hello there.", "production")
+	v1.CreatedAt, v1.CreatedBy = &t1, "alice"
+	v2.CreatedAt = &t2
+	return fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "greeting", Versions: []langfuse.Prompt{v1, v2}}}}, t1, t2
+}
+
+func TestImportKeepsOrigins(t *testing.T) {
+	f, t1, t2 := originFixture()
+	dst := newTarget()
+	sum, err := Import(context.Background(), clientFor(fakelangfuse.Start(t, fakelangfuse.WithFixture(f))), dst, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dst.puts) < 2 || dst.puts[0].Origin == nil || !dst.puts[0].Origin.At.Equal(t1) || dst.puts[0].Origin.By != "langfuse:alice" ||
+		dst.puts[1].Origin == nil || !dst.puts[1].Origin.At.Equal(t2) || dst.puts[1].Origin.By != "langfuse" {
+		t.Fatalf("puts %+v, want v1 dated %s by langfuse:alice and v2 dated %s by langfuse", dst.puts, t1, t2)
+	}
+	for _, p := range dst.puts[2:] {
+		if p.Origin != nil {
+			t.Errorf("label put %+v carries an origin", p)
+		}
+	}
+	if sum.VersionsImported != 2 || sum.OriginsStamped != 2 || len(sum.Warnings) != 0 {
+		t.Errorf("summary %+v", sum)
+	}
+}
+
+func TestImportStampsEarlierVersions(t *testing.T) {
+	f, t1, t2 := originFixture()
+	src := clientFor(fakelangfuse.Start(t, fakelangfuse.WithFixture(f)))
+	ctx := context.Background()
+	dst := newTarget()
+	dst.refuseOrigins = true
+	sum, err := Import(ctx, src, dst, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(w string) bool { return strings.Contains(w, "origins not kept") }
+	if sum.VersionsImported != 2 || sum.OriginsStamped != 0 || !slices.ContainsFunc(sum.Warnings, refused) ||
+		len(slices.DeleteFunc(slices.Clone(sum.Warnings), func(w string) bool { return !refused(w) })) != 1 {
+		t.Fatalf("refused run %+v", sum)
+	}
+	for _, c := range dst.changes["greeting"] {
+		if c.OriginAt != nil {
+			t.Fatalf("change %+v has an origin bobr refused", c)
+		}
+	}
+
+	dst.refuseOrigins, dst.puts = false, nil
+	if sum, err = Import(ctx, src, dst, Options{DryRun: true}); err != nil || sum.OriginsStamped != 2 || dst.changes["greeting"][0].OriginAt != nil {
+		t.Fatalf("dry run %+v %v, want 2 counted and none stamped", sum, err)
+	}
+	if sum, err = Import(ctx, src, dst, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	cs := dst.changes["greeting"]
+	if sum.VersionsImported != 0 || sum.OriginsStamped != 2 || len(dst.puts) != 0 ||
+		cs[0].OriginAt == nil || !cs[0].OriginAt.Equal(t1) || cs[0].OriginBy != "langfuse:alice" ||
+		cs[1].OriginAt == nil || !cs[1].OriginAt.Equal(t2) || cs[1].OriginBy != "langfuse" {
+		t.Fatalf("stamping run %+v, changes %+v, puts %+v", sum, cs, dst.puts)
+	}
+	if sum, err = Import(ctx, src, dst, Options{}); err != nil || sum.OriginsStamped != 0 {
+		t.Fatalf("third run %+v %v, want nothing stamped", sum, err)
+	}
+}
+
+func TestVersionOrigin(t *testing.T) {
+	ok := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
+	old := time.Date(1999, 1, 1, 0, 0, 0, 0, time.UTC)
+	future := time.Now().Add(time.Hour)
+	for _, c := range []struct {
+		at   *time.Time
+		by   string
+		want string // "" for no origin
+	}{
+		{nil, "alice", ""},
+		{&old, "alice", ""},
+		{&future, "alice", ""},
+		{&ok, "", "langfuse"},
+		{&ok, "API", "langfuse:API"},
+		{&ok, "a\tb\x00c", "langfuse:abc"},
+	} {
+		o := versionOrigin(&langfuse.Prompt{CreatedAt: c.at, CreatedBy: c.by})
+		switch {
+		case c.want == "" && o != nil:
+			t.Errorf("%v %q: origin %+v, want none", c.at, c.by, o)
+		case c.want != "" && (o == nil || o.By != c.want || !o.At.Equal(ok)):
+			t.Errorf("%v %q: origin %+v, want %s at %s", c.at, c.by, o, c.want, ok)
+		}
+	}
+	if o := versionOrigin(&langfuse.Prompt{CreatedAt: &ok, CreatedBy: strings.Repeat("é", 200)}); o == nil || len(o.By) > 256 || !utf8.ValidString(o.By) {
+		t.Errorf("long author: %+v, want at most 256 bytes of valid UTF-8", o)
 	}
 }
