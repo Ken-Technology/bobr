@@ -140,6 +140,8 @@ func (a *API) Routes() []Route {
 
 		{"POST /v1/audio/speech", core.RoleCall, FormatOpenAI, a.audioSpeech},
 
+		{realtimePattern, core.RoleCall, FormatAdmin, a.realtime},
+
 		{"POST /v1/ocr", core.RoleCall, FormatOpenAI, a.ocr},
 
 		{"POST /v1/images/generations", core.RoleCall, FormatOpenAI, a.imageGenerations},

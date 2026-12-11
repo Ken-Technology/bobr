@@ -984,6 +984,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/realtime/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a live websocket that bobr relays to a vendor
+         * @description Upgrades to a websocket (RFC 6455) and relays it, frame for frame, to
+         *     the vendor the operation's route picks: live speech to text
+         *     (`listen`), text to speech (`speak`) or a voice agent (`agent`). bobr
+         *     holds the vendor's key, dials the vendor's own host (so its region),
+         *     adds the fields of a privacy claim the call relies on, and writes one
+         *     ledger row when the socket closes: its life is the latency, and the
+         *     usage is what the vendor reported or what bobr counted.
+         *
+         *     The vendor is picked once, when the socket opens: a vendor that
+         *     refuses the upgrade is skipped like any failed attempt, and nothing
+         *     fails over after the 101. A route entry's `timeout_ms` bounds the
+         *     dial only, and `limits.concurrency` counts open sockets.
+         *
+         *     The query string holds the vendor's own parameters: bobr passes the
+         *     ones the vendor's adapter allows and answers 400 for any other.
+         *     `model` names the call's model, as a body's `model` does on other
+         *     routes, and is never passed. `X-Bobr-Deadline-Ms` is the socket's
+         *     most life here, from 1 to 14400000 (4 hours); 1 hour when absent.
+         *     One message is at most 1 MiB either way; no extension is negotiated.
+         *
+         *     An answer that is not a 101 carries `X-Bobr-Error`, its body's
+         *     `error.code` (such as `invalid`, `not_found`, `unauthorized`,
+         *     `privacy_unmet`, `budget_exceeded`, `limited`, `unavailable` or
+         *     `vendor_error`), and `X-Bobr-Error-Kind`, its `error.kind` when it
+         *     has one (such as `rate_limit`): a websocket client often gets only a
+         *     refused upgrade's status and headers, not its body.
+         */
+        get: operations["openRealtimeSocket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ocr": {
         parameters: {
             query?: never;
@@ -1601,6 +1646,14 @@ export interface paths {
          * Import eval results from a file
          * @description Each imported run is a run of kind `import`. Imported scores never
          *     decide a gate.
+         *
+         *     A json mapping may name `run_at`, `run_by` and `run_id` (paths from
+         *     the file's root) and, per score, `comment` and `at` (paths in each
+         *     item). Dating a run or naming who made it, by the request's `at` and
+         *     `by` or the file's `run_at` and `run_by`, needs an admin key. A run
+         *     whose external id the project holds is skipped and listed in
+         *     `skipped`; another import writing the same external id at the same
+         *     moment answers 409.
          */
         post: operations["importResults"];
         delete?: never;
@@ -5542,7 +5595,7 @@ export interface components {
          */
         ObjectKind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "family" | "budget" | "catalog_source" | "rubric" | "judge" | "suite" | "alert" | "rate_limit";
         /** @enum {string} */
-        OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external";
+        OperationType: "chat" | "embedding" | "rerank" | "transcription" | "speech" | "image" | "video" | "ocr" | "evaluation" | "external" | "realtime";
         /**
          * @description From lowest to highest. Not set means the field is left out.
          * @enum {string}
@@ -6172,7 +6225,8 @@ export interface components {
         UnitRule: {
             /**
              * @description 1 to 8 facts. Keys are `bridge`, `diarize`, `language`, `quality`,
-             *     `resolution`, `size` and `voice`; values are 1 to 64 characters.
+             *     `realtime`, `resolution`, `size` and `voice`; values are 1 to 64
+             *     characters.
              */
             when: {
                 [key: string]: string;
@@ -11387,6 +11441,8 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             finished_at?: string | null;
+            /** @description An imported run's id in the tool it came from. */
+            external_id?: string;
         };
         /** @description The specs a run copied at its start. */
         RunSpecs: {
@@ -11853,6 +11909,20 @@ export interface components {
             encoding?: "" | "base64";
             /** @description The mapping YAML of the json format. */
             map?: string;
+            /**
+             * Format: date-time
+             * @description When the runs were made, in the tool they come from: each run's created_at and finished_at, and the
+             *     created_at of its scores that carry none. A json mapping's run_at wins. After 2000-01-01T00:00:00Z and not
+             *     after now. Admin keys only (403 `forbidden`), as is a file that dates its run. Eval import only.
+             */
+            at?: string;
+            /** @description Who made the runs; their created_by. A json mapping's run_by wins. Admin keys only. Eval import only. */
+            by?: string;
+            /**
+             * @description The runs' id in the tool they come from; with several runs, run i's is `<external_id>/<run name>`. A json
+             *     mapping's run_id wins. A run whose external id the project holds is skipped. Eval import only.
+             */
+            external_id?: string;
         };
         ImportResult: {
             runs: components["schemas"]["EvalRun"][];
@@ -11861,6 +11931,8 @@ export interface components {
             labels: number;
             /** @description The labelled examples a label import added or changed. */
             examples?: number;
+            /** @description External ids of runs imported before; none was written again. */
+            skipped: string[];
         };
         LangfuseImportRequest: {
             /**
@@ -13683,6 +13755,16 @@ export interface components {
         ETag: string;
         /** @description The call's `call_id` in the ledger. */
         CallId: string;
+        /**
+         * @description On GET /v1/realtime/{kind}, an answer that is not a 101: the body's
+         *     `error.code`, for a websocket client that cannot read the body.
+         */
+        Error: string;
+        /**
+         * @description With `X-Bobr-Error`, the body's `error.kind` when it names one, such
+         *     as `rate_limit`.
+         */
+        ErrorKind: string;
         /** @description The vendor that answered. */
         Vendor: string;
         /** @description bobr's model name. */
@@ -16041,6 +16123,90 @@ export interface operations {
             default: components["responses"]["OpenAIError"];
         };
     };
+    openRealtimeSocket: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Operation"?: components["parameters"]["OperationHeader"];
+                /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Tenant"?: components["parameters"]["TenantHeader"];
+                /** @description The entity the call is about, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Entity"?: components["parameters"]["EntityHeader"];
+                /** @description A stable key for variant assignment, so one unit always gets the same variant. At most 256 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Unit"?: components["parameters"]["UnitHeader"];
+                /**
+                 * @description The eval run or climb this call belongs to; recorded on its rows as
+                 *     `run`. At most 256 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Run"?: components["parameters"]["RunHeader"];
+                /** @description W3C trace context, version `00`; a malformed value counts as absent. */
+                traceparent?: components["parameters"]["TraceParentHeader"];
+                /** @description W3C vendor trace state, kept with a valid `traceparent`, at most 512 bytes. */
+                tracestate?: components["parameters"]["TraceStateHeader"];
+                /**
+                 * @description The model this call runs, instead of the one the registry resolves:
+                 *     one of the models the operation's `picks` lists, else 400
+                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
+                 *     valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
+                /**
+                 * @description What this call requires of its vendor, on top of what its operation
+                 *     and tenant require: comma-separated items, `zdr`, `no-training` and
+                 *     `region=<region>` once per allowed region, at most 16 items. Every
+                 *     route entry that does not meet it is left out; when none is left the
+                 *     call answers 400 `privacy_unmet` and nothing is sent. A malformed
+                 *     value answers 400 `invalid`.
+                 */
+                "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
+                /**
+                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
+                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
+                 *     to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+            };
+            path: {
+                kind: "listen" | "speak" | "agent";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description The socket is open; frames flow both ways until either side
+             *     closes. The vendor's own handshake headers that its adapter names
+             *     (such as a request id) are copied here too.
+             */
+            101: {
+                headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Vendor": components["headers"]["Vendor"];
+                    "X-Bobr-Model": components["headers"]["Model"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /**
+             * @description The socket did not open: an error in bobr's admin format, as
+             *     `CallError` describes, with its code and kind in headers too.
+             */
+            default: {
+                headers: {
+                    "X-Bobr-Call-Id": components["headers"]["CallId"];
+                    "X-Bobr-Error": components["headers"]["Error"];
+                    "X-Bobr-Error-Kind": components["headers"]["ErrorKind"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    "x-should-retry": components["headers"]["ShouldRetry"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     createOCR: {
         parameters: {
             query?: never;
@@ -17283,6 +17449,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     importLabels: {

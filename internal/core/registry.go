@@ -1306,7 +1306,7 @@ func (s *Settings) validate(p *problems, field string) {
 func KnownType(t OperationType) bool {
 	switch t {
 	case TypeChat, TypeEmbedding, TypeRerank, TypeTranscription, TypeSpeech,
-		TypeImage, TypeVideo, TypeOCR, TypeEvaluation, TypeExternal:
+		TypeImage, TypeVideo, TypeOCR, TypeEvaluation, TypeExternal, TypeRealtime:
 		return true
 	}
 	return false

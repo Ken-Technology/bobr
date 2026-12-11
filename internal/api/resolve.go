@@ -50,7 +50,7 @@ func (a *API) resolve(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Type != "" && !core.KnownType(in.Type) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid",
-			"type must be one of chat, embedding, rerank, transcription, speech, image, video, ocr, evaluation, external")
+			"type must be one of chat, embedding, rerank, transcription, speech, image, video, ocr, evaluation, external, realtime")
 		return
 	}
 	snap, err := a.p.Registry.Snapshot(project)

@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -103,6 +104,7 @@ type Parts struct {
 	SpeechMaxBytes int64            // BOBR_SPEECH_MAX_BYTES: the largest speech answer bobr buffers; 0 means 25 MiB
 	MediaFetchOff  bool             // BOBR_MEDIA_FETCH=off: a media URL a vendor cannot fetch itself is refused
 	MediaClient    *http.Client     // fetches media URLs; nil means outbound.NewClient(true): private ranges refused
+	RealtimeDialer *net.Dialer      // dials realtime vendor sockets; nil means outbound.NewDialer(false)
 	Verdicts       core.VerdictSink // takes each evaluation call's verdicts; nil means simple.Verdicts{}
 
 	// observability: the spans' and the analytics feed's parts.
@@ -173,6 +175,9 @@ func New(p Parts) *API {
 	if p.MediaClient == nil {
 		p.MediaClient = outbound.NewClient(true)
 	}
+	if p.RealtimeDialer == nil {
+		p.RealtimeDialer = outbound.NewDialer(false)
+	}
 	a := &API{p: p, bodies: semaphore.NewWeighted(budget)}
 	a.otlp = semaphore.NewWeighted(otlpInFlight)
 	a.lookups = newKeyLookups(func(ctx context.Context, sha256Hexes []string) (map[string]core.APIKey, error) {
@@ -198,7 +203,11 @@ func (a *API) Parts() Parts { return a.p }
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range a.Routes() {
-		mux.Handle(rt.Pattern, a.wrap(rt))
+		h := a.wrap(rt)
+		if rt.Pattern == realtimePattern {
+			h = withErrorHeaders(h) // outside the key check, so its answers carry the headers too
+		}
+		mux.Handle(rt.Pattern, h)
 	}
 	mux.Handle("/mcp", a.wrap(Route{Pattern: "/mcp", Role: RoleNone, Format: FormatAdmin, Handler: a.mcpNotAllowed}))
 	mux.Handle("/", a.wrap(Route{Pattern: "/", Role: RoleNone, Format: FormatAdmin, Handler: func(w http.ResponseWriter, r *http.Request) {

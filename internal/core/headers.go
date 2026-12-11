@@ -56,6 +56,10 @@ const (
 	// "true" only for limited and circuit_open, which come with Retry-After.
 	HeaderShouldRetry = "x-should-retry"
 
+	// On GET /v1/realtime/{kind}, whose caller often reads a refused upgrade's status and headers, never its body.
+	HeaderError     = "X-Bobr-Error"      // a realtime answer that is not a 101: the body's error.code
+	HeaderErrorKind = "X-Bobr-Error-Kind" // with it, the body's error.kind when it names one
+
 	HeaderCacheAge    = "X-Bobr-Cache-Age"    // on a cache hit: the stored answer's age in whole seconds
 	HeaderCacheReason = "X-Bobr-Cache-Reason" // why the cache bypassed, refreshed or did not store
 	HeaderBudget      = "X-Bobr-Budget"       // the budget closest to its limit, as an RFC 8941 dictionary

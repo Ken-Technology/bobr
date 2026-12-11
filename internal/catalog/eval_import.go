@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -25,6 +26,7 @@ type importAnswer struct {
 	Scores   int            `json:"scores"`
 	Labels   int            `json:"labels"`
 	Examples int            `json:"examples"`
+	Skipped  []string       `json:"skipped"`
 }
 
 // importBody is the ImportRequest of a file, with the mapping when it is not "".
@@ -44,11 +46,26 @@ func init() {
 			{Name: "format", Kind: ArgString, Required: true, Help: "the file's format: bobr (bobr eval export) or json (any JSON results file, with --map)"},
 			{Name: "file", Kind: ArgString, Required: true, File: true, Help: "the results file, or - for standard input"},
 			{Name: "map", Kind: ArgString, File: true, Help: "the mapping YAML of the json format: where each field of a result is"},
+			{Name: "at", Kind: ArgString, Help: "when the runs were made, an RFC 3339 time; needs an admin key (default: the file's run_at, else now)"},
+			{Name: "by", Kind: ArgString, Help: "who made the runs; needs an admin key (default: the file's run_by, else your key)"},
+			{Name: "external-id", Kind: ArgString, Help: "the runs' id in the tool they come from; a run bobr already holds by that id is skipped"},
 		},
 		Mutates: true,
 		Build: func(v Values) (Request, error) {
-			return Request{Method: "POST", Path: "/admin/v1/eval/import", Query: url.Values{"format": {v.String("format")}},
-				Body: importBody(v.String("file"), v.String("map"))}, nil
+			body := importBody(v.String("file"), v.String("map"))
+			if at := v.String("at"); at != "" {
+				if _, err := time.Parse(time.RFC3339Nano, at); err != nil {
+					return Request{}, fmt.Errorf("--at must be an RFC 3339 time, like 2025-03-01T10:00:00Z")
+				}
+				body["at"] = at
+			}
+			if by := v.String("by"); by != "" {
+				body["by"] = by
+			}
+			if id := v.String("external-id"); id != "" {
+				body["external_id"] = id
+			}
+			return Request{Method: "POST", Path: "/admin/v1/eval/import", Query: url.Values{"format": {v.String("format")}}, Body: body}, nil
 		},
 		Print: func(w io.Writer, body []byte) error {
 			var ans importAnswer
@@ -57,6 +74,11 @@ func init() {
 			}
 			if _, err := fmt.Fprintf(w, "imported %d runs, %d results, %d scores\n", len(ans.Runs), ans.Results, ans.Scores); err != nil {
 				return err
+			}
+			if len(ans.Skipped) > 0 {
+				if _, err := fmt.Fprintf(w, "skipped %d runs imported before: %s\n", len(ans.Skipped), strings.Join(ans.Skipped, ", ")); err != nil {
+					return err
+				}
 			}
 			for _, r := range ans.Runs {
 				var names []string

@@ -2323,6 +2323,94 @@ paths:
         default:
           $ref: "#/components/responses/OpenAIError"
 
+  /v1/realtime/{kind}:
+    get:
+      operationId: openRealtimeSocket
+      tags: [gateway]
+      summary: Open a live websocket that bobr relays to a vendor
+      description: |
+        Upgrades to a websocket (RFC 6455) and relays it, frame for frame, to
+        the vendor the operation's route picks: live speech to text
+        (`listen`), text to speech (`speak`) or a voice agent (`agent`). bobr
+        holds the vendor's key, dials the vendor's own host (so its region),
+        adds the fields of a privacy claim the call relies on, and writes one
+        ledger row when the socket closes: its life is the latency, and the
+        usage is what the vendor reported or what bobr counted.
+
+        The vendor is picked once, when the socket opens: a vendor that
+        refuses the upgrade is skipped like any failed attempt, and nothing
+        fails over after the 101. A route entry's `timeout_ms` bounds the
+        dial only, and `limits.concurrency` counts open sockets.
+
+        The query string holds the vendor's own parameters: bobr passes the
+        ones the vendor's adapter allows and answers 400 for any other.
+        `model` names the call's model, as a body's `model` does on other
+        routes, and is never passed. `X-Bobr-Deadline-Ms` is the socket's
+        most life here, from 1 to 14400000 (4 hours); 1 hour when absent.
+        One message is at most 1 MiB either way; no extension is negotiated.
+
+        An answer that is not a 101 carries `X-Bobr-Error`, its body's
+        `error.code` (such as `invalid`, `not_found`, `unauthorized`,
+        `privacy_unmet`, `budget_exceeded`, `limited`, `unavailable` or
+        `vendor_error`), and `X-Bobr-Error-Kind`, its `error.kind` when it
+        has one (such as `rate_limit`): a websocket client often gets only a
+        refused upgrade's status and headers, not its body.
+      x-bobr-role: call
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - listen
+              - speak
+              - agent
+        - $ref: "#/components/parameters/OperationHeader"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/EntityHeader"
+        - $ref: "#/components/parameters/UnitHeader"
+        - $ref: "#/components/parameters/RunHeader"
+        - $ref: "#/components/parameters/TraceParentHeader"
+        - $ref: "#/components/parameters/TraceStateHeader"
+        - $ref: "#/components/parameters/PickHeader"
+        - $ref: "#/components/parameters/PrivacyHeader"
+        - $ref: "#/components/parameters/DeadlineHeader"
+      responses:
+        "101":
+          description: |
+            The socket is open; frames flow both ways until either side
+            closes. The vendor's own handshake headers that its adapter names
+            (such as a request id) are copied here too.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            X-Bobr-Vendor:
+              $ref: "#/components/headers/Vendor"
+            X-Bobr-Model:
+              $ref: "#/components/headers/Model"
+        default:
+          description: |
+            The socket did not open: an error in bobr's admin format, as
+            `CallError` describes, with its code and kind in headers too.
+          headers:
+            X-Bobr-Call-Id:
+              $ref: "#/components/headers/CallId"
+            X-Bobr-Error:
+              $ref: "#/components/headers/Error"
+            X-Bobr-Error-Kind:
+              $ref: "#/components/headers/ErrorKind"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+            x-should-retry:
+              $ref: "#/components/headers/ShouldRetry"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /v1/ocr:
     post:
       operationId: createOCR
@@ -3622,6 +3710,14 @@ paths:
       description: |
         Each imported run is a run of kind `import`. Imported scores never
         decide a gate.
+
+        A json mapping may name `run_at`, `run_by` and `run_id` (paths from
+        the file's root) and, per score, `comment` and `at` (paths in each
+        item). Dating a run or naming who made it, by the request's `at` and
+        `by` or the file's `run_at` and `run_by`, needs an admin key. A run
+        whose external id the project holds is skipped and listed in
+        `skipped`; another import writing the same external id at the same
+        moment answers 409.
       x-bobr-role: change
       parameters:
         - name: format
@@ -3655,6 +3751,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/eval/labels/import:
     post:
@@ -11333,6 +11431,18 @@ components:
       schema:
         type: string
         format: uuid
+    Error:
+      description: |
+        On GET /v1/realtime/{kind}, an answer that is not a 101: the body's
+        `error.code`, for a websocket client that cannot read the body.
+      schema:
+        type: string
+    ErrorKind:
+      description: |
+        With `X-Bobr-Error`, the body's `error.kind` when it names one, such
+        as `rate_limit`.
+      schema:
+        type: string
     Vendor:
       description: The vendor that answered.
       schema:
@@ -11799,6 +11909,7 @@ components:
         - ocr
         - evaluation
         - external
+        - realtime
     ThinkingLevel:
       type: string
       description: From lowest to highest. Not set means the field is left out.
@@ -12746,7 +12857,8 @@ components:
           type: object
           description: |
             1 to 8 facts. Keys are `bridge`, `diarize`, `language`, `quality`,
-            `resolution`, `size` and `voice`; values are 1 to 64 characters.
+            `realtime`, `resolution`, `size` and `voice`; values are 1 to 64
+            characters.
           minProperties: 1
           maxProperties: 8
           additionalProperties:
@@ -21817,6 +21929,9 @@ components:
         finished_at:
           type: [string, "null"]
           format: date-time
+        external_id:
+          type: string
+          description: An imported run's id in the tool it came from.
     RunSpecs:
       type: object
       description: The specs a run copied at its start.
@@ -22668,9 +22783,26 @@ components:
         map:
           type: string
           description: The mapping YAML of the json format.
+        at:
+          type: string
+          format: date-time
+          description: |
+            When the runs were made, in the tool they come from: each run's created_at and finished_at, and the
+            created_at of its scores that carry none. A json mapping's run_at wins. After 2000-01-01T00:00:00Z and not
+            after now. Admin keys only (403 `forbidden`), as is a file that dates its run. Eval import only.
+        by:
+          type: string
+          maxLength: 256
+          description: Who made the runs; their created_by. A json mapping's run_by wins. Admin keys only. Eval import only.
+        external_id:
+          type: string
+          maxLength: 256
+          description: |
+            The runs' id in the tool they come from; with several runs, run i's is `<external_id>/<run name>`. A json
+            mapping's run_id wins. A run whose external id the project holds is skipped. Eval import only.
     ImportResult:
       type: object
-      required: [runs, results, scores, labels]
+      required: [runs, results, scores, labels, skipped]
       properties:
         runs:
           type: array
@@ -22685,6 +22817,11 @@ components:
         examples:
           type: integer
           description: The labelled examples a label import added or changed.
+        skipped:
+          type: array
+          items:
+            type: string
+          description: External ids of runs imported before; none was written again.
     LangfuseImportRequest:
       type: object
       additionalProperties: false

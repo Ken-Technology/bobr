@@ -13,8 +13,8 @@ import (
 )
 
 func TestAdaptersFacts(t *testing.T) {
-	if !slices.IsSorted(FactKeys) || len(FactKeys) != 7 {
-		t.Errorf("FactKeys = %v, want the 7 keys sorted", FactKeys)
+	if !slices.IsSorted(FactKeys) || len(FactKeys) != 8 {
+		t.Errorf("FactKeys = %v, want the 8 keys sorted", FactKeys)
 	}
 	eight := map[string]string{}
 	for i := range 8 {

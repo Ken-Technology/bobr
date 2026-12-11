@@ -195,6 +195,7 @@ var wantSchema = map[string][]string{
 		"parent_run uuid YES", "context jsonb NO", "summary jsonb YES",
 		"created_by text NO", "created_by_kind text NO", "created_at timestamp with time zone NO",
 		"finished_at timestamp with time zone YES",
+		"external_id text YES",
 	},
 	"eval_results": {
 		"id uuid NO", "run_id uuid NO", "project text NO",
@@ -497,8 +498,8 @@ var wantIndexes = []string{
 	// budgets: 0300
 	"budget_alerts_project_id", "budget_leases_node", "calls_project_tenant_time", "calls_project_vendor_time",
 
-	// evals: 0500
-	"eval_calibrations_judge", "eval_cases_live", "eval_label_items_next", "eval_results_reuse", "eval_runs_active", "eval_runs_project",
+	// evals: 0500, 0501
+	"eval_calibrations_judge", "eval_cases_live", "eval_label_items_next", "eval_results_reuse", "eval_runs_active", "eval_runs_external", "eval_runs_project",
 	"eval_scores_call", "eval_scores_external", "eval_scores_result", "eval_scores_verdict",
 
 	"ab_outcomes_external", "ab_outcomes_name_time", "ab_outcomes_unit", "ab_replays_phase", // 0600

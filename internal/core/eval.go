@@ -464,6 +464,7 @@ type EvalRun struct {
 	CreatedByKind string          `json:"created_by_kind"`
 	CreatedAt     time.Time       `json:"created_at"`
 	FinishedAt    *time.Time      `json:"finished_at,omitempty"`
+	ExternalID    string          `json:"external_id,omitempty"` // an imported run's id in the tool it came from; unique in the project
 }
 
 // RunSpecs holds the specs a run copied at its start: edits during the run do not change it.
@@ -875,10 +876,12 @@ type DatasetStore interface {
 // RunStore holds runs, results and scores, the run leases and the reuse lookups.
 type RunStore interface {
 	CreateRun(ctx context.Context, r *EvalRun) error
+	// ImportedRunIDs answers, of externalIDs, the ones a run of the project holds: external id -> run id.
+	ImportedRunIDs(ctx context.Context, project string, externalIDs []string) (map[string]string, error)
 	GetEvalRun(ctx context.Context, project, id string) (*EvalRun, error)
 	ListEvalRuns(ctx context.Context, project string, f RunFilter) (runs []EvalRun, nextCursor string, err error)
-	// UpdateRun writes r's Status, StopReason, ResumeAt, CapUSD, SpentUSD, Context, Summary and
-	// FinishedAt. With ifStatus, it writes only when the stored status is one of them, else it
+	// UpdateRun writes r's Status, StopReason, ResumeAt, CapUSD, SpentUSD, Context, Summary,
+	// FinishedAt and ExternalID. With ifStatus, it writes only when the stored status is one of them, else it
 	// answers an error wrapping ErrConflict.
 	UpdateRun(ctx context.Context, r *EvalRun, ifStatus ...string) error
 	// PutResults inserts results with their Scores in one transaction; a result whose (run, case,

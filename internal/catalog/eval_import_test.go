@@ -49,6 +49,29 @@ func TestEvalImportCommand(t *testing.T) {
 	}
 }
 
+func TestEvalImportOriginCommand(t *testing.T) {
+	srv := servertest.Start(t)
+	args := []string{"eval", "import", "--format", "json", "--file", eiKitFile, "--map", eiKitMap,
+		"--at", "2025-03-01T10:00:00Z", "--by", "alice", "--external-id", "kit-1"}
+	var ans struct {
+		Runs    []core.EvalRun `json:"runs"`
+		Skipped []string       `json:"skipped"`
+	}
+	dsDecode(t, srv.MustCLI(t, append(args, "--json")...), &ans)
+	if len(ans.Runs) != 1 || ans.Runs[0].ExternalID != "kit-1" || ans.Runs[0].CreatedBy != "alice" ||
+		ans.Runs[0].CreatedAt.Format("2006-01-02T15:04:05Z07:00") != "2025-03-01T10:00:00Z" || len(ans.Skipped) != 0 {
+		t.Fatalf("eval import --at --by --external-id: %+v", ans)
+	}
+	out := srv.MustCLI(t, args...)
+	if out != "imported 0 runs, 0 results, 0 scores\nskipped 1 runs imported before: kit-1\n" {
+		t.Fatalf("eval import again printed:\n%s", out)
+	}
+	if _, errOut, code := srv.CLI(t, "eval", "import", "--format", "json", "--file", eiKitFile, "--map", eiKitMap, "--at", "yesterday"); code == 0 ||
+		!strings.Contains(errOut, "RFC 3339") {
+		t.Fatalf("eval import --at yesterday: exit %d, %s", code, errOut)
+	}
+}
+
 func TestEvalExportCommand(t *testing.T) {
 	srv := servertest.Start(t)
 	run := eiImportKit(t, srv)
