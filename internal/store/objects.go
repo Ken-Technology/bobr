@@ -319,7 +319,7 @@ func (s *PG) check(ctx context.Context, tx pgx.Tx, in core.PutObject) (*planned,
 			Deleted: in.Delete, UpdatedAt: now, UpdatedBy: in.Actor},
 		change: core.Change{Project: in.Project, Kind: in.Kind, Name: in.Name, Version: cur + 1, After: canon,
 			Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, OnBehalfOf: in.OnBehalfOf, RevertOf: in.RevertOf,
-			CreatedAt: now},
+			OriginAt: in.OriginAt, OriginBy: in.OriginBy, CreatedAt: now},
 	}
 	if live {
 		pl.change.Before = stored
@@ -394,18 +394,40 @@ func sameJSON(a, b []byte) bool {
 	return reflect.DeepEqual(x, y)
 }
 
-const changeColumns = `id, project, kind, name, version, before, after, reason, actor, actor_kind, on_behalf_of, revert_of, created_at`
+const changeColumns = `id, project, kind, name, version, before, after, reason, actor, actor_kind, on_behalf_of, revert_of, created_at,
+	origin_at, origin_by`
 
 func scanChange(row pgx.Row) (core.Change, error) {
 	var c core.Change
 	var kind string
 	var before, after []byte
 	err := row.Scan(&c.ID, &c.Project, &kind, &c.Name, &c.Version, &before, &after,
-		&c.Reason, &c.Actor, &c.ActorKind, &c.OnBehalfOf, &c.RevertOf, &c.CreatedAt)
+		&c.Reason, &c.Actor, &c.ActorKind, &c.OnBehalfOf, &c.RevertOf, &c.CreatedAt, &c.OriginAt, &c.OriginBy)
 	c.Kind = core.Kind(kind)
 	c.Before, c.After = before, after
 	c.CreatedAt = c.CreatedAt.UTC()
+	if c.OriginAt != nil {
+		at := c.OriginAt.UTC()
+		c.OriginAt = &at
+	}
 	return c, err
+}
+
+// SetChangeOrigin sets the original time and author of a change that has none and answers the change. It
+// writes no change row: the origin describes the change, it does not change the object.
+func (s *PG) SetChangeOrigin(ctx context.Context, project string, id int64, at time.Time, by string) (*core.Change, error) {
+	c, err := scanChange(s.pool.QueryRow(ctx, `UPDATE registry_changes SET origin_at = $3, origin_by = $4
+		WHERE project = $1 AND id = $2 AND origin_at IS NULL RETURNING `+changeColumns, project, id, at.UTC(), by))
+	switch {
+	case err == nil:
+		return &c, nil
+	case !errors.Is(err, pgx.ErrNoRows):
+		return nil, err
+	}
+	if _, err := s.GetChange(ctx, project, id); err != nil {
+		return nil, err
+	}
+	return nil, core.Errorf(core.ErrConflict, "change %d already has an origin", id)
 }
 
 // GetChange returns one change of the project.

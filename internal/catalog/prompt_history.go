@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -95,12 +96,14 @@ func promptSince(value string, now time.Time) (string, error) {
 func printPromptHistory(w io.Writer, body []byte) error {
 	var ans struct {
 		Versions []struct {
-			Version   int64     `json:"version"`
-			CreatedAt time.Time `json:"created_at"`
-			Actor     string    `json:"actor"`
-			Reason    string    `json:"reason"`
-			Deleted   bool      `json:"deleted"`
-			Labels    []string  `json:"labels"`
+			Version   int64      `json:"version"`
+			CreatedAt time.Time  `json:"created_at"`
+			Actor     string     `json:"actor"`
+			Reason    string     `json:"reason"`
+			Deleted   bool       `json:"deleted"`
+			Labels    []string   `json:"labels"`
+			OriginAt  *time.Time `json:"origin_at"`
+			OriginBy  string     `json:"origin_by"`
 		} `json:"versions"`
 	}
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -121,7 +124,12 @@ func printPromptHistory(w io.Writer, body []byte) error {
 		if v.Deleted {
 			reason = strings.TrimSpace(reason + " (deleted)")
 		}
-		fmt.Fprintf(tw, "v%d\t%s\t%s\t%s\t%s\n", v.Version, v.CreatedAt.UTC().Format("2006-01-02 15:04"), v.Actor, labels, reason)
+		// A version first made elsewhere shows when and by whom it was made there, not the write that brought it in.
+		when, by := v.CreatedAt, v.Actor
+		if v.OriginAt != nil {
+			when, by = *v.OriginAt, cmp.Or(v.OriginBy, v.Actor)
+		}
+		fmt.Fprintf(tw, "v%d\t%s\t%s\t%s\t%s\n", v.Version, when.UTC().Format("2006-01-02 15:04"), by, labels, reason)
 	}
 	if err := tw.Flush(); err != nil {
 		return err

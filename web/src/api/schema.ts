@@ -262,6 +262,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/changes/{id}/origin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set when and by whom a change's version was first made
+         * @description Sets `origin_at` and `origin_by` on a change written with none, such as a version imported from another
+         *     tool before its dates were kept. Once only: a change that has an origin answers 409 `conflict`. Writes no
+         *     change row. Not a config change: this takes no `X-Bobr-Reason` and has no dry run.
+         */
+        patch: operations["setChangeOrigin"];
+        trace?: never;
+    };
     "/admin/v1/export": {
         parameters: {
             query?: never;
@@ -5563,7 +5587,17 @@ export interface components {
              * @description The change this one reverts.
              */
             revert_of?: number;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the version was first made, elsewhere. Absent when bobr made it.
+             */
+            origin_at?: string;
+            /** @description Who first made the version. Absent when unknown. */
+            origin_by?: string;
+            /**
+             * Format: date-time
+             * @description When bobr wrote the change, also when it has an `origin_at`.
+             */
             created_at: string;
         };
         /** @description Where and how to reach a vendor's API. */
@@ -10538,6 +10572,13 @@ export interface components {
              */
             revert_of?: number;
             /**
+             * Format: date-time
+             * @description When the version was first made, elsewhere. Absent when bobr made it.
+             */
+            origin_at?: string;
+            /** @description Who first made the version. Absent when unknown. */
+            origin_by?: string;
+            /**
              * @description The prompt's type at this version; absent for a delete.
              * @enum {string}
              */
@@ -10643,6 +10684,14 @@ export interface components {
             base_version?: number;
             /** @description Labels to point at the written version. */
             labels?: string[];
+            /**
+             * Format: date-time
+             * @description When this version was first made, elsewhere, RFC 3339, after 2000-01-01T00:00:00Z and not after now.
+             *     Stored on the change as `origin_at`. Admin keys only; below admin the push answers 403 `forbidden`.
+             */
+            origin_at?: string;
+            /** @description Who first made this version, like `git:alice`. Needs `origin_at`. Admin keys only. */
+            origin_by?: string;
         };
         PushPromptsResult: {
             results: components["schemas"]["PushPromptResult"][];
@@ -13277,6 +13326,19 @@ export interface components {
          *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
          */
         OnBehalfOf: string;
+        /**
+         * @description When the written version was first made, elsewhere (an import from another tool), RFC 3339, after
+         *     2000-01-01T00:00:00Z and not after now. Stored on the change as `origin_at`, cut to the microsecond;
+         *     `created_at` stays the write's own time. Only an `admin` key may send it: below admin the write answers
+         *     403 `forbidden`.
+         */
+        OriginAt: string;
+        /**
+         * @description Who first made the written version, like `git:alice`. Stored on the change as `origin_by`. Needs
+         *     `X-Bobr-Origin-At`: without it the write answers 400 `invalid`. At most 256 bytes of valid UTF-8, with no
+         *     control characters. Admin keys only.
+         */
+        OriginBy: string;
         /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
         OperationHeader: string;
         /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
@@ -13653,6 +13715,19 @@ export interface operations {
                  *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
                  */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+                /**
+                 * @description When the written version was first made, elsewhere (an import from another tool), RFC 3339, after
+                 *     2000-01-01T00:00:00Z and not after now. Stored on the change as `origin_at`, cut to the microsecond;
+                 *     `created_at` stays the write's own time. Only an `admin` key may send it: below admin the write answers
+                 *     403 `forbidden`.
+                 */
+                "X-Bobr-Origin-At"?: components["parameters"]["OriginAt"];
+                /**
+                 * @description Who first made the written version, like `git:alice`. Stored on the change as `origin_by`. Needs
+                 *     `X-Bobr-Origin-At`: without it the write answers 400 `invalid`. At most 256 bytes of valid UTF-8, with no
+                 *     control characters. Admin keys only.
+                 */
+                "X-Bobr-Origin-By"?: components["parameters"]["OriginBy"];
             };
             path: {
                 kind: components["parameters"]["Kind"];
@@ -13885,6 +13960,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setChangeOrigin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date-time
+                     * @description RFC 3339, after 2000-01-01T00:00:00Z and not after now.
+                     */
+                    origin_at: string;
+                    /** @description Who first made the version, like `git:alice`. At most 256 bytes of valid UTF-8, with no control characters. */
+                    origin_by?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The change, with its origin. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Change"];
                 };
             };
             400: components["responses"]["Invalid"];

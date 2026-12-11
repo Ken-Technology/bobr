@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -54,6 +55,38 @@ func init() {
 			return Request{Method: "POST", Path: "/admin/v1/changes/" + strconv.FormatInt(id, 10) + "/revert"}, nil
 		},
 		Print: printWrite,
+	})
+	register(Command{
+		Path:    []string{"audit", "origin"},
+		Summary: "Set when and by whom a change's version was first made, once, on a change written with none; needs an admin key",
+		Args: []Arg{
+			{Name: "change-id", Kind: ArgString, Positional: true, Required: true, Help: "the id of the change, from bobr audit list"},
+			{Name: "at", Kind: ArgString, Required: true, Help: "when the version was first made: an RFC 3339 time, like 2025-03-01T10:00:00Z"},
+			{Name: "by", Kind: ArgString, Help: "who first made it, at most 256 bytes, like git:alice"},
+		},
+		Mutates: true,
+		Build: func(v Values) (Request, error) {
+			id, err := strconv.ParseInt(v.String("change-id"), 10, 64)
+			if err != nil || id < 1 {
+				return Request{}, fmt.Errorf("the change id must be a positive number, not %q", v.String("change-id"))
+			}
+			if _, err := time.Parse(time.RFC3339Nano, v.String("at")); err != nil {
+				return Request{}, fmt.Errorf("--at must be an RFC 3339 time, like 2025-03-01T10:00:00Z")
+			}
+			return Request{Method: "PATCH", Path: "/admin/v1/changes/" + strconv.FormatInt(id, 10) + "/origin",
+				Body: map[string]string{"origin_at": v.String("at"), "origin_by": v.String("by")}}, nil
+		},
+		Print: func(w io.Writer, body []byte) error {
+			var c core.Change
+			if err := json.Unmarshal(body, &c); err != nil {
+				return err
+			}
+			if c.OriginAt == nil {
+				return fmt.Errorf("change %d came back with no origin", c.ID)
+			}
+			_, err := fmt.Fprintf(w, "change %d: first made %s by %s\n", c.ID, c.OriginAt.UTC().Format(time.RFC3339Nano), cmp.Or(c.OriginBy, "-"))
+			return err
+		},
 	})
 }
 

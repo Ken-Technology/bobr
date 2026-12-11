@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/prompts"
@@ -33,6 +34,8 @@ type pushPrompt struct {
 	Spec        json.RawMessage `json:"spec"`
 	BaseVersion int64           `json:"base_version,omitempty"` // the version the file was pulled at; 0 when absent
 	Labels      []string        `json:"labels,omitempty"`       // labels to move to the version this push leaves
+	OriginAt    *time.Time      `json:"origin_at,omitempty"`    // when this version was first made, elsewhere (admin only)
+	OriginBy    string          `json:"origin_by,omitempty"`    // who first made it; needs origin_at
 }
 
 // pushResult is what a push did to one prompt (PushPromptResult).
@@ -79,6 +82,24 @@ func (a *API) pushPrompts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", "force needs an admin key")
 		return
 	}
+	for i := range body.Prompts {
+		pp := &body.Prompts[i]
+		pp.OriginBy = strings.TrimSpace(pp.OriginBy)
+		if pp.OriginAt == nil && pp.OriginBy == "" {
+			continue
+		}
+		if !admin {
+			writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", originNeedsAdmin)
+			return
+		}
+		if pp.OriginAt != nil {
+			pp.OriginAt = originTime(*pp.OriginAt)
+		}
+		if err := checkOrigin(pp.OriginAt, pp.OriginBy, a.p.Clock.Now(), "origin_at", "origin_by"); err != nil {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "prompt "+pp.Name+": "+err.Error())
+			return
+		}
+	}
 	ctx := r.Context()
 	put := func(kind core.Kind, name string, expected int64) core.PutObject {
 		return core.PutObject{Project: p.Project, Kind: kind, Name: name, Reason: reason, Actor: p.Name, ActorKind: p.Kind,
@@ -121,6 +142,7 @@ func (a *API) pushPrompts(w http.ResponseWriter, r *http.Request) {
 	for i, pp := range body.Prompts {
 		in := put(core.KindPrompt, pp.Name, states[i].version)
 		in.Spec, in.DryRun = pp.Spec, true
+		in.OriginAt, in.OriginBy = pp.OriginAt, pp.OriginBy
 		plan = append(plan, in)
 	}
 	planned := map[string]core.Object{}

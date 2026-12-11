@@ -222,6 +222,8 @@ paths:
         - $ref: "#/components/parameters/Reason"
         - $ref: "#/components/parameters/OnBehalfOf"
         - $ref: "#/components/parameters/DryRun"
+        - $ref: "#/components/parameters/OriginAt"
+        - $ref: "#/components/parameters/OriginBy"
       requestBody:
         required: true
         content:
@@ -479,6 +481,58 @@ paths:
                 anyOf:
                   - $ref: "#/components/schemas/WriteResult"
                   - $ref: "#/components/schemas/NoChange"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/changes/{id}/origin:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    patch:
+      operationId: setChangeOrigin
+      tags: [admin]
+      summary: Set when and by whom a change's version was first made
+      description: |
+        Sets `origin_at` and `origin_by` on a change written with none, such as a version imported from another
+        tool before its dates were kept. Once only: a change that has an origin answers 409 `conflict`. Writes no
+        change row. Not a config change: this takes no `X-Bobr-Reason` and has no dry run.
+      x-bobr-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [origin_at]
+              additionalProperties: false
+              properties:
+                origin_at:
+                  type: string
+                  format: date-time
+                  description: RFC 3339, after 2000-01-01T00:00:00Z and not after now.
+                origin_by:
+                  type: string
+                  maxLength: 256
+                  description: Who first made the version, like `git:alice`. At most 256 bytes of valid UTF-8, with no control characters.
+      responses:
+        "200":
+          description: The change, with its origin.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Change"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -10831,6 +10885,27 @@ components:
       schema:
         type: string
         maxLength: 1000
+    OriginAt:
+      name: X-Bobr-Origin-At
+      in: header
+      description: |
+        When the written version was first made, elsewhere (an import from another tool), RFC 3339, after
+        2000-01-01T00:00:00Z and not after now. Stored on the change as `origin_at`, cut to the microsecond;
+        `created_at` stays the write's own time. Only an `admin` key may send it: below admin the write answers
+        403 `forbidden`.
+      schema:
+        type: string
+        format: date-time
+    OriginBy:
+      name: X-Bobr-Origin-By
+      in: header
+      description: |
+        Who first made the written version, like `git:alice`. Stored on the change as `origin_by`. Needs
+        `X-Bobr-Origin-At`: without it the write answers 400 `invalid`. At most 256 bytes of valid UTF-8, with no
+        control characters. Admin keys only.
+      schema:
+        type: string
+        maxLength: 256
     OperationHeader:
       name: X-Bobr-Operation
       in: header
@@ -11755,9 +11830,17 @@ components:
           type: integer
           format: int64
           description: The change this one reverts.
+        origin_at:
+          type: string
+          format: date-time
+          description: When the version was first made, elsewhere. Absent when bobr made it.
+        origin_by:
+          type: string
+          description: Who first made the version. Absent when unknown.
         created_at:
           type: string
           format: date-time
+          description: When bobr wrote the change, also when it has an `origin_at`.
     VendorSpec:
       type: object
       description: Where and how to reach a vendor's API.
@@ -20171,6 +20254,13 @@ components:
           type: integer
           format: int64
           description: The change this version's change reverted, when it was a revert.
+        origin_at:
+          type: string
+          format: date-time
+          description: When the version was first made, elsewhere. Absent when bobr made it.
+        origin_by:
+          type: string
+          description: Who first made the version. Absent when unknown.
         type:
           type: string
           enum:
@@ -20373,6 +20463,16 @@ components:
           description: Labels to point at the written version.
           items:
             type: string
+        origin_at:
+          type: string
+          format: date-time
+          description: |
+            When this version was first made, elsewhere, RFC 3339, after 2000-01-01T00:00:00Z and not after now.
+            Stored on the change as `origin_at`. Admin keys only; below admin the push answers 403 `forbidden`.
+        origin_by:
+          type: string
+          maxLength: 256
+          description: Who first made this version, like `git:alice`. Needs `origin_at`. Admin keys only.
     PushPromptsResult:
       type: object
       required: [results, changes]

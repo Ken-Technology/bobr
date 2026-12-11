@@ -152,6 +152,8 @@ type Change struct {
 	ActorKind  string          `json:"actor_kind"` // "key" | "user" | "bootstrap" (a project's first admin key) | "system" (a write bobr makes itself)
 	OnBehalfOf string          `json:"on_behalf_of,omitempty"`
 	RevertOf   *int64          `json:"revert_of,omitempty"`
+	OriginAt   *time.Time      `json:"origin_at,omitempty"` // when the version was first made, elsewhere; nil when bobr made it
+	OriginBy   string          `json:"origin_by,omitempty"` // who first made it, like "git:alice"
 	CreatedAt  time.Time       `json:"created_at"`
 }
 

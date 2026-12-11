@@ -103,6 +103,9 @@ func (a *API) putObject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if in.OriginAt, in.OriginBy, ok = a.headerOrigin(w, r); !ok {
+		return
+	}
 	var body struct {
 		Spec            json.RawMessage `json:"spec"`
 		ExpectedVersion *int64          `json:"expected_version"`

@@ -107,3 +107,13 @@ bobr prompt show onboarding/welcome --label production
 ```
 
 The fake takes `--public-key`, `--secret-key` and `--fixture <file>`, a JSON file of prompts and their versions, to serve your own.
+
+## Original dates and authors
+
+A version imported from another tool can keep when and by whom it was first made. bobr stores that as the change's origin, `origin_at` and `origin_by`, next to its own `created_at` and `actor`, which stay the time and key of the write itself. `origin_at` is kept to the microsecond.
+
+- `PUT /admin/v1/objects/{kind}/{name}` takes `X-Bobr-Origin-At` (RFC 3339, after 2000-01-01T00:00:00Z and not after now) and `X-Bobr-Origin-By` (at most 256 bytes; it needs `X-Bobr-Origin-At`).
+- `POST /admin/v1/prompts/push` takes `origin_at` and `origin_by` on each prompt.
+- `bobr audit origin <change-id> --at 2025-03-01T10:00:00Z --by git:alice` sets them on a change written before, once: a change that has an origin answers 409 `conflict`. It calls `PATCH /admin/v1/changes/{id}/origin` and writes no change row of its own.
+
+Only an `admin` key may set an origin; any other key gets 403 `forbidden`. A bad time, a time out of range, an author over 256 bytes, or an author with no time answers 400 `invalid`. `GET /admin/v1/changes` and `GET /admin/v1/prompts/{name}/versions` carry the origin when there is one, and `bobr prompt history` shows it in place of the write's time and actor.
