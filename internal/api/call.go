@@ -69,8 +69,9 @@ type CallInput struct {
 	// Committed, when set, reports whether a Do attempt has started answering the caller (a realtime socket's
 	// 101): the router then tries no other vendor after that attempt, whatever its error. nil means never.
 	Committed func() bool
-	// uncounted keeps the call out of the rate limits: bobr's own catalog probe. Unexported, so only this package
-	// sets it; never by operation name, which any caller may send.
+	// uncounted keeps the call out of the rate limits: bobr's own catalog probe, and the sync run of a flex-first
+	// call whose flex run they already counted. Unexported, so only this package sets it; never by operation name,
+	// which any caller may send.
 	uncounted bool
 	// rated, when set, gets the rate limits' wait and mark once they let the call go ahead, before its first
 	// attempt: the realtime relay puts them on its 101, which goes out inside an attempt, before Call returns.
@@ -120,6 +121,7 @@ type CallResult struct {
 	// rate limits:
 	RateWait  time.Duration       // how long the call waited for room; 0 for none
 	RateLimit *core.RateLimitMark // the limit that waited, refused or would have acted; nil for none
+	counted   bool                // the rate limits counted the call and let it go ahead
 }
 
 // maxHops is the most bobr gateways a call may have passed through before this one.
@@ -140,7 +142,7 @@ const maxAttemptBase = 100
 //	1  resolve                  Resolver   tenancy (a resolver wrapper), A/B tests, batch
 //	2  prompt fill              Prompts    prompts, evals (playground and eval runs)
 //	3  response cache lookup    Cache      response cache; it keys on the filled request
-//	3b rate limits              RateLimiter rate limits (gateway calls only: no batch row, flex, playground, eval or probe)
+//	3b rate limits              RateLimiter rate limits (gateway calls only: no batch row, playground, eval or probe)
 //	4  cache plan               Planner    prompt-cache planner, which may set hints and the session
 //	5  admit, once per attempt  Admitter   budgets (hard holds), evals (run spend cap)
 //	6  route                    Router     budgets, pools, session pinning (router wrappers)
@@ -307,15 +309,16 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	}
 
 	// 3b. Rate limits: a gateway call the cache did not answer takes one request from each rate limit that counts
-	// it, waiting its turn when one is full. Batch rows, the flex lane, the playground, evals and bobr's own catalog
-	// probe are not counted.
-	if in.Source == core.SourceGateway && in.JobID == "" && in.Lane != core.LaneFlex && !in.uncounted {
+	// it, waiting its turn when one is full. Batch rows, the playground, evals and bobr's own catalog probe are not
+	// counted. A live call is, on either lane: a flex-first call once, by whichever run reaches here first.
+	if in.Source == core.SourceGateway && in.JobID == "" && !in.uncounted {
 		take := a.p.RateLimiter.Take(ctx, core.RateLimitInput{Project: project, Snap: snap,
 			Call: core.RateLimitCall{Group: rs.Group, Operation: rs.Operation, Model: rs.ModelName, Tenant: in.Tenant}})
 		res.RateWait, res.RateLimit = take.Waited, take.Mark
 		if take.Err != nil {
 			return stopped(take.Err)
 		}
+		res.counted = true
 		if in.rated != nil {
 			in.rated(res.RateWait, res.RateLimit)
 		}

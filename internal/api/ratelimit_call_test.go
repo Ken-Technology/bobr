@@ -224,7 +224,8 @@ func (r *recLimiter) calls() []core.RateLimitInput {
 	return append([]core.RateLimitInput(nil), r.got...)
 }
 
-// Only gateway calls the cache did not answer are counted: no batch row, flex lane, playground or eval call.
+// Only gateway calls the cache did not answer are counted, on either live lane: no batch row, playground or eval
+// call.
 func TestRateLimitCountsGatewayCallsOnly(t *testing.T) {
 	rec := &recLimiter{}
 	srv, _ := slice(t, func(p *api.Parts) { p.RateLimiter = rec })
@@ -241,15 +242,18 @@ func TestRateLimitCountsGatewayCallsOnly(t *testing.T) {
 	srv.MustCLI(t, "set", "model", "small-1", "--patch", `{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"},`+
 		`{"vendor":"fake-a","vendor_model":"small-1","lane":"flex","service_tier":"flex"}]}]}`, "--reason", "r")
 	a := api.New(srv.Parts)
-	for name, set := range map[string]func(*api.CallInput){
-		"eval":       func(in *api.CallInput) { in.Source = core.SourceEval },
-		"playground": func(in *api.CallInput) { in.Source = core.SourcePlayground },
-		"batch row":  func(in *api.CallInput) { in.JobID = "j1" },
-		"flex lane":  func(in *api.CallInput) { in.Lane = core.LaneFlex },
-	} {
-		in := api.CallInput{Principal: core.Principal{Project: "demo", Name: "runner", Kind: "key", Role: core.RoleAdmin},
+	callIn := func() api.CallInput {
+		return api.CallInput{Principal: core.Principal{Project: "demo", Name: "runner", Kind: "key", Role: core.RoleAdmin},
 			Operation: "support.reply", Tenant: "acme", Request: &core.Request{Messages: []core.Message{{Role: core.RoleUser,
 				Content: []core.ContentPart{{Type: core.PartText, Text: "hi"}}}}}}
+	}
+	for name, set := range map[string]func(*api.CallInput){
+		"eval":              func(in *api.CallInput) { in.Source = core.SourceEval },
+		"playground":        func(in *api.CallInput) { in.Source = core.SourcePlayground },
+		"batch row":         func(in *api.CallInput) { in.JobID = "j1" },
+		"batch row on flex": func(in *api.CallInput) { in.JobID, in.Lane = "j1", core.LaneFlex },
+	} {
+		in := callIn()
 		set(&in)
 		if res := a.Call(context.Background(), in); res.Err != nil {
 			t.Fatalf("%s: %v", name, res.Err)
@@ -257,6 +261,15 @@ func TestRateLimitCountsGatewayCallsOnly(t *testing.T) {
 		if n := len(rec.calls()); n != 1 {
 			t.Fatalf("%s: the rate limiter was asked %d times, want 1", name, n)
 		}
+	}
+	// A live call on the flex lane counts like one on sync.
+	in := callIn()
+	in.Lane = core.LaneFlex
+	if res := a.Call(context.Background(), in); res.Err != nil {
+		t.Fatalf("flex lane: %v", res.Err)
+	}
+	if got := rec.calls(); len(got) != 2 || got[1].Call != got[0].Call {
+		t.Fatalf("flex lane: %+v", got)
 	}
 
 	hits := &recLimiter{}
@@ -267,4 +280,71 @@ func TestRateLimitCountsGatewayCallsOnly(t *testing.T) {
 	if n := len(hits.calls()); n != 0 || len(fv.Requests()) != 0 {
 		t.Fatalf("cache hit: the rate limiter was asked %d times", n)
 	}
+}
+
+// A limit means the same whatever lane serves the call. A call forced onto flex with X-Bobr-Lane is counted, so a
+// key cannot skip its limit with the header, and so is a flex-first call: once, whether flex serves it or it moves
+// on to sync.
+func TestRateLimitCountsFlexCalls(t *testing.T) {
+	putLimit := func(t *testing.T, s *flexSetup, spec string) {
+		t.Helper()
+		tbStatus(t, s.srv, http.StatusOK, "PUT", "/admin/v1/objects/rate_limit/per-tenant", `{"spec":`+spec+`}`, core.HeaderReason, "test")
+	}
+	for name, header := range map[string][]string{"forced flex": {core.HeaderLane, "flex"}, "flex first": nil} {
+		t.Run(name, func(t *testing.T) {
+			s := newFlexSetup(t, func(p *api.Parts) { p.RateLimiter = rlLimiter() })
+			putLimit(t, s, `{"split_by":["tenant"],"rpm":1}`)
+			resp, out := s.callFor(t, "support.reply", "acme", 600000, header...)
+			wantLane(t, resp, out, http.StatusOK, core.LaneFlex)
+			resp, out = s.callFor(t, "support.reply", "acme", 600000, header...)
+			wantLane(t, resp, out, http.StatusTooManyRequests, core.LaneFlex)
+			wantRateRefused(t, resp, "60", `name="per-tenant", bucket="tenant=acme", rpm=1, action=refused`)
+			// The refusal is the call's answer: it never moves on to sync, where the same limit counts it.
+			if rows := s.rows(t, resp.Header.Get(core.HeaderCallID)); out.Error.Code != core.CodeRateLimited || len(rows) != 1 ||
+				rows[0].Status != "refused" || rows[0].ErrorKind != core.ErrLimited {
+				t.Fatalf("second call: %+v, rows %+v", out, rows)
+			}
+			if n := len(flexChats(s.a)) + len(flexChats(s.b)); n != 1 {
+				t.Fatalf("the vendors got %d chat requests, want 1", n)
+			}
+		})
+	}
+
+	// A flex run that fails busy moves on to sync as the same call, counted once: by the flex run, which reached
+	// the limits first. So is one whose flex run is refused on privacy.
+	for name, privacy := range map[string][]string{"busy flex": nil, "privacy": {core.HeaderPrivacy, "no-training"}} {
+		t.Run(name, func(t *testing.T) {
+			rec := &recLimiter{}
+			s := newFlexSetup(t, func(p *api.Parts) { p.RateLimiter = rec })
+			if privacy != nil {
+				s.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch",
+					`{"privacy":{"no_training":"account","evidence":"assumed for this test, not proven"}}`, "--reason", "test: no training")
+			} else {
+				s.a.Script(fakevendor.Reply{Status: http.StatusTooManyRequests})
+			}
+			resp, out := s.callFor(t, "support.reply", "acme", 600000, privacy...)
+			wantLane(t, resp, out, http.StatusOK, core.LaneSync)
+			if rows := s.rows(t, out.CallID); len(rows) != 2 || rows[0].Lane != core.LaneFlex || rows[1].Lane != core.LaneSync {
+				t.Fatalf("rows %+v, want a flex row, then a sync row", rows)
+			}
+			if got := rec.calls(); len(got) != 1 || got[0].Call.Tenant != "acme" {
+				t.Fatalf("the rate limiter was asked %d times, want once: %+v", len(got), got)
+			}
+		})
+	}
+
+	// The answer of a call that waited on its flex run, then moved on to sync, carries that wait.
+	t.Run("wait carried to sync", func(t *testing.T) {
+		s := newFlexSetup(t, func(p *api.Parts) { p.RateLimiter = rlLimiter() })
+		putLimit(t, s, `{"split_by":["tenant"],"rpm":1,"wait_ms":120000}`)
+		resp, out := s.callFor(t, "support.reply", "acme", 0, core.HeaderLane, "sync")
+		wantLane(t, resp, out, http.StatusOK, core.LaneSync)
+		s.a.Script(fakevendor.Reply{Status: http.StatusTooManyRequests})
+		resp, out = s.callFor(t, "support.reply", "acme", 600000)
+		wantLane(t, resp, out, http.StatusOK, core.LaneSync)
+		if resp.Header.Get(core.HeaderRateWait) != "60000" || len(out.Attempts) != 2 ||
+			resp.Header.Get(core.HeaderRateLimit) != `name="per-tenant", bucket="tenant=acme", rpm=1, action=waited` {
+			t.Fatalf("answer %v %+v", resp.Header, out)
+		}
+	})
 }
