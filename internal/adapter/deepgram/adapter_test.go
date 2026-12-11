@@ -230,7 +230,7 @@ func TestRegistered(t *testing.T) {
 	if !ok {
 		t.Fatal("adapter deepgram is not registered")
 	}
-	if !slices.Equal(info.Types, []core.OperationType{core.TypeTranscription, core.TypeSpeech}) ||
+	if !slices.Equal(info.Types, []core.OperationType{core.TypeTranscription, core.TypeSpeech, core.TypeRealtime}) ||
 		!slices.Equal(info.Auth, []string{core.AuthHeader}) || info.KeyHeader != "Authorization" || info.Dialects {
 		t.Fatalf("info = %+v", info)
 	}
