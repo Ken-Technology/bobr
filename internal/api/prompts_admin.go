@@ -209,7 +209,12 @@ func (a *API) listPrompts(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"prompts": out})
+	archived, err := a.p.Store.CountPromptArchive(ctx, project, core.PromptArchiveFilter{})
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"prompts": out, "archived": archived})
 }
 
 // getPrompt serves GET /admin/v1/prompts/{name}: one version (version, label's, or the newest) with the change that

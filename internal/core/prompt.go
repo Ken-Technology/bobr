@@ -387,6 +387,13 @@ type PromptStore interface {
 	// (tenant, name) in order, and a stored or repeated external_id is skipped. 1,000 lines per transaction, each
 	// under the project's archive lock; with dryRun every chunk runs in one transaction that rolls back.
 	ImportPromptArchive(ctx context.Context, project, by string, lines []ArchivedPrompt, dryRun bool) (PromptArchiveResult, error)
+	// ListPromptArchive answers up to f.Limit archived prompts matching f after f.After, by tenant and then name in
+	// byte order.
+	ListPromptArchive(ctx context.Context, project string, f PromptArchiveFilter) ([]ArchivedPromptSummary, error)
+	// CountPromptArchive answers how many archived prompts and tenants f matches; f.After and f.Limit do not count.
+	CountPromptArchive(ctx context.Context, project string, f PromptArchiveFilter) (PromptArchiveCount, error)
+	// ListArchivedPromptVersions answers up to limit versions of (tenant, name) above after, oldest first.
+	ListArchivedPromptVersions(ctx context.Context, project, tenant, name string, after int64, limit int) ([]ArchivedPromptVersion, error)
 }
 
 // ObjectVersionRef names one version of one object of a kind GetObjectVersions reads.

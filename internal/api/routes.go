@@ -101,6 +101,10 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/prompts/archive/import", core.RoleAdmin, FormatAdmin, a.importPromptArchive},
 
+		{"GET /admin/v1/prompts/archive", core.RoleRead, FormatAdmin, a.listPromptArchive},
+
+		{"GET /admin/v1/prompts/archive/{name}/versions", core.RoleRead, FormatAdmin, a.listArchivedPromptVersions},
+
 		{"PUT /admin/v1/operations/{name}/prompt", core.RoleChange, FormatAdmin, a.bindPrompt},
 
 		{"POST /admin/v1/playground/runs", core.RoleChange, FormatAdmin, a.createPlaygroundRun},

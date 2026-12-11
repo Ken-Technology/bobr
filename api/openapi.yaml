@@ -6702,6 +6702,99 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /admin/v1/prompts/archive:
+    get:
+      operationId: listPromptArchive
+      tags: [prompts]
+      summary: List the prompt archive
+      description: |
+        Archived prompts, one per `(tenant, name)`, by tenant and then name in
+        byte order, a page at a time, with how many prompts and tenants the
+        filter matches on every page. The archive is read only, and no
+        snapshot, fetch, render or call reads it. This path is the archive's,
+        so it never answers a registry prompt named `archive`: read that one
+        with `GET /admin/v1/prompts?prefix=archive&full=true`.
+      x-bobr-role: read
+      parameters:
+        - name: tenant
+          in: query
+          description: Only this tenant's archived prompts; empty is the prompts with no tenant. Absent is every tenant's.
+          schema:
+            type: string
+        - name: prefix
+          in: query
+          description: Only names that start with this, of a-z, 0-9, ".", "_", "-" and "/".
+          schema:
+            type: string
+            maxLength: 256
+        - name: cursor
+          in: query
+          description: The next page, from next_cursor.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of archived prompts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromptArchivePage"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/prompts/archive/{name}/versions:
+    parameters:
+      - $ref: "#/components/parameters/PromptName"
+    get:
+      operationId: listArchivedPromptVersions
+      tags: [prompts]
+      summary: List an archived prompt's versions, oldest first
+      description: |
+        One archived prompt's versions with their specs as imported, oldest
+        first, at most 100 a page since a spec holds up to 256 KiB. 404 when
+        the archive holds no version of the prompt for the tenant.
+      x-bobr-role: read
+      parameters:
+        - name: tenant
+          in: query
+          description: Whose archived prompt; absent or empty is the prompt with no tenant.
+          schema:
+            type: string
+        - name: after
+          in: query
+          description: Only versions above this one; next_after of the last page.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: One page of versions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchivedPromptVersionList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/operations/{name}/prompt:
     parameters:
       - $ref: "#/components/parameters/ObjectName"
@@ -21112,6 +21205,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PromptSummary"
+        archived:
+          $ref: "#/components/schemas/PromptArchiveCount"
     PromptArchiveImportResult:
       type: object
       required: [inserted, skipped, out_of_order, dry_run]
@@ -21126,6 +21221,98 @@ components:
           description: Inserted lines older than the version they follow.
         dry_run:
           type: boolean
+    PromptArchiveCount:
+      type: object
+      required: [prompts, tenants]
+      properties:
+        prompts:
+          type: integer
+          description: Archived prompts, one per (tenant, name).
+        tenants:
+          type: integer
+          description: Distinct tenants among them; the prompts with no tenant count as one.
+    PromptArchivePage:
+      type: object
+      required: [prompts, total, tenants]
+      properties:
+        prompts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArchivedPromptSummary"
+        total:
+          type: integer
+          description: Archived prompts the filter matches, on every page.
+        tenants:
+          type: integer
+        next_cursor:
+          type: string
+          description: Present when another page follows.
+    ArchivedPromptSummary:
+      type: object
+      required: [tenant, name, versions, oldest_at, newest_at, source, read_only]
+      properties:
+        tenant:
+          type: string
+        name:
+          type: string
+        versions:
+          type: integer
+        oldest_at:
+          type: string
+          format: date-time
+          description: The earliest origin_at of its versions.
+        newest_at:
+          type: string
+          format: date-time
+          description: The latest origin_at of its versions.
+        source:
+          type: string
+          description: The newest version's source.
+        read_only:
+          type: boolean
+          description: Always true; an archived prompt is no registry prompt.
+    ArchivedPromptVersionList:
+      type: object
+      required: [tenant, name, versions]
+      properties:
+        tenant:
+          type: string
+        name:
+          type: string
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArchivedPromptVersion"
+        next_after:
+          type: integer
+          format: int64
+          description: Present when another page follows.
+    ArchivedPromptVersion:
+      type: object
+      required: [version, spec, source, origin_at, origin_by, meta, external_id, imported_at, imported_by]
+      properties:
+        version:
+          type: integer
+          format: int64
+        spec:
+          $ref: "#/components/schemas/PromptSpec"
+        source:
+          type: string
+        origin_at:
+          type: string
+          format: date-time
+        origin_by:
+          type: string
+        meta:
+          type: object
+          additionalProperties: true
+        external_id:
+          type: string
+        imported_at:
+          type: string
+          format: date-time
+        imported_by:
+          type: string
     PromptSummary:
       type: object
       required: [name, type, newest_version, labels, updated_at, updated_by, bindings]

@@ -30,8 +30,15 @@ func init() {
 			{Name: "prefix", Kind: ArgString, Help: "only prompts whose name starts with this, like support/"},
 			{Name: "label", Kind: ArgString, Help: "only prompts with this label"},
 			{Name: "tag", Kind: ArgString, Help: "only prompts whose newest version has this tag"},
+			{Name: "archived", Kind: ArgBool, Help: "list the prompt archive instead: versions imported from before bobr, read only"},
+			{Name: "tenant", Kind: ArgString, Help: `with --archived: only this tenant's prompts; "" is the prompts with no tenant`},
+			{Name: "limit", Kind: ArgInt, Help: "with --archived: prompts per page, 1 to 500 (default 50)"},
+			{Name: "cursor", Kind: ArgString, Help: "with --archived: the next page, from the more: line"},
 		},
 		Build: func(v Values) (Request, error) {
+			if v.Bool("archived") || v.Has("tenant") || v.Has("limit") || v.Has("cursor") {
+				return promptArchiveListRequest(v)
+			}
 			q := url.Values{}
 			for _, k := range []string{"prefix", "label", "tag"} {
 				if s := v.String(k); s != "" {
@@ -40,7 +47,7 @@ func init() {
 			}
 			return Request{Method: "GET", Path: "/admin/v1/prompts", Query: q}, nil
 		},
-		Print: printPromptList,
+		PrintArgs: printPromptListArgs,
 	})
 	register(Command{
 		Path:    []string{"prompt", "show"},
