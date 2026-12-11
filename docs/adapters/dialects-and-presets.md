@@ -127,7 +127,7 @@ anthropic         anthropic   https://api.anthropic.com                         
 azure-openai      openai      (--base-url)                                      chat,embedding
 bedrock           bedrock     https://bedrock-runtime.{region}.amazonaws.com    chat
 cerebras          openai      https://api.cerebras.ai/v1                        chat
-deepgram          deepgram    https://api.deepgram.com                          transcription,speech
+deepgram          deepgram    https://api.deepgram.com                          transcription,speech,realtime
 deepinfra         openai      https://api.deepinfra.com/v1/openai               chat,embedding,image
 deepseek          openai      https://api.deepseek.com                          chat
 elevenlabs        elevenlabs  https://api.elevenlabs.io                         speech,transcription

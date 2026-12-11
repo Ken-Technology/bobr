@@ -101,3 +101,4 @@ pages:
   - {path: rate-limits.md, section: Concepts, title: Rate limits, owner: rate limits}
   - {path: evals.md, section: Concepts, title: Evals, owner: evals 28}
   - {path: batch.md, section: Concepts, title: Batch jobs, owner: batch}
+  - {path: realtime.md, section: Concepts, title: Realtime sockets, owner: realtime}

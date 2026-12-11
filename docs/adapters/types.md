@@ -4,7 +4,7 @@ test: none
 
 # Model types
 
-This page is the reference for the model types beyond chat, embeddings and rerank: evaluation, transcription, speech, OCR and image. Read it when you call one of them, price one, or need to know what bobr keeps of a call. Each type has its own route. [api/openapi.yaml](../../api/openapi.yaml) holds every field and status; where this page is shorter, the file wins.
+This page is the reference for the model types beyond chat, embeddings and rerank: evaluation, transcription, speech, OCR, image and realtime. Read it when you call one of them, price one, or need to know what bobr keeps of a call. Each type has its own route. [api/openapi.yaml](../../api/openapi.yaml) holds every field and status; where this page is shorter, the file wins.
 
 ## The routes
 
@@ -16,6 +16,7 @@ This page is the reference for the model types beyond chat, embeddings and reran
 | `ocr` | `POST /v1/ocr` | Mistral's OCR format | `openai` | `page` | the pages the vendor counts |
 | `image` | `POST /v1/images/generations` | OpenAI's | `openai` | `image` | the images the vendor answers |
 | `image` | `POST /v1/images/edits` | OpenAI's JSON edit body (reference images as `image_url`); the answer is the generation's | `openai` | `image` | the images the vendor answers |
+| `realtime` | `GET /v1/realtime/{kind}` | a websocket in the vendor's own protocol; see [Realtime sockets](../realtime.md) | bobr's admin format, before the upgrade | `second` or `character` | what the vendor reports on the socket, else what bobr counts |
 
 The `openai` error format is `{"error": {"message", "type", "param", "code"}}`, so OpenAI's own clients read it. bobr's admin format is `{"error": {"code", "message"}}`, with `kind` when a vendor failed.
 

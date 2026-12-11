@@ -491,6 +491,10 @@ bobr model lane remove small-1 --vendor fake-a --lane batch --reason "no batch f
 
 A vendor's `batch` block, an operation's `flex` setting and the project's `batch` settings go through `get` and `set`, like any registry field: for example `bobr set vendor fake-a --patch '{"batch": {"max_active": 10, "expected_minutes": 60}}' --reason "fake-a takes batches"`.
 
+## Realtime operations
+
+An operation of type `realtime` is written like any other, as `bobr op add <name> --type realtime --model <model>`, on a model whose types include `realtime` and whose route names a vendor that relays sockets. Its model is priced per second (`--unit-kind second`) or per character (`--unit-kind character`) with `bobr price set`. The CLI opens no sockets: apps open them on `GET /v1/realtime/{kind}`, and each one leaves one ledger row, which `bobr calls list` and `bobr calls show` read like any other. [Realtime sockets](realtime.md) has the route, the limits and a full example.
+
 ## `bobr privacy check`
 
 `bobr privacy check` lists each operation and variant that requires privacy, with the vendors of its route that meet it, and every pair no vendor meets: an override and an operation it reaches, or an operation whose own requirement nothing meets. A call of such a pair fails closed with `privacy_unmet`. `--op <operation>` keeps only that operation and its variants, and `--tenant <tenant>` only the overrides of that tenant. It is also the MCP tool `privacy_check`.

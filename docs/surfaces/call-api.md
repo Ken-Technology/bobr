@@ -469,6 +469,7 @@ The bobr SDKs post the rows of the calls they make directly while the gateway is
 
 - [How a call is resolved](../concepts/how-a-call-is-resolved.md): how bobr picks the model, the variant and the vendor of a call.
 - [The ledger](../concepts/the-ledger.md): what a call row holds.
+- [Realtime sockets](../realtime.md): `GET /v1/realtime/{kind}`, live speech to text, text to speech and voice agents through bobr.
 - [When the gateway is down](../concepts/when-the-gateway-is-down.md): what the SDKs do when bobr does not answer.
 - [TypeScript SDK](sdk-typescript.md) and [C# SDK](sdk-csharp.md): clients that call these routes for you.
 - [HTTP API: gateway](../reference/api/gateway.md): every field of every call route.

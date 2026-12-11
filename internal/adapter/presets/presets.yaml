@@ -59,7 +59,7 @@
 - name: deepgram
   adapter: deepgram
   base_url: https://api.deepgram.com
-  types: [transcription, speech]
+  types: [transcription, speech, realtime]
   docs_url: https://developers.deepgram.com/reference
 
 - name: deepinfra
