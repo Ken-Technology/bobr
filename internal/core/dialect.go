@@ -18,6 +18,10 @@ type Dialect struct {
 	StreamUsage string `json:"stream_usage,omitempty"` // "" means include_usage
 	// CostField names a cost the host reports in its usage: openrouter.
 	CostField string `json:"cost_field,omitempty"` // "" means none
+	// ImageOptions is where an image call's output options go: top_level (the default) or provider_options,
+	// providerOptions.<maker> in camelCase as an AI-SDK gateway reads them, the maker being the vendor model
+	// before its first "/".
+	ImageOptions string `json:"image_options,omitempty"` // "" means top_level
 }
 
 const (
@@ -30,6 +34,8 @@ const (
 	DialectIncludeUsage       = "include_usage"
 	DialectAlways             = "always"
 	DialectOpenRouter         = "openrouter"
+	DialectTopLevel           = "top_level"
+	DialectProviderOptions    = "provider_options"
 )
 
 // MergeDialect merges field by field: the route vendor's field when it is not "", else the vendor's. Either may be nil.
@@ -47,6 +53,9 @@ func MergeDialect(vendor, route *Dialect) Dialect {
 		}
 		if route.CostField != "" {
 			d.CostField = route.CostField
+		}
+		if route.ImageOptions != "" {
+			d.ImageOptions = route.ImageOptions
 		}
 	}
 	return d
@@ -76,5 +85,10 @@ func (d *Dialect) validate(p *problems, field string) {
 	case "", DialectOpenRouter:
 	default:
 		p.add(field+".cost_field", "must be openrouter, got %q", d.CostField)
+	}
+	switch d.ImageOptions {
+	case "", DialectTopLevel, DialectProviderOptions:
+	default:
+		p.add(field+".image_options", "must be top_level or provider_options, got %q", d.ImageOptions)
 	}
 }

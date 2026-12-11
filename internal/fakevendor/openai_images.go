@@ -44,19 +44,27 @@ var openAIImageGIF = func() string {
 const openAIMaxImages = 10
 
 // openAIImagesAnswer writes an OpenAI image generation answer with the request's n images (default 1, at most
-// 10). Each is {"b64_json": <a 1x1 PNG>}, or <a 2-frame 2x2 GIF> when the request's output_format is gif (in any
-// case), or {"url": "https://images.example/fake-<i>.png"} when its response_format is url. It reports no usage and
-// no size, as dall-e-3 does, so a test's facts come from the request.
+// 10). Each is {"b64_json": <a 1x1 PNG>}, or <a 2-frame 2x2 GIF> when the request's output_format, or any
+// providerOptions.<name>.outputFormat (an AI-SDK gateway's form), is gif (in any case), or
+// {"url": "https://images.example/fake-<i>.png"} when its response_format is url. It reports no usage and no size,
+// as dall-e-3 does, so a test's facts come from the request.
 func openAIImagesAnswer(w http.ResponseWriter, req Request, _ Reply) {
 	var in struct {
-		N              int    `json:"n"`
-		ResponseFormat string `json:"response_format"`
-		OutputFormat   string `json:"output_format"`
+		N               int    `json:"n"`
+		ResponseFormat  string `json:"response_format"`
+		OutputFormat    string `json:"output_format"`
+		ProviderOptions map[string]struct {
+			OutputFormat string `json:"outputFormat"`
+		} `json:"providerOptions"`
 	}
 	_ = json.Unmarshal(req.Body, &in)
 	n := min(max(in.N, 1), openAIMaxImages)
+	gifAsked := strings.EqualFold(in.OutputFormat, "gif")
+	for _, o := range in.ProviderOptions {
+		gifAsked = gifAsked || strings.EqualFold(o.OutputFormat, "gif")
+	}
 	b64 := openAIImagePNG
-	if strings.EqualFold(in.OutputFormat, "gif") {
+	if gifAsked {
 		b64 = openAIImageGIF
 	}
 	data := make([]map[string]string, n)

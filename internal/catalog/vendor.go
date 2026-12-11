@@ -27,7 +27,7 @@ func init() {
 			{Name: "service", Kind: ArgString, Help: "aws_sigv4 only: the AWS service; default bedrock"},
 			{Name: "project", Kind: ArgString, Help: "vertex only: the Google project; default the service account's"},
 			{Name: "query", Kind: ArgList, Help: "a query parameter sent on every request, name=value; repeat for more"},
-			{Name: "dialect", Kind: ArgList, Help: "how an OpenAI-compatible host differs: thinking=..., stream_usage=... or cost_field=...; repeat for more"},
+			{Name: "dialect", Kind: ArgList, Help: "how an OpenAI-compatible host differs: thinking=..., stream_usage=..., cost_field=... or image_options=...; repeat for more"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {

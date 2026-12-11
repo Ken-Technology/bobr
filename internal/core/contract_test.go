@@ -54,7 +54,7 @@ var (
 	alert       = ReportAlert{Type: AlertDecided, At: t0, Channels: []AlertDelivery{{Channel: "ops", Sent: true, Error: "x"}}}
 	replay      = ReplaySummary{RunID: "r1", Dataset: "d1", StartedAt: t0, Phase: 2, Summary: raw, Gate: raw, Changed: []string{"concise"}}
 	archArm     = ABArchiveArm{Name: "short", Control: true, Description: "d", Config: raw}
-	dialect     = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter}
+	dialect     = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter, ImageOptions: DialectProviderOptions}
 	unitRule    = UnitRule{When: map[string]string{FactSize: "1024x1024"}, PerUnit: 0.04}
 	mapping     = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'", Refuse: "''"}
 	sample      = Sample{Type: TypeChat, Request: raw, Status: 200, Headers: map[string]string{"x-request-id": "r1"}, Response: raw}
@@ -517,7 +517,7 @@ var contractCases = []contractCase{
 		always: "model score score_low score_high cost_per_call_usd p50_latency_ms"},
 
 	// adapters:
-	{name: "Dialect", value: dialect, keys: "thinking stream_usage cost_field", always: ""},
+	{name: "Dialect", value: dialect, keys: "thinking stream_usage cost_field image_options", always: ""},
 	{name: "UnitRule", value: unitRule, keys: "when per_unit", always: "when per_unit"},
 	{name: "Mapping", value: mapping, keys: "method path request response usage error refuse", always: "path request response"},
 	{name: "Sample", value: sample, keys: "type request status headers response", always: "type request response"},

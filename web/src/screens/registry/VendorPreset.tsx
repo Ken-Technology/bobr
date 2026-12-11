@@ -27,8 +27,11 @@ const DIALECT: Record<keyof Dialect, [string, string][]> = {
   thinking: ['reasoning_effort', 'reasoning', 'thinking_type', 'enable_thinking', 'chat_template_kwargs', 'none'].map((v) => [v, v]),
   stream_usage: ['include_usage', 'always', 'none'].map((v) => [v, v]),
   cost_field: [['', 'None'], ['openrouter', 'openrouter']],
+  image_options: ['top_level', 'provider_options'].map((v) => [v, v]),
 };
-const DIALECT_LABEL: Record<keyof Dialect, string> = { thinking: 'Thinking field', stream_usage: 'Stream usage', cost_field: 'Cost field' };
+const DIALECT_LABEL: Record<keyof Dialect, string> = {
+  thinking: 'Thinking field', stream_usage: 'Stream usage', cost_field: 'Cost field', image_options: 'Image options',
+};
 const PLATFORMS: Record<string, [string, string][]> = {
   gemini: [['ai_studio', 'ai_studio'], ['vertex', 'vertex']],
   anthropic: [['', 'Anthropic API'], ['vertex', 'vertex']],
@@ -54,7 +57,10 @@ function formOf(p: Preset): PresetForm {
     adapter: p.adapter, base_url: p.base_url, key_header: p.key_header ?? '', auth: p.auth || 'header',
     platform: p.platform ?? (p.adapter === 'gemini' ? 'ai_studio' : ''), region: '', service: '', project: '',
     query: Object.entries(p.query ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'),
-    dialect: { thinking: p.dialect?.thinking || 'reasoning_effort', stream_usage: p.dialect?.stream_usage || 'include_usage', cost_field: p.dialect?.cost_field ?? '' },
+    dialect: {
+      thinking: p.dialect?.thinking || 'reasoning_effort', stream_usage: p.dialect?.stream_usage || 'include_usage', cost_field: p.dialect?.cost_field ?? '',
+      image_options: p.dialect?.image_options || 'top_level',
+    },
   };
 }
 

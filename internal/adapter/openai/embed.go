@@ -199,6 +199,16 @@ func withClaim(body []byte, t core.Target) ([]byte, error) {
 	return out, nil
 }
 
+// withClaimDeep is withClaim for an image body, whose vendor options and a privacy claim's can share one nested
+// object (providerOptions): base.WithClaimBodyDeep merges them; a different leaf still fails closed.
+func withClaimDeep(body []byte, t core.Target) ([]byte, error) {
+	out, err := base.WithClaimBodyDeep(body, t.ExtraBody)
+	if err != nil {
+		return nil, claimRefused(err.Error())
+	}
+	return out, nil
+}
+
 // claimRefused is the error of a privacy claim's field the request cannot carry, why following "the request ":
 // kind privacy and NotSent, so nothing is sent.
 func claimRefused(why string) *core.VendorError {

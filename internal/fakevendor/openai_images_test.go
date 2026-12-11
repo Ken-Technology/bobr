@@ -209,3 +209,24 @@ func TestOpenAIImagesGIF(t *testing.T) {
 		t.Fatalf("gif by url: %d %s", status, body)
 	}
 }
+
+// An image request that asks for a gif under providerOptions.<maker>.outputFormat, as an AI-SDK gateway takes a
+// maker's options, answers the GIF too; another format there still answers the PNG.
+func TestOpenAIImagesProviderOptionsGIF(t *testing.T) {
+	v := Start(t)
+	v.Key = "sk-a"
+	for _, body := range []string{
+		`{"prompt":"p","providerOptions":{"openai":{"outputFormat":"gif"}}}`,
+		`{"prompt":"p","providerOptions":{"gateway":{"disallowPromptTraining":true},"maker-b":{"outputFormat":"GIF","frameCount":9}}}`,
+	} {
+		status, out := openAIImagesPost(t, v, "sk-a", body)
+		_, data := openAIImagesData(t, out)
+		if status != http.StatusOK || len(data) != 1 || data[0]["b64_json"] != openAIImageGIF {
+			t.Fatalf("%s: %d %s, want the GIF", body, status, out)
+		}
+	}
+	status, out := openAIImagesPost(t, v, "sk-a", `{"prompt":"p","providerOptions":{"openai":{"outputFormat":"png"}}}`)
+	if _, data := openAIImagesData(t, out); status != http.StatusOK || len(data) != 1 || data[0]["b64_json"] != openAIImagePNG {
+		t.Fatalf("png: %d %s", status, out)
+	}
+}
