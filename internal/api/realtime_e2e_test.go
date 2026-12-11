@@ -69,10 +69,12 @@ func init() {
 }
 
 // rtVendor is a vendor's socket server. With status set it refuses every upgrade with it. Otherwise it answers
-// each binary message with {"got":<bytes>}, a text "boom" with a 1011 close, and a close with the same code.
+// each binary message with {"got":<bytes>}, a text "boom" with a 1011 close, and a close with the same code. With
+// delay set, it waits that long before it answers an upgrade.
 type rtVendor struct {
 	*httptest.Server
 	status int
+	delay  time.Duration
 	mu     sync.Mutex
 	got    []string // each handshake: "path?query authorization"
 }
@@ -83,8 +85,9 @@ func startRTVendor(t *testing.T, status int) *rtVendor {
 	v.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		v.mu.Lock()
 		v.got = append(v.got, r.URL.Path+"?"+r.URL.RawQuery+" "+r.Header.Get("Authorization"))
-		status := v.status
+		status, delay := v.status, v.delay
 		v.mu.Unlock()
+		time.Sleep(delay)
 		if status != 0 {
 			w.Header().Set("Retry-After", "1")
 			http.Error(w, "busy", status)
@@ -123,6 +126,13 @@ func (v *rtVendor) refuse(status int) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.status = status
+}
+
+// slow makes v wait d before it answers each upgrade from now on.
+func (v *rtVendor) slow(d time.Duration) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.delay = d
 }
 
 func (v *rtVendor) handshakes() []string {
@@ -298,6 +308,53 @@ func TestRealtimeLife(t *testing.T) {
 	rows := realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 2)
 	if last := rows[len(rows)-1]; last.Status != "error" || last.ErrorKind != core.ErrTimeout || last.LatencyMS < 250 {
 		t.Fatalf("row = %+v", last)
+	}
+}
+
+// TestRealtimeLifeCountsTheDial: X-Bobr-Deadline-Ms runs from when bobr takes the request, so the dial counts
+// against it and bounds it. With a vendor that takes 600 ms to answer its upgrade, a 400 ms life ends the dial: 504
+// vendor_error, kind timeout, no socket, and the route's next vendor is never dialed. A 1000 ms life opens the
+// socket and closes it about 400 ms after its 101, not 1000 ms after, and the row's latency counts the dial too.
+func TestRealtimeLifeCountsTheDial(t *testing.T) {
+	srv, _, a, c := rtSetup(t)
+	srv.MustCLI(t, "model", "add", "slow-m", "--type", "realtime", "--tier", "rt-a=m1", "--tier", "rt-c=m1")
+	srv.MustCLI(t, "price", "set", "slow-m", "--per-unit", "0.001", "--unit-kind", "second")
+	srv.MustCLI(t, "op", "add", "call.slow", "--group", "support", "--type", "realtime", "--model", "slow-m")
+	a.slow(600 * time.Millisecond)
+
+	_, _, err := realtimeTry(t, srv, "/v1/realtime/listen", core.HeaderOperation, "call.slow", core.HeaderDeadline, "400")
+	var he *wsproto.HandshakeError
+	if !errors.As(err, &he) || he.Status != http.StatusGatewayTimeout || he.Header.Get(core.HeaderError) != "vendor_error" ||
+		he.Header.Get(core.HeaderErrorKind) != string(core.ErrTimeout) || !strings.Contains(string(he.Body), "did not open in time") {
+		t.Fatalf("a 400 ms life and a 600 ms upgrade: %v", err)
+	}
+	rows := realtimeRows(t, srv, he.Header.Get(core.HeaderCallID), 1)
+	if r := rows[0]; len(rows) != 1 || r.Vendor != "rt-a" || r.Status != "error" || r.ErrorKind != core.ErrTimeout {
+		t.Fatalf("a dial the life cut: rows %+v", rows)
+	}
+	if n := len(c.handshakes()); n != 0 {
+		t.Fatalf("rt-c got %d handshakes after the life ran out", n)
+	}
+
+	start := time.Now()
+	conn, resp := realtimeDial(t, srv, "/v1/realtime/listen", core.HeaderOperation, "call.slow", core.HeaderDeadline, "1000")
+	opened := time.Now()
+	f := realtimeNext(t, realtimeFrames(conn))
+	closed := time.Now()
+	if code, reason := wsproto.CloseCode(f.Payload); f.Opcode != wsproto.OpClose || code != wsproto.CloseGoingAway ||
+		reason != "bobr: the socket's time is up" {
+		t.Fatalf("close = %d %q", code, reason)
+	}
+	if d := opened.Sub(start); d < 600*time.Millisecond {
+		t.Fatalf("the 101 came %v after the request, before the vendor's 600 ms upgrade", d)
+	}
+	// The socket had what the dial left of the 1000 ms, about 400 ms, not 1000 ms from its 101.
+	if d := closed.Sub(opened); d >= 900*time.Millisecond {
+		t.Fatalf("the socket closed %v after its 101: its life started at the 101, not at the request", d)
+	}
+	rows = realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)
+	if r := rows[len(rows)-1]; r.Status != "error" || r.ErrorKind != core.ErrTimeout || r.LatencyMS < 900 {
+		t.Fatalf("row = %+v, want a timeout whose latency counts the dial and the socket, about 1000 ms", r)
 	}
 }
 

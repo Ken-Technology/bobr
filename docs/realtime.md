@@ -19,7 +19,7 @@ Only the `deepgram` adapter relays sockets today. Every operation, tenant and pr
 | `X-Bobr-Tenant` | the tenant, for its settings, privacy requirement, own vendor keys and budgets, as on any call |
 | `X-Bobr-Privacy` | the call's own privacy requirement: `zdr`, `no-training`, `region=<label>`, comma separated |
 | `X-Bobr-Pick` | a model the operation lets a call pick |
-| `X-Bobr-Deadline-Ms` | the socket's whole life, from its 101 to its close: 1 to 14400000 (4 hours), default 3600000 (1 hour). Anything else answers 400 `invalid` |
+| `X-Bobr-Deadline-Ms` | the socket's whole life, from when bobr takes the request to the close, so a rate limit's wait, failed attempts and the dial count against it: 1 to 14400000 (4 hours), default 3600000 (1 hour). Anything else answers 400 `invalid` |
 
 `X-Bobr-Entity`, `X-Bobr-Unit`, `X-Bobr-Run` and `traceparent` work as on any call. `X-Bobr-Reserve-Ms` is ignored: a socket keeps no reserve for a later tier.
 
@@ -62,11 +62,11 @@ asyncio.run(main())
 
 The operation's route picks the vendor as it does for any call ([Models, vendors and routes](concepts/models-vendors-and-routes.md)), once, before the upgrade. bobr dials the vendor's socket and waits for its 101. A vendor whose upgrade fails (a 429, a 5xx, no answer in time) is a failed attempt with its own row, and the route moves to its next entry by the same rules as a call. Once a vendor's 101 is in, bobr answers the caller's upgrade and nothing fails over after that: a socket that breaks later ends, and the caller opens a new one.
 
-A route entry's `timeout_ms` bounds the dial only: TCP, TLS and the vendor's 101, 30 seconds when the entry sets none. The circuit breaker scores a socket at its 101, as a success, so how a socket ends never opens a circuit.
+A route entry's `timeout_ms` bounds the dial only: TCP, TLS and the vendor's 101, 30 seconds when the entry sets none. The socket's life bounds it too, so a dial gets the smaller of the life left and that timeout. When the life runs out during a dial, the call ends with 504 `vendor_error`, kind `timeout`, and no later entry is tried. The circuit breaker scores a socket at its 101, as a success, so how a socket ends never opens a circuit.
 
 ## The socket's row
 
-A socket writes one row when it closes, with type `realtime`, the fact `realtime=<kind>`, and its life as the latency. A dial that failed wrote its own row before it, and a socket refused before any dial writes one row with status `refused`. The units depend on the kind:
+A socket writes one row when it closes, with type `realtime`, the fact `realtime=<kind>`, and the time from the start of its dial to its close as the latency. A dial that failed wrote its own row before it, and a socket refused before any dial writes one row with status `refused`. The units depend on the kind:
 
 | Kind | Unit kind | Count |
 | -- | -- | -- |
@@ -106,7 +106,7 @@ The agent's listen, think and speak models run through the vendor: Deepgram call
 ## Limits
 
 - **Message size:** one message is at most 1 MiB either way. A larger one closes the sender's side with 1009 and the other side with 1001.
-- **Life:** `X-Bobr-Deadline-Ms`, 1 hour by default and 4 hours at most. When it runs out, both sides get 1001 with the reason "bobr: the socket's time is up".
+- **Life:** `X-Bobr-Deadline-Ms`, 1 hour by default and 4 hours at most, counted from the request. When it runs out, both sides get 1001 with the reason "bobr: the socket's time is up".
 - **Concurrency:** a route entry's `limits.concurrency` counts a socket for its whole life, from the dial to the close.
 - **Budgets:** a hard [budget](budgets.md#hard-budgets) keeps its hold on a socket for the socket's whole life, until its row is written.
 - **Rate limits:** a socket is one call ([Rate limits](rate-limits.md)).
