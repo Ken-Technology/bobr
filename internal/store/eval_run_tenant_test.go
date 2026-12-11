@@ -12,7 +12,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
-// A run keeps its tenant through create, read, list and update, and the list filters by it.
+// A run keeps its tenant through create, read, list and update, the list filters by it, and the run holding an
+// external id answers it.
 func TestEvalRunTenant(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
@@ -31,6 +32,10 @@ func TestEvalRunTenant(t *testing.T) {
 	}
 	if got, err = st.GetEvalRun(ctx, "demo", plain.ID); err != nil || got.Tenant != "" {
 		t.Fatalf("run %+v %v, want no tenant", got, err)
+	}
+	held, err := st.ImportedRunIDs(ctx, "demo", []string{"t-1", "t-2"})
+	if err != nil || len(held) != 2 || held["t-1"] != (core.HeldRun{ID: acme.ID, Tenant: "acme"}) || held["t-2"] != (core.HeldRun{ID: plain.ID}) {
+		t.Fatalf("held runs %v %v, want t-1 with tenant acme and t-2 with none", held, err)
 	}
 	runs, _, err := st.ListEvalRuns(ctx, "demo", core.RunFilter{Tenant: "acme"})
 	if err != nil || len(runs) != 1 || runs[0].ID != acme.ID {

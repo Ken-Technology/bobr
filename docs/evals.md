@@ -817,6 +817,8 @@ scores:
 
 An import can also name the tenant its runs belong to, when they hold one customer's history: `--tenant`, or a json mapping's `run_tenant` (a path from the file's root, which wins over the flag). It needs an `admin` key, like `--at` and `--by`, and follows the tenant rule: at most 256 bytes of plain text, with no space at either end. The run answers it as `tenant`, and `bobr eval list --tenant acme` (`GET /admin/v1/eval/runs?tenant=acme`) lists that tenant's runs only. A key bound to a tenant reaches no eval route, these included: read a tenant's runs with a project key.
 
+An external id is unique across the whole project, all tenants included, so prefix it per tenant, as `acme-2025-03` below. A run's tenant never changes: when the run that holds an external id belongs to another tenant than the imported run, or one of the two has none, the import answers 409 `conflict` (`run 0: external id exp-7 is held by a run of another tenant`) and writes nothing. Importing it again with the same tenant skips it, as above.
+
 ```sh
 bobr eval import --format json --file acme-results.json --map map.yaml --tenant acme --external-id acme-2025-03
 bobr eval list --kind import --tenant acme

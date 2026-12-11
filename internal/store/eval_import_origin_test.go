@@ -41,7 +41,7 @@ func TestImportedRunOrigin(t *testing.T) {
 		t.Fatalf("undated run %+v %v, want no external id", got, err)
 	}
 	ids, err := st.ImportedRunIDs(ctx, "demo", []string{"exp-7", "exp-8"})
-	if err != nil || len(ids) != 1 || ids["exp-7"] != r.ID {
+	if err != nil || len(ids) != 1 || ids["exp-7"] != (core.HeldRun{ID: r.ID}) {
 		t.Fatalf("imported ids %v %v", ids, err)
 	}
 	if ids, err := st.ImportedRunIDs(ctx, "demo", nil); err != nil || len(ids) != 0 {

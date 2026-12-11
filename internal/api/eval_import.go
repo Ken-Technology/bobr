@@ -332,6 +332,15 @@ func (a *API) importResults(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	}
+	// An external id is the project's, whatever the tenant, and a run's tenant never changes. So when the run holding
+	// an imported run's external id has another tenant, or one of the two has none, the import is refused before
+	// anything is written, never skipped as imported before.
+	for i, ir := range batch.Runs {
+		if held, ok := have[ir.ExternalID]; ok && ir.ExternalID != "" && held.Tenant != ir.Tenant {
+			a.writeEvalError(w, core.Errorf(core.ErrConflict, "run %d: external id %s is held by a run of another tenant", i, ir.ExternalID))
+			return
+		}
+	}
 	ans := importResult{Runs: []core.EvalRun{}, Skipped: []string{}}
 	for _, ir := range batch.Runs {
 		if _, imported := have[ir.ExternalID]; imported && ir.ExternalID != "" {
