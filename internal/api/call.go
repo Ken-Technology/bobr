@@ -77,6 +77,9 @@ type CallInput struct {
 	// rated, when set, gets the rate limits' wait and mark once they let the call go ahead, before its first
 	// attempt: the realtime relay puts them on its 101, which goes out inside an attempt, before Call returns.
 	rated func(wait time.Duration, mark *core.RateLimitMark)
+	// HoldFor is how long the budgets hold each attempt's money in flight while its row is not written
+	// (core.AdmitInput.HoldFor); 0 means 10 minutes. A realtime socket sets its life and the close wait.
+	HoldFor time.Duration
 
 	Variant  string         // X-Bobr-Variant, or the native body's variant: the variant to run; "" draws one
 	Override *core.Settings // the native body's settings, merged last; nil for none. Needs Run and a change key
@@ -396,7 +399,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		}
 		adm := a.p.Admitter.Admit(ctx, core.AdmitInput{CallID: res.CallID, Project: project, Tenant: in.Tenant,
 			Entity: in.Entity, UnitKey: in.Unit, Run: in.Run, Resolved: rs, Target: t, Request: sent,
-			InputTokens: h.InputTokens, MaxTokens: h.MaxTokens})
+			InputTokens: h.InputTokens, MaxTokens: h.MaxTokens, HoldFor: in.HoldFor})
 		att.Budget = adm.Budget
 		if adm.Refused != nil {
 			if adm.Settle != nil { // a refused attempt spent nothing

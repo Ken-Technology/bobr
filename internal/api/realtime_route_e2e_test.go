@@ -4,7 +4,9 @@
 package api_test
 
 import (
+	"context"
 	"net"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -110,5 +112,50 @@ func TestRealtimeHandshakeTimeout(t *testing.T) {
 	_ = conn.WriteRaw(wsproto.Encode(wsproto.OpBinary, make([]byte, 10), true))
 	if f := realtimeNext(t, in); string(f.Payload) != `{"got":10}` {
 		t.Fatalf("after the handshake timeout: %+v", f)
+	}
+}
+
+// holdRecorder keeps the HoldFor of each attempt, then admits it as the admitter it wraps does.
+type holdRecorder struct {
+	core.Admitter
+	mu    sync.Mutex
+	holds []time.Duration
+}
+
+func (h *holdRecorder) Admit(ctx context.Context, in core.AdmitInput) core.Admission {
+	h.mu.Lock()
+	h.holds = append(h.holds, in.HoldFor)
+	h.mu.Unlock()
+	return h.Admitter.Admit(ctx, in)
+}
+
+// take returns the holds kept so far and forgets them.
+func (h *holdRecorder) take() []time.Duration {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := h.holds
+	h.holds = nil
+	return out
+}
+
+// TestRealtimeHoldsBudgetsForTheSocketsLife: each attempt of a socket asks the budgets to hold its money in
+// flight for the socket's life and the close wait, not the 10 minutes a call gets: a socket lives up to 4 hours.
+func TestRealtimeHoldsBudgetsForTheSocketsLife(t *testing.T) {
+	rec := &holdRecorder{}
+	srv, _, _, _ := rtSetup(t, func(p *api.Parts) { rec.Admitter, p.Admitter = p.Admitter, rec })
+	for _, c := range []struct {
+		deadline string
+		want     time.Duration
+	}{{"7200000", 2*time.Hour + 5*time.Second}, {"", time.Hour + 5*time.Second}} {
+		header := []string{core.HeaderOperation, "call.live"}
+		if c.deadline != "" {
+			header = append(header, core.HeaderDeadline, c.deadline)
+		}
+		conn, _ := realtimeDial(t, srv, "/v1/realtime/listen", header...)
+		conn.Close()
+		holds := rec.take()
+		if len(holds) == 0 || slices.ContainsFunc(holds, func(d time.Duration) bool { return d != c.want }) {
+			t.Errorf("deadline %q: holds %v, want each %v", c.deadline, holds, c.want)
+		}
 	}
 }

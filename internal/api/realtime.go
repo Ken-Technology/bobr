@@ -30,6 +30,7 @@ const (
 	realtimeLifeMaxMS   = 14_400_000       // 4 hours
 	realtimeMaxMessage  = 1 << 20          // the most bytes of one message, either way
 	realtimeOpenDefault = 30 * time.Second // the dial's bound when the route entry sets no timeout_ms
+	realtimeCloseWait   = 5 * time.Second  // how long the closing handshake may take, after the socket's life
 )
 
 // realtime is GET /v1/realtime/{kind}.
@@ -52,6 +53,7 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		a.refuse(w, FormatAdmin, in, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
+	in.HoldFor = life + realtimeCloseWait // the budgets count an open socket's money in flight until its row
 	query := r.URL.Query()
 	in.Model = query.Get("model")
 	query.Del("model")
@@ -134,7 +136,7 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		hijacked = true
 		g := &relayGuard{a: a, plan: plan, callID: in.CallID, vendor: t.Vendor}
 		// ctx is the socket's: its life, and the caller's request.
-		end := wsproto.Pipe(ctx, caller, vendor, wsproto.PipeOptions{MaxMessage: realtimeMaxMessage,
+		end := wsproto.Pipe(ctx, caller, vendor, wsproto.PipeOptions{MaxMessage: realtimeMaxMessage, CloseWait: realtimeCloseWait,
 			OnMessage: g.onMessage(), FirstCallerText: g.firstText()})
 		return g.usage(time.Since(start)), closeError(end)
 	}
