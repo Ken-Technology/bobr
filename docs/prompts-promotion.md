@@ -4,7 +4,7 @@ test: none
 
 # Promoting prompts
 
-A label move changes which version of a prompt a call runs. Moving `production` to a broken version breaks every call that uses it, so bobr guards the labels you mark as protected: it runs checks before such a move, and only an admin may move past a failed check. A project can also lock prompts, so that only an admin may change them at all. [Prompts](prompts.md) explains versions, labels and the template language.
+A label move changes which version of a prompt a call runs. Moving `production` to a broken version breaks every call that uses it, so bobr guards the labels you mark as protected: it runs checks before such a move, and only an admin may move past a failed check. A project can also lock prompts, so that only an admin may change them, or a key whose `prompts:<entry>` grant covers them (new versions and label moves only). [Prompts](prompts.md) explains versions, labels and the template language.
 
 ## Protected labels
 
@@ -82,7 +82,7 @@ With `--json` the command prints the server's answer and still exits 7 on a fail
 
 ## Locks
 
-The project settings' `prompts.locked` lists prompts only an admin may change: a new version, a delete, or any change to their labels. An entry is a prompt name, which locks that prompt only, or a prefix ending in `/`, which locks every prompt under it.
+The project settings' `prompts.locked` lists prompts only an admin may change: a new version, a delete, or any change to their labels. A key whose `prompts:<entry>` grant covers one may also write it (new versions and label moves only). An entry is a prompt name, which locks that prompt only, or a prefix ending in `/`, which locks every prompt under it.
 
 ```sh
 curl -X PATCH "$BOBR_URL/admin/v1/objects/settings/project" \
