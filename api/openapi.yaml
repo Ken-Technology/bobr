@@ -2391,23 +2391,27 @@ paths:
         (`listen`), text to speech (`speak`) or a voice agent (`agent`). bobr
         holds the vendor's key, dials the vendor's own host (so its region),
         adds the fields of a privacy claim the call relies on, and writes one
-        ledger row when the socket closes: its life is the latency, and the
-        usage is what the vendor reported or what bobr counted.
+        ledger row when the socket closes: its latency runs from the start of
+        its dial to its close, so it includes the dial, and the usage is what
+        the vendor reported or what bobr counted.
 
         The vendor is picked once, when the socket opens: a vendor that
         refuses the upgrade is skipped like any failed attempt, and nothing
-        fails over after the 101. A route entry's `timeout_ms` bounds the
-        dial only (TCP, TLS and the 101; 30 seconds when it sets none, after
-        which the route moves on as after any failed dial), and
-        `limits.concurrency` counts open sockets. The circuit
-        breaker scores a socket at its 101, as a success: how the socket ends
-        never opens a circuit.
+        fails over after the 101. A dial (TCP, TLS and the 101) gets the
+        smaller of the socket's life left and the route entry's `timeout_ms`
+        (30 seconds when it sets none). A dial that runs out its `timeout_ms`
+        is a failed attempt, and the route moves on; when the life runs out
+        during a dial, the call ends with 504 `vendor_error`, kind `timeout`,
+        and no later entry is tried. `limits.concurrency` counts open
+        sockets. The circuit breaker scores a socket at its 101, as a
+        success: how the socket ends never opens a circuit.
 
         The query string holds the vendor's own parameters: bobr passes the
         ones the vendor's adapter allows and answers 400 for any other.
         `model` names the call's model, as a body's `model` does on other
         routes, and is never passed. `X-Bobr-Deadline-Ms` is the socket's
-        most life here, from 1 to 14400000 (4 hours); 1 hour when absent.
+        whole life here, from when bobr takes the request to the close, from
+        1 to 14400000 (4 hours); 1 hour when absent.
         One message is at most 1 MiB either way; no extension is negotiated.
         On a `speak` socket the caller sends JSON text messages only: bobr
         counts the characters of their `Speak` texts, so it closes the socket
@@ -11675,9 +11679,10 @@ components:
       name: X-Bobr-Deadline-Ms
       in: header
       description: |
-        A realtime socket's most life, from its 101 to its close; 1 hour when
-        absent. Any other value than a whole number from 1 to 14400000 (4
-        hours) answers 400 `invalid`.
+        A realtime socket's whole life, from when bobr takes the request to
+        its close, so a rate limit's wait, failed attempts and the dial count
+        against it; 1 hour when absent. Any other value than a whole number
+        from 1 to 14400000 (4 hours) answers 400 `invalid`.
       schema:
         type: integer
         minimum: 1
