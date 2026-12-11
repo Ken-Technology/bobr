@@ -6090,6 +6090,19 @@ export interface components {
              *     no sync entry answers a live call 400 `invalid` when it resolves.
              */
             route: components["schemas"]["Tier"][];
+            /**
+             * @description The part of a call's deadline, in milliseconds, the route keeps
+             *     for its last tier. An attempt on an earlier tier ends that long
+             *     before the deadline, or at its own `timeout_ms` when sooner, as a
+             *     `timeout` that moves the call on and never counts toward the
+             *     circuit; a stream is cut only before its first content. An earlier
+             *     entry that would start later is skipped. 0 or absent keeps none,
+             *     and so does a call with no deadline. `X-Bobr-Reserve-Ms`
+             *     overrides it for one call. Set only on a route of at least two
+             *     tiers with live entries (a tier of batch entries only does not
+             *     count).
+             */
+            reserve_ms?: number;
         };
         /**
          * @description bobr's own response cache, and how bobr plans each vendor's prompt
@@ -13940,6 +13953,16 @@ export interface components {
          */
         IdleDeadlineHeader: number;
         /**
+         * @description The part of the call's deadline kept for the last tier of the model's
+         *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+         *     earlier tier ends that long before the deadline (for a stream, only
+         *     before its first content), and one that would start later is
+         *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+         *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+         *     number from 0 to 600000 answers 400 `invalid`.
+         */
+        ReserveHeader: number;
+        /**
          * @description `1` asks for the call's attempts on its answer, in the
          *     `X-Bobr-Attempts` response header, cut to the newest that fit in
          *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
@@ -15289,6 +15312,16 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
+                /**
                  * @description Streams: per attempt, the most milliseconds until the first content;
                  *     the shorter of this and the route vendor's `timeout_ms` wins; a breach
                  *     moves the call to the next vendor. After the first content a breach
@@ -15465,6 +15498,16 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
+                /**
                  * @description `1` asks for the call's attempts on its answer, in the
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
@@ -15581,6 +15624,16 @@ export interface operations {
                  *     to 600000 answers 400 `invalid`.
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+                /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
                 /**
                  * @description `1` asks for the call's attempts on its answer, in the
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
@@ -15708,6 +15761,16 @@ export interface operations {
                  *     to 600000 answers 400 `invalid`.
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+                /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
                 /**
                  * @description `1` asks for the call's attempts on its answer, in the
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
@@ -15864,6 +15927,16 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
+                /**
                  * @description `1` asks for the call's attempts on its answer, in the
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
@@ -15982,6 +16055,16 @@ export interface operations {
                  *     to 600000 answers 400 `invalid`.
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+                /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
                 /**
                  * @description `1` asks for the call's attempts on its answer, in the
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
@@ -16148,6 +16231,16 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
+                /**
                  * @description `1` asks for the call's attempts on its answer, in the
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
@@ -16275,6 +16368,16 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
+                /**
                  * @description `1` asks for the call's attempts on its answer, in the
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
@@ -16393,6 +16496,16 @@ export interface operations {
                  *     to 600000 answers 400 `invalid`.
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+                /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
                 /**
                  * @description `1` asks for the call's attempts on its answer, in the
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
@@ -16609,6 +16722,16 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
+                /**
                  * @description `1` asks for the call's attempts on its answer, in the
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
@@ -16726,6 +16849,16 @@ export interface operations {
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
                 /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
+                /**
                  * @description `1` asks for the call's attempts on its answer, in the
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in
                  *     2048 bytes, with their count in `X-Bobr-Attempts-Total`. A
@@ -16842,6 +16975,16 @@ export interface operations {
                  *     to 600000 answers 400 `invalid`.
                  */
                 "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+                /**
+                 * @description The part of the call's deadline kept for the last tier of the model's
+                 *     route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+                 *     earlier tier ends that long before the deadline (for a stream, only
+                 *     before its first content), and one that would start later is
+                 *     skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+                 *     body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+                 *     number from 0 to 600000 answers 400 `invalid`.
+                 */
+                "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
                 /**
                  * @description `1` asks for the call's attempts on its answer, in the
                  *     `X-Bobr-Attempts` response header, cut to the newest that fit in

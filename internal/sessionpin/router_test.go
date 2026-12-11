@@ -37,8 +37,9 @@ func (c *fakeClock) add(d time.Duration) {
 // circuit_open one is refused, with no send), every other entry succeeds, and during runs inside the call,
 // before its first attempt is reported. An entry is named as routeNames names it.
 type script struct {
-	fail   map[string]core.ErrorKind
-	during func()
+	fail    map[string]core.ErrorKind
+	reserve map[string]bool // entries the route's reserve skips: reported, never sent
+	during  func()
 }
 
 // seen is what the fake inner router got in one call.
@@ -47,6 +48,7 @@ type seen struct {
 	route    [][]string     // the vendors of res.Model.Route, by tier
 	ctxState *callState     // the call state of the context Do got
 	reported []core.Attempt // the attempts as the inner router reported them, before the wrapper's tier mapping
+	hints    core.RouteHints
 }
 
 // fakeInner walks the route it gets in order, as a route engine does, and pops one script per call.
@@ -61,7 +63,7 @@ func (f *fakeInner) Do(ctx context.Context, snap *core.Snapshot, res *core.Resol
 	if len(f.scripts) > 0 {
 		sc, f.scripts = f.scripts[0], f.scripts[1:]
 	}
-	s := &seen{res: res, route: routeNames(res.Model.Route), ctxState: stateFrom(ctx)}
+	s := &seen{res: res, route: routeNames(res.Model.Route), ctxState: stateFrom(ctx), hints: h}
 	f.calls = append(f.calls, s)
 	report := func(att core.Attempt) {
 		if sc.during != nil {
@@ -77,6 +79,12 @@ func (f *fakeInner) Do(ctx context.Context, snap *core.Snapshot, res *core.Resol
 		for _, rv := range tier.Vendors {
 			t := core.Target{Project: snap.Project, Model: res.ModelName, Vendor: rv.Vendor, Route: rv, Tier: i}
 			kind := sc.fail[entryName(rv)]
+			if sc.reserve[entryName(rv)] {
+				ve := &core.VendorError{Kind: core.ErrTimeout, Reserve: true}
+				report(core.Attempt{Target: t, Err: ve})
+				last = ve
+				continue
+			}
 			if kind == core.ErrCircuitOpen {
 				ve := &core.VendorError{Kind: kind}
 				report(core.Attempt{Target: t, Err: ve})
@@ -270,6 +278,32 @@ func TestPinMovesAndMapsTiers(t *testing.T) {
 	}
 }
 
+// TestPinOnTheLastTierDropsTheReserve: a pin on an entry of the route's last tier moves it first, so the reserve
+// kept for that tier is dropped and the pinned entry has the call's whole deadline. A pin on an earlier tier
+// leaves the last tier last, and keeps the reserve.
+func TestPinOnTheLastTierDropsTheReserve(t *testing.T) {
+	r, inner, _ := pinTest(
+		script{fail: map[string]core.ErrorKind{"v1": core.ErrServer}},
+		script{fail: map[string]core.ErrorKind{"v2": core.ErrServer}},
+		script{},
+	)
+	route := routeOf([]string{"v1"}, []string{"v2"})
+	h := core.RouteHints{SessionID: "s-1", Reserve: 3 * time.Second}
+	for range 3 {
+		if _, err := run(t, r, resolvedWith(route), h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The first call pinned v2, of the last tier; the second ran it first, and pinned v1, which the third ran first.
+	if got := []time.Duration{inner.calls[0].hints.Reserve, inner.calls[1].hints.Reserve, inner.calls[2].hints.Reserve}; !slices.Equal(got,
+		[]time.Duration{3 * time.Second, 0, 3 * time.Second}) {
+		t.Fatalf("reserves %v", got)
+	}
+	if !reflect.DeepEqual(inner.calls[2].route, [][]string{{"v1"}, {"v2"}}) {
+		t.Fatalf("third route %v", inner.calls[2].route)
+	}
+}
+
 func TestPinInTheMiddleOfATier(t *testing.T) {
 	r, inner, _ := pinTest(
 		script{fail: map[string]core.ErrorKind{"v1": core.ErrServer}},
@@ -354,6 +388,24 @@ func TestPinEndsOnRefusal(t *testing.T) {
 		t.Fatal("a call where every target failed returned nil")
 	}
 	wantNoPin(t, r, "s-1")
+}
+
+// TestPinStaysWhenTheReserveSkipsIt: a pinned entry the route's reserve skipped or cut was not the vendor's
+// failure, so the pin stays.
+func TestPinStaysWhenTheReserveSkipsIt(t *testing.T) {
+	r, _, _ := pinTest(
+		script{},
+		script{reserve: map[string]bool{"v1": true}, fail: map[string]core.ErrorKind{"v2": core.ErrServer}},
+	)
+	h := core.RouteHints{SessionID: "s-1"}
+	route := routeOf([]string{"v1"}, []string{"v2"})
+	if _, err := run(t, r, resolvedWith(route), h); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, r, resolvedWith(route), h); err == nil {
+		t.Fatal("a failed call returned nil")
+	}
+	wantPin(t, r, "s-1", "v1", 0)
 }
 
 func TestPinStaysWhenTheCallerGivesUp(t *testing.T) {

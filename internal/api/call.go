@@ -59,6 +59,7 @@ type CallInput struct {
 	DeadlineMS   int64             // X-Bobr-Deadline-Ms, or the native body's deadline_ms: the whole call; 0 for none, -1 for a bad value
 	FirstTokenMS int64             // X-Bobr-First-Token-Deadline-Ms: streams, per attempt; 0 for none, -1 for a bad value
 	IdleMS       int64             // X-Bobr-Idle-Deadline-Ms: streams, per attempt; 0 for none, -1 for a bad value
+	ReserveMS    *int64            // X-Bobr-Reserve-Ms: the part of DeadlineMS kept for the route's last tier, over the model's reserve_ms; nil for none, -1 for a bad value
 	Attempts     int               // X-Bobr-Attempts: 1 lists every attempt on the answer; 0 when absent, -1 for a bad value
 	// Set only by in-process callers; no header sets them.
 	Source      string // a core.Source*; "" means core.SourceGateway
@@ -241,6 +242,13 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	var req *core.Request // the request as it will be sent, before the per-target thinking map; nil for a call Do makes
 	var asked core.ThinkingLevel
 	h := core.RouteHints{SessionID: in.Session, CallID: res.CallID, Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit}
+	if in.DeadlineMS > 0 { // a reserve for the route's last tier is kept only from a deadline the call set
+		reserve := int64(rs.Model.ReserveMS)
+		if in.ReserveMS != nil {
+			reserve = *in.ReserveMS
+		}
+		h.Reserve = ms(reserve)
+	}
 	if in.Request != nil {
 		base = *in.Request
 		if rs.Settings.MaxTokens > 0 {
@@ -410,6 +418,8 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if in.Committed != nil && in.Committed() {
 			att.Committed = true // the caller already has this attempt's answer
 		}
+		// A cut by the route's reserve says so here, not only in the router: a pool reads the attempt before it.
+		att.Err = core.ReserveCut(ctx, att.Err, att.Committed)
 		if att.Err != nil {
 			att.HTTPStatus = att.Err.HTTPStatus
 		} else {
@@ -703,10 +713,10 @@ func plainText(v string, limit int) bool {
 // checkCallInput refuses a call whose X-Bobr-* values, model name or job id are over 256 bytes, are not
 // valid UTF-8 or hold control characters; an in-process call whose call id is not a UUID, whose attempt
 // base is outside 0 to 100 or whose lane is unknown; dimensions outside 0 to 65536; a deadline that is not a
-// whole number from 1 to 600000 (0 is none); a pick that is not a model name or alias, with an optional @level;
-// and one that has passed through too many gateways. It empties each field it refuses, so the refused row never
-// stores it, and the call id with a refused attempt base, so the refused row never takes an id an earlier run holds.
-// The error wraps core.ErrInvalid, or is errHops.
+// whole number from 1 to 600000 (0 is none), or a reserve that is not one from 0 to 600000; a pick that is not
+// a model name or alias, with an optional @level; and one that has passed through too many gateways. It empties
+// each field it refuses, so the refused row never stores it, and the call id with a refused attempt base, so the
+// refused row never takes an id an earlier run holds. The error wraps core.ErrInvalid, or is errHops.
 func checkCallInput(in *CallInput) error {
 	var err error
 	refuse := func(format string, args ...any) {
@@ -754,6 +764,10 @@ func checkCallInput(in *CallInput) error {
 			*f.value = 0
 			refuse("%s must be a whole number from 1 to %d", f.name, maxDeadlineMS)
 		}
+	}
+	if r := in.ReserveMS; r != nil && (*r < 0 || *r > core.MaxReserveMS) {
+		in.ReserveMS = nil
+		refuse("%s must be a whole number from 0 to %d", core.HeaderReserve, core.MaxReserveMS)
 	}
 	if in.Attempts != 0 && in.Attempts != 1 {
 		in.Attempts = 0
@@ -937,6 +951,7 @@ func callInputFrom(r *http.Request) CallInput {
 		DeadlineMS:   deadlineHeader(h(core.HeaderDeadline)),
 		FirstTokenMS: deadlineHeader(h(core.HeaderFirstTokenDeadline)),
 		IdleMS:       deadlineHeader(h(core.HeaderIdleDeadline)),
+		ReserveMS:    reserveHeader(h(core.HeaderReserve)),
 		Attempts:     attemptsHeader(h(core.HeaderAttempts)),
 		Privacy:      h(core.HeaderPrivacy), // tenancy
 		Pick:         h(core.HeaderPick),    // tenancy
@@ -957,6 +972,19 @@ func deadlineHeader(v string) int64 {
 		return -1
 	}
 	return n
+}
+
+// reserveHeader is X-Bobr-Reserve-Ms's value: nil when absent, the number when it is a whole number from 0 to
+// 600000, else -1.
+func reserveHeader(v string) *int64 {
+	if v == "" {
+		return nil
+	}
+	n := int64(0)
+	if strings.Trim(v, "0") != "" {
+		n = deadlineHeader(v)
+	}
+	return &n
 }
 
 // attemptsHeader is X-Bobr-Attempts's value: 0 when absent, 1 for "1", else -1.

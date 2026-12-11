@@ -281,6 +281,7 @@ func TestBuildSpecRoute(t *testing.T) {
 	st := newCatStore()
 	s := newCatService(t, st)
 	from := swift2()
+	from.ReserveMS = 3000
 	from.Route = []core.Tier{
 		{Vendors: []core.RouteVendor{
 			{Vendor: "fake-a", VendorModel: "swift-2", Weight: 2, Limits: core.Limits{RPM: 60}, Lane: core.LaneFlex, TimeoutMS: 9000,
@@ -303,16 +304,17 @@ func TestBuildSpecRoute(t *testing.T) {
 	if !reflect.DeepEqual(got.Route, want) {
 		t.Errorf("route %+v, want %+v", got.Route, want)
 	}
-	if got.Catalog != "acme/swift-3" || got.Family != "" || !slices.Equal(got.Types, from.Types) {
-		t.Errorf("catalog %q, family %q, types %v", got.Catalog, got.Family, got.Types)
+	if got.Catalog != "acme/swift-3" || got.Family != "" || !slices.Equal(got.Types, from.Types) || got.ReserveMS != 3000 {
+		t.Errorf("catalog %q, family %q, types %v, reserve %d", got.Catalog, got.Family, got.Types, got.ReserveMS)
 	}
 
+	// One tier left keeps no reserve: there is no earlier tier to cut.
 	got, err = s.buildSpec(ctx, st.snap, from, swift3(), map[string]core.Listing{"fake-c": listing("fake-c", "swift-3", "acme/swift-3")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Route) != 1 || len(got.Route[0].Vendors) != 1 || got.Route[0].Vendors[0].Vendor != "fake-c" {
-		t.Errorf("with fake-c only: route %+v, want one tier of fake-c", got.Route)
+	if len(got.Route) != 1 || len(got.Route[0].Vendors) != 1 || got.Route[0].Vendors[0].Vendor != "fake-c" || got.ReserveMS != 0 {
+		t.Errorf("with fake-c only: route %+v reserve %d, want one tier of fake-c and no reserve", got.Route, got.ReserveMS)
 	}
 
 	_, err = s.buildSpec(ctx, st.snap, from, swift3(), map[string]core.Listing{})

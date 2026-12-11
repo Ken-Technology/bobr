@@ -454,6 +454,11 @@ type VendorError struct {
 	// refusal, not the vendor's health, so it never counts toward a gate's circuit, and its attempt's ledger row
 	// has status refused: no vendor failure, so no gone streak and no call sent.
 	NotSent bool
+
+	// Reserve is set by the route engine on an attempt it cut short, or skipped, to keep the route's reserve_ms
+	// for its last tier. The caller's deadline ended it, not the vendor, so like NotSent it never counts toward a
+	// gate's circuit.
+	Reserve bool
 }
 
 func (e *VendorError) Error() string {
@@ -528,6 +533,9 @@ type RouteHints struct {
 	CallID, Tenant, Entity, UnitKey string
 	InputTokens                     int // the bytes of the request's text parts / 4; 0 for a call that is not a chat
 	MaxTokens                       int // the max tokens sent; 0 when unset
+	// Reserve is the part of the call's deadline the route keeps for its last tier: X-Bobr-Reserve-Ms, else the
+	// model's reserve_ms. 0 for none, and always 0 for a call with no deadline of its own.
+	Reserve time.Duration
 }
 
 // Router runs a call across the tiers of its model's route.

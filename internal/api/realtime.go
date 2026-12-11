@@ -44,7 +44,8 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		a.refuse(w, FormatAdmin, in, http.StatusBadRequest, "invalid", "a realtime call is a websocket upgrade: "+err.Error())
 		return
 	}
-	in.DeadlineMS = 0 // the socket's life is not a call deadline: Call refuses one over 10 minutes
+	in.DeadlineMS = 0  // the socket's life is not a call deadline: Call refuses one over 10 minutes
+	in.ReserveMS = nil // nor does a socket keep a reserve for the route's last tier: X-Bobr-Reserve-Ms is ignored
 	life, err := realtimeLife(r.Header.Get(core.HeaderDeadline))
 	if err != nil {
 		a.refuse(w, FormatAdmin, in, http.StatusBadRequest, "invalid", err.Error())

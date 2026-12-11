@@ -94,6 +94,9 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 			cp := *res
 			cp.Model.Route, orig = pinRoute(res.Model.Route, i, j)
 			run = &cp
+			if i == core.LastTier(res.Model.Route) {
+				h.Reserve = 0 // the pin moved an entry of the last tier first: it runs with all the time the reserve kept for it
+			}
 		}
 	}
 
@@ -104,7 +107,8 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		switch {
 		case att.Err != nil:
 			// A canceled attempt says the caller gave up, not that the vendor failed.
-			if pinned && att.Err.Kind != core.ErrCanceled && att.Target.Vendor == had.vendor &&
+			// Nor does an attempt the route's reserve skipped or cut: the caller's deadline ended it.
+			if pinned && att.Err.Kind != core.ErrCanceled && !att.Err.Reserve && att.Target.Vendor == had.vendor &&
 				att.Target.Route.Credential == had.cred {
 				r.drop(pinKey, had)
 			}

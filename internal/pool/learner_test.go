@@ -149,6 +149,7 @@ func TestDecreases(t *testing.T) {
 		{"503 of another kind", failedAttempt(core.ErrUnavailable, 503), 8},
 		{"503 on the attempt only", core.Attempt{HTTPStatus: 503, Err: &core.VendorError{Kind: core.ErrServer}}, 8},
 		{"timeout", failedAttempt(core.ErrTimeout, 0), 9},
+		{"timeout the route's reserve cut", core.Attempt{Err: &core.VendorError{Kind: core.ErrTimeout, Reserve: true}}, 10},
 		{"500", failedAttempt(core.ErrServer, 500), 10},
 		{"bad_request", failedAttempt(core.ErrBadRequest, 400), 10},
 		{"auth", failedAttempt(core.ErrAuth, 401), 10},
