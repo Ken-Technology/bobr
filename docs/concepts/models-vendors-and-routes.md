@@ -151,7 +151,7 @@ spec:
 A call with `X-Bobr-Deadline-Ms: 10000` gives `fake-a` until 7 seconds after the call started. When it has not answered by then, the attempt ends as a `timeout`, the call moves on, and `fake-c` runs with the 3 seconds left. With a reserve:
 
 - Every attempt on a tier before the last ends at the deadline less the reserve, or at its own `timeout_ms` when that comes first. The last tier runs with whatever time is left.
-- An attempt that would start after the deadline less the reserve, such as a second vendor of the first tier, is skipped. Its row says so, and nothing goes to that vendor.
+- An attempt that would start after the deadline less the reserve, such as a second vendor of the first tier, is skipped. Nothing goes to that vendor: its row has status `refused` and says so, and a `calls` budget does not count it.
 - A cut or skipped attempt is a `timeout`, and the call moves on to the next vendor whatever the entry's `on` rule says. It never counts toward the vendor's circuit, since the caller's budget ended it, not the vendor. Its row's error message says the reserve cut it.
 - A stream is cut only before its first content. Once a vendor has started streaming, the reserve no longer cuts it: only the call's own deadline does.
 - A call with no deadline keeps no reserve. `X-Bobr-Reserve-Ms` sets the reserve for one call, over the model's `reserve_ms`, and `0` turns it off.

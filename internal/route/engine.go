@@ -131,7 +131,8 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 //
 // cut, when set, is when the route's reserve for its last tier ends the try: a try that would start then or
 // later is skipped, and one that fails uncommitted after its context ended there is a reserve timeout. Both
-// carry VendorError.Reserve, which the gate never counts.
+// carry VendorError.Reserve, which the gate never counts. A skipped try also carries NotSent: nothing went to
+// the vendor, so its row is refused and a calls budget never counts it.
 func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tier int, rv core.RouteVendor, callID string, send core.Send, cut time.Time) (att core.Attempt, sent, missing bool) {
 	t, err := simple.TargetFor(snap, model, tier, rv)
 	if err != nil {
@@ -141,7 +142,7 @@ func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tie
 		}, false, true
 	}
 	if !cut.IsZero() && !time.Now().Before(cut) {
-		return core.Attempt{Target: t, Err: &core.VendorError{Kind: core.ErrTimeout, Reserve: true,
+		return core.Attempt{Target: t, Err: &core.VendorError{Kind: core.ErrTimeout, Reserve: true, NotSent: true,
 			Message: "bobr: skipped to keep the route's reserve_ms for its last tier"}}, false, false
 	}
 	var score func(*core.VendorError)

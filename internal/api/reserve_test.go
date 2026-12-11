@@ -134,6 +134,32 @@ func TestReserveHeader(t *testing.T) {
 	}
 }
 
+// TestReserveSkipRowIsRefused: an entry the reserve skipped never reached its vendor, so its row is refused, not a
+// sent error, and a calls budget counts it as no call to that vendor.
+func TestReserveSkipRowIsRefused(t *testing.T) {
+	srv, fakeA, fakeB := reserveRoute(t, "")
+	resp, body := srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`,
+		core.HeaderOperation, "support.reply", core.HeaderDeadline, "5000", core.HeaderReserve, "5000")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" || len(fakeA.Requests()) != 0 || len(fakeB.Requests()) != 1 {
+		t.Fatalf("status %d vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+	}
+	rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 2 {
+		t.Fatalf("attempts = %+v", rows)
+	}
+	skipped, calls := rows[0], core.BudgetSpec{Metric: core.BudgetCalls}
+	if skipped.Vendor != "fake-a" || skipped.Status != "refused" || skipped.ErrorKind != core.ErrTimeout ||
+		!strings.Contains(skipped.ErrorMessage, "skipped") {
+		t.Fatalf("skipped row = %+v", skipped)
+	}
+	if n := calls.RowAmount(skipped); n != 0 {
+		t.Fatalf("a calls budget counts the skipped attempt as %v calls to fake-a", n)
+	}
+	if n := calls.RowAmount(rows[1]); rows[1].Status != "ok" || n != 1 {
+		t.Fatalf("answered row = %+v, counted %v", rows[1], n)
+	}
+}
+
 // TestReserveNeedsTwoTiers: a model whose route has one tier refuses reserve_ms when it is written.
 func TestReserveNeedsTwoTiers(t *testing.T) {
 	srv, _, _ := routeTwoVendors(t)
