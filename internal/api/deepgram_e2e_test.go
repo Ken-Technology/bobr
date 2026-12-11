@@ -277,4 +277,17 @@ func TestDeepgramMipOptOutClaim(t *testing.T) {
 	if len(got) != 2 || dgQuery(t, got[0].Query).Get("mip_opt_out") != "true" || dgQuery(t, got[1].Query).Has("mip_opt_out") {
 		t.Fatalf("the fake got %+v", got)
 	}
+
+	// A static query that contradicts the claim fails the no-training call closed: nothing more reaches the fake.
+	srv.MustCLI(t, "set", "vendor", "fake-dg", "--patch", `{"query":{"mip_opt_out":"false"}}`, "--reason", "contradict the claim")
+	resp, raw := srv.Do(t, "POST", "/v1/audio/transcriptions", body, core.HeaderOperation, "call.dg", core.HeaderPrivacy, "no-training")
+	if resp.StatusCode == http.StatusOK || !strings.Contains(string(raw), "which a privacy claim sets to another value") {
+		t.Fatalf("contradicted: %d %s", resp.StatusCode, raw)
+	}
+	if row := dgOneRow(t, srv, resp); row.ErrorKind != core.ErrPrivacy {
+		t.Fatalf("row %+v", row)
+	}
+	if got := dgFakeRequests(t, fake); len(got) != 2 {
+		t.Fatalf("the fake got %d requests", len(got))
+	}
 }

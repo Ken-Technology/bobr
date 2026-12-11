@@ -9,8 +9,8 @@
 // Every request carries the vendor's static query (VendorSpec.Query), which wins over any key the adapter
 // sets, and the key as "Authorization: Token <key>", or bare in the vendor's key_header when that is another
 // header. A call that relies on a privacy "request" claim also carries the claim's headers, and its body fields
-// as query parameters, never over a parameter already set: Deepgram takes its options in the query, so a claim
-// {"mip_opt_out": true} is sent as mip_opt_out=true.
+// as query parameters: Deepgram takes its options in the query, so a claim {"mip_opt_out": true} is sent as
+// mip_opt_out=true. A parameter already set to another value fails the call closed (see withClaim).
 //
 // Deepgram answers an error as {"err_code", "err_msg", "request_id"} or {"category", "message", "details"}.
 // The message is err_msg, else message, else the status text, cut to 300 bytes. The kinds:
@@ -75,7 +75,8 @@ func init() {
 		Auth:      []string{core.AuthHeader},
 		KeyHeader: "Authorization",
 	})
-	core.DeclarePrivacyRequest("deepgram") // send sets Target.Headers; withClaim adds Target.ExtraBody to the query
+	// internal/core/privacy.go declares that deepgram sends privacy request fields: send sets Target.Headers,
+	// and withClaim adds Target.ExtraBody to the query.
 }
 
 var (
@@ -152,15 +153,13 @@ func query(t core.Target, pairs ...[2]string) url.Values {
 	return q
 }
 
-// withClaim adds a privacy request claim's body fields (t.ExtraBody) to q as query parameters, never over a
-// parameter q already holds (the vendor's static query, then bobr's own). Deepgram takes its options in the
-// query, so a claim such as {"mip_opt_out": true} is sent as mip_opt_out=true. A string goes unquoted, a boolean
-// or number as its JSON text; any other value is bad_request, before any call.
+// withClaim adds a privacy request claim's body fields (t.ExtraBody) to q as query parameters. Deepgram takes its
+// options in the query, so a claim such as {"mip_opt_out": true} is sent as mip_opt_out=true. A string goes
+// unquoted, a boolean or number as its JSON text; any other value is bad_request. A parameter q already holds
+// (the vendor's static query, or bobr's own) must hold the same text, and is sent once; another value is kind
+// privacy, since sending either breaks the claim or the vendor's setup. Every error comes before any call.
 func withClaim(q url.Values, t core.Target) (url.Values, error) {
 	for _, k := range slices.Sorted(maps.Keys(t.ExtraBody)) {
-		if q.Has(k) {
-			continue
-		}
 		d := json.NewDecoder(bytes.NewReader(t.ExtraBody[k]))
 		d.UseNumber()
 		var v any
@@ -182,6 +181,13 @@ func withClaim(q url.Values, t core.Target) (url.Values, error) {
 		if err != nil {
 			return nil, &core.VendorError{Kind: core.ErrBadRequest,
 				Message: "bobr: a deepgram request claim's body field " + k + " must be a string, number or boolean"}
+		}
+		if q.Has(k) {
+			if q.Get(k) != s {
+				return nil, &core.VendorError{Kind: core.ErrPrivacy,
+					Message: "bobr: the query sets " + k + ", which a privacy claim sets to another value: the call was not sent"}
+			}
+			continue
 		}
 		q.Set(k, s)
 	}

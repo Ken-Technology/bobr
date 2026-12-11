@@ -84,16 +84,38 @@ func TestPrivacyRequestFieldsAsQuery(t *testing.T) {
 	srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_answer.json"))
 	tg := target(srv.URL, "nova-3", map[string]string{"smart_format": "false"})
 	tg.ExtraBody = map[string]json.RawMessage{"mip_opt_out": json.RawMessage("true"), "tag": json.RawMessage(`"a b"`),
-		"model": json.RawMessage(`"other"`), "smart_format": json.RawMessage("true"), "rate": json.RawMessage(" 1.5 ")}
+		"model": json.RawMessage(`"nova-3"`), "smart_format": json.RawMessage("false"), "rate": json.RawMessage(" 1.5 ")}
 	tg.Headers = map[string]string{"X-Claim": "on"}
 	req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/a.mp3"}}
 	if _, err := New(srv.Client()).Transcribe(context.Background(), tg, req); err != nil {
 		t.Fatal(err)
 	}
 	got := srv.one(t)
-	// The static query wins, then bobr's own model; the claim adds the rest.
+	// The claim adds its fields; one the static query or bobr already set to the same value is sent once.
 	if got.RawQuery != "mip_opt_out=true&model=nova-3&rate=1.5&smart_format=false&tag=a+b" || got.Header.Get("X-Claim") != "on" {
 		t.Fatalf("query %q headers %v", got.RawQuery, got.Header)
+	}
+
+	// A claim field the static query, or bobr's own parameters, set to another value fails closed: nothing is sent.
+	for _, c := range []struct {
+		static map[string]string
+		field  string
+		value  string
+	}{
+		{map[string]string{"mip_opt_out": "false"}, "mip_opt_out", "true"},
+		{map[string]string{"mip_opt_out": "1"}, "mip_opt_out", "true"},
+		{nil, "model", `"other"`},
+		{nil, "smart_format", "false"},
+	} {
+		srv = newRecorder(t, 200, jsonHead(), golden(t, "listen_answer.json"))
+		tg = target(srv.URL, "nova-3", c.static)
+		tg.ExtraBody = map[string]json.RawMessage{c.field: json.RawMessage(c.value)}
+		_, err := New(srv.Client()).Transcribe(context.Background(), tg, req)
+		if ve := vendorError(t, err); ve.Kind != core.ErrPrivacy ||
+			ve.Message != "bobr: the query sets "+c.field+", which a privacy claim sets to another value: the call was not sent" {
+			t.Fatalf("%v %s=%s: %+v", c.static, c.field, c.value, ve)
+		}
+		srv.none(t)
 	}
 
 	for _, bad := range []string{`{"x":1}`, `[1]`, `null`} {
@@ -113,7 +135,7 @@ func TestPrivacyRequestFieldsAsQuery(t *testing.T) {
 func TestSpeakPrivacyRequestFields(t *testing.T) {
 	srv := newRecorder(t, 200, mp3Head("2"), []byte("ID3"))
 	tg := target(srv.URL, "aura-2", nil)
-	tg.ExtraBody = map[string]json.RawMessage{"mip_opt_out": json.RawMessage("true"), "model": json.RawMessage(`"other"`)}
+	tg.ExtraBody = map[string]json.RawMessage{"mip_opt_out": json.RawMessage("true")}
 	if _, err := New(srv.Client()).Speak(context.Background(), tg, &core.SpeakRequest{Input: "Hi", MaxBytes: 1 << 20}); err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +143,20 @@ func TestSpeakPrivacyRequestFields(t *testing.T) {
 		t.Fatalf("got %s?%s", got.Path, got.RawQuery)
 	}
 
+	// A claim cannot change the model, nor so the path: another value fails closed.
+	srv = newRecorder(t, 200, mp3Head("2"), []byte("ID3"))
+	tg = target(srv.URL, "aura-2", nil)
+	tg.ExtraBody = map[string]json.RawMessage{"model": json.RawMessage(`"flux-x"`)}
+	_, err := New(srv.Client()).Speak(context.Background(), tg, &core.SpeakRequest{Input: "Hi", MaxBytes: 1 << 20})
+	if ve := vendorError(t, err); ve.Kind != core.ErrPrivacy {
+		t.Fatalf("model field: %+v", ve)
+	}
+	srv.none(t)
+
 	srv = newRecorder(t, 200, mp3Head("2"), []byte("ID3"))
 	tg = target(srv.URL, "aura-2", nil)
 	tg.ExtraBody = map[string]json.RawMessage{"bad": json.RawMessage(`["x"]`)}
-	_, err := New(srv.Client()).Speak(context.Background(), tg, &core.SpeakRequest{Input: "Hi", MaxBytes: 1 << 20})
+	_, err = New(srv.Client()).Speak(context.Background(), tg, &core.SpeakRequest{Input: "Hi", MaxBytes: 1 << 20})
 	if ve := vendorError(t, err); ve.Kind != core.ErrBadRequest {
 		t.Fatalf("array field: %+v", ve)
 	}
