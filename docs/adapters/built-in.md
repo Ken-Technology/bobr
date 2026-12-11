@@ -79,7 +79,7 @@ An adapter relays [realtime sockets](../realtime.md) by implementing `core.Relay
 | `PassHeaders` | headers of the vendor's 101 that bobr copies onto its own, such as a request id |
 | `ExtraBodySent` | the plan sends every field of `Target.ExtraBody`; see [Privacy request claims](#privacy-request-claims) |
 | `FirstText` | rewrites the caller's first message, which must be text, before the vendor gets it; its error closes the socket with 1008 |
-| `CallerText`, `CallerBinary` | check each later whole text or binary message from the caller; an error closes the socket with 1008 and is the row's error |
+| `CallerText`, `CallerBinary` | check a whole message from the caller before the vendor gets it: `CallerText` each text message after the first, and the first too when there is no `FirstText`; `CallerBinary` every binary message. An error closes the socket with 1008 and is the row's error |
 | `CallerTextOnly` | refuses a binary message from the caller with 1008 and `bad_request`, for a meter that reads only text |
 | `Refused` | maps a handshake answer other than 101 to the attempt's error; nil makes it `server_error` |
 | `Meter` | a `core.RealtimeMeter`: `Message` sees each whole data message, `Usage` gives the units at the close |
