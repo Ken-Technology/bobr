@@ -74,6 +74,8 @@ A tenancy privacy claim of level `request` (zero retention or no training only f
 
 `deepgram` sends a claim's body fields as query parameters, since Deepgram takes its options in the query. Each field must be a string, a number or a boolean: `{"mip_opt_out": true}` is sent as `mip_opt_out=true`. A field the query already holds, from the vendor's static `query` or from bobr's own parameters such as `model`, must hold the same value, and is then sent once, as the query has it. A boolean matches in any case (`True` is `true`) and a number matches by value (`1.0` is `1`); a string must match exactly. Another value, or an object, an array or `null`, fails the attempt with kind `privacy` before anything is sent: the claim cannot be sent as declared, so the route tries its next vendor. See [Tenancy](../tenancy.md).
 
+A realtime relay (`core.Relayer`) gets the headers sent for it: the route sets `Target.Headers` over the plan's `Header` before it dials. The body fields it cannot place, since each vendor takes its options in its own place, such as the query or the first message. The relay sends every field of `Target.ExtraBody` there and sets `RelayPlan.ExtraBodySent`. When `Target.ExtraBody` has fields and the plan leaves `ExtraBodySent` false, the route fails the attempt with kind `privacy` before it dials, and tries its next vendor: a claim never reaches the vendor without its fields.
+
 ## Checklist
 
 - [ ] `core.Adapter` unchanged; the type interfaces (`Transcriber`, `Speaker`, `OCRer`, `Imager`, `Evaluator`) for the types served
@@ -86,4 +88,5 @@ A tenancy privacy claim of level `request` (zero retention or no training only f
 - [ ] a fake vendor format file registered with `addFormat`, its key check through `format.carries`, fixed defaults
 - [ ] ports only from MIT, Apache-2.0 or BSD, credited in the file and in `NOTICE`; a new module with `go mod tidy`, `make notices` and its files committed
 - [ ] `core.DeclarePrivacyRequest` only once the adapter sends `Target.Headers` and `Target.ExtraBody`
+- [ ] a `core.Relayer` sends `Target.ExtraBody` and sets `RelayPlan.ExtraBodySent`
 - [ ] a preset in `internal/adapter/presets/presets.yaml` if the vendor has public API docs (see [Presets](dialects-and-presets.md#presets))

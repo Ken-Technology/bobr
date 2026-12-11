@@ -91,6 +91,19 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		if plan == nil {
 			return core.Usage{}, errors.New("the adapter returned no relay plan") // the pipeline makes it server_error "bobr: ..."
 		}
+		// tenancy: a privacy claim's fields reach the vendor or the socket never opens. bobr adds the headers
+		// itself; only the adapter knows where the vendor takes body fields, so its plan must say it sent them.
+		if len(t.ExtraBody) > 0 && !plan.ExtraBodySent {
+			return core.Usage{}, &core.VendorError{Kind: core.ErrPrivacy,
+				Message: "bobr: vendor " + t.Vendor + " does not send the privacy claim's body fields on a realtime socket: the socket was not opened"}
+		}
+		header := plan.Header.Clone()
+		if header == nil {
+			header = http.Header{}
+		}
+		for k, v := range t.Headers {
+			header.Set(k, v)
+		}
 		// actx is the attempt's: the route entry's timeout_ms bounds the dial and the handshake only. With none,
 		// the open timeout does, so a vendor that never answers the upgrade fails like any dial and the route
 		// moves on. Dial stops watching dctx when it returns: the timeout never reaches the open socket.
@@ -104,7 +117,7 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 			dctx, cancel = context.WithTimeout(actx, open)
 			defer cancel()
 		}
-		vendor, resp, err := wsproto.Dial(dctx, plan.URL, plan.Header, a.p.RealtimeDialer, nil)
+		vendor, resp, err := wsproto.Dial(dctx, plan.URL, header, a.p.RealtimeDialer, nil)
 		if err != nil {
 			return core.Usage{}, dialError(dctx, plan, err)
 		}

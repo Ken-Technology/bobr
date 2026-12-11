@@ -34,7 +34,11 @@ type RelayRequest struct {
 // RelayPlan is how bobr relays one socket to the vendor.
 type RelayPlan struct {
 	URL    string      // ws:// or wss:// on the vendor's own host, with the query bobr sends
-	Header http.Header // the key header and the vendor's headers (Target.Headers)
+	Header http.Header // the key header; bobr adds Target.Headers (the vendor's and a privacy claim's) over it
+	// ExtraBodySent says the plan sends every field of Target.ExtraBody, the body fields of the privacy claim the
+	// call relies on, where the vendor takes them: the URL's query or the first message. When Target.ExtraBody has
+	// fields and it is false, bobr refuses the attempt with kind privacy before it dials, so a claim is never lost.
+	ExtraBodySent bool
 	// PassHeaders are headers of the vendor's 101 that bobr copies onto its own 101, such as a request id.
 	PassHeaders []string
 	// FirstText, when set, takes the caller's first data message, which must be text, and returns what the vendor

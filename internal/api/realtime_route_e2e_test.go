@@ -5,7 +5,12 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
 	"sync"
 	"testing"
@@ -157,5 +162,132 @@ func TestRealtimeHoldsBudgetsForTheSocketsLife(t *testing.T) {
 		if len(holds) == 0 || slices.ContainsFunc(holds, func(d time.Duration) bool { return d != c.want }) {
 			t.Errorf("deadline %q: holds %v, want each %v", c.deadline, holds, c.want)
 		}
+	}
+}
+
+// relayClaim is relayStub that sends the privacy claim's body fields (Target.ExtraBody) as query parameters and
+// says so (RelayPlan.ExtraBodySent). Neither copies Target.Headers: the route adds them.
+type relayClaim struct{ relayStub }
+
+func (relayClaim) Name() string { return "relayclaim" }
+
+func (r relayClaim) Relay(t core.Target, req core.RelayRequest) (*core.RelayPlan, error) {
+	q := url.Values{}
+	for k, v := range t.ExtraBody {
+		q.Set(k, string(v))
+	}
+	plan, err := r.relayStub.Relay(t, core.RelayRequest{Kind: req.Kind, Query: q})
+	if err == nil {
+		plan.ExtraBodySent = true
+	}
+	return plan, err
+}
+
+func init() {
+	core.RegisterAdapter(core.AdapterInfo{Name: "relayclaim", Types: []core.OperationType{core.TypeRealtime}})
+	core.DeclarePrivacyRequest("relaystub")
+	core.DeclarePrivacyRequest("relayclaim")
+}
+
+// headerVendor is a socket server that keeps each handshake's request and serves the socket until it closes.
+type headerVendor struct {
+	*httptest.Server
+	mu  sync.Mutex
+	got []*http.Request
+}
+
+func startHeaderVendor(t *testing.T) *headerVendor {
+	t.Helper()
+	v := &headerVendor{}
+	v.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		v.mu.Lock()
+		v.got = append(v.got, r.Clone(context.Background()))
+		v.mu.Unlock()
+		c, err := wsproto.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		for {
+			f, err := c.ReadFrame(1 << 20)
+			if err != nil {
+				return
+			}
+			if f.Opcode == wsproto.OpClose {
+				_ = c.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", false))
+				return
+			}
+		}
+	}))
+	t.Cleanup(v.Close)
+	return v
+}
+
+func (v *headerVendor) handshakes() []*http.Request {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Clone(v.got)
+}
+
+// rtClaimVendor adds vendor name on adapter, served by v, with a zdr request claim whose request fields are
+// request, and routes live-m to it alone.
+func rtClaimVendor(t *testing.T, srv *servertest.Server, name, adapter string, v *headerVendor, request string) {
+	t.Helper()
+	srv.MustCLI(t, "vendor", "add", name, "--adapter", adapter, "--base-url", v.URL)
+	srv.MustCLI(t, "vendor", "key", "set", name, "--value", "k-"+name)
+	resp, body := srv.Do(t, "GET", "/admin/v1/objects/vendor/"+name, "")
+	var obj struct {
+		Spec map[string]json.RawMessage `json:"spec"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &obj) != nil || obj.Spec == nil {
+		t.Fatalf("get vendor %s: %d %s", name, resp.StatusCode, body)
+	}
+	obj.Spec["privacy"] = json.RawMessage(`{"zdr":"request","request":` + request + `}`)
+	spec, _ := json.Marshal(obj.Spec)
+	routePut(t, srv, "vendor", name, string(spec))
+	rtRoute(t, srv, `{"vendors":[{"vendor":"`+name+`","vendor_model":"m1"}]}`)
+}
+
+// TestRealtimeSendsTheClaimHeaders: the route adds the privacy claim's headers (Target.Headers) to the plan's
+// before it dials, whatever the adapter copied.
+func TestRealtimeSendsTheClaimHeaders(t *testing.T) {
+	srv, _, _, _ := rtSetup(t)
+	v := startHeaderVendor(t)
+	rtClaimVendor(t, srv, "rt-z", "relaystub", v, `{"headers":{"X-Zero-Retention":"on"}}`)
+	conn, _ := realtimeDial(t, srv, "/v1/realtime/listen", core.HeaderOperation, "call.live", core.HeaderPrivacy, "zdr")
+	conn.Close()
+	got := v.handshakes()
+	if len(got) != 1 || got[0].Header.Get("X-Zero-Retention") != "on" || got[0].Header.Get("Authorization") != "Token k-rt-z" {
+		var headers []http.Header
+		for _, r := range got {
+			headers = append(headers, r.Header)
+		}
+		t.Fatalf("handshake headers %v", headers)
+	}
+}
+
+// TestRealtimeRefusesAClaimThePlanDropped: a call that relies on a claim with body fields (Target.ExtraBody) is
+// refused with privacy_unmet before the dial when the adapter's plan does not say it sent them; one whose plan
+// does goes through.
+func TestRealtimeRefusesAClaimThePlanDropped(t *testing.T) {
+	srv, _, _, _ := rtSetup(t, func(p *api.Parts) { p.Adapters["relayclaim"] = relayClaim{} })
+	v := startHeaderVendor(t)
+	rtClaimVendor(t, srv, "rt-z", "relaystub", v, `{"body":{"zdr":true}}`)
+	_, _, err := realtimeTry(t, srv, "/v1/realtime/listen", core.HeaderOperation, "call.live", core.HeaderPrivacy, "zdr")
+	var he *wsproto.HandshakeError
+	if !errors.As(err, &he) || he.Status != http.StatusBadRequest || he.Header.Get(core.HeaderError) != "privacy_unmet" ||
+		he.Header.Get(core.HeaderErrorKind) != string(core.ErrPrivacy) {
+		t.Fatalf("a plan that dropped the claim's body: %v", err)
+	}
+	if n := len(v.handshakes()); n != 0 {
+		t.Fatalf("the vendor got %d handshakes", n)
+	}
+
+	w := startHeaderVendor(t)
+	rtClaimVendor(t, srv, "rt-y", "relayclaim", w, `{"body":{"zdr":true}}`)
+	conn, _ := realtimeDial(t, srv, "/v1/realtime/listen", core.HeaderOperation, "call.live", core.HeaderPrivacy, "zdr")
+	conn.Close()
+	if got := w.handshakes(); len(got) != 1 || got[0].URL.Query().Get("zdr") != "true" {
+		t.Fatalf("a plan that sent the claim's body: %v", got)
 	}
 }
