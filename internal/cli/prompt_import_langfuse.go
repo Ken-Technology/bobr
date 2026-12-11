@@ -328,6 +328,10 @@ func (b *bobrTarget) SetOrigin(ctx context.Context, changeID int64, o promptimpo
 		if bytes.Contains(answer.body, []byte("origin_at")) { // after bobr's now: a clock ahead of bobr's
 			return promptimport.ErrOriginTime
 		}
+	case http.StatusConflict: // another import stamped it first
+		return promptimport.ErrOriginSet
+	case http.StatusNotFound, http.StatusMethodNotAllowed: // a bobr older than origins, with no route for them
+		return promptimport.ErrOriginUnsupported
 	}
 	return err
 }

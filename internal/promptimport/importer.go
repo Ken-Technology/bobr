@@ -32,8 +32,9 @@ type Target interface {
 	// It answers ErrOriginRefused when bobr refuses the origin, and ErrOriginTime when bobr refuses its time, having
 	// written nothing.
 	Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string, origin *Origin) (version int64, changed bool, err error)
-	// SetOrigin sets the origin of a change written with none. It answers ErrOriginRefused when bobr refuses it, and
-	// ErrOriginTime when bobr refuses its time.
+	// SetOrigin sets the origin of a change written with none. It answers ErrOriginRefused when bobr refuses it,
+	// ErrOriginTime when bobr refuses its time, ErrOriginSet when the change has one already, and ErrOriginUnsupported
+	// when bobr has no route for it.
 	SetOrigin(ctx context.Context, changeID int64, o Origin) error
 }
 
@@ -50,8 +51,18 @@ var ErrOriginRefused = errors.New("bobr refused the origin: it needs an admin ke
 // or of the CLI is ahead of bobr's, and the version was made just before the import.
 var ErrOriginTime = errors.New("bobr refused the origin's time: it is after bobr's now")
 
+// ErrOriginSet is what a Target answers when the change it stamps has an origin already: another import stamped
+// it first.
+var ErrOriginSet = errors.New("the change has an origin already")
+
+// ErrOriginUnsupported is what a Target answers when bobr has no route to stamp an origin: it is older than origins.
+var ErrOriginUnsupported = errors.New("bobr does not take origins: it is older than this CLI")
+
 // originRefused is the warning of an import whose origins bobr refused.
 const originRefused = "origins not kept: setting a version's original date and author needs an admin key"
+
+// originUnsupported is the warning of an import whose bobr takes no origins.
+const originUnsupported = "origins not kept: this bobr is older than origins; upgrade it, then run the import again to stamp them"
 
 // originFloor is the earliest origin bobr takes: an origin must be after it, and not after now.
 var originFloor = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -226,15 +237,15 @@ type importer struct {
 	bobr   map[string]string
 	mapped map[string]map[int64]int64 // Langfuse name -> Langfuse version -> bobr version
 	sum    *Summary
-	// noOrigins is set once bobr refused an origin: the rest of the run sends none.
+	// noOrigins is set once bobr refused an origin, or showed it takes none: the rest of the run sends none.
 	noOrigins bool
 }
 
-// refuseOrigins stops this run's origins and warns once.
-func (im *importer) refuseOrigins() {
+// stopOrigins stops this run's origins and warns once, with warning.
+func (im *importer) stopOrigins(warning string) {
 	if !im.noOrigins {
 		im.noOrigins = true
-		im.sum.Warnings = append(im.sum.Warnings, originRefused)
+		im.sum.Warnings = append(im.sum.Warnings, warning)
 	}
 }
 
@@ -254,7 +265,7 @@ func (im *importer) putVersion(ctx context.Context, p *langfuse.Prompt, name str
 	v, changed, err := im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, o)
 	switch {
 	case o != nil && errors.Is(err, ErrOriginRefused):
-		im.refuseOrigins()
+		im.stopOrigins(originRefused)
 		return im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, nil)
 	case o != nil && errors.Is(err, ErrOriginTime):
 		im.originTooNew(p, *o)
@@ -267,7 +278,7 @@ func (im *importer) putVersion(ctx context.Context, p *langfuse.Prompt, name str
 }
 
 // stamp sets the origin of Langfuse version p on the change an earlier run wrote it in, when that change has none.
-// A dry run only counts it.
+// A dry run only counts it. A change another import stamped first is left as it is, and counts nothing.
 func (im *importer) stamp(ctx context.Context, p *langfuse.Prompt, c core.Change, o *Origin) error {
 	if o == nil || c.ID == 0 || c.OriginAt != nil || im.noOrigins {
 		return nil
@@ -279,7 +290,12 @@ func (im *importer) stamp(ctx context.Context, p *langfuse.Prompt, c core.Change
 	err := im.dst.SetOrigin(ctx, c.ID, *o)
 	switch {
 	case errors.Is(err, ErrOriginRefused):
-		im.refuseOrigins()
+		im.stopOrigins(originRefused)
+		return nil
+	case errors.Is(err, ErrOriginUnsupported):
+		im.stopOrigins(originUnsupported)
+		return nil
+	case errors.Is(err, ErrOriginSet):
 		return nil
 	case errors.Is(err, ErrOriginTime):
 		im.originTooNew(p, *o)

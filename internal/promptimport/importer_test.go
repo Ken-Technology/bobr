@@ -101,7 +101,7 @@ func (m *memTarget) SetOrigin(_ context.Context, id int64, o Origin) error {
 				continue
 			}
 			if cs[i].OriginAt != nil {
-				return fmt.Errorf("change %d already has an origin", id)
+				return ErrOriginSet
 			}
 			at := o.At
 			m.changes[name][i].OriginAt, m.changes[name][i].OriginBy = &at, o.By

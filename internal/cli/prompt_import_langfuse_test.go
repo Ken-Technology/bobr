@@ -4,12 +4,15 @@
 package cli_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -534,5 +537,97 @@ func TestImportLangfuseOriginAheadOfBobr(t *testing.T) {
 	}
 	if stamps := importChanges(t, s, core.KindOrigin, ""); len(stamps) != 0 {
 		t.Fatalf("origin changes %+v, want none", stamps)
+	}
+}
+
+// importUnstamped boots bobr and a fake Langfuse with two dated versions of dated/two, imports them with a change
+// key, so neither has an origin, and leaves the admin key in the CLI's environment.
+func importUnstamped(t *testing.T) (*servertest.Server, *fakelangfuse.Server) {
+	t.Helper()
+	t1 := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2025, 4, 2, 11, 30, 0, 0, time.UTC)
+	f := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "dated/two", Versions: []langfuse.Prompt{
+		{Type: "text", Prompt: json.RawMessage(`"Text A."`), CreatedAt: &t1, CreatedBy: "alice"},
+		{Type: "text", Prompt: json.RawMessage(`"Text B."`), CreatedAt: &t2},
+	}}}}
+	s, lf := importStart(t, fakelangfuse.WithFixture(f))
+	admin := s.Env["BOBR_KEY"]
+	s.Env["BOBR_KEY"] = promptKey(t, s, "importer", core.RoleChange)
+	if out := s.MustCLI(t, importArgs(lf, "--on-behalf-of", "alice")...); !strings.Contains(out, "2 versions imported, 0 labels moved, 0 origins stamped") {
+		t.Fatalf("change key import printed %q", out)
+	}
+	s.Env["BOBR_KEY"] = admin
+	return s, lf
+}
+
+// originProxy puts a proxy in front of bobr for the CLI: patch answers each PATCH of a change's origin, given the
+// proxy to bobr, and every other request goes to bobr. It answers how many such PATCHes the CLI sent.
+func originProxy(t *testing.T, s *servertest.Server, patch func(w http.ResponseWriter, r *http.Request, bobr http.Handler)) *atomic.Int32 {
+	t.Helper()
+	target, err := url.Parse(s.Env["BOBR_URL"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var patches atomic.Int32
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PATCH" && strings.HasSuffix(r.URL.Path, "/origin") {
+			patches.Add(1)
+			patch(w, r, proxy)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(hs.Close)
+	s.Env["BOBR_URL"] = hs.URL
+	return &patches
+}
+
+// TestImportLangfuseStampRace: another import stamps each change just before this one, which gets 409. This one
+// counts no stamp of its own, warns nothing and finishes.
+func TestImportLangfuseStampRace(t *testing.T) {
+	s, lf := importUnstamped(t)
+	originProxy(t, s, func(w http.ResponseWriter, r *http.Request, bobr http.Handler) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		other := r.Clone(r.Context())
+		other.Body = io.NopCloser(bytes.NewReader(body))
+		rec := httptest.NewRecorder()
+		bobr.ServeHTTP(rec, other)
+		if rec.Code != http.StatusOK {
+			t.Errorf("the other import's stamp: %d %s", rec.Code, rec.Body)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		bobr.ServeHTTP(w, r)
+	})
+	out, errOut, code := s.CLI(t, importArgs(lf)...)
+	if code != 0 || !strings.Contains(out, "0 versions imported, 0 labels moved, 0 origins stamped") || strings.Contains(out, "warning") {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	if stamps := importChanges(t, s, core.KindOrigin, ""); len(stamps) != 2 {
+		t.Fatalf("%d origin changes, want the other import's 2: %+v", len(stamps), stamps)
+	}
+}
+
+// TestImportLangfuseServerWithoutStamps: a bobr older than origins has no PATCH route for them and answers 404 or
+// 405. The import warns once, sends no more stamps and finishes.
+func TestImportLangfuseServerWithoutStamps(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			s, lf := importUnstamped(t)
+			patches := originProxy(t, s, func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+				http.Error(w, http.StatusText(status), status)
+			})
+			out, errOut, code := s.CLI(t, importArgs(lf)...)
+			if code != 0 || !strings.Contains(out, "0 versions imported, 0 labels moved, 0 origins stamped") ||
+				strings.Count(out, "warning: origins not kept") != 1 {
+				t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+			}
+			if n := patches.Load(); n != 1 {
+				t.Errorf("%d stamps sent, want 1: the first answer says bobr takes none", n)
+			}
+		})
 	}
 }
