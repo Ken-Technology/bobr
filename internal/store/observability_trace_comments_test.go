@@ -382,10 +382,24 @@ func TestCommentsStayInProject(t *testing.T) {
 	}
 }
 
+// retainAll runs DeleteTracesBefore on project demo until it answers 0.
+func retainAll(t *testing.T, st *store.PG, before time.Time) {
+	t.Helper()
+	for {
+		n, err := st.DeleteTracesBefore(context.Background(), "demo", before, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			return
+		}
+	}
+}
+
 // A session's comment goes with the session, as a trace's comment goes with its trace: a comment dated long before
-// keep_days, as an import from another tool dates it, stays while the session holds a trace summary or a call
-// outside traces, and goes once neither is left.
-func TestRetentionKeepsSessionCommentWhileItsSessionHasATrace(t *testing.T) {
+// keep_days, as an import from another tool dates it, stays while the session has a trace that ended or a call that
+// started at or after the cutoff, and goes once neither is that new, though the session's ledger rows stay.
+func TestRetentionKeepsSessionCommentWhileItsSessionIsActive(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
 	commentTraces(t, st) // traceT in sess-c; listT2, a gateway row outside traces, in sess-r
@@ -400,28 +414,113 @@ func TestRetentionKeepsSessionCommentWhileItsSessionHasATrace(t *testing.T) {
 		VALUES ($1, 'demo', 'sess-gone', 'ana@example.com', 'x', $2)`, core.NewID(), old); err != nil {
 		t.Fatal(err)
 	}
-	retain := func(before time.Time) {
-		t.Helper()
-		for {
-			n, err := st.DeleteTracesBefore(ctx, "demo", before, 3)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if n == 0 {
-				return
-			}
-		}
-	}
 	count := func(session string) int {
 		return traceRows(t, st, `SELECT count(*) FROM trace_comments WHERE session_id = $1`, session)
 	}
 
-	retain(spanT0) // both traces are newer than before; every comment is older
+	retainAll(t, st, spanT0) // both sessions' trace and call are as new as the cutoff; every comment is older
 	if c, r, gone := count("sess-c"), count("sess-r"), count("sess-gone"); c != 1 || r != 1 || gone != 0 {
 		t.Fatalf("with the traces kept: sess-c %d, sess-r %d, sess-gone %d comments; want 1, 1 and 0", c, r, gone)
 	}
-	retain(spanT0.AddDate(1, 0, 0)) // now traceT is older; sess-r's ledger row stays, as rows always do
+	// A later call keeps sess-r active past a cutoff that takes traceT, and sess-c's comment with it.
+	later := listRow("", "", 9, 0, 0.001)
+	later.SessionID, later.StartedAt = "sess-r", spanT0.AddDate(2, 0, 0)
+	if _, err := st.InsertCalls(ctx, []core.CallRow{later}); err != nil {
+		t.Fatal(err)
+	}
+	retainAll(t, st, spanT0.AddDate(1, 0, 0))
 	if c, r := count("sess-c"), count("sess-r"); c != 0 || r != 1 {
-		t.Fatalf("with traceT gone: sess-c %d, sess-r %d comments; want 0 and 1", c, r)
+		t.Fatalf("with traceT gone and a later sess-r call: sess-c %d, sess-r %d comments; want 0 and 1", c, r)
+	}
+	retainAll(t, st, spanT0.AddDate(3, 0, 0)) // every sess-r call is older now: its rows stay, its comment goes
+	if r := count("sess-r"); r != 0 {
+		t.Fatalf("with every sess-r call older than the cutoff: %d sess-r comments; want 0", r)
+	}
+	if n := traceRows(t, st, `SELECT count(*) FROM calls WHERE session_id = 'sess-r'`); n != 2 {
+		t.Fatalf("sess-r has %d ledger rows after retention; want 2", n)
+	}
+}
+
+// An app that only calls through the gateway with a session header has sessions with no trace. Their comments still
+// go keep_days after the session's last call: the ledger rows retention never deletes do not keep them forever.
+func TestRetentionDeletesCommentOfSessionWithOnlyDirectCalls(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	row := listRow("", "", 1, 0, 0.001)
+	row.SessionID = "sess-direct"
+	if _, err := st.InsertCalls(ctx, []core.CallRow{row}); err != nil {
+		t.Fatal(err)
+	}
+	c, sealed := comment("demo", "", "", "sess-direct", "ana@example.com", 1)
+	putComment(t, st, c, sealed)
+
+	retainAll(t, st, spanT0.AddDate(0, 0, 400))
+	if n := traceRows(t, st, `SELECT count(*) FROM trace_comments WHERE session_id = 'sess-direct'`); n != 0 {
+		t.Fatalf("the comment of a session with only direct calls, all older than the cutoff, is kept (%d rows)", n)
+	}
+}
+
+// The session comment check of retention reads only the session's own traces and calls through traces_session and
+// calls_session: an old comment on a live session stays a candidate every round, and must not read every call and
+// trace the project keeps each time, nor every one newer than the cutoff.
+func TestStaleSessionCommentsReadOnlyTheirSessions(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	cutoff := spanT0.AddDate(0, 0, 1)
+	// 4,000 calls, half of them in 400 sessions other-<n> (10 calls of n*10 to n*10+9), the first half older than
+	// the cutoff and the second half newer; 400 traces, one per session other-<n>, older for n up to 200.
+	calls := make([]core.CallRow, 4000)
+	for g := range calls {
+		calls[g] = listRow("", "", 100+g, g*1000, 0.001)
+		if g >= 2000 {
+			calls[g].StartedAt = cutoff.Add(time.Duration(g) * time.Second)
+		}
+		if g%2 == 0 {
+			calls[g].SessionID = fmt.Sprintf("other-%d", g/10)
+		}
+	}
+	if _, err := st.InsertCalls(ctx, calls); err != nil {
+		t.Fatal(err)
+	}
+	sqlT(t, st, `INSERT INTO traces (project, trace_id, started_at, ended_at, session_id)
+		SELECT 'demo', 'd' || lpad(to_hex(g), 31, '0'), at, at, 'other-' || g
+		FROM generate_series(1, 400) AS g,
+		  LATERAL (SELECT CASE WHEN g <= 200 THEN $1::timestamptz ELSE $2::timestamptz END + g * interval '1 second') AS a(at)`,
+		spanT0, cutoff)
+	// One session with a newer trace and no call, and comments on sessions all old, newer by calls, and newer by a trace.
+	sqlT(t, st, `INSERT INTO traces (project, trace_id, started_at, ended_at, session_id)
+		VALUES ('demo', $1, $2, $2, 'trace-only')`, listT3, cutoff.Add(time.Hour))
+	for _, session := range []string{"other-3", "other-30", "other-200", "trace-only"} {
+		c, sealed := comment("demo", "", "", session, "ana@example.com", 1)
+		putComment(t, st, c, sealed)
+	}
+	sqlT(t, st, `ANALYZE calls, traces, trace_comments, traces_dirty, spans`)
+
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var out []byte
+	if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+store.StaleSessionCommentsSQL,
+		"demo", cutoff, 100).Scan(&out); err != nil {
+		t.Fatal(err)
+	}
+	var plans []struct {
+		Plan planNode `json:"Plan"`
+	}
+	if err := json.Unmarshal(out, &plans); err != nil || len(plans) != 1 {
+		t.Fatalf("plan %s: %v", out, err)
+	}
+	if calls, traces := plans[0].Plan.read("calls"), plans[0].Plan.read("traces"); calls > 40 || traces > 40 {
+		t.Fatalf("the check read %.0f calls and %.0f traces for 4 comments, want only their sessions'; plan %s",
+			calls, traces, out)
+	}
+	_ = tx.Rollback(ctx)
+	retainAll(t, st, cutoff)
+	rows, _ := st.Pool().Query(ctx, `SELECT session_id FROM trace_comments ORDER BY session_id`)
+	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || fmt.Sprint(left) != "[other-200 trace-only]" {
+		t.Fatalf("comments left %v %v, want other-200's and trace-only's", left, err)
 	}
 }

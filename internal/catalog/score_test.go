@@ -6,6 +6,9 @@ package catalog_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -41,6 +44,80 @@ func TestScoreAddAndList(t *testing.T) {
 	}
 	if out = srv.MustCLI(t, "score", "list", "--call", core.NewID()); out != "no scores\n" {
 		t.Fatalf("score list on a call with none printed %q", out)
+	}
+}
+
+// A busy trace's or session's scores come 1,000 a page, and next_cursor names the next page: the route takes it as
+// after, score list as --after (its text ends in "more: --after <cursor>"), and the score_list tool as after. So
+// the id of a score past the first 1,000 can be found and the score withdrawn. A call's scores come in one page.
+func TestScoreListPages(t *testing.T) {
+	srv := servertest.Start(t)
+	const trace = "5bf92f3577b34da6a3ce929d0e0e4736"
+	scores := make([]core.Score, 0, 2002)
+	for i := range 1001 {
+		for _, target := range []core.Score{{TraceID: trace}, {SessionID: "busy"}} {
+			target.Project, target.Name, target.Value = srv.Project, fmt.Sprintf("s%04d", i), new(1.0)
+			target.Source, target.State = core.ScoreSourceFeedback, core.StateScored
+			scores = append(scores, target)
+		}
+	}
+	// One batch: each score's created_at is the batch's start plus its place in microseconds.
+	if _, err := srv.Store.UpsertCallScores(t.Context(), srv.Parts.EvalKeys, scores); err != nil {
+		t.Fatal(err)
+	}
+	type page struct {
+		Scores     []core.Score `json:"scores"`
+		NextCursor string       `json:"next_cursor"`
+	}
+	get := func(path string) page {
+		t.Helper()
+		resp, body := srv.Do(t, "GET", path, "")
+		var p page
+		if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &p) != nil {
+			t.Fatalf("GET %s: %d %s", path, resp.StatusCode, body)
+		}
+		return p
+	}
+	for _, path := range []string{"/admin/v1/traces/" + trace + "/scores", "/admin/v1/sessions/busy/scores"} {
+		first := get(path)
+		if len(first.Scores) != 1000 || first.Scores[0].Name != "s0000" || first.Scores[999].Name != "s0999" || first.NextCursor == "" {
+			t.Fatalf("%s: %d scores, next %q; want s0000 to s0999 and a next page", path, len(first.Scores), first.NextCursor)
+		}
+		rest := get(path + "?after=" + url.QueryEscape(first.NextCursor))
+		if len(rest.Scores) != 1 || rest.Scores[0].Name != "s1000" || rest.NextCursor != "" {
+			t.Fatalf("%s, the next page: %+v; want s1000 and no next page", path, rest)
+		}
+		for _, q := range []string{"?after=x", "?after=", "?after=a&after=b"} {
+			if resp, body := srv.Do(t, "GET", path+q, ""); resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `"invalid"`) {
+				t.Errorf("%s%s: %d %s, want 400 invalid", path, q, resp.StatusCode, body)
+			}
+		}
+	}
+
+	next := get("/admin/v1/traces/" + trace + "/scores").NextCursor
+	if out := srv.MustCLI(t, "score", "list", "--trace", trace); !strings.HasSuffix(out, "\nmore: --after "+next+"\n") {
+		t.Fatalf("score list --trace ends %q, want the more: line", out[max(0, len(out)-200):])
+	}
+	var ans page
+	out := srv.MustCLI(t, "score", "list", "--trace", trace, "--after", next, "--json")
+	if err := json.Unmarshal([]byte(out), &ans); err != nil || len(ans.Scores) != 1 || ans.Scores[0].Name != "s1000" {
+		t.Fatalf("score list --after --json: %v\n%s", err, out)
+	}
+	if out = srv.MustCLI(t, "score", "delete", ans.Scores[0].ID); out != "score "+ans.Scores[0].ID+" deleted\n" {
+		t.Fatalf("score delete printed %q", out)
+	}
+	if out = srv.MustCLI(t, "score", "list", "--trace", trace, "--after", next); out != "no scores\n" {
+		t.Fatalf("the next page after the delete printed %q", out)
+	}
+	if _, stderr, code := srv.CLI(t, "score", "list", "--call", core.NewID(), "--after", next); code != 2 || !strings.Contains(stderr, "--after pages") {
+		t.Fatalf("score list --call --after: exit %d %q, want a usage error", code, stderr)
+	}
+	for _, tool := range mcp.New(catalog.All(), "test").Tools() {
+		if tool.Name == "score_list" {
+			if props, _ := tool.InputSchema["properties"].(map[string]any); props["after"] == nil {
+				t.Fatalf("score_list takes no after: %v", tool.InputSchema)
+			}
+		}
 	}
 }
 

@@ -5,7 +5,9 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/api"
@@ -80,4 +82,74 @@ func TestDeleteScore(t *testing.T) {
 	}
 	resp, body = del(keys[core.RoleCall], "/v1/scores/"+imported.ID)
 	wantError(t, resp, body, http.StatusConflict, "conflict", "")
+}
+
+// A withdrawn score leaves the stored report of an ended phase: a plain read of a stopped experiment answers its
+// stored final report, which the report job never computes again, so the withdrawal computes it again and stores
+// it. A withdrawal while the phase runs leaves its stored report to the job's next round.
+func TestWithdrawnScoreLeavesEndedPhaseReport(t *testing.T) {
+	ctx := t.Context()
+	srv := reportSlice(t, noReportJob(nil))
+	put(t, srv, "experiment", "draft-concise",
+		`{"operation":"support.draft","primary":{"metric":"cost_per_call"},"metrics":["score:thumbs"]}`)
+	keys := rolesKeys(t, srv)
+	if status, v := abPost(t, srv, "/admin/v1/experiments/draft-concise/start", `{"weights":{"default":50,"concise":50}}`); status != http.StatusOK {
+		t.Fatalf("start: %d %v", status, v)
+	}
+	var calls, scores []string
+	for i := 1; i <= 6; i++ {
+		resp, body := chat(t, srv, sayHi, core.HeaderOperation, "support.draft", core.HeaderUnit, fmt.Sprintf("u%04d", i))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("call %d: %d %s", i, resp.StatusCode, body)
+		}
+		calls = append(calls, resp.Header.Get(core.HeaderCallID))
+		scores = append(scores, fmt.Sprintf(`{"call_id":%q,"name":"thumbs","value":1,"external_id":"fb-%d"}`, calls[i-1], i))
+	}
+	srv.Settle(t)
+	postScoresOK(t, srv, keys[core.RoleCall], `{"scores":[`+strings.Join(scores, ",")+`,`+
+		`{"call_id":"`+calls[0]+`","name":"thumbs","value":1,"external_id":"fb-running"}]}`)
+	withdraw := func(external string) {
+		t.Helper()
+		resp, body := srv.Do(t, "DELETE", "/v1/scores?external_id="+external, "", "Authorization", "Bearer "+keys[core.RoleCall])
+		if resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("withdraw %s: %d %s", external, resp.StatusCode, body)
+		}
+	}
+	thumbs := func(r core.Report) int64 {
+		t.Helper()
+		for _, m := range r.Metrics {
+			if m.Metric == "score:thumbs" {
+				var n int64
+				for _, a := range m.Arms {
+					n += a.N
+				}
+				return n
+			}
+		}
+		t.Fatalf("the report has no score:thumbs: %+v", r.Metrics)
+		return 0
+	}
+
+	running := getReport(t, srv, "")
+	withdraw("fb-running")
+	if stored, err := srv.Store.LatestReport(ctx, "demo", "draft-concise", 1); err != nil || !stored.ComputedAt.Equal(running.ComputedAt) {
+		t.Fatalf("after a withdrawal in the running phase: %v, stored report computed at %v; want the one of %v left",
+			err, stored.ComputedAt, running.ComputedAt)
+	}
+
+	if status, v := abPost(t, srv, "/admin/v1/experiments/draft-concise/stop", ""); status != http.StatusOK {
+		t.Fatalf("stop: %d %v", status, v)
+	}
+	final := getReport(t, srv, "")
+	if final.End == nil || thumbs(final) != 6 {
+		t.Fatalf("the final report: end %v, score:thumbs units %d; want an end and 6", final.End, thumbs(final))
+	}
+	for i := 1; i <= 6; i++ {
+		withdraw(fmt.Sprintf("fb-%d", i))
+	}
+	plain := getReport(t, srv, "")
+	if n := thumbs(plain); n != 0 || plain.End == nil || !plain.ComputedAt.After(final.ComputedAt) {
+		t.Fatalf("a plain read after the withdrawals: score:thumbs units %d, end %v, computed at %v; want 0 in a final "+
+			"report computed after %v", n, plain.End, plain.ComputedAt, final.ComputedAt)
+	}
 }

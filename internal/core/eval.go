@@ -887,6 +887,11 @@ type RunStore interface {
 	// PutResults inserts results with their Scores in one transaction; a result whose (run, case,
 	// candidate, repeat) exists is skipped with its scores.
 	PutResults(ctx context.Context, k EvalKeys, results []EvalResult) (inserted int, err error)
+	// CreateImportedRun creates r and inserts its results with their Scores in one transaction, as CreateRun
+	// and PutResults do, so all of it is stored or none: a failure or a stop part way leaves no run, and an
+	// external id never names a run without its results. An external id another run of the project holds is
+	// ErrExists.
+	CreateImportedRun(ctx context.Context, k EvalKeys, r *EvalRun, results []EvalResult) (inserted int, err error)
 	ListResults(ctx context.Context, project string, f EvalResultFilter) (results []EvalResult, nextCursor string, err error)
 	GetResult(ctx context.Context, k EvalKeys, project, id string) (*EvalResult, error)
 	PutScores(ctx context.Context, k EvalKeys, scores []Score) error
@@ -948,9 +953,23 @@ type ScoreStore interface {
 	// a trace's own scores, its spans' and its calls'; with SpanID, the span's and its call's;
 	// with SessionID, the session's. None is an empty slice.
 	ListTargetScores(ctx context.Context, k EvalKeys, project string, t ScoreTarget) ([]Score, error)
+	// ListTargetScorePage answers one page of ListTargetScores: the scores after the cursor after ("" for the
+	// first page), oldest first, at most 1,000, and the next page's cursor ("" on the last). A cursor this
+	// server did not answer is ErrInvalid.
+	ListTargetScorePage(ctx context.Context, k EvalKeys, project string, t ScoreTarget, after string) (scores []Score, next string, err error)
 	// DeleteScore deletes an app's own score (source feedback, on no run result) of project, by its id, or by
-	// its external id when id is "". None in project is ErrNotFound; any other score is ErrConflict and stays.
-	DeleteScore(ctx context.Context, project, id, externalID string) error
+	// its external id when id is "", and answers what the A/B reports read of it. None in project is
+	// ErrNotFound; any other score is ErrConflict and stays.
+	DeleteScore(ctx context.Context, project, id, externalID string) (WithdrawnScore, error)
+}
+
+// WithdrawnScore is what DeleteScore answers of the score it deleted, so the stored A/B reports that counted it
+// can be computed again: its name, and when it was on a call of an experiment, the experiment and the first
+// and last start of the call's rows in it.
+type WithdrawnScore struct {
+	Name        string
+	Experiment  string // "" when the score was on no call of an experiment
+	First, Last time.Time
 }
 
 // ScoreTarget names the scores to read: a trace (with or without a span) or a session.

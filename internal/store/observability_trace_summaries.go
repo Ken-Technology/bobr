@@ -247,10 +247,27 @@ func (s *PG) GetTrace(ctx context.Context, project, traceID string) (*core.Trace
 	return &sum, nil
 }
 
+// staleSessionComments selects up to $3 comments on a session only in project $1 that DeleteTracesBefore deletes
+// for the cutoff $2: the comment is dated before $2 and its session has nothing at or after $2, as a trace's
+// comments go with their trace. That is no summary that ended then, no call that started then, and no span of a
+// trace not summarized yet. Ledger rows are never deleted, so a session's calls count only while they are that new.
+// The comment's own date only keeps a newer comment, so an imported comment dated long ago stays while its session
+// is active. The terms that rule out an empty session_id let traces_session and calls_session, which hold only rows
+// with a session, answer the checks: without them every call of the project is read for each comment.
+const staleSessionComments = `SELECT c.id FROM trace_comments c
+	WHERE c.project = $1 AND c.trace_id = '' AND c.session_id <> '' AND c.created_at < $2
+	AND NOT EXISTS (SELECT 1 FROM traces t WHERE t.project = $1 AND t.session_id <> ''
+		AND t.session_id = c.session_id AND t.ended_at >= $2)
+	AND NOT EXISTS (SELECT 1 FROM calls r WHERE r.project = $1 AND r.session_id <> ''
+		AND r.session_id = c.session_id AND r.started_at >= $2)
+	AND NOT EXISTS (SELECT 1 FROM traces_dirty d JOIN spans s ON s.project = d.project AND s.trace_id = d.trace_id
+		WHERE d.project = $1 AND s.session_id = c.session_id)
+	LIMIT $3`
+
 // DeleteTracesBefore deletes, in one transaction and statements of at most batch rows, the spans of up to 100
 // traces of project that ended before before, the captures of those spans that have no call id, then the
-// summaries, comments, media and dirty marks of those traces once no span of them is left, and comments on a
-// session only dated before before whose session is gone. It answers every row it deleted: 0 means nothing is left. Ledger rows
+// summaries, comments, media and dirty marks of those traces once no span of them is left, and the comments on a
+// session only that staleSessionComments picks. It answers every row it deleted: 0 means nothing is left. Ledger rows
 // are never deleted, nor the capture of a model-call span, which is its row's and follows capture_days.
 func (s *PG) DeleteTracesBefore(ctx context.Context, project string, before time.Time, batch int) (int64, error) {
 	if batch < 1 {
@@ -324,16 +341,7 @@ func (s *PG) DeleteTracesBefore(ctx context.Context, project string, before time
 				}
 			}
 		}
-		// Comments on a session only, once the session is gone, as a trace's go with its trace: no summary and no
-		// call outside traces (what a session is, see ListSessions) carries it, nor a span of a trace not summarized
-		// yet. Its own date only keeps a newer comment, so an imported comment dated long ago stays with its session.
-		_, err = exec(`DELETE FROM trace_comments WHERE id IN (SELECT c.id FROM trace_comments c
-			WHERE c.project = $1 AND c.trace_id = '' AND c.created_at < $2
-			AND NOT EXISTS (SELECT 1 FROM traces t WHERE t.project = $1 AND t.session_id = c.session_id)
-			AND NOT EXISTS (SELECT 1 FROM calls r WHERE r.project = $1 AND r.session_id = c.session_id AND r.parent_span_id = '')
-			AND NOT EXISTS (SELECT 1 FROM traces_dirty d JOIN spans s ON s.project = d.project AND s.trace_id = d.trace_id
-				WHERE d.project = $1 AND s.session_id = c.session_id)
-			LIMIT $3)`, project, before, batch)
+		_, err = exec(`DELETE FROM trace_comments WHERE id IN (`+staleSessionComments+`)`, project, before, batch)
 		return err
 	})
 	if err != nil {
