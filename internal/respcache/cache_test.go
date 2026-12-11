@@ -120,10 +120,12 @@ func (s *fakeStore) PutCacheEntries(ctx context.Context, entries []core.CacheEnt
 	return nil
 }
 
-func (s *fakeStore) DeleteCacheEntry(ctx context.Context, project string, key []byte) error {
+// DeleteCacheEntry deletes the entry under key, as the store does: with createdAt set, only while it is the entry
+// created then.
+func (s *fakeStore) DeleteCacheEntry(ctx context.Context, project string, key []byte, createdAt time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e, ok := s.entries[string(key)]; ok && e.Project == project {
+	if e, ok := s.entries[string(key)]; ok && e.Project == project && (createdAt.IsZero() || e.CreatedAt.Equal(createdAt)) {
 		delete(s.entries, string(key))
 	}
 	s.deleted = append(s.deleted, key)

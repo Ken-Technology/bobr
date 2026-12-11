@@ -17,10 +17,10 @@ func init() {
 }
 
 // deepgramSpeakSocket is /v1/speak (flux false) or /v2/speak (flux true). Speak texts wait until Flush, which
-// answers 2 bytes of audio per character. v1 sends Metadata first and Flushed after the audio; Clear answers
-// Cleared. v2 sends SpeechStarted before the audio and SpeechMetadata with billable_character_count after it;
-// Interrupt answers SpeechInterrupted. Close ends the socket with a 1000 close, after SessionMetadata with
-// total_billable_character_count on v2.
+// answers 2 bytes of audio per character. v1 sends Metadata first and Flushed after the audio. v2 sends
+// SpeechStarted before the audio and SpeechMetadata with billable_character_count after it. On both, Clear drops
+// the waiting texts and answers Cleared, and Interrupt drops them and answers SpeechInterrupted. Close ends the
+// socket with a 1000 close, after SessionMetadata with total_billable_character_count on v2.
 func deepgramSpeakSocket(flux bool) func(w http.ResponseWriter, req Request, _ Reply) {
 	return func(w http.ResponseWriter, req Request, _ Reply) {
 		socket(w, req, http.Header{"dg-request-id": {dgSocketID}}, func(s *fakeSocket) {

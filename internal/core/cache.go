@@ -906,8 +906,10 @@ type ResponseCacheStore interface {
 	// An entry whose operation the store holds as sensitive now, or that a purge made after
 	// it was filled selects, is left out with no error.
 	PutCacheEntries(ctx context.Context, entries []CacheEntry) error
-	// DeleteCacheEntry deletes one entry (one that failed to open).                          (task 02)
-	DeleteCacheEntry(ctx context.Context, project string, key []byte) error
+	// DeleteCacheEntry deletes one entry (one that failed to open). With createdAt set, it deletes
+	// the entry only while it is the row created then, so an answer written over that row since
+	// stays; a zero createdAt deletes whatever entry is under key.                           (task 02)
+	DeleteCacheEntry(ctx context.Context, project string, key []byte, createdAt time.Time) error
 	// AddCacheHits adds hit counts and moves last_hit_at forward; a missing key is skipped.  (task 02)
 	AddCacheHits(ctx context.Context, hits []CacheHitCount) error
 
@@ -927,9 +929,10 @@ type ResponseCacheStore interface {
 	// CacheCallStats counts the ledger's calls by operation, cache status and reason.        (task 04)
 	CacheCallStats(ctx context.Context, project, operation string, since, until time.Time) ([]CacheCallStat, error)
 
-	// ListCacheSlots reads the entries under one base key, without their answers, and the keys
-	// of the rows under it that do not decode.                                               (task 05)
-	ListCacheSlots(ctx context.Context, project, scope string, baseKey []byte) (slots []CacheEntry, broken [][]byte, err error)
+	// ListCacheSlots reads the entries under one base key, without their answers, and the rows
+	// under it that do not decode, as listed: each with its key and created_at, without its
+	// component hashes.                                                                      (task 05)
+	ListCacheSlots(ctx context.Context, project, scope string, baseKey []byte) (slots, broken []CacheEntry, err error)
 
 	// NearestCacheEntries reads up to limit entries of one scope, operation and variant,
 	// newest first, without their answers.                                                  (task 19)

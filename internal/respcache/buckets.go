@@ -4,11 +4,14 @@
 package respcache
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"math/rand/v2"
+	"slices"
 	"strconv"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -52,7 +55,10 @@ type bucketPicker struct {
 // filled when its entry is fresh. While one is free, it answers the lowest free slot to fill; once all are filled,
 // one at random to serve, read whole from the buffer or the table. A slot swept since the list is filled again.
 // An entry that is none of the first n slots (left from a larger setting) is ignored and expires on its own.
-// A row that does not decode is a bad entry, as on the plain path: its slot is free, and the row is counted and deleted.
+// A row that does not decode is a bad entry, as on the plain path: its slot is free, and the row is counted and
+// deleted as it was listed. A row whose key had an answer in the buffer before the list is neither: that answer
+// replaces it, and may have been written and left the buffer while the list was in flight, which still reported
+// the row it replaced.
 func (b *bucketPicker) Pick(ctx context.Context, project, scope string, base []byte, n int,
 	fresh func(*core.CacheEntry) bool) (*core.CacheEntry, []byte, bool, error) {
 	n = min(n, core.MaxCacheBuckets)
@@ -68,8 +74,10 @@ func (b *bucketPicker) Pick(ctx context.Context, project, scope string, base []b
 	if err != nil {
 		return nil, nil, true, err
 	}
-	for _, k := range broken {
-		b.bad(project, k)
+	for _, r := range broken {
+		if i := slices.IndexFunc(keys, func(k []byte) bool { return bytes.Equal(k, r.Key) }); i < 0 || queued[i] == nil {
+			b.bad(project, r.Key, r.CreatedAt)
+		}
 	}
 	byKey := make(map[string]*core.CacheEntry, len(rows))
 	for i := range rows {
@@ -95,7 +103,7 @@ func (b *bucketPicker) Pick(ctx context.Context, project, scope string, base []b
 	case errors.Is(err, core.ErrNotFound):
 		return nil, k, true, nil // swept since the list: fill it again
 	case errors.Is(err, core.ErrInvalid):
-		b.bad(project, k)
+		b.bad(project, k, time.Time{})
 		return nil, k, true, nil // no longer decodes: fill it again
 	case err != nil:
 		return nil, nil, true, err
@@ -113,11 +121,13 @@ func (b *bucketPicker) queued(project, scope string, key []byte) *core.CacheEntr
 }
 
 // bad counts key's row, which does not decode, as a bad entry and deletes it, unless an answer under key waits in
-// the buffer: that answer replaces the row, and a delete queued after it could remove it instead.
-func (b *bucketPicker) bad(project string, key []byte) {
+// the buffer: that answer replaces the row. With createdAt set, the delete is of the row created then only, so an
+// answer that replaced it and left the buffer since, in this process or another, stays; a zero createdAt deletes
+// whatever row is under key.
+func (b *bucketPicker) bad(project string, key []byte, createdAt time.Time) {
 	if b.c.queued(key) != nil {
 		return
 	}
 	b.c.badEntries.Add(1)
-	b.c.enqueue(write{project: project, key: key})
+	b.c.enqueue(write{project: project, key: key, createdAt: createdAt})
 }

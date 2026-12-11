@@ -132,18 +132,50 @@ func TestDeleteCacheEntry(t *testing.T) {
 	if err := st.PutCacheEntries(ctx, []core.CacheEntry{e}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeleteCacheEntry(ctx, "other", e.Key); err != nil {
+	if err := st.DeleteCacheEntry(ctx, "other", e.Key, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	getEntry(t, st, e.Project, e.Scope, e.Key) // another project's delete leaves it
-	if err := st.DeleteCacheEntry(ctx, e.Project, e.Key); err != nil {
+	if err := st.DeleteCacheEntry(ctx, e.Project, e.Key, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.GetCacheEntry(ctx, e.Project, e.Scope, e.Key); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("after delete: %v, want ErrNotFound", err)
 	}
-	if err := st.DeleteCacheEntry(ctx, e.Project, e.Key); err != nil {
+	if err := st.DeleteCacheEntry(ctx, e.Project, e.Key, time.Time{}); err != nil {
 		t.Errorf("a second delete: %v", err)
+	}
+}
+
+// TestDeleteCacheEntryAsListed: a delete with created_at removes the entry only while it is the row created then.
+// An answer written over that row under the same key has a new created_at and stays; the row's own created_at, as
+// the store read it back, deletes it.
+func TestDeleteCacheEntryAsListed(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	old := testCacheEntry(1)
+	if err := st.PutCacheEntries(ctx, []core.CacheEntry{old}); err != nil {
+		t.Fatal(err)
+	}
+	listed := getEntry(t, st, old.Project, old.Scope, old.Key).CreatedAt
+	newer := old
+	newer.CreatedAt = old.CreatedAt.Add(time.Second)
+	newer.SourceCallID = core.NewID()
+	if err := st.PutCacheEntries(ctx, []core.CacheEntry{newer}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteCacheEntry(ctx, old.Project, old.Key, listed); err != nil {
+		t.Fatal(err)
+	}
+	if got := getEntry(t, st, old.Project, old.Scope, old.Key); got.SourceCallID != newer.SourceCallID {
+		t.Fatalf("after a delete of the row as listed: source call %s, want the newer answer's %s", got.SourceCallID, newer.SourceCallID)
+	}
+	at := getEntry(t, st, old.Project, old.Scope, old.Key).CreatedAt
+	if err := st.DeleteCacheEntry(ctx, old.Project, old.Key, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetCacheEntry(ctx, old.Project, old.Scope, old.Key); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("after a delete at its own created_at: %v, want ErrNotFound", err)
 	}
 }
 

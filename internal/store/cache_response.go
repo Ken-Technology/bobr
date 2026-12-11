@@ -98,9 +98,16 @@ func putCacheEntries(ctx context.Context, tx pgx.Tx, entries []core.CacheEntry) 
 	return tx.SendBatch(ctx, b).Close()
 }
 
-// DeleteCacheEntry deletes one entry of a project; one that is not there is no error.
-func (s *PG) DeleteCacheEntry(ctx context.Context, project string, key []byte) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM response_cache WHERE project = $1 AND key = $2`, project, key)
+// DeleteCacheEntry deletes one entry of a project; one that is not there is no error. With createdAt set, it deletes
+// the entry only while its created_at is createdAt: an answer written over that row since (an upsert sets a new
+// created_at) stays.
+func (s *PG) DeleteCacheEntry(ctx context.Context, project string, key []byte, createdAt time.Time) error {
+	if createdAt.IsZero() {
+		_, err := s.pool.Exec(ctx, `DELETE FROM response_cache WHERE project = $1 AND key = $2`, project, key)
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `DELETE FROM response_cache WHERE project = $1 AND key = $2 AND created_at = $3`,
+		project, key, createdAt)
 	return err
 }
 
