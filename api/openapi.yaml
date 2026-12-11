@@ -1425,6 +1425,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/FirstTokenDeadlineHeader"
         - $ref: "#/components/parameters/IdleDeadlineHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
@@ -1543,6 +1544,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
@@ -1617,6 +1619,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
@@ -1717,6 +1720,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
@@ -1838,6 +1842,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
         - name: anthropic-version
           in: header
@@ -1927,6 +1932,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
         - $ref: "#/components/parameters/LaneHeader"
       requestBody:
@@ -2097,6 +2103,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
@@ -2220,6 +2227,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
@@ -2313,6 +2321,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
@@ -2487,6 +2496,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
@@ -2569,6 +2579,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
@@ -2655,6 +2666,7 @@ paths:
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
         - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/ReserveHeader"
         - $ref: "#/components/parameters/AttemptsHeader"
       requestBody:
         required: true
@@ -11463,6 +11475,21 @@ components:
         type: integer
         minimum: 1
         maximum: 600000
+    ReserveHeader:
+      name: X-Bobr-Reserve-Ms
+      in: header
+      description: |
+        The part of the call's deadline kept for the last tier of the model's
+        route, over the model's `reserve_ms`; 0 keeps none. An attempt on an
+        earlier tier ends that long before the deadline (for a stream, only
+        before its first content), and one that would start later is
+        skipped. It acts only with a deadline (`X-Bobr-Deadline-Ms`, or the
+        body's `deadline_ms` on `/v1/calls`). Any other value than a whole
+        number from 0 to 600000 answers 400 `invalid`.
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 600000
     AttemptsHeader:
       name: X-Bobr-Attempts
       in: header
@@ -12727,6 +12754,21 @@ components:
           minItems: 1
           items:
             $ref: "#/components/schemas/Tier"
+        reserve_ms:
+          type: integer
+          minimum: 0
+          maximum: 600000
+          description: |
+            The part of a call's deadline, in milliseconds, the route keeps
+            for its last tier. An attempt on an earlier tier ends that long
+            before the deadline, or at its own `timeout_ms` when sooner, as a
+            `timeout` that moves the call on and never counts toward the
+            circuit; a stream is cut only before its first content. An earlier
+            entry that would start later is skipped. 0 or absent keeps none,
+            and so does a call with no deadline. `X-Bobr-Reserve-Ms`
+            overrides it for one call. Set only on a route of at least two
+            tiers with live entries (a tier of batch entries only does not
+            count).
     CachePolicy:
       type: object
       description: |

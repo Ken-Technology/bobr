@@ -137,6 +137,9 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 	if len(out.Route) == 0 {
 		return core.ModelSpec{}, core.Errorf(core.ErrInvalid, "no vendor in the route serves %s", m.ID)
 	}
+	if len(out.Route) > 1 { // a route of one tier has no earlier tier to keep time from
+		out.ReserveMS = from.ReserveMS
+	}
 	out.Capabilities = buildCapabilities(from, m, kept)
 	return out, nil
 }

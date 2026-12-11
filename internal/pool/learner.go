@@ -146,6 +146,9 @@ func (l *Learner) Observe(att core.Attempt, inFlightAtStart int) {
 		return
 	}
 
+	if att.Err.Reserve {
+		return // the route's reserve_ms cut it: the caller's deadline, not the vendor's load
+	}
 	switch att.Err.Kind {
 	case core.ErrLimited, core.ErrCircuitOpen, core.ErrBudget, core.ErrPrivacy, core.ErrCanceled:
 		// bobr's own refusals and a caller's cancel say nothing about the vendor.

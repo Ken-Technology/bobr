@@ -78,6 +78,9 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	if first := res.Model.Route[0].Pool; first != nil {
 		queue = time.Duration(first.QueueMS) * time.Millisecond
 	}
+	if dl, ok := ctx.Deadline(); ok && h.Reserve > 0 && len(res.Model.Route) > 1 {
+		queue = min(queue, time.Until(dl.Add(-h.Reserve))) // waiting past the reserve would eat the last tier's time
+	}
 	var members map[entry]*member
 	var sentErr error // the error of the last run that sent a try to a vendor
 	fresh := true     // the next run goes on a fresh copy; false: as configured
@@ -540,6 +543,11 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 			}
 		})
 		tr.mu.Lock()
+		if e := att.Err; e != nil && e.Reserve { // skipped or cut for the route's reserve: a run again would skip it too
+			if sm := byEntry[entry{att.Target.Vendor, att.Target.VendorModel, att.Target.Route.Credential}]; sm != nil {
+				tr.sent[sm] = true
+			}
+		}
 		tr.committed = tr.committed || att.Committed
 		tr.failed, tr.lastRoute, tr.lastCooled = att.Err != nil, att.Target.Route, m
 		if att.Err != nil {

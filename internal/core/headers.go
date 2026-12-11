@@ -34,6 +34,7 @@ const (
 	HeaderDeadline           = "X-Bobr-Deadline-Ms"             // the whole call's deadline in milliseconds, 1 to 600000
 	HeaderFirstTokenDeadline = "X-Bobr-First-Token-Deadline-Ms" // streams: per attempt, the most milliseconds until the first content
 	HeaderIdleDeadline       = "X-Bobr-Idle-Deadline-Ms"        // streams: per attempt, the longest gap between chunks in milliseconds
+	HeaderReserve            = "X-Bobr-Reserve-Ms"              // the part of the deadline kept for the route's last tier, 0 to 600000; overrides reserve_ms
 
 	// HeaderAttempts is a request header and the response header of the same name. "1" on a call asks for
 	// the attempts of the call on its answer: a buffered answer, an error included, carries X-Bobr-Attempts,

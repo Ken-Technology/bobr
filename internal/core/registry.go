@@ -415,6 +415,11 @@ type ModelSpec struct {
 	Capabilities Capabilities    `json:"capabilities,omitzero"`
 	Price        Price           `json:"price,omitzero"`
 	Route        []Tier          `json:"route"`
+	// ReserveMS is the part of a call's deadline, in milliseconds, the route keeps for its last tier: an attempt
+	// on an earlier tier ends that long before the deadline, and one that would start later is skipped. 0 keeps
+	// none, and so does a call with no deadline; X-Bobr-Reserve-Ms overrides it for one call. 0 to MaxReserveMS,
+	// on a route of at least two tiers.
+	ReserveMS int `json:"reserve_ms,omitempty"`
 }
 
 // CachePolicy controls bobr's own response cache.
@@ -918,6 +923,18 @@ func (s *ModelSpec) validate(p *problems) {
 	s.Price.validate(p, "price")
 	if len(s.Route) == 0 {
 		p.add("route", "needs at least one tier")
+	}
+	live := 0 // tiers a live call can walk: a tier of batch entries only is never one
+	for _, tier := range s.Route {
+		if slices.ContainsFunc(tier.Vendors, func(rv RouteVendor) bool { return rv.LaneOf() != LaneBatch }) {
+			live++
+		}
+	}
+	switch {
+	case s.ReserveMS < 0 || s.ReserveMS > MaxReserveMS:
+		p.add("reserve_ms", "must be from 0 to %d", MaxReserveMS)
+	case s.ReserveMS > 0 && live < 2:
+		p.add("reserve_ms", "needs a route of at least two tiers with live entries: it keeps time for the last tier")
 	}
 	seen := map[[2]string]bool{} // vendor and lane
 	for i, tier := range s.Route {

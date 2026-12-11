@@ -41,7 +41,7 @@ var (
 	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000,
 		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra, NoTemperature: &yes}
 	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Aliases: []string{"lab/m1"}, Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
-		NoTemperature: true, ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
+		NoTemperature: true, ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}, ReserveMS: 3000}
 	expSpec     = ExperimentSpec{Operation: "op1", Control: "default", Unit: UnitTenant, Primary: MetricRef{Metric: "cost_per_call", Better: BetterLower}, Guardrails: []Guardrail{{Metric: "error_rate", MaxWorse: 0.02, Relative: true}}, Metrics: []string{"outcome:reply"}, OutcomeWindowSeconds: 3600, MDE: 0.05, PlannedUnits: 1000, Alpha: 0.05, Mode: ExperimentModeFixed, AutoStop: &yes, State: ExperimentConcluded, StartedAt: &t0, EndedAt: &t1, EndReason: "concluded", Shipped: "concise"}
 	phase       = Phase{Number: 2, Start: t0, End: &t1, ChangeID: 7, Weights: map[string]int{"default": 50, "concise": 50}, Arms: []string{"concise", "default"}, Variants: []Variant{{Name: "default", Weight: 50, Settings: sett}}}
 	event       = PhaseEvent{At: t0, Type: EventModel, Phase: 2, ChangeID: 8, Kind: KindModel, Name: "m1", Detail: "route v1 to v2"}
@@ -101,7 +101,7 @@ var contractCases = []contractCase{
 		always: "vendor vendor_model"},
 	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}, Pool: &budPool}, keys: "vendors pool", always: "vendors"},
 	{name: "ModelSpec", value: model,
-		keys:   "family catalog aliases types capabilities price route",
+		keys:   "family catalog aliases types capabilities price route reserve_ms",
 		always: "types route"},
 	{name: "CachePolicy", value: *sett.Cache, keys: "response ttl_seconds scope sampling buckets ignore_fields plan hold_ms predict", always: ""},
 	{name: "PromptRef", value: PromptRef{Name: "p", Label: "prod", Version: 4}, keys: "name label version", always: "name"},

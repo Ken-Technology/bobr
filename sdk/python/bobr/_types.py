@@ -109,6 +109,7 @@ class ModelSpec(TypedDict, total=False):
     capabilities: dict[str, Any]
     price: Price
     route: list[Tier]
+    reserve_ms: int
 
 
 class Settings(TypedDict, total=False):

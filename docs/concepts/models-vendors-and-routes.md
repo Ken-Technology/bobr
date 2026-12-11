@@ -131,6 +131,33 @@ An `on` rule can also say `retry` (the same vendor again, honoring `Retry-After`
 
 An operation can pick and order vendors of its model's route for itself: the `vendors` setting (`bobr op set support.triage --vendors fake-b,fake-a`) makes the route those vendors, in that order, one per tier, each with its route entry's own vendor model, price and rules. A name that is not in the model's route is refused when you write it.
 
+### Keep time for the last tier
+
+`timeout_ms` bounds one attempt by a fixed time, but a caller with a fixed budget for the whole call (`X-Bobr-Deadline-Ms`) has a different amount of time left on every call. When the first vendor is cheap but sometimes slow, it can use the whole deadline, the call ends `timeout`, and the reliable vendor in the last tier never runs. A model's `reserve_ms` keeps part of each call's deadline for the route's last tier:
+
+```yaml
+kind: model
+name: small-1
+spec:
+  types: [chat]
+  reserve_ms: 3000
+  route:
+    - vendors:
+        - {vendor: fake-a, vendor_model: small-1}
+    - vendors:
+        - {vendor: fake-c, vendor_model: small-1-latest}
+```
+
+A call with `X-Bobr-Deadline-Ms: 10000` gives `fake-a` until 7 seconds after the call started. When it has not answered by then, the attempt ends as a `timeout`, the call moves on, and `fake-c` runs with the 3 seconds left. With a reserve:
+
+- Every attempt on a tier before the last ends at the deadline less the reserve, or at its own `timeout_ms` when that comes first. The last tier runs with whatever time is left.
+- An attempt that would start after the deadline less the reserve, such as a second vendor of the first tier, is skipped. Its row says so, and nothing goes to that vendor.
+- A cut or skipped attempt is a `timeout`, and the call moves on to the next vendor whatever the entry's `on` rule says. It never counts toward the vendor's circuit, since the caller's budget ended it, not the vendor. Its row's error message says the reserve cut it.
+- A stream is cut only before its first content. Once a vendor has started streaming, the reserve no longer cuts it: only the call's own deadline does.
+- A call with no deadline keeps no reserve. `X-Bobr-Reserve-Ms` sets the reserve for one call, over the model's `reserve_ms`, and `0` turns it off.
+
+`reserve_ms` takes 0 to 600000 and needs a route of at least two tiers with live entries: a model with one tier, or whose other tiers hold only `batch` entries, refuses it when you write it. The reserve is for the last tier of the route the call walks, after the `vendors` setting and anything that drops entries from it. When a session's calls stick to an entry of the last tier, that entry goes first and the call keeps no reserve.
+
 ## Prices
 
 The gateway prices every call from the model's price, or the route vendor's when it has one, at the version of the model the call ran on. A route vendor's price replaces the model's whole, so a model can have no price of its own and still bill every call at its vendors' prices. The web app's model page shows the price each route vendor bills, and a model with no price of its own takes its first route vendor's price on its Price card and the range of its route's prices in the models list. The models list also shows the route's prices for a model whose every route vendor has a price of its own, since no call bills the model's. A price changes only through a registry write, so each change is audited and revertible like any other. `bobr price show` reads the current price and every route vendor's own:

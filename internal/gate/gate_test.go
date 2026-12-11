@@ -326,6 +326,31 @@ func TestNotSentDoesNotCount(t *testing.T) {
 	}
 }
 
+// TestReserveCutDoesNotCount: a slow try the route's reserve_ms cut short (VendorError.Reserve) never counts toward
+// the circuit, however long it ran: the caller's deadline ended it, not the vendor. The same timeout without the
+// flag counts.
+func TestReserveCutDoesNotCount(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	a := target("fake-a")
+	for i := 0; i < 10; i++ {
+		done := allow(t, g, a)
+		c.Add(7 * time.Second)
+		done(core.Usage{}, &core.VendorError{Kind: core.ErrTimeout, Reserve: true})
+	}
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after the reserve cuts: %v", r)
+	}
+	for i := 0; i < 5; i++ {
+		done := allow(t, g, a)
+		c.Add(7 * time.Second)
+		done(core.Usage{}, &core.VendorError{Kind: core.ErrTimeout})
+	}
+	if r := try(t, g, a, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five slow timeouts: %v", r)
+	}
+}
+
 func TestRateLimitTrip(t *testing.T) {
 	c := newClock()
 	g := newGate(c)

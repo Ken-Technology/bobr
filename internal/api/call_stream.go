@@ -89,9 +89,10 @@ const defaultStreamIdle = 60 * time.Second
 // Chunks with no content (a role, reasoning, usage only) are held until the first chunk with content (text or
 // a tool call delta). That chunk commits the attempt: sink.Begin, then the held chunks and every later one go to
 // sink.Chunk in order. A failure before it leaves the attempt uncommitted, so the router may try another vendor.
-// Until commit, the shorter of the route vendor's timeout_ms and the call's first-token deadline bounds the
-// attempt; after it only the call's deadline does. The router's own deadline on ctx is dropped, so a long answer
-// is never cut at timeout_ms. The server's idle timeout bounds every wait for a chunk, the first included: that
+// Until commit, the shortest of the route vendor's timeout_ms, the call's first-token deadline and the route's
+// reserve for its last tier (core.ReserveAt) bounds the attempt; after it only the call's deadline does. The
+// router's own deadline on ctx is dropped, so a long answer is never cut at timeout_ms or at the reserve. The
+// server's idle timeout bounds every wait for a chunk, the first included: that
 // wait starts before ChatStream, which waits on the vendor too. The call's idle deadline, when shorter, bounds each
 // gap between two chunks, so it starts at the vendor's first one.
 //
@@ -109,6 +110,11 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	first, firstCause := routeTimeout(t.Route.TimeoutMS), errNoContent
 	if lim.FirstToken > 0 && (first <= 0 || lim.FirstToken < first) {
 		first, firstCause = lim.FirstToken, errFirstToken
+	}
+	if at, ok := core.ReserveAt(ctx); ok { // the route's reserve for its last tier, from the deadline dropped above
+		if d := max(time.Until(at), time.Nanosecond); first <= 0 || d < first {
+			first, firstCause = d, core.ErrReserve
+		}
 	}
 	if first > 0 {
 		noContent = time.AfterFunc(first, func() { cancel(firstCause) })
@@ -398,6 +404,8 @@ func streamTimeoutError(cause error, idle time.Duration) *core.VendorError {
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: no content within " + core.HeaderFirstTokenDeadline}
 	case errors.Is(cause, errIdle):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: the stream sent nothing for " + idle.String()}
+	case errors.Is(cause, core.ErrReserve):
+		return &core.VendorError{Kind: core.ErrTimeout, Reserve: true, Message: core.ErrReserve.Error()}
 	case errors.Is(cause, context.DeadlineExceeded):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: the call's deadline passed"}
 	}

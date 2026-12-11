@@ -28,6 +28,12 @@ const MaxWeight = 1_000_000
 // vendors it has not tried yet, by weight. After a failed or refused attempt it
 // follows the route vendor's rule for the failure kind (ActionFor): retry the
 // same vendor, try another vendor of the tier, go to the next tier, or stop.
+//
+// With a reserve (RouteHints.Reserve) and a deadline on ctx, an attempt on a
+// tier before the last ends at the deadline less the reserve, or at its own
+// timeout_ms when sooner, and one that would start later is skipped: the last
+// tier keeps the reserve. A cut or skipped attempt is a timeout that moves on
+// to the next vendor, whatever its rule, and never counts toward a circuit.
 type Engine struct {
 	Gate       core.Gate
 	MaxRetries int                                              // retries of one target in one call; 0 means 2, below 0 means none
@@ -62,8 +68,13 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 	if !hasVendor(r.Model.Route) {
 		return core.Errorf(core.ErrInvalid, "model %s has no route", r.ModelName)
 	}
+	reserveAt, last := reserveFor(ctx, r.Model.Route, h.Reserve)
 	var c callErr
 	for tier, tr := range r.Model.Route {
+		var cut time.Time // when an attempt on this tier ends to keep the reserve; zero for none
+		if tier < last {
+			cut = reserveAt
+		}
 		tried := make([]bool, len(tr.Vendors))
 	vendors:
 		for {
@@ -77,7 +88,7 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 				if err := ctx.Err(); err != nil {
 					return c.stopped(err)
 				}
-				att, sent, missing := e.try(ctx, snap, r.ModelName, tier, rv, h.CallID, send)
+				att, sent, missing := e.try(ctx, snap, r.ModelName, tier, rv, h.CallID, send, cut)
 				onAttempt(att)
 				if att.Err == nil {
 					return nil
@@ -87,11 +98,11 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 				}
 				c.add(att, sent)
 				action := ActionFor(rv, att.Err.Kind)
-				if missing {
-					action = core.ActionNextVendor
+				if missing || att.Err.Reserve {
+					action = core.ActionNextVendor // every other try before the last tier is skipped, down to it
 				}
 				if action == core.ActionRetry {
-					if wait, ok := e.retryWait(ctx, retries, att.Err.RetryAfter); ok {
+					if wait, ok := e.retryWait(ctx, retries, att.Err.RetryAfter, cut); ok {
 						if e.sleep(ctx, wait) != nil {
 							return c.err()
 						}
@@ -116,13 +127,21 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 // try makes one try of rv: it builds the target, asks the gate, and sends with
 // the route vendor's timeout. sent is false for a refused target and for a
 // vendor missing from the registry; missing is true for the latter.
-func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tier int, rv core.RouteVendor, callID string, send core.Send) (att core.Attempt, sent, missing bool) {
+//
+// cut, when set, is when the route's reserve for its last tier ends the try: a try that would start then or
+// later is skipped, and one that fails uncommitted after its context ended there is a reserve timeout. Both
+// carry VendorError.Reserve, which the gate never counts.
+func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tier int, rv core.RouteVendor, callID string, send core.Send, cut time.Time) (att core.Attempt, sent, missing bool) {
 	t, err := simple.TargetFor(snap, model, tier, rv)
 	if err != nil {
 		return core.Attempt{
 			Target: core.Target{Project: snap.Project, Model: model, Vendor: rv.Vendor, VendorModel: rv.VendorModel, Route: rv, Tier: tier},
 			Err:    &core.VendorError{Kind: core.ErrServer, Message: "bobr: vendor " + rv.Vendor + " is not registered"},
 		}, false, true
+	}
+	if !cut.IsZero() && !time.Now().Before(cut) {
+		return core.Attempt{Target: t, Err: &core.VendorError{Kind: core.ErrTimeout, Reserve: true,
+			Message: "bobr: skipped to keep the route's reserve_ms for its last tier"}}, false, false
 	}
 	done, refused := e.Gate.Allow(t)
 	if refused != nil {
@@ -132,7 +151,14 @@ func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tie
 	if rv.TimeoutMS > 0 {
 		sctx, cancel = context.WithTimeout(ctx, timeout(rv.TimeoutMS))
 	}
+	if !cut.IsZero() {
+		var stop context.CancelFunc
+		sctx, stop = core.WithReserve(sctx, cut)
+		cancelTimeout := cancel
+		cancel = func() { stop(); cancelTimeout() }
+	}
 	att = e.send(sctx, t, callID, send)
+	att.Err = core.ReserveCut(sctx, att.Err, att.Committed)
 	cancel()
 	done(att.Usage, att.Err)
 	return att, true, false
@@ -164,10 +190,20 @@ func timeout(ms int) time.Duration {
 	return time.Duration(min(int64(ms), math.MaxInt64/int64(time.Millisecond))) * time.Millisecond
 }
 
+// reserveFor is when an attempt on a tier before last, the route's last tier with a vendor, ends to keep reserve
+// for that tier: the call's deadline less reserve. It is zero, keeping nothing, with no reserve or no deadline.
+func reserveFor(ctx context.Context, route []core.Tier, reserve time.Duration) (at time.Time, last int) {
+	last = core.LastTier(route)
+	if dl, ok := ctx.Deadline(); ok && reserve > 0 {
+		at = dl.Add(-reserve)
+	}
+	return at, last
+}
+
 // retryWait is the wait before retry number retries+1 of one target, and
 // whether that retry may be made: under MaxRetries, a wait of at most MaxWait,
-// and a wait that ends before the call's deadline.
-func (e *Engine) retryWait(ctx context.Context, retries int, retryAfter time.Duration) (time.Duration, bool) {
+// and a wait that ends before the call's deadline and before cut, when set.
+func (e *Engine) retryWait(ctx context.Context, retries int, retryAfter time.Duration, cut time.Time) (time.Duration, bool) {
 	maxRetries, maxWait := e.MaxRetries, e.MaxWait
 	if maxRetries == 0 {
 		maxRetries = 2
@@ -188,6 +224,9 @@ func (e *Engine) retryWait(ctx context.Context, retries int, retryAfter time.Dur
 		return 0, false
 	}
 	if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= wait {
+		return 0, false
+	}
+	if !cut.IsZero() && time.Until(cut) <= wait {
 		return 0, false
 	}
 	return wait, true
