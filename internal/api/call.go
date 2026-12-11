@@ -66,6 +66,9 @@ type CallInput struct {
 	JobID       string // the batch job the call belongs to; "" for none
 	CallID      string // a UUID to use as the call id; "" makes a new one
 	AttemptBase int    // attempts already recorded under CallID; this call's rows number from AttemptBase+1
+	// Committed, when set, reports whether a Do attempt has started answering the caller (a realtime socket's
+	// 101): the router then tries no other vendor after that attempt, whatever its error. nil means never.
+	Committed func() bool
 
 	Variant  string         // X-Bobr-Variant, or the native body's variant: the variant to run; "" draws one
 	Override *core.Settings // the native body's settings, merged last; nil for none. Needs Run and a change key
@@ -370,6 +373,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		att.Usage, att.Err = a.attempt(ctx, snap, t, in.Hop, do)
 		att.Usage, att.Err = a.boundUsage(rs.Model, t.Route, att.Usage, att.Err)
 		att.Latency = time.Since(start)
+		if in.Committed != nil && in.Committed() {
+			att.Committed = true // the caller already has this attempt's answer
+		}
 		if att.Err != nil {
 			att.HTTPStatus = att.Err.HTTPStatus
 		} else {

@@ -221,6 +221,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/evaluations", "call"},
 	{"POST", "/v1/audio/transcriptions", "call"},
 	{"POST", "/v1/audio/speech", "call"},
+	{"GET", "/v1/realtime/{kind}", "call"},
 	{"POST", "/v1/ocr", "call"},
 	{"POST", "/v1/images/generations", "call"},
 	{"POST", "/v1/images/edits", "call"},
@@ -481,7 +482,7 @@ var coreEnums = map[string][]string{
 	"ObjectKind": strs(core.AllKinds), // the kinds of registry objects, a subset of Kind
 	"OperationType": strs([]core.OperationType{core.TypeChat, core.TypeEmbedding, core.TypeRerank,
 		core.TypeTranscription, core.TypeSpeech, core.TypeImage, core.TypeVideo, core.TypeOCR,
-		core.TypeEvaluation, core.TypeExternal}),
+		core.TypeEvaluation, core.TypeExternal, core.TypeRealtime}),
 	"ThinkingLevel": strs(core.ThinkingLadder),
 	"ErrorKind":     strs(mapKeys(core.DefaultActions)),
 	"Action":        strs([]core.Action{core.ActionRetry, core.ActionNextVendor, core.ActionNextTier, core.ActionStop}),
@@ -715,7 +716,8 @@ func TestOpenAPIHeadersMatchCore(t *testing.T) {
 		}
 	}
 	for _, h := range []string{core.HeaderCallID, core.HeaderVendor, core.HeaderModel, core.HeaderVariant,
-		core.HeaderCache, core.HeaderCost, core.HeaderFellBack, core.HeaderAttempts, core.HeaderAttemptsTotal} {
+		core.HeaderCache, core.HeaderCost, core.HeaderFellBack, core.HeaderAttempts, core.HeaderAttemptsTotal,
+		core.HeaderError, core.HeaderErrorKind} {
 		if !responseHeaders[h] {
 			t.Errorf("response header %s is on no response in openapi.yaml", h)
 		}

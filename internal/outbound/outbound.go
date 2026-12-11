@@ -30,7 +30,21 @@ var (
 // refusal is logged at Warn on the default logger. It has no overall timeout:
 // each request's context holds its deadline.
 func NewClient(denyPrivate bool) *http.Client {
-	d := &net.Dialer{
+	d := NewDialer(denyPrivate)
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	t.DialContext = d.DialContext
+	t.MaxIdleConnsPerHost = 64
+	return &http.Client{
+		Transport:     t,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// NewDialer returns the dialer NewClient uses: a 30-second connect timeout, TCP keep-alive, and the Allowed
+// check at dial time, after DNS. The realtime relay dials vendor sockets with it.
+func NewDialer(denyPrivate bool) *net.Dialer {
+	return &net.Dialer{
 		Timeout:   30 * time.Second,
 		KeepAlive: 30 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error {
@@ -44,14 +58,6 @@ func NewClient(denyPrivate bool) *http.Client {
 			}
 			return nil
 		},
-	}
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.Proxy = nil
-	t.DialContext = d.DialContext
-	t.MaxIdleConnsPerHost = 64
-	return &http.Client{
-		Transport:     t,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 

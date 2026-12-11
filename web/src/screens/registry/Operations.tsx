@@ -13,7 +13,7 @@ import { byName, editRole, modelsRun, type OpView, opView, type Registry } from 
 import { FROM_LABEL } from './Settings';
 import { type EditTarget, SpecEditor } from './SpecEditor';
 
-export const TYPES: OperationSpec['type'][] = ['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image', 'video', 'ocr', 'evaluation', 'external'];
+export const TYPES: OperationSpec['type'][] = ['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image', 'video', 'ocr', 'evaluation', 'external', 'realtime'];
 
 const sorted = (names: Iterable<string>) => [...new Set(names)].filter(Boolean).sort();
 const byNameOrder = (a: OpView, b: OpView) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);

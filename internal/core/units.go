@@ -29,10 +29,11 @@ const (
 	FactLanguage   = "language"
 	FactDiarize    = "diarize"
 	FactBridge     = "bridge"
+	FactRealtime   = "realtime" // the kind of a realtime socket: listen, speak or agent
 )
 
 // FactKeys is every fact key, sorted.
-var FactKeys = []string{FactBridge, FactDiarize, FactLanguage, FactQuality, FactResolution, FactSize, FactVoice}
+var FactKeys = []string{FactBridge, FactDiarize, FactLanguage, FactQuality, FactRealtime, FactResolution, FactSize, FactVoice}
 
 const (
 	MaxFacts   = 8  // keys in Usage.Facts and in one UnitRule.When
