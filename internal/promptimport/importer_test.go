@@ -51,6 +51,9 @@ type memTarget struct {
 	nextID   int64 // the last change id given
 	// refuseOrigins answers ErrOriginRefused to any origin, as bobr does for a key below admin.
 	refuseOrigins bool
+	// dropOrigins writes a version with no origin and answers the write's change without one, as a bobr older than
+	// origins does: it ignores the origin headers.
+	dropOrigins bool
 }
 
 var errRefused = errors.New("bobr refused the write")
@@ -76,19 +79,23 @@ func (m *memTarget) Get(_ context.Context, kind core.Kind, name string) (int64, 
 	return o.version, o.spec, true, nil
 }
 
-func (m *memTarget) Put(_ context.Context, kind core.Kind, name string, spec any, expected *int64, reason string, origin *Origin) (int64, bool, error) {
+func (m *memTarget) Put(_ context.Context, kind core.Kind, name string, spec any, expected *int64, reason string, origin *Origin) (int64, bool, bool, error) {
 	raw, err := json.Marshal(spec)
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	m.puts = append(m.puts, memPut{kind, name, raw, expected, reason, origin})
 	if len(m.puts) == m.refuseAt {
-		return 0, false, errRefused
+		return 0, false, false, errRefused
 	}
 	if origin != nil && m.refuseOrigins {
-		return 0, false, ErrOriginRefused
+		return 0, false, false, ErrOriginRefused
 	}
-	return m.write(kind, name, raw, expected, reason, origin)
+	if m.dropOrigins {
+		origin = nil
+	}
+	v, changed, err := m.write(kind, name, raw, expected, reason, origin)
+	return v, changed, changed && origin != nil, err
 }
 
 func (m *memTarget) SetOrigin(_ context.Context, id int64, o Origin) error {
@@ -685,6 +692,36 @@ func TestImportStampsEarlierVersions(t *testing.T) {
 	}
 	if sum, err = Import(ctx, src, dst, Options{}); err != nil || sum.OriginsStamped != 0 {
 		t.Fatalf("third run %+v %v, want nothing stamped", sum, err)
+	}
+}
+
+// TestImportOlderBobrDropsOrigins: a bobr older than origins writes each version with no origin and answers 200.
+// The run counts no stamp, warns once and sends no more origins; once bobr takes them, a rerun stamps both versions.
+func TestImportOlderBobrDropsOrigins(t *testing.T) {
+	f, t1, t2 := originFixture()
+	src := clientFor(fakelangfuse.Start(t, fakelangfuse.WithFixture(f)))
+	ctx := context.Background()
+	dst := newTarget()
+	dst.dropOrigins = true
+	sum, err := Import(ctx, src, dst, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := func(w string) bool { return strings.Contains(w, "older than origins") }
+	if sum.VersionsImported != 2 || sum.OriginsStamped != 0 || len(sum.Warnings) != 1 || !older(sum.Warnings[0]) {
+		t.Fatalf("older bobr run %+v", sum)
+	}
+	if len(dst.puts) < 2 || dst.puts[0].Origin == nil || dst.puts[1].Origin != nil {
+		t.Fatalf("puts %+v, want an origin on the first only", dst.puts)
+	}
+
+	dst.dropOrigins = false
+	if sum, err = Import(ctx, src, dst, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	cs := dst.changes["greeting"]
+	if sum.OriginsStamped != 2 || cs[0].OriginAt == nil || !cs[0].OriginAt.Equal(t1) || cs[1].OriginAt == nil || !cs[1].OriginAt.Equal(t2) {
+		t.Fatalf("rerun %+v, changes %+v", sum, cs)
 	}
 }
 

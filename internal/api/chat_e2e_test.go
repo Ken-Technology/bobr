@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,8 +22,15 @@ import (
 // through bobr to fake-a, answered with the X-Bobr headers, and one ledger row read through the CLI.
 func TestOpenAIChatEndToEnd(t *testing.T) {
 	srv := servertest.Start(t)
-	fakeA := fakevendor.Start(t)
+	// Another program on the machine may still poll a port the system just gave fake-a, such as a test's bobr
+	// that checked its port was free, closed it and asks GET /healthz while it migrates. fake-a answers only under
+	// a path of its own, so such a request lands in its Strays and never in the Requests this test counts.
+	fakeA := fakevendor.StartIsolated(t)
 	srv.RegisterSlice(t, fakeA, nil)
+	strayProbe(t, fakeA)
+	if len(fakeA.Strays()) == 0 {
+		t.Fatal("the stray probe did not reach fake-a's port")
+	}
 
 	req, err := http.NewRequest("POST", srv.URL+"/v1/chat/completions",
 		strings.NewReader(`{"messages":[{"role":"user","content":"Say hi"}],"model":"small-1"}`))
@@ -152,4 +160,20 @@ func TestOpenAIChatEndToEnd(t *testing.T) {
 	if row.ThinkingAsked != core.ThinkingLow || row.ThinkingSent != core.ThinkingLow || !row.Trusted || row.Source != "gateway" || row.CacheStatus != "off" {
 		t.Fatalf("row = %+v", row)
 	}
+}
+
+// strayProbe sends GET /healthz to the root of v's host and port, as another program on the machine does when
+// the system gives v a port that program's server held or was about to bind.
+func strayProbe(t *testing.T, v *fakevendor.Vendor) {
+	t.Helper()
+	u, err := url.Parse(v.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get("http://" + u.Host + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
 }

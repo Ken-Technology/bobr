@@ -20,11 +20,13 @@ func TestRelaySpeak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.URL != "wss://api.deepgram.com/v2/speak?encoding=linear16&mip_opt_out=true&model=flux-drew-en&sample_rate=24000" || !plan.ExtraBodySent {
-		t.Fatalf("URL %s, claim's body sent %v", plan.URL, plan.ExtraBodySent)
+	// The caller's messages are JSON text: a binary one, which the meter cannot read, never reaches the vendor.
+	if plan.URL != "wss://api.deepgram.com/v2/speak?encoding=linear16&mip_opt_out=true&model=flux-drew-en&sample_rate=24000" || !plan.ExtraBodySent ||
+		!plan.CallerTextOnly {
+		t.Fatalf("URL %s, claim's body sent %v, text only %v", plan.URL, plan.ExtraBodySent, plan.CallerTextOnly)
 	}
 	plan, err = relayOf(t, target("https://api.eu.deepgram.com", "aura-2-thalia-en", optOut), core.RealtimeSpeak, "encoding=mulaw")
-	if err != nil || plan.URL != "wss://api.eu.deepgram.com/v1/speak?encoding=mulaw&mip_opt_out=true&model=aura-2-thalia-en" {
+	if err != nil || plan.URL != "wss://api.eu.deepgram.com/v1/speak?encoding=mulaw&mip_opt_out=true&model=aura-2-thalia-en" || !plan.CallerTextOnly {
 		t.Fatalf("v1: %v %v", plan, err)
 	}
 	_, err = relayOf(t, tg, core.RealtimeSpeak, "voice=x")

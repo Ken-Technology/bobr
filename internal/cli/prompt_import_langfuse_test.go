@@ -636,6 +636,49 @@ func TestImportLangfuseServerWithoutStamps(t *testing.T) {
 	}
 }
 
+// TestImportLangfuseServerDropsOrigins: a bobr older than origins ignores the origin headers of a write and answers
+// 200 with a change that has no origin. The first run counts no stamp and warns once; once bobr takes origins, a
+// rerun stamps both versions.
+func TestImportLangfuseServerDropsOrigins(t *testing.T) {
+	s, lf := importStart(t, fakelangfuse.WithFixture(datedTwo()))
+	target, err := url.Parse(s.Env["BOBR_URL"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var withOrigin atomic.Int32
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(core.HeaderOriginAt) != "" {
+			withOrigin.Add(1)
+		}
+		r.Header.Del(core.HeaderOriginAt)
+		r.Header.Del(core.HeaderOriginBy)
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(hs.Close)
+	newer := s.Env["BOBR_URL"]
+	s.Env["BOBR_URL"] = hs.URL
+
+	out, errOut, code := s.CLI(t, importArgs(lf)...)
+	if code != 0 || !strings.Contains(out, "2 versions imported, 0 labels moved, 0 origins stamped") ||
+		strings.Count(out, "warning: origins not kept: this bobr is older than origins") != 1 {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	if n := withOrigin.Load(); n != 1 {
+		t.Errorf("%d writes sent an origin, want 1: its answer says bobr keeps none", n)
+	}
+	for _, c := range importChanges(t, s, core.KindPrompt, "dated/two") {
+		if c.OriginAt != nil {
+			t.Fatalf("change %+v has an origin the older bobr dropped", c)
+		}
+	}
+
+	s.Env["BOBR_URL"] = newer
+	if out := s.MustCLI(t, importArgs(lf)...); !strings.Contains(out, "0 versions imported, 0 labels moved, 2 origins stamped") {
+		t.Fatalf("rerun printed %q", out)
+	}
+}
+
 // TestImportLangfuseStoppedCountsStamps: an admin rerun stamps dated/two's versions, then bobr refuses the write of
 // a prompt added in Langfuse since. Each stamp wrote an origin change, so the stopped line counts them.
 func TestImportLangfuseStoppedCountsStamps(t *testing.T) {

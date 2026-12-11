@@ -103,3 +103,34 @@ func TestDeepgramRealtimeSpeakExtraField(t *testing.T) {
 		t.Fatalf("row = %+v", r)
 	}
 }
+
+// A Speak message sent as a binary frame: the speak meter reads only text, so bobr refuses it with 1008 before the
+// vendor gets any of it, and the row is bad_request. The text Speak before it still reaches the vendor and bills.
+func TestDeepgramRealtimeSpeakBinaryRefused(t *testing.T) {
+	srv, fake := dgSetup(t)
+	for _, args := range [][]string{
+		{"model", "add", "aura-live", "--type", "realtime", "--tier", "fake-dg=aura-2-thalia-en"},
+		{"price", "set", "aura-live", "--per-unit", "0.00003", "--unit-kind", "character"},
+		{"op", "add", "call.say", "--group", "support", "--type", "realtime", "--model", "aura-live"},
+	} {
+		srv.MustCLI(t, args...)
+	}
+	conn, resp := realtimeDial(t, srv, "/v1/realtime/speak?encoding=linear16", core.HeaderOperation, "call.say")
+	in := realtimeFrames(conn)
+	_ = conn.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(`{"type":"Speak","text":"hi"}`), true))
+	_ = conn.WriteRaw(wsproto.Encode(wsproto.OpBinary, []byte(`{"type":"Speak","text":"hello there"}`), true))
+	code := 0
+	for code == 0 {
+		if f := realtimeNext(t, in); f.Opcode == wsproto.OpClose {
+			code, _ = wsproto.CloseCode(f.Payload)
+		}
+	}
+	r := realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)[0]
+	if code != wsproto.ClosePolicy || r.Status != "error" || r.ErrorKind != core.ErrBadRequest || r.Usage.Units != 2 || !r.Usage.UnitsCounted {
+		t.Fatalf("close %d, row %+v", code, r)
+	}
+	sock, _ := dgSocketRequest(fake, "GET /v1/speak")
+	if len(sock.Messages) != 1 || string(sock.Messages[0].Data) != `{"type":"Speak","text":"hi"}` {
+		t.Fatalf("the vendor got %d messages", len(sock.Messages))
+	}
+}
