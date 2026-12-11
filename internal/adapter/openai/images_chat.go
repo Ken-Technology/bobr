@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -148,14 +149,19 @@ func imageChatDecode(status int, raw []byte, t core.Target) (*core.ImageResponse
 	return out, &core.VendorError{Kind: core.ErrEmptyOutput, HTTPStatus: status, Message: "the vendor answered no image"}
 }
 
-// imageChatData is one entry of message.images as an image: the data of a base64 data URI as B64JSON, or an http or
-// https URL as URL. ok is false for any other entry.
+// imageChatTypes are the media types a chat answer's base64 data URI may name for bobr to pass it on as an image.
+var imageChatTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
+
+// imageChatData is one entry of message.images as an image: the data of a base64 data URI of an imageChatTypes type
+// (data:image/jpeg;base64,..., in any case) as B64JSON with that type as MIME, or an http or https URL as URL. ok is
+// false for any other entry, a data URI of another type included: it is no image bobr can pass on.
 func imageChatData(s string) (d core.ImageData, ok bool) {
 	if head, data, found := strings.Cut(s, ","); found && strings.HasPrefix(strings.ToLower(head), "data:") {
-		if !strings.HasSuffix(strings.ToLower(head), ";base64") || data == "" {
+		mime, b64 := strings.CutSuffix(strings.ToLower(head)[len("data:"):], ";base64")
+		if !b64 || data == "" || !slices.Contains(imageChatTypes, mime) {
 			return d, false
 		}
-		return core.ImageData{B64JSON: data}, true
+		return core.ImageData{B64JSON: data, MIME: mime}, true
 	}
 	if u, err := url.Parse(s); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
 		return core.ImageData{URL: s}, true

@@ -96,9 +96,9 @@ func TestImageChatRequest(t *testing.T) {
 	}
 }
 
-// The answer: every image of every choice, in order; a base64 data URI as b64_json, an http or https URL as url,
-// anything else skipped. The usage is chat's, with the image tokens, one unit per image and the host's cost when
-// the dialect reads one.
+// The answer: every image of every choice, in order; a base64 data URI of a PNG, JPEG, WebP or GIF as b64_json with
+// its media type, an http or https URL as url, anything else skipped. The usage is chat's, with the image tokens, one
+// unit per image and the host's cost when the dialect reads one.
 func TestImageChatAnswer(t *testing.T) {
 	answer := func(choices string) []byte {
 		return []byte(`{"id":"gen-1","object":"chat.completion","choices":` + choices + `}`)
@@ -112,19 +112,24 @@ func TestImageChatAnswer(t *testing.T) {
 		body []byte
 		want []core.ImageData
 	}{
-		{"one data URI", chatImageOK, []core.ImageData{{B64JSON: "aGk="}}},
+		{"one data URI", chatImageOK, []core.ImageData{{B64JSON: "aGk=", MIME: "image/png"}}},
 		{"two images over two choices", answer(`[` + choice(image("data:image/png;base64,aGk=")) + `,` + choice(image("data:image/webp;base64,eW8=")) + `]`),
-			[]core.ImageData{{B64JSON: "aGk="}, {B64JSON: "eW8="}}},
+			[]core.ImageData{{B64JSON: "aGk=", MIME: "image/png"}, {B64JSON: "eW8=", MIME: "image/webp"}}},
 		{"two images in one choice", answer(`[` + choice(image("data:image/png;base64,aGk="), image("https://img.example.com/b.png")) + `]`),
-			[]core.ImageData{{B64JSON: "aGk="}, {URL: "https://img.example.com/b.png"}}},
+			[]core.ImageData{{B64JSON: "aGk=", MIME: "image/png"}, {URL: "https://img.example.com/b.png"}}},
+		{"each image type, in any case", answer(`[` + choice(image("data:image/jpeg;base64,/9g="), image("DATA:IMAGE/GIF;BASE64,R0k="),
+			image("data:Image/WebP;base64,UklG")) + `]`),
+			[]core.ImageData{{B64JSON: "/9g=", MIME: "image/jpeg"}, {B64JSON: "R0k=", MIME: "image/gif"}, {B64JSON: "UklG", MIME: "image/webp"}}},
 		{"an https URL", answer(`[` + choice(image("https://img.example.com/a.png?sig=1")) + `]`),
 			[]core.ImageData{{URL: "https://img.example.com/a.png?sig=1"}}},
 		{"an http URL", answer(`[` + choice(image("http://img.example.com/a.png")) + `]`),
 			[]core.ImageData{{URL: "http://img.example.com/a.png"}}},
 		{"entries that are no image are skipped",
 			answer(`[` + choice(image("ftp://x"), image("data:image/png,aGk="), image(""), image("data:image/png;base64"), `{"type":"image_url"}`,
-				image("javascript:x"), image("data:image/png;base64,aGk=")) + `]`),
-			[]core.ImageData{{B64JSON: "aGk="}}},
+				image("javascript:x"), image("data:text/html;base64,PHNjcmlwdD4="), image("data:image/svg+xml;base64,PHN2Zz4="),
+				image("data:application/octet-stream;base64,aGk="), image("data:;base64,aGk="), image("data:image/png;charset=x;base64,aGk="),
+				image("data:image/png;base64,aGk=")) + `]`),
+			[]core.ImageData{{B64JSON: "aGk=", MIME: "image/png"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv, _ := imageServer(t, 200, nil, c.body)
@@ -197,6 +202,9 @@ func TestImageChatRefusals(t *testing.T) {
 		{"stop and no image", 200, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"I cannot draw that."}}],` + usage + `}`,
 			core.ErrEmptyOutput, true},
 		{"no choices", 200, `{"choices":[],` + usage + `}`, core.ErrEmptyOutput, true},
+		{"only a data URI that is no image", 200, `{"choices":[{"finish_reason":"stop","message":{"images":[` +
+			`{"type":"image_url","image_url":{"url":"data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=="}}]}}],` + usage + `}`,
+			core.ErrEmptyOutput, true},
 		{"an images answer", 200, `{"data":[]}`, core.ErrBadOutput, false},
 		{"choices null", 200, `{"choices":null}`, core.ErrBadOutput, false},
 		{"not JSON", 200, `not json`, core.ErrBadOutput, false},
