@@ -458,6 +458,7 @@ var wantSchema = map[string][]string{
 		"tenant text NO", "entity text NO", "unit text NO", "est_input_tokens integer NO", "bytes bigint NO",
 		"sensitive boolean NO", "request bytea YES", "result bytea YES", "error_kind text NO", "error_message text NO",
 		"cost_usd double precision NO", "updated_at timestamp with time zone NO",
+		"privacy text NO", // 1021
 	},
 	"batch_chunks": {
 		"id uuid NO", "job_id uuid NO", "project text NO", "lane text NO", "model text NO", "vendor text NO",

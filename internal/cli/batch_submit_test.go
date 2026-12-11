@@ -270,6 +270,8 @@ func TestSubmitBadLineSendsNothing(t *testing.T) {
 		{"noid.jsonl", `{"request": {"messages": []}}` + "\n", ":1: "},
 		{"unknown.jsonl", `{"custom_id": "a", "reqest": {}}` + "\n", ":1: "},
 		{"both.jsonl", `{"custom_id": "a", "request": {"messages": []}, "embed": {"input": ["x"]}}` + "\n", ":1: "},
+		{"region.jsonl", nativeRow("a") + "\n" + strings.Replace(nativeRow("b"), `"custom_id"`, `"privacy": {"regions": ["EU"]}, "custom_id"`, 1) + "\n",
+			":2: privacy.regions"},
 	} {
 		_, errOut, code = srv.CLI(t, "batch", "submit", submitFile(t, c.name, c.content), "--op", "support.reply")
 		if code != cli.ExitUsage || !strings.Contains(errOut, c.want) {
@@ -300,8 +302,8 @@ func TestSubmitBadLineSendsNothing(t *testing.T) {
 }
 
 // TestSubmitOpenAIFormat proves --format openai turns each OpenAI batch line into a native row: the chat
-// body through openai.DecodeRequest, the embeddings body's input and dimensions into embed; and that a line
-// with another URL exits 2.
+// body through openai.DecodeRequest, the embeddings body's input and dimensions into embed, a privacy object
+// into the row's privacy; and that a line with another URL, or a privacy that is not that object, exits 2.
 func TestSubmitOpenAIFormat(t *testing.T) {
 	srv, rec := submitServer(t)
 	bodies := []string{
@@ -311,7 +313,11 @@ func TestSubmitOpenAIFormat(t *testing.T) {
 	}
 	var file strings.Builder
 	for i, body := range bodies {
-		fmt.Fprintf(&file, `{"custom_id": "q-%d", "method": "POST", "url": "/v1/chat/completions", "body": %s}`+"\n", i+1, body)
+		privacy := ""
+		if i == 0 {
+			privacy = `"privacy": {"zdr": true}, `
+		}
+		fmt.Fprintf(&file, `{"custom_id": "q-%d", "method": "POST", "url": "/v1/chat/completions", %s"body": %s}`+"\n", i+1, privacy, body)
 	}
 	out, errOut, code := srv.CLI(t, "batch", "submit", submitFile(t, "openai.jsonl", file.String()), "--op", "support.reply", "--format", "openai", "--json")
 	if code != cli.ExitOK {
@@ -334,6 +340,9 @@ func TestSubmitOpenAIFormat(t *testing.T) {
 		if rows[i].CustomID != fmt.Sprintf("q-%d", i+1) || rows[i].Embed != nil || !bytes.Equal(got, exp) {
 			t.Errorf("row %d: custom_id %q, request %s; want q-%d and %s", i, rows[i].CustomID, got, i+1, exp)
 		}
+	}
+	if rows[0].Privacy == nil || !rows[0].Privacy.ZDR || rows[1].Privacy != nil {
+		t.Errorf("privacy %+v and %+v, want zdr on the first row only", rows[0].Privacy, rows[1].Privacy)
 	}
 
 	// Embedding lines: input as a string or a list, and dimensions.
@@ -365,6 +374,9 @@ func TestSubmitOpenAIFormat(t *testing.T) {
 		`{"custom_id": "x-1", "method": "POST", "url": "/v1/embeddings", "body": {"input": ""}}`,
 		`{"custom_id": "x-1", "method": "POST", "url": "/v1/embeddings", "body": {"input": ["one", ""]}}`,
 		`{"method": "POST", "url": "/v1/chat/completions", "body": {"messages": [{"role": "user", "content": "x"}]}}`,
+		`{"custom_id": "x-1", "method": "POST", "url": "/v1/chat/completions", "privacy": "zdr", "body": {"messages": [{"role": "user", "content": "x"}]}}`,
+		`{"custom_id": "x-1", "method": "POST", "url": "/v1/chat/completions", "privacy": {"zdr": true, "color": 1}, "body": {"messages": [{"role": "user", "content": "x"}]}}`,
+		`{"custom_id": "x-1", "method": "POST", "url": "/v1/chat/completions", "privacy": {"regions": ["EU"]}, "body": {"messages": [{"role": "user", "content": "x"}]}}`,
 	} {
 		good := `{"custom_id": "ok-1", "method": "POST", "url": "/v1/chat/completions", "body": ` + bodies[0] + `}`
 		path := submitFile(t, "bad.jsonl", good+"\n"+line+"\n")

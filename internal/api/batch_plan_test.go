@@ -193,6 +193,7 @@ func TestPlanRoute(t *testing.T) {
 		{"DeadlinePicksLane", bpDeadlinePicksLane},
 		{"NoBatch", bpNoBatch},
 		{"Privacy", bpPrivacy},
+		{"RowPrivacy", bpRowPrivacy},
 		{"UnknownOperation", bpUnknownOperation},
 		{"Limits", bpLimits},
 		{"EveryWave", bpEveryWave},
@@ -322,6 +323,59 @@ func bpPrivacy(t *testing.T, srv *bpServer) {
 	resp, body := srv.post(t, "", bpBody(`{"operation":"support.summarize"}`, []string{bpRow("a", "t-open"), bpRow("b", bpRefused)}))
 	wantError(t, resp, body, http.StatusBadRequest, "invalid",
 		`the rows of tenant "t-refused", entity "" and unit "" do not resolve: tenant t-refused is blocked`)
+}
+
+// bpWithPrivacy is row with its own privacy, the JSON object need.
+func bpWithPrivacy(row, need string) string {
+	return strings.Replace(row, `"request":`, `"privacy":`+need+`,"request":`, 1)
+}
+
+// A row's own privacy narrows its resolve as a call's does: of one tenant's rows, those that carry a requirement
+// plan on sync, noted privacy_unmet, and those that carry none go to the vendor batch. A requirement no vendor
+// meets is no plan, and a bad one is refused. A security rule. fake-a claims no-training from here on; no later
+// case carries a requirement, so the claim changes none of their plans.
+func bpRowPrivacy(t *testing.T, srv *bpServer) {
+	srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"privacy":{"no_training":"account","evidence":"test DPA, section 4"}}`,
+		"--reason", "test")
+	var rows []string
+	var private []int64
+	for i := range 6 {
+		row := bpRow(fmt.Sprintf("q%d", i), "t-open")
+		if i%2 == 0 {
+			row = bpWithPrivacy(row, `{"no_training":true}`)
+			private = append(private, int64(i))
+		}
+		rows = append(rows, row)
+	}
+	p, _ := srv.plan(t, "", bpBody(`{"operation":"support.summarize"}`, rows))
+	if on, _ := bpOn(p); !reflect.DeepEqual(on, map[string]int{"fake-a@sync": 3, "fake-a@batch": 3}) {
+		t.Fatalf("rows %v; want the 3 private rows on fake-a@sync and the other 3 on fake-a@batch: %+v", on, p.Assignments)
+	}
+	for _, a := range p.Assignments {
+		if a.Target.String() == "fake-a@sync" && !slices.Equal(a.Rows, private) {
+			t.Fatalf("the sync assignment holds rows %v, want the private rows %v", a.Rows, private)
+		}
+	}
+	i := slices.IndexFunc(p.Notes, func(n core.PlanNote) bool { return n.Code == "privacy_unmet" })
+	if i < 0 || p.Notes[i].Rows != 3 {
+		t.Fatalf("notes %+v; want privacy_unmet for the 3 private rows", p.Notes)
+	}
+
+	// No vendor claims zero retention: the row's group does not resolve, and the answer says why.
+	resp, body := srv.post(t, "", bpBody(`{"operation":"support.summarize"}`, []string{bpWithPrivacy(bpRow("z", "t-open"), `{"zdr":true}`)}))
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+	if msg, _ := at(decode(t, body), "error", "message").(string); !strings.HasPrefix(msg,
+		`the rows of tenant "t-open", entity "", unit "" and privacy "zdr" do not resolve: `) ||
+		!strings.Contains(msg, "no vendor of model small-1 meets zdr") {
+		t.Fatalf("a requirement no vendor meets: %s", body)
+	}
+
+	// A region label must be lowercase, as in a call's privacy.
+	resp, body = srv.post(t, "", bpBody(`{"operation":"support.summarize"}`, []string{bpWithPrivacy(bpRow("e", "t-open"), `{"regions":["EU"]}`)}))
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+	if msg, _ := at(decode(t, body), "error", "message").(string); !strings.HasPrefix(msg, "rows[0]: privacy.regions") {
+		t.Fatalf("a bad region: %s", body)
+	}
 }
 
 func bpUnknownOperation(t *testing.T, srv *bpServer) {

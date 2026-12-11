@@ -161,6 +161,22 @@ func TestAddBatchRowsSkipsAndNumbers(t *testing.T) {
 }
 
 // Only a draft or a running open job takes rows.
+// A row's privacy is stored and read back; a row without one reads "".
+func TestBatchRowPrivacyStored(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	job := createJob(t, st, newJob("app", "support.reply"), "", nil)
+	rows := rowsOf("a", "b")
+	rows[0].Privacy = "zdr, region=eu"
+	if _, _, err := st.AddBatchRows(ctx, "p1", job.ID, rows, core.BatchMaxJobRows, core.BatchMaxJobBytes, core.BatchCaps{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.QueuedRows(ctx, job.ID, 10)
+	if err != nil || len(got) != 2 || got[0].Privacy != "zdr, region=eu" || got[1].Privacy != "" {
+		t.Fatalf("rows %+v, %v", got, err)
+	}
+}
+
 func TestAddBatchRowsStateRule(t *testing.T) {
 	ctx := context.Background()
 	st := batchStore(t)

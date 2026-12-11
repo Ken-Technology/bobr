@@ -69,7 +69,7 @@ func collectChunks(rows pgx.Rows) ([]core.BatchChunk, error) {
 
 // rowColumnsNoText is rowColumns with request and result read as NULL.
 const rowColumnsNoText = `job_id::text, seq, id::text, custom_id, state, lane, attempts, attempt_log, coalesce(chunk_id::text, ''),
-	excluded, tenant, entity, unit, est_input_tokens, bytes, NULL::bytea, NULL::bytea, error_kind, error_message, cost_usd,
+	excluded, tenant, entity, unit, privacy, est_input_tokens, bytes, NULL::bytea, NULL::bytea, error_kind, error_message, cost_usd,
 	sensitive, updated_at`
 
 // collectRows reads every row of rows with scanRow.

@@ -129,10 +129,11 @@ func insertRows(ctx context.Context, tx pgx.Tx, project, jobID string, rows []co
 
 	seq := counts.Total
 	_, err = tx.CopyFrom(ctx, pgx.Identifier{"batch_rows"},
-		[]string{"job_id", "seq", "id", "custom_id", "state", "tenant", "entity", "unit", "est_input_tokens", "bytes", "sensitive", "request"},
+		[]string{"job_id", "seq", "id", "custom_id", "state", "tenant", "entity", "unit", "privacy", "est_input_tokens", "bytes",
+			"sensitive", "request"},
 		pgx.CopyFromSlice(len(keep), func(i int) ([]any, error) {
 			r := keep[i]
-			return []any{jobID, seq + int64(i), r.ID, r.CustomID, string(core.RowQueued), r.Tenant, r.Entity, r.Unit,
+			return []any{jobID, seq + int64(i), r.ID, r.CustomID, string(core.RowQueued), r.Tenant, r.Entity, r.Unit, r.Privacy,
 				int32(r.EstInputTokens), r.Bytes, r.Sensitive, r.Request}, nil
 		}))
 	if err != nil {
@@ -156,7 +157,7 @@ func terminalRow(s core.RowState) bool { return slices.Contains(terminalRowState
 
 // rowColumns is what scanRow reads, in its order.
 const rowColumns = `job_id::text, seq, id::text, custom_id, state, lane, attempts, attempt_log, coalesce(chunk_id::text, ''),
-	excluded, tenant, entity, unit, est_input_tokens, bytes, request, result, error_kind, error_message, cost_usd,
+	excluded, tenant, entity, unit, privacy, est_input_tokens, bytes, request, result, error_kind, error_message, cost_usd,
 	sensitive, updated_at`
 
 func scanRow(row pgx.Row) (core.BatchRow, error) {
@@ -164,7 +165,7 @@ func scanRow(row pgx.Row) (core.BatchRow, error) {
 	var state, errorKind string
 	var attemptLog []byte
 	if err := row.Scan(&r.JobID, &r.Seq, &r.ID, &r.CustomID, &state, &r.Lane, &r.Attempts, &attemptLog, &r.ChunkID,
-		&r.Excluded, &r.Tenant, &r.Entity, &r.Unit, &r.EstInputTokens, &r.Bytes, &r.Request, &r.Result, &errorKind,
+		&r.Excluded, &r.Tenant, &r.Entity, &r.Unit, &r.Privacy, &r.EstInputTokens, &r.Bytes, &r.Request, &r.Result, &errorKind,
 		&r.ErrorMessage, &r.CostUSD, &r.Sensitive, &r.UpdatedAt); err != nil {
 		return r, err
 	}

@@ -13,7 +13,7 @@ A batch job is one operation run on many rows by a deadline. bobr picks a lane f
 | Word | What it is |
 | -- | -- |
 | Job | One operation, a deadline, and up to 1,000,000 rows. Its id is a UUIDv7 |
-| Row | One request in a job: a chat `request` or an embedding `embed`, your `custom_id` (unique in the job), and an optional `tenant`, `entity` and `unit`. A row is one call in the ledger: its id is the call id of all its attempts |
+| Row | One request in a job: a chat `request` or an embedding `embed`, your `custom_id` (unique in the job), and an optional `tenant`, `entity`, `unit` and `privacy` (the object a call's `privacy` is: `{"zdr": true}`). A row is one call in the ledger: its id is the call id of all its attempts |
 | Lane | How a row runs: `sync` (a normal call), `flex` (a normal call at a cheaper, slower service tier) or `batch` (a vendor's batch API) |
 | Target | One route entry: a vendor on one lane, written `vendor@lane`, like `fake-a@batch` |
 | Chunk | Rows sent to one target together: one vendor batch, or one run of sync or flex calls |
@@ -89,7 +89,7 @@ bobr finds a batch whose create got no answer by `metadata.bobr_chunk`. A vendor
 
 A new vendor with no `expected_minutes` gets no batch work for a deadline under a day until 10 of its batches have run: bobr does not guess that a vendor is fast. A vendor write needs role `admin`.
 
-Each line of a vendor batch is built by the same code as a live call to that vendor, so tools, JSON output, thinking and cache hints mean the same in a batch. Rows cross formats: a row that came in as an OpenAI request can run on Anthropic's batch API and comes back in the same shape as the others. bobr sends the vendor its own custom ids (`r`, the row's number in base 36, `-`, the attempt: `r2r-1` is row 99, attempt 1), never yours. Your `custom_id`, tenant, entity and unit stay in bobr.
+Each line of a vendor batch is built by the same code as a live call to that vendor, so tools, JSON output, thinking and cache hints mean the same in a batch. Rows cross formats: a row that came in as an OpenAI request can run on Anthropic's batch API and comes back in the same shape as the others. bobr sends the vendor its own custom ids (`r`, the row's number in base 36, `-`, the attempt: `r2r-1` is row 99, attempt 1), never yours. Your `custom_id`, tenant, entity, unit and privacy stay in bobr.
 
 ## A job's life
 
@@ -105,14 +105,14 @@ A row is `queued` (waiting for the plan), `running` (in a chunk), then `succeede
 
 - **The operation must be registered** when the job is created; a job never registers one. An operation with `no_batch: true` refuses jobs: a job, a file or a plan naming it answers 400 `batch_refused`, and nothing is stored. Live calls are not touched.
 - **A sensitive operation runs as a job.** Its rows are sealed at rest like every row, and each row's request and answer text are deleted the first time its result is read: a later read returns the row with `text_deleted: true` and no answer. Text never read goes when the results expire. The vendor keeps the text for its batch window, up to 29 days. That is the one exception to "sensitive means never stored" ([Capture and sensitive calls](concepts/capture-and-sensitive-calls.md)).
-- **A privacy requirement runs on sync only.** Rows whose resolved config carries one ([Tenancy](tenancy.md)) get no flex or batch target, noted `privacy_unmet`.
+- **A privacy requirement runs on sync only.** Rows whose resolved config carries one ([Tenancy](tenancy.md)) get no flex or batch target, noted `privacy_unmet`. A row's own `privacy` counts too: it narrows the requirement the row resolves with, as a call's `privacy` does, and the row's call carries it. A bad one, such as a region label in capitals, refuses the add with 400 `invalid`.
 - **When a job ends** (completed, or canceled after it started), bobr sends one notification to each channel the project setting `batch.notify` names, with the job and no row text, and writes a `notified` event with the channel and any error.
 
 ## How the plan picks a lane
 
 A job's deadline is `within` (a duration from `5m` to `168h`, counted from the start; `24h` when neither is given) or `deadline` (a time). Every tick, the plan takes the queued rows and, per row, the targets its resolved model offers on the lanes the job allows (`lanes`, all three by default). It estimates each target's finish from its measured turnaround at the job's `confidence` (0.95 by default), and sends each row to the cheapest target that fits, filling targets up to their capacity (free vendor batch slots, `max_rows`, `max_bytes`, the queued-token cap). A batch target fits when its queue wait plus turnaround leaves a margin before the deadline: the larger of 30 seconds and 5% of the time left.
 
-Rows resolve as live calls do, grouped by tenant, entity and unit, so A/B variants, overrides, privacy and budgets apply per row, and a model switch reaches rows not yet planned.
+Rows resolve as live calls do, grouped by tenant, entity, unit and privacy, so A/B variants, overrides, privacy and budgets apply per row, and a model switch reaches rows not yet planned.
 
 **`escalate`** says what happens when a vendor batch runs late:
 
@@ -226,7 +226,7 @@ Any key may create a job. A `call` key sees and acts on only the jobs and files 
 
 ## The OpenAI-compatible routes
 
-The OpenAI client's batch flow works against bobr: upload a JSONL file to `/v1/files` with purpose `batch`, create a batch on it with `/v1/batches`, poll it, then download its output file. Each line is `{"custom_id", "method": "POST", "url", "body"}` with url `/v1/chat/completions` or `/v1/embeddings`, at most 1 MiB a line and 200 MiB a file. The upload is read as it streams: each line is checked and stored as a row of a draft job, so a bad line is refused at once.
+The OpenAI client's batch flow works against bobr: upload a JSONL file to `/v1/files` with purpose `batch`, create a batch on it with `/v1/batches`, poll it, then download its output file. Each line is `{"custom_id", "method": "POST", "url", "body"}`, with an optional `privacy` object such as `{"zdr": true}` (the row's own requirement, as above), url `/v1/chat/completions` or `/v1/embeddings`, at most 1 MiB a line and 200 MiB a file. The upload is read as it streams: each line is checked and stored as a row of a draft job, so a bad line is refused at once.
 
 ```python
 import os

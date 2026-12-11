@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -562,12 +563,16 @@ type readFault struct{ cause error }
 func (e readFault) Error() string   { return "the file could not be read: " + e.cause.Error() }
 func (e readFault) Unwrap() []error { return []error{core.ErrInvalid, e.cause} }
 
-// lineKeys are the keys of a line, each required.
-var lineKeys = []string{"custom_id", "method", "url", "body"}
+// lineKeys are the keys of a line, each required; optionalLineKeys may be there too.
+var (
+	lineKeys         = []string{"custom_id", "method", "url", "body"}
+	optionalLineKeys = []string{"privacy"}
+)
 
-// decodeLine reads line n of an upload for a job of operation op of type typ: a JSON object with exactly
-// custom_id, method POST, url the operation type's batch url, and the body that url takes. The body's model is
-// not kept: the operation picks the model. Each error names the line and what is wrong.
+// decodeLine reads line n of an upload for a job of operation op of type typ: a JSON object with custom_id,
+// method POST, url the operation type's batch url, and the body that url takes, and optionally privacy, the
+// object a call's privacy is. The body's model is not kept: the operation picks the model. Each error names the
+// line and what is wrong.
 func decodeLine(n int, line []byte, op string, typ core.OperationType) (core.BatchRowIn, error) {
 	bad := func(format string, args ...any) (core.BatchRowIn, error) {
 		return core.BatchRowIn{}, core.Errorf(core.ErrInvalid, "line %d: "+format, append([]any{n}, args...)...)
@@ -581,7 +586,7 @@ func decodeLine(n int, line []byte, op string, typ core.OperationType) (core.Bat
 	}
 	for k := range top {
 		if !isLineKey(k) {
-			return bad("unknown key %q: a line holds exactly custom_id, method, url and body", cut(k, 64))
+			return bad("unknown key %q: a line holds custom_id, method, url and body, and may hold privacy", cut(k, 64))
 		}
 	}
 	var customID, method, url string
@@ -607,6 +612,17 @@ func decodeLine(n int, line []byte, op string, typ core.OperationType) (core.Bat
 		return bad("url %s does not match operation %s, which is %s: its lines use %s", url, op, typ, want)
 	}
 	row := core.BatchRowIn{CustomID: customID}
+	if raw, ok := top["privacy"]; ok {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&row.Privacy) != nil {
+			return bad("privacy must be an object of zdr, no_training and regions, as a call's privacy")
+		}
+		// The page's row checks check it again; here a bad label names its line.
+		if err := core.ValidatePrivacyNeed(row.Privacy); err != nil {
+			return bad("%v", err)
+		}
+	}
 	if typ == core.TypeEmbedding {
 		req, err := decodeEmbedBody(top["body"])
 		if err != nil {
@@ -627,12 +643,7 @@ func decodeLine(n int, line []byte, op string, typ core.OperationType) (core.Bat
 }
 
 func isLineKey(k string) bool {
-	for _, want := range lineKeys {
-		if k == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(lineKeys, k) || slices.Contains(optionalLineKeys, k)
 }
 
 // The embeddings route's limits, copied: its decoder is unexported in package api.

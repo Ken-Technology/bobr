@@ -180,17 +180,31 @@ func priorStats(lane string, vb core.VendorBatch) core.TargetStats {
 	return st
 }
 
-// groupKey is a row's (tenant, entity, unit).
-type groupKey struct{ Tenant, Entity, Unit string }
+// groupKey is a row's (tenant, entity, unit, privacy), privacy in the header form: rows resolve together only when
+// all four match.
+type groupKey struct{ Tenant, Entity, Unit, Privacy string }
 
-// resolveGroup is the sync resolve of the job's operation for one group, under
+// rowGroup is r's group.
+func rowGroup(r core.BatchRow) groupKey { return groupKey{r.Tenant, r.Entity, r.Unit, r.Privacy} }
+
+// need is the group's privacy requirement; nil for none. The rows' privacy was checked when they were added, so
+// it parses; one that does not fails the group's resolve rather than plan the rows as needing nothing.
+func (g groupKey) need() (*core.PrivacyNeed, error) {
+	return core.ParsePrivacy(g.Privacy)
+}
+
+// resolveGroup is the sync resolve of the job's operation for one group, under its privacy requirement, under
 // registry.WithoutRegistering, through t.Parts.Resolver.
 func resolveGroup(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot, g groupKey) (*core.Resolved, error) {
 	if t.Parts.Resolver == nil {
 		return nil, core.Errorf(core.ErrInvalid, "batch: the scheduler has no resolver")
 	}
+	need, err := g.need()
+	if err != nil {
+		return nil, err
+	}
 	in := core.ResolveInput{Project: job.Project, Operation: job.Operation, Type: opType(snap.Operations[job.Operation]),
-		Tenant: g.Tenant, Entity: g.Entity, UnitKey: g.Unit}
+		Tenant: g.Tenant, Entity: g.Entity, UnitKey: g.Unit, Privacy: need}
 	return t.Parts.Resolver.Resolve(registry.WithoutRegistering(ctx), snap, in)
 }
 
@@ -235,7 +249,7 @@ func planGroups(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Sna
 	var order []groupKey
 	members := map[groupKey][]core.BatchRow{}
 	for _, r := range rows {
-		k := groupKey{r.Tenant, r.Entity, r.Unit}
+		k := rowGroup(r)
 		if _, ok := members[k]; !ok {
 			order = append(order, k)
 		}
@@ -261,7 +275,7 @@ func planGroups(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Sna
 		if out <= 0 {
 			out = defaultOutputTokens
 		}
-		g := core.PlanGroup{Tenant: k.Tenant, Entity: k.Entity, Unit: k.Unit, Model: res.ModelName}
+		g := core.PlanGroup{Tenant: k.Tenant, Entity: k.Entity, Unit: k.Unit, Privacy: k.Privacy, Model: res.ModelName}
 		for _, r := range members[k] {
 			if res.Sensitive && !r.Sensitive {
 				sensitive[r.Seq] = true

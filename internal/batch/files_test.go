@@ -51,7 +51,7 @@ func TestDecodeLine(t *testing.T) {
 			"line 7: url must be /v1/chat/completions or /v1/embeddings"},
 		{"no custom_id", strings.Replace(chat, `"custom_id":"req-1",`, ``, 1), "line 7: custom_id is required"},
 		{"an unknown key", strings.Replace(chat, `"method"`, `"extra":1,"method"`, 1),
-			`line 7: unknown key "extra": a line holds exactly custom_id, method, url and body`},
+			`line 7: unknown key "extra": a line holds custom_id, method, url and body, and may hold privacy`},
 		{"stream", strings.Replace(chat, `"model":"gpt-x"`, `"model":"gpt-x","stream":true`, 1),
 			"line 7: body: stream must not be true in a batch line"},
 	} {

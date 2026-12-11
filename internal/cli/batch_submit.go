@@ -312,8 +312,8 @@ func strictJSON(line []byte, v any) error {
 	return nil
 }
 
-// nativeRowLine checks one native line, a core.BatchRowIn with a custom_id and one of request and embed,
-// and answers a copy of it.
+// nativeRowLine checks one native line, a core.BatchRowIn with a custom_id, one of request and embed, and a
+// privacy a call could carry, and answers a copy of it.
 func nativeRowLine(line []byte) (json.RawMessage, error) {
 	var r core.BatchRowIn
 	if err := strictJSON(line, &r); err != nil {
@@ -325,16 +325,20 @@ func nativeRowLine(line []byte) (json.RawMessage, error) {
 	if (r.Request == nil) == (r.Embed == nil) {
 		return nil, errors.New("a row needs one of request and embed")
 	}
+	if err := core.ValidatePrivacyNeed(r.Privacy); err != nil {
+		return nil, err
+	}
 	return bytes.Clone(line), nil
 }
 
 // openAIRow turns one OpenAI batch line into a native row.
 func openAIRow(line []byte) (json.RawMessage, error) {
 	var in struct {
-		CustomID string          `json:"custom_id"`
-		Method   string          `json:"method"`
-		URL      string          `json:"url"`
-		Body     json.RawMessage `json:"body"`
+		CustomID string            `json:"custom_id"`
+		Method   string            `json:"method"`
+		URL      string            `json:"url"`
+		Privacy  *core.PrivacyNeed `json:"privacy"` // optional: the row's own requirement, as a call's privacy
+		Body     json.RawMessage   `json:"body"`
 	}
 	if err := strictJSON(line, &in); err != nil {
 		return nil, fmt.Errorf("not an OpenAI batch line: %v", err)
@@ -345,7 +349,10 @@ func openAIRow(line []byte) (json.RawMessage, error) {
 	if in.Method != "POST" {
 		return nil, fmt.Errorf("method must be POST, got %q", in.Method)
 	}
-	row := core.BatchRowIn{CustomID: in.CustomID}
+	if err := core.ValidatePrivacyNeed(in.Privacy); err != nil {
+		return nil, err
+	}
+	row := core.BatchRowIn{CustomID: in.CustomID, Privacy: in.Privacy}
 	switch in.URL {
 	case "/v1/chat/completions":
 		req, _, err := openai.DecodeRequest(in.Body)

@@ -204,9 +204,9 @@ func warmOne(ctx, wctx context.Context, t *Tick, job *core.BatchJob, ch *core.Ba
 	in := api.CallInput{
 		Principal: core.Principal{Project: job.Project, Name: job.CreatedBy, Kind: job.CreatedByKind, Role: core.RoleCall},
 		Operation: job.Operation,
-		// The entity and unit go with the tenant so the call resolves as the row's group does; Variant pins the
-		// variant its batch line runs.
-		Tenant: row.Tenant, Entity: row.Entity, Unit: row.Unit,
+		// The entity, unit and privacy requirement go with the tenant so the call resolves as the row's group does;
+		// Variant pins the variant its batch line runs.
+		Tenant: row.Tenant, Entity: row.Entity, Unit: row.Unit, Privacy: row.Privacy,
 		Type: core.TypeChat,
 		// Through Do, not Request: Call applies the registry's max_tokens to a request it is given, which would
 		// replace the 1, and the response cache never answers or stores a call with no request.

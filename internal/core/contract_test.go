@@ -662,7 +662,7 @@ var contractCases = []contractCase{
 			"sync_equivalent_usd savings_usd superseded_usd cancel_reason created_at started_at ended_at results_expire_at",
 		always: "id project operation state source spec open sensitive created_by created_by_kind counts bytes by_lane cost_usd " +
 			"sync_equivalent_usd savings_usd superseded_usd created_at"},
-	{name: "BatchRowIn", value: rowIn, keys: "custom_id tenant entity unit request embed", always: "custom_id"},
+	{name: "BatchRowIn", value: rowIn, keys: "custom_id tenant entity unit privacy request embed", always: "custom_id"},
 	{name: "BatchRowError", value: rowErr, keys: "kind message", always: "kind message"},
 	{name: "BatchRowResult", value: rowResult,
 		keys:   "custom_id state lane response embedding error cost_usd text_deleted attempts",
@@ -746,7 +746,7 @@ var (
 		Source: JobSourceNative, Spec: jobSpec, Open: true, Sensitive: true, CreatedBy: "ci", CreatedByKind: "key", DeadlineAt: &t1,
 		Counts: rowCounts, Bytes: 4096, ByLane: map[string]LaneTotals{LaneBatch: laneTotals}, CostUSD: 0.5, SyncEquivalentUSD: 1,
 		SavingsUSD: 0.5, SupersededUSD: 0.1, CancelReason: "r", CreatedAt: t0, StartedAt: &t0, EndedAt: &t1, ResultsExpireAt: &t1}
-	rowIn = BatchRowIn{CustomID: "row-1", Tenant: "acme", Entity: "e1", Unit: "u1",
+	rowIn = BatchRowIn{CustomID: "row-1", Tenant: "acme", Entity: "e1", Unit: "u1", Privacy: &need,
 		Request: &Request{Messages: []Message{{Role: RoleUser, Content: []ContentPart{{Type: PartText, Text: "hi"}}}}},
 		Embed:   &EmbedRequest{Input: []string{"hi"}}}
 	rowErr  = BatchRowError{Kind: ErrExpired, Message: "the vendor batch ended without an answer"}

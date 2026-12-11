@@ -373,14 +373,17 @@ type BatchJob struct {
 }
 
 // BatchRowIn is one row a caller adds: exactly one of Request (chat) and Embed (embedding), as the
-// job's operation type says. CustomID, Tenant, Entity and Unit stay in bobr; no vendor sees them.
+// job's operation type says. CustomID, Tenant, Entity, Unit and Privacy stay in bobr; no vendor sees them.
 type BatchRowIn struct {
-	CustomID string        `json:"custom_id"` // unique in the job; 1 to 256 bytes of text
-	Tenant   string        `json:"tenant,omitempty"`
-	Entity   string        `json:"entity,omitempty"`
-	Unit     string        `json:"unit,omitempty"`
-	Request  *Request      `json:"request,omitempty"`
-	Embed    *EmbedRequest `json:"embed,omitempty"`
+	CustomID string `json:"custom_id"` // unique in the job; 1 to 256 bytes of text
+	Tenant   string `json:"tenant,omitempty"`
+	Entity   string `json:"entity,omitempty"`
+	Unit     string `json:"unit,omitempty"`
+	// Privacy is the row's own requirement, the object a native call's privacy is; it narrows the resolved one,
+	// and a row that carries one runs on sync only.
+	Privacy *PrivacyNeed  `json:"privacy,omitempty"`
+	Request *Request      `json:"request,omitempty"`
+	Embed   *EmbedRequest `json:"embed,omitempty"`
 }
 
 // BatchRow is one row as stored. It is never JSON: Request and Result are sealed bytes.
@@ -398,6 +401,7 @@ type BatchRow struct {
 	Tenant         string
 	Entity         string
 	Unit           string
+	Privacy        string // the row's requirement in X-Bobr-Privacy's header form ((*PrivacyNeed).String()); "" for none
 	EstInputTokens int
 	Bytes          int64
 	Request        []byte // sealed; nil once deleted

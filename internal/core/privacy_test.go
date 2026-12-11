@@ -300,10 +300,15 @@ func TestValidatePrivacyNeed(t *testing.T) {
 			t.Errorf("ValidatePrivacyNeed(%v): %v", n.Regions, err)
 		}
 	}
-	for _, n := range []*PrivacyNeed{nil, {}, {ZDR: true, Regions: []string{"eu", "us-east-1"}}} {
+	for _, n := range []*PrivacyNeed{nil, {}, {ZDR: true, Regions: []string{"eu", "us-east-1"}}, {ZDR: true, Regions: many[:15]}} {
 		if err := ValidatePrivacyNeed(n); err != nil {
 			t.Errorf("ValidatePrivacyNeed(%+v): %v", n, err)
 		}
+	}
+	// The header form it travels in holds 16 items: 16 regions with zdr and no-training would not read back.
+	if err := ValidatePrivacyNeed(&PrivacyNeed{ZDR: true, NoTraining: true, Regions: many[:16]}); !errors.Is(err, ErrInvalid) ||
+		err.Error() != "privacy: at most 16 items in all, counting zdr, no_training and each region" {
+		t.Errorf("18 items: %v", err)
 	}
 	// The same check runs on an operation's settings, through DecodeSpec.
 	if _, err := DecodeSpec(KindOperation, json.RawMessage(`{"group":"g","settings":{"privacy":{"regions":["EU"]}}}`)); err == nil ||
