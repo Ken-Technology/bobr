@@ -80,6 +80,10 @@ func (s plannerService) Plan(ctx context.Context, p core.Principal, in core.Batc
 	pin, groups, failed, _ := planGroups(ctx, t, &every, snap, rows, active, true)
 	if len(failed) > 0 {
 		f := failed[0].Row
+		if f.Privacy != "" { // rows that differ only in privacy are groups of their own
+			return nil, core.Errorf(core.ErrInvalid, "the rows of tenant %q, entity %q, unit %q and privacy %q do not resolve: %s",
+				f.Tenant, f.Entity, f.Unit, f.Privacy, failed[0].Message)
+		}
 		return nil, core.Errorf(core.ErrInvalid, "the rows of tenant %q, entity %q and unit %q do not resolve: %s",
 			f.Tenant, f.Entity, f.Unit, failed[0].Message)
 	}

@@ -270,6 +270,8 @@ func TestSubmitBadLineSendsNothing(t *testing.T) {
 		{"noid.jsonl", `{"request": {"messages": []}}` + "\n", ":1: "},
 		{"unknown.jsonl", `{"custom_id": "a", "reqest": {}}` + "\n", ":1: "},
 		{"both.jsonl", `{"custom_id": "a", "request": {"messages": []}, "embed": {"input": ["x"]}}` + "\n", ":1: "},
+		{"region.jsonl", nativeRow("a") + "\n" + strings.Replace(nativeRow("b"), `"custom_id"`, `"privacy": {"regions": ["EU"]}, "custom_id"`, 1) + "\n",
+			":2: privacy.regions"},
 	} {
 		_, errOut, code = srv.CLI(t, "batch", "submit", submitFile(t, c.name, c.content), "--op", "support.reply")
 		if code != cli.ExitUsage || !strings.Contains(errOut, c.want) {
@@ -374,6 +376,7 @@ func TestSubmitOpenAIFormat(t *testing.T) {
 		`{"method": "POST", "url": "/v1/chat/completions", "body": {"messages": [{"role": "user", "content": "x"}]}}`,
 		`{"custom_id": "x-1", "method": "POST", "url": "/v1/chat/completions", "privacy": "zdr", "body": {"messages": [{"role": "user", "content": "x"}]}}`,
 		`{"custom_id": "x-1", "method": "POST", "url": "/v1/chat/completions", "privacy": {"zdr": true, "color": 1}, "body": {"messages": [{"role": "user", "content": "x"}]}}`,
+		`{"custom_id": "x-1", "method": "POST", "url": "/v1/chat/completions", "privacy": {"regions": ["EU"]}, "body": {"messages": [{"role": "user", "content": "x"}]}}`,
 	} {
 		good := `{"custom_id": "ok-1", "method": "POST", "url": "/v1/chat/completions", "body": ` + bodies[0] + `}`
 		path := submitFile(t, "bad.jsonl", good+"\n"+line+"\n")

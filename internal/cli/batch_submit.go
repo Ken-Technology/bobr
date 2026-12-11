@@ -312,8 +312,8 @@ func strictJSON(line []byte, v any) error {
 	return nil
 }
 
-// nativeRowLine checks one native line, a core.BatchRowIn with a custom_id and one of request and embed,
-// and answers a copy of it.
+// nativeRowLine checks one native line, a core.BatchRowIn with a custom_id, one of request and embed, and a
+// privacy a call could carry, and answers a copy of it.
 func nativeRowLine(line []byte) (json.RawMessage, error) {
 	var r core.BatchRowIn
 	if err := strictJSON(line, &r); err != nil {
@@ -324,6 +324,9 @@ func nativeRowLine(line []byte) (json.RawMessage, error) {
 	}
 	if (r.Request == nil) == (r.Embed == nil) {
 		return nil, errors.New("a row needs one of request and embed")
+	}
+	if err := core.ValidatePrivacyNeed(r.Privacy); err != nil {
+		return nil, err
 	}
 	return bytes.Clone(line), nil
 }
@@ -345,6 +348,9 @@ func openAIRow(line []byte) (json.RawMessage, error) {
 	}
 	if in.Method != "POST" {
 		return nil, fmt.Errorf("method must be POST, got %q", in.Method)
+	}
+	if err := core.ValidatePrivacyNeed(in.Privacy); err != nil {
+		return nil, err
 	}
 	row := core.BatchRowIn{CustomID: in.CustomID, Privacy: in.Privacy}
 	switch in.URL {

@@ -254,11 +254,15 @@ func reservedRequestHeader(name string) bool {
 }
 
 // ValidatePrivacyNeed checks a requirement given as JSON, such as the native body's privacy, the way settings
-// check theirs, each problem under "privacy". The error wraps ErrInvalid.
+// check theirs, each problem under "privacy". The requirement then travels in the header's form, so that form
+// must read back: at most MaxPrivacyItems items, zdr and no-training counted. The error wraps ErrInvalid.
 func ValidatePrivacyNeed(n *PrivacyNeed) error {
 	var p problems
 	if n != nil {
 		validatePrivacyNeed(&p, "privacy", n)
+		if _, err := ParsePrivacy(n.String()); len(p) == 0 && err != nil {
+			p.add("privacy", "at most %d items in all, counting zdr, no_training and each region", MaxPrivacyItems)
+		}
 	}
 	if len(p) > 0 {
 		return Errorf(ErrInvalid, "%s", strings.Join(p, "; "))

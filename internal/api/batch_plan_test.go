@@ -364,7 +364,9 @@ func bpRowPrivacy(t *testing.T, srv *bpServer) {
 	// No vendor claims zero retention: the row's group does not resolve, and the answer says why.
 	resp, body := srv.post(t, "", bpBody(`{"operation":"support.summarize"}`, []string{bpWithPrivacy(bpRow("z", "t-open"), `{"zdr":true}`)}))
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
-	if msg, _ := at(decode(t, body), "error", "message").(string); !strings.Contains(msg, "no vendor of model small-1 meets zdr") {
+	if msg, _ := at(decode(t, body), "error", "message").(string); !strings.HasPrefix(msg,
+		`the rows of tenant "t-open", entity "", unit "" and privacy "zdr" do not resolve: `) ||
+		!strings.Contains(msg, "no vendor of model small-1 meets zdr") {
 		t.Fatalf("a requirement no vendor meets: %s", body)
 	}
 
