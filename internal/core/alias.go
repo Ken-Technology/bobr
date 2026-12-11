@@ -23,10 +23,11 @@ func ValidAlias(s string) bool {
 }
 
 // SplitModelRef splits a name a caller gives for a model into the name and the thinking level of its "@<level>"
-// suffix; ThinkingUnset when it has none. A suffix that is not a level is ErrInvalid.
+// suffix; ThinkingUnset when it has none. A suffix that is not a level is ErrInvalid. A leading '@' is no suffix,
+// since no name comes before it: the whole of s goes on as the name, which nothing holds.
 func SplitModelRef(s string) (string, ThinkingLevel, error) {
 	i := strings.LastIndexByte(s, '@')
-	if i < 0 {
+	if i <= 0 {
 		return s, ThinkingUnset, nil
 	}
 	if level := ThinkingLevel(s[i+1:]); onLadder(level) {

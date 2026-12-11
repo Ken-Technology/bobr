@@ -15,7 +15,8 @@ func TestSplitModelRef(t *testing.T) {
 	for _, c := range []struct {
 		in, name string
 		level    ThinkingLevel
-	}{{"swift-3", "swift-3", ThinkingUnset}, {"lab/Swift-3@high", "lab/Swift-3", ThinkingHigh}, {"swift-3@none", "swift-3", ThinkingNone}} {
+	}{{"swift-3", "swift-3", ThinkingUnset}, {"lab/Swift-3@high", "lab/Swift-3", ThinkingHigh}, {"swift-3@none", "swift-3", ThinkingNone},
+		{"@high", "@high", ThinkingUnset}} {
 		name, level, err := SplitModelRef(c.in)
 		if err != nil || name != c.name || level != c.level {
 			t.Errorf("SplitModelRef(%q) = %q, %q, %v", c.in, name, level, err)
@@ -26,7 +27,7 @@ func TestSplitModelRef(t *testing.T) {
 		`model swift-3: "turbo" after @ is not a thinking level; one of none, minimal, low, medium, high, max`) {
 		t.Errorf("a bad level: %v", err)
 	}
-	for s, want := range map[string]bool{"swift-3": true, "Lab/Swift-3:fast@low": true, "has space": false, "a,b": false, "x@turbo": false, "": false} {
+	for s, want := range map[string]bool{"swift-3": true, "Lab/Swift-3:fast@low": true, "has space": false, "a,b": false, "x@turbo": false, "@high": false, "": false} {
 		if got := ValidModelRef(s); got != want {
 			t.Errorf("ValidModelRef(%q) = %v, want %v", s, got, want)
 		}
