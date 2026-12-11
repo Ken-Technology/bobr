@@ -1086,7 +1086,7 @@ export interface paths {
         put?: never;
         /**
          * Generate images from a prompt, in OpenAI's format
-         * @description Generates images from a prompt in OpenAI's format. An image comes back as the vendor gave it, a URL or base64; bobr never fetches a URL. The call is priced per image. A timeout stops the call rather than sending it to the next vendor, since an image vendor that timed out may still be generating and billing, unless the route vendor sets its own action for timeout in its on map. A call is captured when a chat call of the same operation would be: the capture holds the prompt and the parameters, and a descriptor (a base64 image's media type, size and SHA-256, or a URL's host only) in place of each image. A body with images or a mask answers 400: reference images go to POST /v1/images/edits, never silently dropped.
+         * @description Generates images from a prompt in OpenAI's format. An image comes back as the vendor gave it, a URL or base64; bobr never fetches a URL. The call is priced per image. A timeout stops the call rather than sending it to the next vendor, since an image vendor that timed out may still be generating and billing, unless the route vendor sets its own action for timeout in its on map. A call is captured when a chat call of the same operation would be: the capture holds the prompt and the parameters, and a descriptor (a base64 image's media type, size and SHA-256, or a URL's host only) in place of each image. A body with images or a mask answers 400: reference images go to POST /v1/images/edits, never silently dropped. aspect_ratio, resolution and an animated GIF's frame_count and frame_duration_ms (with output_format gif) go only to a vendor that takes them: the openai adapter sends them at the body's top level, a mapped vendor serves them only when its image mapping reads req.aspect_ratio, req.resolution, req.frame_count or req.frame_duration_ms, and every other vendor answers unavailable, so the route goes on to its next vendor and none is dropped. A GIF is one image, priced as any other.
          */
         post: operations["createImage"];
         delete?: never;
@@ -1106,7 +1106,7 @@ export interface paths {
         put?: never;
         /**
          * Edit images from a prompt and reference images, in OpenAI's format
-         * @description Makes images from a prompt and 1 to 16 reference images, with an optional mask, in OpenAI's JSON format (images as image_url objects; a multipart body is refused). Each image_url, an http or https URL or a base64 data URI of an image, goes to the vendor exactly as the caller sent it: bobr never fetches a URL, and only checks that a data URI decodes to an image. The body may be as large as the media limit (BOBR_MEDIA_MAX_BYTES, 100 MiB by default). An edit is an image call: it is routed, priced per image, budgeted and captured as a generation is, and the answer is the generation's. The capture holds a descriptor (a data URI's media type, size and SHA-256, or a URL's host only) in place of each reference image and the mask, never their bytes. The openai adapter posts the edit to the vendor's /images/edits; a mapped vendor serves it only when its image mapping reads req.images (and req.mask for a mask), and every other vendor answers unavailable, so the route goes on to its next vendor and a reference image is never dropped.
+         * @description Makes images from a prompt and 1 to 16 reference images, with an optional mask, in OpenAI's JSON format (images as image_url objects; a multipart body is refused). Each image_url, an http or https URL or a base64 data URI of an image, goes to the vendor exactly as the caller sent it: bobr never fetches a URL, and only checks that a data URI decodes to an image. The body may be as large as the media limit (BOBR_MEDIA_MAX_BYTES, 100 MiB by default). An edit is an image call: it is routed, priced per image, budgeted and captured as a generation is, and the answer is the generation's. The capture holds a descriptor (a data URI's media type, size and SHA-256, or a URL's host only) in place of each reference image and the mask, never their bytes. The openai adapter posts the edit to the vendor's /images/edits; a mapped vendor serves it only when its image mapping reads req.images (and req.mask for a mask), and every other vendor answers unavailable, so the route goes on to its next vendor and a reference image is never dropped. aspect_ratio, resolution, frame_count and frame_duration_ms go to a vendor as they do on POST /v1/images/generations.
          */
         post: operations["editImage"];
         delete?: never;
@@ -9624,6 +9624,14 @@ export interface components {
             response_format?: "url" | "b64_json";
             background?: string;
             output_format?: string;
+            /** @description The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. A vendor that takes no aspect ratio is skipped, never sent the call without it. */
+            aspect_ratio?: string;
+            /** @description The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is skipped. */
+            resolution?: string;
+            /** @description The frames of an animated GIF. Needs `output_format` `gif`. The vendor checks its own range. */
+            frame_count?: number;
+            /** @description How long each frame of an animated GIF shows, in milliseconds. Needs `output_format` `gif`. */
+            frame_duration_ms?: number;
         } & {
             [key: string]: unknown;
         };
@@ -9639,6 +9647,14 @@ export interface components {
             response_format?: "url" | "b64_json";
             background?: string;
             output_format?: string;
+            /** @description The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. A vendor that takes no aspect ratio is skipped, never sent the call without it. */
+            aspect_ratio?: string;
+            /** @description The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is skipped. */
+            resolution?: string;
+            /** @description The frames of an animated GIF. Needs `output_format` `gif`. The vendor checks its own range. */
+            frame_count?: number;
+            /** @description How long each frame of an animated GIF shows, in milliseconds. Needs `output_format` `gif`. */
+            frame_duration_ms?: number;
         } & {
             [key: string]: unknown;
         };

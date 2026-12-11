@@ -113,14 +113,17 @@ func (a *Adapter) OCR(ctx context.Context, t core.Target, req *core.OCRRequest) 
 // Image serves an image call through the image mapping; the images come back as base64. An edit's reference images
 // are req.images and its mask req.mask, each {"url": ...} as the caller sent it. An edit goes only to a mapping
 // whose request reads req.images (and req.mask, for an edit with a mask); any other answers unavailable before a
-// call, so the route tries its next vendor and no reference image is dropped. A vendor with no image mapping at all
-// answers as it does for a generation.
+// call, so the route tries its next vendor and no reference image is dropped. The same holds for req.aspect_ratio,
+// req.resolution, req.frame_count and req.frame_duration_ms: a call that sets one goes only to a mapping whose
+// request reads it. A vendor with no image mapping at all answers as it does for a generation.
 func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
 	m, mapped := t.VendorSpec.Mapping[core.TypeImage]
 	for _, f := range []struct {
 		set  bool
 		name string
-	}{{len(req.Images) > 0, "req.images"}, {req.Mask != nil, "req.mask"}} {
+	}{{len(req.Images) > 0, "req.images"}, {req.Mask != nil, "req.mask"},
+		{req.AspectRatio != "", "req.aspect_ratio"}, {req.Resolution != "", "req.resolution"},
+		{req.FrameCount > 0, "req.frame_count"}, {req.FrameDurationMs > 0, "req.frame_duration_ms"}} {
 		if mapped && f.set && !strings.Contains(m.Request, f.name) {
 			return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true,
 				Message: "bobr: vendor " + t.Vendor + "'s image mapping reads no " + f.name}

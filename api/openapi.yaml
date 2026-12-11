@@ -2586,6 +2586,11 @@ paths:
         of the same operation would be: the capture holds the prompt and the parameters, and a descriptor (a
         base64 image's media type, size and SHA-256, or a URL's host only) in place of each image. A body with
         images or a mask answers 400: reference images go to POST /v1/images/edits, never silently dropped.
+        aspect_ratio, resolution and an animated GIF's frame_count and frame_duration_ms (with output_format gif)
+        go only to a vendor that takes them: the openai adapter sends them at the body's top level, a mapped vendor
+        serves them only when its image mapping reads req.aspect_ratio, req.resolution, req.frame_count or
+        req.frame_duration_ms, and every other vendor answers unavailable, so the route goes on to its next vendor
+        and none is dropped. A GIF is one image, priced as any other.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -2672,7 +2677,8 @@ paths:
         host only) in place of each reference image and the mask, never their bytes. The openai adapter posts the
         edit to the vendor's /images/edits; a mapped vendor serves it only when its image mapping reads
         req.images (and req.mask for a mask), and every other vendor answers unavailable, so the route goes on to
-        its next vendor and a reference image is never dropped.
+        its next vendor and a reference image is never dropped. aspect_ratio, resolution, frame_count and
+        frame_duration_ms go to a vendor as they do on POST /v1/images/generations.
       x-bobr-role: call
       security:
         - bearerAuth: []
@@ -18630,6 +18636,24 @@ components:
         output_format:
           type: string
           maxLength: 32
+        aspect_ratio:
+          type: string
+          maxLength: 9
+          description: The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. A vendor that takes no aspect ratio is skipped, never sent the call without it.
+        resolution:
+          type: string
+          maxLength: 32
+          description: The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is skipped.
+        frame_count:
+          type: integer
+          minimum: 2
+          maximum: 100
+          description: The frames of an animated GIF. Needs `output_format` `gif`. The vendor checks its own range.
+        frame_duration_ms:
+          type: integer
+          minimum: 1
+          maximum: 60000
+          description: How long each frame of an animated GIF shows, in milliseconds. Needs `output_format` `gif`.
     ImageEditCallRequest:
       type: object
       required: [prompt, images]
@@ -18669,6 +18693,24 @@ components:
         output_format:
           type: string
           maxLength: 32
+        aspect_ratio:
+          type: string
+          maxLength: 9
+          description: The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. A vendor that takes no aspect ratio is skipped, never sent the call without it.
+        resolution:
+          type: string
+          maxLength: 32
+          description: The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is skipped.
+        frame_count:
+          type: integer
+          minimum: 2
+          maximum: 100
+          description: The frames of an animated GIF. Needs `output_format` `gif`. The vendor checks its own range.
+        frame_duration_ms:
+          type: integer
+          minimum: 1
+          maximum: 60000
+          description: How long each frame of an animated GIF shows, in milliseconds. Needs `output_format` `gif`.
     ImageInput:
       type: object
       required: [image_url]

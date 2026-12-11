@@ -64,3 +64,35 @@ func TestImageEditsNeedReqImages(t *testing.T) {
 		}
 	}
 }
+
+// A call that sets aspect_ratio, resolution, frame_count or frame_duration_ms goes only to an image mapping whose
+// request reads that req.* name; any other answers unavailable before a call, so nothing is dropped.
+func TestImageShapeFieldsNeedMapping(t *testing.T) {
+	ctx := context.Background()
+	spec := func(request string) core.VendorSpec {
+		return core.VendorSpec{Adapter: core.AdapterMapped, Mapping: map[core.OperationType]core.Mapping{core.TypeImage: {
+			Path: "/draw", Request: request, Response: `{"images": resp.body.data.map(d, {"b64_json": d.b64})}`}}}
+	}
+	for field, req := range map[string]*core.ImageRequest{
+		"req.aspect_ratio":      {Prompt: "p", AspectRatio: "3:2"},
+		"req.resolution":        {Prompt: "p", Resolution: "1K"},
+		"req.frame_count":       {Prompt: "p", OutputFormat: "gif", FrameCount: 9},
+		"req.frame_duration_ms": {Prompt: "p", OutputFormat: "gif", FrameDurationMs: 200},
+	} {
+		url, got := testVendor(t, 200, []byte(`{"data": [{"b64": "aGk="}]}`))
+		tg := target(url, spec(`{"prompt": req.prompt, "format": req.output_format}`))
+		_, err := New(nil).Image(ctx, tg, req)
+		var ve *core.VendorError
+		want := "bobr: vendor " + tg.Vendor + "'s image mapping reads no " + field
+		if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != want || len(got()) != 0 {
+			t.Fatalf("%s: %v, %d requests; want unavailable %q", field, err, len(got()), want)
+		}
+	}
+
+	url, got := testVendor(t, 200, []byte(`{"data": [{"b64": "aGk="}]}`))
+	tg := target(url, spec(`{"prompt": req.prompt, "ar": req.aspect_ratio, "res": req.resolution}`))
+	_, err := New(nil).Image(ctx, tg, &core.ImageRequest{Prompt: "p", AspectRatio: "3:2", Resolution: "1K"})
+	if err != nil || len(got()) != 1 || string(got()[0].Body) != `{"ar":"3:2","prompt":"p","res":"1K"}` {
+		t.Fatalf("reads req.aspect_ratio and req.resolution: %v %+v", err, got())
+	}
+}

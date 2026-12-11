@@ -25,6 +25,12 @@ type ImageRequest struct {
 	ResponseFormat string `json:"response_format,omitempty"` // "url" | "b64_json"
 	Background     string `json:"background,omitempty"`
 	OutputFormat   string `json:"output_format,omitempty"`
+	// AspectRatio is "W:H" (both 1 to 9999), Resolution a vendor's size class such as "1k" or "2K". "" for none.
+	AspectRatio string `json:"aspect_ratio,omitempty"`
+	Resolution  string `json:"resolution,omitempty"`
+	// FrameCount and FrameDurationMs shape an animated GIF (OutputFormat "gif"); 0 for the vendor's default.
+	FrameCount      int `json:"frame_count,omitempty"`
+	FrameDurationMs int `json:"frame_duration_ms,omitempty"`
 	// Images are the reference images of an edit, each the caller's image_url (an http(s) URL or a base64 data
 	// URI) in URL. bobr never fetches them or changes them: they go to the vendor as sent. Empty for a generation.
 	Images []MediaInput `json:"images,omitempty"`
