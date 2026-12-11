@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"math/big"
 	"net"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -389,22 +388,24 @@ func TestPipeRefusesABinaryFirstMessage(t *testing.T) {
 // With CallerTextOnly, a binary message from the caller closes both sides with 1008 before the vendor gets any of
 // it, while text from the caller and binary from the vendor go through.
 func TestPipeRefusesCallerBinaryWhenTextOnly(t *testing.T) {
-	var got []string
+	taps := make(chan string, 16) // the two directions' taps come in no set order: wait for each (see tapped)
 	caller, vendor, callerIn, vendorIn, done := relay(t, context.Background(), wsproto.PipeOptions{
 		CloseWait:      100 * time.Millisecond,
 		CallerTextOnly: true,
 		OnMessage: func(fromCaller, text bool, data []byte, size int64) {
-			got = append(got, fmt.Sprintf("%v %v %d", fromCaller, text, size))
+			taps <- fmt.Sprintf("%v %v %d", fromCaller, text, size)
 		},
 	})
 	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(`hi`), true))
 	if f := next(t, vendorIn); f.Opcode != wsproto.OpText || string(f.Payload) != "hi" {
 		t.Fatalf("vendor got %+v", f)
 	}
+	tapped(t, taps, "true true 2")
 	_ = vendor.WriteRaw(wsproto.Encode(wsproto.OpBinary, []byte{9, 9, 9}, false))
 	if f := next(t, callerIn); f.Opcode != wsproto.OpBinary {
 		t.Fatalf("caller got %+v", f)
 	}
+	tapped(t, taps, "false false 3")
 	// The first fragment of a binary message: refused before any of it goes on.
 	_ = caller.WriteRaw([]byte{0x02, 0x82, 0, 0, 0, 0, '{', '}'})
 	for _, in := range []<-chan wsproto.Frame{callerIn, vendorIn} { // the vendor never gets the message
@@ -417,8 +418,10 @@ func TestPipeRefusesCallerBinaryWhenTextOnly(t *testing.T) {
 	if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.ClosePolicy || !errors.Is(r.Err, wsproto.ErrCallerBinary) {
 		t.Fatalf("result = %+v", r)
 	}
-	if want := []string{"true true 2", "false false 3"}; !slices.Equal(got, want) {
-		t.Fatalf("counted %q, want %q", got, want)
+	select { // Pipe has returned, so every tap is in: the refused message has none
+	case s := <-taps:
+		t.Fatalf("an extra tap %s", s)
+	default:
 	}
 }
 
