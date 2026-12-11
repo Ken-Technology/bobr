@@ -84,7 +84,7 @@ func encodingName(v string) bool {
 // A metered parameter must hold its value in the form the meter reads (see metered), so Deepgram gets exactly what
 // bobr meters: from the caller anything else is bad_request; from the vendor's static query, its config, it is
 // unavailable, and the route tries its next vendor; from a claim, privacy_unmet. Each refusal comes before the
-// dial, so a bad_request or unavailable one carries NotSent: its row is refused, never a call sent.
+// dial, so it carries NotSent: its row is refused, never a call sent, and never privacy_met.
 func relayQuery(t core.Target, caller url.Values, allowed []string, set map[string]string, claimInQuery bool) (url.Values, error) {
 	q := url.Values{}
 	for _, k := range slices.Sorted(maps.Keys(caller)) {
@@ -119,11 +119,11 @@ func relayQuery(t core.Target, caller url.Values, allowed []string, set map[stri
 		for _, k := range slices.Sorted(maps.Keys(t.ExtraBody)) {
 			s, _, ok := claimScalar(t.ExtraBody[k])
 			if !ok {
-				return nil, &core.VendorError{Kind: core.ErrPrivacy,
+				return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
 					Message: "bobr: the privacy claim's field " + k + " cannot be sent as a query parameter: the socket was not opened"}
 			}
 			if form := unmetered(k, s); form != "" {
-				return nil, &core.VendorError{Kind: core.ErrPrivacy,
+				return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
 					Message: "bobr: the privacy claim's field " + k + " must be " + form + " on a deepgram socket, the form bobr meters: the socket was not opened"}
 			}
 			q.Set(k, s)

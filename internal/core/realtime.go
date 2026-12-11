@@ -79,7 +79,7 @@ type RealtimeMeter interface {
 type Relayer interface {
 	// Relay plans one socket for t: the URL, the headers, the meter. Its error is a *VendorError: bad_request for a
 	// kind or a query the adapter does not relay, unavailable for a vendor whose config cannot serve the socket (the
-	// route then tries its next vendor), privacy_unmet for a claim field it cannot send. Nothing was sent, so a
-	// bad_request or unavailable refusal carries NotSent, and its row is refused.
+	// route then tries its next vendor), privacy_unmet for a claim field it cannot send. Nothing was sent, so every
+	// refusal carries NotSent, and its row is refused.
 	Relay(t Target, req RelayRequest) (*RelayPlan, error)
 }
