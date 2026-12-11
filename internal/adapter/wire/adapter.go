@@ -126,14 +126,15 @@ func (a *Adapter) post(ctx context.Context, t core.Target, path string, body, ou
 
 // encode is body as JSON with a met privacy claim's body fields (t.ExtraBody) at its top level. tenancy: a field
 // the body already holds, a protocol field such as model or the caller's extra, must hold the claim's value; another
-// value fails closed with kind privacy, and the caller sends nothing.
+// value fails closed with kind privacy, and the caller sends nothing (NotSent: the attempt's row is refused).
 func encode(t core.Target, body any) ([]byte, *core.VendorError) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the wire request could not be encoded"}
 	}
 	if raw, err = base.WithClaimBody(raw, t.ExtraBody); err != nil {
-		return nil, &core.VendorError{Kind: core.ErrPrivacy, Message: fmt.Sprintf("bobr: the wire request %v: the call was not sent", err)}
+		return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
+			Message: fmt.Sprintf("bobr: the wire request %v: the call was not sent", err)}
 	}
 	return raw, nil
 }

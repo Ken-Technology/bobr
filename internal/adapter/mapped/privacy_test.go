@@ -42,7 +42,7 @@ func TestEvaluateRefusesAClaimTheMappingContradicts(t *testing.T) {
 	tg.ExtraBody = map[string]json.RawMessage{"zdr": json.RawMessage(`true`)}
 	_, err := New(nil).Evaluate(context.Background(), tg, evalReq(t))
 	var ve *core.VendorError
-	if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy ||
+	if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy || !ve.NotSent ||
 		ve.Message != "bobr: mapping.evaluation.request writes zdr, which a privacy claim sets to another value: the call was not sent" {
 		t.Fatalf("conflict: %v", err)
 	}

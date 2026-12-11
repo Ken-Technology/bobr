@@ -172,9 +172,10 @@ func (a *Adapter) do(ctx context.Context, t core.Target, typ core.OperationType,
 		}
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: fmt.Sprintf("bobr: mapping.%s.request: %v", typ, err)}
 	}
-	// tenancy: a met privacy claim's body fields. A field the mapping contradicts fails closed: nothing is sent.
+	// tenancy: a met privacy claim's body fields. A field the mapping contradicts fails closed: nothing is sent, so
+	// the attempt's row is refused (NotSent).
 	if body, err = base.WithClaimBody(body, t.ExtraBody); err != nil {
-		return nil, &core.VendorError{Kind: core.ErrPrivacy,
+		return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
 			Message: fmt.Sprintf("bobr: mapping.%s.request %v: the call was not sent", typ, err)}
 	}
 

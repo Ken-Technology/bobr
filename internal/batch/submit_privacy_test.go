@@ -45,16 +45,27 @@ func sentTexts(h *sched) string {
 }
 
 // wantRefused checks that the vendor batches carried sent and nothing else, and that each row of refused failed
-// with kind privacy: the job allows batch only.
+// with kind privacy: the job allows batch only. The attempt that kept it off the batch sent nothing, so its ledger
+// row is refused, never an error, and does not say its privacy was met.
 func wantRefused(t *testing.T, h *sched, job core.BatchJob, sent string, refused ...string) {
 	t.Helper()
 	if got := sentTexts(h); got != sent {
 		t.Fatalf("vendor batches carried %q, want %q", got, sent)
 	}
+	h.srv.Settle(t) // the ledger rows are written
 	for _, id := range refused {
 		if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND custom_id = $2 AND state = 'failed' AND error_kind = 'privacy'`,
 			job.ID, id); n != 1 {
 			t.Fatalf("row %s did not fail with kind privacy: %+v", id, h.rowsByID(t, job.ID)[id])
+		}
+		if n := sqlInt(t, h.srv, `SELECT count(*) FROM calls c JOIN batch_rows r ON r.id = c.call_id AND r.job_id::text = c.job_id
+			WHERE r.job_id = $1 AND r.custom_id = $2 AND c.lane = 'batch' AND c.error_kind = 'privacy'
+			AND (c.status <> 'refused' OR c.privacy_met)`, job.ID, id); n != 0 {
+			t.Fatalf("row %s: %d ledger rows of kind privacy that are not refused, or say privacy was met", id, n)
+		}
+		if n := sqlInt(t, h.srv, `SELECT count(*) FROM calls c JOIN batch_rows r ON r.id = c.call_id AND r.job_id::text = c.job_id
+			WHERE r.job_id = $1 AND r.custom_id = $2 AND c.status = 'refused' AND c.error_kind = 'privacy'`, job.ID, id); n < 1 {
+			t.Fatalf("row %s has no refused ledger row of kind privacy", id)
 		}
 	}
 }

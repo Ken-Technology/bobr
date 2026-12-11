@@ -137,9 +137,9 @@ func (rc *recorder) admit(ctx context.Context, vb core.VendorBatch, rows []core.
 		}
 		a.Res = res
 		// The chunk may predate the row's requirement (an older process planned it, or an override came after):
-		// a row the batch lane cannot serve never reaches the vendor batch.
+		// a row the batch lane cannot serve never reaches the vendor batch. Nothing was sent, so its row is refused.
 		if err := LaneAllowed(res, core.LaneBatch); err != nil {
-			a.Kind, a.Message = core.ErrPrivacy, cut(errText(err), maxMessage)
+			a.Status, a.Kind, a.Message = "refused", core.ErrPrivacy, cut(errText(err), maxMessage)
 			refused = append(refused, a)
 			continue
 		}
