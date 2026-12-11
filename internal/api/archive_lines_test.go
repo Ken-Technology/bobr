@@ -98,3 +98,40 @@ func TestABArchiveJSONBNumber(t *testing.T) {
 		t.Fatalf("stored id %q (%v)", id, err)
 	}
 }
+
+// Only a \u0000 escape is a NUL: the text "strip \\u0000 from input" is a backslash and "u0000", which both archives
+// store as sent, while a real \u0000 is refused on its line.
+func TestArchiveEscapedBackslashNUL(t *testing.T) {
+	srv := servertest.Start(t)
+	ctx := context.Background()
+	head := abArchiveLines("subject/nul", 0) // lines 1 and 2: the experiment and a readout
+	readout := func(note string) string {
+		return `{"type":"readout","experiment":"subject/nul","at":"2025-03-11T00:00:00Z","payload":{"note":"` + note +
+			`"},"external_id":"ro-nul"}`
+	}
+	version := func(text string) string {
+		return `{"name":"bulk/nul","spec":{"type":"text","text":"` + text + `"},"origin_at":"2024-01-01T00:00:00Z","external_id":"v-nul"}`
+	}
+	status, v := abArchivePost(t, srv, "", head+readout(`x\u0000y`))
+	wantPrefix(t, status, v, http.StatusBadRequest, "invalid", `line 3: \u0000 cannot be stored`)
+	status, v = promptArchivePost(t, srv, "", version(`x\\\u0000y`))
+	wantPrefix(t, status, v, http.StatusBadRequest, "invalid", `line 1: \u0000 cannot be stored`)
+
+	if status, v := abArchivePost(t, srv, "", head+readout(`strip \\u0000 from input`)); status != http.StatusOK ||
+		at(v, "readouts", "inserted") != 2.0 {
+		t.Fatalf("A/B archive, an escaped backslash: %d %v", status, v)
+	}
+	if status, v := promptArchivePost(t, srv, "", version(`strip \\u0000 from input`)); status != http.StatusOK ||
+		at(v, "inserted") != 1.0 {
+		t.Fatalf("prompt archive, an escaped backslash: %d %v", status, v)
+	}
+	var note, text string
+	if err := srv.Store.Pool().QueryRow(ctx, `SELECT payload->>'note' FROM ab_archive_readouts WHERE external_id = 'ro-nul'`).
+		Scan(&note); err != nil || note != `strip \u0000 from input` {
+		t.Fatalf("stored note %q (%v)", note, err)
+	}
+	if err := srv.Store.Pool().QueryRow(ctx, `SELECT spec->>'text' FROM prompt_archive WHERE external_id = 'v-nul'`).
+		Scan(&text); err != nil || text != `strip \u0000 from input` {
+		t.Fatalf("stored text %q (%v)", text, err)
+	}
+}

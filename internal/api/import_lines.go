@@ -16,14 +16,13 @@ import (
 // number its numeric does not hold, so the line is refused before anything of the import is stored: an import writes
 // in chunks, and one Postgres refused would leave the chunks before it written and answer 500.
 func jsonbLine(line []byte) string {
-	switch {
-	case bytes.Contains(line, []byte(`\u0000`)):
-		return `\u0000 cannot be stored`
-	case !utf8.Valid(line):
+	if !utf8.Valid(line) {
 		return "not valid UTF-8"
-	case loneSurrogate(line):
-		return "a lone UTF-16 surrogate cannot be stored"
-	case !jsonbLineNumbers(line):
+	}
+	if msg := jsonbEscape(line); msg != "" {
+		return msg
+	}
+	if !jsonbLineNumbers(line) {
 		return "a number cannot be stored: each must be a finite float64 written in at most 64 bytes, with an exponent " +
 			"from -9999 to 9999"
 	}
@@ -61,10 +60,16 @@ func jsonbNumber(n string) bool {
 	return true
 }
 
-// loneSurrogate reports whether line holds a \u escape of a UTF-16 surrogate that is not half of a pair: a high one
-// (D800 to DBFF) escaped right before a low one (DC00 to DFFF). JSON has a backslash only inside strings, so reading
-// the escapes in turn is enough; an escaped backslash never starts one.
-func loneSurrogate(line []byte) bool {
+const (
+	escapeNUL       = `\u0000 cannot be stored`
+	escapeSurrogate = "a lone UTF-16 surrogate cannot be stored"
+)
+
+// jsonbEscape answers why a \u escape in line cannot be stored, or "": \u0000, or a UTF-16 surrogate that is not half
+// of a pair, a high one (D800 to DBFF) escaped right before a low one (DC00 to DFFF). JSON has a backslash only inside
+// strings, so reading the escapes in turn is enough; an escaped backslash never starts one, so the text \\u0000 is a
+// backslash and "u0000", which Postgres stores.
+func jsonbEscape(line []byte) string {
 	for i := 0; i < len(line); i++ {
 		if line[i] != '\\' {
 			continue
@@ -74,18 +79,20 @@ func loneSurrogate(line []byte) bool {
 		case !ok:
 			i++ // the escaped byte
 			continue
+		case u == 0:
+			return escapeNUL
 		case u >= 0xDC00 && u <= 0xDFFF:
-			return true // a low half with no high half before it
+			return escapeSurrogate // a low half with no high half before it
 		case u >= 0xD800 && u <= 0xDBFF:
 			low, ok := unicodeEscape(line[i+6:])
 			if !ok || low < 0xDC00 || low > 0xDFFF {
-				return true
+				return escapeSurrogate
 			}
 			i += 6 // the low half
 		}
 		i += 5
 	}
-	return false
+	return ""
 }
 
 // unicodeEscape answers the code unit of the \uXXXX escape b starts with, and whether it starts with one.
