@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -20,39 +19,72 @@ import (
 // mid-session; audio goes both ways. The vendor model is not sent: the caller's messages pick the models, and the
 // meter records them as facts, which price the socket's tier (agentMeter). The agent takes no query: its options,
 // mip_opt_out included, are top-level fields of Settings, so a privacy claim's fields go there. A claim covers
-// Deepgram only, so under one bobr also refuses whatever could send the conversation to another address: a saved
-// agent configuration, or an endpoint in Settings or a later update (agentStaysHere, agentCallerText). Deepgram
-// serves it on agent.deepgram.com and on its EU host api.eu.deepgram.com: the vendor's base URL picks the host.
+// Deepgram only, so under one, whichever claim meets the call (the vendor's account, its regions or a request
+// claim), bobr also refuses whatever could send the conversation to another address: a saved agent
+// configuration, or an endpoint in Settings or a later update (agentStaysHere, agentCallerText). Deepgram serves
+// it on agent.deepgram.com and on its EU host api.eu.deepgram.com: the vendor's base URL picks the host.
 
 func init() { relayKinds[core.RealtimeAgent] = planAgent }
 
-func planAgent(t core.Target, caller url.Values) (*core.RelayPlan, error) {
-	if len(caller) > 0 {
-		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: deepgram agent sockets take no query parameters"}
+func planAgent(t core.Target, req core.RelayRequest) (*core.RelayPlan, error) {
+	if len(req.Query) > 0 {
+		return nil, &core.VendorError{Kind: core.ErrBadRequest, NotSent: true, Message: "bobr: deepgram agent sockets take no query parameters"}
 	}
 	// A static query would be dropped here, and with it a static mip_opt_out: refuse rather than relay without it.
+	// The vendor's config refuses it, not the caller's request: unavailable, so the route tries its next vendor.
 	if len(t.VendorSpec.Query) > 0 {
-		return nil, &core.VendorError{Kind: core.ErrBadRequest,
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true,
 			Message: "bobr: a deepgram vendor with a static query cannot relay agent sockets; put those fields in a request privacy claim"}
 	}
 	plan, err := relayPlan(t, "/v1/agent/converse", nil, &agentMeter{})
 	if err != nil {
 		return nil, err
 	}
-	if len(t.ExtraBody) > 0 {
-		// Every claim field goes in Settings, or the first message is refused and the vendor gets nothing.
+	// Under a claim the first message must be a Settings that sends the conversation nowhere else, and so must
+	// every later message, whichever claim meets the call. A request claim's fields, when it has any, go in that
+	// Settings, or the first message is refused and the vendor gets nothing. ExtraBody has fields only under a
+	// claim; it counts too, so a claim's fields are never sent unchecked.
+	private := req.Private || len(t.ExtraBody) > 0
+	if private {
 		plan.FirstText, plan.ExtraBodySent = agentSettings(t.ExtraBody), true
 		plan.CallerText = agentCallerText
 	}
+	plan.CallerBinary = agentCallerBinary(private)
 	return plan, nil
 }
 
+// agentCallerBinary refuses a caller's binary message that is one JSON object: Deepgram might read it as a control
+// message, such as an UpdateThink with an endpoint or a pricier model, which bobr would neither check nor meter, as
+// the speak relay refuses binary messages. Audio never is one. The refusal is privacy_unmet under a claim (private),
+// else bad_request.
+func agentCallerBinary(private bool) func(msg []byte) error {
+	kind := core.ErrBadRequest
+	if private {
+		kind = core.ErrPrivacy
+	}
+	return func(msg []byte) error {
+		if !binaryJSONObject(msg) {
+			return nil
+		}
+		return &core.VendorError{Kind: kind,
+			Message: "bobr: an agent socket's binary message cannot be a JSON object: send control messages as text, which bobr checks and meters"}
+	}
+}
+
+// binaryJSONObject reports whether msg is one JSON object, after a UTF-8 byte order mark and white space, as a
+// vendor that reads a binary message as text might parse it.
+func binaryJSONObject(msg []byte) bool {
+	b := bytes.TrimLeft(bytes.TrimPrefix(msg, []byte("\xef\xbb\xbf")), " \t\r\n")
+	return len(b) > 0 && b[0] == '{' && json.Valid(b)
+}
+
 // agentSettings returns the rewrite of the caller's first message: it must be a JSON object of type Settings
-// whose agent sends the conversation nowhere else (agentStaysHere), and each claim field is set at its top level,
-// over the caller's own value. Anything else is privacy_unmet, and the vendor gets nothing.
+// whose agent sends the conversation nowhere else (agentStaysHere), and each claim field, if any, is set at its
+// top level, over the caller's own value. Anything else is privacy_unmet, and the vendor gets nothing. The
+// message is re-encoded either way, so the vendor gets the agent bobr checked even when a key came twice.
 func agentSettings(claim map[string]json.RawMessage) func(msg []byte) ([]byte, error) {
 	refused := &core.VendorError{Kind: core.ErrPrivacy,
-		Message: "bobr: the first message of an agent socket must be its Settings, to carry the privacy claim"}
+		Message: "bobr: under a privacy claim, the first message of an agent socket must be its Settings, for bobr to check it and carry the claim's fields"}
 	return func(msg []byte) ([]byte, error) {
 		var top map[string]json.RawMessage
 		var kind string
@@ -74,8 +106,9 @@ func agentSettings(claim map[string]json.RawMessage) func(msg []byte) ([]byte, e
 }
 
 // agentCallerText checks each later caller text message under a claim: it must be one JSON object with no key
-// twice, and a Settings (Deepgram refuses a second one; bobr does not count on that), UpdateThink or UpdateSpeak
-// must name no endpoint. Else privacy_unmet, and the vendor gets none of it.
+// twice, and an UpdateThink or UpdateSpeak must name no endpoint. A later Settings is refused whatever it holds:
+// it could undo what the first one carried, such as a claim field (mip_opt_out), and Deepgram refuses a second
+// one anyway; bobr does not count on that. Else privacy_unmet, and the vendor gets none of it.
 func agentCallerText(msg []byte) error {
 	top, ok := jsonObject(msg)
 	if !ok {
@@ -86,7 +119,8 @@ func agentCallerText(msg []byte) error {
 	_ = json.Unmarshal(top["type"], &kind)
 	switch kind {
 	case "Settings":
-		return agentStaysHere(top["agent"])
+		return &core.VendorError{Kind: core.ErrPrivacy,
+			Message: "bobr: under a privacy claim, an agent socket takes one Settings, its first message: a later one could undo the claim"}
 	case "UpdateThink":
 		return blocksStayHere(top["think"])
 	case "UpdateSpeak":
@@ -165,14 +199,19 @@ func blocksStayHere(raw json.RawMessage) error {
 // in a fact. The operator prices it at the top tier.
 const agentUnknown = "unknown"
 
-// agentFactOf names the fact of each agent block.
-var agentFactOf = map[string]string{"listen": core.FactAgentListen, "think": core.FactAgentThink, "speak": core.FactAgentSpeak}
+// agentFactOf names the fact of each agent block. think_conversational is an LLM Deepgram may run beside think, as
+// the privacy checks assume (agentStaysHere), so it counts as think: a socket bills at the priciest model it used.
+var agentFactOf = map[string]string{"listen": core.FactAgentListen, "think": core.FactAgentThink,
+	"think_conversational": core.FactAgentThink, "speak": core.FactAgentSpeak}
+
+// agentSettingsBlocks are the agent blocks of a Settings the meter reads, in the order it records them.
+var agentSettingsBlocks = []string{"listen", "think", "think_conversational", "speak"}
 
 // agentMeter counts an agent socket's connected seconds, from the vendor's 101 to the close: Deepgram reports no
 // usage on the socket. Deepgram bills those minutes by tier, by the models the caller picks, so the meter reads the
 // caller's Settings and its UpdateListen, UpdateThink and UpdateSpeak messages, and records each provider and model
-// as the facts agent_listen, agent_think and agent_speak, for the price's unit rules. Each lists every value the
-// socket used, the latest last, so the pricer bills the most expensive.
+// as the facts agent_listen, agent_think (think_conversational's too) and agent_speak, for the price's unit rules.
+// Each lists every value the socket used, the latest last, so the pricer bills the most expensive.
 type agentMeter struct {
 	seen map[string][]string // fact key: its values, the latest last
 }
@@ -203,9 +242,9 @@ func (m *agentMeter) Message(fromCaller, text bool, data []byte, _ int64) {
 			m.unknown()
 			return
 		}
-		for block, fact := range agentFactOf {
+		for _, block := range agentSettingsBlocks {
 			if raw, has := agent[block]; has {
-				m.record(fact, raw, false)
+				m.record(agentFactOf[block], raw, false)
 			}
 		}
 	case "UpdateListen": // changes only what it names

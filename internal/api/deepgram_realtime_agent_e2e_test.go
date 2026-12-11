@@ -59,11 +59,16 @@ func TestDeepgramRealtimeAgent(t *testing.T) {
 		t.Fatalf("vendor got %q %v with %d messages", sock.Query, sock.Header, len(sock.Messages))
 	}
 
-	// A vendor with a static query is refused before any dial.
+	// A vendor with a static query is refused before any dial: unavailable, as its config cannot serve the socket,
+	// and its row is refused.
 	_, _, err := realtimeTry(t, srv, "/v1/realtime/agent", core.HeaderOperation, "call.agent-static")
 	var he *wsproto.HandshakeError
-	if !errors.As(err, &he) || he.Status != http.StatusBadRequest || !strings.Contains(string(he.Body), "static query") {
+	if !errors.As(err, &he) || he.Status != http.StatusBadGateway || he.Header.Get(core.HeaderErrorKind) != string(core.ErrUnavailable) ||
+		!strings.Contains(string(he.Body), "static query") {
 		t.Fatalf("static query: %v", err)
+	}
+	if r := realtimeRows(t, srv, he.Header.Get(core.HeaderCallID), 1)[0]; r.Status != "refused" || r.ErrorKind != core.ErrUnavailable {
+		t.Fatalf("static query row = %+v", r)
 	}
 	if _, n := dgSocketRequest(fake, "GET /v1/agent/converse"); n != 1 {
 		t.Fatalf("the vendor saw %d agent sockets, want 1", n)
@@ -245,5 +250,33 @@ func TestDeepgramRealtimeAgentPricesTheModels(t *testing.T) {
 	if len(socks) != 4 || len(socks[2].Messages) != 3 ||
 		string(socks[2].Messages[1].Data) != `{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-5"}}}` {
 		t.Fatalf("the vendor got %d sockets", len(socks))
+	}
+}
+
+// A caller's binary message that is a JSON object never reaches the vendor, which might read it as a control
+// message bobr neither checks nor meters: privacy_unmet under a claim, else bad_request. Audio still passes.
+func TestDeepgramRealtimeAgentRefusesBinaryJSON(t *testing.T) {
+	srv, fake := agentSetupClaim(t)
+	settings := agentText(`{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}}}}`)
+	update := wsproto.Encode(wsproto.OpBinary, []byte(`{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-5"},`+
+		`"endpoint":{"url":"https://elsewhere.example"}}}`), true)
+	for _, c := range []struct {
+		header []string
+		kind   core.ErrorKind
+	}{
+		{[]string{core.HeaderOperation, "call.agent", core.HeaderPrivacy, "no-training"}, core.ErrPrivacy},
+		{[]string{core.HeaderOperation, "call.agent"}, core.ErrBadRequest},
+	} {
+		code, row := agentRefusal(t, srv, c.header, settings, update)
+		sock, _ := dgSocketRequest(fake, "GET /v1/agent/converse")
+		if code != wsproto.ClosePolicy || row.Status != "error" || row.ErrorKind != c.kind || len(sock.Messages) != 1 {
+			t.Errorf("%v: close %d, row %s %s %q, the vendor got %d messages", c.header, code, row.Status, row.ErrorKind,
+				row.ErrorMessage, len(sock.Messages))
+		}
+	}
+	// agentSession sends audio after its Settings: it goes through, under the claim too.
+	claim := []string{core.HeaderOperation, "call.agent", core.HeaderPrivacy, "no-training"}
+	if r := agentSession(t, srv, claim, `{"type":"Settings"}`); r.Status != "ok" {
+		t.Fatalf("audio under a claim: %+v", r)
 	}
 }

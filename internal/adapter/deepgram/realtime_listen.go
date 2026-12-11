@@ -31,12 +31,12 @@ var (
 		"keyterm", "mip_opt_out", "tag"}
 )
 
-func planListen(t core.Target, caller url.Values) (*core.RelayPlan, error) {
+func planListen(t core.Target, req core.RelayRequest) (*core.RelayPlan, error) {
 	path, allowed := "/v1/listen", listenV1
 	if strings.HasPrefix(t.VendorModel, "flux") {
 		path, allowed = "/v2/listen", listenV2
 	}
-	q, err := relayQuery(t, caller, allowed, map[string]string{"model": t.VendorModel}, true)
+	q, err := relayQuery(t, req.Query, allowed, map[string]string{"model": t.VendorModel}, true)
 	if err != nil {
 		return nil, err
 	}
@@ -54,11 +54,13 @@ const maxMetadataRaw = 4 << 10
 // seconds included; else the audio bobr relayed, read with the query's encoding (linear16, linear32, mulaw or
 // alaw), sample_rate and channels; else the socket's life. With multichannel on, each count is times the
 // channels, as Deepgram bills each channel's audio: the channels Metadata reports, else the query's. A Metadata
-// message with no duration, or a negative one, is not a count.
+// message with no duration, or a negative one, is not a count. With diarize=true the usage has the fact diarize,
+// as a prerecorded transcription's does, for a price's unit rules: Deepgram tells the speakers apart.
 type listenMeter struct {
 	bytesPerSecond float64 // of the whole interleaved stream; 0 when the encoding does not say
 	channels       float64 // the query's channels, at least 1
 	multichannel   bool    // Deepgram bills each channel's audio
+	diarize        bool    // the query sent diarize=true
 	audio          int64   // binary bytes from the caller
 	seen           bool    // a Metadata message came
 	duration       float64 // the last Metadata message's duration
@@ -68,7 +70,7 @@ type listenMeter struct {
 
 func newListenMeter(q url.Values) *listenMeter {
 	ch, _ := strconv.Atoi(q.Get("channels"))
-	m := &listenMeter{channels: float64(max(ch, 1)), multichannel: q.Get("multichannel") == "true"}
+	m := &listenMeter{channels: float64(max(ch, 1)), multichannel: q.Get("multichannel") == "true", diarize: q.Get("diarize") == "true"}
 	rate, _ := strconv.Atoi(q.Get("sample_rate"))
 	width := map[string]int{"linear16": 2, "linear32": 4, "mulaw": 1, "alaw": 1}[q.Get("encoding")]
 	if rate > 0 && width > 0 {
@@ -98,6 +100,9 @@ func (m *listenMeter) Message(fromCaller, text bool, data []byte, size int64) {
 
 func (m *listenMeter) Usage(life time.Duration) core.Usage {
 	u := core.Usage{UnitKind: core.UnitSecond, Facts: map[string]string{core.FactRealtime: string(core.RealtimeListen)}}
+	if m.diarize { // the query Deepgram was sent, the static query's and a claim's included
+		u.Facts[core.FactDiarize] = "true"
+	}
 	billed := 1.0 // without multichannel, Deepgram mixes the channels into one stream
 	if m.multichannel {
 		billed = m.channels

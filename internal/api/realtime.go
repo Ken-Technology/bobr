@@ -79,12 +79,16 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 	var rateWait time.Duration
 	var rateMark *core.RateLimitMark
 	in.rated = func(wait time.Duration, mark *core.RateLimitMark) { rateWait, rateMark = wait, mark }
+	// tenancy: whether the call has a privacy requirement, as the row's privacy_met says. Every route entry left
+	// meets it, by any claim, and the plan keeps the socket within that claim.
+	private := false
+	in.resolved = func(rs *core.Resolved) { private = rs.Privacy != nil }
 	in.Do = func(actx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 		rl, ok := core.AdapterAs[core.Relayer](ad)
 		if !ok {
-			return core.Usage{}, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: vendor " + t.Vendor + " cannot relay realtime sockets"}
+			return core.Usage{}, &core.VendorError{Kind: core.ErrBadRequest, NotSent: true, Message: "bobr: vendor " + t.Vendor + " cannot relay realtime sockets"}
 		}
-		plan, err := rl.Relay(t, core.RelayRequest{Kind: kind, Query: query})
+		plan, err := rl.Relay(t, core.RelayRequest{Kind: kind, Query: query, Private: private})
 		if err != nil {
 			return core.Usage{}, err
 		}
@@ -150,7 +154,8 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		g := &relayGuard{a: a, plan: plan, callID: in.CallID, vendor: t.Vendor}
 		// ctx is the socket's: its life, and the caller's request.
 		end := wsproto.Pipe(ctx, caller, vendor, wsproto.PipeOptions{MaxMessage: realtimeMaxMessage, CloseWait: realtimeCloseWait,
-			OnMessage: g.onMessage(), FirstCallerText: g.firstText(), CallerText: g.callerText(), CallerTextOnly: plan.CallerTextOnly})
+			OnMessage: g.onMessage(), FirstCallerText: g.firstText(), CallerText: g.callerText(), CallerBinary: g.callerBinary(),
+			CallerTextOnly: plan.CallerTextOnly})
 		return g.usage(time.Since(start)), closeError(end)
 	}
 	res := a.Call(ctx, in)
@@ -212,9 +217,9 @@ func closeError(res wsproto.PipeResult) error {
 	if errors.As(res.Err, &ve) {
 		return ve // the plan's FirstText or CallerText refused a message
 	}
-	if errors.Is(res.Err, wsproto.ErrFirstNotText) { // only a plan that carries a privacy claim sets FirstText
+	if errors.Is(res.Err, wsproto.ErrFirstNotText) { // only a plan under a privacy claim sets FirstText
 		return &core.VendorError{Kind: core.ErrPrivacy,
-			Message: "bobr: the first message of the socket must be text, to carry the privacy claim"}
+			Message: "bobr: under a privacy claim, the first message of the socket must be text, for bobr to check it"}
 	}
 	if errors.Is(res.Err, wsproto.ErrCallerBinary) {
 		return &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: this socket takes only text messages from the caller"}
@@ -304,8 +309,13 @@ func (g *relayGuard) firstText() func(msg []byte) ([]byte, error) {
 	}
 }
 
-func (g *relayGuard) callerText() func(msg []byte) error {
-	if g.plan.CallerText == nil {
+func (g *relayGuard) callerText() func(msg []byte) error { return g.check(g.plan.CallerText) }
+
+func (g *relayGuard) callerBinary() func(msg []byte) error { return g.check(g.plan.CallerBinary) }
+
+// check guards one of the plan's message checks: nil stays nil, and a panic refuses the message.
+func (g *relayGuard) check(f func(msg []byte) error) func(msg []byte) error {
+	if f == nil {
 		return nil
 	}
 	return func(msg []byte) (err error) {
@@ -315,7 +325,7 @@ func (g *relayGuard) callerText() func(msg []byte) error {
 				err = &core.VendorError{Kind: core.ErrServer, Message: "bobr: the adapter failed on a message"}
 			}
 		}()
-		return g.plan.CallerText(msg)
+		return f(msg)
 	}
 }
 

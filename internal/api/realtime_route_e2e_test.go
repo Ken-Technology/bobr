@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -189,11 +190,13 @@ func init() {
 	core.DeclarePrivacyRequest("relayclaim")
 }
 
-// headerVendor is a socket server that keeps each handshake's request and serves the socket until it closes.
+// headerVendor is a socket server that keeps each handshake's request and each text message it gets, and serves
+// the socket until it closes.
 type headerVendor struct {
 	*httptest.Server
-	mu  sync.Mutex
-	got []*http.Request
+	mu    sync.Mutex
+	got   []*http.Request
+	texts []string
 }
 
 func startHeaderVendor(t *testing.T) *headerVendor {
@@ -213,9 +216,14 @@ func startHeaderVendor(t *testing.T) *headerVendor {
 			if err != nil {
 				return
 			}
-			if f.Opcode == wsproto.OpClose {
+			switch f.Opcode {
+			case wsproto.OpClose:
 				_ = c.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", false))
 				return
+			case wsproto.OpText:
+				v.mu.Lock()
+				v.texts = append(v.texts, string(f.Payload))
+				v.mu.Unlock()
 			}
 		}
 	}))
@@ -229,11 +237,33 @@ func (v *headerVendor) handshakes() []*http.Request {
 	return slices.Clone(v.got)
 }
 
+// textsGot returns the text messages v got, over every socket.
+func (v *headerVendor) textsGot() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Clone(v.texts)
+}
+
 // rtClaimVendor adds vendor name on adapter, served by v, with a zdr request claim whose request fields are
 // request, and routes live-m to it alone.
 func rtClaimVendor(t *testing.T, srv *servertest.Server, name, adapter string, v *headerVendor, request string) {
 	t.Helper()
-	srv.MustCLI(t, "vendor", "add", name, "--adapter", adapter, "--base-url", v.URL)
+	rtPrivacyVendor(t, srv, name, adapter, v, `{"zdr":"request","request":`+request+`}`)
+}
+
+// rtPrivacyVendor adds vendor name on adapter, served by v, with the privacy claims privacy, and routes live-m to
+// it alone.
+func rtPrivacyVendor(t *testing.T, srv *servertest.Server, name, adapter string, v *headerVendor, privacy string) {
+	t.Helper()
+	rtSpecVendor(t, srv, name, adapter, v.URL, "privacy", privacy)
+	rtRoute(t, srv, `{"vendors":[{"vendor":"`+name+`","vendor_model":"m1"}]}`)
+}
+
+// rtSpecVendor adds vendor name on adapter at baseURL, with key k-<name>, and sets field of its spec to the JSON
+// value.
+func rtSpecVendor(t *testing.T, srv *servertest.Server, name, adapter, baseURL, field, value string) {
+	t.Helper()
+	srv.MustCLI(t, "vendor", "add", name, "--adapter", adapter, "--base-url", baseURL)
 	srv.MustCLI(t, "vendor", "key", "set", name, "--value", "k-"+name)
 	resp, body := srv.Do(t, "GET", "/admin/v1/objects/vendor/"+name, "")
 	var obj struct {
@@ -242,10 +272,9 @@ func rtClaimVendor(t *testing.T, srv *servertest.Server, name, adapter string, v
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &obj) != nil || obj.Spec == nil {
 		t.Fatalf("get vendor %s: %d %s", name, resp.StatusCode, body)
 	}
-	obj.Spec["privacy"] = json.RawMessage(`{"zdr":"request","request":` + request + `}`)
+	obj.Spec[field] = json.RawMessage(value)
 	spec, _ := json.Marshal(obj.Spec)
 	routePut(t, srv, "vendor", name, string(spec))
-	rtRoute(t, srv, `{"vendors":[{"vendor":"`+name+`","vendor_model":"m1"}]}`)
 }
 
 // TestRealtimeSendsTheClaimHeaders: the route adds the privacy claim's headers (Target.Headers) to the plan's
@@ -289,5 +318,97 @@ func TestRealtimeRefusesAClaimThePlanDropped(t *testing.T) {
 	conn.Close()
 	if got := w.handshakes(); len(got) != 1 || got[0].URL.Query().Get("zdr") != "true" {
 		t.Fatalf("a plan that sent the claim's body: %v", got)
+	}
+}
+
+// TestRealtimeAgentChecksUnderAnAccountClaim: a call whose privacy requirement a deepgram vendor meets by its
+// account or its regions, with no request fields, gets the voice agent's checks all the same: a Settings that
+// would send the conversation to another address closes the socket with 1008, privacy_unmet, before the vendor
+// gets it. A Settings that stays with Deepgram passes, and a call with no requirement is not checked.
+func TestRealtimeAgentChecksUnderAnAccountClaim(t *testing.T) {
+	srv, _, _, _ := rtSetup(t)
+	v := startHeaderVendor(t)
+	rtPrivacyVendor(t, srv, "dg-z", "deepgram", v, `{"zdr":"account","regions":["eu"],"evidence":"assumed for the test"}`)
+	elsewhere := `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},` +
+		`"endpoint":{"url":"https://elsewhere.example"}}}}`
+	for _, need := range []string{"zdr", "region=eu"} {
+		conn, resp := realtimeDial(t, srv, "/v1/realtime/agent", core.HeaderOperation, "call.live", core.HeaderPrivacy, need)
+		in := realtimeFrames(conn)
+		_ = conn.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(elsewhere), true))
+		f := realtimeNext(t, in)
+		if code, _ := wsproto.CloseCode(f.Payload); f.Opcode != wsproto.OpClose || code != wsproto.ClosePolicy {
+			t.Fatalf("%s: close %+v, want 1008", need, f)
+		}
+		rows := realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)
+		if r := rows[0]; len(rows) != 1 || r.Vendor != "dg-z" || r.Status != "error" || r.ErrorKind != core.ErrPrivacy {
+			t.Fatalf("%s: rows %+v", need, rows)
+		}
+	}
+	if got := v.textsGot(); len(got) != 0 {
+		t.Fatalf("the vendor got %q under a claim", got)
+	}
+
+	stays := `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}}}}`
+	for _, c := range []struct{ need, msg string }{{"zdr", stays}, {"", elsewhere}} {
+		header := []string{core.HeaderOperation, "call.live"}
+		if c.need != "" {
+			header = append(header, core.HeaderPrivacy, c.need)
+		}
+		conn, resp := realtimeDial(t, srv, "/v1/realtime/agent", header...)
+		in := realtimeFrames(conn)
+		_ = conn.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(c.msg), true))
+		_ = conn.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", true))
+		if f := realtimeNext(t, in); f.Opcode != wsproto.OpClose {
+			t.Fatalf("%q: close reply %+v", c.need, f)
+		}
+		if r := realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)[0]; r.Status != "ok" {
+			t.Fatalf("%q: row %+v", c.need, r)
+		}
+	}
+	if got := v.textsGot(); len(got) != 2 || !strings.Contains(got[0], "gpt-4o-mini") || got[1] != elsewhere {
+		t.Fatalf("the vendor got %q", got)
+	}
+}
+
+// TestRealtimeRefusalsBeforeTheDialAreNotSent: a relay's refusal before the dial writes a refused row, which
+// counts as no call sent. A deepgram vendor whose static query an agent socket cannot carry is unavailable, so
+// the route moves on to its next vendor; a query parameter bobr does not relay is bad_request, which stops it.
+func TestRealtimeRefusalsBeforeTheDialAreNotSent(t *testing.T) {
+	srv, _, _, _ := rtSetup(t)
+	static, plain := startHeaderVendor(t), startHeaderVendor(t)
+	rtSpecVendor(t, srv, "dg-static", "deepgram", static.URL, "query", `{"mip_opt_out":"true"}`)
+	rtSpecVendor(t, srv, "dg-plain", "deepgram", plain.URL, "query", `{}`)
+	rtRoute(t, srv, `{"vendors":[{"vendor":"dg-static","vendor_model":"voice-agent"}]},{"vendors":[{"vendor":"dg-plain","vendor_model":"voice-agent"}]}`)
+	conn, resp := realtimeDial(t, srv, "/v1/realtime/agent", core.HeaderOperation, "call.live")
+	if v := resp.Header.Get(core.HeaderVendor); v != "dg-plain" {
+		t.Fatalf("the socket opened on %q, want dg-plain", v)
+	}
+	in := realtimeFrames(conn)
+	_ = conn.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", true))
+	if f := realtimeNext(t, in); f.Opcode != wsproto.OpClose {
+		t.Fatalf("close reply %+v", f)
+	}
+	rows := realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 2)
+	if r := rows[0]; len(rows) != 2 || r.Vendor != "dg-static" || r.Status != "refused" || r.ErrorKind != core.ErrUnavailable || r.Sent() {
+		t.Fatalf("the static query's row %+v", rows)
+	}
+	if r := rows[1]; r.Vendor != "dg-plain" || r.Status != "ok" {
+		t.Fatalf("the socket's row %+v", r)
+	}
+	if n := len(static.handshakes()); n != 0 {
+		t.Fatalf("dg-static got %d handshakes", n)
+	}
+
+	_, _, err := realtimeTry(t, srv, "/v1/realtime/listen?callback=https://elsewhere.example", core.HeaderOperation, "call.live")
+	var he *wsproto.HandshakeError
+	if !errors.As(err, &he) || he.Status != http.StatusBadRequest || he.Header.Get(core.HeaderErrorKind) != string(core.ErrBadRequest) {
+		t.Fatalf("a query parameter bobr does not relay: %v", err)
+	}
+	rows = realtimeRows(t, srv, he.Header.Get(core.HeaderCallID), 1)
+	if r := rows[0]; len(rows) != 1 || r.Vendor != "dg-static" || r.Status != "refused" || r.ErrorKind != core.ErrBadRequest || r.Sent() {
+		t.Fatalf("the bad query's rows %+v", rows)
+	}
+	if n := len(static.handshakes()) + len(plain.handshakes()); n != 1 {
+		t.Fatalf("the vendors got %d handshakes, want only the agent socket's", n)
 	}
 }

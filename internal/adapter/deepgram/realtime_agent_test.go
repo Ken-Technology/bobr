@@ -24,12 +24,16 @@ func TestRelayAgent(t *testing.T) {
 	if plan.URL != "wss://agent.deepgram.com/v1/agent/converse" || plan.FirstText != nil || plan.Header.Get("Authorization") != "Token k-dg" {
 		t.Fatalf("plan %+v", plan)
 	}
+	// Refusals before the dial are not sent: the caller's query is bad_request, and the vendor's static query,
+	// which only its config sets, is unavailable, so the route tries its next vendor.
 	var ve *core.VendorError
-	if _, err := relayOf(t, target("https://agent.deepgram.com", "voice-agent", nil), core.RealtimeAgent, "model=x"); !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest {
-		t.Fatalf("a query parameter: %v", err)
+	if _, err := relayOf(t, target("https://agent.deepgram.com", "voice-agent", nil), core.RealtimeAgent, "model=x"); !errors.As(err, &ve) ||
+		ve.Kind != core.ErrBadRequest || !ve.NotSent {
+		t.Fatalf("a query parameter: %+v", err)
 	}
-	if _, err := relayOf(t, target("https://agent.deepgram.com", "voice-agent", optOut), core.RealtimeAgent, ""); !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest {
-		t.Fatalf("a static query: %v", err)
+	if _, err := relayOf(t, target("https://agent.deepgram.com", "voice-agent", optOut), core.RealtimeAgent, ""); !errors.As(err, &ve) ||
+		ve.Kind != core.ErrUnavailable || !ve.NotSent {
+		t.Fatalf("a static query: %+v", err)
 	}
 }
 
@@ -153,6 +157,64 @@ func TestRelayAgentClaimRefusesThirdAddresses(t *testing.T) {
 	} {
 		if err := plan.CallerText([]byte(msg)); !privacy(err) {
 			t.Errorf("%s: %v, want privacy_unmet", name, err)
+		}
+	}
+}
+
+// A claim that is met with no body fields (the vendor's account, its regions, or a request claim of headers
+// only) still covers Deepgram only: the relay checks the agent's messages as under a body claim, and adds nothing.
+func TestRelayAgentChecksUnderEveryClaim(t *testing.T) {
+	claims := &core.VendorPrivacy{ZDR: core.PrivacyAccount, Regions: []string{"eu"}}
+	for _, header := range []string{"zdr", "region=eu"} {
+		need, err := core.ParsePrivacy(header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		send, reason, ok := core.CheckPrivacy(need, claims, "deepgram")
+		if !ok || send != nil {
+			t.Fatalf("%s: met %v (%s), send %+v; want met with no request fields", header, ok, reason, send)
+		}
+		tg := target("https://api.eu.deepgram.com", "voice-agent", nil)
+		plan, err := New(nil).Relay(tg, core.RelayRequest{Kind: core.RealtimeAgent, Private: true})
+		if err != nil || plan.FirstText == nil || plan.CallerText == nil {
+			t.Fatalf("%s: plan %+v, %v; want the first and later messages checked", header, plan, err)
+		}
+		var ve *core.VendorError
+		elsewhere := `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"},` +
+			`"endpoint":{"url":"https://elsewhere.example"}}}}`
+		if _, err := plan.FirstText([]byte(elsewhere)); !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy {
+			t.Fatalf("%s: a think endpoint in Settings: %v, want privacy_unmet", header, err)
+		}
+		if _, err := plan.FirstText([]byte(`{"type":"Settings","agent":"a3d1b2c4-0000-4000-8000-000000000000"}`)); !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy {
+			t.Fatalf("%s: a saved agent configuration: %v, want privacy_unmet", header, err)
+		}
+		out, err := plan.FirstText([]byte(agentStandard))
+		var got map[string]json.RawMessage
+		if err != nil || json.Unmarshal(out, &got) != nil || len(got) != 3 || string(got["type"]) != `"Settings"` {
+			t.Fatalf("%s: a Settings that stays here: %s, %v; want it as sent, with no field added", header, out, err)
+		}
+		if err := plan.CallerText([]byte(`{"type":"UpdateSpeak","speak":{"provider":{"type":"open_ai","model":"tts-1"},` +
+			`"endpoint":{"url":"https://elsewhere.example"}}}`)); !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy {
+			t.Fatalf("%s: an UpdateSpeak endpoint: %v, want privacy_unmet", header, err)
+		}
+	}
+}
+
+// Under a claim a later Settings is refused, whatever it holds: {"mip_opt_out":false} would undo the claim field
+// the first Settings carried, and bobr does not count on Deepgram refusing a second Settings.
+func TestRelayAgentClaimRefusesASecondSettings(t *testing.T) {
+	tg := target("https://agent.deepgram.com", "voice-agent", nil)
+	tg.ExtraBody = map[string]json.RawMessage{"mip_opt_out": json.RawMessage(`true`)}
+	for _, private := range []bool{true, false} { // a body claim plans the checks even if Private were unset
+		plan, err := New(nil).Relay(tg, core.RelayRequest{Kind: core.RealtimeAgent, Private: private})
+		if err != nil || plan.CallerText == nil {
+			t.Fatalf("plan %+v, %v", plan, err)
+		}
+		for _, msg := range []string{`{"type":"Settings","mip_opt_out":false}`, `{"type":"Settings"}`, agentStandard} {
+			var ve *core.VendorError
+			if err := plan.CallerText([]byte(msg)); !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy {
+				t.Errorf("a later %s: %v, want privacy_unmet", msg, err)
+			}
 		}
 	}
 }
@@ -302,6 +364,63 @@ func TestAgentMeterPricesTheTier(t *testing.T) {
 		u := m.Usage(100 * time.Second)
 		if usd, _ := (pricing.Pricer{}).Cost(core.ModelSpec{Price: price}, core.RouteVendor{}, u); math.Abs(usd-100*c.want) > 1e-9 {
 			t.Errorf("%v: cost %v, want %v", u.Facts, usd, 100*c.want)
+		}
+	}
+}
+
+// think_conversational is an LLM block, as the privacy checks treat it, so the meter records it under agent_think:
+// a cheap think beside a pricier think_conversational bills at the pricier tier.
+func TestAgentMeterThinkConversational(t *testing.T) {
+	msg := `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}},` +
+		`"think_conversational":{"provider":{"type":"anthropic","model":"claude-sonnet-4-5"}}}}`
+	f := agentFacts(t, msg)
+	if f[core.FactAgentThink] != "open_ai/gpt-4o-mini,anthropic/claude-sonnet-4-5" {
+		t.Fatalf("facts %v", f)
+	}
+	price := core.Price{PerUnit: 0.0027, UnitKind: core.UnitSecond, UnitRules: []core.UnitRule{
+		{When: map[string]string{core.FactAgentThink: "open_ai/gpt-4o-mini"}, PerUnit: 0.00125}}}
+	m := &agentMeter{}
+	m.Message(true, true, []byte(msg), int64(len(msg)))
+	if usd, _ := (pricing.Pricer{}).Cost(core.ModelSpec{Price: price}, core.RouteVendor{}, m.Usage(100*time.Second)); math.Abs(usd-0.27) > 1e-9 {
+		t.Fatalf("cost %v, want the top tier's 0.27", usd)
+	}
+	// A think_conversational bobr cannot read is unknown, priced at the top tier.
+	for _, block := range []string{`"gpt-4o-mini"`, `{"provider":{"type":"open_ai","model":"gpt 5"}}`, `[1]`} {
+		f := agentFacts(t, `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}},"think_conversational":`+block+`}}`)
+		if f[core.FactAgentThink] != "open_ai/gpt-4o-mini,unknown" {
+			t.Errorf("think_conversational %s: facts %v", block, f)
+		}
+	}
+}
+
+// A caller's binary message that is a JSON object is refused before the vendor gets it: Deepgram might read it as
+// a control message, such as an UpdateThink with an endpoint, which bobr would neither check nor meter. Under a
+// claim that is privacy_unmet, else bad_request. Audio, which never is one, passes.
+func TestRelayAgentRefusesBinaryJSON(t *testing.T) {
+	update := `{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-5"},"endpoint":{"url":"https://elsewhere.example"}}}`
+	for _, private := range []bool{true, false} {
+		plan, err := New(nil).Relay(target("https://agent.deepgram.com", "voice-agent", nil), core.RelayRequest{Kind: core.RealtimeAgent, Private: private})
+		if err != nil || plan.CallerBinary == nil {
+			t.Fatalf("private %v: plan %+v, %v", private, plan, err)
+		}
+		want := core.ErrBadRequest
+		if private {
+			want = core.ErrPrivacy
+		}
+		for _, msg := range []string{update, "\xef\xbb\xbf" + update, " \r\n\t" + update + "\n", `{}`, `{"type":"KeepAlive"}`} {
+			var ve *core.VendorError
+			if err := plan.CallerBinary([]byte(msg)); !errors.As(err, &ve) || ve.Kind != want {
+				t.Errorf("private %v, binary %q: %v, want %s", private, msg, err, want)
+			}
+		}
+		audio := make([]byte, 640)
+		for i := range audio {
+			audio[i] = byte(i * 37)
+		}
+		for _, msg := range [][]byte{audio, make([]byte, 640), {}, []byte(`{}` + "\x00\x01"), []byte(`{"type":"KeepAlive"`), []byte(`[1,2]`), []byte(`"x"`)} {
+			if err := plan.CallerBinary(msg); err != nil {
+				t.Errorf("private %v, binary %q: %v, want it relayed", private, msg, err)
+			}
 		}
 	}
 }

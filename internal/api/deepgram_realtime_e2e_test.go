@@ -127,3 +127,56 @@ func TestDeepgramRealtimeListenRefusesCallback(t *testing.T) {
 		t.Fatal("bobr dialed the vendor with a refused query")
 	}
 }
+
+// TestDeepgramRealtimeListenMeteredForms: a parameter the meter reads, sent in another form Deepgram may read the
+// same way (multichannel=True, as Python's urlencode writes it), is refused before the dial: Deepgram would bill
+// both channels while the meter counted one.
+func TestDeepgramRealtimeListenMeteredForms(t *testing.T) {
+	srv, fake := dgSetup(t)
+	srv.MustCLI(t, "model", "add", "nova-live", "--type", "realtime", "--tier", "fake-dg=nova-3")
+	srv.MustCLI(t, "op", "add", "call.listen", "--group", "support", "--type", "realtime", "--model", "nova-live")
+	for _, query := range []string{"multichannel=True&channels=2", "encoding=LINEAR16&sample_rate=16000"} {
+		_, _, err := realtimeTry(t, srv, "/v1/realtime/listen?"+query, core.HeaderOperation, "call.listen")
+		var he *wsproto.HandshakeError
+		if !errors.As(err, &he) || he.Status != http.StatusBadRequest || he.Header.Get(core.HeaderErrorKind) != string(core.ErrBadRequest) ||
+			!strings.Contains(string(he.Body), "the form bobr meters") {
+			t.Fatalf("%s: err = %v", query, err)
+		}
+		rows := realtimeRows(t, srv, he.Header.Get(core.HeaderCallID), 1)
+		if r := rows[0]; len(rows) != 1 || r.Status != "refused" || r.ErrorKind != core.ErrBadRequest {
+			t.Fatalf("%s: rows %+v", query, rows)
+		}
+	}
+	if _, n := dgSocketRequest(fake, "GET /v1/listen"); n != 0 {
+		t.Fatal("bobr dialed the vendor with a refused query")
+	}
+}
+
+// TestDeepgramRealtimeListenDiarize: a live socket with diarize=true records the fact diarize, as a prerecorded
+// transcription does, so a price's diarize=true rule bills it.
+func TestDeepgramRealtimeListenDiarize(t *testing.T) {
+	srv, _ := dgSetup(t)
+	srv.MustCLI(t, "model", "add", "nova-live", "--type", "realtime", "--tier", "fake-dg=nova-3")
+	srv.MustCLI(t, "price", "set", "nova-live", "--per-unit", "0.0001", "--unit-kind", "second", "--rule", "diarize=true:0.0003")
+	srv.MustCLI(t, "op", "add", "call.listen", "--group", "support", "--type", "realtime", "--model", "nova-live")
+
+	conn, resp := realtimeDial(t, srv, "/v1/realtime/listen?encoding=linear16&sample_rate=16000&diarize=true", core.HeaderOperation, "call.listen")
+	in := realtimeFrames(conn)
+	_ = conn.WriteRaw(wsproto.Encode(wsproto.OpBinary, make([]byte, 32000), true)) // 1 second
+	if f := realtimeNext(t, in); !strings.Contains(string(f.Payload), `"type":"Results"`) {
+		t.Fatalf("results: %s", f.Payload)
+	}
+	_ = conn.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(`{"type":"CloseStream"}`), true))
+	if f := realtimeNext(t, in); !strings.Contains(string(f.Payload), `"type":"Metadata"`) {
+		t.Fatalf("metadata: %s", f.Payload)
+	}
+	if f := realtimeNext(t, in); f.Opcode != wsproto.OpClose {
+		t.Fatalf("close: %+v", f)
+	}
+	_ = conn.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", true))
+	rows := realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)
+	if r := rows[0]; len(rows) != 1 || r.Status != "ok" || r.Usage.Units != 1 || r.Usage.Facts[core.FactDiarize] != "true" ||
+		r.CostUSD != 0.0003 {
+		t.Fatalf("rows = %+v", rows)
+	}
+}

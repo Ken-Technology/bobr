@@ -89,7 +89,7 @@ func TestRelayListenRefuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := relayOf(t, target("https://api.deepgram.com", c.model, nil), core.RealtimeListen, c.query)
 			var ve *core.VendorError
-			if !errors.As(err, &ve) || ve.Kind != c.kind {
+			if !errors.As(err, &ve) || ve.Kind != c.kind || !ve.NotSent {
 				t.Fatalf("err = %v, want %s", err, c.kind)
 			}
 		})
@@ -130,13 +130,13 @@ func TestClaimScalar(t *testing.T) {
 }
 
 func TestRelayKindsNotYetCarried(t *testing.T) {
-	for _, kind := range []core.RealtimeKind{core.RealtimeSpeak, core.RealtimeAgent} {
+	for _, kind := range []core.RealtimeKind{core.RealtimeSpeak, core.RealtimeAgent, "shout"} {
 		if relayKinds[kind] != nil {
 			continue // a later change carries it
 		}
 		_, err := relayOf(t, target("https://api.deepgram.com", "aura-2", nil), kind, "")
 		var ve *core.VendorError
-		if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest {
+		if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || !ve.NotSent {
 			t.Fatalf("%s: err = %v", kind, err)
 		}
 	}
@@ -199,7 +199,7 @@ func TestRelayListenOnceOnlyParameters(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := relayOf(t, target("https://api.deepgram.com", c.model, nil), core.RealtimeListen, c.query)
 			var ve *core.VendorError
-			if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest {
+			if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || !ve.NotSent {
 				t.Fatalf("err = %v, want bad_request", err)
 			}
 		})
@@ -265,5 +265,95 @@ func TestListenMeterZeroMetadata(t *testing.T) {
 		if u := m.Usage(4 * time.Second); u.Units != 4 || !u.UnitsCounted || u.Raw != nil {
 			t.Fatalf("%s: %+v", bad, u)
 		}
+	}
+}
+
+// Deepgram may read a parameter's value in other forms than the meter does (multichannel=True as true), and then
+// bill another usage than bobr counts. So a metered parameter goes only in the form the meter reads: a socket with
+// multichannel=true and two channels bills both channels, and one that sends True is refused before the dial.
+func TestRelayQueryMeteredForms(t *testing.T) {
+	metadata := []byte(`{"type":"Metadata","duration":60,"channels":2}`)
+	plan, err := relayOf(t, target("https://api.deepgram.com", "nova-3", nil), core.RealtimeListen,
+		"multichannel=true&channels=2&encoding=linear16&sample_rate=16000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Meter.Message(false, true, metadata, int64(len(metadata)))
+	if u := plan.Meter.Usage(time.Minute); u.Units != 120 {
+		t.Fatalf("multichannel=true: %v seconds, want 120", u.Units)
+	}
+	for name, c := range map[string]struct{ model, query string }{
+		"multichannel True":        {"nova-3", "multichannel=True&channels=2"},
+		"multichannel TRUE":        {"nova-3", "multichannel=TRUE&channels=2"},
+		"multichannel 1":           {"nova-3", "multichannel=1"},
+		"multichannel empty":       {"nova-3", "multichannel="},
+		"encoding LINEAR16":        {"nova-3", "encoding=LINEAR16&sample_rate=16000"},
+		"encoding with a space":    {"nova-3", "encoding=linear16%20&sample_rate=16000"},
+		"sample_rate with a sign":  {"nova-3", "encoding=linear16&sample_rate=%2B16000"},
+		"sample_rate leading zero": {"nova-3", "encoding=linear16&sample_rate=016000"},
+		"sample_rate decimal":      {"nova-3", "encoding=linear16&sample_rate=16000.0"},
+		"sample_rate too long":     {"nova-3", "encoding=linear16&sample_rate=1600000000"},
+		"channels hex":             {"nova-3", "channels=0x2&multichannel=true"},
+		"channels empty":           {"nova-3", "channels="},
+		"flux encoding":            {"flux-general-en", "encoding=Linear16&sample_rate=16000"},
+		"speak encoding":           {"aura-2-thalia-en", "encoding=MP3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			kind := core.RealtimeListen
+			if strings.HasPrefix(c.model, "aura") {
+				kind = core.RealtimeSpeak
+			}
+			_, err := relayOf(t, target("https://api.deepgram.com", c.model, nil), kind, c.query)
+			var ve *core.VendorError
+			if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || !ve.NotSent {
+				t.Fatalf("err = %+v, want bad_request, not sent", err)
+			}
+		})
+	}
+	for _, query := range []string{"multichannel=false&channels=1&encoding=ogg-opus&sample_rate=0", "encoding=amr_wb&sample_rate=8000"} {
+		if _, err := relayOf(t, target("https://api.deepgram.com", "nova-3", nil), core.RealtimeListen, query); err != nil {
+			t.Errorf("%s: %v", query, err)
+		}
+	}
+	// The vendor's static query is its config: unavailable, so the route tries its next vendor. A claim's field
+	// that cannot go in the metered form fails closed as privacy_unmet.
+	_, err = relayOf(t, target("https://api.deepgram.com", "nova-3", map[string]string{"multichannel": "True"}), core.RealtimeListen, "")
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || !ve.NotSent {
+		t.Fatalf("a static multichannel=True: %+v", err)
+	}
+	tg := target("https://api.deepgram.com", "nova-3", nil)
+	tg.ExtraBody = map[string]json.RawMessage{"sample_rate": json.RawMessage(`16000.0`)}
+	if _, err := relayOf(t, tg, core.RealtimeListen, ""); !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy {
+		t.Fatalf("a claim's sample_rate 16000.0: %+v", err)
+	}
+}
+
+// A live socket with diarize=true carries the fact diarize, as a prerecorded transcription does, so a price's
+// diarize=true rule bills it: Deepgram told the speakers apart on the live audio too.
+func TestListenMeterDiarizeFact(t *testing.T) {
+	for _, c := range []struct {
+		query  string
+		static map[string]string
+		want   string
+	}{
+		{"diarize=true&encoding=linear16&sample_rate=16000", nil, "true"},
+		{"diarize=false", nil, ""},
+		{"", nil, ""},
+		{"", map[string]string{"diarize": "true"}, "true"}, // the static query is sent too
+	} {
+		plan, err := relayOf(t, target("https://api.deepgram.com", "nova-3", c.static), core.RealtimeListen, c.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := plan.Meter.Usage(time.Minute)
+		if err := core.ValidFacts(u.Facts); err != nil || u.Facts[core.FactDiarize] != c.want || u.Facts[core.FactRealtime] != "listen" {
+			t.Errorf("%q %v: facts %v (%v), want diarize %q", c.query, c.static, u.Facts, err, c.want)
+		}
+	}
+	var ve *core.VendorError
+	if _, err := relayOf(t, target("https://api.deepgram.com", "nova-3", nil), core.RealtimeListen, "diarize=True"); !errors.As(err, &ve) ||
+		ve.Kind != core.ErrBadRequest {
+		t.Fatalf("diarize=True: %+v, want bad_request", err)
 	}
 }

@@ -631,3 +631,79 @@ func TestPipeCountsOnlyWhatWentOut(t *testing.T) {
 		t.Fatalf("%d messages counted after bobr's close", taps)
 	}
 }
+
+// With CallerBinary, each whole binary message from the caller is checked before the vendor gets any of it: a
+// fragmented one is held until it is whole and sent as one frame, and a refused one closes both sides with 1008.
+// The caller's text and the vendor's binary are not checked, and OnMessage still gets no data for a binary message.
+func TestPipeChecksEachCallerBinary(t *testing.T) {
+	refused := errors.New("a JSON object")
+	var mu sync.Mutex
+	var checked []string
+	taps := make(chan string, 16) // the two directions' taps come in no set order: wait for each (see tapped)
+	caller, vendor, callerIn, vendorIn, done := relay(t, context.Background(), wsproto.PipeOptions{
+		CloseWait: 100 * time.Millisecond,
+		CallerBinary: func(msg []byte) error {
+			mu.Lock()
+			defer mu.Unlock()
+			checked = append(checked, string(msg))
+			if string(msg) == "bad" {
+				return refused
+			}
+			return nil
+		},
+		OnMessage: func(fromCaller, text bool, data []byte, size int64) {
+			taps <- fmt.Sprintf("%t %t %q %d", fromCaller, text, data, size)
+		},
+	})
+	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpBinary, []byte("ok"), true))
+	if f := next(t, vendorIn); f.Opcode != wsproto.OpBinary || string(f.Payload) != "ok" || !f.Fin {
+		t.Fatalf("ok: %+v", f)
+	}
+	tapped(t, taps, `true false "" 2`)
+	// A fragmented message is held until it is whole, then checked and sent whole; a ping inside it goes on.
+	_ = caller.WriteRaw([]byte{0x02, 0x82, 0, 0, 0, 0, 'g', 'o'})
+	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpPing, []byte("p"), true))
+	if f := next(t, vendorIn); f.Opcode != wsproto.OpPing {
+		t.Fatalf("the ping waited: %+v", f)
+	}
+	_ = caller.WriteRaw([]byte{0x80, 0x82, 0, 0, 0, 0, 'o', 'd'})
+	if f := next(t, vendorIn); f.Opcode != wsproto.OpBinary || !f.Fin || !f.Masked || string(f.Payload) != "good" {
+		t.Fatalf("whole: %+v %q", f, f.Payload)
+	}
+	tapped(t, taps, `true false "" 4`)
+	// The caller's text and the vendor's binary are not checked.
+	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpText, []byte("bad"), true))
+	if f := next(t, vendorIn); f.Opcode != wsproto.OpText {
+		t.Fatalf("text: %+v", f)
+	}
+	tapped(t, taps, `true true "bad" 3`)
+	_ = vendor.WriteRaw(wsproto.Encode(wsproto.OpBinary, []byte("bad"), false))
+	if f := next(t, callerIn); f.Opcode != wsproto.OpBinary {
+		t.Fatalf("vendor binary: %+v", f)
+	}
+	tapped(t, taps, `false false "" 3`)
+	// A refused message, even in fragments, never reaches the vendor: both sides get 1008.
+	_ = caller.WriteRaw([]byte{0x02, 0x81, 0, 0, 0, 0, 'b'})
+	_ = caller.WriteRaw([]byte{0x80, 0x82, 0, 0, 0, 0, 'a', 'd'})
+	for _, in := range []<-chan wsproto.Frame{callerIn, vendorIn} {
+		if f := next(t, in); f.Opcode != wsproto.OpClose {
+			t.Fatalf("got %+v before the close", f)
+		} else if code, _ := wsproto.CloseCode(f.Payload); code != wsproto.ClosePolicy {
+			t.Fatalf("close code %d, want 1008", code)
+		}
+	}
+	if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.ClosePolicy || !errors.Is(r.Err, refused) ||
+		r.Reason != "bobr: a message was refused" {
+		t.Fatalf("result = %+v", r)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if fmt.Sprint(checked) != "[ok good bad]" {
+		t.Fatalf("checked %q", checked)
+	}
+	select { // Pipe has returned, so every tap is in: the refused message has none
+	case s := <-taps:
+		t.Fatalf("an extra tap %s", s)
+	default:
+	}
+}
