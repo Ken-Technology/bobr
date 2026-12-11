@@ -248,3 +248,22 @@ func TestListenMeterLinear32AndLifeChannels(t *testing.T) {
 		t.Fatalf("mixed life: %+v", u)
 	}
 }
+
+func TestListenMeterZeroMetadata(t *testing.T) {
+	// A Metadata message that reports 0 seconds is Deepgram's count: a socket that sent no audio and stayed open
+	// an hour on KeepAlive is billed 0, not its life.
+	zero := newListenMeter(url.Values{"encoding": {"opus"}, "channels": {"2"}, "multichannel": {"true"}})
+	msg := []byte(`{"type":"Metadata","request_id":"r","duration":0,"channels":2}`)
+	zero.Message(false, true, msg, int64(len(msg)))
+	if u := zero.Usage(time.Hour); u.Units != 0 || u.UnitsCounted || string(u.Raw) != string(msg) {
+		t.Fatalf("zero Metadata: units %v counted %v raw %s", u.Units, u.UnitsCounted, u.Raw)
+	}
+	// A Metadata message with a negative duration, or none, is not a count: the socket's life is.
+	for _, bad := range []string{`{"type":"Metadata","duration":-1}`, `{"type":"Metadata","channels":1}`, `{"type":"Metadata","duration":"5"}`} {
+		m := newListenMeter(url.Values{"encoding": {"opus"}})
+		m.Message(false, true, []byte(bad), int64(len(bad)))
+		if u := m.Usage(4 * time.Second); u.Units != 4 || !u.UnitsCounted || u.Raw != nil {
+			t.Fatalf("%s: %+v", bad, u)
+		}
+	}
+}

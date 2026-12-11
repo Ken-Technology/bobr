@@ -46,16 +46,18 @@ func planListen(t core.Target, caller url.Values) (*core.RelayPlan, error) {
 // maxMetadataRaw is the most of a Metadata message the row keeps as the vendor's usage.
 const maxMetadataRaw = 4 << 10
 
-// listenMeter counts a listen socket's seconds: the duration of Deepgram's Metadata message; else the audio bobr
-// relayed, read with the query's encoding (linear16, linear32, mulaw or alaw), sample_rate and channels; else the
-// socket's life. With multichannel on, each count is times the channels, as Deepgram bills each channel's audio:
-// the channels Metadata reports, else the query's.
+// listenMeter counts a listen socket's seconds: the duration of Deepgram's Metadata message when one came, 0
+// seconds included; else the audio bobr relayed, read with the query's encoding (linear16, linear32, mulaw or
+// alaw), sample_rate and channels; else the socket's life. With multichannel on, each count is times the
+// channels, as Deepgram bills each channel's audio: the channels Metadata reports, else the query's. A Metadata
+// message with no duration, or a negative one, is not a count.
 type listenMeter struct {
 	bytesPerSecond float64 // of the whole interleaved stream; 0 when the encoding does not say
 	channels       float64 // the query's channels, at least 1
 	multichannel   bool    // Deepgram bills each channel's audio
 	audio          int64   // binary bytes from the caller
-	duration       float64 // the last Metadata message's duration; 0 when none came
+	seen           bool    // a Metadata message came
+	duration       float64 // the last Metadata message's duration
 	mdChannels     float64 // the last Metadata message's channels; 0 when it had none
 	raw            json.RawMessage
 }
@@ -77,12 +79,12 @@ func (m *listenMeter) Message(fromCaller, text bool, data []byte, size int64) {
 		m.audio += size
 	case !fromCaller && text:
 		var msg struct {
-			Type     string  `json:"type"`
-			Duration float64 `json:"duration"`
-			Channels float64 `json:"channels"`
+			Type     string   `json:"type"`
+			Duration *float64 `json:"duration"`
+			Channels float64  `json:"channels"`
 		}
-		if json.Unmarshal(data, &msg) == nil && msg.Type == "Metadata" && msg.Duration > 0 {
-			m.duration, m.mdChannels, m.raw = msg.Duration, msg.Channels, nil
+		if json.Unmarshal(data, &msg) == nil && msg.Type == "Metadata" && msg.Duration != nil && *msg.Duration >= 0 {
+			m.seen, m.duration, m.mdChannels, m.raw = true, *msg.Duration, msg.Channels, nil
 			if len(data) <= maxMetadataRaw {
 				m.raw = slices.Clone(data)
 			}
@@ -95,12 +97,12 @@ func (m *listenMeter) Usage(life time.Duration) core.Usage {
 	billed := 1.0 // without multichannel, Deepgram mixes the channels into one stream
 	if m.multichannel {
 		billed = m.channels
-		if m.duration > 0 && m.mdChannels >= 1 {
+		if m.seen && m.mdChannels >= 1 {
 			billed = m.mdChannels // the channels Deepgram says it heard
 		}
 	}
 	switch {
-	case m.duration > 0:
+	case m.seen:
 		u.Units, u.Raw = m.duration*billed, m.raw
 	case m.bytesPerSecond > 0:
 		u.Units, u.UnitsCounted = float64(m.audio)/m.bytesPerSecond*billed, true
