@@ -32,7 +32,7 @@ func init() {
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "key name, like ci; never reused in the project"},
 			{Name: "role", Kind: ArgString, Required: true, Help: "call, read, change or admin"},
 			{Name: "tenant", Kind: ArgString, Help: "bind the key to this tenant: it calls only as this tenant (call and change keys only)"},
-			{Name: "grant", Kind: ArgList, Help: "an extra right: tenant_keys lets the key set and revoke tenant keys; budget-limits:<budget> lets it set that budget's bucket_limits; rate-limits:<rate limit> lets it set that rate limit's bucket_limits; repeat for several (call and change keys only)"},
+			{Name: "grant", Kind: ArgList, Help: "an extra right: tenant_keys lets the key set and revoke tenant keys; budget-limits:<budget> lets it set that budget's bucket_limits; rate-limits:<rate limit> lets it set that rate limit's bucket_limits; prompts:<prompt or prefix/> lets it push, set and label those prompts, locked ones included; repeat for several (call and change keys only)"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {

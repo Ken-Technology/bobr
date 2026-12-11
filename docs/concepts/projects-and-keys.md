@@ -33,7 +33,7 @@ Each role includes the one before it:
 
 | Role | What it may do |
 | -- | -- |
-| `call` | gateway calls, plus what an app and its SDK need: reporting calls to the ledger, reading the config it keeps for an outage, fetching prompts, posting outcomes, traces and evaluations, and setting picks (and with the `tenant_keys` grant, a tenant's own vendor keys) |
+| `call` | gateway calls, plus what an app and its SDK need: reporting calls to the ledger, reading the config it keeps for an outage, fetching prompts, posting outcomes, traces and evaluations, and setting picks (and with the `tenant_keys` grant, a tenant's own vendor keys, and with a `prompts:<entry>` grant the prompts that entry covers, locked ones included) |
 | `read` | also every admin read: the registry, the ledger, spend and the audit trail; listing keys and secrets needs `admin` |
 | `change` | also writes to models, model families, groups, operations and overrides (and prompts, experiments, eval suites and alerts), except capture and sensitive settings |
 | `admin` | everything: vendors, vendor keys, API keys, secrets, project settings, members, and capture and sensitive settings |

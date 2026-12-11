@@ -417,6 +417,30 @@ func TestGuardLockCalled(t *testing.T) {
 	write(t, w, as(core.RoleAdmin, text("a", "A2")))
 }
 
+// A prompts grant on the put lets a write of a locked prompt it covers through, and its labels; never a delete, a
+// revert, or a prompt it does not cover.
+func TestGuardLockGrant(t *testing.T) {
+	st := demoStore(t)
+	w := guardedStore(st)
+	write(t, w, as(core.RoleAdmin, putObj(core.KindSettings, "project", `{"prompts":{"locked":["app/","b"]}}`)))
+	grant := func(p core.PutObject) core.PutObject {
+		p = as(core.RoleCall, p)
+		p.ActorGrants = []string{core.PromptsGrant("app/")}
+		return p
+	}
+	write(t, w, grant(text("app/a", "A1")), grant(text("app/a", "A2")), grant(labels("app/a", `{"staging":1}`)))
+	wantRefused(t, put(w, grant(text("b", "B1"))), core.ErrForbidden,
+		"prompt b is locked; only an admin may change it or its labels")
+	wantRefused(t, put(w, grant(del(core.KindPromptLabels, "app/a"))), core.ErrForbidden,
+		"prompt app/a is locked; only an admin may change it or its labels")
+	revert := grant(text("app/a", "A1"))
+	revert.RevertOf = new(int64)
+	wantRefused(t, put(w, revert), core.ErrForbidden, "prompt app/a is locked; only an admin may change it or its labels")
+	// The role alone, with no grant on the put, is refused as before.
+	wantRefused(t, put(w, as(core.RoleChange, text("app/a", "A3"))), core.ErrForbidden,
+		"prompt app/a is locked; only an admin may change it or its labels")
+}
+
 // outerStore is another store wrapper around the guard, as the wrappers of other workstreams are.
 type outerStore struct{ core.Store }
 
