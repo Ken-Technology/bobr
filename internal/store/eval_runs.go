@@ -244,7 +244,8 @@ func (s *PG) ListEvalRuns(ctx context.Context, project string, f core.RunFilter)
 }
 
 // UpdateRun writes r's status, stop reason, resume time, cap, spend, context, summary, finish time and
-// external id. With ifStatus, only when the stored status is one of them.
+// external id. With ifStatus, only when the stored status is one of them. An external id another run of the
+// project holds is ErrExists.
 func (s *PG) UpdateRun(ctx context.Context, r *core.EvalRun, ifStatus ...string) error {
 	if !core.ValidID(r.ID) {
 		return runNotFound(r.ID)
@@ -267,7 +268,7 @@ func (s *PG) UpdateRun(ctx context.Context, r *core.EvalRun, ifStatus ...string)
 	}
 	tag, err := s.pool.Exec(ctx, query, args...)
 	if err != nil {
-		return err
+		return pgError(err, "", fmt.Sprintf("another run of the project holds external id %s", r.ExternalID))
 	}
 	if tag.RowsAffected() > 0 {
 		return nil
