@@ -21,6 +21,8 @@ type Prompt struct {
 	Labels        []string        `json:"labels"`
 	Tags          []string        `json:"tags"`
 	CommitMessage *string         `json:"commitMessage"`
+	CreatedAt     *time.Time      `json:"createdAt,omitempty"` // when this version was made; nil from a server that answers none
+	CreatedBy     string          `json:"createdBy,omitempty"` // who made it, as the server names them, like "API"
 }
 
 // ChatMessage is one message of a chat prompt; a placeholder has Type "placeholder" and Name.
