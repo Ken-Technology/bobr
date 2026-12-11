@@ -95,7 +95,8 @@ bobr checks a `mapped` vendor every time it is written:
 
 - every expression compiles and type-checks (`request`, `response` and `usage` give a map, `error` and `refuse` a string);
 - every sample runs through its mapping and then through the type's own check, with no vendor call. A 2xx sample whose `refuse` gives a non-empty string passes as `refused`, and runs no `response` or type check;
-- each mapped type has at least one sample (at most 32 samples, each request and response at most 64 KiB).
+- each mapped type has at least one sample (at most 32 samples, each request and response at most 64 KiB);
+- a type with a `refuse` has at least one 2xx sample it does not refuse, so `response` is checked on an answer that stands. Without one, a `refuse` that fires on every answer would hide a broken `response`, and refuse every call while each is still billed.
 
 A mapping that fails is refused, with the expression and the sample named. Here `response` reads `resp.body.result` in place of `resp.body.results`:
 
