@@ -292,7 +292,7 @@ Prices per vendor:
 
 **The move.** One write of the family's `current` with actor `catalog`, actor kind `system`, and a reason such as `follow latest: acme/swift-3 served by fake-a since 2026-11-26 10:13 UTC`. The built model is its own audited write before it, with a reason such as `build acme/swift-3 for family swift: served by fake-a`. Calls switch within seconds. A move record keeps the predicted change, and a `family.moved` notice goes out.
 
-**Catch-up.** When a vendor of the old route starts serving the new model, bobr puts it back where the old route had it, in one model write by actor `catalog`, with no new move and no notice. It does this only for a model the planner built, and only while no person has edited it since.
+**Catch-up.** When a vendor of the old route starts serving the new model, bobr puts it back where the old route had it, in one model write by actor `catalog`, with no new move and no notice. A build leaves out the old model's `reserve_ms` when the new route has only one sync tier, since a reserve needs two; when catch-up gives the route a second sync tier back, the same write puts that `reserve_ms` back too. It does this only for a model the planner built, and only while no person has edited it since.
 
 **Revert and manual move.**
 

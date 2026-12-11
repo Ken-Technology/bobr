@@ -126,6 +126,11 @@ func catchupFamily(ctx context.Context, s *Service, project string, snap *core.S
 		return false, nil
 	}
 	spec.Route = route
+	// The build drops the old model's reserve_ms when the new route has one sync tier, as the validator would refuse
+	// it there. Once the route can keep a reserve again, the model takes the old one back, as a build would have.
+	if from, ok := snap.Models[mv.FromModel]; ok && spec.ReserveMS == 0 && core.CanReserve(route) {
+		spec.ReserveMS = from.ReserveMS
+	}
 	raw, err := json.Marshal(spec)
 	if err != nil {
 		return false, err
