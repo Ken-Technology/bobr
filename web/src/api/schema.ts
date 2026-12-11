@@ -1027,6 +1027,10 @@ export interface paths {
          *     routes, and is never passed. `X-Bobr-Deadline-Ms` is the socket's
          *     most life here, from 1 to 14400000 (4 hours); 1 hour when absent.
          *     One message is at most 1 MiB either way; no extension is negotiated.
+         *     On a `speak` socket the caller sends JSON text messages only: bobr
+         *     counts the characters of their `Speak` texts, so it closes the socket
+         *     with 1008 at a binary message from the caller, before the vendor gets
+         *     any of it, and the row's error is `bad_request`.
          *
          *     An answer that is not a 101 carries `X-Bobr-Error`, its body's
          *     `error.code` (such as `invalid`, `not_found`, `unauthorized`,
@@ -13165,6 +13169,14 @@ export interface components {
             text: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description Whether the caller may delete it: a `change` key deletes the
+             *     comments it posted, whatever author they name, and an `admin`
+             *     key deletes any. A comment an admin key imported in another's
+             *     name, or one stored before bobr kept who posted it, is not that
+             *     author's to delete.
+             */
+            can_delete: boolean;
         };
         /** @description One media item of a span's text, one copy per project by SHA-256. Its bytes are sealed. */
         TraceMedia: {

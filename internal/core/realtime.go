@@ -48,6 +48,10 @@ type RelayPlan struct {
 	// CallerText, when set, checks each later whole text message from the caller (each one, when FirstText is
 	// nil) before the vendor gets it. Its error, a *VendorError, closes the socket with 1008 and is the row's error.
 	CallerText func(msg []byte) error
+	// CallerTextOnly refuses a binary data message from the caller before the vendor gets any of it: the socket
+	// closes with 1008 and the row is bad_request. A plan whose meter reads only the caller's text sets it, so a
+	// message the meter cannot count never reaches the vendor.
+	CallerTextOnly bool
 	// Refused maps a handshake answer other than 101 to the attempt's error; nil makes it server_error.
 	Refused func(status int, h http.Header, body []byte) *VendorError
 	// Meter counts what the socket carries; nil counts nothing.

@@ -84,9 +84,10 @@ func (s *PG) PutComment(ctx context.Context, c core.TraceComment, sealed []byte)
 }
 
 // ListComments answers the comments on a trace (with spanID, on that span only; without, on the trace and its
-// spans) or a session, oldest first, at most 500, each with Sealed set.
+// spans) or a session, oldest first, at most 500, each with Sealed and PostedBy set ("" for a comment from before
+// posted_by was kept).
 func (s *PG) ListComments(ctx context.Context, project, traceID, spanID, sessionID string) ([]core.TraceComment, error) {
-	const cols = `SELECT id::text, trace_id, span_id, session_id, author, body, created_at FROM trace_comments`
+	const cols = `SELECT id::text, trace_id, span_id, session_id, author, body, created_at, COALESCE(posted_by, '') FROM trace_comments`
 	const order = ` ORDER BY created_at, id LIMIT 500` // the most one list answers
 	var rows pgx.Rows
 	var err error
@@ -105,7 +106,7 @@ func (s *PG) ListComments(ctx context.Context, project, traceID, spanID, session
 	out := make([]core.TraceComment, 0)
 	for rows.Next() {
 		c := core.TraceComment{Project: project}
-		if err := rows.Scan(&c.ID, &c.TraceID, &c.SpanID, &c.SessionID, &c.Author, &c.Sealed, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.TraceID, &c.SpanID, &c.SessionID, &c.Author, &c.Sealed, &c.CreatedAt, &c.PostedBy); err != nil {
 			rows.Close()
 			return nil, err
 		}

@@ -150,7 +150,7 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		g := &relayGuard{a: a, plan: plan, callID: in.CallID, vendor: t.Vendor}
 		// ctx is the socket's: its life, and the caller's request.
 		end := wsproto.Pipe(ctx, caller, vendor, wsproto.PipeOptions{MaxMessage: realtimeMaxMessage, CloseWait: realtimeCloseWait,
-			OnMessage: g.onMessage(), FirstCallerText: g.firstText(), CallerText: g.callerText()})
+			OnMessage: g.onMessage(), FirstCallerText: g.firstText(), CallerText: g.callerText(), CallerTextOnly: plan.CallerTextOnly})
 		return g.usage(time.Since(start)), closeError(end)
 	}
 	res := a.Call(ctx, in)
@@ -215,6 +215,9 @@ func closeError(res wsproto.PipeResult) error {
 	if errors.Is(res.Err, wsproto.ErrFirstNotText) { // only a plan that carries a privacy claim sets FirstText
 		return &core.VendorError{Kind: core.ErrPrivacy,
 			Message: "bobr: the first message of the socket must be text, to carry the privacy claim"}
+	}
+	if errors.Is(res.Err, wsproto.ErrCallerBinary) {
+		return &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: this socket takes only text messages from the caller"}
 	}
 	msg := fmt.Sprintf("the socket closed with %d", res.Code)
 	if res.Reason != "" {

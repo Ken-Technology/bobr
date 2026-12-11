@@ -28,10 +28,11 @@ type Target interface {
 	// Get returns the object's version and spec, found false when it does not exist.
 	Get(ctx context.Context, kind core.Kind, name string) (version int64, spec json.RawMessage, found bool, err error)
 	// Put writes spec with reason, and with origin when it is not nil. expected is the version it replaces (0: must
-	// not exist). It returns the object's version after the write, and whether it changed (false for no_change).
-	// It answers ErrOriginRefused when bobr refuses the origin, and ErrOriginTime when bobr refuses its time, having
-	// written nothing.
-	Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string, origin *Origin) (version int64, changed bool, err error)
+	// not exist). It returns the object's version after the write, whether it changed (false for no_change), and
+	// whether the change bobr answered carries the origin's date and author back: a bobr older than origins ignores
+	// them and writes the version with none. It answers ErrOriginRefused when bobr refuses the origin, and
+	// ErrOriginTime when bobr refuses its time, having written nothing.
+	Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string, origin *Origin) (version int64, changed, originKept bool, err error)
 	// SetOrigin sets the origin of a change written with none. It answers ErrOriginRefused when bobr refuses it,
 	// ErrOriginTime when bobr refuses its time, ErrOriginSet when the change has one already, and ErrOriginUnsupported
 	// when bobr has no route for it.
@@ -257,22 +258,29 @@ func (im *importer) originTooNew(p *langfuse.Prompt, o Origin) {
 
 // putVersion writes Langfuse version p with its origin. When bobr refuses the origin, it writes the version with
 // none and sends no origin for the rest of the run. When bobr refuses the origin's time, it writes the version with
-// none and warns.
+// none and warns. A version counts as stamped only when bobr's answer carries its origin back: a bobr older than
+// origins writes it with none, and the run warns once and sends no more.
 func (im *importer) putVersion(ctx context.Context, p *langfuse.Prompt, name string, spec any, reason string, o *Origin) (int64, bool, error) {
 	if im.noOrigins {
 		o = nil
 	}
-	v, changed, err := im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, o)
+	v, changed, kept, err := im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, o)
 	switch {
 	case o != nil && errors.Is(err, ErrOriginRefused):
 		im.stopOrigins(originRefused)
-		return im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, nil)
+		v, changed, _, err = im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, nil)
+		return v, changed, err
 	case o != nil && errors.Is(err, ErrOriginTime):
 		im.originTooNew(p, *o)
-		return im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, nil)
+		v, changed, _, err = im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, nil)
+		return v, changed, err
 	}
-	if err == nil && changed && o != nil {
+	switch {
+	case err != nil || !changed || o == nil:
+	case kept:
 		im.sum.OriginsStamped++
+	default:
+		im.stopOrigins(originUnsupported)
 	}
 	return v, changed, err
 }
@@ -515,7 +523,7 @@ func (im *importer) labels(ctx context.Context, lf, name string, versions []*lan
 		if !found {
 			version = 0
 		}
-		_, changed, err := im.dst.Put(ctx, core.KindPromptLabels, name, spec, &version, withReason("langfuse import "+lf+" labels", im.opts.Reason), nil)
+		_, changed, _, err := im.dst.Put(ctx, core.KindPromptLabels, name, spec, &version, withReason("langfuse import "+lf+" labels", im.opts.Reason), nil)
 		if err != nil {
 			return err
 		}

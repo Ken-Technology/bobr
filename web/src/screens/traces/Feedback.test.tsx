@@ -204,16 +204,17 @@ describe('feedback fixtures', () => {
 
 const ANA = {
   id: '019b7680-c000-7000-8000-000000000001', trace_id: AGENT_TRACE, span_id: S5.span_id, author: 'ana@example.com',
-  text: 'refund tool lacks permission', created_at: NOW,
+  text: 'refund tool lacks permission', created_at: NOW, can_delete: false,
 };
 const BOB = { ...ANA, id: '019b7680-c000-7000-8000-0000000000b0', author: 'bob@example.com', text: 'I asked the tool owner' };
-const FORBIDDEN = `comment ${ANA.id} was written by someone else; only its author or an admin key can delete it`;
+const FORBIDDEN = `comment ${ANA.id} was posted by another key; only that key or an admin key can delete it`;
 
-// thread answers S5's two comments, Ana's and Bob's; a delete of Ana's answers 403 when refuse is set.
-function thread(refuse = false): FixtureRoute[] {
+// thread answers S5's two comments, Ana's and Bob's, with can_delete set on the ids in deletable, as the server
+// tells the caller; a delete of Ana's answers 403 when refuse is set.
+function thread(deletable: string[] = [], refuse = false): FixtureRoute[] {
   let list = [ANA, BOB];
   return [
-    { method: 'GET', path: '/admin/v1/comments', reply: () => ({ body: { comments: list } }) },
+    { method: 'GET', path: '/admin/v1/comments', reply: () => ({ body: { comments: list.map((c) => ({ ...c, can_delete: deletable.includes(c.id) })) } }) },
     {
       method: 'DELETE', path: /^\/admin\/v1\/comments\/(.+)$/,
       reply: (_req, m) => {
@@ -276,8 +277,8 @@ describe('span panel: comments', () => {
     expect(within(r5).queryByRole('button', { name: 'Comment' })).toBeNull();
   });
 
-  it('only the author or an admin deletes a comment', async () => {
-    const { user, calls } = show([me('bob@example.com', 'change'), ...thread()]);
+  it('Delete shows only on a comment the server says the caller may delete', async () => {
+    const { user, calls } = show([me('bob@example.com', 'change'), ...thread([BOB.id])]);
     const s5 = await region(await open(user, 4), 'Comments');
     const ana = itemOf(await within(s5).findByText('refund tool lacks permission'));
     const bob = itemOf(within(s5).getByText('I asked the tool owner'));
@@ -291,6 +292,14 @@ describe('span panel: comments', () => {
     expect(within(s5).getByText('refund tool lacks permission')).toBeTruthy();
     cleanup();
 
+    // A comment an admin imported in Ana's name is not hers to delete: its author is her name, but the server says no.
+    const imported = show([me('ana@example.com', 'change'), ...thread([BOB.id])]);
+    const i5 = await region(await open(imported.user, 4), 'Comments');
+    const anaImported = itemOf(await within(i5).findByText('refund tool lacks permission'));
+    expect(within(anaImported).getByText('ana@example.com')).toBeTruthy();
+    expect(within(anaImported).queryByRole('button', { name: 'Delete comment' })).toBeNull();
+    cleanup();
+
     // The author with the read role cannot delete either.
     const reader = show([me('ana@example.com', 'read'), ...thread()]);
     const r5 = await region(await open(reader.user, 4), 'Comments');
@@ -299,7 +308,7 @@ describe('span panel: comments', () => {
     cleanup();
 
     // An admin deletes any; a 403 shows its message and keeps the comment.
-    const admin = show([me('root@example.com', 'admin'), ...thread(true)]);
+    const admin = show([me('root@example.com', 'admin'), ...thread([ANA.id, BOB.id], true)]);
     const a5 = await region(await open(admin.user, 4), 'Comments');
     const anaRow = itemOf(await within(a5).findByText('refund tool lacks permission'));
     expect(within(itemOf(within(a5).getByText('I asked the tool owner'))).getByRole('button', { name: 'Delete comment' })).toBeTruthy();
@@ -313,7 +322,7 @@ describe('span panel: comments', () => {
   it('after a delete, Delete stays disabled until the reload drops the comment', async () => {
     let release = () => {};
     let held = false;
-    const [list, del] = thread();
+    const [list, del] = thread([BOB.id]);
     // Once the DELETE answers, the list's next read waits for release.
     const slow: FixtureRoute = {
       ...list,

@@ -267,13 +267,13 @@ func (b *bobrTarget) Get(ctx context.Context, kind core.Kind, name string) (int6
 	return obj.Version, obj.Spec, true, nil
 }
 
-func (b *bobrTarget) Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string, origin *promptimport.Origin) (int64, bool, error) {
+func (b *bobrTarget) Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string, origin *promptimport.Origin) (int64, bool, bool, error) {
 	body, err := json.Marshal(struct {
 		Spec     any    `json:"spec"`
 		Expected *int64 `json:"expected_version,omitempty"`
 	}{spec, expected})
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	header := map[string]string{core.HeaderReason: reason}
 	if b.onBehalfOf != "" {
@@ -286,7 +286,8 @@ func (b *bobrTarget) Put(ctx context.Context, kind core.Kind, name string, spec 
 		}
 	}
 	var answer struct {
-		Object core.Object `json:"object"`
+		Object core.Object  `json:"object"`
+		Change *core.Change `json:"change"`
 		Error  struct {
 			Code string `json:"code"`
 		} `json:"error"`
@@ -296,15 +297,18 @@ func (b *bobrTarget) Put(ctx context.Context, kind core.Kind, name string, spec 
 	if origin != nil && errors.As(err, &refused) && bytes.Contains(refused.body, []byte(core.HeaderOriginAt)) {
 		switch refused.status {
 		case http.StatusForbidden: // a key below admin
-			return 0, false, promptimport.ErrOriginRefused
+			return 0, false, false, promptimport.ErrOriginRefused
 		case http.StatusBadRequest: // after bobr's now: a clock ahead of bobr's
-			return 0, false, promptimport.ErrOriginTime
+			return 0, false, false, promptimport.ErrOriginTime
 		}
 	}
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
-	return answer.Object.Version, answer.Error.Code != "no_change", nil
+	// A bobr older than origins ignores the headers: its change comes back with no origin. bobr trims the author, so
+	// only that both came back counts, not that the author is byte for byte the one sent.
+	kept := origin != nil && answer.Change != nil && answer.Change.OriginAt != nil && answer.Change.OriginBy != ""
+	return answer.Object.Version, answer.Error.Code != "no_change", kept, nil
 }
 
 // SetOrigin stamps a change written with no origin: PATCH /admin/v1/changes/{id}/origin, which needs an admin key.

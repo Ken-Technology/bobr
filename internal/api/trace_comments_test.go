@@ -165,6 +165,31 @@ func TestCommentImportedAuthorIsNotTheOwner(t *testing.T) {
 	if imported.Author != "k-change" || mine.Author != "k-change" {
 		t.Fatalf("authors %q and %q, want k-change", imported.Author, mine.Author)
 	}
+	// can_delete says what DELETE would answer this key, so the web shows no button the server refuses.
+	for role, want := range map[core.Role4Key]map[string]bool{
+		core.RoleRead:   {imported.ID: false, mine.ID: false},
+		core.RoleChange: {imported.ID: false, mine.ID: true},
+		core.RoleAdmin:  {imported.ID: true, mine.ID: true},
+	} {
+		resp, out := srv.Do(t, "GET", "/admin/v1/comments?trace="+agentTrace, "", "Authorization", "Bearer "+keys[role])
+		var v struct {
+			Comments []struct {
+				ID        string `json:"id"`
+				CanDelete *bool  `json:"can_delete"`
+			} `json:"comments"`
+		}
+		if err := json.Unmarshal(out, &v); err != nil || resp.StatusCode != http.StatusOK || len(v.Comments) != 2 {
+			t.Fatalf("%s lists: %d %s", role, resp.StatusCode, out)
+		}
+		for _, c := range v.Comments {
+			if c.CanDelete == nil || *c.CanDelete != want[c.ID] {
+				t.Errorf("%s: comment %s can_delete %v, want %v", role, c.ID, c.CanDelete, want[c.ID])
+			}
+		}
+	}
+	if _, out := postCommentAs(t, srv, keys[core.RoleChange], `{"trace_id":"`+agentTrace+`","text":"one more"}`); !bytes.Contains(out, []byte(`"can_delete":true`)) {
+		t.Errorf("the poster's answer %s, want can_delete true", out)
+	}
 	del := func(key, id string) (*http.Response, []byte) {
 		return srv.Do(t, "DELETE", "/admin/v1/comments/"+id, "", "Authorization", "Bearer "+key)
 	}
