@@ -84,8 +84,10 @@ type CallInput struct {
 	// (core.AdmitInput.HoldFor); 0 means 10 minutes. A realtime socket sets its life and the close wait.
 	HoldFor time.Duration
 
-	Variant  string         // X-Bobr-Variant, or the native body's variant: the variant to run; "" draws one
-	Override *core.Settings // the native body's settings, merged last; nil for none. Needs Run and a change key
+	Variant string // X-Bobr-Variant, or the native body's variant: the variant to run; "" draws one
+	// Override is the native body's settings, merged last; nil for none. Needs Run and a change key. Its
+	// max_tokens and thinking win over a route entry's own (core.RouteVendor.Overridden).
+	Override *core.Settings
 
 	// adapters:
 	// Capture returns the request and the answer of a call Do makes, as JSON, for the capture: their text and
@@ -133,6 +135,9 @@ type CallResult struct {
 	RateWait  time.Duration       // how long the call waited for room; 0 for none
 	RateLimit *core.RateLimitMark // the limit that waited, refused or would have acted; nil for none
 	counted   bool                // the rate limits counted the call and let it go ahead
+
+	maxTokens map[string]int // core.CallEnd.MaxTokens: the max tokens each attempt sent, by row id
+	lastSent  *core.Request  // the chat request the last attempt sent, as its route entry shaped it; nil for none
 }
 
 // maxHops is the most bobr gateways a call may have passed through before this one.
@@ -198,7 +203,8 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		}
 		res.Overhead = max(0, res.Overhead-res.RateWait) // rate limits: waiting for room is not bobr's own time
 		a.p.Observer.CallEnded(core.CallEnd{CallID: res.CallID, Project: project, Trace: res.Trace,
-			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), FirstChunkAt: firstChunkAt, Rows: res.Rows})
+			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), FirstChunkAt: firstChunkAt, Rows: res.Rows,
+			MaxTokens: res.maxTokens})
 	}()
 	record := func(row core.CallRow) {
 		a.p.Ledger.Record(row)
@@ -363,16 +369,13 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		att := core.Attempt{Target: t, StartedAt: a.p.Clock.Now()}
 		do, maxTokens := in.Do, h.MaxTokens
 		if do == nil {
-			// The thinking level is mapped once per target: a vendor may accept other levels than the model declares.
-			// The route entry's max_tokens caps the call's, and its reasoning replaces the call's level.
+			// The route entry shapes the request once per target: its max_tokens caps the call's, its reasoning
+			// replaces the call's level, which its capabilities map (a vendor may accept other levels than the model
+			// declares) and which steps down until its thinking budget fits under the max tokens. An explicit
+			// setting of an eval candidate, a playground column or a climb wins over the entry's own.
 			tr := base
-			caps := rs.Model.Capabilities
-			if t.Route.Capabilities != nil {
-				caps = *t.Route.Capabilities
-			}
-			tr.MaxTokens = t.Route.MaxTokensFor(tr.MaxTokens)
-			tr.Thinking = a.p.Thinking.Map(caps, t.Route.ThinkingFor(asked))
-			sent, att.ThinkingSent, maxTokens = &tr, tr.Thinking, tr.MaxTokens
+			t.Route.Overridden(in.Override).Shape(&tr, asked, rs.Model.Capabilities, a.p.Thinking)
+			sent, att.ThinkingSent, att.MaxTokens, maxTokens = &tr, tr.Thinking, tr.MaxTokens, tr.MaxTokens
 			do = func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 				out, err := ad.Chat(ctx, t, &tr)
 				if out == nil {
@@ -445,11 +448,18 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	var answered core.CallRow // the row of the attempt that answered
 	onAttempt := func(att core.Attempt) {
 		attempts++
-		ranWith := asked // the level the attempt ran with: its route entry's reasoning when set
+		ranWith := asked // the level the attempt ran with: its route entry's reasoning when set and not overridden
 		if req != nil {
-			ranWith = att.Target.Route.ThinkingFor(asked)
+			ranWith = att.Target.Route.Overridden(in.Override).ThinkingFor(asked)
+			res.lastSent = sent
 		}
 		row := a.attemptRow(res, in, attempts, att, ranWith)
+		if att.MaxTokens > 0 { // for the attempt's span: the row does not store it
+			if res.maxTokens == nil {
+				res.maxTokens = map[string]int{}
+			}
+			res.maxTokens[row.ID] = att.MaxTokens
+		}
 		// Every attempt says how its JSON output request was sent, a failed or streamed one too.
 		if sm, ok := core.AdapterAs[core.SchemaModer](a.p.Adapters[att.Target.Adapter]); ok && sent != nil {
 			row.SchemaMode = sm.SchemaMode(sent, att.Target)

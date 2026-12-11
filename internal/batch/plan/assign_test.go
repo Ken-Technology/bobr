@@ -257,3 +257,21 @@ func TestEqualCost(t *testing.T) {
 		}
 	}
 }
+
+// A target's entry max_tokens caps the output a row is priced at there: a row estimated at 5,000 output tokens
+// costs at most the entry's 2,000 at it, so a target dearer per token can still be the cheaper one.
+func TestPlanEntryMaxTokensPrice(t *testing.T) {
+	a := batchTarget("fake-a", 0, core.Price{Output: 1.0})
+	a.MaxTokens = 2000
+	b := batchTarget("fake-b", 0, core.Price{Output: 0.6})
+	rows := rowsOf(0, 1)
+	rows[0].EstInputTokens, rows[0].EstOutputTokens = 0, 5000
+	if pa, pb := price(a, rows[0]), price(b, rows[0]); !near(pa, 0.002) || !near(pb, 0.003) {
+		t.Fatalf("prices %v and %v, want 0.002 (2,000 x 1.0) and 0.003 (5,000 x 0.6)", pa, pb)
+	}
+	p := Planner{}.Plan(input(0, nil, "", rows, []core.PlanTarget{a, b}))
+	checkPlacement(t, p, map[string]int{"fake-a@batch": 1}, nil)
+	if !near(p.EstUSD, 0.002) {
+		t.Fatalf("plan est %v, want 0.002", p.EstUSD)
+	}
+}

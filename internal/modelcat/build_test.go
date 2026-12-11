@@ -18,6 +18,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/thinking"
 )
 
 // catStore is an in-memory catalog for the planner's tests: project demo's snapshot, catalog models, offers,
@@ -363,6 +364,69 @@ func TestBuildSpecReserve(t *testing.T) {
 		}
 		if _, err := core.DecodeSpec(core.KindModel, raw); err != nil {
 			t.Errorf("%s: the built model is refused: %v", c.name, err)
+		}
+	}
+}
+
+// A built entry keeps its reasoning only while the new model's capabilities give it a thinking budget under its
+// max_tokens: else a write would refuse the model, and the family move would never land.
+func TestBuildSpecDropsReasoningOverBudget(t *testing.T) {
+	st := newCatStore()
+	// swift-3's offers take low and high only, so medium maps up to high, whose 4096 is over fake-a's 3000.
+	st.offers = []core.Offer{
+		{Provider: "demo-a", ProviderModel: "swift-3", ModelID: "acme/swift-3", Capabilities: core.Capabilities{
+			ThinkingLevels: []core.ThinkingLevel{core.ThinkingLow, core.ThinkingHigh}}},
+		{Provider: "demo-b", ProviderModel: "swift-3", ModelID: "acme/swift-3", Capabilities: core.Capabilities{
+			ThinkingLevels: []core.ThinkingLevel{core.ThinkingLow, core.ThinkingHigh}}},
+	}
+	s := newCatService(t, st)
+	from := swift2()
+	from.Capabilities.ThinkingLevels = []core.ThinkingLevel{core.ThinkingLow, core.ThinkingMedium, core.ThinkingHigh}
+	from.Capabilities.ThinkingBudgets = map[core.ThinkingLevel]int{core.ThinkingLow: 1024, core.ThinkingMedium: 2048, core.ThinkingHigh: 4096}
+	from.Route = []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-2", MaxTokens: 3000, Reasoning: core.ThinkingMedium}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-2", MaxTokens: 3000, Reasoning: core.ThinkingLow}}},
+	}
+	listed := map[string]core.Listing{"fake-a": listing("fake-a", "swift-3", "acme/swift-3"), "fake-b": listing("fake-b", "swift-3", "acme/swift-3")}
+	got, err := s.buildSpec(context.Background(), st.snap, from, swift3(), listed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := got.Route[0].Vendors[0], got.Route[1].Vendors[0]; a.Reasoning != core.ThinkingUnset || a.MaxTokens != 3000 ||
+		b.Reasoning != core.ThinkingLow || b.MaxTokens != 3000 {
+		t.Fatalf("fake-a %+v, fake-b %+v; want fake-a's reasoning gone, fake-b's kept, both capped at 3000", a, b)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.DecodeSpec(core.KindModel, raw); err != nil {
+		t.Fatalf("the built model is refused: %v", err)
+	}
+}
+
+// A built model whose max output is below an entry's kept max_tokens: a call that sets none sends the new max
+// output, not the entry's bound, which the old model's larger max output allowed.
+func TestBuildSpecCapAboveMaxOutput(t *testing.T) {
+	st := newCatStore()
+	st.offers = []core.Offer{{Provider: "demo-b", ProviderModel: "swift-3", ModelID: "acme/swift-3", MaxOutput: 4096}}
+	s := newCatService(t, st)
+	from := swift2()
+	from.Capabilities.MaxOutputTokens = 64000
+	from.Route = []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-2", MaxTokens: 32000}}}}
+	got, err := s.buildSpec(context.Background(), st.snap, from, swift3(), map[string]core.Listing{"fake-b": listing("fake-b", "swift-3", "acme/swift-3")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rv := got.Route[0].Vendors[0]
+	if got.Capabilities.MaxOutputTokens != 4096 || rv.MaxTokens != 32000 {
+		t.Fatalf("max output %d, entry max_tokens %d; want 4096 and the kept 32000", got.Capabilities.MaxOutputTokens, rv.MaxTokens)
+	}
+	for _, asked := range []int{0, 50000} {
+		req := core.Request{MaxTokens: asked}
+		rv.Shape(&req, core.ThinkingUnset, got.Capabilities, thinking.Ladder{})
+		if req.MaxTokens != 4096 {
+			t.Errorf("a call asking %d sends %d max tokens, want the new max output 4096", asked, req.MaxTokens)
 		}
 	}
 }

@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -298,6 +299,42 @@ func TestPlaygroundLabelAndModel(t *testing.T) {
 	}
 	if after := operations(); !slices.Equal(before, after) {
 		t.Errorf("operations %v after the run, want %v: a playground call registers no operation", after, before)
+	}
+}
+
+// TestPlaygroundEntryCaps: a column runs with the answering route entry's max_tokens and reasoning unless it sets
+// its own, which win for that column; the request it shows has the max tokens and level the vendor got.
+func TestPlaygroundEntryCaps(t *testing.T) {
+	srv, v, key := pgStart(t)
+	pgPut(t, srv, "model", "small-1", `{"spec":{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},`+
+		`"price":{"input":1,"output":2},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","max_tokens":3000,"reasoning":"high"}]}]}}`)
+	a := pgRun(t, srv, key, `{`+pgInputs+`,"columns":[{"model":"small-1"},{"model":"small-1","max_tokens":6000,"thinking":"low"}]}`)
+	want := []struct {
+		maxTokens int
+		thinking  core.ThinkingLevel
+	}{{3000, core.ThinkingHigh}, {6000, core.ThinkingLow}}
+	if len(a.Columns) != len(want) {
+		t.Fatalf("%d columns, want %d", len(a.Columns), len(want))
+	}
+	for i, c := range a.Columns {
+		if c.Error != nil || c.Request == nil {
+			t.Fatalf("column %d: error %+v, request %+v", i+1, c.Error, c.Request)
+		}
+		if c.Request.MaxTokens != want[i].maxTokens || c.Request.Thinking != want[i].thinking {
+			t.Errorf("column %d shows max tokens %d at %q, want %d at %q", i+1, c.Request.MaxTokens, c.Request.Thinking,
+				want[i].maxTokens, want[i].thinking)
+		}
+	}
+	got := map[string]bool{}
+	for _, b := range pgVendorChats(t, v) {
+		mt := b["max_tokens"]
+		if mt == nil {
+			mt = b["max_completion_tokens"]
+		}
+		got[fmt.Sprint(mt, " ", b["reasoning_effort"])] = true
+	}
+	if !got["3000 high"] || !got["6000 low"] || len(got) != 2 {
+		t.Errorf("the vendor got %v, want 3000 at high and 6000 at low", got)
 	}
 }
 

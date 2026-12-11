@@ -114,6 +114,8 @@ A job's deadline is `within` (a duration from `5m` to `168h`, counted from the s
 
 Rows resolve as live calls do, grouped by tenant, entity, unit and privacy, so A/B variants, overrides, privacy and budgets apply per row, and a model switch reaches rows not yet planned.
 
+A target's price for a row is the row's input tokens at the entry's input price plus its estimated output tokens at the output price: the operation's measured output, else a quarter of its `max_tokens`, else a default. A route entry's own `max_tokens` ([Cap max tokens and reasoning per entry](concepts/models-vendors-and-routes.md#cap-max-tokens-and-reasoning-per-entry)) caps that estimate at its target, since a row there never asks for more.
+
 **`escalate`** says what happens when a vendor batch runs late:
 
 - **`never`**, the default: nothing. Its rows stay, and finish late and cheap. No row fails for lateness.

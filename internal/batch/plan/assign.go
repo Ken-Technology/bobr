@@ -26,16 +26,17 @@ const (
 	noteNoCapacity     = "no_capacity"
 )
 
-// price is what row r costs at p, in USD: (EstInputTokens x Input + EstOutputTokens x Output) / 1,000,000.
-func price(p core.Price, r core.PlanRow) float64 {
-	return (float64(r.EstInputTokens)*p.Input + float64(r.EstOutputTokens)*p.Output) / 1e6
+// price is what row r costs at t, in USD: (EstInputTokens x Input + output x Output) / 1,000,000, where output is
+// EstOutputTokens capped at the target's max tokens (core.PlanTarget.OutputTokens).
+func price(t core.PlanTarget, r core.PlanRow) float64 {
+	return (float64(r.EstInputTokens)*t.Price.Input + float64(t.OutputTokens(r.EstOutputTokens))*t.Price.Output) / 1e6
 }
 
 // rowsUSD is the sum of price over rows, in their order.
-func rowsUSD(p core.Price, rows []core.PlanRow) float64 {
+func rowsUSD(t core.PlanTarget, rows []core.PlanRow) float64 {
 	usd := 0.0
 	for _, r := range rows {
-		usd += price(p, r)
+		usd += price(t, r)
 	}
 	return usd
 }
@@ -130,7 +131,7 @@ func (p *planner) partition(gp *groupPlan, part partition) {
 		case slices.Contains(part.excluded, t.Key.String()):
 			p.notes.add(noteExcluded, &t.Key, n, "an earlier attempt of these rows failed on this target")
 		default:
-			cands = append(cands, &candidate{t: t, idx: i, usd: rowsUSD(t.Price, part.rows)})
+			cands = append(cands, &candidate{t: t, idx: i, usd: rowsUSD(t, part.rows)})
 			usable = append(usable, t)
 		}
 	}

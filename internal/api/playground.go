@@ -222,16 +222,19 @@ func (a *API) playgroundColumn(r *http.Request, run string, body *playgroundBody
 		out.Response, out.Usage = &resp, &resp.Usage
 	}
 	if res.Resolved != nil {
-		out.Request = a.playgroundShown(ctx, res.Resolved, body.Messages, values)
+		out.Request = a.playgroundShown(ctx, res.Resolved, body.Messages, values, res.lastSent)
 	}
 	return out
 }
 
 // playgroundShown replays the fill on a fresh copy of the column's request: Fill is a pure function of the
 // resolved settings, the prompt on ctx and the request, so it gives what the pipeline sent, with the registry's
-// max tokens, temperature and thinking level applied as Call applies them. It writes no row. A fill that fails
-// (a missing variable) shows the messages with no system. The variables are left out.
-func (a *API) playgroundShown(ctx context.Context, rs *core.Resolved, messages []core.Message, values map[string]string) *core.Request {
+// max tokens, temperature and thinking level applied as Call applies them. The max tokens and thinking level are
+// then those sent, the last attempt's (sent; nil when none ran): its route entry's caps, the capabilities' map and
+// any step down applied. It writes no row. A fill that fails (a missing variable) shows the messages with no
+// system. The variables are left out.
+func (a *API) playgroundShown(ctx context.Context, rs *core.Resolved, messages []core.Message, values map[string]string,
+	sent *core.Request) *core.Request {
 	shown := core.Request{Format: "native", Messages: playgroundMessages(messages), Variables: maps.Clone(values)}
 	if rs.Settings.MaxTokens > 0 {
 		shown.MaxTokens = rs.Settings.MaxTokens
@@ -245,6 +248,9 @@ func (a *API) playgroundShown(ctx context.Context, rs *core.Resolved, messages [
 	}
 	if rs.Settings.Thinking != core.ThinkingUnset {
 		shown.Thinking = rs.Settings.Thinking // the registry wins over a level the fill set
+	}
+	if sent != nil {
+		shown.MaxTokens, shown.Thinking = sent.MaxTokens, sent.Thinking
 	}
 	shown.Variables = nil
 	return &shown

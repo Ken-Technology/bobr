@@ -131,10 +131,11 @@ func (f *ledgerFixture) okAttempt(i int) attempt {
 	return attempt{Job: f.job, Res: prepResolved(), Chunk: f.chunk, Target: prepTarget(), Row: row, Attempt: row.Attempts + 1,
 		Status: "ok", HTTP: 200, Usage: core.Usage{InputTokens: 1000, OutputTokens: 500},
 		Started: *f.chunk.SubmittedAt, Ended: prepNow,
-		Prepared: &prepared{ThinkingAsked: core.ThinkingLow, ThinkingSent: core.ThinkingMedium, Prompt: core.PromptUse{Name: "reply", Version: 3}},
-		Budget:   &core.BudgetMark{Action: core.BudgetOver, Budget: "b1"},
-		Move:     core.RowMove{From: core.RowRunning, To: core.RowSucceeded, Result: []byte("sealed answer"), Lane: &lane},
-		Settle:   f.rec.settle}
+		Prepared: &prepared{ThinkingAsked: core.ThinkingLow, ThinkingSent: core.ThinkingMedium, Prompt: core.PromptUse{Name: "reply", Version: 3},
+			Item: core.BatchItem{Type: core.TypeChat, Request: &core.Request{MaxTokens: 128}}},
+		Budget: &core.BudgetMark{Action: core.BudgetOver, Budget: "b1"},
+		Move:   core.RowMove{From: core.RowRunning, To: core.RowSucceeded, Result: []byte("sealed answer"), Lane: &lane},
+		Settle: f.rec.settle}
 }
 
 // rowOf reads one row back by seq.
@@ -203,6 +204,10 @@ func TestRecordAttemptRow(t *testing.T) {
 	}
 	if len(f.rec.ends) != 1 || len(f.rec.ends[0].Rows) != 1 || f.rec.ends[0].CallID != row.ID || !callRowsEqual(f.rec.ends[0].Rows[0], got) {
 		t.Fatalf("observer heard %+v", f.rec.ends)
+	}
+	// The max tokens the vendor batch line sent, for the attempt's span.
+	if mt := f.rec.ends[0].MaxTokens; len(mt) != 1 || mt[got.ID] != 128 {
+		t.Fatalf("observer heard max tokens %v, want 128 for row %s", mt, got.ID)
 	}
 	if !slices.Equal(f.rec.settled, []float64{wantCost}) {
 		t.Fatalf("settled %v", f.rec.settled)

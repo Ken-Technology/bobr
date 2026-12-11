@@ -109,7 +109,7 @@ func (p *planBuilder) assign(g core.PlanGroup, t core.PlanTarget, rows []core.Pl
 	}
 	for _, c := range chunks {
 		a := core.Assignment{Target: t.Key, Model: g.Model, Tier: t.Tier, Rows: make([]int64, len(c)),
-			EstUSD: rowsUSD(c, t.Price), EstFinish: estFinish(p.in.Now, t, len(c))}
+			EstUSD: rowsUSD(c, t), EstFinish: estFinish(p.in.Now, t, len(c))}
 		for i, r := range c {
 			a.Rows[i] = r.Seq
 			a.Bytes += r.Bytes
@@ -118,7 +118,7 @@ func (p *planBuilder) assign(g core.PlanGroup, t core.PlanTarget, rows []core.Pl
 		p.plan.Rows += len(c)
 		p.plan.EstUSD += a.EstUSD
 		if firstSync != nil {
-			p.plan.SyncEquivalentUSD += rowsUSD(c, firstSync.Price)
+			p.plan.SyncEquivalentUSD += rowsUSD(c, *firstSync)
 		}
 		p.total(t, a)
 	}
@@ -196,11 +196,12 @@ func cutChunks(rows []core.PlanRow, maxRows int, maxBytes int64) [][]core.PlanRo
 	return out
 }
 
-// rowsUSD is what rows cost at price: each row's estimated input and output tokens at the price per million.
-func rowsUSD(rows []core.PlanRow, price core.Price) float64 {
+// rowsUSD is what rows cost at t: each row's estimated input and output tokens at its price per million, the
+// output capped at the target's max tokens (core.PlanTarget.OutputTokens).
+func rowsUSD(rows []core.PlanRow, t core.PlanTarget) float64 {
 	usd := 0.0
 	for _, r := range rows {
-		usd += float64(r.EstInputTokens)*price.Input/1e6 + float64(r.EstOutputTokens)*price.Output/1e6
+		usd += float64(r.EstInputTokens)*t.Price.Input/1e6 + float64(t.OutputTokens(r.EstOutputTokens))*t.Price.Output/1e6
 	}
 	return usd
 }
