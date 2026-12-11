@@ -32,9 +32,10 @@ The rules:
 - Every line has a `type` (`experiment`, `readout` or `assignment`) and an `external_id`. An experiment needs a `name`, `origin_at` (when it began in the old tool) and 1 to 100 `arms`; a readout needs `experiment` and `at`; an assignment needs `experiment`, `unit_key`, `arm` and `at`.
 - `name` and `experiment` follow the prompt name rule: segments of `a-z`, `0-9`, `.`, `_` and `-`, joined by `/`, at most 256 bytes. A name is unique in the project.
 - Put each experiment's line before the readouts and assignments that name it. A line naming an experiment that is neither archived nor in the same batch is refused, and the error names its line in the file.
+- The whole file follows the rules of one batch, in a dry run too: an experiment's `name` and `external_id` are each on one line only, and once a line renames an archived experiment (a new `name` for a stored `external_id`), no later line may use the old name. The CLI checks these across batches and stops at the first line that breaks one; in a real import, the batches before it stay imported.
 - `decision`, `meta`, `config` and `payload` are JSON objects, kept as given.
 - `--dry-run` checks every line and counts what would change without writing. It also names each experiment a readout or an assignment refers to that no line up to the end of its batch holds, and then exits 1.
-- `--json` prints the summed counts and `lines`, and on an error the `error` too.
+- `--json` prints the summed counts, `renamed` (each archived name the file renames, to its new name) and `lines`, and on an error the `error` too.
 
 ## Read
 
@@ -45,6 +46,6 @@ bobr ab archive show subject/short
 
 `bobr ab archive list` shows the newest first (by `origin_at`), with each experiment's readout and assignment counts, then how many of how many it showed, and `more: --cursor <c>` when there is another page. `--kind` filters by kind and `--limit` sets the page size, 1 to 500 (default 50).
 
-`bobr ab archive show` prints every field, each arm with its assignments, and the readouts, oldest first, at most 5,000; when more are stored it says so. `bobr ab list` ends with `<n> imported experiments: bobr ab archive list` when the archive holds any.
+`bobr ab archive show` prints every field, each arm with its assignments, and the readouts, oldest first, at most 5,000 holding at most 16 MiB of payloads; when more are stored it says so. `bobr ab list` ends with `<n> imported experiments: bobr ab archive list` when the archive holds any.
 
 The routes are `GET /admin/v1/ab/archive` and `GET /admin/v1/ab/archive/{name}` (a read key; a name's `/` is sent as `%2F`), and `POST /admin/v1/ab/archive/import` (an admin key). A key bound to a tenant reaches none of them. Over MCP the read commands are the tools `ab_archive_list` and `ab_archive_show`; the import runs from the CLI only.

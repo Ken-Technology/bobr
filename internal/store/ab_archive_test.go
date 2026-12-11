@@ -58,6 +58,9 @@ func TestImportABArchive(t *testing.T) {
 	in.Experiments[0].Name, in.Experiments[0].Title = "subject/shorter", "Shorter subjects"
 	got, err = st.ImportABArchive(ctx, "p1", "importer", core.ABArchiveImport{Experiments: in.Experiments}, false)
 	want(got, err, core.ABArchiveExperimentCounts{Updated: 1}, core.ABArchiveRowCounts{}, core.ABArchiveRowCounts{})
+	if len(got.Renamed) != 1 || got.Renamed["subject/short"] != "subject/shorter" {
+		t.Fatalf("the rename answers renamed %v, want subject/short to subject/shorter", got.Renamed)
+	}
 	var readouts, assignments int
 	if err := st.Pool().QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM ab_archive_readouts WHERE project = 'p1' AND experiment = 'subject/shorter'),

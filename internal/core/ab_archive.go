@@ -80,12 +80,14 @@ type ABArchiveRowCounts struct {
 
 // ABArchiveResult is the answer of an import, or with DryRun what it would do. UnknownExperiments, on a dry run
 // only, names each experiment a readout or an assignment names that neither the archive nor the body holds.
+// Renamed maps each archived name an experiment line renames, matched by external_id, to the line's name.
 type ABArchiveResult struct {
 	Experiments        ABArchiveExperimentCounts `json:"experiments"`
 	Readouts           ABArchiveRowCounts        `json:"readouts"`
 	Assignments        ABArchiveRowCounts        `json:"assignments"`
 	DryRun             bool                      `json:"dry_run"`
 	UnknownExperiments []string                  `json:"unknown_experiments,omitempty"`
+	Renamed            map[string]string         `json:"renamed,omitempty"`
 }
 
 // ABArchiveFilter narrows a list of the A/B archive. "" filters nothing.
