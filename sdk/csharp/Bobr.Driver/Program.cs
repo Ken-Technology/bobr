@@ -166,6 +166,13 @@ async Task<JsonObject> Handle(JsonObject m)
                 throw score.Error!; // answered as a failed method
             }
             return new JsonObject { ["ok"] = true, ["score"] = score.Score };
+        case "score_delete":
+            var deleted = await client.DeleteScoreAsync((string?)m["id"], (string?)m["external_id"]);
+            if (!deleted.Ok)
+            {
+                throw deleted.Error!; // answered as a failed method
+            }
+            return new JsonObject { ["ok"] = true };
         case "prompt_get":
             return PromptAnswer(await client.Prompts.GetAsync((string)m["name"]!, Query(m)));
         case "prompt_render":

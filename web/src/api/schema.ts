@@ -1875,7 +1875,39 @@ export interface paths {
          *     `X-Bobr-Reason` and has no dry run.
          */
         post: operations["postScores"];
-        delete?: never;
+        /**
+         * Withdraw a score by its external id
+         * @description Deletes the score an app posted with this `external_id`, so an app that
+         *     never kept bobr's score id can still take its score back, such as when a
+         *     person clears a rating. It is gone at once from every score list, eval
+         *     readout and A/B score sum; a stored A/B report drops it when it is next
+         *     computed. A repeat answers 404.
+         */
+        delete: operations["deleteScoreByExternalId"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scores/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The score's `id`, as `POST /v1/scores` answered it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw a score
+         * @description Deletes a score an app posted (source `feedback`), as `DELETE
+         *     /v1/scores?external_id=` does by the app's own id. A repeat answers 404.
+         */
+        delete: operations["deleteScore"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3362,9 +3394,13 @@ export interface paths {
         };
         /**
          * List an archived prompt's versions, oldest first
-         * @description One archived prompt's versions with their specs as imported, oldest
-         *     first, at most 100 a page since a spec holds up to 256 KiB. 404 when
-         *     the archive holds no version of the prompt for the tenant.
+         * @description One archived prompt's versions with their specs and meta as imported,
+         *     oldest first. A page holds at most `limit` versions and at most 16 MiB
+         *     of JSON, always at least one version: one version can take about 6 MB,
+         *     since its spec and meta come from an import line of up to 1 MiB and
+         *     the answer escapes each `<`, `>` or `&` in them to six bytes. A page
+         *     cut short by size still sets `next_after`. 404 when the archive holds
+         *     no version of the prompt for the tenant.
          */
         get: operations["listArchivedPromptVersions"];
         put?: never;
@@ -6108,6 +6144,18 @@ export interface components {
              */
             no_temperature?: boolean;
             /**
+             * @description The most output tokens a call asks for at this entry: the call's
+             *     `max_tokens` (after the registry's) when it is lower, else this.
+             *     A call that sets none sends this. Absent means no bound.
+             */
+            max_tokens?: number;
+            /**
+             * @description The thinking level a call runs with at this entry, in place of the
+             *     call's own (the registry's or the request's); the entry's
+             *     capabilities map it like any level. Absent keeps the call's.
+             */
+            reasoning?: components["schemas"]["ThinkingLevel"];
+            /**
              * @description The most one attempt at this vendor may take, up to the first chunk
              *     of a stream. 0 or absent means only the call's own deadline.
              */
@@ -8272,7 +8320,8 @@ export interface components {
             /**
              * @description The thinking level the request asked, after the prompt fill,
              *     whether or not the registry replaced it; absent when it asked
-             *     none. `thinking_asked` is the level the call ran with.
+             *     none. `thinking_asked` is the level the attempt ran with: its
+             *     route entry's `reasoning` when set, else the call's.
              */
             thinking_caller?: components["schemas"]["ThinkingLevel"];
         };
@@ -13767,6 +13816,18 @@ export interface components {
             };
         };
         /**
+         * @description The score is not one an app posted: a judge, human, code or imported
+         *     score, or one on a run result. It stays. Code `conflict`.
+         */
+        ScoreNotOwn: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
          * @description An error of `POST /otlp/v1/traces`: an OTLP `google.rpc.Status`, in
          *     the encoding of the request (JSON when its `Content-Type` was
          *     neither).
@@ -18403,6 +18464,58 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    deleteScoreByExternalId: {
+        parameters: {
+            query: {
+                /** @description The `external_id` the score was posted with. */
+                external_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ScoreNotOwn"];
+        };
+    };
+    deleteScore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The score's `id`, as `POST /v1/scores` answered it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ScoreNotOwn"];
         };
     };
     listCallScores: {

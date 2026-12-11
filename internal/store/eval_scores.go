@@ -181,3 +181,35 @@ func (s *PG) ListTargetScores(ctx context.Context, k core.EvalKeys, project stri
 	}
 	return nil, core.Errorf(core.ErrInvalid, "name a trace or a session")
 }
+
+// DeleteScore deletes one score an app posted (source feedback, on no run result) of project, by its id, or by
+// its external id when id is "". It is gone at once from every list, eval readout and A/B score sum, which all
+// read eval_scores; a stored A/B report drops it when the report is next computed. None in project is
+// ErrNotFound; a score of another source, or on a run result, is ErrConflict and stays, as UpsertCallScores
+// keeps it.
+func (s *PG) DeleteScore(ctx context.Context, project, id, externalID string) error {
+	where, key, missing := `id = $2::uuid`, id, "score "+id+" does not exist"
+	if id == "" {
+		where, key, missing = `external_id = $2`, externalID, "no score has this external_id"
+	}
+	if key == "" || id != "" && !core.ValidID(id) {
+		return core.Errorf(core.ErrNotFound, "%s", missing)
+	}
+	var found, deleted int
+	// The delete checks the source again, so a score another write replaced meanwhile goes only if it is still
+	// an app's own.
+	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `WITH s AS (SELECT id FROM eval_scores WHERE project = $1 AND `+where+`),
+			d AS (DELETE FROM eval_scores e USING s WHERE e.id = s.id AND e.source = 'feedback' AND e.result_id IS NULL RETURNING 1)
+			SELECT (SELECT count(*) FROM s), (SELECT count(*) FROM d)`, project, key).Scan(&found, &deleted)
+	})
+	switch {
+	case err != nil:
+		return err
+	case found == 0:
+		return core.Errorf(core.ErrNotFound, "%s", missing)
+	case deleted == 0:
+		return core.Errorf(core.ErrConflict, "only a score an app posted can be withdrawn: this one is a judge, human, code or imported score, or on a run result")
+	}
+	return nil
+}

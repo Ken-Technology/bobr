@@ -94,6 +94,7 @@ type msg struct {
 	ExternalID string   `json:"external_id"`
 	Choice     string   `json:"choice"`  // a score's choice (R20)
 	Comment    string   `json:"comment"` // a score's comment (R20)
+	ID         string   `json:"id"`      // the score score_delete withdraws, when it names no external_id (R20)
 
 	// trace (R21): the trace's fields and its steps, each a tool {name, args, result} or a call message. A score's other
 	// targets (R20): trace_id with an optional span_id, or session_id.
@@ -294,6 +295,11 @@ func (d *refDriver) dispatch(m msg) any {
 			return fail(err)
 		}
 		return map[string]any{"ok": true, "score": sc}
+	case "score_delete":
+		if err := d.c.deleteScore(m.ID, m.ExternalID); err != nil {
+			return fail(err)
+		}
+		return map[string]any{"ok": true}
 	case "trace":
 		out, err := d.c.trace(m)
 		if err != nil {
@@ -1617,6 +1623,28 @@ func (c *refClient) score(m msg) (json.RawMessage, *sdkError) {
 		return nil, &sdkError{Code: "bad_response", Message: "the scores answer holds no score", Status: 200}
 	}
 	return out.Scores[0], nil
+}
+
+// deleteScore is R20's withdrawal: DELETE /v1/scores?external_id= when externalID is set, else DELETE
+// /v1/scores/<id>, sent once (R13). Only a 204 is success.
+func (c *refClient) deleteScore(id, externalID string) *sdkError {
+	path := "/v1/scores/" + url.PathEscape(id)
+	if externalID != "" {
+		path = "/v1/scores?" + url.Values{"external_id": {externalID}}.Encode()
+	}
+	req, err := c.newRequest("DELETE", path, nil)
+	if err != nil {
+		return err
+	}
+	resp, _, err := c.do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return readError(resp)
+	}
+	return nil
 }
 
 // trace is R21 as an app plays it with an OpenTelemetry SDK and its OTLP exporter: a root span of type agent with

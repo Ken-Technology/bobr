@@ -754,6 +754,24 @@ await client.ScoreAsync(callId, new ScoreInput("user_rating", 0) { ExternalId = 
 
 They post to `POST /v1/scores` with a `call` key and never throw: a failure comes back as a result. A score with the same `externalId` replaces the earlier one, so a retry or a change of mind stores one score. By hand: `bobr score add --call <call-id> --name user_rating --value 1`. These scores have the source `feedback`.
 
+#### Withdraw a score
+
+When a person clears a rating, withdraw the score instead of leaving it stored. Name it by the `externalId` you posted it with, so your app needs no bobr id, or by the score's `id`:
+
+```ts
+await bobr.deleteScore({ externalId: "fb-1" });
+```
+
+```python
+client.delete_score(external_id="fb-1")
+```
+
+```cs
+await client.DeleteScoreAsync(externalId: "fb-1");
+```
+
+They send `DELETE /v1/scores?external_id=fb-1` (or `DELETE /v1/scores/<id>`) with the same `call` key that posts scores, and never throw either. bobr answers 204 and deletes the score: it is gone at once from score lists, eval readouts and A/B score sums, and a stored A/B report drops it the next time it is computed. A score bobr does not hold, a second withdrawal included, comes back as `not_found` (404), and so does a score of another project. Only a score an app posted can be withdrawn: a judge, human, code or imported score, or one on a run result, is `conflict` (409) and stays. A key bound to a tenant cannot use the score routes at all (403). By hand: `bobr score delete --external-id fb-1`, or `bobr score delete <id>`.
+
 ## Import
 
 Results from another tool can come along:

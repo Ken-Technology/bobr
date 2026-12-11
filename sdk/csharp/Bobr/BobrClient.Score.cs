@@ -69,6 +69,51 @@ public sealed partial class BobrClient
         return new ScoreResult(false, null, error);
     }
 
+    /// <summary>
+    /// Withdraws a score the app posted (R20), once: by bobr's <paramref name="id"/>, or by the
+    /// <paramref name="externalId"/> it was posted with (which wins when both are given), such as when a person clears a
+    /// rating. It never throws into the app: a failure, not_found for a score bobr does not hold among them, is returned
+    /// with Ok false and its error, and logged as one warning line, as a score's is. A withdrawn score's result is Ok
+    /// with no score.
+    /// </summary>
+    /// <exception cref="OperationCanceledException">Only when <paramref name="cancellationToken"/> asked for it.</exception>
+    public async Task<ScoreResult> DeleteScoreAsync(string? id = null, string? externalId = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested(); // nothing is sent once the app has cancelled
+        BobrException error;
+        try
+        {
+            var path = string.IsNullOrEmpty(externalId)
+                ? "/v1/scores/" + Uri.EscapeDataString(id ?? "")
+                : "/v1/scores?external_id=" + Uri.EscapeDataString(externalId);
+            var (response, failure) = await SendAsync(ToBobr(HttpMethod.Delete, path, null), cancellationToken);
+            if (response is null)
+            {
+                throw Unreachable(failure);
+            }
+            using (response)
+            {
+                return response.StatusCode == HttpStatusCode.NoContent
+                    ? new ScoreResult(true, null, null)
+                    : throw await OpenAi.ErrorFrom(response, cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw; // the app's own signal
+        }
+        catch (BobrException e)
+        {
+            error = e;
+        }
+        catch (Exception e)
+        {
+            error = new BobrException("local", e.Message, 0);
+        }
+        Trace.TraceWarning("bobr: score failed: {0} ({1})", LogCode(error), error.Status);
+        return new ScoreResult(false, null, error);
+    }
+
     // FirstScore is the first element of the answer's scores as a JSON object, or null when there is none.
     static JsonObject? FirstScore(JsonElement root) =>
         root.ValueKind == JsonValueKind.Object && root.TryGetProperty("scores", out var scores) &&

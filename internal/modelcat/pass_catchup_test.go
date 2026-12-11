@@ -108,12 +108,13 @@ func catchupRun(t *testing.T, s *Service) *RunResult {
 	return rr
 }
 
-// catchupTwoTiers is swift-2's route: fake-a in tier 1, fake-b in tier 2 at weight 3 with a limit and a rule.
+// catchupTwoTiers is swift-2's route: fake-a in tier 1, fake-b in tier 2 at weight 3 with a limit, a rule and
+// request caps.
 func catchupTwoTiers() []core.Tier {
 	return []core.Tier{
 		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-2"}}},
 		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-2", Weight: 3, Limits: core.Limits{RPM: 60}, TimeoutMS: 9000,
-			On: map[core.ErrorKind]core.Action{core.ErrTimeout: core.ActionRetry}}}},
+			On: map[core.ErrorKind]core.Action{core.ErrTimeout: core.ActionRetry}, MaxTokens: 3000, Reasoning: core.ThinkingLow}}},
 	}
 }
 
@@ -132,7 +133,7 @@ func TestCatchUpPutsVendorBack(t *testing.T) {
 	want := []core.Tier{
 		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-3"}}},
 		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-3", Weight: 3, Limits: core.Limits{RPM: 60}, TimeoutMS: 9000,
-			On: map[core.ErrorKind]core.Action{core.ErrTimeout: core.ActionRetry}}}},
+			On: map[core.ErrorKind]core.Action{core.ErrTimeout: core.ActionRetry}, MaxTokens: 3000, Reasoning: core.ThinkingLow}}},
 	}
 	got := cs.snap.Models["swift-3"]
 	if !reflect.DeepEqual(got.Route, want) {

@@ -67,8 +67,8 @@ func TestLoadCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 47 {
-		t.Fatalf("got %d cases, want 47", len(cases))
+	if len(cases) != 48 {
+		t.Fatalf("got %d cases, want 48", len(cases))
 	}
 	names := map[string]bool{}
 	for _, c := range cases {

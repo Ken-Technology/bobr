@@ -83,4 +83,40 @@ func TestScoreToolsOnMCP(t *testing.T) {
 	if list, ok := byName["score_list"]; !ok || !list.Annotations.ReadOnlyHint {
 		t.Errorf("score_list: listed %v, annotations %+v; want read-only", ok, list.Annotations)
 	}
+	if del, ok := byName["score_delete"]; !ok || !del.Annotations.DestructiveHint {
+		t.Errorf("score_delete: listed %v, annotations %+v; want destructive", ok, del.Annotations)
+	}
+}
+
+// score delete withdraws a score by its id or by --external-id; a repeat is not_found (exit 5), and naming both or
+// neither is a usage error.
+func TestScoreDelete(t *testing.T) {
+	srv := servertest.Start(t)
+	call := core.NewID()
+	var added struct {
+		Scores []core.Score `json:"scores"`
+	}
+	out := srv.MustCLI(t, "score", "add", "--call", call, "--name", "user_rating", "--value", "1", "--json")
+	if err := json.Unmarshal([]byte(out), &added); err != nil || len(added.Scores) != 1 {
+		t.Fatalf("score add --json: %v\n%s", err, out)
+	}
+	srv.MustCLI(t, "score", "add", "--call", call, "--name", "sent_unedited", "--value", "1", "--external-id", "fb-1")
+	id := added.Scores[0].ID
+	if out = srv.MustCLI(t, "score", "delete", id); out != "score "+id+" deleted\n" {
+		t.Fatalf("score delete <id> printed %q", out)
+	}
+	if out = srv.MustCLI(t, "score", "delete", "--external-id", "fb-1"); out != "score with external id fb-1 deleted\n" {
+		t.Fatalf("score delete --external-id printed %q", out)
+	}
+	if out = srv.MustCLI(t, "score", "list", "--call", call); out != "no scores\n" {
+		t.Fatalf("score list after the deletes printed %q", out)
+	}
+	if _, stderr, code := srv.CLI(t, "score", "delete", id); code != 5 || !strings.Contains(stderr, "not_found") {
+		t.Fatalf("score delete again: exit %d %q", code, stderr)
+	}
+	for _, args := range [][]string{{"score", "delete"}, {"score", "delete", id, "--external-id", "fb-1"}} {
+		if _, stderr, code := srv.CLI(t, args...); code != 2 || !strings.Contains(stderr, "by its id or by --external-id") {
+			t.Fatalf("%v: exit %d %q, want a usage error", args, code, stderr)
+		}
+	}
 }

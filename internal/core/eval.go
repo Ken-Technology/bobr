@@ -948,6 +948,9 @@ type ScoreStore interface {
 	// a trace's own scores, its spans' and its calls'; with SpanID, the span's and its call's;
 	// with SessionID, the session's. None is an empty slice.
 	ListTargetScores(ctx context.Context, k EvalKeys, project string, t ScoreTarget) ([]Score, error)
+	// DeleteScore deletes an app's own score (source feedback, on no run result) of project, by its id, or by
+	// its external id when id is "". None in project is ErrNotFound; any other score is ErrConflict and stays.
+	DeleteScore(ctx context.Context, project, id, externalID string) error
 }
 
 // ScoreTarget names the scores to read: a trace (with or without a span) or a session.

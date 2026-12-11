@@ -30,7 +30,8 @@ type scoreInput struct {
 }
 
 func init() {
-	// A score is data, not a registry change: neither command is a Write. score add Mutates.
+	// A score is data, not a registry change: no command is a Write. score add Mutates, and score delete is
+	// Destructive.
 	register(Command{
 		Path:    []string{"score", "add"},
 		Summary: "Score one call, trace, span or session by hand, such as a thumbs up (stored with source feedback)",
@@ -103,6 +104,34 @@ func init() {
 			return Request{Method: "GET", Path: "/admin/v1/calls/" + url.PathEscape(v.String("call")) + "/scores"}, nil
 		},
 		Print: printScores,
+	})
+
+	register(Command{
+		Path:        []string{"score", "delete"},
+		Summary:     "Withdraw a score an app posted (source feedback), by its id or its external id, such as a cleared rating",
+		Destructive: true,
+		// No OneOf: id is positional, so Build checks it, as traces delete checks its trace-id against --where.
+		Args: []Arg{
+			{Name: "id", Kind: ArgString, Positional: true, Help: "the score's id, from bobr score list --json"},
+			{Name: "external-id", Kind: ArgString, Help: "the external id the score was posted with, instead of its id"},
+		},
+		Build: func(v Values) (Request, error) {
+			switch {
+			case v.Has("id") == v.Has("external-id"):
+				return Request{}, errors.New("name the score by its id or by --external-id")
+			case v.Has("id"):
+				return Request{Method: "DELETE", Path: "/v1/scores/" + url.PathEscape(v.String("id"))}, nil
+			}
+			return Request{Method: "DELETE", Path: "/v1/scores", Query: url.Values{"external_id": {v.String("external-id")}}}, nil
+		},
+		PrintArgs: func(w io.Writer, v Values, _ []byte) error {
+			what := v.String("id")
+			if what == "" {
+				what = "with external id " + v.String("external-id")
+			}
+			_, err := fmt.Fprintf(w, "score %s deleted\n", what)
+			return err
+		},
 	})
 }
 

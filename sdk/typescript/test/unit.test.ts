@@ -1668,6 +1668,27 @@ test("score returns bobr's error, and a failure before sending as local", async 
   assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")), ["bobr: score failed: invalid (400)", "bobr: score failed: local (0)"]);
 });
 
+test("deleteScore withdraws by id or externalId, once, and never throws", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const methods: string[] = [];
+  const r = rig({ gateway: (url, init) => {
+    if (!url.includes("/v1/scores")) return undefined;
+    methods.push(String(init.method));
+    return url.endsWith("=gone") ? Response.json({ error: { code: "not_found", message: "no such score" } }, { status: 404 }) : new Response(null, { status: 204 });
+  } });
+  assert.deepEqual(await r.client.deleteScore("s 1"), { ok: true });
+  assert.deepEqual(await r.client.deleteScore({ externalId: "fb 1&x" }), { ok: true });
+  assert.deepEqual(r.seen.map((s) => s.url.slice(s.url.indexOf("/v1/"))), ["/v1/scores/s%201", "/v1/scores?external_id=fb+1%26x"]);
+  assert.deepEqual(methods, ["DELETE", "DELETE"]);
+  assert.equal(r.seen[0].headers.get("authorization"), "Bearer k");
+  const gone = await r.client.deleteScore({ externalId: "gone" });
+  assert.deepEqual(!gone.ok && [gone.error.code, gone.error.status], ["not_found", 404]);
+  r.state.up = false;
+  const down = await r.client.deleteScore("s1");
+  assert.deepEqual(!down.ok && [down.error.code, down.error.status], ["gateway_unreachable", 0]);
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments.join(" ")), ["bobr: score failed: not_found (404)", "bobr: score failed: gateway_unreachable (0)"]);
+});
+
 test("score refuses a value that is not finite before sending", async (t) => {
   t.mock.method(console, "warn", () => {});
   const r = rig({ gateway: (url) => (url.endsWith("/v1/scores") ? Response.json({ scores: [{ id: "s1" }] }) : undefined) });

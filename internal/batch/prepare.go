@@ -74,6 +74,9 @@ func prepareRow(ctx context.Context, tk *Tick, job *core.BatchJob, res *core.Res
 	if t.Route.Capabilities != nil {
 		caps = *t.Route.Capabilities
 	}
+	// As Call sends at one target: the entry's max_tokens caps the row's, and its reasoning replaces the level.
+	req.MaxTokens = t.Route.MaxTokensFor(req.MaxTokens)
+	asked = t.Route.ThinkingFor(asked)
 	req.Thinking = tk.Parts.Thinking.Map(caps, asked)
 	p.ThinkingAsked, p.ThinkingSent = asked, req.Thinking
 	p.Item = core.BatchItem{CustomID: id, Type: core.TypeChat, Request: &req}
