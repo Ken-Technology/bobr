@@ -16505,13 +16505,17 @@ export interface operations {
             /**
              * @description The socket is open; frames flow both ways until either side
              *     closes. The vendor's own handshake headers that its adapter names
-             *     (such as a request id) are copied here too.
+             *     (such as a request id) are copied here too. A socket a rate
+             *     limit held, or that a limit in observe mode would have held,
+             *     opens with `X-Bobr-Rate-Wait` and `X-Bobr-Rate-Limit`.
              */
             101: {
                 headers: {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -16527,6 +16531,7 @@ export interface operations {
                     "X-Bobr-Error-Kind": components["headers"]["ErrorKind"];
                     "Retry-After": components["headers"]["RetryAfter"];
                     "x-should-retry": components["headers"]["ShouldRetry"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     [name: string]: unknown;
                 };
                 content: {

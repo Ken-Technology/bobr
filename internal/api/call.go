@@ -72,6 +72,9 @@ type CallInput struct {
 	// uncounted keeps the call out of the rate limits: bobr's own catalog probe. Unexported, so only this package
 	// sets it; never by operation name, which any caller may send.
 	uncounted bool
+	// rated, when set, gets the rate limits' wait and mark once they let the call go ahead, before its first
+	// attempt: the realtime relay puts them on its 101, which goes out inside an attempt, before Call returns.
+	rated func(wait time.Duration, mark *core.RateLimitMark)
 
 	Variant  string         // X-Bobr-Variant, or the native body's variant: the variant to run; "" draws one
 	Override *core.Settings // the native body's settings, merged last; nil for none. Needs Run and a change key
@@ -312,6 +315,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		res.RateWait, res.RateLimit = take.Waited, take.Mark
 		if take.Err != nil {
 			return stopped(take.Err)
+		}
+		if in.rated != nil {
+			in.rated(res.RateWait, res.RateLimit)
 		}
 	}
 
@@ -1033,12 +1039,7 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 		h.Set(core.HeaderTraceID, res.Trace.TraceID)
 	}
 	h.Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10))
-	if res.RateWait > 0 {
-		h.Set(core.HeaderRateWait, strconv.FormatInt(res.RateWait.Milliseconds(), 10))
-	}
-	if res.RateLimit != nil {
-		h.Set(core.HeaderRateLimit, core.FormatRateLimitHeader(res.RateLimit))
-	}
+	setRateHeaders(h, res.RateWait, res.RateLimit)
 	if v := thinkingOverride(res.ThinkingCaller, res.ThinkingRegistry); v != "" {
 		h.Set(core.HeaderThinkingOverride, v)
 	}
@@ -1056,6 +1057,17 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	// stream that never began answers as a call that is not streamed, after its attempts, and carries it.
 	if n := len(res.Rows); n > 0 && res.Rows[n-1].Vendor != "" {
 		h.Set(core.HeaderPayer, res.Rows[n-1].Payer)
+	}
+}
+
+// setRateHeaders sets X-Bobr-Rate-Wait when the call waited for a rate limit and X-Bobr-Rate-Limit when one acted
+// on it, on every call answer and on a realtime socket's 101.
+func setRateHeaders(h http.Header, wait time.Duration, mark *core.RateLimitMark) {
+	if wait > 0 {
+		h.Set(core.HeaderRateWait, strconv.FormatInt(wait.Milliseconds(), 10))
+	}
+	if mark != nil {
+		h.Set(core.HeaderRateLimit, core.FormatRateLimitHeader(mark))
 	}
 }
 

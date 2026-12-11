@@ -2430,7 +2430,9 @@ paths:
           description: |
             The socket is open; frames flow both ways until either side
             closes. The vendor's own handshake headers that its adapter names
-            (such as a request id) are copied here too.
+            (such as a request id) are copied here too. A socket a rate
+            limit held, or that a limit in observe mode would have held,
+            opens with `X-Bobr-Rate-Wait` and `X-Bobr-Rate-Limit`.
           headers:
             X-Bobr-Call-Id:
               $ref: "#/components/headers/CallId"
@@ -2438,6 +2440,10 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Rate-Wait:
+              $ref: "#/components/headers/RateWait"
+            X-Bobr-Rate-Limit:
+              $ref: "#/components/headers/RateLimit"
         default:
           description: |
             The socket did not open: an error in bobr's admin format, as
@@ -2453,6 +2459,8 @@ paths:
               $ref: "#/components/headers/RetryAfter"
             x-should-retry:
               $ref: "#/components/headers/ShouldRetry"
+            X-Bobr-Rate-Limit:
+              $ref: "#/components/headers/RateLimit"
           content:
             application/json:
               schema:

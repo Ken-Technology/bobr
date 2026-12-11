@@ -5,6 +5,7 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/ratelimit"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
+	"github.com/Ken-Technology/bobr/internal/wsproto"
 )
 
 type rlClock struct {
@@ -25,21 +27,23 @@ type rlClock struct {
 
 func (c *rlClock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
 
-// rlSlice boots the slice with a rate limiter on a fake clock, whose waits move the clock on and end at once, and
-// writes rate limit per-tenant with spec.
+// rlLimiter is a rate limiter on a fake clock, whose waits move the clock on and end at once.
+func rlLimiter() *ratelimit.Limiter {
+	clk := &rlClock{t: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	return ratelimit.New(ratelimit.Options{Clock: clk, After: func(d time.Duration) <-chan time.Time {
+		clk.mu.Lock()
+		clk.t = clk.t.Add(d)
+		clk.mu.Unlock()
+		ch := make(chan time.Time, 1)
+		ch <- clk.Now()
+		return ch
+	}})
+}
+
+// rlSlice boots the slice with rlLimiter and writes rate limit per-tenant with spec.
 func rlSlice(t *testing.T, spec string) (*servertest.Server, *fakevendor.Vendor) {
 	t.Helper()
-	clk := &rlClock{t: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	srv, fv := slice(t, func(p *api.Parts) {
-		p.RateLimiter = ratelimit.New(ratelimit.Options{Clock: clk, After: func(d time.Duration) <-chan time.Time {
-			clk.mu.Lock()
-			clk.t = clk.t.Add(d)
-			clk.mu.Unlock()
-			ch := make(chan time.Time, 1)
-			ch <- clk.Now()
-			return ch
-		}})
-	})
+	srv, fv := slice(t, func(p *api.Parts) { p.RateLimiter = rlLimiter() })
 	tbStatus(t, srv, http.StatusOK, "PUT", "/admin/v1/objects/rate_limit/per-tenant", `{"spec":`+spec+`}`, core.HeaderReason, "test")
 	return srv, fv
 }
@@ -138,6 +142,46 @@ func TestRateLimitStreamAndObserve(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderRateWait) != "" ||
 		resp.Header.Get(core.HeaderRateLimit) != `name="trial", rpm=1, action=observed` {
 		t.Fatalf("observed call: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+}
+
+// A realtime socket passes through the rate limits like any call, so the 101 that opens it carries the wait and
+// the limit that held it, or the observe limit that would have.
+func TestRateLimitRealtimeHeaders(t *testing.T) {
+	srv, _, _, _ := rtSetup(t, func(p *api.Parts) { p.RateLimiter = rlLimiter() })
+	tbStatus(t, srv, http.StatusOK, "PUT", "/admin/v1/objects/rate_limit/per-tenant",
+		`{"spec":{"split_by":["tenant"],"rpm":1,"wait_ms":120000}}`, core.HeaderReason, "test")
+	tbStatus(t, srv, http.StatusOK, "PUT", "/admin/v1/objects/rate_limit/trial", `{"spec":{"rpm":1,"mode":"observe"}}`, core.HeaderReason, "test")
+	open := func(tenant string) http.Header {
+		t.Helper()
+		conn, resp := realtimeDial(t, srv, "/v1/realtime/listen?model=live-m", core.HeaderOperation, "call.live", core.HeaderTenant, tenant)
+		_ = conn.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", true))
+		return resp.Header
+	}
+	if h := open("acme"); h.Get(core.HeaderRateWait) != "" || h.Get(core.HeaderRateLimit) != "" {
+		t.Fatalf("first socket: %v", h)
+	}
+	if h := open("acme"); h.Get(core.HeaderRateWait) != "60000" ||
+		h.Get(core.HeaderRateLimit) != `name="per-tenant", bucket="tenant=acme", rpm=1, action=waited` {
+		t.Fatalf("socket that waited: %v", h)
+	}
+	// The wait moved the clock on a minute, so trial has room for one more socket.
+	if h := open("globex"); h.Get(core.HeaderRateLimit) != "" {
+		t.Fatalf("third socket: %v", h)
+	}
+	if h := open("initech"); h.Get(core.HeaderRateWait) != "" || h.Get(core.HeaderRateLimit) != `name="trial", rpm=1, action=observed` {
+		t.Fatalf("observed socket: %v", h)
+	}
+	// With no wait_ms, the upgrade is refused like any call. acme's bucket is still empty: the minute refilled the
+	// request the second socket waited for.
+	tbStatus(t, srv, http.StatusOK, "PUT", "/admin/v1/objects/rate_limit/per-tenant",
+		`{"spec":{"split_by":["tenant"],"rpm":1}}`, core.HeaderReason, "test")
+	_, _, err := realtimeTry(t, srv, "/v1/realtime/listen?model=live-m", core.HeaderOperation, "call.live", core.HeaderTenant, "acme")
+	var he *wsproto.HandshakeError
+	if !errors.As(err, &he) || he.Status != http.StatusTooManyRequests || he.Header.Get("Retry-After") != "60" ||
+		he.Header.Get(core.HeaderError) != core.CodeRateLimited ||
+		he.Header.Get(core.HeaderRateLimit) != `name="per-tenant", bucket="tenant=acme", rpm=1, action=refused` {
+		t.Fatalf("refused socket: %v", err)
 	}
 }
 

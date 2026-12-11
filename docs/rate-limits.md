@@ -49,6 +49,8 @@ A call counted by several limits needs room in each. It waits for the slowest of
 
 A limit in `observe` mode never holds a call: when it would have, the answer carries `X-Bobr-Rate-Limit` with `action=observed`, unless an enforce limit waited or refused, whose mark wins. Try a new limit in observe mode first, then switch it to `enforce`.
 
+A realtime socket (`GET /v1/realtime/{kind}`) is one call: the 101 that opens it carries `X-Bobr-Rate-Wait` and `X-Bobr-Rate-Limit` the same way, and a refused upgrade answers 429 like any call.
+
 ## Which calls count
 
 A rate limit counts calls, not attempts: a call that falls back to a second vendor counts once. It counts the calls that come in through the gateway routes and that the response cache did not answer. Batch rows, calls on the flex lane, playground runs, eval runs and bobr's own catalog probes are never counted. A flex-first call that moves on to the sync lane is counted once, on the sync lane.
