@@ -872,7 +872,8 @@ func (a *API) refuse(w http.ResponseWriter, f ErrorFormat, in CallInput, status 
 	writeError(w, f, status, code, msg)
 }
 
-// attemptRow is the row of the n-th attempt (1-based).
+// attemptRow is the row of the n-th attempt (1-based). A failed attempt has status error, or refused when its
+// adapter refused it before sending anything (core.VendorError.NotSent).
 func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt, asked core.ThinkingLevel) core.CallRow {
 	row := a.baseRow(res, in)
 	if n > 1 {
@@ -893,6 +894,9 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 	}
 	if e := att.Err; e != nil {
 		row.Status, row.ErrorKind = "error", e.Kind
+		if e.NotSent { // the adapter refused the call as asked before sending it: no vendor answered, so nothing failed
+			row.Status, row.PrivacyMet = "refused", false
+		}
 		if e.HTTPStatus != 0 {
 			row.HTTPStatus = e.HTTPStatus
 		}

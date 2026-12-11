@@ -131,7 +131,8 @@ func TestUnavailableStreaksBrokenBySuccess(t *testing.T) {
 	})
 }
 
-// goneNotSent is one row of each kind that never reached the vendor, at minute 4 to 9 after goneAt.
+// goneNotSent is one row of each kind that never reached the vendor, at minute 4 to 10 after goneAt. The last is
+// an adapter's refusal made before sending (VendorError.NotSent): status refused, kind unavailable.
 func goneNotSent() []core.CallRow {
 	var rows []core.CallRow
 	for i, k := range []core.ErrorKind{core.ErrCircuitOpen, core.ErrLimited, core.ErrBudget, core.ErrPrivacy, core.ErrCanceled} {
@@ -139,7 +140,9 @@ func goneNotSent() []core.CallRow {
 	}
 	refused := goneRow(core.NewID(), goneAt.Add(9*time.Minute), "")
 	refused.Status, refused.ErrorKind, refused.Vendor, refused.VendorModel = "refused", core.ErrRefused, "fake-a", "swift-2"
-	return append(rows, refused)
+	notSent := goneRow(core.NewID(), goneAt.Add(10*time.Minute), core.ErrUnavailable)
+	notSent.Status = "refused"
+	return append(rows, refused, notSent)
 }
 
 func TestUnavailableStreaksIgnoresRowsNotSent(t *testing.T) {

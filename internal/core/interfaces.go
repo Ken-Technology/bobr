@@ -451,7 +451,8 @@ type VendorError struct {
 
 	// NotSent is set on an adapter's refusal of a call it cannot serve as asked (voice_settings, multichannel, a
 	// response_format, an image edit), made before anything went to the vendor. The caller's request chose the
-	// refusal, not the vendor's health, so it never counts toward a gate's circuit.
+	// refusal, not the vendor's health, so it never counts toward a gate's circuit, and its attempt's ledger row
+	// has status refused: no vendor failure, so no gone streak and no call sent.
 	NotSent bool
 }
 
