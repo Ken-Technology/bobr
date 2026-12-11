@@ -35,7 +35,7 @@ bobr prompt history support/reply-system --archived --json
 |---|---|---|
 | `POST /admin/v1/prompts/archive/import` | admin | NDJSON in; `inserted`, `skipped`, `out_of_order`, `dry_run` |
 | `GET /admin/v1/prompts/archive` | read | archived prompts by tenant and name, with `total`, `tenants` and `next_cursor` |
-| `GET /admin/v1/prompts/archive/{name}/versions` | read | one prompt's versions oldest first, `?tenant=`, pages of up to 100 with `next_after` |
+| `GET /admin/v1/prompts/archive/{name}/versions` | read | one prompt's versions oldest first, `?tenant=`, pages of up to 100 versions and 16 MiB with `next_after` |
 | `GET /admin/v1/prompts` | read | the registry's prompts, and `archived` with the archive's counts |
 
 Do not name a registry prompt `archive`: `GET /admin/v1/prompts/archive` is the archive's list, so it, and `bobr prompt show archive`, never answer that prompt.

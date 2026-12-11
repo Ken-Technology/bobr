@@ -15,9 +15,12 @@ import (
 
 // Reading the prompt archive. These routes read prompt_archive only; nothing on the call path does.
 
+// A page of versions holds at most promptArchiveVersionsMax of them and at most pageBytes of JSON beyond its first:
+// the count alone does not bound it, since a version's spec and meta come from an import line of up to 1 MiB and
+// writeJSON writes each '<', '>' or '&' in them as six bytes, so one version can answer about 6 MB.
 const (
 	promptArchiveListMax     = 500                                        // prompts per page of the list
-	promptArchiveVersionsMax = 100                                        // versions per page: a spec holds up to 256 KiB
+	promptArchiveVersionsMax = 100                                        // versions per page, at most
 	promptArchiveNameBytes   = "abcdefghijklmnopqrstuvwxyz0123456789._-/" // the bytes of a prompt name, so of a prefix
 )
 
@@ -76,7 +79,8 @@ func (a *API) listPromptArchive(w http.ResponseWriter, r *http.Request) {
 }
 
 // listArchivedPromptVersions is GET /admin/v1/prompts/archive/{name}/versions: one archived prompt's versions, oldest
-// first, a page at a time; tenant picks whose prompt (none by default).
+// first, a page at a time of at most limit versions and 16 MiB; tenant picks whose prompt (none by default). The MCP
+// tool prompt_history runs this route in-process, so the same caps bound its answer.
 func (a *API) listArchivedPromptVersions(w http.ResponseWriter, r *http.Request) {
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
 	name, err := promptName(r)
@@ -120,10 +124,12 @@ func (a *API) listArchivedPromptVersions(w http.ResponseWriter, r *http.Request)
 		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", msg)
 		return
 	}
+	// The page stops at limit versions or at pageBytes of JSON, whichever comes first; either way the last version it
+	// keeps is where the next page starts.
 	var next int64
-	if len(vs) > limit {
-		vs = vs[:limit]
-		next = vs[limit-1].Version
+	if n := fitPage(vs[:min(len(vs), limit)], pageBytes); n < len(vs) {
+		vs = vs[:n]
+		next = vs[n-1].Version
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Tenant    string                       `json:"tenant"`
