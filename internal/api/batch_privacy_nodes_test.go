@@ -49,6 +49,40 @@ func errorOf(t *testing.T, what string, status int, body []byte, want int) (stri
 	return e.Error.Code, e.Error.Message
 }
 
+// A native row's privacy that is null or holds a null field is refused on a create, an add and a plan, as an OpenAI
+// line's is: a row that fills privacy from a template and leaves it unset never runs as a row with no requirement.
+func TestBatchRowPrivacyNullRefused(t *testing.T) {
+	srv, _ := filesServer(t)
+	const want = "the body is not the JSON this route takes: privacy must be an object of zdr, no_training and regions, as a call's privacy"
+	resp, body := srv.Do(t, "POST", "/v1/batch/jobs", `{"spec":{"operation":"support.reply"},"rows":[`+plainChatRow("a")+"]}")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	var job struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(body, &job); err != nil {
+		t.Fatal(err)
+	}
+	for _, privacy := range []string{`null`, `{"zdr":null}`, `{"zdr":true,"regions":null}`} {
+		row := strings.Replace(zdrChatRow("b"), `{"zdr":true}`, privacy, 1)
+		for path, body := range map[string]string{
+			"/v1/batch/jobs":                     `{"spec":{"operation":"support.reply"},"rows":[` + row + "]}",
+			"/v1/batch/plan":                     `{"spec":{"operation":"support.reply"},"rows":[` + row + "]}",
+			"/v1/batch/jobs/" + job.ID + "/rows": `{"rows":[` + row + "]}",
+		} {
+			resp, out := srv.Do(t, "POST", path, body)
+			if code, msg := errorOf(t, path+" "+privacy, resp.StatusCode, out, http.StatusBadRequest); code != "invalid" || msg != want {
+				t.Errorf("%s with privacy %s: %s %q", path, privacy, code, msg)
+			}
+		}
+	}
+	var stored int
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM batch_rows`).Scan(&stored); err != nil || stored != 1 {
+		t.Fatalf("%d rows stored, want the create's one: %v", stored, err)
+	}
+}
+
 // While a process of v0.2.5 or older heartbeats on the database, rows that carry privacy are refused on a create,
 // an add and a file upload: that process plans and runs rows without reading their privacy, so on sync it could call
 // a vendor that does not meet it. Rows without privacy still go in, and once the old process is gone, so do rows

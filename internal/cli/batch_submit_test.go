@@ -413,6 +413,32 @@ func TestSubmitOpenAIPrivacyNotObject(t *testing.T) {
 	}
 }
 
+// TestSubmitNativePrivacyNotObject is TestSubmitOpenAIPrivacyNotObject for native lines: a row whose privacy is null
+// or holds a null field exits 2 and sends nothing, the same as an OpenAI line, so the row cannot go to flex or a
+// vendor batch with no requirement.
+func TestSubmitNativePrivacyNotObject(t *testing.T) {
+	srv, _ := submitServer(t)
+	before := len(submitJobs(t, srv))
+	for _, privacy := range []string{`null`, `"zdr"`, `[]`, `{"zdr": null}`, `{"zdr": true, "no_training": null}`, `{"regions": null}`,
+		`{"zdr": true, "color": 1}`} {
+		line := strings.Replace(nativeRow("x-1"), `"custom_id"`, `"privacy": `+privacy+`, "custom_id"`, 1)
+		path := submitFile(t, "bad.jsonl", nativeRow("ok-1")+"\n"+line+"\n")
+		want := path + ":2: not a row: privacy must be an object of zdr, no_training and regions, as a call's privacy"
+		if _, errOut, code := srv.CLI(t, "batch", "submit", path, "--op", "support.reply"); code != cli.ExitUsage ||
+			!strings.Contains(errOut, want) {
+			t.Errorf("privacy %s: exit %d, stderr %q; want 2 and %q", privacy, code, errOut, want)
+		}
+	}
+	if after := len(submitJobs(t, srv)); after != before {
+		t.Errorf("bad privacy lines stored %d jobs, want none", after-before)
+	}
+	// A row with a privacy object still goes in.
+	path := submitFile(t, "zdr.jsonl", strings.Replace(nativeRow("z-1"), `"custom_id"`, `"privacy": {"zdr": true}, "custom_id"`, 1)+"\n")
+	if _, errOut, code := srv.CLI(t, "batch", "submit", path, "--op", "support.reply"); code != cli.ExitOK {
+		t.Errorf("a zdr row: exit %d, stderr %q", code, errOut)
+	}
+}
+
 // submitRun is one run of the CLI that ends on its own goroutine.
 type submitRun struct {
 	stdout, stderr string
