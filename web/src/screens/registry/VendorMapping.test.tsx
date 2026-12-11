@@ -204,7 +204,7 @@ describe('vendors: the mapping editor', () => {
   });
 
   it('keeps a refuse expression when it saves the mapping unchanged', async () => {
-    const image = { method: 'POST', path: '/v1/inference/{model_path}', request: '{"prompt": req.prompt}', response: '{"images": []}', refuse: '"x"' };
+    const image = { method: 'POST', path: '/v1/inference/{model_path}', request: '{"prompt": req.prompt}', response: '{"images": []}', usage: '{"units": 1.0}', refuse: '"x"' };
     const spec = { ...FAKE_J, mapping: { image }, samples: [{ type: 'image', status: 200, request: { prompt: 'a' }, response: {} }] };
     const list: FixtureRoute = { method: 'GET', path: /^\/admin\/v1\/objects\/vendor$/, reply: () => ({ body: [obj('fake-j', spec, 3)] }) };
     const log: Log = { writes: [], tests: [] };

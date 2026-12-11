@@ -6273,7 +6273,7 @@ export interface components {
             /**
              * @description A CEL expression run on a 2xx answer after usage: a non-empty string makes the attempt a refusal (kind
              *     refused) with that message, billed as the usage says. An empty string, or no refuse, means the answer
-             *     stands. At most 16 KiB.
+             *     stands. Needs usage, since a refused answer runs no response. At most 16 KiB.
              */
             refuse?: string;
         };
@@ -16177,8 +16177,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**

@@ -23,7 +23,7 @@ const EXPRS: { key: 'request' | 'response' | 'usage' | 'error' | 'refuse'; label
   { key: 'response', label: 'Response', hint: 'CEL over req and resp: the canonical answer' },
   { key: 'usage', label: 'Usage', hint: 'Optional. CEL: the usage of the call' },
   { key: 'error', label: 'Error', hint: 'Optional. CEL: the error kind of a non-2xx answer' },
-  { key: 'refuse', label: 'Refuse', hint: 'Optional. CEL: a refusal message from a 2xx answer; "" means the answer stands' },
+  { key: 'refuse', label: 'Refuse', hint: 'Optional, needs Usage. CEL: a refusal message from a 2xx answer; "" means the answer stands' },
 ];
 
 type MapForm = Record<'method' | 'path' | 'request' | 'response' | 'usage' | 'error' | 'refuse', string>;

@@ -23,7 +23,7 @@ type Mapping struct {
 	Response string `json:"response"`         // builds the canonical answer from req and resp
 	Usage    string `json:"usage,omitempty"`  // builds the usage; "" means none
 	Error    string `json:"error,omitempty"`  // names the error kind of a non-2xx answer; "" means the standard table
-	Refuse   string `json:"refuse,omitempty"` // a refusal message from a 2xx answer; "" (or none) means the answer stands
+	Refuse   string `json:"refuse,omitempty"` // a refusal message from a 2xx answer; "" (or none) means the answer stands; needs Usage
 }
 
 // Sample is one recorded vendor answer a mapping is checked on at write time.
@@ -87,6 +87,11 @@ func validateMapping(s *VendorSpec, p *problems) {
 			case len(e.expr) > MaxExpressionBytes:
 				p.add(field+"."+e.name, "must be at most 16 KiB")
 			}
+		}
+		// A refused 2xx answer runs no response, so without a usage expression the attempt would have no usage
+		// and cost nothing, though the vendor billed it.
+		if m.Refuse != "" && m.Usage == "" {
+			p.add(field+".refuse", "needs a usage expression")
 		}
 	}
 

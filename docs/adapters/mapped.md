@@ -52,7 +52,7 @@ spec:
 | `response` | yes | a CEL expression that builds bobr's canonical answer from a 2xx answer |
 | `usage` | no | a CEL expression that builds the usage. Without it, the usage is the `usage` field of what `response` gave |
 | `error` | no | a CEL expression that names the error kind of a non-2xx answer, as a string. `""` or no `error` uses the table below |
-| `refuse` | no | a CEL expression run on a 2xx answer, after `usage`. A non-empty string makes the attempt a refusal, kind `refused`, with that message (at most 200 bytes); the attempt keeps its usage, so it is billed as the vendor billed. `""` means the answer stands |
+| `refuse` | no | a CEL expression run on a 2xx answer, after `usage`. A non-empty string makes the attempt a refusal, kind `refused`, with that message (at most 200 bytes); the attempt keeps its usage, so it is billed as the vendor billed. `""` means the answer stands. A mapping with `refuse` needs `usage`: a refused answer runs no `response` to take the usage from, so without it the attempt would cost nothing |
 
 The vendor's static `query` and `headers` go on every request, and the key goes last, so a header cannot replace it.
 

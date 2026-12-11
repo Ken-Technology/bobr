@@ -111,6 +111,12 @@ func TestAdaptersMappingShape(t *testing.T) {
 			setMapping(s, func(m *Mapping) { m.Error = strings.Repeat("x", MaxExpressionBytes+1) })
 		},
 			"mapping.chat.error: must be at most 16 KiB"},
+		// A refused 2xx answer runs no response, so the usage must come from a usage expression.
+		{"a refuse with no usage", func(s *VendorSpec) { setMapping(s, func(m *Mapping) { m.Refuse = "''" }) },
+			"mapping.chat.refuse: needs a usage expression"},
+		{"a refuse with a usage", func(s *VendorSpec) {
+			setMapping(s, func(m *Mapping) { m.Refuse, m.Usage = "''", "{'units': 1.0}" })
+		}, ""},
 		{"expressions of 16 KiB", func(s *VendorSpec) {
 			setMapping(s, func(m *Mapping) {
 				m.Request, m.Usage = strings.Repeat("x", MaxExpressionBytes), strings.Repeat("x", MaxExpressionBytes)

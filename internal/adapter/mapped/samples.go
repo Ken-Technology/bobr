@@ -50,7 +50,7 @@ var passed = struct {
 
 // check is the mapped adapter's AdapterInfo.Check. It runs after core's validateMapping, which already refuses the
 // shape problems (an empty mapping, a type that cannot be mapped, a bad method or path, a missing expression, a
-// sample of a type with no mapping, a mapped type with no sample). It compiles every expression and runs every
+// refuse with no usage, a sample of a type with no mapping, a mapped type with no sample). It compiles every expression and runs every
 // sample, and returns every problem joined by "; ".
 func check(spec core.VendorSpec) error {
 	raw, _ := json.Marshal(struct {
