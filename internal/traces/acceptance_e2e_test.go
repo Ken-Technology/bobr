@@ -1100,6 +1100,20 @@ func TestTraceAcceptance(t *testing.T) {
 	// span_type --since 1h --json answers a row per type with source raw. bobr query --measure traces,tool_calls --since
 	// 1h --json is a 400."
 	if !t.Run("12 analytics", func(t *testing.T) {
+		// postFixture moves a fixture's earliest start to the time of its post, so its other spans start up to two
+		// seconds later (langfuse-agent.json's one span of type span 0.4 seconds after step 7's post), and a query's
+		// window ends at its now. Wait until the last span of the four traces has started: before, the queries below
+		// rightly leave it out of [now - 1h, now).
+		types, last := map[string]bool{}, time.Time{}
+		for _, id := range []string{T, secretTrace, run2Trace, lfTrace} {
+			for _, s := range mustShow(t, srv, id).Spans {
+				types[s.Type] = true
+				if s.StartedAt.After(last) {
+					last = s.StartedAt
+				}
+			}
+		}
+		waitFor(t, 10*time.Second, "the last span of the four traces has not started", func() bool { return time.Now().After(last) })
 		res := query(t, srv, "--measure", "traces,trace_cost_usd,cost_per_trace_usd", "--by", "user", "--since", "1h")
 		if v := queryRow(res, "user-7"); len(v) != 3 || v[0] != 2 || !near(v[1], userCost) || !near(v[2], userCost/2) {
 			t.Errorf("user-7: %v, want 2 traces costing %v", v, userCost)
@@ -1110,12 +1124,6 @@ func TestTraceAcceptance(t *testing.T) {
 		}
 		if v := queryRow(res, "lookup_order"); len(v) != 2 || v[0] != 2 || v[1] != 0 {
 			t.Errorf("lookup_order: %v, want 2 and 0", v)
-		}
-		types := map[string]bool{}
-		for _, id := range []string{T, secretTrace, run2Trace, lfTrace} {
-			for _, s := range mustShow(t, srv, id).Spans {
-				types[s.Type] = true
-			}
 		}
 		res = query(t, srv, "--measure", "step_latency_p95_ms", "--by", "span_type", "--since", "1h")
 		got := map[string]bool{}
