@@ -2396,7 +2396,9 @@ paths:
         The vendor is picked once, when the socket opens: a vendor that
         refuses the upgrade is skipped like any failed attempt, and nothing
         fails over after the 101. A route entry's `timeout_ms` bounds the
-        dial only, and `limits.concurrency` counts open sockets. The circuit
+        dial only (TCP, TLS and the 101; 30 seconds when it sets none, after
+        which the route moves on as after any failed dial), and
+        `limits.concurrency` counts open sockets. The circuit
         breaker scores a socket at its 101, as a success: how the socket ends
         never opens a circuit.
 
