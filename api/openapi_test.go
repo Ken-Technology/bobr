@@ -36,6 +36,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/objects/{kind}/{name}/revert", "change"},
 	{"GET", "/admin/v1/changes", "read"},
 	{"POST", "/admin/v1/changes/{id}/revert", "change"},
+	{"PATCH", "/admin/v1/changes/{id}/origin", "admin"},
 	{"GET", "/admin/v1/export", "read"},
 	{"POST", "/admin/v1/apply", "change"},
 	{"GET", "/admin/v1/keys", "admin"},

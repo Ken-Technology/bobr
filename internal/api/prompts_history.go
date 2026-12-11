@@ -20,17 +20,19 @@ import (
 
 // promptVersion is one entry of GET /admin/v1/prompts/{name}/versions (PromptVersionEntry).
 type promptVersion struct {
-	Version    int64     `json:"version"`
-	ChangeID   int64     `json:"change_id"`
-	CreatedAt  time.Time `json:"created_at"`
-	Actor      string    `json:"actor"`
-	ActorKind  string    `json:"actor_kind"`
-	OnBehalfOf string    `json:"on_behalf_of,omitempty"`
-	Reason     string    `json:"reason"`
-	RevertOf   *int64    `json:"revert_of,omitempty"`
-	Deleted    bool      `json:"deleted"`
-	Type       string    `json:"type,omitempty"`
-	Labels     []string  `json:"labels"` // the labels on this version now, sorted; [] when none
+	Version    int64      `json:"version"`
+	ChangeID   int64      `json:"change_id"`
+	CreatedAt  time.Time  `json:"created_at"`
+	Actor      string     `json:"actor"`
+	ActorKind  string     `json:"actor_kind"`
+	OnBehalfOf string     `json:"on_behalf_of,omitempty"`
+	Reason     string     `json:"reason"`
+	RevertOf   *int64     `json:"revert_of,omitempty"`
+	OriginAt   *time.Time `json:"origin_at,omitempty"` // when the version was first made, elsewhere
+	OriginBy   string     `json:"origin_by,omitempty"`
+	Deleted    bool       `json:"deleted"`
+	Type       string     `json:"type,omitempty"`
+	Labels     []string   `json:"labels"` // the labels on this version now, sorted; [] when none
 }
 
 // promptChangePage is how many change rows listPromptVersions reads at a time.
@@ -97,7 +99,7 @@ func (a *API) listPromptVersions(w http.ResponseWriter, r *http.Request) {
 	out := make([]promptVersion, 0, len(kept))
 	for _, c := range kept {
 		e := promptVersion{Version: c.Version, ChangeID: c.ID, CreatedAt: c.CreatedAt, Actor: c.Actor, ActorKind: c.ActorKind,
-			OnBehalfOf: c.OnBehalfOf, Reason: c.Reason, RevertOf: c.RevertOf, Deleted: isJSONNull(c.After), Labels: []string{}}
+			OnBehalfOf: c.OnBehalfOf, Reason: c.Reason, RevertOf: c.RevertOf, OriginAt: c.OriginAt, OriginBy: c.OriginBy, Deleted: isJSONNull(c.After), Labels: []string{}}
 		if !e.Deleted {
 			var spec core.PromptSpec
 			if json.Unmarshal(c.After, &spec) == nil { // a row that does not decode keeps an empty type

@@ -46,6 +46,7 @@ var wantSchema = map[string][]string{
 		"id bigint NO", "project text NO", "kind text NO", "name text NO", "version bigint NO",
 		"before jsonb YES", "after jsonb YES", "reason text NO", "actor text NO", "actor_kind text NO",
 		"on_behalf_of text NO", "revert_of bigint YES", "created_at timestamp with time zone NO",
+		"origin_at timestamp with time zone YES", "origin_by text NO",
 	},
 	"prompt_archive": { // 0402
 		"project text NO", "tenant text NO", "name text NO", "version bigint NO", "spec jsonb NO", "source text NO",

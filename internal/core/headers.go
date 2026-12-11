@@ -15,6 +15,8 @@ const (
 	HeaderSession   = "X-Bobr-Session"      // chat calls: the session the route engine pins to one vendor
 	HeaderReason    = "X-Bobr-Reason"       // admin writes: why
 	HeaderOnBehalf  = "X-Bobr-On-Behalf-Of" // admin writes: the issue or person an agent acts for
+	HeaderOriginAt  = "X-Bobr-Origin-At"    // admin writes, admin keys only: when the written version was first made (RFC 3339)
+	HeaderOriginBy  = "X-Bobr-Origin-By"    // admin writes, admin keys only: who first made it, at most 256 bytes
 	// HeaderHop counts the bobr gateways a call has passed through. bobr sends
 	// it on every vendor request, one above the value it received, and refuses
 	// a call that arrives with more than 2 with 508, so a vendor pointed at

@@ -262,6 +262,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/changes/{id}/origin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set when and by whom a change's version was first made
+         * @description Sets `origin_at` and `origin_by` on a change written with none, such as a version imported from another
+         *     tool before its dates were kept. Once only: a change that has an origin answers 409 `conflict`. The stamp
+         *     writes one change of kind `origin`, named by the stamped change's id, with the caller as its actor, the
+         *     reason `set the origin of change <id>`, and an `after` that holds the stamped change (`change_id`, `kind`,
+         *     `name`, `version`) and the `origin_at` and `origin_by` it sets. Not a config change: this takes no
+         *     `X-Bobr-Reason` and has no dry run.
+         */
+        patch: operations["setChangeOrigin"];
+        trace?: never;
+    };
     "/admin/v1/export": {
         parameters: {
             query?: never;
@@ -5602,9 +5629,11 @@ export interface components {
          *     for the writes of eval datasets and judge statuses; or
          *     `trace_deletion` for trace deletions. `cache` is a response cache
          *     purge, which only writes a change row and cannot be reverted.
+         *     `origin` is an origin set on an earlier change, named by that
+         *     change's id; it cannot be reverted either.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "rate_limit" | "trace_deletion";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "origin" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "rate_limit" | "trace_deletion";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
@@ -5717,7 +5746,17 @@ export interface components {
              * @description The change this one reverts.
              */
             revert_of?: number;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the version was first made, elsewhere. Absent when bobr made it.
+             */
+            origin_at?: string;
+            /** @description Who first made the version. Absent when unknown. */
+            origin_by?: string;
+            /**
+             * Format: date-time
+             * @description When bobr wrote the change, also when it has an `origin_at`.
+             */
             created_at: string;
         };
         /** @description Where and how to reach a vendor's API. */
@@ -10897,6 +10936,13 @@ export interface components {
              */
             revert_of?: number;
             /**
+             * Format: date-time
+             * @description When the version was first made, elsewhere. Absent when bobr made it.
+             */
+            origin_at?: string;
+            /** @description Who first made the version. Absent when unknown. */
+            origin_by?: string;
+            /**
              * @description The prompt's type at this version; absent for a delete.
              * @enum {string}
              */
@@ -11002,6 +11048,14 @@ export interface components {
             base_version?: number;
             /** @description Labels to point at the written version. */
             labels?: string[];
+            /**
+             * Format: date-time
+             * @description When this version was first made, elsewhere, RFC 3339, after 2000-01-01T00:00:00Z and not after now.
+             *     Stored on the change as `origin_at`. Admin keys only; below admin the push answers 403 `forbidden`.
+             */
+            origin_at?: string;
+            /** @description Who first made this version, like `git:alice`. Needs `origin_at`. Admin keys only. */
+            origin_by?: string;
         };
         PushPromptsResult: {
             results: components["schemas"]["PushPromptResult"][];
@@ -13661,6 +13715,19 @@ export interface components {
          *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
          */
         OnBehalfOf: string;
+        /**
+         * @description When the written version was first made, elsewhere (an import from another tool), RFC 3339, after
+         *     2000-01-01T00:00:00Z and not after now. Stored on the change as `origin_at`, cut to the microsecond;
+         *     `created_at` stays the write's own time. Only an `admin` key may send it: below admin the write answers
+         *     403 `forbidden`.
+         */
+        OriginAt: string;
+        /**
+         * @description Who first made the written version, like `git:alice`. Stored on the change as `origin_by`. Needs
+         *     `X-Bobr-Origin-At`: without it the write answers 400 `invalid`. At most 256 bytes of valid UTF-8, with no
+         *     control characters. Admin keys only.
+         */
+        OriginBy: string;
         /** @description The registry operation this call is. At most 256 bytes of valid UTF-8, with no control characters. */
         OperationHeader: string;
         /** @description The caller's tenant, for overrides and the ledger. At most 256 bytes of valid UTF-8, with no control characters. */
@@ -14051,6 +14118,19 @@ export interface operations {
                  *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
                  */
                 "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+                /**
+                 * @description When the written version was first made, elsewhere (an import from another tool), RFC 3339, after
+                 *     2000-01-01T00:00:00Z and not after now. Stored on the change as `origin_at`, cut to the microsecond;
+                 *     `created_at` stays the write's own time. Only an `admin` key may send it: below admin the write answers
+                 *     403 `forbidden`.
+                 */
+                "X-Bobr-Origin-At"?: components["parameters"]["OriginAt"];
+                /**
+                 * @description Who first made the written version, like `git:alice`. Stored on the change as `origin_by`. Needs
+                 *     `X-Bobr-Origin-At`: without it the write answers 400 `invalid`. At most 256 bytes of valid UTF-8, with no
+                 *     control characters. Admin keys only.
+                 */
+                "X-Bobr-Origin-By"?: components["parameters"]["OriginBy"];
             };
             path: {
                 kind: components["parameters"]["Kind"];
@@ -14283,6 +14363,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setChangeOrigin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date-time
+                     * @description RFC 3339, after 2000-01-01T00:00:00Z and not after now.
+                     */
+                    origin_at: string;
+                    /** @description Who first made the version, like `git:alice`. At most 256 bytes of valid UTF-8, with no control characters. */
+                    origin_by?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The change, with its origin. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Change"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -16177,8 +16296,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
