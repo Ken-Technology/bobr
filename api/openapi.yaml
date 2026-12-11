@@ -6766,9 +6766,13 @@ paths:
       tags: [prompts]
       summary: List an archived prompt's versions, oldest first
       description: |
-        One archived prompt's versions with their specs as imported, oldest
-        first, at most 100 a page since a spec holds up to 256 KiB. 404 when
-        the archive holds no version of the prompt for the tenant.
+        One archived prompt's versions with their specs and meta as imported,
+        oldest first. A page holds at most `limit` versions and at most 16 MiB
+        of JSON, always at least one version: one version can take about 6 MB,
+        since its spec and meta come from an import line of up to 1 MiB and
+        the answer escapes each `<`, `>` or `&` in them to six bytes. A page
+        cut short by size still sets `next_after`. 404 when the archive holds
+        no version of the prompt for the tenant.
       x-bobr-role: read
       parameters:
         - name: tenant
