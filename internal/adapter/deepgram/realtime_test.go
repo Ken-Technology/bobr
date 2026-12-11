@@ -116,6 +116,36 @@ func TestRelayClaimWinsAndFailsClosed(t *testing.T) {
 	}
 }
 
+// TestRelayRouteModelOnly: a socket dials the route's model, which picks the path and prices the row. A vendor whose
+// static query sets model, even to the route's own, cannot serve a listen or speak socket: unavailable, so the route
+// tries its next vendor. A claim that sets model is privacy_unmet. Both refuse before the dial.
+func TestRelayRouteModelOnly(t *testing.T) {
+	for _, c := range []struct {
+		kind  core.RealtimeKind
+		model string
+	}{{core.RealtimeListen, "nova-3"}, {core.RealtimeListen, "flux-general-en"}, {core.RealtimeSpeak, "aura-2-thalia-en"}} {
+		for _, static := range []string{"flux-general-en", "nova-2", c.model} {
+			_, err := relayOf(t, target("https://api.deepgram.com", c.model, map[string]string{"model": static}), c.kind, "")
+			var ve *core.VendorError
+			if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || !ve.NotSent ||
+				ve.Message != "bobr: vendor fake-dg's static query sets model, which a deepgram socket takes from the route only" {
+				t.Errorf("%s on %s with a static model=%s: err = %+v, want unavailable, not sent", c.kind, c.model, static, err)
+			}
+		}
+		tg := target("https://api.deepgram.com", c.model, nil)
+		tg.ExtraBody = map[string]json.RawMessage{"model": json.RawMessage(`"flux-general-en"`)}
+		_, err := relayOf(t, tg, c.kind, "")
+		var ve *core.VendorError
+		if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy || !ve.NotSent {
+			t.Errorf("%s on %s with a claim's model: err = %+v, want privacy_unmet, not sent", c.kind, c.model, err)
+		}
+		plan, err := relayOf(t, target("https://api.deepgram.com", c.model, map[string]string{"tag": "x"}), c.kind, "")
+		if err != nil || !strings.Contains(plan.URL, "model="+c.model+"&") {
+			t.Errorf("%s on %s: %v, %+v; want the route's model dialed", c.kind, c.model, err, plan)
+		}
+	}
+}
+
 func TestClaimScalar(t *testing.T) {
 	for raw, want := range map[string]string{`"a b"`: "a b", `true`: "true", `false`: "false", `0.25`: "0.25", ` 7 `: "7", `1e3`: "1e3"} {
 		if got, _, ok := claimScalar(json.RawMessage(raw)); !ok || got != want {
