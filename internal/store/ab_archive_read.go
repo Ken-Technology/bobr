@@ -114,7 +114,7 @@ func utcPtr(t *time.Time) *time.Time {
 }
 
 // GetABArchive answers one archived experiment, its oldest readouts, at most maxReadouts holding at most maxPayload
-// bytes of payloads, and its assignments per arm.
+// bytes of payloads as stored, and its assignments per arm.
 func (s *PG) GetABArchive(ctx context.Context, project, name string, maxReadouts, maxPayload int) (*core.ABArchiveDetail, error) {
 	d := core.ABArchiveDetail{ReadOnly: true, AssignmentsByArm: map[string]int64{}}
 	e := &d.ABArchiveExperiment
