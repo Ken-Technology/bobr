@@ -615,6 +615,41 @@ func TestDiscovery(t *testing.T) {
 	}
 }
 
+// TestTrailingSlashIssuer pins the exact issuer match for a provider whose issuer ends in "/", as Auth0's does
+// ("https://<tenant>.auth0.com/"). The slash is part of the issuer: discovery trims it only to build the
+// document's URL, and both compares keep it, so an issuer that differs only by the slash is another issuer.
+func TestTrailingSlashIssuer(t *testing.T) {
+	idp := fakeidp.Start(t, "client-1", "secret-1")
+	issuer := idp.URL + "/"
+	idp.SetDiscoveryIssuer(issuer)
+	idp.SetIssuer(issuer)
+	idp.SetUser("Ana@Example.com", true)
+	ctx := context.Background()
+
+	// Configured with the slash: discovery finds the document under the issuer without it, and an ID token
+	// whose iss carries the slash signs in.
+	o := newOIDC(t, issuer, newClock(), masterKey())
+	query, state := startFlow(t, o, idp, "demo")
+	if id, project, err := o.Finish(ctx, query, state); err != nil || id.Email != "ana@example.com" || project != "demo" {
+		t.Fatalf("Finish = %+v, %q, %v", id, project, err)
+	}
+
+	// Under that issuer, an ID token whose iss lacks the slash is refused.
+	idp.SetIssuer(idp.URL)
+	query, state = startFlow(t, o, idp, "")
+	if id, _, err := o.Finish(ctx, query, state); err == nil || !strings.Contains(err.Error(), "iss is") {
+		t.Fatalf("an iss without the slash: %+v, %v", id, err)
+	}
+	idp.SetIssuer(issuer)
+
+	// Configured without the slash: discovery refuses the provider's document, naming both issuers.
+	o = newOIDC(t, idp.URL, newClock(), masterKey())
+	_, _, err := o.Start(ctx, "")
+	if err == nil || !strings.Contains(err.Error(), `"`+issuer+`"`) || !strings.Contains(err.Error(), `"`+idp.URL+`"`) {
+		t.Fatalf("an issuer without the slash: %v", err)
+	}
+}
+
 func TestExchangeClientAuth(t *testing.T) {
 	var mu sync.Mutex
 	var form url.Values
