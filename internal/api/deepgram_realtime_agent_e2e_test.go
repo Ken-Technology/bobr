@@ -173,6 +173,27 @@ func TestDeepgramRealtimeAgentClaimKeepsTheConversation(t *testing.T) {
 	}
 }
 
+// Under a claim, the first message carries it, so a binary first message is privacy_unmet: the claim could not
+// reach the vendor, which gets nothing. The claim's fields do reach it in Settings, over the caller's own.
+func TestDeepgramRealtimeAgentClaimEndToEnd(t *testing.T) {
+	srv, fake := agentSetupClaim(t)
+	claim := []string{core.HeaderOperation, "call.agent", core.HeaderPrivacy, "no-training"}
+	if r := agentSession(t, srv, claim, `{"type":"Settings","mip_opt_out":false}`); r.Status != "ok" || r.Privacy != "no-training" {
+		t.Fatalf("settings: %+v", r)
+	}
+	if sock, _ := dgSocketRequest(fake, "GET /v1/agent/converse"); len(sock.Messages) != 2 ||
+		string(sock.Messages[0].Data) != `{"mip_opt_out":true,"type":"Settings"}` {
+		t.Fatalf("the vendor got %d messages", len(sock.Messages))
+	}
+	code, row := agentRefusal(t, srv, claim, wsproto.Encode(wsproto.OpBinary, make([]byte, 64), true))
+	if code != wsproto.ClosePolicy || row.Status != "error" || row.ErrorKind != core.ErrPrivacy {
+		t.Fatalf("binary first: close %d, row %s %s %q", code, row.Status, row.ErrorKind, row.ErrorMessage)
+	}
+	if sock, n := dgSocketRequest(fake, "GET /v1/agent/converse"); n != 2 || len(sock.Messages) != 0 {
+		t.Fatalf("the vendor saw %d sockets, the last with %d messages", n, len(sock.Messages))
+	}
+}
+
 // The caller's Settings and updates pick Deepgram's price tier: the row records the models as facts, and the
 // price's unit rules bill the most expensive one seen.
 func TestDeepgramRealtimeAgentPricesTheModels(t *testing.T) {

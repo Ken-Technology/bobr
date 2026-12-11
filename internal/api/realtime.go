@@ -210,7 +210,11 @@ func dialError(ctx context.Context, plan *core.RelayPlan, err error) error {
 func closeError(res wsproto.PipeResult) error {
 	var ve *core.VendorError
 	if errors.As(res.Err, &ve) {
-		return ve // the plan's FirstText refused the first message
+		return ve // the plan's FirstText or CallerText refused a message
+	}
+	if errors.Is(res.Err, wsproto.ErrFirstNotText) { // only a plan that carries a privacy claim sets FirstText
+		return &core.VendorError{Kind: core.ErrPrivacy,
+			Message: "bobr: the first message of the socket must be text, to carry the privacy claim"}
 	}
 	msg := fmt.Sprintf("the socket closed with %d", res.Code)
 	if res.Reason != "" {
@@ -233,7 +237,7 @@ func closeError(res wsproto.PipeResult) error {
 		return &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the caller broke the protocol; " + msg}
 	case res.Fault == wsproto.ByVendor:
 		return &core.VendorError{Kind: core.ErrBadOutput, Message: "bobr: the vendor broke the protocol; " + msg}
-	case res.Code == wsproto.ClosePolicy: // the first message was refused: binary, or an error that is not a *VendorError
+	case res.Code == wsproto.ClosePolicy: // a message was refused with an error that is not a *VendorError
 		return &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the first message was refused: " + errText(res.Err)}
 	case errors.Is(res.Err, context.DeadlineExceeded):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: the socket reached its most life"}

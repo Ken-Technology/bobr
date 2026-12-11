@@ -42,7 +42,8 @@ type RelayPlan struct {
 	// PassHeaders are headers of the vendor's 101 that bobr copies onto its own 101, such as a request id.
 	PassHeaders []string
 	// FirstText, when set, takes the caller's first data message, which must be text, and returns what the vendor
-	// gets instead. Its error, a *VendorError, closes the socket with 1008 and is the row's error.
+	// gets instead. Its error, a *VendorError, closes the socket with 1008 and is the row's error; a binary first
+	// message is privacy_unmet, as only a plan that carries a privacy claim sets FirstText.
 	FirstText func(msg []byte) ([]byte, error)
 	// CallerText, when set, checks each later whole text message from the caller (each one, when FirstText is
 	// nil) before the vendor gets it. Its error, a *VendorError, closes the socket with 1008 and is the row's error.

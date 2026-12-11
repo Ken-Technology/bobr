@@ -17,8 +17,8 @@ const (
 	ByBobr   = "bobr"
 )
 
-// errFirstNotText is the error of a caller whose first data message is binary while FirstCallerText is set.
-var errFirstNotText = errors.New("wsproto: the caller's first message must be text")
+// ErrFirstNotText is the error of a caller whose first data message is binary while FirstCallerText is set.
+var ErrFirstNotText = errors.New("wsproto: the caller's first message must be text")
 
 // PipeOptions shape one Pipe.
 type PipeOptions struct {
@@ -27,7 +27,7 @@ type PipeOptions struct {
 	// bytes and is nil for a binary one; size is the message's length.
 	OnMessage func(fromCaller, text bool, data []byte, size int64)
 	// FirstCallerText, when set, takes the caller's first data message, which must be text, and returns what
-	// the vendor gets instead. Its error (or a binary first message) closes both sides with 1008.
+	// the vendor gets instead. Its error, or a binary first message (ErrFirstNotText), closes both sides with 1008.
 	FirstCallerText func(msg []byte) ([]byte, error)
 	// CallerText, when set, checks each whole text message from the caller that FirstCallerText does not take,
 	// before the vendor gets any of it: a fragmented one is held until it is whole, then sent as one frame. Its
@@ -202,7 +202,7 @@ func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 		switch {
 		case rewrite:
 			if !text {
-				p.refuse(errFirstNotText, "bobr: the first message was refused")
+				p.refuse(ErrFirstNotText, "bobr: the first message was refused")
 				return
 			}
 			if !f.Fin {

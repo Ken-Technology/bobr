@@ -359,7 +359,7 @@ func TestPipeRefusesABinaryFirstMessage(t *testing.T) {
 			t.Fatalf("close code %d, want 1008", code)
 		}
 	}
-	if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.ClosePolicy || r.Err == nil {
+	if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.ClosePolicy || !errors.Is(r.Err, wsproto.ErrFirstNotText) {
 		t.Fatalf("result = %+v", r)
 	}
 }
