@@ -42,6 +42,11 @@ func PromptsGrantCovers(grants []string, name string) bool {
 	return false
 }
 
+// MaxGrantLen is the length of the longest grant ValidGrant takes: a prompts grant whose entry is a prompt name of
+// MaxPromptNameLen followed by "/", 265. The other kinds are shorter: GrantTenantKeys, and GrantBudgetLimitsPrefix or
+// GrantRateLimitsPrefix followed by a name of at most 128.
+const MaxGrantLen = len(GrantPromptsPrefix) + MaxPromptNameLen + len("/")
+
 // ValidGrant reports whether g is a grant bobr knows: GrantTenantKeys, GrantBudgetLimitsPrefix or
 // GrantRateLimitsPrefix followed by a ValidName, or GrantPromptsPrefix followed by a ValidPromptEntry.
 func ValidGrant(g string) bool {

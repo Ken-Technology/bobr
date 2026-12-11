@@ -85,3 +85,36 @@ func TestPromptsGrant(t *testing.T) {
 		t.Error("a key with no prompts grant covers no prompt")
 	}
 }
+
+// MaxGrantLen is 265, the longest grant of any kind: a prompts grant whose entry is a prompt name of 256 and "/". The
+// longest grant of each kind is valid and fits it, and one byte more is refused.
+func TestMaxGrantLen(t *testing.T) {
+	if MaxGrantLen != 265 {
+		t.Errorf("MaxGrantLen = %d, want 265", MaxGrantLen)
+	}
+	name := strings.Repeat("a", 128) + "/" + strings.Repeat("b", 127) // a prompt name of MaxPromptNameLen, 256
+	longest := map[string]string{
+		"tenant_keys":   GrantTenantKeys,
+		"budget-limits": BudgetLimitsGrant(strings.Repeat("a", 128)),
+		"rate-limits":   RateLimitsGrant(strings.Repeat("a", 128)),
+		"prompts":       PromptsGrant(name + "/"),
+	}
+	for kind, g := range longest {
+		if !ValidGrant(g) || len(g) > MaxGrantLen {
+			t.Errorf("the longest %s grant: valid %v, %d bytes; want valid within %d", kind, ValidGrant(g), len(g), MaxGrantLen)
+		}
+	}
+	if g := longest["prompts"]; len(g) != MaxGrantLen {
+		t.Errorf("the longest prompts grant is %d bytes, want MaxGrantLen", len(g))
+	}
+	for kind, g := range map[string]string{
+		"budget-limits": BudgetLimitsGrant(strings.Repeat("a", 129)),
+		"rate-limits":   RateLimitsGrant(strings.Repeat("a", 129)),
+		"prompts name":  PromptsGrant(name + "b"),
+		"prompts":       PromptsGrant(name + "b/"),
+	} {
+		if ValidGrant(g) {
+			t.Errorf("a %s grant one byte too long (%d bytes) is valid", kind, len(g))
+		}
+	}
+}
