@@ -1412,8 +1412,8 @@ func (s *SettingsSpec) validate(p *problems) {
 				p.add("tests."+f.name, "must be between 0 and %d, got %g", MaxCapUSD, f.v)
 			}
 		}
-		if t.ImportedOutputDays < 0 || t.ImportedOutputDays > MaxImportedOutputDays {
-			p.add("tests.imported_output_days", "must be from 0 to %d, got %d", MaxImportedOutputDays, t.ImportedOutputDays)
+		if d := t.ImportedOutputDays; d != nil && (*d < 0 || *d > MaxImportedOutputDays) {
+			p.add("tests.imported_output_days", "must be from 0 to %d, got %d", MaxImportedOutputDays, *d)
 		}
 	}
 

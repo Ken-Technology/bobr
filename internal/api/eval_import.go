@@ -444,9 +444,9 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 		return nil, 0, 0, err
 	}
 	now := time.Now().UTC()
-	// An import is the only copy of that history, so tests.output_days, made for outputs a run can generate again,
-	// does not apply: its outputs expire tests.imported_output_days after the import, whatever the run's own date,
-	// and with that setting absent, never.
+	// Counted from the import, whatever the run's own date: tests.imported_output_days after it (0 keeps them), else
+	// tests.output_days when the project set it, so an admin's retention binds imports too, else never: an import is
+	// the only copy of that history.
 	expires := tests.ImportedOutputExpiry(now)
 	finished := now
 	if r.At != nil {

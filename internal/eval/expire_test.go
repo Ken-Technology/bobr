@@ -43,9 +43,12 @@ func TestExpireLoop(t *testing.T) {
 	}
 }
 
-// A generated run's outputs expire at tests.output_days, whatever tests.imported_output_days says. An import with
-// tests.imported_output_days absent stores its outputs with no expiry, and the loop leaves them alone.
-func TestExpireLoopKeepsImportedOutputs(t *testing.T) {
+// A generated run's outputs expire at tests.output_days, whatever tests.imported_output_days says. Exported and
+// imported again, they follow the project's settings: with neither tests.output_days nor tests.imported_output_days
+// set, the import stores its outputs with no expiry and the loop leaves them alone; with tests.output_days set and
+// tests.imported_output_days absent, they expire tests.output_days after the import, so an export and an import
+// cannot keep an output past the admin's retention.
+func TestExpireLoopImportedOutputs(t *testing.T) {
 	ctx := context.Background()
 	e := smokeEnv(t, 2)
 	e.Put(t, core.KindSettings, "project", map[string]any{"tests": map[string]any{"output_days": 10, "imported_output_days": 30}})
@@ -55,8 +58,6 @@ func TestExpireLoopKeepsImportedOutputs(t *testing.T) {
 			t.Fatalf("generated result %s expires at %v, want %s", r.CaseID, r.OutputExpiresAt, want)
 		}
 	}
-
-	e.Put(t, core.KindSettings, "project", map[string]any{"tests": map[string]any{"output_days": 10}})
 	resp, export := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID+"/export", "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("export: %d %s", resp.StatusCode, export)
@@ -65,30 +66,51 @@ func TestExpireLoopKeepsImportedOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/import?format=bobr", string(body))
-	var ans struct {
-		Runs []core.EvalRun `json:"runs"`
+	reimport := func() (id string, at time.Time) {
+		t.Helper()
+		at = time.Now()
+		resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/import?format=bobr", string(body))
+		var ans struct {
+			Runs []core.EvalRun `json:"runs"`
+		}
+		if resp.StatusCode != http.StatusOK || json.Unmarshal(out, &ans) != nil || len(ans.Runs) != 1 {
+			t.Fatalf("import: %d %s", resp.StatusCode, out)
+		}
+		return ans.Runs[0].ID, at
 	}
-	if resp.StatusCode != http.StatusOK || json.Unmarshal(out, &ans) != nil || len(ans.Runs) != 1 {
-		t.Fatalf("import: %d %s", resp.StatusCode, out)
-	}
-	imported := ans.Runs[0].ID
-	for _, r := range e.Results(t, imported) {
+
+	e.Put(t, core.KindSettings, "project", map[string]any{"tests": map[string]any{"run_cap_usd": 5}})
+	kept, _ := reimport()
+	for _, r := range e.Results(t, kept) {
 		if r.Output == nil || r.OutputExpiresAt != nil {
-			t.Fatalf("imported result %s: output %v expiring at %v; want an output that never expires", r.CaseID, r.Output, r.OutputExpiresAt)
+			t.Fatalf("imported result %s, no retention set: output %v expiring at %v; want an output that never expires",
+				r.CaseID, r.Output, r.OutputExpiresAt)
 		}
 	}
 
-	if _, err := e.Srv.Store.Pool().Exec(ctx, `UPDATE eval_results SET output_expires_at = now() - interval '1 hour' WHERE run_id = $1`, run.ID); err != nil {
+	e.Put(t, core.KindSettings, "project", map[string]any{"tests": map[string]any{"output_days": 7}})
+	limited, at := reimport()
+	for _, r := range e.Results(t, limited) {
+		low, high := at.AddDate(0, 0, 7).Add(-time.Second), time.Now().AddDate(0, 0, 7).Add(time.Second)
+		if r.Output == nil || r.OutputExpiresAt == nil || r.OutputExpiresAt.Before(low) || r.OutputExpiresAt.After(high) {
+			t.Fatalf("imported result %s, output_days 7: output %v expiring at %v; want it to expire 7 days from the import",
+				r.CaseID, r.Output, r.OutputExpiresAt)
+		}
+	}
+
+	if _, err := e.Srv.Store.Pool().Exec(ctx, `UPDATE eval_results SET output_expires_at = now() - interval '1 hour'
+		WHERE run_id = ANY($1::uuid[])`, []string{run.ID, limited}); err != nil {
 		t.Fatal(err)
 	}
 	loopRound(t, e, "expire")
-	for _, r := range e.Results(t, run.ID) {
-		if r.Output != nil {
-			t.Errorf("generated result %s kept its output past its expiry", r.CaseID)
+	for _, id := range []string{run.ID, limited} {
+		for _, r := range e.Results(t, id) {
+			if r.Output != nil {
+				t.Errorf("result %s of run %s kept its output past its expiry", r.CaseID, id)
+			}
 		}
 	}
-	for _, r := range e.Results(t, imported) {
+	for _, r := range e.Results(t, kept) {
 		if r.Output == nil || len(r.Scores) != 1 || r.Scores[0].Reason == "" {
 			t.Errorf("imported result %s after the loop: output %v, scores %+v; want both kept", r.CaseID, r.Output, r.Scores)
 		}

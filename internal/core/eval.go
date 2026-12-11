@@ -36,7 +36,7 @@ type TestSettings struct {
 	DailyCapUSD           float64 `json:"daily_cap_usd,omitempty"`            // 0 means 50, per UTC day
 	PlaygroundDailyCapUSD float64 `json:"playground_daily_cap_usd,omitempty"` // 0 means 5, per UTC day, run tags starting "playground-"
 	OutputDays            int     `json:"output_days,omitempty"`              // outputs bobr generates; 0 means 90
-	ImportedOutputDays    int     `json:"imported_output_days,omitempty"`     // outputs an import stores, from the import; 0 means forever
+	ImportedOutputDays    *int    `json:"imported_output_days,omitempty"`     // outputs an import stores, from the import; 0 means forever, absent follows output_days
 }
 
 // RunCapOrDefault, DailyCapOrDefault, PlaygroundDailyCapOrDefault and OutputDaysOrDefault answer
@@ -72,13 +72,22 @@ func (t *TestSettings) OutputDaysOrDefault() int {
 	return t.OutputDays
 }
 
-// ImportedOutputExpiry answers when an output imported at now expires: ImportedOutputDays after now. With t nil or
-// the value 0 or below it answers nil, and the output never expires: an import is the only copy of that history.
+// ImportedOutputExpiry answers when an output imported at now expires, or nil when it never does:
+//   - ImportedOutputDays set: that many days after now, and never when it is 0.
+//   - ImportedOutputDays absent: OutputDays after now when the project set OutputDays, so an admin's retention binds
+//     imports too, and never when it did not: an import is the only copy of that history.
 func (t *TestSettings) ImportedOutputExpiry(now time.Time) *time.Time {
-	if t == nil || t.ImportedOutputDays <= 0 {
+	if t == nil {
 		return nil
 	}
-	expires := now.AddDate(0, 0, t.ImportedOutputDays)
+	days := t.OutputDays
+	if t.ImportedOutputDays != nil {
+		days = *t.ImportedOutputDays
+	}
+	if days <= 0 {
+		return nil
+	}
+	expires := now.AddDate(0, 0, days)
 	return &expires
 }
 

@@ -315,8 +315,16 @@ func TestTraceSuiteValidate(t *testing.T) {
 // tests.imported_output_days is 0 (forever) to 36,500 days.
 func TestTestSettingsValidation(t *testing.T) {
 	got := decodes(t, KindSettings, `{"tests":{"run_cap_usd":1000000,"daily_cap_usd":0,"playground_daily_cap_usd":5,"imported_output_days":36500}}`).(*SettingsSpec)
-	if got.Tests == nil || got.Tests.RunCapUSD != 1000000 || got.Tests.PlaygroundDailyCapUSD != 5 || got.Tests.ImportedOutputDays != 36500 {
+	if got.Tests == nil || got.Tests.RunCapUSD != 1000000 || got.Tests.PlaygroundDailyCapUSD != 5 ||
+		got.Tests.ImportedOutputDays == nil || *got.Tests.ImportedOutputDays != 36500 {
 		t.Errorf("decoded %+v", got.Tests)
+	}
+	// imported_output_days tells absent apart from 0: absent follows output_days, 0 keeps imported outputs forever.
+	for spec, want := range map[string]*int{`{"tests":{"output_days":7}}`: nil, `{"tests":{"imported_output_days":0}}`: new(0)} {
+		got := decodes(t, KindSettings, spec).(*SettingsSpec)
+		if d := got.Tests.ImportedOutputDays; (d == nil) != (want == nil) || (d != nil && *d != *want) {
+			t.Errorf("%s: imported_output_days %v, want %v", spec, d, want)
+		}
 	}
 	for _, c := range []struct{ tests, want string }{
 		{`{"run_cap_usd":1e12}`, "tests.run_cap_usd: must be between 0 and 1000000, got 1e+12"},

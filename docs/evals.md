@@ -793,7 +793,13 @@ An import can keep where its runs came from. `--at` dates the runs (their create
 bobr eval import --format json --file results.json --map map.yaml --at 2025-03-01T10:00:00Z --by alice --external-id exp-7
 ```
 
-An import keeps its outputs: it is the only copy of that history in bobr, and `tests.output_days` applies only to the outputs bobr generates. To delete imported outputs after a while too, set `tests.imported_output_days` (1 to 36500 days, with an `admin` key), counted from the import, not from the run's own date. It applies to imports made after you set it; absent or 0 keeps them.
+How long an import keeps its outputs is counted from the import, not from the run's own date, and set with an `admin` key:
+
+- `tests.imported_output_days` (1 to 36500 days) deletes them that many days after the import. 0 keeps them.
+- With `tests.imported_output_days` absent, a `tests.output_days` the project set applies to imports too, so exporting a run and importing it again never keeps an output past the project's retention.
+- With neither set, imported outputs are kept: an import is the only copy of that history in bobr.
+
+Each applies to imports made after you set it.
 
 ```sh
 bobr set settings project --patch '{"tests": {"imported_output_days": 365}}' --reason "keep imported outputs a year"
@@ -833,7 +839,7 @@ People's labels from before can come too: `bobr label import --file labels.csv`,
 - **Who sees held-out cases.** Their ids and text are for signed-in people and `admin` keys only. A `read` or `change` key sees a held-out run's aggregate score, but `bobr eval explain` on a held-out case answers 403 "held-out case", and `bobr dataset export` leaves those cases out. `bobr eval gate` never prints a case id.
 - **What a `change` key can still confirm.** `bobr dataset add`, dry run (`dry_run=true`) or not, answers how many cases it added, changed and left unchanged. A `change` key that guesses a held-out case byte for byte (its id, input, expected answer, recorded output and meta) gets `unchanged: 1` and so learns its guess is right. It never reads the case.
 - **Sealing.** Eval text (inputs, expected answers, outputs, reasons and comments) is sealed at rest with the server's master key, and never written to logs, spans, webhooks or error messages, which name run and case ids only.
-- **Retention.** An output bobr generates is deleted `tests.output_days` (default 90) after its run started, since a run can generate it again. An imported output is the only copy of that history, so it is kept, unless `tests.imported_output_days` says how many days after the import to delete it (absent or 0 keeps it). When an output is deleted, its scores' reasons go with it; the scores and summaries stay.
+- **Retention.** An output bobr generates is deleted `tests.output_days` (default 90) after its run started, since a run can generate it again. An imported output is deleted `tests.imported_output_days` after the import (0 keeps it). With that absent, a `tests.output_days` the project set applies from the import, and with neither set the imported output is kept, since it is the only copy of that history. When an output is deleted, its scores' reasons go with it; the scores and summaries stay.
 - **Sensitive operations and zero-retention calls.** No cases are made from their calls, their outputs and judge reasons are not stored, they get no label items, and the response cache never serves or keeps them. See [Capture, sensitive and zero-retention calls](concepts/capture-and-sensitive-calls.md).
 
 ## Roles
