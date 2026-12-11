@@ -46,7 +46,9 @@ type bucketPicker struct {
 }
 
 // Pick reads the slots of base: the table's entries under it, each replaced by an entry of the same key waiting in
-// the write-behind buffer (newer, and not in the table yet when calls come one right after another). A slot is
+// the write-behind buffer (newer, and not in the table yet when calls come one right after another). It reads the
+// buffer first: the writer takes an answer out of the buffer only after writing it to the table, so an answer
+// written while the list is in flight is still found in one of the two. A slot is
 // filled when its entry is fresh. While one is free, it answers the lowest free slot to fill; once all are filled,
 // one at random to serve, read whole from the buffer or the table. A slot swept since the list is filled again.
 // An entry that is none of the first n slots (left from a larger setting) is ignored and expires on its own.
@@ -56,6 +58,11 @@ func (b *bucketPicker) Pick(ctx context.Context, project, scope string, base []b
 	n = min(n, core.MaxCacheBuckets)
 	if n < 1 {
 		return nil, nil, false, nil
+	}
+	keys, queued := make([][]byte, n), make([]*core.CacheEntry, n)
+	for i := range n {
+		keys[i] = SlotKey(base, i)
+		queued[i] = b.queued(project, scope, keys[i])
 	}
 	rows, broken, err := b.c.cfg.Store.ListCacheSlots(ctx, project, scope, base)
 	if err != nil {
@@ -69,11 +76,10 @@ func (b *bucketPicker) Pick(ctx context.Context, project, scope string, base []b
 		byKey[string(rows[i].Key)] = &rows[i]
 	}
 	filled := make([][]byte, 0, n)
-	for i := range n {
-		k := SlotKey(base, i)
+	for i, k := range keys {
 		e := byKey[string(k)]
-		if q := b.queued(project, scope, k); q != nil {
-			e = q
+		if queued[i] != nil {
+			e = queued[i]
 		}
 		if e == nil || !fresh(e) {
 			return nil, k, true, nil // the lowest free slot
