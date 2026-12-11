@@ -75,7 +75,7 @@ Every version's reason starts with a marker: `langfuse import <Langfuse name> v<
 
 A prompt deleted in bobr after an import is imported again by the next run: only the changes since the newest delete count, so its versions come back, numbered after the delete, with their labels.
 
-When bobr refuses a write partway, the import stops at that write, prints `stopped after <v> versions imported and <l> labels moved` and exits with bobr's error code (5, or 6 for a 429 or a 5xx). Fix the cause and run it again: it picks up where it stopped.
+When bobr refuses a write partway, the import stops at that write, prints `stopped after <v> versions imported and <l> labels moved, <o> origins stamped` and exits with bobr's error code (5, or 6 for a 429 or a 5xx). Fix the cause and run it again: it picks up where it stopped.
 
 ## Dry run
 

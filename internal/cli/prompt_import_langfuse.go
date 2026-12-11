@@ -130,9 +130,10 @@ func runPromptImportLangfuse(ctx context.Context, env Env, args []string) int {
 	return fail(env, *jsonOut, ExitError, CodeLocal, err.Error(), "")
 }
 
-// printStopped says what an import wrote before bobr stopped it.
+// printStopped says what an import wrote before bobr stopped it: each stamp wrote a change too.
 func printStopped(env Env, sum *promptimport.Summary) {
-	fmt.Fprintf(env.Stdout, "stopped after %d versions imported and %d labels moved\n", sum.VersionsImported, sum.LabelsMoved)
+	fmt.Fprintf(env.Stdout, "stopped after %d versions imported and %d labels moved, %d origins stamped\n",
+		sum.VersionsImported, sum.LabelsMoved, sum.OriginsStamped)
 }
 
 // printStoppedJSON prints the summary of an import bobr stopped, with the error in it: one JSON object.

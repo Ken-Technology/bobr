@@ -540,17 +540,21 @@ func TestImportLangfuseOriginAheadOfBobr(t *testing.T) {
 	}
 }
 
-// importUnstamped boots bobr and a fake Langfuse with two dated versions of dated/two, imports them with a change
-// key, so neither has an origin, and leaves the admin key in the CLI's environment.
-func importUnstamped(t *testing.T) (*servertest.Server, *fakelangfuse.Server) {
-	t.Helper()
+// datedTwo is one prompt, dated/two, with two versions Langfuse dated.
+func datedTwo() fakelangfuse.Fixture {
 	t1 := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
 	t2 := time.Date(2025, 4, 2, 11, 30, 0, 0, time.UTC)
-	f := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "dated/two", Versions: []langfuse.Prompt{
+	return fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "dated/two", Versions: []langfuse.Prompt{
 		{Type: "text", Prompt: json.RawMessage(`"Text A."`), CreatedAt: &t1, CreatedBy: "alice"},
 		{Type: "text", Prompt: json.RawMessage(`"Text B."`), CreatedAt: &t2},
 	}}}}
-	s, lf := importStart(t, fakelangfuse.WithFixture(f))
+}
+
+// importUnstamped boots bobr and a fake Langfuse with datedTwo, imports it with a change key, so neither version
+// has an origin, and leaves the admin key in the CLI's environment.
+func importUnstamped(t *testing.T) (*servertest.Server, *fakelangfuse.Server) {
+	t.Helper()
+	s, lf := importStart(t, fakelangfuse.WithFixture(datedTwo()))
 	admin := s.Env["BOBR_KEY"]
 	s.Env["BOBR_KEY"] = promptKey(t, s, "importer", core.RoleChange)
 	if out := s.MustCLI(t, importArgs(lf, "--on-behalf-of", "alice")...); !strings.Contains(out, "2 versions imported, 0 labels moved, 0 origins stamped") {
@@ -629,5 +633,38 @@ func TestImportLangfuseServerWithoutStamps(t *testing.T) {
 				t.Errorf("%d stamps sent, want 1: the first answer says bobr takes none", n)
 			}
 		})
+	}
+}
+
+// TestImportLangfuseStoppedCountsStamps: an admin rerun stamps dated/two's versions, then bobr refuses the write of
+// a prompt added in Langfuse since. Each stamp wrote an origin change, so the stopped line counts them.
+func TestImportLangfuseStoppedCountsStamps(t *testing.T) {
+	s, _ := importUnstamped(t)
+	f := datedTwo()
+	f.Prompts = append(f.Prompts, fakelangfuse.FixturePrompt{Name: "dated/zzz", Versions: []langfuse.Prompt{
+		{Type: "text", Prompt: json.RawMessage(`"Text Z."`)},
+	}})
+	lf := fakelangfuse.Start(t, fakelangfuse.WithFixture(f))
+	s.Env["LANGFUSE_SECRET_KEY"] = lf.SecretKey
+	bobr, err := url.Parse(s.Env["BOBR_URL"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(bobr)
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PUT" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"forbidden","message":"this write is refused"}}`))
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer hs.Close()
+	s.Env["BOBR_URL"] = hs.URL
+
+	out, errOut, code := s.CLI(t, importArgs(lf)...)
+	if code != 5 || !strings.Contains(out, "stopped after 0 versions imported and 0 labels moved, 2 origins stamped") {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
 	}
 }
