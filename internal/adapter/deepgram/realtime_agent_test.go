@@ -367,3 +367,28 @@ func TestAgentMeterPricesTheTier(t *testing.T) {
 		}
 	}
 }
+
+// think_conversational is an LLM block, as the privacy checks treat it, so the meter records it under agent_think:
+// a cheap think beside a pricier think_conversational bills at the pricier tier.
+func TestAgentMeterThinkConversational(t *testing.T) {
+	msg := `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}},` +
+		`"think_conversational":{"provider":{"type":"anthropic","model":"claude-sonnet-4-5"}}}}`
+	f := agentFacts(t, msg)
+	if f[core.FactAgentThink] != "open_ai/gpt-4o-mini,anthropic/claude-sonnet-4-5" {
+		t.Fatalf("facts %v", f)
+	}
+	price := core.Price{PerUnit: 0.0027, UnitKind: core.UnitSecond, UnitRules: []core.UnitRule{
+		{When: map[string]string{core.FactAgentThink: "open_ai/gpt-4o-mini"}, PerUnit: 0.00125}}}
+	m := &agentMeter{}
+	m.Message(true, true, []byte(msg), int64(len(msg)))
+	if usd, _ := (pricing.Pricer{}).Cost(core.ModelSpec{Price: price}, core.RouteVendor{}, m.Usage(100*time.Second)); math.Abs(usd-0.27) > 1e-9 {
+		t.Fatalf("cost %v, want the top tier's 0.27", usd)
+	}
+	// A think_conversational bobr cannot read is unknown, priced at the top tier.
+	for _, block := range []string{`"gpt-4o-mini"`, `{"provider":{"type":"open_ai","model":"gpt 5"}}`, `[1]`} {
+		f := agentFacts(t, `{"type":"Settings","agent":{"think":{"provider":{"type":"open_ai","model":"gpt-4o-mini"}},"think_conversational":`+block+`}}`)
+		if f[core.FactAgentThink] != "open_ai/gpt-4o-mini,unknown" {
+			t.Errorf("think_conversational %s: facts %v", block, f)
+		}
+	}
+}

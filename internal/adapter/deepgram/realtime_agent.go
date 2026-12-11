@@ -172,14 +172,19 @@ func blocksStayHere(raw json.RawMessage) error {
 // in a fact. The operator prices it at the top tier.
 const agentUnknown = "unknown"
 
-// agentFactOf names the fact of each agent block.
-var agentFactOf = map[string]string{"listen": core.FactAgentListen, "think": core.FactAgentThink, "speak": core.FactAgentSpeak}
+// agentFactOf names the fact of each agent block. think_conversational is an LLM Deepgram may run beside think, as
+// the privacy checks assume (agentStaysHere), so it counts as think: a socket bills at the priciest model it used.
+var agentFactOf = map[string]string{"listen": core.FactAgentListen, "think": core.FactAgentThink,
+	"think_conversational": core.FactAgentThink, "speak": core.FactAgentSpeak}
+
+// agentSettingsBlocks are the agent blocks of a Settings the meter reads, in the order it records them.
+var agentSettingsBlocks = []string{"listen", "think", "think_conversational", "speak"}
 
 // agentMeter counts an agent socket's connected seconds, from the vendor's 101 to the close: Deepgram reports no
 // usage on the socket. Deepgram bills those minutes by tier, by the models the caller picks, so the meter reads the
 // caller's Settings and its UpdateListen, UpdateThink and UpdateSpeak messages, and records each provider and model
-// as the facts agent_listen, agent_think and agent_speak, for the price's unit rules. Each lists every value the
-// socket used, the latest last, so the pricer bills the most expensive.
+// as the facts agent_listen, agent_think (think_conversational's too) and agent_speak, for the price's unit rules.
+// Each lists every value the socket used, the latest last, so the pricer bills the most expensive.
 type agentMeter struct {
 	seen map[string][]string // fact key: its values, the latest last
 }
@@ -210,9 +215,9 @@ func (m *agentMeter) Message(fromCaller, text bool, data []byte, _ int64) {
 			m.unknown()
 			return
 		}
-		for block, fact := range agentFactOf {
+		for _, block := range agentSettingsBlocks {
 			if raw, has := agent[block]; has {
-				m.record(fact, raw, false)
+				m.record(agentFactOf[block], raw, false)
 			}
 		}
 	case "UpdateListen": // changes only what it names
