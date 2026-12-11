@@ -23,8 +23,9 @@ var ErrFirstNotText = errors.New("wsproto: the caller's first message must be te
 // PipeOptions shape one Pipe.
 type PipeOptions struct {
 	MaxMessage int64 // the most bytes of one message, either way; 0 means 1 MiB
-	// OnMessage is called for each whole data message, under the pipe's lock: data holds a text message's
-	// bytes and is nil for a binary one; size is the message's length.
+	// OnMessage is called for each whole data message once it went out, under the pipe's lock: data holds a text
+	// message's bytes and is nil for a binary one; size is the message's length. Each direction's calls come in
+	// the order of its messages; the two directions' calls interleave in no set order.
 	OnMessage func(fromCaller, text bool, data []byte, size int64)
 	// FirstCallerText, when set, takes the caller's first data message, which must be text, and returns what
 	// the vendor gets instead. Its error, or a binary first message (ErrFirstNotText), closes both sides with 1008.
