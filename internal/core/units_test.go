@@ -96,6 +96,10 @@ func TestAdaptersPriceValidate(t *testing.T) {
 		{"an empty value", `{"unit_rules":[` + rule(`{"voice":""}`, 1) + `]}`, "price.unit_rules[0].when.voice: must be 1 to 64"},
 		{"a control character in a value", `{"unit_rules":[` + rule(`{"voice":"a\tb"}`, 1) + `]}`, "price.unit_rules[0].when.voice: must be 1 to 64"},
 		{"a negative rule price", `{"unit_rules":[` + rule(`{"size":"s"}`, 0) + `,` + rule(`{"size":"m"}`, -1) + `]}`, "price.unit_rules[1].per_unit: must be >= 0"},
+		{"included", `{"included":true,"unit_kind":"vendor_unit","unit_name":"billable_tokens","source_url":"https://example.com/plan","as_of":"2026-12-01"}`, ""},
+		{"included with per_unit", `{"included":true,"per_unit":0.00002}`, "price.included: an included price has no rates or unit rules"},
+		{"included with a token rate", `{"included":true,"input":1}`, "price.included: an included price has no rates or unit rules"},
+		{"included with a unit rule", `{"included":true,"unit_kind":"image","unit_rules":[` + rule(`{"size":"s"}`, 0) + `]}`, "price.included: an included price has no rates or unit rules"},
 	} {
 		spec := `{"types":["image"],"price":` + c.price + `,"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`
 		_, err := DecodeSpec(KindModel, json.RawMessage(spec))
@@ -111,6 +115,10 @@ func TestAdaptersPriceValidate(t *testing.T) {
 	rv := `{"types":["image"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","price":{"unit_rules":[` + rule(`{"color":"red"}`, 1) + `]}}]}]}`
 	if _, err := DecodeSpec(KindModel, json.RawMessage(rv)); err == nil || !strings.Contains(err.Error(), `route[0].vendors[0].price.unit_rules[0].when: "color" is not a fact`) {
 		t.Errorf("a route vendor's unit rule: %v", err)
+	}
+	rvIncluded := `{"types":["image"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","price":{"included":true,"output":2}}]}]}`
+	if _, err := DecodeSpec(KindModel, json.RawMessage(rvIncluded)); err == nil || !strings.Contains(err.Error(), "route[0].vendors[0].price.included: an included price has no rates or unit rules") {
+		t.Errorf("a route vendor's included price with a rate: %v", err)
 	}
 
 	for _, c := range []struct {

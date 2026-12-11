@@ -295,6 +295,43 @@ func TestEvalRoute(t *testing.T) {
 	}
 }
 
+// A price marked included costs 0 as subscription: the row keeps its units and is not unpriced.
+func TestEvalRouteIncludedPrice(t *testing.T) {
+	srv, _, _ := evalRouteSetup(t)
+	srv.MustCLI(t, "price", "set", "judge-1", "--clear", "--included", "--unit-kind", "vendor_unit", "--unit-name", "billable_tokens")
+	resp, body := evalRouteCall(t, srv, "lead.fit", evalRouteBody)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-w1" {
+		t.Fatalf("%d vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+	}
+	rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 1 || rows[0].CostUSD != 0 || rows[0].CostSource != core.CostSubscription || rows[0].Usage.Units != 600 {
+		t.Fatalf("rows %+v", rows)
+	}
+}
+
+// A caller keeps a vendor out of one evaluation by picking a second model whose route leaves it out, which the
+// operation lists in its picks. With no pick the operation's own model runs; a model outside the list is refused.
+func TestEvalRoutePickLeavesAVendorOut(t *testing.T) {
+	srv, _, _ := evalRouteSetup(t)
+	srv.MustCLI(t, "model", "add", "judge-1-w2", "--type", "evaluation", "--tier", "fake-w2")
+	srv.MustCLI(t, "price", "set", "judge-1-w2", "--per-unit", "0.00002", "--unit-kind", "vendor_unit")
+	srv.MustCLI(t, "model", "add", "judge-2", "--type", "evaluation", "--tier", "fake-w1") // a model the operation does not list
+	srv.MustCLI(t, "set", "operation", "lead.fit", "--patch", `{"settings":{"picks":{"models":[{"model":"judge-1-w2"}]}}}`, "--reason", "test")
+
+	resp, body := srv.Do(t, "POST", "/v1/evaluations", evalRouteBody, core.HeaderOperation, "lead.fit", core.HeaderPick, "judge-1-w2")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderModel) != "judge-1-w2" || resp.Header.Get(core.HeaderVendor) != "fake-w2" {
+		t.Fatalf("picked: %d model %q vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderModel), resp.Header.Get(core.HeaderVendor), body)
+	}
+	resp, body = evalRouteCall(t, srv, "lead.fit", evalRouteBody)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderModel) != "judge-1" || resp.Header.Get(core.HeaderVendor) != "fake-w1" {
+		t.Fatalf("no pick: %d model %q vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderModel), resp.Header.Get(core.HeaderVendor), body)
+	}
+	resp, body = srv.Do(t, "POST", "/v1/evaluations", evalRouteBody, core.HeaderOperation, "lead.fit", core.HeaderPick, "judge-2")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "pick_not_allowed") {
+		t.Fatalf("a pick outside the list: %d %s", resp.StatusCode, body)
+	}
+}
+
 // evalNoEvaluate is an adapter registered with type evaluation that has no Evaluate method.
 type evalNoEvaluate struct{ base.Base }
 

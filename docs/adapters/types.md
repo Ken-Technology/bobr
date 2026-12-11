@@ -234,6 +234,7 @@ A model's `price` bills tokens per million, units per unit, or both. See [api/op
 - **`units_counted`.** When bobr counted the units or the tokens itself because the vendor reported none (speech characters, a stream with no usage), a cost above 0 is an `estimate`.
 - **Facts.** An adapter may set facts on a usage, such as `size`, `quality`, `voice`, `language`, `diarize` and `bridge`. Only adapters set them, never from request text: at most 8 keys, each key and value at most 64 characters.
 - **`unit_rules`.** A unit price can depend on the facts. The first rule whose every `when` entry equals the call's fact sets the price per unit; else `per_unit` does.
+- **`included`.** A price with `included: true` is paid by your plan or a free allowance: each call costs 0 with cost source `subscription`, so it never counts in `unpriced_calls`, and its units are still recorded. A vendor-reported cost still wins. It takes no rate and no unit rule; `unit_kind` and `unit_name` may label the units.
 
 ```yaml
 price:
@@ -256,6 +257,7 @@ With this price, two images at `1024x1792` cost 0.16 and one at the default size
 bobr price set img-1 --per-unit 0.04 --unit-kind image \
   --rule 'size=1024x1792:0.08' --rule 'size=1024x1024,quality=hd:0.08' --reason "image prices by size"
 bobr price set judge-1 --per-unit 0.01 --unit-kind vendor_unit --unit-name credits --reason "judge-x bills credits"
+bobr price set judge-1 --clear --included --unit-kind vendor_unit --unit-name credits --reason "judge-x calls are in our plan"
 bobr price set omni-1 --input 2.5 --output 10 --audio-input 40 --audio-output 80 --image-input 5 --image-output 40 \
   --reason "omni-1 prices by modality"
 ```

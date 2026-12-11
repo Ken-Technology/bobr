@@ -16,6 +16,7 @@ import (
 //
 //   - A reported vendor cost of 0 or more is the cost, source vendor_reported.
 //   - The route vendor's price, when set, replaces the model's price whole.
+//   - A price marked included costs 0 with source subscription: the operator's plan or allowance pays.
 //   - No price, or no usage, costs 0 with source none.
 //   - Each token class bills per million at its own rate. A cache class at 0 falls back
 //     (cache reads and writes to input, long writes to cache_write and then input), and
@@ -48,6 +49,9 @@ func (Pricer) Cost(model core.ModelSpec, rv core.RouteVendor, u core.Usage) (flo
 	p := model.Price
 	if rv.Price != nil {
 		p = *rv.Price // replaces the model's price whole
+	}
+	if p.Included {
+		return 0, core.CostSubscription // the operator's plan or allowance pays for the call
 	}
 	if u.Facts[core.FactBridge] != "" {
 		u.Units = 0 // a bridged call bills its chat tokens; its units (OCR pages) are only the record

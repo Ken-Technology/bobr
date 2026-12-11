@@ -529,6 +529,8 @@ bobr resolve --op support.pickable --pick alt-1 --privacy zdr
 error: privacy_unmet: no vendor of model alt-1 meets zdr: fake-a (zdr: not declared)
 ```
 
+A pick also keeps a vendor out of some calls. Add a second model whose route leaves that vendor out, list it in the operation's `picks`, and send `X-Bobr-Pick` with it on the calls that must not reach the vendor. It works on every route, `/v1/evaluations` included.
+
 ### Stored picks
 
 A stored pick remembers a choice for a tenant, an entity or both, on an operation or a group. It names exactly one of `operation` and `group`, at least one of `tenant` and `entity`, and a `model` that is in the effective allow-list when written. The commands are `bobr pick set`, `bobr pick list` and `bobr pick delete`, each with `--op` or `--group`, `--tenant` and `--entity`; their routes are `PUT`, `GET` and `DELETE /admin/v1/picks`. They need only `call`: a stored pick gives no more power than a per-call pick.
