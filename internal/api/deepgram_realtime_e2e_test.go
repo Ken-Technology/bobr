@@ -151,3 +151,32 @@ func TestDeepgramRealtimeListenMeteredForms(t *testing.T) {
 		t.Fatal("bobr dialed the vendor with a refused query")
 	}
 }
+
+// TestDeepgramRealtimeListenDiarize: a live socket with diarize=true records the fact diarize, as a prerecorded
+// transcription does, so a price's diarize=true rule bills it.
+func TestDeepgramRealtimeListenDiarize(t *testing.T) {
+	srv, _ := dgSetup(t)
+	srv.MustCLI(t, "model", "add", "nova-live", "--type", "realtime", "--tier", "fake-dg=nova-3")
+	srv.MustCLI(t, "price", "set", "nova-live", "--per-unit", "0.0001", "--unit-kind", "second", "--rule", "diarize=true:0.0003")
+	srv.MustCLI(t, "op", "add", "call.listen", "--group", "support", "--type", "realtime", "--model", "nova-live")
+
+	conn, resp := realtimeDial(t, srv, "/v1/realtime/listen?encoding=linear16&sample_rate=16000&diarize=true", core.HeaderOperation, "call.listen")
+	in := realtimeFrames(conn)
+	_ = conn.WriteRaw(wsproto.Encode(wsproto.OpBinary, make([]byte, 32000), true)) // 1 second
+	if f := realtimeNext(t, in); !strings.Contains(string(f.Payload), `"type":"Results"`) {
+		t.Fatalf("results: %s", f.Payload)
+	}
+	_ = conn.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(`{"type":"CloseStream"}`), true))
+	if f := realtimeNext(t, in); !strings.Contains(string(f.Payload), `"type":"Metadata"`) {
+		t.Fatalf("metadata: %s", f.Payload)
+	}
+	if f := realtimeNext(t, in); f.Opcode != wsproto.OpClose {
+		t.Fatalf("close: %+v", f)
+	}
+	_ = conn.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", true))
+	rows := realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)
+	if r := rows[0]; len(rows) != 1 || r.Status != "ok" || r.Usage.Units != 1 || r.Usage.Facts[core.FactDiarize] != "true" ||
+		r.CostUSD != 0.0003 {
+		t.Fatalf("rows = %+v", rows)
+	}
+}

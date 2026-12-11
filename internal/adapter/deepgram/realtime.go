@@ -47,6 +47,7 @@ var metered = map[string]struct {
 	ok   func(string) bool
 }{
 	"channels":     {"a whole number, such as 2", wholeNumber},
+	"diarize":      {"true or false", boolText},
 	"encoding":     {"a lowercase encoding name, such as linear16", encodingName},
 	"multichannel": {"true or false", boolText},
 	"sample_rate":  {"a whole number, such as 16000", wholeNumber},

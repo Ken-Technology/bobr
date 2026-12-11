@@ -328,3 +328,32 @@ func TestRelayQueryMeteredForms(t *testing.T) {
 		t.Fatalf("a claim's sample_rate 16000.0: %+v", err)
 	}
 }
+
+// A live socket with diarize=true carries the fact diarize, as a prerecorded transcription does, so a price's
+// diarize=true rule bills it: Deepgram told the speakers apart on the live audio too.
+func TestListenMeterDiarizeFact(t *testing.T) {
+	for _, c := range []struct {
+		query  string
+		static map[string]string
+		want   string
+	}{
+		{"diarize=true&encoding=linear16&sample_rate=16000", nil, "true"},
+		{"diarize=false", nil, ""},
+		{"", nil, ""},
+		{"", map[string]string{"diarize": "true"}, "true"}, // the static query is sent too
+	} {
+		plan, err := relayOf(t, target("https://api.deepgram.com", "nova-3", c.static), core.RealtimeListen, c.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := plan.Meter.Usage(time.Minute)
+		if err := core.ValidFacts(u.Facts); err != nil || u.Facts[core.FactDiarize] != c.want || u.Facts[core.FactRealtime] != "listen" {
+			t.Errorf("%q %v: facts %v (%v), want diarize %q", c.query, c.static, u.Facts, err, c.want)
+		}
+	}
+	var ve *core.VendorError
+	if _, err := relayOf(t, target("https://api.deepgram.com", "nova-3", nil), core.RealtimeListen, "diarize=True"); !errors.As(err, &ve) ||
+		ve.Kind != core.ErrBadRequest {
+		t.Fatalf("diarize=True: %+v, want bad_request", err)
+	}
+}
