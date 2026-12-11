@@ -154,7 +154,7 @@ A call with `X-Bobr-Deadline-Ms: 10000` gives `fake-a` until 7 seconds after the
 - An attempt that would start after the deadline less the reserve, such as a second vendor of the first tier, is skipped. Nothing goes to that vendor: its row has status `refused` and says so, and a `calls` budget does not count it.
 - A cut or skipped attempt is a `timeout`, and the call moves on to the next vendor whatever the entry's `on` rule says. It never counts toward the vendor's circuit, since the caller's budget ended it, not the vendor. Its row's error message says the reserve cut it.
 - A stream is cut only before its first content. Once a vendor has started streaming, the reserve no longer cuts it: only the call's own deadline does.
-- A call with no deadline keeps no reserve. `X-Bobr-Reserve-Ms` sets the reserve for one call, over the model's `reserve_ms`, and `0` turns it off.
+- A call with no deadline keeps no reserve, and neither does a batch job's row, whose deadline bobr sets itself. `X-Bobr-Reserve-Ms` sets the reserve for one call, over the model's `reserve_ms`, and `0` turns it off.
 
 `reserve_ms` takes 0 to 600000 and needs a route of at least two tiers with `sync` entries, the only entries a live call walks: a model with one tier, or whose other tiers hold only `flex` or `batch` entries, refuses it when you write it. The reserve is for the last tier of the route the call walks, after the `vendors` setting and anything that drops entries from it. When a session's calls stick to an entry of the last tier, that entry goes first and the call keeps no reserve.
 

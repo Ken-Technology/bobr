@@ -4,11 +4,13 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -183,6 +185,28 @@ func TestReserveMessageOnASensitiveRow(t *testing.T) {
 			!strings.Contains(rows[0].ErrorMessage, "reserve_ms") || !strings.Contains(rows[0].ErrorMessage, c.message) {
 			t.Fatalf("%s: rows = %+v", c.name, rows)
 		}
+	}
+}
+
+// TestReserveNotFromABatchDeadline: a deadline batch execution set on a row (SetBatchDeadline) is bobr's own bound,
+// not the caller's, so the route keeps no reserve from it. The same deadline set as a caller's skips fake-a.
+func TestReserveNotFromABatchDeadline(t *testing.T) {
+	srv, fakeA, _ := reserveRoute(t, "600000")
+	a := api.New(srv.Parts)
+	input := func() api.CallInput {
+		return api.CallInput{Principal: core.Principal{Project: "demo", Name: "admin", Kind: "key", Role: core.RoleCall},
+			Operation: "support.reply", Request: &core.Request{Messages: []core.Message{{Role: core.RoleUser,
+				Content: []core.ContentPart{{Type: core.PartText, Text: "Say hi"}}}}}}
+	}
+	batch := input()
+	batch.SetBatchDeadline(5000)
+	if res := a.Call(context.Background(), batch); res.Err != nil || res.Vendor != "fake-a" || len(res.Rows) != 1 || len(fakeA.Requests()) != 1 {
+		t.Fatalf("batch deadline: err %v, vendor %q, rows %+v", res.Err, res.Vendor, res.Rows)
+	}
+	caller := input()
+	caller.DeadlineMS = 5000
+	if res := a.Call(context.Background(), caller); res.Err != nil || res.Vendor != "fake-b" || len(fakeA.Requests()) != 1 {
+		t.Fatalf("caller's deadline: err %v, vendor %q, rows %+v", res.Err, res.Vendor, res.Rows)
 	}
 }
 

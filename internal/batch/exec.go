@@ -321,7 +321,7 @@ func (r *chunkRun) call(ctx context.Context, row core.BatchRow, txt RowText) (re
 		var cancel context.CancelFunc
 		cctx, cancel = context.WithTimeout(cctx, d)
 		defer cancel()
-		in.DeadlineMS = min(d.Milliseconds(), maxCallMS)
+		in.SetBatchDeadline(min(d.Milliseconds(), maxCallMS)) // bobr's bound, not the caller's: no reserve_ms from it
 	}
 	res = r.tk.API.Call(cctx, in)
 	if res.Err != nil {
