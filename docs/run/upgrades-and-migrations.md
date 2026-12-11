@@ -37,6 +37,8 @@ From a checkout, pull the new code and rebuild: `docker compose up -d --build`.
 
 Stop `bobr serve`, put the new binary from the release archive in place of the old one, and start it again with the same environment. With [two processes](two-processes.md) on one database, upgrade them one at a time, so the other keeps serving.
 
+Send [batch](../batch.md) rows with `privacy` only once every process runs a release that has it. An older process ignores a row's own `privacy` when it plans and runs the job's rows. Migration 1022 makes the database refuse its plan of such a row onto flex or batch, but on sync it can still call a vendor that does not meet the requirement.
+
 ## Migrations
 
 The database schema ships inside the binary, as numbered SQL migrations. Each time `bobr serve` starts, before it listens, it applies every migration the database does not list yet in its `schema_migrations` table:

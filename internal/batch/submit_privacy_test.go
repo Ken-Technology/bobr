@@ -60,10 +60,12 @@ func wantRefused(t *testing.T, h *sched, job core.BatchJob, sent string, refused
 }
 
 // A vendor batch never carries a row whose own privacy keeps it off batch, also when its chunk was planned
-// without it: an older process, which never reads a row's privacy, planned a ZDR row onto the batch, and the
-// chunk is sent again after a submit that got no answer. A security rule.
+// without it: an older process, which never reads a row's privacy, planned a ZDR row onto the batch on a database
+// from before migration 1022 (whose check now refuses that plan), and the chunk is sent again after a submit that
+// got no answer. A security rule.
 func TestSubmitRefusesRowPrivacy(t *testing.T) {
 	h, job := lostSubmit(t, batchOnlySpec, chatRows("a", "b"), func(h *sched, job core.BatchJob) {
+		sqlExec(t, h.srv, `ALTER TABLE batch_rows DROP CONSTRAINT batch_rows_privacy_sync_only`)
 		sqlExec(t, h.srv, `UPDATE batch_rows SET privacy = 'zdr' WHERE job_id = $1 AND custom_id = 'a'`, job.ID)
 	})
 	wantRefused(t, h, job, "text of b", "a")
