@@ -53,7 +53,8 @@ func TargetFor(snap *core.Snapshot, modelName string, tier int, rv core.RouteVen
 	}
 	// adapters: the capabilities are the route vendor's whole object when set, else the model's. VendorSpec's
 	// maps and slices are shared with the snapshot: an adapter never writes into them.
-	caps := snap.Models[modelName].Capabilities
+	model := snap.Models[modelName].Capabilities
+	caps := model
 	if rv.Capabilities != nil {
 		caps = *rv.Capabilities
 	}
@@ -62,6 +63,6 @@ func TargetFor(snap *core.Snapshot, modelName string, tier int, rv core.RouteVen
 		KeyHeader: v.KeyHeader, Headers: maps.Clone(v.Headers), MaxTokensField: v.MaxTokensField,
 		VendorModel: vm, ServiceTier: rv.ServiceTier, Route: rv, Tier: tier,
 		VendorSpec: v, Dialect: core.MergeDialect(v.Dialect, rv.Dialect), Via: rv.Via, ThinkingBudgets: caps.ThinkingBudgets,
-		NoTemperature: caps.NoTemperature,
+		NoTemperature: rv.DropsTemperature(model),
 	}, nil
 }

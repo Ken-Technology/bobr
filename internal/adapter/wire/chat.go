@@ -80,9 +80,12 @@ type rerankAnswer struct {
 
 // wireRequest is req as a wire vendor gets it: without Extra, Format and any part's Raw (only an adapter of the
 // caller's own format passes those on), without the prompt's Variables and the SessionID (no adapter encodes
-// them), and with Stream as given. req is not changed.
-func wireRequest(req *core.Request, stream bool) *core.Request {
+// them), without Temperature when the target takes none, and with Stream as given. req is not changed.
+func wireRequest(req *core.Request, t core.Target, stream bool) *core.Request {
 	r := *req
+	if t.NoTemperature {
+		r.Temperature = nil
+	}
 	r.Extra, r.Format, r.Stream = nil, "", stream
 	r.Variables, r.SessionID = nil, ""
 	r.System = withoutRaw(req.System)
@@ -118,7 +121,7 @@ func badOutput(kind core.ErrorKind, msg string) *core.VendorError {
 // usage, and the error.
 func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*core.Response, error) {
 	var ans chatAnswer
-	if err := a.post(ctx, t, Paths[core.TypeChat], chatBody{Model: t.VendorModel, Request: wireRequest(req, false)}, &ans); err != nil {
+	if err := a.post(ctx, t, Paths[core.TypeChat], chatBody{Model: t.VendorModel, Request: wireRequest(req, t, false)}, &ans); err != nil {
 		return nil, err
 	}
 	usage, err := readUsage(ans.Usage)
@@ -149,7 +152,7 @@ func hasText(parts []core.ContentPart) bool {
 // ChatStream posts the request with "stream": true to {base_url}/chat/stream and returns the stream. A failure
 // before the first event is a *core.VendorError.
 func (a *Adapter) ChatStream(ctx context.Context, t core.Target, req *core.Request) (core.Stream, error) {
-	resp, err := a.send(ctx, t, StreamPath, "text/event-stream", chatBody{Model: t.VendorModel, Request: wireRequest(req, true)})
+	resp, err := a.send(ctx, t, StreamPath, "text/event-stream", chatBody{Model: t.VendorModel, Request: wireRequest(req, t, true)})
 	if err != nil {
 		return nil, err
 	}
