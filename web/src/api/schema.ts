@@ -11641,7 +11641,7 @@ export interface components {
             playground_daily_cap_usd?: number;
             /**
              * @description How many days the eval outputs bobr generates are kept, from the
-             *     run's start. Absent, 0 or below means 90. With
+             *     run's start. Absent or 0 means 90. With
              *     `imported_output_days` absent, a value set here also limits the
              *     outputs of an eval import, counted from the import.
              */
