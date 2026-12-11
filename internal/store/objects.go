@@ -584,5 +584,6 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 	if err != nil {
 		return nil, err
 	}
+	snap.IndexModelAliases()
 	return snap, nil
 }

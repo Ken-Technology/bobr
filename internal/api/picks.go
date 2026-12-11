@@ -236,7 +236,7 @@ func (a *API) pickDryRun(ctx context.Context, project string, before, after *cor
 
 // putPick serves PUT /admin/v1/picks: stores a model for a tenant, an entity or both, on an operation or a group.
 // The model must be the scope's own model or in its effective allow-list when written (pickAllowed); the check is
-// here, since the store does not build the registry snapshot.
+// here, since the store does not build the registry snapshot. A model alias is stored as its model.
 func (a *API) putPick(w http.ResponseWriter, r *http.Request) {
 	reason, onBehalfOf, dryRun, err := audited(r)
 	if err != nil {
@@ -249,7 +249,21 @@ func (a *API) putPick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r)
-	pk := core.Pick{Project: p.Project, Operation: body.Operation, Group: body.Group, Tenant: body.Tenant, Entity: body.Entity, Model: body.Model}
+	snap, err := a.p.Registry.Snapshot(p.Project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	// An alias is stored as its model. A thinking level is the call's: a stored pick takes none.
+	model := body.Model
+	if strings.Contains(model, "@") {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "model must be a model name or alias with no @level: a stored pick sets no thinking level")
+		return
+	}
+	if m, ok := snap.ModelByName(model); ok {
+		model = m
+	}
+	pk := core.Pick{Project: p.Project, Operation: body.Operation, Group: body.Group, Tenant: body.Tenant, Entity: body.Entity, Model: model}
 	if bad := pickInput(p, &pk); bad != nil {
 		bad.write(w)
 		return
@@ -264,11 +278,6 @@ func (a *API) putPick(w http.ResponseWriter, r *http.Request) {
 	}
 	if pk.Model == "" {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "model is required")
-		return
-	}
-	snap, err := a.p.Registry.Snapshot(p.Project)
-	if err != nil {
-		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
 	msg, err := a.pickAllowed(snap, pk)
