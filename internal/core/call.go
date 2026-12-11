@@ -126,7 +126,8 @@ type CallRow struct {
 	Dimensions    int     `json:"dimensions,omitempty"`     // embeddings: the dimensions asked for; 0 for none
 	SchemaMode    string  `json:"schema_mode,omitempty"`    // how a JSON output request was sent: "" | "json_schema" | "json_object" | "tool"
 	// ThinkingCaller is the level the request asked, after the prompt fill, whether or not the registry
-	// replaced it; ThinkingAsked is the level the call ran with. "" when the request asked none.
+	// replaced it; ThinkingAsked is the level the attempt ran with: its route entry's reasoning when set, else the
+	// call's. "" when the request asked none.
 	ThinkingCaller ThinkingLevel `json:"thinking_caller,omitempty"`
 }
 

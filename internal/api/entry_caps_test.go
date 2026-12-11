@@ -1,0 +1,158 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+// capsRoute routes small-1 to fake-a, fake-b and fake-c, one tier each, capped at 8000, 3000 and 2000 max tokens,
+// with fake-b thinking high. fake-a and fake-b answer 500, so every call walks the whole route to fake-c.
+// support.open sets no max tokens and no thinking level, so the caller's own reach the route.
+func capsRoute(t *testing.T) (*servertest.Server, [3]*fakevendor.Vendor) {
+	t.Helper()
+	srv, fakeA, fakeB := routeTwoVendors(t)
+	fakeC := fakevendor.Start(t)
+	routePut(t, srv, "vendor", "fake-c", `{"adapter":"openai","base_url":"`+fakeC.URL+`/v1","key_ref":"fake-c"}`)
+	srv.MustCLI(t, "vendor", "key", "set", "fake-c", "--value", "sk-fake-c")
+	routePut(t, srv, "model", "small-1", `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},"price":{"input":1,"output":2},"route":[`+
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","max_tokens":8000}]},`+
+		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1","max_tokens":3000,"reasoning":"high"}]},`+
+		`{"vendors":[{"vendor":"fake-c","vendor_model":"small-1","max_tokens":2000}]}]}`)
+	srv.MustCLI(t, "op", "add", "support.open", "--group", "support", "--model", "small-1")
+	fakeA.SetDefault(fakevendor.Reply{Status: http.StatusInternalServerError})
+	fakeB.SetDefault(fakevendor.Reply{Status: http.StatusInternalServerError})
+	return srv, [3]*fakevendor.Vendor{fakeA, fakeB, fakeC}
+}
+
+// capsSent is the max_tokens and reasoning_effort ("" for none) of the last request each vendor got.
+func capsSent(t *testing.T, fakes [3]*fakevendor.Vendor) (maxTokens [3]int, effort [3]string) {
+	t.Helper()
+	for i, f := range fakes {
+		reqs := f.Requests()
+		if len(reqs) == 0 {
+			t.Fatalf("vendor %d got no request", i)
+		}
+		var body struct {
+			MaxTokens int    `json:"max_tokens"`
+			Effort    string `json:"reasoning_effort"`
+		}
+		if err := json.Unmarshal(reqs[len(reqs)-1].Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		maxTokens[i], effort[i] = body.MaxTokens, body.Effort
+	}
+	return maxTokens, effort
+}
+
+// capsRows checks the call's three attempts: one per vendor, the last answering, each with the thinking level
+// the entry ran with and sent.
+func capsRows(t *testing.T, srv *servertest.Server, callID string, thinking [3]core.ThinkingLevel) {
+	t.Helper()
+	rows := routeAttempts(t, srv, callID)
+	if len(rows) != 3 || rows[2].Status != "ok" || rows[2].Vendor != "fake-c" {
+		t.Fatalf("attempts = %+v", rows)
+	}
+	for i, r := range rows {
+		if r.ThinkingAsked != thinking[i] || r.ThinkingSent != thinking[i] {
+			t.Errorf("attempt %d (%s): thinking asked %q, sent %q; want %q", i+1, r.Vendor, r.ThinkingAsked, r.ThinkingSent, thinking[i])
+		}
+	}
+}
+
+// TestRouteEntryCaps: each route entry sends the caller's max tokens capped at its own max_tokens, or its own when
+// the caller sets none, and an entry's reasoning replaces the caller's level at that entry only. Sync, streamed
+// and native calls alike; the capture holds what the answering entry was sent.
+func TestRouteEntryCaps(t *testing.T) {
+	srv, fakes := capsRoute(t)
+	const asked = `"messages":[{"role":"user","content":"Say hi"}]`
+
+	// A caller's 6000: under fake-a's cap, over fake-b's and fake-c's.
+	resp, body := srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1","max_tokens":6000,"reasoning_effort":"low",`+asked+`}`,
+		core.HeaderOperation, "support.open")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-c" {
+		t.Fatalf("status %d vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+	}
+	if mt, eff := capsSent(t, fakes); mt != [3]int{6000, 3000, 2000} || eff != [3]string{"low", "high", "low"} {
+		t.Fatalf("caller 6000, low: max_tokens %v, reasoning_effort %q", mt, eff)
+	}
+	low, high := core.ThinkingLow, core.ThinkingHigh
+	capsRows(t, srv, resp.Header.Get(core.HeaderCallID), [3]core.ThinkingLevel{low, high, low})
+	resp, body = srv.Do(t, "GET", "/admin/v1/calls/"+resp.Header.Get(core.HeaderCallID)+"/capture", "")
+	var capture struct {
+		Request string `json:"request"`
+	}
+	if err := json.Unmarshal(body, &capture); resp.StatusCode != http.StatusOK || err != nil ||
+		!strings.Contains(capture.Request, `"max_tokens":2000`) || !strings.Contains(capture.Request, `"thinking":"low"`) {
+		t.Fatalf("capture: %d %s", resp.StatusCode, body)
+	}
+
+	// No max tokens and no level from the caller: each entry's own cap, and fake-b's level only.
+	resp, body = srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1",`+asked+`}`, core.HeaderOperation, "support.open")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
+	}
+	if mt, eff := capsSent(t, fakes); mt != [3]int{8000, 3000, 2000} || eff != [3]string{"", "high", ""} {
+		t.Fatalf("no caller value: max_tokens %v, reasoning_effort %q", mt, eff)
+	}
+	capsRows(t, srv, resp.Header.Get(core.HeaderCallID), [3]core.ThinkingLevel{"", high, ""})
+
+	// Streamed: the same caps on every attempt.
+	stream := streamPostWith(t, srv, `{"model":"small-1","stream":true,"max_tokens":6000,"reasoning_effort":"medium",`+asked+`}`,
+		core.HeaderOperation, "support.open")
+	if text, _, _ := streamText(t, streamEvents(t, stream)); text == "" || stream.Header.Get(core.HeaderVendor) != "fake-c" {
+		t.Fatalf("stream: vendor %q", stream.Header.Get(core.HeaderVendor))
+	}
+	if mt, eff := capsSent(t, fakes); mt != [3]int{6000, 3000, 2000} || eff != [3]string{"medium", "high", "medium"} {
+		t.Fatalf("stream: max_tokens %v, reasoning_effort %q", mt, eff)
+	}
+	medium := core.ThinkingMedium
+	capsRows(t, srv, stream.Header.Get(core.HeaderCallID), [3]core.ThinkingLevel{medium, high, medium})
+
+	// Native: the request's own max_tokens and thinking.
+	resp, body = srv.Do(t, "POST", "/v1/calls", nativeBody("support.open", "", `,"max_tokens":2500,"thinking":"low"`))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("native: status %d: %s", resp.StatusCode, body)
+	}
+	if mt, eff := capsSent(t, fakes); mt != [3]int{2500, 2500, 2000} || eff != [3]string{"low", "high", "low"} {
+		t.Fatalf("native: max_tokens %v, reasoning_effort %q", mt, eff)
+	}
+}
+
+// TestRouteEntryCapsRegistry: the operation's max_tokens counts as the caller's, so an entry caps it too.
+func TestRouteEntryCapsRegistry(t *testing.T) {
+	srv, fakes := capsRoute(t)
+	// support.reply sets max tokens 512 and thinking low: under every cap.
+	resp, body := srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1","max_tokens":9000,"messages":[{"role":"user","content":"Say hi"}]}`,
+		core.HeaderOperation, "support.reply")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
+	}
+	if mt, eff := capsSent(t, fakes); mt != [3]int{512, 512, 512} || eff != [3]string{"low", "high", "low"} {
+		t.Fatalf("max_tokens %v, reasoning_effort %q", mt, eff)
+	}
+}
+
+// TestRouteEntryCapsWrite: a write with a cap out of range or an unknown level is refused 400 invalid.
+func TestRouteEntryCapsWrite(t *testing.T) {
+	srv, _, _ := routeTwoVendors(t)
+	for _, c := range []struct{ entry, want string }{
+		{`"max_tokens":1000001`, "route[0].vendors[0].max_tokens: must be from 1 to 1000000"},
+		{`"max_tokens":-5`, "route[0].vendors[0].max_tokens: must be from 1 to 1000000"},
+		{`"reasoning":"extreme"`, `route[0].vendors[0].reasoning: unknown thinking level`},
+	} {
+		resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", `{"spec":{"types":["chat"],"route":[`+
+			`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1",`+c.entry+`}]}]}}`, core.HeaderReason, "caps test")
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), c.want) {
+			t.Errorf("%s: %d %s", c.entry, resp.StatusCode, body)
+		}
+	}
+}

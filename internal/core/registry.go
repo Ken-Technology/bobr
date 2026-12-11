@@ -367,6 +367,12 @@ type RouteVendor struct {
 	// NoTemperature says whether a call at this entry sends its temperature: true sends none, false sends it
 	// even when the capabilities say no_temperature; nil leaves it to the capabilities (DropsTemperature).
 	NoTemperature *bool `json:"no_temperature,omitempty"`
+	// MaxTokens bounds the max tokens a call sends at this entry: the call's when lower, else this; a call that
+	// sets none sends this. 0 means no bound; a write sets 1 to 1,000,000 (MaxEntryMaxTokens).
+	MaxTokens int `json:"max_tokens,omitempty"`
+	// Reasoning is the thinking level a call runs with at this entry, in place of the call's own; "" keeps the
+	// call's. The entry's capabilities map it as they map the call's.
+	Reasoning ThinkingLevel `json:"reasoning,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk. A write sets at
 	// most MaxTimeoutMS.
@@ -415,6 +421,26 @@ func (rv RouteVendor) PriceOf(model Price) Price {
 		return *rv.Price
 	}
 	return model
+}
+
+// MaxEntryMaxTokens is the most a route vendor's max_tokens may be.
+const MaxEntryMaxTokens = 1_000_000
+
+// MaxTokensFor is the max tokens a call that sets n (0 for none) sends at this entry: n capped at MaxTokens, or
+// MaxTokens when n is 0. An entry with no MaxTokens sends n.
+func (rv RouteVendor) MaxTokensFor(n int) int {
+	if rv.MaxTokens > 0 && (n <= 0 || n > rv.MaxTokens) {
+		return rv.MaxTokens
+	}
+	return n
+}
+
+// ThinkingFor is the thinking level a call that runs with asked runs with at this entry: Reasoning when set.
+func (rv RouteVendor) ThinkingFor(asked ThinkingLevel) ThinkingLevel {
+	if rv.Reasoning != ThinkingUnset {
+		return rv.Reasoning
+	}
+	return asked
 }
 
 // Tier is one step of a route. The route engine tries the next tier when a tier fails.
@@ -1020,6 +1046,12 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	}
 	if rv.TimeoutMS < 0 {
 		p.add(field+".timeout_ms", "must be >= 0")
+	}
+	if rv.MaxTokens < 0 || rv.MaxTokens > MaxEntryMaxTokens {
+		p.add(field+".max_tokens", "must be from 1 to %d", MaxEntryMaxTokens)
+	}
+	if rv.Reasoning != ThinkingUnset && !onLadder(rv.Reasoning) {
+		p.add(field+".reasoning", "unknown thinking level %q", rv.Reasoning)
 	}
 	if rv.PromptCacheRules != nil {
 		rv.PromptCacheRules.validate(p, field+".prompt_cache_rules")

@@ -12795,6 +12795,20 @@ components:
             true: a call at this entry sends no temperature. false: it sends
             its temperature even when the capabilities say no_temperature.
             Unset: the entry's capabilities when set, else the model's.
+        max_tokens:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          description: |
+            The most output tokens a call asks for at this entry: the call's
+            `max_tokens` (after the registry's) when it is lower, else this.
+            A call that sets none sends this. Absent means no bound.
+        reasoning:
+          $ref: "#/components/schemas/ThinkingLevel"
+          description: |
+            The thinking level a call runs with at this entry, in place of the
+            call's own (the registry's or the request's); the entry's
+            capabilities map it like any level. Absent keeps the call's.
         timeout_ms:
           type: integer
           minimum: 0
@@ -16323,7 +16337,8 @@ components:
           description: |
             The thinking level the request asked, after the prompt fill,
             whether or not the registry replaced it; absent when it asked
-            none. `thinking_asked` is the level the call ran with.
+            none. `thinking_asked` is the level the attempt ran with: its
+            route entry's `reasoning` when set, else the call's.
     Capture:
       type: object
       description: The stored texts of one call, as the server holds them. The API returns them as CaptureText.

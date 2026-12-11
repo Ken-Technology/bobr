@@ -102,7 +102,7 @@ A stored pick (`PUT /admin/v1/picks`) takes an alias too and stores the model, w
 
 ## Routes
 
-A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's.
+A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's. `max_tokens` and `reasoning` cap what a call asks for at the entry ([below](#cap-max-tokens-and-reasoning-per-entry)).
 
 A model on two vendors, with a second tier to fall back to, could look like this:
 
@@ -130,6 +130,36 @@ The gateway walks the route in order. Inside a tier it draws a vendor it has not
 An `on` rule can also say `retry` (the same vendor again, honoring `Retry-After`) or `next_tier`. Every attempt is its own row in the [ledger](the-ledger.md), and an answer that needed more than one carries `X-Bobr-Fell-Back: true`.
 
 An operation can pick and order vendors of its model's route for itself: the `vendors` setting (`bobr op set support.triage --vendors fake-b,fake-a`) makes the route those vendors, in that order, one per tier, each with its route entry's own vendor model, price and rules. A name that is not in the model's route is refused when you write it.
+
+### Cap max tokens and reasoning per entry
+
+A route that tries a fast, cheap model first and stronger models after sends every entry the same request. The entries rarely want the same limits: the first may need a large `max_tokens` because it reasons at length, while the fallbacks cost more per token and should stop sooner, and one of them may do better at another thinking level. With one `max_tokens` for the whole call, a fallback inherits the first entry's large cap and can cost several times what you meant. A route entry's own `max_tokens` and `reasoning` fix that:
+
+```yaml
+kind: model
+name: small-1
+spec:
+  types: [chat]
+  capabilities: {thinking_levels: [low, medium, high]}
+  price: {input: 0.2, output: 0.8}
+  route:
+    - vendors:
+        - {vendor: fake-a, vendor_model: small-1, max_tokens: 8000}
+    - vendors:
+        - {vendor: fake-b, vendor_model: large-1, max_tokens: 3000, reasoning: low, price: {input: 3, output: 15}}
+    - vendors:
+        - {vendor: fake-c, vendor_model: large-1, max_tokens: 2000, price: {input: 3, output: 15}}
+```
+
+A call that asks for `max_tokens: 6000` and `reasoning_effort: high` sends 6000 and `high` to `fake-a`; when that fails, 3000 and `low` to `fake-b`, then 2000 and `high` to `fake-c`. A call that sets no max tokens sends each entry's own: 8000, 3000, 2000.
+
+- `max_tokens` is an upper bound for the entry, 1 to 1,000,000. The entry sends the lower of the call's max tokens and its own, and its own when the call sets none. The call's max tokens are the operation's `max_tokens` setting when it has one, else the request's, as for any call.
+- `reasoning` is the thinking level a call runs with at the entry, in place of the call's own, whether the request or the registry set it: `none`, `minimal`, `low`, `medium`, `high` or `max`. The entry's capabilities map it to a level the vendor takes, as they map any level. An entry without it keeps the call's level.
+- Each adapter writes both the way it writes the caller's own fields (`max_tokens` or the vendor's `max_tokens_field`, `reasoning_effort`, a thinking budget), so a vendor that takes no thinking control gets none, as before. Live calls, streams, native calls, flex calls, pools and vendor batch lines all follow these rules.
+- Each attempt's row shows the level it ran with in `thinking_asked` and `thinking_sent`, and the call's capture holds the max tokens the answering entry was sent. A budget prices an attempt's worst case from the capped max tokens.
+- A catalog upgrade or catch-up that builds a model from another keeps both on the new model's entries: they are your choices, not facts of the model, and the new capabilities map the level.
+
+A write with `max_tokens` outside 1 to 1,000,000 or an unknown `reasoning` level is refused 400 `invalid`.
 
 ### Keep time for the last tier
 
