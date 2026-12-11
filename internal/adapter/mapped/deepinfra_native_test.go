@@ -113,6 +113,17 @@ func TestDeepInfraNativeExample(t *testing.T) {
 		t.Fatalf("generation body %s", b)
 	}
 
+	// A size that is not WxH, such as the "auto" OpenAI clients send, gets the default size, not bad_request.
+	for _, size := range []string{"auto", "1024", "x768", "1024x"} {
+		url, got = testVendor(t, 200, []byte(diAnswer))
+		if _, err := New(nil).Image(ctx, diTarget(url, spec), &core.ImageRequest{Prompt: "a mug", Size: size}); err != nil {
+			t.Fatalf("size %q: %v", size, err)
+		}
+		if b := string(got()[0].Body); b != `{"height":1024,"prompt":"a mug","width":1024}` {
+			t.Fatalf("size %q: body %s", size, b)
+		}
+	}
+
 	// A flagged 200 is refused, with the refuse mapping's text as the message, and keeps what the vendor billed.
 	url, _ = testVendor(t, 200, []byte(diFlagged))
 	out, err = New(nil).Image(ctx, diTarget(url, spec), &core.ImageRequest{Prompt: "a mug"})
@@ -170,6 +181,45 @@ func TestRefuseSampleAndCheck(t *testing.T) {
 	bad.Mapping = map[core.OperationType]core.Mapping{core.TypeImage: m}
 	if err := check(bad); err == nil || !strings.Contains(err.Error(), "mapping.image.refuse: sample 1: must give a string") {
 		t.Fatalf("check dyn: %v", err)
+	}
+}
+
+// A refused sample runs no response, so a type with a refuse needs a 2xx sample the refuse lets stand: else a refuse
+// that fires on every answer hides a broken response, and in production refuses every call while each is billed.
+func TestCheckNeedsAnAnswerThatStands(t *testing.T) {
+	const want = "mapping.image.refuse: needs a 2xx sample it does not refuse"
+	withImage := func(spec core.VendorSpec, f func(m *core.Mapping)) core.VendorSpec {
+		m := spec.Mapping[core.TypeImage]
+		f(&m)
+		spec.Mapping = map[core.OperationType]core.Mapping{core.TypeImage: m}
+		return spec
+	}
+
+	always := withImage(deepInfraNative(t), func(m *core.Mapping) { m.Response, m.Refuse = `{"images": resp.body.no_such_key}`, `"always"` })
+	if err := check(always); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("a refuse that fires on every sample: %v", err)
+	}
+
+	// The example without its standing sample: a refused 2xx sample and a 402, then the 402 alone.
+	spec := deepInfraNative(t)
+	spec.Samples = spec.Samples[1:]
+	if err := check(spec); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("only a refused sample: %v", err)
+	}
+	spec.Samples = spec.Samples[1:]
+	if err := check(spec); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("only a 402 sample: %v", err)
+	}
+
+	// With no refuse, the 402 alone checks the type.
+	if err := check(withImage(spec, func(m *core.Mapping) { m.Refuse = "" })); err != nil {
+		t.Fatalf("no refuse, only a 402 sample: %v", err)
+	}
+
+	// A standing sample that fails names its own field, not the missing standing sample.
+	broken := withImage(deepInfraNative(t), func(m *core.Mapping) { m.Response = `{"images": resp.body.no_such_key}` })
+	if err := check(broken); err == nil || !strings.Contains(err.Error(), "mapping.image.response: sample 1: ") || strings.Contains(err.Error(), want) {
+		t.Fatalf("a broken response: %v", err)
 	}
 }
 

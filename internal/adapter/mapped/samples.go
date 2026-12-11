@@ -50,8 +50,9 @@ var passed = struct {
 
 // check is the mapped adapter's AdapterInfo.Check. It runs after core's validateMapping, which already refuses the
 // shape problems (an empty mapping, a type that cannot be mapped, a bad method or path, a missing expression, a
-// sample of a type with no mapping, a mapped type with no sample). It compiles every expression and runs every
-// sample, and returns every problem joined by "; ".
+// refuse with no usage, a sample of a type with no mapping, a mapped type with no sample). It compiles every
+// expression and runs every sample, requires a type with a refuse to have a 2xx sample the refuse lets stand (a
+// refused sample runs no response), and returns every problem joined by "; ".
 func check(spec core.VendorSpec) error {
 	raw, _ := json.Marshal(struct {
 		Mapping map[core.OperationType]core.Mapping `json:"mapping"`
@@ -84,12 +85,24 @@ func check(spec core.VendorSpec) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
+	stands := map[core.OperationType]bool{} // the types with a 2xx sample that ran past refuse to response
 	for i, s := range spec.Samples {
 		if broken[s.Type] {
 			continue
 		}
-		if r := runSample(ctx, spec, i+1, s); !r.Passed {
+		r := runSample(ctx, spec, i+1, s)
+		if !r.Passed {
 			problems = append(problems, r.Error)
+		}
+		if (s.Status == 0 || s.Status >= 200 && s.Status <= 299) && r.ErrorKind == "" { // a 2xx sample's only kind is refused
+			stands[s.Type] = true
+		}
+	}
+	// Without such a sample, a refuse that fires on every answer would hide a broken response.
+	for _, t := range sortedTypes(spec.Mapping) {
+		if spec.Mapping[t].Refuse != "" && !broken[t] && !stands[t] {
+			problems = append(problems, fmt.Sprintf("mapping.%s.refuse: needs a 2xx sample it does not refuse, so response "+
+				"is checked on an answer that stands", t))
 		}
 	}
 	if len(problems) > 0 {

@@ -6312,7 +6312,7 @@ export interface components {
             /**
              * @description A CEL expression run on a 2xx answer after usage: a non-empty string makes the attempt a refusal (kind
              *     refused) with that message, billed as the usage says. An empty string, or no refuse, means the answer
-             *     stands. At most 16 KiB.
+             *     stands. Needs usage, since a refused answer runs no response. At most 16 KiB.
              */
             refuse?: string;
         };

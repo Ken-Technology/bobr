@@ -52,7 +52,7 @@ spec:
 | `response` | yes | a CEL expression that builds bobr's canonical answer from a 2xx answer |
 | `usage` | no | a CEL expression that builds the usage. Without it, the usage is the `usage` field of what `response` gave |
 | `error` | no | a CEL expression that names the error kind of a non-2xx answer, as a string. `""` or no `error` uses the table below |
-| `refuse` | no | a CEL expression run on a 2xx answer, after `usage`. A non-empty string makes the attempt a refusal, kind `refused`, with that message (at most 200 bytes); the attempt keeps its usage, so it is billed as the vendor billed. `""` means the answer stands |
+| `refuse` | no | a CEL expression run on a 2xx answer, after `usage`. A non-empty string makes the attempt a refusal, kind `refused`, with that message (at most 200 bytes); the attempt keeps its usage, so it is billed as the vendor billed. `""` means the answer stands. A mapping with `refuse` needs `usage`: a refused answer runs no `response` to take the usage from, so without it the attempt would cost nothing |
 
 The vendor's static `query` and `headers` go on every request, and the key goes last, so a header cannot replace it.
 
@@ -95,7 +95,8 @@ bobr checks a `mapped` vendor every time it is written:
 
 - every expression compiles and type-checks (`request`, `response` and `usage` give a map, `error` and `refuse` a string);
 - every sample runs through its mapping and then through the type's own check, with no vendor call. A 2xx sample whose `refuse` gives a non-empty string passes as `refused`, and runs no `response` or type check;
-- each mapped type has at least one sample (at most 32 samples, each request and response at most 64 KiB).
+- each mapped type has at least one sample (at most 32 samples, each request and response at most 64 KiB);
+- a type with a `refuse` has at least one 2xx sample it does not refuse, so `response` is checked on an answer that stands. Without one, a `refuse` that fires on every answer would hide a broken `response`, and refuse every call while each is still billed.
 
 A mapping that fails is refused, with the expression and the sample named. Here `response` reads `resp.body.result` in place of `resp.body.results`:
 
@@ -128,7 +129,7 @@ The key header is set last, so a claim header never replaces it. See [Tenancy](.
 
 ## A native image API: DeepInfra
 
-DeepInfra's own inference API takes `POST /v1/inference/<model id>` with the model id's slash kept (`black-forest-labs/FLUX-2-dev`), and a JSON body of `prompt`, `width`, `height` and, for an edit, the reference images as numbered fields `input_image_1`, `input_image_2` and on, each a data URI or a URL. It answers `{"images": [...], "nsfw_content_detected": [...], "inference_status": {"status", "cost"}}`, each image a data URI and `cost` in US dollars. The mapping below puts the model in the path with `{model_path}`, so a route's `vendor_model` is DeepInfra's id with its slash. It reads `size` (`WxH`, 1024 by 1024 when absent) into `width` and `height`, and builds the numbered fields from `req.images` with `transformList` and `transformMapEntry`, so both generations and edits reach it. It keeps each image's base64 and leaves out one the vendor answers by URL, as a mapped image answer is base64 only; with none left the answer is `empty_output`. Its `usage` gives the vendor's cost as `vendor_cost_usd`, so the attempt costs what DeepInfra billed (cost source `vendor_reported`): FLUX bills by pixels, so a flat price per image would bill larger sizes wrong. An answer flagged as unsafe (an `nsfw_content_detected` entry true, or status `moderated`) comes back 200 and is still billed, so `refuse` makes it kind `refused` after `usage` has kept the cost. A 402 means the account is out of balance, which `error` names `billing`; every other status follows the standard table. The numbered fields fit FLUX-2 dev and klein and FLUX-1, which take at most 4 references: a fifth goes out as `input_image_5` and the vendor's 4xx answer is `bad_request`, so nothing is dropped. Model families with other field names (FLUX-2 max and pro, with `input_image` then `input_image_2` to `input_image_8`, Seedream, Wan) need their own mapping or a branch on `model`. For DeepInfra's OpenAI-compatible API, use the `deepinfra` [preset](dialects-and-presets.md#presets) instead.
+DeepInfra's own inference API takes `POST /v1/inference/<model id>` with the model id's slash kept (`black-forest-labs/FLUX-2-dev`), and a JSON body of `prompt`, `width`, `height` and, for an edit, the reference images as numbered fields `input_image_1`, `input_image_2` and on, each a data URI or a URL. It answers `{"images": [...], "nsfw_content_detected": [...], "inference_status": {"status", "cost"}}`, each image a data URI and `cost` in US dollars. The mapping below puts the model in the path with `{model_path}`, so a route's `vendor_model` is DeepInfra's id with its slash. It reads `size` (`WxH`; 1024 by 1024 when absent or not `WxH`, such as the `auto` OpenAI clients may send) into `width` and `height`, and builds the numbered fields from `req.images` with `transformList` and `transformMapEntry`, so both generations and edits reach it. It keeps each image's base64 and leaves out one the vendor answers by URL, as a mapped image answer is base64 only; with none left the answer is `empty_output`. Its `usage` gives the vendor's cost as `vendor_cost_usd`, so the attempt costs what DeepInfra billed (cost source `vendor_reported`): FLUX bills by pixels, so a flat price per image would bill larger sizes wrong. An answer flagged as unsafe (an `nsfw_content_detected` entry true, or status `moderated`) comes back 200 and is still billed, so `refuse` makes it kind `refused` after `usage` has kept the cost. A 402 means the account is out of balance, which `error` names `billing`; every other status follows the standard table. The numbered fields fit FLUX-2 dev and klein and FLUX-1, which take at most 4 references: a fifth goes out as `input_image_5` and the vendor's 4xx answer is `bad_request`, so nothing is dropped. Model families with other field names (FLUX-2 max and pro, with `input_image` then `input_image_2` to `input_image_8`, Seedream, Wan) need their own mapping or a branch on `model`. For DeepInfra's OpenAI-compatible API, use the `deepinfra` [preset](dialects-and-presets.md#presets) instead.
 
 ```yaml
 kind: vendor
@@ -143,8 +144,8 @@ spec:
       path: /v1/inference/{model_path}
       request: |-
         ([["prompt", req.prompt],
-          ["width", has(req.size) ? int(req.size.split("x")[0]) : 1024],
-          ["height", has(req.size) ? int(req.size.split("x")[1]) : 1024]]
+          ["width", has(req.size) && req.size.matches("^[0-9]+x[0-9]+$") ? int(req.size.split("x")[0]) : 1024],
+          ["height", has(req.size) && req.size.matches("^[0-9]+x[0-9]+$") ? int(req.size.split("x")[1]) : 1024]]
          + (has(req.images) ? req.images.transformList(i, im, ["input_image_" + string(i + 1), im.url]) : []))
         .transformMapEntry(i, kv, {kv[0]: kv[1]})
       response: |-
