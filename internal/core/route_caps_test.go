@@ -128,3 +128,12 @@ func TestRouteVendorOverridden(t *testing.T) {
 		t.Errorf("the entry itself changed: %+v", rv)
 	}
 }
+
+// TestPlanTargetOutputTokens: a row's output estimate, capped at the target's max tokens when it has one.
+func TestPlanTargetOutputTokens(t *testing.T) {
+	for _, c := range []struct{ maxTokens, est, want int }{{2000, 5000, 2000}, {2000, 1000, 1000}, {0, 5000, 5000}} {
+		if got := (PlanTarget{MaxTokens: c.maxTokens}).OutputTokens(c.est); got != c.want {
+			t.Errorf("max tokens %d, estimate %d: %d, want %d", c.maxTokens, c.est, got, c.want)
+		}
+	}
+}

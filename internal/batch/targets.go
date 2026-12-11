@@ -369,7 +369,7 @@ func laneVendors(res *core.Resolved, lane string) []string {
 func (b *targetBuilder) target(ctx context.Context, res *core.Resolved, o offer) core.PlanTarget {
 	lane, rv := o.lane, o.rv
 	pt := core.PlanTarget{Key: core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: lane}, Tier: o.tier,
-		Weight: max(rv.Weight, 1), Price: res.Model.Price}
+		Weight: max(rv.Weight, 1), Price: res.Model.Price, MaxTokens: rv.MaxTokensFor(rv.CapabilitiesOf(res.Model.Capabilities), 0)}
 	if rv.Price != nil {
 		pt.Price = *rv.Price
 	} else if lane != core.LaneSync {

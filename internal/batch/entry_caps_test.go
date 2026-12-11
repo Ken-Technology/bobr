@@ -84,3 +84,17 @@ func TestPrepareRowEntryCapBelowThinkingBudget(t *testing.T) {
 		t.Fatalf("the vendor batch item differs from what Call sends:\n item %+v\n call %+v", got, sent)
 	}
 }
+
+// A plan target carries its route entry's max_tokens bound, lowered to the max output of the capabilities that
+// apply there, so the plan never prices a row's output above what the entry lets it ask.
+func TestTargetEntryMaxTokens(t *testing.T) {
+	b := targetBuilder{t: prepTick(t), job: &core.BatchJob{Project: "p1"}, snap: &core.Snapshot{}, conf: 0.95}
+	res := prepResolved()
+	res.Model.Capabilities.MaxOutputTokens = 4096
+	for _, c := range []struct{ entry, want int }{{2000, 2000}, {32000, 4096}, {0, 0}} {
+		rv := core.RouteVendor{Vendor: "fake-a", VendorModel: "small-1", MaxTokens: c.entry}
+		if pt := b.target(context.Background(), res, offer{lane: core.LaneSync, rv: rv}); pt.MaxTokens != c.want {
+			t.Errorf("entry max_tokens %d: target max tokens %d, want %d", c.entry, pt.MaxTokens, c.want)
+		}
+	}
+}

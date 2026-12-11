@@ -177,3 +177,15 @@ func TestPlanV0Deterministic(t *testing.T) {
 		t.Fatalf("plan %+v", first)
 	}
 }
+
+// A target's entry max_tokens caps the output its rows are priced at: 100 rows x (100 x 0.5 + 20 x 1) / 1e6.
+func TestPlanV0EntryMaxTokens(t *testing.T) {
+	capped := batchTarget("fake-a", 0, batchPrice, 50_000, 1<<20, 20)
+	capped.MaxTokens = 20
+	in := core.BatchPlanInput{Now: planNow, Groups: []core.PlanGroup{{Model: "small-1", Rows: planRows(0, 100), Targets: []core.PlanTarget{
+		capped, syncTarget("fake-a", 0, syncPrice)}}}}
+	plan := planV0{}.Plan(in)
+	if len(plan.Assignments) != 1 || !near(plan.Assignments[0].EstUSD, 0.007) || !near(plan.EstUSD, 0.007) || !near(plan.SyncEquivalentUSD, 0.02) {
+		t.Fatalf("plan %+v, want est 0.007 and sync equivalent 0.02", plan)
+	}
+}

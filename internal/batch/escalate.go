@@ -200,7 +200,7 @@ func (x *escalation) moveUSD(ctx context.Context, c core.BatchChunk, rows []core
 	}
 	best := 0.0
 	for i, pt := range fs.targets {
-		if usd := rowsUSD(plan, pt.Price); i == 0 || usd < best {
+		if usd := rowsUSD(plan, pt); i == 0 || usd < best {
 			best = usd
 		}
 	}
