@@ -110,7 +110,7 @@ func init() {
 		Path:        []string{"score", "delete"},
 		Summary:     "Withdraw a score an app posted (source feedback), by its id or its external id, such as a cleared rating",
 		Destructive: true,
-		OneOf:       []string{"id", "external-id"},
+		// No OneOf: id is positional, so Build checks it, as traces delete checks its trace-id against --where.
 		Args: []Arg{
 			{Name: "id", Kind: ArgString, Positional: true, Help: "the score's id, from bobr score list --json"},
 			{Name: "external-id", Kind: ArgString, Help: "the external id the score was posted with, instead of its id"},

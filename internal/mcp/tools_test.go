@@ -134,7 +134,6 @@ func TestOneOfInDescription(t *testing.T) {
 		"comment_add":  "Give exactly one of trace and session.",
 		"score_list":   "Give exactly one of call, trace and session.",
 		"score_add":    "Give exactly one of call, trace and session.",
-		"score_delete": "Give exactly one of id and external-id.",
 	} {
 		tool := byName[name]
 		if !strings.HasSuffix(tool.Description, want) {
