@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -45,19 +46,46 @@ func TestChangeOrigin(t *testing.T) {
 		t.Fatalf("a write with no origin has %v %q", second.OriginAt, second.OriginBy)
 	}
 	later := at.Add(time.Hour)
-	stamped, err := st.SetChangeOrigin(ctx, "demo", second.ID, later, "git:bob")
+	audit := core.Audit{Reason: "set the origin", Actor: "k-admin", ActorKind: "key"}
+	if _, err := st.SetChangeOrigin(ctx, "demo", second.ID, later, "git:bob", core.Audit{Actor: "k-admin", ActorKind: "key"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("a stamp with no reason: %v, want invalid", err)
+	}
+	stamped, err := st.SetChangeOrigin(ctx, "demo", second.ID, later, "git:bob", audit)
 	if err != nil || stamped.OriginAt == nil || !stamped.OriginAt.Equal(later) || stamped.OriginBy != "git:bob" || stamped.ID != second.ID {
 		t.Fatalf("stamp %+v %v", stamped, err)
 	}
-	if _, err := st.SetChangeOrigin(ctx, "demo", second.ID, later, "git:carol"); !errors.Is(err, core.ErrConflict) ||
+	if _, err := st.SetChangeOrigin(ctx, "demo", second.ID, later, "git:carol", audit); !errors.Is(err, core.ErrConflict) ||
 		err.Error() == "" {
 		t.Fatalf("second stamp: %v, want a conflict", err)
 	}
-	if _, err := st.SetChangeOrigin(ctx, "demo", 999999, later, ""); !errors.Is(err, core.ErrNotFound) {
+	if _, err := st.SetChangeOrigin(ctx, "demo", 999999, later, "", audit); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("unknown change: %v, want not found", err)
 	}
 	list, err := st.ListChanges(ctx, "demo", core.KindPrompt, "greeting", 0, 10)
 	if err != nil || len(list) != 2 || list[0].OriginBy != "git:bob" || list[1].OriginBy != "git:alice" {
 		t.Fatalf("list %+v %v", list, err)
+	}
+
+	// The one stamp that took left one audit change; the refused ones left none.
+	stamps, err := st.ListChanges(ctx, "demo", core.KindOrigin, "", 0, 10)
+	if err != nil || len(stamps) != 1 {
+		t.Fatalf("origin changes %+v %v, want one", stamps, err)
+	}
+	s := stamps[0]
+	if s.Name != strconv.FormatInt(second.ID, 10) || s.Version != 1 || s.Actor != "k-admin" || s.ActorKind != "key" ||
+		s.Reason != "set the origin" || s.Before != nil || s.OriginAt != nil {
+		t.Fatalf("origin change %+v", s)
+	}
+	var after struct {
+		ChangeID int64     `json:"change_id"`
+		Kind     string    `json:"kind"`
+		Name     string    `json:"name"`
+		Version  int64     `json:"version"`
+		OriginAt time.Time `json:"origin_at"`
+		OriginBy string    `json:"origin_by"`
+	}
+	if err := json.Unmarshal(s.After, &after); err != nil || after.ChangeID != second.ID || after.Kind != "prompt" ||
+		after.Name != "greeting" || after.Version != second.Version || !after.OriginAt.Equal(later) || after.OriginBy != "git:bob" {
+		t.Fatalf("origin change after %s %v", s.After, err)
 	}
 }

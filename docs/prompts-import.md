@@ -114,6 +114,6 @@ A version imported from another tool can keep when and by whom it was first made
 
 - `PUT /admin/v1/objects/{kind}/{name}` takes `X-Bobr-Origin-At` (RFC 3339, after 2000-01-01T00:00:00Z and not after now) and `X-Bobr-Origin-By` (at most 256 bytes; it needs `X-Bobr-Origin-At`).
 - `POST /admin/v1/prompts/push` takes `origin_at` and `origin_by` on each prompt.
-- `bobr audit origin <change-id> --at 2025-03-01T10:00:00Z --by git:alice` sets them on a change written before, once: a change that has an origin answers 409 `conflict`. It calls `PATCH /admin/v1/changes/{id}/origin` and writes no change row of its own.
+- `bobr audit origin <change-id> --at 2025-03-01T10:00:00Z --by git:alice` sets them on a change written before, once: a change that has an origin answers 409 `conflict`. It calls `PATCH /admin/v1/changes/{id}/origin`. The stamp is a write, so it leaves one change of kind `origin` in the audit trail, named by the stamped change's id: who stamped it, and the time and author it set (`bobr audit list --kind origin`).
 
 Only an `admin` key may set an origin; any other key gets 403 `forbidden`. A bad time, a time out of range, an author over 256 bytes, or an author with no time answers 400 `invalid`. `GET /admin/v1/changes` and `GET /admin/v1/prompts/{name}/versions` carry the origin when there is one, and `bobr prompt history` shows it in place of the write's time and actor.

@@ -186,8 +186,8 @@ func init() {
 // audit origin needs a positive change id and an RFC 3339 time, and it patches without being a Write command.
 func init() {
 	contractArgs["audit origin"] = []string{"7", "--at", "2025-03-01T10:00:00Z"}
-	contractNotAudited["audit origin"] = "stamps when and by whom a change's version was first made, once: it describes " +
-		"a change row and changes no config, so it writes no change row and has no dry run"
+	contractNotAudited["audit origin"] = "stamps when and by whom a change's version was first made, once: it changes " +
+		"no config, so it has no dry run, and the route writes its origin change with a set reason"
 }
 
 type contractRequest struct {

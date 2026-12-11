@@ -280,8 +280,11 @@ export interface paths {
         /**
          * Set when and by whom a change's version was first made
          * @description Sets `origin_at` and `origin_by` on a change written with none, such as a version imported from another
-         *     tool before its dates were kept. Once only: a change that has an origin answers 409 `conflict`. Writes no
-         *     change row. Not a config change: this takes no `X-Bobr-Reason` and has no dry run.
+         *     tool before its dates were kept. Once only: a change that has an origin answers 409 `conflict`. The stamp
+         *     writes one change of kind `origin`, named by the stamped change's id, with the caller as its actor, the
+         *     reason `set the origin of change <id>`, and an `after` that holds the stamped change (`change_id`, `kind`,
+         *     `name`, `version`) and the `origin_at` and `origin_by` it sets. Not a config change: this takes no
+         *     `X-Bobr-Reason` and has no dry run.
          */
         patch: operations["setChangeOrigin"];
         trace?: never;
@@ -5528,9 +5531,11 @@ export interface components {
          *     for the writes of eval datasets and judge statuses; or
          *     `trace_deletion` for trace deletions. `cache` is a response cache
          *     purge, which only writes a change row and cannot be reverted.
+         *     `origin` is an origin set on an earlier change, named by that
+         *     change's id; it cannot be reverted either.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "rate_limit" | "trace_deletion";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "origin" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "rate_limit" | "trace_deletion";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}

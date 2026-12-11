@@ -40,7 +40,8 @@ const (
 	// AllKinds, so export and apply skip them, and DecodeSpec does not know them.
 	KindKey    Kind = "key"
 	KindSecret Kind = "secret"
-	KindCache  Kind = "cache" // a response cache purge: a change row only, like key and secret
+	KindCache  Kind = "cache"  // a response cache purge: a change row only, like key and secret
+	KindOrigin Kind = "origin" // an origin set on an earlier change: a change row only, named by that change's id
 
 	KindFamily        Kind = "family"         // a catalog family a project follows: operations that name it run its current model
 	KindCatalogSource Kind = "catalog_source" // one catalog source's settings; only the catalog admin project's count
@@ -94,6 +95,9 @@ var ChangeOnlyKinds = []Kind{
 
 	// cache: cache
 	KindCache,
+
+	// registry origin: origin
+	KindOrigin,
 
 	// budgets: capacity, hold, bills
 	KindCapacity,

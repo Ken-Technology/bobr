@@ -70,7 +70,8 @@ func (a *API) headerOrigin(w http.ResponseWriter, r *http.Request) (*time.Time, 
 }
 
 // setChangeOrigin sets the origin of a change written with none: PATCH /admin/v1/changes/{id}/origin, admin only.
-// A change that has one answers 409 conflict.
+// A change that has one answers 409 conflict. The stamp writes one change of kind origin, with the caller as its
+// actor and the reason "set the origin of change <id>".
 func (a *API) setChangeOrigin(w http.ResponseWriter, r *http.Request) {
 	id, ok := positiveID(r.PathValue("id"))
 	if !ok {
@@ -95,7 +96,9 @@ func (a *API) setChangeOrigin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
-	ch, err := a.p.Store.SetChangeOrigin(r.Context(), principal(r).Project, id, *at, by)
+	p := principal(r)
+	audit := core.Audit{Reason: fmt.Sprintf("set the origin of change %d", id), Actor: p.Name, ActorKind: p.Kind}
+	ch, err := a.p.Store.SetChangeOrigin(r.Context(), p.Project, id, *at, by, audit)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return

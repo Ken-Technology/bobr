@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,24 @@ func TestChangeOriginPatch(t *testing.T) {
 	}
 	if resp, out := srv.Do(t, "PATCH", "/admin/v1/changes/999999/origin", body); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown change: %d %s, want 404", resp.StatusCode, out)
+	}
+
+	// The stamp is a write: the one that took left one origin change by the stamping key, the refused ones none.
+	resp, out = srv.Do(t, "GET", "/admin/v1/changes?kind=origin&limit=50", "")
+	var page struct {
+		Changes []core.Change `json:"changes"`
+	}
+	if err := json.Unmarshal(out, &page); err != nil || resp.StatusCode != http.StatusOK || len(page.Changes) != 1 {
+		t.Fatalf("origin changes: %d %s", resp.StatusCode, out)
+	}
+	stamp := page.Changes[0]
+	if stamp.Name != strconv.FormatInt(id, 10) || stamp.Actor != originChanges(t, srv)[0].Actor ||
+		stamp.Reason != fmt.Sprintf("set the origin of change %d", id) || !strings.Contains(string(stamp.After), `"change_id":`+stamp.Name) ||
+		!strings.Contains(string(stamp.After), `"origin_at":"2025-03-01T10:00:00Z"`) || !strings.Contains(string(stamp.After), `"origin_by":"git:alice"`) {
+		t.Fatalf("origin change %+v after %s", stamp, stamp.After)
+	}
+	if resp, out := srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", stamp.ID), "", core.HeaderReason, "undo"); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("revert of an origin change: %d %s, want 400", resp.StatusCode, out)
 	}
 }
 

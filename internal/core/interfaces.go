@@ -197,9 +197,10 @@ type Store interface {
 	// Put would return for it, such as ErrVersionConflict.
 	PutMany(ctx context.Context, puts []PutObject) ([]Object, []Change, error)
 	GetChange(ctx context.Context, project string, id int64) (*Change, error)
-	// SetChangeOrigin sets the original time and author of a change that has none and answers the change.
-	// A change that has one is ErrConflict; no such change is ErrNotFound.
-	SetChangeOrigin(ctx context.Context, project string, id int64, at time.Time, by string) (*Change, error)
+	// SetChangeOrigin sets the original time and author of a change that has none and answers the change. It
+	// writes one change of kind origin with a's actor and reason in the same transaction. A change that has one
+	// is ErrConflict; no such change is ErrNotFound.
+	SetChangeOrigin(ctx context.Context, project string, id int64, at time.Time, by string, a Audit) (*Change, error)
 	// ListChanges returns changes newest first. kind "" means every kind and
 	// name "" every name. beforeID 0 starts at the newest change; otherwise
 	// only changes with an ID below it are returned. limit 0 means 50, max 500.

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -419,21 +420,54 @@ func scanChange(row pgx.Row) (core.Change, error) {
 	return c, err
 }
 
-// SetChangeOrigin sets the original time and author of a change that has none and answers the change. It
-// writes no change row: the origin describes the change, it does not change the object.
-func (s *PG) SetChangeOrigin(ctx context.Context, project string, id int64, at time.Time, by string) (*core.Change, error) {
-	c, err := scanChange(s.pool.QueryRow(ctx, `UPDATE registry_changes SET origin_at = $3, origin_by = $4
-		WHERE project = $1 AND id = $2 AND origin_at IS NULL RETURNING `+changeColumns, project, id, at.UTC(), by))
-	switch {
-	case err == nil:
-		return &c, nil
-	case !errors.Is(err, pgx.ErrNoRows):
+// originChange is the after of the change a stamp writes: the change it stamps and the origin it sets.
+type originChange struct {
+	ChangeID int64     `json:"change_id"`
+	Kind     core.Kind `json:"kind"`
+	Name     string    `json:"name"`
+	Version  int64     `json:"version"`
+	OriginAt time.Time `json:"origin_at"`
+	OriginBy string    `json:"origin_by"`
+}
+
+// SetChangeOrigin sets the original time and author of a change that has none and answers the change. The stamp
+// is a write, so it writes one change of kind origin in the same transaction: named by the stamped change's id,
+// with a's actor and reason, no before, and an after that holds the stamped change and the origin it sets.
+func (s *PG) SetChangeOrigin(ctx context.Context, project string, id int64, at time.Time, by string, a core.Audit) (*core.Change, error) {
+	if err := checkAudit(a); err != nil {
 		return nil, err
 	}
-	if _, err := s.GetChange(ctx, project, id); err != nil {
+	var c core.Change
+	err := s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
+		var err error
+		c, err = scanChange(tx.QueryRow(ctx, `UPDATE registry_changes SET origin_at = $3, origin_by = $4
+			WHERE project = $1 AND id = $2 AND origin_at IS NULL RETURNING `+changeColumns, project, id, at.UTC(), by))
+		if errors.Is(err, pgx.ErrNoRows) {
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM registry_changes WHERE project = $1 AND id = $2)`,
+				project, id).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				return core.Errorf(core.ErrNotFound, "change %d does not exist", id)
+			}
+			return core.Errorf(core.ErrConflict, "change %d already has an origin", id)
+		}
+		if err != nil {
+			return err
+		}
+		after, err := json.Marshal(originChange{ChangeID: c.ID, Kind: c.Kind, Name: c.Name, Version: c.Version,
+			OriginAt: *c.OriginAt, OriginBy: c.OriginBy})
+		if err != nil {
+			return err
+		}
+		_, err = auditedChange(ctx, tx, project, core.KindOrigin, strconv.FormatInt(id, 10), nil, after, a)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
-	return nil, core.Errorf(core.ErrConflict, "change %d already has an origin", id)
+	return &c, nil
 }
 
 // GetChange returns one change of the project.
