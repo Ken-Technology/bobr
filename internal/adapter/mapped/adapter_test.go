@@ -409,9 +409,9 @@ func TestPathModelAndStaticQuery(t *testing.T) {
 		t.Fatalf("path %q query %q", r.Path, r.Query)
 	}
 
-	// A placeholder other than {model} is refused when the vendor is written.
+	// A placeholder other than {model} and {model_path} is refused when the vendor is written.
 	spec = withMapping(judgeX(t), func(m *core.Mapping) { m.Path = "/v1/{region}/score" })
-	if err := check(spec); err == nil || !strings.Contains(err.Error(), "mapping.evaluation.path: the only placeholder is {model}") {
+	if err := check(spec); err == nil || !strings.Contains(err.Error(), "mapping.evaluation.path: the only placeholders are {model} and {model_path}") {
 		t.Fatalf("check: %v", err)
 	}
 }

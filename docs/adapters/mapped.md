@@ -47,11 +47,12 @@ spec:
 | Field | Required | What it is |
 | -- | -- | -- |
 | `method` | no | `GET`, `POST` or `PUT`; empty means `POST` |
-| `path` | yes | appended to `base_url`. It starts with `/` and holds no `?` or `#`. `{model}` is its only placeholder, replaced by the vendor's model id |
+| `path` | yes | appended to `base_url`. It starts with `/` and holds no `?` or `#`. Its only placeholders are `{model}`, the vendor's model id path-escaped as one segment (a `/` is sent as `%2F`), and `{model_path}`, the model id as path segments (each part path-escaped, the slashes kept, so `org/model` stays two segments). A model id with an empty, `.` or `..` part is `bad_request` before any request |
 | `request` | yes | a CEL expression that builds the vendor's JSON body. It must give a JSON object |
 | `response` | yes | a CEL expression that builds bobr's canonical answer from a 2xx answer |
 | `usage` | no | a CEL expression that builds the usage. Without it, the usage is the `usage` field of what `response` gave |
 | `error` | no | a CEL expression that names the error kind of a non-2xx answer, as a string. `""` or no `error` uses the table below |
+| `refuse` | no | a CEL expression run on a 2xx answer, after `usage`. A non-empty string makes the attempt a refusal, kind `refused`, with that message (at most 200 bytes); the attempt keeps its usage, so it is billed as the vendor billed. `""` means the answer stands |
 
 The vendor's static `query` and `headers` go on every request, and the key goes last, so a header cannot replace it.
 
@@ -73,7 +74,7 @@ The vendor's static `query` and `headers` go on every request, and the key goes 
 | `image` | `{"created", "images": [{"b64_json", "revised_prompt"}]}` | at least one image, each with base64 in `b64_json` |
 | `transcription` | `{"text", "language", "duration", "segments", "words"}` | a `duration` of 0 or more; empty text is valid |
 
-`usage` gives bobr's usage: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_long_tokens`, `reasoning_tokens`, the four modality counts, `units`, `unit_kind`, `vendor_cost_usd`, `raw` and `facts` (see [Units and prices](types.md#units-and-prices)). No count may be negative. bobr runs `usage` before `response`, so an answer that fails later still keeps what the vendor billed.
+`usage` gives bobr's usage: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_long_tokens`, `reasoning_tokens`, the four modality counts, `units`, `unit_kind`, `vendor_cost_usd`, `raw` and `facts` (see [Units and prices](types.md#units-and-prices)). No count may be negative. bobr runs `usage` first, then `refuse`, then `response`, so an answer that is refused or fails later still keeps what the vendor billed.
 
 **Errors.** With no `error` expression, or when it gives `""`, a non-2xx status maps by this table:
 
@@ -92,8 +93,8 @@ The vendor's static `query` and `headers` go on every request, and the key goes 
 
 bobr checks a `mapped` vendor every time it is written:
 
-- every expression compiles and type-checks (`request`, `response` and `usage` give a map, `error` a string);
-- every sample runs through its mapping and then through the type's own check, with no vendor call;
+- every expression compiles and type-checks (`request`, `response` and `usage` give a map, `error` and `refuse` a string);
+- every sample runs through its mapping and then through the type's own check, with no vendor call. A 2xx sample whose `refuse` gives a non-empty string passes as `refused`, and runs no `response` or type check;
 - each mapped type has at least one sample (at most 32 samples, each request and response at most 64 KiB).
 
 A mapping that fails is refused, with the expression and the sample named. Here `response` reads `resp.body.result` in place of `resp.body.results`:
@@ -106,7 +107,7 @@ The write changes nothing, and the CLI exits 5.
 
 ## The bounds
 
-- **No network, file or clock functions.** Expressions get CEL's standard library and its string functions, nothing else.
+- **No network, file or clock functions.** Expressions get CEL's standard library, its string functions and its two-variable comprehensions `transformList`, `transformMap` and `transformMapEntry`, nothing else. `transformMapEntry` builds a map whose keys are computed: `[["a", 1]].transformMapEntry(i, kv, {kv[0]: kv[1]})` gives `{"a": 1}`.
 - **A cost limit** of 1,000,000 per evaluation of an expression. An expression that goes over it fails.
 - **Programs are cached** by a hash of the mapping, so a changed mapping never runs an old program, and a passed check is not run again on every snapshot load.
 - **A mapped vendor is untrusted.** Its answers are capped at 32 MiB, decoded strictly and checked like any vendor's.
@@ -124,6 +125,56 @@ bobr: mapping.evaluation.request writes zdr, which a privacy claim sets to anoth
 ```
 
 The key header is set last, so a claim header never replaces it. See [Tenancy](../tenancy.md) for the claims themselves.
+
+## A native image API: DeepInfra
+
+DeepInfra's own inference API takes `POST /v1/inference/<model id>` with the model id's slash kept (`black-forest-labs/FLUX-2-dev`), and a JSON body of `prompt`, `width`, `height` and, for an edit, the reference images as numbered fields `input_image_1`, `input_image_2` and on, each a data URI or a URL. It answers `{"images": [...], "nsfw_content_detected": [...], "inference_status": {"status", "cost"}}`, each image a data URI and `cost` in US dollars. The mapping below puts the model in the path with `{model_path}`, so a route's `vendor_model` is DeepInfra's id with its slash. It reads `size` (`WxH`, 1024 by 1024 when absent) into `width` and `height`, and builds the numbered fields from `req.images` with `transformList` and `transformMapEntry`, so both generations and edits reach it. It keeps each image's base64 and leaves out one the vendor answers by URL, as a mapped image answer is base64 only; with none left the answer is `empty_output`. Its `usage` gives the vendor's cost as `vendor_cost_usd`, so the attempt costs what DeepInfra billed (cost source `vendor_reported`): FLUX bills by pixels, so a flat price per image would bill larger sizes wrong. An answer flagged as unsafe (an `nsfw_content_detected` entry true, or status `moderated`) comes back 200 and is still billed, so `refuse` makes it kind `refused` after `usage` has kept the cost. A 402 means the account is out of balance, which `error` names `billing`; every other status follows the standard table. The numbered fields fit FLUX-2 dev and klein and FLUX-1, which take at most 4 references: a fifth goes out as `input_image_5` and the vendor's 4xx answer is `bad_request`, so nothing is dropped. Model families with other field names (FLUX-2 max and pro, with `input_image` then `input_image_2` to `input_image_8`, Seedream, Wan) need their own mapping or a branch on `model`. For DeepInfra's OpenAI-compatible API, use the `deepinfra` [preset](dialects-and-presets.md#presets) instead.
+
+```yaml
+kind: vendor
+name: deepinfra-native
+spec:
+  adapter: mapped
+  base_url: https://api.deepinfra.com
+  key_ref: deepinfra
+  mapping:
+    image:
+      method: POST
+      path: /v1/inference/{model_path}
+      request: |-
+        ([["prompt", req.prompt],
+          ["width", has(req.size) ? int(req.size.split("x")[0]) : 1024],
+          ["height", has(req.size) ? int(req.size.split("x")[1]) : 1024]]
+         + (has(req.images) ? req.images.transformList(i, im, ["input_image_" + string(i + 1), im.url]) : []))
+        .transformMapEntry(i, kv, {kv[0]: kv[1]})
+      response: |-
+        {"images": resp.body.images.filter(i, !i.startsWith("http")).map(i,
+          {"b64_json": i.startsWith("data:") ? i.substring(i.indexOf(",") + 1) : i})}
+      usage: |-
+        has(resp.body.inference_status) && has(resp.body.inference_status.cost)
+         ? {"units": double(size(resp.body.images)), "unit_kind": "image", "vendor_cost_usd": double(resp.body.inference_status.cost)}
+         : {"units": double(size(resp.body.images)), "unit_kind": "image"}
+      refuse: |-
+        (has(resp.body.nsfw_content_detected) && resp.body.nsfw_content_detected.exists(f, f == true))
+         || (has(resp.body.inference_status) && has(resp.body.inference_status.status) && resp.body.inference_status.status == "moderated")
+         ? "the vendor flagged the image as unsafe" : ""
+      error: 'resp.status == 402 ? "billing" : ""'
+  samples:
+    - type: image
+      request: {"prompt": "a red cube", "size": "1024x768", "images": [{"url": "data:image/png;base64,aGk="}]}
+      status: 200
+      response: {"images": ["data:image/png;base64,aGk="], "nsfw_content_detected": [false], "inference_status": {"status": "succeeded", "cost": 0.0179}}
+    - type: image
+      request: {"prompt": "a red cube"}
+      status: 200
+      response: {"images": ["data:image/png;base64,aGk="], "nsfw_content_detected": [true], "inference_status": {"status": "succeeded", "cost": 0.0179}}
+    - type: image
+      request: {"prompt": "a red cube"}
+      status: 402
+      response: {"detail": {"error": "insufficient balance"}}
+```
+
+Its tests run the spec in `internal/adapter/mapped/testdata/deepinfra_native.json`.
 
 ## Walkthrough
 

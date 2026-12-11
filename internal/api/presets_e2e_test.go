@@ -32,8 +32,8 @@ func TestPresetsEndToEnd(t *testing.T) {
 	for i, p := range list {
 		names[i] = p.Name
 	}
-	want := []string{"anthropic", "azure-openai", "bedrock", "cerebras", "deepgram", "deepseek", "elevenlabs",
-		"fireworks", "gemini", "groq", "lmstudio", "mistral", "ollama", "openai", "openrouter", "together",
+	want := []string{"anthropic", "azure-openai", "bedrock", "cerebras", "deepgram", "deepinfra", "deepseek",
+		"elevenlabs", "fireworks", "gemini", "groq", "lmstudio", "mistral", "ollama", "openai", "openrouter", "together",
 		"vertex-anthropic", "vertex-gemini", "vllm", "xai"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("vendor presets names:\n got  %v\n want %v", names, want)

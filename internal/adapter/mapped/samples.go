@@ -74,8 +74,8 @@ func check(spec core.VendorSpec) error {
 			broken[t] = true
 			continue
 		}
-		if p := strings.ReplaceAll(m.Path, "{model}", ""); strings.ContainsAny(p, "{}") {
-			problems = append(problems, field+".path: the only placeholder is {model}")
+		if p := strings.NewReplacer("{model_path}", "", "{model}", "").Replace(m.Path); strings.ContainsAny(p, "{}") {
+			problems = append(problems, field+".path: the only placeholders are {model} and {model_path}")
 		}
 		if _, err := compileMapping(m); err != nil {
 			problems = append(problems, mappingProblems(t, "", err)...)
@@ -231,6 +231,10 @@ func runSample(ctx context.Context, spec core.VendorSpec, n int, s core.Sample) 
 	if built {
 		res.Answer, _ = json.Marshal(out)
 	}
+	if refused(field, err) { // the refuse mapping named a refusal: the sample shows the kind bobr would answer
+		res.ErrorKind, res.Passed = string(core.ErrRefused), true
+		return res
+	}
 	if err != nil {
 		return fail(field, message(err))
 	}
@@ -251,9 +255,11 @@ func mapRequest(ctx context.Context, p *programs, vars map[string]any) ([]byte, 
 }
 
 // mapAnswer builds the canonical answer of a 2xx vendor answer: the usage mapping first, so a later failure keeps
-// what the vendor billed, then the response mapping and the type's decode and check. It always returns an answer
-// that carries the usage; built says the response mapping's output decoded into it, and is false for the zero
-// answer it returns when none did. On a failure it also returns the field that failed and the error.
+// what the vendor billed, then the refuse mapping, then the response mapping and the type's decode and check. It
+// always returns an answer that carries the usage; built says the response mapping's output decoded into it, and
+// is false for the zero answer it returns when none did. On a failure it also returns the field that failed and
+// the error. A refusal the refuse mapping names is field "refuse" with a refused *core.VendorError whose message is
+// the mapping's text, cleaned and cut to 200 bytes.
 func mapAnswer(ctx context.Context, k kind, p *programs, req any, vars map[string]any) (any, bool, string, error) {
 	var usage *core.Usage
 	if p.usage != nil {
@@ -271,6 +277,23 @@ func mapAnswer(ctx context.Context, k kind, p *programs, req any, vars map[strin
 	if usage != nil {
 		u = *usage
 	}
+	if p.refuse != nil {
+		v, err := eval(ctx, p.refuse, vars)
+		if err != nil {
+			return k.zero(u), false, "refuse", err
+		}
+		s, ok := v.(string)
+		if !ok {
+			return k.zero(u), false, "refuse", errors.New("must give a string")
+		}
+		if s != "" { // the vendor refused in a 2xx answer; the attempt keeps what it billed
+			msg := cleanText(s, 200)
+			if strings.TrimSpace(msg) == "" {
+				msg = "the vendor refused"
+			}
+			return k.zero(u), false, "refuse", &core.VendorError{Kind: core.ErrRefused, Message: msg}
+		}
+	}
 	v, err := eval(ctx, p.response, vars)
 	if err != nil {
 		return k.zero(u), false, "response", err
@@ -280,6 +303,12 @@ func mapAnswer(ctx context.Context, k kind, p *programs, req any, vars map[strin
 		return k.zero(u), false, "response", err
 	}
 	return out, true, "response", err
+}
+
+// refused says mapAnswer's failure is a refusal the refuse mapping named, not a mapping that failed.
+func refused(field string, err error) bool {
+	var ve *core.VendorError
+	return field == "refuse" && errors.As(err, &ve) && ve.Kind == core.ErrRefused
 }
 
 // vendorKind runs the error mapping: the kind it names, or "" for the standard table. A failure, a value that is
