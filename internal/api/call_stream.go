@@ -34,6 +34,9 @@ type StreamStart struct {
 
 	ThinkingCaller   core.ThinkingLevel // as CallResult.ThinkingCaller
 	ThinkingRegistry core.ThinkingLevel // as CallResult.ThinkingRegistry
+
+	RateWait  time.Duration       // as CallResult.RateWait
+	RateLimit *core.RateLimitMark // as CallResult.RateLimit
 }
 
 // StreamSink receives a streamed answer. It is format-neutral: the OpenAI route's sink writes OpenAI chunks,

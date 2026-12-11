@@ -50,6 +50,16 @@ func (Planner) Plan(context.Context, core.PlanInput, *core.Request, *core.RouteH
 	return 0, nil
 }
 
+// RateLimiter limits nothing.
+type RateLimiter struct{}
+
+var _ core.RateLimiter = RateLimiter{}
+
+// Take lets every call through at once.
+func (RateLimiter) Take(context.Context, core.RateLimitInput) core.RateLimitTake {
+	return core.RateLimitTake{}
+}
+
 // Admitters asks each admitter in order, all or nothing. The first refusal wins: the admitters
 // before it are settled with 0 and the ones after it are not asked. The attempt carries the first
 // budget mark any of them set. The returned Settle calls each admitter's Settle once with the

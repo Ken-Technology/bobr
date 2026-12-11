@@ -8742,7 +8742,9 @@ export interface components {
                  *     kind, as `VendorFailed` lists), limited (503: bobr holds too many
                  *     request bodies), canceled (499), loop (508: the call passed through
                  *     more than 2 bobr gateways), budget_exceeded (429 on a call a budget
-                 *     refused; 409 when a job's cost cap refuses its start), privacy_unmet (400: no route entry meets the
+                 *     refused; 409 when a job's cost cap refuses its start), rate_limited (429 on
+                 *     a call a rate limit refused: its bucket is full and the call could not wait;
+                 *     with Retry-After and x-should-retry: true), privacy_unmet (400: no route entry meets the
                  *     call's privacy requirement), pick_not_allowed (the model the
                  *     call or its tenant picked is not one it may pick),
                  *     tenant_key_required (the call needs a key its tenant stored, and
@@ -8755,7 +8757,7 @@ export interface components {
                  *     channel did not take the test notification).
                  * @enum {string}
                  */
-                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop" | "budget_exceeded" | "privacy_unmet" | "pick_not_allowed" | "tenant_key_required" | "tenant_key_rejected" | "batch_refused" | "check_failed" | "channel_failed";
+                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop" | "budget_exceeded" | "rate_limited" | "privacy_unmet" | "pick_not_allowed" | "tenant_key_required" | "tenant_key_rejected" | "batch_refused" | "check_failed" | "channel_failed";
                 message: string;
                 kind?: components["schemas"]["ErrorKind"];
                 /** @description With code `check_failed`, every check of the refused move. */
@@ -13561,8 +13563,10 @@ export interface components {
          *     `unavailable` (503: bobr cannot check keys right now, with
          *     `Retry-After: 1`; or, with no `Retry-After`, the operation is stored
          *     in a form this server cannot read), `loop` (508: the call passed
-         *     through more than 2 bobr gateways), `internal` (500), or
-         *     `vendor_error`, whose status follows its `kind` as `VendorFailed`
+         *     through more than 2 bobr gateways), `internal` (500),
+         *     `rate_limited` (429 with kind `limited`: a rate limit is full for the
+         *     call's bucket and the call could not wait; see `X-Bobr-Rate-Limit`),
+         *     or `vendor_error`, whose status follows its `kind` as `VendorFailed`
          *     lists.
          */
         CallError: {
@@ -13574,6 +13578,7 @@ export interface components {
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
+                "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                 [name: string]: unknown;
             };
             content: {
@@ -13595,6 +13600,8 @@ export interface components {
          *     `server_error`, `auth`, `billing`, `empty_output`, `bad_output` and
          *     `unavailable` (502). A `budget` kind answers 429 with code
          *     `budget_exceeded`, and a `privacy` kind 400 with code `privacy_unmet`.
+         *     A call a rate limit refused answers 429 with code `rate_limited` (see
+         *     `X-Bobr-Rate-Limit`).
          */
         OpenAIError: {
             headers: {
@@ -13605,6 +13612,7 @@ export interface components {
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
+                "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                 [name: string]: unknown;
             };
             content: {
@@ -13616,7 +13624,8 @@ export interface components {
          *     format's errors, except that a vendor error of kind `unavailable`
          *     answers 404, which Anthropic's SDK never retries. As there, `expired`
          *     answers 504, a `budget` kind 429 with code `budget_exceeded`, and a
-         *     `privacy` kind 400 with code `privacy_unmet`.
+         *     `privacy` kind 400 with code `privacy_unmet`. A call a rate limit
+         *     refused answers 429 with `error.type` `rate_limit_error`.
          */
         AnthropicError: {
             headers: {
@@ -13627,6 +13636,7 @@ export interface components {
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
+                "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                 [name: string]: unknown;
             };
             content: {
@@ -13902,10 +13912,27 @@ export interface components {
         TraceId: string;
         /**
          * @description bobr's own time for the call in milliseconds: before the first vendor
-         *     attempt and after the last. On a streamed answer it is a trailer,
-         *     sent after the last event.
+         *     attempt and after the last, less any time a rate limit held the call
+         *     (`X-Bobr-Rate-Wait`). On a streamed answer it is a trailer, sent after
+         *     the last event.
          */
         OverheadMs: number;
+        /**
+         * @description Sent when a rate limit held the call before it went to a vendor:
+         *     how long it waited, in whole milliseconds. That time is left out
+         *     of `X-Bobr-Overhead-Ms`.
+         */
+        RateWait: number;
+        /**
+         * @description Sent when a rate limit waited, refused or (in observe mode) would
+         *     have acted, as an RFC 8941 dictionary: `name="per-tenant",
+         *     bucket="tenant=acme", rpm=60, action=waited`. `bucket` is left out
+         *     for a limit with no split_by; `action` is `waited`, `refused` or
+         *     `observed`. When several limits acted it names the one with the
+         *     longest wait; an observe limit is named only when no enforce limit
+         *     waited or refused.
+         */
+        RateLimit: string;
         /**
          * @description Sent when the registry's thinking level replaced a different level
          *     the request asked for: `caller=<the request's level>,
@@ -13953,13 +13980,14 @@ export interface components {
          *     limited or circuit_open: for rate_limit the vendor's wait, for limited
          *     and circuit_open the time until the gate lets the target be tried
          *     again. Also 1 on a 503 `limited` (bobr holds too many request bodies)
-         *     and a 503 `unavailable` (bobr cannot check keys right now).
+         *     and a 503 `unavailable` (bobr cannot check keys right now). Also on a
+         *     429 `rate_limited`: when the rate limit has room again.
          */
         RetryAfter: number;
         /**
          * @description Whether sending the same call again can help. `true` only when bobr
-         *     itself held the call back (`limited`, `circuit_open`): it waits out
-         *     `Retry-After` and no vendor was billed. `false` on every other error
+         *     itself held the call back (`limited`, `circuit_open`, `rate_limited`):
+         *     it waits out `Retry-After` and no vendor was billed. `false` on every other error
          *     of a call: bobr has already tried what its route allows. OpenAI's and
          *     Anthropic's own SDKs obey this header before their status rules.
          */
@@ -15202,6 +15230,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15339,6 +15369,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15454,6 +15486,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15579,6 +15613,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15734,6 +15770,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15858,6 +15896,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -16012,6 +16052,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -16138,6 +16180,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -16259,6 +16303,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -16462,6 +16508,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -16577,6 +16625,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -16692,6 +16742,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];

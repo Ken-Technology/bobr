@@ -104,3 +104,17 @@ func TestRateLimitDefaults(t *testing.T) {
 		t.Fatalf("set values %+v", s)
 	}
 }
+
+// The header names the limit, its bucket when it has one, its rate and what it did.
+func TestFormatRateLimitHeader(t *testing.T) {
+	if got := FormatRateLimitHeader(&RateLimitMark{Action: RateLimitWaited, Name: "all", RPM: 5}); got != `name="all", rpm=5, action=waited` {
+		t.Fatalf("got %q", got)
+	}
+	m := &RateLimitMark{Action: RateLimitRefused, Name: "per-tenant", Bucket: `tenant=a"b`, RPM: 60}
+	if got := FormatRateLimitHeader(m); got != `name="per-tenant", bucket="tenant=a\"b", rpm=60, action=refused` {
+		t.Fatalf("got %q", got)
+	}
+	if FormatRateLimitHeader(nil) != "" {
+		t.Fatal("nil mark")
+	}
+}

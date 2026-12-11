@@ -96,5 +96,6 @@ pages:
   - {path: traces.md, section: Concepts, title: Traces, owner: observability 59}
   - {path: budgets.md, section: Concepts, title: Budgets, owner: budgets 20}
   - {path: capacity.md, section: Concepts, title: "Capacity: pools, learned limits and holds", owner: budgets 20}
+  - {path: rate-limits.md, section: Concepts, title: Rate limits, owner: rate limits}
   - {path: evals.md, section: Concepts, title: Evals, owner: evals 28}
   - {path: batch.md, section: Concepts, title: Batch jobs, owner: batch}

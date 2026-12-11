@@ -4,7 +4,11 @@
 package core
 
 import (
+	"context"
 	"slices"
+	"strconv"
+	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -215,4 +219,62 @@ func (s RateLimitSpec) Bucket(c RateLimitCall) (bucket string, rpm int, counted 
 		rpm = v
 	}
 	return string(dim) + "=" + value, rpm, true
+}
+
+// CodeRateLimited is the code of a call a rate limit refused: HTTP 429, error kind limited.
+const CodeRateLimited = "rate_limited"
+
+// The actions of a RateLimitMark.
+const (
+	RateLimitWaited   = "waited"   // the call waited for room, then went ahead
+	RateLimitRefused  = "refused"  // the call was refused with 429 rate_limited
+	RateLimitObserved = "observed" // an observe limit was full; the call went ahead
+)
+
+// RateLimitMark says how a rate limit acted on a call: the X-Bobr-Rate-Limit header.
+type RateLimitMark struct {
+	Action string // RateLimitWaited, RateLimitRefused or RateLimitObserved
+	Name   string // the rate limit
+	Bucket string // "tenant=acme"; "" for a limit with no split_by
+	RPM    int    // the bucket's requests a minute
+}
+
+// RateLimitInput is one call as the rate limiter sees it.
+type RateLimitInput struct {
+	Project string
+	Snap    *Snapshot // the snapshot the call resolved on; its RateLimits are the limits in force
+	Call    RateLimitCall
+}
+
+// RateLimitTake is the rate limiter's answer for one call.
+type RateLimitTake struct {
+	Waited time.Duration  // how long the call waited for room; 0 for none
+	Mark   *RateLimitMark // nil when no limit waited, refused or would have acted
+	Err    error          // a *Refusal (429 rate_limited) or a canceled *VendorError; nil to go ahead
+}
+
+// RateLimiter takes one request from each rate limit that counts a call, after the response cache and before the
+// cache plan. It never reads the database and waits at most until ctx ends.
+type RateLimiter interface {
+	Take(ctx context.Context, in RateLimitInput) RateLimitTake
+}
+
+// FormatRateLimitHeader is the X-Bobr-Rate-Limit value for m, an RFC 8941 dictionary, for example
+// name="per-tenant", bucket="tenant=acme", rpm=60, action=waited. bucket is left out when empty. A nil m is "".
+func FormatRateLimitHeader(m *RateLimitMark) string {
+	if m == nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("name=" + sfString(m.Name))
+	if m.Bucket != "" {
+		b.WriteString(", bucket=" + sfString(m.Bucket))
+	}
+	b.WriteString(", rpm=" + strconv.Itoa(m.RPM))
+	action := sfString(m.Action)
+	if sfToken(m.Action) {
+		action = m.Action
+	}
+	b.WriteString(", action=" + action)
+	return b.String()
 }
