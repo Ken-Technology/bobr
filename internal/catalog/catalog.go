@@ -167,6 +167,11 @@ type Command struct {
 	// a whole object (variant list reads the operation), the list the CLI prints, as {"<items>": [...]} like the
 	// other lists. The CLI's --json prints the answer as it came.
 	ToolAnswer func(body []byte) ([]byte, error)
+	// Check, when set, reads a 2xx answer with the command's arguments before anything shows it, and its error
+	// refuses the answer: the CLI, under --json too, exits 5 with code unsupported, and the MCP tool answers that
+	// error. It catches an answer that ignored an argument, as a server older than the argument does with a query
+	// parameter it does not know, so the caller never takes it for the answer it asked for.
+	Check func(v Values, body []byte) error
 }
 
 // ToolName is the MCP tool name of c: its words joined by "_", each "-" in a word made "_" too, so every tool name

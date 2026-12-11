@@ -5,6 +5,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -25,6 +26,33 @@ func evalRunsPath(id ...string) string {
 		p += "/" + url.PathEscape(s)
 	}
 	return p
+}
+
+// evalListTenantOld is the error of an eval list by tenant whose answer holds a run of another tenant.
+const evalListTenantOld = "the server ignored tenant and answered runs of other tenants: listing eval runs by tenant needs a bobr server of v0.2.8 or newer"
+
+// checkEvalListTenant refuses an eval list by tenant whose answer holds a run of another tenant, or of none. A server
+// older than v0.2.8 ignores the tenant query parameter and answers every run of the project, which must never pass
+// for the tenant's runs. An answer it cannot read is the printer's to report.
+func checkEvalListTenant(v Values, body []byte) error {
+	tenant := v.String("tenant")
+	if tenant == "" {
+		return nil
+	}
+	var ans struct {
+		Runs []struct {
+			Tenant string `json:"tenant"`
+		} `json:"runs"`
+	}
+	if json.Unmarshal(body, &ans) != nil {
+		return nil
+	}
+	for _, r := range ans.Runs {
+		if r.Tenant != tenant {
+			return errors.New(evalListTenantOld)
+		}
+	}
+	return nil
 }
 
 // EvalStartArgs are the arguments of bobr eval start, which bobr eval run takes too.
@@ -92,6 +120,7 @@ func init() {
 			}
 			return Request{Method: "GET", Path: evalRunsPath(), Query: q}, nil
 		},
+		Check: checkEvalListTenant,
 		Print: func(w io.Writer, body []byte) error {
 			var ans struct {
 				Runs []core.EvalRun `json:"runs"`

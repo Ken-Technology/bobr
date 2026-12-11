@@ -479,6 +479,7 @@ A call that fails is still a result, with `isError: true` and the error in the t
 - a 200 answer that holds a failed call, such as a `prompt_run` whose column a test spend cap refused (`budget_exceeded` in `columns[0].error`), as it came: the answers for which the CLI exits 5 or 6;
 - `usage`: the arguments are wrong (a missing `reason`, a string for a number, an unknown argument, a line break in `reason`, neither or both of `trace` and `session` on `comment_list`), and nothing was sent. The message names arguments, not the CLI's flags: `name one target: trace or session`;
 - `unreachable`: `bobr mcp` could not reach the bobr server;
+- `unsupported`: the server answered without doing what an argument asked, as a server older than the argument does: `eval_list` with `tenant` against a server before v0.2.8;
 - `local`: a list tool above could not read the answer it got.
 
 These are the codes `bobr <command> --json` prints for the same failures, so an agent reads one set of codes. A tool name bobr does not have, or a message it cannot read, is a JSON-RPC error instead.

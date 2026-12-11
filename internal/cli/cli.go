@@ -221,6 +221,11 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 	if status >= 400 {
 		return answerError(env, asJSON, status, body)
 	}
+	if cmd.Check != nil {
+		if err := cmd.Check(v, body); err != nil {
+			return fail(env, asJSON, ExitAPI, CodeUnsupported, err.Error(), "")
+		}
+	}
 	printer := cmd.Print
 	if cmd.PrintArgs != nil {
 		printer = func(w io.Writer, b []byte) error { return cmd.PrintArgs(w, v, b) }

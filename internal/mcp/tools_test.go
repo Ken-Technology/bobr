@@ -200,3 +200,32 @@ func TestListToolsAnswerLists(t *testing.T) {
 		t.Errorf("member_list on an answer it cannot read: isError %v, text %q", isErr, text)
 	}
 }
+
+// eval_list with tenant refuses an answer that holds a run of another tenant, or of none, as a server older than the
+// filter gives, with the code the CLI prints for it; the tenant's runs alone, or no tenant asked, answer as before.
+func TestEvalListRefusesAnotherTenantsRuns(t *testing.T) {
+	s := mcp.New(catalog.All(), "test")
+	old := `{"runs":[{"id":"r1","tenant":"acme"},{"id":"r2"}]}`
+	for _, c := range []struct {
+		args    map[string]any
+		body    string
+		refused bool
+	}{
+		{map[string]any{"tenant": "acme"}, old, true},
+		{map[string]any{"tenant": "acme"}, `{"runs":[{"id":"r1","tenant":"acme"},{"id":"r2","tenant":"globex"}]}`, true},
+		{map[string]any{"tenant": "acme"}, `{"runs":[{"id":"r1","tenant":"acme"}]}`, false},
+		{map[string]any{"tenant": "acme"}, `{"runs":[]}`, false},
+		{map[string]any{}, old, false},
+	} {
+		d := &mcpFakeDoer{status: 200, body: c.body}
+		isErr, text := toolCall(t, s, d, "eval_list", c.args)
+		switch {
+		case len(d.got) != 1:
+			t.Errorf("%v on %s: %d requests, want 1", c.args, c.body, len(d.got))
+		case c.refused && (!isErr || !strings.Contains(text, `"unsupported"`) || !strings.Contains(text, "v0.2.8 or newer")):
+			t.Errorf("%v on %s: isError %v, text %s; want the unsupported error", c.args, c.body, isErr, text)
+		case !c.refused && (isErr || !strings.Contains(text, `"runs"`)):
+			t.Errorf("%v on %s: isError %v, text %s; want the runs", c.args, c.body, isErr, text)
+		}
+	}
+}

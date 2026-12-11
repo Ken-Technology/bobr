@@ -174,7 +174,7 @@ The CLI is built for people and for coding agents. An agent reads stdout as JSON
 | 2 | usage error: unknown command, unknown or missing flag, bad value; nothing was sent | fix the command line; `bobr <command> --help` or `bobr schema` |
 | 3 | no usable config or key, or bobr rejected the key (401) | fix `BOBR_URL`, `BOBR_KEY` or the config file; do not retry as is |
 | 4 | bobr could not be reached or did not answer in time | retry |
-| 5 | bobr answered a 4xx error other than 401 and 429 | do not retry the same command: read `error.code` and change the request |
+| 5 | bobr answered a 4xx error other than 401 and 429, or an answer that ignored an argument | do not retry the same command: read `error.code` and change the request |
 | 6 | bobr answered 429 or a 5xx error | retry later |
 | 7 | a check ran and failed | read what failed; fix it; do not retry as is |
 | 8 | a check could not decide yet | retry later, or decide by hand |
@@ -308,6 +308,7 @@ The CLI writes these codes itself, for failures that are not an answer from bobr
 | `config` | 3 | no usable connection: the config file, a URL that is not `http://` or `https://`, `BOBR_URL` without `BOBR_KEY`, no key at all, `HOME` |
 | `unreachable` | 4 | no answer from bobr |
 | `local` | 1 | a local step failed: standard input, a file to read, printing, saving |
+| `unsupported` | 5 | bobr answered without doing what an argument asked, as a server older than the argument does: `bobr eval list --tenant` against a server before v0.2.8 |
 | `http` | 3, 5 or 6 | an error answer whose body is not JSON |
 
 Every other code comes from bobr, as the admin API documents it (`api/openapi.yaml`): `unauthorized` (401, exit 3), `forbidden` (403), `not_found` (404), `invalid` (400, 413), `conflict` (409) and `check_failed` (409, a promotion check failed), all exit 5; `internal` (500) and `unavailable` (503), exit 6; and `no_change` (200, exit 0).
