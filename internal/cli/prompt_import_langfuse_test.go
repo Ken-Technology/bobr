@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakelangfuse"
 	"github.com/Ken-Technology/bobr/internal/langfuse"
@@ -498,5 +499,40 @@ func TestImportLangfuseOriginsNeedAdmin(t *testing.T) {
 	}
 	if stamps := importChanges(t, s, core.KindOrigin, ""); len(stamps) != 2 {
 		t.Fatalf("%d origin changes after a run that stamped nothing, want 2", len(stamps))
+	}
+}
+
+// behindClock is a clock that runs d behind the real one.
+type behindClock struct{ d time.Duration }
+
+func (c behindClock) Now() time.Time { return time.Now().Add(-c.d) }
+
+// TestImportLangfuseOriginAheadOfBobr: bobr's clock runs 30 seconds behind, and Langfuse dated a version 10 seconds
+// ago, so bobr refuses its origin as after now. The import writes that version with no origin and warns, and a
+// rerun with an admin key skips its stamp the same way; both finish.
+func TestImportLangfuseOriginAheadOfBobr(t *testing.T) {
+	recent := time.Now().Add(-10 * time.Second).UTC()
+	f := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "dated/recent", Versions: []langfuse.Prompt{
+		{Type: "text", Prompt: json.RawMessage(`"Text A."`), CreatedAt: &recent, CreatedBy: "alice"},
+	}}}}
+	s := servertest.Start(t, func(p *api.Parts) { p.Clock = behindClock{30 * time.Second} })
+	lf := fakelangfuse.Start(t, fakelangfuse.WithFixture(f))
+	s.Env["LANGFUSE_SECRET_KEY"] = lf.SecretKey
+	skipped := "warning: origin of Langfuse prompt dated/recent v1 not kept"
+
+	out, errOut, code := s.CLI(t, importArgs(lf)...)
+	if code != 0 || !strings.Contains(out, "1 versions imported, 0 labels moved, 0 origins stamped") || strings.Count(out, skipped) != 1 {
+		t.Fatalf("import: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	if cs := importChanges(t, s, core.KindPrompt, "dated/recent"); len(cs) != 1 || cs[0].OriginAt != nil {
+		t.Fatalf("changes %+v, want one with no origin", cs)
+	}
+
+	out, errOut, code = s.CLI(t, importArgs(lf)...)
+	if code != 0 || !strings.Contains(out, "0 versions imported, 0 labels moved, 0 origins stamped") || strings.Count(out, skipped) != 1 {
+		t.Fatalf("rerun: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	if stamps := importChanges(t, s, core.KindOrigin, ""); len(stamps) != 0 {
+		t.Fatalf("origin changes %+v, want none", stamps)
 	}
 }

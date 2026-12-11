@@ -292,9 +292,13 @@ func (b *bobrTarget) Put(ctx context.Context, kind core.Kind, name string, spec 
 	}
 	err = b.send(ctx, localRequest{Method: "PUT", Path: objectsPath(kind, name), Header: header, Body: body}, &answer)
 	var refused *bobrAnswer
-	if origin != nil && errors.As(err, &refused) && refused.status == http.StatusForbidden &&
-		bytes.Contains(refused.body, []byte(core.HeaderOriginAt)) {
-		return 0, false, promptimport.ErrOriginRefused
+	if origin != nil && errors.As(err, &refused) && bytes.Contains(refused.body, []byte(core.HeaderOriginAt)) {
+		switch refused.status {
+		case http.StatusForbidden: // a key below admin
+			return 0, false, promptimport.ErrOriginRefused
+		case http.StatusBadRequest: // after bobr's now: a clock ahead of bobr's
+			return 0, false, promptimport.ErrOriginTime
+		}
 	}
 	if err != nil {
 		return 0, false, err
@@ -313,9 +317,17 @@ func (b *bobrTarget) SetOrigin(ctx context.Context, changeID int64, o promptimpo
 	}
 	var ch core.Change
 	err = b.send(ctx, localRequest{Method: "PATCH", Path: "/admin/v1/changes/" + strconv.FormatInt(changeID, 10) + "/origin", Body: body}, &ch)
-	var refused *bobrAnswer
-	if errors.As(err, &refused) && refused.status == http.StatusForbidden {
+	var answer *bobrAnswer
+	if !errors.As(err, &answer) {
+		return err
+	}
+	switch answer.status {
+	case http.StatusForbidden:
 		return promptimport.ErrOriginRefused
+	case http.StatusBadRequest:
+		if bytes.Contains(answer.body, []byte("origin_at")) { // after bobr's now: a clock ahead of bobr's
+			return promptimport.ErrOriginTime
+		}
 	}
 	return err
 }
