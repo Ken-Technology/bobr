@@ -516,21 +516,27 @@ func (b *Batch) Cancel(ctx context.Context, t core.Target, ref core.VendorBatchR
 	return err
 }
 
-// findPages is the most pages of 100 batches Find reads.
+// findPages is the most pages of findLimit batches Find reads.
 const findPages = 10
+
+// findLimit is the limit Find asks each page of the vendor's batch list for.
+const findLimit = 100
 
 // Find lists the vendor's batches newest first, stops at the first created before since (to the second, as the
 // vendor stamps them), and answers the one whose metadata.bobr_chunk is chunkID, or nil. A batch with no
 // created_at is read past, not stopped at. When findPages pages do not reach since, it answers an error, not
-// nil: the batch may be further back, and a nil would send the chunk again and pay for it twice. An empty chunkID
-// answers nil at once: it would match a batch that is not bobr's. rows is not used by this API.
+// nil: the batch may be further back, and a nil would send the chunk again and pay for it twice. A vendor that
+// answers a bare list instead of a list object gives no order and no next page: Find reads all of it, skipping
+// the batches created before since without stopping there, and when the chunk is not in a list of findLimit or
+// more batches it answers the same error, as the list may be cut at the limit. An empty chunkID answers nil at
+// once: it would match a batch that is not bobr's. rows is not used by this API.
 func (b *Batch) Find(ctx context.Context, t core.Target, chunkID string, since time.Time, rows int) (*core.VendorBatchRef, error) {
 	if chunkID == "" {
 		return nil, nil
 	}
 	after := ""
 	for range findPages {
-		path := "/batches?limit=100"
+		path := "/batches?limit=" + strconv.Itoa(findLimit)
 		if after != "" {
 			path += "&after=" + url.QueryEscape(after)
 		}
@@ -544,11 +550,18 @@ func (b *Batch) Find(ctx context.Context, t core.Target, chunkID string, since t
 			return nil, err
 		}
 		// OpenAI answers a list object; some vendors shaped like it answer a bare list, which is all one page.
-		if json.Unmarshal(raw, &page) != nil && json.Unmarshal(raw, &page.Data) != nil {
-			return nil, badAnswer(core.ErrBadOutput, "the vendor's answer is not the JSON object of its batch API")
+		bare := false
+		if json.Unmarshal(raw, &page) != nil {
+			if json.Unmarshal(raw, &page.Data) != nil {
+				return nil, badAnswer(core.ErrBadOutput, "the vendor's answer is not the JSON object of its batch API")
+			}
+			bare = true
 		}
 		for _, obj := range page.Data {
 			if at := obj.created(); !since.IsZero() && at > 0 && at < float64(since.Unix()) {
+				if bare {
+					continue
+				}
 				return nil, nil
 			}
 			if chunk, _ := obj.Metadata["bobr_chunk"].(string); chunk == chunkID && obj.ID != "" {
@@ -559,7 +572,10 @@ func (b *Batch) Find(ctx context.Context, t core.Target, chunkID string, since t
 				return ref, nil
 			}
 		}
-		if !page.HasMore {
+		if bare && len(page.Data) >= findLimit {
+			return nil, errFindIncomplete
+		}
+		if bare || !page.HasMore {
 			return nil, nil
 		}
 		after = page.LastID
@@ -573,8 +589,10 @@ func (b *Batch) Find(ctx context.Context, t core.Target, chunkID string, since t
 	return nil, errFindIncomplete
 }
 
-// errFindIncomplete is Find's answer when the vendor's batch list was not read back to since.
-var errFindIncomplete = errors.New("the vendor's batch list was not read back to the chunk's creation in " + strconv.Itoa(findPages) + " pages")
+// errFindIncomplete is Find's answer when the vendor's batch list was not read back to since: findPages pages did
+// not reach it, or a bare list was as long as the limit asked for.
+var errFindIncomplete = errors.New("the vendor's batch list was not read back to the chunk's creation: bobr reads at most " +
+	strconv.Itoa(findPages) + " pages of " + strconv.Itoa(findLimit) + " batches, and a bare list of " + strconv.Itoa(findLimit) + " may be cut")
 
 // Delete deletes the batch's files: those of ref (its input file) and the output and error files the vendor
 // names for it. A file or batch already gone is fine. Every file is tried; the first other error is answered.

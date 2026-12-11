@@ -85,7 +85,7 @@ The `openai` API reads the ways vendors shaped like OpenAI's differ in their ans
 bobr set vendor vendor-b --patch '{"batch": {"api": "openai", "upload_path": "/files/upload", "file_purpose": "batch-api", "file_name_field": "file_name"}}' --reason "vendor-b uploads batch files at /files/upload"
 ```
 
-bobr finds a batch whose create got no answer by `metadata.bobr_chunk`. A vendor that drops a batch's metadata cannot be searched that way, so such a chunk is sent again.
+bobr finds a batch whose create got no answer by `metadata.bobr_chunk`. A vendor that drops a batch's metadata cannot be searched that way, so such a chunk is sent again. A batch list answered as a bare list is read whole, in no assumed order; when it holds 100 batches or more and none is the chunk's, the list may be cut, so bobr does not send the chunk again and looks again on the next round.
 
 A new vendor with no `expected_minutes` gets no batch work for a deadline under a day until 10 of its batches have run: bobr does not guess that a vendor is fast. A vendor write needs role `admin`.
 
