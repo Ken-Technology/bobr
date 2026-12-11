@@ -34,7 +34,7 @@ func okEnd() core.CallEnd {
 		Trace:     core.TraceContext{TraceID: testTrace, ParentID: testParent, Sampled: true},
 		Resolved:  &core.Resolved{Settings: core.Settings{MaxTokens: 100, Temperature: &temp}},
 		StartedAt: t0, EndedAt: t0.Add(500 * time.Millisecond), FirstChunkAt: t0.Add(250 * time.Millisecond),
-		Rows: []core.CallRow{okRow(testCall, 1)},
+		Rows: []core.CallRow{okRow(testCall, 1)}, MaxTokens: map[string]int{testCall: 100},
 	}
 }
 
@@ -413,4 +413,26 @@ func TestBuildSpansNoSecret(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestAttemptSpanMaxTokens: an attempt's gen_ai.request.max_tokens is what it sent, after its route entry's cap,
+// not the operation's setting; an attempt that sent none has none.
+func TestAttemptSpanMaxTokens(t *testing.T) {
+	end := okEnd()
+	end.Resolved.Settings.MaxTokens = 9000 // the operation's, which the entry capped at 3000
+	second := okRow("0198a0b4-7c3d-7e5f-9a1b-2c3d4e5f6a7c", 2)
+	end.Rows = append(end.Rows, second)
+	end.MaxTokens = map[string]int{testCall: 3000} // the second attempt sent none
+	spans := BuildSpans(end, SpanInput{})
+	if len(spans) != 3 {
+		t.Fatalf("%d spans, want 3", len(spans))
+	}
+	wantAttrs(t, "first attempt", attrsOf(spans[1]), map[string]any{"gen_ai.request.max_tokens": int64(3000)})
+	wantAttrs(t, "second attempt", attrsOf(spans[2]), map[string]any{"gen_ai.request.max_tokens": nil})
+
+	// No operation setting: the entry's own bound, which the call sent.
+	end = okEnd()
+	end.Resolved.Settings.MaxTokens = 0
+	end.MaxTokens = map[string]int{testCall: 2000}
+	wantAttrs(t, "entry bound", attrsOf(BuildSpans(end, SpanInput{})[1]), map[string]any{"gen_ai.request.max_tokens": int64(2000)})
 }

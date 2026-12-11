@@ -6149,13 +6149,22 @@ export interface components {
             /**
              * @description The most output tokens a call asks for at this entry: the call's
              *     `max_tokens` (after the registry's) when it is lower, else this.
-             *     A call that sets none sends this. Absent means no bound.
+             *     A call that sets none sends this. The `max_output_tokens` of the
+             *     capabilities that apply at the entry lowers it when smaller.
+             *     0 or absent means no bound. Chat calls only: a write is refused
+             *     on a model whose `types` include no `chat`.
              */
             max_tokens?: number;
             /**
              * @description The thinking level a call runs with at this entry, in place of the
              *     call's own (the registry's or the request's); the entry's
-             *     capabilities map it like any level. Absent keeps the call's.
+             *     capabilities map it like any level. Absent keeps the call's. At
+             *     any entry, a level whose thinking budget is at or above the max
+             *     tokens sent steps down to the highest declared level whose budget
+             *     fits, else to none when declared, else to no thinking control. A
+             *     write is refused when this level's budget is at or above the
+             *     entry's own `max_tokens`, and on a model whose `types` include no
+             *     `chat`: only chat calls read it.
              */
             reasoning?: components["schemas"]["ThinkingLevel"];
             /**
@@ -11432,7 +11441,15 @@ export interface components {
             variant?: string;
             prompt?: components["schemas"]["PromptRef"];
             draft?: components["schemas"]["PromptSpec"];
+            /**
+             * @description The column's thinking level. It wins over the registry's and over
+             *     a route entry's `reasoning`.
+             */
             thinking?: components["schemas"]["ThinkingLevel"];
+            /**
+             * @description The column's max tokens; 0 or absent for none. It wins over the
+             *     registry's and over a route entry's `max_tokens`.
+             */
             max_tokens?: number;
             temperature?: number;
         };
@@ -11459,7 +11476,8 @@ export interface components {
             prompt?: components["schemas"]["PromptVersionRef"];
             /**
              * @description The request as the vendor got it: the system and messages after
-             *     the prompt fill, without the variables.
+             *     the prompt fill, without the variables, and the max tokens and
+             *     thinking level the last attempt sent, after its route entry's caps.
              */
             request?: components["schemas"]["Request"];
             response?: components["schemas"]["Response"];

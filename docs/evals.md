@@ -171,6 +171,8 @@ A candidate is one way to produce an answer:
 
 The CLI reads the file of a `settings:` or `file:` candidate and sends its text, so the file only has to exist where you run the command.
 
+A candidate's own `thinking` or `max_tokens` wins over a route entry's `reasoning` and `max_tokens` ([Cap max tokens and reasoning per entry](concepts/models-vendors-and-routes.md#cap-max-tokens-and-reasoning-per-entry)), so `model:small-1,thinking=low` and `model:small-1,thinking=high` run at different levels even on a route whose entries set their own. A candidate that sets neither runs with the entries' caps, as production does. Each attempt's row shows the level it sent in `thinking_sent`.
+
 A `settings:` candidate can pin any saved version of a prompt, labelled or not, such as `{"prompt": {"name": "support/reply-system", "version": 3}}`. The server reads that version once per run and fills it into the run's own calls, never into a judge's. A run the CLI executes (one with a `runner:` candidate) sends the settings with each call instead, and a call fills only a version that a label or a binding holds, or the newest, so each item on an older version fails with `not_found`.
 
 A `file:` candidate runs the stored prompts. A file whose `prompt` or `prompt_labels` documents differ from the stored ones is refused with 400 `invalid`; to measure a new prompt version, save it and pin it in a `settings:` candidate. Documents equal to the stored ones, as `bobr export` writes them, pass.

@@ -118,8 +118,8 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 				kept = append(kept, offer)
 			}
 			seen[rv.Vendor] = true
-			// The entry's request caps stay: max_tokens only bounds what a call asks, and the new capabilities map
-			// reasoning to a level the new model accepts.
+			// The entry's request caps stay: max_tokens bounds what a call asks, and the new capabilities map
+			// reasoning to a level the new model accepts (one whose budget no longer fits goes, below).
 			nv := rv
 			// The new model's capabilities decide what the entry accepts: its own capabilities and no_temperature go.
 			nv.VendorModel, nv.Capabilities, nv.NoTemperature, nv.Price = l.VendorModel, nil, nil, nil
@@ -144,6 +144,15 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 		out.ReserveMS = from.ReserveMS
 	}
 	out.Capabilities = buildCapabilities(from, m, kept)
+	// An entry's reasoning that the new capabilities give a thinking budget at or above its max_tokens goes: a write
+	// would refuse it, and a call there would step it down anyway.
+	for i := range out.Route {
+		for j := range out.Route[i].Vendors {
+			if rv := &out.Route[i].Vendors[j]; !rv.ReasoningFits(out.Capabilities) {
+				rv.Reasoning = core.ThinkingUnset
+			}
+		}
+	}
 	return out, nil
 }
 

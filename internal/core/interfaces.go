@@ -510,10 +510,14 @@ type Attempt struct {
 	HTTPStatus int
 	// ThinkingSent is the level sent to this target: ThinkingMapper.Map of the
 	// target's capabilities (Target.Route.Capabilities when set, else the
-	// model's) and the level asked. Empty when nothing was sent.
+	// model's) and the level asked, stepped down until its thinking budget fits under MaxTokens
+	// (Capabilities.ThinkingWithin). Empty when nothing was sent.
 	ThinkingSent ThinkingLevel
-	Committed    bool        // a stream already sent its first chunk; the router stops after this attempt whatever Err says
-	Budget       *BudgetMark // how a budget acted on this attempt; nil for none. Set by an admitter or a router wrapper.
+	// MaxTokens is the max tokens sent to this target, after its route entry's cap; 0 when none was sent or the
+	// call sent no chat request.
+	MaxTokens int
+	Committed bool        // a stream already sent its first chunk; the router stops after this attempt whatever Err says
+	Budget    *BudgetMark // how a budget acted on this attempt; nil for none. Set by an admitter or a router wrapper.
 }
 
 // Send performs one attempt. The route engine calls it once per target it tries.

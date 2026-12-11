@@ -162,8 +162,8 @@ func attemptSpan(end core.CallEnd, r core.CallRow, traceID, parent []byte, in Sp
 	a.str(semconv.GenAIOperationName, op)
 	a.str(semconv.GenAIProviderName, provider)
 	a.str(semconv.GenAIRequestModel, r.VendorModel)
-	if end.Resolved != nil && end.Resolved.Settings.MaxTokens > 0 {
-		a.int(semconv.GenAIRequestMaxTokens, int64(end.Resolved.Settings.MaxTokens))
+	if n := end.MaxTokens[r.ID]; n > 0 { // what the attempt sent: its route entry's max_tokens caps the call's
+		a.int(semconv.GenAIRequestMaxTokens, int64(n))
 	}
 	if end.Resolved != nil && end.Resolved.Settings.Temperature != nil {
 		a.double(semconv.GenAIRequestTemperature, *end.Resolved.Settings.Temperature)

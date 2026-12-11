@@ -144,7 +144,7 @@ func TestChunks(t *testing.T) {
 		}{{"fake-a@batch", 30}, {"fake-b@batch", 20}} {
 			tot := p.Targets[i]
 			if tot.Target.String() != want.key || tot.Rows != want.rows || tot.AtRisk != 0 || !tot.EstFinish.Equal(now.Add(time.Minute)) ||
-				!near(tot.EstUSD, rowsUSD(halfPrice, rowsOf(0, want.rows))) {
+				!near(tot.EstUSD, rowsUSD(core.PlanTarget{Price: halfPrice}, rowsOf(0, want.rows))) {
 				t.Fatalf("total %d %+v", i, tot)
 			}
 			sum += tot.EstUSD

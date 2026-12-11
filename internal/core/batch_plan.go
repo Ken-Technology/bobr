@@ -47,6 +47,18 @@ type PlanTarget struct {
 	Unpriced bool  // a flex or batch entry with no price of its own
 	Capacity Capacity
 	Stats    TargetStats
+	// MaxTokens is the most output tokens a row asks for at the target: its route entry's max_tokens bound
+	// (RouteVendor.MaxTokensFor with no call value); 0 for none.
+	MaxTokens int
+}
+
+// OutputTokens is the output tokens a row estimated at est is priced at on t: est, or MaxTokens when that is
+// lower, since the entry never lets the row ask for more.
+func (t PlanTarget) OutputTokens(est int) int {
+	if t.MaxTokens > 0 && est > t.MaxTokens {
+		return t.MaxTokens
+	}
+	return est
 }
 
 // Capacity is what a target can still take.

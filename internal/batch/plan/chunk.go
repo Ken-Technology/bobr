@@ -156,7 +156,7 @@ func (p *planner) emit(gp *groupPlan) float64 {
 				placed += len(ch.rows)
 				a := p.assignment(gp.g, t, ch, c.atRisk)
 				if firstSync != nil {
-					syncEq += rowsUSD(firstSync.Price, ch.rows)
+					syncEq += rowsUSD(*firstSync, ch.rows)
 				} else {
 					syncEq += a.EstUSD
 				}
@@ -176,7 +176,7 @@ func (p *planner) assignment(g core.PlanGroup, t core.PlanTarget, ch chunk, atRi
 	rows := slices.Clone(ch.rows)
 	slices.SortStableFunc(rows, func(a, b core.PlanRow) int { return cmp.Compare(a.Seq, b.Seq) })
 	a := core.Assignment{Target: t.Key, Model: g.Model, Tier: t.Tier, Rows: make([]int64, len(rows)), Bytes: ch.bytes,
-		EstUSD: rowsUSD(t.Price, rows), AtRisk: atRisk}
+		EstUSD: rowsUSD(t, rows), AtRisk: atRisk}
 	for i, r := range rows {
 		a.Rows[i] = r.Seq
 	}

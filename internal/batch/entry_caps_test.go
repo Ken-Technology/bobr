@@ -58,3 +58,43 @@ func TestPrepareRowEntryCaps(t *testing.T) {
 		}
 	}
 }
+
+// A vendor batch line at an entry capped below the thinking budget of its level sends the highest level whose
+// budget fits, as a live call there does, and records the level it ran with and the one it sent.
+func TestPrepareRowEntryCapBelowThinkingBudget(t *testing.T) {
+	tk := prepTick(t)
+	job := &core.BatchJob{ID: core.NewID(), Project: "p1", Operation: "support.reply"}
+	tg := prepTarget()
+	tg.Route.MaxTokens = 3000
+	tg.Route.Capabilities = &core.Capabilities{ThinkingLevels: []core.ThinkingLevel{core.ThinkingLow, core.ThinkingMedium, core.ThinkingHigh},
+		ThinkingBudgets: map[core.ThinkingLevel]int{core.ThinkingLow: 1024, core.ThinkingMedium: 2048, core.ThinkingHigh: 4096}}
+	res := prepResolved()
+	res.Settings.MaxTokens, res.Settings.Thinking = 0, core.ThinkingHigh
+	req := callerRequest("text of row 5")
+	p, fail, refused := prepareRow(context.Background(), tk, job, res, tg, sealedRow(t, tk, job.ID, 5, 0, req))
+	if fail != nil || refused {
+		t.Fatalf("prepare failed: %+v %v", fail, refused)
+	}
+	got := p.Item.Request
+	if got.MaxTokens != 3000 || got.Thinking != core.ThinkingMedium || p.ThinkingAsked != core.ThinkingHigh || p.ThinkingSent != core.ThinkingMedium {
+		t.Fatalf("max tokens %d, thinking %q, asked %q, sent %q; want 3000, medium, high, medium", got.MaxTokens, got.Thinking,
+			p.ThinkingAsked, p.ThinkingSent)
+	}
+	if sent := callSends(t, res, tg, callerRequest("text of row 5")); !reflect.DeepEqual(sent, got) {
+		t.Fatalf("the vendor batch item differs from what Call sends:\n item %+v\n call %+v", got, sent)
+	}
+}
+
+// A plan target carries its route entry's max_tokens bound, lowered to the max output of the capabilities that
+// apply there, so the plan never prices a row's output above what the entry lets it ask.
+func TestTargetEntryMaxTokens(t *testing.T) {
+	b := targetBuilder{t: prepTick(t), job: &core.BatchJob{Project: "p1"}, snap: &core.Snapshot{}, conf: 0.95}
+	res := prepResolved()
+	res.Model.Capabilities.MaxOutputTokens = 4096
+	for _, c := range []struct{ entry, want int }{{2000, 2000}, {32000, 4096}, {0, 0}} {
+		rv := core.RouteVendor{Vendor: "fake-a", VendorModel: "small-1", MaxTokens: c.entry}
+		if pt := b.target(context.Background(), res, offer{lane: core.LaneSync, rv: rv}); pt.MaxTokens != c.want {
+			t.Errorf("entry max_tokens %d: target max tokens %d, want %d", c.entry, pt.MaxTokens, c.want)
+		}
+	}
+}

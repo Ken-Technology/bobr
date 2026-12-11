@@ -227,8 +227,8 @@ func catchupLacks(spec core.ModelSpec, offer core.Offer, hasOffer bool) string {
 
 // catchupEntry is the route entry built for a vendor from the template entry, as buildSpec builds one: the id the
 // vendor lists, the template's weight, limits, rules, service tier, lane, timeout and request caps (max_tokens,
-// reasoning), and the price by the source
-// rule; the price is the entry's own only when it differs from the model's.
+// reasoning, the latter left out when spec's capabilities give it a thinking budget at or above max_tokens), and the
+// price by the source rule; the price is the entry's own only when it differs from the model's.
 func catchupEntry(snap *core.Snapshot, from, spec core.ModelSpec, tv core.RouteVendor, l core.Listing, offer core.Offer,
 	hasOffer bool) core.RouteVendor {
 	nv := tv
@@ -236,6 +236,9 @@ func catchupEntry(snap *core.Snapshot, from, spec core.ModelSpec, tv core.RouteV
 	nv.VendorModel, nv.Capabilities, nv.NoTemperature, nv.Price = l.VendorModel, nil, nil, nil
 	nv.On = maps.Clone(tv.On)
 	nv.Credential, nv.Send = "", nil // output only, never written
+	if !nv.ReasoningFits(spec.Capabilities) {
+		nv.Reasoning = core.ThinkingUnset // a write would refuse it
+	}
 	price := buildPrice(snap.Vendors[tv.Vendor].Catalog, offer, hasOffer, l, from, tv)
 	if !reflect.DeepEqual(price, spec.Price) {
 		nv.Price = &price
