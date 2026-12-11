@@ -283,6 +283,8 @@ func (a *API) Routes() []Route {
 		{"POST /admin/v1/eval/labels/{item}/submit", core.RoleChange, FormatAdmin, a.submitLabel},
 		{"POST /admin/v1/eval/labels/{item}/skip", core.RoleChange, FormatAdmin, a.skipLabel},
 		{"POST /v1/scores", core.RoleCall, FormatAdmin, a.postScores},
+		{"DELETE /v1/scores/{id}", core.RoleCall, FormatAdmin, a.deleteScore},
+		{"DELETE /v1/scores", core.RoleCall, FormatAdmin, a.deleteScoreByExternalID},
 		{"GET /admin/v1/calls/{id}/scores", core.RoleRead, FormatAdmin, a.listCallScores},
 
 		// observability: agent traces.

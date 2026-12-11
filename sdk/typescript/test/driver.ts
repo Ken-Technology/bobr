@@ -197,6 +197,11 @@ async function handle(m: Msg): Promise<Msg> {
       if (!r.ok) throw r.error; // answered as a failed method
       return { ok: true, score: r.score };
     }
+    case "score_delete": {
+      const r = await client.deleteScore(m.external_id ? { externalId: m.external_id } : m.id);
+      if (!r.ok) throw r.error; // answered as a failed method
+      return { ok: true };
+    }
     case "prompt_get":
       return promptAnswer(await client.prompts.get(m.name, { label: m.label, version: m.version, fallback: m.fallback }));
     case "prompt_render": {

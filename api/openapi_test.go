@@ -175,6 +175,8 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/eval/labels/{item}/submit", "change"},
 	{"POST", "/admin/v1/eval/labels/{item}/skip", "change"},
 	{"POST", "/v1/scores", "call"},
+	{"DELETE", "/v1/scores", "call"},
+	{"DELETE", "/v1/scores/{id}", "call"},
 	{"GET", "/admin/v1/calls/{id}/scores", "read"},
 
 	// ab:

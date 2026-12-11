@@ -1871,7 +1871,39 @@ export interface paths {
          *     `X-Bobr-Reason` and has no dry run.
          */
         post: operations["postScores"];
-        delete?: never;
+        /**
+         * Withdraw a score by its external id
+         * @description Deletes the score an app posted with this `external_id`, so an app that
+         *     never kept bobr's score id can still take its score back, such as when a
+         *     person clears a rating. It is gone at once from every score list, eval
+         *     readout and A/B score sum; a stored A/B report drops it when it is next
+         *     computed. A repeat answers 404.
+         */
+        delete: operations["deleteScoreByExternalId"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scores/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The score's `id`, as `POST /v1/scores` answered it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw a score
+         * @description Deletes a score an app posted (source `feedback`), as `DELETE
+         *     /v1/scores?external_id=` does by the app's own id. A repeat answers 404.
+         */
+        delete: operations["deleteScore"];
         options?: never;
         head?: never;
         patch?: never;
@@ -13768,6 +13800,18 @@ export interface components {
             };
         };
         /**
+         * @description The score is not one an app posted: a judge, human, code or imported
+         *     score, or one on a run result. It stays. Code `conflict`.
+         */
+        ScoreNotOwn: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
          * @description An error of `POST /otlp/v1/traces`: an OTLP `google.rpc.Status`, in
          *     the encoding of the request (JSON when its `Content-Type` was
          *     neither).
@@ -18404,6 +18448,58 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    deleteScoreByExternalId: {
+        parameters: {
+            query: {
+                /** @description The `external_id` the score was posted with. */
+                external_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ScoreNotOwn"];
+        };
+    };
+    deleteScore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The score's `id`, as `POST /v1/scores` answered it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ScoreNotOwn"];
         };
     };
     listCallScores: {

@@ -121,3 +121,36 @@ func (a *API) listCallScores(w http.ResponseWriter, r *http.Request) {
 		Scores []core.Score `json:"scores"`
 	}{scores})
 }
+
+// deleteScore answers DELETE /v1/scores/{id}: withdraws an app's own score in the key's project.
+func (a *API) deleteScore(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !core.ValidID(id) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "the score id must be a UUID")
+		return
+	}
+	a.withdrawScore(w, r, id, "")
+}
+
+// deleteScoreByExternalID answers DELETE /v1/scores?external_id=: withdraws the score an app posted with that
+// external id, so an app that never kept bobr's id can still take its score back.
+func (a *API) deleteScoreByExternalID(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	ext := q.Get("external_id")
+	if ext == "" || len(q["external_id"]) > 1 || !plainText(ext, scoreMaxExternal) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid",
+			fmt.Sprintf("external_id must be given once, 1 to %d bytes of plain text", scoreMaxExternal))
+		return
+	}
+	a.withdrawScore(w, r, "", ext)
+}
+
+// withdrawScore deletes the score and answers 204: 404 when the key's project holds none, 409 when it is not a
+// score an app posted. It writes no change row, as posting one writes none.
+func (a *API) withdrawScore(w http.ResponseWriter, r *http.Request, id, externalID string) {
+	if err := a.p.Store.DeleteScore(r.Context(), principal(r).Project, id, externalID); err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

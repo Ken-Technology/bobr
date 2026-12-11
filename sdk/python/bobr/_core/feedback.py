@@ -17,6 +17,7 @@ import re
 from collections.abc import Generator
 from datetime import datetime, timezone
 from typing import Any, Literal, cast
+from urllib.parse import quote, urlencode
 
 from bobr._core import call
 from bobr._core.effects import HTTPRequest, HTTPResponse, NoAnswer
@@ -147,3 +148,19 @@ def score(
     if not isinstance(first, dict):
         raise BadResponse("bad_response", "bobr's scores answer holds no score", status=200)
     return ScoreResult(ok=True, score=cast(Score, first))
+
+
+def delete_score(
+    state: State, score_id: str | None = None, *, external_id: str | None = None
+) -> Generator[HTTPRequest, HTTPResponse | NoAnswer, ScoreResult]:
+    """R20: withdraw one score, once: DELETE /v1/scores?external_id= when external_id is set, else DELETE
+    /v1/scores/<score_id>. Any answer but 204 fails as report() fails."""
+    if external_id:
+        path = "/v1/scores?" + urlencode({"external_id": external_id})
+    else:
+        path = "/v1/scores/" + quote(score_id or "", safe="")
+    headers = {"Authorization": f"Bearer {state.key}", "Accept": "application/json"}
+    answer = yield HTTPRequest("DELETE", f"{state.url}{path}", headers)
+    if isinstance(answer, NoAnswer) or answer.status != 204:
+        raise call.read_error(answer)
+    return ScoreResult(ok=True)

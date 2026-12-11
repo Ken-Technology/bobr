@@ -160,6 +160,7 @@ func init() {
 // evals 22: score add posts a score on a call without being a Write command.
 func init() {
 	contractNotAudited["score add"] = "posts a score on a call, which is data like an outcome: it changes no config"
+	contractNotAudited["score delete"] = "withdraws a score an app posted, which is data: it changes no config"
 }
 
 // evals 13: eval backfill's --since must be a time ago or a time, and it posts without being a Write command.
@@ -283,6 +284,7 @@ func contractErrorCode(v map[string]any) string {
 func init() {
 	contractArgs["score add"] = []string{"--call", "sample-1", "--name", "sample-1"}
 	contractArgs["score list"] = []string{"--call", "sample-1"}
+	contractArgs["score delete"] = []string{"sample-1"} // its id is optional, given --external-id
 }
 
 // contractWith returns line with more words after it, without touching line.

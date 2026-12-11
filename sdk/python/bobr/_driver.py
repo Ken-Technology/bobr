@@ -269,6 +269,13 @@ def score_json(r: bobr.ScoreResult) -> Msg:
     return {"ok": True, "score": r.score}
 
 
+def deleted_json(r: bobr.ScoreResult) -> Msg:
+    """A score_delete answer; a result that holds an error is raised, as for an outcome."""
+    if r.error is not None:
+        raise r.error
+    return {"ok": True}
+
+
 @contextlib.contextmanager
 def in_span(m: Msg) -> Generator[Msg, None, None]:
     """With active_span, run the block inside a new span that is a child of active_span.traceparent: its trace id
@@ -567,6 +574,11 @@ def op_score(client: bobr.Client, m: Msg) -> Msg:
     return score_json(client.score(m.get("call_id"), name=m["name"], **media_options(m, SCORE_OPTIONS)))
 
 
+def op_score_delete(client: bobr.Client, m: Msg) -> Msg:
+    """score_delete: one Client.delete_score."""
+    return deleted_json(client.delete_score(m.get("id"), external_id=m.get("external_id")))
+
+
 def op_trace(client: bobr.Client, m: Msg) -> Msg:
     """trace: the steps inside one trace, each call through Client.call."""
     return run_trace(m, lambda s: op_call(client, s))
@@ -621,6 +633,7 @@ OPS: dict[str, Callable[[bobr.Client, Msg], Msg]] = {
     "prompt_preload": op_prompt_preload,
     "outcome": op_outcome,
     "score": op_score,
+    "score_delete": op_score_delete,
     "batch_submit": op_batch_submit,
     "batch_show": op_batch_show,
     "batch_results": op_batch_results,
@@ -716,6 +729,11 @@ async def async_op_score(client: bobr.AsyncClient, m: Msg) -> Msg:
     return score_json(await client.score(m.get("call_id"), name=m["name"], **media_options(m, SCORE_OPTIONS)))
 
 
+async def async_op_score_delete(client: bobr.AsyncClient, m: Msg) -> Msg:
+    """score_delete: one AsyncClient.delete_score."""
+    return deleted_json(await client.delete_score(m.get("id"), external_id=m.get("external_id")))
+
+
 async def async_op_trace(client: bobr.AsyncClient, m: Msg) -> Msg:
     """trace: the steps inside one trace, each call through AsyncClient.call."""
     return await async_run_trace(m, lambda s: async_op_call(client, s))
@@ -755,6 +773,7 @@ ASYNC_OPS: dict[str, Callable[[bobr.AsyncClient, Msg], Awaitable[Msg]]] = {
     "prompt_preload": async_op_prompt_preload,
     "outcome": async_op_outcome,
     "score": async_op_score,
+    "score_delete": async_op_score_delete,
     "batch_submit": async_op_batch_submit,
     "batch_show": async_op_batch_show,
     "batch_results": async_op_batch_results,
