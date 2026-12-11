@@ -194,6 +194,10 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/ab/archive/import", core.RoleAdmin, FormatAdmin, a.importABArchive},
 
+		{"GET /admin/v1/ab/archive", core.RoleRead, FormatAdmin, a.listABArchive},
+
+		{"GET /admin/v1/ab/archive/{name}", core.RoleRead, FormatAdmin, a.getABArchive},
+
 		// tenancy: the tenancy workstream's routes; each handler checks the rest of who may use it.
 		{"PUT /admin/v1/tenants/{tenant}/keys/{vendor}", core.RoleCall, FormatAdmin, a.putTenantKey},
 

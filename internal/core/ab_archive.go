@@ -87,3 +87,47 @@ type ABArchiveResult struct {
 	DryRun             bool                      `json:"dry_run"`
 	UnknownExperiments []string                  `json:"unknown_experiments,omitempty"`
 }
+
+// ABArchiveFilter narrows a list of the A/B archive. "" filters nothing.
+type ABArchiveFilter struct {
+	Tenant string
+	Kind   string
+	Limit  int // 1 to 500; 0 is 50
+	Cursor string
+}
+
+// ABArchiveSummary is one archived experiment in a list.
+type ABArchiveSummary struct {
+	Name          string     `json:"name"`
+	Tenant        string     `json:"tenant"`
+	Kind          string     `json:"kind"`
+	Title         string     `json:"title"`
+	Status        string     `json:"status"`
+	PrimaryMetric string     `json:"primary_metric"`
+	Arms          int        `json:"arms"`
+	StartedAt     *time.Time `json:"started_at"`
+	EndedAt       *time.Time `json:"ended_at"`
+	OriginAt      time.Time  `json:"origin_at"`
+	OriginBy      string     `json:"origin_by"`
+	Readouts      int64      `json:"readouts"`
+	Assignments   int64      `json:"assignments"`
+	ReadOnly      bool       `json:"read_only"`
+}
+
+// ABArchivePage is one page of the A/B archive: Total counts every experiment the filter matches.
+type ABArchivePage struct {
+	Experiments []ABArchiveSummary `json:"experiments"`
+	Total       int64              `json:"total"`
+	NextCursor  string             `json:"next_cursor"`
+}
+
+// ABArchiveDetail is one archived experiment with its oldest readouts and its assignments per arm.
+type ABArchiveDetail struct {
+	ABArchiveExperiment
+	ImportedAt        time.Time          `json:"imported_at"`
+	ImportedBy        string             `json:"imported_by"`
+	ReadOnly          bool               `json:"read_only"`
+	Readouts          []ABArchiveReadout `json:"readouts"`
+	ReadoutsTruncated bool               `json:"readouts_truncated"`
+	AssignmentsByArm  map[string]int64   `json:"assignments_by_arm"`
+}

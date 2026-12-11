@@ -4840,6 +4840,80 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /admin/v1/ab/archive:
+    get:
+      operationId: listABArchive
+      tags: [admin]
+      summary: List archived experiments
+      description: |
+        One page of the A/B archive, newest `origin_at` first, then by name,
+        with each experiment's readout and assignment counts. Archived
+        experiments are read-only history: nothing on the call path reads
+        them. `total` counts every experiment the filters match, across pages.
+      x-bobr-role: read
+      parameters:
+        - name: tenant
+          in: query
+          description: Only this tenant's experiments.
+          schema:
+            type: string
+        - name: kind
+          in: query
+          description: Only experiments of this kind.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          description: The next_cursor of the page before.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of archived experiments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABArchivePage"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/ab/archive/{name}:
+    get:
+      operationId: getABArchive
+      tags: [admin]
+      summary: Show one archived experiment
+      description: |
+        Every stored field, the oldest 5,000 readouts (`readouts_truncated`
+        is true when more are stored) and the assignments per arm.
+      x-bobr-role: read
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: The archived experiment's name, with "/" sent as %2F.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The archived experiment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABArchiveDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /mcp:
     post:
       operationId: mcp
@@ -15267,6 +15341,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ExperimentSummary"
+        archived:
+          type: integer
+          description: How many experiments the project's A/B archive holds (GET /admin/v1/ab/archive). None of them is in experiments.
     ReportHistory:
       type: object
       required: [points]
@@ -17767,6 +17844,138 @@ components:
         skipped:
           type: integer
           description: Rows whose external_id the project's archive already held.
+    ABArchivePage:
+      type: object
+      required: [experiments, total, next_cursor]
+      properties:
+        experiments:
+          type: array
+          items:
+            $ref: "#/components/schemas/ABArchiveSummary"
+        total:
+          type: integer
+          description: Every archived experiment the filters match, across pages.
+        next_cursor:
+          type: string
+          description: The cursor of the next page; empty on the last page.
+    ABArchiveSummary:
+      type: object
+      required: [name, tenant, kind, title, status, primary_metric, arms, started_at, ended_at, origin_at, origin_by, readouts, assignments, read_only]
+      properties:
+        name:
+          type: string
+        tenant:
+          type: string
+        kind:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+        primary_metric:
+          type: string
+        arms:
+          type: integer
+          description: How many arms the experiment has.
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+        origin_at:
+          type: string
+          format: date-time
+        origin_by:
+          type: string
+        readouts:
+          type: integer
+        assignments:
+          type: integer
+        read_only:
+          type: boolean
+          description: Always true; an archived experiment is history.
+    ABArchiveDetail:
+      type: object
+      required: [name, arms, origin_at, external_id, imported_at, imported_by, read_only, readouts, readouts_truncated, assignments_by_arm]
+      properties:
+        name:
+          type: string
+        tenant:
+          type: string
+        kind:
+          type: string
+        title:
+          type: string
+        hypothesis:
+          type: string
+        primary_metric:
+          type: string
+        arms:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              name:
+                type: string
+              control:
+                type: boolean
+              description:
+                type: string
+              config:
+                type: object
+        status:
+          type: string
+        decision:
+          type: object
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        origin_at:
+          type: string
+          format: date-time
+        origin_by:
+          type: string
+        meta:
+          type: object
+        external_id:
+          type: string
+        imported_at:
+          type: string
+          format: date-time
+        imported_by:
+          type: string
+        read_only:
+          type: boolean
+          description: Always true; an archived experiment is history.
+        readouts:
+          type: array
+          description: The oldest readouts first, at most 5,000.
+          items:
+            type: object
+            required: [experiment, at, payload, external_id]
+            properties:
+              experiment:
+                type: string
+              at:
+                type: string
+                format: date-time
+              payload:
+                type: object
+              external_id:
+                type: string
+        readouts_truncated:
+          type: boolean
+          description: True when more readouts are stored than readouts holds.
+        assignments_by_arm:
+          type: object
+          description: How many units each arm got, by arm name.
+          additionalProperties:
+            type: integer
     JSONRPCMessage:
       type: object
       description: A JSON-RPC 2.0 request, notification or response.

@@ -261,3 +261,43 @@ func abArchiveObject(raw json.RawMessage, optional bool) bool {
 	}
 	return t[0] == '{'
 }
+
+const abArchiveMaxReadouts = 5000 // readouts GET /admin/v1/ab/archive/{name} answers at most
+
+// listABArchive is GET /admin/v1/ab/archive: one page of archived experiments, newest origin_at first.
+func (a *API) listABArchive(w http.ResponseWriter, r *http.Request) {
+	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
+	q := r.URL.Query()
+	if msg := textFilters(q, "tenant", "kind"); msg != "" {
+		bad(msg)
+		return
+	}
+	limit, ok := queryLimit(q.Get("limit"), 500)
+	if !ok {
+		bad("limit must be a whole number from 1 to 500")
+		return
+	}
+	page, err := a.p.Store.ListABArchive(r.Context(), principal(r).Project,
+		core.ABArchiveFilter{Tenant: q.Get("tenant"), Kind: q.Get("kind"), Limit: limit, Cursor: q.Get("cursor")})
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+// getABArchive is GET /admin/v1/ab/archive/{name}: one archived experiment, its oldest readouts and its assignments
+// per arm.
+func (a *API) getABArchive(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !core.ValidPromptName(name) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", abArchiveNameRule("name", name))
+		return
+	}
+	d, err := a.p.Store.GetABArchive(r.Context(), principal(r).Project, name, abArchiveMaxReadouts)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}

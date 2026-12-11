@@ -153,7 +153,7 @@ func names(list []core.ExperimentSummary) []string {
 func TestListExperiments(t *testing.T) {
 	srv := servertest.Start(t, noReportJob(nil))
 	resp, body := srv.Do(t, "GET", "/admin/v1/experiments", "")
-	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"experiments":[]}` {
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"archived":0,"experiments":[]}` {
 		t.Fatalf("no experiment: %d %s", resp.StatusCode, body)
 	}
 	if out := srv.MustCLI(t, "ab", "list"); strings.TrimSpace(out) != "no experiments" {

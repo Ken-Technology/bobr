@@ -100,4 +100,7 @@ func TestABHistoryAndList(t *testing.T) {
 	if got := printed(list, `{"experiments":[]}`); got != "no experiments\n" {
 		t.Errorf("ab list with no experiment printed %q", got)
 	}
+	if got := printed(list, `{"experiments":[],"archived":2}`); got != "no experiments\n2 imported experiments: bobr ab archive list\n" {
+		t.Errorf("ab list with no experiment and two archived printed %q", got)
+	}
 }

@@ -81,7 +81,12 @@ func (a *API) listExperiments(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, sum)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"experiments": out})
+	archived, err := a.p.Store.CountABArchive(ctx, project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"experiments": out, "archived": archived})
 }
 
 // getExperimentHistory answers GET /admin/v1/experiments/{name}/history: one metric's hourly values over a phase,

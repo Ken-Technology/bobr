@@ -95,13 +95,16 @@ func printHistory(w io.Writer, body []byte) error {
 func printExperiments(w io.Writer, body []byte) error {
 	var out struct {
 		Experiments []core.ExperimentSummary `json:"experiments"`
+		Archived    int64                    `json:"archived"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
 		return err
 	}
 	if len(out.Experiments) == 0 {
-		_, err := fmt.Fprintln(w, "no experiments")
-		return err
+		if _, err := fmt.Fprintln(w, "no experiments"); err != nil {
+			return err
+		}
+		return printArchivedCount(w, out.Archived)
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tOPERATION\tSTATE\tPHASE\tWEIGHTS\tSPLIT\tVERDICT\tPRIMARY")
@@ -125,7 +128,19 @@ func printExperiments(w io.Writer, body []byte) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", e.Name, cell(e.Spec.Operation), e.Spec.WithDefaults().State, phase, weights,
 			cell(e.Split), verdict, primaryCell(e))
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	return printArchivedCount(w, out.Archived)
+}
+
+// printArchivedCount ends bobr ab list with a pointer to the A/B archive when it holds any experiment.
+func printArchivedCount(w io.Writer, n int64) error {
+	if n == 0 {
+		return nil
+	}
+	_, err := fmt.Fprintf(w, "%d imported experiments: bobr ab archive list\n", n)
+	return err
 }
 
 // primaryCell is the primary metric's comparison of the winner, or else of the first treatment: its change and
