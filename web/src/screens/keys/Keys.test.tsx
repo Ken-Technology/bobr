@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import type { components } from '../../api/schema';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -177,11 +177,14 @@ describe('keys', () => {
   });
 
   it('says it is loading until the keys come', async () => {
-    let answer: (r: { body: APIKey[] }) => void = () => {};
+    // answer is set when the request reaches the route, which can be after the screen first says loading.
+    let answer: ((r: { body: APIKey[] }) => void) | undefined;
     const slow: FixtureRoute = { method: 'GET', path: '/admin/v1/keys', reply: () => new Promise((r) => { answer = r; }) };
     renderWithApp({ routes: [slow, ...keyFixtures()], hash: '#/keys' });
     expect(await screen.findByText('Loading the keys...')).toBeTruthy();
-    answer({ body: [] });
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.getByText('Loading the keys...')).toBeTruthy(); // still loading while the request is held
+    answer!({ body: [] });
     expect(await screen.findByText('No live keys.')).toBeTruthy();
     expect(screen.queryByText('Loading the keys...')).toBeNull();
   });
