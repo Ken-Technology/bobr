@@ -435,7 +435,7 @@ type ModelSpec struct {
 	// ReserveMS is the part of a call's deadline, in milliseconds, the route keeps for its last tier: an attempt
 	// on an earlier tier ends that long before the deadline, and one that would start later is skipped. 0 keeps
 	// none, and so does a call with no deadline; X-Bobr-Reserve-Ms overrides it for one call. 0 to MaxReserveMS,
-	// on a route of at least two tiers.
+	// on a route of at least two tiers with sync entries (CanReserve).
 	ReserveMS int `json:"reserve_ms,omitempty"`
 }
 
@@ -945,7 +945,7 @@ func (s *ModelSpec) validate(p *problems) {
 	case s.ReserveMS < 0 || s.ReserveMS > MaxReserveMS:
 		p.add("reserve_ms", "must be from 0 to %d", MaxReserveMS)
 	case s.ReserveMS > 0 && !CanReserve(s.Route):
-		p.add("reserve_ms", "needs a route of at least two tiers with live entries: it keeps time for the last tier")
+		p.add("reserve_ms", "needs a route of at least two tiers with sync entries: it keeps time for the last tier a live call walks")
 	}
 	seen := map[[2]string]bool{} // vendor and lane
 	for i, tier := range s.Route {

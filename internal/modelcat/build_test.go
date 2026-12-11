@@ -304,7 +304,8 @@ func TestBuildSpecRoute(t *testing.T) {
 	if !reflect.DeepEqual(got.Route, want) {
 		t.Errorf("route %+v, want %+v", got.Route, want)
 	}
-	if got.Catalog != "acme/swift-3" || got.Family != "" || !slices.Equal(got.Types, from.Types) || got.ReserveMS != 3000 {
+	// fake-a is flex, so fake-b's is the only tier a live call walks: the route keeps no reserve (core.CanReserve).
+	if got.Catalog != "acme/swift-3" || got.Family != "" || !slices.Equal(got.Types, from.Types) || got.ReserveMS != 0 {
 		t.Errorf("catalog %q, family %q, types %v, reserve %d", got.Catalog, got.Family, got.Types, got.ReserveMS)
 	}
 

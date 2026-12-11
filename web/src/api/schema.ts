@@ -6163,8 +6163,8 @@ export interface components {
              *     entry that would start later is skipped. 0 or absent keeps none,
              *     and so does a call with no deadline. `X-Bobr-Reserve-Ms`
              *     overrides it for one call. Set only on a route of at least two
-             *     tiers with live entries (a tier of batch entries only does not
-             *     count).
+             *     tiers with sync entries, the only entries a live call walks (a
+             *     tier of flex or batch entries only does not count).
              */
             reserve_ms?: number;
         };

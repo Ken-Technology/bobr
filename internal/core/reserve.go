@@ -27,12 +27,13 @@ func WithReserve(ctx context.Context, at time.Time) (context.Context, context.Ca
 }
 
 // CanReserve reports whether route may keep a reserve_ms: it has at least two tiers a live call walks, so one comes
-// before the last for the reserve to cut. A tier of batch entries only is not one. The validator refuses
-// reserve_ms on any other route, and a family's build drops it there, so the two never disagree.
+// before the last for the reserve to cut. Those are the tiers with a sync entry: a live call's route drops flex and
+// batch entries (EffectiveRoute), so a tier of those only is not one. The validator refuses reserve_ms on any other
+// route, and a family's build drops it there, so the two never disagree.
 func CanReserve(route []Tier) bool {
 	live := 0
 	for _, tier := range route {
-		if slices.ContainsFunc(tier.Vendors, func(rv RouteVendor) bool { return rv.LaneOf() != LaneBatch }) {
+		if slices.ContainsFunc(tier.Vendors, func(rv RouteVendor) bool { return rv.LaneOf() == LaneSync }) {
 			live++
 		}
 	}

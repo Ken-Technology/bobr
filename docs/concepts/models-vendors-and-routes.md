@@ -156,7 +156,7 @@ A call with `X-Bobr-Deadline-Ms: 10000` gives `fake-a` until 7 seconds after the
 - A stream is cut only before its first content. Once a vendor has started streaming, the reserve no longer cuts it: only the call's own deadline does.
 - A call with no deadline keeps no reserve. `X-Bobr-Reserve-Ms` sets the reserve for one call, over the model's `reserve_ms`, and `0` turns it off.
 
-`reserve_ms` takes 0 to 600000 and needs a route of at least two tiers with live entries: a model with one tier, or whose other tiers hold only `batch` entries, refuses it when you write it. The reserve is for the last tier of the route the call walks, after the `vendors` setting and anything that drops entries from it. When a session's calls stick to an entry of the last tier, that entry goes first and the call keeps no reserve.
+`reserve_ms` takes 0 to 600000 and needs a route of at least two tiers with `sync` entries, the only entries a live call walks: a model with one tier, or whose other tiers hold only `flex` or `batch` entries, refuses it when you write it. The reserve is for the last tier of the route the call walks, after the `vendors` setting and anything that drops entries from it. When a session's calls stick to an entry of the last tier, that entry goes first and the call keeps no reserve.
 
 ## Prices
 
