@@ -363,15 +363,11 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		att := core.Attempt{Target: t, StartedAt: a.p.Clock.Now()}
 		do, maxTokens := in.Do, h.MaxTokens
 		if do == nil {
-			// The thinking level is mapped once per target: a vendor may accept other levels than the model declares.
-			// The route entry's max_tokens caps the call's, and its reasoning replaces the call's level.
+			// The route entry shapes the request once per target: its max_tokens caps the call's, its reasoning
+			// replaces the call's level, which its capabilities map (a vendor may accept other levels than the model
+			// declares) and which steps down until its thinking budget fits under the max tokens.
 			tr := base
-			caps := rs.Model.Capabilities
-			if t.Route.Capabilities != nil {
-				caps = *t.Route.Capabilities
-			}
-			tr.MaxTokens = t.Route.MaxTokensFor(tr.MaxTokens)
-			tr.Thinking = a.p.Thinking.Map(caps, t.Route.ThinkingFor(asked))
+			t.Route.Shape(&tr, asked, rs.Model.Capabilities, a.p.Thinking)
 			sent, att.ThinkingSent, maxTokens = &tr, tr.Thinking, tr.MaxTokens
 			do = func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 				out, err := ad.Chat(ctx, t, &tr)

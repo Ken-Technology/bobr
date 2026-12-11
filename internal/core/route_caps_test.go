@@ -34,3 +34,62 @@ func TestRouteVendorThinkingFor(t *testing.T) {
 		t.Errorf("no entry level, call low: %q", got)
 	}
 }
+
+// TestCapabilitiesThinkingWithin: a level whose thinking budget is at or above the max tokens sent steps down to the
+// highest declared level below it whose budget fits, else to none when declared, else to unset. Without a budget, a
+// max tokens or a level that needs one, the level stays.
+func TestCapabilitiesThinkingWithin(t *testing.T) {
+	budgets := map[ThinkingLevel]int{ThinkingLow: 1024, ThinkingMedium: 2048, ThinkingHigh: 4096}
+	withNone := Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingNone, ThinkingLow, ThinkingMedium, ThinkingHigh}, ThinkingBudgets: budgets}
+	noNone := Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh, ThinkingLow, ThinkingMedium}, ThinkingBudgets: budgets} // any order
+	for _, c := range []struct {
+		name      string
+		caps      Capabilities
+		level     ThinkingLevel
+		maxTokens int
+		want      ThinkingLevel
+	}{
+		{"fits", noNone, ThinkingHigh, 4097, ThinkingHigh},
+		{"at the budget", noNone, ThinkingHigh, 4096, ThinkingMedium},
+		{"two steps", noNone, ThinkingHigh, 2000, ThinkingLow},
+		{"nothing fits, none declared", withNone, ThinkingHigh, 1000, ThinkingNone},
+		{"nothing fits, no none", noNone, ThinkingHigh, 1000, ThinkingUnset},
+		{"no max tokens", noNone, ThinkingHigh, 0, ThinkingHigh},
+		{"none stays", withNone, ThinkingNone, 10, ThinkingNone},
+		{"unset stays", noNone, ThinkingUnset, 10, ThinkingUnset},
+		{"no budgets", Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow, ThinkingHigh}}, ThinkingHigh, 10, ThinkingHigh},
+		{"a level with no budget", Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow, ThinkingHigh},
+			ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, ThinkingHigh, 10, ThinkingHigh},
+		{"a lower level with no budget is skipped", Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow, ThinkingMedium, ThinkingHigh},
+			ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024, ThinkingHigh: 4096}}, ThinkingHigh, 3000, ThinkingLow},
+	} {
+		if got := c.caps.ThinkingWithin(c.level, c.maxTokens); got != c.want {
+			t.Errorf("%s: %q at %d max tokens: %q, want %q", c.name, c.level, c.maxTokens, got, c.want)
+		}
+	}
+}
+
+// TestRouteVendorShape: a route entry capped below the thinking budget of the level a call runs with there sends
+// the highest level whose budget fits, mapped by the entry's capabilities when it has them.
+func TestRouteVendorShape(t *testing.T) {
+	model := Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow, ThinkingHigh},
+		ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024, ThinkingHigh: 4096}}
+	req := Request{MaxTokens: 6000, Thinking: ThinkingHigh}
+	ran := RouteVendor{MaxTokens: 2000}.Shape(&req, ThinkingHigh, model, ladder{})
+	if ran != ThinkingHigh || req.MaxTokens != 2000 || req.Thinking != ThinkingLow {
+		t.Errorf("capped at 2000: ran %q, sent %d max tokens at %q; want high, 2000, low", ran, req.MaxTokens, req.Thinking)
+	}
+	req = Request{MaxTokens: 6000}
+	own := &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}, ThinkingBudgets: map[ThinkingLevel]int{ThinkingHigh: 1500}}
+	ran = RouteVendor{MaxTokens: 2000, Reasoning: ThinkingMedium, Capabilities: own}.Shape(&req, ThinkingLow, model, ladder{})
+	if ran != ThinkingMedium || req.MaxTokens != 2000 || req.Thinking != ThinkingHigh {
+		t.Errorf("own capabilities: ran %q, sent %d max tokens at %q; want medium, 2000, high", ran, req.MaxTokens, req.Thinking)
+	}
+}
+
+// ladder is MapThinking as a ThinkingMapper, as thinking.Ladder wires it.
+type ladder struct{}
+
+func (ladder) Map(caps Capabilities, asked ThinkingLevel) ThinkingLevel {
+	return MapThinking(caps, asked)
+}

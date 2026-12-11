@@ -156,3 +156,44 @@ func TestRouteEntryCapsWrite(t *testing.T) {
 		}
 	}
 }
+
+// TestRouteEntryCapsThinkingBudget: an entry capped below the thinking budget of the level a call runs with there
+// sends the highest level whose budget fits, and the row says which it ran with and which it sent. A write whose
+// entry's own reasoning has a budget at or above its own max_tokens is refused: a call there could never send it.
+func TestRouteEntryCapsThinkingBudget(t *testing.T) {
+	srv, fakeA, _ := routeTwoVendors(t)
+	const caps = `"capabilities":{"thinking_levels":["low","medium","high"],"thinking_budgets":{"low":1024,"medium":2048,"high":4096}}`
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", `{"spec":{"types":["chat"],`+caps+`,"route":[`+
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","max_tokens":3000,"reasoning":"high"}]}]}}`, core.HeaderReason, "caps test")
+	const refused = "route[0].vendors[0].reasoning: level high has a thinking budget of 4096 tokens, at or above the entry's max_tokens 3000"
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), refused) {
+		t.Fatalf("own reasoning over its budget: %d %s", resp.StatusCode, body)
+	}
+
+	routePut(t, srv, "model", "small-1", `{"types":["chat"],`+caps+`,"price":{"input":1,"output":2},"route":[`+
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","max_tokens":3000}]}]}`)
+	srv.MustCLI(t, "op", "add", "support.open", "--group", "support", "--model", "small-1")
+	resp, body = srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1","max_tokens":6000,"reasoning_effort":"high",`+
+		`"messages":[{"role":"user","content":"Say hi"}]}`, core.HeaderOperation, "support.open")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
+	}
+	reqs := fakeA.Requests()
+	var sent struct {
+		MaxTokens int    `json:"max_tokens"`
+		Effort    string `json:"reasoning_effort"`
+	}
+	if len(reqs) == 0 {
+		t.Fatal("fake-a got no request")
+	}
+	if err := json.Unmarshal(reqs[len(reqs)-1].Body, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent.MaxTokens != 3000 || sent.Effort != "medium" {
+		t.Fatalf("sent max_tokens %d, reasoning_effort %q; want 3000 and medium (high's 4096 is over the cap)", sent.MaxTokens, sent.Effort)
+	}
+	rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 1 || rows[0].ThinkingAsked != core.ThinkingHigh || rows[0].ThinkingSent != core.ThinkingMedium {
+		t.Fatalf("attempts = %+v; want one, asked high, sent medium", rows)
+	}
+}

@@ -204,6 +204,61 @@ const (
 // ThinkingLadder is the levels from lowest to highest.
 var ThinkingLadder = []ThinkingLevel{ThinkingNone, ThinkingMinimal, ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingMax}
 
+// MapThinking is the level to send for the level asked, by the levels caps declare: the rule of the ThinkingMapper
+// bobr wires (thinking.Ladder), here so a write can check a route entry's reasoning as a call maps it. A declared
+// level is sent as it is. Any other level rounds up to the nearest declared level, or down to the highest one when
+// none is above. None is sent only when it was asked and is declared, so rounding never turns thinking off.
+// Nothing is sent when nothing was asked, when asked is off the ladder, or when caps declare no level to send.
+func MapThinking(caps Capabilities, asked ThinkingLevel) ThinkingLevel {
+	want := slices.Index(ThinkingLadder, asked)
+	if want < 0 {
+		return ThinkingUnset
+	}
+	up, top := -1, -1 // the ranks of the lowest candidate at or above asked, and of the highest candidate
+	for _, l := range caps.ThinkingLevels {
+		r := slices.Index(ThinkingLadder, l)
+		if r < 0 || (l == ThinkingNone && asked != ThinkingNone) {
+			continue
+		}
+		if r >= want && (up < 0 || r < up) {
+			up = r
+		}
+		top = max(top, r)
+	}
+	switch {
+	case up >= 0:
+		return ThinkingLadder[up]
+	case top >= 0:
+		return ThinkingLadder[top]
+	}
+	return ThinkingUnset
+}
+
+// ThinkingWithin is the level to send in place of level when the call sends maxTokens. A vendor that takes a
+// thinking budget refuses one at or above max tokens, so a level whose budget is at or above maxTokens steps down
+// to the highest declared level below it whose budget is under maxTokens, else to none when c declares it, else to
+// unset, which sends no thinking control. level is kept when maxTokens is 0, when it is none, or when c gives it no
+// budget.
+func (c Capabilities) ThinkingWithin(level ThinkingLevel, maxTokens int) ThinkingLevel {
+	if b, ok := c.ThinkingBudgets[level]; maxTokens <= 0 || level == ThinkingNone || !ok || b < maxTokens {
+		return level
+	}
+	rank, best := slices.Index(ThinkingLadder, level), -1
+	for _, l := range c.ThinkingLevels {
+		r := slices.Index(ThinkingLadder, l)
+		if b, ok := c.ThinkingBudgets[l]; ok && l != ThinkingNone && r < rank && r > best && b < maxTokens {
+			best = r
+		}
+	}
+	switch {
+	case best >= 0:
+		return ThinkingLadder[best]
+	case slices.Contains(c.ThinkingLevels, ThinkingNone):
+		return ThinkingNone
+	}
+	return ThinkingUnset
+}
+
 // VendorSpec is the spec of a vendor object: where and how to reach a vendor's API.
 type VendorSpec struct {
 	Adapter   string `json:"adapter"` // a registered adapter (core.KnownAdapter)
@@ -402,6 +457,15 @@ func (rv RouteVendor) LaneOf() string {
 	return rv.Lane
 }
 
+// CapabilitiesOf is the capabilities a call at this entry runs by: the entry's own when set, which replace the
+// model's whole, else model, the model's.
+func (rv RouteVendor) CapabilitiesOf(model Capabilities) Capabilities {
+	if rv.Capabilities != nil {
+		return *rv.Capabilities
+	}
+	return model
+}
+
 // DropsTemperature reports whether a call at this entry sends no temperature: NoTemperature when set, else the
 // entry's Capabilities' when set, else model, the model's capabilities.
 func (rv RouteVendor) DropsTemperature(model Capabilities) bool {
@@ -441,6 +505,30 @@ func (rv RouteVendor) ThinkingFor(asked ThinkingLevel) ThinkingLevel {
 		return rv.Reasoning
 	}
 	return asked
+}
+
+// Shape sets req's max tokens and thinking level as a call that runs with the level asked sends them at this
+// entry, and answers the level it runs with here (ThinkingFor). model is the model's capabilities: m maps the level
+// onto the entry's (CapabilitiesOf), and ThinkingWithin steps it down until its thinking budget fits under the
+// max tokens. Every path that sends a chat request at an entry shapes it here: live calls and vendor batch lines.
+func (rv RouteVendor) Shape(req *Request, asked ThinkingLevel, model Capabilities, m ThinkingMapper) ThinkingLevel {
+	caps := rv.CapabilitiesOf(model)
+	req.MaxTokens = rv.MaxTokensFor(req.MaxTokens)
+	ran := rv.ThinkingFor(asked)
+	req.Thinking = caps.ThinkingWithin(m.Map(caps, ran), req.MaxTokens)
+	return ran
+}
+
+// ReasoningFits reports whether the entry's own reasoning, mapped onto its capabilities (CapabilitiesOf model), has
+// a thinking budget under its own max_tokens, as a write requires: a call there would always step it down. True
+// when either is unset.
+func (rv RouteVendor) ReasoningFits(model Capabilities) bool {
+	if rv.MaxTokens <= 0 || rv.Reasoning == ThinkingUnset {
+		return true
+	}
+	caps := rv.CapabilitiesOf(model)
+	l := MapThinking(caps, rv.Reasoning)
+	return caps.ThinkingWithin(l, rv.MaxTokens) == l
 }
 
 // Tier is one step of a route. The route engine tries the next tier when a tier fails.
@@ -986,6 +1074,12 @@ func (s *ModelSpec) validate(p *problems) {
 			rv := &tier.Vendors[j]
 			vfield := fmt.Sprintf("%s.vendors[%d]", field, j)
 			rv.validate(p, vfield)
+			if !rv.ReasoningFits(s.Capabilities) {
+				caps := rv.CapabilitiesOf(s.Capabilities)
+				l := MapThinking(caps, rv.Reasoning)
+				p.add(vfield+".reasoning", "level %s has a thinking budget of %d tokens, at or above the entry's max_tokens %d: "+
+					"a call there could never send it", l, caps.ThinkingBudgets[l], rv.MaxTokens)
+			}
 			key := [2]string{rv.Vendor, rv.LaneOf()}
 			if seen[key] {
 				p.add(vfield, "vendor %s is in lane %s twice", rv.Vendor, rv.LaneOf())

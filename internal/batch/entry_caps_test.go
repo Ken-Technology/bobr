@@ -58,3 +58,29 @@ func TestPrepareRowEntryCaps(t *testing.T) {
 		}
 	}
 }
+
+// A vendor batch line at an entry capped below the thinking budget of its level sends the highest level whose
+// budget fits, as a live call there does, and records the level it ran with and the one it sent.
+func TestPrepareRowEntryCapBelowThinkingBudget(t *testing.T) {
+	tk := prepTick(t)
+	job := &core.BatchJob{ID: core.NewID(), Project: "p1", Operation: "support.reply"}
+	tg := prepTarget()
+	tg.Route.MaxTokens = 3000
+	tg.Route.Capabilities = &core.Capabilities{ThinkingLevels: []core.ThinkingLevel{core.ThinkingLow, core.ThinkingMedium, core.ThinkingHigh},
+		ThinkingBudgets: map[core.ThinkingLevel]int{core.ThinkingLow: 1024, core.ThinkingMedium: 2048, core.ThinkingHigh: 4096}}
+	res := prepResolved()
+	res.Settings.MaxTokens, res.Settings.Thinking = 0, core.ThinkingHigh
+	req := callerRequest("text of row 5")
+	p, fail, refused := prepareRow(context.Background(), tk, job, res, tg, sealedRow(t, tk, job.ID, 5, 0, req))
+	if fail != nil || refused {
+		t.Fatalf("prepare failed: %+v %v", fail, refused)
+	}
+	got := p.Item.Request
+	if got.MaxTokens != 3000 || got.Thinking != core.ThinkingMedium || p.ThinkingAsked != core.ThinkingHigh || p.ThinkingSent != core.ThinkingMedium {
+		t.Fatalf("max tokens %d, thinking %q, asked %q, sent %q; want 3000, medium, high, medium", got.MaxTokens, got.Thinking,
+			p.ThinkingAsked, p.ThinkingSent)
+	}
+	if sent := callSends(t, res, tg, callerRequest("text of row 5")); !reflect.DeepEqual(sent, got) {
+		t.Fatalf("the vendor batch item differs from what Call sends:\n item %+v\n call %+v", got, sent)
+	}
+}

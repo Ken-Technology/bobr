@@ -155,11 +155,12 @@ A call that asks for `max_tokens: 6000` and `reasoning_effort: high` sends 6000 
 
 - `max_tokens` is an upper bound for the entry, 1 to 1,000,000. The entry sends the lower of the call's max tokens and its own, and its own when the call sets none. The call's max tokens are the operation's `max_tokens` setting when it has one, else the request's, as for any call.
 - `reasoning` is the thinking level a call runs with at the entry, in place of the call's own, whether the request or the registry set it: `none`, `minimal`, `low`, `medium`, `high` or `max`. The entry's capabilities map it to a level the vendor takes, as they map any level. An entry without it keeps the call's level.
+- A level whose thinking budget (the capabilities' `thinking_budgets`) is at or above the max tokens the entry sends steps down to the highest declared level whose budget fits, else to `none` when the capabilities declare it, else to no thinking control at all: a vendor that takes a budget, such as Claude, refuses one at or above max tokens, and that refusal would stop the route. This holds at every entry, whatever set the level and the max tokens.
 - Each adapter writes both the way it writes the caller's own fields (`max_tokens` or the vendor's `max_tokens_field`, `reasoning_effort`, a thinking budget), so a vendor that takes no thinking control gets none, as before. Live calls, streams, native calls, flex calls, pools and vendor batch lines all follow these rules.
-- Each attempt's row shows the level it ran with in `thinking_asked` and `thinking_sent`, and the call's capture holds the max tokens the answering entry was sent. A budget prices an attempt's worst case from the capped max tokens.
-- A catalog upgrade or catch-up that builds a model from another keeps both on the new model's entries: they are your choices, not facts of the model, and the new capabilities map the level.
+- Each attempt's row shows the level it ran with in `thinking_asked` and the level it sent, after the capabilities' map and any step down, in `thinking_sent`, and the call's capture holds the max tokens the answering entry was sent. A budget prices an attempt's worst case from the capped max tokens.
+- A catalog upgrade or catch-up that builds a model from another keeps both on the new model's entries: they are your choices, not facts of the model, and the new capabilities map the level. A `reasoning` the new capabilities give a thinking budget at or above the entry's `max_tokens` is left out, as a write would refuse it.
 
-A write with `max_tokens` outside 1 to 1,000,000 or an unknown `reasoning` level is refused 400 `invalid`.
+A write with `max_tokens` outside 1 to 1,000,000 or an unknown `reasoning` level is refused 400 `invalid`, and so is an entry whose own `reasoning`, mapped by the capabilities that apply there, has a thinking budget at or above its own `max_tokens`: a call there could never send it.
 
 ### Keep time for the last tier
 

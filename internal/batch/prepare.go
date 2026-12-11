@@ -70,15 +70,10 @@ func prepareRow(ctx context.Context, tk *Tick, job *core.BatchJob, res *core.Res
 	if res.Settings.Thinking == core.ThinkingUnset {
 		asked = req.Thinking // the filler may set it; the registry still wins
 	}
-	caps := res.Model.Capabilities
-	if t.Route.Capabilities != nil {
-		caps = *t.Route.Capabilities
-	}
-	// As Call sends at one target: the entry's max_tokens caps the row's, and its reasoning replaces the level.
-	req.MaxTokens = t.Route.MaxTokensFor(req.MaxTokens)
-	asked = t.Route.ThinkingFor(asked)
-	req.Thinking = tk.Parts.Thinking.Map(caps, asked)
-	p.ThinkingAsked, p.ThinkingSent = asked, req.Thinking
+	// As Call sends at one target: the entry's max_tokens caps the row's, its reasoning replaces the level, and the
+	// level is mapped and fit under the max tokens.
+	p.ThinkingAsked = t.Route.Shape(&req, asked, res.Model.Capabilities, tk.Parts.Thinking)
+	p.ThinkingSent = req.Thinking
 	p.Item = core.BatchItem{CustomID: id, Type: core.TypeChat, Request: &req}
 	return p, nil, false
 }

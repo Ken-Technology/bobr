@@ -367,6 +367,43 @@ func TestBuildSpecReserve(t *testing.T) {
 	}
 }
 
+// A built entry keeps its reasoning only while the new model's capabilities give it a thinking budget under its
+// max_tokens: else a write would refuse the model, and the family move would never land.
+func TestBuildSpecDropsReasoningOverBudget(t *testing.T) {
+	st := newCatStore()
+	// swift-3's offers take low and high only, so medium maps up to high, whose 4096 is over fake-a's 3000.
+	st.offers = []core.Offer{
+		{Provider: "demo-a", ProviderModel: "swift-3", ModelID: "acme/swift-3", Capabilities: core.Capabilities{
+			ThinkingLevels: []core.ThinkingLevel{core.ThinkingLow, core.ThinkingHigh}}},
+		{Provider: "demo-b", ProviderModel: "swift-3", ModelID: "acme/swift-3", Capabilities: core.Capabilities{
+			ThinkingLevels: []core.ThinkingLevel{core.ThinkingLow, core.ThinkingHigh}}},
+	}
+	s := newCatService(t, st)
+	from := swift2()
+	from.Capabilities.ThinkingLevels = []core.ThinkingLevel{core.ThinkingLow, core.ThinkingMedium, core.ThinkingHigh}
+	from.Capabilities.ThinkingBudgets = map[core.ThinkingLevel]int{core.ThinkingLow: 1024, core.ThinkingMedium: 2048, core.ThinkingHigh: 4096}
+	from.Route = []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-2", MaxTokens: 3000, Reasoning: core.ThinkingMedium}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-2", MaxTokens: 3000, Reasoning: core.ThinkingLow}}},
+	}
+	listed := map[string]core.Listing{"fake-a": listing("fake-a", "swift-3", "acme/swift-3"), "fake-b": listing("fake-b", "swift-3", "acme/swift-3")}
+	got, err := s.buildSpec(context.Background(), st.snap, from, swift3(), listed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := got.Route[0].Vendors[0], got.Route[1].Vendors[0]; a.Reasoning != core.ThinkingUnset || a.MaxTokens != 3000 ||
+		b.Reasoning != core.ThinkingLow || b.MaxTokens != 3000 {
+		t.Fatalf("fake-a %+v, fake-b %+v; want fake-a's reasoning gone, fake-b's kept, both capped at 3000", a, b)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.DecodeSpec(core.KindModel, raw); err != nil {
+		t.Fatalf("the built model is refused: %v", err)
+	}
+}
+
 func TestBuildSpecPrices(t *testing.T) {
 	st := newCatStore()
 	st.snap.Vendors["fake-b"] = core.VendorSpec{Adapter: "anthropic", Catalog: &core.VendorCatalog{Provider: "demo-b", Prices: "manual"}}

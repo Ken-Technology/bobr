@@ -12895,7 +12895,12 @@ components:
           description: |
             The thinking level a call runs with at this entry, in place of the
             call's own (the registry's or the request's); the entry's
-            capabilities map it like any level. Absent keeps the call's.
+            capabilities map it like any level. Absent keeps the call's. At
+            any entry, a level whose thinking budget is at or above the max
+            tokens sent steps down to the highest declared level whose budget
+            fits, else to none when declared, else to no thinking control. A
+            write is refused when this level's budget is at or above the
+            entry's own `max_tokens`.
         timeout_ms:
           type: integer
           minimum: 0
