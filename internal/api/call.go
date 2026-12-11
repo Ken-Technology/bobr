@@ -361,16 +361,18 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	send := func(ctx context.Context, t core.Target) core.Attempt {
 		sent, resp, settle = nil, nil, nil
 		att := core.Attempt{Target: t, StartedAt: a.p.Clock.Now()}
-		do := in.Do
+		do, maxTokens := in.Do, h.MaxTokens
 		if do == nil {
 			// The thinking level is mapped once per target: a vendor may accept other levels than the model declares.
+			// The route entry's max_tokens caps the call's, and its reasoning replaces the call's level.
 			tr := base
 			caps := rs.Model.Capabilities
 			if t.Route.Capabilities != nil {
 				caps = *t.Route.Capabilities
 			}
-			tr.Thinking = a.p.Thinking.Map(caps, asked)
-			sent, att.ThinkingSent = &tr, tr.Thinking
+			tr.MaxTokens = t.Route.MaxTokensFor(tr.MaxTokens)
+			tr.Thinking = a.p.Thinking.Map(caps, t.Route.ThinkingFor(asked))
+			sent, att.ThinkingSent, maxTokens = &tr, tr.Thinking, tr.MaxTokens
 			do = func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 				out, err := ad.Chat(ctx, t, &tr)
 				if out == nil {
@@ -406,7 +408,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		}
 		adm := a.p.Admitter.Admit(ctx, core.AdmitInput{CallID: res.CallID, Project: project, Tenant: in.Tenant,
 			Entity: in.Entity, UnitKey: in.Unit, Run: in.Run, Resolved: rs, Target: t, Request: sent,
-			InputTokens: h.InputTokens, MaxTokens: h.MaxTokens, HoldFor: in.HoldFor})
+			InputTokens: h.InputTokens, MaxTokens: maxTokens, HoldFor: in.HoldFor})
 		att.Budget = adm.Budget
 		if adm.Refused != nil {
 			if adm.Settle != nil { // a refused attempt spent nothing
@@ -443,7 +445,11 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	var answered core.CallRow // the row of the attempt that answered
 	onAttempt := func(att core.Attempt) {
 		attempts++
-		row := a.attemptRow(res, in, attempts, att, asked)
+		ranWith := asked // the level the attempt ran with: its route entry's reasoning when set
+		if req != nil {
+			ranWith = att.Target.Route.ThinkingFor(asked)
+		}
+		row := a.attemptRow(res, in, attempts, att, ranWith)
 		// Every attempt says how its JSON output request was sent, a failed or streamed one too.
 		if sm, ok := core.AdapterAs[core.SchemaModer](a.p.Adapters[att.Target.Adapter]); ok && sent != nil {
 			row.SchemaMode = sm.SchemaMode(sent, att.Target)
