@@ -308,7 +308,7 @@ price:
       per_unit: 0.08
 ```
 
-With this price, two images at `1024x1792` cost 0.16 and one at the default size 0.04.
+With this price, two images at `1024x1792` cost 0.16 and one at the default size 0.04. An image call's `resolution` is not a price fact: bobr records no `resolution` fact for it, so no unit rule can tell `4K` from `1K`. Price a model whose vendor charges by resolution by its tokens, or by the cost the vendor reports (a [dialect](dialects-and-presets.md#dialects)'s `cost_field`).
 
 - **Modality token prices.** `audio_input`, `image_input`, `audio_output` and `image_output` are USD per million tokens of one modality. Those tokens are part of the input and output tokens; the rest bill at `input` and `output`. A modality at 0 bills at the text rate, and the cost is then an `estimate`.
 
