@@ -74,6 +74,9 @@ type CallInput struct {
 	// call whose flex run they already counted. Unexported, so only this package sets it; never by operation name,
 	// which any caller may send.
 	uncounted bool
+	// batchDeadline marks DeadlineMS as batch execution's own bound on a row (SetBatchDeadline), not a deadline the
+	// caller set: the route keeps no reserve for its last tier from it. Unexported, so no header or body sets it.
+	batchDeadline bool
 	// rated, when set, gets the rate limits' wait and mark once they let the call go ahead, before its first
 	// attempt: the realtime relay puts them on its 101, which goes out inside an attempt, before Call returns.
 	rated func(wait time.Duration, mark *core.RateLimitMark)
@@ -94,6 +97,10 @@ type CallInput struct {
 	Privacy string
 	Pick    string // tenancy: X-Bobr-Pick, or the native body's pick; "" for none
 }
+
+// SetBatchDeadline sets the call's deadline to ms as batch execution's own bound on a row, such as a flex row's.
+// No caller set it, so the route keeps no reserve_ms for its last tier from it.
+func (in *CallInput) SetBatchDeadline(ms int64) { in.DeadlineMS, in.batchDeadline = ms, true }
 
 // CallResult is what the inbound encoder answers with.
 type CallResult struct {
@@ -245,7 +252,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	var req *core.Request // the request as it will be sent, before the per-target thinking map; nil for a call Do makes
 	var asked core.ThinkingLevel
 	h := core.RouteHints{SessionID: in.Session, CallID: res.CallID, Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit}
-	if in.DeadlineMS > 0 { // a reserve for the route's last tier is kept only from a deadline the call set
+	if in.DeadlineMS > 0 && !in.batchDeadline { // a reserve for the route's last tier is kept only from a deadline the call set
 		reserve := int64(rs.Model.ReserveMS)
 		if in.ReserveMS != nil {
 			reserve = *in.ReserveMS
@@ -933,8 +940,10 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 		}
 		// A vendor's error text (it answered: an HTTP status) may quote the request, so it is kept only where the
 		// call's text may be. bobr's own errors (a gate or budget refusal, a timeout, a network error) have none.
+		// A skip or cut by the route's reserve_ms carries bobr's fixed text alone, so even a sensitive row keeps
+		// it: it is the only thing that tells the cut from the vendor's own timeout.
 		vendorText := e.HTTPStatus != 0
-		if !row.Sensitive && (!vendorText || res.Resolved == nil || res.Resolved.CaptureOn()) {
+		if e.Reserve || !row.Sensitive && (!vendorText || res.Resolved == nil || res.Resolved.CaptureOn()) {
 			row.ErrorMessage = cutRunes(e.Message, 500)
 		}
 	}
