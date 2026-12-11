@@ -343,3 +343,47 @@ func TestCommentsStayInProject(t *testing.T) {
 		t.Fatalf("demo lists %+v", got)
 	}
 }
+
+// A session's comment goes with the session, as a trace's comment goes with its trace: a comment dated long before
+// keep_days, as an import from another tool dates it, stays while the session holds a trace summary or a call
+// outside traces, and goes once neither is left.
+func TestRetentionKeepsSessionCommentWhileItsSessionHasATrace(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	commentTraces(t, st) // traceT in sess-c; listT2, a gateway row outside traces, in sess-r
+	refresh(t, st, 1)
+	old := spanT0.AddDate(-1, 0, 0)
+	for _, session := range []string{"sess-c", "sess-r"} {
+		c, sealed := comment("demo", "", "", session, "ana@example.com", 1)
+		c.CreatedAt = old
+		putComment(t, st, c, sealed)
+	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO trace_comments (id, project, session_id, author, body, created_at)
+		VALUES ($1, 'demo', 'sess-gone', 'ana@example.com', 'x', $2)`, core.NewID(), old); err != nil {
+		t.Fatal(err)
+	}
+	retain := func(before time.Time) {
+		t.Helper()
+		for {
+			n, err := st.DeleteTracesBefore(ctx, "demo", before, 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n == 0 {
+				return
+			}
+		}
+	}
+	count := func(session string) int {
+		return traceRows(t, st, `SELECT count(*) FROM trace_comments WHERE session_id = $1`, session)
+	}
+
+	retain(spanT0) // both traces are newer than before; every comment is older
+	if c, r, gone := count("sess-c"), count("sess-r"), count("sess-gone"); c != 1 || r != 1 || gone != 0 {
+		t.Fatalf("with the traces kept: sess-c %d, sess-r %d, sess-gone %d comments; want 1, 1 and 0", c, r, gone)
+	}
+	retain(spanT0.AddDate(1, 0, 0)) // now traceT is older; sess-r's ledger row stays, as rows always do
+	if c, r := count("sess-c"), count("sess-r"); c != 0 || r != 1 {
+		t.Fatalf("with traceT gone: sess-c %d, sess-r %d comments; want 0 and 1", c, r)
+	}
+}
