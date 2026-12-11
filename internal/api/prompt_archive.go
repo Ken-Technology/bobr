@@ -11,8 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -149,22 +147,12 @@ func promptArchiveMeta(raw json.RawMessage) (json.RawMessage, string) {
 	return out, ""
 }
 
-// jsonbNumbers reports whether every number in v, decoded with UseNumber, is one Postgres's jsonb stores: a finite
-// float64 written in at most 64 bytes, with an exponent from -9999 to 9999. jsonb refuses 1e999999, which
-// strconv.ParseFloat refuses too, and also 1e-999999 and a fraction of 20,000 digits, which strconv.ParseFloat reads
-// as 0 or rounds.
+// jsonbNumbers reports whether every number in v, decoded with UseNumber, is one Postgres's jsonb stores, as
+// jsonbNumber decides.
 func jsonbNumbers(v any) bool {
 	switch v := v.(type) {
 	case json.Number:
-		n := string(v)
-		if _, err := strconv.ParseFloat(n, 64); err != nil || len(n) > 64 {
-			return false
-		}
-		if i := strings.IndexAny(n, "eE"); i >= 0 {
-			if e, err := strconv.Atoi(n[i+1:]); err != nil || e < -9999 || e > 9999 {
-				return false
-			}
-		}
+		return jsonbNumber(string(v))
 	case map[string]any:
 		for _, x := range v {
 			if !jsonbNumbers(x) {

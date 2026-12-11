@@ -4906,7 +4906,10 @@ paths:
         a field differs, else counted unchanged. Its `name` follows the prompt
         name rule and is unique in the project. A readout or an assignment
         whose `external_id` is stored is skipped; its `experiment` must be
-        archived or be the name of an experiment line of the same body. At
+        archived or be the name of an experiment line of the same body. A
+        line holding `\u0000`, a lone UTF-16 surrogate, or a number that is
+        not a finite float64 written in at most 64 bytes, with an exponent
+        from -9999 to 9999, is refused, since Postgres cannot store it. At
         most 64 MiB and 1 MiB per line. Every line is checked before any is
         stored; the first problem answers `invalid` and names the line as
         `line k`. Rows are written 1,000 per transaction, experiments first;

@@ -34,6 +34,7 @@ The rules:
 - Put each experiment's line before the readouts and assignments that name it. A line naming an experiment that is neither archived nor in the same batch is refused, and the error names its line in the file.
 - The whole file follows the rules of one batch, in a dry run too: an experiment's `name` and `external_id` are each on one line only, and once a line renames an archived experiment (a new `name` for a stored `external_id`), no later line may use the old name. The CLI checks these across batches and stops at the first line that breaks one; in a real import, the batches before it stay imported.
 - `decision`, `meta`, `config` and `payload` are JSON objects, kept as given.
+- A line is refused when it holds what Postgres cannot store: `\u0000`, a lone UTF-16 surrogate (half of an emoji an export cut), or a number that is not a finite float64 written in at most 64 bytes, with an exponent from -9999 to 9999.
 - `--dry-run` checks every line and counts what would change without writing. It also names each experiment a readout or an assignment refers to that no line up to the end of its batch holds, and then exits 1.
 - `--json` prints the summed counts, `renamed` (each archived name the file renames, to its new name) and `lines`, and on an error the `error` too.
 
