@@ -1082,6 +1082,9 @@ func (s *ModelSpec) validate(p *problems) {
 		p.add("reserve_ms", "needs a route of at least two tiers with sync entries: it keeps time for the last tier a live call walks")
 	}
 	seen := map[[2]string]bool{} // vendor and lane
+	// A route entry's request caps shape a chat request only: a realtime session, an embedding or an evaluation
+	// through a chat vendor builds its own and never reads them.
+	chat := slices.Contains(s.Types, TypeChat)
 	for i, tier := range s.Route {
 		field := fmt.Sprintf("route[%d]", i)
 		if len(tier.Vendors) == 0 {
@@ -1094,6 +1097,12 @@ func (s *ModelSpec) validate(p *problems) {
 			rv := &tier.Vendors[j]
 			vfield := fmt.Sprintf("%s.vendors[%d]", field, j)
 			rv.validate(p, vfield)
+			if !chat && rv.MaxTokens != 0 {
+				p.add(vfield+".max_tokens", "applies to chat calls only, and the model's types include no chat")
+			}
+			if !chat && rv.Reasoning != ThinkingUnset {
+				p.add(vfield+".reasoning", "applies to chat calls only, and the model's types include no chat")
+			}
 			if !rv.ReasoningFits(s.Capabilities) {
 				caps := rv.CapabilitiesOf(s.Capabilities)
 				l := MapThinking(caps, rv.Reasoning)

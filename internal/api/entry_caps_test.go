@@ -149,8 +149,15 @@ func TestRouteEntryCapsWrite(t *testing.T) {
 		{`"max_tokens":1000001`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
 		{`"max_tokens":-5`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
 		{`"reasoning":"extreme"`, `route[0].vendors[0].reasoning: unknown thinking level`},
+		// Chat calls only: a realtime model's entry refuses both.
+		{`"max_tokens":3000`, "route[0].vendors[0].max_tokens: applies to chat calls only, and the model's types include no chat"},
+		{`"reasoning":"low"`, "route[0].vendors[0].reasoning: applies to chat calls only, and the model's types include no chat"},
 	} {
-		resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", `{"spec":{"types":["chat"],"route":[`+
+		types := `"chat"`
+		if strings.Contains(c.want, "chat calls only") {
+			types = `"realtime"`
+		}
+		resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", `{"spec":{"types":[`+types+`],"route":[`+
 			`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1",`+c.entry+`}]}]}}`, core.HeaderReason, "caps test")
 		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), c.want) {
 			t.Errorf("%s: %d %s", c.entry, resp.StatusCode, body)

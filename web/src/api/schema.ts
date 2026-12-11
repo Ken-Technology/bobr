@@ -6151,7 +6151,8 @@ export interface components {
              *     `max_tokens` (after the registry's) when it is lower, else this.
              *     A call that sets none sends this. The `max_output_tokens` of the
              *     capabilities that apply at the entry lowers it when smaller.
-             *     0 or absent means no bound.
+             *     0 or absent means no bound. Chat calls only: a write is refused
+             *     on a model whose `types` include no `chat`.
              */
             max_tokens?: number;
             /**
@@ -6162,7 +6163,8 @@ export interface components {
              *     tokens sent steps down to the highest declared level whose budget
              *     fits, else to none when declared, else to no thinking control. A
              *     write is refused when this level's budget is at or above the
-             *     entry's own `max_tokens`.
+             *     entry's own `max_tokens`, and on a model whose `types` include no
+             *     `chat`: only chat calls read it.
              */
             reasoning?: components["schemas"]["ThinkingLevel"];
             /**

@@ -109,6 +109,10 @@ func TestDecodeSpec(t *testing.T) {
 		{"route vendor max_tokens above the cap", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":1000001}]}]}`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
 		{"route vendor negative max_tokens", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":-1}]}]}`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
 		{"route vendor bad reasoning", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","reasoning":"huge"}]}]}`, `route[0].vendors[0].reasoning: unknown thinking level "huge"`},
+		// The caps shape chat requests only: a model with no chat type refuses them.
+		{"route vendor max_tokens on an embedding model", KindModel, `{"types":["embedding"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":3000}]}]}`, "route[0].vendors[0].max_tokens: applies to chat calls only, and the model's types include no chat"},
+		{"route vendor reasoning on an evaluation model", KindModel, `{"types":["evaluation"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","via":"chat","reasoning":"low"}]}]}`, "route[0].vendors[0].reasoning: applies to chat calls only, and the model's types include no chat"},
+		{"route vendor caps on a chat and evaluation model", KindModel, `{"types":["chat","evaluation"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":3000,"reasoning":"low"}]}]}`, ""},
 		// An entry's own reasoning, mapped by the capabilities that apply there, needs a thinking budget under its
 		// own max_tokens: a vendor refuses a budget at or above max tokens.
 		{"route vendor reasoning budget over max_tokens", KindModel, `{"types":["chat"],"capabilities":{"thinking_levels":["low","high"],"thinking_budgets":{"low":1024,"high":4096}},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":3000,"reasoning":"high"}]}]}`, "route[0].vendors[0].reasoning: level high has a thinking budget of 4096 tokens, at or above the entry's max_tokens 3000"},

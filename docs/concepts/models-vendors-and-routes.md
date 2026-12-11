@@ -161,6 +161,8 @@ A call that asks for `max_tokens: 6000` and `reasoning_effort: high` sends 6000 
 - Each attempt's row shows the level it ran with in `thinking_asked` and the level it sent, after the capabilities' map and any step down, in `thinking_sent`, and the call's capture holds the max tokens the answering entry was sent. A budget prices an attempt's worst case from the capped max tokens.
 - A catalog upgrade or catch-up that builds a model from another keeps both on the new model's entries: they are your choices, not facts of the model. The new capabilities map the level, and their max output lowers the bound when it is smaller. A `reasoning` the new capabilities give a thinking budget at or above the entry's `max_tokens` is left out, as a write would refuse it.
 
+Both shape chat requests only: chat calls, streams, native calls, flex, pools and vendor batch lines. A realtime session, an embedding, an evaluation through a chat vendor and the other types build their own requests and never read them, so a write that sets either on an entry of a model whose `types` include no `chat` is refused 400 `invalid`. On a model with `chat` and other types, they apply to its chat calls only.
+
 A write with `max_tokens` outside 0 to 1,000,000 or an unknown `reasoning` level is refused 400 `invalid`, and so is an entry whose own `reasoning`, mapped by the capabilities that apply there, has a thinking budget at or above its own `max_tokens`: a call there could never send it.
 
 ### Keep time for the last tier
