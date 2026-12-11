@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -79,14 +80,84 @@ func TestListenMultichannelStaticQuery(t *testing.T) {
 
 	// A static query that turns multichannel off would mix the channels: a multichannel request is unavailable, and
 	// nothing is sent.
-	for _, off := range []string{"false", "0"} {
-		srv = newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
-		req = &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: true}
-		_, err = New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", map[string]string{"multichannel": off}), req)
-		if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != "bobr: vendor fake-dg's static query turns multichannel off" {
-			t.Fatalf("multichannel=%s: %+v", off, ve)
+	srv = newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
+	req = &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: true}
+	_, err = New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", map[string]string{"multichannel": "false"}), req)
+	if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != "bobr: vendor fake-dg's static query turns multichannel off" {
+		t.Fatalf("multichannel=false: %+v", ve)
+	}
+	srv.none(t)
+}
+
+func TestListenMeteredForms(t *testing.T) {
+	// Deepgram reads a boolean in any case: multichannel=True splits and bills every channel, and diarize=TRUE
+	// bills diarization. The meter reads only true, so a static query or a privacy claim that sets either in
+	// another form is refused before any call, and the meter never counts less than Deepgram bills.
+	staticMsg := func(k string) string {
+		return "bobr: vendor fake-dg's static query sets " + k + " in a form bobr does not meter; it must be true or false"
+	}
+	claimMsg := func(k string) string {
+		return "bobr: the privacy claim's field " + k + " must be true or false, the form bobr meters: the call was not sent"
+	}
+	for _, c := range []struct {
+		static map[string]string
+		claim  map[string]json.RawMessage
+		multi  bool // the request asks for multichannel
+		kind   core.ErrorKind
+		msg    string
+	}{
+		{static: map[string]string{"multichannel": "True"}, kind: core.ErrUnavailable, msg: staticMsg("multichannel")},
+		{static: map[string]string{"multichannel": "True"}, multi: true, kind: core.ErrUnavailable, msg: staticMsg("multichannel")},
+		{static: map[string]string{"multichannel": "1"}, kind: core.ErrUnavailable, msg: staticMsg("multichannel")},
+		{static: map[string]string{"multichannel": "0"}, multi: true, kind: core.ErrUnavailable, msg: staticMsg("multichannel")},
+		{static: map[string]string{"diarize": "TRUE"}, kind: core.ErrUnavailable, msg: staticMsg("diarize")},
+		{claim: map[string]json.RawMessage{"multichannel": json.RawMessage(`"True"`)}, kind: core.ErrPrivacy, msg: claimMsg("multichannel")},
+		{claim: map[string]json.RawMessage{"diarize": json.RawMessage(`"TRUE"`)}, kind: core.ErrPrivacy, msg: claimMsg("diarize")},
+	} {
+		srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
+		tg := target(srv.URL, "nova-3", c.static)
+		tg.ExtraBody = c.claim
+		req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: c.multi}
+		out, err := New(srv.Client()).Transcribe(context.Background(), tg, req)
+		if err == nil {
+			// Deepgram answered 2 channels of 12.5 seconds: it bills 25 seconds, and diarization when asked.
+			t.Fatalf("static %v claim %s: sent %s and metered %v units, facts %v", c.static, c.claim, srv.one(t).RawQuery, out.Usage.Units, out.Usage.Facts)
+		}
+		if ve := vendorError(t, err); ve.Kind != c.kind || !ve.NotSent || ve.Message != c.msg {
+			t.Fatalf("static %v claim %s: %+v", c.static, c.claim, ve)
 		}
 		srv.none(t)
+	}
+
+	// A claim in the form the meter reads is sent and metered: a JSON boolean, or the string true.
+	srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
+	tg := target(srv.URL, "nova-3", nil)
+	tg.ExtraBody = map[string]json.RawMessage{"multichannel": json.RawMessage("true"), "diarize": json.RawMessage(`"true"`)}
+	out, err := New(srv.Client()).Transcribe(context.Background(), tg, &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}})
+	if err != nil || out.Usage.Units != 25 || out.Usage.Facts[core.FactDiarize] != "true" {
+		t.Fatalf("canonical claim: %+v (%v)", out, err)
+	}
+}
+
+func TestVendorStaticQueryMeteredForms(t *testing.T) {
+	// A deepgram vendor whose static query sets diarize or multichannel in a form the meters do not read is
+	// refused when it is written.
+	spec := func(query string) json.RawMessage {
+		return json.RawMessage(`{"adapter": "deepgram", "base_url": "https://api.deepgram.com", "query": ` + query + `}`)
+	}
+	for _, c := range []struct{ query, problem string }{
+		{`{"multichannel": "True"}`, "query.multichannel: must be true or false, the form bobr meters"},
+		{`{"diarize": "TRUE"}`, "query.diarize: must be true or false, the form bobr meters"},
+		{`{"multichannel": "1"}`, "query.multichannel: must be true or false, the form bobr meters"},
+	} {
+		if _, err := core.DecodeSpec(core.KindVendor, spec(c.query)); err == nil || !strings.Contains(err.Error(), c.problem) {
+			t.Fatalf("%s: %v", c.query, err)
+		}
+	}
+	// The meters' forms pass, and so do parameters a prerecorded meter does not read: a live socket refuses an
+	// encoding in another form when it opens.
+	if _, err := core.DecodeSpec(core.KindVendor, spec(`{"multichannel": "true", "diarize": "false", "mip_opt_out": "True", "encoding": "LINEAR16"}`)); err != nil {
+		t.Fatal(err)
 	}
 }
 
