@@ -2343,12 +2343,13 @@ export interface paths {
         };
         /**
          * Show one archived experiment
-         * @description Every stored field, the oldest readouts, and the assignments per arm.
-         *     The readouts are at most 5,000 and at most 16 MiB of JSON, always at
-         *     least one: one readout can take about 6 MB, since its payload comes
-         *     from an import line of up to 1 MiB and the answer escapes each `<`,
-         *     `>` or `&` in it to six bytes. `readouts_truncated` is true when more
-         *     are stored.
+         * @description Every stored field, a page of the readouts, oldest first (by `at`,
+         *     then `external_id`), and the assignments per arm. A page holds at
+         *     most 5,000 readouts and at most 16 MiB of JSON, always at least one:
+         *     one readout can take about 6 MB, since its payload comes from an
+         *     import line of up to 1 MiB and the answer escapes each `<`, `>` or
+         *     `&` in it to six bytes. When more are stored, `readouts_truncated` is
+         *     true and `next_after` reads the next page.
          */
         get: operations["getABArchive"];
         put?: never;
@@ -9423,7 +9424,7 @@ export interface components {
             imported_by: string;
             /** @description Always true; an archived experiment is history. */
             read_only: boolean;
-            /** @description The oldest readouts first, at most 5,000 and at most 16 MiB of JSON. */
+            /** @description A page of readouts, oldest first, at most 5,000 and at most 16 MiB of JSON. */
             readouts: {
                 experiment: string;
                 /** Format: date-time */
@@ -9431,8 +9432,10 @@ export interface components {
                 payload: Record<string, never>;
                 external_id: string;
             }[];
-            /** @description True when more readouts are stored than readouts holds. */
+            /** @description True when more readouts are stored after the ones readouts holds. */
             readouts_truncated: boolean;
+            /** @description Set when more readouts are stored; send it as after to read the next page. */
+            next_after?: string;
             /** @description How many units each arm got, by arm name. */
             assignments_by_arm: {
                 [key: string]: number;
@@ -19236,7 +19239,10 @@ export interface operations {
     };
     getABArchive: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The next_after of the page before; the page starts after its last readout. */
+                after?: string;
+            };
             header?: never;
             path: {
                 /** @description The archived experiment's name, with "/" sent as %2F. */

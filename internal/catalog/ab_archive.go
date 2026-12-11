@@ -47,12 +47,19 @@ func init() {
 	})
 	register(Command{
 		Path:    []string{"ab", "archive", "show"},
-		Summary: "Show one archived experiment: its fields, its arms with their assignments, and its readouts",
-		Args:    []Arg{{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "archived experiment name"}},
-		Build: func(v Values) (Request, error) {
-			return Request{Method: "GET", Path: "/admin/v1/ab/archive/" + url.PathEscape(v.String("name"))}, nil
+		Summary: "Show one archived experiment: its fields, its arms with their assignments, and a page of its readouts, oldest first",
+		Args: []Arg{
+			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "archived experiment name"},
+			{Name: "after", Kind: ArgString, Help: "the next page of readouts: the next_after the page before gave"},
 		},
-		Print: printABArchiveShow,
+		Build: func(v Values) (Request, error) {
+			req := Request{Method: "GET", Path: "/admin/v1/ab/archive/" + url.PathEscape(v.String("name"))}
+			if v.Has("after") {
+				req.Query = url.Values{"after": {v.String("after")}}
+			}
+			return req, nil
+		},
+		PrintArgs: printABArchiveShow,
 	})
 }
 
@@ -87,8 +94,9 @@ func printABArchiveList(w io.Writer, body []byte) error {
 	return nil
 }
 
-// printABArchiveShow prints one archived experiment: its fields, each arm with its assignments, then its readouts.
-func printABArchiveShow(w io.Writer, body []byte) error {
+// printABArchiveShow prints one archived experiment: its fields, each arm with its assignments, then a page of its
+// readouts and "more: --after <c>" when more are stored.
+func printABArchiveShow(w io.Writer, v Values, body []byte) error {
 	var d core.ABArchiveDetail
 	if err := json.Unmarshal(body, &d); err != nil {
 		return err
@@ -129,12 +137,18 @@ func printABArchiveShow(w io.Writer, body []byte) error {
 		}
 	}
 	more := ""
-	if d.ReadoutsTruncated {
+	switch {
+	case d.ReadoutsTruncated && !v.Has("after"):
 		more = fmt.Sprintf(" (the oldest %d; more are stored)", len(d.Readouts))
+	case d.ReadoutsTruncated:
+		more = " (more are stored)"
 	}
 	fmt.Fprintf(w, "readouts: %d%s\n", len(d.Readouts), more)
 	for _, r := range d.Readouts {
 		fmt.Fprintf(w, "  %s %s\n", r.At.UTC().Format(time.RFC3339), r.Payload)
+	}
+	if d.NextAfter != "" {
+		fmt.Fprintf(w, "more: --after %s\n", d.NextAfter)
 	}
 	return nil
 }

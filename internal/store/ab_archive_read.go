@@ -118,9 +118,10 @@ func utcPtr(t *time.Time) *time.Time {
 	return &u
 }
 
-// GetABArchive answers one archived experiment, its oldest readouts, at most maxReadouts holding at most maxPayload
-// bytes of payloads as stored, and its assignments per arm.
-func (s *PG) GetABArchive(ctx context.Context, project, name string, maxReadouts, maxPayload int) (*core.ABArchiveDetail, error) {
+// GetABArchive answers one archived experiment, its oldest readouts past after (nil for the first), at most
+// maxReadouts holding at most maxPayload bytes of payloads as stored and always the first, and its assignments per
+// arm.
+func (s *PG) GetABArchive(ctx context.Context, project, name string, after *core.ABArchiveReadoutKey, maxReadouts, maxPayload int) (*core.ABArchiveDetail, error) {
 	d := core.ABArchiveDetail{ReadOnly: true, AssignmentsByArm: map[string]int64{}}
 	e := &d.ABArchiveExperiment
 	var arms, decision, meta []byte
@@ -139,8 +140,14 @@ func (s *PG) GetABArchive(ctx context.Context, project, name string, maxReadouts
 	e.StartedAt, e.EndedAt, e.OriginAt, d.ImportedAt = utcPtr(e.StartedAt), utcPtr(e.EndedAt), e.OriginAt.UTC(), d.ImportedAt.UTC()
 
 	// Rows are read one at a time and the read stops at the budget, so memory holds the budget, not every payload.
+	// A page past after starts at its key: at first, then external_id, as the readouts sort.
+	where, args := "project = $1 AND experiment = $2", []any{project, name, maxReadouts + 1}
+	if after != nil {
+		where += " AND at >= $4 AND (at, external_id) > ($4, $5)"
+		args = append(args, after.At, after.ExternalID)
+	}
 	rows, _ := s.pool.Query(ctx, `SELECT experiment, at, payload, external_id FROM ab_archive_readouts
-		WHERE project = $1 AND experiment = $2 ORDER BY at, external_id LIMIT $3`, project, name, maxReadouts+1)
+		WHERE `+where+` ORDER BY at, external_id LIMIT $3`, args...)
 	d.Readouts = []core.ABArchiveReadout{}
 	size := 0
 	for rows.Next() {
@@ -150,7 +157,7 @@ func (s *PG) GetABArchive(ctx context.Context, project, name string, maxReadouts
 			rows.Close()
 			return nil, err
 		}
-		if size += len(payload); len(d.Readouts) == maxReadouts || size > maxPayload {
+		if size += len(payload); len(d.Readouts) == maxReadouts || (len(d.Readouts) > 0 && size > maxPayload) {
 			d.ReadoutsTruncated = true
 			break
 		}
