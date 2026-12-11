@@ -115,3 +115,11 @@ func TestRefusedDialIsLogged(t *testing.T) {
 		t.Fatalf("log = %q", out)
 	}
 }
+
+// The realtime relay dials vendor sockets with the same rule as the client.
+func TestNewDialerRefusesMetadata(t *testing.T) {
+	_, err := outbound.NewDialer(false).Dial("tcp", "169.254.169.254:80")
+	if err == nil || !strings.Contains(err.Error(), "not an address bobr may call") {
+		t.Fatalf("err = %v", err)
+	}
+}
