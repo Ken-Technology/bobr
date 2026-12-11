@@ -2335,9 +2335,12 @@ export interface paths {
         };
         /**
          * Show one archived experiment
-         * @description Every stored field, the oldest readouts, at most 5,000 holding at most
-         *     16 MiB of payloads (`readouts_truncated` is true when more are
-         *     stored), and the assignments per arm.
+         * @description Every stored field, the oldest readouts, and the assignments per arm.
+         *     The readouts are at most 5,000 and at most 16 MiB of JSON, always at
+         *     least one: one readout can take about 6 MB, since its payload comes
+         *     from an import line of up to 1 MiB and the answer escapes each `<`,
+         *     `>` or `&` in it to six bytes. `readouts_truncated` is true when more
+         *     are stored.
          */
         get: operations["getABArchive"];
         put?: never;
@@ -9402,7 +9405,7 @@ export interface components {
             imported_by: string;
             /** @description Always true; an archived experiment is history. */
             read_only: boolean;
-            /** @description The oldest readouts first, at most 5,000. */
+            /** @description The oldest readouts first, at most 5,000 and at most 16 MiB of JSON. */
             readouts: {
                 experiment: string;
                 /** Format: date-time */
