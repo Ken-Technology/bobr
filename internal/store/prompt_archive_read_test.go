@@ -82,15 +82,59 @@ func TestPromptArchiveReads(t *testing.T) {
 		}
 	}
 
-	vs, err := st.ListArchivedPromptVersions(ctx, "p1", "", "support/a", 0, 10)
-	if err != nil || len(vs) != 2 || vs[0].Version != 1 || vs[0].ExternalID != "e1" || vs[1].ExternalID != "e4" ||
+	vs, cut, err := st.ListArchivedPromptVersions(ctx, "p1", "", "support/a", 0, 10, 1<<20)
+	if err != nil || cut || len(vs) != 2 || vs[0].Version != 1 || vs[0].ExternalID != "e1" || vs[1].ExternalID != "e4" ||
 		!strings.Contains(string(vs[0].Spec), "Hi e1") || vs[0].ImportedBy != "importer" || string(vs[0].Meta) != "{}" {
-		t.Fatalf("versions: %+v, %v", vs, err)
+		t.Fatalf("versions: %+v, %v, %v", vs, cut, err)
 	}
-	if vs, err := st.ListArchivedPromptVersions(ctx, "p1", "", "support/a", 1, 10); err != nil || len(vs) != 1 || vs[0].Version != 2 {
-		t.Fatalf("versions after 1: %+v, %v", vs, err)
+	if vs, cut, err := st.ListArchivedPromptVersions(ctx, "p1", "", "support/a", 1, 10, 1<<20); err != nil || cut || len(vs) != 1 ||
+		vs[0].Version != 2 {
+		t.Fatalf("versions after 1: %+v, %v, %v", vs, cut, err)
 	}
-	if vs, err := st.ListArchivedPromptVersions(ctx, "p2", "", "support/a", 0, 10); err != nil || len(vs) != 0 {
-		t.Fatalf("p2 versions of p1's prompt: %+v, %v", vs, err)
+	if vs, cut, err := st.ListArchivedPromptVersions(ctx, "p2", "", "support/a", 0, 10, 1<<20); err != nil || cut || len(vs) != 0 {
+		t.Fatalf("p2 versions of p1's prompt: %+v, %v, %v", vs, cut, err)
+	}
+}
+
+// A read of versions stops at maxStored bytes of spec and meta as stored, keeping the first whatever its size, and
+// says it stopped with versions left; the next read after the last one kept goes on from there.
+func TestPromptArchiveVersionsStoredBytes(t *testing.T) {
+	ctx := context.Background()
+	st := outcomeStore(t, "p1")
+	var lines []core.ArchivedPrompt
+	for i := range 5 {
+		l := promptArchiveVersion("", "support/big", fmt.Sprintf("b%d", i), i)
+		l.Spec.Text = strings.Repeat("x", 100_000)
+		lines = append(lines, l)
+	}
+	if _, err := st.ImportPromptArchive(ctx, "p1", "importer", lines, false); err != nil {
+		t.Fatal(err)
+	}
+	read := func(after int64, maxStored int) string {
+		t.Helper()
+		vs, cut, err := st.ListArchivedPromptVersions(ctx, "p1", "", "support/big", after, 10, maxStored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, v := range vs {
+			out = append(out, fmt.Sprint(v.Version))
+		}
+		return fmt.Sprintf("%s cut %v", strings.Join(out, " "), cut)
+	}
+	for _, c := range []struct {
+		after     int64
+		maxStored int
+		want      string
+	}{
+		{0, 250_000, "1 2 cut true"}, // a version stores about 100 KB: a third would pass 250,000 bytes
+		{2, 250_000, "3 4 cut true"},
+		{4, 250_000, "5 cut false"},
+		{0, 1, "1 cut true"}, // the first is kept whatever its size
+		{0, 1 << 20, "1 2 3 4 5 cut false"},
+	} {
+		if got := read(c.after, c.maxStored); got != c.want {
+			t.Errorf("after %d, at most %d bytes: %s, want %s", c.after, c.maxStored, got, c.want)
+		}
 	}
 }
