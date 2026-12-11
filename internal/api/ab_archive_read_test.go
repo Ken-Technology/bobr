@@ -106,3 +106,28 @@ func TestABArchiveRead(t *testing.T) {
 		t.Fatalf("GET /admin/v1/experiments: %d %s, want archived 3", resp.StatusCode, body)
 	}
 }
+
+// A read holds at most 16 MiB of readout payloads: 20 readouts of about 1 MB answer the oldest 16, marked truncated.
+func TestABArchiveReadPayloadBudget(t *testing.T) {
+	srv := servertest.Start(t)
+	var b strings.Builder
+	b.WriteString(`{"type":"experiment","name":"subject/big","arms":[{"name":"control","control":true}],` +
+		`"origin_at":"2025-03-01T00:00:00Z","external_id":"e-big"}` + "\n")
+	pad := strings.Repeat("x", 1_000_000)
+	for i := range 20 {
+		fmt.Fprintf(&b, `{"type":"readout","experiment":"subject/big","at":"2025-03-02T00:00:%02dZ","payload":{"pad":%q},"external_id":"r-%02d"}`+"\n",
+			i, pad, i)
+	}
+	if status, v := abArchivePost(t, srv, "", b.String()); status != http.StatusOK || at(v, "readouts", "inserted") != 20.0 {
+		t.Fatalf("import: %d %v", status, v)
+	}
+	resp, body := srv.Do(t, "GET", "/admin/v1/ab/archive/subject%2Fbig", "")
+	var d core.ABArchiveDetail
+	if err := json.Unmarshal(body, &d); err != nil || resp.StatusCode != http.StatusOK || len(d.Readouts) != 16 || !d.ReadoutsTruncated ||
+		d.Readouts[0].ExternalID != "r-00" || d.Readouts[15].ExternalID != "r-15" {
+		t.Fatalf("show subject/big: %d %v, %d readouts, truncated %v", resp.StatusCode, err, len(d.Readouts), d.ReadoutsTruncated)
+	}
+	if out := srv.MustCLI(t, "ab", "archive", "show", "subject/big"); !strings.Contains(out, "readouts: 16 (the oldest 16; more are stored)") {
+		t.Fatalf("ab archive show subject/big:\n%.500s", out)
+	}
+}

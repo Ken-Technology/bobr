@@ -4,6 +4,8 @@
 package core
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -268,6 +270,32 @@ func ValidatePrivacyNeed(n *PrivacyNeed) error {
 		return Errorf(ErrInvalid, "%s", strings.Join(p, "; "))
 	}
 	return nil
+}
+
+// MsgPrivacyObject refuses a batch line's privacy that DecodePrivacyObject does not read.
+const MsgPrivacyObject = "privacy must be an object of zdr, no_training and regions, as a call's privacy"
+
+// DecodePrivacyObject reads raw, the privacy of an OpenAI batch line, as a requirement: an object of zdr,
+// no_training and regions. null, any other JSON value, an unknown field and a field that is null answer false, so
+// a line that fills privacy from a template and leaves it unset is refused, not read as no requirement. It does
+// not check the requirement: ValidatePrivacyNeed does.
+func DecodePrivacyObject(raw []byte) (*PrivacyNeed, bool) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || fields == nil { // null reads as a nil map
+		return nil, false
+	}
+	for _, v := range fields {
+		if string(v) == "null" {
+			return nil, false
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var n PrivacyNeed
+	if dec.Decode(&n) != nil {
+		return nil, false
+	}
+	return &n, true
 }
 
 // validateRegions checks a list of region labels: at most MaxPrivacyRegions, each a label and not none.

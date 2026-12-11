@@ -2258,6 +2258,7 @@ export interface paths {
          *     again is safe. With `dry_run=true` nothing is written, and
          *     `unknown_experiments` names each experiment that readouts or
          *     assignments name and neither the archive nor the body holds.
+         *     `renamed` maps each archived name the body renames to its new name.
          */
         post: operations["importABArchive"];
         delete?: never;
@@ -2298,8 +2299,9 @@ export interface paths {
         };
         /**
          * Show one archived experiment
-         * @description Every stored field, the oldest 5,000 readouts (`readouts_truncated`
-         *     is true when more are stored) and the assignments per arm.
+         * @description Every stored field, the oldest readouts, at most 5,000 holding at most
+         *     16 MiB of payloads (`readouts_truncated` is true when more are
+         *     stored), and the assignments per arm.
          */
         get: operations["getABArchive"];
         put?: never;
@@ -9284,6 +9286,10 @@ export interface components {
             dry_run: boolean;
             /** @description On a dry run, the experiments readouts or assignments name that neither the archive nor the body holds. */
             unknown_experiments?: string[];
+            /** @description Each archived name an experiment line of the body renames, matched by external_id, to the line's name. */
+            renamed?: {
+                [key: string]: string;
+            };
         };
         ABArchiveRowCounts: {
             inserted: number;
