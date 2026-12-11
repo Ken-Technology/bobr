@@ -98,7 +98,8 @@ func New(clock core.Clock, log *slog.Logger, o Options) *Gate {
 
 // Counts reports whether a failure of kind k counts toward opening a circuit:
 // rate_limit, server_error, timeout, empty_output, bad_output, auth, billing and unavailable do.
-// A timeout counts only after 5 s, or after the route's timeout_ms when that is shorter.
+// A timeout counts only after 5 s, or after the route's timeout_ms when that is shorter, and an adapter's refusal
+// made before anything was sent (VendorError.NotSent) never counts, whatever its kind.
 func Counts(k core.ErrorKind) bool {
 	switch k {
 	case core.ErrRateLimit, core.ErrServer, core.ErrTimeout, core.ErrEmptyOutput, core.ErrBadOutput,
@@ -309,9 +310,10 @@ func (g *Gate) sweep(now time.Time) {
 }
 
 // counts reports whether err counts toward opening a circuit, for a try that ran for ran on a route
-// vendor whose timeout_ms is timeoutMS.
+// vendor whose timeout_ms is timeoutMS. An adapter's refusal made before anything was sent (NotSent) never
+// counts: the caller's request chose it, and the vendor did nothing.
 func (g *Gate) counts(err *core.VendorError, ran time.Duration, timeoutMS int) bool {
-	if !Counts(err.Kind) {
+	if err.NotSent || !Counts(err.Kind) {
 		return false
 	}
 	if err.Kind != core.ErrTimeout {

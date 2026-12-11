@@ -100,7 +100,7 @@ func TestSpeakSettingsAndFormats(t *testing.T) {
 
 	// A format ElevenLabs cannot give is unavailable, and an empty voice bad_request; neither sends a request.
 	stub, _, err = speak(t, nil, nil, &core.SpeakRequest{Input: "Hi", Voice: "v-123", ResponseFormat: "wav"})
-	if ve := vendorError(t, err, core.ErrUnavailable); ve.Message != "bobr: elevenlabs cannot give response_format wav" || stub.requests() != 0 {
+	if ve := vendorError(t, err, core.ErrUnavailable); !ve.NotSent || ve.Message != "bobr: elevenlabs cannot give response_format wav" || stub.requests() != 0 {
 		t.Fatalf("wav: %v, %d requests", ve, stub.requests())
 	}
 	// So is a voice of . or .., which would change the vendor path.

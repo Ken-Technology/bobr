@@ -47,7 +47,7 @@ func TestTranscribeMultichannelUnavailable(t *testing.T) {
 	srv, g := wireServer(t, answerJSON(200, `{"text":"hi","duration":3}`))
 	req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/a.mp3"}, Multichannel: true}
 	resp, err := New(outbound.NewClient(false)).Transcribe(context.Background(), testTarget(srv.URL, "stt-v1"), req)
-	if ve := vendorErr(t, err); resp != nil || ve.Kind != core.ErrUnavailable || ve.Message != "bobr: wire cannot transcribe channels apart" {
+	if ve := vendorErr(t, err); resp != nil || ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != "bobr: wire cannot transcribe channels apart" {
 		t.Fatalf("%+v %+v", resp, ve)
 	}
 	if method, _, _, _ := g.get(); method != "" {
@@ -197,7 +197,7 @@ func TestSpeakVoiceSettingsUnavailable(t *testing.T) {
 	s := 0.5
 	req := &core.SpeakRequest{Input: "Hi", MaxBytes: 64, VoiceSettings: &core.VoiceSettings{Stability: &s}}
 	_, err := New(outbound.NewClient(false)).Speak(context.Background(), testTarget(url, "tts-v1"), req)
-	if ve := vendorErr(t, err); ve.Kind != core.ErrUnavailable || !strings.Contains(ve.Message, "takes no voice_settings") {
+	if ve := vendorErr(t, err); ve.Kind != core.ErrUnavailable || !ve.NotSent || !strings.Contains(ve.Message, "takes no voice_settings") {
 		t.Fatalf("voice_settings: %+v", ve)
 	}
 	if method, _, _, _ := g.get(); method != "" {
@@ -292,7 +292,7 @@ func TestImageEditUnavailable(t *testing.T) {
 	} {
 		srv, g := wireServer(t, answerJSON(200, `{"images":[{"b64_json":"aGk="}]}`))
 		_, err := ad.Image(context.Background(), testTarget(srv.URL, "image-v1"), req)
-		if ve := vendorErr(t, err); ve.Kind != core.ErrUnavailable {
+		if ve := vendorErr(t, err); ve.Kind != core.ErrUnavailable || !ve.NotSent {
 			t.Fatalf("%s: %+v", name, ve)
 		}
 		if method, _, _, _ := g.get(); method != "" {

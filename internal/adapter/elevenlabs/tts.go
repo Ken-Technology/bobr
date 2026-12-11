@@ -54,7 +54,7 @@ func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakReque
 	}
 	f, ok := outputFormats[req.ResponseFormat]
 	if !ok { // another vendor of the route may give it
-		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: elevenlabs cannot give response_format " + req.ResponseFormat}
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: elevenlabs cannot give response_format " + req.ResponseFormat}
 	}
 	in := ttsBody{Text: req.Input, ModelID: t.VendorModel}
 	vs := voiceSettings{}

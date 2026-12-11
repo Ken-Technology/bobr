@@ -52,10 +52,10 @@ func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakReque
 	f, ok := speakFormats[req.ResponseFormat]
 	if !ok {
 		// Another vendor of the route may give it.
-		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: deepgram cannot give response_format " + req.ResponseFormat}
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: deepgram cannot give response_format " + req.ResponseFormat}
 	}
 	if req.VoiceSettings != nil { // another vendor of the route may take them
-		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: deepgram takes no voice_settings; send speed"}
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: deepgram takes no voice_settings; send speed"}
 	}
 	model := t.VendorModel
 	if strings.HasPrefix(req.Voice, "aura-") || strings.HasPrefix(req.Voice, "flux-") {

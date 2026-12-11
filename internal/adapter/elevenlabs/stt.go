@@ -40,7 +40,7 @@ type sttWord struct {
 // request is unavailable, before any call: the route tries its next vendor.
 func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.TranscribeRequest) (*core.TranscribeResponse, error) {
 	if req.Multichannel {
-		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: elevenlabs cannot transcribe channels apart"}
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: elevenlabs cannot transcribe channels apart"}
 	}
 	body, contentType, err := a.sttBody(ctx, t, req)
 	if err != nil {

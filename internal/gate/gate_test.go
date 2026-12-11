@@ -296,6 +296,36 @@ func TestNeutralTrialFreesTheSlot(t *testing.T) {
 	}
 }
 
+// TestNotSentDoesNotCount: an adapter's refusal made before anything was sent never counts toward the circuit,
+// whatever its kind, and ends a trial as neutral.
+func TestNotSentDoesNotCount(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	a := target("fake-a")
+	for _, k := range []core.ErrorKind{core.ErrUnavailable, core.ErrServer} {
+		for i := 0; i < 10; i++ {
+			if r := try(t, g, a, &core.VendorError{Kind: k, NotSent: true}); r != nil {
+				t.Fatalf("%s refusal %d: refused %v", k, i+1, r)
+			}
+		}
+	}
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after the refusals: %v", r)
+	}
+
+	open(t, g, a)
+	c.Add(30 * time.Second)
+	if r := try(t, g, a, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true}); r != nil {
+		t.Fatalf("trial refused: %v", r)
+	}
+	if r := try(t, g, a, nil); r != nil { // the next try is the new trial, and its success closes the circuit
+		t.Fatalf("the trial after a refusal: %v", r)
+	}
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after the trial's success: %v", r)
+	}
+}
+
 func TestRateLimitTrip(t *testing.T) {
 	c := newClock()
 	g := newGate(c)

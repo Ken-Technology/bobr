@@ -62,7 +62,7 @@ var audioExt = map[string]string{
 // its next vendor.
 func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.TranscribeRequest) (*core.TranscribeResponse, error) {
 	if req.Multichannel {
-		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: openai cannot transcribe channels apart"}
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: openai cannot transcribe channels apart"}
 	}
 	data, err := req.Media.Bytes(ctx)
 	if err != nil {
@@ -250,7 +250,7 @@ func decodeTranscription(raw []byte) (*core.TranscribeResponse, error) {
 // voice_settings is unavailable before any call: OpenAI's speech takes none, and bobr never drops them.
 func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakRequest) (*core.SpeakResponse, error) {
 	if req.VoiceSettings != nil { // another vendor of the route may take them
-		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: vendor " + t.Vendor + " takes no voice_settings"}
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: vendor " + t.Vendor + " takes no voice_settings"}
 	}
 	wire := struct {
 		Model          string  `json:"model"`

@@ -82,7 +82,7 @@ func TestListenMultichannelStaticQuery(t *testing.T) {
 		srv = newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
 		req = &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: true}
 		_, err = New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", map[string]string{"multichannel": off}), req)
-		if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || ve.Message != "bobr: vendor fake-dg's static query turns multichannel off" {
+		if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != "bobr: vendor fake-dg's static query turns multichannel off" {
 			t.Fatalf("multichannel=%s: %+v", off, ve)
 		}
 		srv.none(t)

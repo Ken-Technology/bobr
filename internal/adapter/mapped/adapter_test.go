@@ -406,7 +406,7 @@ func TestTranscriptionMultichannel(t *testing.T) {
 	url, got := testVendor(t, 200, []byte(`{"text": "hi"}`))
 	out, err := New(nil).Transcribe(ctx, target(url, plain), req)
 	var ve *core.VendorError
-	if out != nil || !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable ||
+	if out != nil || !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || !ve.NotSent ||
 		ve.Message != "bobr: vendor judge-x's transcription mapping reads no req.multichannel" || len(got()) != 0 {
 		t.Fatalf("plain: %+v, %v, %d requests", out, err, len(got()))
 	}

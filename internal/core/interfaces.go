@@ -442,6 +442,11 @@ type VendorError struct {
 	// Account is set on a gate's circuit_open refusal by the vendor's account circuit, which only an auth or
 	// billing answer opens. A route circuit's refusal (server errors, timeouts) and every other error leave it false.
 	Account bool
+
+	// NotSent is set on an adapter's refusal of a call it cannot serve as asked (voice_settings, multichannel, a
+	// response_format, an image edit), made before anything went to the vendor. The caller's request chose the
+	// refusal, not the vendor's health, so it never counts toward a gate's circuit.
+	NotSent bool
 }
 
 func (e *VendorError) Error() string {

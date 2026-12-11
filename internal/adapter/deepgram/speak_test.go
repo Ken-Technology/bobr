@@ -88,7 +88,7 @@ func TestSpeakVoiceSettingsUnavailable(t *testing.T) {
 		VoiceSettings: &core.VoiceSettings{Stability: &stability}}
 	_, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "aura-2", nil), req)
 	var ve *core.VendorError
-	if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable {
+	if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || !ve.NotSent {
 		t.Fatalf("voice_settings: %v", err)
 	}
 	if n := len(srv.requests()); n != 0 {
@@ -150,7 +150,7 @@ func TestSpeakFormats(t *testing.T) {
 	srv := newRecorder(t, 200, mp3Head("2"), []byte("ID3"))
 	_, err := New(srv.Client()).Speak(context.Background(), target(srv.URL, "aura-2", nil),
 		&core.SpeakRequest{Input: "Hi", ResponseFormat: "ulaw", MaxBytes: 1 << 20})
-	if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || ve.Message != "bobr: deepgram cannot give response_format ulaw" {
+	if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != "bobr: deepgram cannot give response_format ulaw" {
 		t.Fatalf("ulaw: %+v", ve)
 	}
 	if n := len(srv.requests()); n != 0 {
