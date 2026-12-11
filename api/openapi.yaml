@@ -2588,11 +2588,11 @@ paths:
         images or a mask answers 400: reference images go to POST /v1/images/edits, never silently dropped.
         aspect_ratio, resolution and an animated GIF's frame_count and frame_duration_ms (with output_format gif):
         a mapped vendor serves them only when its image mapping reads req.aspect_ratio, req.resolution,
-        req.frame_count or req.frame_duration_ms, and a vendor whose adapter sends none of them answers
-        unavailable, so the route goes on to its next vendor and none is dropped. The openai adapter sends them at
-        the body's top level as set: a host that answers 400 naming one is unavailable too, but a host that ignores
-        fields it does not know answers its default shape, so route such calls only to hosts that take them. A GIF
-        is one image, priced as any other.
+        req.frame_count or req.frame_duration_ms (and req.output_format for output_format gif, even alone), and a
+        vendor whose adapter sends none of them answers unavailable, so the route goes on to its next vendor and
+        none is dropped. The openai adapter sends them at the body's top level as set: a host that answers 400
+        naming one is unavailable too, but a host that ignores fields it does not know answers its default shape,
+        so route such calls only to hosts that take them. A GIF is one image, priced as any other.
       x-bobr-role: call
       security:
         - bearerAuth: []
