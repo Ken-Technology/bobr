@@ -119,6 +119,15 @@ func (p *pipe) end(r PipeResult) bool {
 	return true
 }
 
+// endedByBobr reports whether bobr ended the socket. bobr then sends each side a close of its own, so a close
+// either side sends after that answers bobr's and is not passed on: it could reach the other side ahead of
+// bobr's own close, which would then be dropped, and that side would get the wrong code and reason.
+func (p *pipe) endedByBobr() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.res.ClosedBy == ByBobr
+}
+
 // close sends c a close frame of bobr's own: masked to the vendor, where bobr is the client.
 func (p *pipe) close(c *Conn, code int, reason string) {
 	_, _ = c.send(CloseFrame(code, reason, c == p.vendor), true)
@@ -159,8 +168,9 @@ func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 		switch {
 		case f.Opcode == OpClose:
 			code, reason := CloseCode(f.Payload)
-			p.end(PipeResult{ClosedBy: srcSide, Code: code, Reason: reason})
-			_, _ = dst.send(f.Raw, true) // dropped when bobr has closed dst already
+			if p.end(PipeResult{ClosedBy: srcSide, Code: code, Reason: reason}) || !p.endedByBobr() {
+				_, _ = dst.send(f.Raw, true) // dropped when bobr has closed dst already
+			}
 			return
 		case f.Opcode >= OpClose: // ping and pong go end to end
 			if _, ok := forward(f.Raw); !ok {

@@ -164,7 +164,7 @@ func query(t core.Target, pairs ...[2]string) url.Values {
 // so the route tries its next vendor.
 func withClaim(q url.Values, t core.Target) (url.Values, error) {
 	for _, k := range slices.Sorted(maps.Keys(t.ExtraBody)) {
-		s, v, ok := claimScalar(t.ExtraBody[k])
+		s, _, ok := claimScalar(t.ExtraBody[k])
 		if !ok { // the vendor's claim cannot be sent, so this vendor cannot meet it; the next one may
 			return nil, &core.VendorError{Kind: core.ErrPrivacy,
 				Message: "bobr: a deepgram request claim's body field " + k + " must be a string, number or boolean: the call was not sent"}

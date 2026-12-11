@@ -375,6 +375,44 @@ func TestPipeClosesWithTheCause(t *testing.T) {
 	}
 }
 
+// When bobr ends the socket, a side that answers bobr's close at once (with its code and no reason, as a vendor
+// may) does not get its answer to the other side ahead of bobr's own close: each side gets bobr's reason. Each
+// round is a race between bobr's close to the caller and the vendor's answer, so it runs many.
+func TestPipeKeepsItsCloseWhenASideAnswers(t *testing.T) {
+	for i := range 300 {
+		caller, callerEnd := pair()
+		vendorEnd, vendor := pair()
+		callerIn := frames(caller)
+		go func() {
+			for {
+				f, err := vendor.ReadFrame(1 << 20)
+				if err != nil {
+					return
+				}
+				if f.Opcode == wsproto.OpClose {
+					code, _ := wsproto.CloseCode(f.Payload)
+					_ = vendor.WriteRaw(wsproto.CloseFrame(code, "", false))
+				}
+			}
+		}()
+		ctx, cancel := context.WithCancelCause(context.Background())
+		done := make(chan wsproto.PipeResult, 1)
+		go func() { done <- wsproto.Pipe(ctx, callerEnd, vendorEnd, wsproto.PipeOptions{CloseWait: time.Second}) }()
+		cancel(errors.New("bobr: the server is stopping"))
+		f := next(t, callerIn)
+		_ = caller.WriteRaw(wsproto.CloseFrame(wsproto.CloseGoingAway, "", true)) // the caller's reply
+		r := result(t, done)
+		caller.Close()
+		vendor.Close()
+		if code, reason := wsproto.CloseCode(f.Payload); f.Opcode != wsproto.OpClose || code != wsproto.CloseGoingAway || reason != "bobr: the server is stopping" {
+			t.Fatalf("round %d: the caller's close %d %q", i, code, reason)
+		}
+		if r.ClosedBy != wsproto.ByBobr || r.Reason != "bobr: the server is stopping" {
+			t.Fatalf("round %d: result = %+v", i, r)
+		}
+	}
+}
+
 // tlsPair is pair over TLS: the client's end dialed, the server's end accepted, on net.Pipe, which holds
 // nothing, so a write blocks until the other end reads.
 func tlsPair(t *testing.T) (client, server *wsproto.Conn) {
