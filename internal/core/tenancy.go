@@ -164,6 +164,9 @@ type Refusal struct {
 	Code    string
 	Kind    ErrorKind
 	Message string
+	// rate limits: when above 0, the answer carries Retry-After (whole seconds, at least 1) and
+	// x-should-retry: true, since bobr held the call back and no vendor saw it.
+	RetryAfter time.Duration
 }
 
 func (r *Refusal) Error() string { return r.Message }

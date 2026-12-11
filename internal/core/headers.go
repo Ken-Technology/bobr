@@ -51,7 +51,7 @@ const (
 	// HeaderShouldRetry is on every error answer of a call route. The official
 	// OpenAI and Anthropic SDKs read it before their own retry rules: "false"
 	// when bobr already walked the route or the request itself is wrong,
-	// "true" only for limited and circuit_open, which come with Retry-After.
+	// "true" only for limited, circuit_open and rate_limited, which come with Retry-After.
 	HeaderShouldRetry = "x-should-retry"
 
 	// On GET /v1/realtime/{kind}, whose caller often reads a refused upgrade's status and headers, never its body.
@@ -63,6 +63,8 @@ const (
 	HeaderBudget      = "X-Bobr-Budget"       // the budget closest to its limit, as an RFC 8941 dictionary
 	HeaderTraceID     = "X-Bobr-Trace-Id"     // the call's trace id, on every answer
 	HeaderOverheadMS  = "X-Bobr-Overhead-Ms"  // bobr's own time for the call, in whole milliseconds; a trailer on a streamed answer
+	HeaderRateWait    = "X-Bobr-Rate-Wait"    // rate limits: how long the call waited for room, in whole milliseconds; only when it waited
+	HeaderRateLimit   = "X-Bobr-Rate-Limit"   // rate limits: the limit that waited, refused or would have acted, as an RFC 8941 dictionary
 	// HeaderThinkingOverride is on every answer of a call whose registry's thinking level replaced a
 	// different level the request asked for: "caller=<the request's level>, registry=<the registry's level>".
 	HeaderThinkingOverride = "X-Bobr-Thinking-Override"
