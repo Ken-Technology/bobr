@@ -175,6 +175,11 @@ func (g *Gateway) handle(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "gateway unavailable")
 		return
 	}
+	// The proxy's transport reads the request's body on a goroutine of its own, to its end, while the answer is
+	// written. Without full duplex, net/http closes the body when the answer starts: a read the transport makes after
+	// that fails, and the transport then closes its connection to bobr in the middle of the answer, so the SDK's
+	// connection breaks before data: [DONE].
+	_ = http.NewResponseController(w).EnableFullDuplex()
 	g.proxy.ServeHTTP(w, r)
 }
 
