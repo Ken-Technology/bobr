@@ -13,9 +13,7 @@ import (
 )
 
 // A change's origin: when and by whom the version it writes was first made, elsewhere. Only an admin key sets one.
-
-// originFloor is the earliest original time: an origin must be after it.
-var originFloor = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+// Its time follows the rule of the other dated writes (pastTime).
 
 // maxOriginBy is the most bytes an original author may have.
 const maxOriginBy = 256
@@ -29,7 +27,7 @@ func checkOrigin(at *time.Time, by string, now time.Time, atName, byName string)
 	switch {
 	case at == nil && by != "":
 		return fmt.Errorf("%s needs %s", byName, atName)
-	case at != nil && (!at.After(originFloor) || at.After(now)):
+	case at != nil && !pastTime(*at, now):
 		return fmt.Errorf("%s must be after 2000-01-01T00:00:00Z and not after now", atName)
 	case !plainText(by, maxOriginBy):
 		return fmt.Errorf("%s must be at most %d bytes of valid UTF-8, with no control characters", byName, maxOriginBy)
