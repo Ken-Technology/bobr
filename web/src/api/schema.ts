@@ -3287,7 +3287,8 @@ export interface paths {
          * @description The prompt archive keeps prompt versions from before bobr, or from
          *     another tool, to read. It is not the registry: no snapshot, fetch,
          *     render or call reads it, and an archived name is no prompt a caller
-         *     can fetch. One JSON object per line, LF or CRLF, blank lines skipped.
+         *     can fetch. One JSON object per line, in valid UTF-8, LF or CRLF,
+         *     blank lines skipped.
          *     Each new line becomes the next version of its `(tenant, name)`, in
          *     body order; a line whose `external_id` is stored, or earlier in the
          *     body, is skipped. A line older (`origin_at`) than the version it

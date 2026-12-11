@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -76,8 +77,13 @@ func (a *API) importPromptArchive(w http.ResponseWriter, r *http.Request) {
 // promptArchiveLine decodes and checks one import line, and answers it or its problem.
 func promptArchiveLine(line []byte) (core.ArchivedPrompt, string) {
 	var l core.ArchivedPrompt
+	// Postgres stores neither \u0000 nor invalid UTF-8, and the decoder would turn each bad byte into U+FFFD: two
+	// external_ids that differ only there would read as one, and the second version would be skipped.
 	if bytes.Contains(line, []byte(`\u0000`)) {
 		return l, `\u0000 cannot be stored`
+	}
+	if !utf8.Valid(line) {
+		return l, "not valid UTF-8"
 	}
 	dec := json.NewDecoder(bytes.NewReader(line))
 	dec.DisallowUnknownFields()

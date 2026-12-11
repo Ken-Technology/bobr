@@ -42,6 +42,10 @@ func TestPromptArchiveImportRoute(t *testing.T) {
 		{`{"name":"a","version":3,"spec":{"type":"text","text":"x"}` + tail, `line 1: json: unknown field "version"`},
 		{`{"name":"Support/A","spec":{"type":"text","text":"x"}` + tail, `line 1: name "Support/A" must be`},
 		{`{"name":"a","spec":{"type":"text","text":"x"},"meta":[1]` + tail, "line 1: meta must be a JSON object"},
+		// Two external_ids that differ only in an invalid byte (a Latin-1 export): decoded, both would read as "id-" and U+FFFD.
+		{`{"name":"a","spec":{"type":"text","text":"x"},"origin_at":"2024-01-01T00:00:00Z","external_id":"id-` + "\xff\"}\n" +
+			`{"name":"a","spec":{"type":"text","text":"x"},"origin_at":"2024-01-01T00:00:00Z","external_id":"id-` + "\xfe\"}",
+			"line 1: not valid UTF-8"},
 	} {
 		status, v := promptArchivePost(t, srv, "", c.body)
 		wantPrefix(t, status, v, http.StatusBadRequest, "invalid", c.prefix)
