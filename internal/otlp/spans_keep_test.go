@@ -82,6 +82,7 @@ func TestKeepAgentRun(t *testing.T) {
 	if out := ingest(in, srv, agentRun(t), true); out.Status != http.StatusOK || out.RejectedSpans != 0 || out.Message != "" {
 		t.Fatalf("post: %+v", out)
 	}
+	srv.Settle(t) // the capturer stores S2's text after the row is written; has_capture reads true once it is stored
 	spans := traceSpans(t, srv, agentTrace)
 	if len(spans) != 6 {
 		t.Fatalf("%d spans, want 6", len(spans))
