@@ -50,6 +50,29 @@ func TestImportedRunOrigin(t *testing.T) {
 	if err := st.CreateRun(ctx, importedRun("exp-7", at)); !errors.Is(err, core.ErrExists) && !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("second run with exp-7: %v, want a conflict", err)
 	}
+	// A failed import gives its external id up, so the next import of it writes a run.
+	r.Status, r.ExternalID = core.RunFailed, ""
+	if err := st.UpdateRun(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := st.ImportedRunIDs(ctx, "demo", []string{"exp-7"}); err != nil || len(ids) != 0 {
+		t.Fatalf("imported ids after the failed run gave exp-7 up: %v %v", ids, err)
+	}
+	retry := importedRun("exp-7", at)
+	if err := st.CreateRun(ctx, retry); err != nil {
+		t.Fatalf("a retry with exp-7: %v", err)
+	}
+	if got, err := st.GetEvalRun(ctx, "demo", retry.ID); err != nil || got.ExternalID != "exp-7" {
+		t.Fatalf("retry %+v %v", got, err)
+	}
+	// UpdateRun keeps the external id of the run it is given.
+	retry.Status = core.RunFailed
+	if err := st.UpdateRun(ctx, retry); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.GetEvalRun(ctx, "demo", retry.ID); err != nil || got.ExternalID != "exp-7" || got.Status != core.RunFailed {
+		t.Fatalf("retry after an update %+v %v", got, err)
+	}
 	// Two runs without an external id never collide.
 	other := importedRun("", time.Time{})
 	if err := st.CreateRun(ctx, other); err != nil {

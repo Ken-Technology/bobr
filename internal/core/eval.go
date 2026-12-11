@@ -880,8 +880,8 @@ type RunStore interface {
 	ImportedRunIDs(ctx context.Context, project string, externalIDs []string) (map[string]string, error)
 	GetEvalRun(ctx context.Context, project, id string) (*EvalRun, error)
 	ListEvalRuns(ctx context.Context, project string, f RunFilter) (runs []EvalRun, nextCursor string, err error)
-	// UpdateRun writes r's Status, StopReason, ResumeAt, CapUSD, SpentUSD, Context, Summary and
-	// FinishedAt. With ifStatus, it writes only when the stored status is one of them, else it
+	// UpdateRun writes r's Status, StopReason, ResumeAt, CapUSD, SpentUSD, Context, Summary,
+	// FinishedAt and ExternalID. With ifStatus, it writes only when the stored status is one of them, else it
 	// answers an error wrapping ErrConflict.
 	UpdateRun(ctx context.Context, r *EvalRun, ifStatus ...string) error
 	// PutResults inserts results with their Scores in one transaction; a result whose (run, case,

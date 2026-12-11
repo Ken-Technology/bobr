@@ -507,8 +507,9 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 		return nil, 0, 0, err
 	}
 	if results, err = a.p.Store.PutResults(ctx, a.p.EvalKeys, stored); err != nil {
-		// The results are written in one transaction, so none is stored: the run is marked failed, not done.
-		run.Status, run.Summary = core.RunFailed, nil
+		// The results are written in one transaction, so none is stored: the run is marked failed, not done,
+		// and gives up its external id, so the import can run again and write it.
+		run.Status, run.Summary, run.ExternalID = core.RunFailed, nil, ""
 		if uerr := a.p.Store.UpdateRun(context.WithoutCancel(ctx), run); uerr != nil {
 			a.p.Log.Warn("eval import: the run of a failed import is not marked failed", "run", run.ID, "err", uerr)
 		}

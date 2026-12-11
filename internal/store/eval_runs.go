@@ -114,7 +114,11 @@ func (s *PG) CreateRun(ctx context.Context, r *core.EvalRun) error {
 		r.StopReason, r.ResumeAt, r.CapUSD, r.SpentUSD, r.Owner, r.HeartbeatAt, nullID(r.ParentRun), runCtx, summary, r.CreatedBy,
 		r.CreatedByKind, r.FinishedAt, nullTime(r.CreatedAt), nullText(r.ExternalID)).Scan(&r.CreatedAt)
 	if err != nil {
-		return pgError(err, "", fmt.Sprintf("run %s already exists, or another run holds external id %q", r.ID, r.ExternalID))
+		exists := fmt.Sprintf("run %s already exists", r.ID)
+		if r.ExternalID != "" {
+			exists += ", or another run of the project holds its external id"
+		}
+		return pgError(err, "", exists)
 	}
 	r.CreatedAt = r.CreatedAt.UTC()
 	return nil
@@ -239,8 +243,8 @@ func (s *PG) ListEvalRuns(ctx context.Context, project string, f core.RunFilter)
 	return runs, nextCursor, nil
 }
 
-// UpdateRun writes r's status, stop reason, resume time, cap, spend, context, summary and finish
-// time. With ifStatus, only when the stored status is one of them.
+// UpdateRun writes r's status, stop reason, resume time, cap, spend, context, summary, finish time and
+// external id. With ifStatus, only when the stored status is one of them.
 func (s *PG) UpdateRun(ctx context.Context, r *core.EvalRun, ifStatus ...string) error {
 	if !core.ValidID(r.ID) {
 		return runNotFound(r.ID)
@@ -254,10 +258,11 @@ func (s *PG) UpdateRun(ctx context.Context, r *core.EvalRun, ifStatus ...string)
 		runCtx = []byte("{}")
 	}
 	query := `UPDATE eval_runs SET status = $3, stop_reason = $4, resume_at = $5, cap_usd = $6, spent_usd = $7,
-		context = $8, summary = $9, finished_at = $10 WHERE project = $1 AND id = $2`
-	args := []any{r.Project, r.ID, r.Status, r.StopReason, r.ResumeAt, r.CapUSD, r.SpentUSD, runCtx, summary, r.FinishedAt}
+		context = $8, summary = $9, finished_at = $10, external_id = $11 WHERE project = $1 AND id = $2`
+	args := []any{r.Project, r.ID, r.Status, r.StopReason, r.ResumeAt, r.CapUSD, r.SpentUSD, runCtx, summary, r.FinishedAt,
+		nullText(r.ExternalID)}
 	if len(ifStatus) > 0 {
-		query += ` AND status = ANY($11)`
+		query += ` AND status = ANY($12)`
 		args = append(args, ifStatus)
 	}
 	tag, err := s.pool.Exec(ctx, query, args...)
