@@ -410,7 +410,7 @@ type Tier struct {
 type ModelSpec struct {
 	Family       string          `json:"family,omitempty"`
 	Catalog      string          `json:"catalog,omitempty"` // the catalog identity this model is, such as "acme/swift-3"
-	Aliases      []string        `json:"aliases,omitempty"` // other names callers may use for it, matched in any case: at most 64, each 1 to 256 bytes of printable ASCII with no space, @ or comma (ValidAlias), and no other object's name or alias
+	Aliases      []string        `json:"aliases,omitempty"` // other names callers may use for it, matched in any case: at most 64, each 1 to 248 bytes of printable ASCII with no space, @ or comma (ValidAlias), and no other object's name or alias
 	Types        []OperationType `json:"types"`
 	Capabilities Capabilities    `json:"capabilities,omitzero"`
 	Price        Price           `json:"price,omitzero"`
@@ -947,7 +947,7 @@ func (s *ModelSpec) validate(p *problems) {
 		field := fmt.Sprintf("aliases[%d]", i)
 		switch k := strings.ToLower(a); {
 		case !ValidAlias(a):
-			p.add(field, "must be 1 to 256 bytes of printable ASCII with no space, @ or comma")
+			p.add(field, "must be 1 to %d bytes of printable ASCII with no space, @ or comma", MaxAliasBytes)
 		case seenAlias[k]:
 			p.add(field, "%s is listed twice (aliases match in any case)", a)
 		default:

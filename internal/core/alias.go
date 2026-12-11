@@ -8,10 +8,14 @@ import "strings"
 // MaxModelAliases is the most aliases one model takes.
 const MaxModelAliases = 64
 
-// ValidAlias reports whether s may be a model alias: 1 to 256 bytes of printable ASCII with no space, '@' or ','.
-// '@' starts a thinking level suffix, and ',' separates names in a list.
+// MaxAliasBytes is the longest alias: 256, the most a call's model or X-Bobr-Pick takes, less the 8 bytes of
+// "@minimal", the longest thinking level suffix, so every alias may take any level.
+const MaxAliasBytes = 248
+
+// ValidAlias reports whether s may be a model alias: 1 to MaxAliasBytes bytes of printable ASCII with no space,
+// '@' or ','. '@' starts a thinking level suffix, and ',' separates names in a list.
 func ValidAlias(s string) bool {
-	if len(s) == 0 || len(s) > 256 {
+	if len(s) == 0 || len(s) > MaxAliasBytes {
 		return false
 	}
 	for i := 0; i < len(s); i++ {

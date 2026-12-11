@@ -79,6 +79,14 @@ func TestModelAliasesValidated(t *testing.T) {
 	if _, err := DecodeSpec(KindModel, json.RawMessage(fmt.Sprintf(spec, `["lab/Swift-3:fast","swift-3-0101"]`))); err != nil {
 		t.Fatalf("good aliases: %v", err)
 	}
+	// 248 bytes is the most, so the alias with "@minimal" fits a call's 256-byte model and X-Bobr-Pick.
+	if _, err := DecodeSpec(KindModel, json.RawMessage(fmt.Sprintf(spec, `["`+strings.Repeat("a", 248)+`"]`))); err != nil {
+		t.Fatalf("a 248-byte alias: %v", err)
+	}
+	long := `["` + strings.Repeat("a", 249) + `"]`
+	if _, err := DecodeSpec(KindModel, json.RawMessage(fmt.Sprintf(spec, long))); err == nil || !strings.Contains(err.Error(), "must be 1 to 248 bytes") {
+		t.Errorf("a 249-byte alias: %v", err)
+	}
 	for _, bad := range []string{`["has space"]`, `["a@high"]`, `["a,b"]`, `[""]`, `["X","x"]`} {
 		if _, err := DecodeSpec(KindModel, json.RawMessage(fmt.Sprintf(spec, bad))); err == nil || !strings.Contains(err.Error(), "aliases[") {
 			t.Errorf("aliases %s: %v", bad, err)

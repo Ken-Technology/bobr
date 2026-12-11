@@ -6031,6 +6031,8 @@ export interface components {
              *     `model`, `X-Bobr-Pick` or a stored pick, matched in any case. Each
              *     is no other object's name or alias. A caller may add `@<level>`
              *     (none, minimal, low, medium, high, max) to set the thinking level.
+             *     At most 248 bytes, so the alias with any `@<level>` fits a
+             *     request's 256-byte `model` or `X-Bobr-Pick`.
              */
             aliases?: string[];
             types: components["schemas"]["OperationType"][];

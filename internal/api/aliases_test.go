@@ -5,6 +5,7 @@ package api
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -44,5 +45,24 @@ func TestCanonicalNames(t *testing.T) {
 	in = CallInput{Model: "lab/Swift-3", Pick: "lab/small@turbo"}
 	if err := canonicalNames(snap, &in); !errors.Is(err, core.ErrInvalid) || in.Model != "swift-3" || in.Pick != "lab/small@turbo" {
 		t.Errorf("a bad pick level: model %q pick %q, %v", in.Model, in.Pick, err)
+	}
+}
+
+// The longest alias a model takes, with the longest level suffix, fits a call's model and X-Bobr-Pick.
+func TestLongestAliasWithLevelFitsACall(t *testing.T) {
+	n := 0
+	for n < 1024 && core.ValidAlias(strings.Repeat("a", n+1)) {
+		n++
+	}
+	suffix := ""
+	for _, l := range core.ThinkingLadder {
+		if len(l) > len(suffix) {
+			suffix = string(l)
+		}
+	}
+	ref := strings.Repeat("a", n) + "@" + suffix
+	in := CallInput{Model: ref, Pick: ref}
+	if err := checkCallInput(&in); err != nil || in.Model != ref || in.Pick != ref {
+		t.Fatalf("a %d-byte alias with @%s: %v", n, suffix, err)
 	}
 }

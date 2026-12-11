@@ -12546,10 +12546,12 @@ components:
             `model`, `X-Bobr-Pick` or a stored pick, matched in any case. Each
             is no other object's name or alias. A caller may add `@<level>`
             (none, minimal, low, medium, high, max) to set the thinking level.
+            At most 248 bytes, so the alias with any `@<level>` fits a
+            request's 256-byte `model` or `X-Bobr-Pick`.
           items:
             type: string
             minLength: 1
-            maxLength: 256
+            maxLength: 248
             pattern: '^[!-+\--?A-~]+$'
         types:
           type: array
