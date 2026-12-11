@@ -56,6 +56,16 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 	in.CallID = core.NewID() // the 101 carries it before Call returns
 	ctx, cancel := context.WithTimeout(r.Context(), life)
 	defer cancel()
+	// The socket's slot, held from before the dial until the handler returns. CloseRealtime ends ctx with
+	// errStopping as its cause, which Pipe sends as the close reason.
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	release, refusal := a.sockets.take(in.Principal.Project, stop)
+	if refusal != "" {
+		a.refuse(w, FormatAdmin, in, http.StatusServiceUnavailable, string(core.ErrLimited), refusal)
+		return
+	}
+	defer release()
 
 	// committed: an attempt reached the caller's upgrade, so no other vendor is tried after it. hijacked: the
 	// caller's connection left net/http (its 101 went out, or failed to), so the handler writes nothing more.

@@ -35,6 +35,7 @@ type Server struct {
 	Store    *store.PG
 	Parts    api.Parts    // the parts the handler runs with, after the tweaks
 	Handler  http.Handler // bobr's handler, which URL serves, for a test that serves it on a listener of its own
+	API      *api.API     // the API the handler serves, for tests that call it
 
 	masterKey []byte       // the master key StartEmpty built with, for Second (second.go)
 	rounds    *stateRounds // the budget state job's rounds, for WaitBudgetState (budget_state.go)
@@ -76,6 +77,7 @@ func startEmpty(t testing.TB, keepLog bool, tweaks []func(*api.Parts)) *Server {
 		Store:   st,
 		Parts:   srv.Parts,
 		Handler: srv.Handler,
+		API:     srv.API,
 
 		masterKey: key,
 		rounds:    rounds,

@@ -106,6 +106,8 @@ type Parts struct {
 	MediaClient    *http.Client     // fetches media URLs; nil means outbound.NewClient(true): private ranges refused
 	RealtimeDialer *net.Dialer      // dials realtime vendor sockets; nil means outbound.NewDialer(false)
 	Verdicts       core.VerdictSink // takes each evaluation call's verdicts; nil means simple.Verdicts{}
+	// BOBR_REALTIME_MAX_SOCKETS: the realtime sockets the process holds at once; 0 means 256
+	RealtimeMaxSockets int
 
 	// observability: the spans' and the analytics feed's parts.
 	Spans   core.SpanExporter    // span export; nil reads as simple.Spans
@@ -142,6 +144,8 @@ type API struct {
 
 	lookups       *keyLookups[core.APIKey]         // the key check's lookups in the database; see authenticate
 	tenantLookups *keyLookups[core.TenantKeyState] // the tenant key check's lookups in the database; see checkTenantKeys
+
+	sockets *realtimeSockets // the realtime sockets open in the process: the cap, the gauge, CloseRealtime
 }
 
 // New returns the API on p. Each call hook and the notifier left nil is its no-op from internal/simple,
@@ -186,6 +190,8 @@ func New(p Parts) *API {
 		p.RealtimeDialer = outbound.NewDialer(false)
 	}
 	a := &API{p: p, bodies: semaphore.NewWeighted(budget)}
+	a.sockets = newRealtimeSockets(p.RealtimeMaxSockets)
+	a.p.Metrics = append(a.p.Metrics[:len(a.p.Metrics):len(a.p.Metrics)], a.sockets) // a copy: the caller's slice stays as it was
 	a.otlp = semaphore.NewWeighted(otlpInFlight)
 	a.lookups = newKeyLookups(func(ctx context.Context, sha256Hexes []string) (map[string]core.APIKey, error) {
 		return a.p.Store.FindKeys(ctx, sha256Hexes)

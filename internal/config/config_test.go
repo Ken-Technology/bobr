@@ -97,9 +97,10 @@ func TestLoadAll(t *testing.T) {
 		BatchTick:    10 * time.Second,
 		BatchWorkers: 32,
 
-		// adapters: the media defaults.
-		MediaMaxBytes:  100 << 20,
-		SpeechMaxBytes: 25 << 20,
+		// adapters: the media defaults and the realtime cap's.
+		MediaMaxBytes:      100 << 20,
+		SpeechMaxBytes:     25 << 20,
+		RealtimeMaxSockets: 256,
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("got %+v, want %+v", c, want)

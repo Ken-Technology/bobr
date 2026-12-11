@@ -5,8 +5,14 @@ package wsproto_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"math/big"
 	"net"
 	"sync"
 	"testing"
@@ -352,6 +358,82 @@ func TestPipeEndsWithinCloseWait(t *testing.T) {
 	}
 	if r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.CloseGoingAway {
 		t.Fatalf("result = %+v", r)
+	}
+}
+
+func TestPipeClosesWithTheCause(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	_, _, callerIn, vendorIn, done := relay(t, ctx, wsproto.PipeOptions{CloseWait: 100 * time.Millisecond})
+	cancel(errors.New("bobr: the server is stopping"))
+	for _, in := range []<-chan wsproto.Frame{callerIn, vendorIn} {
+		if code, reason := wsproto.CloseCode(next(t, in).Payload); code != wsproto.CloseGoingAway || reason != "bobr: the server is stopping" {
+			t.Fatalf("close %d %q", code, reason)
+		}
+	}
+	if r := result(t, done); !errors.Is(r.Err, context.Canceled) || r.Reason != "bobr: the server is stopping" {
+		t.Fatalf("result = %+v", r)
+	}
+}
+
+// tlsPair is pair over TLS: the client's end dialed, the server's end accepted, on net.Pipe, which holds
+// nothing, so a write blocks until the other end reads.
+func tlsPair(t *testing.T) (client, server *wsproto.Conn) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"vendor.test"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(cert)
+	a, b := net.Pipe()
+	tc := tls.Client(a, &tls.Config{RootCAs: roots, ServerName: "vendor.test"})
+	ts := tls.Server(b, &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
+	errs := make(chan error, 1)
+	go func() { errs <- ts.Handshake() }()
+	if err := tc.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errs; err != nil {
+		t.Fatal(err)
+	}
+	return wsproto.NewConn(tc, true), wsproto.NewConn(ts, false)
+}
+
+// A TLS side that stopped reading does not hold Pipe 5 s past CloseWait: tls.Conn.Close gives its close notice
+// that long, whatever write deadline was set before it.
+func TestPipeBoundsTheTLSCloseNotice(t *testing.T) {
+	caller, callerEnd := pair()
+	vendorEnd, vendor := tlsPair(t)
+	defer caller.Close()
+	defer vendor.Close()
+	_ = frames(caller)
+	read := make(chan wsproto.Frame, 1)
+	go func() { // the vendor reads bobr's close, then nothing more
+		f, _ := vendor.ReadFrame(1 << 20)
+		read <- f
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	r := wsproto.Pipe(ctx, callerEnd, vendorEnd, wsproto.PipeOptions{CloseWait: 100 * time.Millisecond})
+	if took := time.Since(start); took > 2500*time.Millisecond { // CloseWait, then at most a second for the notice
+		t.Fatalf("Pipe took %v", took)
+	}
+	if r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.CloseGoingAway || r.Reason != "bobr: the socket's time is up" {
+		t.Fatalf("result = %+v", r)
+	}
+	if code, _ := wsproto.CloseCode((<-read).Payload); code != wsproto.CloseGoingAway {
+		t.Fatalf("the vendor's close %d, want 1001", code)
 	}
 }
 

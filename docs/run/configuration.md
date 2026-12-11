@@ -72,6 +72,7 @@ The tenant key check works the same way for a call that would run on a tenant's 
 | `BOBR_BODY_BUDGET` | `512MiB` | the most bytes of call request bodies one process holds at once; at least `32MiB` |
 | `BOBR_MEDIA_MAX_BYTES` | `100MiB`, or `BOBR_BODY_BUDGET` when that is smaller | the largest body a media route (audio, OCR, images) reads; from `1MiB` to `BOBR_BODY_BUDGET` |
 | `BOBR_SPEECH_MAX_BYTES` | `25MiB` | the largest speech answer bobr holds; from `1MiB` to `1GiB` |
+| `BOBR_REALTIME_MAX_SOCKETS` | `256` | the realtime sockets one process holds at once; from 1 to 100000; one over it is refused with 503 `limited` |
 | `BOBR_BATCH_TICK` | `10s` | how often the batch scheduler runs a round; at least `1s` |
 | `BOBR_BATCH_WORKERS` | `32` | the sync and flex batch rows one process runs at once; at least 1 |
 

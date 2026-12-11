@@ -484,6 +484,8 @@ The ledger counts of the whole process go only to the health channel of the [cat
 | `bobr_trace_spans_total` | counter | `project`, `outcome` (what the trace store did with each ingested span) |
 | `bobr_alerts_firing` | gauge | `project`, `alert` |
 | `bobr_notify_total` | counter | `project`, `channel`, `outcome` |
+| `bobr_realtime_sockets` | gauge | `project` (the realtime sockets open in this process) |
+| `bobr_realtime_refused_total` | counter | `project` (the sockets refused because the process held `BOBR_REALTIME_MAX_SOCKETS`) |
 
 The Go runtime and process basics (`go_goroutines`, `process_start_time_seconds` and the rest) come with them. A project keeps at most 200 `operation` label values, and 200 `model` values on `bobr_attempts_total`; later ones are counted under `_other`, so a caller cannot grow the series without end. Each process counts its own calls and spans, so sum the counters across processes; `bobr_alerts_firing` reads the stored states, so every process reports the same value. The runtime basics carry no `project` label: they are the whole process's, and every key sees them. The `bobr_ledger_*` counters count the ledger writer's rows. A key of the [catalog admin project](catalog.md), the project `BOBR_CATALOG_ADMIN_PROJECT` names or else the oldest one, sees them for the whole instance, with no labels, as one set of series; a key of any other project sees them only for its own project's rows, with the `project` label, so on an instance that serves several projects no key outside the admin project sees another project's ledger writes.
 

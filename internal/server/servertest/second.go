@@ -19,7 +19,7 @@ import (
 // Second starts a second bobr process on s's database with s's master key, as two replicas behind one load
 // balancer run: it opens its own store on the same database, builds a server with the tweaks, runs Background
 // and serves it behind its own httptest server, and stops it all when the test ends. The Server it returns
-// shares s's project, admin key and HOME; its URL, Env["BOBR_URL"], Store, Parts and Handler are the second process's.
+// shares s's project, admin key and HOME; its URL, Env["BOBR_URL"], Store, Parts, Handler and API are the second process's.
 func (s *Server) Second(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 	t.Helper()
 	if s.masterKey == nil {
@@ -56,6 +56,7 @@ func (s *Server) Second(t testing.TB, tweaks ...func(*api.Parts)) *Server {
 		Store:     st,
 		Parts:     srv.Parts,
 		Handler:   srv.Handler,
+		API:       srv.API,
 		masterKey: s.masterKey,
 		rounds:    rounds,
 	}

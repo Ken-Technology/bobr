@@ -195,6 +195,7 @@ Optional lines, each empty or absent by default:
 | `BOBR_BODY_BUDGET` | The request bodies one process holds at once, such as `512MiB` (the default) or `2GiB`. |
 | `BOBR_MEDIA_MAX_BYTES` | The largest body a media route (audio, OCR, images) reads, such as `100MiB` (the default, or `BOBR_BODY_BUDGET` when that is smaller). At most `BOBR_BODY_BUDGET`. |
 | `BOBR_SPEECH_MAX_BYTES` | The largest speech answer bobr holds, such as `25MiB` (the default). From `1MiB` to `1GiB`. |
+| `BOBR_REALTIME_MAX_SOCKETS` | The realtime sockets (`GET /v1/realtime/{kind}`) one process holds at once, such as `256` (the default). From `1` to `100000`. A socket over it is refused with 503 `limited`. |
 | `BOBR_MEDIA_FETCH` | `on` (default) or `off`: whether bobr fetches a media URL for a vendor that cannot fetch it itself. With `off`, such a URL is refused. bobr never fetches one from loopback or a private address. |
 | `BOBR_LOG_LEVEL` | `debug`, `info` (default), `warn` or `error`. |
 | `BOBR_BATCH_TICK` | How often the batch scheduler runs a round, such as `10s` (the default); at least `1s`. |

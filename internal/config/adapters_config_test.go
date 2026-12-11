@@ -55,3 +55,24 @@ func TestAdaptersMediaConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestRealtimeMaxSockets(t *testing.T) {
+	load := func(v string) (Config, error) {
+		m := map[string]string{"BOBR_DATABASE_URL": "postgres://localhost/bobr", "BOBR_MASTER_KEY": key32}
+		if v != "" {
+			m["BOBR_REALTIME_MAX_SOCKETS"] = v
+		}
+		return Load(env(m))
+	}
+	if c, err := load(""); err != nil || c.RealtimeMaxSockets != 256 {
+		t.Fatalf("default: %d %v", c.RealtimeMaxSockets, err)
+	}
+	if c, err := load("1000"); err != nil || c.RealtimeMaxSockets != 1000 {
+		t.Fatalf("1000: %d %v", c.RealtimeMaxSockets, err)
+	}
+	for _, bad := range []string{"0", "100001", "many"} {
+		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), "BOBR_REALTIME_MAX_SOCKETS") {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+}

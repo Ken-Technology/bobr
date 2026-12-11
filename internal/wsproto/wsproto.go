@@ -257,6 +257,23 @@ func NewConn(c net.Conn, client bool) *Conn {
 	return &Conn{Conn: c, br: bufio.NewReader(c), client: client}
 }
 
+// closeNotice is the most Close waits for a TLS connection's close notice to go out.
+const closeNotice = time.Second
+
+// Close closes the connection. A TLS connection sends its close notice first, for at most closeNotice:
+// tls.Conn.Close sets a 5-second write deadline of its own for it, past any set before, so with a side that
+// stopped reading it would block that long. Past closeNotice, the connection under the TLS one is closed,
+// which ends that write.
+func (c *Conn) Close() error {
+	tc, ok := c.Conn.(*tls.Conn)
+	if !ok {
+		return c.Conn.Close()
+	}
+	t := time.AfterFunc(closeNotice, func() { _ = tc.NetConn().Close() })
+	defer t.Stop()
+	return tc.Close()
+}
+
 // Frame is one frame as read.
 type Frame struct {
 	Fin     bool
