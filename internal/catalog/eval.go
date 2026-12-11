@@ -81,10 +81,11 @@ func init() {
 			{Name: "suite", Kind: ArgString, Help: "only runs of this suite"},
 			{Name: "kind", Kind: ArgString, Help: "only runs of this kind: run, calibration, backfill, online, rescore, import, trace_backfill or trace_online"},
 			{Name: "status", Kind: ArgString, Help: "only runs with this status: running, paused, done, stopped or failed"},
+			{Name: "tenant", Kind: ArgString, Help: "only runs of this tenant"},
 		},
 		Build: func(v Values) (Request, error) {
 			q := url.Values{}
-			for _, k := range []string{"suite", "kind", "status"} {
+			for _, k := range []string{"suite", "kind", "status", "tenant"} {
 				if s := v.String(k); s != "" {
 					q.Set(k, s)
 				}

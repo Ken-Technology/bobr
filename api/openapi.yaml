@@ -3394,6 +3394,12 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/RunStatus"
+        - name: tenant
+          in: query
+          description: Only the runs of this tenant. Absent or empty lists every run. A key bound to a tenant may not use this route.
+          schema:
+            type: string
+            maxLength: 256
         - name: cursor
           in: query
           description: Answer the runs older than the run with this id.
@@ -22814,6 +22820,9 @@ components:
         external_id:
           type: string
           description: An imported run's id in the tool it came from.
+        tenant:
+          type: string
+          description: The tenant the run belongs to, set when it is made (an import names it); absent for none.
     RunSpecs:
       type: object
       description: The specs a run copied at its start.
@@ -23682,6 +23691,12 @@ components:
           description: |
             The runs' id in the tool they come from; with several runs, run i's is `<external_id>/<run name>`. A json
             mapping's run_id wins. A run whose external id the project holds is skipped. Eval import only.
+        tenant:
+          type: string
+          maxLength: 256
+          description: |
+            The tenant the runs belong to: at most 256 bytes of plain text, with no space at either end. A json
+            mapping's run_tenant wins. Admin keys only (403 `forbidden`), as is a file that names one. Eval import only.
     ImportResult:
       type: object
       required: [runs, results, scores, labels, skipped]

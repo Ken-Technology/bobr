@@ -44,7 +44,7 @@ const (
 )
 
 // importRequest is ImportRequest: the file's text, or its bytes in base64, the json format's mapping, and
-// where the runs came from.
+// where the runs came from and whose they are.
 type importRequest struct {
 	File       string     `json:"file"`
 	Encoding   string     `json:"encoding,omitempty"`
@@ -52,6 +52,7 @@ type importRequest struct {
 	At         *time.Time `json:"at,omitempty"`          // when the runs were made; admin keys only
 	By         string     `json:"by,omitempty"`          // who made them; admin keys only
 	ExternalID string     `json:"external_id,omitempty"` // their id in the tool they come from
+	Tenant     string     `json:"tenant,omitempty"`      // the tenant the runs belong to; admin keys only
 }
 
 // importResult is ImportResult: the runs made, how many results, scores, labels and examples were stored
@@ -74,10 +75,13 @@ const maxImportBy = 256
 // importDatesNeedAdmin is the 403 message of a dated import below admin.
 const importDatesNeedAdmin = "at and by need an admin key"
 
+// importTenantNeedsAdmin is the 403 message of an import below admin that names a tenant.
+const importTenantNeedsAdmin = "tenant needs an admin key"
+
 // importTime reports whether t may date an imported run or score: after 2000-01-01T00:00:00Z and not after now.
 func importTime(t time.Time) bool { return t.After(importFloor) && !t.After(time.Now()) }
 
-// importOrigins gives each run its at, by and external id: the file's, else the request's, the request's
+// importOrigins gives each run its at, by, tenant and external id: the file's, else the request's, the request's
 // external id suffixed /<run name> when the file holds several runs. Its error answers 400.
 func importOrigins(in importRequest, runs []importers.Run) error {
 	seen := map[string]bool{}
@@ -88,6 +92,7 @@ func importOrigins(in importRequest, runs []importers.Run) error {
 			run.At = &at
 		}
 		run.By = cmp.Or(run.By, in.By)
+		run.Tenant = cmp.Or(run.Tenant, in.Tenant)
 		if run.ExternalID == "" && in.ExternalID != "" {
 			run.ExternalID = in.ExternalID
 			if len(runs) > 1 {
@@ -101,6 +106,8 @@ func importOrigins(in importRequest, runs []importers.Run) error {
 			return fmt.Errorf("run %d: by must be at most %d bytes of valid UTF-8, with no control characters", i, maxImportBy)
 		case !plainText(run.ExternalID, maxImportBy):
 			return fmt.Errorf("run %d: external_id must be at most %d bytes of valid UTF-8, with no control characters", i, maxImportBy)
+		case !core.ValidTenant(run.Tenant):
+			return fmt.Errorf("run %d: tenant must be at most 256 bytes of plain text, with no space at either end", i)
 		case run.ExternalID != "" && seen[run.ExternalID]:
 			return fmt.Errorf("run %d: another run of the file has the same external id", i)
 		}
@@ -304,6 +311,12 @@ func (a *API) importResults(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", importDatesNeedAdmin)
 		return
 	}
+	// Whose history a run is follows the same rule: an admin key names the tenant, from the request or the file.
+	tenanted := in.Tenant != "" || slices.ContainsFunc(batch.Runs, func(run importers.Run) bool { return run.Tenant != "" })
+	if tenanted && !RoleAtLeast(p.Role, core.RoleAdmin) {
+		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", importTenantNeedsAdmin)
+		return
+	}
 	if err := importOrigins(in, batch.Runs); err != nil {
 		adminBadRequest(w, err.Error())
 		return
@@ -430,7 +443,7 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 	run = &core.EvalRun{
 		ID: core.NewID(), Project: p.Project, Kind: core.RunKindImport, Split: core.SplitAll, Repeats: 1,
 		Executor: core.ExecutorClient, Status: core.RunDone, CreatedBy: cmp.Or(r.By, p.Name), CreatedByKind: p.Kind,
-		FinishedAt: &finished, ExternalID: r.ExternalID,
+		FinishedAt: &finished, ExternalID: r.ExternalID, Tenant: r.Tenant,
 	}
 	if r.At != nil {
 		run.CreatedAt = *r.At
@@ -645,8 +658,8 @@ func (a *API) importLabels(w http.ResponseWriter, r *http.Request) {
 	case in.Map != "":
 		adminBadRequest(w, "map is for bobr eval import --format json only")
 		return
-	case in.At != nil || in.By != "" || in.ExternalID != "":
-		adminBadRequest(w, "at, by and external_id are for bobr eval import only")
+	case in.At != nil || in.By != "" || in.ExternalID != "" || in.Tenant != "":
+		adminBadRequest(w, "at, by, external_id and tenant are for bobr eval import only")
 		return
 	}
 	labels, err := importers.ReadLabels(format, file)

@@ -11928,6 +11928,8 @@ export interface components {
             finished_at?: string | null;
             /** @description An imported run's id in the tool it came from. */
             external_id?: string;
+            /** @description The tenant the run belongs to, set when it is made (an import names it); absent for none. */
+            tenant?: string;
         };
         /** @description The specs a run copied at its start. */
         RunSpecs: {
@@ -12408,6 +12410,11 @@ export interface components {
              *     mapping's run_id wins. A run whose external id the project holds is skipped. Eval import only.
              */
             external_id?: string;
+            /**
+             * @description The tenant the runs belong to: at most 256 bytes of plain text, with no space at either end. A json
+             *     mapping's run_tenant wins. Admin keys only (403 `forbidden`), as is a file that names one. Eval import only.
+             */
+            tenant?: string;
         };
         ImportResult: {
             runs: components["schemas"]["EvalRun"][];
@@ -17838,6 +17845,8 @@ export interface operations {
                 suite?: string;
                 kind?: components["schemas"]["RunKind"];
                 status?: components["schemas"]["RunStatus"];
+                /** @description Only the runs of this tenant. Absent or empty lists every run. A key bound to a tenant may not use this route. */
+                tenant?: string;
                 /** @description Answer the runs older than the run with this id. */
                 cursor?: string;
                 /** @description Page size. Default 50, max 200. */
