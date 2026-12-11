@@ -51,6 +51,8 @@ func TestRealtimeCloseError(t *testing.T) {
 		{"the first message refused", wsproto.PipeResult{ClosedBy: wsproto.ByBobr, Code: wsproto.ClosePolicy, Err: refused}, core.ErrPrivacy},
 		{"a binary first message", wsproto.PipeResult{ClosedBy: wsproto.ByBobr, Code: wsproto.ClosePolicy,
 			Err: wsproto.ErrFirstNotText}, core.ErrPrivacy}, // only a claim sets FirstText
+		{"a binary message on a text-only socket", wsproto.PipeResult{ClosedBy: wsproto.ByBobr, Code: wsproto.ClosePolicy,
+			Err: wsproto.ErrCallerBinary}, core.ErrBadRequest},
 		{"another refusal", wsproto.PipeResult{ClosedBy: wsproto.ByBobr, Code: wsproto.ClosePolicy,
 			Err: errors.New("not a vendor error")}, core.ErrBadRequest},
 	} {

@@ -36,6 +36,9 @@ func planSpeak(t core.Target, caller url.Values) (*core.RelayPlan, error) {
 	plan, err := relayPlan(t, path, q, newSpeakMeter())
 	if plan != nil {
 		plan.ExtraBodySent = true // relayQuery put every field of the claim in the query
+		// The caller's messages are JSON text, and the meter counts only those: a binary message, whose text a
+		// vendor might still read and speak, is refused before it is sent rather than spoken unbilled.
+		plan.CallerTextOnly = true
 	}
 	return plan, err
 }

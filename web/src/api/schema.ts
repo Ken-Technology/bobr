@@ -1027,6 +1027,10 @@ export interface paths {
          *     routes, and is never passed. `X-Bobr-Deadline-Ms` is the socket's
          *     most life here, from 1 to 14400000 (4 hours); 1 hour when absent.
          *     One message is at most 1 MiB either way; no extension is negotiated.
+         *     On a `speak` socket the caller sends JSON text messages only: bobr
+         *     counts the characters of their `Speak` texts, so it closes the socket
+         *     with 1008 at a binary message from the caller, before the vendor gets
+         *     any of it, and the row's error is `bad_request`.
          *
          *     An answer that is not a 101 carries `X-Bobr-Error`, its body's
          *     `error.code` (such as `invalid`, `not_found`, `unauthorized`,

@@ -20,6 +20,9 @@ const (
 // ErrFirstNotText is the error of a caller whose first data message is binary while FirstCallerText is set.
 var ErrFirstNotText = errors.New("wsproto: the caller's first message must be text")
 
+// ErrCallerBinary is the error of a caller that sends a binary data message while CallerTextOnly is set.
+var ErrCallerBinary = errors.New("wsproto: the caller may send only text messages")
+
 // PipeOptions shape one Pipe.
 type PipeOptions struct {
 	MaxMessage int64 // the most bytes of one message, either way; 0 means 1 MiB
@@ -33,8 +36,11 @@ type PipeOptions struct {
 	// before the vendor gets any of it: a fragmented one is held until it is whole, then sent as one frame. Its
 	// error closes both sides with 1008.
 	CallerText func(msg []byte) error
-	CloseWait  time.Duration // how long the closing handshake may take; 0 means 5 s
-	WriteIdle  time.Duration // each Conn's WriteIdle; 0 keeps the Conns' own (30 s when they are 0)
+	// CallerTextOnly refuses a binary data message from the caller (ErrCallerBinary) before the vendor gets any
+	// of it: both sides close with 1008.
+	CallerTextOnly bool
+	CloseWait      time.Duration // how long the closing handshake may take; 0 means 5 s
+	WriteIdle      time.Duration // each Conn's WriteIdle; 0 keeps the Conns' own (30 s when they are 0)
 }
 
 // PipeResult is how a relayed socket ended.
@@ -43,7 +49,7 @@ type PipeResult struct {
 	Code     int    // the close code that ended it; 1006 when a connection dropped with no close frame
 	Reason   string
 	Fault    string // with ByBobr: the side that broke a rule; "" when the context ended or a caller message was refused
-	Err      error  // with ByBobr: the rule broken, FirstCallerText's or CallerText's error, or the context's
+	Err      error  // with ByBobr: the rule broken, FirstCallerText's or CallerText's error, ErrCallerBinary, or the context's
 }
 
 type pipe struct {
@@ -184,6 +190,9 @@ func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 			continue
 		case (f.Opcode == OpContinuation) != inMessage:
 			p.broke(src, dst, srcSide, ErrProtocol) // a continuation with no message, or a new message inside one
+			return
+		case fromCaller && p.o.CallerTextOnly && f.Opcode == OpBinary:
+			p.refuse(ErrCallerBinary, "bobr: this socket takes only text messages")
 			return
 		}
 		if f.Opcode != OpContinuation {
