@@ -46,6 +46,6 @@ bobr ab archive show subject/short
 
 `bobr ab archive list` shows the newest first (by `origin_at`), with each experiment's readout and assignment counts, then how many of how many it showed, and `more: --cursor <c>` when there is another page. `--kind` filters by kind and `--limit` sets the page size, 1 to 500 (default 50).
 
-`bobr ab archive show` prints every field, each arm with its assignments, and the readouts, oldest first, at most 5,000; when more are stored it says so. `bobr ab list` ends with `<n> imported experiments: bobr ab archive list` when the archive holds any.
+`bobr ab archive show` prints every field, each arm with its assignments, and the readouts, oldest first, at most 5,000 holding at most 16 MiB of payloads; when more are stored it says so. `bobr ab list` ends with `<n> imported experiments: bobr ab archive list` when the archive holds any.
 
 The routes are `GET /admin/v1/ab/archive` and `GET /admin/v1/ab/archive/{name}` (a read key; a name's `/` is sent as `%2F`), and `POST /admin/v1/ab/archive/import` (an admin key). A key bound to a tenant reaches none of them. Over MCP the read commands are the tools `ab_archive_list` and `ab_archive_show`; the import runs from the CLI only.

@@ -2299,8 +2299,9 @@ export interface paths {
         };
         /**
          * Show one archived experiment
-         * @description Every stored field, the oldest 5,000 readouts (`readouts_truncated`
-         *     is true when more are stored) and the assignments per arm.
+         * @description Every stored field, the oldest readouts, at most 5,000 holding at most
+         *     16 MiB of payloads (`readouts_truncated` is true when more are
+         *     stored), and the assignments per arm.
          */
         get: operations["getABArchive"];
         put?: never;

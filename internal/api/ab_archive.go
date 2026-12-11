@@ -257,7 +257,12 @@ func abArchiveObject(raw json.RawMessage, optional bool) bool {
 	return t[0] == '{'
 }
 
-const abArchiveMaxReadouts = 5000 // readouts GET /admin/v1/ab/archive/{name} answers at most
+// GET /admin/v1/ab/archive/{name} answers at most this many readouts, holding at most this many bytes of payloads:
+// an import allows a payload of up to 1 MiB, so the count alone would let one read hold gigabytes.
+const (
+	abArchiveMaxReadouts = 5000
+	abArchiveMaxPayload  = 16 << 20
+)
 
 // listABArchive is GET /admin/v1/ab/archive: one page of archived experiments, newest origin_at first.
 func (a *API) listABArchive(w http.ResponseWriter, r *http.Request) {
@@ -289,7 +294,7 @@ func (a *API) getABArchive(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", abArchiveNameRule("name", name))
 		return
 	}
-	d, err := a.p.Store.GetABArchive(r.Context(), principal(r).Project, name, abArchiveMaxReadouts)
+	d, err := a.p.Store.GetABArchive(r.Context(), principal(r).Project, name, abArchiveMaxReadouts, abArchiveMaxPayload)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return

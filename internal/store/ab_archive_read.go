@@ -113,8 +113,9 @@ func utcPtr(t *time.Time) *time.Time {
 	return &u
 }
 
-// GetABArchive answers one archived experiment, its oldest maxReadouts readouts and its assignments per arm.
-func (s *PG) GetABArchive(ctx context.Context, project, name string, maxReadouts int) (*core.ABArchiveDetail, error) {
+// GetABArchive answers one archived experiment, its oldest readouts, at most maxReadouts holding at most maxPayload
+// bytes of payloads, and its assignments per arm.
+func (s *PG) GetABArchive(ctx context.Context, project, name string, maxReadouts, maxPayload int) (*core.ABArchiveDetail, error) {
 	d := core.ABArchiveDetail{ReadOnly: true, AssignmentsByArm: map[string]int64{}}
 	e := &d.ABArchiveExperiment
 	var arms, decision, meta []byte
@@ -132,23 +133,28 @@ func (s *PG) GetABArchive(ctx context.Context, project, name string, maxReadouts
 	e.Decision, e.Meta = decision, meta
 	e.StartedAt, e.EndedAt, e.OriginAt, d.ImportedAt = utcPtr(e.StartedAt), utcPtr(e.EndedAt), e.OriginAt.UTC(), d.ImportedAt.UTC()
 
+	// Rows are read one at a time and the read stops at the budget, so memory holds the budget, not every payload.
 	rows, _ := s.pool.Query(ctx, `SELECT experiment, at, payload, external_id FROM ab_archive_readouts
 		WHERE project = $1 AND experiment = $2 ORDER BY at, external_id LIMIT $3`, project, name, maxReadouts+1)
-	d.Readouts, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.ABArchiveReadout, error) {
+	d.Readouts = []core.ABArchiveReadout{}
+	size := 0
+	for rows.Next() {
 		var r core.ABArchiveReadout
 		var payload []byte
-		err := row.Scan(&r.Experiment, &r.At, &payload, &r.ExternalID)
+		if err := rows.Scan(&r.Experiment, &r.At, &payload, &r.ExternalID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if size += len(payload); len(d.Readouts) == maxReadouts || size > maxPayload {
+			d.ReadoutsTruncated = true
+			break
+		}
 		r.At, r.Payload = r.At.UTC(), payload
-		return r, err
-	})
-	if err != nil {
+		d.Readouts = append(d.Readouts, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-	if len(d.Readouts) > maxReadouts {
-		d.Readouts, d.ReadoutsTruncated = d.Readouts[:maxReadouts], true
-	}
-	if d.Readouts == nil {
-		d.Readouts = []core.ABArchiveReadout{}
 	}
 	rows, _ = s.pool.Query(ctx, `SELECT arm, count(*) FROM ab_archive_assignments WHERE project = $1 AND experiment = $2 GROUP BY arm`,
 		project, name)

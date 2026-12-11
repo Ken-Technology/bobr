@@ -805,7 +805,7 @@ type ABStore interface {
 	// ListABArchive answers one page of the project's A/B archive, newest origin_at first, then by name. A cursor
 	// this did not return is ErrInvalid.
 	ListABArchive(ctx context.Context, project string, f ABArchiveFilter) (ABArchivePage, error)
-	// GetABArchive answers one archived experiment with its oldest maxReadouts readouts; ErrNotFound when the
-	// archive holds no such name.
-	GetABArchive(ctx context.Context, project, name string, maxReadouts int) (*ABArchiveDetail, error)
+	// GetABArchive answers one archived experiment with its oldest readouts, at most maxReadouts holding at most
+	// maxPayload bytes of payloads; ErrNotFound when the archive holds no such name.
+	GetABArchive(ctx context.Context, project, name string, maxReadouts, maxPayload int) (*ABArchiveDetail, error)
 }
