@@ -87,6 +87,10 @@ func TestPutAndListComments(t *testing.T) {
 		all[1].Author != "k-change" || !all[1].CreatedAt.Equal(onSpan.CreatedAt) || all[1].Project != "demo" || all[1].Text != "" {
 		t.Fatalf("trace list: %+v", all)
 	}
+	// The poster comes back, so the API can tell each caller whether it may delete.
+	if all[0].PostedBy != "ana@example.com" || all[1].PostedBy != "k-change" {
+		t.Fatalf("posters %q and %q", all[0].PostedBy, all[1].PostedBy)
+	}
 	if got := listComments(t, st, "demo", traceT, commentSpan, ""); len(got) != 1 || got[0].ID != onSpan.ID {
 		t.Fatalf("span list: %+v", got)
 	}
@@ -101,11 +105,11 @@ func TestPutAndListComments(t *testing.T) {
 		err.Error() != "name a trace or a session" {
 		t.Fatalf("no target: %v", err)
 	}
-	// A zero CreatedAt is now.
+	// A zero CreatedAt is now; a comment stored with no poster lists one of "".
 	now, sealed := comment("demo", traceT, "", "", "k-change", 6)
-	now.CreatedAt = time.Time{}
+	now.CreatedAt, now.PostedBy = time.Time{}, ""
 	putComment(t, st, now, sealed)
-	if got := listComments(t, st, "demo", traceT, "", ""); len(got) != 3 || time.Since(got[2].CreatedAt) > time.Minute {
+	if got := listComments(t, st, "demo", traceT, "", ""); len(got) != 3 || time.Since(got[2].CreatedAt) > time.Minute || got[2].PostedBy != "" {
 		t.Fatalf("a comment with no time: %+v", got)
 	}
 }

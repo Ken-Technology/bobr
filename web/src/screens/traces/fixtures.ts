@@ -347,7 +347,7 @@ export function feedbackFixtures(trace = AGENT_TRACE): FixtureRoute[] {
   ];
   const comments: TraceComment[] = [
     { id: '019b7680-c000-7000-8000-000000000001', trace_id: trace, span_id: '00f067aa0ba90204', author: 'ana@example.com',
-      text: 'refund tool lacks permission', created_at: after(780_000) },
+      text: 'refund tool lacks permission', created_at: after(780_000), can_delete: true },
   ];
   // An added score or comment numbers on from the seeded ones, so no two share an id.
   let n = Math.max(scores.length, comments.length);
@@ -387,7 +387,9 @@ export function feedbackFixtures(trace = AGENT_TRACE): FixtureRoute[] {
         if (length < 1 || length > 4000) {
           return { status: 400, body: { error: { code: 'invalid', message: 'text must be 1 to 4,000 characters' } } };
         }
-        const c: TraceComment = { ...input, id: `019b7680-c000-7000-8000-${next()}`, author: 'ana@example.com', created_at: new Date().toISOString() };
+        const c: TraceComment = {
+          ...input, id: `019b7680-c000-7000-8000-${next()}`, author: 'ana@example.com', created_at: new Date().toISOString(), can_delete: true,
+        };
         comments.push(c);
         return { status: 201, body: c };
       },

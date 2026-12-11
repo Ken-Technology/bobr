@@ -61,7 +61,14 @@ func commentAuthor(s string) bool {
 	return n >= 1 && n <= maxCommentAuthor && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
-// listComments answers the comments on a trace, a span or a session, text opened.
+// commentDeletable reports whether p may delete a comment the key named postedBy posted, as deleteComment decides:
+// a change key deletes the comments it posted, an admin key any. A comment from before posted_by was kept has "".
+func commentDeletable(p core.Principal, postedBy string) bool {
+	return RoleAtLeast(p.Role, core.RoleAdmin) || RoleAtLeast(p.Role, core.RoleChange) && postedBy != "" && postedBy == p.Name
+}
+
+// listComments answers the comments on a trace, a span or a session, text opened, each saying whether the caller
+// may delete it.
 func (a *API) listComments(w http.ResponseWriter, r *http.Request) {
 	box := a.p.TraceComments
 	if box == nil {
@@ -74,7 +81,8 @@ func (a *API) listComments(w http.ResponseWriter, r *http.Request) {
 		adminBadRequest(w, strings.NewReplacer("trace_id", "trace", "span_id", "span", "session_id", "session").Replace(msg))
 		return
 	}
-	project := principal(r).Project
+	p := principal(r)
+	project := p.Project
 	list, err := a.p.Store.ListComments(r.Context(), project, traceID, spanID, sessionID)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
@@ -87,6 +95,7 @@ func (a *API) listComments(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		list[i].Text = string(text)
+		list[i].CanDelete = commentDeletable(p, list[i].PostedBy)
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Comments []core.TraceComment `json:"comments"`
@@ -154,6 +163,7 @@ func (a *API) postComment(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	c.CanDelete = commentDeletable(p, c.PostedBy)
 	writeJSON(w, http.StatusCreated, c)
 }
 

@@ -56,7 +56,8 @@ type TraceStore interface {
 	GetUser(ctx context.Context, project, userID string) (*UserSummary, error)
 	// PutComment stores a comment of trace_comments with its sealed text. Task 51.
 	PutComment(ctx context.Context, c TraceComment, sealed []byte) error
-	// ListComments answers the comments on a trace, a span of it, or a session, each with Sealed set. Task 51.
+	// ListComments answers the comments on a trace, a span of it, or a session, each with Sealed and PostedBy set.
+	// Task 51.
 	ListComments(ctx context.Context, project, traceID, spanID, sessionID string) ([]TraceComment, error)
 	// DeleteComment deletes the comment the key named postedBy posted, or any comment with any. Task 51.
 	DeleteComment(ctx context.Context, project, id, postedBy string, any bool) error

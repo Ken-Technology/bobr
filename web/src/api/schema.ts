@@ -13120,6 +13120,14 @@ export interface components {
             text: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description Whether the caller may delete it: a `change` key deletes the
+             *     comments it posted, whatever author they name, and an `admin`
+             *     key deletes any. A comment an admin key imported in another's
+             *     name, or one stored before bobr kept who posted it, is not that
+             *     author's to delete.
+             */
+            can_delete: boolean;
         };
         /** @description One media item of a span's text, one copy per project by SHA-256. Its bytes are sealed. */
         TraceMedia: {

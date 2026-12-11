@@ -8,9 +8,10 @@
 // that takes an API key only: the sign-in cookie never authenticates it, so a cookie sign-in gets
 // the CLI command instead of the form. No route deletes a score.
 //
-// A comment shows on its span, or on the root span when it has none. The author, or an admin,
-// deletes one; a sensitive trace keeps none. Score and comment text comes from people and apps: it
-// is only ever React text, never markup.
+// A comment shows on its span, or on the root span when it has none. The key that posted it, or an
+// admin, deletes one: each comment's can_delete says whether the server lets the caller, since a
+// comment an admin imported in someone's name is not theirs to delete. A sensitive trace keeps none.
+// Score and comment text comes from people and apps: it is only ever React text, never markup.
 import { type FormEvent, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -126,12 +127,11 @@ function Comments(t: Target) {
   const session = useSession();
   const list = useApi<S['CommentList']>('/admin/v1/comments', { trace: trace.trace_id });
   const mine = (list.data?.comments ?? []).filter((c) => (c.span_id ? c.span_id === span.span_id : root));
-  const mayDelete = (c: Comment) => can(session, 'change') && (can(session, 'admin') || c.author === session.principal?.name);
   return (
     <section className="tv-fb" aria-label="Comments">
       <h3>Comments</h3>
       {list.error ? <Unread what="Comments" onRetry={list.reload} /> : list.data && !mine.length && <p className="tv-note">No comments on this step.</p>}
-      {mine.map((c) => <CommentRow key={c.id} c={c} deletable={mayDelete(c)} onDone={list.reload} />)}
+      {mine.map((c) => <CommentRow key={c.id} c={c} deletable={c.can_delete} onDone={list.reload} />)}
       {trace.sensitive
         ? <p className="tv-note">Comments are not kept on a sensitive trace</p>
         : can(session, 'change') && <CommentForm {...t} onDone={list.reload} />}
