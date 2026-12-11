@@ -76,9 +76,9 @@ func (s *PG) PutComment(ctx context.Context, c core.TraceComment, sealed []byte)
 		if !c.CreatedAt.IsZero() {
 			at = &c.CreatedAt
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO trace_comments (id, project, trace_id, span_id, session_id, author, body, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, now()))`,
-			c.ID, c.Project, c.TraceID, c.SpanID, c.SessionID, c.Author, sealed, at)
+		_, err := tx.Exec(ctx, `INSERT INTO trace_comments (id, project, trace_id, span_id, session_id, author, body, created_at,
+			posted_by) VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, now()), $9)`,
+			c.ID, c.Project, c.TraceID, c.SpanID, c.SessionID, c.Author, sealed, at, nullText(c.PostedBy))
 		return err
 	})
 }
@@ -114,23 +114,25 @@ func (s *PG) ListComments(ctx context.Context, project, traceID, spanID, session
 	return out, rows.Err()
 }
 
-// DeleteComment deletes author's comment, or any author's with any. A comment of another author is ErrConflict.
-func (s *PG) DeleteComment(ctx context.Context, project, id, author string, any bool) error {
+// DeleteComment deletes the comment the key named postedBy posted, or any comment with any. Its author does not
+// count: an admin key can post a comment in another's name. A comment another key posted, or one from before
+// posted_by was kept, is ErrConflict.
+func (s *PG) DeleteComment(ctx context.Context, project, id, postedBy string, any bool) error {
 	if !core.ValidID(id) {
 		return core.Errorf(core.ErrNotFound, "comment %s does not exist", id)
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM trace_comments WHERE project = $1 AND id = $2 AND ($4 OR author = $3)`,
-		project, id, author, any)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM trace_comments WHERE project = $1 AND id = $2 AND ($4 OR posted_by = $3)`,
+		project, id, postedBy, any)
 	if err != nil || tag.RowsAffected() > 0 {
 		return err
 	}
-	var other string
-	err = s.pool.QueryRow(ctx, `SELECT author FROM trace_comments WHERE project = $1 AND id = $2`, project, id).Scan(&other)
+	var exists bool
+	err = s.pool.QueryRow(ctx, `SELECT true FROM trace_comments WHERE project = $1 AND id = $2`, project, id).Scan(&exists)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return core.Errorf(core.ErrNotFound, "comment %s does not exist", id)
 	case err != nil:
 		return err
 	}
-	return core.Errorf(core.ErrConflict, "comment %s was written by someone else; only its author or an admin key can delete it", id)
+	return core.Errorf(core.ErrConflict, "comment %s was posted by another key; only that key or an admin key can delete it", id)
 }

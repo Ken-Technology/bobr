@@ -13,8 +13,13 @@ import (
 )
 
 func TestAdaptersFacts(t *testing.T) {
-	if !slices.IsSorted(FactKeys) || len(FactKeys) != 8 {
-		t.Errorf("FactKeys = %v, want the 8 keys sorted", FactKeys)
+	if !slices.IsSorted(FactKeys) || len(FactKeys) != 11 {
+		t.Errorf("FactKeys = %v, want the 11 keys sorted", FactKeys)
+	}
+	for _, k := range ListFacts {
+		if !slices.Contains(FactKeys, k) {
+			t.Errorf("list fact %q is not in FactKeys", k)
+		}
 	}
 	eight := map[string]string{}
 	for i := range 8 {
@@ -89,7 +94,12 @@ func TestAdaptersPriceValidate(t *testing.T) {
 		{"33 rules", `{"unit_kind":"image","unit_rules":` + rules(33) + `}`, "price.unit_rules: at most 32 rules"},
 		{"a rule with no facts", `{"unit_rules":[` + rule(`{}`, 1) + `]}`, "price.unit_rules[0].when: needs 1 to 8 facts"},
 		{"a rule key outside FactKeys", `{"unit_rules":[` + rule(`{"size":"s","color":"red"}`, 1) + `]}`,
-			`price.unit_rules[0].when: "color" is not a fact; facts are bridge, diarize, language, quality, resolution, size and voice`},
+			`price.unit_rules[0].when: "color" is not a fact; facts are agent_listen, agent_speak, agent_think, bridge, diarize, ` +
+				`language, quality, realtime, resolution, size and voice`},
+		{"a voice agent's facts", `{"per_unit":0.0027,"unit_kind":"second","unit_rules":[` +
+			rule(`{"agent_think":"open_ai/gpt-4o-mini","realtime":"agent"}`, 0.00125) + `]}`, ""},
+		{"a comma in a list fact's value", `{"unit_rules":[` + rule(`{"agent_think":"open_ai/gpt-4o-mini,open_ai/gpt-5"}`, 1) + `]}`,
+			"price.unit_rules[0].when.agent_think: names one value, with no ','"},
 		{"a 64-character value", `{"unit_rules":[` + rule(`{"voice":"`+strings.Repeat("v", 64)+`"}`, 1) + `]}`, ""},
 		{"a 65-character value", `{"unit_rules":[` + rule(`{"voice":"`+strings.Repeat("v", 65)+`"}`, 1) + `]}`,
 			"price.unit_rules[0].when.voice: must be 1 to 64 characters with no control characters"},

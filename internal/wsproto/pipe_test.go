@@ -166,6 +166,79 @@ func TestPipeRefusesTheFirstCallerText(t *testing.T) {
 	}
 }
 
+func TestPipeChecksEachCallerText(t *testing.T) {
+	refused := errors.New("an endpoint")
+	var mu sync.Mutex
+	var checked, seen []string
+	caller, vendor, callerIn, vendorIn, done := relay(t, context.Background(), wsproto.PipeOptions{
+		CloseWait:       100 * time.Millisecond,
+		FirstCallerText: func(msg []byte) ([]byte, error) { return msg, nil },
+		CallerText: func(msg []byte) error {
+			mu.Lock()
+			defer mu.Unlock()
+			checked = append(checked, string(msg))
+			if string(msg) == "bad" {
+				return refused
+			}
+			return nil
+		},
+		OnMessage: func(fromCaller, text bool, data []byte, size int64) {
+			mu.Lock()
+			defer mu.Unlock()
+			seen = append(seen, fmt.Sprintf("%t %q %d", fromCaller, data, size))
+		},
+	})
+	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpText, []byte("first"), true)) // FirstCallerText's, not checked
+	if f := next(t, vendorIn); string(f.Payload) != "first" {
+		t.Fatalf("first: %q", f.Payload)
+	}
+	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpText, []byte("ok"), true))
+	if f := next(t, vendorIn); string(f.Payload) != "ok" || !f.Fin {
+		t.Fatalf("ok: %+v", f)
+	}
+	// A fragmented message is held until it is whole, then checked and sent whole; a ping inside it goes on.
+	_ = caller.WriteRaw([]byte{0x01, 0x82, 0, 0, 0, 0, 'g', 'o'})
+	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpPing, []byte("p"), true))
+	if f := next(t, vendorIn); f.Opcode != wsproto.OpPing {
+		t.Fatalf("the ping waited: %+v", f)
+	}
+	_ = caller.WriteRaw([]byte{0x80, 0x82, 0, 0, 0, 0, 'o', 'd'})
+	if f := next(t, vendorIn); f.Opcode != wsproto.OpText || !f.Fin || !f.Masked || string(f.Payload) != "good" {
+		t.Fatalf("whole: %+v %q", f, f.Payload)
+	}
+	// Binary messages and the vendor's text are not checked.
+	_ = caller.WriteRaw(wsproto.Encode(wsproto.OpBinary, []byte("bad"), true))
+	if f := next(t, vendorIn); f.Opcode != wsproto.OpBinary {
+		t.Fatalf("binary: %+v", f)
+	}
+	_ = vendor.WriteRaw(wsproto.Encode(wsproto.OpText, []byte("bad"), false))
+	if f := next(t, callerIn); string(f.Payload) != "bad" {
+		t.Fatalf("vendor text: %q", f.Payload)
+	}
+	// A refused message, even in fragments, never reaches the vendor: both sides get 1008.
+	_ = caller.WriteRaw([]byte{0x01, 0x81, 0, 0, 0, 0, 'b'})
+	_ = caller.WriteRaw([]byte{0x80, 0x82, 0, 0, 0, 0, 'a', 'd'})
+	for _, in := range []<-chan wsproto.Frame{callerIn, vendorIn} {
+		if f := next(t, in); f.Opcode != wsproto.OpClose {
+			t.Fatalf("got %+v before the close", f)
+		} else if code, _ := wsproto.CloseCode(f.Payload); code != wsproto.ClosePolicy {
+			t.Fatalf("close code %d, want 1008", code)
+		}
+	}
+	if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.ClosePolicy || !errors.Is(r.Err, refused) ||
+		r.Reason != "bobr: a message was refused" {
+		t.Fatalf("result = %+v", r)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if fmt.Sprint(checked) != "[ok good bad]" {
+		t.Fatalf("checked %q", checked)
+	}
+	if fmt.Sprint(seen) != `[true "first" 5 true "ok" 2 true "good" 4 true "" 3 false "bad" 3]` {
+		t.Fatalf("taps %q", seen)
+	}
+}
+
 func TestPipeCapsAMessage(t *testing.T) {
 	for name, sent := range map[string][][]byte{
 		"one frame": {wsproto.Encode(wsproto.OpBinary, make([]byte, 9), true)},
@@ -286,7 +359,7 @@ func TestPipeRefusesABinaryFirstMessage(t *testing.T) {
 			t.Fatalf("close code %d, want 1008", code)
 		}
 	}
-	if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.ClosePolicy || r.Err == nil {
+	if r := result(t, done); r.ClosedBy != wsproto.ByBobr || r.Code != wsproto.ClosePolicy || !errors.Is(r.Err, wsproto.ErrFirstNotText) {
 		t.Fatalf("result = %+v", r)
 	}
 }

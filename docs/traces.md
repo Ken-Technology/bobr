@@ -111,7 +111,7 @@ A span the store does not keep is counted, in this order:
 
 A span sent again is `span_duplicate`, and a stored one is `span_stored`. Sampling, the window and the limit never drop a ledger row, because rows are written first. `bobr otel status` shows today's count of each, next to the ledger rows' funnel, and `/metrics` counts them per process as `bobr_trace_spans_total`.
 
-Per span, bobr reads at most 512 attributes and cuts names and field values to 256 bytes. Each side of the text is cut to 1 MiB. The request limits are those of [Spans in](observability.md#limits). Every hour a job deletes the traces older than `keep_days`, with their spans, summaries, comments and media.
+Per span, bobr reads at most 512 attributes and cuts names and field values to 256 bytes. Each side of the text is cut to 1 MiB. The request limits are those of [Spans in](observability.md#limits). Every hour a job deletes the traces older than `keep_days`, with their spans, summaries, comments and media. A comment on a session goes once the session is gone (none of its trace summaries and none of its calls outside traces is left) and the comment is older than `keep_days`, so a comment dated long ago stays as long as its session.
 
 ## Reading
 
@@ -205,7 +205,7 @@ A stored span's `gen_ai.evaluation.result` events become scores with source `imp
 bobr score add --trace 4bf92f3577b34da6a3ce929d0e0e4736 --name user_rating --choice good
 ```
 
-**Comments.** `bobr comment add` comments on a trace, a span of it or a session, with `--text` of 1 to 4,000 characters (`-` reads standard input). It needs the `change` role. `bobr comment list` answers the comments oldest first, at most 500, with a `read` key. `bobr comment delete <id>` deletes your own comment, and an admin key deletes any comment. With an `admin` key, `--at` (an RFC 3339 time) and `--author` (1 to 128 characters) keep a comment's original time and author, for comments moved from another tool.
+**Comments.** `bobr comment add` comments on a trace, a span of it or a session, with `--text` of 1 to 4,000 characters (`-` reads standard input). It needs the `change` role. `bobr comment list` answers the comments oldest first, at most 500, with a `read` key. `bobr comment delete <id>` deletes a comment your key posted, and an admin key deletes any comment. With an `admin` key, `--at` (an RFC 3339 time) and `--author` (1 to 128 characters) keep a comment's original time and author, for comments moved from another tool. Such a comment stays the admin key's: a key named like its author cannot delete it. A comment posted before bobr kept which key posted it is deleted only with an admin key.
 
 ```sh
 bobr comment add --trace 4bf92f3577b34da6a3ce929d0e0e4736 --span 00f067aa0ba902b7 --text "wrong refund amount"

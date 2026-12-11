@@ -1140,10 +1140,14 @@ func (pr *Price) validate(p *problems, field string) {
 			p.add(rfield+".when", "needs 1 to 8 facts")
 		}
 		for _, k := range sortedKeys(r.When) {
-			if !slices.Contains(FactKeys, k) {
-				p.add(rfield+".when", "%q is not a fact; facts are bridge, diarize, language, quality, resolution, size and voice", k)
-			} else if !factText(r.When[k], 1) {
+			switch {
+			case !slices.Contains(FactKeys, k):
+				p.add(rfield+".when", "%q is not a fact; facts are %s and %s", k,
+					strings.Join(FactKeys[:len(FactKeys)-1], ", "), FactKeys[len(FactKeys)-1])
+			case !factText(r.When[k], 1):
 				p.add(rfield+".when."+k, "must be 1 to 64 characters with no control characters")
+			case slices.Contains(ListFacts, k) && strings.Contains(r.When[k], ","):
+				p.add(rfield+".when."+k, "names one value, with no ','") // a list fact's values are split at ','
 			}
 		}
 		if r.PerUnit < 0 {

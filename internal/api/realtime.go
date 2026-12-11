@@ -150,7 +150,7 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		g := &relayGuard{a: a, plan: plan, callID: in.CallID, vendor: t.Vendor}
 		// ctx is the socket's: its life, and the caller's request.
 		end := wsproto.Pipe(ctx, caller, vendor, wsproto.PipeOptions{MaxMessage: realtimeMaxMessage, CloseWait: realtimeCloseWait,
-			OnMessage: g.onMessage(), FirstCallerText: g.firstText()})
+			OnMessage: g.onMessage(), FirstCallerText: g.firstText(), CallerText: g.callerText()})
 		return g.usage(time.Since(start)), closeError(end)
 	}
 	res := a.Call(ctx, in)
@@ -210,7 +210,11 @@ func dialError(ctx context.Context, plan *core.RelayPlan, err error) error {
 func closeError(res wsproto.PipeResult) error {
 	var ve *core.VendorError
 	if errors.As(res.Err, &ve) {
-		return ve // the plan's FirstText refused the first message
+		return ve // the plan's FirstText or CallerText refused a message
+	}
+	if errors.Is(res.Err, wsproto.ErrFirstNotText) { // only a plan that carries a privacy claim sets FirstText
+		return &core.VendorError{Kind: core.ErrPrivacy,
+			Message: "bobr: the first message of the socket must be text, to carry the privacy claim"}
 	}
 	msg := fmt.Sprintf("the socket closed with %d", res.Code)
 	if res.Reason != "" {
@@ -233,7 +237,7 @@ func closeError(res wsproto.PipeResult) error {
 		return &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the caller broke the protocol; " + msg}
 	case res.Fault == wsproto.ByVendor:
 		return &core.VendorError{Kind: core.ErrBadOutput, Message: "bobr: the vendor broke the protocol; " + msg}
-	case res.Code == wsproto.ClosePolicy: // the first message was refused: binary, or an error that is not a *VendorError
+	case res.Code == wsproto.ClosePolicy: // a message was refused with an error that is not a *VendorError
 		return &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the first message was refused: " + errText(res.Err)}
 	case errors.Is(res.Err, context.DeadlineExceeded):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: the socket reached its most life"}
@@ -294,6 +298,21 @@ func (g *relayGuard) firstText() func(msg []byte) ([]byte, error) {
 			}
 		}()
 		return g.plan.FirstText(msg)
+	}
+}
+
+func (g *relayGuard) callerText() func(msg []byte) error {
+	if g.plan.CallerText == nil {
+		return nil
+	}
+	return func(msg []byte) (err error) {
+		defer func() {
+			if v := recover(); v != nil {
+				g.recovered(v)
+				err = &core.VendorError{Kind: core.ErrServer, Message: "bobr: the adapter failed on a message"}
+			}
+		}()
+		return g.plan.CallerText(msg)
 	}
 }
 

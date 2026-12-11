@@ -6007,7 +6007,10 @@ export interface components {
             unit_name?: string;
             /**
              * @description The first rule whose `when` all equal the call's facts sets the
-             *     unit price in place of `per_unit`.
+             *     unit price in place of `per_unit`. A list fact (`agent_listen`,
+             *     `agent_speak`, `agent_think`) holds every value the call used,
+             *     joined with `,`: each combination of its values is priced, and
+             *     the most expensive rate bills.
              */
             unit_rules?: components["schemas"]["UnitRule"][];
             /**
@@ -6402,9 +6405,11 @@ export interface components {
         /** @description Prices the units of a call whose facts match. Every `when` entry must equal the call's fact. */
         UnitRule: {
             /**
-             * @description 1 to 8 facts. Keys are `bridge`, `diarize`, `language`, `quality`,
+             * @description 1 to 8 facts. Keys are `agent_listen`, `agent_speak`,
+             *     `agent_think`, `bridge`, `diarize`, `language`, `quality`,
              *     `realtime`, `resolution`, `size` and `voice`; values are 1 to 64
-             *     characters.
+             *     characters. A list fact's value (`agent_*`) names one value, with
+             *     no `,`.
              */
             when: {
                 [key: string]: string;
@@ -8027,7 +8032,9 @@ export interface components {
             /**
              * @description Facts about the call that unit rules match on, such as `size` or
              *     `voice`. Set by adapters only, never from request text. At most 8
-             *     keys; keys and values are at most 64 characters.
+             *     keys; keys and values are at most 64 characters. A list fact
+             *     (`agent_listen`, `agent_speak`, `agent_think`) holds every value
+             *     the call used, joined with `,`.
              */
             facts?: {
                 [key: string]: string;

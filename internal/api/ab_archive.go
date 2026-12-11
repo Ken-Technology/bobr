@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -110,12 +109,8 @@ func (a *API) abArchiveUnknown(r *http.Request, project string, names, refs map[
 
 // abArchiveLine reads line k of an import into in and answers its problem, or "".
 func abArchiveLine(line []byte, k int, in *core.ABArchiveImport, names, ids, refs map[string]int) string {
-	// Postgres stores neither \u0000 nor invalid UTF-8; a raw object (payload, meta, config) reaches jsonb as sent.
-	if bytes.Contains(line, []byte(`\u0000`)) {
-		return `\u0000 cannot be stored`
-	}
-	if !utf8.Valid(line) {
-		return "not valid UTF-8"
+	if msg := jsonbLine(line); msg != "" {
+		return msg
 	}
 	var head struct {
 		Type string `json:"type"`
