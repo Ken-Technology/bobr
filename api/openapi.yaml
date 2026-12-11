@@ -4551,6 +4551,52 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /admin/v1/ab/archive/import:
+    post:
+      operationId: importABArchive
+      tags: [admin]
+      summary: Import archived experiments as NDJSON
+      description: |
+        The A/B archive keeps experiments run before bobr, or in another tool,
+        to read. Nothing on the call path, the registry or its snapshot reads
+        it: an archived experiment never assigns a unit or routes a call.
+        One JSON object per line, LF or CRLF, blank lines skipped, each with
+        `type` `experiment`, `readout` or `assignment` and an `external_id`.
+        An experiment is matched by `external_id`: a known one is updated when
+        a field differs, else counted unchanged. Its `name` follows the prompt
+        name rule and is unique in the project. A readout or an assignment
+        whose `external_id` is stored is skipped; its `experiment` must be
+        archived or be the name of an experiment line of the same body. At
+        most 64 MiB and 1 MiB per line. Every line is checked before any is
+        stored; the first problem answers `invalid` and names the line as
+        `line k`. Rows are written 1,000 per transaction, experiments first;
+        rows stored before a failed transaction stay, and running the import
+        again is safe. With `dry_run=true` nothing is written, and
+        `unknown_experiments` names each experiment that readouts or
+        assignments name and neither the archive nor the body holds.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/x-ndjson:
+            schema:
+              type: string
+      responses:
+        "200":
+          description: What the import wrote, or with dry_run would write.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ABArchiveImportResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /mcp:
     post:
       operationId: mcp
@@ -17313,6 +17359,40 @@ components:
         skipped:
           type: integer
           description: Rows whose id already existed in the instance, in any project, or whose external_id already existed in the project.
+    ABArchiveImportResult:
+      type: object
+      required: [experiments, readouts, assignments, dry_run]
+      properties:
+        experiments:
+          type: object
+          required: [inserted, updated, unchanged]
+          properties:
+            inserted:
+              type: integer
+            updated:
+              type: integer
+            unchanged:
+              type: integer
+        readouts:
+          $ref: "#/components/schemas/ABArchiveRowCounts"
+        assignments:
+          $ref: "#/components/schemas/ABArchiveRowCounts"
+        dry_run:
+          type: boolean
+        unknown_experiments:
+          type: array
+          description: On a dry run, the experiments readouts or assignments name that neither the archive nor the body holds.
+          items:
+            type: string
+    ABArchiveRowCounts:
+      type: object
+      required: [inserted, skipped]
+      properties:
+        inserted:
+          type: integer
+        skipped:
+          type: integer
+          description: Rows whose external_id the project's archive already held.
     JSONRPCMessage:
       type: object
       description: A JSON-RPC 2.0 request, notification or response.

@@ -36,6 +36,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/objects/{kind}/{name}/revert", "change"},
 	{"GET", "/admin/v1/changes", "read"},
 	{"POST", "/admin/v1/changes/{id}/revert", "change"},
+	{"PATCH", "/admin/v1/changes/{id}/origin", "admin"},
 	{"GET", "/admin/v1/export", "read"},
 	{"POST", "/admin/v1/apply", "change"},
 	{"GET", "/admin/v1/keys", "admin"},
@@ -189,6 +190,7 @@ var routes = []struct{ method, path, role string }{
 	{"DELETE", "/admin/v1/operations/{name}/variants/{variant}", "change"},
 	{"POST", "/v1/outcomes", "call"},
 	{"GET", "/admin/v1/outcomes", "read"},
+	{"POST", "/admin/v1/ab/archive/import", "admin"},
 
 	// catalog:
 	{"POST", "/admin/v1/catalog/sync", "change"},
@@ -401,6 +403,7 @@ var coreSchemas = map[string]any{
 	"ReplaySummary": core.ReplaySummary{}, "Report": core.Report{}, "ReportPoint": core.ReportPoint{},
 	"ExperimentSummary": core.ExperimentSummary{}, "ExperimentDetail": core.ExperimentDetail{},
 	"PlanCounts": core.PlanCounts{}, "Plan": core.Plan{},
+	"ABArchiveImportResult": core.ABArchiveResult{}, "ABArchiveRowCounts": core.ABArchiveRowCounts{},
 
 	// catalog:
 	"FamilySpec":        core.FamilySpec{},
@@ -789,14 +792,19 @@ func callRoute(op *openapi3.Operation) bool {
 }
 
 // TestOpenAPIDryRun checks that every audited write (a route that takes
-// X-Bobr-Reason) has a dry run, that no other route has one, and that the
-// writes that are not config changes take neither.
+// X-Bobr-Reason) has a dry run, that no other route but the A/B archive import
+// has one, and that the writes that are not config changes take neither.
 func TestOpenAPIDryRun(t *testing.T) {
 	doc := loadDoc(t)
 	// Writes that take a reason but change no config, so they have no dry run.
 	noDryRun := map[string]bool{
 		// budgets: a recount counts the ledger again.
 		"POST /admin/v1/budgets/{name}/recount": true,
+	}
+	// Writes that are not config changes, so they take no reason, but have a dry run.
+	dryRunOnly := map[string]bool{
+		// the A/B archive: history, not config; a client sending a file in batches checks each batch first.
+		"POST /admin/v1/ab/archive/import": true,
 	}
 	audited := 0
 	for path, item := range doc.Paths.Map() {
@@ -806,7 +814,7 @@ func TestOpenAPIDryRun(t *testing.T) {
 				reason = reason || (p.Value.In == openapi3.ParameterInHeader && p.Value.Name == core.HeaderReason)
 				dryRun = dryRun || (p.Value.In == openapi3.ParameterInQuery && p.Value.Name == "dry_run")
 			}
-			if reason != dryRun && !(reason && noDryRun[method+" "+path]) {
+			if reason != dryRun && !(reason && noDryRun[method+" "+path]) && !(dryRun && dryRunOnly[method+" "+path]) {
 				t.Errorf("%s %s: takes %s %v but dry_run %v", method, path, core.HeaderReason, reason, dryRun)
 			}
 			if reason {

@@ -53,6 +53,7 @@ var (
 	verdict     = Verdict{Status: StatusBetter, Winner: "concise", Decided: true, Arms: map[string]string{"concise": VerdictBetter}}
 	alert       = ReportAlert{Type: AlertDecided, At: t0, Channels: []AlertDelivery{{Channel: "ops", Sent: true, Error: "x"}}}
 	replay      = ReplaySummary{RunID: "r1", Dataset: "d1", StartedAt: t0, Phase: 2, Summary: raw, Gate: raw, Changed: []string{"concise"}}
+	archArm     = ABArchiveArm{Name: "short", Control: true, Description: "d", Config: raw}
 	dialect     = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter}
 	unitRule    = UnitRule{When: map[string]string{FactSize: "1024x1024"}, PerUnit: 0.04}
 	mapping     = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'"}
@@ -78,8 +79,8 @@ var contractCases = []contractCase{
 		keys:   "project kind name version spec deleted updated_at updated_by",
 		always: "project kind name version spec updated_at updated_by"},
 	{name: "Change",
-		value:  Change{ID: 1, Project: "p", Kind: KindModel, Name: "m1", Version: 3, Before: raw, After: raw, Reason: "r", Actor: "a", ActorKind: "key", OnBehalfOf: "o", RevertOf: &id42, CreatedAt: t0},
-		keys:   "id project kind name version before after reason actor actor_kind on_behalf_of revert_of created_at",
+		value:  Change{ID: 1, Project: "p", Kind: KindModel, Name: "m1", Version: 3, Before: raw, After: raw, Reason: "r", Actor: "a", ActorKind: "key", OnBehalfOf: "o", RevertOf: &id42, OriginAt: &t0, OriginBy: "git:ana", CreatedAt: t1},
+		keys:   "id project kind name version before after reason actor actor_kind on_behalf_of revert_of origin_at origin_by created_at",
 		always: "id project kind name version reason actor actor_kind created_at"},
 	{name: "VendorSpec",
 		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens", Catalog: &vcat,
@@ -346,6 +347,29 @@ var contractCases = []contractCase{
 	{name: "AlertDelivery", value: alert.Channels[0], keys: "channel sent error", always: "channel sent"},
 	{name: "ReportAlert", value: alert, keys: "type at channels", always: "type at channels"},
 	{name: "ReplaySummary", value: replay, keys: "run_id dataset started_at phase summary gate changed", always: "run_id dataset started_at phase"},
+	{name: "ABArchiveArm", value: archArm, keys: "name control description config", always: "name"},
+	{name: "ABArchiveExperiment",
+		value: ABArchiveExperiment{Name: "subject/short", Tenant: "acme", Kind: "subject_line", Title: "Short subjects", Hypothesis: "h",
+			PrimaryMetric: "reply_rate", Arms: []ABArchiveArm{archArm}, Status: "concluded", Decision: raw, StartedAt: &t0, EndedAt: &t1,
+			OriginAt: t0, OriginBy: "ana", Meta: raw, ExternalID: "x1", Line: 3},
+		keys:   "name tenant kind title hypothesis primary_metric arms status decision started_at ended_at origin_at origin_by meta external_id",
+		always: "name arms origin_at external_id"},
+	{name: "ABArchiveReadout",
+		value:  ABArchiveReadout{Experiment: "subject/short", At: t0, Payload: raw, ExternalID: "x1"},
+		keys:   "experiment at payload external_id",
+		always: "experiment at payload external_id"},
+	{name: "ABArchiveAssignment",
+		value:  ABArchiveAssignment{Experiment: "subject/short", UnitKey: "u1", Arm: "short", At: t0, Meta: raw, ExternalID: "x1"},
+		keys:   "experiment unit_key arm at meta external_id",
+		always: "experiment unit_key arm at external_id"},
+	{name: "ABArchiveExperimentCounts",
+		value: ABArchiveExperimentCounts{Inserted: 1, Updated: 2, Unchanged: 3}, keys: "inserted updated unchanged", always: "inserted updated unchanged"},
+	{name: "ABArchiveRowCounts", value: ABArchiveRowCounts{Inserted: 1, Skipped: 2}, keys: "inserted skipped", always: "inserted skipped"},
+	{name: "ABArchiveResult",
+		value: ABArchiveResult{Experiments: ABArchiveExperimentCounts{Inserted: 1}, Readouts: ABArchiveRowCounts{Inserted: 1},
+			Assignments: ABArchiveRowCounts{Skipped: 1}, DryRun: true, UnknownExperiments: []string{"ghost"}},
+		keys:   "experiments readouts assignments dry_run unknown_experiments",
+		always: "experiments readouts assignments dry_run"},
 	{name: "Report",
 		value: Report{Project: "p", Experiment: "x1", Operation: "op1", Phase: 2, Phases: 3, Start: t0, End: &t1, ComputedAt: t1,
 			State: ExperimentRunning, Control: "default", Unit: UnitUnit, Mode: ExperimentModeSequential, Alpha: 0.05,
