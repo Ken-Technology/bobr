@@ -93,6 +93,29 @@ func TestRateLimitBucket(t *testing.T) {
 	}
 }
 
+// An exclude takes out only the calls every one of its set fields selects, as match does; an empty one takes out none.
+func TestRateLimitBucketExcludeFieldsAreAND(t *testing.T) {
+	s := RateLimitSpec{Match: RateLimitScope{Group: []string{"support"}},
+		Exclude: RateLimitScope{Operation: []string{"support.free"}, Tenant: []string{"staff"}}, RPM: 60}.Defaults()
+	for _, tc := range []struct {
+		call    RateLimitCall
+		counted bool
+	}{
+		{RateLimitCall{Group: "support", Operation: "support.free", Tenant: "staff"}, false}, // both fields select it
+		{RateLimitCall{Group: "support", Operation: "support.free", Tenant: "acme"}, true},   // only operation selects it
+		{RateLimitCall{Group: "support", Operation: "support.reply", Tenant: "staff"}, true}, // only tenant selects it
+		{RateLimitCall{Group: "support", Operation: "support.reply", Tenant: "acme"}, true},  // neither selects it
+	} {
+		if _, _, ok := s.Bucket(tc.call); ok != tc.counted {
+			t.Errorf("%+v: counted %v, want %v", tc.call, ok, tc.counted)
+		}
+	}
+	empty := RateLimitSpec{Match: RateLimitScope{Group: []string{"support"}}, RPM: 60}.Defaults()
+	if b, rpm, ok := empty.Bucket(RateLimitCall{Group: "support", Operation: "support.free", Tenant: "staff"}); b != "" || rpm != 60 || !ok {
+		t.Errorf("empty exclude: got %q %d %v, want it counted", b, rpm, ok)
+	}
+}
+
 // Defaults fills mode and no_tenant and keeps what is set.
 func TestRateLimitDefaults(t *testing.T) {
 	s := RateLimitSpec{RPM: 1}.Defaults()

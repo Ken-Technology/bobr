@@ -179,18 +179,18 @@ func (s *RateLimitScope) selects(c RateLimitCall) bool {
 		(len(s.Tenant) == 0 || slices.Contains(s.Tenant, c.Tenant))
 }
 
-// excludes reports whether any field of the scope holds c's value. An empty scope excludes nothing.
-func (s *RateLimitScope) excludes(c RateLimitCall) bool {
-	return slices.Contains(s.Group, c.Group) || slices.Contains(s.Operation, c.Operation) ||
-		slices.Contains(s.Model, c.Model) || slices.Contains(s.Tenant, c.Tenant)
+// empty reports whether no field of the scope is set.
+func (s *RateLimitScope) empty() bool {
+	return len(s.Group)+len(s.Operation)+len(s.Model)+len(s.Tenant) == 0
 }
 
 // Bucket answers the call's bucket ("" with no split_by, else "<dimension>=<value>"), its requests a minute, and
 // whether the limit counts the call at all: false when match does not select it, exclude takes it out, it names
-// no tenant on a limit split by tenant with no_tenant skip, or its bucket_limits value is 0. Call it on a spec with
-// defaults filled, as the snapshot holds it.
+// no tenant on a limit split by tenant with no_tenant skip, or its bucket_limits value is 0. An exclude with no
+// field set takes out nothing; one with fields set takes out what it selects, by the same rules as match. Call it
+// on a spec with defaults filled, as the snapshot holds it.
 func (s RateLimitSpec) Bucket(c RateLimitCall) (bucket string, rpm int, counted bool) {
-	if !s.Match.selects(c) || s.Exclude.excludes(c) {
+	if !s.Match.selects(c) || (!s.Exclude.empty() && s.Exclude.selects(c)) {
 		return "", 0, false
 	}
 	if len(s.SplitBy) == 0 {
