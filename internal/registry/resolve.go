@@ -211,7 +211,7 @@ func ResolveFrom(snap *core.Snapshot, in core.ResolveInput) (*core.Resolved, err
 		model = in.RequestedModel
 	}
 	if model == "" {
-		return nil, core.Errorf(core.ErrInvalid, "operation %s sets no model and the request names none", in.Operation)
+		return nil, core.Errorf(core.ErrNoModel, "operation %s sets no model and the request names none", in.Operation)
 	}
 	spec, ok := snap.Models[model]
 	if !ok {

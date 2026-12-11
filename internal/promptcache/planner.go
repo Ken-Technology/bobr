@@ -137,8 +137,16 @@ func (pl *Planner) planNotifier() core.Notifier {
 }
 
 // Round plans every chat operation variant of every project once. One variant's failure is logged and the round
-// goes on; Round returns an error only when ctx ends (or the projects cannot be listed).
+// goes on; Round returns an error only when ctx ends (or the projects cannot be listed). The variants it skips
+// because their operation sets no model are counted in one Info line at the end of the round.
 func (pl *Planner) Round(ctx context.Context, n core.Notifier) error {
+	noModel := 0
+	defer func() {
+		if noModel > 0 {
+			pl.log.Info("cache plans: variants skipped because their operation sets no model; each call names its own",
+				"variants", noModel)
+		}
+	}()
 	projects, err := pl.store.ListProjects(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -161,7 +169,9 @@ func (pl *Planner) Round(ctx context.Context, n core.Notifier) error {
 			}
 			variants, err := planVariants(snap, project, operation)
 			if err != nil {
-				pl.planWarn(snap, project, operation, "", err)
+				if pl.planSkipped(project, operation, "", err) {
+					noModel++
+				}
 				continue
 			}
 			for _, variant := range variants {
@@ -169,8 +179,8 @@ func (pl *Planner) Round(ctx context.Context, n core.Notifier) error {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				if err != nil {
-					pl.planWarn(snap, project, operation, variant, err)
+				if err != nil && pl.planSkipped(project, operation, variant, err) {
+					noModel++
 				}
 			}
 		}
@@ -178,14 +188,18 @@ func (pl *Planner) Round(ctx context.Context, n core.Notifier) error {
 	return ctx.Err()
 }
 
-// planWarn logs one variant's failure at Warn. An unsorted operation that sets no model does not resolve without
-// a caller's model (ErrInvalid), so the levers cannot replay it either: that is logged at Debug, not every hour.
-func (pl *Planner) planWarn(snap *core.Snapshot, project, operation, variant string, err error) {
-	if snap.Operations[operation].Group == core.UnsortedGroup && errors.Is(err, core.ErrInvalid) {
-		pl.log.Debug("cache plans: unsorted operation not planned", "project", project, "operation", operation, "err", err)
-		return
+// planSkipped logs one variant's failure and reports whether it is the expected one: a variant whose operation sets
+// no model (core.ErrNoModel) runs the model each call names, so there is no route to plan for and the levers could
+// not replay it either. That is logged at Debug, and the round counts it. Any other failure, such as a model that
+// is not registered or does not serve chat, is logged at Warn.
+func (pl *Planner) planSkipped(project, operation, variant string, err error) (noModel bool) {
+	if errors.Is(err, core.ErrNoModel) {
+		pl.log.Debug("cache plans: variant skipped, its operation sets no model", "project", project,
+			"operation", operation, "variant", variant)
+		return true
 	}
 	pl.log.Warn("cache plans: variant skipped", "project", project, "operation", operation, "variant", variant, "err", err)
+	return false
 }
 
 // planChat reports whether an operation is a chat operation: no type is chat.

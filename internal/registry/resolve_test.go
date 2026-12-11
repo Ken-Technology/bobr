@@ -227,8 +227,13 @@ func TestResolveFrom(t *testing.T) {
 		{core.ResolveInput{Project: "demo", Operation: "support.triage", Type: core.TypeEmbedding, RequestedModel: "small-1"},
 			core.ErrInvalid}, // small-1 serves chat only
 	} {
-		if _, err := registry.ResolveFrom(snap, c.in); !errors.Is(err, c.want) {
+		_, err := registry.ResolveFrom(snap, c.in)
+		if !errors.Is(err, c.want) {
 			t.Errorf("%+v: error %v, want %v", c.in, err, c.want)
+		}
+		// Only an operation that sets no model, called with none, is ErrNoModel: the cache planner expects those.
+		if noModel := c.in.Operation == "support.triage" && c.in.RequestedModel == ""; errors.Is(err, core.ErrNoModel) != noModel {
+			t.Errorf("%+v: error %v, ErrNoModel %v, want %v", c.in, err, !noModel, noModel)
 		}
 	}
 	// A bad operation name is refused naming the operation, not the header: a route's query or the native
