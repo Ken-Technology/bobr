@@ -67,3 +67,39 @@ func TestDeepgramRealtimeSpeak(t *testing.T) {
 		})
 	}
 }
+
+// A Speak message with a field the vendor ignores, of a JSON type the meter's vendor fields do not take: the
+// vendor speaks its 11 characters, and the row bills them.
+func TestDeepgramRealtimeSpeakExtraField(t *testing.T) {
+	srv, _ := dgSetup(t)
+	for _, args := range [][]string{
+		{"model", "add", "aura-live", "--type", "realtime", "--tier", "fake-dg=aura-2-thalia-en"},
+		{"price", "set", "aura-live", "--per-unit", "0.00003", "--unit-kind", "character"},
+		{"op", "add", "call.say", "--group", "support", "--type", "realtime", "--model", "aura-live"},
+	} {
+		srv.MustCLI(t, args...)
+	}
+	conn, resp := realtimeDial(t, srv, "/v1/realtime/speak?encoding=linear16", core.HeaderOperation, "call.say")
+	in := realtimeFrames(conn)
+	_ = conn.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(`{"type":"Speak","text":"hello there","billable_character_count":"x"}`), true))
+	_ = conn.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(`{"type":"Flush"}`), true))
+	_ = conn.WriteRaw(wsproto.Encode(wsproto.OpText, []byte(`{"type":"Close"}`), true))
+	audio := 0
+	for {
+		f := realtimeNext(t, in)
+		if f.Opcode == wsproto.OpBinary {
+			audio += len(f.Payload)
+		}
+		if f.Opcode == wsproto.OpClose {
+			break
+		}
+	}
+	_ = conn.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", true))
+	if audio != 22 {
+		t.Fatalf("audio bytes %d, want 22", audio)
+	}
+	r := realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 1)[0]
+	if r.Status != "ok" || r.Usage.Units != 11 || !r.Usage.UnitsCounted || r.CostUSD != 0.00033 {
+		t.Fatalf("row = %+v", r)
+	}
+}

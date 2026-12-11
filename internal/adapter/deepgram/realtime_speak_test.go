@@ -57,3 +57,39 @@ func TestSpeakMeter(t *testing.T) {
 		t.Fatalf("session metadata: %+v", u)
 	}
 }
+
+// A caller's Speak message counts the text a vendor could speak, whatever else it carries: a field the vendor
+// ignores with any JSON type, a key repeated in another case or the same case, or an escaped key.
+func TestSpeakMeterCallerText(t *testing.T) {
+	for _, msg := range []string{
+		`{"type":"Speak","text":"hello there","billable_character_count":"x"}`,
+		`{"type":"Speak","text":"hello there","total_billable_character_count":1.5}`,
+		`{"type":"Speak","text":"hello there","TEXT":""}`,
+		`{"type":"Speak","Type":"x","text":"hello there"}`,
+		`{"type":"Speak","text":"hello there","text":""}`,
+		`{"type":"Speak","text":"","text":"hello there"}`,
+		`{"Type":"Speak","TEXT":"hello there"}`,
+		`{"type":"Clear","type":"Speak","t\u0065xt":"hello there"}`,
+		`{"type":"Speak","text":"hello there","extra":{"text":"","type":"Flush"}}`,
+	} {
+		m := newSpeakMeter()
+		m.Message(true, true, []byte(msg), int64(len(msg)))
+		if u := m.Usage(time.Second); u.Units != 11 || !u.UnitsCounted {
+			t.Errorf("%s: units %v counted %v, want 11 counted", msg, u.Units, u.UnitsCounted)
+		}
+	}
+	for _, msg := range []string{
+		`{"type":"Flush","text":"hello there"}`,
+		`{"type":"speak","text":"hello there"}`,
+		`{"text":"hello there"}`,
+		`{"type":"Speak","text":11}`,
+		`["Speak","hello there"]`,
+		`hello there`,
+	} {
+		m := newSpeakMeter()
+		m.Message(true, true, []byte(msg), int64(len(msg)))
+		if u := m.Usage(time.Second); u.Units != 0 {
+			t.Errorf("%s: units %v, want 0", msg, u.Units)
+		}
+	}
+}

@@ -4,6 +4,7 @@
 package deepgram
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/url"
 	"slices"
@@ -40,9 +41,9 @@ func planSpeak(t core.Target, caller url.Values) (*core.RelayPlan, error) {
 }
 
 // speakMeter counts a speak socket's characters: SessionMetadata's total when it came, else the sum of the
-// SpeechMetadata counts, else the characters of the caller's Speak texts.
+// SpeechMetadata counts, else the characters of the caller's Speak texts (see speakRunes).
 type speakMeter struct {
-	counted int64 // runes of the Speak texts
+	counted int64 // runes of the caller's Speak texts
 	billed  int64 // the sum of SpeechMetadata.billable_character_count
 	total   int64 // SessionMetadata.total_billable_character_count; -1 until it comes
 	raw     json.RawMessage
@@ -54,9 +55,12 @@ func (m *speakMeter) Message(fromCaller, text bool, data []byte, _ int64) {
 	if !text {
 		return
 	}
-	var msg struct {
+	if fromCaller {
+		m.counted += speakRunes(data)
+		return
+	}
+	var msg struct { // the vendor's messages only: a caller's go through speakRunes
 		Type  string `json:"type"`
-		Text  string `json:"text"`
 		Count int64  `json:"billable_character_count"`
 		Total *int64 `json:"total_billable_character_count"`
 	}
@@ -64,16 +68,49 @@ func (m *speakMeter) Message(fromCaller, text bool, data []byte, _ int64) {
 		return
 	}
 	switch {
-	case fromCaller && msg.Type == "Speak":
-		m.counted += int64(utf8.RuneCountInString(msg.Text))
-	case !fromCaller && msg.Type == "SpeechMetadata" && msg.Count > 0:
+	case msg.Type == "SpeechMetadata" && msg.Count > 0:
 		m.billed += msg.Count
-	case !fromCaller && msg.Type == "SessionMetadata" && msg.Total != nil && *msg.Total >= 0:
+	case msg.Type == "SessionMetadata" && msg.Total != nil && *msg.Total >= 0:
 		m.total, m.raw = *msg.Total, nil
 		if len(data) <= maxMetadataRaw {
 			m.raw = slices.Clone(data)
 		}
 	}
+}
+
+// speakRunes returns the characters a caller's text message could have a vendor speak. JSON readers differ: some
+// match keys only exactly, some in any case, and of a repeated key some keep the first and some the last. So the
+// message is a Speak when any of its top-level keys named type, in any case, holds "Speak", and it counts its
+// longest string under a top-level key named text, in any case. A field the vendor ignores, whatever its JSON type,
+// or a repeated key never hides text from the count.
+func speakRunes(data []byte) int64 {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
+		return 0
+	}
+	speak, runes := false, 0
+	for d.More() {
+		key, err := d.Token()
+		var v json.RawMessage
+		if err != nil || d.Decode(&v) != nil {
+			break
+		}
+		k, _ := key.(string)
+		var s string
+		if json.Unmarshal(v, &s) != nil {
+			continue
+		}
+		switch {
+		case strings.EqualFold(k, "type"):
+			speak = speak || s == "Speak"
+		case strings.EqualFold(k, "text"):
+			runes = max(runes, utf8.RuneCountInString(s))
+		}
+	}
+	if !speak {
+		return 0
+	}
+	return int64(runes)
 }
 
 func (m *speakMeter) Usage(time.Duration) core.Usage {
