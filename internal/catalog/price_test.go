@@ -21,6 +21,10 @@ func TestPriceFormat(t *testing.T) {
 		{core.Price{Input: 1, CacheWriteLong: 2, AsOf: "2026-11-01", SourceURL: "https://example.com/p"},
 			"input 1, cache_write_long 2; as of 2026-11-01; source https://example.com/p"},
 		{core.Price{PerUnit: 0.006, UnitKind: "second"}, "per_unit 0.006 per second"},
+		// An included price reads as such, never as the "none" of an unpriced model.
+		{core.Price{UnitKind: "vendor_unit"}, "none per vendor_unit"},
+		{core.Price{Included: true, UnitKind: "vendor_unit", UnitName: "billable_tokens"}, "included per vendor_unit"},
+		{core.Price{Included: true, AsOf: "2026-11-01"}, "included; as of 2026-11-01"},
 		{core.Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 3, Output: 4, PerUnit: 0.5},
 			"input 1, cache_read 0.1, cache_write 1.25, cache_write_long 2, reasoning 3, output 4, per_unit 0.5"},
 	} {
