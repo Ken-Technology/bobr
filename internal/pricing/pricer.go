@@ -5,7 +5,9 @@
 package pricing
 
 import (
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -26,7 +28,9 @@ import (
 //     Each modality bills at its own rate; a modality at 0 bills at the text rate (input or
 //     output), and the cost is then an estimate.
 //   - Units bill at the per_unit of the first unit rule whose when all equal the call's facts,
-//     else at per_unit. unit_name only labels vendor_unit and is never priced.
+//     else at per_unit. A list fact (core.ListFacts) listing several values bills at the most
+//     expensive rate over every combination of its values. unit_name only labels vendor_unit and
+//     is never priced.
 //   - When the price has a unit kind and the usage names another, the units are not priced, and
 //     the cost is an estimate.
 //   - A call served through a bridge (the fact bridge) bills its tokens only: its units are never
@@ -124,23 +128,54 @@ func (Pricer) Cost(model core.ModelSpec, rv core.RouteVendor, u core.Usage) (flo
 
 // unitRate is the USD per unit the call's units bill at: the per_unit of the first unit rule whose
 // every when entry equals the call's fact (exact and case-sensitive; an empty when matches every
-// call), else the price's per_unit. ok is false when the price and the usage name different unit
-// kinds: those units are not priced.
+// call), else the price's per_unit. A list fact (core.ListFacts) that lists several values, such as
+// each model a voice agent ran, is priced for every combination of one value per list fact, and the
+// most expensive rate wins, so a call bills at the priciest thing it used. ok is false when the price
+// and the usage name different unit kinds: those units are not priced.
 func unitRate(p core.Price, u core.Usage) (rate float64, ok bool) {
 	if p.UnitKind != "" && u.UnitKind != "" && p.UnitKind != u.UnitKind {
 		return 0, false
 	}
+	var keys []string
+	var lists [][]string
+	for _, k := range core.ListFacts {
+		if vs := strings.Split(u.Facts[k], ","); len(vs) > 1 {
+			keys, lists = append(keys, k), append(lists, vs)
+		}
+	}
+	if len(keys) == 0 {
+		return ruleRate(p, u.Facts), true
+	}
+	facts := maps.Clone(u.Facts)
+	rate = -1
+	var each func(i int)
+	each = func(i int) {
+		if i == len(keys) {
+			rate = max(rate, ruleRate(p, facts))
+			return
+		}
+		for _, v := range lists[i] {
+			facts[keys[i]] = v
+			each(i + 1)
+		}
+	}
+	each(0)
+	return rate, true
+}
+
+// ruleRate is the per_unit of the first unit rule whose every when entry equals facts', else the price's.
+func ruleRate(p core.Price, facts map[string]string) float64 {
 	for _, r := range p.UnitRules {
 		match := true
 		for k, v := range r.When {
-			if f, has := u.Facts[k]; !has || f != v {
+			if f, has := facts[k]; !has || f != v {
 				match = false
 				break
 			}
 		}
 		if match {
-			return r.PerUnit, true
+			return r.PerUnit
 		}
 	}
-	return p.PerUnit, true
+	return p.PerUnit
 }

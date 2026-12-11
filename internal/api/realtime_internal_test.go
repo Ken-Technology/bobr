@@ -50,7 +50,9 @@ func TestRealtimeCloseError(t *testing.T) {
 		{"the request ended", wsproto.PipeResult{ClosedBy: wsproto.ByBobr, Code: wsproto.CloseGoingAway, Err: context.Canceled}, core.ErrCanceled},
 		{"the first message refused", wsproto.PipeResult{ClosedBy: wsproto.ByBobr, Code: wsproto.ClosePolicy, Err: refused}, core.ErrPrivacy},
 		{"a binary first message", wsproto.PipeResult{ClosedBy: wsproto.ByBobr, Code: wsproto.ClosePolicy,
-			Err: errors.New("wsproto: the caller's first message must be text")}, core.ErrBadRequest},
+			Err: wsproto.ErrFirstNotText}, core.ErrPrivacy}, // only a claim sets FirstText
+		{"another refusal", wsproto.PipeResult{ClosedBy: wsproto.ByBobr, Code: wsproto.ClosePolicy,
+			Err: errors.New("not a vendor error")}, core.ErrBadRequest},
 	} {
 		err := closeError(c.res)
 		var ve *core.VendorError
@@ -151,7 +153,8 @@ func (panicMeter) Usage(time.Duration) core.Usage    { panic("a vendor's garbage
 func TestRealtimeGuardRecovers(t *testing.T) {
 	a := &API{p: Parts{Log: slog.New(slog.NewTextHandler(io.Discard, nil))}}
 	g := &relayGuard{a: a, plan: &core.RelayPlan{Meter: panicMeter{},
-		FirstText: func([]byte) ([]byte, error) { panic("a vendor's garbage") }}}
+		FirstText:  func([]byte) ([]byte, error) { panic("a vendor's garbage") },
+		CallerText: func([]byte) error { panic("a vendor's garbage") }}}
 	g.onMessage()(true, true, []byte("hi"), 2)
 	g.onMessage()(true, true, []byte("hi"), 2) // a broken meter is not called again
 	if !g.broken {
@@ -164,8 +167,11 @@ func TestRealtimeGuardRecovers(t *testing.T) {
 	if out, err := g.firstText()([]byte("hi")); out != nil || !errors.As(err, &ve) || ve.Kind != core.ErrServer {
 		t.Errorf("first text = %q, %v", out, err)
 	}
+	if err := g.callerText()([]byte("hi")); !errors.As(err, &ve) || ve.Kind != core.ErrServer {
+		t.Errorf("caller text = %v", err)
+	}
 	none := &relayGuard{a: a, plan: &core.RelayPlan{}}
-	if none.onMessage() != nil || none.firstText() != nil || hasUsage(none.usage(time.Second)) {
+	if none.onMessage() != nil || none.firstText() != nil || none.callerText() != nil || hasUsage(none.usage(time.Second)) {
 		t.Error("a plan with no meter and no first-message hook got hooks")
 	}
 }
