@@ -115,6 +115,35 @@ func TestHoldFor(t *testing.T) {
 	}
 }
 
+// TestHoldForASocket: an attempt the realtime route admits holds its money in flight for the socket's life and
+// the close wait (AdmitInput.HoldFor), so the budget still counts a socket that is open past the 10 minutes a
+// call gets, and drops it only when that hold ends.
+func TestHoldForASocket(t *testing.T) {
+	e := newEnv(t, map[string]string{"sockets": `{"limit":1,"metric":"calls"}`})
+	snap := e.snap(t)
+	r := &core.Resolved{Operation: "support.reply", ModelName: "small-1", Model: snap.Models["small-1"]}
+	tgt := core.Target{Vendor: "fake-a", Route: core.RouteVendor{Vendor: "fake-a"}}
+	hold := time.Hour + 5*time.Second // a socket's default life, and the close wait
+	e.s.Admitter().Admit(context.Background(), core.AdmitInput{CallID: "socket", Project: "demo", Resolved: r, Target: tgt, HoldFor: hold})
+	inFlight := func() float64 {
+		_, in := e.s.exp.amount("demo", bucketKey{budget: "sockets", hash: snap.Budgets["sockets"].CountHash(),
+			window: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}, e.clock.Now())
+		return in
+	}
+	e.clock.add(11 * time.Minute)
+	if got := inFlight(); got != 1 {
+		t.Fatalf("an open socket after 11 minutes: %g in flight, want 1", got)
+	}
+	e.clock.add(hold - 11*time.Minute - time.Second)
+	if got := inFlight(); got != 1 {
+		t.Fatalf("just before the hold ends: %g in flight, want 1", got)
+	}
+	e.clock.add(time.Second)
+	if got := inFlight(); got != 0 {
+		t.Fatalf("when the hold ends: %g in flight, want 0", got)
+	}
+}
+
 func TestRefreshedDropsBySeq(t *testing.T) {
 	e := newExposure()
 	at := time.Date(2026, 3, 11, 12, 0, 0, 0, time.UTC)

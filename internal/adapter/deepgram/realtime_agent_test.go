@@ -33,7 +33,7 @@ func TestRelayAgentPutsTheClaimInSettings(t *testing.T) {
 	tg := target("https://api.eu.deepgram.com", "voice-agent", nil)
 	tg.ExtraBody = map[string]json.RawMessage{"mip_opt_out": json.RawMessage(`true`)}
 	plan, err := relayOf(t, tg, core.RealtimeAgent, "")
-	if err != nil || plan.FirstText == nil {
+	if err != nil || plan.FirstText == nil || !plan.ExtraBodySent {
 		t.Fatalf("plan %+v, %v", plan, err)
 	}
 	out, err := plan.FirstText([]byte(`{"type":"Settings","mip_opt_out":false,"audio":{"input":{"encoding":"linear16"}}}`))

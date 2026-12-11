@@ -27,8 +27,10 @@ import (
 const (
 	realtimePattern     = "GET /v1/realtime/{kind}"
 	realtimeLifeDefault = time.Hour
-	realtimeLifeMaxMS   = 14_400_000 // 4 hours
-	realtimeMaxMessage  = 1 << 20    // the most bytes of one message, either way
+	realtimeLifeMaxMS   = 14_400_000       // 4 hours
+	realtimeMaxMessage  = 1 << 20          // the most bytes of one message, either way
+	realtimeOpenDefault = 30 * time.Second // the dial's bound when the route entry sets no timeout_ms
+	realtimeCloseWait   = 5 * time.Second  // how long the closing handshake may take, after the socket's life
 )
 
 // realtime is GET /v1/realtime/{kind}.
@@ -51,6 +53,7 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		a.refuse(w, FormatAdmin, in, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
+	in.HoldFor = life + realtimeCloseWait // the budgets count an open socket's money in flight until its row
 	query := r.URL.Query()
 	in.Model = query.Get("model")
 	query.Del("model")
@@ -88,11 +91,39 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		if plan == nil {
 			return core.Usage{}, errors.New("the adapter returned no relay plan") // the pipeline makes it server_error "bobr: ..."
 		}
-		// actx is the attempt's: the route entry's timeout_ms bounds the dial and the handshake only.
-		vendor, resp, err := wsproto.Dial(actx, plan.URL, plan.Header, a.p.RealtimeDialer, nil)
-		if err != nil {
-			return core.Usage{}, dialError(actx, plan, err)
+		// tenancy: a privacy claim's fields reach the vendor or the socket never opens. bobr adds the headers
+		// itself; only the adapter knows where the vendor takes body fields, so its plan must say it sent them.
+		if len(t.ExtraBody) > 0 && !plan.ExtraBodySent {
+			return core.Usage{}, &core.VendorError{Kind: core.ErrPrivacy,
+				Message: "bobr: vendor " + t.Vendor + " does not send the privacy claim's body fields on a realtime socket: the socket was not opened"}
 		}
+		header := plan.Header.Clone()
+		if header == nil {
+			header = http.Header{}
+		}
+		for k, v := range t.Headers {
+			header.Set(k, v)
+		}
+		// actx is the attempt's: the route entry's timeout_ms bounds the dial and the handshake only. With none,
+		// the open timeout does, so a vendor that never answers the upgrade fails like any dial and the route
+		// moves on. Dial stops watching dctx when it returns: the timeout never reaches the open socket.
+		dctx := actx
+		if t.Route.TimeoutMS <= 0 {
+			open := a.p.RealtimeOpen
+			if open <= 0 {
+				open = realtimeOpenDefault
+			}
+			var cancel context.CancelFunc
+			dctx, cancel = context.WithTimeout(actx, open)
+			defer cancel()
+		}
+		vendor, resp, err := wsproto.Dial(dctx, plan.URL, header, a.p.RealtimeDialer, nil)
+		if err != nil {
+			return core.Usage{}, dialError(dctx, plan, err)
+		}
+		// The 101 is the gate's success: how the socket ends, maybe hours later, counts toward no circuit. Its
+		// concurrency slot is still held until it closes.
+		core.ScoreAttempt(actx, nil)
 		start := time.Now()
 		h := http.Header{}
 		h.Set(core.HeaderCallID, in.CallID)
@@ -118,7 +149,7 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		hijacked = true
 		g := &relayGuard{a: a, plan: plan, callID: in.CallID, vendor: t.Vendor}
 		// ctx is the socket's: its life, and the caller's request.
-		end := wsproto.Pipe(ctx, caller, vendor, wsproto.PipeOptions{MaxMessage: realtimeMaxMessage,
+		end := wsproto.Pipe(ctx, caller, vendor, wsproto.PipeOptions{MaxMessage: realtimeMaxMessage, CloseWait: realtimeCloseWait,
 			OnMessage: g.onMessage(), FirstCallerText: g.firstText()})
 		return g.usage(time.Since(start)), closeError(end)
 	}

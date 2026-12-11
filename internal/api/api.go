@@ -105,6 +105,7 @@ type Parts struct {
 	MediaFetchOff  bool             // BOBR_MEDIA_FETCH=off: a media URL a vendor cannot fetch itself is refused
 	MediaClient    *http.Client     // fetches media URLs; nil means outbound.NewClient(true): private ranges refused
 	RealtimeDialer *net.Dialer      // dials realtime vendor sockets; nil means outbound.NewDialer(false)
+	RealtimeOpen   time.Duration    // bounds a realtime dial (TCP, TLS, the 101) when its route entry sets no timeout_ms; 0 means 30 s
 	Verdicts       core.VerdictSink // takes each evaluation call's verdicts; nil means simple.Verdicts{}
 	// BOBR_REALTIME_MAX_SOCKETS: the realtime sockets the process holds at once; 0 means 256
 	RealtimeMaxSockets int

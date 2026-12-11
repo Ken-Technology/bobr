@@ -40,7 +40,11 @@ func planListen(t core.Target, caller url.Values) (*core.RelayPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return relayPlan(t, path, q, newListenMeter(q))
+	plan, err := relayPlan(t, path, q, newListenMeter(q))
+	if plan != nil {
+		plan.ExtraBodySent = true // relayQuery put every field of the claim in the query
+	}
+	return plan, err
 }
 
 // maxMetadataRaw is the most of a Metadata message the row keeps as the vendor's usage.

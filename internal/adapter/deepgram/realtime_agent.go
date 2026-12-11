@@ -32,7 +32,8 @@ func planAgent(t core.Target, caller url.Values) (*core.RelayPlan, error) {
 		return nil, err
 	}
 	if len(t.ExtraBody) > 0 {
-		plan.FirstText = agentSettings(t.ExtraBody)
+		// Every claim field goes in Settings, or the first message is refused and the vendor gets nothing.
+		plan.FirstText, plan.ExtraBodySent = agentSettings(t.ExtraBody), true
 	}
 	return plan, nil
 }

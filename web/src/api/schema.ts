@@ -1015,7 +1015,11 @@ export interface paths {
          *     The vendor is picked once, when the socket opens: a vendor that
          *     refuses the upgrade is skipped like any failed attempt, and nothing
          *     fails over after the 101. A route entry's `timeout_ms` bounds the
-         *     dial only, and `limits.concurrency` counts open sockets.
+         *     dial only (TCP, TLS and the 101; 30 seconds when it sets none, after
+         *     which the route moves on as after any failed dial), and
+         *     `limits.concurrency` counts open sockets. The circuit
+         *     breaker scores a socket at its 101, as a success: how the socket ends
+         *     never opens a circuit.
          *
          *     The query string holds the vendor's own parameters: bobr passes the
          *     ones the vendor's adapter allows and answers 400 for any other.
@@ -14049,6 +14053,12 @@ export interface components {
          */
         DeadlineHeader: number;
         /**
+         * @description A realtime socket's most life, from its 101 to its close; 1 hour when
+         *     absent. Any other value than a whole number from 1 to 14400000 (4
+         *     hours) answers 400 `invalid`.
+         */
+        RealtimeDeadlineHeader: number;
+        /**
          * @description Streams: per attempt, the most milliseconds until the first content;
          *     the shorter of this and the route vendor's `timeout_ms` wins; a breach
          *     moves the call to the next vendor. After the first content a breach
@@ -16719,11 +16729,11 @@ export interface operations {
                  */
                 "X-Bobr-Privacy"?: components["parameters"]["PrivacyHeader"];
                 /**
-                 * @description The whole call's deadline, every attempt included; on `/v1/calls` the
-                 *     body's `deadline_ms` wins. Any other value than a whole number from 1
-                 *     to 600000 answers 400 `invalid`.
+                 * @description A realtime socket's most life, from its 101 to its close; 1 hour when
+                 *     absent. Any other value than a whole number from 1 to 14400000 (4
+                 *     hours) answers 400 `invalid`.
                  */
-                "X-Bobr-Deadline-Ms"?: components["parameters"]["DeadlineHeader"];
+                "X-Bobr-Deadline-Ms"?: components["parameters"]["RealtimeDeadlineHeader"];
             };
             path: {
                 kind: "listen" | "speak" | "agent";

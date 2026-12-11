@@ -103,8 +103,8 @@ func TestRelayClaimWinsAndFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.URL != "wss://api.deepgram.com/v1/listen?mip_opt_out=true&model=nova-3&tag=zdr" {
-		t.Fatalf("URL %s", plan.URL)
+	if plan.URL != "wss://api.deepgram.com/v1/listen?mip_opt_out=true&model=nova-3&tag=zdr" || !plan.ExtraBodySent {
+		t.Fatalf("URL %s, claim's body sent %v", plan.URL, plan.ExtraBodySent)
 	}
 	for _, field := range []string{`{"days":0}`, `[1]`, `null`} {
 		tg.ExtraBody = map[string]json.RawMessage{"retention": json.RawMessage(field)}

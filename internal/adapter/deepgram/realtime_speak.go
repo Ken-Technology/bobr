@@ -32,7 +32,11 @@ func planSpeak(t core.Target, caller url.Values) (*core.RelayPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return relayPlan(t, path, q, newSpeakMeter())
+	plan, err := relayPlan(t, path, q, newSpeakMeter())
+	if plan != nil {
+		plan.ExtraBodySent = true // relayQuery put every field of the claim in the query
+	}
+	return plan, err
 }
 
 // speakMeter counts a speak socket's characters: SessionMetadata's total when it came, else the sum of the

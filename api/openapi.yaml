@@ -2397,7 +2397,11 @@ paths:
         The vendor is picked once, when the socket opens: a vendor that
         refuses the upgrade is skipped like any failed attempt, and nothing
         fails over after the 101. A route entry's `timeout_ms` bounds the
-        dial only, and `limits.concurrency` counts open sockets.
+        dial only (TCP, TLS and the 101; 30 seconds when it sets none, after
+        which the route moves on as after any failed dial), and
+        `limits.concurrency` counts open sockets. The circuit
+        breaker scores a socket at its 101, as a success: how the socket ends
+        never opens a circuit.
 
         The query string holds the vendor's own parameters: bobr passes the
         ones the vendor's adapter allows and answers 400 for any other.
@@ -2434,7 +2438,7 @@ paths:
         - $ref: "#/components/parameters/TraceStateHeader"
         - $ref: "#/components/parameters/PickHeader"
         - $ref: "#/components/parameters/PrivacyHeader"
-        - $ref: "#/components/parameters/DeadlineHeader"
+        - $ref: "#/components/parameters/RealtimeDeadlineHeader"
       responses:
         "101":
           description: |
@@ -11552,6 +11556,17 @@ components:
         type: integer
         minimum: 1
         maximum: 600000
+    RealtimeDeadlineHeader:
+      name: X-Bobr-Deadline-Ms
+      in: header
+      description: |
+        A realtime socket's most life, from its 101 to its close; 1 hour when
+        absent. Any other value than a whole number from 1 to 14400000 (4
+        hours) answers 400 `invalid`.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 14400000
     FirstTokenDeadlineHeader:
       name: X-Bobr-First-Token-Deadline-Ms
       in: header

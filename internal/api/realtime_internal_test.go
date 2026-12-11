@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/getkin/kin-openapi/openapi3"
+
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/wsproto"
 )
@@ -74,6 +76,32 @@ func TestRealtimeLifeHeader(t *testing.T) {
 			t.Errorf("realtimeLife(%q) took it", v)
 		}
 	}
+}
+
+// The spec's X-Bobr-Deadline-Ms on the realtime route takes every life the route takes, 1 ms to 4 hours, so a
+// client that validates against it never refuses a valid socket life.
+func TestRealtimeDeadlineInTheSpec(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromFile("../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range doc.Paths.Value("/v1/realtime/{kind}").Get.Parameters {
+		if p.Value.In != openapi3.ParameterInHeader || p.Value.Name != core.HeaderDeadline {
+			continue
+		}
+		if s := p.Value.Schema.Value; s.Min == nil || *s.Min != 1 || s.Max == nil || *s.Max != realtimeLifeMaxMS {
+			t.Fatalf("the spec takes %v to %v, want 1 to %d", deref(s.Min), deref(s.Max), realtimeLifeMaxMS)
+		}
+		return
+	}
+	t.Fatalf("the realtime route lists no %s", core.HeaderDeadline)
+}
+
+func deref(f *float64) any {
+	if f == nil {
+		return "none"
+	}
+	return *f
 }
 
 // A refused handshake is the plan's error, with the vendor's status; a refusal the plan does not map, a dial that

@@ -19,8 +19,8 @@ func TestRelaySpeak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.URL != "wss://api.deepgram.com/v2/speak?encoding=linear16&mip_opt_out=true&model=flux-drew-en&sample_rate=24000" {
-		t.Fatalf("URL %s", plan.URL)
+	if plan.URL != "wss://api.deepgram.com/v2/speak?encoding=linear16&mip_opt_out=true&model=flux-drew-en&sample_rate=24000" || !plan.ExtraBodySent {
+		t.Fatalf("URL %s, claim's body sent %v", plan.URL, plan.ExtraBodySent)
 	}
 	plan, err = relayOf(t, target("https://api.eu.deepgram.com", "aura-2-thalia-en", optOut), core.RealtimeSpeak, "encoding=mulaw")
 	if err != nil || plan.URL != "wss://api.eu.deepgram.com/v1/speak?encoding=mulaw&mip_opt_out=true&model=aura-2-thalia-en" {
