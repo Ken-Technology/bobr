@@ -53,6 +53,19 @@ func TestTranscribeMultichannelUnavailable(t *testing.T) {
 	if method, _, _, _ := g.get(); method != "" {
 		t.Fatal("the vendor got a request")
 	}
+
+	// An answer that holds channels is not the protocol's: bad_output, with the usage.
+	for _, answer := range []string{
+		`{"text":"hi","duration":3,"channels":[{"channel":0,"text":"hi"}]}`,
+		`{"text":"hi","duration":3,"segments":[{"id":0,"start":0,"end":1,"text":"hi","channel":0}]}`,
+	} {
+		srv, _ = wireServer(t, answerJSON(200, answer))
+		resp, err = New(outbound.NewClient(false)).Transcribe(context.Background(), testTarget(srv.URL, "stt-v1"),
+			&core.TranscribeRequest{Media: req.Media})
+		if ve := vendorErr(t, err); ve.Kind != core.ErrBadOutput || resp == nil || resp.Usage.Units != 3 {
+			t.Fatalf("%s: %+v %+v", answer, resp, ve)
+		}
+	}
 }
 
 func TestTranscribeBytes(t *testing.T) {

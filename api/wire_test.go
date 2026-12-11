@@ -31,8 +31,12 @@ var wireSchemas = map[string]any{
 	// The adapter's transcribeBody without model: the media as a URL or base64 bytes, and the parameters.
 	"TranscribeRequest": []string{"url", "data", "mime", "name", "language", "prompt", "diarize", "response_format",
 		"timestamp_granularities"},
-	"TranscribeResponse": core.TranscribeResponse{}, "TranscribeSegment": core.TranscribeSegment{},
-	"TranscribeWord": core.TranscribeWord{},
+	// core.TranscribeResponse without channels, and core.TranscribeSegment without channel: multichannel is not part
+	// of the protocol yet. The adapter answers a multichannel request unavailable, before any call, and an answer
+	// that holds channels bad_output.
+	"TranscribeResponse": slices.DeleteFunc(jsonKeys(reflect.TypeOf(core.TranscribeResponse{})), func(k string) bool { return k == "channels" }),
+	"TranscribeSegment":  slices.DeleteFunc(jsonKeys(reflect.TypeOf(core.TranscribeSegment{})), func(k string) bool { return k == "channel" }),
+	"TranscribeWord":     core.TranscribeWord{},
 	// core.SpeakRequest without voice_settings, which is not part of the protocol yet: the adapter answers a request
 	// that sets it unavailable, before any call, so no speak body carries it.
 	"SpeakRequest": slices.DeleteFunc(jsonKeys(reflect.TypeOf(core.SpeakRequest{})), func(k string) bool { return k == "voice_settings" }),
