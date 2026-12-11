@@ -308,7 +308,7 @@ func TestBuildSpecRoute(t *testing.T) {
 		t.Errorf("catalog %q, family %q, types %v, reserve %d", got.Catalog, got.Family, got.Types, got.ReserveMS)
 	}
 
-	// One tier left keeps no reserve: there is no earlier tier to cut.
+	// One tier left keeps no reserve (core.CanReserve): there is no earlier tier to cut.
 	got, err = s.buildSpec(ctx, st.snap, from, swift3(), map[string]core.Listing{"fake-c": listing("fake-c", "swift-3", "acme/swift-3")})
 	if err != nil {
 		t.Fatal(err)
@@ -320,6 +320,48 @@ func TestBuildSpecRoute(t *testing.T) {
 	_, err = s.buildSpec(ctx, st.snap, from, swift3(), map[string]core.Listing{})
 	if !errors.Is(err, core.ErrInvalid) || err.Error() != "no vendor in the route serves acme/swift-3" {
 		t.Errorf("no listing: %v, want invalid", err)
+	}
+}
+
+// TestBuildSpecReserve: the built model keeps the old reserve_ms only when its route passes the validator's count
+// of live tiers, so the build is never refused for it. A route left with one live tier and a batch tier drops it.
+func TestBuildSpecReserve(t *testing.T) {
+	st := newCatStore()
+	s := newCatService(t, st)
+	from := swift2()
+	from.ReserveMS = 3000
+	from.Route = []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-2"}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-c", VendorModel: "swift-2"}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-2", Lane: core.LaneBatch}}},
+	}
+	for _, c := range []struct {
+		name    string
+		vendors []string
+		tiers   int
+		reserve int
+	}{
+		{"every vendor", []string{"fake-a", "fake-b", "fake-c"}, 3, 3000},
+		{"one live tier and a batch tier", []string{"fake-a", "fake-b"}, 2, 0},
+	} {
+		listed := map[string]core.Listing{}
+		for _, v := range c.vendors {
+			listed[v] = listing(v, "swift-3", "acme/swift-3")
+		}
+		got, err := s.buildSpec(context.Background(), st.snap, from, swift3(), listed)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if len(got.Route) != c.tiers || got.ReserveMS != c.reserve {
+			t.Errorf("%s: %d tiers, reserve %d; want %d tiers, reserve %d", c.name, len(got.Route), got.ReserveMS, c.tiers, c.reserve)
+		}
+		raw, err := json.Marshal(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := core.DecodeSpec(core.KindModel, raw); err != nil {
+			t.Errorf("%s: the built model is refused: %v", c.name, err)
+		}
 	}
 }
 

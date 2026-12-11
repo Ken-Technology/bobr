@@ -941,16 +941,10 @@ func (s *ModelSpec) validate(p *problems) {
 	if len(s.Route) == 0 {
 		p.add("route", "needs at least one tier")
 	}
-	live := 0 // tiers a live call can walk: a tier of batch entries only is never one
-	for _, tier := range s.Route {
-		if slices.ContainsFunc(tier.Vendors, func(rv RouteVendor) bool { return rv.LaneOf() != LaneBatch }) {
-			live++
-		}
-	}
 	switch {
 	case s.ReserveMS < 0 || s.ReserveMS > MaxReserveMS:
 		p.add("reserve_ms", "must be from 0 to %d", MaxReserveMS)
-	case s.ReserveMS > 0 && live < 2:
+	case s.ReserveMS > 0 && !CanReserve(s.Route):
 		p.add("reserve_ms", "needs a route of at least two tiers with live entries: it keeps time for the last tier")
 	}
 	seen := map[[2]string]bool{} // vendor and lane
