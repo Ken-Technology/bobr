@@ -51,7 +51,7 @@ A limit in `observe` mode never holds a call: when it would have, the answer car
 
 ## Which calls count
 
-A rate limit counts calls, not attempts: a call that falls back to a second vendor counts once. It counts the calls that come in through the gateway routes and that the response cache did not answer. Batch rows, calls on the flex lane, playground runs and eval runs are never counted. A flex-first call that moves on to the sync lane is counted once, on the sync lane.
+A rate limit counts calls, not attempts: a call that falls back to a second vendor counts once. It counts the calls that come in through the gateway routes and that the response cache did not answer. Batch rows, calls on the flex lane, playground runs, eval runs and bobr's own catalog probes are never counted. A flex-first call that moves on to the sync lane is counted once, on the sync lane.
 
 ## Several bobr processes
 

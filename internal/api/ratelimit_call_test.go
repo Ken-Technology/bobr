@@ -141,6 +141,26 @@ func TestRateLimitStreamAndObserve(t *testing.T) {
 	}
 }
 
+// bobr's own catalog probe is not a customer call: a limit over all calls that traffic filled neither refuses nor
+// counts it, so a full limit never reads as a model that failed its probe.
+func TestRateLimitSkipsCatalogProbe(t *testing.T) {
+	srv, fv := rlSlice(t, `{"rpm":1}`)
+	if resp, body := chat(t, srv, sayHi); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first call: %d %s", resp.StatusCode, body)
+	}
+	row, err := api.New(srv.Parts).Probe(context.Background(), "demo", "small-1", "fake-a")
+	if err != nil || row.Status != "ok" || row.Vendor != "fake-a" {
+		t.Fatalf("probe row status=%q kind=%q vendor=%q msg=%q: %v", row.Status, row.ErrorKind, row.Vendor, row.ErrorMessage, err)
+	}
+	if n := len(fv.Requests()); n != 2 {
+		t.Fatalf("the vendor got %d requests, want 2", n)
+	}
+	// The probe took no request from the limit: it is still full from the first call, not over it.
+	resp, body := chat(t, srv, sayHi)
+	wantOpenAIError(t, resp, body, http.StatusTooManyRequests, core.CodeRateLimited, "rate limit per-tenant is full for all calls (rpm 1)")
+	wantRateRefused(t, resp, "60", `name="per-tenant", rpm=1, action=refused`)
+}
+
 // recLimiter records what each call asked the rate limiter and lets it through.
 type recLimiter struct {
 	mu  sync.Mutex
