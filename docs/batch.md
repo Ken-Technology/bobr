@@ -158,7 +158,7 @@ Sync and flex rows run through the same pipeline as a live call: resolution, pro
 bobr set operation support.summarize --patch '{"settings": {"flex": {"min_deadline_ms": 300000}}}' --reason "slow calls may wait"
 ```
 
-Then a native call (`POST /v1/calls`) whose `deadline_ms` is at least `min_deadline_ms`, on a model with a flex entry, runs on flex first. When flex answers busy or times out and the deadline still leaves room for a sync call, the same call goes on on sync, under the same call id; its answer lists both attempts. The request header `X-Bobr-Lane: flex` or `X-Bobr-Lane: sync` forces the lane: a forced flex never goes on to sync, and with a privacy requirement it answers 400 `privacy_unmet`. The answer's `X-Bobr-Lane` names the lane that served it. A [rate limit](rate-limits.md) counts the call once on either lane, and its refusal is the answer: the call does not go on to sync.
+Then a native call (`POST /v1/calls`) whose `deadline_ms` is at least `min_deadline_ms`, on a model with a flex entry, runs on flex first. When flex answers busy or times out and the deadline still leaves room for a sync call, the same call goes on on sync, under the same call id; its answer lists both attempts. The request header `X-Bobr-Lane: flex` or `X-Bobr-Lane: sync` forces the lane: a forced flex never goes on to sync, and with a privacy requirement it answers 400 `privacy_unmet`. The answer's `X-Bobr-Lane` names the lane that served it. A [rate limit](rate-limits.md) counts the call once on either lane, and its refusal is the answer: the call does not go on to sync, unless the flex run was refused only because the wait does not fit its share of the deadline, and the sync run can still wait for it.
 
 ## Open jobs
 
