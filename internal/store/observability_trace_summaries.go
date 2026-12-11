@@ -252,12 +252,13 @@ func (s *PG) GetTrace(ctx context.Context, project, traceID string) (*core.Trace
 // comments go with their trace. That is no summary that ended then, no call that started then, and no span of a
 // trace not summarized yet. Ledger rows are never deleted, so a session's calls count only while they are that new.
 // The comment's own date only keeps a newer comment, so an imported comment dated long ago stays while its session
-// is active.
+// is active. The terms that rule out an empty session_id let traces_session and calls_session, which hold only rows
+// with a session, answer the checks: without them every call of the project is read for each comment.
 const staleSessionComments = `SELECT c.id FROM trace_comments c
-	WHERE c.project = $1 AND c.trace_id = '' AND c.created_at < $2
-	AND NOT EXISTS (SELECT 1 FROM traces t WHERE t.project = $1
+	WHERE c.project = $1 AND c.trace_id = '' AND c.session_id <> '' AND c.created_at < $2
+	AND NOT EXISTS (SELECT 1 FROM traces t WHERE t.project = $1 AND t.session_id <> ''
 		AND t.session_id = c.session_id AND t.ended_at >= $2)
-	AND NOT EXISTS (SELECT 1 FROM calls r WHERE r.project = $1
+	AND NOT EXISTS (SELECT 1 FROM calls r WHERE r.project = $1 AND r.session_id <> ''
 		AND r.session_id = c.session_id AND r.started_at >= $2)
 	AND NOT EXISTS (SELECT 1 FROM traces_dirty d JOIN spans s ON s.project = d.project AND s.trace_id = d.trace_id
 		WHERE d.project = $1 AND s.session_id = c.session_id)
