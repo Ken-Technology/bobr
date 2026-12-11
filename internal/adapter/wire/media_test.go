@@ -389,3 +389,25 @@ func TestEveryTypeRegistered(t *testing.T) {
 		t.Fatalf("Paths %v", Paths)
 	}
 }
+
+// aspect_ratio, resolution and frames are not part of the wire protocol: a call that sets one answers unavailable
+// before any call, so the route tries its next vendor and nothing is dropped.
+func TestImageShapeFieldsUnavailable(t *testing.T) {
+	ad := New(outbound.NewClient(false))
+	for name, req := range map[string]*core.ImageRequest{
+		"aspect_ratio":      {Prompt: "p", AspectRatio: "3:2"},
+		"resolution":        {Prompt: "p", Resolution: "1k"},
+		"frame_count":       {Prompt: "p", OutputFormat: "gif", FrameCount: 9},
+		"frame_duration_ms": {Prompt: "p", OutputFormat: "gif", FrameDurationMs: 200},
+	} {
+		srv, g := wireServer(t, answerJSON(200, `{"images":[{"b64_json":"aGk="}]}`))
+		_, err := ad.Image(context.Background(), testTarget(srv.URL, "image-v1"), req)
+		if ve := vendorErr(t, err); ve.Kind != core.ErrUnavailable || !ve.NotSent ||
+			ve.Message != "bobr: a wire vendor takes no aspect_ratio, resolution or frames" {
+			t.Fatalf("%s: %+v", name, ve)
+		}
+		if method, _, _, _ := g.get(); method != "" {
+			t.Fatalf("%s: the wire vendor got a request", name)
+		}
+	}
+}

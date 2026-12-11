@@ -25,19 +25,25 @@ func init() {
 }
 
 // imageRequest is the body of POST /images/generations, and of POST /images/edits in its JSON form (with images
-// and an optional mask). It holds only the fields the caller set: gpt-image-1 refuses response_format, and
-// dall-e-3 refuses background.
+// and an optional mask). It holds only the fields the caller set: gpt-image-1 refuses response_format, dall-e-3
+// refuses background, and a host that takes no aspect_ratio, resolution or frames is never sent one the caller
+// did not ask for.
 type imageRequest struct {
-	Model          string       `json:"model"`
-	Prompt         string       `json:"prompt"`
-	N              int          `json:"n,omitempty"`
-	Size           string       `json:"size,omitempty"`
-	Quality        string       `json:"quality,omitempty"`
-	ResponseFormat string       `json:"response_format,omitempty"`
-	Background     string       `json:"background,omitempty"`
-	OutputFormat   string       `json:"output_format,omitempty"`
-	Images         []imageInput `json:"images,omitempty"`
-	Mask           *imageInput  `json:"mask,omitempty"`
+	Model          string `json:"model"`
+	Prompt         string `json:"prompt"`
+	N              int    `json:"n,omitempty"`
+	Size           string `json:"size,omitempty"`
+	Quality        string `json:"quality,omitempty"`
+	ResponseFormat string `json:"response_format,omitempty"`
+	Background     string `json:"background,omitempty"`
+	OutputFormat   string `json:"output_format,omitempty"`
+	// AspectRatio and Resolution are xAI's image fields; FrameCount and FrameDurationMs shape OpenAI's animated GIF.
+	AspectRatio     string       `json:"aspect_ratio,omitempty"`
+	Resolution      string       `json:"resolution,omitempty"`
+	FrameCount      int          `json:"frame_count,omitempty"`
+	FrameDurationMs int          `json:"frame_duration_ms,omitempty"`
+	Images          []imageInput `json:"images,omitempty"`
+	Mask            *imageInput  `json:"mask,omitempty"`
 }
 
 // imageInput is one reference image or the mask of an edit body: the caller's URL or data URI, as sent.
@@ -92,6 +98,7 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 	wire := imageRequest{
 		Model: t.VendorModel, Prompt: req.Prompt, N: max(0, req.N), Size: req.Size, Quality: req.Quality,
 		ResponseFormat: req.ResponseFormat, Background: req.Background, OutputFormat: req.OutputFormat,
+		AspectRatio: req.AspectRatio, Resolution: req.Resolution, FrameCount: req.FrameCount, FrameDurationMs: req.FrameDurationMs,
 	}
 	path := "/images/generations"
 	if len(req.Images) > 0 {

@@ -130,6 +130,16 @@ curl -s "$BOBR_URL/v1/images/generations" -H "Authorization: Bearer $BOBR_KEY" \
 
 `n` is 1 to 10. A body with `images` or `mask` answers 400: reference images go to the edits route.
 
+**Aspect ratio, resolution and animated GIFs.** Both image routes take `aspect_ratio` (`W:H`, each side a whole number from 1 to 9999 with no sign, space or leading zero, such as `3:2` or `16:9`), `resolution` (a vendor's size class such as `1k` or `2K`, at most 32 bytes) and, for an animated GIF, `frame_count` (2 to 100) and `frame_duration_ms` (1 to 60000). The two frame fields need `output_format` `gif`, in any case; `output_format` `gif` alone asks for the vendor's default frames. bobr checks only these shapes and answers 400 for another. Each vendor checks its own ranges (OpenAI takes 2 to 16 frames of 20 to 2000 ms) and answers `bad_request` for a value it refuses.
+
+```sh
+curl -s "$BOBR_URL/v1/images/generations" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: poster.draw' -H 'Content-Type: application/json' \
+  -d '{"prompt": "a spinning bicycle wheel", "output_format": "gif", "frame_count": 9, "frame_duration_ms": 200}'
+```
+
+`openai` sends each of the four you set at the body's top level under the same name (OpenAI's GIF fields, xAI's `aspect_ratio` and `resolution`) and leaves out the ones you did not. `mapped` reads them as `req.aspect_ratio`, `req.resolution`, `req.frame_count` and `req.frame_duration_ms`, and answers a call that sets one `unavailable` before any call when its image mapping's `request` does not read it. `wire` answers a call that sets any of them `unavailable`. So a vendor that would drop one is skipped, and the route goes on to its next vendor. A GIF comes back as any image, in `b64_json` or `url`, and its capture descriptor has media type `image/gif`. It is billed as one image unit, or by its tokens on a token-priced model, as any other image.
+
 **Image edits.** `POST /v1/images/edits` takes the prompt and the generation fields plus `images`, 1 to 16 reference images, and an optional `mask`, each `{"image_url": "..."}`: an `http` or `https` URL, or a base64 data URI of an `image/*` type. The body is JSON only (a multipart body answers 400) and may be as large as the media limit (`BOBR_MEDIA_MAX_BYTES`, 100 MiB by default). Each `image_url` goes to the vendor exactly as you sent it: bobr never fetches a URL, and only checks that a data URI decodes to an image. The capture keeps an `input` descriptor in place of each reference image, then the mask: a data URI's media type, size and SHA-256, or a URL's host only. An edit is priced, routed and budgeted as a generation.
 
 ```sh
@@ -145,7 +155,7 @@ Which adapters serve an edit: `openai` posts the JSON edit body to the vendor's 
 
 - **Headers.** The same as rerank. In: `X-Bobr-Operation`, `X-Bobr-Tenant`, `X-Bobr-Entity`, `X-Bobr-Unit`, `X-Bobr-Run`, `X-Bobr-Variant` and `traceparent`. Out: `X-Bobr-Call-Id`, `X-Bobr-Vendor`, `X-Bobr-Model`, `X-Bobr-Cost`, `X-Bobr-Fell-Back` and `X-Bobr-Trace-Id`.
 - **One ledger row per attempt,** refused and failed ones included.
-- **A call an adapter cannot serve as asked** (`voice_settings`, `multichannel`, a `response_format` it cannot give, an image edit) is refused `unavailable` before anything is sent. It writes a row with status `refused` and error kind `unavailable`, and the route tries its next vendor. Since the vendor never saw it, it is no vendor failure: it never counts toward the vendor's circuit or toward marking the model [gone](../catalog.md#retirement-gone-and-drift), so a client that keeps sending such calls never blocks the ordinary calls on that model.
+- **A call an adapter cannot serve as asked** (`voice_settings`, `multichannel`, a `response_format` it cannot give, an image edit, an image field such as `aspect_ratio` it does not take) is refused `unavailable` before anything is sent. It writes a row with status `refused` and error kind `unavailable`, and the route tries its next vendor. Since the vendor never saw it, it is no vendor failure: it never counts toward the vendor's circuit or toward marking the model [gone](../catalog.md#retirement-gone-and-drift), so a client that keeps sending such calls never blocks the ordinary calls on that model.
 - **Fallback by error kind.** A route vendor's `on` map says what each kind does; with none, `bad_request`, `refused` and `canceled` stop the call and the other kinds try the next vendor. An image call stops on `timeout` too (see [Media](#media)).
 - **The admit step.** Budgets and spend caps cover these calls as they cover chat.
 - **No response cache** (`X-Bobr-Cache: off`) and no bobr prompt-cache markers.

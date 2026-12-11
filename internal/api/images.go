@@ -21,7 +21,8 @@ import (
 // as data URIs, may be as large as the media limit (mediaMaxBytes).
 const maxImageBody = 1 << 20
 
-// maxImageField is the longest size, quality, background or output_format an image request may give, in bytes.
+// maxImageField is the longest size, quality, background, output_format or resolution an image request may give,
+// in bytes.
 const maxImageField = 32
 
 // imageGenerations is POST /v1/images/generations: OpenAI's format in and out. An image the vendor answers by URL
@@ -142,13 +143,13 @@ func imageTokens(u core.Usage) *imageUsage {
 }
 
 // imageMIME is the media type of the images a request asks for: image/png when it names no output_format, and
-// image/png, image/jpeg or image/webp when it names one of those, in any case. Any other value is caller text,
-// so it gives "" (unknown).
+// image/png, image/jpeg, image/webp or image/gif when it names one of those, in any case. Any other value is
+// caller text, so it gives "" (unknown).
 func imageMIME(format string) string {
 	switch strings.ToLower(format) {
 	case "", "png":
 		return "image/png"
-	case "jpeg", "webp":
+	case "jpeg", "webp", "gif":
 		return "image/" + strings.ToLower(format)
 	}
 	return ""
@@ -204,10 +205,11 @@ func imageCapture(model string, req *core.ImageRequest, out *core.ImageResponse,
 }
 
 // imageRequest reads an OpenAI image body: the request and the model it names. Fields it does not know (user,
-// style, moderation, output_compression and any other) are ignored. An edit body (edit true) must also carry
-// images, 1 to 16 {"image_url": ...} objects, and may carry a mask; a generation body may carry neither, so a
-// reference image sent to the wrong route is refused, never dropped. Its error names the field and never quotes
-// the body.
+// style, moderation, output_compression and any other) are ignored. aspect_ratio must be W:H, and frame_count and
+// frame_duration_ms need output_format gif: bobr checks only their shape, each vendor its own ranges. An edit body
+// (edit true) must also carry images, 1 to 16 {"image_url": ...} objects, and may carry a mask; a generation body
+// may carry neither, so a reference image sent to the wrong route is refused, never dropped. Its error names the
+// field and never quotes the body.
 func imageRequest(body []byte, edit bool) (*core.ImageRequest, string, error) {
 	var top map[string]json.RawMessage
 	if json.Unmarshal(body, &top) != nil || top == nil {
@@ -231,6 +233,22 @@ func imageRequest(body []byte, edit bool) (*core.ImageRequest, string, error) {
 		if raw, ok := embedField(top, f.name); ok && (json.Unmarshal(raw, f.dst) != nil || len(*f.dst) > maxImageField) {
 			return nil, "", errors.New(f.name + " must be a string of at most 32 bytes")
 		}
+	}
+	if raw, ok := embedField(top, "aspect_ratio"); ok && (json.Unmarshal(raw, &req.AspectRatio) != nil || !aspectRatio(req.AspectRatio)) {
+		return nil, "", errors.New("aspect_ratio must be W:H, two whole numbers from 1 to 9999")
+	}
+	if raw, ok := embedField(top, "resolution"); ok && (json.Unmarshal(raw, &req.Resolution) != nil || len(req.Resolution) > maxImageField) {
+		return nil, "", errors.New("resolution must be a string of at most 32 bytes")
+	}
+	if raw, ok := embedField(top, "frame_count"); ok && (json.Unmarshal(raw, &req.FrameCount) != nil || req.FrameCount < 2 || req.FrameCount > 100) {
+		return nil, "", errors.New("frame_count must be from 2 to 100")
+	}
+	if raw, ok := embedField(top, "frame_duration_ms"); ok &&
+		(json.Unmarshal(raw, &req.FrameDurationMs) != nil || req.FrameDurationMs < 1 || req.FrameDurationMs > 60000) {
+		return nil, "", errors.New("frame_duration_ms must be from 1 to 60000")
+	}
+	if (req.FrameCount > 0 || req.FrameDurationMs > 0) && !strings.EqualFold(req.OutputFormat, "gif") {
+		return nil, "", errors.New("frame_count and frame_duration_ms need output_format gif")
 	}
 	if raw, ok := embedField(top, "response_format"); ok &&
 		(json.Unmarshal(raw, &req.ResponseFormat) != nil || req.ResponseFormat != "url" && req.ResponseFormat != "b64_json") {
@@ -272,6 +290,16 @@ func imageRequest(body []byte, edit bool) (*core.ImageRequest, string, error) {
 		req.Mask = &m
 	}
 	return req, model, nil
+}
+
+// aspectRatio reports whether s is W:H, each side 1 to 9999 written with no sign, space or leading zero.
+func aspectRatio(s string) bool {
+	w, h, ok := strings.Cut(s, ":")
+	side := func(v string) bool {
+		n, err := strconv.Atoi(v)
+		return err == nil && n >= 1 && n <= 9999 && strconv.Itoa(n) == v
+	}
+	return ok && side(w) && side(h)
 }
 
 // imageInput reads one {"image_url": "..."} object of an edit: an absolute http(s) URL with a host and no user

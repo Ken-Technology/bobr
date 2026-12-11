@@ -273,11 +273,14 @@ type imageAnswer struct {
 
 // Image posts the request to {base_url}/image. An answer with no image is empty_output; one with no units is
 // billed by its image count, and one with no facts takes the request's size and quality. An edit (reference images
-// or a mask) is not part of the wire protocol: it answers unavailable before any call, so the route tries its next
-// vendor and no reference image is dropped.
+// or a mask) is not part of the wire protocol, nor are aspect_ratio, resolution and frames: a call with any of them
+// answers unavailable before any call, so the route tries its next vendor and nothing is dropped.
 func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
 	if len(req.Images) > 0 || req.Mask != nil {
 		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: a wire vendor cannot edit images"}
+	}
+	if req.AspectRatio != "" || req.Resolution != "" || req.FrameCount > 0 || req.FrameDurationMs > 0 {
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: a wire vendor takes no aspect_ratio, resolution or frames"}
 	}
 	var ans imageAnswer
 	if err := a.post(ctx, t, Paths[core.TypeImage], imageBody{Model: t.VendorModel, ImageRequest: req}, &ans); err != nil {

@@ -373,3 +373,27 @@ func TestImageRegistered(t *testing.T) {
 		t.Fatal("core.AdapterAs[core.Imager] does not find Image under sessionpin.CacheKeys")
 	}
 }
+
+// aspect_ratio, resolution, frame_count and frame_duration_ms go at the body's top level under the same names; a
+// request that sets none sends none of them.
+func TestImageShapeFieldsWire(t *testing.T) {
+	for _, c := range []struct {
+		req  core.ImageRequest
+		want string
+	}{
+		{core.ImageRequest{Prompt: "p", Size: "1024x1024", OutputFormat: "gif", AspectRatio: "3:2", Resolution: "1k",
+			FrameCount: 9, FrameDurationMs: 200},
+			`{"aspect_ratio":"3:2","frame_count":9,"frame_duration_ms":200,"model":"m","output_format":"gif","prompt":"p",` +
+				`"resolution":"1k","size":"1024x1024"}`},
+		{core.ImageRequest{Prompt: "p", Size: "1024x1024", OutputFormat: "png"},
+			`{"model":"m","output_format":"png","prompt":"p","size":"1024x1024"}`},
+	} {
+		srv, got := imageServer(t, 200, nil, imageOK)
+		if _, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), &c.req); err != nil {
+			t.Fatal(err)
+		}
+		if r := <-got; !imageJSONEqual(t, r.Body, []byte(c.want)) {
+			t.Errorf("body\n got %s\nwant %s", r.Body, c.want)
+		}
+	}
+}

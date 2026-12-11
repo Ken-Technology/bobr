@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image/gif"
 	"image/png"
 	"io"
 	"net/http"
@@ -167,5 +168,44 @@ func TestOpenAIImagesKeyAndErrors(t *testing.T) {
 	}
 	if n := len(v.Requests()); n != 3 {
 		t.Errorf("the fake logged %d requests, want 3", n)
+	}
+}
+
+// output_format gif answers each image as a 2-frame animated GIF, on both image paths; another format still answers
+// the PNG, and response_format url still answers URLs.
+func TestOpenAIImagesGIF(t *testing.T) {
+	v := Start(t)
+	v.Key = "sk-a"
+	for _, c := range []struct{ path, body string }{
+		{"/v1/images/generations", `{"model":"m","prompt":"p","n":2,"output_format":"gif","frame_count":9}`},
+		{"/v1/images/edits", `{"prompt":"p","images":[{"image_url":"data:image/png;base64,aGk="}],"n":2,"output_format":"GIF"}`},
+	} {
+		status, body := openAIImagesPostTo(t, v, c.path, "sk-a", c.body)
+		if status != http.StatusOK {
+			t.Fatalf("%s: %d %s", c.path, status, body)
+		}
+		_, data := openAIImagesData(t, body)
+		if len(data) != 2 {
+			t.Fatalf("%s: %d images: %s", c.path, len(data), body)
+		}
+		for i, d := range data {
+			raw, err := base64.StdEncoding.DecodeString(d["b64_json"])
+			if len(d) != 1 || err != nil || !bytes.HasPrefix(raw, []byte("GIF89a")) {
+				t.Fatalf("%s: image %d is %v, want only a GIF b64_json", c.path, i, d)
+			}
+			g, err := gif.DecodeAll(bytes.NewReader(raw))
+			if err != nil || len(g.Image) != 2 || g.Config.Width != 2 || g.Config.Height != 2 {
+				t.Fatalf("%s: image %d: %v; want 2 frames of 2x2", c.path, i, err)
+			}
+		}
+	}
+
+	status, body := openAIImagesPost(t, v, "sk-a", `{"model":"m","prompt":"p","output_format":"png"}`)
+	if _, data := openAIImagesData(t, body); status != http.StatusOK || len(data) != 1 || data[0]["b64_json"] != openAIImagePNG {
+		t.Fatalf("png: %d %s", status, body)
+	}
+	status, body = openAIImagesPost(t, v, "sk-a", `{"model":"m","prompt":"p","output_format":"gif","response_format":"url"}`)
+	if _, data := openAIImagesData(t, body); status != http.StatusOK || len(data) != 1 || data[0]["url"] != "https://images.example/fake-0.png" {
+		t.Fatalf("gif by url: %d %s", status, body)
 	}
 }
