@@ -113,6 +113,17 @@ func TestDeepInfraNativeExample(t *testing.T) {
 		t.Fatalf("generation body %s", b)
 	}
 
+	// A size that is not WxH, such as the "auto" OpenAI clients send, gets the default size, not bad_request.
+	for _, size := range []string{"auto", "1024", "x768", "1024x"} {
+		url, got = testVendor(t, 200, []byte(diAnswer))
+		if _, err := New(nil).Image(ctx, diTarget(url, spec), &core.ImageRequest{Prompt: "a mug", Size: size}); err != nil {
+			t.Fatalf("size %q: %v", size, err)
+		}
+		if b := string(got()[0].Body); b != `{"height":1024,"prompt":"a mug","width":1024}` {
+			t.Fatalf("size %q: body %s", size, b)
+		}
+	}
+
 	// A flagged 200 is refused, with the refuse mapping's text as the message, and keeps what the vendor billed.
 	url, _ = testVendor(t, 200, []byte(diFlagged))
 	out, err = New(nil).Image(ctx, diTarget(url, spec), &core.ImageRequest{Prompt: "a mug"})
