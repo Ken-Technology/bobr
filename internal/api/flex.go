@@ -23,6 +23,8 @@ import (
 //     unavailable, circuit_open, timeout or privacy), or the flex lane cannot resolve it, and at least the sync p95
 //     is left, the same call continues on sync with the time left.
 //  4. A forced flex never continues on sync. The answer's X-Bobr-Lane is the lane of the call's last row.
+//  5. The rate limits count the call once, whatever lane serves it: the first run that reaches them. A rate
+//     limit's refusal is the call's answer and never continues on sync (flexFallback reads only vendor errors).
 
 // defaultSyncP95 is the sync lane's p95 latency when the batch target stats give none.
 const defaultSyncP95 = 20 * time.Second
@@ -72,13 +74,18 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 		return first
 	}
 
-	// Then sync, as the same call: its rows number on from the flex run's.
+	// Then sync, as the same call: its rows number on from the flex run's. The rate limits count a call once: when
+	// the flex run took from them, the sync run takes nothing, and the answer carries the flex run's wait and mark.
 	sin := in
 	sin.Lane, sin.CallID, sin.AttemptBase, sin.DeadlineMS = core.LaneSync, first.CallID, len(first.Rows), left.Milliseconds()
+	sin.uncounted = sin.uncounted || first.counted
 	second := a.Call(ctx, sin)
 	second.Rows = append(first.Rows[:len(first.Rows):len(first.Rows)], second.Rows...)
 	second.CostUSD = round9(first.CostUSD + second.CostUSD) // the answer's cost includes every billed attempt
 	second.FellBack = true
+	if first.counted {
+		second.RateWait, second.RateLimit, second.counted = first.RateWait, first.RateLimit, true
+	}
 	return second
 }
 

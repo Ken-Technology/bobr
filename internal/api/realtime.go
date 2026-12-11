@@ -71,6 +71,10 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 	// caller's connection left net/http (its 101 went out, or failed to), so the handler writes nothing more.
 	committed, hijacked := false, false
 	in.Committed = func() bool { return committed }
+	// The rate limits' wait and mark, which Call sets before the first attempt; the 101 carries them.
+	var rateWait time.Duration
+	var rateMark *core.RateLimitMark
+	in.rated = func(wait time.Duration, mark *core.RateLimitMark) { rateWait, rateMark = wait, mark }
 	in.Do = func(actx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 		rl, ok := core.AdapterAs[core.Relayer](ad)
 		if !ok {
@@ -93,6 +97,7 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		h.Set(core.HeaderCallID, in.CallID)
 		h.Set(core.HeaderVendor, t.Vendor)
 		h.Set(core.HeaderModel, t.Model)
+		setRateHeaders(h, rateWait, rateMark)
 		for _, name := range plan.PassHeaders {
 			if v := resp.Header.Get(name); v != "" {
 				h.Set(name, v)
