@@ -382,10 +382,24 @@ func TestCommentsStayInProject(t *testing.T) {
 	}
 }
 
+// retainAll runs DeleteTracesBefore on project demo until it answers 0.
+func retainAll(t *testing.T, st *store.PG, before time.Time) {
+	t.Helper()
+	for {
+		n, err := st.DeleteTracesBefore(context.Background(), "demo", before, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			return
+		}
+	}
+}
+
 // A session's comment goes with the session, as a trace's comment goes with its trace: a comment dated long before
-// keep_days, as an import from another tool dates it, stays while the session holds a trace summary or a call
-// outside traces, and goes once neither is left.
-func TestRetentionKeepsSessionCommentWhileItsSessionHasATrace(t *testing.T) {
+// keep_days, as an import from another tool dates it, stays while the session has a trace that ended or a call that
+// started at or after the cutoff, and goes once neither is that new, though the session's ledger rows stay.
+func TestRetentionKeepsSessionCommentWhileItsSessionIsActive(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
 	commentTraces(t, st) // traceT in sess-c; listT2, a gateway row outside traces, in sess-r
@@ -400,28 +414,48 @@ func TestRetentionKeepsSessionCommentWhileItsSessionHasATrace(t *testing.T) {
 		VALUES ($1, 'demo', 'sess-gone', 'ana@example.com', 'x', $2)`, core.NewID(), old); err != nil {
 		t.Fatal(err)
 	}
-	retain := func(before time.Time) {
-		t.Helper()
-		for {
-			n, err := st.DeleteTracesBefore(ctx, "demo", before, 3)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if n == 0 {
-				return
-			}
-		}
-	}
 	count := func(session string) int {
 		return traceRows(t, st, `SELECT count(*) FROM trace_comments WHERE session_id = $1`, session)
 	}
 
-	retain(spanT0) // both traces are newer than before; every comment is older
+	retainAll(t, st, spanT0) // both sessions' trace and call are as new as the cutoff; every comment is older
 	if c, r, gone := count("sess-c"), count("sess-r"), count("sess-gone"); c != 1 || r != 1 || gone != 0 {
 		t.Fatalf("with the traces kept: sess-c %d, sess-r %d, sess-gone %d comments; want 1, 1 and 0", c, r, gone)
 	}
-	retain(spanT0.AddDate(1, 0, 0)) // now traceT is older; sess-r's ledger row stays, as rows always do
+	// A later call keeps sess-r active past a cutoff that takes traceT, and sess-c's comment with it.
+	later := listRow("", "", 9, 0, 0.001)
+	later.SessionID, later.StartedAt = "sess-r", spanT0.AddDate(2, 0, 0)
+	if _, err := st.InsertCalls(ctx, []core.CallRow{later}); err != nil {
+		t.Fatal(err)
+	}
+	retainAll(t, st, spanT0.AddDate(1, 0, 0))
 	if c, r := count("sess-c"), count("sess-r"); c != 0 || r != 1 {
-		t.Fatalf("with traceT gone: sess-c %d, sess-r %d comments; want 0 and 1", c, r)
+		t.Fatalf("with traceT gone and a later sess-r call: sess-c %d, sess-r %d comments; want 0 and 1", c, r)
+	}
+	retainAll(t, st, spanT0.AddDate(3, 0, 0)) // every sess-r call is older now: its rows stay, its comment goes
+	if r := count("sess-r"); r != 0 {
+		t.Fatalf("with every sess-r call older than the cutoff: %d sess-r comments; want 0", r)
+	}
+	if n := traceRows(t, st, `SELECT count(*) FROM calls WHERE session_id = 'sess-r'`); n != 2 {
+		t.Fatalf("sess-r has %d ledger rows after retention; want 2", n)
+	}
+}
+
+// An app that only calls through the gateway with a session header has sessions with no trace. Their comments still
+// go keep_days after the session's last call: the ledger rows retention never deletes do not keep them forever.
+func TestRetentionDeletesCommentOfSessionWithOnlyDirectCalls(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	row := listRow("", "", 1, 0, 0.001)
+	row.SessionID = "sess-direct"
+	if _, err := st.InsertCalls(ctx, []core.CallRow{row}); err != nil {
+		t.Fatal(err)
+	}
+	c, sealed := comment("demo", "", "", "sess-direct", "ana@example.com", 1)
+	putComment(t, st, c, sealed)
+
+	retainAll(t, st, spanT0.AddDate(0, 0, 400))
+	if n := traceRows(t, st, `SELECT count(*) FROM trace_comments WHERE session_id = 'sess-direct'`); n != 0 {
+		t.Fatalf("the comment of a session with only direct calls, all older than the cutoff, is kept (%d rows)", n)
 	}
 }
