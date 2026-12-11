@@ -80,8 +80,7 @@ func (s *PG) ListABArchive(ctx context.Context, project string, f core.ABArchive
 	}
 	if len(out) > limit {
 		out = out[:limit]
-		last := out[limit-1]
-		page.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(last.OriginAt.Format(time.RFC3339Nano) + "|" + last.Name))
+		page.NextCursor = ABArchiveCursor(out[limit-1])
 	}
 	if out != nil {
 		page.Experiments = out
@@ -89,7 +88,13 @@ func (s *PG) ListABArchive(ctx context.Context, project string, f core.ABArchive
 	return page, nil
 }
 
-// abArchiveCursorRead reads a cursor ListABArchive returned: base64url of "<origin_at RFC 3339 with nanoseconds>|<name>".
+// ABArchiveCursor is the cursor of the list page that starts after e: base64url of "<origin_at RFC 3339 with
+// nanoseconds>|<name>". A route that cuts a page short sets it from the last experiment it keeps.
+func ABArchiveCursor(e core.ABArchiveSummary) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(e.OriginAt.Format(time.RFC3339Nano) + "|" + e.Name))
+}
+
+// abArchiveCursorRead reads a cursor ABArchiveCursor wrote.
 func abArchiveCursorRead(c string) (time.Time, string, error) {
 	bad := core.Errorf(core.ErrInvalid, "the cursor is not one this server returned")
 	b, err := base64.RawURLEncoding.DecodeString(c)

@@ -14,12 +14,17 @@ import (
 	"slices"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
 )
 
 // The A/B archive: experiments run before bobr, or in another tool, imported to read. No route here starts, routes
 // or assigns anything, and nothing on the call path or in the registry snapshot reads the archive.
 
 const abArchiveIDRule = "external_id is required: 1 to 256 bytes of plain text"
+
+// abArchiveTextMax is the most bytes of an experiment's title and of its hypothesis: free text, held to plain text
+// and to the length of an audited write's X-Bobr-Reason. A list row carries the title, so this also bounds a row.
+const abArchiveTextMax = maxAuditField
 
 // importABArchive is POST /admin/v1/ab/archive/import: NDJSON lines of type experiment, readout and assignment.
 func (a *API) importABArchive(w http.ResponseWriter, r *http.Request) {
@@ -217,6 +222,9 @@ func abArchiveExperiment(e core.ABArchiveExperiment) string {
 			return "kind, primary_metric, status and origin_by must each be at most 256 bytes of plain text"
 		}
 	}
+	if !plainText(e.Title, abArchiveTextMax) || !plainText(e.Hypothesis, abArchiveTextMax) {
+		return fmt.Sprintf("title and hypothesis must each be at most %d bytes of plain text", abArchiveTextMax)
+	}
 	arms := map[string]bool{}
 	for i, arm := range e.Arms {
 		if arm.Name == "" || !plainText(arm.Name, maxCallField) || arms[arm.Name] {
@@ -267,7 +275,10 @@ const (
 	abArchiveMaxStored   = 2 * pageBytes
 )
 
-// listABArchive is GET /admin/v1/ab/archive: one page of archived experiments, newest origin_at first.
+// listABArchive is GET /admin/v1/ab/archive: one page of archived experiments, newest origin_at first, at most limit
+// of them and at most pageBytes of JSON beyond the first. An experiment imported before title had a limit can carry a
+// title of about 1 MiB, which the answer writes as up to 6 MB. The MCP tool ab_archive_list runs this route
+// in-process, so the same caps bound its answer.
 func (a *API) listABArchive(w http.ResponseWriter, r *http.Request) {
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
 	q := r.URL.Query()
@@ -285,6 +296,11 @@ func (a *API) listABArchive(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
+	}
+	// The experiments cut are still there: the next page starts after the last one kept.
+	if n := fitPage(page.Experiments, pageBytes); n < len(page.Experiments) {
+		page.Experiments = page.Experiments[:n]
+		page.NextCursor = store.ABArchiveCursor(page.Experiments[n-1])
 	}
 	writeJSON(w, http.StatusOK, page)
 }

@@ -2286,11 +2286,13 @@ export interface paths {
          *     a field differs, else counted unchanged. Its `name` follows the prompt
          *     name rule and is unique in the project. A readout or an assignment
          *     whose `external_id` is stored is skipped; its `experiment` must be
-         *     archived or be the name of an experiment line of the same body. A
-         *     line holding `\u0000`, a lone UTF-16 surrogate, or a number that is
-         *     not a finite float64 written in at most 64 bytes, with an exponent
-         *     from -9999 to 9999, is refused, since Postgres cannot store it. At
-         *     most 64 MiB and 1 MiB per line. Every line is checked before any is
+         *     archived or be the name of an experiment line of the same body.
+         *     `title` and `hypothesis` are each at most 1,000 bytes of plain text,
+         *     with no control characters. A line holding `\u0000`, a lone UTF-16
+         *     surrogate, or a number that is not a finite float64 written in at
+         *     most 64 bytes, with an exponent from -9999 to 9999, is refused, since
+         *     Postgres cannot store it. At most 64 MiB and 1 MiB per line. Every
+         *     line is checked before any is
          *     stored; the first problem answers `invalid` and names the line as
          *     `line k`. Rows are written 1,000 per transaction, experiments first;
          *     rows stored before a failed transaction stay, and running the import
@@ -2319,6 +2321,9 @@ export interface paths {
          *     with each experiment's readout and assignment counts. Archived
          *     experiments are read-only history: nothing on the call path reads
          *     them. `total` counts every experiment the filters match, across pages.
+         *     A page holds at most `limit` experiments and at most 16 MiB of JSON
+         *     beyond the first, so it always holds one when any is left; when it
+         *     stops early, `next_cursor` starts after the last one it holds.
          */
         get: operations["listABArchive"];
         put?: never;

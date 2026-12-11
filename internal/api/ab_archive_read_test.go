@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -164,5 +165,79 @@ func TestABArchiveReadEncodedBudget(t *testing.T) {
 	oldestTwo("ab_archive_show", []byte(mcpText(mcpTool(t, srv, "ab_archive_show", map[string]any{"name": "subject/tags"}))))
 	if out := srv.MustCLI(t, "ab", "archive", "show", "subject/tags"); !strings.Contains(out, "readouts: 2 (the oldest 2; more are stored)") {
 		t.Fatalf("ab archive show subject/tags:\n%.500s", out)
+	}
+}
+
+// An import refuses a title or a hypothesis past 1,000 bytes, or with a control character, and takes one of 1,000.
+func TestABArchiveTitleLimit(t *testing.T) {
+	srv := servertest.Start(t)
+	line := func(title, hypothesis string) string {
+		f, _ := json.Marshal(map[string]any{"type": "experiment", "name": "subject/t", "title": title, "hypothesis": hypothesis,
+			"arms": []map[string]any{{"name": "control"}}, "origin_at": "2025-03-01T00:00:00Z", "external_id": "e-t"})
+		return string(f) + "\n"
+	}
+	for _, body := range []string{line(strings.Repeat("x", 1001), ""), line("", strings.Repeat("é", 501)),
+		line("two\nlines", ""), line("", "a\tb")} {
+		status, v := abArchivePost(t, srv, "", body)
+		wantPrefix(t, status, v, http.StatusBadRequest, "invalid", "line 1: title and hypothesis must each be at most 1000 bytes of plain text")
+	}
+	if status, v := abArchivePost(t, srv, "", line(strings.Repeat("<", 1000), strings.Repeat("é", 500))); status != http.StatusOK ||
+		at(v, "experiments", "inserted") != 1.0 {
+		t.Fatalf("a title and a hypothesis of 1000 bytes: %d %v", status, v)
+	}
+}
+
+// A list page stops at 16 MiB of JSON as the answer writes it, with next_cursor at the cut. 12 experiments whose
+// titles hold 1,000,000 '<' each, as an import before title had a limit could store, answer about 6 MB each; a page
+// holds 2, and the pages reach all 12 in order over HTTP, while the MCP tool and the CLI read the first page.
+func TestABArchiveListTitleBytes(t *testing.T) {
+	srv := servertest.Start(t)
+	var b strings.Builder
+	for i := range 12 {
+		fmt.Fprintf(&b, `{"type":"experiment","name":"subject/t%02d","arms":[{"name":"control"}],"origin_at":"2025-03-%02dT00:00:00Z",`+
+			`"external_id":"e-%02d"}`+"\n", i, i+1, i)
+	}
+	if status, v := abArchivePost(t, srv, "", b.String()); status != http.StatusOK || at(v, "experiments", "inserted") != 12.0 {
+		t.Fatalf("import: %d %v", status, v)
+	}
+	if _, err := srv.Store.Pool().Exec(context.Background(), `UPDATE ab_archive_experiments SET title = repeat('<', 1000000)`); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	cursor := ""
+	for pages := 1; ; pages++ {
+		query := ""
+		if cursor != "" {
+			query = "?cursor=" + cursor
+		}
+		resp, body := srv.Do(t, "GET", "/admin/v1/ab/archive"+query, "")
+		var p core.ABArchivePage
+		if err := json.Unmarshal(body, &p); err != nil || resp.StatusCode != http.StatusOK || len(body) > 16<<20 ||
+			len(p.Experiments) != 2 || p.Total != 12 {
+			t.Fatalf("page %d: %d, %d bytes, %d experiments, total %d (%v)", pages, resp.StatusCode, len(body), len(p.Experiments), p.Total, err)
+		}
+		for _, e := range p.Experiments {
+			names = append(names, e.Name)
+		}
+		if cursor = p.NextCursor; cursor == "" {
+			if pages != 6 {
+				t.Fatalf("%d pages, want 6", pages)
+			}
+			break
+		}
+	}
+	if got := strings.Join(names, " "); got != "subject/t11 subject/t10 subject/t09 subject/t08 subject/t07 subject/t06 subject/t05 "+
+		"subject/t04 subject/t03 subject/t02 subject/t01 subject/t00" {
+		t.Fatalf("pages read %s", got)
+	}
+
+	text := mcpText(mcpTool(t, srv, "ab_archive_list", map[string]any{}))
+	var p core.ABArchivePage
+	if err := json.Unmarshal([]byte(text), &p); err != nil || len(text) > 16<<20 || len(p.Experiments) != 2 || p.NextCursor == "" {
+		t.Fatalf("ab_archive_list: %d bytes, %d experiments, next %q (%v)", len(text), len(p.Experiments), p.NextCursor, err)
+	}
+	if out := srv.MustCLI(t, "ab", "archive", "list"); !strings.Contains(out, "2 of 12 archived experiments; read-only") ||
+		!strings.Contains(out, "more: --cursor "+p.NextCursor) {
+		t.Fatalf("ab archive list:\n%.500s", out)
 	}
 }

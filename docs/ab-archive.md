@@ -31,6 +31,7 @@ The rules:
 
 - Every line has a `type` (`experiment`, `readout` or `assignment`) and an `external_id`. An experiment needs a `name`, `origin_at` (when it began in the old tool) and 1 to 100 `arms`; a readout needs `experiment` and `at`; an assignment needs `experiment`, `unit_key`, `arm` and `at`.
 - `name` and `experiment` follow the prompt name rule: segments of `a-z`, `0-9`, `.`, `_` and `-`, joined by `/`, at most 256 bytes. A name is unique in the project.
+- `title` and `hypothesis` are each at most 1,000 bytes of plain text, the limit of a change's `X-Bobr-Reason`: no control characters, so no line breaks. `tenant`, `kind`, `primary_metric`, `status`, `origin_by` and each `external_id`, `unit_key` and arm name are at most 256 bytes of plain text.
 - Put each experiment's line before the readouts and assignments that name it. A line naming an experiment that is neither archived nor in the same batch is refused, and the error names its line in the file.
 - The whole file follows the rules of one batch, in a dry run too: an experiment's `name` and `external_id` are each on one line only, and once a line renames an archived experiment (a new `name` for a stored `external_id`), no later line may use the old name. The CLI checks these across batches and stops at the first line that breaks one; in a real import, the batches before it stay imported.
 - `decision`, `meta`, `config` and `payload` are JSON objects, kept as given.
@@ -45,7 +46,7 @@ bobr ab archive list --tenant acme
 bobr ab archive show subject/short
 ```
 
-`bobr ab archive list` shows the newest first (by `origin_at`), with each experiment's readout and assignment counts, then how many of how many it showed, and `more: --cursor <c>` when there is another page. `--kind` filters by kind and `--limit` sets the page size, 1 to 500 (default 50).
+`bobr ab archive list` shows the newest first (by `origin_at`), with each experiment's readout and assignment counts, then how many of how many it showed, and `more: --cursor <c>` when there is another page. `--kind` filters by kind and `--limit` sets the page size, 1 to 500 (default 50). A page also stops at 16 MiB of JSON as the answer writes it, always at least one experiment, and `more: --cursor <c>` then starts after the last one shown.
 
 `bobr ab archive show` prints every field, each arm with its assignments, and the readouts, oldest first: at most 5,000, and at most 16 MiB of JSON as the answer writes it, always at least one. The answer escapes each `<`, `>` or `&` in a payload to six bytes, so one readout can take about 6 MB. When more are stored it says so. `bobr ab list` ends with `<n> imported experiments: bobr ab archive list` when the archive holds any.
 
