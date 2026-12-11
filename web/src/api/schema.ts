@@ -8528,7 +8528,7 @@ export interface components {
         PromptSettings: {
             /** @description Labels whose moves need `admin`. Absent means `["production"]`. */
             protected_labels?: string[];
-            /** @description Prompts only `admin` may write, by name or by a prefix ending in "/". */
+            /** @description Prompts only `admin` may write, by name or by a prefix ending in "/", or a key whose `prompts:<entry>` grant covers them (new versions and label moves only). */
             locked?: string[];
         };
         /** @description One prompt version with its includes expanded. */

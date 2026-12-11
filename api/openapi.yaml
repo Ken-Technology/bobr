@@ -16553,7 +16553,7 @@ components:
           items:
             type: string
             pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name or a prefix ending in `/`, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
 
     # ---- Interfaces (internal/core/interfaces.go) ----
 
@@ -16671,7 +16671,7 @@ components:
           items:
             type: string
             pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name or a prefix ending in `/`, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
 
     # ---- Prompts (internal/core/prompt.go) ----
 
@@ -16786,7 +16786,7 @@ components:
             type: string
         locked:
           type: array
-          description: Prompts only `admin` may write, by name or by a prefix ending in "/".
+          description: Prompts only `admin` may write, by name or by a prefix ending in "/", or a key whose `prompts:<entry>` grant covers them (new versions and label moves only).
           items:
             type: string
     ResolvedPrompt:
@@ -17758,7 +17758,7 @@ components:
           items:
             type: string
             pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name or a prefix ending in `/`, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
     CreateKeyResponse:
       type: object
       required: [key, api_key]
