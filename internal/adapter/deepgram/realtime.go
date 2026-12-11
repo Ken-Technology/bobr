@@ -34,16 +34,25 @@ func (a *Adapter) Relay(t core.Target, req core.RelayRequest) (*core.RelayPlan, 
 	return plan(t, req.Query)
 }
 
+// repeatable are the parameters Deepgram's live references take more than once (string[]), each value its own:
+// keyterm=Ada&keyterm=Brook boosts two terms. Deepgram takes any other parameter once.
+var repeatable = []string{"extra", "keyterm", "keywords", "redact", "replace", "search", "tag"}
+
 // relayQuery is the query of a socket, each step over the one before: the caller's parameters that allowed names
 // (any other is bad_request), set, the vendor's static query, and with claimInQuery the fields of the privacy
 // claim the call relies on (Target.ExtraBody), so a claim always reaches the vendor; a field that is not a string,
-// number or boolean is privacy_unmet. A repeated caller parameter, such as keyterm, keeps every value.
+// number or boolean is privacy_unmet. A repeatable caller parameter keeps every value; any other that comes more
+// than once is bad_request, since bobr meters one value (sample_rate, multichannel) and Deepgram might read another.
 func relayQuery(t core.Target, caller url.Values, allowed []string, set map[string]string, claimInQuery bool) (url.Values, error) {
 	q := url.Values{}
 	for _, k := range slices.Sorted(maps.Keys(caller)) {
 		if !slices.Contains(allowed, k) {
 			return nil, &core.VendorError{Kind: core.ErrBadRequest,
 				Message: "bobr: query parameter " + cutBytes(k, 64) + " is not one bobr relays on this deepgram socket"}
+		}
+		if len(caller[k]) > 1 && !slices.Contains(repeatable, k) {
+			return nil, &core.VendorError{Kind: core.ErrBadRequest,
+				Message: "bobr: query parameter " + k + " comes more than once, and deepgram takes it once"}
 		}
 		q[k] = slices.Clone(caller[k])
 	}

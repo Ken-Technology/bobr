@@ -184,3 +184,47 @@ func TestListenMeterEdges(t *testing.T) {
 		t.Fatalf("multichannel Metadata: %+v", u)
 	}
 }
+
+func TestRelayListenOnceOnlyParameters(t *testing.T) {
+	// A parameter Deepgram takes once is bad_request when it comes twice: bobr meters one value, and Deepgram may
+	// read another.
+	for name, c := range map[string]struct{ model, query string }{
+		"sample_rate on flux": {"flux-general-en", "encoding=linear16&sample_rate=48000&sample_rate=16000"},
+		"encoding on flux":    {"flux-general-en", "encoding=linear16&encoding=mulaw&sample_rate=16000"},
+		"multichannel":        {"nova-3", "channels=2&multichannel=false&multichannel=true"},
+		"channels":            {"nova-3", "channels=1&channels=2&multichannel=true"},
+		"mip_opt_out":         {"nova-3", "mip_opt_out=false&mip_opt_out=true"},
+		"the same value":      {"nova-3", "sample_rate=16000&sample_rate=16000"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := relayOf(t, target("https://api.deepgram.com", c.model, nil), core.RealtimeListen, c.query)
+			var ve *core.VendorError
+			if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest {
+				t.Fatalf("err = %v, want bad_request", err)
+			}
+		})
+	}
+	// The parameters Deepgram documents as repeatable keep every value, in order.
+	for model, names := range map[string][]string{
+		"nova-3":          {"extra", "keyterm", "keywords", "redact", "replace", "search", "tag"},
+		"flux-general-en": {"keyterm", "tag"},
+	} {
+		caller := url.Values{}
+		for _, k := range names {
+			caller[k] = []string{"a:1", "b:2"}
+		}
+		plan, err := relayOf(t, target("https://api.deepgram.com", model, nil), core.RealtimeListen, caller.Encode())
+		if err != nil {
+			t.Fatalf("%s: %v", model, err)
+		}
+		u, err := url.Parse(plan.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range names {
+			if got := u.Query()[k]; len(got) != 2 || got[0] != "a:1" || got[1] != "b:2" {
+				t.Errorf("%s: %s = %q, want both values", model, k, got)
+			}
+		}
+	}
+}
