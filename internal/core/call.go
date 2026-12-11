@@ -73,7 +73,7 @@ type CallRow struct {
 	VendorModel   string        `json:"vendor_model"`
 	Status        string        `json:"status"` // "ok" | "error" | "refused"
 	ErrorKind     ErrorKind     `json:"error_kind,omitempty"`
-	ErrorMessage  string        `json:"error_message,omitempty"` // the vendor's message, cut to 500 characters (runes); never the request text, and empty when Sensitive
+	ErrorMessage  string        `json:"error_message,omitempty"` // the vendor's message, cut to 500 characters (runes); never the request text, and empty when Sensitive but for bobr's fixed text on a reserve_ms skip or cut
 	HTTPStatus    int           `json:"http_status,omitempty"`
 	FinishReason  string        `json:"finish_reason,omitempty"` // stop, length, tool_calls, content_filter; "" when the attempt failed
 	Tier          int           `json:"tier"`                    // 0-based index of the route tier this attempt ran in

@@ -103,13 +103,15 @@ func TestDecodeSpec(t *testing.T) {
 		{"route vendor capabilities and timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["low"]},"timeout_ms":30000}]}]}`, ""},
 		{"route vendor bad thinking level", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["huge"]}}]}]}`, "route[0].vendors[0].capabilities.thinking_levels[0]"},
 		{"route vendor negative timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":-1}]}]}`, "timeout_ms"},
-		// The route's reserve for its last tier: 0 to 600000, on a route of at least two tiers.
+		// The route's reserve for its last tier: 0 to 600000, on a route of at least two tiers with sync entries.
 		{"reserve on two tiers", KindModel, `{"types":["chat"],"reserve_ms":3000,"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]},{"vendors":[{"vendor":"v2","vendor_model":"x"}]}]}`, ""},
 		{"reserve at the cap", KindModel, `{"types":["chat"],"reserve_ms":600000,"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]},{"vendors":[{"vendor":"v2","vendor_model":"x"}]}]}`, ""},
 		{"reserve above the cap", KindModel, `{"types":["chat"],"reserve_ms":600001,"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]},{"vendors":[{"vendor":"v2","vendor_model":"x"}]}]}`, "reserve_ms: must be from 0 to 600000"},
 		{"reserve negative", KindModel, `{"types":["chat"],"reserve_ms":-1,"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]},{"vendors":[{"vendor":"v2","vendor_model":"x"}]}]}`, "reserve_ms: must be from 0 to 600000"},
 		{"reserve on one tier", KindModel, `{"types":["chat"],"reserve_ms":3000,"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"},{"vendor":"v2","vendor_model":"x"}]}]}`, "reserve_ms: needs a route of at least two tiers"},
 		{"reserve with a batch-only tier", KindModel, `{"types":["chat"],"reserve_ms":3000,"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]},{"vendors":[{"vendor":"v2","vendor_model":"x","lane":"batch"}]}]}`, "reserve_ms: needs a route of at least two tiers"},
+		{"reserve with a flex-only tier", KindModel, `{"types":["chat"],"reserve_ms":3000,"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]},{"vendors":[{"vendor":"v2","vendor_model":"x","lane":"flex"}]}]}`, "reserve_ms: needs a route of at least two tiers with sync entries"},
+		{"reserve with a flex entry beside a sync one", KindModel, `{"types":["chat"],"reserve_ms":3000,"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]},{"vendors":[{"vendor":"v2","vendor_model":"x","lane":"flex"},{"vendor":"v3","vendor_model":"x"}]}]}`, ""},
 		{"no reserve on one tier", KindModel, `{"types":["chat"],"reserve_ms":0,"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, ""},
 		{"price unit kind ok", KindModel, `{"types":["rerank"],"price":{"per_unit":0.002,"unit_kind":"request","cache_write_long":2},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, ""},
 		{"price unit kind item", KindModel, `{"types":["ocr"],"price":{"per_unit":0.01,"unit_kind":"item"},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, ""},

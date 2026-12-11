@@ -46,3 +46,28 @@ func TestReserveCut(t *testing.T) {
 		t.Error("a success became an error")
 	}
 }
+
+// TestCanReserve: a reserve needs two tiers a live call walks, those with a sync entry; a tier of flex or batch
+// entries only, or with no entry, is not one.
+func TestCanReserve(t *testing.T) {
+	live, batch := []RouteVendor{{Vendor: "v1"}}, []RouteVendor{{Vendor: "v2", Lane: LaneBatch}}
+	flex := []RouteVendor{{Vendor: "v3", Lane: LaneFlex}}
+	for _, c := range []struct {
+		name  string
+		route []Tier
+		want  bool
+	}{
+		{"two tiers", []Tier{{Vendors: live}, {Vendors: live}}, true},
+		{"a batch tier between", []Tier{{Vendors: live}, {Vendors: batch}, {Vendors: live}}, true},
+		{"one tier", []Tier{{Vendors: live}}, false},
+		{"a batch tier", []Tier{{Vendors: live}, {Vendors: batch}}, false},
+		{"a flex tier", []Tier{{Vendors: flex}, {Vendors: live}}, false},
+		{"flex beside sync", []Tier{{Vendors: []RouteVendor{flex[0], live[0]}}, {Vendors: live}}, true},
+		{"an empty tier", []Tier{{Vendors: live}, {}}, false},
+		{"no route", nil, false},
+	} {
+		if got := CanReserve(c.route); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}

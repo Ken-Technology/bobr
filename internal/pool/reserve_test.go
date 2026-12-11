@@ -5,10 +5,15 @@ package pool
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/gate"
+	"github.com/Ken-Technology/bobr/internal/route"
 )
 
 // TestReserveEndsTheQueueWait: a call whose route keeps a reserve for its last tier waits for a pool slot no later
@@ -56,5 +61,59 @@ func TestNoRescueAfterAReserveSkip(t *testing.T) {
 	}
 	if runs != 1 {
 		t.Errorf("%d runs, want 1", runs)
+	}
+}
+
+// TestReserveNoRescueForAFullMember, on the real route engine and gate: beta is full, so the run holds alpha only.
+// The reserve cuts alpha and gamma, the last tier, answers 500. beta was never sent to, but past the cut a run
+// again would only skip alpha and beta and send gamma a second time: the call does not run again.
+func TestReserveNoRescueForAFullMember(t *testing.T) {
+	p, _, _ := testPool(t)
+	snap := testSnap()
+	res := poolRes(core.PoolSpec{Initial: 4}, alpha(), beta())
+	setMember(p, memberOf(p, snap, res, 1), 1, 1) // beta is full
+	r := p.Wrap(route.New(gate.New(wallClock{}, nil, gate.Options{})))
+	var mu sync.Mutex
+	sends := map[string]int{}
+	send := func(ctx context.Context, tg core.Target) core.Attempt {
+		mu.Lock()
+		sends[tg.Vendor]++
+		mu.Unlock()
+		if tg.Vendor == "alpha" {
+			<-ctx.Done() // slower than the reserve's cut
+			return core.Attempt{Target: tg, Err: &core.VendorError{Kind: core.ErrTimeout, Message: "timed out"}}
+		}
+		return core.Attempt{Target: tg, HTTPStatus: 500, Err: &core.VendorError{Kind: core.ErrServer, HTTPStatus: 500}}
+	}
+	var reported []string
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	err := r.Do(ctx, snap, res, core.RouteHints{Reserve: 1800 * time.Millisecond}, send, func(a core.Attempt) {
+		reported = append(reported, a.Target.Vendor)
+	})
+	if err == nil {
+		t.Fatal("Do = nil, want gamma's 500")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !maps.Equal(sends, map[string]int{"alpha": 1, "gamma": 1}) || !slices.Equal(reported, []string{"alpha", "gamma"}) {
+		t.Fatalf("sends %v, reported %v; want alpha and gamma once each", sends, reported)
+	}
+}
+
+// TestBeforeLast: the members of pool tiers before the route's last tier, each once, less a member of a pool that
+// is the last tier, which a run again could still send to.
+func TestBeforeLast(t *testing.T) {
+	a, b, c := &member{key: "a"}, &member{key: "b"}, &member{key: "c"}
+	rv := []core.RouteVendor{{Vendor: "v"}}
+	rt := []core.Tier{{Vendors: rv}, {Vendors: rv}, {Vendors: rv}, {}}
+	if got := beforeLast(rt, [][]*member{{a, b}, {b}, {b, c}, nil}); !slices.Equal(got, []*member{a}) {
+		t.Errorf("last tier a pool: %v", got)
+	}
+	if got := beforeLast(rt, [][]*member{{a, b}, nil, nil, nil}); !slices.Equal(got, []*member{a, b}) {
+		t.Errorf("last tier no pool: %v", got)
+	}
+	if got := beforeLast(rt[:1], [][]*member{{a, b}}); len(got) != 0 {
+		t.Errorf("one tier: %v", got)
 	}
 }

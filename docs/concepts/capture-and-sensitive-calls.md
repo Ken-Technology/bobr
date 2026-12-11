@@ -66,7 +66,7 @@ The text of a span your app sends to `/otlp/v1/traces` follows the same rules: a
 
 ## Sensitive operations
 
-An operation with `sensitive` true is never stored, whatever else is set: no capture, no response cache, no text in logs or spans. Its rows keep the counts, the cost and the error kind, never an error message that could quote the text. An admin sets the flag with `bobr op add --sensitive` or `bobr op set --sensitive`, and clears it with `--sensitive=false`:
+An operation with `sensitive` true is never stored, whatever else is set: no capture, no response cache, no text in logs or spans. Its rows keep the counts, the cost and the error kind, never an error message that could quote the text: the only message they keep is bobr's own fixed text on an attempt the model's [`reserve_ms`](models-vendors-and-routes.md#keep-time-for-the-last-tier) skipped or cut. An admin sets the flag with `bobr op add --sensitive` or `bobr op set --sensitive`, and clears it with `--sensitive=false`:
 
 ```sh test
 bobr op set support.triage --sensitive --reason "docs: triage reads account details"

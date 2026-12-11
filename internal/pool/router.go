@@ -188,6 +188,7 @@ func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 			}
 		}
 	})
+	tr.early = beforeLast(rt, tiers)
 	out, full := p.take(ctx, queueKey(tiers[0]), until, rt, tiers, tr)
 	narrowed := false
 	for i := range out {
@@ -204,6 +205,22 @@ func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	cp := *res
 	cp.Model.Route = out
 	return &cp, byEntry, nil
+}
+
+// beforeLast is the members of route's pool tiers before its last tier with a vendor (core.LastTier), the tiers
+// a reserve_ms cuts, less any member of a pool that is the last tier: once the reserve's cut has passed, no run of
+// the call can send to them. tiers holds each pool tier's members.
+func beforeLast(route []core.Tier, tiers [][]*member) []*member {
+	last := core.LastTier(route)
+	var out []*member
+	for i := range last {
+		for _, m := range tiers[i] {
+			if !slices.Contains(tiers[last], m) && !slices.Contains(out, m) {
+				out = append(out, m)
+			}
+		}
+	}
+	return out
 }
 
 // memberLocked returns the member of credential and vendor model vm, made from the pool entry rv when it
@@ -481,8 +498,9 @@ func (p *Pool) dequeueLocked(key string, me *waiter) {
 // tracker is what one run of a call did with its pool members: the slot it reserved, the members it sent
 // to, whether it sent anything, whether a stream committed, and the last attempt's failure.
 type tracker struct {
-	key   string // the queue whose slot the run holds until its first attempt; "" for none. Guarded by Pool.mu
-	front bool   // the run waits at the front of its queue: the call's last run lost its slot to a vendor 429
+	key   string    // the queue whose slot the run holds until its first attempt; "" for none. Guarded by Pool.mu
+	front bool      // the run waits at the front of its queue: the call's last run lost its slot to a vendor 429
+	early []*member // the members of pool tiers before the route's last (beforeLast); plan sets it before the run
 
 	mu         sync.Mutex
 	sent       map[*member]bool
@@ -528,7 +546,9 @@ func (p *Pool) wakeMemberLocked(m *member) {
 // observe passes each attempt on to onAttempt unchanged, after noting how it ended. The run's first
 // attempt, sent or refused, ends its reservation. A pool member the gate refused with its circuit open
 // cools down for the refusal's Retry-After, so the next copy waits for a member the gate takes instead of
-// failing on this one. It moves no learned limit: bobr's own refusals never do.
+// failing on this one. It moves no learned limit: bobr's own refusals never do. An attempt the route's
+// reserve_ms skipped or cut counts every member before the last tier as tried, so rescue never runs the call
+// again only to skip them and send the last tier twice.
 func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(core.Attempt)) func(core.Attempt) {
 	return func(att core.Attempt) {
 		// A vendor 429 (learn cools its member) or an open circuit (cooled here), with a Retry-After.
@@ -543,8 +563,10 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 			}
 		})
 		tr.mu.Lock()
-		if e := att.Err; e != nil && e.Reserve { // skipped or cut for the route's reserve: a run again would skip it too
-			if sm := byEntry[entry{att.Target.Vendor, att.Target.VendorModel, att.Target.Route.Credential}]; sm != nil {
+		if e := att.Err; e != nil && e.Reserve {
+			// Skipped or cut for the route's reserve: its cut has passed, so a run again would skip every member
+			// before the last tier, those this run left out as full too, and only send the last tier again.
+			for _, sm := range tr.early {
 				tr.sent[sm] = true
 			}
 		}

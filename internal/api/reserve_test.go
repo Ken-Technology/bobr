@@ -4,11 +4,13 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -131,6 +133,80 @@ func TestReserveHeader(t *testing.T) {
 		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "X-Bobr-Reserve-Ms must be a whole number from 0 to 600000") {
 			t.Fatalf("reserve %q: status %d: %s", bad, resp.StatusCode, body)
 		}
+	}
+}
+
+// TestReserveSkipRowIsRefused: an entry the reserve skipped never reached its vendor, so its row is refused, not a
+// sent error, and a calls budget counts it as no call to that vendor.
+func TestReserveSkipRowIsRefused(t *testing.T) {
+	srv, fakeA, fakeB := reserveRoute(t, "")
+	resp, body := srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`,
+		core.HeaderOperation, "support.reply", core.HeaderDeadline, "5000", core.HeaderReserve, "5000")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" || len(fakeA.Requests()) != 0 || len(fakeB.Requests()) != 1 {
+		t.Fatalf("status %d vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+	}
+	rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 2 {
+		t.Fatalf("attempts = %+v", rows)
+	}
+	skipped, calls := rows[0], core.BudgetSpec{Metric: core.BudgetCalls}
+	if skipped.Vendor != "fake-a" || skipped.Status != "refused" || skipped.ErrorKind != core.ErrTimeout ||
+		!strings.Contains(skipped.ErrorMessage, "skipped") {
+		t.Fatalf("skipped row = %+v", skipped)
+	}
+	if n := calls.RowAmount(skipped); n != 0 {
+		t.Fatalf("a calls budget counts the skipped attempt as %v calls to fake-a", n)
+	}
+	if n := calls.RowAmount(rows[1]); rows[1].Status != "ok" || n != 1 {
+		t.Fatalf("answered row = %+v, counted %v", rows[1], n)
+	}
+}
+
+// TestReserveMessageOnASensitiveRow: a sensitive operation's rows keep no error message, but a reserve skip or cut
+// keeps bobr's fixed text, which holds nothing of the call: without it the row reads as the vendor's own timeout.
+func TestReserveMessageOnASensitiveRow(t *testing.T) {
+	srv, fakeA, _ := reserveRoute(t, "")
+	srv.MustCLI(t, "op", "add", "support.secret", "--group", "support", "--model", "small-1", "--sensitive")
+	const chatBody = `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`
+	fakeA.Script(fakevendor.Reply{Delay: 1500 * time.Millisecond})
+	for _, c := range []struct {
+		name, reserve, deadline, message string
+	}{
+		{"skipped", "5000", "5000", "skipped"},
+		{"cut", "300", "1000", "cut short"},
+	} {
+		resp, body := srv.Do(t, "POST", "/v1/chat/completions", chatBody,
+			core.HeaderOperation, "support.secret", core.HeaderDeadline, c.deadline, core.HeaderReserve, c.reserve)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" {
+			t.Fatalf("%s: status %d vendor %q: %s", c.name, resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+		}
+		rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+		if len(rows) != 2 || !rows[0].Sensitive || rows[0].Vendor != "fake-a" || rows[0].ErrorKind != core.ErrTimeout ||
+			!strings.Contains(rows[0].ErrorMessage, "reserve_ms") || !strings.Contains(rows[0].ErrorMessage, c.message) {
+			t.Fatalf("%s: rows = %+v", c.name, rows)
+		}
+	}
+}
+
+// TestReserveNotFromABatchDeadline: a deadline batch execution set on a row (SetBatchDeadline) is bobr's own bound,
+// not the caller's, so the route keeps no reserve from it. The same deadline set as a caller's skips fake-a.
+func TestReserveNotFromABatchDeadline(t *testing.T) {
+	srv, fakeA, _ := reserveRoute(t, "600000")
+	a := api.New(srv.Parts)
+	input := func() api.CallInput {
+		return api.CallInput{Principal: core.Principal{Project: "demo", Name: "admin", Kind: "key", Role: core.RoleCall},
+			Operation: "support.reply", Request: &core.Request{Messages: []core.Message{{Role: core.RoleUser,
+				Content: []core.ContentPart{{Type: core.PartText, Text: "Say hi"}}}}}}
+	}
+	batch := input()
+	batch.SetBatchDeadline(5000)
+	if res := a.Call(context.Background(), batch); res.Err != nil || res.Vendor != "fake-a" || len(res.Rows) != 1 || len(fakeA.Requests()) != 1 {
+		t.Fatalf("batch deadline: err %v, vendor %q, rows %+v", res.Err, res.Vendor, res.Rows)
+	}
+	caller := input()
+	caller.DeadlineMS = 5000
+	if res := a.Call(context.Background(), caller); res.Err != nil || res.Vendor != "fake-b" || len(fakeA.Requests()) != 1 {
+		t.Fatalf("caller's deadline: err %v, vendor %q, rows %+v", res.Err, res.Vendor, res.Rows)
 	}
 }
 

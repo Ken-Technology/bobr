@@ -55,7 +55,7 @@ func TestReserveCutsAnEarlierTier(t *testing.T) {
 		t.Fatalf("the first tier ran %v, want about 700ms", slow)
 	}
 	cut := out.reported[0].Err
-	if cut == nil || cut.Kind != core.ErrTimeout || !cut.Reserve || !strings.Contains(cut.Message, "reserve_ms") {
+	if cut == nil || cut.Kind != core.ErrTimeout || !cut.Reserve || cut.NotSent || !strings.Contains(cut.Message, "reserve_ms") {
 		t.Fatalf("first attempt err %+v", cut)
 	}
 	if out.reported[1].Err != nil || f.left[0] <= 0 || f.left[0] > 300*time.Millisecond {
@@ -88,7 +88,7 @@ func TestReserveSkipsALateEntry(t *testing.T) {
 		t.Fatalf("reported %v", got)
 	}
 	for _, a := range out.reported[:3] {
-		if a.Err == nil || a.Err.Kind != core.ErrTimeout || !a.Err.Reserve || !strings.Contains(a.Err.Message, "skipped") {
+		if a.Err == nil || a.Err.Kind != core.ErrTimeout || !a.Err.Reserve || !a.Err.NotSent || !strings.Contains(a.Err.Message, "skipped") {
 			t.Fatalf("skipped attempt %s: %+v", a.Target.Vendor, a.Err)
 		}
 	}
