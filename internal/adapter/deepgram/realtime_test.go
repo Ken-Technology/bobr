@@ -228,3 +228,23 @@ func TestRelayListenOnceOnlyParameters(t *testing.T) {
 		}
 	}
 }
+
+func TestListenMeterLinear32AndLifeChannels(t *testing.T) {
+	// linear32 is 4 bytes a sample: 60 seconds of 16 kHz audio sent in a 2-second socket are 60 seconds.
+	l32 := newListenMeter(url.Values{"encoding": {"linear32"}, "sample_rate": {"16000"}})
+	l32.Message(true, false, nil, 60*16000*4)
+	if u := l32.Usage(2 * time.Second); u.Units != 60 || !u.UnitsCounted {
+		t.Fatalf("linear32: %+v", u)
+	}
+	// A multichannel socket billed by its life is billed for each channel, as the other two counts are.
+	multi := newListenMeter(url.Values{"encoding": {"opus"}, "channels": {"2"}, "multichannel": {"true"}})
+	multi.Message(true, false, nil, 1000)
+	if u := multi.Usage(10 * time.Second); u.Units != 20 || !u.UnitsCounted {
+		t.Fatalf("multichannel life: %+v", u)
+	}
+	// Without multichannel, Deepgram mixes the channels: the life counts once.
+	mixed := newListenMeter(url.Values{"encoding": {"opus"}, "channels": {"2"}})
+	if u := mixed.Usage(10 * time.Second); u.Units != 10 || !u.UnitsCounted {
+		t.Fatalf("mixed life: %+v", u)
+	}
+}

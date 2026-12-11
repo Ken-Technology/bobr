@@ -46,9 +46,10 @@ func planListen(t core.Target, caller url.Values) (*core.RelayPlan, error) {
 // maxMetadataRaw is the most of a Metadata message the row keeps as the vendor's usage.
 const maxMetadataRaw = 4 << 10
 
-// listenMeter counts a listen socket's seconds: the duration of Deepgram's Metadata message, times the channels
-// when multichannel is on; else the audio bobr relayed, read with the query's encoding, sample_rate and
-// channels; else the socket's life.
+// listenMeter counts a listen socket's seconds: the duration of Deepgram's Metadata message; else the audio bobr
+// relayed, read with the query's encoding (linear16, linear32, mulaw or alaw), sample_rate and channels; else the
+// socket's life. With multichannel on, each count is times the channels, as Deepgram bills each channel's audio:
+// the channels Metadata reports, else the query's.
 type listenMeter struct {
 	bytesPerSecond float64 // of the whole interleaved stream; 0 when the encoding does not say
 	channels       float64 // the query's channels, at least 1
@@ -63,7 +64,7 @@ func newListenMeter(q url.Values) *listenMeter {
 	ch, _ := strconv.Atoi(q.Get("channels"))
 	m := &listenMeter{channels: float64(max(ch, 1)), multichannel: q.Get("multichannel") == "true"}
 	rate, _ := strconv.Atoi(q.Get("sample_rate"))
-	width := map[string]int{"linear16": 2, "mulaw": 1, "alaw": 1}[q.Get("encoding")]
+	width := map[string]int{"linear16": 2, "linear32": 4, "mulaw": 1, "alaw": 1}[q.Get("encoding")]
 	if rate > 0 && width > 0 {
 		m.bytesPerSecond = float64(rate) * float64(width) * m.channels
 	}
@@ -104,7 +105,7 @@ func (m *listenMeter) Usage(life time.Duration) core.Usage {
 	case m.bytesPerSecond > 0:
 		u.Units, u.UnitsCounted = float64(m.audio)/m.bytesPerSecond*billed, true
 	default:
-		u.Units, u.UnitsCounted = life.Seconds(), true
+		u.Units, u.UnitsCounted = life.Seconds()*billed, true
 	}
 	return u
 }
