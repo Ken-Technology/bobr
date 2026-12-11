@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -139,14 +139,17 @@ describe('agents', () => {
   });
 
   it('disables Create key while the request runs', async () => {
-    let answer: (v: { status: number; body: unknown }) => void = () => undefined;
+    // answer is set when the request reaches the route, which can be after the click returns.
+    let answer: ((v: { status: number; body: unknown }) => void) | undefined;
     const slow: FixtureRoute = { method: 'POST', path: '/admin/v1/keys', reply: () => new Promise((r) => { answer = r; }) };
     const { user } = renderWithApp({ routes: [slow, ...agentFixtures()], hash: '#/agents' });
     await user.type(await screen.findByLabelText('Name'), 'agent-2');
     await user.type(screen.getByLabelText('Reason'), 'a second agent');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(screen.getByRole('button', { name: 'Creating...' }).hasAttribute('disabled')).toBe(true);
-    answer({ status: 201, body: { key: DEMO_KEY, api_key: { id: 'k2', project: 'demo', name: 'agent-2', role: 'change', prefix: DEMO_KEY.slice(0, 12), created_at: '2026-11-25T00:00:00Z' } } });
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.getByRole('button', { name: 'Creating...' }).hasAttribute('disabled')).toBe(true); // still while it is held
+    answer!({ status: 201, body: { key: DEMO_KEY, api_key: { id: 'k2', project: 'demo', name: 'agent-2', role: 'change', prefix: DEMO_KEY.slice(0, 12), created_at: '2026-11-25T00:00:00Z' } } });
     expect(await screen.findByText(DEMO_KEY)).toBeTruthy();
   });
 
