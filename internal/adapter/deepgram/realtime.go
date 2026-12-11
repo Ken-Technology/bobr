@@ -81,9 +81,10 @@ func encodingName(v string) bool {
 // (any other is bad_request), set, the vendor's static query, and with claimInQuery the fields of the privacy
 // claim the call relies on (Target.ExtraBody), so a claim always reaches the vendor; a field that is not a string,
 // number or boolean is privacy_unmet. Neither the static query nor a claim may set a parameter of set, such as
-// model: the socket dials the route's model, the one its row is priced as, so a static one is unavailable and a
-// claim's privacy_unmet. A repeatable caller parameter keeps every value; any other that comes more
-// than once is bad_request, since bobr meters one value (sample_rate, multichannel) and Deepgram might read another.
+// model, to another value: the socket dials the route's model, the one its row is priced as, so another static one
+// is unavailable and a claim's privacy_unmet. The same value (for a claim, see sameValue) is sent once, as on a
+// prerecorded call. A repeatable caller parameter keeps every value; any other that comes more than once is
+// bad_request, since bobr meters one value (sample_rate, multichannel) and Deepgram might read another.
 // A metered parameter must hold its value in the form the meter reads (see metered), so Deepgram gets exactly what
 // bobr meters: from the caller anything else is bad_request; from the vendor's static query, its config, it is
 // unavailable, and the route tries its next vendor; from a claim, privacy_unmet. Each refusal comes before the
@@ -112,9 +113,12 @@ func relayQuery(t core.Target, caller url.Values, allowed []string, set map[stri
 	}
 	for _, k := range slices.Sorted(maps.Keys(t.VendorSpec.Query)) {
 		v := t.VendorSpec.Query[k]
-		if _, own := set[k]; own {
-			return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true,
-				Message: "bobr: vendor " + t.Vendor + "'s static query sets " + k + ", which a deepgram socket takes from the route only"}
+		if own, ok := set[k]; ok {
+			if v != own {
+				return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true,
+					Message: "bobr: vendor " + t.Vendor + "'s static query sets " + k + " to another value than the route's, the one a deepgram socket dials"}
+			}
+			continue
 		}
 		if form := unmetered(k, v); form != "" {
 			return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true,
@@ -124,14 +128,17 @@ func relayQuery(t core.Target, caller url.Values, allowed []string, set map[stri
 	}
 	if claimInQuery {
 		for _, k := range slices.Sorted(maps.Keys(t.ExtraBody)) {
-			if _, own := set[k]; own {
-				return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
-					Message: "bobr: the privacy claim's field " + k + " would replace the route's on a deepgram socket: the socket was not opened"}
-			}
 			s, _, ok := claimScalar(t.ExtraBody[k])
 			if !ok {
 				return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
 					Message: "bobr: the privacy claim's field " + k + " cannot be sent as a query parameter: the socket was not opened"}
+			}
+			if own, ok := set[k]; ok {
+				if !sameValue(own, t.ExtraBody[k], s) {
+					return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
+						Message: "bobr: the privacy claim's field " + k + " would replace the route's on a deepgram socket: the socket was not opened"}
+				}
+				continue
 			}
 			if form := unmetered(k, s); form != "" {
 				return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
