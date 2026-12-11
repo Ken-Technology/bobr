@@ -1,0 +1,36 @@
+{
+  "adapter": "mapped",
+  "base_url": "https://api.deepinfra.com",
+  "key_ref": "deepinfra",
+  "mapping": {
+    "image": {
+      "method": "POST",
+      "path": "/v1/inference/{model_path}",
+      "request": "([[\"prompt\", req.prompt],\n  [\"width\", has(req.size) ? int(req.size.split(\"x\")[0]) : 1024],\n  [\"height\", has(req.size) ? int(req.size.split(\"x\")[1]) : 1024]]\n + (has(req.images) ? req.images.transformList(i, im, [\"input_image_\" + string(i + 1), im.url]) : []))\n.transformMapEntry(i, kv, {kv[0]: kv[1]})",
+      "response": "{\"images\": resp.body.images.filter(i, !i.startsWith(\"http\")).map(i,\n  {\"b64_json\": i.startsWith(\"data:\") ? i.substring(i.indexOf(\",\") + 1) : i})}",
+      "usage": "has(resp.body.inference_status) && has(resp.body.inference_status.cost)\n ? {\"units\": double(size(resp.body.images)), \"unit_kind\": \"image\", \"vendor_cost_usd\": double(resp.body.inference_status.cost)}\n : {\"units\": double(size(resp.body.images)), \"unit_kind\": \"image\"}",
+      "refuse": "(has(resp.body.nsfw_content_detected) && resp.body.nsfw_content_detected.exists(f, f == true))\n || (has(resp.body.inference_status) && has(resp.body.inference_status.status) && resp.body.inference_status.status == \"moderated\")\n ? \"the vendor flagged the image as unsafe\" : \"\"",
+      "error": "resp.status == 402 ? \"billing\" : \"\""
+    }
+  },
+  "samples": [
+    {
+      "type": "image",
+      "request": {"prompt": "a red cube", "size": "1024x768", "images": [{"url": "data:image/png;base64,aGk="}]},
+      "status": 200,
+      "response": {"images": ["data:image/png;base64,aGk="], "nsfw_content_detected": [false], "inference_status": {"status": "succeeded", "cost": 0.0179}}
+    },
+    {
+      "type": "image",
+      "request": {"prompt": "a red cube"},
+      "status": 200,
+      "response": {"images": ["data:image/png;base64,aGk="], "nsfw_content_detected": [true], "inference_status": {"status": "succeeded", "cost": 0.0179}}
+    },
+    {
+      "type": "image",
+      "request": {"prompt": "a red cube"},
+      "status": 402,
+      "response": {"detail": {"error": "insufficient balance"}}
+    }
+  ]
+}

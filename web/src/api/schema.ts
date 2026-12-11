@@ -6220,7 +6220,12 @@ export interface components {
         Mapping: {
             /** @description The HTTP method, `GET`, `POST` or `PUT`. Absent means `POST`. */
             method?: string;
-            /** @description Appended to the vendor's base_url. Starts with "/" but not "//", and holds no "?", "#" or control character. */
+            /**
+             * @description Appended to the vendor's base_url. Starts with "/" but not "//", and holds no "?", "#" or control character.
+             *     Its only placeholders are `{model}`, the vendor model path-escaped as one segment (a "/" sent as %2F), and
+             *     `{model_path}`, the vendor model as path segments (each part path-escaped, the slashes kept; a model with an
+             *     empty, "." or ".." part is bad_request before any request).
+             */
             path: string;
             /** @description Builds the vendor's request body from `req`. At most 16 KiB. */
             request: string;
@@ -6230,6 +6235,12 @@ export interface components {
             usage?: string;
             /** @description Names the error kind of a non-2xx answer. Absent means the standard table. At most 16 KiB. */
             error?: string;
+            /**
+             * @description A CEL expression run on a 2xx answer after usage: a non-empty string makes the attempt a refusal (kind
+             *     refused) with that message, billed as the usage says. An empty string, or no refuse, means the answer
+             *     stands. At most 16 KiB.
+             */
+            refuse?: string;
         };
         /** @description One recorded vendor answer a mapping is checked on when the vendor is written. */
         Sample: {

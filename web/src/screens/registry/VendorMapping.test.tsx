@@ -203,6 +203,26 @@ describe('vendors: the mapping editor', () => {
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/vendor').length).toBe(lists + 1));
   });
 
+  it('keeps a refuse expression when it saves the mapping unchanged', async () => {
+    const image = { method: 'POST', path: '/v1/inference/{model_path}', request: '{"prompt": req.prompt}', response: '{"images": []}', refuse: '"x"' };
+    const spec = { ...FAKE_J, mapping: { image }, samples: [{ type: 'image', status: 200, request: { prompt: 'a' }, response: {} }] };
+    const list: FixtureRoute = { method: 'GET', path: /^\/admin\/v1\/objects\/vendor$/, reply: () => ({ body: [obj('fake-j', spec, 3)] }) };
+    const log: Log = { writes: [], tests: [] };
+    const { user } = renderWithApp({ routes: [list, ...routes(log)], hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'Mapping of vendor fake-j' }));
+    expect(field('Refuse').value).toBe('"x"');
+
+    await user.type(screen.getByLabelText('Reason'), 'no change');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(log.writes).toHaveLength(2));
+    expect(log.writes[1].query.get('dry_run')).toBeNull();
+    const written = JSON.parse(log.writes[1].body!).spec;
+    expect(written.mapping.image.refuse).toBe('"x"');
+    expect(written).toEqual(spec);
+  });
+
   it("a refused mapping shows the server's message", async () => {
     const message = 'mapping.evaluation.response: sample 1: no such key: result';
     const { user } = await open(PASSED, () => ({ status: 400, body: { error: { code: 'invalid', message } } }));

@@ -23,13 +23,15 @@ import (
 )
 
 // env is built once. It declares req and resp as map(string, dyn) and model as string, and adds only CEL's
-// standard library and ext.Strings(): no function that reads the network, a file or the clock.
+// standard library, ext.Strings() and the two-variable comprehensions transformList, transformMap and
+// transformMapEntry (a map whose keys are computed): no function that reads the network, a file or the clock.
 var env = sync.OnceValues(func() (*cel.Env, error) {
 	return cel.NewEnv(
 		cel.Variable("req", cel.MapType(cel.StringType, cel.DynType)),
 		cel.Variable("resp", cel.MapType(cel.StringType, cel.DynType)),
 		cel.Variable("model", cel.StringType),
 		ext.Strings(),
+		ext.TwoVarComprehensions(),
 	)
 })
 
@@ -39,8 +41,8 @@ const costLimit = 1_000_000
 // maxCached is the most compiled mappings the cache holds. At the bound it is cleared before a new entry is added.
 const maxCached = 1000
 
-// programs holds one mapping's compiled expressions; usage and error are nil when the mapping has none.
-type programs struct{ request, response, usage, error cel.Program }
+// programs holds one mapping's compiled expressions; usage, error and refuse are nil when the mapping has none.
+type programs struct{ request, response, usage, error, refuse cel.Program }
 
 // cache holds compiled mappings by the SHA-256 of the mapping's JSON. A changed mapping has another key, so a
 // vendor edit never serves an old program.
@@ -49,7 +51,7 @@ var cache = struct {
 	m map[[32]byte]*programs
 }{m: map[[32]byte]*programs{}}
 
-// fieldError is a failure in one field of a mapping: request, response, usage, error or path.
+// fieldError is a failure in one field of a mapping: request, response, usage, error, refuse or path.
 type fieldError struct {
 	field string
 	err   error
@@ -68,8 +70,9 @@ func (e fieldErrors) Error() string {
 	return strings.Join(s, "; ")
 }
 
-// compile checks one expression and builds its program. field is "request", "response", "usage" or "error": the
-// first three must give a map, error a string (dyn passes both, and the value is checked when it runs).
+// compile checks one expression and builds its program. field is "request", "response", "usage", "error" or
+// "refuse": the first three must give a map, error and refuse a string (dyn passes both, and the value is checked
+// when it runs).
 func compile(field, expr string) (cel.Program, error) {
 	if len(expr) > core.MaxExpressionBytes {
 		return nil, errors.New("must be at most 16 KiB")
@@ -83,7 +86,7 @@ func compile(field, expr string) (cel.Program, error) {
 		return nil, iss.Err()
 	}
 	want, ok := types.MapKind, false
-	if field == "error" {
+	if field == "error" || field == "refuse" {
 		want = types.StringKind
 	}
 	switch k := ast.OutputType().Kind(); k {
@@ -118,7 +121,10 @@ func compileMapping(m core.Mapping) (*programs, error) {
 		name string
 		expr string
 		to   *cel.Program
-	}{{"request", m.Request, &p.request}, {"response", m.Response, &p.response}, {"usage", m.Usage, &p.usage}, {"error", m.Error, &p.error}} {
+	}{
+		{"request", m.Request, &p.request}, {"response", m.Response, &p.response}, {"usage", m.Usage, &p.usage},
+		{"error", m.Error, &p.error}, {"refuse", m.Refuse, &p.refuse},
+	} {
 		if f.expr == "" {
 			if f.name == "request" || f.name == "response" {
 				errs = append(errs, fieldError{f.name, errors.New("is required")})

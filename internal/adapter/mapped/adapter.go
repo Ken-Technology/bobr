@@ -221,6 +221,9 @@ func (a *Adapter) do(ctx context.Context, t core.Target, typ core.OperationType,
 		if ctx.Err() != nil {
 			return out, transportError(ctx, ctx.Err(), true)
 		}
+		if refused(field, err) { // the vendor's refusal, in the refuse mapping's words
+			return out, &core.VendorError{Kind: core.ErrRefused, HTTPStatus: resp.StatusCode, Message: message(err)}
+		}
 		kind := core.ErrBadOutput
 		var ve *core.VendorError
 		if errors.As(err, &ve) {
@@ -232,11 +235,20 @@ func (a *Adapter) do(ctx context.Context, t core.Target, typ core.OperationType,
 	return out, nil
 }
 
-// newRequest builds the request to the base URL plus the mapping's path, {model} replaced by the path-escaped vendor
-// model, with the vendor's static query. It sets Content-Type, Accept and the vendor's headers; auth.Apply adds the
-// key after. Its error is a *core.VendorError.
+// newRequest builds the request to the base URL plus the mapping's path, with the vendor's static query. In the
+// path, {model} is the path-escaped vendor model (a "/" sent as %2F) and {model_path} the vendor model as path
+// segments (each part path-escaped, the slashes kept). It sets Content-Type, Accept and the vendor's headers;
+// auth.Apply adds the key after. Its error is a *core.VendorError.
 func newRequest(ctx context.Context, t core.Target, m core.Mapping, body []byte) (*http.Request, error) {
-	u := strings.TrimRight(t.BaseURL, "/") + strings.ReplaceAll(m.Path, "{model}", url.PathEscape(t.VendorModel))
+	path := strings.ReplaceAll(m.Path, "{model}", url.PathEscape(t.VendorModel))
+	if strings.Contains(path, "{model_path}") {
+		segments, ok := modelPath(t.VendorModel)
+		if !ok {
+			return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the vendor model has an empty, . or .. path segment"}
+		}
+		path = strings.ReplaceAll(path, "{model_path}", segments)
+	}
+	u := strings.TrimRight(t.BaseURL, "/") + path
 	if len(t.VendorSpec.Query) > 0 {
 		q := url.Values{}
 		for k, v := range t.VendorSpec.Query {
@@ -258,6 +270,19 @@ func newRequest(ctx context.Context, t core.Target, m core.Mapping, body []byte)
 		hr.Header.Set(k, v)
 	}
 	return hr, nil
+}
+
+// modelPath is model as URL path segments: each "/"-separated part path-escaped, the slashes kept. ok is false
+// when a part is empty, "." or "..", which would change the path's meaning.
+func modelPath(model string) (string, bool) {
+	parts := strings.Split(model, "/")
+	for i, p := range parts {
+		if p == "" || p == "." || p == ".." {
+			return "", false
+		}
+		parts[i] = url.PathEscape(p)
+	}
+	return strings.Join(parts, "/"), true
 }
 
 // transportError turns a request that got no answer, or lost it half way, into a VendorError. Its message is fixed

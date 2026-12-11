@@ -19,9 +19,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// presetNames are the 20 presets of the first list, sorted.
-var presetNames = []string{"anthropic", "azure-openai", "bedrock", "cerebras", "deepgram", "deepseek", "elevenlabs",
-	"fireworks", "gemini", "groq", "lmstudio", "mistral", "ollama", "openai", "openrouter", "together",
+// presetNames are the 21 presets of the first list, sorted.
+var presetNames = []string{"anthropic", "azure-openai", "bedrock", "cerebras", "deepgram", "deepinfra", "deepseek",
+	"elevenlabs", "fireworks", "gemini", "groq", "lmstudio", "mistral", "ollama", "openai", "openrouter", "together",
 	"vertex-anthropic", "vertex-gemini", "vllm", "xai"}
 
 func TestPresetsList(t *testing.T) {

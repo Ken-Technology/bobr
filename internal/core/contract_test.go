@@ -56,7 +56,7 @@ var (
 	archArm     = ABArchiveArm{Name: "short", Control: true, Description: "d", Config: raw}
 	dialect     = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter}
 	unitRule    = UnitRule{When: map[string]string{FactSize: "1024x1024"}, PerUnit: 0.04}
-	mapping     = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'"}
+	mapping     = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'", Refuse: "''"}
 	sample      = Sample{Type: TypeChat, Request: raw, Status: 200, Headers: map[string]string{"x-request-id": "r1"}, Response: raw}
 	reqVal      = Request{System: []ContentPart{part}, Messages: []Message{{Role: RoleUser, Content: []ContentPart{part}}}, Tools: []Tool{{Name: "lookup"}}, ToolChoice: &ToolChoice{Mode: "auto"}, ResponseFormat: &ResponseFormat{Type: "text"}, MaxTokens: 10, Temperature: f(0.2), TopP: f(0.9), Stop: []string{"\n"}, Thinking: ThinkingHigh, Stream: true, PromptCacheKey: "k", SessionID: "s", Format: "native", Variables: map[string]string{"name": "Ana"}, Extra: map[string]json.RawMessage{"x": raw}}
 	pmsg        = PromptMessage{Role: RoleUser, Content: "Hi {{name}}", Placeholder: "history"}
@@ -497,7 +497,7 @@ var contractCases = []contractCase{
 	// adapters:
 	{name: "Dialect", value: dialect, keys: "thinking stream_usage cost_field", always: ""},
 	{name: "UnitRule", value: unitRule, keys: "when per_unit", always: "when per_unit"},
-	{name: "Mapping", value: mapping, keys: "method path request response usage error", always: "path request response"},
+	{name: "Mapping", value: mapping, keys: "method path request response usage error refuse", always: "path request response"},
 	{name: "Sample", value: sample, keys: "type request status headers response", always: "type request response"},
 	{name: "MediaInput",
 		value: MediaInput{URL: "https://example.com/a.wav", Data: []byte("RIFF"), MIME: "audio/wav", Name: "a.wav",
