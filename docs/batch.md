@@ -226,7 +226,7 @@ Any key may create a job. A `call` key sees and acts on only the jobs and files 
 
 ## The OpenAI-compatible routes
 
-The OpenAI client's batch flow works against bobr: upload a JSONL file to `/v1/files` with purpose `batch`, create a batch on it with `/v1/batches`, poll it, then download its output file. Each line is `{"custom_id", "method": "POST", "url", "body"}`, with an optional `privacy` object such as `{"zdr": true}` (the row's own requirement, as above), url `/v1/chat/completions` or `/v1/embeddings`, at most 1 MiB a line and 200 MiB a file. The upload is read as it streams: each line is checked and stored as a row of a draft job, so a bad line is refused at once.
+The OpenAI client's batch flow works against bobr: upload a JSONL file to `/v1/files` with purpose `batch`, create a batch on it with `/v1/batches`, poll it, then download its output file. Each line is `{"custom_id", "method": "POST", "url", "body"}`, with an optional `privacy` object such as `{"zdr": true}` (the row's own requirement, as above; a `privacy` that is not such an object, `null` or a field set to `null` included, refuses the line), url `/v1/chat/completions` or `/v1/embeddings`, at most 1 MiB a line and 200 MiB a file. The upload is read as it streams: each line is checked and stored as a row of a draft job, so a bad line is refused at once.
 
 ```python
 import os

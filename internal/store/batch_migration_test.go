@@ -7,11 +7,60 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
+
+// Migration 1022 keeps a row with a privacy requirement off flex and batch, so an older process, which plans
+// rows without reading their privacy, fails to put one in such a chunk: the move rolls back and the row stays
+// queued. Sync takes it, and flex and batch take a row with none. The check is NOT VALID, so a row written
+// before it never fails the migration, and the migration runs again as a no-op. A security rule.
+func TestBatchRowPrivacyKeptOffFlexAndBatch(t *testing.T) {
+	ctx := context.Background()
+	st := batchStore(t)
+	job := runningJob(t, st, 3, time.Now())
+	if _, err := st.Pool().Exec(ctx, `UPDATE batch_rows SET privacy = 'zdr' WHERE job_id = $1 AND seq IN (0, 1)`, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	const check = "batch_rows_privacy_sync_only"
+	for _, lane := range []string{core.LaneFlex, core.LaneBatch} {
+		out, err := st.CreateChunk(ctx, newChunk(job, "fake-a", lane), []int64{0})
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != "23514" || pg.ConstraintName != check {
+			t.Fatalf("a private row onto %s: %+v, %v; want a check violation of %s", lane, out, err, check)
+		}
+		if state, _, chunk, _, _ := rowState(t, st, job.ID, 0); state != string(core.RowQueued) || chunk != "" {
+			t.Fatalf("after %s: row 0 %s in chunk %q, want queued in none", lane, state, chunk)
+		}
+	}
+	if chunks, err := st.ListChunks(ctx, job.ID); err != nil || len(chunks) != 0 {
+		t.Fatalf("%d chunks made, %v", len(chunks), err)
+	}
+	mustChunk(t, st, newChunk(job, "fake-a", core.LaneSync), []int64{0})
+	mustChunk(t, st, newChunk(job, "fake-a", core.LaneBatch), []int64{2})
+
+	// A row written before the check: the migration still applies, twice, and leaves the check not validated.
+	sql, err := store.Migrations.ReadFile("migrations/1022_batch_row_privacy_lane.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`ALTER TABLE batch_rows DROP CONSTRAINT ` + check,
+		`UPDATE batch_rows SET lane = 'batch' WHERE seq = 1 AND job_id = '` + job.ID + `'`, string(sql), string(sql)} {
+		if _, err := st.Pool().Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	var validated bool
+	if err := st.Pool().QueryRow(ctx, `SELECT convalidated FROM pg_constraint WHERE conname = $1 AND conrelid = 'batch_rows'::regclass`,
+		check).Scan(&validated); err != nil || validated {
+		t.Fatalf("check %s: validated %v, %v; want it there and not validated", check, validated, err)
+	}
+}
 
 // Migration 1000 creates the five batch tables: a custom id is unique in its job, an idempotency key is unique per
 // creator when it is set, and deleting a job deletes its rows, chunks and events and unlinks its files.

@@ -72,7 +72,9 @@ func TestRowPrivacyGroupsAndResolves(t *testing.T) {
 	}
 }
 
-// An OpenAI-compatible line may carry privacy, the object a call's privacy is.
+// An OpenAI-compatible line may carry privacy, the object a call's privacy is. Anything else is refused, null
+// and a null field included: a line that fills privacy from a template and leaves it unset never loses the
+// requirement quietly.
 func TestDecodeLinePrivacy(t *testing.T) {
 	chat := `{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","privacy":{"zdr":true},` +
 		`"body":{"model":"gpt-x","messages":[{"role":"user","content":"Hi"}]}}`
@@ -84,7 +86,8 @@ func TestDecodeLinePrivacy(t *testing.T) {
 	if row, err = decodeLine(2, []byte(embed), "docs.embed", core.TypeEmbedding); err != nil || row.Privacy == nil || !row.Privacy.NoTraining {
 		t.Fatalf("embeddings line: %+v, %v", row, err)
 	}
-	for _, bad := range []string{`"zdr"`, `{"zdr":true,"color":1}`} {
+	for _, bad := range []string{`"zdr"`, `{"zdr":true,"color":1}`, `null`, `true`, `[]`, `{"zdr":null}`, `{"zdr":true,"no_training":null}`,
+		`{"regions":null}`} {
 		_, err = decodeLine(3, []byte(strings.Replace(chat, `{"zdr":true}`, bad, 1)), "support.reply", core.TypeChat)
 		if !errors.Is(err, core.ErrInvalid) || err.Error() != "line 3: privacy must be an object of zdr, no_training and regions, as a call's privacy" {
 			t.Errorf("privacy %s: %v", bad, err)

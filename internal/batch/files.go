@@ -613,10 +613,8 @@ func decodeLine(n int, line []byte, op string, typ core.OperationType) (core.Bat
 	}
 	row := core.BatchRowIn{CustomID: customID}
 	if raw, ok := top["privacy"]; ok {
-		dec := json.NewDecoder(bytes.NewReader(raw))
-		dec.DisallowUnknownFields()
-		if dec.Decode(&row.Privacy) != nil {
-			return bad("privacy must be an object of zdr, no_training and regions, as a call's privacy")
+		if row.Privacy, ok = core.DecodePrivacyObject(raw); !ok {
+			return bad(core.MsgPrivacyObject)
 		}
 		// The page's row checks check it again; here a bad label names its line.
 		if err := core.ValidatePrivacyNeed(row.Privacy); err != nil {

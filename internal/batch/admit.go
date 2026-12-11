@@ -116,8 +116,9 @@ func settleRest(chunkID string) {
 }
 
 // admit prepares and admits each of the chunk's running rows for its vendor batch, the Spec's AdmitInput once per
-// row. A row whose group does not resolve on the chunk's model, whose text does not prepare, or that the admitter
-// refuses gets its ledger row and goes to the Outcome step. It answers the admitted rows, in seq order, also when
+// row. A row whose group does not resolve on the chunk's model, whose resolve LaneAllowed keeps off batch (kind
+// privacy), whose text does not prepare, or that the admitter refuses gets its ledger row and goes to the Outcome
+// step. It answers the admitted rows, in seq order, also when
 // recording the others failed (with that error); the book keeps each one's admission until the chunk is ingested.
 func (rc *recorder) admit(ctx context.Context, vb core.VendorBatch, rows []core.BatchRow) ([]prepared, error) {
 	var sends []prepared
@@ -135,6 +136,13 @@ func (rc *recorder) admit(ctx context.Context, vb core.VendorBatch, rows []core.
 			continue
 		}
 		a.Res = res
+		// The chunk may predate the row's requirement (an older process planned it, or an override came after):
+		// a row the batch lane cannot serve never reaches the vendor batch.
+		if err := LaneAllowed(res, core.LaneBatch); err != nil {
+			a.Kind, a.Message = core.ErrPrivacy, cut(errText(err), maxMessage)
+			refused = append(refused, a)
+			continue
+		}
 		p, fail, fillErr := prepareRow(ctx, rc.tk, rc.job, res, rc.tg, r)
 		if fail != nil {
 			a.Kind, a.Message = fail.Kind, fail.Message
