@@ -63,19 +63,22 @@ func runLedgerImport(ctx context.Context, env Env, args []string) int {
 
 	var res ledgerImportResult
 	sent := false // whether a batch reached the server
-	// local reports a problem on this side: the file cannot be read, or a line is too long.
-	local := func(msg string) int {
+	// fail reports an error the server did not answer and returns exit: under --json the totals with e on stdout,
+	// otherwise e on stderr and, when earlier batches reached the server, that running the import again is safe.
+	fail := func(e ledgerImportError, exit int) int {
 		if *jsonOut {
-			res.Error = &ledgerImportError{Code: "local", Message: msg}
+			res.Error = &e
 			localWriteJSON(env.Stdout, res)
-			return ExitError
+			return exit
 		}
-		fmt.Fprintf(env.Stderr, "error: %s\n", msg)
+		fmt.Fprintf(env.Stderr, "error: %s\n", e.Message)
 		if sent {
 			fmt.Fprintf(env.Stderr, "%d %s\n", res.Inserted, ledgerRerun)
 		}
-		return ExitError
+		return exit
 	}
+	// local reports a problem on this side: the file cannot be read, or a line is too long.
+	local := func(msg string) int { return fail(ledgerImportError{Code: "local", Message: msg}, ExitError) }
 
 	in, name := env.Stdin, "standard input"
 	if pos[0] != "-" {
@@ -93,8 +96,9 @@ func runLedgerImport(ctx context.Context, env Env, args []string) int {
 	send := func() (int, bool) {
 		status, answer, err := localSend(ctx, env, localRequest{Method: "POST", Path: "/admin/v1/ledger/import",
 			ContentType: "application/x-ndjson", Body: body.Bytes()})
-		if err != nil {
-			return localUnreachable(env, err), false
+		if err != nil { // through fail, so the totals and the rerun hint survive a batch after the first
+			exit, code := localSendExit(err)
+			return fail(ledgerImportError{Code: code, Message: err.Error()}, exit), false
 		}
 		sent = true
 		if status != 200 {
