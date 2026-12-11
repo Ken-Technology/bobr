@@ -317,6 +317,11 @@ func (im *importer) prompt(ctx context.Context, lf string, versions []*langfuse.
 		switch {
 		case isMarked:
 			vs.Bobr = marked
+			// Only a change that holds this version's content takes its origin: a prompt recreated in Langfuse, or
+			// read from another project, has a version of the same number with other text, and an origin is set once.
+			if !sameJSON(marks[p.Version].After, raw) {
+				break
+			}
 			if err := im.stamp(ctx, marks[p.Version], versionOrigin(p)); err != nil {
 				im.sum.Prompts = append(im.sum.Prompts, ps)
 				return err

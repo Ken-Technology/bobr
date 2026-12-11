@@ -688,6 +688,37 @@ func TestImportStampsEarlierVersions(t *testing.T) {
 	}
 }
 
+// TestImportStampsOnlyTheSameContent: a rerun stamps a marked change only when it holds the content of the version
+// it reads. A prompt recreated in Langfuse, or read from another project, has a v1 of other text: its origin would
+// be wrong on the old change, and an origin cannot be changed once set.
+func TestImportStampsOnlyTheSameContent(t *testing.T) {
+	ctx := context.Background()
+	old := fixtureVersion("Old text.")
+	first := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "greeting", Versions: []langfuse.Prompt{old}}}}
+	dst := newTarget()
+	if _, err := Import(ctx, clientFor(fakelangfuse.Start(t, fakelangfuse.WithFixture(first))), dst, Options{}); err != nil {
+		t.Fatal(err)
+	}
+
+	at := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	recreated := fixtureVersion("New text.")
+	recreated.CreatedAt, recreated.CreatedBy = &at, "bob"
+	second := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "greeting", Versions: []langfuse.Prompt{recreated}}}}
+	src := clientFor(fakelangfuse.Start(t, fakelangfuse.WithFixture(second)))
+	for _, dry := range []bool{true, false} {
+		sum, err := Import(ctx, src, dst, Options{DryRun: dry})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sum.OriginsStamped != 0 {
+			t.Errorf("dry run %v: %d origins stamped, want 0", dry, sum.OriginsStamped)
+		}
+	}
+	if c := dst.changes["greeting"][0]; c.OriginAt != nil || c.OriginBy != "" {
+		t.Errorf("v1 %s got the origin %s %q of a version with other text", c.After, c.OriginAt, c.OriginBy)
+	}
+}
+
 func TestVersionOrigin(t *testing.T) {
 	ok := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
 	old := time.Date(1999, 1, 1, 0, 0, 0, 0, time.UTC)
