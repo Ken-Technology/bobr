@@ -392,8 +392,10 @@ type PromptStore interface {
 	ListPromptArchive(ctx context.Context, project string, f PromptArchiveFilter) ([]ArchivedPromptSummary, error)
 	// CountPromptArchive answers how many archived prompts and tenants f matches; f.After and f.Limit do not count.
 	CountPromptArchive(ctx context.Context, project string, f PromptArchiveFilter) (PromptArchiveCount, error)
-	// ListArchivedPromptVersions answers up to limit versions of (tenant, name) above after, oldest first.
-	ListArchivedPromptVersions(ctx context.Context, project, tenant, name string, after int64, limit int) ([]ArchivedPromptVersion, error)
+	// ListArchivedPromptVersions answers up to limit versions of (tenant, name) above after, oldest first, holding at
+	// most maxStored bytes of spec and meta as stored and always the first, and whether it stopped at maxStored with
+	// more versions left.
+	ListArchivedPromptVersions(ctx context.Context, project, tenant, name string, after int64, limit, maxStored int) ([]ArchivedPromptVersion, bool, error)
 }
 
 // ObjectVersionRef names one version of one object of a kind GetObjectVersions reads.

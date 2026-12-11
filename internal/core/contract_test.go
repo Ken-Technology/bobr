@@ -388,9 +388,9 @@ var contractCases = []contractCase{
 			Decision: raw, StartedAt: &t0, EndedAt: &t1, OriginAt: t0, OriginBy: "ana", Meta: raw, ExternalID: "x1"},
 			ImportedAt: t1, ImportedBy: "importer", ReadOnly: true,
 			Readouts:          []ABArchiveReadout{{Experiment: "subject/short", At: t0, Payload: raw, ExternalID: "r1"}},
-			ReadoutsTruncated: true, AssignmentsByArm: map[string]int64{"short": 2}},
+			ReadoutsTruncated: true, NextAfter: "c1", AssignmentsByArm: map[string]int64{"short": 2}},
 		keys: "name tenant kind title hypothesis primary_metric arms status decision started_at ended_at origin_at origin_by meta " +
-			"external_id imported_at imported_by read_only readouts readouts_truncated assignments_by_arm",
+			"external_id imported_at imported_by read_only readouts readouts_truncated next_after assignments_by_arm",
 		always: "name arms origin_at external_id imported_at imported_by read_only readouts readouts_truncated assignments_by_arm"},
 	{name: "Report",
 		value: Report{Project: "p", Experiment: "x1", Operation: "op1", Phase: 2, Phases: 3, Start: t0, End: &t1, ComputedAt: t1,
