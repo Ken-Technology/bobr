@@ -35,7 +35,8 @@ type TestSettings struct {
 	RunCapUSD             float64 `json:"run_cap_usd,omitempty"`              // 0 means 5
 	DailyCapUSD           float64 `json:"daily_cap_usd,omitempty"`            // 0 means 50, per UTC day
 	PlaygroundDailyCapUSD float64 `json:"playground_daily_cap_usd,omitempty"` // 0 means 5, per UTC day, run tags starting "playground-"
-	OutputDays            int     `json:"output_days,omitempty"`              // 0 means 90
+	OutputDays            int     `json:"output_days,omitempty"`              // outputs bobr generates; 0 means 90
+	ImportedOutputDays    int     `json:"imported_output_days,omitempty"`     // outputs an import stores, from the import; 0 means forever
 }
 
 // RunCapOrDefault, DailyCapOrDefault, PlaygroundDailyCapOrDefault and OutputDaysOrDefault answer
@@ -69,6 +70,16 @@ func (t *TestSettings) OutputDaysOrDefault() int {
 		return 90
 	}
 	return t.OutputDays
+}
+
+// ImportedOutputExpiry answers when an output imported at now expires: ImportedOutputDays after now. With t nil or
+// the value 0 or below it answers nil, and the output never expires: an import is the only copy of that history.
+func (t *TestSettings) ImportedOutputExpiry(now time.Time) *time.Time {
+	if t == nil || t.ImportedOutputDays <= 0 {
+		return nil
+	}
+	expires := now.AddDate(0, 0, t.ImportedOutputDays)
+	return &expires
 }
 
 // The budget names of the test spend admitter's marks: the daily cap, the playground's daily cap,

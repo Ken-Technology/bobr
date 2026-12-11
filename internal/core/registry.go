@@ -1402,7 +1402,7 @@ func (s *SettingsSpec) validate(p *problems) {
 	if s.Observability != nil {
 		s.Observability.validate(p)
 	}
-	// evals: the test spend caps.
+	// evals: the test spend caps and how long imported outputs are kept.
 	if t := s.Tests; t != nil {
 		for _, f := range []struct {
 			name string
@@ -1411,6 +1411,9 @@ func (s *SettingsSpec) validate(p *problems) {
 			if f.v < 0 || f.v > MaxCapUSD {
 				p.add("tests."+f.name, "must be between 0 and %d, got %g", MaxCapUSD, f.v)
 			}
+		}
+		if t.ImportedOutputDays < 0 || t.ImportedOutputDays > MaxImportedOutputDays {
+			p.add("tests.imported_output_days", "must be from 0 to %d, got %d", MaxImportedOutputDays, t.ImportedOutputDays)
 		}
 	}
 

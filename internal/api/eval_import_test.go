@@ -116,7 +116,8 @@ func TestImportJSONMapped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if full.Output == nil || full.Output.Content[0].Text != "GOOD reply" || full.OutputExpiresAt == nil || len(full.Scores) != 2 {
+	// With tests.imported_output_days absent, an imported output never expires.
+	if full.Output == nil || full.Output.Content[0].Text != "GOOD reply" || full.OutputExpiresAt != nil || len(full.Scores) != 2 {
 		t.Fatalf("result k01 %+v", full)
 	}
 	for _, sc := range full.Scores {

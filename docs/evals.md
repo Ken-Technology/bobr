@@ -787,10 +787,16 @@ bobr eval import --format bobr --file run.jsonl
 
 Each file becomes a run of kind `import`, with its scores of source `imported`. `--format bobr` reads what `bobr eval export <run>` writes; `--format json` reads any JSON results file, with a mapping YAML that says where each field is. `bobr eval import langfuse` imports datasets, dataset runs and scores from a Langfuse project, and needs an `admin` key.
 
-An import can keep where its runs came from. `--at` dates the runs (their created and finished time, and their scores' time when a score has none of its own), `--by` names who made them, and both need an `admin` key. `--external-id` is the runs' id in the other tool: importing the same id again skips the run and lists it as skipped, so an import can run again safely. Each run is stored with its results, its scores and its id in one transaction, so an import that failed or was cut off part way leaves nothing of that run and writes it once when it runs again; when two imports of one id run at once, the one that stores its run second answers 409 and stores nothing of it. With several runs in one file, each run's id is `<id>/<run name>`. The run's context keeps who imported it and when (`imported_by`, `imported_at`), and its outputs expire counted from the import, not from the run's own date.
+An import can keep where its runs came from. `--at` dates the runs (their created and finished time, and their scores' time when a score has none of its own), `--by` names who made them, and both need an `admin` key. `--external-id` is the runs' id in the other tool: importing the same id again skips the run and lists it as skipped, so an import can run again safely. Each run is stored with its results, its scores and its id in one transaction, so an import that failed or was cut off part way leaves nothing of that run and writes it once when it runs again; when two imports of one id run at once, the one that stores its run second answers 409 and stores nothing of it. With several runs in one file, each run's id is `<id>/<run name>`. The run's context keeps who imported it and when (`imported_by`, `imported_at`).
 
 ```sh
 bobr eval import --format json --file results.json --map map.yaml --at 2025-03-01T10:00:00Z --by alice --external-id exp-7
+```
+
+An import keeps its outputs: it is the only copy of that history in bobr, and `tests.output_days` applies only to the outputs bobr generates. To delete imported outputs after a while too, set `tests.imported_output_days` (1 to 36500 days, with an `admin` key), counted from the import, not from the run's own date. It applies to imports made after you set it; absent or 0 keeps them.
+
+```sh
+bobr set settings project --patch '{"tests": {"imported_output_days": 365}}' --reason "keep imported outputs a year"
 ```
 
 A json mapping can read the same from the file: `run_at`, `run_by` and `run_id` are paths from the file's root, and each score may name `comment` and `at`, paths in each item. The file's values win over the flags. A file that dates its run or names who made it needs an `admin` key too; a score's own comment and time do not.
@@ -825,7 +831,7 @@ People's labels from before can come too: `bobr label import --file labels.csv`,
 - **Who sees held-out cases.** Their ids and text are for signed-in people and `admin` keys only. A `read` or `change` key sees a held-out run's aggregate score, but `bobr eval explain` on a held-out case answers 403 "held-out case", and `bobr dataset export` leaves those cases out. `bobr eval gate` never prints a case id.
 - **What a `change` key can still confirm.** `bobr dataset add`, dry run (`dry_run=true`) or not, answers how many cases it added, changed and left unchanged. A `change` key that guesses a held-out case byte for byte (its id, input, expected answer, recorded output and meta) gets `unchanged: 1` and so learns its guess is right. It never reads the case.
 - **Sealing.** Eval text (inputs, expected answers, outputs, reasons and comments) is sealed at rest with the server's master key, and never written to logs, spans, webhooks or error messages, which name run and case ids only.
-- **Retention.** Generated outputs are deleted after `tests.output_days` (default 90); scores and summaries stay.
+- **Retention.** An output bobr generates is deleted `tests.output_days` (default 90) after its run started, since a run can generate it again. An imported output is the only copy of that history, so it is kept, unless `tests.imported_output_days` says how many days after the import to delete it (absent or 0 keeps it). When an output is deleted, its scores' reasons go with it; the scores and summaries stay.
 - **Sensitive operations and zero-retention calls.** No cases are made from their calls, their outputs and judge reasons are not stored, they get no label items, and the response cache never serves or keeps them. See [Capture, sensitive and zero-retention calls](concepts/capture-and-sensitive-calls.md).
 
 ## Roles
