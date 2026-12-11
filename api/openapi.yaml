@@ -12884,14 +12884,14 @@ components:
             Unset: the entry's capabilities when set, else the model's.
         max_tokens:
           type: integer
-          minimum: 1
+          minimum: 0
           maximum: 1000000
           description: |
             The most output tokens a call asks for at this entry: the call's
             `max_tokens` (after the registry's) when it is lower, else this.
             A call that sets none sends this. The `max_output_tokens` of the
             capabilities that apply at the entry lowers it when smaller.
-            Absent means no bound.
+            0 or absent means no bound.
         reasoning:
           $ref: "#/components/schemas/ThinkingLevel"
           description: |

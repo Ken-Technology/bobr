@@ -141,12 +141,13 @@ func TestRouteEntryCapsRegistry(t *testing.T) {
 	}
 }
 
-// TestRouteEntryCapsWrite: a write with a cap out of range or an unknown level is refused 400 invalid.
+// TestRouteEntryCapsWrite: a write with a cap out of range or an unknown level is refused 400 invalid; a cap of 0
+// means no bound, as absent does, and the entry sends the caller's max tokens as they are.
 func TestRouteEntryCapsWrite(t *testing.T) {
-	srv, _, _ := routeTwoVendors(t)
+	srv, fakeA, _ := routeTwoVendors(t)
 	for _, c := range []struct{ entry, want string }{
-		{`"max_tokens":1000001`, "route[0].vendors[0].max_tokens: must be from 1 to 1000000"},
-		{`"max_tokens":-5`, "route[0].vendors[0].max_tokens: must be from 1 to 1000000"},
+		{`"max_tokens":1000001`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
+		{`"max_tokens":-5`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
 		{`"reasoning":"extreme"`, `route[0].vendors[0].reasoning: unknown thinking level`},
 	} {
 		resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", `{"spec":{"types":["chat"],"route":[`+
@@ -154,6 +155,27 @@ func TestRouteEntryCapsWrite(t *testing.T) {
 		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), c.want) {
 			t.Errorf("%s: %d %s", c.entry, resp.StatusCode, body)
 		}
+	}
+
+	// max_tokens 0: no bound. The stored entry has none, and a call sends the caller's 6000.
+	routePut(t, srv, "model", "small-1", `{"types":["chat"],"price":{"input":1,"output":2},"route":[`+
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","max_tokens":0}]}]}`)
+	resp, body := srv.Do(t, "GET", "/admin/v1/objects/model/small-1", "")
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), "max_tokens") {
+		t.Fatalf("stored entry: %d %s", resp.StatusCode, body)
+	}
+	srv.MustCLI(t, "op", "add", "support.open", "--group", "support", "--model", "small-1")
+	resp, body = srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1","max_tokens":6000,"messages":[{"role":"user","content":"Say hi"}]}`,
+		core.HeaderOperation, "support.open")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
+	}
+	reqs := fakeA.Requests()
+	var sent struct {
+		MaxTokens int `json:"max_tokens"`
+	}
+	if len(reqs) == 0 || json.Unmarshal(reqs[len(reqs)-1].Body, &sent) != nil || sent.MaxTokens != 6000 {
+		t.Fatalf("fake-a got max_tokens %d, want the caller's 6000", sent.MaxTokens)
 	}
 }
 

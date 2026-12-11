@@ -103,10 +103,11 @@ func TestDecodeSpec(t *testing.T) {
 		{"route vendor capabilities and timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["low"]},"timeout_ms":30000}]}]}`, ""},
 		{"route vendor bad thinking level", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["huge"]}}]}]}`, "route[0].vendors[0].capabilities.thinking_levels[0]"},
 		{"route vendor negative timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":-1}]}]}`, "timeout_ms"},
-		// Route vendor request caps: max_tokens 1 to 1,000,000 (0 or absent: none), reasoning a thinking level.
+		// Route vendor request caps: max_tokens 0 to 1,000,000 (0 or absent: no bound), reasoning a thinking level.
+		{"route vendor max_tokens 0", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":0}]}]}`, ""},
 		{"route vendor caps", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":1000000,"reasoning":"high"}]},{"vendors":[{"vendor":"v2","vendor_model":"x","max_tokens":1,"reasoning":"none"}]}]}`, ""},
-		{"route vendor max_tokens above the cap", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":1000001}]}]}`, "route[0].vendors[0].max_tokens: must be from 1 to 1000000"},
-		{"route vendor negative max_tokens", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":-1}]}]}`, "route[0].vendors[0].max_tokens: must be from 1 to 1000000"},
+		{"route vendor max_tokens above the cap", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":1000001}]}]}`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
+		{"route vendor negative max_tokens", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":-1}]}]}`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
 		{"route vendor bad reasoning", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","reasoning":"huge"}]}]}`, `route[0].vendors[0].reasoning: unknown thinking level "huge"`},
 		// An entry's own reasoning, mapped by the capabilities that apply there, needs a thinking budget under its
 		// own max_tokens: a vendor refuses a budget at or above max tokens.

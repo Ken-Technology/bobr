@@ -423,8 +423,8 @@ type RouteVendor struct {
 	// even when the capabilities say no_temperature; nil leaves it to the capabilities (DropsTemperature).
 	NoTemperature *bool `json:"no_temperature,omitempty"`
 	// MaxTokens bounds the max tokens a call sends at this entry: the call's when lower, else this; a call that
-	// sets none sends this. The capabilities' MaxOutputTokens lowers it when set (MaxTokensFor). 0 means no bound;
-	// a write sets 1 to 1,000,000 (MaxEntryMaxTokens).
+	// sets none sends this. The capabilities' MaxOutputTokens lowers it when set (MaxTokensFor). 0 means no bound,
+	// as absent does; a write sets 0 to 1,000,000 (MaxEntryMaxTokens).
 	MaxTokens int `json:"max_tokens,omitempty"`
 	// Reasoning is the thinking level a call runs with at this entry, in place of the call's own; "" keeps the
 	// call's. The entry's capabilities map it as they map the call's.
@@ -488,7 +488,7 @@ func (rv RouteVendor) PriceOf(model Price) Price {
 	return model
 }
 
-// MaxEntryMaxTokens is the most a route vendor's max_tokens may be.
+// MaxEntryMaxTokens is the most a route vendor's max_tokens may be. 0 means no bound.
 const MaxEntryMaxTokens = 1_000_000
 
 // MaxTokensFor is the max tokens a call that sets n (0 for none) sends at this entry, whose capabilities are caps
@@ -1149,7 +1149,7 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 		p.add(field+".timeout_ms", "must be >= 0")
 	}
 	if rv.MaxTokens < 0 || rv.MaxTokens > MaxEntryMaxTokens {
-		p.add(field+".max_tokens", "must be from 1 to %d", MaxEntryMaxTokens)
+		p.add(field+".max_tokens", "must be from 0 (no bound) to %d", MaxEntryMaxTokens)
 	}
 	if rv.Reasoning != ThinkingUnset && !onLadder(rv.Reasoning) {
 		p.add(field+".reasoning", "unknown thinking level %q", rv.Reasoning)

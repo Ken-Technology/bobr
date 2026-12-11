@@ -6151,7 +6151,7 @@ export interface components {
              *     `max_tokens` (after the registry's) when it is lower, else this.
              *     A call that sets none sends this. The `max_output_tokens` of the
              *     capabilities that apply at the entry lowers it when smaller.
-             *     Absent means no bound.
+             *     0 or absent means no bound.
              */
             max_tokens?: number;
             /**
