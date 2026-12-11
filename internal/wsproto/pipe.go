@@ -37,6 +37,10 @@ type PipeOptions struct {
 	// before the vendor gets any of it: a fragmented one is held until it is whole, then sent as one frame. Its
 	// error closes both sides with 1008.
 	CallerText func(msg []byte) error
+	// CallerBinary, when set, checks each whole binary message from the caller before the vendor gets any of it:
+	// a fragmented one is held until it is whole, then sent as one frame. Its error closes both sides with 1008.
+	// OnMessage still gets nil data for a binary message.
+	CallerBinary func(msg []byte) error
 	// CallerTextOnly refuses a binary data message from the caller (ErrCallerBinary) before the vendor gets any
 	// of it: both sides close with 1008.
 	CallerTextOnly bool
@@ -50,7 +54,7 @@ type PipeResult struct {
 	Code     int    // the close code that ended it; 1006 when a connection dropped with no close frame
 	Reason   string
 	Fault    string // with ByBobr: the side that broke a rule; "" when the context ended or a caller message was refused
-	Err      error  // with ByBobr: the rule broken, FirstCallerText's or CallerText's error, ErrCallerBinary, or the context's
+	Err      error  // with ByBobr: the rule broken, FirstCallerText's, CallerText's or CallerBinary's error, ErrCallerBinary, or the context's
 }
 
 type pipe struct {
@@ -168,6 +172,7 @@ func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 	}
 	rewrite := fromCaller && p.o.FirstCallerText != nil
 	check := fromCaller && p.o.CallerText != nil
+	checkBinary := fromCaller && p.o.CallerBinary != nil
 	inMessage, text := false, false
 	var size int64
 	var msg []byte
@@ -205,7 +210,7 @@ func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 			p.broke(src, dst, srcSide, ErrTooBig)
 			return
 		}
-		if text && (rewrite || check || p.o.OnMessage != nil) {
+		if text && (rewrite || check || p.o.OnMessage != nil) || !text && checkBinary {
 			msg = append(msg, f.Payload...)
 		}
 		out := f.Raw
@@ -234,14 +239,29 @@ func (p *pipe) relay(src, dst *Conn, fromCaller bool) {
 			if f.Opcode == OpContinuation { // the held fragments go as one frame
 				out = Encode(OpText, msg, true)
 			}
+		case checkBinary && !text:
+			if !f.Fin {
+				continue // held until the message is whole
+			}
+			if err := p.o.CallerBinary(msg); err != nil {
+				p.refuse(err, "bobr: a message was refused")
+				return
+			}
+			if f.Opcode == OpContinuation { // the held fragments go as one frame
+				out = Encode(OpBinary, msg, true)
+			}
 		}
 		sent, ok := forward(out)
 		if !ok {
 			return
 		}
 		if f.Fin && sent && p.o.OnMessage != nil { // a message dropped after bobr's close is not counted
+			data := msg
+			if !text {
+				data = nil // held only for CallerBinary
+			}
 			p.mu.Lock()
-			p.o.OnMessage(fromCaller, text, msg, size)
+			p.o.OnMessage(fromCaller, text, data, size)
 			p.mu.Unlock()
 		}
 	}

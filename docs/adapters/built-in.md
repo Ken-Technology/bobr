@@ -83,9 +83,10 @@ A `deepgram` voice agent socket (`GET /v1/realtime/agent`) takes no query, so bo
 - a `Settings` with an `endpoint` in `think`, `think_conversational` or `speak` (each provider of a fallback chain included), or in any function of `think`;
 - a later `UpdateThink` or `UpdateSpeak` with such an `endpoint`: bobr checks each caller text message once it is whole;
 - a later `Settings`, whatever it holds: it could undo a claim field the first one carried, such as `mip_opt_out`;
-- any caller text message that is not one JSON object, or that has a key twice in the parts bobr checks, since Deepgram might read the other value.
+- any caller text message that is not one JSON object, or that has a key twice in the parts bobr checks, since Deepgram might read the other value;
+- a caller binary message that is one JSON object (after any byte order mark and white space): Deepgram might read it as a control message, which bobr checks only as text.
 
-Without a claim, they pass as the caller sent them. The live listen relay leaves out `callback` for the same reason.
+Without a claim, they pass as the caller sent them, except a binary message that is one JSON object: bobr meters the agent's models from the caller's text messages only, so it refuses that one with `bad_request` and 1008 too. Audio never is one. The live listen relay leaves out `callback` for the same reason as the endpoint checks.
 
 ## Checklist
 

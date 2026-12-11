@@ -317,7 +317,7 @@ The same holds on a live speak socket, and for the vendor's static `query`: a ve
 
 ### Deepgram voice agents
 
-Deepgram bills a voice agent socket (`GET /v1/realtime/agent` on a `deepgram` vendor) per minute, at a tier the caller's models set, not bobr's vendor model. bobr counts the socket's seconds and reads the caller's `Settings` and its `UpdateListen`, `UpdateThink` and `UpdateSpeak` messages. It records each listen, think and speak provider and model as the list facts `agent_listen`, `agent_think` and `agent_speak`:
+Deepgram bills a voice agent socket (`GET /v1/realtime/agent` on a `deepgram` vendor) per minute, at a tier the caller's models set, not bobr's vendor model. bobr counts the socket's seconds and reads the caller's `Settings` and its `UpdateListen`, `UpdateThink` and `UpdateSpeak` messages. They must come as text: a caller binary message that is one JSON object closes the socket with 1008 and `bad_request` before the vendor gets it (`privacy_unmet` under a privacy claim). bobr records each listen, think and speak provider and model as the list facts `agent_listen`, `agent_think` and `agent_speak`:
 
 - A value is `<provider type>/<model>`, such as `open_ai/gpt-4o-mini`, `deepgram/nova-3` or `eleven_labs/eleven_turbo_v2_5` (`model_id` for Eleven Labs and Cartesia). A provider that names no model is its type alone, such as `aws_polly`. Each provider of a fallback chain counts. A `Settings`' `think_conversational` block, an LLM Deepgram may run beside `think`, counts under `agent_think` too.
 - A fact lists every value the socket used, the latest last. A caller that switches models mid-call bills at the most expensive one for the whole socket.

@@ -44,11 +44,38 @@ func planAgent(t core.Target, req core.RelayRequest) (*core.RelayPlan, error) {
 	// every later message, whichever claim meets the call. A request claim's fields, when it has any, go in that
 	// Settings, or the first message is refused and the vendor gets nothing. ExtraBody has fields only under a
 	// claim; it counts too, so a claim's fields are never sent unchecked.
-	if req.Private || len(t.ExtraBody) > 0 {
+	private := req.Private || len(t.ExtraBody) > 0
+	if private {
 		plan.FirstText, plan.ExtraBodySent = agentSettings(t.ExtraBody), true
 		plan.CallerText = agentCallerText
 	}
+	plan.CallerBinary = agentCallerBinary(private)
 	return plan, nil
+}
+
+// agentCallerBinary refuses a caller's binary message that is one JSON object: Deepgram might read it as a control
+// message, such as an UpdateThink with an endpoint or a pricier model, which bobr would neither check nor meter, as
+// the speak relay refuses binary messages. Audio never is one. The refusal is privacy_unmet under a claim (private),
+// else bad_request.
+func agentCallerBinary(private bool) func(msg []byte) error {
+	kind := core.ErrBadRequest
+	if private {
+		kind = core.ErrPrivacy
+	}
+	return func(msg []byte) error {
+		if !binaryJSONObject(msg) {
+			return nil
+		}
+		return &core.VendorError{Kind: kind,
+			Message: "bobr: an agent socket's binary message cannot be a JSON object: send control messages as text, which bobr checks and meters"}
+	}
+}
+
+// binaryJSONObject reports whether msg is one JSON object, after a UTF-8 byte order mark and white space, as a
+// vendor that reads a binary message as text might parse it.
+func binaryJSONObject(msg []byte) bool {
+	b := bytes.TrimLeft(bytes.TrimPrefix(msg, []byte("\xef\xbb\xbf")), " \t\r\n")
+	return len(b) > 0 && b[0] == '{' && json.Valid(b)
 }
 
 // agentSettings returns the rewrite of the caller's first message: it must be a JSON object of type Settings

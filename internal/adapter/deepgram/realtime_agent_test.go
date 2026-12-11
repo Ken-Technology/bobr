@@ -392,3 +392,35 @@ func TestAgentMeterThinkConversational(t *testing.T) {
 		}
 	}
 }
+
+// A caller's binary message that is a JSON object is refused before the vendor gets it: Deepgram might read it as
+// a control message, such as an UpdateThink with an endpoint, which bobr would neither check nor meter. Under a
+// claim that is privacy_unmet, else bad_request. Audio, which never is one, passes.
+func TestRelayAgentRefusesBinaryJSON(t *testing.T) {
+	update := `{"type":"UpdateThink","think":{"provider":{"type":"open_ai","model":"gpt-5"},"endpoint":{"url":"https://elsewhere.example"}}}`
+	for _, private := range []bool{true, false} {
+		plan, err := New(nil).Relay(target("https://agent.deepgram.com", "voice-agent", nil), core.RelayRequest{Kind: core.RealtimeAgent, Private: private})
+		if err != nil || plan.CallerBinary == nil {
+			t.Fatalf("private %v: plan %+v, %v", private, plan, err)
+		}
+		want := core.ErrBadRequest
+		if private {
+			want = core.ErrPrivacy
+		}
+		for _, msg := range []string{update, "\xef\xbb\xbf" + update, " \r\n\t" + update + "\n", `{}`, `{"type":"KeepAlive"}`} {
+			var ve *core.VendorError
+			if err := plan.CallerBinary([]byte(msg)); !errors.As(err, &ve) || ve.Kind != want {
+				t.Errorf("private %v, binary %q: %v, want %s", private, msg, err, want)
+			}
+		}
+		audio := make([]byte, 640)
+		for i := range audio {
+			audio[i] = byte(i * 37)
+		}
+		for _, msg := range [][]byte{audio, make([]byte, 640), {}, []byte(`{}` + "\x00\x01"), []byte(`{"type":"KeepAlive"`), []byte(`[1,2]`), []byte(`"x"`)} {
+			if err := plan.CallerBinary(msg); err != nil {
+				t.Errorf("private %v, binary %q: %v, want it relayed", private, msg, err)
+			}
+		}
+	}
+}

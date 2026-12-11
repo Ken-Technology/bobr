@@ -154,7 +154,8 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		g := &relayGuard{a: a, plan: plan, callID: in.CallID, vendor: t.Vendor}
 		// ctx is the socket's: its life, and the caller's request.
 		end := wsproto.Pipe(ctx, caller, vendor, wsproto.PipeOptions{MaxMessage: realtimeMaxMessage, CloseWait: realtimeCloseWait,
-			OnMessage: g.onMessage(), FirstCallerText: g.firstText(), CallerText: g.callerText(), CallerTextOnly: plan.CallerTextOnly})
+			OnMessage: g.onMessage(), FirstCallerText: g.firstText(), CallerText: g.callerText(), CallerBinary: g.callerBinary(),
+			CallerTextOnly: plan.CallerTextOnly})
 		return g.usage(time.Since(start)), closeError(end)
 	}
 	res := a.Call(ctx, in)
@@ -308,8 +309,13 @@ func (g *relayGuard) firstText() func(msg []byte) ([]byte, error) {
 	}
 }
 
-func (g *relayGuard) callerText() func(msg []byte) error {
-	if g.plan.CallerText == nil {
+func (g *relayGuard) callerText() func(msg []byte) error { return g.check(g.plan.CallerText) }
+
+func (g *relayGuard) callerBinary() func(msg []byte) error { return g.check(g.plan.CallerBinary) }
+
+// check guards one of the plan's message checks: nil stays nil, and a panic refuses the message.
+func (g *relayGuard) check(f func(msg []byte) error) func(msg []byte) error {
+	if f == nil {
 		return nil
 	}
 	return func(msg []byte) (err error) {
@@ -319,7 +325,7 @@ func (g *relayGuard) callerText() func(msg []byte) error {
 				err = &core.VendorError{Kind: core.ErrServer, Message: "bobr: the adapter failed on a message"}
 			}
 		}()
-		return g.plan.CallerText(msg)
+		return f(msg)
 	}
 }
 
