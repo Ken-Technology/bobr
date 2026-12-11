@@ -99,7 +99,7 @@ What each adapter sends:
 | `elevenlabs` | sent as `voice_settings.speed`, unless `voice_settings.speed` is set, which wins | sent with exactly the keys set | not sent |
 | `wire` | sent | `unavailable` (not part of the wire protocol yet) | sent |
 
-**A field an adapter cannot send is never dropped.** The adapter answers `unavailable` before any vendor call, so the route tries its next vendor; with none left, the call fails with 502 `unavailable`. bobr does not check a vendor's own ranges (Deepgram's speed range, for one): the vendor's 400 is `bad_request`, as for any field.
+**`speed` and `voice_settings` are never dropped.** Every adapter sends `speed`. One that cannot send `voice_settings` answers `unavailable` before any vendor call, so the route tries its next vendor; with none left, the call fails with 502 `unavailable`. `instructions` is different: `deepgram` and `elevenlabs` leave it out, and the call goes on without it. bobr does not check a vendor's own ranges (Deepgram's speed range, for one): the vendor's 400 is `bad_request`, as for any field.
 
 **Deepgram's voices are models.** A `voice` that starts with `aura-` or `flux-` is the model sent, else the vendor model is. A model that starts with `flux-` posts to Deepgram's `/v2/speak`, any other to `/v1/speak`, with the same query, body and headers.
 
