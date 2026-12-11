@@ -29,9 +29,12 @@ type Target interface {
 	Get(ctx context.Context, kind core.Kind, name string) (version int64, spec json.RawMessage, found bool, err error)
 	// Put writes spec with reason, and with origin when it is not nil. expected is the version it replaces (0: must
 	// not exist). It returns the object's version after the write, and whether it changed (false for no_change).
-	// It answers ErrOriginRefused when bobr refuses the origin, having written nothing.
+	// It answers ErrOriginRefused when bobr refuses the origin, and ErrOriginTime when bobr refuses its time, having
+	// written nothing.
 	Put(ctx context.Context, kind core.Kind, name string, spec any, expected *int64, reason string, origin *Origin) (version int64, changed bool, err error)
-	// SetOrigin sets the origin of a change written with none. It answers ErrOriginRefused when bobr refuses it.
+	// SetOrigin sets the origin of a change written with none. It answers ErrOriginRefused when bobr refuses it,
+	// ErrOriginTime when bobr refuses its time, ErrOriginSet when the change has one already, and ErrOriginUnsupported
+	// when bobr has no route for it.
 	SetOrigin(ctx context.Context, changeID int64, o Origin) error
 }
 
@@ -44,8 +47,22 @@ type Origin struct {
 // ErrOriginRefused is what a Target answers when bobr refuses an origin: setting one needs an admin key.
 var ErrOriginRefused = errors.New("bobr refused the origin: it needs an admin key")
 
+// ErrOriginTime is what a Target answers when bobr refuses an origin's time as after its now: the clock of Langfuse
+// or of the CLI is ahead of bobr's, and the version was made just before the import.
+var ErrOriginTime = errors.New("bobr refused the origin's time: it is after bobr's now")
+
+// ErrOriginSet is what a Target answers when the change it stamps has an origin already: another import stamped
+// it first.
+var ErrOriginSet = errors.New("the change has an origin already")
+
+// ErrOriginUnsupported is what a Target answers when bobr has no route to stamp an origin: it is older than origins.
+var ErrOriginUnsupported = errors.New("bobr does not take origins: it is older than this CLI")
+
 // originRefused is the warning of an import whose origins bobr refused.
 const originRefused = "origins not kept: setting a version's original date and author needs an admin key"
+
+// originUnsupported is the warning of an import whose bobr takes no origins.
+const originUnsupported = "origins not kept: this bobr is older than origins; upgrade it, then run the import again to stamp them"
 
 // originFloor is the earliest origin bobr takes: an origin must be after it, and not after now.
 var originFloor = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -220,27 +237,38 @@ type importer struct {
 	bobr   map[string]string
 	mapped map[string]map[int64]int64 // Langfuse name -> Langfuse version -> bobr version
 	sum    *Summary
-	// noOrigins is set once bobr refused an origin: the rest of the run sends none.
+	// noOrigins is set once bobr refused an origin, or showed it takes none: the rest of the run sends none.
 	noOrigins bool
 }
 
-// refuseOrigins stops this run's origins and warns once.
-func (im *importer) refuseOrigins() {
+// stopOrigins stops this run's origins and warns once, with warning.
+func (im *importer) stopOrigins(warning string) {
 	if !im.noOrigins {
 		im.noOrigins = true
-		im.sum.Warnings = append(im.sum.Warnings, originRefused)
+		im.sum.Warnings = append(im.sum.Warnings, warning)
 	}
 }
 
-// putVersion writes one prompt version with its origin. When bobr refuses the origin, it writes the version with
-// none and sends no origin for the rest of the run.
-func (im *importer) putVersion(ctx context.Context, name string, spec any, reason string, o *Origin) (int64, bool, error) {
+// originTooNew warns that bobr refused the origin of Langfuse version p as after its now.
+func (im *importer) originTooNew(p *langfuse.Prompt, o Origin) {
+	im.sum.Warnings = append(im.sum.Warnings, fmt.Sprintf("origin of Langfuse prompt %s v%d not kept: bobr's clock is behind its date %s",
+		p.Name, p.Version, o.At.Format(time.RFC3339Nano)))
+}
+
+// putVersion writes Langfuse version p with its origin. When bobr refuses the origin, it writes the version with
+// none and sends no origin for the rest of the run. When bobr refuses the origin's time, it writes the version with
+// none and warns.
+func (im *importer) putVersion(ctx context.Context, p *langfuse.Prompt, name string, spec any, reason string, o *Origin) (int64, bool, error) {
 	if im.noOrigins {
 		o = nil
 	}
 	v, changed, err := im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, o)
-	if o != nil && errors.Is(err, ErrOriginRefused) {
-		im.refuseOrigins()
+	switch {
+	case o != nil && errors.Is(err, ErrOriginRefused):
+		im.stopOrigins(originRefused)
+		return im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, nil)
+	case o != nil && errors.Is(err, ErrOriginTime):
+		im.originTooNew(p, *o)
 		return im.dst.Put(ctx, core.KindPrompt, name, spec, nil, reason, nil)
 	}
 	if err == nil && changed && o != nil {
@@ -249,8 +277,9 @@ func (im *importer) putVersion(ctx context.Context, name string, spec any, reaso
 	return v, changed, err
 }
 
-// stamp sets the origin of a version an earlier run wrote, when its change has none. A dry run only counts it.
-func (im *importer) stamp(ctx context.Context, c core.Change, o *Origin) error {
+// stamp sets the origin of Langfuse version p on the change an earlier run wrote it in, when that change has none.
+// A dry run only counts it. A change another import stamped first is left as it is, and counts nothing.
+func (im *importer) stamp(ctx context.Context, p *langfuse.Prompt, c core.Change, o *Origin) error {
 	if o == nil || c.ID == 0 || c.OriginAt != nil || im.noOrigins {
 		return nil
 	}
@@ -261,7 +290,15 @@ func (im *importer) stamp(ctx context.Context, c core.Change, o *Origin) error {
 	err := im.dst.SetOrigin(ctx, c.ID, *o)
 	switch {
 	case errors.Is(err, ErrOriginRefused):
-		im.refuseOrigins()
+		im.stopOrigins(originRefused)
+		return nil
+	case errors.Is(err, ErrOriginUnsupported):
+		im.stopOrigins(originUnsupported)
+		return nil
+	case errors.Is(err, ErrOriginSet):
+		return nil
+	case errors.Is(err, ErrOriginTime):
+		im.originTooNew(p, *o)
 		return nil
 	case err != nil:
 		return err
@@ -317,7 +354,12 @@ func (im *importer) prompt(ctx context.Context, lf string, versions []*langfuse.
 		switch {
 		case isMarked:
 			vs.Bobr = marked
-			if err := im.stamp(ctx, marks[p.Version], versionOrigin(p)); err != nil {
+			// Only a change that holds this version's content takes its origin: a prompt recreated in Langfuse, or
+			// read from another project, has a version of the same number with other text, and an origin is set once.
+			if !sameJSON(marks[p.Version].After, raw) {
+				break
+			}
+			if err := im.stamp(ctx, p, marks[p.Version], versionOrigin(p)); err != nil {
 				im.sum.Prompts = append(im.sum.Prompts, ps)
 				return err
 			}
@@ -335,7 +377,7 @@ func (im *importer) prompt(ctx context.Context, lf string, versions []*langfuse.
 				im.sum.OriginsStamped++
 			}
 		default:
-			v, changed, err := im.putVersion(ctx, name, spec, Reason(lf, p.Version, p.CommitMessage, im.opts.Reason), versionOrigin(p))
+			v, changed, err := im.putVersion(ctx, p, name, spec, Reason(lf, p.Version, p.CommitMessage, im.opts.Reason), versionOrigin(p))
 			if err != nil {
 				im.sum.Prompts = append(im.sum.Prompts, ps)
 				return err

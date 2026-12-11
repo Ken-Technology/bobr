@@ -4,17 +4,21 @@
 package cli_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakelangfuse"
 	"github.com/Ken-Technology/bobr/internal/langfuse"
@@ -498,5 +502,169 @@ func TestImportLangfuseOriginsNeedAdmin(t *testing.T) {
 	}
 	if stamps := importChanges(t, s, core.KindOrigin, ""); len(stamps) != 2 {
 		t.Fatalf("%d origin changes after a run that stamped nothing, want 2", len(stamps))
+	}
+}
+
+// behindClock is a clock that runs d behind the real one.
+type behindClock struct{ d time.Duration }
+
+func (c behindClock) Now() time.Time { return time.Now().Add(-c.d) }
+
+// TestImportLangfuseOriginAheadOfBobr: bobr's clock runs 30 seconds behind, and Langfuse dated a version 10 seconds
+// ago, so bobr refuses its origin as after now. The import writes that version with no origin and warns, and a
+// rerun with an admin key skips its stamp the same way; both finish.
+func TestImportLangfuseOriginAheadOfBobr(t *testing.T) {
+	recent := time.Now().Add(-10 * time.Second).UTC()
+	f := fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "dated/recent", Versions: []langfuse.Prompt{
+		{Type: "text", Prompt: json.RawMessage(`"Text A."`), CreatedAt: &recent, CreatedBy: "alice"},
+	}}}}
+	s := servertest.Start(t, func(p *api.Parts) { p.Clock = behindClock{30 * time.Second} })
+	lf := fakelangfuse.Start(t, fakelangfuse.WithFixture(f))
+	s.Env["LANGFUSE_SECRET_KEY"] = lf.SecretKey
+	skipped := "warning: origin of Langfuse prompt dated/recent v1 not kept"
+
+	out, errOut, code := s.CLI(t, importArgs(lf)...)
+	if code != 0 || !strings.Contains(out, "1 versions imported, 0 labels moved, 0 origins stamped") || strings.Count(out, skipped) != 1 {
+		t.Fatalf("import: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	if cs := importChanges(t, s, core.KindPrompt, "dated/recent"); len(cs) != 1 || cs[0].OriginAt != nil {
+		t.Fatalf("changes %+v, want one with no origin", cs)
+	}
+
+	out, errOut, code = s.CLI(t, importArgs(lf)...)
+	if code != 0 || !strings.Contains(out, "0 versions imported, 0 labels moved, 0 origins stamped") || strings.Count(out, skipped) != 1 {
+		t.Fatalf("rerun: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	if stamps := importChanges(t, s, core.KindOrigin, ""); len(stamps) != 0 {
+		t.Fatalf("origin changes %+v, want none", stamps)
+	}
+}
+
+// datedTwo is one prompt, dated/two, with two versions Langfuse dated.
+func datedTwo() fakelangfuse.Fixture {
+	t1 := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2025, 4, 2, 11, 30, 0, 0, time.UTC)
+	return fakelangfuse.Fixture{Prompts: []fakelangfuse.FixturePrompt{{Name: "dated/two", Versions: []langfuse.Prompt{
+		{Type: "text", Prompt: json.RawMessage(`"Text A."`), CreatedAt: &t1, CreatedBy: "alice"},
+		{Type: "text", Prompt: json.RawMessage(`"Text B."`), CreatedAt: &t2},
+	}}}}
+}
+
+// importUnstamped boots bobr and a fake Langfuse with datedTwo, imports it with a change key, so neither version
+// has an origin, and leaves the admin key in the CLI's environment.
+func importUnstamped(t *testing.T) (*servertest.Server, *fakelangfuse.Server) {
+	t.Helper()
+	s, lf := importStart(t, fakelangfuse.WithFixture(datedTwo()))
+	admin := s.Env["BOBR_KEY"]
+	s.Env["BOBR_KEY"] = promptKey(t, s, "importer", core.RoleChange)
+	if out := s.MustCLI(t, importArgs(lf, "--on-behalf-of", "alice")...); !strings.Contains(out, "2 versions imported, 0 labels moved, 0 origins stamped") {
+		t.Fatalf("change key import printed %q", out)
+	}
+	s.Env["BOBR_KEY"] = admin
+	return s, lf
+}
+
+// originProxy puts a proxy in front of bobr for the CLI: patch answers each PATCH of a change's origin, given the
+// proxy to bobr, and every other request goes to bobr. It answers how many such PATCHes the CLI sent.
+func originProxy(t *testing.T, s *servertest.Server, patch func(w http.ResponseWriter, r *http.Request, bobr http.Handler)) *atomic.Int32 {
+	t.Helper()
+	target, err := url.Parse(s.Env["BOBR_URL"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var patches atomic.Int32
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PATCH" && strings.HasSuffix(r.URL.Path, "/origin") {
+			patches.Add(1)
+			patch(w, r, proxy)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(hs.Close)
+	s.Env["BOBR_URL"] = hs.URL
+	return &patches
+}
+
+// TestImportLangfuseStampRace: another import stamps each change just before this one, which gets 409. This one
+// counts no stamp of its own, warns nothing and finishes.
+func TestImportLangfuseStampRace(t *testing.T) {
+	s, lf := importUnstamped(t)
+	originProxy(t, s, func(w http.ResponseWriter, r *http.Request, bobr http.Handler) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		other := r.Clone(r.Context())
+		other.Body = io.NopCloser(bytes.NewReader(body))
+		rec := httptest.NewRecorder()
+		bobr.ServeHTTP(rec, other)
+		if rec.Code != http.StatusOK {
+			t.Errorf("the other import's stamp: %d %s", rec.Code, rec.Body)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		bobr.ServeHTTP(w, r)
+	})
+	out, errOut, code := s.CLI(t, importArgs(lf)...)
+	if code != 0 || !strings.Contains(out, "0 versions imported, 0 labels moved, 0 origins stamped") || strings.Contains(out, "warning") {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	if stamps := importChanges(t, s, core.KindOrigin, ""); len(stamps) != 2 {
+		t.Fatalf("%d origin changes, want the other import's 2: %+v", len(stamps), stamps)
+	}
+}
+
+// TestImportLangfuseServerWithoutStamps: a bobr older than origins has no PATCH route for them and answers 404 or
+// 405. The import warns once, sends no more stamps and finishes.
+func TestImportLangfuseServerWithoutStamps(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			s, lf := importUnstamped(t)
+			patches := originProxy(t, s, func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+				http.Error(w, http.StatusText(status), status)
+			})
+			out, errOut, code := s.CLI(t, importArgs(lf)...)
+			if code != 0 || !strings.Contains(out, "0 versions imported, 0 labels moved, 0 origins stamped") ||
+				strings.Count(out, "warning: origins not kept") != 1 {
+				t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+			}
+			if n := patches.Load(); n != 1 {
+				t.Errorf("%d stamps sent, want 1: the first answer says bobr takes none", n)
+			}
+		})
+	}
+}
+
+// TestImportLangfuseStoppedCountsStamps: an admin rerun stamps dated/two's versions, then bobr refuses the write of
+// a prompt added in Langfuse since. Each stamp wrote an origin change, so the stopped line counts them.
+func TestImportLangfuseStoppedCountsStamps(t *testing.T) {
+	s, _ := importUnstamped(t)
+	f := datedTwo()
+	f.Prompts = append(f.Prompts, fakelangfuse.FixturePrompt{Name: "dated/zzz", Versions: []langfuse.Prompt{
+		{Type: "text", Prompt: json.RawMessage(`"Text Z."`)},
+	}})
+	lf := fakelangfuse.Start(t, fakelangfuse.WithFixture(f))
+	s.Env["LANGFUSE_SECRET_KEY"] = lf.SecretKey
+	bobr, err := url.Parse(s.Env["BOBR_URL"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(bobr)
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PUT" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"forbidden","message":"this write is refused"}}`))
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer hs.Close()
+	s.Env["BOBR_URL"] = hs.URL
+
+	out, errOut, code := s.CLI(t, importArgs(lf)...)
+	if code != 5 || !strings.Contains(out, "stopped after 0 versions imported and 0 labels moved, 2 origins stamped") {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
 	}
 }
