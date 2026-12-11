@@ -57,7 +57,8 @@ type wireRequest struct {
 	Stream        bool              `json:"stream,omitempty"`
 }
 
-// EncodeRequest writes req as an Anthropic Messages body for t. It never asks for a stream.
+// EncodeRequest writes req as an Anthropic Messages body for t, in the form Vertex takes when t's vendor has platform
+// vertex (vertexBody). It never asks for a stream.
 // Its error is always a *core.VendorError: kind bad_request, or kind privacy (NotSent) when a privacy claim's body
 // field conflicts with one bobr wrote.
 func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
@@ -139,9 +140,16 @@ func wireEncode(req *core.Request, t core.Target, stream bool) ([]byte, error) {
 	if err != nil {
 		return nil, badRequest("the request could not be written as JSON")
 	}
+	// A vertex vendor gets the body Vertex takes (vertexBody) from here on, so the claim merge below checks the
+	// body that is sent and nothing after it drops or replaces a claim field.
+	if t.VendorSpec.Platform == "vertex" {
+		if body, err = vertexBody(body); err != nil {
+			return nil, err
+		}
+	}
 	// tenancy: a privacy claim's request fields go before the caller's Extra, which then cannot undo them. A field
-	// bobr wrote, stream and service_tier included, must hold the claim's value: another fails closed with kind
-	// privacy and NotSent, so nothing is sent and the route tries its next vendor.
+	// bobr wrote, stream, service_tier and Vertex's anthropic_version included, must hold the claim's value:
+	// another fails closed with kind privacy and NotSent, so nothing is sent and the route tries its next vendor.
 	if body, err = base.WithClaimBody(body, t.ExtraBody); err != nil {
 		return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
 			Message: "bobr: the request " + err.Error() + ": the call was not sent"}
@@ -154,8 +162,9 @@ func wireEncode(req *core.Request, t core.Target, stream bool) ([]byte, error) {
 		return nil, badRequest("the request could not be written as JSON")
 	}
 	for k, v := range req.Extra {
-		// stream is the adapter's to set, and only the route sets the service tier a call is billed at.
-		if _, written := top[k]; !written && req.Format == "anthropic" && k != "stream" && k != "service_tier" && json.Valid(v) {
+		// stream is the adapter's to set, only the route sets the service tier a call is billed at, and the route
+		// names the model, which Vertex takes in its URL.
+		if _, written := top[k]; !written && req.Format == "anthropic" && k != "model" && k != "stream" && k != "service_tier" && json.Valid(v) {
 			top[k] = v
 		}
 	}

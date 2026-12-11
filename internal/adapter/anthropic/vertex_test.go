@@ -124,7 +124,7 @@ func vertexJSONEqual(t *testing.T, a, b []byte) bool {
 // vertexFromFirstParty is the first-party body of req for t, made the Vertex way by hand.
 func vertexFromFirstParty(t *testing.T, req *core.Request, target core.Target, stream bool) []byte {
 	t.Helper()
-	b, err := anthropic.EncodeRequest(req, target)
+	b, err := anthropic.EncodeRequest(req, vertexFirstParty(target))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestVertexGoldenBodies(t *testing.T) {
 	// No value is decoded and written again: each field holds the bytes the encoder wrote, escapes included.
 	req := vertexRequests()["request_tools.json"]
 	_, seen := vertexChat(t, vertexTarget, req)
-	firstBody, err := anthropic.EncodeRequest(req, vertexTarget("http://x"))
+	firstBody, err := anthropic.EncodeRequest(req, vertexFirstParty(vertexTarget("http://x")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,6 +257,69 @@ func TestVertexGoldenBodies(t *testing.T) {
 	for k, v := range first {
 		if !bytes.Equal(got[k], v) {
 			t.Errorf("field %s: %s, want the encoder's %s", k, got[k], v)
+		}
+	}
+}
+
+// On Vertex a privacy claim's body fields are checked against the body Vertex gets: no model, since the URL names
+// it, and anthropic_version vertex-2023-10-16. A claim's anthropic_version with another value is refused with kind
+// privacy before anything is sent, on Chat and ChatStream; the same value goes once. A claim's model goes in the
+// body as the claim says. No step after the check drops or replaces a claim field, and a caller's own model and
+// anthropic_version still never go. A security rule.
+func TestVertexClaimBody(t *testing.T) {
+	ep := vertexStart(t, vertexReply(200, vertexGolden(t, "answer_text.json")))
+	ad := anthropic.New(http.DefaultClient)
+	ctx := context.Background()
+	claim := func(kv ...string) core.Target {
+		tg := vertexTarget(ep.URL)
+		tg.ExtraBody = map[string]json.RawMessage{}
+		for i := 0; i < len(kv); i += 2 {
+			tg.ExtraBody[kv[i]] = json.RawMessage(kv[i+1])
+		}
+		return tg
+	}
+	want := "bobr: the request writes anthropic_version, which a privacy claim sets to another value: the call was not sent"
+	tg := claim("zdr", `true`, "anthropic_version", `"bedrock-2023-05-31"`)
+	_, err := ad.Chat(ctx, tg, anthHello())
+	if ve, ok := errors.AsType[*core.VendorError](err); !ok || ve.Kind != core.ErrPrivacy || !ve.NotSent || ve.Message != want {
+		t.Errorf("chat: %v, want a privacy refusal, not sent: %q", err, want)
+	}
+	_, err = ad.ChatStream(ctx, tg, anthHello())
+	if ve, ok := errors.AsType[*core.VendorError](err); !ok || ve.Kind != core.ErrPrivacy || !ve.NotSent || ve.Message != want {
+		t.Errorf("stream: %v, want a privacy refusal, not sent: %q", err, want)
+	}
+	if n := len(ep.requests()); n != 0 {
+		t.Fatalf("%d requests sent, want none", n)
+	}
+
+	req := anthHello()
+	req.Format = "anthropic"
+	req.Extra = map[string]json.RawMessage{"model": json.RawMessage(`"caller-model"`), "anthropic_version": json.RawMessage(`"caller-version"`)}
+	if _, err := ad.Chat(ctx, claim("zdr", `true`, "anthropic_version", `"vertex-2023-10-16"`), req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ad.Chat(ctx, claim("model", `"claude-x@20250101"`), req); err != nil {
+		t.Fatal(err)
+	}
+	got := ep.requests()
+	if len(got) != 2 {
+		t.Fatalf("%d requests, want 2", len(got))
+	}
+	for i, want := range []map[string]any{
+		{"zdr": true, "anthropic_version": "vertex-2023-10-16", "model": nil},
+		{"model": "claude-x@20250101", "anthropic_version": "vertex-2023-10-16"},
+	} {
+		var body map[string]any
+		if err := json.Unmarshal(got[i].Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range want {
+			if body[k] != v {
+				t.Errorf("request %d: %s = %v, want %v: %s", i, k, body[k], v, got[i].Body)
+			}
+		}
+		if bytes.Count(got[i].Body, []byte(`"anthropic_version"`)) != 1 {
+			t.Errorf("request %d: anthropic_version is not there once: %s", i, got[i].Body)
 		}
 	}
 }
