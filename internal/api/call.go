@@ -957,6 +957,14 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 		if e.NotSent { // the adapter refused the call as asked before sending it: no vendor answered, so nothing failed
 			row.Status, row.PrivacyMet = "refused", false
 		}
+		if e.Declined != "" { // the vendor does not take a field the caller set: the fact keeps it out of a gone streak
+			facts := maps.Clone(row.Usage.Facts)
+			if facts == nil {
+				facts = map[string]string{}
+			}
+			facts[core.FactDeclined] = e.Declined
+			row.Usage.Facts = facts
+		}
 		if e.HTTPStatus != 0 {
 			row.HTTPStatus = e.HTTPStatus
 		}

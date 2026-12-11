@@ -398,6 +398,78 @@ func TestImageShapeFieldsWire(t *testing.T) {
 	}
 }
 
+// A 400 that names an image field the call set which not every host takes is unavailable, with the field in
+// Declined, so the route tries its next vendor: by error.param, or by an unknown_parameter or
+// unsupported_parameter code whose message names it. Every other 400 stays bad_request.
+func TestImageDeclinedField(t *testing.T) {
+	shaped := core.ImageRequest{Prompt: "p", AspectRatio: "16:9", Resolution: "4K", OutputFormat: "GIF", FrameCount: 9, FrameDurationMs: 200}
+	answer := func(param, code, msg string) string {
+		b, _ := json.Marshal(map[string]any{"error": map[string]any{"message": msg, "type": "invalid_request_error", "param": param, "code": code}})
+		return string(b)
+	}
+	for _, c := range []struct {
+		name     string
+		req      core.ImageRequest
+		status   int
+		body     string
+		kind     core.ErrorKind
+		declined string
+	}{
+		{"unknown aspect_ratio", shaped, 400, answer("aspect_ratio", "unknown_parameter", "Unknown parameter: 'aspect_ratio'."),
+			core.ErrUnavailable, "aspect_ratio"},
+		{"unsupported resolution, no param", shaped, 400, `{"error":{"message":"Unsupported parameter: 'resolution' is not supported with this model.","param":null,"code":"unsupported_parameter"}}`,
+			core.ErrUnavailable, "resolution"},
+		{"frame_count by param alone", shaped, 400, answer("frame_count", "invalid_value", "Invalid value: 9."),
+			core.ErrUnavailable, "frame_count"},
+		{"frame_duration_ms by message", shaped, 400, answer("", "unknown_parameter", "Unrecognized request argument supplied: frame_duration_ms"),
+			core.ErrUnavailable, "frame_duration_ms"},
+		{"gif output_format", shaped, 400, answer("output_format", "invalid_value", "Invalid value: 'gif'."),
+			core.ErrUnavailable, "output_format"},
+		{"png output_format", core.ImageRequest{Prompt: "p", OutputFormat: "png"}, 400, answer("output_format", "invalid_value", "Invalid value: 'png'."),
+			core.ErrBadRequest, ""},
+		{"a field the call did not set", core.ImageRequest{Prompt: "p"}, 400, answer("aspect_ratio", "unknown_parameter", "Unknown parameter: 'aspect_ratio'."),
+			core.ErrBadRequest, ""},
+		{"another field", shaped, 400, answer("quality", "invalid_value", "Invalid value: 'hd'."), core.ErrBadRequest, ""},
+		{"a longer name in the message", core.ImageRequest{Prompt: "p", Resolution: "4K"}, 400,
+			answer("", "unknown_parameter", "Unknown parameter: 'output_resolution'."), core.ErrBadRequest, ""},
+		{"the field named with another code", shaped, 400, answer("", "invalid_request", "aspect_ratio must be one of 1:1, 3:2."),
+			core.ErrBadRequest, ""},
+		{"a 422", shaped, 422, answer("aspect_ratio", "unknown_parameter", "Unknown parameter: 'aspect_ratio'."), core.ErrBadRequest, ""},
+		{"moderation stays refused", shaped, 400, answer("aspect_ratio", "moderation_blocked", "Your request was rejected."), core.ErrRefused, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv, got := imageServer(t, c.status, nil, []byte(c.body))
+			out, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), &c.req)
+			var ve *core.VendorError
+			if out != nil || !errors.As(err, &ve) {
+				t.Fatalf("got %+v, %v; want only a *core.VendorError", out, err)
+			}
+			if ve.Kind != c.kind || ve.Declined != c.declined || ve.HTTPStatus != c.status || ve.NotSent {
+				t.Fatalf("got kind %s, declined %q, status %d, not sent %v; want %s, %q, %d, sent", ve.Kind, ve.Declined, ve.HTTPStatus,
+					ve.NotSent, c.kind, c.declined, c.status)
+			}
+			if r := <-got; r.Path != "/v1/images/generations" {
+				t.Fatalf("posted to %s", r.Path)
+			}
+		})
+	}
+}
+
+func TestNamesWord(t *testing.T) {
+	for _, c := range []struct {
+		s    string
+		want bool
+	}{
+		{"resolution", true}, {"Unknown parameter: 'resolution'.", true}, {"image.resolution is not supported", true},
+		{"output_resolution", false}, {"resolution2", false}, {"Resolution", false},
+		{"output_resolution and resolution", true}, {"", false},
+	} {
+		if got := namesWord(c.s, "resolution"); got != c.want {
+			t.Errorf("namesWord(%q) = %v, want %v", c.s, got, c.want)
+		}
+	}
+}
+
 // providerOptionsTarget is an imageTarget whose dialect sends image options under providerOptions.<maker>, with a
 // request claim that writes providerOptions.gateway.disallowPromptTraining, as an AI-SDK gateway's no-training switch.
 func providerOptionsTarget(srv *httptest.Server, vendorModel string) core.Target {

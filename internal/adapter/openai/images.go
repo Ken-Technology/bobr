@@ -93,7 +93,8 @@ type imageUsage struct {
 // Image posts to t.BaseURL (trailing "/" trimmed) + "/images/generations", the image API of OpenAI and of every
 // host that copies it; an edit (a request with reference images) posts the JSON edit body, images and mask as
 // {"image_url": ...} objects, to "/images/edits" instead. Every failure is a *core.VendorError. A 200 answer with
-// no image comes back as the response, which carries the usage, together with an empty_output error. An image the
+// no image comes back as the response, which carries the usage, together with an empty_output error. A 400 that
+// names an image field the call set which not every host takes is unavailable (imageClassify). An image the
 // vendor answers by URL is passed on as that URL, never fetched; a reference image goes as the caller sent it. A
 // dialect with image_options provider_options moves the output options under providerOptions.<maker>
 // (imageProviderOptions), and a privacy claim's body merges into an object the body already holds (withClaimDeep).
@@ -140,7 +141,7 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 		return nil, err
 	}
 	if status < 200 || status > 299 {
-		return nil, imageClassify(status, h, raw)
+		return nil, imageClassify(status, h, raw, req)
 	}
 	return imageDecode(status, raw, req)
 }
@@ -226,19 +227,79 @@ func imageNewRequest(ctx context.Context, t core.Target, path string, body []byt
 	return hr, nil
 }
 
-// imageClassify is classify, with one more rule: error.code moderation_blocked, what gpt-image-1 answers to a
-// prompt its safety system blocks, is refused rather than bad_request.
-func imageClassify(status int, h http.Header, body []byte) *core.VendorError {
+// imageClassify is classify, with two more rules for a bad_request. error.code moderation_blocked, what gpt-image-1
+// answers to a prompt its safety system blocks, is refused. And a 400 that names an image field req sets which not
+// every host takes (imageDeclined) is unavailable, declined: this host does not take the field, so the route tries
+// its next vendor, which may.
+func imageClassify(status int, h http.Header, body []byte, req *core.ImageRequest) *core.VendorError {
 	ve := classify(status, h, body)
 	var e struct {
 		Error struct {
-			Code any `json:"code"`
+			Message json.RawMessage `json:"message"`
+			Param   json.RawMessage `json:"param"`
+			Code    json.RawMessage `json:"code"`
 		} `json:"error"`
 	}
-	if ve.Kind == core.ErrBadRequest && json.Unmarshal(body, &e) == nil && e.Error.Code == "moderation_blocked" {
+	if ve.Kind != core.ErrBadRequest || json.Unmarshal(body, &e) != nil {
+		return ve
+	}
+	code := imageLenient[string](e.Error.Code)
+	switch {
+	case code == "moderation_blocked":
 		ve.Kind = core.ErrRefused
+	case status == http.StatusBadRequest:
+		if f := imageDeclined(req, imageLenient[string](e.Error.Param), code, imageLenient[string](e.Error.Message)); f != "" {
+			ve.Kind, ve.Declined = core.ErrUnavailable, f
+		}
 	}
 	return ve
+}
+
+// imageDeclined names the field req sets that a 400 answer says the host does not take, "" for none: the answer's
+// error.param is the field, or its error.code is unknown_parameter or unsupported_parameter and its message names
+// the field as a whole word. The fields are those not every host takes: aspect_ratio, resolution, frame_count,
+// frame_duration_ms, and output_format when it asks for a GIF.
+func imageDeclined(req *core.ImageRequest, param, code, msg string) string {
+	unknown := code == "unknown_parameter" || code == "unsupported_parameter"
+	for _, f := range [...]struct {
+		name string
+		set  bool
+	}{
+		{"aspect_ratio", req.AspectRatio != ""},
+		{"resolution", req.Resolution != ""},
+		{"frame_count", req.FrameCount > 0},
+		{"frame_duration_ms", req.FrameDurationMs > 0},
+		{"output_format", strings.EqualFold(req.OutputFormat, "gif")},
+	} {
+		if f.set && (param == f.name || unknown && namesWord(msg, f.name)) {
+			return f.name
+		}
+	}
+	return ""
+}
+
+// namesWord reports whether s holds word with no letter, digit or '_' right before or after it, so
+// "Unknown parameter: 'resolution'" names resolution and "output_resolution" does not.
+func namesWord(s, word string) bool {
+	inWord := func(i int) bool {
+		if i < 0 || i >= len(s) {
+			return false
+		}
+		b := s[i]
+		return b == '_' || '0' <= b && b <= '9' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z'
+	}
+	for i := 0; i < len(s); {
+		j := strings.Index(s[i:], word)
+		if j < 0 {
+			return false
+		}
+		j += i
+		if !inWord(j-1) && !inWord(j+len(word)) {
+			return true
+		}
+		i = j + 1
+	}
+	return false
 }
 
 // imageDecode reads a 2xx image answer: one canonical image for each data element, as the vendor gave it.

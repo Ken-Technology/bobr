@@ -1,0 +1,127 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+// declinedImageRoute is a server whose operation art.shape routes model img-f to host-a, then host-b: two fake
+// vendors behind the openai adapter, each its own tier, priced 0.04 an image.
+func declinedImageRoute(t *testing.T) (srv *servertest.Server, hostA, hostB *fakevendor.Vendor) {
+	t.Helper()
+	srv = servertest.Start(t)
+	hosts := map[string]*fakevendor.Vendor{}
+	for _, name := range []string{"host-a", "host-b"} {
+		fv := fakevendor.Start(t)
+		fv.Key = "k-" + name
+		srv.MustCLI(t, "vendor", "add", name, "--adapter", "openai", "--base-url", fv.URL+"/v1")
+		srv.MustCLI(t, "vendor", "key", "set", name, "--value", "k-"+name)
+		hosts[name] = fv
+	}
+	spec := `{"spec":{"types":["image"],"price":{"per_unit":0.04,"unit_kind":"image"},"route":[` +
+		`{"vendors":[{"vendor":"host-a","vendor_model":"img-1"}]},{"vendors":[{"vendor":"host-b","vendor_model":"img-1"}]}]}}`
+	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/img-f", spec, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("model img-f: %d %s", resp.StatusCode, body)
+	}
+	srv.MustCLI(t, "group", "add", "art")
+	srv.MustCLI(t, "op", "add", "art.shape", "--group", "art", "--type", "image", "--model", "img-f")
+	return srv, hosts["host-a"], hosts["host-b"]
+}
+
+// sentImageFields reads the aspect_ratio and resolution of an image body a fake vendor got.
+func sentImageFields(t *testing.T, body []byte) (ratio, resolution string) {
+	t.Helper()
+	var sent struct {
+		AspectRatio string `json:"aspect_ratio"`
+		Resolution  string `json:"resolution"`
+	}
+	if err := json.Unmarshal(body, &sent); err != nil {
+		t.Fatal(err)
+	}
+	return sent.AspectRatio, sent.Resolution
+}
+
+// A host that refuses an image field the call set (OpenAI's 400 unknown_parameter) is skipped: the route moves on
+// to the next vendor, which takes it, and the caller gets its image. The refused attempt's row is unavailable with
+// the fact declined, and such refusals never open host-a's circuit, so a call without the field still goes to
+// host-a.
+func TestImageFieldRefusedByHostMovesOn(t *testing.T) {
+	srv, hostA, hostB := declinedImageRoute(t)
+	refuse := fakevendor.Reply{Status: http.StatusBadRequest, Path: "/v1/images/generations", Contains: "16:9",
+		Body: `{"error":{"message":"Unknown parameter: 'aspect_ratio'.","type":"invalid_request_error","param":"aspect_ratio","code":"unknown_parameter"}}`}
+	const calls = 6 // more than the 5 failures in a row that open a circuit
+	for range calls {
+		hostA.Script(refuse)
+	}
+
+	for i := range calls {
+		resp, body := srv.Do(t, "POST", "/v1/images/generations", `{"model":"img-f","prompt":"p","aspect_ratio":"16:9"}`,
+			core.HeaderOperation, "art.shape")
+		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "host-b" {
+			t.Fatalf("call %d: %d from %q: %s", i+1, resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+		}
+		if i > 0 {
+			continue
+		}
+		rows := rowsOf(t, srv, resp)
+		if len(rows) != 2 {
+			t.Fatalf("rows %+v, want two attempts", rows)
+		}
+		byAttempt := map[int]core.CallRow{rows[0].Attempt: rows[0], rows[1].Attempt: rows[1]}
+		a, b := byAttempt[1], byAttempt[2]
+		if a.Vendor != "host-a" || a.Status != "error" || a.ErrorKind != core.ErrUnavailable || a.HTTPStatus != 400 ||
+			a.Usage.Facts[core.FactDeclined] != "aspect_ratio" || a.CostUSD != 0 {
+			t.Fatalf("host-a's row %+v", a)
+		}
+		if b.Vendor != "host-b" || b.Status != "ok" || !b.FellBack || b.Usage.Units != 1 || b.CostUSD != 0.04 {
+			t.Fatalf("host-b's row %+v", b)
+		}
+	}
+	if got := hostB.Requests(); len(got) != calls {
+		t.Fatalf("host-b got %d requests, want %d", len(got), calls)
+	} else if ratio, _ := sentImageFields(t, got[0].Body); ratio != "16:9" {
+		t.Fatalf("host-b got %s", got[0].Body)
+	}
+
+	resp, body := srv.Do(t, "POST", "/v1/images/generations", `{"model":"img-f","prompt":"p"}`, core.HeaderOperation, "art.shape")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "host-a" {
+		t.Fatalf("a call without the field: %d from %q, want host-a: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+	}
+	if got := len(hostA.Requests()); got != calls+1 {
+		t.Fatalf("host-a got %d requests, want %d", got, calls+1)
+	}
+}
+
+// A host that ignores an image field it does not take answers its default shape, as a success, billed: bobr sends
+// the field as the caller set it and cannot tell. This is documented: a route should list only hosts that take the
+// fields its callers set.
+func TestImageFieldIgnoredByHostIsSuccess(t *testing.T) {
+	srv, hostA, hostB := declinedImageRoute(t)
+	resp, body := srv.Do(t, "POST", "/v1/images/generations", `{"model":"img-f","prompt":"p","aspect_ratio":"16:9","resolution":"4K"}`,
+		core.HeaderOperation, "art.shape")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "host-a" {
+		t.Fatalf("%d from %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+	}
+	got := hostA.Requests()
+	if len(got) != 1 {
+		t.Fatalf("host-a got %d requests", len(got))
+	}
+	if ratio, res := sentImageFields(t, got[0].Body); ratio != "16:9" || res != "4K" {
+		t.Fatalf("host-a got %s", got[0].Body)
+	}
+	if n := len(hostB.Requests()); n != 0 {
+		t.Fatalf("host-b got %d requests", n)
+	}
+	row := oneRow(t, srv, resp)
+	if row.Status != "ok" || row.Usage.Units != 1 || row.CostUSD != 0.04 {
+		t.Fatalf("row %+v", row)
+	}
+}
