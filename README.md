@@ -25,7 +25,7 @@ Store: Postgres in Docker container bobr-up-1a2b3c4d5e6f, data in volume bobr-up
 Admin key (saved to ~/.config/bobr/config.json, shown once): bobr_...
 ```
 
-bobr runs in your own process, on `127.0.0.1`. Postgres 17 runs in a Docker container that `bobr up` starts, reuses and stops, with the image `compose.yaml` pins; the first start pulls it. What it makes:
+bobr runs in your own process, on `127.0.0.1`. Postgres 17 runs in a Docker container that `bobr up` starts, reuses and stops, with the image `compose.yaml` pins; the first start pulls it, up to three times when the registry fails a pull. What it makes:
 
 - **The folder** `~/.bobr` (mode 0700) holds `master.key`, which seals the vendor keys bobr stores, `postgres.password`, the lock file `up.lock` and the ledger's spill file. Keep the two keys: without them the data in the volume cannot be read.
 - **In Docker:** the container `bobr-up-<h>` and its volume `bobr-up-<h>-data`, where `<h>` is the first 12 hex digits of the SHA-256 of the folder's absolute path, so each folder has its own. Postgres listens on `127.0.0.1` at a port Docker picks.
@@ -48,7 +48,7 @@ bobr calls list
 | `--no-open` | do not open the browser |
 | `--json` | print `{"url", "container", "volume", "admin_key", "config_path"}` in place of the three lines |
 
-Ctrl-C stops bobr, the fake vendor and the container. The volume keeps the data, so the next `bobr up` starts where you left off and prints no key. A second `bobr up` on the same folder exits 1 with "already running". To remove a local start, run `docker rm -f <container> && docker volume rm <volume>` with the names it printed, then delete the folder. [Observability](docs/observability.md#moving-to-a-server) shows how to move a local start's registry and calls to a server.
+Ctrl-C stops bobr, the fake vendor and the container. The volume keeps the data, so the next `bobr up` starts where you left off and prints no key. A second `bobr up` on the same folder exits 1 with "already running". A port another process holds fails at once, with exit 1 and its address, before Docker pulls or starts anything; `bobr up` holds its port from then on, so no other process can take it while Postgres starts. To remove a local start, run `docker rm -f <container> && docker volume rm <volume>` with the names it printed, then delete the folder. [Observability](docs/observability.md#moving-to-a-server) shows how to move a local start's registry and calls to a server.
 
 ## Run from source
 
