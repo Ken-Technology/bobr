@@ -11613,8 +11613,19 @@ export interface components {
              *     `playground-`) spend in one UTC day. Absent, 0 or below means 5.
              */
             playground_daily_cap_usd?: number;
-            /** @description How many days eval outputs are kept. Absent, 0 or below means 90. */
+            /**
+             * @description How many days the eval outputs bobr generates are kept, from the
+             *     run's start. Absent, 0 or below means 90. Imported outputs follow
+             *     `imported_output_days` instead.
+             */
             output_days?: number;
+            /**
+             * @description How many days the outputs of an eval import are kept, from the
+             *     import, whatever the run's own date. Absent or 0 keeps them: an
+             *     import is the only copy of that history. Applies to imports made
+             *     after it is set.
+             */
+            imported_output_days?: number;
         };
         /**
          * @description A dataset of cases to run, or of a rubric's labelled examples.

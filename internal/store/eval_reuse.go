@@ -99,8 +99,8 @@ func (s *PG) FindVerdict(ctx context.Context, k core.EvalKeys, project string, k
 }
 
 // ExpireOutputs clears the output of every result whose output_expires_at is at or before now, and the
-// reason of its scores, 1,000 results per transaction until none is left. Numbers, states and
-// fingerprints stay. It answers how many results it cleared.
+// reason of its scores, 1,000 results per transaction until none is left. A result with no
+// output_expires_at never expires. Numbers, states and fingerprints stay. It answers how many results it cleared.
 func (s *PG) ExpireOutputs(ctx context.Context, now time.Time) (deleted int64, err error) {
 	for {
 		var n int

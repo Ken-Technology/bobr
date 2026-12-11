@@ -430,12 +430,15 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 	if err := checkImportedRun(r); err != nil {
 		return nil, 0, 0, err
 	}
-	days, err := a.outputDays(ctx, p.Project)
+	tests, err := a.testSettings(ctx, p.Project)
 	if err != nil {
 		return nil, 0, 0, err
 	}
 	now := time.Now().UTC()
-	expires := now.AddDate(0, 0, days) // counted from the import, whatever the run's own date
+	// An import is the only copy of that history, so tests.output_days, made for outputs a run can generate again,
+	// does not apply: its outputs expire tests.imported_output_days after the import, whatever the run's own date,
+	// and with that setting absent, never.
+	expires := tests.ImportedOutputExpiry(now)
 	finished := now
 	if r.At != nil {
 		finished = *r.At
@@ -489,7 +492,7 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 			}
 		}
 		if res.Output != nil {
-			res.OutputExpiresAt = &expires
+			res.OutputExpiresAt = expires
 		}
 		for _, sc := range in.Scores {
 			state := sc.State
@@ -525,20 +528,20 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 	return run, results, scores, nil
 }
 
-// outputDays is how many days the project keeps eval outputs: settings tests.output_days, else its default.
-func (a *API) outputDays(ctx context.Context, project string) (int, error) {
+// testSettings is the project's settings tests, nil when it has none.
+func (a *API) testSettings(ctx context.Context, project string) (*core.TestSettings, error) {
 	obj, err := a.p.Store.GetObject(ctx, project, core.KindSettings, "project")
 	switch {
 	case errors.Is(err, core.ErrNotFound):
-		return (*core.TestSettings)(nil).OutputDaysOrDefault(), nil
+		return nil, nil
 	case err != nil:
-		return 0, err
+		return nil, err
 	}
 	var spec core.SettingsSpec
 	if err := json.Unmarshal(obj.Spec, &spec); err != nil {
-		return 0, fmt.Errorf("the settings of project %s do not decode: %w", project, err)
+		return nil, fmt.Errorf("the settings of project %s do not decode: %w", project, err)
 	}
-	return spec.Tests.OutputDaysOrDefault(), nil
+	return spec.Tests, nil
 }
 
 // importSummary is an imported run's summary, by the rules of a server run's (summarize in internal/eval): a

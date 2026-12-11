@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The example specs of the evals contract, as JSON.
@@ -118,6 +119,19 @@ func TestEvalKindsInLists(t *testing.T) {
 		if !slices.Contains(ChangeOnlyKinds, k) {
 			t.Errorf("ChangeOnlyKinds %v has no %s", ChangeOnlyKinds, k)
 		}
+	}
+}
+
+// An imported output expires tests.imported_output_days after the import, and never with the setting absent or 0.
+func TestImportedOutputExpiry(t *testing.T) {
+	now := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	for _, ts := range []*TestSettings{nil, {}, {OutputDays: 7}} {
+		if got := ts.ImportedOutputExpiry(now); got != nil {
+			t.Errorf("%+v: expires at %v, want never", ts, got)
+		}
+	}
+	if got := (&TestSettings{OutputDays: 7, ImportedOutputDays: 30}).ImportedOutputExpiry(now); got == nil || !got.Equal(now.AddDate(0, 0, 30)) {
+		t.Errorf("30 days: expires at %v, want %s", got, now.AddDate(0, 0, 30))
 	}
 }
 
@@ -466,8 +480,8 @@ var (
 )
 
 var evContractCases = []contractCase{
-	{name: "TestSettings", value: TestSettings{RunCapUSD: 5, DailyCapUSD: 50, PlaygroundDailyCapUSD: 5, OutputDays: 90},
-		keys: "run_cap_usd daily_cap_usd playground_daily_cap_usd output_days", always: ""},
+	{name: "TestSettings", value: TestSettings{RunCapUSD: 5, DailyCapUSD: 50, PlaygroundDailyCapUSD: 5, OutputDays: 90, ImportedOutputDays: 365},
+		keys: "run_cap_usd daily_cap_usd playground_daily_cap_usd output_days imported_output_days", always: ""},
 	{name: "RubricSpec", value: func() RubricSpec { r := evRubricV; r.Subject = SubjectTrace; return r }(),
 		keys: "instructions criteria codes calibration subject", always: "criteria"},
 	{name: "Criterion", value: evCriterion, keys: "name question choices ordinal weight", always: "name question choices ordinal"},

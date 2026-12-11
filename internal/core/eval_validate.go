@@ -16,6 +16,10 @@ import (
 // The counters hold amounts below 1e9.
 const MaxCapUSD = 1_000_000
 
+// MaxImportedOutputDays is the largest tests.imported_output_days, 100 years, which keeps every expiry a database
+// time. 0 keeps imported outputs forever.
+const MaxImportedOutputDays = 36_500
+
 // The checks of the evals specs, in field order. A zero value a field documents as its default passes: each check
 // applies to the value with its default filled. A message quotes names and numbers only, never text such as a
 // question, a template or a pattern.
