@@ -57,6 +57,28 @@ curl -s "$BOBR_URL/v1/audio/speech" -H "Authorization: Bearer $BOBR_KEY" \
   -d '{"input": "Thanks for your time today.", "voice": "alloy"}' -o reply.mp3
 ```
 
+`speed` (0.25 to 4) and `instructions` are OpenAI's. `voice_settings` is an object of voice settings, each key optional, at least one set: `stability`, `similarity_boost` and `style` (each a number from 0 to 1), `use_speaker_boost` (true or false) and `speed` (0.25 to 4). Another key, a wrong type or a value out of range is 400 `invalid` naming the key. bobr adds no defaults: a key you leave out is not sent. A key set to `null` counts as left out.
+
+```sh
+curl -s "$BOBR_URL/v1/audio/speech" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: call.voice' -H 'Content-Type: application/json' \
+  -d '{"input": "Thanks for your time today.", "voice": "v-123", "speed": 1.1,
+       "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}' -o reply.mp3
+```
+
+What each adapter sends:
+
+| Adapter | `speed` | `voice_settings` | `instructions` |
+| -- | -- | -- | -- |
+| `openai` (and every host on it) | sent | `unavailable` | sent |
+| `deepgram` | sent as the query parameter `speed` | `unavailable`: send `speed` | not sent |
+| `elevenlabs` | sent as `voice_settings.speed`, unless `voice_settings.speed` is set, which wins | sent with exactly the keys set | not sent |
+| `wire` | sent | `unavailable` (not part of the wire protocol yet) | sent |
+
+**A field an adapter cannot send is never dropped.** The adapter answers `unavailable` before any vendor call, so the route tries its next vendor; with none left, the call fails with 502 `unavailable`. bobr does not check a vendor's own ranges (Deepgram's speed range, for one): the vendor's 400 is `bad_request`, as for any field.
+
+**Deepgram's voices are models.** A `voice` that starts with `aura-` or `flux-` is the model sent, else the vendor model is. A model that starts with `flux-` posts to Deepgram's `/v2/speak`, any other to `/v1/speak`, with the same query, body and headers.
+
 **OCR.** A document or an image, as a URL or a base64 data URI. It goes to the vendor as it is: bobr fetches nothing for OCR.
 
 ```sh
@@ -176,9 +198,9 @@ The write is checked: the vendor's adapter must serve chat, the model's types mu
 error: invalid: model judge-chat: vendor fake-a: via chat needs json_schema in the capabilities
 ```
 
-**Evaluation through chat** sends one chat request built from the template `eval/v1`, at temperature 0, and asks for JSON that follows a schema built from the questions. A model that takes no temperature, as most reasoning models, gets none: its capabilities say `no_temperature: true` (the route vendor's own `capabilities` when set, else the model's), which a model built from the catalog takes from models.dev's `temperature: false`. The answer goes through the same checks. Its probabilities are `stated`: the model wrote them, they were not computed from it. The call is billed by tokens at the model's chat price, and its usage carries the fact `bridge=eval/v1`.
+**Evaluation through chat** sends one chat request built from the template `eval/v1`, at temperature 0, and asks for JSON that follows a schema built from the questions. A model that takes no temperature, as most reasoning models, gets none: the route vendor's own `no_temperature` when set, else its capabilities say `no_temperature: true` (the route vendor's own `capabilities` when set, else the model's), which a model built from the catalog takes from models.dev's `temperature: false`. This is not only the bridges' rule: every chat adapter (openai, anthropic, gemini, bedrock, wire, mapped, and the batch lines they encode) leaves the caller's temperature out of the vendor request at such an entry. The answer goes through the same checks. Its probabilities are `stated`: the model wrote them, they were not computed from it. The call is billed by tokens at the model's chat price, and its usage carries the fact `bridge=eval/v1`.
 
-**OCR through chat** sends one chat request built from the template `ocr/v1`, at temperature 0 unless the capabilities say `no_temperature: true`, as for an evaluation. A `document_url` goes as a document part and an `image_url` as an image part, each with the caller's URL or data URI unchanged. The units are the pages the model returned, kind `page`, but the call is billed by its tokens, and its usage carries the fact `bridge=ocr/v1`. A per-page price is never applied to a bridged call: on a price with no token rates it costs 0, as an `estimate`. When the model is priced per page only, give its `via: chat` route vendor a `price` with token rates.
+**OCR through chat** sends one chat request built from the template `ocr/v1`, at temperature 0 unless the entry takes no temperature, as for an evaluation. A `document_url` goes as a document part and an `image_url` as an image part, each with the caller's URL or data URI unchanged. The units are the pages the model returned, kind `page`, but the call is billed by its tokens, and its usage carries the fact `bridge=ocr/v1`. A per-page price is never applied to a bridged call: on a price with no token rates it costs 0, as an `estimate`. When the model is priced per page only, give its `via: chat` route vendor a `price` with token rates.
 
 **Which chat adapters take a document part.** `gemini` does: a data URI goes inline and an http or https URL as a file URI. `anthropic` takes a base64 PDF data URI (`data:application/pdf;base64,...`, its scheme and media type in any case) as a `document` block with a `base64` source and an https URL as one with a `url` source, which the vendor fetches itself; the file name becomes the block's `title`, and a cache hint its `cache_control`, kept however few bytes the document takes in the request, since the vendor counts every page at over a thousand tokens. `openai` takes a base64 PDF data URI only, as a `file` part (`file.file_data`, sent as `data:application/pdf;base64,<data>`, and `file.filename`: the part's file name, else `document.pdf`), and refuses a URL with `bad_request` before any request. The `openai` adapter serves every OpenAI-format host, and only a host that reads file input takes the part; another answers with its own error, whose kind its status code decides. Any other document (another media type, or another URL scheme on `anthropic`) is `bad_request` too, and `bedrock` refuses every document part. A `bad_request` stops the call, so a document URL needs every vendor on its route to take URLs: in a tier that mixes `openai` with `anthropic` or `gemini`, the vendor picked first decides whether the call answers or gets 400, and a fall back to `openai` after another vendor failed ends in 400. Send the PDF as a data URI, or give the `openai` route vendor an `on` rule that moves `bad_request` to `next_vendor`. All of them take an image part, so an `image_url` OCR works through any of them (`bedrock` only takes a base64 data URI).
 
@@ -212,6 +234,7 @@ A model's `price` bills tokens per million, units per unit, or both. See [api/op
 - **`units_counted`.** When bobr counted the units or the tokens itself because the vendor reported none (speech characters, a stream with no usage), a cost above 0 is an `estimate`.
 - **Facts.** An adapter may set facts on a usage, such as `size`, `quality`, `voice`, `language`, `diarize` and `bridge`. Only adapters set them, never from request text: at most 8 keys, each key and value at most 64 characters.
 - **`unit_rules`.** A unit price can depend on the facts. The first rule whose every `when` entry equals the call's fact sets the price per unit; else `per_unit` does.
+- **`included`.** A price with `included: true` is paid by your plan or a free allowance: each call costs 0 with cost source `subscription`, so it never counts in `unpriced_calls`, and its units are still recorded. A vendor-reported cost still wins. It takes no rate and no unit rule; `unit_kind` and `unit_name` may label the units.
 
 ```yaml
 price:
@@ -234,6 +257,7 @@ With this price, two images at `1024x1792` cost 0.16 and one at the default size
 bobr price set img-1 --per-unit 0.04 --unit-kind image \
   --rule 'size=1024x1792:0.08' --rule 'size=1024x1024,quality=hd:0.08' --reason "image prices by size"
 bobr price set judge-1 --per-unit 0.01 --unit-kind vendor_unit --unit-name credits --reason "judge-x bills credits"
+bobr price set judge-1 --clear --included --unit-kind vendor_unit --unit-name credits --reason "judge-x calls are in our plan"
 bobr price set omni-1 --input 2.5 --output 10 --audio-input 40 --audio-output 80 --image-input 5 --image-output 40 \
   --reason "omni-1 prices by modality"
 ```

@@ -64,6 +64,7 @@ class Price(TypedDict, total=False):
     source_url: str
     as_of: str
     source: str
+    included: bool
 
 
 class VendorEndpoint(TypedDict, total=False):

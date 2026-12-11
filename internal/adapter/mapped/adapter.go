@@ -75,8 +75,14 @@ const maxAnswer = 32 << 20
 // maxRetryAfter caps the wait a vendor asks for.
 const maxRetryAfter = time.Hour
 
-// Chat serves a chat call (not streamed) through the chat mapping.
+// Chat serves a chat call (not streamed) through the chat mapping. The mapping's req carries no temperature when
+// the target takes none; the caller's request is not changed.
 func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*core.Response, error) {
+	if t.NoTemperature && req.Temperature != nil {
+		c := *req
+		c.Temperature = nil
+		req = &c
+	}
 	out, err := call[core.Response](ctx, a, t, core.TypeChat, req)
 	if out != nil && out.VendorModel == "" {
 		out.VendorModel = t.VendorModel
@@ -146,6 +152,11 @@ func (a *Adapter) do(ctx context.Context, t core.Target, typ core.OperationType,
 			return nil, transportError(ctx, ctx.Err(), false)
 		}
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: fmt.Sprintf("bobr: mapping.%s.request: %v", typ, err)}
+	}
+	// tenancy: a met privacy claim's body fields. A field the mapping contradicts fails closed: nothing is sent.
+	if body, err = withClaimBody(body, t.ExtraBody); err != nil {
+		return nil, &core.VendorError{Kind: core.ErrPrivacy,
+			Message: fmt.Sprintf("bobr: mapping.%s.request %v: the call was not sent", typ, err)}
 	}
 
 	hr, err := newRequest(ctx, t, m, body)

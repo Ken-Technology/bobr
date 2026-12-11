@@ -74,6 +74,7 @@ func init() {
 			{Name: "trace-where", Kind: ArgString, Help: "with --from-calls: only the calls of the traces this trace filter matches, like name:support-bot; at most 1000 traces, sensitive ones skipped"},
 			{Name: "from-traces", Kind: ArgBool, Help: "make one case of each trace, or of each session on a session dataset"},
 			{Name: "where", Kind: ArgString, Help: "the trace filter that picks the traces, with --since; at most 1000 traces read"},
+			{Name: "at", Kind: ArgString, Help: "with --file: date the cases at this RFC 3339 time, for history from another tool; an empty dataset is dated then too. Needs an admin key"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {
@@ -93,6 +94,8 @@ func init() {
 				return Request{}, fmt.Errorf("--trace-where goes with --from-calls")
 			case v.String("where") != "" && !fromTraces:
 				return Request{}, fmt.Errorf("--where goes with --from-traces")
+			case v.String("at") != "" && (fromCalls || fromTraces):
+				return Request{}, fmt.Errorf("--at goes with --file")
 			case fromCalls:
 				return fromCallsRequest(v, time.Now())
 			case fromTraces:
@@ -109,7 +112,14 @@ func init() {
 			if err != nil {
 				return Request{}, err
 			}
-			return Request{Method: "POST", Path: datasetPath(v.String("name")) + "/cases", Body: cases}, nil
+			req := Request{Method: "POST", Path: datasetPath(v.String("name")) + "/cases", Body: cases}
+			if at := v.String("at"); at != "" {
+				if _, err := time.Parse(time.RFC3339Nano, at); err != nil {
+					return Request{}, fmt.Errorf("--at must be an RFC 3339 time, like 2025-03-01T10:00:00Z")
+				}
+				req.Query = url.Values{"at": {at}}
+			}
+			return req, nil
 		},
 		Print: printDatasetAdd,
 	})

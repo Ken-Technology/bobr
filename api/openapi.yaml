@@ -2929,6 +2929,16 @@ paths:
         - $ref: "#/components/parameters/Reason"
         - $ref: "#/components/parameters/OnBehalfOf"
         - $ref: "#/components/parameters/DryRun"
+        - name: at
+          in: query
+          description: |
+            Date the write at this RFC 3339 time, for history from another tool: the cases' valid_from, the
+            valid_to of rows it closes and its change row. The dataset's created_at becomes at when it holds no
+            case yet or was created after at. Admin keys only (403 `forbidden`). After 2000-01-01T00:00:00Z and not
+            after now. A dataset holding a case valid after at answers 409 `conflict`.
+          schema:
+            type: string
+            format: date-time
       requestBody:
         required: true
         content:
@@ -2956,6 +2966,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/eval/datasets/{name}/cases/{case}:
     parameters:
@@ -12053,6 +12065,13 @@ components:
             - catalog
             - listing
             - carried
+        included:
+          type: boolean
+          description: |
+            The operator's plan or allowance pays for these calls: each costs
+            0, with cost source `subscription`, unless the vendor reported a
+            cost. Takes no rate and no unit rule; `unit_kind` and `unit_name`
+            may still label the units.
     Capabilities:
       type: object
       additionalProperties: false
@@ -12151,6 +12170,12 @@ components:
           $ref: "#/components/schemas/Price"
         capabilities:
           $ref: "#/components/schemas/Capabilities"
+        no_temperature:
+          type: boolean
+          description: |
+            true: a call at this entry sends no temperature. false: it sends
+            its temperature even when the capabilities say no_temperature.
+            Unset: the entry's capabilities when set, else the model's.
         timeout_ms:
           type: integer
           minimum: 0
@@ -13170,6 +13195,23 @@ components:
           type: integer
           minimum: 0
           description: The time a cancel is assumed to take to finish. 0 means 10.
+        upload_path:
+          type: string
+          pattern: "^/[A-Za-z0-9/._-]{1,127}$"
+          description: |
+            The openai batch API only: the path the batch file is uploaded
+            to, under the vendor's base URL. Absent means /files. No "..".
+        file_purpose:
+          type: string
+          pattern: "^[a-z0-9_-]{1,64}$"
+          description: The openai batch API only. The upload's purpose field. Absent means batch.
+        file_name_field:
+          type: string
+          pattern: "^[a-z0-9_-]{1,64}$"
+          description: |
+            The openai batch API only: a form field the upload adds, holding
+            the file's name, for a vendor that asks for one. Absent sends none.
+            Never file or purpose.
     FlexPolicy:
       type: object
       description: When a native call runs on the flex lane first. A narrower level's flex replaces the wider one whole.
@@ -17758,8 +17800,43 @@ components:
           type: number
           minimum: 0.25
           maximum: 4
+          description: |
+            Sent to every vendor that takes a speed; Deepgram and ElevenLabs
+            apply their own ranges.
         instructions:
           type: string
+        voice_settings:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          description: |
+            Voice settings, sent with exactly the keys set: bobr adds no
+            defaults, and a key set to null counts as left out. Another key, a
+            wrong type or a value out of range answers 400 `invalid` naming the
+            key. ElevenLabs takes them; a vendor that cannot send them answers
+            `unavailable` before any call, so the route tries its next vendor,
+            and with none left the call fails with 502 `unavailable`.
+            `voice_settings.speed` wins over the top-level `speed` where both
+            are sent.
+          properties:
+            stability:
+              type: number
+              minimum: 0
+              maximum: 1
+            similarity_boost:
+              type: number
+              minimum: 0
+              maximum: 1
+            style:
+              type: number
+              minimum: 0
+              maximum: 1
+            use_speaker_boost:
+              type: boolean
+            speed:
+              type: number
+              minimum: 0.25
+              maximum: 4
         stream_format:
           type: string
           description: Only audio; bobr answers the whole audio, never server-sent events.
@@ -24145,6 +24222,15 @@ components:
         text:
           type: string
           minLength: 1
+        at:
+          type: string
+          format: date-time
+          description: When the comment was first made, elsewhere; its created_at. After 2000-01-01T00:00:00Z and not after now. Admin keys only (403 `forbidden`).
+        author:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Who made the comment; its author in place of the key's name. Admin keys only.
     CommentDeleted:
       type: object
       required: [id, deleted]

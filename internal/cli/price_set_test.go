@@ -223,6 +223,37 @@ func TestPriceSetUnitName(t *testing.T) {
 	}
 }
 
+// --included marks a price as paid by the operator's plan: with --clear it holds no rate, and a route vendor's
+// override may be included with no rate.
+func TestPriceSetIncluded(t *testing.T) {
+	s := priceSetStart(t, priceSetModel)
+	if out, errOut, code := s.run(t, "--clear", "--included", "--unit-kind", "vendor_unit", "--unit-name", "billable_tokens"); code != cli.ExitOK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if _, p := s.put(t); !p.Spec.Price.Included || p.Spec.Price.PerUnit != 0 || p.Spec.Price.UnitName != "billable_tokens" {
+		t.Fatalf("price %+v", p.Spec.Price)
+	}
+
+	s = priceSetStart(t, priceSetModel)
+	if out, errOut, code := s.run(t, "--vendor", "fake-a", "--clear", "--included"); code != cli.ExitOK {
+		t.Fatalf("vendor --included: exit %d\n%s%s", code, out, errOut)
+	}
+	_, p := s.put(t)
+	if got := p.Spec.Route[0].Vendors[0].Price; got == nil || !got.Included || p.Spec.Price.PerUnit != 0.04 {
+		t.Fatalf("vendor price %+v, model price %+v", got, p.Spec.Price)
+	}
+
+	// --included=false clears it, so a rate can be set again.
+	s = priceSetStart(t, `{"version": 3, "spec": {"types": ["image"], "price": {"included": true, "unit_kind": "image"},
+	"route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "dall-e-3"}]}]}}`)
+	if out, errOut, code := s.run(t, "--included=false", "--per-unit", "0.04"); code != cli.ExitOK {
+		t.Fatalf("--included=false: exit %d\n%s%s", code, out, errOut)
+	}
+	if _, p := s.put(t); p.Spec.Price.Included || p.Spec.Price.PerUnit != 0.04 || p.Spec.Price.UnitKind != core.UnitImage {
+		t.Fatalf("price %+v", p.Spec.Price)
+	}
+}
+
 func TestPriceSetVendorRulesOnly(t *testing.T) {
 	s := priceSetStart(t, priceSetModel)
 	if out, errOut, code := s.run(t, "--vendor", "fake-a", "--clear", "--rule", "size=1024x1024:0.05"); code != cli.ExitOK {
@@ -244,7 +275,8 @@ func TestPriceSetHelp(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 	for _, want := range []string{
-		"[--rule 'k=v,k=v:N']", "[--unit-name S]",
+		"[--rule 'k=v,k=v:N']", "[--unit-name S]", "[--included]",
+		"\n  --included ", "the operator's plan or allowance pays for these calls: they cost 0, as subscription; takes no rate (use --clear)",
 		"\n  --rule value ", "a unit price rule: facts that must all match, then USD per unit; repeat for more rules, first match wins",
 		"\n  --unit-name string ", "what a vendor_unit is called, for people (billable_tokens, credits); never priced",
 		"\n  --audio-input float ", "USD per million audio input tokens",

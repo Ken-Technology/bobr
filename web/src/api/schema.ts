@@ -5758,6 +5758,13 @@ export interface components {
              * @enum {string}
              */
             source?: "" | "manual" | "catalog" | "listing" | "carried";
+            /**
+             * @description The operator's plan or allowance pays for these calls: each costs
+             *     0, with cost source `subscription`, unless the vendor reported a
+             *     cost. Takes no rate and no unit rule; `unit_kind` and `unit_name`
+             *     may still label the units.
+             */
+            included?: boolean;
         };
         Capabilities: {
             /** @description The levels the model accepts; empty means no thinking control. */
@@ -5819,6 +5826,12 @@ export interface components {
             lane?: "sync" | "flex" | "batch";
             price?: components["schemas"]["Price"];
             capabilities?: components["schemas"]["Capabilities"];
+            /**
+             * @description true: a call at this entry sends no temperature. false: it sends
+             *     its temperature even when the capabilities say no_temperature.
+             *     Unset: the entry's capabilities when set, else the model's.
+             */
+            no_temperature?: boolean;
             /**
              * @description The most one attempt at this vendor may take, up to the first chunk
              *     of a stream. 0 or absent means only the call's own deadline.
@@ -6475,6 +6488,19 @@ export interface components {
             expected_minutes?: number;
             /** @description The time a cancel is assumed to take to finish. 0 means 10. */
             cancel_minutes?: number;
+            /**
+             * @description The openai batch API only: the path the batch file is uploaded
+             *     to, under the vendor's base URL. Absent means /files. No "..".
+             */
+            upload_path?: string;
+            /** @description The openai batch API only. The upload's purpose field. Absent means batch. */
+            file_purpose?: string;
+            /**
+             * @description The openai batch API only: a form field the upload adds, holding
+             *     the file's name, for a vendor that asks for one. Absent sends none.
+             *     Never file or purpose.
+             */
+            file_name_field?: string;
         };
         /** @description When a native call runs on the flex lane first. A narrower level's flex replaces the wider one whole. */
         FlexPolicy: {
@@ -9170,8 +9196,29 @@ export interface components {
             };
             /** @enum {string} */
             response_format?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
+            /**
+             * @description Sent to every vendor that takes a speed; Deepgram and ElevenLabs
+             *     apply their own ranges.
+             */
             speed?: number;
             instructions?: string;
+            /**
+             * @description Voice settings, sent with exactly the keys set: bobr adds no
+             *     defaults, and a key set to null counts as left out. Another key, a
+             *     wrong type or a value out of range answers 400 `invalid` naming the
+             *     key. ElevenLabs takes them; a vendor that cannot send them answers
+             *     `unavailable` before any call, so the route tries its next vendor,
+             *     and with none left the call fails with 502 `unavailable`.
+             *     `voice_settings.speed` wins over the top-level `speed` where both
+             *     are sent.
+             */
+            voice_settings?: {
+                stability?: number;
+                similarity_boost?: number;
+                style?: number;
+                use_speaker_boost?: boolean;
+                speed?: number;
+            };
             /**
              * @description Only audio; bobr answers the whole audio, never server-sent events.
              * @enum {string}
@@ -12714,6 +12761,13 @@ export interface components {
             span_id?: string;
             session_id?: string;
             text: string;
+            /**
+             * Format: date-time
+             * @description When the comment was first made, elsewhere; its created_at. After 2000-01-01T00:00:00Z and not after now. Admin keys only (403 `forbidden`).
+             */
+            at?: string;
+            /** @description Who made the comment; its author in place of the key's name. Admin keys only. */
+            author?: string;
         };
         CommentDeleted: {
             /** Format: uuid */
@@ -16409,6 +16463,13 @@ export interface operations {
             query?: {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
+                /**
+                 * @description Date the write at this RFC 3339 time, for history from another tool: the cases' valid_from, the
+                 *     valid_to of rows it closes and its change row. The dataset's created_at becomes at when it holds no
+                 *     case yet or was created after at. Admin keys only (403 `forbidden`). After 2000-01-01T00:00:00Z and not
+                 *     after now. A dataset holding a case valid after at answers 409 `conflict`.
+                 */
+                at?: string;
             };
             header: {
                 /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
@@ -16446,6 +16507,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     deleteCase: {

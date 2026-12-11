@@ -251,6 +251,9 @@ type Price struct {
 	SourceURL string `json:"source_url,omitempty"` // where the price was read, an http or https URL; for people, bobr never fetches it
 	AsOf      string `json:"as_of,omitempty"`      // the day the price was read, YYYY-MM-DD
 	Source    string `json:"source,omitempty"`     // who set the price: "" or "manual" (a person), "catalog", "listing", "carried"
+	// Included marks calls the operator's plan or allowance pays for: each costs 0, with cost source subscription,
+	// unless the vendor reported a cost. It takes no rate and no unit rule; unit_kind and unit_name may label units.
+	Included bool `json:"included,omitempty"`
 }
 
 // IsZero reports whether p sets nothing: every field is its zero value and UnitRules is empty. ModelSpec.Price
@@ -346,6 +349,9 @@ type RouteVendor struct {
 	// Capabilities replaces the model's Capabilities for this vendor when set.
 	// The pipeline maps the thinking level with it, once per target.
 	Capabilities *Capabilities `json:"capabilities,omitempty"`
+	// NoTemperature says whether a call at this entry sends its temperature: true sends none, false sends it
+	// even when the capabilities say no_temperature; nil leaves it to the capabilities (DropsTemperature).
+	NoTemperature *bool `json:"no_temperature,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk. A write sets at
 	// most MaxTimeoutMS.
@@ -373,6 +379,18 @@ func (rv RouteVendor) LaneOf() string {
 		return LaneSync
 	}
 	return rv.Lane
+}
+
+// DropsTemperature reports whether a call at this entry sends no temperature: NoTemperature when set, else the
+// entry's Capabilities' when set, else model, the model's capabilities.
+func (rv RouteVendor) DropsTemperature(model Capabilities) bool {
+	if rv.NoTemperature != nil {
+		return *rv.NoTemperature
+	}
+	if rv.Capabilities != nil {
+		return rv.Capabilities.NoTemperature
+	}
+	return model.NoTemperature
 }
 
 // Tier is one step of a route. The route engine tries the next tier when a tier fails.
@@ -1010,6 +1028,13 @@ func (pr *Price) validate(p *problems, field string) {
 	if pr.Input < 0 || pr.CacheRead < 0 || pr.CacheWrite < 0 || pr.CacheWriteLong < 0 || pr.Reasoning < 0 || pr.Output < 0 || pr.PerUnit < 0 ||
 		pr.AudioInput < 0 || pr.ImageInput < 0 || pr.AudioOutput < 0 || pr.ImageOutput < 0 {
 		p.add(field, "prices must be >= 0")
+	}
+	if pr.Included {
+		rates := *pr // what is left once the fields an included price may hold are cleared
+		rates.Included, rates.UnitKind, rates.UnitName, rates.SourceURL, rates.AsOf, rates.Source = false, "", "", "", "", ""
+		if !rates.IsZero() {
+			p.add(field+".included", "an included price has no rates or unit rules")
+		}
 	}
 	switch pr.UnitKind {
 	case "", UnitSecond, UnitCharacter, UnitImage, UnitPage, UnitRequest, UnitItem, UnitVendorUnit:

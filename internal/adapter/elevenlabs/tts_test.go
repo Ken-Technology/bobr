@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -127,6 +128,59 @@ func TestSpeakSettingsAndFormats(t *testing.T) {
 	vendorError(t, err, core.ErrEmptyOutput)
 	if resp == nil || resp.Usage.Units != 2 {
 		t.Fatalf("empty answer %+v", resp)
+	}
+}
+
+func TestSpeakVoiceSettings(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	boost := true
+	settings := &core.VoiceSettings{Stability: f(0.5), SimilarityBoost: f(0.75), UseSpeakerBoost: &boost}
+	stub, _, err := speak(t, nil, nil, &core.SpeakRequest{Input: "Hi", Voice: "v-123", Speed: 1.1, VoiceSettings: settings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		VoiceSettings map[string]any `json:"voice_settings"`
+	}
+	if err := json.Unmarshal(stub.last(t).Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"stability": 0.5, "similarity_boost": 0.75, "use_speaker_boost": true, "speed": 1.1}
+	if !reflect.DeepEqual(body.VoiceSettings, want) {
+		t.Fatalf("voice_settings %v, want %v", body.VoiceSettings, want)
+	}
+
+	// voice_settings.speed wins over speed.
+	settings = &core.VoiceSettings{Speed: f(0.9)}
+	stub, _, err = speak(t, nil, nil, &core.SpeakRequest{Input: "Hi", Voice: "v-123", Speed: 1.1, VoiceSettings: settings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.VoiceSettings = nil
+	if err := json.Unmarshal(stub.last(t).Body, &body); err != nil || !reflect.DeepEqual(body.VoiceSettings, map[string]any{"speed": 0.9}) {
+		t.Fatalf("speed: %s (%v)", stub.last(t).Body, err)
+	}
+
+	// A zero and false are sent: they are set, not left out.
+	off := false
+	settings = &core.VoiceSettings{Style: f(0), UseSpeakerBoost: &off}
+	stub, _, err = speak(t, nil, nil, &core.SpeakRequest{Input: "Hi", Voice: "v-123", VoiceSettings: settings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.VoiceSettings = nil
+	if err := json.Unmarshal(stub.last(t).Body, &body); err != nil ||
+		!reflect.DeepEqual(body.VoiceSettings, map[string]any{"style": 0.0, "use_speaker_boost": false}) {
+		t.Fatalf("zero values: %s (%v)", stub.last(t).Body, err)
+	}
+
+	// Neither speed nor settings: no voice_settings at all.
+	stub, _, err = speak(t, nil, nil, &core.SpeakRequest{Input: "Hi", Voice: "v-123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(stub.last(t).Body), "voice_settings") {
+		t.Fatalf("no settings: %s", stub.last(t).Body)
 	}
 }
 

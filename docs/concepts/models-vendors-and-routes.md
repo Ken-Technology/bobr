@@ -93,7 +93,7 @@ tiny-1<any>
 
 ## Routes
 
-A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, a `weight` that shares a tier's traffic, and `on`, its own rule for each failure kind.
+A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's.
 
 A model on two vendors, with a second tier to fall back to, could look like this:
 

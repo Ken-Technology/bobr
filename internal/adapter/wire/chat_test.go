@@ -116,6 +116,21 @@ func chatRequest() *core.Request {
 	}
 }
 
+func TestWireRequestNoTemperature(t *testing.T) {
+	temp := 0.3
+	req := chatRequest()
+	req.Temperature = &temp
+	if r := wireRequest(req, core.Target{}, false); r.Temperature == nil || *r.Temperature != 0.3 {
+		t.Errorf("temperature %v, want 0.3", r.Temperature)
+	}
+	if r := wireRequest(req, core.Target{NoTemperature: true}, false); r.Temperature != nil {
+		t.Errorf("temperature %v sent to a target that takes none", *r.Temperature)
+	}
+	if req.Temperature == nil {
+		t.Error("the caller's request was changed")
+	}
+}
+
 func TestChatGolden(t *testing.T) {
 	answer, err := os.ReadFile("testdata/chat_answer.json")
 	if err != nil {

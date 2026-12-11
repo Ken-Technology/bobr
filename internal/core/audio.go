@@ -69,9 +69,20 @@ type SpeakRequest struct {
 	ResponseFormat string  `json:"response_format,omitempty"` // one of SpeechFormats
 	Speed          float64 `json:"speed,omitempty"`           // 0 means the vendor's default
 	Instructions   string  `json:"instructions,omitempty"`
+	// VoiceSettings are the caller's voice settings; an adapter that cannot send them answers unavailable.
+	VoiceSettings *VoiceSettings `json:"voice_settings,omitempty"`
 	// MaxBytes is the largest answer bobr buffers (BOBR_SPEECH_MAX_BYTES). The route sets it. An adapter
 	// reads at most MaxBytes + 1 bytes and answers bad_request, with the usage, when there are more.
 	MaxBytes int64 `json:"-"`
+}
+
+// VoiceSettings are a speech call's voice settings: each set only when the caller sent it.
+type VoiceSettings struct {
+	Stability       *float64 `json:"stability,omitempty"`
+	SimilarityBoost *float64 `json:"similarity_boost,omitempty"`
+	Style           *float64 `json:"style,omitempty"`
+	UseSpeakerBoost *bool    `json:"use_speaker_boost,omitempty"`
+	Speed           *float64 `json:"speed,omitempty"`
 }
 
 // SpeakResponse is the canonical speech answer: the whole audio, buffered.

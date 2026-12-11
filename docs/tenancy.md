@@ -135,7 +135,7 @@ error: invalid: invalid vendor spec: privacy.evidence: is required when a claim 
 
 It exits 5, and nothing is written.
 
-**A `request` claim needs `request.headers` or `request.body`.** bobr adds those headers and top-level body fields to the vendor request only on a call that needs that property and that this vendor serves. `fake-r` claims `zdr` on request, so a `zdr` call it serves carries `"zdr": true` and `"data_collection": "deny"` in its body, and other calls do not ([What happens on a call](#what-happens-on-a-call) shows both). It works only on a vendor whose adapter sends request fields: `openai` and `anthropic` do, and no other adapter does yet. A `request` claim on a vendor of another adapter is refused when it is written:
+**A `request` claim needs `request.headers` or `request.body`.** bobr adds those headers and top-level body fields to the vendor request only on a call that needs that property and that this vendor serves. `fake-r` claims `zdr` on request, so a `zdr` call it serves carries `"zdr": true` and `"data_collection": "deny"` in its body, and other calls do not ([What happens on a call](#what-happens-on-a-call) shows both). It works only on a vendor whose adapter sends request fields: `openai`, `anthropic`, `mapped` and `wire` do, and no other adapter does yet. A `request` claim on a vendor of another adapter is refused when it is written:
 
 ```sh
 bobr set vendor fake-g --spec "{\"adapter\": \"gemini\", \"base_url\": \"$FAKE_A/v1beta\", \"privacy\": {\"zdr\": \"request\", \"request\": {\"headers\": {\"X-Zero-Retention\": \"on\"}}}}" --reason "try a request claim" --dry-run
@@ -190,7 +190,7 @@ In a registry file (`bobr export`, `bobr apply`), a vendor with every claim look
 kind: vendor
 name: fake-y
 spec:
-  adapter: openai                  # openai and anthropic send request fields
+  adapter: openai                  # openai, anthropic, mapped and wire send request fields
   base_url: http://127.0.0.1:9901/v1
   key_ref: fake-y                  # the stored key: bobr vendor key set fake-y --value -
   privacy:
@@ -528,6 +528,8 @@ bobr resolve --op support.pickable --pick alt-1 --privacy zdr
 ```text
 error: privacy_unmet: no vendor of model alt-1 meets zdr: fake-a (zdr: not declared)
 ```
+
+A pick also keeps a vendor out of some calls. Add a second model whose route leaves that vendor out, list it in the operation's `picks`, and send `X-Bobr-Pick` with it on the calls that must not reach the vendor. It works on every route, `/v1/evaluations` included.
 
 ### Stored picks
 

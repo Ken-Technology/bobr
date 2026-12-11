@@ -32,8 +32,11 @@ var wireSchemas = map[string]any{
 	"TranscribeRequest": []string{"url", "data", "mime", "name", "language", "prompt", "diarize", "response_format",
 		"timestamp_granularities"},
 	"TranscribeResponse": core.TranscribeResponse{}, "TranscribeSegment": core.TranscribeSegment{},
-	"TranscribeWord": core.TranscribeWord{}, "SpeakRequest": core.SpeakRequest{},
-	"OCRRequest": core.OCRRequest{}, "OCRDocument": core.OCRDocument{}, "OCRResponse": core.OCRResponse{}, "OCRPage": core.OCRPage{},
+	"TranscribeWord": core.TranscribeWord{},
+	// core.SpeakRequest without voice_settings, which is not part of the protocol yet: the adapter answers a request
+	// that sets it unavailable, before any call, so no speak body carries it.
+	"SpeakRequest": slices.DeleteFunc(jsonKeys(reflect.TypeOf(core.SpeakRequest{})), func(k string) bool { return k == "voice_settings" }),
+	"OCRRequest":   core.OCRRequest{}, "OCRDocument": core.OCRDocument{}, "OCRResponse": core.OCRResponse{}, "OCRPage": core.OCRPage{},
 	"ImageRequest": core.ImageRequest{}, "ImageResponse": core.ImageResponse{}, "ImageData": core.ImageData{},
 	"EvalResponse": core.EvalResponse{},
 }

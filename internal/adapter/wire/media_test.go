@@ -166,6 +166,20 @@ func TestSpeakUsageHeader(t *testing.T) {
 	}
 }
 
+// voice_settings is not part of the wire protocol yet: unavailable, before any call.
+func TestSpeakVoiceSettingsUnavailable(t *testing.T) {
+	url, g := speechServer(t, 10, "audio/mpeg", "")
+	s := 0.5
+	req := &core.SpeakRequest{Input: "Hi", MaxBytes: 64, VoiceSettings: &core.VoiceSettings{Stability: &s}}
+	_, err := New(outbound.NewClient(false)).Speak(context.Background(), testTarget(url, "tts-v1"), req)
+	if ve := vendorErr(t, err); ve.Kind != core.ErrUnavailable || !strings.Contains(ve.Message, "takes no voice_settings") {
+		t.Fatalf("voice_settings: %+v", ve)
+	}
+	if method, _, _, _ := g.get(); method != "" {
+		t.Fatalf("the vendor got a %s request", method)
+	}
+}
+
 func TestSpeakOverCap(t *testing.T) {
 	ad := New(outbound.NewClient(false))
 	req := &core.SpeakRequest{Input: "Hello there, this is a test.", MaxBytes: 64}

@@ -233,6 +233,10 @@ func (a *API) putCases(w http.ResponseWriter, r *http.Request) {
 		adminBadRequest(w, err.Error())
 		return
 	}
+	at, ok := a.casesAt(w, r)
+	if !ok {
+		return
+	}
 	if !a.writableCases(w, r) {
 		return
 	}
@@ -247,12 +251,40 @@ func (a *API) putCases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r)
-	counts, _, err := a.p.Store.PutCases(r.Context(), a.p.EvalKeys, p.Project, r.PathValue("name"), cases, audit, dryRun)
+	var counts core.CaseCounts
+	if at.IsZero() {
+		counts, _, err = a.p.Store.PutCases(r.Context(), a.p.EvalKeys, p.Project, r.PathValue("name"), cases, audit, dryRun)
+	} else {
+		counts, _, err = a.p.Store.PutCasesAt(r.Context(), a.p.EvalKeys, p.Project, r.PathValue("name"), cases, at, audit, dryRun)
+	}
 	if err != nil {
 		a.writeEvalError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, counts)
+}
+
+// casesAt reads putCases' ?at, the time the write is dated: admin keys only, an RFC 3339 time after
+// 2000-01-01T00:00:00Z and not after now. Zero when absent. When it answers false it has answered the request.
+func (a *API) casesAt(w http.ResponseWriter, r *http.Request) (time.Time, bool) {
+	raw := r.URL.Query().Get("at")
+	if raw == "" {
+		return time.Time{}, true
+	}
+	if !RoleAtLeast(principal(r).Role, core.RoleAdmin) {
+		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", "at needs an admin key")
+		return time.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		adminBadRequest(w, "at must be an RFC 3339 time, like 2025-03-01T10:00:00Z")
+		return time.Time{}, false
+	}
+	if !pastTime(at, a.p.Clock.Now()) {
+		adminBadRequest(w, "at must be after 2000-01-01T00:00:00Z and not after now")
+		return time.Time{}, false
+	}
+	return at.UTC().Truncate(time.Microsecond), true
 }
 
 // readCaseLines reads an NDJSON body: one case per non-blank line, unknown fields refused. Its

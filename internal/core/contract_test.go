@@ -29,7 +29,7 @@ var (
 	id42  = int64(42)
 	raw   = json.RawMessage(`{"a":1}`)
 	price = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second", SourceURL: "https://example.com/p", AsOf: "2026-11-01", Source: "catalog",
-		AudioInput: 3, ImageInput: 2.5, AudioOutput: 8, ImageOutput: 30, UnitName: "credits", UnitRules: []UnitRule{unitRule}}
+		AudioInput: 3, ImageInput: 2.5, AudioOutput: 8, ImageOutput: 30, UnitName: "credits", UnitRules: []UnitRule{unitRule}, Included: true}
 	usage = Usage{InputTokens: 1, CacheReadTokens: 2, CacheWriteTokens: 3, CacheWriteLongTokens: 7, ReasoningTokens: 4, OutputTokens: 5, Units: 6, UnitKind: "second", VendorCostUSD: f(0.01), Raw: raw,
 		AudioInputTokens: 8, ImageInputTokens: 9, AudioOutputTokens: 10, ImageOutputTokens: 11, UnitsCounted: true, Facts: map[string]string{FactVoice: "alto"}}
 	part = ContentPart{Type: PartText, Text: "hi", ImageURL: "https://example.com/a.png", ToolCallID: "tc1", Signature: "sig", Cache: &CacheHint{TTLSeconds: 300}, Raw: raw,
@@ -39,7 +39,7 @@ var (
 	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1", KeyHeader: "api-key", MaxTokensField: "max_completion_tokens"}
 	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60, Scope: "project", Sampling: true, Buckets: 2, IgnoreFields: []string{"user_ref"}, Plan: "off", HoldMS: 500, Predict: &yes}, Capture: &yes, Privacy: &need, Picks: &picks, TenantKeys: TenantKeysRequired, Flex: &flex, EvalGate: EvalGateRequired}
 	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000,
-		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra}
+		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra, NoTemperature: &yes}
 	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
 		NoTemperature: true, ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}}
 	expSpec     = ExperimentSpec{Operation: "op1", Control: "default", Unit: UnitTenant, Primary: MetricRef{Metric: "cost_per_call", Better: BetterLower}, Guardrails: []Guardrail{{Metric: "error_rate", MaxWorse: 0.02, Relative: true}}, Metrics: []string{"outcome:reply"}, OutcomeWindowSeconds: 3600, MDE: 0.05, PlannedUnits: 1000, Alpha: 0.05, Mode: ExperimentModeFixed, AutoStop: &yes, State: ExperimentConcluded, StartedAt: &t0, EndedAt: &t1, EndReason: "concluded", Shipped: "concise"}
@@ -89,14 +89,14 @@ var contractCases = []contractCase{
 		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples privacy otel_provider batch",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
-		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source",
+		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source included",
 		always: ""},
 	{name: "Capabilities", value: model.Capabilities,
 		keys:   "thinking_levels tools json_schema streaming prompt_cache max_output_tokens context_window no_temperature thinking_budgets",
 		always: ""},
 	{name: "Limits", value: rv.Limits, keys: "concurrency rpm tpm", always: ""},
 	{name: "RouteVendor", value: rv,
-		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities timeout_ms prompt_cache_rules dialect via privacy credential send",
+		keys:   "vendor vendor_model weight limits on service_tier lane price capabilities no_temperature timeout_ms prompt_cache_rules dialect via privacy credential send",
 		always: "vendor vendor_model"},
 	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}, Pool: &budPool}, keys: "vendors pool", always: "vendors"},
 	{name: "ModelSpec", value: model,
@@ -538,8 +538,11 @@ var contractCases = []contractCase{
 	{name: "TranscribeWord", value: TranscribeWord{Word: "hi", Start: 0.5, End: 1, Speaker: "s0"},
 		keys: "word start end speaker", always: "word start end"},
 	{name: "SpeakRequest",
-		value: SpeakRequest{Input: "hi", Voice: "alto", ResponseFormat: "wav", Speed: 1.25, Instructions: "calm", MaxBytes: 1 << 20},
-		keys:  "input voice response_format speed instructions", always: "input"},
+		value: SpeakRequest{Input: "hi", Voice: "alto", ResponseFormat: "wav", Speed: 1.25, Instructions: "calm",
+			VoiceSettings: &VoiceSettings{Speed: f(0.9)}, MaxBytes: 1 << 20},
+		keys: "input voice response_format speed instructions voice_settings", always: "input"},
+	{name: "VoiceSettings", value: VoiceSettings{Stability: f(0.5), SimilarityBoost: f(0.75), Style: f(0), UseSpeakerBoost: &yes, Speed: f(1.1)},
+		keys: "stability similarity_boost style use_speaker_boost speed", always: ""},
 	{name: "SpeakResponse", value: SpeakResponse{Audio: []byte("ID3"), ContentType: "audio/mpeg", Usage: usage},
 		keys: "audio content_type usage", always: "audio usage"},
 
@@ -595,7 +598,7 @@ var contractCases = []contractCase{
 
 	// batch: the batch workstream's types (batch*.go).
 	{name: "VendorBatch", value: vbatch,
-		keys:   "api max_rows max_bytes max_active queued_tokens window_hours expected_minutes cancel_minutes",
+		keys:   "api max_rows max_bytes max_active queued_tokens window_hours expected_minutes cancel_minutes upload_path file_purpose file_name_field",
 		always: ""},
 	{name: "FlexPolicy", value: flex, keys: "min_deadline_ms", always: "min_deadline_ms"},
 	{name: "BatchSettings", value: batchSettings, keys: "notify results_days max_stored_bytes max_running_jobs", always: ""},
@@ -687,7 +690,7 @@ var contractCases = []contractCase{
 // Values of the batch workstream's types the contract cases share.
 var (
 	vbatch = VendorBatch{API: "openai", MaxRows: 50000, MaxBytes: 200 << 20, MaxActive: 10, QueuedTokens: 1000000, WindowHours: 24,
-		ExpectedMinutes: 60, CancelMinutes: 5}
+		ExpectedMinutes: 60, CancelMinutes: 5, UploadPath: "/files/upload", FilePurpose: "batch-api", FileNameField: "file_name"}
 	flex          = FlexPolicy{MinDeadlineMS: 300000}
 	batchSettings = BatchSettings{Notify: []string{"ops"}, ResultsDays: 3, MaxStoredBytes: 1 << 30, MaxRunningJobs: 50}
 	jobSpec       = BatchJobSpec{Operation: "support.reply", Within: "2h", Deadline: &t1, Lanes: []string{LaneBatch, LaneSync},

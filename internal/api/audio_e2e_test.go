@@ -537,6 +537,23 @@ func TestAudioSpeechRoute(t *testing.T) {
 		t.Fatalf("voice object: %d %s, the stub got %+v", resp.StatusCode, raw, stub.lastS(t))
 	}
 
+	// voice_settings reaches the adapter with exactly the keys set (null is not set, 0 and false are), and the
+	// capture keeps it.
+	resp, raw = speech(`{"input":"Hi","voice_settings":{"stability":0,"similarity_boost":0.75,"style":null,"use_speaker_boost":false,"speed":4}}`, "call.tts")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("voice_settings: %d %s", resp.StatusCode, raw)
+	}
+	wantSettings := `{"stability":0,"similarity_boost":0.75,"use_speaker_boost":false,"speed":4}`
+	if vs, _ := json.Marshal(stub.lastS(t).VoiceSettings); string(vs) != wantSettings {
+		t.Fatalf("the stub got voice_settings %s", vs)
+	}
+	if capReq, _ = audioCapture(t, srv, resp.Header.Get(core.HeaderCallID)); !strings.Contains(capReq, `"voice_settings":`+wantSettings) {
+		t.Fatalf("captured request %s", capReq)
+	}
+	if resp, raw = speech(`{"input":"Hi","voice_settings":null}`, "call.tts"); resp.StatusCode != http.StatusOK || stub.lastS(t).VoiceSettings != nil {
+		t.Fatalf("voice_settings null: %d %s", resp.StatusCode, raw)
+	}
+
 	// No audio is empty_output.
 	stub.setSpeak(func(context.Context, *core.SpeakRequest) (*core.SpeakResponse, error) {
 		return &core.SpeakResponse{Usage: core.Usage{Units: 2, UnitKind: core.UnitCharacter}}, nil
@@ -559,6 +576,16 @@ func TestAudioSpeechRoute(t *testing.T) {
 		{`{"input":"Hi","voice":7}`, "voice must be a string or an object with an id"},
 		{`{"input":"Hi","model":7}`, "model must be a string"},
 		{`{"input":"Hi","instructions":["x"]}`, "instructions must be a string"},
+		{`{"input":"Hi","voice_settings":{"stability":1.5}}`, "voice_settings.stability must be a number from 0 to 1"},
+		{`{"input":"Hi","voice_settings":{"similarity_boost":-0.1}}`, "voice_settings.similarity_boost must be a number from 0 to 1"},
+		{`{"input":"Hi","voice_settings":{"style":"high"}}`, "voice_settings.style must be a number from 0 to 1"},
+		{`{"input":"Hi","voice_settings":{"speed":0.1}}`, "voice_settings.speed must be a number from 0.25 to 4"},
+		{`{"input":"Hi","voice_settings":{"use_speaker_boost":1}}`, "voice_settings.use_speaker_boost must be true or false"},
+		{`{"input":"Hi","voice_settings":{"stability":0.5,"pitch":1}}`,
+			"voice_settings has an unknown key; the keys are stability, similarity_boost, style, use_speaker_boost and speed"},
+		{`{"input":"Hi","voice_settings":{}}`, "voice_settings must be an object with at least one setting"},
+		{`{"input":"Hi","voice_settings":{"style":null}}`, "voice_settings must be an object with at least one setting"},
+		{`{"input":"Hi","voice_settings":"calm"}`, "voice_settings must be an object with at least one setting"},
 		{`"Hi"`, "the body must be a JSON object"},
 	} {
 		resp, raw := speech(c.body, "call.tts")

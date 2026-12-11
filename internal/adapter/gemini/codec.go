@@ -197,7 +197,7 @@ func encodeRequest(req *core.Request, t core.Target) ([]byte, string, error) {
 	if req.MaxTokens > 0 {
 		gc().MaxOutputTokens = req.MaxTokens
 	}
-	if req.Temperature != nil {
+	if req.Temperature != nil && !t.NoTemperature {
 		gc().Temperature = req.Temperature
 	}
 	if req.TopP != nil {
