@@ -29,7 +29,7 @@ var _ core.Relayer = (*Adapter)(nil)
 func (a *Adapter) Relay(t core.Target, req core.RelayRequest) (*core.RelayPlan, error) {
 	plan := relayKinds[req.Kind]
 	if plan == nil {
-		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: deepgram does not relay " + cutBytes(string(req.Kind), 64) + " sockets yet"}
+		return nil, &core.VendorError{Kind: core.ErrBadRequest, NotSent: true, Message: "bobr: deepgram does not relay " + cutBytes(string(req.Kind), 64) + " sockets yet"}
 	}
 	return plan(t, req)
 }
@@ -43,15 +43,16 @@ var repeatable = []string{"extra", "keyterm", "keywords", "redact", "replace", "
 // claim the call relies on (Target.ExtraBody), so a claim always reaches the vendor; a field that is not a string,
 // number or boolean is privacy_unmet. A repeatable caller parameter keeps every value; any other that comes more
 // than once is bad_request, since bobr meters one value (sample_rate, multichannel) and Deepgram might read another.
+// Each refusal comes before the dial, so it carries NotSent: its row is refused, never a call sent.
 func relayQuery(t core.Target, caller url.Values, allowed []string, set map[string]string, claimInQuery bool) (url.Values, error) {
 	q := url.Values{}
 	for _, k := range slices.Sorted(maps.Keys(caller)) {
 		if !slices.Contains(allowed, k) {
-			return nil, &core.VendorError{Kind: core.ErrBadRequest,
+			return nil, &core.VendorError{Kind: core.ErrBadRequest, NotSent: true,
 				Message: "bobr: query parameter " + cutBytes(k, 64) + " is not one bobr relays on this deepgram socket"}
 		}
 		if len(caller[k]) > 1 && !slices.Contains(repeatable, k) {
-			return nil, &core.VendorError{Kind: core.ErrBadRequest,
+			return nil, &core.VendorError{Kind: core.ErrBadRequest, NotSent: true,
 				Message: "bobr: query parameter " + k + " comes more than once, and deepgram takes it once"}
 		}
 		q[k] = slices.Clone(caller[k])

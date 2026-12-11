@@ -255,7 +255,15 @@ func rtClaimVendor(t *testing.T, srv *servertest.Server, name, adapter string, v
 // it alone.
 func rtPrivacyVendor(t *testing.T, srv *servertest.Server, name, adapter string, v *headerVendor, privacy string) {
 	t.Helper()
-	srv.MustCLI(t, "vendor", "add", name, "--adapter", adapter, "--base-url", v.URL)
+	rtSpecVendor(t, srv, name, adapter, v.URL, "privacy", privacy)
+	rtRoute(t, srv, `{"vendors":[{"vendor":"`+name+`","vendor_model":"m1"}]}`)
+}
+
+// rtSpecVendor adds vendor name on adapter at baseURL, with key k-<name>, and sets field of its spec to the JSON
+// value.
+func rtSpecVendor(t *testing.T, srv *servertest.Server, name, adapter, baseURL, field, value string) {
+	t.Helper()
+	srv.MustCLI(t, "vendor", "add", name, "--adapter", adapter, "--base-url", baseURL)
 	srv.MustCLI(t, "vendor", "key", "set", name, "--value", "k-"+name)
 	resp, body := srv.Do(t, "GET", "/admin/v1/objects/vendor/"+name, "")
 	var obj struct {
@@ -264,10 +272,9 @@ func rtPrivacyVendor(t *testing.T, srv *servertest.Server, name, adapter string,
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &obj) != nil || obj.Spec == nil {
 		t.Fatalf("get vendor %s: %d %s", name, resp.StatusCode, body)
 	}
-	obj.Spec["privacy"] = json.RawMessage(privacy)
+	obj.Spec[field] = json.RawMessage(value)
 	spec, _ := json.Marshal(obj.Spec)
 	routePut(t, srv, "vendor", name, string(spec))
-	rtRoute(t, srv, `{"vendors":[{"vendor":"`+name+`","vendor_model":"m1"}]}`)
 }
 
 // TestRealtimeSendsTheClaimHeaders: the route adds the privacy claim's headers (Target.Headers) to the plan's
@@ -360,5 +367,48 @@ func TestRealtimeAgentChecksUnderAnAccountClaim(t *testing.T) {
 	}
 	if got := v.textsGot(); len(got) != 2 || !strings.Contains(got[0], "gpt-4o-mini") || got[1] != elsewhere {
 		t.Fatalf("the vendor got %q", got)
+	}
+}
+
+// TestRealtimeRefusalsBeforeTheDialAreNotSent: a relay's refusal before the dial writes a refused row, which
+// counts as no call sent. A deepgram vendor whose static query an agent socket cannot carry is unavailable, so
+// the route moves on to its next vendor; a query parameter bobr does not relay is bad_request, which stops it.
+func TestRealtimeRefusalsBeforeTheDialAreNotSent(t *testing.T) {
+	srv, _, _, _ := rtSetup(t)
+	static, plain := startHeaderVendor(t), startHeaderVendor(t)
+	rtSpecVendor(t, srv, "dg-static", "deepgram", static.URL, "query", `{"mip_opt_out":"true"}`)
+	rtSpecVendor(t, srv, "dg-plain", "deepgram", plain.URL, "query", `{}`)
+	rtRoute(t, srv, `{"vendors":[{"vendor":"dg-static","vendor_model":"voice-agent"}]},{"vendors":[{"vendor":"dg-plain","vendor_model":"voice-agent"}]}`)
+	conn, resp := realtimeDial(t, srv, "/v1/realtime/agent", core.HeaderOperation, "call.live")
+	if v := resp.Header.Get(core.HeaderVendor); v != "dg-plain" {
+		t.Fatalf("the socket opened on %q, want dg-plain", v)
+	}
+	in := realtimeFrames(conn)
+	_ = conn.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", true))
+	if f := realtimeNext(t, in); f.Opcode != wsproto.OpClose {
+		t.Fatalf("close reply %+v", f)
+	}
+	rows := realtimeRows(t, srv, resp.Header.Get(core.HeaderCallID), 2)
+	if r := rows[0]; len(rows) != 2 || r.Vendor != "dg-static" || r.Status != "refused" || r.ErrorKind != core.ErrUnavailable || r.Sent() {
+		t.Fatalf("the static query's row %+v", rows)
+	}
+	if r := rows[1]; r.Vendor != "dg-plain" || r.Status != "ok" {
+		t.Fatalf("the socket's row %+v", r)
+	}
+	if n := len(static.handshakes()); n != 0 {
+		t.Fatalf("dg-static got %d handshakes", n)
+	}
+
+	_, _, err := realtimeTry(t, srv, "/v1/realtime/listen?callback=https://elsewhere.example", core.HeaderOperation, "call.live")
+	var he *wsproto.HandshakeError
+	if !errors.As(err, &he) || he.Status != http.StatusBadRequest || he.Header.Get(core.HeaderErrorKind) != string(core.ErrBadRequest) {
+		t.Fatalf("a query parameter bobr does not relay: %v", err)
+	}
+	rows = realtimeRows(t, srv, he.Header.Get(core.HeaderCallID), 1)
+	if r := rows[0]; len(rows) != 1 || r.Vendor != "dg-static" || r.Status != "refused" || r.ErrorKind != core.ErrBadRequest || r.Sent() {
+		t.Fatalf("the bad query's rows %+v", rows)
+	}
+	if n := len(static.handshakes()) + len(plain.handshakes()); n != 1 {
+		t.Fatalf("the vendors got %d handshakes, want only the agent socket's", n)
 	}
 }

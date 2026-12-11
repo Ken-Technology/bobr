@@ -24,12 +24,16 @@ func TestRelayAgent(t *testing.T) {
 	if plan.URL != "wss://agent.deepgram.com/v1/agent/converse" || plan.FirstText != nil || plan.Header.Get("Authorization") != "Token k-dg" {
 		t.Fatalf("plan %+v", plan)
 	}
+	// Refusals before the dial are not sent: the caller's query is bad_request, and the vendor's static query,
+	// which only its config sets, is unavailable, so the route tries its next vendor.
 	var ve *core.VendorError
-	if _, err := relayOf(t, target("https://agent.deepgram.com", "voice-agent", nil), core.RealtimeAgent, "model=x"); !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest {
-		t.Fatalf("a query parameter: %v", err)
+	if _, err := relayOf(t, target("https://agent.deepgram.com", "voice-agent", nil), core.RealtimeAgent, "model=x"); !errors.As(err, &ve) ||
+		ve.Kind != core.ErrBadRequest || !ve.NotSent {
+		t.Fatalf("a query parameter: %+v", err)
 	}
-	if _, err := relayOf(t, target("https://agent.deepgram.com", "voice-agent", optOut), core.RealtimeAgent, ""); !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest {
-		t.Fatalf("a static query: %v", err)
+	if _, err := relayOf(t, target("https://agent.deepgram.com", "voice-agent", optOut), core.RealtimeAgent, ""); !errors.As(err, &ve) ||
+		ve.Kind != core.ErrUnavailable || !ve.NotSent {
+		t.Fatalf("a static query: %+v", err)
 	}
 }
 

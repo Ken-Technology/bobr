@@ -28,11 +28,12 @@ func init() { relayKinds[core.RealtimeAgent] = planAgent }
 
 func planAgent(t core.Target, req core.RelayRequest) (*core.RelayPlan, error) {
 	if len(req.Query) > 0 {
-		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: deepgram agent sockets take no query parameters"}
+		return nil, &core.VendorError{Kind: core.ErrBadRequest, NotSent: true, Message: "bobr: deepgram agent sockets take no query parameters"}
 	}
 	// A static query would be dropped here, and with it a static mip_opt_out: refuse rather than relay without it.
+	// The vendor's config refuses it, not the caller's request: unavailable, so the route tries its next vendor.
 	if len(t.VendorSpec.Query) > 0 {
-		return nil, &core.VendorError{Kind: core.ErrBadRequest,
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true,
 			Message: "bobr: a deepgram vendor with a static query cannot relay agent sockets; put those fields in a request privacy claim"}
 	}
 	plan, err := relayPlan(t, "/v1/agent/converse", nil, &agentMeter{})

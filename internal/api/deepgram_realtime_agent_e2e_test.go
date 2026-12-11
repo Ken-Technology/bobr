@@ -59,11 +59,16 @@ func TestDeepgramRealtimeAgent(t *testing.T) {
 		t.Fatalf("vendor got %q %v with %d messages", sock.Query, sock.Header, len(sock.Messages))
 	}
 
-	// A vendor with a static query is refused before any dial.
+	// A vendor with a static query is refused before any dial: unavailable, as its config cannot serve the socket,
+	// and its row is refused.
 	_, _, err := realtimeTry(t, srv, "/v1/realtime/agent", core.HeaderOperation, "call.agent-static")
 	var he *wsproto.HandshakeError
-	if !errors.As(err, &he) || he.Status != http.StatusBadRequest || !strings.Contains(string(he.Body), "static query") {
+	if !errors.As(err, &he) || he.Status != http.StatusBadGateway || he.Header.Get(core.HeaderErrorKind) != string(core.ErrUnavailable) ||
+		!strings.Contains(string(he.Body), "static query") {
 		t.Fatalf("static query: %v", err)
+	}
+	if r := realtimeRows(t, srv, he.Header.Get(core.HeaderCallID), 1)[0]; r.Status != "refused" || r.ErrorKind != core.ErrUnavailable {
+		t.Fatalf("static query row = %+v", r)
 	}
 	if _, n := dgSocketRequest(fake, "GET /v1/agent/converse"); n != 1 {
 		t.Fatalf("the vendor saw %d agent sockets, want 1", n)

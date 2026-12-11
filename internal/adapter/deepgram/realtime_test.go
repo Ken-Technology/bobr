@@ -89,7 +89,7 @@ func TestRelayListenRefuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := relayOf(t, target("https://api.deepgram.com", c.model, nil), core.RealtimeListen, c.query)
 			var ve *core.VendorError
-			if !errors.As(err, &ve) || ve.Kind != c.kind {
+			if !errors.As(err, &ve) || ve.Kind != c.kind || !ve.NotSent {
 				t.Fatalf("err = %v, want %s", err, c.kind)
 			}
 		})
@@ -130,13 +130,13 @@ func TestClaimScalar(t *testing.T) {
 }
 
 func TestRelayKindsNotYetCarried(t *testing.T) {
-	for _, kind := range []core.RealtimeKind{core.RealtimeSpeak, core.RealtimeAgent} {
+	for _, kind := range []core.RealtimeKind{core.RealtimeSpeak, core.RealtimeAgent, "shout"} {
 		if relayKinds[kind] != nil {
 			continue // a later change carries it
 		}
 		_, err := relayOf(t, target("https://api.deepgram.com", "aura-2", nil), kind, "")
 		var ve *core.VendorError
-		if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest {
+		if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || !ve.NotSent {
 			t.Fatalf("%s: err = %v", kind, err)
 		}
 	}
@@ -199,7 +199,7 @@ func TestRelayListenOnceOnlyParameters(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := relayOf(t, target("https://api.deepgram.com", c.model, nil), core.RealtimeListen, c.query)
 			var ve *core.VendorError
-			if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest {
+			if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || !ve.NotSent {
 				t.Fatalf("err = %v, want bad_request", err)
 			}
 		})

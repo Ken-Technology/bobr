@@ -86,7 +86,7 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 	in.Do = func(actx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 		rl, ok := core.AdapterAs[core.Relayer](ad)
 		if !ok {
-			return core.Usage{}, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: vendor " + t.Vendor + " cannot relay realtime sockets"}
+			return core.Usage{}, &core.VendorError{Kind: core.ErrBadRequest, NotSent: true, Message: "bobr: vendor " + t.Vendor + " cannot relay realtime sockets"}
 		}
 		plan, err := rl.Relay(t, core.RelayRequest{Kind: kind, Query: query, Private: private})
 		if err != nil {
