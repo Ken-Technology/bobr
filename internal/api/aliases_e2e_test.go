@@ -139,8 +139,8 @@ func TestModelAliases(t *testing.T) {
 
 	// A write that gives a second model the alias, or an alias that is a model's name, is refused invalid.
 	for alias, want := range map[string]string{
-		"LAB/swift-3": "model tiny-2: alias LAB/swift-3 is already model swift-3's name or alias",
-		"Small-1":     "model tiny-2: alias Small-1 is already model small-1's name or alias",
+		"LAB/swift-3": "models swift-3 and tiny-2 both hold alias lab/swift-3 (aliases match in any case)",
+		"Small-1":     "model tiny-2: alias Small-1 is already model small-1's name",
 	} {
 		resp, body = srv.Do(t, "PUT", "/admin/v1/objects/model/tiny-2", `{"spec":{"types":["chat"],"aliases":["`+alias+`"],`+
 			`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"tiny-2"}]}]}}`, core.HeaderReason, "test")

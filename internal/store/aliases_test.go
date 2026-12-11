@@ -33,28 +33,28 @@ func TestWriteRefusesAliasClash(t *testing.T) {
 	if _, _, err := st.Put(ctx, model("swift-3", `["lab/Swift-3","SWIFT-3"]`)); err != nil {
 		t.Fatalf("aliases, one the model's own name in another case: %v", err)
 	}
-	// Of two models that list one alias, the later by name is the one named.
+	// Two models that list one alias are both named, whichever of them the write is.
 	_, _, err := st.Put(ctx, model("small-2", `["LAB/swift-3"]`))
-	refused("another model's alias", err, "model swift-3: alias lab/Swift-3 is already model small-2's name or alias")
+	refused("another model's alias", err, "models small-2 and swift-3 both hold alias lab/swift-3 (aliases match in any case)")
 	_, _, err = st.Put(ctx, model("zz-2", `["LAB/swift-3"]`))
-	refused("another model's alias, the later model", err, "model zz-2: alias LAB/swift-3 is already model swift-3's name or alias")
+	refused("another model's alias, the later model", err, "models swift-3 and zz-2 both hold alias lab/swift-3 (aliases match in any case)")
 	_, _, err = st.Put(ctx, model("small-2", `["Small-1"]`))
-	refused("another model's name", err, "model small-2: alias Small-1 is already model small-1's name or alias")
+	refused("another model's name", err, "model small-2: alias Small-1 is already model small-1's name")
 	_, _, err = st.Put(ctx, model("zz-1", `["swift-3"]`))
-	refused("another model's name, the later model", err, "model zz-1: alias swift-3 is already model swift-3's name or alias")
+	refused("another model's name, the later model", err, "model zz-1: alias swift-3 is already model swift-3's name")
 	fam := core.PutObject{Project: "demo", Kind: core.KindFamily, Name: "swift", Reason: "test", Actor: "admin", ActorKind: "key",
 		Spec: json.RawMessage(`{"catalog_family":"lab/swift","current":"swift-3"}`)}
 	if _, _, err := st.Put(ctx, fam); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = st.Put(ctx, model("small-2", `["Swift"]`))
-	refused("a family's name", err, "model small-2: alias Swift is already family swift's name or alias")
+	refused("a family's name", err, "model small-2: alias Swift is already family swift's name")
 	fam.Name = "lab-x"
 	if _, _, err := st.Put(ctx, model("small-2", `["lab-x"]`)); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = st.Put(ctx, fam)
-	refused("a family named as an alias", err, "model small-2: alias lab-x is already family lab-x's name or alias")
+	refused("a family named as an alias", err, "model small-2: alias lab-x is already family lab-x's name")
 
 	snap, err := st.LoadSnapshot(ctx, "demo")
 	if err != nil {
