@@ -218,7 +218,7 @@ BOBR_OIDC_CLIENT_SECRET=<client secret>
 BOBR_OIDC_ALLOWED_DOMAINS=example.com   # optional: the email domains that may sign in
 ```
 
-`BOBR_PUBLIC_URL` must be an https URL with no path (http only on localhost) when sign-in is on: the sign-in cookies need it.
+`BOBR_PUBLIC_URL` must be an https URL with no path (http only on localhost) when sign-in is on: the sign-in cookies need it. Signing in with Auth0, whose issuer ends with `/`, is in [docs/run/security.md](docs/run/security.md#sign-in-with-auth0).
 
 ### Who may sign in
 

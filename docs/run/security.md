@@ -141,6 +141,40 @@ bobr member set <email|@domain> --role read|change|admin --reason "first admin"
 
 `bobr member list` shows the members and `bobr member delete` removes one. When sign-in is on and no project has members, `bobr serve` logs a warning when it starts.
 
+### Sign in with Auth0
+
+Auth0 is an OpenID Connect provider, so bobr signs people in through it with the settings above and no other change. In your Auth0 tenant:
+
+1. **Create the application.** Under Applications, create a Regular Web Application. On its Settings tab, set Allowed Callback URLs to `<BOBR_PUBLIC_URL>/auth/callback`, such as `https://bobr.example.com/auth/callback`. Leave Allowed Logout URLs and Allowed Web Origins empty: sign-in is a plain redirect whose code bobr's server exchanges, and sign-out never goes through Auth0.
+2. **Use Client Secret (Basic).** On the Credentials tab, set Authentication Method to Client Secret (Basic). bobr sends the client secret in an HTTP Basic header whenever the provider's discovery document lists `client_secret_basic`, as Auth0's does.
+3. **Keep RS256.** Under Advanced Settings, OAuth, the JSON Web Token (JWT) Signature Algorithm must be RS256. bobr refuses an ID token signed any other way, HS256 included.
+
+Then give bobr the application's Domain, Client ID and Client Secret, from its Settings tab:
+
+```sh
+BOBR_PUBLIC_URL=https://bobr.example.com
+BOBR_OIDC_ISSUER=https://your-tenant.us.auth0.com/
+BOBR_OIDC_CLIENT_ID=<Client ID>
+BOBR_OIDC_CLIENT_SECRET=<Client Secret>
+```
+
+Keep the trailing slash on `BOBR_OIDC_ISSUER`: Auth0's issuer ends with `/`, and bobr compares the issuer in the discovery document and in every ID token to `BOBR_OIDC_ISSUER` exactly. To read the exact value, open `https://your-tenant.us.auth0.com/.well-known/openid-configuration` and copy its `issuer`. bobr fetches that document from the issuer with its trailing slash removed, so the slash changes only the compare. When the issuer is wrong, every sign-in comes back to the app refused, and bobr logs `sign-in: cannot reach the identity provider` with an error that names both issuers.
+
+Signing in through Auth0 does not make someone a member. Nobody can sign in until the project's members name them, as above, and `BOBR_OIDC_ALLOWED_DOMAINS`, when set, refuses every other email domain first.
+
+**Connections.** bobr signs someone in only when Auth0's ID token carries an email with `email_verified` true, and it finds their member entry by that email, lowercase. So any connection that delivers a verified email works, and a person who signs in through two connections with the same address is the same member. A connection that delivers no verified email signs nobody in.
+
+- **Google:** gives the Google account's email.
+- **GitHub:** turn on the connection's Email address permission, so Auth0 gets the account's email.
+- **Passwordless with email:** the person proves the address with a one-time code or link.
+- **Database (username and password):** Auth0 sends a verification email at sign-up, and bobr refuses the person until they follow its link.
+
+To see what a connection delivers, open a user under User Management, Users: `email_verified` must be `true`.
+
+**Local development.** With sign-in on, bobr takes an http `BOBR_PUBLIC_URL` only on `localhost`, `127.0.0.1` and `[::1]`, so a local bobr can use `http://localhost:<port>`. Create a second Auth0 application for it, with the Allowed Callback URL `http://localhost:8080/auth/callback` for port 8080, so the production application lists no localhost URL. Open the app at that same URL: the sign-in cookies belong to its host.
+
+**Signing out** clears bobr's session cookie and nothing else. The Auth0 session stays, so the next sign-in may go straight through without asking for a password. A bobr session lasts 12 hours, and bobr checks the members and the allowed domains at every request: blocking a user in Auth0 does not end a session they already hold, but taking them out of the members does.
+
 ## The network
 
 - **Listen on loopback.** The release `compose.yaml` publishes bobr on `127.0.0.1` only. `bobr serve` alone listens on every interface unless `BOBR_LISTEN` says otherwise, such as `127.0.0.1:8080`.
