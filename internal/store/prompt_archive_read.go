@@ -63,10 +63,27 @@ func (s *PG) CountPromptArchive(ctx context.Context, project string, f core.Prom
 	return c, err
 }
 
-// ListArchivedPromptVersions answers up to limit versions of (tenant, name) above after, oldest first.
-func (s *PG) ListArchivedPromptVersions(ctx context.Context, project, tenant, name string, after int64, limit int) ([]core.ArchivedPromptVersion, error) {
+// ListArchivedPromptVersions answers up to limit versions of (tenant, name) above after, oldest first, holding at
+// most maxStored bytes of spec and meta as stored and always the first, and whether it stopped at maxStored with more
+// versions left. Rows are read one at a time and the read stops at the budget, so memory holds the budget, not limit
+// versions of up to about 1.5 MiB each.
+func (s *PG) ListArchivedPromptVersions(ctx context.Context, project, tenant, name string, after int64, limit, maxStored int) ([]core.ArchivedPromptVersion, bool, error) {
 	rows, _ := s.pool.Query(ctx, `SELECT version, spec, source, origin_at, origin_by, meta, external_id, imported_at, imported_by
 		FROM prompt_archive WHERE project = $1 AND tenant = $2 AND name = $3 AND version > $4 ORDER BY version LIMIT $5`,
 		project, tenant, name, after, limit)
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[core.ArchivedPromptVersion])
+	defer rows.Close()
+	out := []core.ArchivedPromptVersion{}
+	size := 0
+	for rows.Next() {
+		var v core.ArchivedPromptVersion
+		if err := rows.Scan(&v.Version, &v.Spec, &v.Source, &v.OriginAt, &v.OriginBy, &v.Meta, &v.ExternalID, &v.ImportedAt,
+			&v.ImportedBy); err != nil {
+			return nil, false, err
+		}
+		if size += len(v.Spec) + len(v.Meta); len(out) > 0 && size > maxStored {
+			return out, true, nil
+		}
+		out = append(out, v)
+	}
+	return out, false, rows.Err()
 }

@@ -6,20 +6,27 @@ package api
 import (
 	"bufio"
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
 )
 
 // The A/B archive: experiments run before bobr, or in another tool, imported to read. No route here starts, routes
 // or assigns anything, and nothing on the call path or in the registry snapshot reads the archive.
 
 const abArchiveIDRule = "external_id is required: 1 to 256 bytes of plain text"
+
+// abArchiveTextMax is the most bytes of an experiment's title and of its hypothesis: free text, held to plain text
+// and to the length of an audited write's X-Bobr-Reason. A list row carries the title, so this also bounds a row.
+const abArchiveTextMax = maxAuditField
 
 // importABArchive is POST /admin/v1/ab/archive/import: NDJSON lines of type experiment, readout and assignment.
 func (a *API) importABArchive(w http.ResponseWriter, r *http.Request) {
@@ -217,6 +224,9 @@ func abArchiveExperiment(e core.ABArchiveExperiment) string {
 			return "kind, primary_metric, status and origin_by must each be at most 256 bytes of plain text"
 		}
 	}
+	if !plainText(e.Title, abArchiveTextMax) || !plainText(e.Hypothesis, abArchiveTextMax) {
+		return fmt.Sprintf("title and hypothesis must each be at most %d bytes of plain text", abArchiveTextMax)
+	}
 	arms := map[string]bool{}
 	for i, arm := range e.Arms {
 		if arm.Name == "" || !plainText(arm.Name, maxCallField) || arms[arm.Name] {
@@ -267,7 +277,10 @@ const (
 	abArchiveMaxStored   = 2 * pageBytes
 )
 
-// listABArchive is GET /admin/v1/ab/archive: one page of archived experiments, newest origin_at first.
+// listABArchive is GET /admin/v1/ab/archive: one page of archived experiments, newest origin_at first, at most limit
+// of them and at most pageBytes of JSON beyond the first. An experiment imported before title had a limit can carry a
+// title of about 1 MiB, which the answer writes as up to 6 MB. The MCP tool ab_archive_list runs this route
+// in-process, so the same caps bound its answer.
 func (a *API) listABArchive(w http.ResponseWriter, r *http.Request) {
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
 	q := r.URL.Query()
@@ -286,26 +299,66 @@ func (a *API) listABArchive(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	// The experiments cut are still there: the next page starts after the last one kept.
+	if n := fitPage(page.Experiments, pageBytes); n < len(page.Experiments) {
+		page.Experiments = page.Experiments[:n]
+		page.NextCursor = store.ABArchiveCursor(page.Experiments[n-1])
+	}
 	writeJSON(w, http.StatusOK, page)
 }
 
-// getABArchive is GET /admin/v1/ab/archive/{name}: one archived experiment, its oldest readouts and its assignments
-// per arm. The MCP tool ab_archive_show runs this route in-process, so the same caps bound its answer.
+// getABArchive is GET /admin/v1/ab/archive/{name}: one archived experiment, a page of its readouts, oldest first, and
+// its assignments per arm. after, the next_after of the page before, starts the page past that page's last readout.
+// The MCP tool ab_archive_show runs this route in-process, so the same caps bound its answer.
 func (a *API) getABArchive(w http.ResponseWriter, r *http.Request) {
+	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
 	name := r.PathValue("name")
 	if !core.ValidPromptName(name) {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", abArchiveNameRule("name", name))
+		bad(abArchiveNameRule("name", name))
 		return
 	}
-	d, err := a.p.Store.GetABArchive(r.Context(), principal(r).Project, name, abArchiveMaxReadouts, abArchiveMaxStored)
+	var after *core.ABArchiveReadoutKey
+	if c := r.URL.Query().Get("after"); c != "" {
+		key, ok := abArchiveReadAfter(c)
+		if !ok {
+			bad("after is not a next_after this route gave")
+			return
+		}
+		after = &key
+	}
+	d, err := a.p.Store.GetABArchive(r.Context(), principal(r).Project, name, after, abArchiveMaxReadouts, abArchiveMaxStored)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
 	// The readouts stop at pageBytes of JSON as writeJSON writes them; the ones cut are still stored, so the answer
-	// says more are.
+	// says more are, and the next page starts after the last one kept.
 	if n := fitPage(d.Readouts, pageBytes); n < len(d.Readouts) {
 		d.Readouts, d.ReadoutsTruncated = d.Readouts[:n], true
 	}
+	if d.ReadoutsTruncated && len(d.Readouts) > 0 {
+		d.NextAfter = abArchiveAfter(d.Readouts[len(d.Readouts)-1])
+	}
 	writeJSON(w, http.StatusOK, d)
+}
+
+// abArchiveAfter is the next_after past readout r: base64url of the JSON array [at, external_id], at in RFC 3339 with
+// nanoseconds.
+func abArchiveAfter(r core.ABArchiveReadout) string {
+	b, _ := json.Marshal([2]string{r.At.UTC().Format(time.RFC3339Nano), r.ExternalID})
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// abArchiveReadAfter reads a next_after abArchiveAfter wrote; an external_id no import could store is refused.
+func abArchiveReadAfter(c string) (core.ABArchiveReadoutKey, bool) {
+	var k [2]string
+	b, err := base64.RawURLEncoding.DecodeString(c)
+	if err != nil || json.Unmarshal(b, &k) != nil || k[1] == "" || !plainText(k[1], maxCallField) {
+		return core.ABArchiveReadoutKey{}, false
+	}
+	at, err := time.Parse(time.RFC3339Nano, k[0])
+	if err != nil {
+		return core.ABArchiveReadoutKey{}, false
+	}
+	return core.ABArchiveReadoutKey{At: at, ExternalID: k[1]}, true
 }

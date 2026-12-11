@@ -42,8 +42,7 @@ func TestPromptArchiveImportRoute(t *testing.T) {
 		{`{"name":"a","version":3,"spec":{"type":"text","text":"x"}` + tail, `line 1: json: unknown field "version"`},
 		{`{"name":"Support/A","spec":{"type":"text","text":"x"}` + tail, `line 1: name "Support/A" must be`},
 		{`{"name":"a","spec":{"type":"text","text":"x"},"meta":[1]` + tail, "line 1: meta must be a JSON object"},
-		// config is the registry's, and would reach jsonb unchecked: Postgres refuses this lone surrogate.
-		{`{"name":"a","spec":{"type":"text","text":"x","config":{"a":"\ud800"}}` + tail, "line 1: spec: config is not kept in the archive"},
+		{`{"name":"a","spec":{"type":"text","text":"x","config":{"a":1}}` + tail, "line 1: spec: config is not kept in the archive"},
 		{`{"name":"a","spec":{"type":"text","text":"x","tags":["t"]}` + tail, "line 1: spec: tags are not kept in the archive"},
 		// Two external_ids that differ only in an invalid byte (a Latin-1 export): decoded, both would read as "id-" and U+FFFD.
 		{`{"name":"a","spec":{"type":"text","text":"x"},"origin_at":"2024-01-01T00:00:00Z","external_id":"id-` + "\xff\"}\n" +
@@ -80,8 +79,7 @@ func TestPromptArchiveImportRoute(t *testing.T) {
 }
 
 // A meta jsonb would refuse is refused by the line check, before any chunk is written: with it on line 1,001 nothing
-// is stored, where the first 1,000 lines would commit and the import answer 500. A lone surrogate, which jsonb also
-// refuses, is stored as U+FFFD, and a number keeps its digits.
+// is stored, where the first 1,000 lines would commit and the import answer 500. A number keeps its digits.
 func TestPromptArchiveImportMeta(t *testing.T) {
 	srv := servertest.Start(t)
 	line := func(id, meta string) string {
@@ -92,24 +90,52 @@ func TestPromptArchiveImportMeta(t *testing.T) {
 	for i := range 1000 {
 		b.WriteString(line(fmt.Sprintf("m-%d", i), `{"n":1}`))
 	}
-	for _, meta := range []string{`{"a":1e1000000}`, `{"a":[1e-99999]}`, `{"a":{"b":0.` + strings.Repeat("1", 70) + `}}`} {
-		status, v := promptArchivePost(t, srv, "", b.String()+line("m-bad", meta))
-		wantPrefix(t, status, v, http.StatusBadRequest, "invalid", "line 1001: meta holds a number that cannot be stored")
+	for _, c := range []struct{ meta, prefix string }{
+		{`{"a":1e1000000}`, "line 1001: a number cannot be stored"},
+		{`{"a":[1e-99999]}`, "line 1001: a number cannot be stored"},
+		{`{"a":{"b":0.` + strings.Repeat("1", 70) + `}}`, "line 1001: a number cannot be stored"},
+		{`{"a":"x\ud800y"}`, "line 1001: a lone UTF-16 surrogate cannot be stored"},
+		{`{"nested":[{"b":"\udfff"}]}`, "line 1001: a lone UTF-16 surrogate cannot be stored"},
+	} {
+		status, v := promptArchivePost(t, srv, "", b.String()+line("m-bad", c.meta))
+		wantPrefix(t, status, v, http.StatusBadRequest, "invalid", c.prefix)
 	}
 	var n int
 	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM prompt_archive`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("%d rows stored (%v), want 0", n, err)
 	}
 
-	meta := `{"a":"x\ud800y","id":123456789012345678901234567890,"tiny":1e-300,"nested":[{"b":"\udfff"}]}`
+	meta := `{"a":"x\ud83d\ude00y","id":123456789012345678901234567890,"tiny":1e-300}`
 	if status, v := promptArchivePost(t, srv, "", line("s-1", meta)); status != http.StatusOK || at(v, "inserted") != 1.0 {
-		t.Fatalf("import of a lone surrogate: %d %v", status, v)
+		t.Fatalf("import of a surrogate pair and a long id: %d %v", status, v)
 	}
-	var a, id, b2 string
-	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT meta->>'a', meta->>'id', meta#>>'{nested,0,b}'
-		FROM prompt_archive WHERE external_id = 's-1'`).Scan(&a, &id, &b2); err != nil || a != "x\ufffdy" ||
-		id != "123456789012345678901234567890" || b2 != "\ufffd" {
-		t.Fatalf("stored meta a %q, id %q, nested b %q (%v)", a, id, b2, err)
+	var a, id string
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT meta->>'a', meta->>'id'
+		FROM prompt_archive WHERE external_id = 's-1'`).Scan(&a, &id); err != nil || a != "x\U0001F600y" ||
+		id != "123456789012345678901234567890" {
+		t.Fatalf("stored meta a %q, id %q (%v)", a, id, err)
+	}
+}
+
+// Two external_ids that differ only in a lone surrogate would both decode to U+FFFD and read as one id, so the second
+// version would be skipped: the prompt archive refuses a lone surrogate anywhere in a line, as the A/B archive does.
+func TestPromptArchiveLoneSurrogateIDs(t *testing.T) {
+	srv := servertest.Start(t)
+	version := func(id string) string {
+		return `{"name":"a","spec":{"type":"text","text":"x"},"origin_at":"2024-01-01T00:00:00Z","external_id":"` + id + `"}` + "\n"
+	}
+	status, v := promptArchivePost(t, srv, "", version(`x\ud800`)+version(`x\udbff`))
+	wantPrefix(t, status, v, http.StatusBadRequest, "invalid", "line 1: a lone UTF-16 surrogate cannot be stored")
+	status, v = abArchivePost(t, srv, "", `{"type":"experiment","name":"a","arms":[{"name":"control"}],`+
+		`"origin_at":"2024-01-01T00:00:00Z","external_id":"x\ud800"}`)
+	wantPrefix(t, status, v, http.StatusBadRequest, "invalid", "line 1: a lone UTF-16 surrogate cannot be stored")
+	if n := archiveCount(t, srv, "prompt_archive"); n != 0 {
+		t.Fatalf("the prompt archive holds %d versions after the refusal", n)
+	}
+	// A pair is text like any other: two ids that differ only in theirs are two versions.
+	status, v = promptArchivePost(t, srv, "", version(`x\ud83d\ude00`)+version(`x\ud83d\ude01`))
+	if status != http.StatusOK || at(v, "inserted") != 2.0 {
+		t.Fatalf("two ids with surrogate pairs: %d %v", status, v)
 	}
 }
 

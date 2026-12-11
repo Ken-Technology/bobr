@@ -123,7 +123,8 @@ type ABArchivePage struct {
 	NextCursor  string             `json:"next_cursor"`
 }
 
-// ABArchiveDetail is one archived experiment with its oldest readouts and its assignments per arm.
+// ABArchiveDetail is one archived experiment with a page of its readouts, oldest first, and its assignments per arm.
+// NextAfter, set when more readouts are stored, is the cursor of the next page.
 type ABArchiveDetail struct {
 	ABArchiveExperiment
 	ImportedAt        time.Time          `json:"imported_at"`
@@ -131,5 +132,13 @@ type ABArchiveDetail struct {
 	ReadOnly          bool               `json:"read_only"`
 	Readouts          []ABArchiveReadout `json:"readouts"`
 	ReadoutsTruncated bool               `json:"readouts_truncated"`
+	NextAfter         string             `json:"next_after,omitempty"`
 	AssignmentsByArm  map[string]int64   `json:"assignments_by_arm"`
+}
+
+// ABArchiveReadoutKey is where a readout sorts: by at, then by external_id. A read of readouts after one starts past
+// its key.
+type ABArchiveReadoutKey struct {
+	At         time.Time
+	ExternalID string
 }

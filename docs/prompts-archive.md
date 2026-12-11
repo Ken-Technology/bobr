@@ -15,6 +15,7 @@ The prompt archive keeps prompt versions from before bobr, or from another tool,
 ```
 
 - `tenant` is optional. `name` follows the prompt-name rules. `meta` is any JSON object.
+- A line is refused when it holds what Postgres cannot store: `\u0000`, a lone UTF-16 surrogate (half of an emoji an export cut), or a number that is not a finite float64 written in at most 64 bytes, with an exponent from -9999 to 9999. The A/B archive refuses the same.
 - Each new line becomes the next version of its `(tenant, name)`, in file order, so write each prompt's versions oldest first. A line older than the version it follows is still appended and counted as out of order.
 - `external_id` makes the import safe to run again: a line whose `external_id` is stored is skipped. A line has no `version`: the archive numbers them.
 - `spec` is `text` with `text`, or `chat` with 1 to 100 `messages` (`system`, `user` or `assistant`). The template is kept as written and never parsed, so the old tool's syntax is fine.

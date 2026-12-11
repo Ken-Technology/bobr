@@ -2286,8 +2286,13 @@ export interface paths {
          *     a field differs, else counted unchanged. Its `name` follows the prompt
          *     name rule and is unique in the project. A readout or an assignment
          *     whose `external_id` is stored is skipped; its `experiment` must be
-         *     archived or be the name of an experiment line of the same body. At
-         *     most 64 MiB and 1 MiB per line. Every line is checked before any is
+         *     archived or be the name of an experiment line of the same body.
+         *     `title` and `hypothesis` are each at most 1,000 bytes of plain text,
+         *     with no control characters. A line holding `\u0000`, a lone UTF-16
+         *     surrogate, or a number that is not a finite float64 written in at
+         *     most 64 bytes, with an exponent from -9999 to 9999, is refused, since
+         *     Postgres cannot store it. At most 64 MiB and 1 MiB per line. Every
+         *     line is checked before any is
          *     stored; the first problem answers `invalid` and names the line as
          *     `line k`. Rows are written 1,000 per transaction, experiments first;
          *     rows stored before a failed transaction stay, and running the import
@@ -2316,6 +2321,9 @@ export interface paths {
          *     with each experiment's readout and assignment counts. Archived
          *     experiments are read-only history: nothing on the call path reads
          *     them. `total` counts every experiment the filters match, across pages.
+         *     A page holds at most `limit` experiments and at most 16 MiB of JSON
+         *     beyond the first, so it always holds one when any is left; when it
+         *     stops early, `next_cursor` starts after the last one it holds.
          */
         get: operations["listABArchive"];
         put?: never;
@@ -2335,12 +2343,13 @@ export interface paths {
         };
         /**
          * Show one archived experiment
-         * @description Every stored field, the oldest readouts, and the assignments per arm.
-         *     The readouts are at most 5,000 and at most 16 MiB of JSON, always at
-         *     least one: one readout can take about 6 MB, since its payload comes
-         *     from an import line of up to 1 MiB and the answer escapes each `<`,
-         *     `>` or `&` in it to six bytes. `readouts_truncated` is true when more
-         *     are stored.
+         * @description Every stored field, a page of the readouts, oldest first (by `at`,
+         *     then `external_id`), and the assignments per arm. A page holds at
+         *     most 5,000 readouts and at most 16 MiB of JSON, always at least one:
+         *     one readout can take about 6 MB, since its payload comes from an
+         *     import line of up to 1 MiB and the answer escapes each `<`, `>` or
+         *     `&` in it to six bytes. When more are stored, `readouts_truncated` is
+         *     true and `next_after` reads the next page.
          */
         get: operations["getABArchive"];
         put?: never;
@@ -3344,9 +3353,10 @@ export interface paths {
          *     (system, user or assistant), and
          *     an optional `description`; `variables`, `examples`, `tags` and
          *     `config` are refused. The template is not parsed. `meta` is an object
-         *     or null; a lone surrogate in it is stored as U+FFFD, and each number
-         *     in it must be a finite float64 written in at most 64 bytes, with an
-         *     exponent from -9999 to 9999. At most 64 MiB and 1 MiB per line.
+         *     or null. A line holding `\u0000`, a lone UTF-16 surrogate, or a number
+         *     that is not a finite float64 written in at most 64 bytes, with an
+         *     exponent from -9999 to 9999, is refused, since Postgres cannot store
+         *     it. At most 64 MiB and 1 MiB per line.
          *     Every line is checked before any is stored; the first problem answers
          *     `invalid` and names the line as `line k`. Lines are written 1,000 per
          *     transaction under the project's archive lock; lines stored before a
@@ -9414,7 +9424,7 @@ export interface components {
             imported_by: string;
             /** @description Always true; an archived experiment is history. */
             read_only: boolean;
-            /** @description The oldest readouts first, at most 5,000 and at most 16 MiB of JSON. */
+            /** @description A page of readouts, oldest first, at most 5,000 and at most 16 MiB of JSON. */
             readouts: {
                 experiment: string;
                 /** Format: date-time */
@@ -9422,8 +9432,10 @@ export interface components {
                 payload: Record<string, never>;
                 external_id: string;
             }[];
-            /** @description True when more readouts are stored than readouts holds. */
+            /** @description True when more readouts are stored after the ones readouts holds. */
             readouts_truncated: boolean;
+            /** @description Set when more readouts are stored; send it as after to read the next page. */
+            next_after?: string;
             /** @description How many units each arm got, by arm name. */
             assignments_by_arm: {
                 [key: string]: number;
@@ -19227,7 +19239,10 @@ export interface operations {
     };
     getABArchive: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The next_after of the page before; the page starts after its last readout. */
+                after?: string;
+            };
             header?: never;
             path: {
                 /** @description The archived experiment's name, with "/" sent as %2F. */
