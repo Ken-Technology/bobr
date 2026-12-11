@@ -6650,10 +6650,11 @@ paths:
         blank lines skipped.
         Each new line becomes the next version of its `(tenant, name)`, in
         body order; a line whose `external_id` is stored, or earlier in the
-        body, is skipped. A line older (`origin_at`) than the version it
-        follows is appended and counted in `out_of_order`, so send each
-        prompt's versions oldest first. `spec` is `type` `text` with `text`,
-        or `chat` with 1 to 100 `messages` (system, user or assistant), and
+        body, is skipped. A line older (`origin_at`, kept to the microsecond)
+        than the version it follows is appended and counted in
+        `out_of_order`, so send each prompt's versions oldest first. `spec`
+        is `type` `text` with `text`, or `chat` with 1 to 100 `messages`
+        (system, user or assistant), and
         an optional `description`; `variables`, `examples`, `tags` and
         `config` are refused. The template is not parsed. `meta` is an object
         or null; a lone surrogate in it is stored as U+FFFD, and each number

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -95,6 +96,9 @@ func promptArchiveLine(line []byte) (core.ArchivedPrompt, string) {
 	if _, err := dec.Token(); err != io.EOF {
 		return l, "more than one JSON value"
 	}
+	// Postgres keeps microseconds. The import compares a line's origin_at with the one before it, from the body or
+	// read back, so a nanosecond would make out_of_order depend on where the batches split.
+	l.OriginAt = l.OriginAt.Truncate(time.Microsecond)
 	switch {
 	case !core.ValidTenant(l.Tenant):
 		return l, "tenant must be at most 256 bytes of plain text, with no space at either end"

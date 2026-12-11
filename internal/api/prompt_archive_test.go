@@ -113,6 +113,27 @@ func TestPromptArchiveImportMeta(t *testing.T) {
 	}
 }
 
+// origin_at is kept to the microsecond, as Postgres keeps it, so out_of_order does not depend on where the batches
+// split: a version a few nanoseconds older than the one before it, in the same microsecond, is in order whether the
+// two are sent in one call or in two.
+func TestPromptArchiveImportOriginAtPrecision(t *testing.T) {
+	srv := servertest.Start(t)
+	line := func(name, id, originAt string) string {
+		return `{"name":"` + name + `","spec":{"type":"text","text":"x"},"origin_at":"` + originAt + `","external_id":"` + id + `"}` + "\n"
+	}
+	first, second := "2024-01-01T00:00:00.0000009Z", "2024-01-01T00:00:00.0000001Z"
+	for _, calls := range [][]string{
+		{line("one/call", "o-1", first) + line("one/call", "o-2", second)},
+		{line("two/calls", "t-1", first), line("two/calls", "t-2", second)},
+	} {
+		for _, body := range calls {
+			if status, v := promptArchivePost(t, srv, "", body); status != http.StatusOK || at(v, "out_of_order") != 0.0 {
+				t.Fatalf("import of %d call(s): %d %v", len(calls), status, v)
+			}
+		}
+	}
+}
+
 // promptArchiveCLIResult is what bobr prompt archive import --json prints.
 type promptArchiveCLIResult struct {
 	core.PromptArchiveResult
