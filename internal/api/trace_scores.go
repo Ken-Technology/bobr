@@ -229,7 +229,7 @@ func (a *API) flushLedger(ctx context.Context) {
 }
 
 // listTraceScores answers GET /admin/v1/traces/{trace_id}/scores: the scores of a trace, its spans and
-// its calls, or with ?span= those of one span and its call, oldest first, opened.
+// its calls, or with ?span= those of one span and its call, oldest first, opened, 1,000 a page.
 func (a *API) listTraceScores(w http.ResponseWriter, r *http.Request) {
 	id, span := r.PathValue("trace_id"), r.URL.Query().Get("span")
 	if !traces.ValidTraceID(id) {
@@ -244,7 +244,7 @@ func (a *API) listTraceScores(w http.ResponseWriter, r *http.Request) {
 }
 
 // listSessionScores answers GET /admin/v1/sessions/{session_id}/scores: the scores whose target is the
-// session, oldest first, opened.
+// session, oldest first, opened, 1,000 a page.
 func (a *API) listSessionScores(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
 	if id == "" || !plainText(id, maxCallField) {
@@ -254,9 +254,15 @@ func (a *API) listSessionScores(w http.ResponseWriter, r *http.Request) {
 	a.writeTargetScores(w, r, core.ScoreTarget{SessionID: id})
 }
 
-// writeTargetScores answers {"scores": [...]} for t in the key's project, [] when there are none.
+// writeTargetScores answers one page of t's scores in the key's project, after the cursor in ?after=:
+// {"scores": [...]}, [] when there are none, with "next_cursor" when another page follows.
 func (a *API) writeTargetScores(w http.ResponseWriter, r *http.Request, t core.ScoreTarget) {
-	scores, err := a.p.Store.ListTargetScores(r.Context(), a.p.EvalKeys, principal(r).Project, t)
+	q := r.URL.Query()
+	if q.Has("after") && (q.Get("after") == "" || len(q["after"]) > 1) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "after must be given once, as the next_cursor of the page before")
+		return
+	}
+	scores, next, err := a.p.Store.ListTargetScorePage(r.Context(), a.p.EvalKeys, principal(r).Project, t, q.Get("after"))
 	if err != nil {
 		a.writeEvalError(w, err)
 		return
@@ -264,5 +270,8 @@ func (a *API) writeTargetScores(w http.ResponseWriter, r *http.Request, t core.S
 	if scores == nil {
 		scores = []core.Score{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"scores": scores})
+	writeJSON(w, http.StatusOK, struct {
+		Scores     []core.Score `json:"scores"`
+		NextCursor string       `json:"next_cursor,omitempty"`
+	}{scores, next})
 }

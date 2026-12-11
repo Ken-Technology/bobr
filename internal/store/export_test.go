@@ -47,6 +47,14 @@ func AddSecretUseRule(t testing.TB, rule func(objs map[ObjKey]json.RawMessage, s
 	t.Cleanup(func() { secretUseRules = old })
 }
 
+// SetTargetScorePage sets how many scores a page of ListTargetScorePage holds, until t ends. The test must not
+// run in parallel.
+func SetTargetScorePage(t testing.TB, n int) {
+	old := targetScorePage
+	targetScorePage = n
+	t.Cleanup(func() { targetScorePage = old })
+}
+
 // SetPreviewCaps sets the statement timeout of a preview and of a ledger sum, and the preview's row cap,
 // until t ends. The test must not run in parallel.
 func SetPreviewCaps(t testing.TB, timeout time.Duration, maxRows int) {

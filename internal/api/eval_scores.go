@@ -146,11 +146,15 @@ func (a *API) deleteScoreByExternalID(w http.ResponseWriter, r *http.Request) {
 }
 
 // withdrawScore deletes the score and answers 204: 404 when the key's project holds none, 409 when it is not a
-// score an app posted. It writes no change row, as posting one writes none.
+// score an app posted. Before it answers, the stored report of each ended experiment phase that counted the
+// score is computed again without it. It writes no change row, as posting one writes none.
 func (a *API) withdrawScore(w http.ResponseWriter, r *http.Request, id, externalID string) {
-	if err := a.p.Store.DeleteScore(r.Context(), principal(r).Project, id, externalID); err != nil {
+	project := principal(r).Project
+	gone, err := a.p.Store.DeleteScore(r.Context(), project, id, externalID)
+	if err != nil {
 		a.writeEvalError(w, err)
 		return
 	}
+	a.recomputeWithdrawn(r.Context(), project, gone)
 	w.WriteHeader(http.StatusNoContent)
 }

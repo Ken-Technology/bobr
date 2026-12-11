@@ -111,7 +111,7 @@ A span the store does not keep is counted, in this order:
 
 A span sent again is `span_duplicate`, and a stored one is `span_stored`. Sampling, the window and the limit never drop a ledger row, because rows are written first. `bobr otel status` shows today's count of each, next to the ledger rows' funnel, and `/metrics` counts them per process as `bobr_trace_spans_total`.
 
-Per span, bobr reads at most 512 attributes and cuts names and field values to 256 bytes. Each side of the text is cut to 1 MiB. The request limits are those of [Spans in](observability.md#limits). Every hour a job deletes the traces older than `keep_days`, with their spans, summaries, comments and media. A comment on a session goes once the session is gone (none of its trace summaries and none of its calls outside traces is left) and the comment is older than `keep_days`, so a comment dated long ago stays as long as its session.
+Per span, bobr reads at most 512 attributes and cuts names and field values to 256 bytes. Each side of the text is cut to 1 MiB. The request limits are those of [Spans in](observability.md#limits). Every hour a job deletes the traces older than `keep_days`, with their spans, summaries, comments and media. A comment on a session goes once the comment is older than `keep_days` and the session has had nothing in that time: no trace of it ended and no call of it started in the last `keep_days`. So a comment dated long ago, such as an imported one, stays while its session is active, and goes `keep_days` after the session's last trace or call, even when the session's calls (ledger rows, which are never deleted) remain.
 
 ## Reading
 
@@ -192,7 +192,7 @@ bobr set alert refund-errors --spec '{"measure":"tool_error_rate","where":"tool:
 
 ## Scores, comments and datasets
 
-**Scores.** `bobr score add` scores a trace (`--trace`), a span of it (`--trace` and `--span`) or a session (`--session`), as it scores a call (`--call`). The score is stored with source `feedback`, through `POST /v1/scores` with a `call` key. `bobr score list --trace` lists a trace's scores together with its spans' and calls' scores. `bobr score delete` withdraws a score an app posted, by its id or `--external-id` ([Evals](evals.md#withdraw-a-score)).
+**Scores.** `bobr score add` scores a trace (`--trace`), a span of it (`--trace` and `--span`) or a session (`--session`), as it scores a call (`--call`). The score is stored with source `feedback`, through `POST /v1/scores` with a `call` key. `bobr score list --trace` lists a trace's scores together with its spans' and calls' scores, oldest first, 1,000 a page. When more follow, the answer's `next_cursor` (in text, the last line `more: --after <cursor>`) is the `after` of the next page: `GET /admin/v1/traces/<id>/scores?after=<cursor>`, `bobr score list --trace <id> --after <cursor>`, or the `score_list` tool's `after`. A session's scores page the same way. `bobr score delete` withdraws a score an app posted, by its id or `--external-id` ([Evals](evals.md#withdraw-a-score)).
 
 The SDKs take the same targets:
 - TypeScript: `ScoreTarget{callId, traceId, spanId, sessionId}`;

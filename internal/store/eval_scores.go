@@ -5,8 +5,10 @@ package store
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,8 +24,8 @@ import (
 // Only an app's own score is replaced: an imported score or one on a run result that holds the id is
 // ErrConflict.
 
-// maxTargetScores is the most scores ListTargetScores answers.
-const maxTargetScores = 1000
+// targetScorePage is the most scores ListTargetScores and a page of ListTargetScorePage answer. Tests lower it.
+var targetScorePage = 1000
 
 // UpsertCallScores writes scores in one transaction, each with its reason and comment sealed. A
 // score whose external id the project already holds on a feedback score with no result replaces
@@ -162,54 +164,97 @@ func (s *PG) ListCallScores(ctx context.Context, k core.EvalKeys, project, callI
 
 // ListTargetScores answers the scores on a trace (its own, its spans' and its calls'), on one span of
 // it (the span's and its call's) or on a session, oldest first, at most 1,000, with reasons and
-// comments opened. A target with none answers an empty slice; naming no target is ErrInvalid.
+// comments opened: the first page of ListTargetScorePage. A target with none answers an empty slice;
+// naming no target is ErrInvalid.
 func (s *PG) ListTargetScores(ctx context.Context, k core.EvalKeys, project string, t core.ScoreTarget) ([]core.Score, error) {
+	scores, _, err := s.ListTargetScorePage(ctx, k, project, t, "")
+	return scores, err
+}
+
+// ListTargetScorePage answers one page of ListTargetScores: the scores after the cursor after ("" for the
+// first page) in created_at, then id, order, at most 1,000, and the cursor of the next page ("" on the
+// last). The cursor holds the last score's created_at and id, so a page still follows when that score was
+// withdrawn meanwhile. A cursor this server did not answer is ErrInvalid.
+func (s *PG) ListTargetScorePage(ctx context.Context, k core.EvalKeys, project string, t core.ScoreTarget, after string) ([]core.Score, string, error) {
 	if !k.Ready() {
-		return nil, errEvalKeysNotReady
+		return nil, "", errEvalKeysNotReady
 	}
-	tail := ` ORDER BY created_at, id LIMIT ` + strconv.Itoa(maxTargetScores)
+	var where string
+	args := []any{project}
 	switch {
 	case t.SessionID != "":
-		return s.queryScores(ctx, k, project, `project = $1 AND session_id = $2`+tail, project, t.SessionID)
+		where, args = `project = $1 AND session_id = $2`, append(args, t.SessionID)
 	case t.TraceID != "" && t.SpanID == "":
-		return s.queryScores(ctx, k, project, `project = $1 AND (trace_id = $2
-			OR call_id IN (SELECT call_id FROM calls WHERE project = $1 AND trace_id = $2))`+tail, project, t.TraceID)
+		where, args = `project = $1 AND (trace_id = $2
+			OR call_id IN (SELECT call_id FROM calls WHERE project = $1 AND trace_id = $2))`, append(args, t.TraceID)
 	case t.TraceID != "":
-		return s.queryScores(ctx, k, project, `project = $1 AND ((trace_id = $2 AND span_id = $3)
+		where, args = `project = $1 AND ((trace_id = $2 AND span_id = $3)
 			OR call_id = (SELECT c.call_id FROM spans s JOIN calls c ON c.project = s.project AND c.id = s.call_id
-				WHERE s.project = $1 AND s.trace_id = $2 AND s.span_id = $3 LIMIT 1))`+tail, project, t.TraceID, t.SpanID)
+				WHERE s.project = $1 AND s.trace_id = $2 AND s.span_id = $3 LIMIT 1))`, append(args, t.TraceID, t.SpanID)
+	default:
+		return nil, "", core.Errorf(core.ErrInvalid, "name a trace or a session")
 	}
-	return nil, core.Errorf(core.ErrInvalid, "name a trace or a session")
+	if after != "" {
+		at, id, err := decodeCursor(after)
+		if err != nil {
+			return nil, "", err
+		}
+		args = append(args, at, id)
+		where += fmt.Sprintf(` AND (created_at, id) > ($%d, $%d::uuid)`, len(args)-1, len(args))
+	}
+	page := targetScorePage
+	scores, err := s.queryScores(ctx, k, project, where+` ORDER BY created_at, id LIMIT `+strconv.Itoa(page+1), args...)
+	if err != nil {
+		return nil, "", err
+	}
+	next := ""
+	if len(scores) > page {
+		scores = scores[:page]
+		last := scores[page-1]
+		next = base64.RawURLEncoding.EncodeToString([]byte(last.CreatedAt.Format(time.RFC3339Nano) + "|" + last.ID))
+	}
+	return scores, next, nil
 }
 
 // DeleteScore deletes one score an app posted (source feedback, on no run result) of project, by its id, or by
 // its external id when id is "". It is gone at once from every list, eval readout and A/B score sum, which all
-// read eval_scores; a stored A/B report drops it when the report is next computed. None in project is
-// ErrNotFound; a score of another source, or on a run result, is ErrConflict and stays, as UpsertCallScores
-// keeps it.
-func (s *PG) DeleteScore(ctx context.Context, project, id, externalID string) error {
+// read eval_scores. A stored A/B report keeps counting it until the report is computed again, so it answers
+// the score's name and, when it was on a call of an experiment, the experiment and the first and last start of
+// the call's rows in it. None in project is ErrNotFound; a score of another source, or on a run result, is
+// ErrConflict and stays, as UpsertCallScores keeps it.
+func (s *PG) DeleteScore(ctx context.Context, project, id, externalID string) (core.WithdrawnScore, error) {
+	var gone core.WithdrawnScore
 	where, key, missing := `id = $2::uuid`, id, "score "+id+" does not exist"
 	if id == "" {
 		where, key, missing = `external_id = $2`, externalID, "no score has this external_id"
 	}
 	if key == "" || id != "" && !core.ValidID(id) {
-		return core.Errorf(core.ErrNotFound, "%s", missing)
+		return gone, core.Errorf(core.ErrNotFound, "%s", missing)
 	}
 	var found, deleted int
+	var experiment *string
+	var first, last *time.Time
 	// The delete checks the source again, so a score another write replaced meanwhile goes only if it is still
-	// an app's own.
+	// an app's own. An id and a project's external id each name one score at most.
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `WITH s AS (SELECT id FROM eval_scores WHERE project = $1 AND `+where+`),
-			d AS (DELETE FROM eval_scores e USING s WHERE e.id = s.id AND e.source = 'feedback' AND e.result_id IS NULL RETURNING 1)
-			SELECT (SELECT count(*) FROM s), (SELECT count(*) FROM d)`, project, key).Scan(&found, &deleted)
+			d AS (DELETE FROM eval_scores e USING s WHERE e.id = s.id AND e.source = 'feedback' AND e.result_id IS NULL
+				RETURNING e.name, e.call_id),
+			x AS (SELECT min(r.experiment) AS experiment, min(r.started_at) AS first, max(r.started_at) AS last
+				FROM d JOIN calls r ON r.call_id = d.call_id WHERE r.project = $1 AND r.experiment <> '')
+			SELECT (SELECT count(*) FROM s), (SELECT count(*) FROM d), coalesce((SELECT name FROM d), ''),
+				x.experiment, x.first, x.last FROM x`, project, key).Scan(&found, &deleted, &gone.Name, &experiment, &first, &last)
 	})
 	switch {
 	case err != nil:
-		return err
+		return core.WithdrawnScore{}, err
 	case found == 0:
-		return core.Errorf(core.ErrNotFound, "%s", missing)
+		return core.WithdrawnScore{}, core.Errorf(core.ErrNotFound, "%s", missing)
 	case deleted == 0:
-		return core.Errorf(core.ErrConflict, "only a score an app posted can be withdrawn: this one is a judge, human, code or imported score, or on a run result")
+		return core.WithdrawnScore{}, core.Errorf(core.ErrConflict, "only a score an app posted can be withdrawn: this one is a judge, human, code or imported score, or on a run result")
 	}
-	return nil
+	if experiment != nil && first != nil && last != nil {
+		gone.Experiment, gone.First, gone.Last = *experiment, first.UTC(), last.UTC()
+	}
+	return gone, nil
 }

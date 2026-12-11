@@ -83,6 +83,34 @@ func jsonValue(v any, isNil bool) (any, error) {
 // CreateRun inserts r, every column from it; created_at is r.CreatedAt when set, else the database's now(), and
 // is written back to r.CreatedAt. A run whose external id another run of the project holds is ErrExists.
 func (s *PG) CreateRun(ctx context.Context, r *core.EvalRun) error {
+	return insertRun(ctx, s.pool, r)
+}
+
+// CreateImportedRun creates r and inserts its results with their scores in one transaction, as CreateRun and
+// PutResults do, and answers how many results it inserted. All of it is stored or none: a failure or a stop
+// part way leaves no run, so an import can run again, and an external id never names a run without its
+// results. An external id another run of the project holds is ErrExists.
+func (s *PG) CreateImportedRun(ctx context.Context, k core.EvalKeys, r *core.EvalRun, results []core.EvalResult) (inserted int, err error) {
+	if !k.Ready() {
+		return 0, errEvalKeysNotReady
+	}
+	createdAt := r.CreatedAt
+	err = s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		if err := insertRun(ctx, tx, r); err != nil {
+			return err
+		}
+		inserted, err = insertResults(ctx, tx, k, results)
+		return err
+	})
+	if err != nil {
+		r.CreatedAt = createdAt // nothing was stored
+		return 0, err
+	}
+	return inserted, nil
+}
+
+// insertRun is CreateRun on q: the pool, or the transaction of a write.
+func insertRun(ctx context.Context, q rowQuerier, r *core.EvalRun) error {
 	specs, err := json.Marshal(r.Specs)
 	if err != nil {
 		return err
@@ -103,7 +131,7 @@ func (s *PG) CreateRun(ctx context.Context, r *core.EvalRun) error {
 	if len(runCtx) == 0 {
 		runCtx = []byte("{}")
 	}
-	err = s.pool.QueryRow(ctx, `INSERT INTO eval_runs (id, project, kind, suite, suite_version, specs, dataset, dataset_as_of,
+	err = q.QueryRow(ctx, `INSERT INTO eval_runs (id, project, kind, suite, suite_version, specs, dataset, dataset_as_of,
 		split, sample_n, sample_seed, repeats, fresh, stop_precision, candidates, baseline, call_filter, executor, status,
 		stop_reason, resume_at, cap_usd, spent_usd, owner, heartbeat_at, parent_run, context, summary, created_by,
 		created_by_kind, finished_at, created_at, external_id)
@@ -116,7 +144,7 @@ func (s *PG) CreateRun(ctx context.Context, r *core.EvalRun) error {
 	if err != nil {
 		exists := fmt.Sprintf("run %s already exists", r.ID)
 		if r.ExternalID != "" {
-			exists += ", or another run of the project holds its external id"
+			exists += ", or another run of the project holds external id " + r.ExternalID
 		}
 		return pgError(err, "", exists)
 	}
@@ -288,60 +316,65 @@ func (s *PG) PutResults(ctx context.Context, k core.EvalKeys, results []core.Eva
 		return 0, errEvalKeysNotReady
 	}
 	err = s.writeTx(ctx, nil, func(tx pgx.Tx) error {
-		inserted = 0
-		for _, r := range results {
-			var output []byte
-			if r.Output != nil {
-				plain, err := json.Marshal(r.Output)
-				if err != nil {
-					return fmt.Errorf("result %s: its output does not encode", r.ID)
-				}
-				if output, err = k.Seal(r.Project, core.FieldResultOutput, plain); err != nil {
-					return err
-				}
-			}
-			mac := r.OutputMAC
-			if mac == "" {
-				mac = k.OutputMAC(r.Project, r.Output)
-			}
-			var id string
-			err := tx.QueryRow(ctx, `INSERT INTO eval_results (id, run_id, project, case_id, case_valid_from, call_id,
-				candidate, repeat, split, config_hash, status, error_kind, gen_call_id, score, code_score, state, decided_by,
-				cost_usd, gen_cost_usd, latency_ms, reused_from, output, output_mac, output_expires_at, trace_id, session_id)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
-					$25, $26)
-				ON CONFLICT (run_id, case_id, candidate, repeat) DO NOTHING RETURNING id`,
-				r.ID, r.RunID, r.Project, r.CaseID, r.CaseValidFrom, nullID(r.CallID),
-				r.Candidate, r.Repeat, r.Split, r.ConfigHash, r.Status, r.ErrorKind, nullID(r.GenCallID), r.Score, r.CodeScore,
-				r.State, r.DecidedBy, r.CostUSD, r.GenCostUSD, r.LatencyMS, nullID(r.ReusedFrom), output, mac, r.OutputExpiresAt,
-				nullText(r.TraceID), nullText(r.SessionID),
-			).Scan(&id)
-			switch {
-			case errors.Is(err, pgx.ErrNoRows):
-				continue // the result exists: it and its scores are kept as they are
-			case err != nil:
-				return pgError(err, "", fmt.Sprintf("result %s already exists", r.ID))
-			}
-			inserted++
-			scores := make([]core.Score, len(r.Scores))
-			for i, sc := range r.Scores {
-				sc.ResultID, sc.RunID, sc.Project = r.ID, r.RunID, r.Project
-				if r.CallID != "" {
-					sc.CallID = r.CallID
-				}
-				if sc.TraceID == "" && sc.SessionID == "" { // a result over a trace or a session: its scores show there
-					sc.TraceID, sc.SessionID = r.TraceID, r.SessionID
-				}
-				scores[i] = sc
-			}
-			if err := insertScores(ctx, tx, k, scores); err != nil {
-				return err
-			}
-		}
-		return nil
+		inserted, err = insertResults(ctx, tx, k, results)
+		return err
 	})
 	if err != nil {
 		return 0, err
+	}
+	return inserted, nil
+}
+
+// insertResults is PutResults inside tx.
+func insertResults(ctx context.Context, tx pgx.Tx, k core.EvalKeys, results []core.EvalResult) (inserted int, err error) {
+	for _, r := range results {
+		var output []byte
+		if r.Output != nil {
+			plain, err := json.Marshal(r.Output)
+			if err != nil {
+				return 0, fmt.Errorf("result %s: its output does not encode", r.ID)
+			}
+			if output, err = k.Seal(r.Project, core.FieldResultOutput, plain); err != nil {
+				return 0, err
+			}
+		}
+		mac := r.OutputMAC
+		if mac == "" {
+			mac = k.OutputMAC(r.Project, r.Output)
+		}
+		var id string
+		err := tx.QueryRow(ctx, `INSERT INTO eval_results (id, run_id, project, case_id, case_valid_from, call_id,
+			candidate, repeat, split, config_hash, status, error_kind, gen_call_id, score, code_score, state, decided_by,
+			cost_usd, gen_cost_usd, latency_ms, reused_from, output, output_mac, output_expires_at, trace_id, session_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
+				$25, $26)
+			ON CONFLICT (run_id, case_id, candidate, repeat) DO NOTHING RETURNING id`,
+			r.ID, r.RunID, r.Project, r.CaseID, r.CaseValidFrom, nullID(r.CallID),
+			r.Candidate, r.Repeat, r.Split, r.ConfigHash, r.Status, r.ErrorKind, nullID(r.GenCallID), r.Score, r.CodeScore,
+			r.State, r.DecidedBy, r.CostUSD, r.GenCostUSD, r.LatencyMS, nullID(r.ReusedFrom), output, mac, r.OutputExpiresAt,
+			nullText(r.TraceID), nullText(r.SessionID),
+		).Scan(&id)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			continue // the result exists: it and its scores are kept as they are
+		case err != nil:
+			return 0, pgError(err, "", fmt.Sprintf("result %s already exists", r.ID))
+		}
+		inserted++
+		scores := make([]core.Score, len(r.Scores))
+		for i, sc := range r.Scores {
+			sc.ResultID, sc.RunID, sc.Project = r.ID, r.RunID, r.Project
+			if r.CallID != "" {
+				sc.CallID = r.CallID
+			}
+			if sc.TraceID == "" && sc.SessionID == "" { // a result over a trace or a session: its scores show there
+				sc.TraceID, sc.SessionID = r.TraceID, r.SessionID
+			}
+			scores[i] = sc
+		}
+		if err := insertScores(ctx, tx, k, scores); err != nil {
+			return 0, err
+		}
 	}
 	return inserted, nil
 }
